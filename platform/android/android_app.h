@@ -66,6 +66,10 @@ ImportStatus isoSelection();
 void requestDriverImport();
 ImportStatus driverImport();
 ImportStatus modImport();
+// Bentley's Hackpack's install source (NativeBridge.importHackpack): the .pkg + .rap picked together (tree false) or a
+// folder (tree true), copied into files/imports/hackpack/ (status.path: the folder to pass to the installer).
+void requestHackpackImport(bool tree);
+ImportStatus hackpackImport();
 void openFolder(const std::string& path);
 void openUrl(const std::string& url);
 // The launcher's update check (launcher/update.h): an HTTPS GET through Java (NativeBridge.httpGet). status: the HTTP
@@ -107,7 +111,7 @@ bool touchInputRecently();
 void setTouchControlsVisible(bool visible);
 // What the on-screen pad should offer: the whole pad during play, the D-pad
 // and menu keys while paused, only the skip/advance keys during movies.
-enum class TouchContext : int { Gameplay = 0, Menu = 1, Cinematic = 2 };
+enum class TouchContext : int { Gameplay = 0, Menu = 1, Cinematic = 2, Native = 3 };   // (Native: the game draws its own, Bentley-Release/game/touch.cpp)
 // Cheap to call every frame: Java is only notified when the context changes.
 void setTouchContext(TouchContext context);
 // The device's vibrator at this strength (0..255; 0 stops it). Call it every frame a motor runs: the strength is

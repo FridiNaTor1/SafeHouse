@@ -5,8 +5,8 @@
 <h1 align="center">SafeHouse</h1>
 
 <p align="center">
-  A launcher and native PC ports of the <b>Sly Cooper</b> games.<br>
-  Play from your own disc images, on Windows, Linux (including the Steam Deck), macOS, Android (including the Meta Quest),<br>
+  A launcher and native ports of the <b>Sly Cooper</b> games.<br>
+  Play from your own game files on Windows, Linux (including the Steam Deck), macOS, Android (including the Meta Quest),<br>
   the Nintendo Switch and the Nintendo Switch 2.
 </p>
 
@@ -26,16 +26,19 @@
 
 ## What it is
 
-SafeHouse installs each game from **your own PlayStation 2 disc image** and runs it as a native program: no emulator, no BIOS. **SafeHouse includes no game data.**
+SafeHouse runs the Sly Cooper games as native programs. SafeHouse includes no
+game data. Use your own PlayStation 2 disc images or your own USA copy of
+Bentley's Hackpack for PlayStation 3.
 
 | Game | Status |
 | --- | --- |
 | **Sly Cooper and the Thievius Raccoonus** | Playable. Built on [ProjectCane](https://github.com/theclub654/ProjectCane) by **theclub654**, the native PC port of Sly 1 that made SafeHouse possible. |
 | **Sly 2: Band of Thieves** | A native port, fully playable from start to finish. |
+| **Bentley's Hackpack** | Includes Alter Ego, System Cracker and Spark Runner. The mobile HUD is a work in progress. |
 | **Sly 3: Honor Among Thieves** | **Early in development, not fully playable.** Rebuilt on the finished Sly 2 port's engine and being ported episode by episode. Expect missing features, visual and audio problems, and crashes; progress may stop at points the port cannot handle yet. |
 
 Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01), Japan and
-Korea. Every platform carries the launcher and all three games, and takes every one of these discs.
+Korea. Bentley's Hackpack uses the USA release (NPUA80882).
 
 ## Download and play
 
@@ -55,6 +58,14 @@ Korea. Every platform carries the launcher and all three games, and takes every 
 2. Open **SafeHouse**, pick a game, choose **Install** and select (or drag in) your disc image (`.iso` or `.chd`).
    The image is checked first: the game, the region, the free space and whether the image is complete.
 3. Choose **Play**.
+
+For Bentley's Hackpack, open its game page and choose **Install** to check for
+the USA version (NPUA80882) in RPCS3. You can also choose a folder or ZIP
+containing the game .pkg, unlock .pkg and full-game .rap license. After
+installing, **Reinstall** opens the same source choices. On Nintendo Switch and Switch 2,
+install the game on your computer, then copy the installed `hackpack` folder
+next to the SafeHouse `.nro` on the SD card. On the Nintendo launcher, select
+Hackpack and use L/R to change its language.
 
 The launcher keeps itself up to date: it checks for a new release at startup and updates in place, leaving your saves
 and games alone ([details](docs/FAQ.md#how-do-i-update)).

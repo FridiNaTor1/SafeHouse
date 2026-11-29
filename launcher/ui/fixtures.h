@@ -26,11 +26,12 @@ struct Options {
     // (the shot after exactly S seconds of the menu's time, whatever else is pending: the animations' timing checks).
     double frameRate = 60, seconds = 0;
     // --nav up,down,left,right,a,b,x,y,lb,rb,lt,rt,start,select: pad presses
-    // replayed one every 4 frames before the screenshot.
+    // (plus keyboard pageup/pagedown), replayed one every 4 frames before the screenshot.
     std::vector<std::string> nav;
     // --pointer "d640,300 m400,300 w u": a finger replayed after the nav, one step every 2 frames: d = down at x,y,
     // m = move to, w = wait, u = up (the Collection Style Launcher's touch checks).
     std::vector<std::string> pointer;
+    bool pointerMouse = false;  // --pointer-mouse sends the same events with a mouse source.
     // --collection: the Collection Style Launcher instead (collection/collection.h), with --collection-games (the games
     // shown installed) and --collection-ps3 (a profile holding the imported menu, Collection/Menu; also what Settings >
     // Launcher shows as imported).

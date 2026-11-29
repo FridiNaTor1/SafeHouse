@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Private application bridge. Native game and tools keep their existing JSONL IPC. */
 public final class NativeBridge {
-    static final int PICK_ISO = 301, PICK_MOD = 302, PICK_DRIVER = 303;
+    static final int PICK_ISO = 301, PICK_MOD = 302, PICK_DRIVER = 303, PICK_HACKPACK_FILES = 304, PICK_HACKPACK_TREE = 305;
     static final int EVENT_PID = 1, EVENT_EXIT = 2, EVENT_CLOSING = 3;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final AtomicLong NEXT_CHILD = new AtomicLong(1);
@@ -47,6 +47,7 @@ public final class NativeBridge {
     private static volatile ResultReceiver owner;
     private static volatile boolean reportedExit;
     private static volatile ImportState iso = new ImportState();
+    private static volatile ImportState hackpack = new ImportState();
     private static volatile ImportState mod = new ImportState();
     private static volatile ImportState driver = new ImportState();
 
@@ -122,10 +123,12 @@ public final class NativeBridge {
     static volatile Class<? extends GameActivity> gameActivity = GameActivity.class;
     // A game's activity: Sly 1 and Sly 3 have no VR mode yet and are flat windows also on a headset.
     static Class<? extends GameActivity> gameActivityFor(String program) {
-        return "Sly3-Release".equals(program) || "Sly1-Release".equals(program) ? FlatGameActivity.class : GameActivity.class;
+        return "Sly3-Release".equals(program) || "Sly1-Release".equals(program) || "Bentley-Release".equals(program)
+            ? FlatGameActivity.class : GameActivity.class;
     }
     // The games this package runs: their JNI libraries (cmake/android.cmake), started by name ("Sly2-Release").
-    static final java.util.Set<String> GAMES = new java.util.HashSet<>(Arrays.asList("Sly1-Release", "Sly2-Release", "Sly3-Release"));
+    static final java.util.Set<String> GAMES = new java.util.HashSet<>(Arrays.asList("Sly1-Release", "Sly2-Release", "Sly3-Release",
+        "Bentley-Release"));   // (Bentley's Hackpack: only in a package built with it, build-package.py --bentley)
     // The game library an activity / tool intent asks for ("program"; debuggable builds: "debug-program" from adb),
     // Sly 2 when none or an unknown one is named.
     static String gameLibrary(Intent intent) {
@@ -596,6 +599,71 @@ public final class NativeBridge {
             } catch (Exception error) { driver.error = "No document picker is available"; driver.pending = false; }
         });
     }
+    /** Bentley's Hackpack's install source (launcher/backend.h installHackpack; Bentley-Release/notes/ANDROID.md),
+     * copied into files/imports/hackpack/ for the extractor: the PSN .pkg and the .rap picked together (tree false:
+     * the document picker with several files), or a folder (tree true): an RPCS3 game folder (NPUA80882, the .rap
+     * beside it or in dev_hdd0/home/.../exdata), a dev_hdd0 folder, or a folder holding the .pkg and the .rap. Only what
+     * the installer reads is copied (the Hackpack's game folder, the licences; not other games). */
+    public static void importHackpack(boolean tree) {
+        hackpack = new ImportState(); hackpack.pending = true;
+        Activity current = activity;
+        if (current == null) { hackpack.error = "Android launcher is unavailable"; hackpack.pending = false; return; }
+        UI.post(() -> {
+            try {
+                if (tree) current.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_HACKPACK_TREE);
+                else current.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents", "primary:Download")), PICK_HACKPACK_FILES);
+            } catch (Exception error) { hackpack.error = "No document picker is available"; hackpack.pending = false; }
+        });
+    }
+    public static String[] hackpackStatus() { return hackpack.fields(); }
+    // the Hackpack source's files worth copying from a picked folder: the installer's inputs only
+    private static boolean hackpackWanted(String parent, String name, boolean folder) {
+        String n = name.toLowerCase(java.util.Locale.ROOT), p = parent.toLowerCase(java.util.Locale.ROOT);
+        if (folder) {
+            if (p.equals("game")) return n.equals("npua80882");   // (dev_hdd0/game: only the Hackpack)
+            return !(n.equals("tropdir") || n.equals("c00") || n.equals("savedata") || n.equals("trophy") || n.startsWith("dev_flash")
+                || n.equals("dev_bdvd") || n.equals("dev_usb000") || n.equals("cache") || n.equals("shaderlog") || n.equals("log")
+                || n.equals("disc") || n.equals("data") || n.equals("dev_hdd1") || n.equals("crash_report") || n.equals("theme")
+                || n.equals("drm") || n.equals("vsh"));
+        }
+        if (p.equals("exdata")) return n.contains("npua80882");
+        return n.endsWith(".pkg") || n.endsWith(".rap") || n.endsWith(".edat") || n.equals("eboot.bin") || n.equals("param.sfo")
+            || n.equals("icon0.png") || n.equals("pic1.png")
+            || p.equals("usrdir") || p.equals("system");
+    }
+    private static void copyHackpackTree(Activity current, Uri tree, Uri folder, String folderName, File destination,
+                                         ImportState state, int depth, long[] totals) throws IOException {
+        if (depth > 8) return;
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(folder));
+        try (Cursor cursor = current.getContentResolver().query(children,
+            new String[] {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+            if (cursor == null) throw new IOException("Cannot read the selected folder");
+            while (cursor.moveToNext()) {
+                String name = safeName(cursor.getString(1));
+                boolean folderItem = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+                if (!hackpackWanted(folderName, name, folderItem)) continue;
+                Uri item = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0));
+                File target = new File(destination, name);
+                if (folderItem) {
+                    if (!target.isDirectory() && !target.mkdir()) throw new IOException("Cannot create " + name);
+                    copyHackpackTree(current, tree, item, name, target, state, depth + 1, totals);
+                } else {
+                    long size = cursor.isNull(3) ? -1 : cursor.getLong(3);
+                    if (size > 0 && new StatFs(destination.getAbsolutePath()).getAvailableBytes() < size + (256L << 20))
+                        throw new IOException("Not enough free storage to copy " + name);
+                    ImportState quiet = new ImportState();
+                    totals[1] += copyFile(current, item, target, quiet, size, 8L << 30);
+                    state.progress = Math.min(0.99, totals[1] / 2.1e9);   // (the game is ~2 GB)
+                }
+            }
+        }
+    }
     public static String[] driverStatus() {
         ImportState state = driver;
         String[] fields = state.fields();
@@ -610,6 +678,7 @@ public final class NativeBridge {
         return fields;
     }
     static void selectionResult(int request, int result, Intent data) {
+        if (request == PICK_HACKPACK_FILES || request == PICK_HACKPACK_TREE) { hackpackResult(request, result, data); return; }
         if (request != PICK_ISO && request != PICK_MOD && request != PICK_DRIVER) return;
         ImportState state = request == PICK_ISO ? iso : request == PICK_DRIVER ? driver : mod;
         Activity current = activity;
@@ -671,6 +740,58 @@ public final class NativeBridge {
                 if (staging != null) deleteTree(staging);
             } finally { state.pending = false; }
         }, "SafeHouse document import").start();
+    }
+    private static void hackpackResult(int request, int result, Intent data) {
+        ImportState state = hackpack;
+        Activity current = activity;
+        if (result != Activity.RESULT_OK || data == null || current == null || (data.getData() == null && data.getClipData() == null)) {
+            state.pending = false; return;
+        }
+        new Thread(() -> {
+            File folder = new File(current.getFilesDir(), "imports/hackpack");
+            try {
+                deleteTree(folder);
+                if (!folder.mkdirs()) throw new IOException("Cannot create the import folder");
+                if (request == PICK_HACKPACK_TREE) {
+                    Uri uri = data.getData();
+                    Uri root = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri));
+                    String name = "source";
+                    try (Cursor cursor = current.getContentResolver().query(root, new String[] {DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) name = safeName(cursor.getString(0));
+                    }
+                    // (the picked folder keeps its name: NPUA80882 / dev_hdd0 / a package folder, as hp_source.h tells them apart)
+                    File target = new File(folder, name);
+                    if (!target.mkdir()) throw new IOException("Cannot create " + name);
+                    copyHackpackTree(current, uri, root, name, target, state, 0, new long[] {0, 0});
+                    state.path = target.getAbsolutePath();
+                } else {
+                    java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+                    if (data.getClipData() != null)
+                        for (int i = 0; i < data.getClipData().getItemCount(); ++i) uris.add(data.getClipData().getItemAt(i).getUri());
+                    else uris.add(data.getData());
+                    long[] total = {0};
+                    File zip = null;
+                    for (Uri uri : uris) {
+                        String name = "file"; long size = -1;
+                        try (Cursor cursor = current.getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                            if (cursor != null && cursor.moveToFirst()) { name = safeName(cursor.getString(0)); if (!cursor.isNull(1)) size = cursor.getLong(1); }
+                        }
+                        if (size > 0 && new StatFs(folder.getAbsolutePath()).getAvailableBytes() < size + (256L << 20))
+                            throw new IOException("Not enough free storage to copy " + name);
+                        ImportState quiet = new ImportState();
+                        File target = new File(folder, name);
+                        total[0] += copyFile(current, uri, target, quiet, size, 8L << 30);
+                        if (uris.size() == 1 && name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) zip = target;
+                        state.progress = Math.min(0.99, total[0] / 2.1e9);
+                    }
+                    state.path = zip == null ? folder.getAbsolutePath() : zip.getAbsolutePath();
+                }
+                state.progress = 1;
+            } catch (Exception error) {
+                state.error = error.getMessage() == null ? "Import failed" : error.getMessage();
+                deleteTree(folder);
+            } finally { state.pending = false; }
+        }, "SafeHouse Hackpack import").start();
     }
     private static String safeName(String name) throws IOException {
         if (name == null || name.isEmpty() || name.equals(".") || name.equals("..") || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0)

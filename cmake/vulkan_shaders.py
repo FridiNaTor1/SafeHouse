@@ -123,6 +123,79 @@ SLY1_PROGRAMS = [
     ('cane_imgui', 'imgui.vert', None, 'imgui.frag', {}, 'platform/vulkan/shaders'),
 ]
 UBO_SLOT = 14
+# Bentley's Hackpack (--game Bentley-Release/shaders): the hand-written shader families (Bentley-Release/notes/
+# RENDER.md) with the variants the render layer asks for (Bentley-Release/agl/agl_families.cpp ProgramKey::defines:
+# LIT 0 / 1 / 2, PROP, SPEC, NRM, SKIN) and the post chain's programs (agl_frame.cpp).
+BENTLEY = 'Bentley game'
+
+
+def _bentley_programs():
+    out = []
+
+    def add(key, base, defs, vert=None, frag=None):
+        out.append((key, (vert or base) + '.vert', None, (frag or base) + '.frag', defs, BENTLEY))
+    for base, extra in (('sly_lit', [{}, {'PROP': '1'}]), ('sly_character', [{}])):
+        for e in extra:
+            for skin in ([0, 1] if base == 'sly_character' else [0]):
+                for lit, spec in ((0, 0), (1, 0), (2, 0), (2, 1)):
+                    d = dict(e, LIT=str(lit))
+                    if spec:
+                        d['SPEC'] = '1'
+                    if skin:
+                        d['SKIN'] = '1'
+                    add('bentley_' + base + ''.join('_%s%s' % (k.lower(), v) for k, v in sorted(d.items())), base, d)
+    for fur in (0, 1):
+        base = 'sly_character2'
+        for skin in (0, 1):
+            for lit, nrm in ((0, 0), (2, 0), (2, 1)):
+                d = {'LIT': str(lit)}
+                if fur:
+                    d['FUR'] = '1'
+                if nrm:
+                    d['NRM'] = '1'
+                if skin:
+                    d['SKIN'] = '1'
+                add('bentley_' + base + ''.join('_%s%s' % (k.lower(), v) for k, v in sorted(d.items())), base, d)
+    # (SlyEnvMap's per-pixel SlyEnvMapPP_Lit(_Spec) too: the taxi's windows, Mat_TaxiGlass2, count 4: PP_Lit_Spec_1;
+    # without it the Vulkan layer dropped those draws and the street showed through the glass, hp-glass)
+    for base in ('sly_eye', 'sly_envmap', 'sly_shrub', 'sly_caustics', 'sly_water2', 'sly_screenwarp'):
+        for lit, spec in (((0, 0), (1, 0), (2, 0), (2, 1)) if base == 'sly_envmap' else ((0, 0), (1, 0))):
+            for skin in ([0, 1] if base == 'sly_eye' else [0]):
+                d = {'LIT': str(lit)}
+                if spec:
+                    d['SPEC'] = '1'
+                if skin:
+                    d['SKIN'] = '1'
+                add('bentley_' + base + ''.join('_%s%s' % (k.lower(), v) for k, v in sorted(d.items())), base, d)
+    for frag in ('post_copy', 'post_aa', 'post_gamma'):
+        add('bentley_' + frag, None, {}, vert='post', frag=frag)
+    # (the upscaling: FSR 1's EASU and RCAS passes, post_fsr.frag)
+    for fsr in (1, 2):
+        add('bentley_post_fsr_%d' % fsr, None, {'FSR': str(fsr)}, vert='post', frag='post_fsr')
+    # (the level's post effects: post_fx.frag's FX passes, the depth of field's mix)
+    for fx in range(1, 9):
+        add('bentley_post_fx_%d' % fx, None, {'FX': str(fx)}, vert='post', frag='post_fx')
+    add('bentley_post_fx_8_dof', None, {'FX': '8', 'DOF': '1'}, vert='post', frag='post_fx')
+    # (the tile GPUs' path: the desaturation and / or System Cracker's layer composite in the depth of field's pass)
+    add('bentley_post_fx_8_dof_desat', None, {'FX': '8', 'DOF': '1', 'DESAT': '1'}, vert='post', frag='post_fx')
+    add('bentley_post_fx_8_dof_comp', None, {'FX': '8', 'DOF': '1', 'COMP': '1'}, vert='post', frag='post_fx')
+    add('bentley_post_fx_8_dof_desat_comp', None, {'FX': '8', 'DOF': '1', 'DESAT': '1', 'COMP': '1'}, vert='post', frag='post_fx')
+    # (the god rays: the light mask, the scatter, the composite)
+    for gr in (1, 2, 3):
+        add('bentley_post_godrays_%d' % gr, None, {'GR': str(gr)}, vert='post', frag='post_godrays')
+    # (the hub's shadow maps: the casters' depth, the mask, the apply pass; the engine's 2D)
+    for skin in (0, 1):
+        add('bentley_shadow_depth' + ('_skin1' if skin else ''), 'shadow_depth', {'SKIN': '1'} if skin else {})
+    add('bentley_shadow_mask', None, {}, vert='post', frag='shadow_mask')
+    add('bentley_shadow_apply', None, {}, vert='post', frag='shadow_apply')
+    add('bentley_ui2d', 'ui2d', {})
+    add('bentley_sprite', 'sprite', {})
+    for skin in (0, 1):
+        add('bentley_outline' + ('_skin1' if skin else ''), 'outline', {'SKIN': '1'} if skin else {})
+    return out
+
+
+BENTLEY_PROGRAMS = _bentley_programs()
 # (the layer's own: the masked clears' full-frame triangle, platform/vulkan/shaders)
 NATIVE = 'platform/vulkan/shaders'
 PROGRAMS += [('cane_clear', 'clear.vert', None, 'clear.frag', {}, NATIVE),
@@ -564,7 +637,12 @@ def main():
 
     work = args.output / 'vk_shaders'
     work.mkdir(parents=True, exist_ok=True)
-    if args.game.replace('\\', '/').endswith('Sly1-Release') and args.game != SLY2:
+    if args.game.replace('\\', '/').startswith('Bentley-Release'):
+        # (Bentley's Hackpack: its families and the layer's own programs)
+        table = [(k, v, g, f, d, args.game if dr == BENTLEY else dr) for k, v, g, f, d, dr in BENTLEY_PROGRAMS
+                 if (args.source / args.game / v).exists() and (args.source / args.game / f).exists()] + \
+                [p for p in PROGRAMS if p[5] == NATIVE]
+    elif args.game.replace('\\', '/').endswith('Sly1-Release') and args.game != SLY2:
         # (Sly 1: its own programs and the layer's)
         table = [(k, v, g, f, d, args.game if dr == SLY1 else dr) for k, v, g, f, d, dr in SLY1_PROGRAMS] + \
                 [p for p in PROGRAMS if p[5] == NATIVE]

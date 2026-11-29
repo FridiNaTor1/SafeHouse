@@ -52,6 +52,7 @@ struct Program {
   const Length* lengths;
   uint32_t length_count;
   uint32_t texture_slots;
+  const char* defines = "";
 };
 
 extern const Program programs[];

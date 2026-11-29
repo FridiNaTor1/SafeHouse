@@ -4,5 +4,6 @@ IDI_SAFEHOUSE ICON "@CMAKE_CURRENT_SOURCE_DIR@/launcher/assets/safehouse.ico"
 101 ICON "@CMAKE_CURRENT_SOURCE_DIR@/launcher/assets/shortcut/sly1-logo.ico"
 102 ICON "@CMAKE_CURRENT_SOURCE_DIR@/launcher/assets/shortcut/sly2-logo.ico"
 103 ICON "@CMAKE_CURRENT_SOURCE_DIR@/launcher/assets/shortcut/sly3-logo.ico"
+105 ICON "@CMAKE_CURRENT_SOURCE_DIR@/launcher/assets/shortcut/hackpack.ico"
 // The Collection Style Launcher's shortcut ("Sly Collection"): the SafeHouse logo (tools/make-collection-icons.py).
 110 ICON "@CMAKE_CURRENT_SOURCE_DIR@/launcher/assets/shortcut/collection-logo.ico"

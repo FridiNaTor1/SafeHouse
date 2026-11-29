@@ -202,12 +202,13 @@ endif()
 # main under another name in the app's own process (platform/ios/program_entry.cpp, ios_app.mm), the game on the main
 # thread; scripts/ios/package.py copies it to Sly1Tools for the tool commands (--gl-selftest, the PS3 HD import).
 if(CANE_IOS)
- add_library(Sly1-Release SHARED "${CANE_ROOT_DIR}/platform/ios/program_entry.cpp")
+ add_library(Sly1-Release SHARED "${CANE_ROOT_DIR}/platform/ios/program_entry.cpp"
+  "${CANE_ROOT_DIR}/platform/vulkan/vk_game.cpp")
  cane_sly1_game(Sly1-Release)
  set_property(SOURCE "${SLY1_GAME_DIR}/main.cpp" TARGET_DIRECTORY Sly1-Release APPEND PROPERTY
   COMPILE_DEFINITIONS main=cane_sly1_main)
- set_source_files_properties("${CANE_ROOT_DIR}/platform/ios/program_entry.cpp" TARGET_DIRECTORY Sly1-Release
-  PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+ set_source_files_properties("${CANE_ROOT_DIR}/platform/ios/program_entry.cpp" "${CANE_ROOT_DIR}/platform/vulkan/vk_game.cpp"
+  TARGET_DIRECTORY Sly1-Release PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
  target_compile_definitions(Sly1-Release PRIVATE CANE_IOS_ENTRY=cane_sly1_main "CANE_IOS_ROLE=\"game\"")
  target_include_directories(Sly1-Release PRIVATE "${CANE_ROOT_DIR}/platform/apple")
  include("${CANE_ROOT_DIR}/cmake/ffmpeg.cmake")
@@ -216,8 +217,6 @@ if(CANE_IOS)
  target_link_libraries(Sly1-Release PRIVATE cane_platform cane_ui cane_sdl cane_gl_metal FAudio-static
   Threads::Threads "-framework Foundation" "-framework UIKit" "-framework Metal" "-framework QuartzCore")
  cane_sly1_metal_programs(Sly1-Release)
- # (the renderer choice, platform/vulkan/vk_game.cpp, which gl.cpp opens its window through; no Vulkan on iOS: Metal)
- cane_sly1_renderer(Sly1-Release)
  cane_ios_framework(Sly1-Release Sly1Release)
  return()
 endif()

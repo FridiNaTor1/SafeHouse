@@ -397,6 +397,7 @@ std::string programPath(const std::string& name) {
     if (name == "Sly1-Release") framework = "Sly1Release";
     else if (name == "Sly2-Release") framework = "Sly2Release";
     else if (name == "Sly3-Release") framework = "Sly3Release";
+    else if (name == "Bentley-Release") framework = "BentleyRelease";
     else if (name == "cane-extractor") framework = "CaneExtractor";
     else if (name == "safehouse" || name == "cane-launcher") framework = "SafeHouseLauncher";
     return bundlePath + "/Frameworks/" + framework + ".framework/" + framework;

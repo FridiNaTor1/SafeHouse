@@ -26,7 +26,7 @@ PRODUCT = "SafeHouse"
 FRAMEWORKS = ("SafeHouseCore", "SafeHouseLauncher", "CaneExtractor", "Sly2Release")
 # (the games' frameworks that get a tools copy: <game>Release -> <game>Tools; Sly 3's only when it was built)
 GAME_TOOLS = (("Sly1Release", "Sly1Tools"), ("Sly2Release", "Sly2Tools"), ("Sly3Release", "Sly3Tools"))
-OPTIONAL_FRAMEWORKS = ("Sly1Release", "Sly3Release")
+OPTIONAL_FRAMEWORKS = ("Sly1Release", "Sly3Release", "BentleyRelease")
 MINIMUM_OS = "15.0"
 
 

@@ -12,7 +12,10 @@ package org.safehouse.android;
 final class TouchLayout {
     static final int A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, BACK = 6, START = 7, L3_BUTTON = 9, R3_BUTTON = 10,
         UP = 11, RIGHT = 12, DOWN = 13, LEFT = 14, BUTTONS = 15, AXES = 6;
-    static final int CONTEXT_GAMEPLAY = 0, CONTEXT_MENU = 1, CONTEXT_CINEMATIC = 2;
+    static final int CONTEXT_GAMEPLAY = 0, CONTEXT_MENU = 1, CONTEXT_CINEMATIC = 2,
+        // The game draws and reads its own touch controls (Bentley's Hackpack, Bentley-Release/game/touch.cpp): this
+        // overlay shows nothing and lets every touch through to the game's surface.
+        CONTEXT_NATIVE = 3;
     // Elements. FACE and DPAD are four-button clusters.
     static final int STICK = 0, CAMERA = 1, FACE = 2, DPAD = 3, L1 = 4, L2 = 5, R1 = 6, R2 = 7,
         SELECT = 8, START_KEY = 9, CHAT = 10, EDIT = 11, L3 = 12, R3 = 13,
@@ -63,7 +66,7 @@ final class TouchLayout {
     int context() { return context; }
     /** Changes the visible set; fingers on elements that disappear are released. */
     void setContext(int value) {
-        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_CINEMATIC) value = CONTEXT_GAMEPLAY;
+        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_NATIVE) value = CONTEXT_GAMEPLAY;
         if (value == context) return;
         context = value;
         for (int i = 0; i < MAX_POINTERS; ++i)
@@ -77,6 +80,8 @@ final class TouchLayout {
             return element != STICK && element != CAMERA && element != L3 && element != R3;
         case CONTEXT_CINEMATIC:
             return false; // a scene: nothing covers the picture
+        case CONTEXT_NATIVE:
+            return false;
         default:
             return element != DPAD && element != EDIT;
         }
@@ -84,7 +89,7 @@ final class TouchLayout {
     // The stick also works invisibly around the menu D-pad for analog menus.
     private boolean usable(int element) {
         if (element == HOLD) return context == CONTEXT_CINEMATIC;
-        if (element == STICK) return context != CONTEXT_CINEMATIC;
+        if (element == STICK) return context != CONTEXT_CINEMATIC && context != CONTEXT_NATIVE;
         return visible(element);
     }
 

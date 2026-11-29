@@ -1,7 +1,7 @@
 #pragma once
 // "Add desktop shortcut": a shortcut on the user's desktop (and, if asked, in the applications menu / Start menu) that
 // starts a game directly, like the Steam shortcut (`safehouse --play <game>`, no launcher window; the region selected in
-// SafeHouse). Sly 1, Sly 2 and Sly 3.
+// SafeHouse). Sly 1, Sly 2, Sly 3 and Bentley's Hackpack.
 //
 // Linux: <desktop>/safehouse-<game>.desktop (desktop = XDG_DESKTOP_DIR from user-dirs.dirs, as `xdg-user-dir DESKTOP`
 // reads it, else ~/Desktop), executable and, where `gio` exists, metadata::trusted (GNOME; KDE needs only +x). The
@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -35,6 +36,9 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <knownfolders.h>
+#include <stb/stb_image.h>
+#include <stb/stb_image_resize2.h>
+#include <stb/stb_image_write.h>
 #else
 #include <sys/stat.h>
 #include "launcher_shortcut_sly1.h"
@@ -47,21 +51,31 @@
 #endif
 
 namespace cane::shortcut {
-// Games that get the button (Sly 3 since 2026-11-17, the beta with Sly 2's features). macOS has no .desktop files: no button there.
+// macOS has no .desktop files, so its game pages offer the Steam shortcut only.
 inline bool supported(GameId game) {
 #if defined(__APPLE__)
     (void)game;
     return false;
 #else
+    if (game == GameId::Hackpack) {
+#if defined(CANE_HACKPACK)
+        return true;
+#else
+        return false;
+#endif
+    }
     return game == GameId::Sly1 || game == GameId::Sly2 || game == GameId::Sly3;
 #endif
 }
 // The window class the game's window has (GLFW uses the window title when no class is set): StartupWMClass.
 inline const char* windowClass(GameId game) {
+    if (game == GameId::Hackpack) return "Bentley's Hackpack";
     return game == GameId::Sly1 ? "Sly Cooper and the Thievius Raccoonus" : game == GameId::Sly2 ? "Sly2-Release" : "Sly3-Release";
 }
 // The icon's caption in the dialog.
-inline const char* iconCredit(GameId game) { return supported(game) ? "The shortcut's icon is the game's logo." : ""; }
+inline const char* iconCredit(GameId game) {
+    return game != GameId::Hackpack && supported(game) ? "The shortcut's icon is the game's logo." : "";
+}
 // Windows icon resource ids (cmake/launcher.rc.in).
 inline int iconResource(GameId game) { return 101 + static_cast<int>(game); }
 
@@ -142,6 +156,7 @@ inline std::string execValue(const std::vector<std::string>& args) {
     for (char c : stringValue(line)) out += c == '%' ? std::string("%%") : std::string(1, c);
     return out;
 }
+#endif
 inline std::string readText(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
     std::stringstream s;
@@ -158,7 +173,16 @@ inline void writeAtomically(const fs::path& file, const std::string& text) {
     }
     fs::rename(temporary, file);
 }
-#endif
+inline std::string hackpackIcon(const fs::path& artwork) {
+    if (artwork.empty()) return {};
+    const auto file = artwork / "ICON0.PNG";
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    if (ec || size < 24 || size > (16u << 20)) return {};
+    const auto png = readText(file);
+    if (png.compare(0, 8, "\x89PNG\r\n\x1a\n", 8) != 0) return {};
+    return png;
+}
 } // namespace detail
 
 #ifndef _WIN32
@@ -171,8 +195,12 @@ inline fs::path file(GameId game, Where where) {
 inline fs::path installedIcon(GameId game, const char* size = "256x256") {
     return detail::dataHome() / "icons" / "hicolor" / size / "apps" / (std::string("safehouse-") + cane::game(game).key + ".png");
 }
-// The icon PNG embedded in the launcher (empty for a game without a shortcut).
-inline std::string iconImage(GameId game) {
+// The original PS3 icon, or the launcher logo if the artwork is unavailable.
+inline std::string iconImage(GameId game, const fs::path& artwork = {}) {
+    if (game == GameId::Hackpack) {
+        if (auto icon = detail::hackpackIcon(artwork); !icon.empty()) return icon;
+        return std::string(reinterpret_cast<const char*>(cane_game_hackpack), sizeof(cane_game_hackpack));
+    }
     if (game == GameId::Sly1) return std::string(reinterpret_cast<const char*>(cane_shortcut_sly1), sizeof(cane_shortcut_sly1));
     if (game == GameId::Sly2) return std::string(reinterpret_cast<const char*>(cane_shortcut_sly2), sizeof(cane_shortcut_sly2));
     if (game == GameId::Sly3) return std::string(reinterpret_cast<const char*>(cane_shortcut_sly3), sizeof(cane_shortcut_sly3));
@@ -196,8 +224,8 @@ inline std::string desktopEntry(GameId game, const fs::path& program, const std:
     return t;
 }
 // Writes the icon PNG to the user's hicolor folder (if it changed); returns the Icon= value.
-inline std::string installIcon(GameId game) {
-    const std::string image = iconImage(game);
+inline std::string installIcon(GameId game, const fs::path& artwork) {
+    const std::string image = iconImage(game, artwork);
     if (image.empty()) return brand::appId;  // the SafeHouse icon
     const fs::path to = installedIcon(game);
     std::error_code ec;
@@ -217,6 +245,39 @@ inline fs::path knownFolder(REFKNOWNFOLDERID id) {
     CoTaskMemFree(p);
     if (result.empty()) throw std::runtime_error(tr("Windows did not report the folder for the shortcut"));
     return result;
+}
+// Windows shell links need an ICO. Fit the PS3 image inside a transparent 256-pixel square, preserving its aspect ratio.
+inline fs::path installHackpackIco(const fs::path& artwork) {
+    const std::string image = hackpackIcon(artwork);
+    if (image.empty()) return {};
+    const auto* bytes = reinterpret_cast<const unsigned char*>(image.data());
+    int width = 0, height = 0;
+    if (!stbi_info_from_memory(bytes, int(image.size()), &width, &height, nullptr) ||
+        width < 1 || height < 1 || width > 2048 || height > 2048) return {};
+    const std::unique_ptr<unsigned char, decltype(&stbi_image_free)> decoded(
+        stbi_load_from_memory(bytes, int(image.size()), &width, &height, nullptr, 4), &stbi_image_free);
+    if (!decoded) return {};
+    constexpr int side = 256, stride = side * 4;
+    const int longest = std::max(width, height);
+    const int w = std::max(1, side * width / longest), h = std::max(1, side * height / longest);
+    std::vector<unsigned char> square(stride * side);
+    auto* centered = square.data() + (side - h) / 2 * stride + (side - w) / 2 * 4;
+    if (!stbir_resize_uint8_srgb(decoded.get(), width, height, 0, centered, w, h, stride, STBIR_RGBA)) return {};
+    std::string png;
+    const auto append = [](void* output, void* data, int size) {
+        static_cast<std::string*>(output)->append(static_cast<const char*>(data), size);
+    };
+    if (!stbi_write_png_to_func(append, &png, side, side, 4, square.data(), stride)) return {};
+
+    // ICONDIR and one ICONDIRENTRY. Width/height zero encode 256, and the PNG starts after the 22-byte header.
+    std::string ico("\0\0\1\0\1\0\0\0\0\0\1\0\x20\0", 14);
+    for (unsigned shift = 0; shift < 32; shift += 8) ico += char((png.size() >> shift) & 0xff);
+    ico.append("\x16\0\0\0", 4);
+    ico += png;
+    const fs::path file = knownFolder(FOLDERID_LocalAppData) / brand::userFolder / "icons" / "hackpack.ico";
+    fs::create_directories(file.parent_path());
+    if (readText(file) != ico) writeAtomically(file, ico);
+    return file;
 }
 // "Sly 2: Band of Thieves" -> "Sly 2 - Band of Thieves" (a file name).
 inline std::wstring fileTitle(GameId game) {
@@ -297,7 +358,7 @@ struct Result {
     bool trusted = false;  // Linux: gio set metadata::trusted succeeded
 };
 // Creates or updates the game's shortcut in that place.
-inline Result create(GameId game, Where where, const fs::path& program = steam::launcherProgram()) {
+inline Result create(GameId game, Where where, const fs::path& program = steam::launcherProgram(), const fs::path& artwork = {}) {
     if (!supported(game)) throw std::runtime_error(trf("Desktop shortcuts are not available for %s yet", cane::game(game).shortName));
     Result r;
     r.file = file(game, where);
@@ -305,7 +366,7 @@ inline Result create(GameId game, Where where, const fs::path& program = steam::
     r.existed = fs::exists(r.file, ec);
     fs::create_directories(r.file.parent_path());
 #ifndef _WIN32
-    const std::string text = desktopEntry(game, program, installIcon(game));
+    const std::string text = desktopEntry(game, program, installIcon(game, artwork));
     if (!r.existed || detail::readText(r.file) != text) {
         detail::writeAtomically(r.file, text);
         r.changed = true;
@@ -327,13 +388,16 @@ inline Result create(GameId game, Where where, const fs::path& program = steam::
     }
 #else
     detail::Com com;
+    fs::path icon = game == GameId::Hackpack ? detail::installHackpackIco(artwork) : fs::path{};
+    const int iconIndex = icon.empty() ? -iconResource(game) : 0;
+    if (icon.empty()) icon = program;
     // An existing link that already says the same is left alone (no rewrite, "up to date"), as on Linux.
     if (r.existed) {
         try {
             const auto l = readLink(r.file);
             const auto same = [](const std::string& a, const fs::path& b) { return path(a).lexically_normal() == b.lexically_normal(); };
             if (same(l.target, program) && l.arguments == std::string("--play ") + cane::game(game).key &&
-                same(l.workingDirectory, program.parent_path()) && same(l.iconFile, program) && l.iconIndex == -iconResource(game) &&
+                same(l.workingDirectory, program.parent_path()) && same(l.iconFile, icon) && l.iconIndex == iconIndex &&
                 l.description == std::string("Play ") + cane::game(game).title + " (SafeHouse)")
                 return r;
         } catch (...) {
@@ -347,7 +411,7 @@ inline Result create(GameId game, Where where, const fs::path& program = steam::
     const std::wstring description = path(std::string("Play ") + cane::game(game).title + " (SafeHouse)").wstring();
     if (FAILED(link->SetPath(program.c_str())) || FAILED(link->SetArguments(args.c_str())) ||
         FAILED(link->SetWorkingDirectory(program.parent_path().c_str())) || FAILED(link->SetDescription(description.c_str())) ||
-        FAILED(link->SetIconLocation(program.c_str(), -iconResource(game))))
+        FAILED(link->SetIconLocation(icon.c_str(), iconIndex)))
         throw std::runtime_error(tr("Windows could not set up the shortcut"));
     if (FAILED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&persist.p))) || FAILED(persist->Save(r.file.c_str(), TRUE)))
         throw std::runtime_error(trf("Could not save %s", utf8(r.file).c_str()));

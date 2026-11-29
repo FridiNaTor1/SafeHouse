@@ -129,7 +129,7 @@ jobs:
       - name: Build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache file desktop-file-utils libgl1-mesa-dev libxrandr-dev libxinerama-dev \
+          sudo apt-get install -y ninja-build ccache file desktop-file-utils libgl1-mesa-dev mesa-vulkan-drivers libxrandr-dev libxinerama-dev \
             libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols nasm glslang-tools
           # (glslang-tools: Sly 2's Vulkan renderer compiles its SPIR-V at build time; without it Sly 2 builds OpenGL-only)
           # SDL2 is built from source (Ubuntu 22.04's is too old for FAudio). Without these headers it builds with no
@@ -155,7 +155,7 @@ jobs:
           restore-keys: ccache-linux-${{ matrix.arch }}-
       - name: Configure (as the local Ubuntu 22.04 packaging build, plus the tests)
         run: >-
-          cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCANE_LTO=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON
+          cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCANE_LTO=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_BUILD_BENTLEY=ON
           -DBUILD_TESTING=ON -DGLFW_BUILD_WAYLAND=ON -DGLFW_BUILD_X11=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION" -DSAFEHOUSE_BUILD_DATE="$SAFEHOUSE_BUILD_DATE" -DCANE_GIT_HASH="$CANE_GIT_HASH"
@@ -267,7 +267,7 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE=${{ matrix.toolchain }} -DCMAKE_BUILD_TYPE=Release
-          -DCANE_LTO=OFF -DBUILD_TESTING=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
+          -DCANE_LTO=OFF -DBUILD_TESTING=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_BUILD_BENTLEY=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION" -DSAFEHOUSE_BUILD_DATE="$SAFEHOUSE_BUILD_DATE" -DCANE_GIT_HASH="$CANE_GIT_HASH"
       - name: Build
@@ -536,7 +536,7 @@ jobs:
           SAFEHOUSE_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SAFEHOUSE_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >-
-          python3 scripts/android/build-package.py --sdk "$ANDROID_HOME" --gradle "$RUNNER_TEMP/gradle-9.6.1/bin/gradle"
+          python3 scripts/android/build-package.py --bentley --sdk "$ANDROID_HOME" --gradle "$RUNNER_TEMP/gradle-9.6.1/bin/gradle"
           --java-home "$JAVA_HOME_21_X64" --parallel 4
       - name: Remove the signing key
         if: always()
@@ -562,7 +562,7 @@ jobs:
         with:
           submodules: true   # Sly1/ (the Sly 1 game, cmake/sly1.cmake)
       - name: Configure
-        run: cmake --preset switch-release -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION"
+        run: cmake --preset switch-release -DCANE_BUILD_BENTLEY=ON -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION"
       - name: Build
         run: cmake --build --preset switch-release --parallel 4
       - name: Check the program
@@ -570,6 +570,7 @@ jobs:
           set -eu
           nro=build/switch-release/nro/SafeHouse.nro
           test -s "$nro"
+          "${DEVKITPRO:-/opt/devkitpro}/devkitA64/bin/aarch64-none-elf-nm" "${nro%/nro/*}/$(basename "$nro" .nro).elf" | grep ' cane_game_hackpack$' >/dev/null
           head -c 20 "$nro" | tail -c 4 | grep -q NRO0
           mkdir -p dist && cp "$nro" dist/SafeHouse.nro
           ls -l dist
@@ -628,7 +629,7 @@ jobs:
       - name: Switch 2 toolchain (scripts/switch2-toolchain.sh)
         run: scripts/switch2-toolchain.sh "$RUNNER_TEMP/switch2-toolchain"
       - name: Configure
-        run: cmake --preset switch2-release -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION"
+        run: cmake --preset switch2-release -DCANE_BUILD_BENTLEY=ON -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION"
       - name: Build
         run: cmake --build --preset switch2-release --parallel 4
       - name: Check the program
@@ -636,6 +637,7 @@ jobs:
           set -eu
           nro=build/switch2-release/nro/SafeHouse-NX2.nro
           test -s "$nro"
+          "${DEVKITPRO:-/opt/devkitpro}/devkitA64/bin/aarch64-none-elf-nm" "${nro%/nro/*}/$(basename "$nro" .nro).elf" | grep ' cane_game_hackpack$' >/dev/null
           head -c 20 "$nro" | tail -c 4 | grep -q NRO0
           mkdir -p dist && cp "$nro" dist/SafeHouse-NX2.nro
           ls -l dist

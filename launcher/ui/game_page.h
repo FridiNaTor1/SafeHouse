@@ -4,10 +4,15 @@
 // Install, or "In development") with the secondary actions on the right.
 #include <array>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 #include "../backend.h"
 #include "../desktop_shortcut.h"
+#if defined(CANE_HACKPACK)
+#include <imgui/ImGuiFileDialog.h>
+#include "../native_dialog.h"
+#endif
 #include "../steam.h"
 #include "../vr_probe.h"
 #include "games.h"
@@ -119,13 +124,16 @@ public:
         if (s.assets && s.runtime) play(game);
         else if (s.outdated) m_confirmReextract = static_cast<int>(game);
         else if (installable(game) && openInstall) openInstall(game);
+#if defined(CANE_HACKPACK)
+        else if (game == GameId::Hackpack) hackpackInstall();
+#endif
     }
     std::vector<launcher::Hint> hints(GameId game) {
         using input::Button;
         std::vector<launcher::Hint> h{ { Button::LB, 0, "" }, { Button::RB, 0, N_("Games") } };
         const auto& s = status(game);
         if (!m_job.busy && s.assets && s.runtime) h.push_back({ Button::Start, 0, N_("Play") });
-        else if (!m_job.busy && installable(game))
+        else if (!m_job.busy && (installable(game) || hackpackOffered(game)))
             h.push_back({ Button::Start, 0, s.outdated ? N_("Re-extract") : s.repair ? N_("Repair") : s.assets ? N_("Reinstall") : N_("Install") });
         h.push_back({ backButton(), GLFW_KEY_ESCAPE, N_("Back") });
         h.push_back({ confirmButton(), GLFW_KEY_ENTER, N_("Select") });
@@ -148,7 +156,7 @@ public:
         const bool narrow = size.x < px(760);
         const float margin = std::round(std::clamp(size.x * 0.045f, px(24), px(56)));
         const float actionsW = narrow ? std::min(size.x - margin * 2, px(420)) : px(340);
-        const bool hasActions = installable(id);
+        const bool hasActions = installable(id) || hackpackOffered(id);
         // (Sly 2 runs the native port; the emulated runtime's renderer preview toggle is gone)
         const bool showNativePreview = false;
         const char* previewHelp = tr("Experimental. GS compatibility stays active; F8 switches views.");
@@ -157,8 +165,8 @@ public:
         const float previewH = px(48) + previewHelpH + px(12);
         // Bottom block heights decide how much room the logo gets.
         const bool regionRow = hasActions && s.regions.size() > 1 && !playing && !installing;
-        const float actionsH = !hasActions ? 0.0f : px(58) + (regionRow ? controlHeight() + px(10) : 0.0f) + (secondaryCount(id, s, busy) ? gridHeight(id, s, installing, actionsW) : 0.0f)
-                                                          + (steamRow(s) ? px(4) + px(30) + (shortcutRow(id, s) && !shortcutBesideSteam(s, actionsW) ? px(4) + px(30) : 0.0f) : 0.0f)
+        const float actionsH = !hasActions ? 0.0f : hackpackOffered(id) ? hackpackPanelH(s, installing, actionsW) : px(58) + (regionRow ? controlHeight() + px(10) : 0.0f) + (secondaryCount(id, s, busy) ? gridHeight(id, s, installing, actionsW) : 0.0f)
+                                                          + shortcutRowsHeight(id, s, actionsW)
                                                           + (showNativePreview ? previewH + px(8) : 0.0f);
         const float infoH = px(150);
         const float blockH = narrow ? infoH + (hasActions ? actionsH + px(20) : 0.0f) : std::max(infoH, actionsH);
@@ -186,7 +194,7 @@ public:
             uint32_t tone = color::muted;
             if (playing) pill = tr("Playing"), tone = color::success;
             else if (installing) pill = tr("Installing"), tone = color::accent;
-            else if (!installable(id)) pill = tr("In development"), tone = color::accent;
+            else if (!installable(id) && !hackpackOffered(id)) pill = tr("In development"), tone = color::accent;
             else if (s.outdated) pill = tr("Update needed"), tone = color::warning;
             else if (s.repair) pill = tr("Needs repair"), tone = color::warning;
             else if (s.assets && s.runtime) pill = tr("Ready to play"), tone = color::success;
@@ -195,7 +203,7 @@ public:
             const ImVec2 p = ImGui::GetCursorScreenPos();
             drawPill(dl, p, pill.c_str(), tone);
             float x = p.x + pillSize(pill.c_str()).x + px(8);
-            if (s.assets && !s.runtime && installable(id)) {
+            if (s.assets && !s.runtime && (installable(id) || hackpackOffered(id))) {
                 const char* dev = tr("Port in development");
                 drawPill(dl, { x, p.y }, dev, color::accent);
                 x += pillSize(dev).x + px(8);
@@ -213,6 +221,12 @@ public:
         }
         ImGui::PopTextWrapPos();
         ImGui::EndGroup();
+#if defined(CANE_HACKPACK)
+        if (id == GameId::Hackpack) {
+            hackpackActions(s, size, margin, actionsW, narrow, blockTop, blockH, actionsH, busy, playing, installing);
+            return;
+        }
+#endif
         if (!hasActions) return;
         // Actions.
         const float ax = narrow ? margin : size.x - margin - actionsW;
@@ -333,43 +347,7 @@ public:
                 }
             }
         }
-#ifdef CANE_ANDROID
-        // Android: no Steam; "Add shortcut" asks the home screen to pin one that starts the game directly
-        // (android_app.h pinShortcut: the direct activity runs `--play GAME`, the app closes when the game quits).
-        if (steamRow(s) && !installing) {
-            gap(0);
-            ImGui::BeginDisabled(busy);
-            if (button(tr("Add shortcut"), Tone::Quiet, { 0, px(30) }, Icon::Plus) && !m_fixture) pinShortcut(id);
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("%s", tr("Put a shortcut on your home screen that starts this game directly"));
-        }
-        if ((false)) {
-#else
-        if (steamRow(s) && !installing) {
-#endif
-            gap(0);
-            // Disabled without Steam; the tooltip says why (also over the disabled button).
-            ImGui::BeginDisabled(busy || !m_steam);
-            if (button(s.inSteam ? tr("Update Steam shortcut") : tr("Add to Steam"), Tone::Quiet, { 0, px(30) }, s.inSteam ? Icon::Refresh : Icon::Plus))
-                m_confirmSteam = static_cast<int>(id);
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("%s", !m_steam ? tr("Steam was not found on this computer")
-                                       : s.inSteam ? tr("The shortcut is in Steam. Update it (for example after moving SafeHouse)")
-                                                   : tr("Add a Steam shortcut that starts this game directly, with its artwork"));
-            // "Add desktop shortcut" (Sly 1, Sly 2): beside "Add to Steam" when both fit, else under it.
-            if (shortcutRow(id, s)) {
-                if (shortcutBesideSteam(s, actionsW)) ImGui::SameLine(0, px(4));
-                ImGui::BeginDisabled(busy);
-                if (button(tr(shortcutLabel(s)), Tone::Quiet, { 0, px(30) }, s.onDesktop ? Icon::Refresh : Icon::Plus))
-                    m_confirmShortcut = static_cast<int>(id);
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
-                    ImGui::SetTooltip("%s", s.onDesktop ? tr("The shortcut is on your desktop. Update it (for example after moving SafeHouse)")
-                                                        : tr("Put a shortcut that starts this game directly on your desktop"));
-            }
-        }
+        if (!installing) drawShortcutRows(id, s, actionsW, busy);
         ImGui::EndGroup();
     }
     void drawSteamDialogs() {
@@ -411,7 +389,7 @@ public:
                 ImGui::CloseCurrentPopup();
                 if (!m_fixture && m_steam) {
                     try {
-                        const auto r = steam::add(*m_steam, id);
+                        const auto r = steam::add(*m_steam, id, steam::launcherProgram(), {}, m_backend.shortcutArtwork(id));
                         m_steamMessage = (r.addedEntries ? (r.accounts == 1 ? trf("%s was added to your Steam library.", game(id).title)
                                                                             : trf("%s was added to %d Steam libraries.", game(id).title, r.accounts))
                                                          : (r.accounts == 1 ? trf("%s is up to date in your Steam library.", game(id).title)
@@ -482,7 +460,7 @@ public:
 #else
             toggleRow(tr("Also add it to the applications menu"), &m_shortcutMenu, nullptr, px(48));
 #endif
-            caption(shortcut::iconCredit(id));
+            if (const char* credit = shortcut::iconCredit(id); *credit) caption(credit);
             gap(8);
             const float w = std::floor((ImGui::GetContentRegionAvail().x - px(12)) * 0.5f);
             if (button(tr("Cancel"), Tone::Secondary, { w, 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
@@ -541,6 +519,10 @@ public:
         ImGui::PopStyleVar();
     }
     void drawDialogs() {
+#if defined(CANE_HACKPACK)
+        drawHackpackReinstall();
+        drawHackpackPicker();
+#endif
         drawSly3Notice();
         drawCrashDialog();
         drawSteamDialogs();
@@ -623,7 +605,7 @@ private:
 #else
     static bool steamRow(const GameStatus& s) { return s.assets && s.runtime; }
 #endif
-    // "Add desktop shortcut" (Sly 1, Sly 2 and Sly 3), on the Steam row.
+    // "Add desktop shortcut" on the Steam row.
     static bool shortcutRow(GameId id, const GameStatus& s) { return steamRow(s) && shortcut::supported(id); }
     static const char* steamLabel(const GameStatus& s) { return s.inSteam ? N_("Update Steam shortcut") : N_("Add to Steam"); }
     static const char* shortcutLabel(const GameStatus& s) { return s.onDesktop ? N_("Update desktop shortcut") : N_("Add desktop shortcut"); }
@@ -631,12 +613,55 @@ private:
     static bool shortcutBesideSteam(const GameStatus& s, float width) {
         return quietWidth(tr(steamLabel(s))) + px(4) + quietWidth(tr(shortcutLabel(s))) <= width;
     }
+    static float shortcutRowsHeight(GameId id, const GameStatus& s, float width) {
+        if (!steamRow(s)) return 0.0f;
+#ifdef CANE_ANDROID
+        (void)id;
+        (void)width;
+        return px(4 + 30);
+#else
+        return px(4 + 30) * (shortcutRow(id, s) && !shortcutBesideSteam(s, width) ? 2 : 1);
+#endif
+    }
+    void drawShortcutRows(GameId id, const GameStatus& s, float actionsW, bool busy) {
+        if (!steamRow(s)) return;
+        gap(0);
+#ifdef CANE_ANDROID
+        (void)actionsW;
+        ImGui::BeginDisabled(busy);
+        if (button(tr("Add shortcut"), Tone::Quiet, { 0, px(30) }, Icon::Plus) && !m_fixture) pinShortcut(id);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("%s", tr("Put a shortcut on your home screen that starts this game directly"));
+#else
+        // Disabled without Steam; the tooltip says why (also over the disabled button).
+        ImGui::BeginDisabled(busy || !m_steam);
+        if (button(s.inSteam ? tr("Update Steam shortcut") : tr("Add to Steam"), Tone::Quiet, { 0, px(30) }, s.inSteam ? Icon::Refresh : Icon::Plus))
+            m_confirmSteam = static_cast<int>(id);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("%s", !m_steam ? tr("Steam was not found on this computer")
+                                   : s.inSteam ? tr("The shortcut is in Steam. Update it (for example after moving SafeHouse)")
+                                               : tr("Add a Steam shortcut that starts this game directly, with its artwork"));
+        // Put both actions on one row when their labels fit.
+        if (shortcutRow(id, s)) {
+            if (shortcutBesideSteam(s, actionsW)) ImGui::SameLine(0, px(4));
+            ImGui::BeginDisabled(busy);
+            if (button(tr(shortcutLabel(s)), Tone::Quiet, { 0, px(30) }, s.onDesktop ? Icon::Refresh : Icon::Plus))
+                m_confirmShortcut = static_cast<int>(id);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s", s.onDesktop ? tr("The shortcut is on your desktop. Update it (for example after moving SafeHouse)")
+                                                    : tr("Put a shortcut that starts this game directly on your desktop"));
+        }
+#endif
+    }
 #ifdef CANE_ANDROID
     void pinShortcut(GameId id) {
         m_shortcutGame = static_cast<int>(id);
         m_shortcutHeading = tr("Add shortcut");
         try {
-            const std::string icon = shortcut::iconImage(id);  // (the game's logo, scripts/make-shortcut-icons.py)
+            const std::string icon = shortcut::iconImage(id, m_backend.shortcutArtwork(id));
             m_shortcutOk = android::pinShortcut(std::string("play-") + game(id).key, game(id).shortName, icon, { "--play", game(id).key });
             m_shortcutMessage = m_shortcutOk ? trf("Confirm the shortcut in the window that opens. It starts %s directly, without the launcher, "
                                                    "and closes the app when you quit the game.", game(id).title)
@@ -650,11 +675,13 @@ private:
 #endif
     void createShortcut(GameId id) {
         try {
-            const auto desktop = shortcut::create(id, shortcut::Where::Desktop);
+            const auto artwork = m_backend.shortcutArtwork(id);
+            const auto program = steam::launcherProgram();
+            const auto desktop = shortcut::create(id, shortcut::Where::Desktop, program, artwork);
             std::string text = (desktop.existed ? trf("The desktop shortcut for %s is up to date:", game(id).title) : trf("%s has a shortcut on your desktop now:", game(id).title)) +
                                "\n" + shortcut::displayPath(desktop.file);
             if (m_shortcutMenu) {
-                const auto menu = shortcut::create(id, shortcut::Where::Menu);
+                const auto menu = shortcut::create(id, shortcut::Where::Menu, program, artwork);
                 text += "\n\n" + trf("and in the %s:", tr(shortcut::whereName(shortcut::Where::Menu))) + "\n" + shortcut::displayPath(menu.file);
             }
 #ifndef _WIN32
@@ -719,6 +746,9 @@ private:
     }
     std::string detail(GameId id, const GameStatus& s, bool installing) const {
         const GameInfo& g = game(id);
+#if defined(CANE_HACKPACK)
+        if (id == GameId::Hackpack) return hackpackDetail(s, installing);
+#endif
         if (!installable(id)) return trf("A native port of %s is in development. There is nothing to install yet.", g.title);
         if (installing) return tr("Installing your game files. Keep the launcher open until it finishes.");
         if (s.outdated)
@@ -944,6 +974,269 @@ private:
         m_job.start(std::string("Playing ") + game(id).shortName,
                     [this, id, vr](const auto& log) { m_backend.play(id, m_job.cancel, log, {}, vr); });
     }
+    // Bentley's Hackpack is offered in builds that have it (CANE_BUILD_BENTLEY: the launcher's CANE_HACKPACK); it
+    // installs from the PSN download or an RPCS3 game folder, not from a disc image (games.h installable()).
+    static constexpr bool hackpackOffered(GameId id) {
+#if defined(CANE_HACKPACK)
+        return id == GameId::Hackpack;
+#else
+        (void)id;
+        return false;
+#endif
+    }
+#if defined(CANE_HACKPACK)
+    // Hackpack installs from RPCS3, a package folder, or a ZIP containing the packages and license.
+    enum class HackpackPick { Folder, Zip };
+    filedialog::Async m_hpNativePicker;
+    std::optional<HackpackPick> m_hpPick;
+    std::string m_hpNote;
+    bool m_hpReinstallMenu = false;
+    static const char* hackpackPickerTitle(HackpackPick kind) {
+        return kind == HackpackPick::Folder ? tr("Choose the USA game .pkg, unlock .pkg and .rap folder or RPCS3 game folder")
+                                          : tr("Choose the USA Hackpack ZIP");
+    }
+    void openHackpackPicker(HackpackPick kind) {
+        ImGuiFileDialog::Instance()->OpenDialog("hackpack-source", hackpackPickerTitle(kind),
+                                                kind == HackpackPick::Folder ? nullptr : ".*",
+                                                utf8(filedialog::startFolder({})), "", 1, nullptr, ImGuiFileDialogFlags_Modal);
+    }
+    void startHackpackPicker(HackpackPick kind) {
+        m_hpPick = kind;
+        const auto nativeKind = kind == HackpackPick::Folder ? filedialog::Kind::PickFolder : filedialog::Kind::OpenFile;
+        if (!m_hpNativePicker.start(nativeKind, hackpackPickerTitle(kind), filedialog::startFolder({}))) openHackpackPicker(kind);
+    }
+    bool m_hpImporting = false;   // (Android: the document picker's copy in progress)
+    bool m_hpWatch = false;       // (an install job of the page: its failure becomes the note)
+    void startHackpackInstall(const std::string& source) {
+        if (m_fixture || m_job.busy) return;
+        m_hpNote.clear();
+        installingGame = static_cast<int>(GameId::Hackpack);
+        m_hpWatch = true;
+        m_job.start("Installation", [this, source](const auto& log) { m_backend.installHackpack(source, m_job.cancel, log); });
+    }
+    void finishHackpackPick(HackpackPick kind, const std::string& selected) {
+        m_hpPick.reset();
+        if (selected.empty()) return;
+        if (kind == HackpackPick::Folder) {
+            std::error_code ec;
+            if (!fs::is_directory(path(selected), ec)) {
+                m_hpNote = tr("That folder does not exist.");
+                return;
+            }
+        }
+        startHackpackInstall(selected);
+    }
+    void drawHackpackPicker() {
+        if (!m_hpPick) return;
+        const HackpackPick kind = *m_hpPick;
+        if (auto result = m_hpNativePicker.poll()) {
+            if (result->status == filedialog::Status::Unavailable || result->status == filedialog::Status::Failed) {
+                openHackpackPicker(kind);
+            } else {
+                finishHackpackPick(kind, result->status == filedialog::Status::Chosen ? result->path : std::string{});
+                return;
+            }
+        }
+        auto* picker = ImGuiFileDialog::Instance();
+        if (!picker->Display("hackpack-source", ImGuiWindowFlags_NoCollapse, { px(650), px(400) }, { px(1100), px(760) }))
+            return;
+        const std::string selected = !picker->IsOk() ? std::string{} :
+            kind == HackpackPick::Folder ? picker->GetCurrentPath() : picker->GetFilePathName();
+        picker->Close();
+        finishHackpackPick(kind, selected);
+    }
+    void hackpackInstall() {
+        if (m_fixture || m_job.busy || m_hpPick || m_hpImporting) return;
+        const std::string source = m_backend.findHackpackSource();
+#if !defined(CANE_ANDROID)
+        if (source.empty()) {
+            m_hpNote = hp::kNoRpcs3Game;
+            return;
+        }
+        if (hp::findFullRap(hp::rpcs3RapFolders(path(source))).empty()) {
+            m_hpNote = hp::missingFullRap();
+            return;
+        }
+#endif
+#if defined(CANE_ANDROID)
+        if (source.empty()) {
+            m_hpImporting = true;
+            android::requestHackpackImport(false);
+            return;
+        }
+#endif
+        startHackpackInstall(source);
+    }
+    // "Install from a folder…": the folder with the .pkg and the .rap, or RPCS3's game folder
+    void hackpackInstallFromFolder() {
+        if (m_fixture || m_job.busy || m_hpPick) return;
+#if defined(CANE_ANDROID)
+        if (!m_hpImporting) m_hpImporting = true, android::requestHackpackImport(true);   // (a folder: RPCS3's / the .pkg's)
+#else
+        startHackpackPicker(HackpackPick::Folder);
+#endif
+    }
+    void hackpackInstallFromZip() {
+        if (m_fixture || m_job.busy || m_hpPick) return;
+#if defined(CANE_ANDROID)
+        if (!m_hpImporting) m_hpImporting = true, android::requestHackpackImport(false);
+#else
+        startHackpackPicker(HackpackPick::Zip);
+#endif
+    }
+    bool drawHackpackSourceButtons(float width) {
+        const bool folder = button(tr("Install from a folder…"), Tone::Secondary, { width, 0 }, Icon::Folder);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("%s", tr("A folder with the PSN download (the .pkg and its .rap license), or RPCS3's game folder\n"
+                                       "(dev_hdd0/game/NPUA80882), when it is not found automatically."));
+        gap(-4);
+        const bool zip = button(tr("Install from ZIP…"), Tone::Secondary, { width, 0 }, Icon::Folder);
+        if (folder) hackpackInstallFromFolder();
+        if (zip) hackpackInstallFromZip();
+        return folder || zip;
+    }
+    void drawHackpackReinstall() {
+        if (m_hpReinstallMenu) {
+            ImGui::OpenPopup("Hackpack##reinstall");
+            m_hpReinstallMenu = false;
+        }
+        ImGui::SetNextWindowSize({ px(420), 0 });
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { px(24), px(22) });
+        if (ImGui::BeginPopupModal("Hackpack##reinstall", nullptr,
+                                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
+            heading(tr("Reinstall"));
+            gap(4);
+            const float width = ImGui::GetContentRegionAvail().x;
+#if defined(CANE_ANDROID)
+            const std::string automatic = tr("Install");
+#else
+            const std::string automatic = std::string(tr("Install")) + " (RPCS3)";
+#endif
+            const bool useAutomatic = button(automatic.c_str(), Tone::Primary, { width, 0 }, Icon::Disc);
+            takeFocusNow();
+            gap(-4);
+            const bool picked = drawHackpackSourceButtons(width);
+            gap(4);
+            const bool cancel = button(tr("Cancel"), Tone::Quiet, { 0, 0 }) ||
+                ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+            if (useAutomatic || picked || cancel) ImGui::CloseCurrentPopup();
+            if (useAutomatic) hackpackInstall();
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar();
+    }
+    std::string hackpackDetail(const GameStatus& s, bool installing) const {
+        if (installing) return tr("Installing your game files. Keep the launcher open until it finishes.");
+        if (s.assets) {
+            const std::string license = m_backend.hackpackLicense();
+            if (m_backend.hackpackOutdated())
+                return m_backend.hackpackInstalledVersion() < hackpackUpgradableFrom
+                           ? std::string(tr("These game files are from an older SafeHouse version: reinstall the game to keep playing."))
+                           : std::string(tr("A SafeHouse update changed the game files' format: Play updates them first (a minute or two)."));
+            std::string text = license == "full" ? tr("Game files installed: the full game.")
+                                                 : tr("Game files installed: the trial. Add your license (.rap) beside the .pkg and reinstall for the full game.");
+            if (!s.runtime) text += " " + trf("The %s port is not ready to play yet; your files are ready for it.", game(GameId::Hackpack).shortName);
+            return text;
+        }
+        std::string text = tr("Use the USA version (NPUA80882). Install looks for RPCS3 first. You can also choose a folder or ZIP "
+                              "containing your game .pkg, unlock .pkg and full-game .rap.");
+        if (!s.runtime) text += std::string(" ") + tr("The port itself is still in development.");
+        return text;
+    }
+    // Play / Install, source or reinstall actions, links, and any wrapped installation note.
+    float hackpackPanelH(const GameStatus& s, bool installing, float width) const {
+        float note = 0.0f;
+        if (!m_hpNote.empty()) {
+            ImFont* font = fonts().caption;
+            note = px(4) + std::max(px(24), font->CalcTextSizeA(font->FontSize, FLT_MAX, width, m_hpNote.c_str()).y + px(4));
+        }
+        const float rows = installing ? 0.0f : (s.assets ? 0.0f : px(8 + 38)) + px(12 + 30) +
+                                               shortcutRowsHeight(GameId::Hackpack, s, width);
+        return px(58 + 12 + 38) + rows + note;
+    }
+    void hackpackActions(const GameStatus& s, ImVec2 size, float margin, float actionsW, bool narrow, float blockTop, float blockH,
+                         float actionsH, bool busy,
+                         bool playing, bool installing) {
+        if (m_hpWatch && !m_job.busy) {
+            m_hpWatch = false;
+            std::lock_guard lock(m_job.mutex);
+            if (m_job.message != "Completed" && m_job.message != "Ready") m_hpNote = m_job.message;
+        }
+#if defined(CANE_ANDROID)
+        // Android: the files picked with the document picker are copied into the app first (NativeBridge.importHackpack)
+        if (m_hpImporting) {
+            const android::ImportStatus st = android::hackpackImport();
+            if (!st.pending) {
+                m_hpImporting = false;
+                if (!st.error.empty()) m_hpNote = st.error;
+                else if (!st.path.empty()) startHackpackInstall(st.path);
+                else m_hpNote.clear();
+            } else {
+                char text[96];
+                std::snprintf(text, sizeof text, "%d%%", int(st.progress * 100));
+                m_hpNote = text;
+            }
+        }
+#endif
+        const bool ready = s.assets && s.runtime;
+        // (Play / Install, the grid of two rows, the note)
+        const float ax = narrow ? margin : size.x - margin - actionsW;
+        const float ay = narrow ? size.y - margin - actionsH : blockTop + std::max(0.0f, blockH - actionsH);
+        ImGui::SetCursorPos({ ax, ay });
+        ImGui::BeginGroup();
+        const ImVec2 cta{ actionsW, px(58) };
+        if (playing) {
+            if (button(tr("Stop game"), Tone::Danger, cta, Icon::Stop)) m_job.cancel = true;
+            takeFocus(!input::tracker().lastWasMouse());
+        } else if (installing) {
+            progressButton(cta);
+        } else if (s.assets && !s.runtime) {
+            badge(tr("In development"), cta);
+        } else {
+            ImGui::BeginDisabled(busy);
+            if (bigButton(ready ? tr("Play") : tr("Install"), cta, ready ? Icon::Play : Icon::Disc)) {
+                if (ready) play(GameId::Hackpack);
+                else hackpackInstall();
+            }
+            takeFocus(!input::tracker().lastWasMouse());
+            ImGui::EndDisabled();
+        }
+        gap(0);
+        const float half = std::floor((actionsW - px(8)) * 0.5f);
+        ImGui::BeginDisabled(busy);
+        if (installing) {
+            ImGui::EndDisabled();
+            if (button(tr("Show progress"), Tone::Secondary, { actionsW, 0 }, Icon::ChevronRight) && openInstall) openInstall(GameId::Hackpack);
+            ImGui::BeginDisabled(busy);
+        } else if (s.assets) {
+            if (button(tr("Reinstall"), Tone::Secondary, { half, 0 }, Icon::Disc)) m_hpReinstallMenu = true;
+            ImGui::SameLine(0, px(8));
+            if (button(tr("Uninstall"), Tone::Secondary, { half, 0 }, Icon::Trash)) m_confirmUninstall = static_cast<int>(GameId::Hackpack);
+        } else {
+            drawHackpackSourceButtons(actionsW);
+        }
+        ImGui::EndDisabled();
+        if (!installing) {
+            gap(0);
+            if (button(tr("Open save folder"), Tone::Quiet, { 0, px(30) }, Icon::Folder)) openFolderSafe(m_backend.userDir(GameId::Hackpack));
+            if (s.assets) {
+                ImGui::SameLine(0, px(4));
+                if (button(tr("Open game folder"), Tone::Quiet, { 0, px(30) }, Icon::Folder)) openFolderSafe(m_backend.dataDir(GameId::Hackpack));
+            }
+            drawShortcutRows(GameId::Hackpack, s, actionsW, busy);
+        }
+        if (!m_hpNote.empty()) {
+            gap(4);
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + actionsW);
+            wrapped(m_hpNote.c_str(), fonts().caption, color::muted);
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::EndGroup();
+    }
+#else
+    void hackpackActions(const GameStatus&, ImVec2, float, float, bool, float, float, float, bool, bool, bool) {}
+    float hackpackPanelH(const GameStatus&, bool, float) const { return 0.0f; }
+#endif
     void verify(GameId id) {
         if (m_fixture || m_job.busy) return;
         m_job.start("Verification", [this, id](const auto& log) {
@@ -988,10 +1281,13 @@ private:
             auto& s = m_status[static_cast<size_t>(g.id)];
             s.regions = m_backend.installations(g.id);
             s.region = m_backend.selectedRegion(g.id);
-            s.assets = installable(g.id) && m_backend.assetsInstalled(g.id);
+            s.assets = (installable(g.id) || hackpackOffered(g.id)) && m_backend.assetsInstalled(g.id);
             s.runtime = m_backend.runtimeAvailable(g.id);
             s.repair = installable(g.id) && !s.assets && m_backend.needsRepair(g.id);
             s.outdated = installable(g.id) && m_backend.needsReextract(g.id);
+#if defined(CANE_HACKPACK)
+            if (g.id == GameId::Hackpack) s.outdated = s.assets && m_backend.hackpackOutdated();   // (Play updates it)
+#endif
             s.texturesMissing = m_backend.texturesMissing(g.id);
             s.iso = s.assets || s.outdated ? m_backend.rememberedIso(g.id) : std::string{};
             s.inSteam = m_steam && s.assets && s.runtime && steam::added(*m_steam, g.id);

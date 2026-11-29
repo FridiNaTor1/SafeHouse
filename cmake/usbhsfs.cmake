@@ -38,3 +38,6 @@ file(STRINGS "${DEVKITPRO}/libnx/include/switch/services/usb.h" libnx_usb_reques
 if(libnx_usb_request_enums)
   target_compile_definitions(libusbhsfs PRIVATE USBHSFS_LIBNX_USB_REQUEST_ENUMS)
 endif()
+# The archive calls USB and SPL services from the console runtime. Declare the
+# dependency so the linker scans libnx after libusbhsfs on both consoles.
+target_link_libraries(libusbhsfs PRIVATE nx)
