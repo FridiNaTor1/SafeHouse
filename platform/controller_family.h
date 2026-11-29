@@ -672,6 +672,12 @@ public:
     void noteKeyboard() { m_device = Device::Keyboard; }
     // Mouse movement or clicks. Only the launcher calls this.
     void noteMouse() { m_device = Device::Mouse; }
+    // Used by a controller backend that does not expose a GLFW joystick.
+    void noteMappedGamepad(Family family) {
+        m_device = Device::Gamepad;
+        m_family = family;
+        m_jid = -1;
+    }
     // A VR controller was used (the VR code calls this on its controllers' input; family: an isVrFamily one, e.g.
     // MetaQuest on a Quest, ValveIndex / ViveWand / SteamFrame / Pico by the OpenXR interaction profile). Prompts then
     // show that family until a key, the mouse or a gamepad is used.

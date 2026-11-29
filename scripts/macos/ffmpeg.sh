@@ -20,6 +20,7 @@ CONFIGURE_ARGS=(
   --enable-avformat --enable-protocol=file --enable-demuxer=mpegvideo
   --enable-decoder=mpeg2video --enable-decoder=mpeg1video --enable-parser=mpegvideo
   --enable-decoder=flac --enable-encoder=flac --enable-parser=flac
+  --enable-decoder=mp3float --enable-parser=mpegaudio
 )
 
 if [ "${1:-}" = "--print-args" ]; then

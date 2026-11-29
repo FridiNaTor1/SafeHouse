@@ -1,7 +1,18 @@
 cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
-project(ProjectCane VERSION 0.3.0 LANGUAGES C CXX)
+project(ProjectCane VERSION 0.4.0 LANGUAGES C CXX)
+# Configure these before entering a platform's standalone build.
+set(cane_bentley_default OFF)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Bentley-Release/CMakeLists.txt")
+ set(cane_bentley_default ON)
+endif()
+option(CANE_BUILD_BENTLEY "Build Bentley's Hackpack and its installer" ${cane_bentley_default})
+set(cane_hackpack_keys_default OFF)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/File Extractor/hackpack/hp_keys_builtin.h")
+ set(cane_hackpack_keys_default ON)
+endif()
+option(CANE_HACKPACK_BUILTIN_KEYS "Include the optional platform keys header" ${cane_hackpack_keys_default})
 # Nintendo Switch (the switch-release preset): cmake/Switch.cmake
 if(NINTENDO_SWITCH)
  include(cmake/Switch.cmake)
@@ -52,6 +63,9 @@ option(CANE_BUILD_SLY2 "Build Sly 2 (Sly2-Release, the native port)" ON)
 # Off by default while it cannot play yet: a build with it on installs and packages Sly3-Release beside Sly2-Release,
 # and the launcher's Sly 3 slot then plays it (without it, Play says the game is still in development).
 option(CANE_BUILD_SLY3 "Build Sly 3 (Sly3-Release, the native port; in development: the prologue start only)" ON)
+if(CANE_BUILD_BENTLEY AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Bentley-Release/CMakeLists.txt")
+ message(FATAL_ERROR "CANE_BUILD_BENTLEY=ON but Bentley-Release/ is not in this tree")
+endif()
 # A whole-program link of the game needs a few GB of memory. Default it off on
 # small build hosts, such as the launcher's source build on a 2-4 GB machine.
 cmake_host_system_information(RESULT cane_host_memory_mib QUERY TOTAL_PHYSICAL_MEMORY)
@@ -81,10 +95,35 @@ target_link_libraries(cane-extractor PRIVATE cane_platform cane_chd)
 # Sly 1's level tools (upstream ProjectCane's NativeTools, from the Sly1/ submodule), in cane-extractor's own process
 include(cmake/sly1_pcbrx.cmake)
 target_link_libraries(cane-extractor PRIVATE sly1_pcbrx)
+if(CANE_BUILD_BENTLEY)
+ target_compile_definitions(cane-extractor PRIVATE CANE_HACKPACK=1)
+ target_sources(cane-extractor PRIVATE Libraries/miniz/miniz.c)
+ target_include_directories(cane-extractor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/miniz")
+ # the public PS3 constants built in (File Extractor/hackpack/hp_keys_builtin.h, the one file with them): Install needs
+ # only the user's .pkg + .rap or RPCS3 folder; OFF (or without that file): the user's key file, as before
+ if(CANE_HACKPACK_BUILTIN_KEYS)
+  target_compile_definitions(cane-extractor PRIVATE CANE_HACKPACK_BUILTIN_KEYS=1)
+ endif()
+ # development only: MPEG (XVAG) -> WAV in --hackpack-dump through FFmpeg's MP3 decoder (LGPL, already the games'
+ # video path); the installer itself keeps the streams as they are
+ option(CANE_HACKPACK_FFMPEG "cane-extractor --hackpack-dump decodes MPEG streams with FFmpeg" OFF)
+ if(CANE_HACKPACK_FFMPEG)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ffmpeg.cmake")
+  cane_link_ffmpeg(cane-extractor avcodec avutil)
+  target_compile_definitions(cane-extractor PRIVATE CANE_HACKPACK_FFMPEG=1)
+ endif()
+ target_include_directories(cane-extractor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/libchdr/deps/lzma-26.02/include")
+endif()
+# Bentley's Hackpack physics: our own library, behaviourally matched to the game's Havok 2011.3 (Bentley-Release/
+# physics, notes/PHYSICS.md): bentley_physics (+ the HKX loader), its ctest and the bentley-physics-tool dev tool
+if(CANE_BUILD_BENTLEY)
+ include(CTest)
+ add_subdirectory(Bentley-Release/physics)
+endif()
 if(WIN32)
  target_link_libraries(cane_platform INTERFACE shell32)
 endif()
-if(CANE_BUILD_GAME OR CANE_BUILD_LAUNCHER)
+if(CANE_BUILD_GAME OR CANE_BUILD_LAUNCHER OR CANE_BUILD_BENTLEY)
  set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
  set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -99,6 +138,10 @@ endif()
 # Sly 1: the game, from the Sly1/ submodule (cmake/sly1.cmake)
 if(CANE_BUILD_GAME)
  include(cmake/sly1.cmake)
+endif()
+# Bentley's Hackpack: the Agl render layer and its shader families (cmake/bentley_agl.cmake)
+if(CANE_BUILD_BENTLEY)
+ include(cmake/bentley_agl.cmake)
 endif()
 if(CANE_BUILD_LAUNCHER)
  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
@@ -174,6 +217,13 @@ if(CANE_BUILD_LAUNCHER)
  endif()
  target_link_libraries(cane-launcher PRIVATE cane_editor_core)
  target_compile_definitions(cane-launcher PRIVATE CANE_LAUNCHER_EDITOR=1)
+ if(CANE_BUILD_BENTLEY)
+  # Bentley's Hackpack's dev install entry (launcher/ui/game_page.h hackpackDev; hidden unless the dev switch is on)
+  target_compile_definitions(cane-launcher PRIVATE CANE_HACKPACK=1)
+  if(CANE_HACKPACK_BUILTIN_KEYS)
+   target_compile_definitions(cane-launcher PRIVATE CANE_HACKPACK_BUILTIN_KEYS=1)
+  endif()
+ endif()
  # the page's strings in the launcher's languages (launcher/editor/lang/<code>.json, merged by launcher/l10n.h)
  file(GLOB cane_editor_lang_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/editor/lang/*.json")
  set(cane_editor_lang_header "${CMAKE_BINARY_DIR}/generated/launcher_editor_lang.h")
@@ -198,20 +248,22 @@ if(CANE_BUILD_LAUNCHER)
  endif()
 endif()
 include(CTest)
-# Local test sources are optional and excluded from public checkouts.
-if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/platform_tests.cpp")
- add_executable(cane-tests tests/platform_tests.cpp)
- target_link_libraries(cane-tests PRIVATE cane_platform Threads::Threads)
- add_test(NAME platform COMMAND cane-tests)
-endif()
-install(TARGETS cane-extractor RUNTIME DESTINATION bin)
-if(CANE_BUILD_GAME)
- install(TARGETS Sly1-Release RUNTIME DESTINATION bin)
+# Bentley's Hackpack installer: parsers and the install format on synthetic data (no game data, made-up keys)
+if(BUILD_TESTING AND CANE_BUILD_BENTLEY)
+ add_executable(cane-hackpack-tests "File Extractor/hackpack/hp_tests.cpp" Libraries/miniz/miniz.c)
+ target_include_directories(cane-hackpack-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/miniz")
+ target_include_directories(cane-hackpack-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/libchdr/deps/lzma-26.02/include")
+ target_link_libraries(cane-hackpack-tests PRIVATE cane_platform cane_chd Threads::Threads)
+ if(CANE_HACKPACK_BUILTIN_KEYS)
+  target_compile_definitions(cane-hackpack-tests PRIVATE CANE_HACKPACK_BUILTIN_KEYS=1)
+ endif()
+ add_test(NAME hackpack COMMAND cane-hackpack-tests)
 endif()
 # Windows: Sly2-Release and Sly3-Release use FAudio on SDL2 there too (Sly1-Release keeps XAudio2, and uses SDL2 for
 # controller rumble only), so build SDL2 (shared, SDL2.dll beside the games) the way the Linux branch above does.
 # SDL_MAIN_HANDLED keeps the games' own main(). macOS builds it the same way (the app bundle carries its own copy).
-if((WIN32 OR APPLE) AND (CANE_BUILD_GAME OR CANE_BUILD_SLY2 OR CANE_BUILD_SLY3) AND NOT TARGET SDL2::SDL2 AND NOT TARGET SDL2)
+# (before Bentley's Hackpack: its audio output and pads use it too)
+if((WIN32 OR APPLE) AND (CANE_BUILD_GAME OR CANE_BUILD_SLY2 OR CANE_BUILD_SLY3 OR CANE_BUILD_BENTLEY) AND NOT TARGET SDL2::SDL2 AND NOT TARGET SDL2)
  set(SDL_SHARED ON CACHE BOOL "" FORCE)
  set(SDL_STATIC OFF CACHE BOOL "" FORCE)
  set(SDL_TEST OFF CACHE BOOL "" FORCE)
@@ -223,6 +275,65 @@ if((WIN32 OR APPLE) AND (CANE_BUILD_GAME OR CANE_BUILD_SLY2 OR CANE_BUILD_SLY3) 
  set(SDL2_INCLUDE_DIRS "${sdl2_SOURCE_DIR}/include;${sdl2_BINARY_DIR}/include")
  set(SDL2_LIBRARIES SDL2::SDL2)
  install(FILES "${sdl2_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses/sdl2)
+endif()
+# Bentley's Hackpack audio (Bentley-Release/audio: our SCREAM, XVAG streams, the SoundMgr facade, bentley-audio)
+if(CANE_BUILD_BENTLEY)
+ add_subdirectory(Bentley-Release/audio)
+endif()
+# Bentley's Hackpack's native port (Bentley-Release/CMakeLists.txt; in development, notes/ENGINE.md)
+if(CANE_BUILD_BENTLEY AND NOT ANDROID AND NOT CANE_IOS)
+ add_subdirectory(Bentley-Release)
+ set_target_properties(Bentley-Release PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+ install(TARGETS Bentley-Release RUNTIME DESTINATION bin)
+ if(BUILD_TESTING)
+  # the engine core on synthetic data (XMB runtime, name hash, tuning registry, level-def handlers): no game data
+  add_test(NAME bentley-engine COMMAND Bentley-Release --engine-selftest)
+  # Spark Runner's tilt: the original's accelerometer formula against the RPCS3 traces, our input mappings
+  add_test(NAME bentley-tilt COMMAND Bentley-Release --tilt-selftest)
+  # the headless test mode (notes/ENGINE.md): GLFW's null platform + lavapipe, a frame drawn offscreen and read back,
+  # no GPU node opened; skipped (77) where no software Vulkan driver is installed
+  add_test(NAME bentley-headless COMMAND Bentley-Release --headless-selftest)
+  set_tests_properties(bentley-headless PROPERTIES SKIP_RETURN_CODE 77)
+  # the leak check (Bentley-Release --leak-check, Bentley-Release/notes/ENGINE.md "Resource lifetime / leak check"): each
+  # minigame's first stage on autoplay (replayed), headless (no GPU: software Vulkan), every resource counter flat;
+  # register with -DBENTLEY_TEST_INSTALL=<the hackpack install>.
+  set(BENTLEY_TEST_INSTALL "" CACHE PATH "Bentley's Hackpack install (installation.json + data/) for the leak-check tests")
+  if(BENTLEY_TEST_INSTALL AND EXISTS "${BENTLEY_TEST_INSTALL}/data/index.hpi")
+   foreach(leak "sc;SystemCrackerA;SC" "sr;SparkRunnerA;SR" "ae;AlterEgoA;AE")
+    list(GET leak 0 leak_short)
+    list(GET leak 1 leak_stage)
+    list(GET leak 2 leak_mg)
+    set(leak_dir "${CMAKE_BINARY_DIR}/bentley-leak/${leak_short}")
+    add_test(NAME bentley-leak-${leak_short}
+             COMMAND Bentley-Release --headless --level ${leak_stage} --leak-check 2400 --leak-warmup 400 --leak-every 50
+                     --size 320x180 --draw-every 4 --user-dir "${leak_dir}/user" --leak-report "${leak_dir}/report.csv")
+    set_tests_properties(bentley-leak-${leak_short} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900
+      ENVIRONMENT "BENTLEY_INSTALL=${BENTLEY_TEST_INSTALL};BENTLEY_${leak_mg}_AUTOPLAY=1;BENTLEY_AUTOPLAY_REPLAY=1;HOME=${leak_dir}/home;XDG_CONFIG_HOME=${leak_dir}/home/.config;XDG_DATA_HOME=${leak_dir}/home/.local/share;XDG_CACHE_HOME=${leak_dir}/home/.cache;XDG_STATE_HOME=${leak_dir}/home/.local/state;SDL_AUDIODRIVER=dummy;MESA_SHADER_CACHE_DISABLE=1;LP_NUM_THREADS=2")
+   endforeach()
+   # (the check itself: System Cracker A with a real fake leak, 4 MB malloc'ed and never freed every 30 frames: its verdict must say heap.bytes GREW)
+   set(leak_dir "${CMAKE_BINARY_DIR}/bentley-leak/inject")
+   add_test(NAME bentley-leak-inject
+            COMMAND Bentley-Release --headless --level SystemCrackerA --leak-check 2400 --leak-warmup 400 --leak-every 50
+                    --size 320x180 --draw-every 4 --user-dir "${leak_dir}/user" --leak-report "${leak_dir}/report.csv")
+   set_tests_properties(bentley-leak-inject PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900 PASS_REGULAR_EXPRESSION "heap\\.bytes +early +[0-9]+ +late +[0-9]+ +growth +[-+0-9]+ +floor +[-+0-9]+ +limit +[0-9]+ GREW"
+     ENVIRONMENT "BENTLEY_INSTALL=${BENTLEY_TEST_INSTALL};BENTLEY_LEAK_INJECT=heap.alloc:4194304:30;BENTLEY_SC_AUTOPLAY=1;BENTLEY_AUTOPLAY_REPLAY=1;HOME=${leak_dir}/home;XDG_CONFIG_HOME=${leak_dir}/home/.config;XDG_DATA_HOME=${leak_dir}/home/.local/share;XDG_CACHE_HOME=${leak_dir}/home/.cache;XDG_STATE_HOME=${leak_dir}/home/.local/state;SDL_AUDIODRIVER=dummy;MESA_SHADER_CACHE_DISABLE=1;LP_NUM_THREADS=2")
+  endif()
+  # the RSX shader reader (tools/hackpack/hp_rsx.py) on hand-made microcode words (no game data)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/hackpack/hp_rsx.py")
+   add_test(NAME bentley-rsx COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/hackpack/hp_rsx.py" selftest)
+  endif()
+ endif()
+endif()
+# Local test sources are optional and excluded from public checkouts.
+if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/platform_tests.cpp")
+ add_executable(cane-tests tests/platform_tests.cpp)
+ target_link_libraries(cane-tests PRIVATE cane_platform Threads::Threads)
+ add_test(NAME platform COMMAND cane-tests)
+endif()
+install(TARGETS cane-extractor RUNTIME DESTINATION bin)
+if(CANE_BUILD_GAME)
+ install(TARGETS Sly1-Release RUNTIME DESTINATION bin)
 endif()
 # Sly 1 on Windows: the controllers' motors through SDL2 (Input.cpp, platform/pad_rumble.h, as on Linux). Upstream's SPU reverb XAPO
 # (spu_reverb_xapo.cpp) is in its source list on Windows (it is XAudio2-only; Linux uses FAudio's reverb).
@@ -369,6 +480,11 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/sly1_settings_
  target_include_directories(cane-sly1-settings-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/include")   # (nlohmann: sly1_action_bindings.h)
  add_test(NAME sly1-settings COMMAND cane-sly1-settings-tests "${CMAKE_BINARY_DIR}/sly1-settings-test")
 endif()
+# Bentley's Hackpack's Settings.ini (platform/hackpack_settings.h): its defaults and the PC options' round trip
+if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/hackpack_settings_test.cpp")
+ add_executable(cane-hackpack-settings-tests platform/hackpack_settings_test.cpp)
+ add_test(NAME hackpack-settings COMMAND cane-hackpack-settings-tests "${CMAKE_BINARY_DIR}/hackpack-settings-test")
+endif()
 # The frame pacing of a display locked to its vblanks (platform/display_pacing.h: iOS's swap interval and display link)
 if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/display_pacing_test.cpp")
  add_executable(cane-display-pacing-tests platform/display_pacing_test.cpp)
@@ -383,21 +499,21 @@ endif()
 # Install into a relocatable bundle. Driver implementations and the system C
 # runtime are supplied by the OS; all other ELF dependencies are collected.
 if(APPLE)
- foreach(target cane-extractor Sly1-Release Sly2-Release Sly3-Release cane-launcher)
+ foreach(target cane-extractor Sly1-Release Sly2-Release Sly3-Release Bentley-Release cane-launcher)
   if(TARGET ${target})
    set_target_properties(${target} PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
   endif()
  endforeach()
 elseif(UNIX)
  set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
- foreach(target cane-extractor Sly1-Release Sly2-Release Sly3-Release cane-launcher)
+ foreach(target cane-extractor Sly1-Release Sly2-Release Sly3-Release Bentley-Release cane-launcher)
   if(TARGET ${target})
    set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
    target_link_options(${target} PRIVATE -Wl,--disable-new-dtags)
   endif()
  endforeach()
  set(cane_runtime_executables "$<TARGET_FILE:cane-extractor>")
- foreach(target Sly1-Release Sly2-Release Sly3-Release cane-launcher)
+ foreach(target Sly1-Release Sly2-Release Sly3-Release Bentley-Release cane-launcher)
   if(TARGET ${target})
    list(APPEND cane_runtime_executables "$<TARGET_FILE:${target}>")
   endif()
@@ -457,12 +573,20 @@ if(BUILD_TESTING)
    add_test(NAME launcher-l10n COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-l10n.py" "$<TARGET_FILE:cane-launcher>")
    add_test(NAME launcher-games COMMAND
  "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-games.py" "$<TARGET_FILE:cane-launcher>" "$<TARGET_FILE:cane-extractor>")
+   if(CANE_BUILD_BENTLEY)
+    # Bentley's Hackpack's PS3 key file: a wrong pick (.pkg, .rap, bad line) is named and never copied, an invalid saved
+    # copy is removed and asked for again, hand-made variants are accepted (synthetic files only)
+    add_test(NAME hackpack-keyfile COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-hackpack-keyfile.py" "$<TARGET_FILE:cane-launcher>"
+             $<$<BOOL:${CANE_HACKPACK_BUILTIN_KEYS}>:--builtin-keys>)
+   endif()
    # The Collection Style Launcher: no style without the imported menu, the import (a made-up menu in the disc's formats),
    # its renders, its sound, the launch flag and return, its shortcuts.
-   add_test(NAME collection-launcher COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-collection-launcher.py" "$<TARGET_FILE:cane-launcher>")
+   add_test(NAME collection-launcher COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-collection-launcher.py"
+            "$<TARGET_FILE:cane-launcher>" --hackpack $<BOOL:${CANE_BUILD_BENTLEY}>)
    # The profile folders' move from their old name (platform/user_folders.h) and installs in other folders
    # (launcher/backend.h installRoot / moveInstallation), in private HOMEs.
-   add_test(NAME steam-shortcuts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-steam-shortcuts.py" "$<TARGET_FILE:cane-launcher>" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/steam")
+   add_test(NAME steam-shortcuts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-steam-shortcuts.py" "$<TARGET_FILE:cane-launcher>" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/steam"
+            $<$<BOOL:${CANE_BUILD_BENTLEY}>:--hackpack>)
    # The update check and in-place update against a local fake release (launcher/update.h; Linux only).
    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # (Linux's XDG profile layout: macOS keeps its profile in Application Support and never had the old folder name)
@@ -551,7 +675,7 @@ if(WIN32)
   string(CONFIGURE "${launcher_icons}" launcher_icons @ONLY)
   cane_windows_resources(cane-launcher "SafeHouse Launcher" "${launcher_icons}"
    "${cane_assets}/safehouse.ico" "${cane_assets}/shortcut/sly1-logo.ico" "${cane_assets}/shortcut/sly2-logo.ico"
-   "${cane_assets}/shortcut/sly3-logo.ico")
+   "${cane_assets}/shortcut/sly3-logo.ico" "${cane_assets}/shortcut/hackpack.ico")
   cane_windows_resources(safehouse-start "SafeHouse Launcher" "IDI_SAFEHOUSE ICON \"${cane_assets}/safehouse.ico\""
    "${cane_assets}/safehouse.ico")
  endif()
@@ -562,6 +686,8 @@ if(WIN32)
   "GLFW_ICON ICON \"${cane_assets}/shortcut/sly3.ico\"" "${cane_assets}/shortcut/sly3.ico")
  cane_windows_resources(Sly2-Release "Sly 2: Band of Thieves (SafeHouse)"
   "GLFW_ICON ICON \"${cane_assets}/shortcut/sly2.ico\"" "${cane_assets}/shortcut/sly2.ico")
+ cane_windows_resources(Bentley-Release "Bentley's Hackpack (SafeHouse)"
+  "GLFW_ICON ICON \"${cane_assets}/shortcut/hackpack.ico\"" "${cane_assets}/shortcut/hackpack.ico")
 endif()
 if(WIN32 AND CANE_BUILD_LAUNCHER)
  set_property(TARGET cane-launcher PROPERTY WIN32_EXECUTABLE TRUE)

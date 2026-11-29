@@ -3,7 +3,8 @@
 # libraries, and only what the games use:
 #   - MPEG-1/2 video (the movies), with the raw MPEG video / program stream demuxers and the file protocol (Sly 1 opens
 #     its .m2v cutscenes through libavformat);
-#   - FLAC (European dialog and movie sound; the converter also writes it).
+#   - FLAC (European dialog and movie sound; the converter also writes it);
+#   - MP3 (decoder + parser: Bentley's Hackpack's XVAG streams, MPEG-1 layer III frames; Bentley-Release/audio).
 # A system or full FFmpeg pulls in dozens of codec libraries (x265, aom, vpx, codec2, ...), most of the packages' size.
 # macOS builds its own copy with scripts/macos/ffmpeg.sh (no libavformat there: Sly 1 isn't built on macOS).
 #
@@ -29,6 +30,7 @@ CONFIGURE_ARGS=(
   --enable-decoder=mpeg2video --enable-decoder=mpeg1video --enable-parser=mpegvideo
   --enable-demuxer=mpegvideo --enable-demuxer=mpegps --enable-protocol=file
   --enable-decoder=flac --enable-encoder=flac --enable-parser=flac --enable-demuxer=flac
+  --enable-decoder=mp3float --enable-parser=mpegaudio
 )
 
 if [ "${1:-}" = "--print-args" ]; then

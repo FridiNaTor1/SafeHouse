@@ -56,6 +56,10 @@ extern "C" void cane_glfw_safe_area(GLFWwindow* window, float* left, float* top,
 #include <stb/stb_image.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
+#ifdef _WIN32
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include <stb/stb_image_resize2.h>
+#endif
 
 namespace {
 namespace ui = cane::ui;
@@ -192,6 +196,8 @@ void replayNav(const ui::fixtures::Options& options, int frame, cane::launcher::
     // PadEdges::back.
     if (token == "b" && !keyboard) io.AddKeyEvent(swapped ? ImGuiKey_GamepadFaceDown : ImGuiKey_GamepadFaceRight, down);
     if (token == "b" && keyboard) io.AddKeyEvent(ImGuiKey_Escape, down);
+    if (token == "pageup") io.AddKeyEvent(ImGuiKey_PageUp, down);
+    if (token == "pagedown") io.AddKeyEvent(ImGuiKey_PageDown, down);
     if (!down) return;
     if (token == "b" && !keyboard && !swapped) pad.back = true;
     if (token == "x") pad.x = true;
@@ -830,13 +836,13 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     glfwTerminate();
     return 0;
 }
-// --pointer: a finger on the screen, replayed after the nav presses (fixtures.h).
+// --pointer / --pointer-mouse: replay pointer events after the nav presses (fixtures.h).
 void replayPointer(const ui::fixtures::Options& options, int frame) {
     const int step = frame - 8 - 4 * static_cast<int>(options.nav.size());
     if (step < 0 || step % 2 != 0 || step / 2 >= static_cast<int>(options.pointer.size())) return;
     const std::string& token = options.pointer[static_cast<size_t>(step / 2)];
     auto& io = ImGui::GetIO();
-    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    io.AddMouseSourceEvent(options.pointerMouse ? ImGuiMouseSource_Mouse : ImGuiMouseSource_TouchScreen);
     float x = 0, y = 0;
     if ((token[0] == 'd' || token[0] == 'm') && std::sscanf(token.c_str() + 1, "%f,%f", &x, &y) == 2) {
         io.AddMousePosEvent(x, y);
@@ -857,7 +863,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
         data.active = !fixture->live;
         data.scripted = true;
         for (const auto& key : fixture->collectionGames)
-            if (auto g = cane::gameFromKey(key); g && static_cast<int>(*g) < 3) data.installed[static_cast<size_t>(*g)] = true;
+            if (auto g = cane::gameFromKey(key); g && static_cast<int>(*g) < cane::kGameCount) data.installed[static_cast<size_t>(*g)] = true;
         data.profile = fixture->collectionPs3.empty() ? cane::fs::path{} : cane::path(fixture->collectionPs3);
         data.screen = fixture->screen == "game" ? std::string{} : fixture->screen;
         data.aspect = fixture->collectionAspect;
@@ -1155,7 +1161,8 @@ bool screenshotOptions(const std::vector<std::string>& args, ui::fixtures::Optio
             const std::string v = args[++i];
             options.collectionAspect = v == "4:3" ? 1 : v == "16:9" ? 2 : v == "16:10" ? 3 : v == "ps2-4:3" ? 4 : v == "ps2-16:9" ? 5 : 0;
         }
-        else if (a == "--pointer" && i + 1 < args.size()) {
+        else if ((a == "--pointer" || a == "--pointer-mouse") && i + 1 < args.size()) {
+            options.pointerMouse = a == "--pointer-mouse";
             std::stringstream list(args[++i]);
             std::string token;
             while (list >> token) options.pointer.push_back(token);
@@ -1278,6 +1285,21 @@ int main(int argc, char** argv) {
                 backend.install(args[1], game, cancel, log);
                 return 0;
             }
+#if defined(CANE_HACKPACK)
+            // --install-hackpack [SOURCE] [--keys FILE]: the Hackpack page's Install without the window (SOURCE: a .pkg,
+            // the folder with the .pkg and .rap, an RPCS3 game folder; none: RPCS3's, found). --keys saves the PS3 key
+            // file first, as "Choose PS3 key file…" does (checked first: a wrong file fails with what it is and is not copied).
+            if (args[0] == "--install-hackpack" && args.size() <= 4) {
+                std::string source;
+                for (size_t i = 1; i < args.size(); ++i) {
+                    if (args[i] == "--keys" && i + 1 < args.size()) backend.setHackpackKeyFile(cane::path(args[++i]));
+                    else source = args[i];
+                }
+                backend.installHackpack(source, cancel, log);
+                std::cout << "hackpack installed: " << backend.hackpackLicense() << "\n";
+                return 0;
+            }
+#endif
             std::string region;
             if (args[0] == "--verify")
                 if (auto game = gameArgument(args, &region)) {
@@ -1300,6 +1322,11 @@ int main(int argc, char** argv) {
                         std::cout << cane::game(game).key << " " << in.region << (in.region == selected ? " * " : "   ") << in.name() << " "
                                   << (in.current ? "ready" : in.outdated ? "outdated" : "damaged") << " " << cane::utf8(in.dir) << "\n";
                 }
+#if defined(CANE_HACKPACK)
+                if (const auto license = backend.hackpackLicense(); !license.empty())
+                    std::cout << "hackpack " << license << " * asset version " << backend.hackpackInstalledVersion()
+                              << (backend.hackpackOutdated() ? " outdated " : " ready ") << cane::utf8(backend.baseDir(GameId::Hackpack)) << "\n";
+#endif
                 return 0;
             }
             // --install-dir [FOLDER | default]: where new installations go (Settings > Games "Install games to").
@@ -1349,7 +1376,7 @@ int main(int argc, char** argv) {
                     if (!steam) throw std::runtime_error("Steam was not found on this computer");
                     if (cane::steam::running(*steam))
                         std::cout << "Steam is running: restart it to see the shortcut\n";
-                    const auto r = cane::steam::add(*steam, *game);
+                    const auto r = cane::steam::add(*steam, *game, cane::steam::launcherProgram(), {}, backend.shortcutArtwork(*game));
                     const auto sc = cane::steam::shortcutFor(*game);
                     std::cout << "Steam: " << cane::utf8(steam->root) << "\nshortcut: " << sc.name << " app id " << sc.appId
                               << " exe " << sc.exe << " options " << sc.launchOptions << "\naccounts " << r.accounts << ", added "
@@ -1365,7 +1392,7 @@ int main(int argc, char** argv) {
                 }
                 std::cout << "Steam: " << cane::utf8(steam->root) << (steam->flatpak ? " (Flatpak)" : "") << ", "
                           << steam->accounts.size() << " account(s), " << (cane::steam::running(*steam) ? "running" : "not running") << "\n";
-                for (auto game : {GameId::Sly1, GameId::Sly2, GameId::Sly3})
+                for (auto game : {GameId::Sly1, GameId::Sly2, GameId::Sly3, GameId::Hackpack})
                     std::cout << cane::game(game).key << ": " << (cane::steam::added(*steam, game) ? "in Steam" : "not in Steam") << "\n";
                 std::cout << "collection: " << (cane::steam::added(*steam, cane::steam::collectionShortcut()) ? "in Steam" : "not in Steam") << "\n";
                 return 0;
@@ -1386,8 +1413,9 @@ int main(int argc, char** argv) {
                 if (auto game = cane::gameFromKey(args[1])) {
                     std::vector<cane::shortcut::Where> places{cane::shortcut::Where::Desktop};
                     if (args.size() == 3) places.push_back(cane::shortcut::Where::Menu);
+                    const auto artwork = backend.shortcutArtwork(*game);
                     for (auto where : places) {
-                        const auto r = cane::shortcut::create(*game, where);
+                        const auto r = cane::shortcut::create(*game, where, cane::steam::launcherProgram(), artwork);
                         std::cout << cane::shortcut::whereName(where) << ": " << cane::utf8(r.file)
                                   << (!r.existed ? " (created)" : r.changed ? " (updated)" : " (up to date)")
 #ifndef _WIN32
@@ -1398,7 +1426,8 @@ int main(int argc, char** argv) {
                     return 0;
                 }
             if (args[0] == "--desktop-shortcut-status" && args.size() == 1) {
-                for (auto game : {GameId::Sly1, GameId::Sly2})
+                for (auto game : {GameId::Sly1, GameId::Sly2, GameId::Sly3, GameId::Hackpack}) {
+                    if (!cane::shortcut::supported(game)) continue;
                     for (auto where : {cane::shortcut::Where::Desktop, cane::shortcut::Where::Menu}) {
                         const auto file = cane::shortcut::file(game, where);
                         const bool there = cane::shortcut::exists(game, where);
@@ -1412,6 +1441,7 @@ int main(int argc, char** argv) {
                         }
 #endif
                     }
+                }
                 return 0;
             }
             // --pick-file / --pick-folder [FOLDER]: the Browse buttons' system dialog (native_dialog.h), blocking; prints the

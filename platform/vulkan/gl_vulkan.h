@@ -99,6 +99,12 @@ void SetRenderbufferTransient(GLuint renderbuffer, bool transient);
 // multisampled renderbuffer is made that way by itself. False: no such device.
 bool RendersToSingleSampled();
 void SetNextImageRenderSamples(uint32_t samples);
+// BC1-3 textures kept compressed (Bentley's Hackpack: its DXT textures uploaded as stored): from now on TexStorage2D
+// with an S3TC internal format makes a BC image when the GPU samples them (textureCompressionBC: the desktops), and
+// CompressedTexSubImage2D copies the blocks into it. Off (the default, Sly 1), or a GPU without BC (most phones):
+// RGBA8, the blocks decoded at upload as before. NativeBlockCompression: on and supported here.
+void SetNativeBlockCompression(bool on);
+bool NativeBlockCompression();
 // (VR) A wrapped OpenXR image's Vulkan attributes as the runtime made them (XR_META_vulkan_swapchain_create_info): drawn
 // with renderSamples samples into its one (it has the multisampled-render-to-single-sampled flag), readable in place
 // (the input-attachment use: the shadow phase's read in a render pass's subpass), its usage flags.
@@ -161,6 +167,10 @@ bool FramebufferFetchUsable();
 // (tests) render-pass instances begun and transfer batches recorded inside the frame since the last call
 struct Stats { unsigned renderPasses = 0, splits = 0, pipelines = 0, pipelinesCreated = 0, draws = 0, submits = 0, pushes = 0, pushBytes = 0, descriptorPushes = 0; };
 Stats TakeStats();
+// (leak checks) the device memory the layer holds: its heaps' blocks (bytes allocated, bytes in use), the frames' upload
+// rings, the objects waiting for their frame to retire
+struct MemStats { size_t blocks = 0, blockBytes = 0, usedBytes = 0, ringBytes = 0, garbage = 0; };
+MemStats MemoryStats();
 // (measurement: SLY2N_VKGPUTIME=N with SLY2N_VKGPUMARKS=1) a GPU timestamp in the frame's command stream; every N frames
 // the average GPU ms between each mark and the next, by the earlier mark's label (a string that outlives the run), stderr.
 bool GpuMarksOn();

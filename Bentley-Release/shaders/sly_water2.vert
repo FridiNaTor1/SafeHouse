@@ -1,0 +1,49 @@
+#version 430 core
+// SlyWater2: rewritten by hand from SlyWater2_V (RENDER.md "SlyWater2"): reflective water with two scrolling bump
+// maps. The vertices are in world space (gvs_ViewProj). COLOR0 = gvs_VertRGB squared and the fresnel alpha;
+// TEXCOORD0 = (uv through gvs_mUVXForm, fog, vertex red), TEXCOORD2 / 3 = the bump maps' uvs (gvs_vIndirectMtx1 / 2),
+// TEXCOORD6 = (position, vertex alpha).
+// Registers (this layer's numbering): c0-3 gvs_ViewProj, c4-5 gvs_mUVXForm, c8 gvs_vObjSpcCamPos, c9 gvs_vObjSpcCamDir,
+// c12 gvs_vObjSpcPlaneN, c33 gvs_VertRGB, c36 / c37 gvs_vWaveParams0 / 1, c40 gvs_fresnelIntensity, c41-43 / c44-46
+// gvs_vIndirectMtx1 / 2, c32 fog, c47 clip z.
+#ifndef LIT
+#define LIT 0
+#endif
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec2 aUv0;
+
+struct AglDraw { vec4 vc[48]; vec4 fc[8]; ivec4 info; };
+layout(std430, binding = 0) readonly buffer AglDraws { AglDraw draws[]; };
+uniform int uDraw;
+vec4 VC(int i) { return draws[uDraw].vc[i]; }
+
+layout(location = 0) out vec4 vColor;
+layout(location = 1) out vec4 vUvFog;    // uv, fog, vertex red
+layout(location = 2) out vec2 vBump0;
+layout(location = 3) out vec2 vBump1;
+layout(location = 4) out vec4 vPos;      // position, vertex alpha
+
+void main()
+{
+    vec4 p = vec4(aPos, 1.0);
+    float z = dot(p, VC(2));
+    float w = dot(p, VC(3));
+    gl_Position = vec4(dot(p, VC(0)), dot(p, VC(1)), z * VC(47).x + w * VC(47).y, w);
+    vec2 uv = aUv0.x * VC(4).xy + aUv0.y * VC(5).xy + VC(4).zw;
+    float fog = clamp((z - VC(32).x) * VC(32).y, 0.0, 1.0) * VC(32).w;
+    vUvFog = vec4(uv, fog, aColor.r);
+    // the fresnel alpha: the vertex green x intensity, raised by the fog and by the grazing angle to the water plane,
+    // faded in with the depth along the camera's direction (gvs_vWaveParams0.w, 1 / gvs_vWaveParams1.w)
+    vec3 e = aPos - VC(8).xyz;
+    float a = aColor.g * VC(40).x;
+    a = fog * (1.0 - a) + a;
+    float fade = 1.0 - clamp((-VC(36).w - dot(e, VC(9).xyz)) * (1.0 / VC(37).w), 0.0, 1.0);
+    float g = 1.0 - abs(dot(normalize(e), VC(12).xyz));
+    a = g * g * (1.0 - a) + a;
+    a = fade * (a - 1.0) + 1.0;
+    vColor = vec4(VC(33).xyz * VC(33).xyz, a);
+    vBump0 = aUv0.x * VC(41).xy + aUv0.y * VC(42).xy + VC(43).xy;
+    vBump1 = aUv0.x * VC(44).xy + aUv0.y * VC(45).xy + VC(46).xy;
+    vPos = vec4(aPos, aColor.a);
+}

@@ -2,6 +2,7 @@
 // The operating system's own file / folder picker, run off the render thread and polled each frame.
 //
 // Windows: IFileOpenDialog (COM, on a worker thread with its own STA), an .iso filter, FOS_PICKFOLDERS for folders.
+// macOS: the system's folder chooser via AppleScript Standard Additions.
 // Linux: the XDG Desktop Portal (org.freedesktop.portal.FileChooser.OpenFile over the session bus; GNOME, KDE, the
 // Steam Deck's desktop mode, Flatpak), through libdbus-1 loaded with dlopen (no build dependency: every desktop has
 // libdbus-1.so.3). Without a portal: `zenity`, then `kdialog`. Without any of them the poll reports Unavailable and the
@@ -40,8 +41,9 @@
 #endif
 
 namespace cane::filedialog {
-// OpenIso: a PS2 disc image (.iso, .chd); OpenPs3: The Sly Collection (PS3) as an .iso or a .zip of one (Settings > Games).
-enum class Kind { OpenIso, PickFolder, OpenPs3 };
+// OpenIso: a PS2 disc image (.iso, .chd); OpenPs3: The Sly Collection (PS3) as an .iso or a .zip of one (Settings > Games);
+// OpenFile: any file (Bentley's Hackpack's dev install: the PS3 key file).
+enum class Kind { OpenIso, PickFolder, OpenPs3, OpenFile };
 enum class Status { Idle, Running, Chosen, Cancelled, Unavailable, Failed };
 
 struct Result {
@@ -361,7 +363,7 @@ inline Result runPortal(Kind kind, const std::string& title, const fs::path& sta
                 d->iter_close_container(&arr, &st);
             };
             if (kind == Kind::OpenPs3) one("Disc images (*.iso, *.zip)", { "*.iso", "*.ISO", "*.zip", "*.ZIP" });
-            else one("Disc images (*.iso, *.chd)", { "*.iso", "*.ISO", "*.chd", "*.CHD" });
+            else if (kind != Kind::OpenFile) one("Disc images (*.iso, *.chd)", { "*.iso", "*.ISO", "*.chd", "*.CHD" });
             one("All files", { "*" });
             d->iter_close_container(&v, &arr);
         };
@@ -471,11 +473,13 @@ inline Result runHelper(const std::string& program, Kind kind, const std::string
         args.insert(args.end(), { "--file-selection", "--title=" + title });
         if (kind == Kind::PickFolder) args.push_back("--directory");
         else if (kind == Kind::OpenPs3) args.insert(args.end(), { "--file-filter=Disc images (*.iso, *.zip) | *.iso *.ISO *.zip *.ZIP", "--file-filter=All files | *" });
+        else if (kind == Kind::OpenFile) args.push_back("--file-filter=All files | *");
         else args.insert(args.end(), { "--file-filter=Disc images (*.iso, *.chd) | *.iso *.ISO *.chd *.CHD", "--file-filter=All files | *" });
         if (!folder.empty()) args.push_back("--filename=" + folder);
     } else {
         if (kind == Kind::PickFolder) args.insert(args.end(), { "--getexistingdirectory", folder.empty() ? "." : folder });
         else if (kind == Kind::OpenPs3) args.insert(args.end(), { "--getopenfilename", folder.empty() ? "." : folder, "*.iso *.ISO *.zip *.ZIP|Disc images (*.iso, *.zip)\n*|All files" });
+        else if (kind == Kind::OpenFile) args.insert(args.end(), { "--getopenfilename", folder.empty() ? "." : folder, "*|All files" });
         else args.insert(args.end(), { "--getopenfilename", folder.empty() ? "." : folder, "*.iso *.ISO *.chd *.CHD|Disc images (*.iso, *.chd)\n*|All files" });
         args.insert(args.end(), { "--title", title });
     }
@@ -496,6 +500,32 @@ inline Result runHelper(const std::string& program, Kind kind, const std::string
     else r.status = Status::Unavailable;  // missing (127) or no display
     return r;
 }
+#if defined(__APPLE__) && !defined(CANE_IOS)
+inline Result runMacFolder(const std::string& title, const fs::path& start, const std::atomic<bool>& cancel) {
+    constexpr const char* script = R"(on run arguments
+    set folderPrompt to item 1 of arguments
+    set initialFolder to POSIX file (item 2 of arguments) as alias
+    try
+        set selectedFolder to choose folder with prompt folderPrompt default location initialFolder
+        return POSIX path of selectedFolder
+    on error number -128
+        return ""
+    end try
+end run)";
+    Result result{Status::Unavailable, {}, "macos", {}};
+    int code;
+    try {
+        code = runProcess({"/usr/bin/osascript", "-e", script, "--", title, utf8(start)}, {}, cancel, [&](const std::string& line) {
+            if (line.starts_with('/')) result.path = line;
+        });
+    } catch (const std::exception&) {
+        return result;
+    }
+    if (cancel) result.status = Status::Cancelled;
+    else if (code == 0) result.status = result.path.empty() ? Status::Cancelled : Status::Chosen;
+    return result;
+}
+#endif
 #endif
 
 inline Result run(Kind kind, const std::string& title, const fs::path& start, const std::atomic<bool>& cancel) {
@@ -521,6 +551,12 @@ inline Result run(Kind kind, const std::string& title, const fs::path& start, co
     return runWindows(kind, title, start);
 #else
     const std::string pref = preference();
+#if defined(__APPLE__)
+    if (kind == Kind::PickFolder && (pref.empty() || pref == "native")) {
+        Result result = runMacFolder(title, start, cancel);
+        if (result.status != Status::Unavailable) return result;
+    }
+#endif
     std::vector<std::string> order;
     if (pref == "portal" || pref == "zenity" || pref == "kdialog") order = { pref };
     else order = { "portal", "zenity", "kdialog" };

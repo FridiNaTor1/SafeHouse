@@ -420,6 +420,7 @@ def c_bytes(name, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--bentley', action='store_true')
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--uam', type=Path, required=True)
@@ -428,6 +429,10 @@ def main():
     args = parser.parse_args()
     global CONSTANT_BINDING
     CONSTANT_BINDING = CONSTANT_BINDINGS[args.gpu]
+
+    if args.bentley:
+        from vulkan_shaders import BENTLEY_PROGRAMS
+        GAMES['hackpack'] = [(*entry[:-1], 'Bentley-Release/shaders') for entry in BENTLEY_PROGRAMS]
 
     # (game, program): the games' own, then the shared ones
     programs = []

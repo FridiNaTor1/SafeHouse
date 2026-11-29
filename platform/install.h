@@ -23,6 +23,11 @@ using json = nlohmann::json;
 // Sly 1 asset layout. 2 = upstream ProjectCane's PCBRX v19 levels (2026-11-03);
 // 1 = decompressed retail BRX, which the merged runtime no longer reads, so those installs need re-extracting.
 inline constexpr int assetVersion = 2;
+// Bentley's Hackpack's install format (File Extractor/hackpack/hp_install.h kAssetVersion; the launcher reads it too).
+// An install from hackpackUpgradableFrom on is brought up to date in place (only the files that changed: hp_install.h
+// upgradeHackpack); older ones are reinstalled.
+inline constexpr int hackpackAssetVersion = 7;
+inline constexpr int hackpackUpgradableFrom = 6;
 // The Sly 1 discs the extractor accepts, identified by the SHA-256 of their boot executable.
 struct Sly1Disc {
     const char* bootFile;    // SYSTEM.CNF BOOT2 file in the image root

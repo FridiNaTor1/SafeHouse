@@ -147,6 +147,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
     /** TouchLayout.CONTEXT_*, reported by the native game when it changes. */
     void setGameContext(int context) {
         if (context == layout.context()) return;
+        if (context == TouchLayout.CONTEXT_NATIVE) { layout.cancelAll(); java.util.Arrays.fill(pressedBefore, false); }
         layout.setContext(context);
         publish(); invalidate();
     }
@@ -330,7 +331,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
         }
     }
     @Override protected void onDraw(Canvas canvas) {
-        if (physical || layout.unit <= 1) return;
+        if (physical || layout.unit <= 1 || layout.context() == TouchLayout.CONTEXT_NATIVE) return;
         final float alpha = layout.opacity;
         if (editing) canvas.drawColor(argb(BG, .55f));
         if (shown(TouchLayout.CAMERA) && !editing) stick(canvas, TouchLayout.CAMERA, alpha);
@@ -497,7 +498,8 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
         invalidate();
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (physical) return false;
+        // (the game's own controls: every touch goes to the game's surface, SDL's fingers)
+        if (physical || (layout.context() == TouchLayout.CONTEXT_NATIVE && !editing)) return false;
         if (editing) { editTouch(event); return true; }
         final int action = event.getActionMasked(), index = event.getActionIndex();
         switch (action) {

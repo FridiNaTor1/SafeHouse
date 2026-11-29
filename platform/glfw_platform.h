@@ -10,6 +10,8 @@
 //
 // CANE_GLFW_PLATFORM=wayland|x11|any overrides the choice. If X11 cannot be
 // initialised (no DISPLAY, e.g. inside a sandbox), GLFW picks on its own.
+// CANE_GLFW_PLATFORM=null: GLFW's null platform (3.4), no window system at all: windows without a context or a
+// surface, for renderers that draw offscreen (Bentley-Release's headless test mode, notes/ENGINE.md).
 #include <GLFW/glfw3.h>
 #include <cstdlib>
 #include <cstring>
@@ -21,6 +23,7 @@
 #define GLFW_ANY_PLATFORM 0x00060000
 #define GLFW_PLATFORM_WAYLAND 0x00060003
 #define GLFW_PLATFORM_X11 0x00060004
+#define GLFW_PLATFORM_NULL 0x00060005
 extern "C" int glfwPlatformSupported(int platform);
 extern "C" int glfwGetPlatform(void);
 #endif
@@ -32,6 +35,12 @@ inline bool initGlfw() {
     const char* choice = std::getenv("CANE_GLFW_PLATFORM");
     const char* display = std::getenv("DISPLAY");
     int platform = GLFW_PLATFORM_X11;
+    if (choice && !std::strcmp(choice, "null")) {
+        // (no fallback: a headless run must never reach a display)
+        if (major < 3 || (major == 3 && minor < 4)) return false;
+        glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
+        return glfwInit() == GLFW_TRUE;
+    }
     if (choice && !std::strcmp(choice, "wayland")) platform = GLFW_PLATFORM_WAYLAND;
     else if ((choice && !std::strcmp(choice, "any")) || !display || !*display) platform = GLFW_ANY_PLATFORM;
     if ((major > 3 || (major == 3 && minor >= 4)) && platform != GLFW_ANY_PLATFORM) {

@@ -62,6 +62,8 @@ def main():
     parser.add_argument('--parallel', type=int, default=4)
     parser.add_argument('--cache', type=Path, action='append', default=[],
                         help='folders with checksum-matching dependency archives (bootstrap-dependencies.py --cache)')
+    parser.add_argument('--bentley', action=argparse.BooleanOptionalAction, default=True,
+                        help="Bentley's Hackpack: the game and its installer (default on; --no-bentley leaves it out)")
     parser.add_argument('--native-only', action='store_true', help='stop after the native build and staging')
     args = parser.parse_args()
     ndk = args.sdk / 'ndk' / NDK_VERSION
@@ -86,7 +88,7 @@ def main():
          '-DCMAKE_TOOLCHAIN_FILE=' + str(ndk / 'build/cmake/android.toolchain.cmake'), '-DANDROID_ABI=' + args.abi,
          '-DANDROID_PLATFORM=android-21', '-DANDROID_STL=c++_shared', '-DCANE_ANDROID_DEPENDENCY_ROOT=' + str(install),
          '-DSAFEHOUSE_VERSION=' + version, '-DSAFEHOUSE_BUILD_DATE=' + os.environ.get('SAFEHOUSE_BUILD_DATE', ''),
-         '-DCANE_GIT_HASH=' + os.environ.get('CANE_GIT_HASH', '')])
+         '-DCANE_GIT_HASH=' + os.environ.get('CANE_GIT_HASH', ''), '-DCANE_BUILD_BENTLEY=' + ('ON' if args.bentley else 'OFF')])
     run(['cmake', '--build', native, '--parallel', args.parallel])
 
     stage = ROOT / 'build/android-package' / args.abi
@@ -102,6 +104,9 @@ def main():
     # (Sly 1, from the Sly1/ submodule: likewise, -DCANE_BUILD_SLY1=OFF leaves it out)
     if (native / 'lib/libSly1-Release.so').is_file() or 'CANE_BUILD_SLY1:BOOL=ON' in (native / 'CMakeCache.txt').read_text():
         libraries.append(native / 'lib/libSly1-Release.so')
+    # (Bentley's Hackpack: unless --no-bentley, Bentley-Release/notes/ANDROID.md)
+    if args.bentley:
+        libraries.append(native / 'lib/libBentley-Release.so')
     # (custom Vulkan drivers, arm64: libadrenotools' hooks, loaded from the native library folder; cmake/android.cmake)
     if args.abi == 'arm64-v8a':
         libraries += [native / 'lib' / name for name in ('libhook_impl.so', 'libmain_hook.so')]
@@ -149,7 +154,8 @@ def main():
          '--max-workers=2', '--no-daemon', '--project-cache-dir', stage / 'gradle-project-cache',
          '-PsafehouseAppBuildDir=' + str(gradle_build), '-PsafehouseJniDir=' + str(stage / 'jniLibs'),
          '-PsafehouseAssetsDir=' + str(assets), '-PsafehouseBaseVersion=' + base[1], '-PsafehouseBuildNumber=' + build_number]
-        + (['-PsafehouseVersion=' + version] if version else []), environment)
+        + (['-PsafehouseVersion=' + version] if version else [])
+        + (['-PsafehouseDebuggable=true'] if os.environ.get('SAFEHOUSE_ANDROID_DEBUGGABLE') == '1' else []), environment)
     apk = gradle_build / 'outputs/apk' / variant / ('app-' + variant + '.apk')
     dist = ROOT / 'dist/android'
     dist.mkdir(parents=True, exist_ok=True)

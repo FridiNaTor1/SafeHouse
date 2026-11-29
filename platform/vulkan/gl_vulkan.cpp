@@ -131,6 +131,7 @@ struct Features
     bool fillModeNonSolid = false;
     bool vertexStores = false;   // (Sly 1's glob.vert writes its cached lighting from the vertex stage)
     bool largePoints = false;    // (Sly 1's TV flecks: gl_PointSize above 1)
+    bool bc = false;             // (textureCompressionBC: BC1-3 images sampled as they are; SetNativeBlockCompression)
     bool provokingLast = false;
     bool eds3 = false;
     bool float16 = false;           // (shaderFloat16: the SLY2N_VKFP16 experiment)
@@ -272,6 +273,10 @@ public:
         a.block->used -= a.size;
     }
     uint32_t Type() const { return m_type; }
+    void Account(MemStats& st) const
+    {
+        for (const auto& b : m_blocks) ++st.blocks, st.blockBytes += b->size, st.usedBytes += b->used;
+    }
     void Destroy()
     {
         for (auto& b : m_blocks)
@@ -1087,22 +1092,29 @@ Upload Ring(VkDeviceSize size, VkDeviceSize alignment = 256)
     if (!g_recording) BeginFrame();
     Frame& f = Cur();
     size = Align(std::max<VkDeviceSize>(size, 4), 4);
-    // (a world load uploads every texture before its first frame: past 128 MB the frame waits for the GPU and starts
-    // over in the memory it has, rather than growing without bound)
-    if (f.ring.size() * kRingChunkSize >= (128ull << 20) && f.ringIndex + 1 >= f.ring.size())
-    {
-        const RingChunk& last = f.ring.back();
-        if (Align(last.cursor, alignment) + size > last.alloc.size) DrainRing();
-    }
-    for (; f.ringIndex < f.ring.size(); ++f.ringIndex)
-    {
-        RingChunk& c = f.ring[f.ringIndex];
-        const VkDeviceSize offset = Align(c.cursor, alignment);
-        if (offset + size <= c.alloc.size)
+    // A large upload can skip several smaller chunks. Reuse their remaining space before allocating or draining.
+    auto findSpace = [&]() -> Upload {
+        size_t index = f.ringIndex;
+        for (size_t i = 0; i < f.ring.size(); ++i)
         {
-            c.cursor = offset + size;
-            return {c.alloc.Buffer(), c.alloc.offset + offset, c.alloc.Cpu() + offset};
+            RingChunk& c = f.ring[index];
+            const VkDeviceSize offset = Align(c.cursor, alignment);
+            if (offset + size <= c.alloc.size)
+            {
+                c.cursor = offset + size;
+                f.ringIndex = index;
+                return {c.alloc.Buffer(), c.alloc.offset + offset, c.alloc.Cpu() + offset};
+            }
+            if (++index == f.ring.size()) index = 0;
         }
+        return {};
+    };
+    if (const Upload u = findSpace(); u.cpu) return u;
+    // A world load can fill the ring with texture uploads. At the budget, submit and wait before reusing it.
+    if (f.ring.size() * kRingChunkSize >= (128ull << 20))
+    {
+        DrainRing();
+        if (const Upload u = findSpace(); u.cpu) return u;
     }
     RingChunk c;
     c.alloc = AllocBuffer(std::max(kRingChunkSize, Align(size, 4096)), 256);
@@ -1289,6 +1301,21 @@ VkSampleCountFlagBits SampleBits(unsigned n)
                  case 16: return VK_SAMPLE_COUNT_16_BIT; default: return VK_SAMPLE_COUNT_1_BIT; }
 }
 bool IsDepthFormat(VkFormat f) { return f == VK_FORMAT_D32_SFLOAT_S8_UINT || f == VK_FORMAT_D24_UNORM_S8_UINT; }
+// (SetNativeBlockCompression: BC1-3 images, sampled and copied into only)
+bool IsBlockFormat(VkFormat f) { return f == VK_FORMAT_BC1_RGBA_UNORM_BLOCK || f == VK_FORMAT_BC1_RGB_UNORM_BLOCK || f == VK_FORMAT_BC2_UNORM_BLOCK || f == VK_FORMAT_BC3_UNORM_BLOCK; }
+bool g_nativeBc = false;
+// the S3TC internal formats as BC images (VK_FORMAT_UNDEFINED: not one)
+VkFormat BlockFormatOf(GLenum internalFormat)
+{
+    switch (internalFormat)
+    {
+    case 0x83F0: return VK_FORMAT_BC1_RGB_UNORM_BLOCK;    // GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+    case 0x83F1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;   // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+    case 0x83F2: return VK_FORMAT_BC2_UNORM_BLOCK;        // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+    case 0x83F3: return VK_FORMAT_BC3_UNORM_BLOCK;        // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+    default: return VK_FORMAT_UNDEFINED;
+    }
+}
 
 struct XferOp;
 void QueueClear(Image& im);
@@ -1320,11 +1347,13 @@ std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layer
     }
     g_nextRenderSamples = 1;
     ci.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const bool block = IsBlockFormat(format);   // (sampled and copied into only: no attachment, no clear)
     if (im->depth) ci.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    else ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    else if (!block) ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (sampled) ci.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (block) fClear = false;
     // (not with msrtss: an in-place read of a single-sampled image drawn multisampled is not defined)
-    im->inputAttachment = (g_feat.localRead || g_feat.classicFetch) && !im->depth && samples <= 1 && im->renderSamples <= 1;
+    im->inputAttachment = (g_feat.localRead || g_feat.classicFetch) && !im->depth && !block && samples <= 1 && im->renderSamples <= 1;
     if (im->inputAttachment) ci.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
     ci.usage |= extraUsage;
     im->usage = ci.usage;
@@ -1347,7 +1376,8 @@ std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layer
         vi.image = im->image;
         vi.viewType = array ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
         vi.format = format;
-        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, layers};
+        // (a depth / stencil texture samples its depth: Bentley's depth of field reads the scene's depth)
+        vi.subresourceRange = {im->depth ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT), 0, levels, 0, layers};
         VKCHECK(vkCreateImageView(g_device, &vi, nullptr, &im->view));
         WriteImageDescriptor(*im);
     }
@@ -2862,7 +2892,7 @@ void APIENTRY TexImage2D(GLenum target, GLint level, GLint, GLsizei width, GLsiz
     else if (!t->image || unsigned(level) >= t->image->levels) return;
     UploadPixels(*t->image, unsigned(level), 0, 0, 0, unsigned(width), unsigned(height), format, type, pixels);
 }
-void APIENTRY TexStorage2D(GLenum target, GLsizei levels, GLenum, GLsizei width, GLsizei height)
+void APIENTRY TexStorage2D(GLenum target, GLsizei levels, GLenum internalFormat, GLsizei width, GLsizei height)
 {
     ResTime rt;
     if (g_resLogOn) ++g_resFrame.textures;
@@ -2870,7 +2900,24 @@ void APIENTRY TexStorage2D(GLenum target, GLsizei levels, GLenum, GLsizei width,
     if (!t || levels <= 0 || width <= 0 || height <= 0) { SetError(GL_INVALID_OPERATION); return; }
     if (!g_recording) BeginFrame();
     const unsigned l = std::min<unsigned>(unsigned(levels), FullLevels(uint32_t(width), uint32_t(height)));
-    Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, VK_FORMAT_R8G8B8A8_UNORM, false, true));
+    // a depth / stencil texture gets a depth format (as a renderbuffer of that format would): Bentley's scene depth,
+    // drawn into and then sampled by the depth of field. (It was RGBA8 like every other texture: a colour image
+    // bound as the rendering's depth attachment, which RADV's depth clear divided by zero on: SIGFPE in
+    // radv_get_binning_state, the depth format's bytes per pixel 0.)
+    VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+    switch (internalFormat)
+    {
+    case GL_DEPTH32F_STENCIL8: case GL_DEPTH_COMPONENT32F: format = g_feat.depthStencil; break;
+    case GL_DEPTH24_STENCIL8: case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT: format = g_feat.depth24; break;
+    default:
+    {
+        // (S3TC with SetNativeBlockCompression on a GPU that samples BC: the blocks as they are; else RGBA8, the uploads decoded)
+        const VkFormat block = g_nativeBc && g_feat.bc ? BlockFormatOf(internalFormat) : VK_FORMAT_UNDEFINED;
+        if (block != VK_FORMAT_UNDEFINED) format = block;
+        break;
+    }
+    }
+    Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, format, false, true));
     t->image->immutable = true;
 }
 void APIENTRY TexStorage3D(GLenum target, GLsizei levels, GLenum, GLsizei width, GLsizei height, GLsizei depth)
@@ -2898,6 +2945,38 @@ void APIENTRY CompressedTexSubImage2D(GLenum target, GLint level, GLint x, GLint
     ResTime rt;
     Texture* t = BoundTexture(target);
     if (!t || !t->image || level < 0 || width < 0 || height < 0 || !data) { SetError(GL_INVALID_OPERATION); return; }
+    if (IsBlockFormat(t->image->format))
+    {
+        // (SetNativeBlockCompression) the blocks copied as they are; whole blocks (or up to the level's edge)
+        Image& im = *t->image;
+        const bool b16 = im.format == VK_FORMAT_BC2_UNORM_BLOCK || im.format == VK_FORMAT_BC3_UNORM_BLOCK;
+        const uint32_t mipW = std::max(1u, im.width >> level), mipH = std::max(1u, im.height >> level);
+        const size_t need = size_t((width + 3) / 4) * size_t((height + 3) / 4) * (b16 ? 16 : 8);
+        if (BlockFormatOf(format) == VK_FORMAT_UNDEFINED || (BlockFormatOf(format) == VK_FORMAT_BC2_UNORM_BLOCK || BlockFormatOf(format) == VK_FORMAT_BC3_UNORM_BLOCK) != b16)
+        { SetError(GL_INVALID_ENUM); return; }
+        if (size_t(size) < need || unsigned(level) >= im.levels || x < 0 || y < 0 || (x & 3) || (y & 3) || uint64_t(x) + uint64_t(width) > mipW ||
+            uint64_t(y) + uint64_t(height) > mipH || ((width & 3) && uint64_t(x) + uint64_t(width) != mipW) || ((height & 3) && uint64_t(y) + uint64_t(height) != mipH))
+        { SetError(GL_INVALID_VALUE); return; }
+        if (!width || !height) return;
+        if (g_resLogOn) ++g_resFrame.uploads, g_resFrame.bytes += need;
+        if (!g_recording) BeginFrame();
+        const Upload u = Ring(VkDeviceSize(need), 16);
+        std::memcpy(u.cpu, data, need);
+        XferOp op;
+        op.kind = XferOp::BufferToImage;
+        op.srcBuffer = u.buffer;
+        op.srcOffset = u.offset;
+        op.image = &im;
+        op.level = unsigned(level);
+        op.layer = 0;
+        op.x = uint32_t(x);
+        op.y = uint32_t(y);
+        op.width = uint32_t(width);
+        op.height = uint32_t(height);
+        op.rowLength = 0;   // (tightly packed blocks)
+        QueueImageOp(op);
+        return;
+    }
     const bool bc3 = format == 0x83F3 || format == 0x83F2;   // (DXT5 / DXT3 sizes; DXT1 RGB / RGBA 0x83F0 / 0x83F1)
     if (format != 0x83F0 && format != 0x83F1 && format != 0x83F3) { SetError(GL_INVALID_ENUM); return; }
     const size_t need = size_t((width + 3) / 4) * size_t((height + 3) / 4) * (bc3 ? 16 : 8);
@@ -2928,7 +3007,7 @@ void APIENTRY GenerateMipmap(GLenum target)
 }
 void GenerateMips(Texture* t)
 {
-    if (!t || !t->image || t->image->samples > 1) return;
+    if (!t || !t->image || t->image->samples > 1 || IsBlockFormat(t->image->format)) return;
     if (!g_recording) BeginFrame();
     if (t->image->levels == 1)
     {
@@ -5209,9 +5288,68 @@ void TransferLayouts(Image& src, Image& dst)
     MarkDirty(src);
     MarkDirty(dst);
 }
+// (BlitFramebuffer with GL_DEPTH_BUFFER_BIT) the read framebuffer's depth / stencil into the draw framebuffer's, the
+// whole image, the same size and format (GL's rule for depth blits): a multisampled source resolved in an empty
+// rendering instance (VK_RESOLVE_MODE_SAMPLE_ZERO_BIT, core since 1.2: Bentley's Hackpack's MSAA depth for its depth of
+// field), a single-sampled one copied (a tile GPU's multisampled-render-to-single-sampled depth). Anything else: nothing.
+void BlitDepth(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1)
+{
+    Framebuffer* rf = s.readFramebuffer ? g_framebuffers.Get(s.readFramebuffer) : nullptr;
+    Framebuffer* df = s.drawFramebuffer ? g_framebuffers.Get(s.drawFramebuffer) : nullptr;
+    Image* src = rf ? AttachmentImage(rf->depth) : nullptr;
+    Image* dst = df ? AttachmentImage(df->depth) : nullptr;
+    if (!src || !dst || src == dst || src->format != dst->format || src->width != dst->width || src->height != dst->height || dst->samples > 1)
+        return;
+    if (sx0 != 0 || sy0 != 0 || dx0 != 0 || dy0 != 0 || sx1 != GLint(src->width) || sy1 != GLint(src->height) || dx1 != sx1 || dy1 != sy1) return;
+    FlushCopies();
+    EndRendering();
+    VkCommandBuffer cmd = g_main;
+    if (src->samples > 1)
+    {
+        Barriers bar;
+        bar.Image(*src, src->layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        bar.Image(*dst, dst->layout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        src->layout = dst->layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        bar.Flush(cmd);
+        VkRenderingAttachmentInfo d{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        d.imageView = AttachView(*src, 0, 0);
+        d.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        d.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        d.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        d.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+        d.resolveImageView = AttachView(*dst, 0, 0);
+        d.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = {{0, 0}, {src->width, src->height}};
+        ri.layerCount = 1;
+        ri.pDepthAttachment = &d;
+        vkCmdBeginRendering(cmd, &ri);
+        vkCmdEndRendering(cmd);
+        g_recColor = g_recDepth = g_recStencil = nullptr;   // (not an instance of the layer's: nothing to patch later)
+    }
+    else
+    {
+        TransferLayouts(*src, *dst);
+        VkImageCopy r{};
+        r.srcSubresource = {src->aspect, 0, 0, 1};
+        r.dstSubresource = {dst->aspect, 0, 0, 1};
+        r.extent = {src->width, src->height, 1};
+        vkCmdCopyImage(cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+    }
+    src->useSegment = dst->useSegment = g_segment;
+    ++dst->writes;
+    MarkDirty(*src);
+    MarkDirty(*dst);
+    b.targetDirty = true;
+}
 void APIENTRY BlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield mask, GLenum filter)
 {
-    if (!(mask & GL_COLOR_BUFFER_BIT)) return;   // (depth / stencil blits are not supported)
+    if (mask & GL_DEPTH_BUFFER_BIT)
+    {
+        if (!g_recording) BeginFrame();
+        BlitDepth(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1);
+    }
+    if (!(mask & GL_COLOR_BUFFER_BIT)) return;   // (stencil blits are not supported)
     if (!g_recording) BeginFrame();
     unsigned sl, sla, dl, dla;
     Image* src = ColorImageOf(s.readFramebuffer, &sl, &sla);
@@ -6486,6 +6624,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
             g_feat.fillModeNonSolid = f2.features.fillModeNonSolid;
             g_feat.vertexStores = f2.features.vertexPipelineStoresAndAtomics;
             g_feat.largePoints = f2.features.largePoints;
+            g_feat.bc = f2.features.textureCompressionBC;
             g_feat.provokingLast = hasProvoking && fpv.provokingVertexLast;
             g_feat.msrtss = hasMsrtss;
             g_feat.tiler = tiler;
@@ -6594,6 +6733,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     f2.features.fillModeNonSolid = g_feat.fillModeNonSolid;
     f2.features.vertexPipelineStoresAndAtomics = g_feat.vertexStores;
     f2.features.largePoints = g_feat.largePoints;
+    f2.features.textureCompressionBC = g_feat.bc;
     f2.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
     std::vector<const char*> deviceExtensions;
     if (g_feat.pushDescriptors) deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
@@ -6977,6 +7117,21 @@ void GpuMark(const char* label)
     vkCmdWriteTimestamp(Main(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_markPool, g_frameIndex * kMarks + uint32_t(f.markLabels.size()));
     f.markLabels.push_back(label);
 }
+MemStats MemoryStats()
+{
+    MemStats st;
+    for (const Heap* h : {g_bufferHeap.get(), g_bufferHeapFallback.get(), g_readbackHeap.get()})
+        if (h) h->Account(st);
+    for (const auto& [t, h] : g_imageHeaps)
+        if (h) h->Account(st);
+    for (const Frame& f : g_frames)
+    {
+        for (const RingChunk& c : f.ring) st.ringBytes += c.alloc.size;
+        st.garbage += f.garbage.size() + f.garbageImages.size();
+    }
+    return st;
+}
+
 Stats TakeStats()
 {
     Stats st = g_stats;
@@ -7311,6 +7466,8 @@ void SetDensityMap(GLuint texture, GLuint map)
 }
 void SetNextImageRenderSamples(uint32_t samples) { g_nextRenderSamples = g_feat.msrtss ? std::max(1u, samples) : 1u; }
 bool RendersToSingleSampled() { return g_feat.msrtss; }
+void SetNativeBlockCompression(bool on) { g_nativeBc = on; }
+bool NativeBlockCompression() { return g_nativeBc && g_feat.bc; }
 void SetRenderbufferTransient(GLuint renderbuffer, bool transient)
 {
     if (Renderbuffer* rb = g_renderbuffers.Get(renderbuffer); rb && rb->image && rb->image->depth) rb->image->transient = transient;

@@ -55,7 +55,10 @@
 #include "scene.h"
 #include "brand.h"
 #include "controller_family.h"
+#include "hackpack_settings.h"
+#include "sly1_settings.h"
 #include "sly2_settings.h"
+#include "sly3_settings.h"
 
 #ifndef _WIN32
 #include <sys/wait.h>
@@ -156,7 +159,7 @@ public:
     // Screenshots: the games shown as installed and the profile whose imported menu is shown.
     struct Fixture {
         bool active = false;
-        std::array<bool, 3> installed{};  // Sly 1, Sly 2, Sly 3 (Sly 3: installed, runtime present)
+        std::array<bool, kGameCount> installed{};  // by GameId (Sly 3: installed, runtime present; the Hackpack in its builds)
         fs::path profile;                 // holds Collection/Menu (empty: the backend's)
         std::string screen;               // "", "options", "extras", "credits", "launch", "developers", "developers:N" (its Nth page),
                                           // "developerN" (the Nth developer chosen), "confirm", "glide"
@@ -312,6 +315,7 @@ public:
         m_job.reap();
         pollJob();
         refreshStatus(false);
+        if (m_options && !optionsPageAvailable(m_optionsGame)) showOptionsPage(std::nullopt);
         pollSounds();
         if (m_sounds && m_audio.available() && m_audio.music() != m_sounds->music) m_audio.playMusic(m_sounds->music, 0.6f);
         // the overlay's scale: the PS3 menu's 1280x720 layout, following the scene (a window narrower than 4:3 shows
@@ -373,11 +377,20 @@ private:
         return 0;
     }
     Page page() const { return m_pages[size_t(m_page)].page; }
+    // Bentley's Hackpack: a game of the menu in builds that have it (the launcher's CANE_HACKPACK)
+    static constexpr bool hackpackOffered(GameId g) {
+#if defined(CANE_HACKPACK)
+        return g == GameId::Hackpack;
+#else
+        return (void)g, false;
+#endif
+    }
     static bool isGame(Page p) { return p >= Page::Sly1 && p <= Page::Hackpack; }
     static GameId gameOf(Page p) { return GameId(int(p) - int(Page::Sly1)); }
     State state(Page p) const {
         if (!isGame(p)) return State::Page;
-        if (!installable(gameOf(p))) return State::Unavailable;  // (Sly 4, the Hackpack: in development, nothing to install)
+        // (Sly 4: in development, nothing to install; the Hackpack in builds without it, CANE_BUILD_BENTLEY)
+        if (!installable(gameOf(p)) && !hackpackOffered(gameOf(p))) return State::Unavailable;
         const Status& st = m_status[size_t(gameOf(p))];
         if (!st.assets) return State::NotInstalled;
         if (gameOf(p) == GameId::Sly3 || !st.runtime) return State::InDevelopment;
@@ -386,7 +399,8 @@ private:
     void refreshStatus(bool now) {
         if (!now && m_time < m_nextStatus) return;
         m_nextStatus = m_time + 2.0;
-        for (int g = 0; g < 3; ++g) {
+        for (int g = 0; g < kGameCount; ++g) {
+            if (!installable(GameId(g)) && !hackpackOffered(GameId(g))) continue;
             Status st;
             if (m_fixture.active) st.assets = st.runtime = m_fixture.installed[size_t(g)];
             else try {
@@ -457,7 +471,7 @@ private:
                 n.show = game >= 0 && ends(name, regionSuffix(game));
                 // a game that is not installed: its logo in the dark
                 if (game >= 0 && state(Page(int(Page::Sly1) + game)) == State::NotInstalled) n.shade = 0.28f;
-            } else if (name == "SAFEHOUSE_Sly4" || name == "SAFEHOUSE_Hackpack") {
+            } else if (name == "SAFEHOUSE_Sly4" || (name == "SAFEHOUSE_Hackpack" && !m_status[size_t(GameId::Hackpack)].assets)) {
                 n.shade = 0.28f;
             } else if (name == "STATIC_SlyVan") {
                 n.show = !paris;  // (the PS3 menu: the van on the night drive's pages, Sly on the others)
@@ -558,7 +572,9 @@ private:
             return;
         }
         if (m_options) {
-            optionsInput(up, down, left, right, confirm, back || options || backTapped);
+            const bool previous = pad.lb || ImGui::IsKeyPressed(ImGuiKey_PageUp, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false);
+            const bool next = pad.rb || ImGui::IsKeyPressed(ImGuiKey_PageDown, false) || ImGui::IsKeyPressed(ImGuiKey_E, false);
+            optionsInput(up, down, left, right, confirm, back || options || backTapped, previous, next);
             return;
         }
         if (m_confirm) {
@@ -1251,9 +1267,14 @@ private:
         std::vector<launcher::Hint> hints;
         if (m_credits) hints = {{ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}};
         else if (m_confirm) hints = {{ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}, {ui::confirmButton(), GLFW_KEY_ENTER, N_("Select")}};
-        else if (m_options)
-            hints = {{Button::Dpad, 0, N_("Choose")}, {Button::DpadLeft, GLFW_KEY_LEFT, N_("Change")}, {ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}};
-        else {
+        else if (m_options) {
+            hints = {{Button::Dpad, 0, N_("Choose")}, {Button::DpadLeft, GLFW_KEY_LEFT, N_("Change")}};
+            if (hasGameOptions()) {
+                hints.push_back({Button::LB, GLFW_KEY_PAGE_UP, N_("Previous page")});
+                hints.push_back({Button::RB, GLFW_KEY_PAGE_DOWN, N_("Next page")});
+            }
+            hints.push_back({ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")});
+        } else {
             hints = {{Button::Dpad, GLFW_KEY_RIGHT, N_("Choose")}, {Button::Start, GLFW_KEY_TAB, N_("Options")},
                      {ui::backButton(), GLFW_KEY_ESCAPE, page() == Page::Title ? N_("Quit") : N_("Back")}};
             const State st = state(page());
@@ -1362,8 +1383,10 @@ private:
     }
 
     // ---------------------------------------------------------------- options
+    static constexpr std::array<std::optional<GameId>, 5> kOptionsPages{
+        std::nullopt, GameId::Sly1, GameId::Sly2, GameId::Sly3, GameId::Hackpack,
+    };
     struct Row {
-        std::string section;  // a header row when label is empty
         std::string label;
         std::function<std::string()> value;  // empty: an action row
         std::function<void(int)> change;     // -1 / +1
@@ -1373,10 +1396,41 @@ private:
     void openOptions() {
         sound(Sfx::Select);
         m_options = true;
-        m_optionsScroll = 0;
         if (!m_fixture.active) loadSly2Settings();
-        buildRows();
-        m_row = 1;
+        showOptionsPage(std::nullopt);
+    }
+    bool optionsPageAvailable(std::optional<GameId> game) const {
+        return !game || m_status[size_t(*game)].assets;
+    }
+    bool hasGameOptions() const {
+        return std::any_of(kOptionsPages.begin() + 1, kOptionsPages.end(),
+                           [this](auto game) { return optionsPageAvailable(game); });
+    }
+    void turnOptionsPage(int direction) {
+        const int count = int(kOptionsPages.size());
+        int index = int(std::find(kOptionsPages.begin(), kOptionsPages.end(), m_optionsGame) - kOptionsPages.begin());
+        do {
+            index = (index + direction + count) % count;
+        } while (!optionsPageAvailable(kOptionsPages[size_t(index)]));
+        if (kOptionsPages[size_t(index)] == m_optionsGame) return;
+        showOptionsPage(kOptionsPages[size_t(index)]);
+        sound(Sfx::Move);
+    }
+    void showOptionsPage(std::optional<GameId> game) {
+        m_optionsGame = game;
+        m_row = 0;
+        m_optionsScroll = 0;
+        m_ensureVisible = false;
+        m_rowRects.clear();
+        m_rowMinus.clear();
+        m_hitOptionsPrev = m_hitOptionsNext = {};
+        m_rows.clear();
+        if (game) {
+            if (!m_fixture.active && *game != GameId::Sly2) loadOptionsSettings(*game);
+            buildGameRows(*game);
+        } else {
+            buildCollectionRows();
+        }
     }
     void loadSly2Settings() {
         try {
@@ -1394,34 +1448,61 @@ private:
             toast(e.what());
         }
     }
-    // A Sly 2 option by its Settings.ini key (platform/sly2_settings.h), stepping through the values listed.
-    Row sly2Row(const char* section, const char* key, std::vector<std::string> values, const char* help) {
-        const Sly2Key* k = nullptr;
-        for (const auto& e : sly2Schema())
-            if (std::string(e.section) == section && std::string(e.key) == key) k = &e;
-        Row r;
-        r.label = key;
-        r.help = help;
-        if (!k) return r;
-        r.value = [this, k] { return k->write(m_sly2); };
-        r.change = [this, k, values](int d) {
-            const std::string now = k->write(m_sly2);
-            auto it = std::find(values.begin(), values.end(), now);
-            int i = it == values.end() ? 0 : int(it - values.begin()) + d;
-            i = (i % int(values.size()) + int(values.size())) % int(values.size());
-            if (k->read(m_sly2, values[size_t(i)])) saveSly2Settings();
-        };
-        return r;
+    void loadOptionsSettings(GameId game) {
+        try {
+            const fs::path user = m_backend.userDir(game);
+            if (game == GameId::Sly1) m_otherOptionsLoad = loadSly1(user, m_otherOptions);
+            else if (game == GameId::Sly3) m_otherOptionsLoad = loadSly3(user, m_otherOptions);
+            else m_otherOptionsLoad = loadHackpack(user, m_otherOptions);
+        } catch (...) {
+            m_otherOptionsLoad = Sly2Load::Unreadable;
+        }
+    }
+    void saveOptionsSettings(GameId game) {
+        if (game == GameId::Sly2) return saveSly2Settings();
+        if (m_fixture.active || m_otherOptionsLoad == Sly2Load::Unreadable) return;
+        try {
+            const fs::path user = m_backend.userDir(game);
+            fs::create_directories(user);
+            const bool saved = game == GameId::Sly1 ? saveSly1(user, m_otherOptions)
+                               : game == GameId::Sly3 ? saveSly3(user, m_otherOptions)
+                                                     : saveHackpack(user, m_otherOptions);
+            if (!saved) toast(tr("Could not save settings"));
+        } catch (const std::exception& e) {
+            toast(e.what());
+        }
+    }
+    // Each page uses the same Settings.ini keys as its game and the SafeHouse launcher.
+    void addGameRow(GameId game, const std::vector<Sly2Key>& schema, const char* section, const char* key,
+                    std::vector<std::string> values, const char* help, const char* label) {
+        const auto it = std::find_if(schema.begin(), schema.end(), [&](const Sly2Key& entry) {
+            return std::string_view(entry.section) == section && std::string_view(entry.key) == key;
+        });
+        if (it == schema.end()) return;
+        const Sly2Key* option = &*it;
+        auto* settings = game == GameId::Sly2 ? &m_sly2 : &m_otherOptions;
+        m_rows.push_back({label ? label : key, [option, settings] {
+                              const std::string value = option->write(*settings);
+                              if (value == "Fit") return std::string(N_("Fit to screen"));
+                              if (value == "PS2 4:3") return std::string(N_("4:3 (PS2)"));
+                              if (value == "PS2 16:9") return std::string(N_("16:9 (PS2)"));
+                              return value;
+                          },
+                          [this, game, option, settings, values = std::move(values)](int d) {
+                              const auto current = std::find(values.begin(), values.end(), option->write(*settings));
+                              const int n = int(values.size());
+                              const int next = current == values.end() ? 0 : (int(current - values.begin()) + d + n) % n;
+                              if (option->read(*settings, values[size_t(next)])) saveOptionsSettings(game);
+                          },
+                          {}, help});
     }
     static std::vector<std::string> percents() {
         std::vector<std::string> v;
         for (int i = 0; i <= 100; i += 10) v.push_back(std::to_string(i));
         return v;
     }
-    void buildRows() {
-        m_rows.clear();
-        m_rows.push_back({N_("Collection"), "", {}, {}, {}, ""});
-        m_rows.push_back({"", N_("Music volume"), [this] { return std::to_string(int(std::lround(m_musicVolume * 100))) + "%"; },
+    void buildCollectionRows() {
+        m_rows.push_back({N_("Music volume"), [this] { return std::to_string(int(std::lround(m_musicVolume * 100))) + "%"; },
                           [this](int d) {
                               m_musicVolume = std::clamp(std::round(m_musicVolume * 10 + float(d)) / 10.0f, 0.0f, 1.0f);
                               m_audio.setVolumes(m_musicVolume, m_soundVolume);
@@ -1429,7 +1510,7 @@ private:
                               saveConfig();
                           },
                           {}, N_("The menu's music.")});
-        m_rows.push_back({"", N_("Sound volume"), [this] { return std::to_string(int(std::lround(m_soundVolume * 100))) + "%"; },
+        m_rows.push_back({N_("Sound volume"), [this] { return std::to_string(int(std::lround(m_soundVolume * 100))) + "%"; },
                           [this](int d) {
                               m_soundVolume = std::clamp(std::round(m_soundVolume * 10 + float(d)) / 10.0f, 0.0f, 1.0f);
                               m_audio.setVolumes(m_musicVolume, m_soundVolume);
@@ -1441,7 +1522,7 @@ private:
         // the picture's shape, the SafeHouse launcher's choices: this menu's and Sly 2's (its Settings.ini [Display] Aspect
         // Ratio, which the game starts with); the menu is drawn in that shape in the middle of the window
         static const std::vector<std::string> aspects{N_("Fit to screen"), "4:3", "16:9", "16:10", N_("4:3 (PS2)"), N_("16:9 (PS2)")};
-        m_rows.push_back({"", N_("Aspect ratio"), [this] { return aspects[size_t(std::clamp(m_sly2.system.aspectMode, 0, int(aspects.size()) - 1))]; },
+        m_rows.push_back({N_("Aspect ratio"), [this] { return aspects[size_t(std::clamp(m_sly2.system.aspectMode, 0, int(aspects.size()) - 1))]; },
                           [this](int d) {
                               const int n = int(aspects.size());
                               m_sly2.system.aspectMode = ((std::clamp(m_sly2.system.aspectMode, 0, n - 1) + d) % n + n) % n;
@@ -1449,7 +1530,7 @@ private:
                           },
                           {}, N_("The shape of this menu and of Sly 2's picture. Fit to screen uses the whole window. The PS2 options match the original framing.")});
 #if !defined(CANE_ANDROID) && !defined(CANE_IOS)  // (the apps fill their window)
-        m_rows.push_back({"", N_("Start in fullscreen"), [this] { return collectionConfig().value("fullscreen", true) ? std::string(N_("On")) : std::string(N_("Off")); },
+        m_rows.push_back({N_("Start in fullscreen"), [this] { return collectionConfig().value("fullscreen", true) ? std::string(N_("On")) : std::string(N_("Off")); },
                           [this](int) {
                               collectionConfig()["fullscreen"] = !collectionConfig().value("fullscreen", true);
                               saveConfig();
@@ -1457,7 +1538,7 @@ private:
                           {}, N_("Opens this menu full screen. Applies the next time it opens.")});
 #endif
         static const std::vector<std::string> styles{N_("Automatic"), "PlayStation", "Xbox", "Nintendo", "Steam Deck", "Steam Controller", "PlayStation 4", "PlayStation 5", "Steam Controller (2026)"};
-        m_rows.push_back({"", N_("Button prompts"),
+        m_rows.push_back({N_("Button prompts"),
                           [this] { return styles[size_t(std::clamp(m_backend.config.value("prompt_style", 0), 0, int(styles.size()) - 1))]; },
                           [this](int d) {
                               const int n = int(styles.size());
@@ -1467,7 +1548,7 @@ private:
                               saveConfig();
                           },
                           {}, N_("Which controller's buttons are shown (shared with the SafeHouse launcher).")});
-        m_rows.push_back({"", N_("Remove the imported Collection menu"), {}, {},
+        m_rows.push_back({N_("Remove the imported Collection menu"), {}, {},
                           [this] {
                               if (m_fixture.active) return;
                               ps3menu::removeMenu(m_profile);
@@ -1475,19 +1556,7 @@ private:
                               m_quit = true;
                           },
                           N_("Deletes the menu imported from your Sly Collection disc and opens the SafeHouse launcher. The Collection style needs it: import it again there.")});
-        // Sly 2's own options, the same Settings.ini the game and the SafeHouse launcher use
-        m_rows.push_back({"Sly 2: Band of Thieves", "", {}, {}, {}, ""});
-        m_rows.push_back(sly2Row(N_("Display"), N_("Window Mode"), {N_("Windowed"), N_("Borderless"), N_("Fullscreen")}, N_("How the game's window opens.")));
-        m_rows.push_back(sly2Row(N_("Display"), N_("VSync"), {N_("On"), N_("Off")}, N_("Waits for the screen's refresh.")));
-        m_rows.push_back(sly2Row(N_("Display"), N_("Frame Rate Limit"), {"30", "60", "120", "144", "240", N_("Uncapped")}, N_("Frames per second.")));
-        m_rows.push_back(sly2Row(N_("Graphics"), N_("Internal Resolution"), {N_("Native"), "480", "720", "1080", "1440", "2160"}, N_("The 3D scene's height.")));
-        m_rows.push_back(sly2Row(N_("Graphics"), N_("Anti-Aliasing"), {N_("Off"), "2x", "4x", "8x"}, N_("Smooths edges. Higher needs a faster GPU.")));
-        m_rows.push_back(sly2Row(N_("Audio"), kSaveOptionMusic, percents(), N_("The game's music.")));
-        m_rows.push_back(sly2Row(N_("Audio"), kSaveOptionEffects, percents(), N_("The game's sound effects.")));
-        m_rows.push_back(sly2Row(N_("Audio"), N_("Dialogue Volume"), percents(), N_("The game's voices.")));
-        m_rows.push_back(sly2Row(N_("Controls"), kSaveOptionVibration, {N_("On"), N_("Off")}, N_("The controller's rumble.")));
-        m_rows.push_back({"SafeHouse", "", {}, {}, {}, ""});
-        m_rows.push_back({"", N_("Open the SafeHouse launcher"), {}, {}, [this] { openSafeHouse(); },
+        m_rows.push_back({N_("Open the SafeHouse launcher"), {}, {}, [this] { openSafeHouse(); },
 #ifdef CANE_ANDROID
                           N_("Install games, more options and home screen shortcuts.")});
 #elif defined(CANE_IOS)
@@ -1495,19 +1564,52 @@ private:
 #else
                           N_("Install games, more options, Steam and desktop shortcuts.")});
 #endif
-        m_rows.push_back({"", N_("Quit"), {}, {}, [this] { m_quit = true; }, ""});
+        m_rows.push_back({N_("Quit"), {}, {}, [this] { m_quit = true; }, ""});
     }
-    void optionsInput(bool up, bool down, bool left, bool right, bool confirm, bool back) {
+    void buildGameRows(GameId game) {
+        const auto& schema = game == GameId::Sly1 ? sly1Schema() : game == GameId::Sly3 ? sly3Schema()
+                             : game == GameId::Hackpack ? hackpackSchema() : sly2Schema();
+        auto row = [&](const char* section, const char* key, std::vector<std::string> values, const char* help, const char* label = nullptr) {
+            addGameRow(game, schema, section, key, std::move(values), help, label);
+        };
+        row(N_("Display"), N_("Window Mode"), {N_("Windowed"), N_("Borderless"), N_("Fullscreen")}, N_("How the game's window opens."));
+        row(N_("Display"), N_("VSync"), {N_("On"), N_("Off")}, N_("Waits for the screen's refresh."));
+        row(N_("Display"), N_("Frame Rate Limit"), {"30", "60", "120", "144", "240", N_("Uncapped")}, N_("Frames per second."));
+        if (game != GameId::Sly2) {
+            std::vector<std::string> aspects;
+            if (game == GameId::Hackpack) {
+                for (const auto& aspect : kHackpackAspects) aspects.emplace_back(aspect.name);
+            } else {
+                aspects = {"Fit", "4:3", "16:9", "16:10", "PS2 4:3", "PS2 16:9"};
+            }
+            row(N_("Display"), "Aspect Ratio", std::move(aspects), "", N_("Aspect ratio"));
+        }
+        std::vector<std::string> heights{N_("Native"), "480", "720", "1080", "1440", "2160"};
+        if (game == GameId::Sly1) heights.insert(heights.begin() + 1, std::to_string(kSly1Ps2Height));
+        row(N_("Graphics"), N_("Internal Resolution"), std::move(heights), N_("The 3D scene's height."));
+        row(N_("Graphics"), N_("Anti-Aliasing"), {N_("Off"), "2x", "4x", "8x"}, N_("Smooths edges. Higher needs a faster GPU."));
+        row(N_("Audio"), kSaveOptionMusic, percents(), N_("The game's music."));
+        row(N_("Audio"), kSaveOptionEffects, percents(), N_("The game's sound effects."));
+        row(N_("Audio"), N_("Dialogue Volume"), percents(), N_("The game's voices."));
+        row(N_("Controls"), kSaveOptionVibration, {N_("On"), N_("Off")}, N_("The controller's rumble."));
+    }
+    void optionsInput(bool up, bool down, bool left, bool right, bool confirm, bool back, bool previous, bool next) {
+        const auto& io = ImGui::GetIO();
+        const bool released = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+        const bool tap = released && !m_dragged;
+        if (released) m_dragged = false;
         if (back) {
             m_options = false;
             sound(Sfx::Cancel);
             return;
         }
+        auto tapped = [&](const ImRect& r) { return tap && r.Contains(io.MouseClickedPos[0]) && r.Contains(io.MousePos); };
+        if (previous || next || tapped(m_hitOptionsPrev) || tapped(m_hitOptionsNext)) {
+            turnOptionsPage(previous || tapped(m_hitOptionsPrev) ? -1 : 1);
+            return;
+        }
         auto step = [&](int d) {
-            for (int n = 0; n < int(m_rows.size()); ++n) {
-                m_row = (m_row + d + int(m_rows.size())) % int(m_rows.size());
-                if (!m_rows[size_t(m_row)].label.empty()) break;
-            }
+            m_row = (m_row + d + int(m_rows.size())) % int(m_rows.size());
             m_ensureVisible = true;
             sound(Sfx::Move);
         };
@@ -1522,26 +1624,23 @@ private:
         const float wheel = ImGui::GetIO().MouseWheel;
         if (wheel != 0) m_optionsScroll -= wheel * 60 * m_s;
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 6.0f)) m_optionsScroll -= ImGui::GetIO().MouseDelta.y, m_dragged = true;
-        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-            if (!m_dragged)
-                for (size_t i = 0; i < m_rowRects.size(); ++i)
-                    if (m_rowRects[i].Contains(ImGui::GetIO().MousePos) && !m_rows[i].label.empty()) {
-                        m_row = int(i);
-                        Row& c = m_rows[i];
-                        if (c.action) c.action();
-                        else if (c.change) {
-                            // a finger: the left arrow steps back, anywhere else on the row steps on
-                            const bool minus = m_touch ? i < m_rowMinus.size() && m_rowMinus[i].Contains(ImGui::GetIO().MousePos)
-                                                       : ImGui::GetIO().MousePos.x < m_rowRects[i].GetCenter().x + m_rowRects[i].GetWidth() * 0.15f;
-                            c.change(minus ? -1 : 1);
-                        }
-                        break;
+        if (tap)
+            for (size_t i = 0; i < m_rowRects.size(); ++i)
+                if (m_rowRects[i].Contains(io.MousePos)) {
+                    m_row = int(i);
+                    Row& c = m_rows[i];
+                    if (c.action) c.action();
+                    else if (c.change) {
+                        // A finger taps the left arrow to step back, or anywhere else on the row to step on.
+                        const bool minus = m_touch ? m_rowMinus[i].Contains(io.MousePos)
+                                                   : io.MousePos.x < m_rowRects[i].GetCenter().x + m_rowRects[i].GetWidth() * 0.15f;
+                        c.change(minus ? -1 : 1);
                     }
-            m_dragged = false;
-        }
+                    break;
+                }
         if (input::tracker().lastWasMouse() && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
             for (size_t i = 0; i < m_rowRects.size(); ++i)
-                if (m_rowRects[i].Contains(ImGui::GetIO().MousePos) && !m_rows[i].label.empty()) m_row = int(i);
+                if (m_rowRects[i].Contains(io.MousePos)) m_row = int(i);
     }
     void drawOptions(ImDrawList* dl) {
         const float s = m_s, W = m_size.x, H = m_size.y;
@@ -1550,35 +1649,48 @@ private:
         const float pw = std::min(W - 48 * s, 900 * s), top = 126 * s, bottom = H - 120 * s;
         const ImRect pr({W * 0.5f - pw * 0.5f, top}, {W * 0.5f + pw * 0.5f, bottom});
         panel(dl, pr, 1.0f);
-        const float rowH = (m_touch ? 66 : 44) * s, headH = 50 * s;  // (a finger needs taller rows)
-        // scroll the chosen row into view
-        float y = 0, chosenY = 0, chosenH = rowH;
-        for (size_t i = 0; i < m_rows.size(); ++i) {
-            const float h = m_rows[i].label.empty() ? headH : rowH;
-            if (int(i) == m_row) chosenY = y, chosenH = h;
-            y += h;
+        const float rowH = (m_touch ? 66 : 44) * s;
+        const char* title = m_optionsGame ? tr(game(*m_optionsGame).title) : tr("Collection");
+        const ImVec2 titleCentre{W * 0.5f, top + 37 * s};
+        const float titleWidth = pw - 208 * s;
+        const float titleSize = 22 * s;
+        const float measured = captionSize(titleSize, title).x;
+        captionCentred(dl, titleSize * std::min(1.0f, titleWidth / std::max(1.0f, measured)), titleCentre, 0xFFD21E, title);
+        if (ui::layoutRecording())
+            ui::recordLayout((std::string("collection-options-page ") + (m_optionsGame ? game(*m_optionsGame).key : "collection")).c_str(),
+                             ImRect({pr.Min.x, top + 12 * s}, {pr.Max.x, top + 62 * s}));
+        m_hitOptionsPrev = m_hitOptionsNext = {};
+        if (hasGameOptions()) {
+            for (int direction : {-1, 1}) {
+                const float x = direction < 0 ? pr.Min.x + 58 * s : pr.Max.x - 58 * s;
+                const float y = titleCentre.y;
+                const ImRect arrow({x - 32 * s, y - 22 * s}, {x + 32 * s, y + 22 * s});
+                (direction < 0 ? m_hitOptionsPrev : m_hitOptionsNext) = arrow;
+                button(dl, arrow, 1.0f);
+                const float k = 8 * s, sign = float(direction);
+                dl->AddTriangleFilled({x + sign * k, y}, {x - sign * k * 0.7f, y - k}, {x - sign * k * 0.7f, y + k}, draw::rgba(0xFFD21E));
+                ui::recordLayout(direction < 0 ? "collection-options-previous" : "collection-options-next", arrow);
+            }
         }
-        const float viewH = pr.GetHeight() - 48 * s, total = y;
+        const ImRect view({pr.Min.x + 10 * s, top + 68 * s}, {pr.Max.x - 10 * s, bottom - 24 * s});
+        const float chosenY = float(m_row) * rowH;
         if (m_ensureVisible) {
-            if (chosenY - m_optionsScroll < 0) m_optionsScroll = chosenY - headH;
-            if (chosenY + chosenH - m_optionsScroll > viewH) m_optionsScroll = chosenY + chosenH - viewH;
+            if (chosenY < m_optionsScroll) m_optionsScroll = chosenY;
+            if (chosenY + rowH > m_optionsScroll + view.GetHeight()) m_optionsScroll = chosenY + rowH - view.GetHeight();
             m_ensureVisible = false;
         }
-        m_optionsScroll = std::clamp(m_optionsScroll, 0.0f, std::max(0.0f, total - viewH));
-        dl->PushClipRect({pr.Min.x + 10 * s, pr.Min.y + 24 * s}, {pr.Max.x - 10 * s, pr.Max.y - 24 * s}, true);
+        m_optionsScroll = std::clamp(m_optionsScroll, 0.0f, std::max(0.0f, float(m_rows.size()) * rowH - view.GetHeight()));
+        dl->PushClipRect(view.Min, view.Max, true);
         m_rowRects.assign(m_rows.size(), {});
         m_rowMinus.assign(m_rows.size(), {});
-        y = pr.Min.y + 24 * s - m_optionsScroll;
+        float y = view.Min.y - m_optionsScroll;
         const float lx = pr.Min.x + 48 * s, rx = pr.Max.x - 48 * s;
         for (size_t i = 0; i < m_rows.size(); ++i) {
             const Row& r = m_rows[i];
-            if (r.label.empty()) {
-                caption(dl, 22 * s, {lx - 14 * s, y + 10 * s}, 0xFFD21E, tr(r.section.c_str()));
-                y += headH;
-                continue;
-            }
             const ImRect rr({pr.Min.x + 28 * s, y}, {pr.Max.x - 28 * s, y + rowH - 4 * s});
             m_rowRects[i] = rr;
+            m_rowRects[i].ClipWith(view);
+            if (ui::layoutRecording()) ui::recordLayout((std::string("collection-option ") + r.label).c_str(), rr);
             const bool on = int(i) == m_row;
             if (on) {
                 dl->AddRectFilled(rr.Min, rr.Max, draw::rgba(0xFFD21E, 0.22f), 10 * s);
@@ -1603,7 +1715,11 @@ private:
         // the chosen row's help under the panel
         const Row& r = m_rows[size_t(std::clamp(m_row, 0, int(m_rows.size()) - 1))];
         std::string help = tr(r.help);
-        if (r.section.empty() && r.value && m_sly2Load == Sly2Load::Unreadable && r.label != "Music volume") help += std::string(" ") + tr("(Sly 2's Settings.ini cannot be read: not saved.)");
+        if ((!m_optionsGame && r.label == "Aspect ratio") || m_optionsGame == GameId::Sly2) {
+            if (m_sly2Load == Sly2Load::Unreadable) help += std::string(" ") + tr("(Sly 2's Settings.ini cannot be read: not saved.)");
+        } else if (m_optionsGame && m_otherOptionsLoad == Sly2Load::Unreadable) {
+            help += std::string(" ") + tr("Could not save settings");
+        }
         if (!help.empty()) {
             const float wrap = pw - 40 * s;
             const ImVec2 hs = ui::fonts().body->CalcTextSizeA(19 * s, FLT_MAX, wrap, help.c_str());
@@ -1689,7 +1805,7 @@ private:
     Bloom m_bloom;
     Tex m_banner[3], m_frame[9], m_border[9], m_loading;
     std::vector<PageInfo> m_pages;
-    std::array<Status, 3> m_status{};
+    std::array<Status, kGameCount> m_status{};
     double m_time = 0, m_nextStatus = 0;
     ImVec2 m_size{1280, 720}, m_dragFrom{};
     float m_s = 1, m_cameraX = 0, m_glide = 0.1f, m_delay = 0.5f, m_inputWait = 0, m_returnFade = 0, m_launchFade = 0, m_startFade = 0;
@@ -1718,8 +1834,10 @@ private:
     bool m_noticesRead = false;
     std::vector<Row> m_rows;
     std::vector<ImRect> m_rowRects, m_rowMinus;
-    int m_row = 1;
-    Sly2Settings m_sly2;
-    Sly2Load m_sly2Load = Sly2Load::Missing;
+    int m_row = 0;
+    std::optional<GameId> m_optionsGame;
+    ImRect m_hitOptionsPrev, m_hitOptionsNext;
+    Sly2Settings m_sly2, m_otherOptions;
+    Sly2Load m_sly2Load = Sly2Load::Missing, m_otherOptionsLoad = Sly2Load::Missing;
 };
 }  // namespace cane::collection
