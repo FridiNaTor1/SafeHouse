@@ -1,9 +1,9 @@
 ## PAL campaign verification
 
-- A continuous run from a real Prelude save completed the boss, both Hazard Room lessons, the Venice rooftop approach, and the Interpol key and dial sequences. It returned to Venice and opened the chase. That run used ordinary controller inputs and accelerated dialogue. Separate normal-speed runs verified the Prelude boss and exit after a cold resume and the Venice route into Interpol.
-- A pause-menu save at Prelude checkpoint 1803 reopens the boss encounter after restarting SafeHouse. A save taken after collecting the Interpol key recorded the key task as complete. Reloading that unfinished Recon job returns to Venice and makes Recon available again.
-- Separate episode-entry tests completed the four Outback rings and task 2580. A China checkpoint test completed Murray's five-pillar route and reached the original RC car introduction.
-- The PAL campaign still needs a continuous verification from a new game through the credits. The current continuous route reaches the Venice chase. Later episode checks cover their stated objectives.
+- A continuous run from a real Prelude save completed the boss, both Hazard Room lessons, the Venice rooftop approach, the Interpol escape and the Venice chase. It finished the Recon job and opened the next Venice briefing. The run used ordinary controller inputs and accelerated dialogue. Separate normal-speed runs verified the Prelude boss and exit after a cold resume and the Venice route into Interpol.
+- A pause-menu save at Prelude checkpoint 1803 reopens the boss encounter after restarting SafeHouse. Reloading an unfinished Recon save returns to the Venice hub. The completed Recon autosave persists after a cold restart and opens the next briefing.
+- Separate episode-entry tests completed the four Outback rings and tasks 2580 and 2584. China checkpoint tests on PAL and USA completed Murray's five-pillar route, transferred control to the RC car and destroyed the first bamboo target.
+- The PAL campaign still needs a continuous verification from a new game through the credits. Later episode checks cover their stated objectives.
 
 **s3-ai, round 23 (2026-11-13):** a guard's hit reaction is Sly 3's task event 0xF (orig3 0x16D038 / 0x16D0C0 / 0x16D388:
 the hit / sleep jobs' Enter); the copied Sly 2 jobs sent 0x15, which had no Sly 3 row, so no job module heard a hit. Now

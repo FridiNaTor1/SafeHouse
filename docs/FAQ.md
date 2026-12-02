@@ -13,14 +13,16 @@ you own. The launcher installs the game from it.
 | --- | --- |
 | Sly Cooper and the Thievius Raccoonus | USA (`SCUS-97198`), Europe, Japan and Korea |
 | Sly 2: Band of Thieves | USA (`SCUS-97316`), Europe v1.00 and v2.01 (`SCES-52529`), Japan (`SCPS-15090`), Korea (`SCKA-20044`) |
-| Sly 3: Honor Among Thieves | USA (`SCUS-97464`): installs, but the port is early in development and not fully playable |
+| Sly 3: Honor Among Thieves | USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs install. Korea (`SCKA-20063`, `SCKA-20111`) and the European (`SCED-53802`) and USA (`SCUS-97484`, `SCUS-97527`) demos are identified as unsupported. |
 
-Use an uncompressed `.iso` of the whole disc. When an image is refused, the launcher says why: another game, an
-unsupported region, an incomplete image or not enough free space.
+Use an uncompressed `.iso` of the whole disc. SafeHouse reads the disc's boot information, so renaming the file
+does not affect recognition. It checks the boot file and disc layout before installing an accepted retail revision.
+If the installation cannot proceed, the launcher reports the reason, including damaged images or low disk space.
 
 ## Is Sly 3 playable?
 
-Not yet. Sly 3 is early in development and not fully playable. It has been rebuilt on the finished Sly 2 port's engine, which carries most of the work over; it is being ported episode by episode, and much is still missing or unfinished.
+The native Sly 3 port uses Sly 2's engine and can play portions of the campaign. See the [Sly 3 verification
+status](../Sly3-Release/STATUS.md) for completed objectives and the remaining campaign checks.
 Follow progress on [Discord](https://discord.com/invite/SfvzvMg7Mk).
 
 ## Where are my files?

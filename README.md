@@ -37,8 +37,10 @@ Bentley's Hackpack for PlayStation 3.
 | **Bentley's Hackpack** | Includes Alter Ego, System Cracker and Spark Runner. The mobile HUD is a work in progress. |
 | **Sly 3: Honor Among Thieves** | **Early in development, not fully playable.** Rebuilt on the finished Sly 2 port's engine and being ported episode by episode. Expect missing features, visual and audio problems, and crashes; progress may stop at points the port cannot handle yet. |
 
-Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01), Japan and
-Korea. Bentley's Hackpack uses the USA release (NPUA80882).
+Sly 1 supports retail discs from the USA, Europe, Japan and Korea. Sly 2 supports the USA, Europe (v1.00 and v2.01),
+Japan and Korea. For Sly 3, SafeHouse installs the USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs.
+It also identifies the Korean retail discs and the European and USA demos. Bentley's Hackpack uses the USA release
+(`NPUA80882`).
 
 ## Download and play
 
