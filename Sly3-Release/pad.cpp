@@ -340,6 +340,7 @@ struct PAD3 : TRIGGERSTATE
     int mode = 0;             // +0x250  0 idle, 1 touched (0.05 s), 2 the launch
     float tMode = 0.0f;       // +0x254
     LO* ploTarget = nullptr;  // +0x258  EOPID 496: where it throws to (else 300 above the pad, in its frame)
+    std::size_t coptTargetRead = 0;
     ASEG* paseg = nullptr;    // +0x25C  EOPID 497: the pad's bounce, applied at the launch
     ASEGA* pasega = nullptr;  // +0x260
     float gArc = 0.75f;       // +0x264  EOPID 499: the elevation's share (0x15D6D8: 0.75)
@@ -351,10 +352,29 @@ std::unordered_map<LO*, PAD3>& MpPad3()
     WORLD_TABLE_LOCAL(s_mp);
     return s_mp;
 }
+void ReadPad3TargetOptions(LO* plo, PAD3& p)
+{
+    // Streaming proxies append their own bindings to reused instances, such as Venice's gondolas.
+    while (p.coptTargetRead < plo->aopt.size())
+    {
+        const OPT& o = plo->aopt[p.coptTargetRead++];
+        if (o.eopid != 496 || o.aval.empty()) continue;
+        const OID oid = o.aval.front().n;
+        p.ploTarget = nullptr;
+        if (oid < 0) continue;
+        for (LO* pctx = plo->paloParent; pctx && !p.ploTarget; pctx = pctx->paloParent)
+            p.ploTarget = sly3::PloFindOwned3(pctx, oid);
+        if (!p.ploTarget && g_psw) p.ploTarget = PloFindSwObjectByOid(g_psw, oid);
+    }
+}
 PAD3& Pad3(LO* plo)
 {
     PAD3& p = MpPad3()[plo];
-    if (p.fInit) return p;
+    if (p.fInit)
+    {
+        if (p.fLaunch) ReadPad3TargetOptions(plo, p);
+        return p;
+    }
     p.fInit = true;
     p.owner = plo;
     for (const LO* ps = plo; ps; ps = ps->ploCloneOf && ps->ploCloneOf != ps ? ps->ploCloneOf : nullptr)
@@ -381,6 +401,7 @@ PAD3& Pad3(LO* plo)
         p.fLaunch = true;
         p.dtRearm = 0.0f;
         if (p.acid.size() < 4) p.acid.insert(p.acid.begin(), 0x32);
+        ReadPad3TargetOptions(plo, p);
         for (const OPT& o : plo->aopt)
         {
             if (o.aval.empty()) continue;
@@ -388,12 +409,6 @@ PAD3& Pad3(LO* plo)
             const float g = v.k == 1 || v.k == 10 ? v.ag[0] : static_cast<float>(v.n);
             switch (o.eopid)
             {
-            case 496:
-                // (an oid: found from the pad up through its parents, as SCPT objects in a context, else the world's)
-                for (LO* pctx = plo->paloParent; pctx && !p.ploTarget; pctx = pctx->paloParent)
-                    p.ploTarget = sly3::PloFindOwned3(pctx, v.n);
-                if (!p.ploTarget && g_psw) p.ploTarget = PloFindSwObjectByOid(g_psw, v.n);
-                break;
             case 497:
                 for (LO* pc : plo->aploOwned)
                     if (pc->oid == v.n) p.paseg = dynamic_cast<ASEG*>(pc);
