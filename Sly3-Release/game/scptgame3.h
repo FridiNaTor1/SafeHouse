@@ -57,8 +57,8 @@ struct SCPTHOOKS3
     void (*pfnSetButtonPrompt)(int grf) = nullptr;
     // s3-ui: the choice menu of 0x6C (orig3 D_0036BB80, shown by 0x1634F0(menu, title, c, {id, button}), hidden by
     // 0x1636B0; +0x190 == 1 while it shows, +0x198 the chosen line's id, -1 none): up to 3 lines with the buttons 0x80 /
-    // 0x10 / 0x20 (square / triangle / circle). Interim (null): no menu drawn, the first line chosen after 1 s.
-    void (*pfnShowChoices)(int idTitle, int c, const int* aid, const int* agrfBtn) = nullptr;
+    // 0x10 / 0x20 (square / triangle / circle). A declined prompt uses the host's fallback.
+    bool (*pfnShowChoices)(int idTitle, int c, const int* aid, const int* agrfBtn) = nullptr;
     void (*pfnHideChoices)() = nullptr;
     int (*pfnChoiceState)(int* pidChosen) = nullptr;   // 1 showing, else done (*pidChosen the line, -1 none)
 

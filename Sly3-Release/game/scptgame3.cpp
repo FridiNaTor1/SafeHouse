@@ -888,8 +888,9 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (n == 0) SetPlayer0Character3(s_psw, plo);
     }
     bool FPlayerCharacter(void* pv) override { return s_psw && pv && PloPoCurrent(s_psw) == Plo(pv); }
-    // 0x6C's choice menu (s3-ui's hooks; interim: the first line chosen after 1 s)
+    // 0x6C's choice menu. The fallback selects the first line after 1 s.
     int idChoiceAuto = -1, cframeChoice = 0;
+    bool fChoiceWidget = false;
     bool FChoiceMenu() override { return true; }
     void ShowChoices(int idTitle, const std::vector<int>& aid, const std::vector<int>& agrf) override
     {
@@ -899,19 +900,21 @@ struct GAMESCPTHOST3 : SCPTHOST3
             for (int id : aid) std::printf(" %d", id);
             std::printf("\n");
         }
-        if (g_scpthooks3.pfnShowChoices) { g_scpthooks3.pfnShowChoices(idTitle, int(aid.size()), aid.data(), agrf.data()); return; }
+        fChoiceWidget = g_scpthooks3.pfnShowChoices && g_scpthooks3.pfnShowChoices(idTitle, int(aid.size()), aid.data(), agrf.data());
+        if (fChoiceWidget) return;
         idChoiceAuto = aid.empty() ? -1 : aid.front();
         cframeChoice = s_cframe;
     }
     int ChoiceState(int* pid) override
     {
-        if (g_scpthooks3.pfnChoiceState) return g_scpthooks3.pfnChoiceState(pid);
+        if (fChoiceWidget && g_scpthooks3.pfnChoiceState) return g_scpthooks3.pfnChoiceState(pid);
         *pid = idChoiceAuto;
         return s_cframe - cframeChoice < 60 ? 1 : 0;
     }
     void HideChoices() override
     {
-        if (g_scpthooks3.pfnHideChoices) g_scpthooks3.pfnHideChoices();
+        if (fChoiceWidget && g_scpthooks3.pfnHideChoices) g_scpthooks3.pfnHideChoices();
+        fChoiceWidget = false;
         idChoiceAuto = -1;
     }
     void SetLoParent3(void* pv, void* pvParent, int grf) override
@@ -1733,6 +1736,9 @@ void ResetScripts3()
     s_host.mpactorrun.clear();
     s_host.prunCamera = nullptr;
     s_host.radFovTargetSave = 0.0f;
+    s_host.fChoiceWidget = false;
+    s_host.idChoiceAuto = -1;
+    s_host.cframeChoice = 0;
     SetScptCameraActive3(false);   // (PC, skipcut.h: the old world's script camera is gone with it; s3-qol's hold would stay set)
     s_psw = nullptr;
     s_fActive = false;
