@@ -103,6 +103,8 @@
   "Audio": "오디오",
   "Auto (Vulkan)": "자동 (Vulkan)",
   "Automatic": "자동",
+  "OpenGL presentation": "OpenGL 화면 출력",
+  "Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game.": "네이티브 OpenGL을 사용하면 화면이 더 부드럽게 움직일 수 있습니다. Sly 3가 OpenGL을 사용할 때 게임을 다시 시작하면 적용됩니다.",
   "Automatic camera rotation": "카메라 자동 회전",
   "Back": "뒤로",
   "Background music.": "배경 음악.",

@@ -805,6 +805,7 @@ private:
             s.internalResolutionHeight = d.internalResolutionHeight, s.msaaEnabled = d.msaaEnabled, s.msaaSamples = d.msaaSamples;
             s.drawDistance = d.drawDistance, s.fogType = d.fogType, s.longShadows = d.longShadows, s.fastShadows = d.fastShadows;
             s.renderer = d.renderer;
+            if (m_game == GameId::Sly3) m_sly2.game.nativeOpenGLPresentation = 0;
             if (iniGame()) m_sly2.outlineThickness = settings::Sly2Settings{}.outlineThickness;
             if (m_game == GameId::Sly1) {
                 const settings::Sly1Options o;
@@ -1116,6 +1117,13 @@ private:
             describe(tr("Auto uses Vulkan, and OpenGL ES when this device cannot run it, in VR, or for a few starts after a "
                         "start on Vulkan crashed; then it tries Vulkan again. Vulkan tries it at once. Takes effect the next "
                         "time the game starts."));
+        }
+#endif
+#ifdef _WIN32
+        if (m_game == GameId::Sly3) {
+            const std::vector<std::string> presentation{ tr("Automatic"), "Native OpenGL" };
+            if (stepperRow(tr("OpenGL presentation"), &m_sly2.game.nativeOpenGLPresentation, presentation)) commit();
+            describe(tr("Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game."));
         }
 #endif
         if (m_game != GameId::Sly1) return;   // (Sly 2 has no fog option)

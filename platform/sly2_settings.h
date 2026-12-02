@@ -68,6 +68,7 @@ struct Sly2GameOptions {
     // question is asked and the job chooser offers its "... in 3-D" start (Sly3-Release gauge3.h FAsk3d3); off (the
     // default), never asked (answered No) and not offered
     int mode3d = 0;
+    int nativeOpenGLPresentation = 0;  // Sly 3 on Windows: use the OpenGL driver's presentation path.
 };
 
 // VR (Sly2-Release vr.h; only used with a headset): [VR] in the file.

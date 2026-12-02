@@ -54,6 +54,16 @@ inline const std::vector<Sly2Key>& sly3Schema() {
                                 "On: the original's red / cyan 3-D glasses mode is offered (the 3-D question, the job chooser's\n"
                                 "\"in 3-D\" start). Off: never asked, the normal picture",
                                 &Sly2GameOptions::mode3d));
+#ifdef _WIN32
+        k.push_back({ "Graphics", "OpenGL Presentation", "Automatic or Native. Takes effect the next time the game starts.",
+                      [](const Sly2Settings& s) { return std::string(s.game.nativeOpenGLPresentation ? "Native" : "Automatic"); },
+                      [](Sly2Settings& s, const std::string& v) {
+                          const std::string mode = ini::keyForm(v);
+                          if (mode != "automatic" && mode != "native") return false;
+                          s.game.nativeOpenGLPresentation = mode == "native";
+                          return true;
+                      } });
+#endif
         return k;
     }();
     return schema;

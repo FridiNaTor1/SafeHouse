@@ -103,6 +103,8 @@
   "Audio": "Звук",
   "Auto (Vulkan)": "Автоматически (Vulkan)",
   "Automatic": "Автоматически",
+  "OpenGL presentation": "Вывод кадров OpenGL",
+  "Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game.": "Нативный OpenGL может уменьшить рывки. Настройка вступает в силу после перезапуска игры, если Sly 3 использует OpenGL.",
   "Automatic camera rotation": "Автоповорот камеры",
   "Back": "Назад",
   "Background music.": "Фоновая музыка.",

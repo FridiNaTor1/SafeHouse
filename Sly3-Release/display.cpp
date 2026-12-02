@@ -72,6 +72,7 @@ void FromGameOptions(const st::Sly2GameOptions& o)
     for (int k = 0; k < 8; ++k)
         for (int a = 0; a < 2; ++a) g_saveopts.afCamReverse[k][a] = o.camReverse[k][a] != 0;
     g_saveopts.f3dMode = o.mode3d != 0;
+    g_display.fNativeOpenGLPresentation = o.nativeOpenGLPresentation != 0;
     ApplySoundOptions();
 }
 
