@@ -3,6 +3,7 @@
 #include "bis.h"
 #include "cls.h"
 #include "convert.h"
+#include "game/items3.h"
 #include "game/sly3.h"
 
 #include "../platform/brx_decompress.h"
@@ -168,6 +169,7 @@ constexpr PALTABLE s_palTables[] = {
     {sly3::VA_BIFS, sly3::pal::VA_BIFS, 12 * sly3::CBIF},
     {0x342890, 0x343210, 84 * 12},  // Bentley parts and clips
     {0x342DD0, 0x343750, 59 * 12},  // common actor parts and clips
+    {sly3::VA_ITEMS, 0x343A18, sly3::CB_ITEM * sly3::C_ITEM},  // gadget use, ownership and text
     {0x344088, 0x344A08, 4 * 12},  // Carmelita's shot and charge parts
     {0x344880, 0x345200, 0x18},  // code panel objects
     {0x3448E0, 0x345260, 4},  // episode chooser open flag

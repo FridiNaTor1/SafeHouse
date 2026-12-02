@@ -13,6 +13,7 @@
 #include "worldaccess.h"
 #include "cls.h"
 #include "clock.h"
+#include "gang.h"
 #include "jump.h"
 #include "lo.h"
 #include "frame.h"
@@ -443,8 +444,9 @@ void EnterPad3(LO* plo, PAD3& p)
 }
 // orig3: 0x0015D908 (the launch pad's throw): the pad's enter, then the toucher thrown at the target (its matrix'
 // position; none: 300 above the pad in its frame, 0x1C9428): an actor not carried / scripted (0x156700) by
-// LaunchActorTo (0x153F68) with the arc / air control; Sly in his Hover Pack state (22) gets the ballistic velocity
-// (0x212480) only when it is higher than his own; (an object of class 0x3A gets the message 8 {target, arc, air}:
+// LaunchActorTo (0x153F68) with the arc / air control. Murray stays in Be The Ball and takes the ballistic velocity
+// (0x212480) only when its vertical component exceeds his own. A compressed ball returns to rolling on launch.
+// An object of class 0x3A gets message 8 {target, arc, air}:
 // TODO(sly3), none seen). Then the pad's bounce (0x137588).
 void LaunchPad3(LO* plo, PAD3& p)
 {
@@ -458,13 +460,17 @@ void LaunchPad3(LO* plo, PAD3& p)
     ACTOR* pa = p.ploFound && FCidDerivedFrom(p.ploFound->Cid(), S3CID(0x33)) ? PactorFromLo(p.ploFound) : nullptr;
     if (pa && !(pa->n270 > 0 || pa->prunScript != nullptr))
     {
-        SLY* psly = PslyGlobal();
-        if (psly && pa == psly && pa->jump.state == 22)
+        MURRAY* pm = PmurrayGlobal();
+        if (pm && pa == pm && pm->state == 22)
         {
             const SOST* pst = pa->palo->psort ? pa->palo->psort->psost.get() : nullptr;
             const glm::vec3 v = VelBallistic(p.gArc, glm::vec3(MatPosAlo3(palo)[3]), pos - glm::vec3(pa->vecBase),
                                              pst ? pst->dvGravity : glm::vec3(0.0f, 0.0f, -2275.0f));
-            if (VelAloPos(pa->palo).z < v.z) SetAloVelocityTo(pa->palo, v);   // (TODO(sly3): +0x1AD4 == 1: 0x1E2E88(Sly, 0))
+            if (VelAloPos(pa->palo).z < v.z)
+            {
+                SetAloVelocityTo(pa->palo, v);
+                if (pm->ball.mode == 1) sly3::SetBallMode3(pm, 0);
+            }
         }
         else LaunchActorTo(pa, pos, p.gArc, p.gAir);
     }

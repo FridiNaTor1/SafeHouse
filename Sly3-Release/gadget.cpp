@@ -919,7 +919,7 @@ struct INITGADGETMETHODS
             int i = -1;
             if (ACTOR* pa = PactorFromLo(plo))
             {
-                const int id = NArg(a, 0, -1);
+                const int id = sly3::Item2FromItem3(NArg(a, 0, -1));
                 const ABILITIES& ab = AbOf(pa);
                 for (int k = 0; k < 3; ++k)
                     if (ab.a[k].id == id)
@@ -932,7 +932,9 @@ struct INITGADGETMETHODS
             return r;
         });
         RegisterObjectMethod(0x10B3E8, [](LO* plo, const std::vector<CRef>& a) {
-            if (ACTOR* pa = PactorFromLo(plo)) SetActorAbilitySlot(pa, NArg(a, 0, 0), NArg(a, 1, -1));
+            // Authored Sly 3 calls use disc item IDs, as do the slots in the save.
+            if (ACTOR* pa = PactorFromLo(plo))
+                SetActorAbilitySlot(pa, NArg(a, 0, 0), sly3::Item2FromItem3(NArg(a, 1, -1)));
             return CRef(TAGK_Void);
         });
     }
