@@ -272,15 +272,8 @@ int s_kindCamera = 0;     // orig3 0x3999E8: the camera kind of the Camera Optio
 PAGE* PpageCur() { return s_menu.depth > 0 ? &s_menu.apage[size_t(s_menu.depth)] : nullptr; }
 int IdAnim(const PAGE& pg, uint32_t ib) { return pg.vaAnim ? NElf(pg.vaAnim + ib) : -1; }
 
-// the current world (0x47989C) and episode (0x4798A0, else the world's: 0x25E160); the prologue in m_ext is Intro (1)
+// the current world (0x47989C)
 int WidCur3() { return g_transition.iwrecCur; }
-int IepisodeMenu3()
-{
-    const int wid = WidCur3();
-    if (wid == sly3::WORLD_PROLOGUE) return sly3::EP_Intro;
-    if (wid < 0 || wid >= sly3::CWORLD) return -1;
-    return NElf(sly3::VA_WORLD_EPISODES + 4 * uint32_t(wid));
-}
 
 // ------------------------------------------------------------ the camera preferences (the Camera Options… page)
 // flags joyLeft mpcamprefkfReverseHorizontal / Vertical [kind] (0x1D3DF0 cases 0x8F..0x92: the player +0x1148 / +0x1164)
@@ -325,7 +318,7 @@ void HideMenuWidget()
 // orig3 0x001D2E70: the pause page's episode part (0x345F00[episode])
 int IdEpisodePart()
 {
-    const int iep = IepisodeMenu3();
+    const int iep = IepisodeCur();
     return iep >= 0 && iep < 9 ? NElf(m3::VA_EPISODE_IDLE + 4 * uint32_t(iep)) : -1;
 }
 
@@ -1143,7 +1136,7 @@ LO* PloMenuPlayer() { return s_psw ? PloPoCurrent(s_psw) : nullptr; }   // (orig
 std::vector<MENUENT> AentPause()
 {
     std::vector<MENUENT> a;
-    const int iep = IepisodeMenu3();
+    const int iep = IepisodeCur();
     const int wid = WidCur3();
     const bool fJob = s_psw && s_psw->tasks.pjobCur;   // (0x4794C4)
     for (const MENUENT& e : AentFromElf(m3::VA_PAUSE, 11))
@@ -1486,7 +1479,7 @@ void SelectEntry(MENUENT& e)
         e.grf |= 2;
         break;
     case m3::FN_YES_EXIT:                                                // orig3 0x001D5598: the game menu (world 0, dvd_menu)
-        SetEpMenuReturn3(IepisodeMenu3());   // (back on this episode's page: epmenu3.h)
+        SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
         RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
         if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
         e.grf |= 2;
@@ -2001,5 +1994,5 @@ bool FCamReverse3(int kind, bool fVertical)
     return NRef(RefCamPref(kind, fVertical)) != 0;
 }
 
-// (menu.h) the current episode as the pause menu sees it (orig3 0x4798A0, else the world's 0x25E160)
-int IepisodeMenuCur3() { return IepisodeMenu3(); }
+// The pause menu uses the active episode (orig3 0x4798A0), including on shared maps.
+int IepisodeMenuCur3() { return IepisodeCur(); }
