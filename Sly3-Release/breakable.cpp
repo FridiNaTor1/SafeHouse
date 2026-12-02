@@ -146,14 +146,17 @@ LO* PloFindAround(LO* ctx, OID oid)
 
 void Event(LO* plo, int n) { HandleLoSpliceEvent(plo, static_cast<uint32_t>(n), false, 0, nullptr); }
 
-// orig: 0x001BAF18 (to the event id (0x609 the first, 0x60A past the last): the events between applied forwards
-// (their items 0..5) or undone backwards)
+constexpr int kFirstBreakEvent = 0x6DA;
+constexpr int kAfterLastBreakEvent = 0x6DB;
+
+// Original Sly 3 GotoEvent (USA 0x1E50B0, PAL 0x1E5528). Checkpoints use these IDs to
+// restore mesh and collision changes such as the opened Prelude hatch.
 void GotoEvent(LO* plo, int id)
 {
     BRK& b = Brk(plo);
     int iTarget = b.icur;
-    if (id == 0x609) iTarget = 0;
-    else if (id == 0x60A) iTarget = static_cast<int>(b.aev.size());
+    if (id == kFirstBreakEvent) iTarget = 0;
+    else if (id == kAfterLastBreakEvent) iTarget = static_cast<int>(b.aev.size());
     else if (id != -1)
         for (size_t j = 0; j < b.aev.size(); ++j)
             if (b.aev[j].id == id) { iTarget = static_cast<int>(j); break; }
@@ -546,7 +549,7 @@ void PostLoadBreakable(LO* plo)
 void ResetBreakable(LO* plo)
 {
     if (!FBreakable(plo)) return;
-    GotoEvent(plo, 0x609);
+    GotoEvent(plo, kFirstBreakEvent);
     // 0x1BBEA8 restores both constraints after a pool row is reused.
     // Murray frees the linear constraint while picking up a breakable.
     ALO* palo = static_cast<ALO*>(plo);
