@@ -1356,10 +1356,9 @@ static int Identify(const fs::path& isoPath)
     return id.kind==cane::DiscIdentity::Kind::Unreadable?EXIT_FAILURE:EXIT_SUCCESS;
 }
 
-// Sly 2: Band of Thieves and Sly 3: Honor Among Thieves (USA). The games read their data by sector number (Sly 2
-// from areas outside the ISO9660 filesystem, Sly 3 from SLY3.WAD), so the whole image is kept as disc.iso. The
-// filesystem's system files are extracted beside it.
-static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoPath,const fs::path& requestedOutput,bool validateOnly)
+// Sly 2 converts its disc data into files. Sly 3 keeps the image, whose resources are addressed by sector number.
+static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoPath,const fs::path& requestedOutput,
+                            bool validateOnly,std::string_view bootFile)
 {
     const cane::GameInfo& g=cane::game(d.game);
     std::ifstream iso(isoPath,std::ios::binary);
@@ -1367,26 +1366,8 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
     Progress("validate",0,1);
     const auto volume=cane::readIsoVolume(iso);
     const uint64_t imageSize=static_cast<uint64_t>(volume.blocks)*cane::kIsoSector;
-    // the release: the one whose executable is on the image with its SHA-1 (Sly 2: USA, Europe v1.00 / v2.01, Japan)
-    const cane::DiscVariant* variant=nullptr;
-    for(size_t k=0;k<d.variantCount && !variant && volume.valid;++k) {
-        const cane::DiscVariant& v=d.variants[k];
-        const auto* exe=volume.find(v.bootFile);
-        if(!exe || volume.blocks!=v.volumeBlocks || g_isoSize<imageSize)continue;
-        std::vector<uint8_t> executable(exe->size);
-        if(ReadExactAt(iso,static_cast<uint64_t>(exe->sector)*cane::kIsoSector,executable.data(),executable.size()) &&
-           cane::sha1Hex(executable.data(),executable.size())==v.executableSha1)variant=&v;
-    }
-    bool valid=variant!=nullptr;
-    for(size_t i=0;valid && i<variant->systemFileCount;++i) {
-        const auto* file=volume.find(variant->systemFiles[i]);
-        if(!file || static_cast<uint64_t>(file->sector)*cane::kIsoSector+file->size>imageSize)valid=false;
-    }
-    if(valid && d.dataFile) {
-        const auto* file=volume.find(d.dataFile);
-        valid=file && file->sector==d.dataFileSector && static_cast<uint64_t>(file->sector)*cane::kIsoSector+file->size<=imageSize;
-    }
-    if(!valid) {
+    const cane::DiscVariant* variant=cane::matchDiscImageVariant(d,volume,cane::discReader(iso),g_isoSize,bootFile);
+    if(!variant) {
         std::cerr<<"Unsupported or damaged ISO. "<<g.shortName<<" requires the original disc ("<<g.serial<<", executable "<<g.bootFile;
         for(size_t k=1;k<d.variantCount;++k)std::cerr<<"; or "<<d.variants[k].region<<" "<<d.variants[k].serial;
         std::cerr<<").\n";
@@ -1641,7 +1622,8 @@ static int Extract(int argc, char** argv)
             std::cerr<<cane::discMismatch(identity,wanted)<<'\n';
             return Finish(EXIT_FAILURE);
         }
-        if(const cane::DiscImageInstall* d=cane::discImageInstall(wanted))return ExtractDiscImage(*d,isoPath,requestedOutput,validateOnly);
+        if(const cane::DiscImageInstall* d=cane::discImageInstall(wanted))
+            return ExtractDiscImage(*d,isoPath,requestedOutput,validateOnly,identity.bootFile);
     }
     std::ifstream iso(isoPath, std::ios::binary);
     Progress("validate",0,1);

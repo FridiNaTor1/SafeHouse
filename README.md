@@ -150,6 +150,7 @@ cmake --build --preset linux-release --parallel 4
   grew out of it; without it none of this would exist.
 - **Antonio Mena:** work on the Sly 2 port and the macOS port.
 - **NaGaa95:** Sly 2 - 3 decompilation, the Switch, Switch 2 and Windows ARM ports.
+- **[Mr Shakos](https://github.com/Mr-Shakos):** Sly 3 PAL disc support, native compatibility fixes and campaign testing.
 - **thematuu:** Sly 2 fixes.
 - **cooperbooperscooper:** the First Person VR mode.
 - **fyrnas:** the Mali GPU shader fix on Android.

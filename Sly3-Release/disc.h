@@ -146,8 +146,9 @@ public:
     uint32_t U32Elf(uint32_t va) const;
     std::string StrElf(uint32_t va) const;
 
-    // The file keys in the executable: the worlds' (0x2EDFD8) and the movies' (0x3179F8), each file once.
+    // The worlds' and movies' file keys, each file once, with addresses in the disc's own ELF.
     std::vector<std::pair<uint32_t, FK>> ElfKeys() const;
+    [[nodiscard]] const uint8_t* PbMovieKey(int index) const;
     // orig3 0x25E070: world iworld's key (0..39; empty for world 1, sampler_menu), its name (0x2EDE48: "m_ext") and
     // its episode (0x2EDF10: sly3::EPISODE); the world of a name, -1 when none.
     [[nodiscard]] FK FkWorld(int iworld) const;

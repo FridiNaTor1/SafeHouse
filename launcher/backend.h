@@ -1389,10 +1389,16 @@ struct LauncherBackend {
                          utf8(languagesDir(game)), "--import-ps3-languages", source, utf8(languagesDir(game))},
                         "ps3-languages", cancel, log, game);
     }
-    // Sly 3's languages besides the disc's English (Sly3-Release langstore.cpp): the languages folder's and
-    // Mods/Languages/'s that have text (the PS3 import's French / Spanish, a mod's)
+    // The launcher adds its own English row. Offer the selected European disc's other languages
+    // alongside the text packs in the shared languages and Mods/Languages folders.
     std::vector<std::string> sly3Languages() const {
         std::set<std::string> keys;
+        if (selectedRegion(GameId::Sly3) == "europe") {
+            const auto disc = installation(GameId::Sly3, "europe");
+            if (disc && disc->current && disc->release == "Europe v1.00")
+                keys.insert({"French", "German", "Spanish", "Italian", "Dutch", "Portuguese", "Danish", "Finnish",
+                             "Norwegian", "Swedish"});
+        }
         std::error_code ec;
         for (const fs::path& dir : {languagesDir(GameId::Sly3), userDir(GameId::Sly3) / "Mods" / "Languages"}) {
             if (!fs::is_directory(dir, ec)) continue;

@@ -212,6 +212,7 @@ struct KnownDisc {
     GameId game;
     const char* region;
     bool otherRegionSupported = false;  // installable although it is not GameInfo::bootFile
+    const char* edition = nullptr;
 };
 inline constexpr KnownDisc kKnownDiscs[] = {
     { "SCUS_971.98", GameId::Sly1, "USA" },
@@ -223,7 +224,13 @@ inline constexpr KnownDisc kKnownDiscs[] = {
     { "SCES_525.29", GameId::Sly2, "Europe", true },
     { "SCPS_150.90", GameId::Sly2, "Japan", true },
     { "SCKA_200.44", GameId::Sly2, "Korea", true },
-    { "SCUS_974.64", GameId::Sly3, "USA" },
+    { "SCUS_974.64", GameId::Sly3, "USA", false, "Retail" },
+    { "SCES_534.09", GameId::Sly3, "Europe", true, "Retail" },
+    { "SCKA_200.63", GameId::Sly3, "Korea", false, "Retail" },
+    { "SCKA_201.11", GameId::Sly3, "Korea", false, "Retail" },
+    { "SCED_538.02", GameId::Sly3, "Europe", false, "Demo" },
+    { "SCUS_974.84", GameId::Sly3, "USA", false, "E3 Demo" },
+    { "SCUS_975.27", GameId::Sly3, "USA", false, "Demo" },
 };
 // "BOOT2 = cdrom0:\SCUS_973.16;1" -> "SCUS_973.16".
 inline std::string bootFileFromSystemCnf(std::string_view text) {
@@ -265,7 +272,9 @@ inline DiscIdentity identifyDisc(const DiscReader& read) {
         if (id.bootFile != known.bootFile) continue;
         const GameInfo& g = game(known.game);
         id.game = known.game;
-        id.label = std::string(g.title) + " (" + known.region + ")";
+        id.label = std::string(g.title) + " (" + known.region;
+        if (known.edition) id.label += std::string(" · ") + known.edition;
+        id.label += ')';
         if (!installable(known.game)) id.kind = DiscIdentity::Kind::NoPort;
         else if ((g.bootFile && id.bootFile == g.bootFile) || known.otherRegionSupported)
             id.kind = DiscIdentity::Kind::Supported;
@@ -287,6 +296,8 @@ inline std::string discMismatch(const DiscIdentity& id, GameId wanted) {
     case DiscIdentity::Kind::Unknown:
         return "That disc image (" + id.bootFile + ") is not " + w.title + ". Choose your " + w.discName + " disc image.";
     case DiscIdentity::Kind::OtherRegion:
+        if (id.game == wanted && wanted == GameId::Sly3)
+            return "That is " + id.label + ". This release is not supported yet.";
         if (id.game == wanted)
             return "That is " + id.label + ". SafeHouse needs the " + w.discName + " release (" + w.serial + ").";
         break;

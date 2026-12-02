@@ -2,7 +2,8 @@
 """Multi-game install and launch contract, through the real launcher and extractor.
 
     test-launcher-games.py LAUNCHER EXTRACTOR [--sly1-iso ISO] [--sly2-iso ISO]
-                           [--sly3-iso ISO] [--extract]
+                           [--sly3-iso ISO] [--sly3-pal-iso ISO] [--sly2-pal-iso ISO]
+                           [--sly3-runtime EXE] [--disc-checks-only] [--extract]
 
 Without disc images it checks disc identification, wrong-game rejection and
 the Sly 2 / Sly 3 launch command lines with synthetic images and a fake runtime.
@@ -87,6 +88,10 @@ def main():
     p.add_argument("--sly1-iso", type=pathlib.Path)
     p.add_argument("--sly2-iso", type=pathlib.Path)
     p.add_argument("--sly3-iso", type=pathlib.Path)
+    p.add_argument("--sly3-pal-iso", type=pathlib.Path)
+    p.add_argument("--sly2-pal-iso", type=pathlib.Path)
+    p.add_argument("--sly3-runtime", type=pathlib.Path, help="Check real Sly 3 discs through the native reader")
+    p.add_argument("--disc-checks-only", action="store_true", help="Skip the launcher process and install fixtures")
     p.add_argument("--extract", action="store_true")
     a = p.parse_args()
     launcher, extractor = a.launcher.resolve(), a.extractor.resolve()
@@ -94,16 +99,35 @@ def main():
     try:
         # ---- identification and wrong-game rejection (synthetic images)
         images = {}
-        for boot in ("SCUS_971.98", "SCUS_973.16", "SCUS_974.64", "SCES_509.17", "SLUS_200.00"):
-            images[boot] = work / f"{boot}.iso"
-            images[boot].write_bytes(iso_image(boot))
+        sly3_discs = {
+            "SCUS_974.64": ("supported", "USA", "Retail"),
+            "SCES_534.09": ("supported", "Europe", "Retail"),
+            "SCKA_200.63": ("other-region", "Korea", "Retail"),
+            "SCKA_201.11": ("other-region", "Korea", "Retail"),
+            "SCED_538.02": ("other-region", "Europe", "Demo"),
+            "SCUS_974.84": ("other-region", "USA", "E3 Demo"),
+            "SCUS_975.27": ("other-region", "USA", "Demo"),
+        }
         expected = {"SCUS_971.98": ("supported", "sly1"), "SCUS_973.16": ("supported", "sly2"),
-                    "SCUS_974.64": ("supported", "sly3"), "SCES_509.17": ("supported", "sly1"),
-                    "SLUS_200.00": ("unknown", None)}
+                    "SCES_509.17": ("supported", "sly1"), "SLUS_200.00": ("unknown", None)}
+        expected.update({boot: (kind, "sly3") for boot, (kind, _, _) in sly3_discs.items()})
         for boot, (kind, game) in expected.items():
+            images[boot] = work / f"unnamed disc {len(images)}.iso"
+            images[boot].write_bytes(iso_image(boot, blocks=32))
             found = identify(extractor, images[boot])
             assert (found["kind"], found["game"], found["boot_file"]) == (kind, game, boot), (boot, found)
+            if boot in sly3_discs:
+                _, region, edition = sly3_discs[boot]
+                assert found["label"] == f"Sly 3: Honor Among Thieves ({region} · {edition})", found
         out = work / "out"
+        for boot in sly3_discs:
+            result = run([extractor, "--iso", images[boot], "--validate-only"])
+            assert result.returncode != 0 and not out.exists(), result
+            if sly3_discs[boot][0] == "other-region":
+                assert b"not supported yet" in result.stderr, result
+        damaged = work / "damaged.iso"
+        damaged.write_bytes(b"not an ISO")
+        assert identify(extractor, damaged)["kind"] == "not-ps2"
         # A Sly 2 image whose executable is not the USA release.
         result = run([extractor, "--iso", images["SCUS_973.16"], "--output", out, "--game", "sly2", "--non-interactive"])
         assert result.returncode != 0 and b"Unsupported" in result.stderr and not out.exists(), result
@@ -123,6 +147,32 @@ def main():
         assert result.returncode != 0 and b"not Sly 3: Honor Among Thieves" in result.stderr, result
         result = run([extractor, "--iso", images["SCUS_973.16"], "--game", "sly4", "--non-interactive"])
         assert result.returncode != 0 and b"Unknown or unsupported game" in result.stderr, result
+
+        for image, boot, game in ((a.sly3_pal_iso, "SCES_534.09", "sly3"),
+                                  (a.sly3_iso, "SCUS_974.64", "sly3"),
+                                  (a.sly2_pal_iso, "SCES_525.29", "sly2")):
+            if image is None:
+                continue
+            found = identify(extractor, image)
+            assert (found["kind"], found["game"], found["boot_file"]) == ("supported", game, boot), found
+            result = run([extractor, "--iso", image, "--validate-only"])
+            assert result.returncode == 0, result
+            if game == "sly3" and a.sly3_runtime:
+                # The launcher accepts both images, and the native runtime can read both executable layouts.
+                base = [a.sly3_runtime.resolve(), "--disc", image, "--user-dir", work / boot]
+                result = run([*base, "--list-keys"])
+                assert result.returncode == 0, result
+                worlds = [line for line in result.stdout.splitlines() if line.startswith(b"world ")]
+                movies = [line for line in result.stdout.splitlines() if line.startswith(b"movie ")]
+                assert len(worlds) == 40 and b"m_ext" in worlds[35], result
+                assert len(movies) == (25 if boot == "SCES_534.09" else 21), result
+                result = run([*base, "--list-languages"])
+                assert result.returncode == 0, result
+                langs = [json.loads(line) for line in result.stdout.splitlines() if line.startswith(b"{")]
+                assert len(langs) == (11 if boot == "SCES_534.09" else 1) and all(lang["disc"] for lang in langs), result
+        if a.disc_checks_only:
+            print("Disc identification and validation passed")
+            return
 
         # ---- Sly 2 launch contract (portable profile, fake runtime)
         portable = work / "portable copy"

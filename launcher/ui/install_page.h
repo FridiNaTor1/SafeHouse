@@ -401,7 +401,8 @@ private:
             sub = tr("This installation is damaged or incomplete. Choose your disc image and reinstall.");
         else
             sub = trf("Choose your disc image below, then install. It needs %s of free space.", spaceRange(m_game).c_str());
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width - px(48) - badge - px(18) - px(190));
+        const float actionWidth = ready && !busy ? px(190) : 0.0f;
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(1.0f, width - px(48) - badge - px(18) - actionWidth));
         text(sub.c_str(), fonts().caption, color::text2);
         // (a long install folder: Windows' 260-character limit, InstallPage::installed refreshes it)
         if (!busy && !ready && !m_longPathNote.empty()) text(m_longPathNote.c_str(), fonts().caption, color::warning);
@@ -465,7 +466,8 @@ private:
         endCard();
     }
     void isoCard(float width, float height, bool ready, bool sessionActive) {
-        beginCard("iso-card", { width, height }, 20);
+        const bool compact = height < px(340);
+        beginCard("iso-card", { width, std::max(height, px(200)) }, compact ? 12 : 20, true);
         const float w = ImGui::GetContentRegionAvail().x;
         const ImVec2 row = ImGui::GetCursorScreenPos();
         // Room for the heading next to the Search again / Browse buttons.
@@ -539,7 +541,8 @@ private:
             check = &fake;
         }
         const std::string mismatch = check && !check->ok() ? check->message : std::string{};
-        const bool canRoute = check && check->status == DiscCheck::Status::WrongGame && check->game && installable(*check->game) &&
+        const bool canRoute = check && check->status == DiscCheck::Status::WrongGame &&
+                              check->identity.kind == DiscIdentity::Kind::Supported && check->game &&
                               check->region && check->region->supported;
         const std::string info = check && check->ok() ? discInfo(*check) : std::string{};
         // Where it goes (backend.h regionDir: the region's folder, else a new one in the install folder).
@@ -559,12 +562,30 @@ private:
             }
         }
         const bool showDestination = mismatch.empty();
-        const float footer = largeHeight() + px(14) + (mismatch.empty() ? 0.0f : px(40) + (canRoute ? controlHeight() : 0.0f)) +
-                             (info.empty() ? 0.0f : px(34)) + (showDestination ? controlHeight() + px(8) : 0.0f);
+        const float wrapWidth = std::max(1.0f, w - px(28));
+        const ImFont* body = fonts().body;
+        const auto textHeight = [&](const std::string& value, float minimum) {
+            return value.empty() ? 0.0f : std::max(minimum, body->CalcTextSizeA(body->FontSize, FLT_MAX, wrapWidth, value.c_str()).y + px(8));
+        };
+#if defined(CANE_ANDROID) || defined(CANE_IOS)
+        const char* hint = tr("The file picker copies the disc image into the app.");
+#else
+        const char* hint = padUser() ? tr("Not listed? Enter the folder that holds it.")
+                                     : tr("You can also drop an .iso or .chd file onto this window.");
+#endif
+        const float ctaW = std::min(px(260), w * 0.55f);
+        const float hintW = std::max(1.0f, w - ctaW - px(12));
+        const ImFont* caption = fonts().caption;
+        const float hintHeight = caption->CalcTextSizeA(caption->FontSize, FLT_MAX, hintW, hint).y;
+        const float actionHeight = std::max(largeHeight(), hintHeight);
+        const float footer = actionHeight + px(14) + textHeight(mismatch, px(40)) + (canRoute ? controlHeight() : 0.0f) +
+                             textHeight(info, px(34)) + (showDestination ? controlHeight() + px(8) : 0.0f);
+        const float rowHeight = px(compact ? 50 : 60);
+        const float listHeight = std::max(rowHeight + px(12), ImGui::GetContentRegionAvail().y - footer);
         // A little padding keeps the focus ring of the first and last rows visible.
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() - px(6));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { px(6), px(6) });
-        ImGui::BeginChild("iso-list", { w + px(12), ImGui::GetContentRegionAvail().y - footer }, ImGuiChildFlags_AlwaysUseWindowPadding,
+        ImGui::BeginChild("iso-list", { w + px(12), listHeight }, ImGuiChildFlags_AlwaysUseWindowPadding,
                           ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NavFlattened);
         ImGui::PopStyleVar();
         if (found.empty()) {
@@ -592,7 +613,7 @@ private:
             const auto id = utf8(candidate.path);
             ImGui::PushID(id.c_str());
             const bool chosen = path(m_iso) == candidate.path;
-            const Row r = rowBehavior("##iso", px(60), false, 0.3f);
+            const Row r = rowBehavior("##iso", rowHeight, false, 0.3f);
             if (r.activated && !m_job.busy) m_iso = utf8(candidate.path);
             if (chosen) takeFocus(!input::tracker().lastWasMouse());
             if (r.visible) {
@@ -615,8 +636,8 @@ private:
                 const float tagX = r.bb.Max.x - px(chosen ? 50 : 16) - ts.x;
                 drawTag(dl, { tagX, std::round(r.bb.GetCenter().y - ts.y * 0.5f) }, what.c_str(), tone);
                 dl->PushClipRect(r.bb.Min, { tagX - px(12), r.bb.Max.y }, true);
-                dl->AddText(fonts().body, fonts().body->FontSize, { x, r.bb.Min.y + px(9) }, ink(color::text), fileName.c_str());
-                dl->AddText(fonts().caption, fonts().caption->FontSize, { x, r.bb.Min.y + px(33) }, ink(color::muted), where.c_str());
+                dl->AddText(fonts().body, fonts().body->FontSize, { x, r.bb.Min.y + px(compact ? 6 : 9) }, ink(color::text), fileName.c_str());
+                dl->AddText(fonts().caption, fonts().caption->FontSize, { x, r.bb.Min.y + px(compact ? 26 : 33) }, ink(color::muted), where.c_str());
                 dl->PopClipRect();
                 if (chosen) {
                     const ImVec2 b{ r.bb.Max.x - px(26), r.bb.GetCenter().y };
@@ -636,7 +657,7 @@ private:
             const ImVec2 p = ImGui::GetCursorScreenPos();
             drawIcon(ImGui::GetWindowDrawList(), Icon::Warning, { p.x + px(10), p.y + px(10) }, px(18), ink(color::warning));
             ImGui::SetCursorScreenPos({ p.x + px(28), p.y });
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w - px(28));
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapWidth);
             text(mismatch.c_str(), fonts().body, color::text);
             ImGui::PopTextWrapPos();
             if (canRoute) {
@@ -652,7 +673,9 @@ private:
             const ImVec2 p = ImGui::GetCursorScreenPos();
             drawIcon(ImGui::GetWindowDrawList(), Icon::Check, { p.x + px(10), p.y + px(10) }, px(18), ink(color::success));
             ImGui::SetCursorScreenPos({ p.x + px(28), p.y });
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapWidth);
             text(info.c_str(), fonts().body, color::text);
+            ImGui::PopTextWrapPos();
         }
         // "Installs to <folder> · N GB free   [Change…]"
         if (showDestination) {
@@ -676,17 +699,13 @@ private:
             ImGui::Dummy({ 1, 0 });
         }
         // Footer: hint and the main action.
-        const float ctaW = px(260);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(2));
-        const float y = ImGui::GetCursorPosY();
-        ImGui::SetCursorPosY(y + (largeHeight() - fonts().caption->FontSize) * 0.5f);
-#if defined(CANE_ANDROID) || defined(CANE_IOS)
-        text(tr("The file picker copies the disc image into the app."), fonts().caption, color::muted);
-#else
-        text(padUser() ? tr("Not listed? Enter the folder that holds it.") : tr("You can also drop an .iso or .chd file onto this window."), fonts().caption,
-             color::muted);
-#endif
-        ImGui::SetCursorPos({ ImGui::GetCursorPosX() + w - ctaW, y });
+        const ImVec2 action = ImGui::GetCursorPos();
+        ImGui::SetCursorPosY(action.y + (actionHeight - hintHeight) * 0.5f);
+        ImGui::PushTextWrapPos(action.x + hintW);
+        text(hint, fonts().caption, color::muted);
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPos({ action.x + w - ctaW, action.y + (actionHeight - largeHeight()) * 0.5f });
         ImGui::BeginDisabled(sessionActive || m_job.busy || !mismatch.empty());
         std::string ctaLabel = ready && !m_addRegion ? tr("Reinstall") : tr("Install");
         bool ctaQuiet = ready && !m_addRegion;

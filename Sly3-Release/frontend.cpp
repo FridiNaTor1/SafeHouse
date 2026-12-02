@@ -112,6 +112,31 @@ CRef RefProgressOfSave(const GAMESAVE& gs, const std::vector<std::string>& apath
 float GRef(const CRef& r) { return r.m_tagk == TAGK_F32 ? r.m_g : r.m_tagk == TAGK_S32 ? float(r.m_n) : 0.0f; }
 int NRef(const CRef& r) { return r.m_tagk == TAGK_S32 ? r.m_n : r.m_tagk == TAGK_F32 ? int(r.m_g) : r.m_tagk == TAGK_Bool ? int(r.m_bool) : 0; }
 
+void CorrectPrologueSaveEpisode(GAMESAVE& save)
+{
+    if (!FGameSaveIdentityValid(save) || NRef(RefProgressOfSave(save, {"episodeCurrent"})) != sly3::EP_Isle) return;
+
+    const GAMESAVE saved = g_gamesave;
+    g_gamesave = save;
+    // Both visits to world 35 use the Isle's world record. An active Prelude job without a finale checkpoint
+    // identifies a save that picked up the physical world's episode during the title transition.
+    if (NRef(RefGetProgress({"episodeBest"})) == sly3::EP_Isle &&
+        NRef(RefGetProgress({"widCurrent"})) == sly3::WORLD_PROLOGUE &&
+        NRef(RefGetProgress({"oidCheckpointForce"})) == 0 && NRef(RefGetProgress({"widCheckpointForce"})) == 0 &&
+        NRef(RefGetProgress({"m0_jbintro", "focus_count"})) > 0 &&
+        !NRef(RefGetProgress({"m0_jbintro", "is_complete"})) &&
+        NRef(RefGetProgress({"t0_jbintro_approach_intro", "state"})) > 0 &&
+        !NRef(RefGetProgress({"t6_freesly_intro", "state"})) && !NRef(RefGetProgress({"t6_freesly_intro", "is_complete"})))
+    {
+        CRef episode;
+        episode.SetS32(sly3::EP_Intro);
+        FSetProgress({"episodeCurrent"}, episode);
+        FSetProgress({"episodeBest"}, episode);
+        save = g_gamesave;
+    }
+    g_gamesave = saved;
+}
+
 const char* const s_aszEpisode[9] = {"intro", "nightclub", "palace", "temple", "prison", "castle", "train", "sawmill", "blimp"};
 
 // orig 0x2BE080.. (the episode menu's tables in the executable)
@@ -724,6 +749,7 @@ bool FWriteSaveSlot(int islot)
     GAMESAVE gs;
     CopyGameSaveForSlot(gs);
     MergeReplaySave(gs);   // (QoL Replay Jobs: a replay keeps the save's progress)
+    CorrectPrologueSaveEpisode(gs);
     std::string err;
     if (!FWriteGameSaveBlock(s.path, gs, err)) { std::printf("save: %s\n", err.c_str()); return false; }
     WriteModSave(s.path);   // (mod packages' custom tasks: the side file, modsave.h; nothing without them)
@@ -742,15 +768,17 @@ void StartBootSequence(bool fMovie)
     // orig3 0x1C6EA8 (Sly 2 0x1A4E08): kind 0 the logo movies 338 (key 0x317EB8) and 339 (0x317EF8), kind 5 the card
     // check (0x11C330() < 2: always in the release: the card's messages on), kind 2 the world 35 (m_ext, key 0x25E070(35))
     // at point 0x1A8. TODO(sly3): the card state machine 0x1D0D30 (its prompts) with the Sly 3 save (0x6808).
+    const bool pal = g_disc.Region() == DISCREGION::Europe;
     if (fMovie)
-        for (const auto& [va, fk] : g_disc.ElfKeys())
-            if (fk.id == uint32_t(sly3::MOVIE_LOGO_A)) QueueMovie(g_disc.PbElf(va, 64));
-    if (fMovie)
-        for (const auto& [va, fk] : g_disc.ElfKeys())
-            if (fk.id == uint32_t(sly3::MOVIE_LOGO_B)) QueueMovie(g_disc.PbElf(va, 64));
+    {
+        const auto keys = g_disc.ElfKeys();
+        for (uint32_t id : {uint32_t(pal ? sly3::pal::MOVIE_LOGO_A : sly3::MOVIE_LOGO_A), uint32_t(sly3::MOVIE_LOGO_B)})
+            for (const auto& [va, fk] : keys)
+                if (fk.id == id) QueueMovie(g_disc.PbElfOwn(va, 64));
+    }
     ReadSaveSlots("");
     // kind 5: the card check (card3.h: Sly 3's dialog on the PC's save files; SLY2N_NOCARD: none)
-    if (std::getenv("SLY2N_NOCARD")) g_ncardMode = 2;
+    if (pal || std::getenv("SLY2N_NOCARD")) g_ncardMode = 2;
     else StartCardCheck3();
     RequestTransition(nullptr, g_disc.PbElf(VA_FK_BOOT_WORLD, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 1, -1);
 }
@@ -941,6 +969,7 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
         return;
     }
     s_gsPending = *pgs;
+    CorrectPrologueSaveEpisode(s_gsPending);
     s_fPending = true;
     {
         // (mod packages' custom tasks, modsave.h: the slot's side file with its save; a new game: none)
@@ -963,15 +992,15 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
     // FEpisodeComplete3, on the save being started): the episode chooser (world 0, flags 0x12), else the episode
     // (0x289198). Before s3fix-core2 the test read Sly 2's "episode <nightclub..> percent_complete", which Sly 3's layout
     // does not have: a finished episode's save resumed in its world instead of the chooser. SLY3_RESUMEPCT=1: as before.)
-    int iep = NRef(RefProgressOfSave(*pgs, {"episodeCurrent"}));
+    int iep = NRef(RefProgressOfSave(s_gsPending, {"episodeCurrent"}));
     bool fDone;
     if (std::getenv("SLY3_RESUMEPCT"))
-        fDone = !(iep >= 0 && iep < 9) || NRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[iep], "percent_complete"})) >= 100;
+        fDone = !(iep >= 0 && iep < 9) || NRef(RefProgressOfSave(s_gsPending, {"episode", s_aszEpisode[iep], "percent_complete"})) >= 100;
     else
     {
         if (iep == 0) iep = 1;
         const GAMESAVE saved = g_gamesave;
-        g_gamesave = *pgs;
+        g_gamesave = s_gsPending;
         fDone = FEpisodeComplete3(iep);
         g_gamesave = saved;
     }

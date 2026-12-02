@@ -184,6 +184,44 @@ struct MENUENT
     uint32_t grf = 0;        // +0x1C (1 the page goes back after it, 2 handled)
 };
 
+int MenuTextId(int id)
+{
+    if (g_disc.Region() != DISCREGION::Europe) return id;
+    if ((id >= 0x48 && id <= 0x60) || (id >= 0x77 && id <= 0x7E) ||
+        (id >= 0x32 && id <= 0x36) || id == 0x25 || id == 0x2A || id == 0x2B)
+        return id - 2;
+    if ((id >= 0x88 && id <= 0x96) || (id >= 0xA3 && id <= 0xAB)) return id - 3;
+    return IdText(id);
+}
+
+int ReadMenuTextId(uint32_t va)
+{
+    const int id = NElf(va);
+    if (g_disc.Region() != DISCREGION::Europe || id < 0 || id > 0xAB) return id;
+    if (MenuTextId(id + 2) == id) return id + 2;
+    if (MenuTextId(id + 3) == id) return id + 3;
+    return id;
+}
+
+uint32_t ReadMenuCallback(uint32_t va)
+{
+    const uint32_t fn = uint32_t(NElf(va));
+    if (g_disc.Region() != DISCREGION::Europe) return fn;
+    constexpr uint32_t slotCallbacks[] = {m3::FN_SLOT_NEW, m3::FN_SLOT_LOAD, m3::FN_SLOT_SAVE, m3::FN_INIT_SLOTS};
+    for (uint32_t callback : slotCallbacks)
+        if (fn == callback + 0x3A0) return callback;
+    if (fn == m3::FN_UPD_SLOT + 0x3A8) return m3::FN_UPD_SLOT;
+    constexpr uint32_t pageCallbacks[] = {
+        m3::FN_KEEP_PLAYING, m3::FN_PUSH, m3::FN_YESNO, m3::FN_NO, m3::FN_YES_QUIT, m3::FN_YES_EXIT,
+        m3::FN_YES_EXIT2P, m3::FN_YES_ABANDON, m3::FN_RESET3D, m3::FN_OPTIONS, m3::FN_CTRLHELP,
+        m3::FN_JOBHELP, m3::FN_OTHERJOBS, m3::FN_CYCLE, m3::FN_SLIDER, m3::FN_CAMOPT, m3::FN_TWOPLAYER,
+        m3::FN_INIT_OPTION, m3::FN_INIT_CAMKIND, m3::FN_UPD_QUIT,
+    };
+    for (uint32_t callback : pageCallbacks)
+        if (fn == callback + 0x3C0) return callback;
+    return fn;
+}
+
 std::vector<MENUENT> AentFromElf(uint32_t va, int c)
 {
     std::vector<MENUENT> a;
@@ -191,12 +229,12 @@ std::vector<MENUENT> AentFromElf(uint32_t va, int c)
     {
         const uint32_t v = va + uint32_t(i) * 0x20;
         MENUENT e;
-        e.id = NElf(v);
-        e.pfnSelect = uint32_t(NElf(v + 4));
+        e.id = ReadMenuTextId(v);
+        e.pfnSelect = ReadMenuCallback(v + 4);
         e.n = NElf(v + 8);
         e.vaTab = uint32_t(NElf(v + 0xC));
-        e.pfnUpdate = uint32_t(NElf(v + 0x10));
-        e.pfnInit = uint32_t(NElf(v + 0x14));
+        e.pfnUpdate = ReadMenuCallback(v + 0x10);
+        e.pfnInit = ReadMenuCallback(v + 0x14);
         e.vaAnim = uint32_t(NElf(v + 0x18));
         e.grf = uint32_t(NElf(v + 0x1C));
         a.push_back(e);
@@ -916,8 +954,8 @@ void CycleOption(MENUENT& e)
     const int c = e.n;
     if (c <= 0) return;
     int i = 0;
-    while (i < c && NElf(e.vaTab + 4 * uint32_t(i)) != e.id) ++i;
-    e.id = NElf(e.vaTab + 4 * uint32_t((i + 1) % c));
+    while (i < c && ReadMenuTextId(e.vaTab + 4 * uint32_t(i)) != e.id) ++i;
+    e.id = ReadMenuTextId(e.vaTab + 4 * uint32_t((i + 1) % c));
     ApplyOption(e);
     e.grf |= 2;
 }
@@ -1334,7 +1372,7 @@ void InitEntries(PAGE& pg)
             // orig3 0x001D5178: the current camera's kind (0x1A9260 on the player: 0 the camera, 1 the binocucom, 2 the
             // grapple-cam, 3 a turret, 4 strafing, 5 swimming, 6 the harpoon) names the entry (player3.cpp)
             s_kindCamera = sly3::NPlayerCamKind3(g_psw);
-            e.id = NElf(m3::VA_CAMKINDS + 4 * uint32_t(s_kindCamera));
+            e.id = ReadMenuTextId(m3::VA_CAMKINDS + 4 * uint32_t(s_kindCamera));
             break;
         case m3::FN_INIT_SLOTS:
         {
@@ -1847,7 +1885,7 @@ std::string StrMenuScript(int id)
 bool FStrMenuScript3(int id, std::string* pstr)
 {
     char ach[128];
-    auto text = [&](int idText) { return StrText3(s_psw, idText); };
+    auto text = [&](int idText) { return StrText3(s_psw, MenuTextId(idText)); };
     auto strEntry = [&](int idText) -> std::string {
         if (idText >= NID_Base) return StrNative(idText);
         return text(idText);
@@ -1873,7 +1911,7 @@ bool FStrMenuScript3(int id, std::string* pstr)
     {
         // orig3 0x001F58E8: Control Help's line k of the pad's player (its vt slot 91)
         const int idText = IdControlHelpText(PloMenuPlayer(), id - 917);
-        *pstr = idText != -1 ? text(idText) : "";
+        *pstr = idText != -1 ? StrText3(s_psw, idText) : "";
         return true;
     }
     switch (id)

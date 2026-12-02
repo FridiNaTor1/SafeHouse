@@ -2584,17 +2584,25 @@ private:
                                         : tr("Only your installed disc's language is available."));
     }
     // Settings.ini [Language]: Automatic or one of the languages
-    // (Sly 3) English and the languages folder's (the PS3 import, Settings > Games > Sly 3), Settings.ini's Language
+    // (Sly 3) Languages from the selected disc and installed language packs.
     void sly3LanguageRow() {
         const std::vector<std::string> langs = m_backend.sly3Languages();
-        std::vector<std::string> names{ tr("English") };
-        int index = 0;
-        for (const auto& k : langs) {
-            names.push_back(tr(k));
-            if (k == m_sly2.game.language) index = int(names.size()) - 1;
+        const bool pal = m_backend.selectedRegion(GameId::Sly3) == "europe";
+        std::vector<std::string> keys{ std::string() };
+        std::vector<std::string> names{ tr(pal ? "Automatic" : "English") };
+        if (pal) {
+            keys.push_back("English");
+            names.push_back(tr("English"));
         }
+        for (const auto& k : langs) {
+            keys.push_back(k);
+            names.push_back(tr(k));
+        }
+        int index = 0;
+        for (size_t i = 1; i < keys.size(); ++i)
+            if (keys[i] == m_sly2.game.language) index = int(i);
         if (stepperRow(tr("Language"), &index, names)) {
-            m_sly2.game.language = index == 0 ? std::string() : langs[size_t(index) - 1];
+            m_sly2.game.language = keys[size_t(index)];
             commit();
         }
     }

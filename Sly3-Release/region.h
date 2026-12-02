@@ -30,6 +30,8 @@ extern int g_nLangChosen;
 // orig 0x1A2C48: the disc's languages (its region's list in the executable); orig 0x1A2C98: their count.
 int CLanguagesDisc();
 int LanguageOfDiscIndex(int i);
+int LanguageFromDiscId(int id);
+int MovieAudioStream();
 bool FLanguageOnDisc(int lang);
 // (PC) The languages the player can choose: the disc's, then the ones the shared languages folder and the mods
 // folder add (langstore.h: other regions' languages, imports, user-made dubs and subtitles). With two or more, the

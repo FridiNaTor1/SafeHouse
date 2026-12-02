@@ -58,7 +58,6 @@ constexpr uint32_t VA_PART_PAGE_OUT = 0x344ED8;// state 10's
 constexpr uint32_t VA_NAMES = 0x344F00;        // S32[9]: the episodes' names (text ids)
 constexpr uint32_t VA_JOBS = 0x349B20;         // 9 x {count, char**}: an episode's jobs (its completion)
 constexpr uint32_t VA_CHALLENGES = 0x349B68;   // 9 x {count, char**}: its challenges (the percent)
-constexpr uint32_t VA_MOVIE_KEYS0 = 0x3179F8;  // the movies' 64-byte keys (the Bonus Movies' first five rules)
 // the parts (Sly 2's 0x3xx + 103)
 constexpr int PART_LIST_SHOW = 0x382, PART_UP = 0x384, PART_DOWN = 0x383;
 constexpr int SND_REFUSED = 0x36;   // (PsndNewPlain(0x36): an end of the wheel / a closed entry)
@@ -197,7 +196,7 @@ void RegisterList(SW* psw, LOLIST9D3* pl)
             const uint32_t idKey = w(pk, 8) ^ w(pk, 0x38);
             for (int k = 0; k < 5; ++k)
             {
-                const uint8_t* pe = g_disc.PbElf(VA_MOVIE_KEYS0 + 0x40u * uint32_t(k), 0x40);
+                const uint8_t* pe = g_disc.PbMovieKey(k);
                 if (!pe || (w(pe, 8) ^ w(pe, 0x38)) != idKey) continue;
                 switch (k)
                 {
