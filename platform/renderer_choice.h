@@ -7,7 +7,7 @@
 // The start marker: <user-dir>/vulkan-start.txt is written just before Vulkan starts and removed once the game has shown
 // its first frames on Vulkan (or exits normally before that). A marker left behind means the last Vulkan start did not
 // finish: the game crashed or was killed inside the driver, or Vulkan reported an error it cannot recover from (the
-// reason is then written into the marker). Vulkan failures the game catches at start (no Vulkan 1.3 device, a missing
+// reason is then written into the marker). Vulkan failures the game catches at start (no Vulkan 1.1 device, a missing
 // feature, a device or swapchain that cannot be created) fall back to OpenGL in the same run and are remembered the
 // same way; a machine without a Vulkan loader falls back before any window exists and is not remembered. While a marker of this game version is there, Auto starts on OpenGL at once; choosing Vulkan explicitly
 // tries again (and removes the marker when it starts), and a new game version tries Auto's Vulkan again.

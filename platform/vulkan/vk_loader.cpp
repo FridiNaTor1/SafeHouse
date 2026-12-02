@@ -89,6 +89,7 @@ void* OpenCustomDriver()
 
 bool CustomDriverActive() { return g_customDriver; }
 
+
 void NoteStartFinished()
 {
 #if defined(__ANDROID__)
@@ -175,14 +176,39 @@ bool LoadInstance(VkInstance instance, std::string* error)
     return ok;
 }
 
-bool LoadDevice(VkDevice device, std::string* error)
+bool LoadDevice(VkDevice device, uint32_t apiVersion, std::string* error)
 {
     bool ok = true;
-#define CANE_VK_LOAD(name)                                                                  \
-    name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name));              \
-    if (!name && ok) { ok = false; if (error) *error = std::string("missing ") + #name; }
+#define CANE_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name));
     CANE_VK_DEVICE(CANE_VK_LOAD)
 #undef CANE_VK_LOAD
+    // (a device below the version that made an entry point core: the extension's name for it, the same function; the
+    // core name is not to be called there even where a driver returns it. gl_vulkan.cpp OldFeatures enables them.)
+    struct ALIAS { void** ppfn; const char* ext; uint32_t version; };
+    const ALIAS aalias[] = {
+        {reinterpret_cast<void**>(&vkWaitSemaphores), "vkWaitSemaphoresKHR", VK_API_VERSION_1_2},
+        {reinterpret_cast<void**>(&vkGetSemaphoreCounterValue), "vkGetSemaphoreCounterValueKHR", VK_API_VERSION_1_2},
+        {reinterpret_cast<void**>(&vkCreateRenderPass2), "vkCreateRenderPass2KHR", VK_API_VERSION_1_2},
+        {reinterpret_cast<void**>(&vkCmdBeginRenderPass2), "vkCmdBeginRenderPass2KHR", VK_API_VERSION_1_2},
+        {reinterpret_cast<void**>(&vkCmdEndRenderPass2), "vkCmdEndRenderPass2KHR", VK_API_VERSION_1_2},
+        {reinterpret_cast<void**>(&vkCmdBeginRendering), "vkCmdBeginRenderingKHR", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdEndRendering), "vkCmdEndRenderingKHR", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdPipelineBarrier2), "vkCmdPipelineBarrier2KHR", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetCullMode), "vkCmdSetCullModeEXT", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetFrontFace), "vkCmdSetFrontFaceEXT", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetDepthTestEnable), "vkCmdSetDepthTestEnableEXT", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetDepthWriteEnable), "vkCmdSetDepthWriteEnableEXT", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetDepthCompareOp), "vkCmdSetDepthCompareOpEXT", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetStencilTestEnable), "vkCmdSetStencilTestEnableEXT", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetStencilOp), "vkCmdSetStencilOpEXT", VK_API_VERSION_1_3},
+        {reinterpret_cast<void**>(&vkCmdSetDepthBoundsTestEnable), "vkCmdSetDepthBoundsTestEnableEXT", VK_API_VERSION_1_3},
+    };
+    for (const ALIAS& a : aalias)
+        if (apiVersion < a.version) *a.ppfn = reinterpret_cast<void*>(vkGetDeviceProcAddr(device, a.ext));
+#define CANE_VK_CHECK(name) \
+    if (!name && ok) { ok = false; if (error) *error = std::string("missing ") + #name; }
+    CANE_VK_DEVICE(CANE_VK_CHECK)
+#undef CANE_VK_CHECK
 #define CANE_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name));
     CANE_VK_DEVICE_OPTIONAL(CANE_VK_LOAD)
 #undef CANE_VK_LOAD

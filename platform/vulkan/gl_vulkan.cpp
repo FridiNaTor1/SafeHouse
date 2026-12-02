@@ -92,7 +92,7 @@ void (*g_onFatal)(const char* why) = nullptr;   // (Options::onFatal)
     std::abort();
 }
 // (tests: SLY2N_VKFAIL=<stage>[,<stage>...] makes a stage fail as a driver would: feature (no device has a required
-// feature), oldloader / olddriver (a loader / driver older than Vulkan 1.3), device (vkCreateDevice), swapchain, program (no program compiled for Vulkan), pipeline (the first pipeline
+// feature), oldloader / olddriver (a loader / driver older than Vulkan 1.1), device (vkCreateDevice), swapchain, program (no program compiled for Vulkan), pipeline (the first pipeline
 // creation), devicelost (the first submission))
 bool FForcedFailure(const char* stage)
 {
@@ -6398,6 +6398,181 @@ bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* na
     return false;
 }
 
+// The Vulkan version a device's core features are used at: the device's own, at most 1.3 (the version the renderer is
+// written for). SLY2N_VKAPI=1.1 / 1.2: as a device of that version (a test of the older paths on a newer driver;
+// MESA_VK_VERSION_OVERRIDE changes the driver's own report).
+uint32_t DeviceApi(const VkPhysicalDeviceProperties& props)
+{
+    uint32_t v = VK_MAKE_API_VERSION(0, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion), 0);
+    v = std::min(v, VK_API_VERSION_1_3);
+    int major = 0, minor = 0;
+    if (const char* sz = std::getenv("SLY2N_VKAPI"); sz && std::sscanf(sz, "%d.%d", &major, &minor) == 2)
+        v = std::min(v, VK_MAKE_API_VERSION(0, uint32_t(major), uint32_t(minor), 0));
+    return v;
+}
+
+// (2026-12-02) A Vulkan 1.1 / 1.2 device (Adreno 6xx, older Mali, Intel Haswell / Broadwell on Windows, NVIDIA 470,
+// MoltenVK): the 1.2 / 1.3 core features the renderer uses come from the extensions they were promoted from, with the
+// same structures and entry points under their extension names (vk_loader.cpp LoadDevice). Query fills the renderer's
+// VkPhysicalDeviceVulkan11/12/13Features from them, so the selection reads one set; Enable chains the extensions'
+// structures for vkCreateDevice. A 1.3 device never comes here: its path is unchanged.
+struct OldFeatures
+{
+    uint32_t api = 0;
+    bool dynamicRendering = false, synchronization2 = false, extendedDynamicState = false;
+    // (the extensions present: below 1.2 also the 1.2 ones)
+    bool hasDemote = false, hasFloat16 = false, hasImageless = false;
+    VkPhysicalDeviceDynamicRenderingFeaturesKHR dr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+    VkPhysicalDeviceSynchronization2FeaturesKHR s2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR};
+    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT eds{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT};
+    VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT dem{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES_EXT};
+    VkPhysicalDeviceTimelineSemaphoreFeaturesKHR tl{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR};
+    VkPhysicalDeviceHostQueryResetFeaturesEXT hqr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES_EXT};
+    VkPhysicalDeviceDescriptorIndexingFeaturesEXT di{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT};
+    VkPhysicalDeviceShaderFloat16Int8FeaturesKHR f16{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR};
+    VkPhysicalDeviceImagelessFramebufferFeaturesKHR imf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES_KHR};
+    VkPhysicalDeviceMultiviewFeatures mv{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES};
+    bool hasTimeline = false, hasHostQueryReset = false, hasDescriptorIndexing = false;
+
+    void Query(VkPhysicalDevice pd, uint32_t devApi, const std::vector<VkExtensionProperties>& exts, void* chainOptional,
+               VkPhysicalDeviceFeatures2* f2, VkPhysicalDeviceVulkan11Features* f11, VkPhysicalDeviceVulkan12Features* f12,
+               VkPhysicalDeviceVulkan13Features* f13)
+    {
+        api = devApi;
+        const bool core12 = devApi >= VK_API_VERSION_1_2;
+        // (VK_KHR_dynamic_rendering needs VK_KHR_depth_stencil_resolve, which needs VK_KHR_create_renderpass2: core 1.2)
+        const bool hasRp2 = core12 || (HasExtension(exts, VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME) &&
+                                       HasExtension(exts, VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME));
+        const bool hasDr = hasRp2 && HasExtension(exts, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+        const bool hasS2 = HasExtension(exts, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+        const bool hasEds = HasExtension(exts, VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
+        hasDemote = HasExtension(exts, VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);
+        void* chain = chainOptional;
+        auto add = [&](auto& s, bool present) { if (present) s.pNext = chain, chain = &s; };
+        add(dr, hasDr);
+        add(s2, hasS2);
+        add(eds, hasEds);
+        add(dem, hasDemote);
+        if (core12)
+        {
+            f12->pNext = chain, f11->pNext = f12, f2->pNext = f11;
+        }
+        else
+        {
+            hasTimeline = HasExtension(exts, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+            hasHostQueryReset = HasExtension(exts, VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
+            hasDescriptorIndexing = HasExtension(exts, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+            hasFloat16 = HasExtension(exts, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+            hasImageless = HasExtension(exts, VK_KHR_IMAGELESS_FRAMEBUFFER_EXTENSION_NAME) &&
+                           HasExtension(exts, VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME);
+            add(tl, hasTimeline);
+            add(hqr, hasHostQueryReset);
+            add(di, hasDescriptorIndexing);
+            add(f16, hasFloat16);
+            add(imf, hasImageless);
+            add(mv, true);   // (core 1.1)
+            f2->pNext = chain;
+        }
+        vkGetPhysicalDeviceFeatures2(pd, f2);
+        dynamicRendering = hasDr && dr.dynamicRendering;
+        synchronization2 = hasS2 && s2.synchronization2;
+        extendedDynamicState = hasEds && eds.extendedDynamicState;
+        f13->dynamicRendering = dynamicRendering;
+        f13->synchronization2 = synchronization2;
+        f13->shaderDemoteToHelperInvocation = hasDemote && dem.shaderDemoteToHelperInvocation;
+        if (!core12)
+        {
+            f12->timelineSemaphore = hasTimeline && tl.timelineSemaphore;
+            f12->hostQueryReset = hasHostQueryReset && hqr.hostQueryReset;
+            f12->runtimeDescriptorArray = hasDescriptorIndexing && di.runtimeDescriptorArray;
+            f12->descriptorBindingPartiallyBound = hasDescriptorIndexing && di.descriptorBindingPartiallyBound;
+            f12->descriptorBindingSampledImageUpdateAfterBind = hasDescriptorIndexing && di.descriptorBindingSampledImageUpdateAfterBind;
+            f12->descriptorBindingUpdateUnusedWhilePending = hasDescriptorIndexing && di.descriptorBindingUpdateUnusedWhilePending;
+            f12->shaderSampledImageArrayNonUniformIndexing = hasDescriptorIndexing && di.shaderSampledImageArrayNonUniformIndexing;
+            f12->shaderFloat16 = hasFloat16 && f16.shaderFloat16;
+            f12->imagelessFramebuffer = hasImageless && imf.imagelessFramebuffer;
+            f11->multiview = mv.multiview;
+            f11->multiviewGeometryShader = mv.multiviewGeometryShader;
+        }
+        // (the structures are reused by Enable: their pNext links rebuilt there)
+    }
+
+    // vkCreateDevice's chain for the features f11 / f12 / f13 ask for (chain: the optional extensions' structures);
+    // returns its head and adds the extensions to enable.
+    void* Enable(void* chain, VkPhysicalDeviceVulkan11Features* f11, VkPhysicalDeviceVulkan12Features* f12,
+                 const VkPhysicalDeviceVulkan13Features& f13, bool fMultiview, std::vector<const char*>* pext)
+    {
+        auto add = [&](auto& s) { s.pNext = chain, chain = &s; };
+        dr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+        dr.dynamicRendering = f13.dynamicRendering;
+        add(dr);
+        s2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR};
+        s2.synchronization2 = f13.synchronization2;
+        add(s2);
+        eds = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT};
+        eds.extendedDynamicState = VK_TRUE;
+        add(eds);
+        pext->push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+        pext->push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+        pext->push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
+        if (f13.shaderDemoteToHelperInvocation)
+        {
+            dem = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES_EXT};
+            dem.shaderDemoteToHelperInvocation = VK_TRUE;
+            add(dem);
+            pext->push_back(VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);
+        }
+        if (api >= VK_API_VERSION_1_2)
+        {
+            f12->pNext = chain;
+            f11->pNext = f12;
+            return fMultiview ? static_cast<void*>(f11) : static_cast<void*>(f12);
+        }
+        pext->push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+        pext->push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+        tl = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR};
+        tl.timelineSemaphore = f12->timelineSemaphore;
+        add(tl);
+        pext->push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+        hqr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES_EXT};
+        hqr.hostQueryReset = f12->hostQueryReset;
+        add(hqr);
+        pext->push_back(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
+        di = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT};
+        di.runtimeDescriptorArray = f12->runtimeDescriptorArray;
+        di.descriptorBindingPartiallyBound = f12->descriptorBindingPartiallyBound;
+        di.descriptorBindingSampledImageUpdateAfterBind = f12->descriptorBindingSampledImageUpdateAfterBind;
+        di.descriptorBindingUpdateUnusedWhilePending = f12->descriptorBindingUpdateUnusedWhilePending;
+        di.shaderSampledImageArrayNonUniformIndexing = f12->shaderSampledImageArrayNonUniformIndexing;
+        add(di);
+        pext->push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        if (f12->shaderFloat16)
+        {
+            f16 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR};
+            f16.shaderFloat16 = VK_TRUE;
+            add(f16);
+            pext->push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+        }
+        if (f12->imagelessFramebuffer)
+        {
+            imf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES_KHR};
+            imf.imagelessFramebuffer = VK_TRUE;
+            add(imf);
+            pext->push_back(VK_KHR_IMAGELESS_FRAMEBUFFER_EXTENSION_NAME);
+            pext->push_back(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME);
+        }
+        if (fMultiview)
+        {
+            mv = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES};
+            mv.multiview = f11->multiview;
+            mv.multiviewGeometryShader = f11->multiviewGeometryShader;
+            add(mv);
+        }
+        return chain;
+    }
+} g_old;
+uint32_t g_devApi = VK_API_VERSION_1_3;
+
 std::vector<uint8_t> ReadFile(const std::string& path)
 {
     std::vector<uint8_t> data;
@@ -6445,7 +6620,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (!LoadLoader(error)) return false;
     uint32_t apiVersion = VK_API_VERSION_1_0;
     if (vkEnumerateInstanceVersion) vkEnumerateInstanceVersion(&apiVersion);
-    if (apiVersion < VK_API_VERSION_1_3 || FForcedFailure("oldloader")) return fail("the Vulkan loader is older than 1.3");
+    // (2026-12-02: Vulkan 1.1 / 1.2 devices too, with the 1.2 / 1.3 features the renderer uses through their extensions,
+    // DeviceApi below: Adreno 6xx, older Mali, older desktop drivers, MoltenVK. A 1.1 loader accepts a 1.3 apiVersion.)
+    if (apiVersion < VK_API_VERSION_1_1 || FForcedFailure("oldloader")) return fail("the Vulkan loader is older than 1.1");
     g_window = window;
     g_visible = options.visible;
     // (tests: SLY2N_VKHEADLESSWSI=1: a hidden window still gets a swapchain, on VK_EXT_headless_surface, so the acquire /
@@ -6535,7 +6712,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(pd, &props);
         auto reject = [&](const char* why) { reasons += std::string(reasons.empty() ? "" : "; ") + props.deviceName + ": " + why; };
-        if (props.apiVersion < VK_API_VERSION_1_3 || FForcedFailure("olddriver")) { reject("Vulkan 1.3 is required"); continue; }
+        // (the version the device's core features are used at: below 1.3, the newer features through their extensions)
+        const uint32_t devApi = DeviceApi(props);
+        if (devApi < VK_API_VERSION_1_1 || FForcedFailure("olddriver")) { reject("Vulkan 1.1 is required"); continue; }
         if (FForcedFailure("feature")) { reject("no descriptor indexing (SLY2N_VKFAIL)"); continue; }
         uint32_t ne = 0;
         vkEnumerateDeviceExtensionProperties(pd, nullptr, &ne, nullptr);
@@ -6565,11 +6744,25 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         const bool hasFdm = HasExtension(exts, VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME) &&
                             !(std::getenv("SLY2N_VKFDM") && std::atoi(std::getenv("SLY2N_VKFDM")) == 0);
         VkPhysicalDeviceFragmentDensityMapFeaturesEXT ffdm{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT, &fpv};
-        VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, hasFdm ? static_cast<void*>(&ffdm) : static_cast<void*>(&fpv)};
-        VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &f13};
-        VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
-        VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f11};
-        vkGetPhysicalDeviceFeatures2(pd, &f2);
+        void* const chainOptional = hasFdm ? static_cast<void*>(&ffdm) : static_cast<void*>(&fpv);
+        VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+        VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        // (a device below 1.3: f11 / f12 / f13 filled from the extensions' own feature structures, OLDFEATURES)
+        OldFeatures old;
+        if (devApi >= VK_API_VERSION_1_3)
+        {
+            f13.pNext = chainOptional, f12.pNext = &f13, f11.pNext = &f12, f2.pNext = &f11;
+            vkGetPhysicalDeviceFeatures2(pd, &f2);
+        }
+        else
+        {
+            old.Query(pd, devApi, exts, chainOptional, &f2, &f11, &f12, &f13);
+            if (!old.dynamicRendering) { reject("no dynamic rendering (Vulkan 1.3 or VK_KHR_dynamic_rendering)"); continue; }
+            if (!old.synchronization2) { reject("no synchronization2 (Vulkan 1.3 or VK_KHR_synchronization2)"); continue; }
+            if (!old.extendedDynamicState) { reject("no extended dynamic state (Vulkan 1.3 or VK_EXT_extended_dynamic_state)"); continue; }
+        }
         if (!f13.dynamicRendering || !f13.synchronization2) { reject("no dynamic rendering / synchronization2"); continue; }
         if (!f12.timelineSemaphore || !f12.hostQueryReset) { reject("no timeline semaphores"); continue; }
         if (!f12.runtimeDescriptorArray || !f12.descriptorBindingPartiallyBound || !f12.descriptorBindingSampledImageUpdateAfterBind ||
@@ -6611,6 +6804,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
             g_phys = pd;
             g_queueFamily = uint32_t(family);
             g_props = props;
+            g_devApi = devApi;
+            g_old = old;
             g_feat = Features{};
             g_feat.geometry = f2.features.geometryShader;
             g_feat.dualSrcBlend = f2.features.dualSrcBlend;
@@ -6706,6 +6901,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (g_feat.eds3) fe3.pNext = chain, chain = &fe3;
     if (g_feat.provokingLast) fpv.pNext = chain, chain = &fpv;
     VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, chain};
+    void* const chainOptional = chain;
     f13.dynamicRendering = VK_TRUE;
     f13.synchronization2 = VK_TRUE;
     f13.shaderDemoteToHelperInvocation = g_feat.demote;
@@ -6743,6 +6939,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (g_feat.msrtss) deviceExtensions.push_back(VK_EXT_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_EXTENSION_NAME);
     if (g_feat.fdm) deviceExtensions.push_back(VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME);
     if (g_feat.localRead) deviceExtensions.push_back(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME);
+    // (a 1.1 / 1.2 device: the newer features through their extensions, OldFeatures)
+    if (g_devApi < VK_API_VERSION_1_3) f2.pNext = g_old.Enable(chainOptional, &f11, &f12, f13, g_feat.multiview, &deviceExtensions);
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1;
@@ -6753,10 +6951,11 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     if (g_external ? g_external->createDevice(g_external->user, vkGetInstanceProcAddr, g_phys, &dci, &g_device) != VK_SUCCESS
                    : vkCreateDevice(g_phys, &dci, nullptr, &g_device) != VK_SUCCESS)
         return fail(g_external ? "the OpenXR runtime could not create the Vulkan device" : "vkCreateDevice failed");
-    if (!LoadDevice(g_device, error)) return fail(error ? *error : "device entry points");
+    if (!LoadDevice(g_device, g_devApi, error)) return fail(error ? *error : "device entry points");
     if (g_feat.pushDescriptors && !vkCmdPushDescriptorSetKHR) return fail("no vkCmdPushDescriptorSetKHR");
     if (!vkCmdSetColorBlendEnableEXT || !vkCmdSetColorBlendEquationEXT || !vkCmdSetColorWriteMaskEXT) g_feat.eds3 = false;
-    g_vkResetQueryPool = reinterpret_cast<PFN_vkResetQueryPool>(vkGetDeviceProcAddr(g_device, "vkResetQueryPool"));
+    g_vkResetQueryPool = reinterpret_cast<PFN_vkResetQueryPool>(vkGetDeviceProcAddr(g_device, g_devApi >= VK_API_VERSION_1_2 ? "vkResetQueryPool" : "vkResetQueryPoolEXT"));
+    if (!g_vkResetQueryPool) return fail("no vkResetQueryPool");
     vkGetDeviceQueue(g_device, g_queueFamily, 0, &g_queue);
     g_stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | (g_feat.geometry ? VK_SHADER_STAGE_GEOMETRY_BIT : 0);
 
@@ -6923,7 +7122,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     }
 
     VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
-    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
+    // (core 1.2: a 1.1 device's driver name stays empty)
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
     vkGetPhysicalDeviceProperties2(g_phys, &p2);
     // Keep the attribute-based draw path on this tested driver. With the near-clip geometry stage,
     // pulled draws fault the GPU even after the geometry compiler issue is avoided. Other tiler
@@ -6935,8 +7135,11 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         std::printf("Vulkan: Mali-G615 r44p1: using vertex attributes for near-clip compatibility\n");
     g_deviceName = g_props.deviceName;
     char sz[512];
-    std::snprintf(sz, sizeof sz, "%s (Vulkan %u.%u, %s %s)", g_props.deviceName, VK_API_VERSION_MAJOR(g_props.apiVersion),
-                  VK_API_VERSION_MINOR(g_props.apiVersion), driver.driverName, driver.driverInfo);
+    char szUsed[48] = "";
+    if (g_devApi < VK_API_VERSION_1_3)
+        std::snprintf(szUsed, sizeof szUsed, ", used as %u.%u + extensions", VK_API_VERSION_MAJOR(g_devApi), VK_API_VERSION_MINOR(g_devApi));
+    std::snprintf(sz, sizeof sz, "%s (Vulkan %u.%u%s, %s %s)", g_props.deviceName, VK_API_VERSION_MAJOR(g_props.apiVersion),
+                  VK_API_VERSION_MINOR(g_props.apiVersion), szUsed, driver.driverName, driver.driverInfo);
     g_rendererString = sz;
     g_extensions = {"GL_ARB_clip_control", "GL_ARB_multi_draw_indirect", "GL_ARB_base_instance", "GL_ARB_shader_storage_buffer_object"};
     if (g_feat.anisotropy) g_extensions.push_back("GL_EXT_texture_filter_anisotropic"), g_extensions.push_back("GL_ARB_texture_filter_anisotropic");
