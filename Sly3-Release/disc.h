@@ -1,8 +1,7 @@
 #pragma once
 
-// The game's data. Sly 3 (installations/sly3) is installed as its disc image (disc.iso; platform/install.h): the game
-// data is the ISO9660 file SLY3.WAD at sector 0xCA0, and the game names a file by its 64-byte key, whose start sector
-// is absolute (game/sly3.h). (The converted-files layout is Sly 2's, kept from the fork for a future Sly 3 converter.)
+// The game names a file by its 64-byte key. The extraction manifest maps its absolute start sector to a local file.
+// The same keys can read the original disc directly. Only the USA ISO9660 directory lists SLY3.WAD at sector 0xCA0.
 // The executable is read for its data tables only.
 
 #include <cstddef>
@@ -53,7 +52,7 @@ class CDisc
 {
 public:
     // Opens the converted files (a folder with extraction_manifest.json, or that file) or a disc image; finds the
-    // boot executable and recognizes the disc (USA, Europe v1.00 / v2.01, Japan). With converted files, a file of
+    // boot executable and recognizes the retail USA or Europe v1.00 disc. With converted files, a file of
     // the mods folder (SetModsDirectory) at the same relative path replaces the installed one.
     bool FOpen(const std::string& path, std::string& error);
     // The mods folder (before FOpen; empty: none).

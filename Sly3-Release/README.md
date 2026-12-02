@@ -1,7 +1,10 @@
 # Sly 3 in SafeHouse
 
-The native runtime uses game data from your own Sly 3 disc image. The SafeHouse
-launcher supports installation from the European v1.00 and USA retail discs.
+The SafeHouse launcher supports installation from your own European v1.00 or
+USA retail disc image. On desktop it extracts the worlds, audio and movies into
+the installation folder. After installation, Play reads those files directly.
+Existing Sly 3 installations that contain a local `disc.iso` can also be played
+or re-extracted from the launcher.
 Development is ongoing. The [runtime status](STATUS.md) tracks work on individual
 missions.
 

@@ -49,8 +49,7 @@ inline std::string regionName(std::string_view key) {
     name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     return name;
 }
-// The free space an install needs: Sly 1's per region (install.h sly1NeedBytes); Sly 2 converts its disc into files and
-// Sly 3 copies the image: install.h installNeedBytes, the extractor's own check.
+// The launcher and the extractor use the same free-space estimate for each disc revision.
 inline uint64_t discImageNeedBytes(const DiscVariant& v) { return installNeedBytes(v); }
 
 // The game's regions: the installable ones first (in the tables' order, USA first), then the recognized ones.

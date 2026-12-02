@@ -52,12 +52,12 @@ int CmCheck(const std::string& pathTrace, const std::string& pathRam, const std:
 
 namespace
 {
-// The game's data (disc.h): --disc PATH (a disc image, or a folder holding disc.iso), else the data directory (the
-// launcher's --data-dir: installations/sly3, which holds disc.iso and the system files; platform/install.h).
+// The launcher passes the installation directory. Older installs keep their image under disc.iso.
 std::string DiscPath(const std::string& explicitDisc)
 {
     const std::filesystem::path dir = explicitDisc.empty() ? cane::dataDirectory() : cane::path(explicitDisc);
-    if (std::filesystem::is_directory(dir) && std::filesystem::is_regular_file(dir / "disc.iso")) return cane::utf8(dir / "disc.iso");
+    if (std::filesystem::is_directory(dir) && !std::filesystem::is_regular_file(dir / "extraction_manifest.json") &&
+        std::filesystem::is_regular_file(dir / "disc.iso")) return cane::utf8(dir / "disc.iso");
     return explicitDisc.empty() ? cane::utf8(dir) : explicitDisc;
 }
 
@@ -767,7 +767,7 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "texcache-selftest")) return TextureCacheSelfTest(arg);
     if (command && !std::strcmp(command, "clear-texture-cache")) return ClearTextureCacheCommand();
     if (command && !std::strcmp(command, "build-texture-cache")) return BuildTextureCacheCommand();
-    // the shared languages folder (langstore.h): --languages-dir DIR, SLY2_LANGUAGES, else sly2-languages beside a
+    // the shared languages folder (langstore.h): --languages-dir DIR, SLY2_LANGUAGES, else sly3-languages beside a
     // converted installation (the launcher's installations/sly2, installations/sly2-europe, ...); none for a disc image
     if (!fLanguagesGiven)
     {
@@ -781,7 +781,7 @@ int main(int argc, char** argv)
         {
             // (the folder the installation's languages went to, installation.json "languages_dir"; else beside it)
             const auto dir = std::filesystem::absolute(cane::path(DiscPath(disc)));
-            languagesDir = cane::utf8(dir.parent_path() / "sly2-languages");
+            languagesDir = cane::utf8(dir.parent_path() / "sly3-languages");
             try
             {
                 std::ifstream in(dir / "installation.json");
@@ -793,8 +793,9 @@ int main(int argc, char** argv)
         }
     }
     g_disc.SetLanguagesDirectory(languagesDir);
-    // (--convert-worlds reads the disc's own worlds, not earlier parts or mods)
-    if (command && !std::strcmp(command, "convert-worlds")) g_disc.DisableWorldParts();
+    // When an original disc is the source, conversion reads the world's original records.
+    if (command && (!std::strcmp(command, "convert-worlds") || !std::strcmp(command, "convert") || !std::strcmp(command, "convert-list")))
+        g_disc.DisableWorldParts();
     if (!g_disc.FOpen(DiscPath(disc), error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
     InitLanguageStore();   // (langstore.h: the other regions' languages, imports, mods)
     InitLanguage();   // (region.h: the disc's languages, the PC's language)

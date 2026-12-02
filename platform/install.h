@@ -81,10 +81,9 @@ inline constexpr const char* sly2ExecutableSha1 = "de2af92a54de71e33edc8a160c31c
 inline constexpr uint32_t sly2VolumeBlocks = 1408272;
 inline constexpr const char* sly2ImageName = "disc.iso";
 inline constexpr const char* sly2SystemFiles[] = {"SYSTEM.CNF", "SCUS_973.16", "IOPRP300.IMG"};
-// Sly 3 reads its game data by sector. Only the USA disc lists that data as an ISO9660 file (SLY3.WAD).
-// (installs from this build also hold the worlds as parts beside the image, Worlds/; earlier ones play the disc's
-// worlds, so the version stays: a disc-image install keeps working, a re-extract adds the parts)
-inline constexpr int sly3AssetVersion = 1;
+// Sly 3 indexes the extracted files by their original sectors. Older installs keep a local disc image.
+inline constexpr int sly3DiscImageAssetVersion = 1;
+inline constexpr int sly3AssetVersion = 2;
 inline constexpr const char* sly3ExecutableSha1 = "5941b7877e6bf5dfb8acb2d04a3c5059367f385b";
 inline constexpr uint32_t sly3VolumeBlocks = 1735232;
 inline constexpr const char* sly3SystemFiles[] = {"SYSTEM.CNF", "SCUS_974.64", "IOPRP300.IMG"};
@@ -104,8 +103,7 @@ struct DiscVariant {
     uint32_t volumeBlocks;       // the image's ISO9660 volume size
     const char* const* systemFiles;
     size_t systemFileCount;
-    // What the installation writes when the game converts the disc (Sly 2);
-    // 0: the disc image is copied (Sly 3).
+    // Estimated installed size. When unset, use the disc image's size.
     uint64_t installedBytes = 0;
     const char* dataFile = nullptr;  // required ISO9660 archive, when the release exposes one
     uint32_t dataFileSector = 0;
@@ -128,11 +126,17 @@ inline constexpr DiscVariant sly2Variants[] = {
     {"SCKA_200.44", "SCKA-20044", "Korea", "1966d60483d3e5ab514018697104228da7194539", 1382480, sly2KoreaSystemFiles,
      std::size(sly2KoreaSystemFiles), 4773726250ull},
 };
+// The extracted files are about 3.03 GiB (USA) and 3.82 GiB (PAL), before filesystem overhead.
+#ifdef __SWITCH__
+inline constexpr uint64_t sly3UsaInstalledBytes = 0, sly3PalInstalledBytes = 0;
+#else
+inline constexpr uint64_t sly3UsaInstalledBytes = 3328ull << 20, sly3PalInstalledBytes = 4096ull << 20;
+#endif
 inline constexpr DiscVariant sly3Variants[] = {
     {"SCUS_974.64", "SCUS-97464", "USA", sly3ExecutableSha1, sly3VolumeBlocks,
-     sly3SystemFiles, std::size(sly3SystemFiles), 0, "SLY3.WAD", 0xCA0},
+     sly3SystemFiles, std::size(sly3SystemFiles), sly3UsaInstalledBytes, "SLY3.WAD", 0xCA0},
     {"SCES_534.09", "SCES-53409", "Europe v1.00", "f0a74251b4c13f9fa040565db7bef0439ff3cb7e", 2161648,
-     sly3PalSystemFiles, std::size(sly3PalSystemFiles)},
+     sly3PalSystemFiles, std::size(sly3PalSystemFiles), sly3PalInstalledBytes},
 };
 // The free space an install of this release needs (the extractor's check; the launcher shows it): what it writes (the
 // converted files, else the image copy) plus 256 MiB. The new files are written into a staging folder beside the
@@ -153,12 +157,8 @@ struct DiscImageInstall {
     const char* imageName;
     const DiscVariant* variants;  // every accepted release (the first: the fields above)
     size_t variantCount;
-    // The game's own converter (an executable beside cane-extractor, run as `<tool> --disc ISO --convert DIR`) writes
-    // the installation instead of a copy of the image (Sly 2); nullptr: the image is kept (Sly 3).
+    // The game's converter, if provided, writes an installation without a copy of the image.
     const char* converterTool = nullptr;
-    // (Sly 3) the image kept, then the game's tool writes the worlds as moddable parts beside it (`<tool> --data-dir DIR
-    // --convert-worlds DIR`: Worlds/, Sly3-Release/notes/QOL3_2026-11-10.md); nullptr: none
-    const char* worldsTool = nullptr;
     // the release whose executable has this SHA-1, or nullptr
     const DiscVariant* variantBySha1(const std::string& sha1) const {
         for (size_t i = 0; i < variantCount; ++i)
@@ -170,9 +170,15 @@ inline const DiscImageInstall* discImageInstall(GameId game) {
     static const DiscImageInstall sly2{GameId::Sly2, sly2AssetVersion, sly2ExecutableSha1, sly2VolumeBlocks,
                                        sly2SystemFiles, std::size(sly2SystemFiles), sly2ImageName,
                                        sly2Variants, std::size(sly2Variants), "Sly2-Release"};
+#ifdef __SWITCH__
+    static const DiscImageInstall sly3{GameId::Sly3, sly3DiscImageAssetVersion, sly3ExecutableSha1, sly3VolumeBlocks,
+                                       sly3SystemFiles, std::size(sly3SystemFiles), sly2ImageName,
+                                       sly3Variants, std::size(sly3Variants)};
+#else
     static const DiscImageInstall sly3{GameId::Sly3, sly3AssetVersion, sly3ExecutableSha1, sly3VolumeBlocks,
                                        sly3SystemFiles, std::size(sly3SystemFiles), sly2ImageName,
-                                       sly3Variants, std::size(sly3Variants), nullptr, "Sly3-Release"};
+                                       sly3Variants, std::size(sly3Variants), "Sly3-Release"};
+#endif
     return game == GameId::Sly2 ? &sly2 : game == GameId::Sly3 ? &sly3 : nullptr;
 }
 inline const DiscVariant* matchDiscImageVariant(const DiscImageInstall& install, const IsoVolume& volume,
@@ -353,14 +359,19 @@ inline bool manifestCurrent(const json& m, GameId game) {
         if (game == GameId::Sly1)
             return m.at("asset_version") == assetVersion &&
                    sly1DiscFromSha256(m.at("disc_sha256").get<std::string>()) != nullptr;
+        if (game == GameId::Sly3) {
+            const auto* d = discImageInstall(game);
+            const int version = m.at("asset_version").get<int>();
+            return (version == sly3DiscImageAssetVersion || (version == sly3AssetVersion && m.value("layout", "") == "files")) &&
+                   d->variantBySha1(m.at("disc_sha1").get<std::string>());
+        }
         if (const DiscImageInstall* d = discImageInstall(game))
             return m.at("asset_version") == d->assetVersion && d->variantBySha1(m.at("disc_sha1").get<std::string>());
     } catch (...) {
     }
     return false;
 }
-// Sly 1 reports progress per file. Sly 2 / Sly 3 are one 2.9 / 3.6 GB image,
-// so their progress counts MiB hashed.
+// Sly 1 reports progress per file. Sly 2 and Sly 3 report MiB hashed.
 inline void verifyInstallation(
     const fs::path& root,
     const std::function<void(size_t, size_t, const std::string&)>& progress = {},

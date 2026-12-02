@@ -375,22 +375,27 @@ bool CDisc::FOpenConverted(const std::string& dir, std::string& error)
         std::ifstream in(root / "extraction_manifest.json");
         if (!in)
         {
-            error = dir + " has no extraction_manifest.json: install Sly 2 again from the launcher";
+            error = dir + " has no extraction_manifest.json: install Sly 3 again from the launcher";
             return false;
         }
         in >> m;
-        if (m.value("game", "") != "sly2" || m.value("format", "") != "sly2-files")
+        if (m.value("game", "") != "sly3" || m.value("format", "") != "sly3-files")
         {
-            error = dir + ": not a converted Sly 2 installation";
+            error = dir + ": not a converted Sly 3 installation";
             return false;
         }
         if (m.value("format_version", 0) != SLY2_FILES_FORMAT && m.value("format_version", 0) != SLY2_FILES_FORMAT_WAV &&
             m.value("format_version", 0) != SLY2_FILES_FORMAT_PS2)
         {
-            error = dir + ": installed with another version of the converter: install Sly 2 again from the launcher";
+            error = dir + ": installed with another version of the converter: install Sly 3 again from the launcher";
             return false;
         }
         m_szExe = m.at("executable").get<std::string>();
+        if (std::none_of(std::begin(s_adisc), std::end(s_adisc), [&](const KNOWNDISC& disc) { return m_szExe == disc.szBoot; }))
+        {
+            error = dir + ": unknown Sly 3 executable in the extraction manifest";
+            return false;
+        }
         m_afile.clear();
         m_mpsectorWorldName.clear();
         // the mods folder's files (relative paths as the manifest spells them, "/" separated)

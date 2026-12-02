@@ -32,8 +32,7 @@ struct WorldEntry {
     std::string templateName; // (a new world) its template world's name
 };
 
-// An installation: Sly 2's converted files (extraction_manifest.json, format 3: the worlds as parts), or Sly 3's disc
-// image with its worlds as parts beside it (Worlds/worlds.json, "sly3-worlds"; dir: the image's folder or the image).
+// An installation with world parts: the conversion manifest, or Worlds/worlds.json for an older Sly 3 installation.
 // The parts' paths are relative to dir either way ("Worlds/..."), as the games' mod files are.
 struct Installation {
     fs::path dir;
