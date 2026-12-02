@@ -21,6 +21,7 @@ void ResetTriggers();
 #include "screenrt.h"
 #include "screen3.h"
 #include "frontend.h"
+#include "epmenu3.h"
 int NRandInRange(int nLow, int nHigh);  // (util.h: 0x11D3F8)
 #include "hudwidget.h"
 
@@ -396,8 +397,22 @@ const std::vector<WREC>& AwrecWorlds() { return s_awrec; }
 
 int IepisodeCur()
 {
-    const int i = g_transition.iwrecCur;
-    return i >= 0 && i < static_cast<int>(s_awrec.size()) ? s_awrec[i].slot : -1;
+    return g_transition.iepCur;
+}
+
+static int IepisodeForTransition3(int iwrec, int flags)
+{
+    const int iep = iwrec >= 0 && iwrec < static_cast<int>(s_awrec.size()) ? s_awrec[iwrec].slot : -1;
+    if (iep != sly3::EP_Isle || iwrec != sly3::WORLD_PROLOGUE) return iep;
+
+    // PAL 0x25E620: world 35 is the Prelude while it is incomplete with no checkpoint,
+    // or when the checkpoint is one of its authored starts (1798 through 1803).
+    OID oidChk = -1;
+    if (!(flags & 1))
+        oidChk = (flags & 8) && g_taskmgr.oidQueued != -1 ? g_taskmgr.oidQueued : g_gametasks3.oidChk;
+    if ((oidChk >= 1798 && oidChk <= 1803) || (oidChk == -1 && !FEpisodeComplete3(sly3::EP_Intro)))
+        return sly3::EP_Intro;
+    return iep;
 }
 
 const WREC* PwrecEpisodeMain(int iepisode)
@@ -573,8 +588,10 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
     // orig3 0x25C2A8: 0x25AFD8 -> 0x184A08, the game record reset for the title (flags 1) / the pending save, before the
     // file is read (0x14F440: the option sets' progress fallback 0x1500F0 and the tasks read the record; frontend.h)
     OnGameRecordBeforeLoad3(req.flags);
+    t.iepCur = IepisodeForTransition3(iwrec, req.flags);
     if (fk.cb && !FLoadWorldFile(psw.get(), fk, "", &cbRead, &cbFile))
         std::fprintf(stderr, "transition: world record %d did not load\n", iwrec);
+    if (psw->nScreenMode3 == 2) t.iepCur = sly3::EP_MultiPlayer;
     OnReplayWorldLoaded(iwrec, req.flags);   // (QoL Replay Jobs: the front end / the title end a replay)
     LoadSoundBank();  // orig 0x1FD5E8 (the end of 0x13DA18)
     if (!psw->awrec.empty()) s_awrec = psw->awrec;

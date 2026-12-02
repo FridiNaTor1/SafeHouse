@@ -114,20 +114,37 @@ int NRef(const CRef& r) { return r.m_tagk == TAGK_S32 ? r.m_n : r.m_tagk == TAGK
 
 void CorrectPrologueSaveEpisode(GAMESAVE& save)
 {
-    if (!FGameSaveIdentityValid(save) || NRef(RefProgressOfSave(save, {"episodeCurrent"})) != sly3::EP_Isle) return;
+    if (!FGameSaveIdentityValid(save)) return;
+    const int current = NRef(RefProgressOfSave(save, {"episodeCurrent"}));
+    if (current != sly3::EP_Intro && current != sly3::EP_Isle) return;
 
     const GAMESAVE saved = g_gamesave;
     g_gamesave = save;
-    // Both visits to world 35 use the Isle's world record. An active Prelude job without a finale checkpoint
-    // identifies a save that picked up the physical world's episode during the title transition.
-    if (NRef(RefGetProgress({"episodeBest"})) == sly3::EP_Isle &&
-        NRef(RefGetProgress({"widCurrent"})) == sly3::WORLD_PROLOGUE &&
+    const int world = NRef(RefGetProgress({"widCurrent"}));
+    const bool introDone = NRef(RefGetProgress({"m0_jbintro", "is_complete"})) != 0;
+    const bool introContext = current == sly3::EP_Intro ? world == sly3::WORLD_PROLOGUE || (world == 0 && introDone)
+                                                        : world == sly3::WORLD_PROLOGUE && !introDone;
+    const int best = NRef(RefGetProgress({"episodeBest"}));
+    const CRef introTime = RefGetProgress({"episode", "Intro", "dt"});
+    const CRef isleTime = RefGetProgress({"episode", "Isle", "dt"});
+    const bool misattributedTime = introTime.m_tagk == TAGK_F32 && introTime.m_g == 0.0f &&
+                                  isleTime.m_tagk == TAGK_F32 && isleTime.m_g > 0.0f;
+    // Earlier builds counted Prelude time under the physical world's episode, Isle.
+    // A genuine Isle checkpoint, finale task, or completed Pirate episode protects later progress.
+    if (introContext && (best == sly3::EP_Isle || (current == sly3::EP_Intro && best == sly3::EP_Intro && misattributedTime)) &&
         NRef(RefGetProgress({"oidCheckpointForce"})) == 0 && NRef(RefGetProgress({"widCheckpointForce"})) == 0 &&
         NRef(RefGetProgress({"m0_jbintro", "focus_count"})) > 0 &&
-        !NRef(RefGetProgress({"m0_jbintro", "is_complete"})) &&
         NRef(RefGetProgress({"t0_jbintro_approach_intro", "state"})) > 0 &&
-        !NRef(RefGetProgress({"t6_freesly_intro", "state"})) && !NRef(RefGetProgress({"t6_freesly_intro", "is_complete"})))
+        !NRef(RefGetProgress({"t6_freesly_intro", "state"})) && !NRef(RefGetProgress({"t6_freesly_intro", "is_complete"})) &&
+        !FEpisodeComplete3(sly3::EP_Pirate))
     {
+        if (misattributedTime)
+        {
+            FSetProgress({"episode", "Intro", "dt"}, isleTime);
+            CRef zero;
+            zero.SetF32(0.0f);
+            FSetProgress({"episode", "Isle", "dt"}, zero);
+        }
         CRef episode;
         episode.SetS32(sly3::EP_Intro);
         FSetProgress({"episodeCurrent"}, episode);
