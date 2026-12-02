@@ -426,10 +426,11 @@ bool FPad3Accepts(const PAD3& p, LO* plo)
         if (FCidDerivedFrom(plo->Cid(), static_cast<CID>(cid))) return true;  // 0x13B500
     return false;
 }
-// (the original's vt slot 36: an object's position record's world matrix)
-glm::mat4 MatPosAlo3(ALO* palo)
+// Slot 36 reads the object record's world matrix (USA 0x23CFB8, PAL 0x23D620).
+// On animated pads the position record can sit below the object record.
+glm::mat4 MatAloObjectWorld3(ALO* palo)
 {
-    XF* pxf = palo ? PxfPos(palo) : nullptr;
+    const XF* pxf = palo ? PxfObj(palo) : nullptr;
     return pxf ? pxf->matWorld : MatWorldOfAlo(palo);
 }
 // orig3: 0x0015C958 (the pad's enter, the record's vt entry 2: 0x15BF28: event 5, the sound, the enter lists, the
@@ -454,9 +455,9 @@ void LaunchPad3(LO* plo, PAD3& p)
     ALO* palo = FCidDerivedFrom(plo->Cid(), S3CID(0x30)) ? static_cast<ALO*>(plo) : nullptr;
     if (!palo) return;
     glm::vec3 pos;
-    if (p.ploTarget && FCidDerivedFrom(p.ploTarget->Cid(), S3CID(0x30))) pos = glm::vec3(MatPosAlo3(static_cast<ALO*>(p.ploTarget))[3]);
+    if (p.ploTarget && FCidDerivedFrom(p.ploTarget->Cid(), S3CID(0x30))) pos = glm::vec3(MatAloObjectWorld3(static_cast<ALO*>(p.ploTarget))[3]);
     else if (const LOX* plox = dynamic_cast<const LOX*>(p.ploTarget)) pos = glm::vec3((plox->pxf ? plox->pxf->matWorld * plox->mat : plox->mat)[3]);   // (the targets seen are LOX points)
-    else pos = glm::vec3(MatPosAlo3(palo) * glm::vec4(0.0f, 0.0f, 300.0f, 1.0f));
+    else pos = glm::vec3(MatAloObjectWorld3(palo) * glm::vec4(0.0f, 0.0f, 300.0f, 1.0f));
     ACTOR* pa = p.ploFound && FCidDerivedFrom(p.ploFound->Cid(), S3CID(0x33)) ? PactorFromLo(p.ploFound) : nullptr;
     if (pa && !(pa->n270 > 0 || pa->prunScript != nullptr))
     {
@@ -464,7 +465,7 @@ void LaunchPad3(LO* plo, PAD3& p)
         if (pm && pa == pm && pm->state == 22)
         {
             const SOST* pst = pa->palo->psort ? pa->palo->psort->psost.get() : nullptr;
-            const glm::vec3 v = VelBallistic(p.gArc, glm::vec3(MatPosAlo3(palo)[3]), pos - glm::vec3(pa->vecBase),
+            const glm::vec3 v = VelBallistic(p.gArc, glm::vec3(MatAloObjectWorld3(palo)[3]), pos - glm::vec3(pa->vecBase),
                                              pst ? pst->dvGravity : glm::vec3(0.0f, 0.0f, -2275.0f));
             if (VelAloPos(pa->palo).z < v.z)
             {
@@ -564,10 +565,11 @@ void UpdatePad3(LO* plo)
                     if (p.fLaunch)
                     {
                         const glm::vec3 n = i == 1 ? pxp->normal : -pxp->normal;
+                        const float zToucher = MatAloObjectWorld3(static_cast<ALO*>(po))[3].z;
                         if (std::getenv("SLY2N_PADDEBUG"))
                             std::printf("pad3 %d: contact of %d end %d normal %.2f %.2f %.2f at z %.0f, toucher z %.0f\n", plo->oid, po->oid, i,
-                                        pxp->normal.x, pxp->normal.y, pxp->normal.z, pxp->axpd[i].pos.z, glm::vec3(MatPosAlo3(static_cast<ALO*>(po))[3]).z);
-                        if (n.z < 0.7f || glm::vec3(MatPosAlo3(static_cast<ALO*>(po))[3]).z < pxp->axpd[i].pos.z) continue;
+                                        pxp->normal.x, pxp->normal.y, pxp->normal.z, pxp->axpd[i].pos.z, zToucher);
+                        if (n.z < 0.7f || zToucher < pxp->axpd[i].pos.z) continue;
                     }
                     p.ploFound = po;
                     if (std::getenv("SLY2N_PADDEBUG")) std::printf("pad3 %d: touched by %d t %.3f\n", plo->oid, po->oid, g_clock.t);
