@@ -1016,20 +1016,21 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         CRef r;
         if (!pc) return r;
         auto n = [&]() { return pref ? (pref->m_tagk == TAGK_F32 ? static_cast<int>(pref->m_g) : pref->RefCoerceS32().m_n) : 0; };
-        switch (optid)
+        // The sender's option is 276 in USA and 277 in PAL. Use the descriptor so both scripts get the sender.
+        switch (EopidFromOptid(0xC4, optid))
         {
-        case 276: if (bifk == 111) r.SetBasic(pc->ploSender); break;  // +0x14
-        case 556: if (bifk == 111) r.SetBasic(pc->ploReceiver); break;  // +0x1C
-        case 123: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfFilter)); else if (bifk == 110) pc->grfFilter = static_cast<uint32_t>(n()); break;
-        // (124, the amount: positive in Sly 3's records; the copied Sly 2 senders (the projectiles' explosions, -10) keep
+        case 1644: if (bifk == 111) r.SetBasic(pc->ploSender); break;  // +0x14
+        case 1646: if (bifk == 111) r.SetBasic(pc->ploReceiver); break;  // +0x1C
+        case 1647: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfFilter)); else if (bifk == 110) pc->grfFilter = static_cast<uint32_t>(n()); break;
+        // (the amount: positive in Sly 3's records; the copied Sly 2 senders (the projectiles' explosions, -10) keep
         // Sly 2's negative count delta, so it is read as its size and written back with the sender's sign. E.g. the
         // turf war's wave guards lower their own health (940) by it in their s12 (job 2139's 2659): with -10 a hit
         // healed them)
-        case 124:
+        case 1648:
             if (bifk == 111) r.SetS32(std::abs(pc->nState));
             else if (bifk == 110) pc->nState = pc->nState < 0 ? -n() : n();
             break;
-        case 1495: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfAccepted)); else if (bifk == 110) pc->grfAccepted = static_cast<uint32_t>(n()); break;
+        case 1651: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfAccepted)); else if (bifk == 110) pc->grfAccepted = static_cast<uint32_t>(n()); break;
         default:
             if (std::getenv("SLY2N_OPTIONPRINT")) std::fprintf(stderr, "option bif %d id %d of a hit record: not ported\n", bifk, optid);
             break;
