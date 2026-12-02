@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -35,17 +36,29 @@
 extern "C" const CaneSwitch::Game cane_game_sly1;
 #endif
 extern "C" const CaneSwitch::Game cane_game_sly2, cane_game_sly3;
+#ifndef CANE_SWITCH_HACKPACK
+#define CANE_SWITCH_HACKPACK 0
+#endif
+#if CANE_SWITCH_HACKPACK
+#include "../../hackpack_language.h"
+#include "../../hackpack_settings.h"
+
+extern "C" const CaneSwitch::Game cane_game_hackpack;
+#endif
 
 namespace
 {
 using namespace CaneSwitch;
 
-constexpr float kCoverW = 300.0f, kCoverH = 450.0f;   // (450 x 675 at the picker's 1080p, in the 1280 x 720 layout)
+constexpr float kCoverW = CANE_SWITCH_HACKPACK ? 266.0f : 300.0f, kCoverH = 450.0f;   // (450 x 675 at the picker's 1080p, in the 1280 x 720 layout)
 constexpr float kPulsePeriod = 2.0f, kPulseScale = 1.12f;
 const ImU32 kOrange = IM_COL32(255, 170, 0, 230), kRed = IM_COL32(220, 70, 55, 230);
 
 const Game* FindGame(const char* key)
 {
+#if CANE_SWITCH_HACKPACK
+    if (key && !std::strcmp(key, cane_game_hackpack.key)) return &cane_game_hackpack;
+#endif
 #if defined(CANE_SWITCH_NO_SLY1)
     for (const Game* g : {&cane_game_sly2, &cane_game_sly3})
 #else
@@ -73,7 +86,8 @@ void Scan(GameSlot& g)
     const bool installed = g.game && g.game->installed && g.game->installed(GetPaths().base + "/" + g.game->key);
     const bool ported = g.game && g.game->run;
     g.active = g.game && (ported || !installed);
-    g.toInstall = g.game && !installed;
+    g.toInstall = g.game && g.game->install && !installed;
+    if (g.game && !g.game->install && !installed) g.active = false;
     g.hd = installed && ported && !Ps3HdTexturePack(*g.game).empty();
     if (!g.game)
     {
@@ -83,7 +97,7 @@ void Scan(GameSlot& g)
     else if (!installed)
     {
         g.status = "NOT INSTALLED";
-        g.detail = g.info->title;
+        g.detail = g.game->install ? g.info->title : "Copy the installed game folder from SafeHouse on your computer.";
     }
     else if (ported)
     {
@@ -147,6 +161,9 @@ public:
             {cane::GameId::Sly1, cane_cover_sly1, cane_cover_sly1_size},
             {cane::GameId::Sly2, cane_cover_sly2, cane_cover_sly2_size},
             {cane::GameId::Sly3, cane_cover_sly3, cane_cover_sly3_size},
+#if CANE_SWITCH_HACKPACK
+            {cane::GameId::Hackpack, cane_cover_hackpack, cane_cover_hackpack_size},
+#endif
         };
         for (const auto& c : covers)
         {
@@ -156,6 +173,13 @@ public:
             Scan(g);
             m_games.push_back(g);
         }
+#if CANE_SWITCH_HACKPACK
+        cane::settings::HackpackSettings settings;
+        cane::settings::loadHackpack(hackpackUserDir(), settings);
+        const auto& languages = cane::settings::kHackpackLanguages;
+        for (size_t i = 0; i < std::size(languages); ++i)
+            if (settings.game.language == languages[i].strings) m_hackpackLanguage = int(i) + 1;
+#endif
         Update::Check(GetPaths().self);
     }
     ~Launcher()
@@ -213,6 +237,24 @@ private:
         return 1;
     }
 
+#if CANE_SWITCH_HACKPACK
+    bool hackpackSelected() const { return m_games[size_t(m_selected)].info->id == cane::GameId::Hackpack; }
+    static std::filesystem::path hackpackUserDir() { return GetPaths().base + "/user/hackpack"; }
+
+    void cycleHackpackLanguage(int direction)
+    {
+        using namespace cane::settings;
+        const int count = int(std::size(kHackpackLanguages)) + 1;
+        const int next = (m_hackpackLanguage + direction + count) % count;
+        const auto dir = hackpackUserDir();
+        HackpackSettings settings;
+        loadHackpack(dir, settings);
+        settings.game.language = next ? kHackpackLanguages[next - 1].strings : "";
+        m_hackpackLanguageFailed = !saveHackpack(dir, settings);
+        if (!m_hackpackLanguageFailed) m_hackpackLanguage = next;
+    }
+#endif
+
     // 1: a game chosen; -1: quit; 0: go on
     int InputMain()
     {
@@ -220,6 +262,12 @@ private:
         if (pressed & (HidNpadButton_Plus | HidNpadButton_B)) return -1;
         if (pressed & HidNpadButton_AnyLeft) Move(-1);
         if (pressed & HidNpadButton_AnyRight) Move(1);
+#if CANE_SWITCH_HACKPACK
+        if (hackpackSelected()) {
+            if (pressed & HidNpadButton_L) cycleHackpackLanguage(-1);
+            else if (pressed & HidNpadButton_R) cycleHackpackLanguage(1);
+        }
+#endif
         if (pressed & HidNpadButton_A) return Choose(size_t(m_selected));
         // touch: a cover starts its game
         if (ImGui::IsMouseClicked(0))
@@ -385,6 +433,14 @@ private:
             if (!g.status.empty() && (!g.toInstall || selected))
                 Text(dl, 21.0f, ImVec2(base.x + kCoverW * 0.5f, 720.0f - 42.0f), statusColor, g.status, true);
         }
+#if CANE_SWITCH_HACKPACK
+        if (hackpackSelected()) {
+            const auto& languages = cane::settings::kHackpackLanguages;
+            const char* language = m_hackpackLanguage ? languages[m_hackpackLanguage - 1].label : "System Default";
+            const std::string label = m_hackpackLanguageFailed ? "Unable to save language" : std::string("L    Language: ") + language + "    R";
+            Text(dl, 21.0f, ImVec2(640.0f, 630.0f), m_hackpackLanguageFailed ? kRed : kOrange, label, true);
+        }
+#endif
         // the selected game's detail at the top
         Text(dl, 21.0f, ImVec2(640.0f, 22.0f), IM_COL32(255, 185, 80, 255), Upper(m_games[size_t(m_selected)].detail), true);
     }
@@ -393,6 +449,10 @@ private:
     GLuint m_background = 0;
     std::vector<GameSlot> m_games;
     int m_selected = 0;
+#if CANE_SWITCH_HACKPACK
+    int m_hackpackLanguage = 0;
+    bool m_hackpackLanguageFailed = false;
+#endif
     bool m_updateDismissed = false;
     float m_pulse = 0.0f;
     std::chrono::steady_clock::time_point m_last = std::chrono::steady_clock::now();

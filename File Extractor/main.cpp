@@ -8,6 +8,9 @@
 #include "../platform/brx_decompress.h"
 #include "../platform/disc_image.h"
 #include "pcbrx.h"
+#if defined(CANE_HACKPACK)
+#include "hackpack/hp_dump.h"   // Bentley's Hackpack: installer and --hackpack-dump (CANE_BUILD_BENTLEY)
+#endif
 #include <memory>
 #include <optional>
 
@@ -1534,6 +1537,31 @@ static int Extract(int argc, char** argv)
         else if(option=="--progress=jsonl") {g_progressJson=true;g_nonInteractive=true;}
         else if(option=="--validate-only") {validateOnly=true;g_nonInteractive=true;}
         else if(option=="--identify") {identify=true;g_nonInteractive=true;}
+#if defined(CANE_HACKPACK)
+        else if(option=="--hackpack-dump")return hp::hackpackDump(std::vector<std::string>(args.begin()+long(i)+1,args.end()));
+        else if(option=="--game" && i+1<args.size() && args[i+1]=="hackpack") {
+            // Bentley's Hackpack (in development, CANE_BUILD_BENTLEY): from the PSN .pkg (+ .rap) or an RPCS3 game folder
+            // (--iso/--source: a .pkg, its folder, the game folder; none: RPCS3's, found), with the user's PS3 key file
+            hp::InstallOptions o;
+            for(size_t k=i+2;k<args.size();++k) {
+                const auto& a=args[k];
+                auto value=[&]{if(++k==args.size())throw std::runtime_error("Missing value for "+a);return cane::path(args[k]);};
+                if(a=="--iso"||a=="--source")o.source=value();
+                else if(a=="--output")o.output=value();
+                else if(a=="--keys")o.keyFile=value();
+                else if(a=="--rap")o.rap=value();
+                else if(a=="--require-full")o.requireFull=true;
+                else if(a=="--reinstall")o.fullReinstall=true;
+                else if(a=="--validate-only")o.validateOnly=true;
+                else if(a=="--non-interactive")g_nonInteractive=true;
+                else if(a=="--progress=jsonl") {g_progressJson=true;g_nonInteractive=true;}
+                else throw std::runtime_error("Unknown argument: "+a);
+            }
+            if(g_progressJson)std::cout.rdbuf(std::cerr.rdbuf());
+            o.progress=[](const std::string& stage,size_t done,size_t total,const std::string& item){Progress(stage,done,total,item);};
+            return Finish(hp::installHackpack(o));
+        }
+#endif
         else if(option=="--game") {
             if(++i==args.size())throw std::runtime_error("Missing name for --game");
             requestedGame=cane::gameFromKey(args[i]);

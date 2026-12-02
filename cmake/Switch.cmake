@@ -106,16 +106,22 @@ add_custom_command(OUTPUT "${gen}/launcher_assets.h"
           cane_cover_sly1 "${root}/launcher/assets/steam/sly1/grid.png"
           cane_cover_sly2 "${root}/launcher/assets/steam/sly2/grid.png"
           cane_cover_sly3 "${root}/launcher/assets/steam/sly3/grid.jpg"
+          cane_cover_hackpack "${root}/launcher/assets/games/hackpack-logo.png"
   DEPENDS "${root}/launcher/assets/steam/sly1/grid.png" "${root}/launcher/assets/steam/sly2/grid.png"
-          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/cmake/switch_embed.py" VERBATIM)
+          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/launcher/assets/games/hackpack-logo.png" "${root}/cmake/switch_embed.py" VERBATIM)
 # the shaders, compiled offline for deko3d by uam (uam2 on the Switch 2): the shared GL layer's (launcher, Sly 2, Sly 3)
 # and Sly 1's backend's
 file(GLOB deko_shader_sources CONFIGURE_DEPENDS "${root}/platform/switch/deko/shaders/*"
   "${root}/Sly2-Release/*.vert" "${root}/Sly2-Release/*.frag" "${root}/Sly2-Release/*.geom"
   "${root}/Sly3-Release/*.vert" "${root}/Sly3-Release/*.frag" "${root}/Sly3-Release/*.geom")
+if(CANE_BUILD_BENTLEY)
+  file(GLOB hackpack_shader_sources CONFIGURE_DEPENDS "${root}/Bentley-Release/shaders/*.vert" "${root}/Bentley-Release/shaders/*.frag")
+  list(APPEND deko_shader_sources ${hackpack_shader_sources} "${root}/cmake/vulkan_shaders.py")
+  set(hackpack_shaders --bentley)
+endif()
 add_custom_command(OUTPUT "${gen}/deko_shaders.cpp"
   COMMAND "${Python3_EXECUTABLE}" "${root}/cmake/switch_shaders.py" --source "${root}" --output "${gen}" --uam "${CANE_UAM}"
-          --gpu ${cane_shader_gpu}
+          --gpu ${cane_shader_gpu} ${hackpack_shaders}
   DEPENDS ${deko_shader_sources} "${root}/cmake/switch_shaders.py" VERBATIM)
 if(CANE_SWITCH_SLY1)
 set(SLY1_DIR "${root}/Sly1" CACHE PATH "The Sly 1 submodule (the ProjectCane fork)")
@@ -188,9 +194,9 @@ function(cane_switch_game target key)
   set(object "${CMAKE_CURRENT_BINARY_DIR}/${key}.o")
   add_custom_command(OUTPUT "${object}"
     COMMAND ${link_launcher} "${CMAKE_CXX_COMPILER}" ${game_link_flags} -o "${partial}"
-            -Wl,--whole-archive "$<TARGET_FILE:${target}>" -Wl,--no-whole-archive
+            -Wl,--whole-archive "$<TARGET_FILE:${target}>" ${ARGN} -Wl,--no-whole-archive
     COMMAND "${CMAKE_OBJCOPY}" "--keep-global-symbol=cane_game_${key}" "${partial}" "${object}"
-    DEPENDS ${target}
+    DEPENDS ${target} ${ARGN}
     COMMENT "Linking the game object ${key}.o (every symbol local but cane_game_${key})"
     VERBATIM)
   set(cane_switch_game_objects ${cane_switch_game_objects} "${object}" PARENT_SCOPE)
@@ -313,6 +319,22 @@ endif()
 set(sly1_switch_installer ON)
 endif()
 
+if(CANE_BUILD_BENTLEY)
+  find_package(Threads REQUIRED)
+  add_library(cane_ui ALIAS cane_switch)
+  add_library(glfw ALIAS cane_switch)
+  add_subdirectory(Bentley-Release/physics EXCLUDE_FROM_ALL)
+  include(cmake/bentley_agl.cmake)
+  set_target_properties(bentley_agl PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ${CANE_SWITCH_LTO})
+  add_subdirectory(Bentley-Release/audio EXCLUDE_FROM_ALL)
+  add_subdirectory(Bentley-Release EXCLUDE_FROM_ALL)
+  target_sources(Bentley-Release PRIVATE "${root}/assets/prompts/prompt_data.cpp" ${prompt_headers})
+  target_include_directories(Bentley-Release PRIVATE "${root}/assets/prompts" "${gen}/prompts")
+  target_compile_definitions(Bentley-Release PRIVATE CANE_HAVE_PROMPT_ATLAS=1)
+  cane_switch_game(Bentley-Release hackpack "$<TARGET_FILE:bentley_agl>" "$<TARGET_FILE:bentley_audio>"
+    "$<TARGET_FILE:bentley_physics_native>" "$<TARGET_FILE:bentley_physics>")
+endif()
+
 # ---- SafeHouse.nro: the launcher's main and the games' objects
 set_source_files_properties(${cane_switch_game_objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 add_executable(safehouse "${root}/platform/switch/launcher/launcher.cpp" "${root}/platform/switch/launcher/update.cpp"
@@ -320,6 +342,9 @@ add_executable(safehouse "${root}/platform/switch/launcher/launcher.cpp" "${root
 set_target_properties(safehouse PROPERTIES OUTPUT_NAME ${cane_program} SUFFIX ".elf")
 target_link_libraries(safehouse PRIVATE cane_switch)
 target_compile_options(safehouse PRIVATE ${cane_switch_options})
+if(CANE_BUILD_BENTLEY)
+  target_compile_definitions(safehouse PRIVATE CANE_SWITCH_HACKPACK=1)
+endif()
 target_compile_definitions(safehouse PRIVATE "CANE_SWITCH_VERSION=\"${SAFEHOUSE_VERSION}\"")
 if(sly1_switch_installer)
   target_link_libraries(safehouse PRIVATE sly1_installer)

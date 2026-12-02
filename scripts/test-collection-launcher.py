@@ -438,6 +438,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("launcher", type=pathlib.Path)
     p.add_argument("--ps3", type=pathlib.Path)
+    p.add_argument("--hackpack", type=int, choices=(0, 1), default=0)
     a = p.parse_args()
     launcher = a.launcher.resolve()
     with tempfile.TemporaryDirectory(prefix="collection-test-") as tmp:
@@ -620,7 +621,34 @@ def main():
             # a tap on a game that is not installed starts nothing (the logo stays in the dark, the menu stays)
             image = read_png(render("tap-locked", ps3 + ["--collection-games", "sly1", "--nav", "right,right", "--pointer", "w " * 20 + "d640,299 u"], plain))
             assert near(pixel(image, 560, 250), (46, 46, 9)), pixel(image, 560, 250)
-            image = read_png(render("touch-options", ps3 + ["--screen", "options", "--pointer", "d640,400 m640,300 u"], plain))
+            def options_page(name, installed, extra=(), environment=plain):
+                render(name, ps3 + ["--screen", "options", "--collection-games", installed, "--dump-layout", layout] + list(extra),
+                       environment)
+                return {e["label"]: e for e in json.loads(layout.read_text())["entries"]}
+
+            entries = options_page("options-collection", "sly1,sly2,sly3")
+            assert {"collection-options-page collection", "collection-option Music volume", "collection-option Quit",
+                    "collection-options-next", "collection-options-previous"} <= entries.keys(), sorted(entries)
+            assert "collection-option Window Mode" not in entries
+            for name, keys in (("sly1", "rb"), ("sly2", "rb,rb"), ("sly3", "lb"), ("collection", "lb,rb")):
+                entries = options_page(f"options-pad-{name}", "sly1,sly2,sly3", ["--nav", keys],
+                                       dict(plain, PROJECTCANE_TEST_PROMPT_FAMILY="xbox"))
+                assert f"collection-options-page {name}" in entries, (keys, sorted(entries))
+                if name != "collection":
+                    assert "collection-option Window Mode" in entries and "collection-option Vibration" in entries, sorted(entries)
+            entries = options_page("options-keyboard", "sly2", ["--nav", "pagedown,pageup,pagedown"])
+            assert "collection-options-page sly2" in entries, sorted(entries)
+            for arrow, source in (("next", "--pointer"), ("previous", "--pointer-mouse")):
+                target = entries[f"collection-options-{arrow}"]
+                x, y = target["x"] + target["w"] / 2, target["y"] + target["h"] / 2
+                tapped = options_page(f"options-tap-{arrow}", "sly2", [source, f"d{x:g},{y:g} u"])
+                assert "collection-options-page sly2" in tapped, sorted(tapped)
+            entries = options_page("options-no-games", "none", ["--nav", "rb,lb"])
+            assert "collection-options-page collection" in entries and "collection-options-next" not in entries, sorted(entries)
+            if a.hackpack:
+                entries = options_page("options-hackpack", "sly1,sly2,sly3,hackpack", ["--nav", "lb"])
+                assert {"collection-options-page hackpack", "collection-option Aspect ratio"} <= entries.keys(), sorted(entries)
+            render("touch-options", ps3 + ["--screen", "options", "--pointer", "d640,400 m640,300 u"], plain)
             image = read_png(render("glide", ps3 + ["--screen", "glide"], plain))
             assert near(pixel(image, 640, 299), (13, 19, 79)), pixel(image, 640, 299)     # between two pages: no logo in the middle
             # the pages after Sly 3: Sly 4 and the Hackpack (the launcher's logos, in development: a tap starts nothing),
@@ -630,6 +658,28 @@ def main():
             assert near(pixel(image, 100, 60), sky), pixel(image, 100, 60)               # the game pages' strips repeat on under Sly 4
             image = read_png(render("hackpack", games + ["--nav", "right,right,right,right,right"], plain))
             assert near(pixel(image, 100, 60), sky) and near(pixel(image, 1270, 60), sky), (pixel(image, 100, 60), pixel(image, 1270, 60))
+
+            if a.hackpack:
+                # Use the real install lookup with a minimal manifest and an optional runtime.
+                hp = portable / "data" / "installations" / "hackpack"
+                hp.mkdir(parents=True)
+                manifest = hp / "installation.json"
+                manifest.write_text(json.dumps({"game": "hackpack", "license": "full", "asset_version": 7}))
+                hp_page = ps3 + ["--live", "--nav", "right,right,right,right,right"]
+                runtime = bin_dir / f"Bentley-Release{copied.suffix}"
+                runtime.touch()
+                installed = read_png(render("hackpack-installed", hp_page, plain))
+                runtime.unlink()
+                no_runtime = read_png(render("hackpack-no-runtime", hp_page, plain))
+                manifest.unlink()
+                missing = read_png(render("hackpack-missing", hp_page, plain))
+
+                def logo_green(image):
+                    colors = (pixel(image, x, y) for x in range(495, 785) for y in range(186, 375))
+                    return max(g - max(r, b) for r, g, b in colors)
+
+                assert logo_green(installed) == logo_green(no_runtime)
+                assert logo_green(installed) > logo_green(missing) + 40, "installed Hackpack logo is dimmed"
 
             def continuous(image, y, where):
                 """Along a row: only the two halves' colours and their mixes (no dark bar, no gap, no hard edge)."""

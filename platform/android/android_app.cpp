@@ -269,6 +269,12 @@ ImportStatus isoSelection() { return importStatus("isoStatus"); }
 void requestDriverImport() { call("importDriver"); }
 ImportStatus driverImport() { return importStatus("driverStatus"); }
 ImportStatus modImport() { return importStatus("modStatus"); }
+void requestHackpackImport(bool tree) {
+    Environment e;
+    e.env->CallStaticVoidMethod(bridge, e.method("importHackpack", "(Z)V"), jboolean(tree));
+    e.check();
+}
+ImportStatus hackpackImport() { return importStatus("hackpackStatus"); }
 void openFolder(const std::string& path) {
     Environment e; auto value = javaString(e.env, path);
     e.env->CallStaticVoidMethod(bridge, e.method("openFolder", "(Ljava/lang/String;)V"), value);

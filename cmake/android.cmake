@@ -185,6 +185,32 @@ if(CANE_BUILD_SLY1)
  list(APPEND cane_android_games Sly1-Release)
 endif()
 
+# ---- Bentley's Hackpack (libBentley-Release.so; Bentley-Release/CMakeLists.txt's ANDROID branch; on by default,
+# scripts/android/build-package.py --no-bentley leaves it out): the installer in cane-extractor (the PSN
+# .pkg + .rap or an RPCS3 folder, with the player's key file), the launcher's dev entry, and the game in a flat window
+# (FlatGameActivity, as Sly 1 / 3). Vulkan with OpenGL ES 3.2 as the fallback (platform/render/gles_sly1.h, the GL 4.3
+# programs translated). Bentley-Release/notes/ANDROID.md.
+if(CANE_BUILD_BENTLEY)
+ target_compile_definitions(cane-extractor PRIVATE CANE_HACKPACK=1)
+ target_sources(cane-extractor PRIVATE Libraries/miniz/miniz.c)
+ target_include_directories(cane-extractor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/miniz")
+ target_include_directories(cane-extractor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/libchdr/deps/lzma-26.02/include")
+ target_compile_definitions(cane-launcher PRIVATE CANE_HACKPACK=1)
+ # the public PS3 constants built in (File Extractor/hackpack/hp_keys_builtin.h; CMakeLists.txt's option)
+ if(CANE_HACKPACK_BUILTIN_KEYS)
+  target_compile_definitions(cane-extractor PRIVATE CANE_HACKPACK_BUILTIN_KEYS=1)
+  target_compile_definitions(cane-launcher PRIVATE CANE_HACKPACK_BUILTIN_KEYS=1)
+ endif()
+ add_subdirectory(Bentley-Release/physics EXCLUDE_FROM_ALL)
+ include(cmake/bentley_agl.cmake)
+ if(NOT BENTLEY_GLSLANG)
+  message(FATAL_ERROR "Bentley's Hackpack on Android needs its Vulkan renderer (glslangValidator and Python 3 at build time)")
+ endif()
+ add_subdirectory(Bentley-Release/audio EXCLUDE_FROM_ALL)
+ add_subdirectory(Bentley-Release)
+ list(APPEND cane_android_games Bentley-Release)
+endif()
+
 include(cmake/prompts.cmake OPTIONAL)
 include(cmake/launcher_ui.cmake OPTIONAL)
 foreach(target cane-launcher cane-extractor ${cane_android_games})

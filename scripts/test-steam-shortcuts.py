@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Add to Steam against a fake Steam tree: safehouse --add-to-steam / --steam-status with SAFEHOUSE_STEAM_ROOT.
 
-Usage: test-steam-shortcuts.py SAFEHOUSE [ART_DIR]
+Usage: test-steam-shortcuts.py SAFEHOUSE [ART_DIR] [--hackpack]
 Never touches a real Steam folder or profile: HOME and the XDG folders point into a temporary directory too.
 """
 import os, pathlib, shutil, struct, subprocess, sys, tempfile, zlib
@@ -108,6 +108,34 @@ def main():
         check(r.returncode == 0 and r3.returncode == 0 and len(es) == 4 and len({e['appid'] for e in es}) == 4, 'Sly 1 and Sly 3 added beside it')
         r = run('--steam-status'); print(r.stdout.strip())
         check('sly1: in Steam' in r.stdout and 'sly3: in Steam' in r.stdout, 'status after')
+
+        if '--hackpack' in sys.argv:
+            profile = tmp / 'data/SafeHouse'
+            if sys.platform == 'darwin':
+                profile = tmp / 'home/Library/Application Support/SafeHouse'
+            artwork = profile / 'installations/hackpack/artwork'
+            artwork.mkdir(parents=True)
+            icon = (art / 'sly1/icon.png').read_bytes()
+            background = (art / 'sly2/icon.png').read_bytes()
+            title = (art.parent / 'games/hackpack-logo.png').read_bytes()
+            (artwork / 'ICON0.PNG').write_bytes(icon)
+            (artwork / 'PIC1.PNG').write_bytes(background)
+            r = run('--add-to-steam', 'hackpack')
+            check(r.returncode == 0 and 'added 2' in r.stdout and 'images 8' in r.stdout, 'Hackpack: add with installed artwork')
+            for account in (a1, a2):
+                es = entries(account / 'config/shortcuts.vdf')
+                entry, = (e for e in es if e.get('LaunchOptions') == '--play hackpack')
+                grid = account / 'config/grid'
+                app = entry['appid']
+                for suffix, image in (('_icon', icon), ('_hero', background), ('', background), ('_logo', title)):
+                    check((grid / f'{app}{suffix}.png').read_bytes() == image, f'{account.name}: Hackpack artwork {suffix or "wide"}')
+                # Steam discovery may canonicalize /var to /private/var on macOS.
+                check(pathlib.Path(entry['icon']).resolve() == (grid / f'{app}_icon.png').resolve(), f'{account.name}: Hackpack icon field')
+            custom_banner = a2 / f'config/grid/{app}_hero.png'
+            custom_banner.write_bytes(b'custom banner')
+            r = run('--add-to-steam', 'hackpack')
+            check(r.returncode == 0 and 'added 0' in r.stdout and 'images 0' in r.stdout and custom_banner.read_bytes() == b'custom banner',
+                  'Hackpack: adding again preserves custom art and keeps one shortcut')
 
         damaged = a2 / 'config/shortcuts.vdf'
         damaged.write_bytes(b'\0shortcuts\0\0' + b'0\0\x09bad')

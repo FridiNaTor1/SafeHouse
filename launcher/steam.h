@@ -23,9 +23,11 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "games.h"
+#include "launcher_game_hackpack.h"
 #include "l10n.h"
 #include "platform.h"
 
@@ -377,28 +379,45 @@ inline std::string utcStamp() {
 }
 // Copies grid.*, wide.*, hero.*, logo.*, icon.* from art/ as <id>p, <id>, <id>_hero, <id>_logo, <id>_icon. Returns
 // the icon's path (for the shortcut's "icon" field), empty if there is none.
-inline fs::path copyArt(const fs::path& art, const fs::path& grid, uint32_t appId, int& copied) {
+inline fs::path copyArt(const fs::path& art, const fs::path& grid, uint32_t appId, int& copied,
+                        const std::optional<fs::path>& hackpackArt) {
     static constexpr std::array<std::pair<const char*, const char*>, 5> slots{
         {{"grid", "p"}, {"wide", ""}, {"hero", "_hero"}, {"logo", "_logo"}, {"icon", "_icon"}}};
     fs::path icon;
     std::error_code ec;
-    if (!fs::is_directory(art, ec)) return icon;
+    if (!hackpackArt && !fs::is_directory(art, ec)) return icon;
     fs::create_directories(grid);
     for (const auto& [source, suffix] : slots) {
+        const std::string_view slot(source);
         const std::string stem = std::to_string(appId) + suffix;
         fs::path from;
         for (const char* ext : {".png", ".jpg"})
             if (fs::is_regular_file(art / (std::string(source) + ext), ec)) from = art / (std::string(source) + ext);
-        if (from.empty()) continue;
+        if (from.empty() && hackpackArt && !hackpackArt->empty()) {
+            const char* name = slot == "icon" ? "ICON0.PNG" : slot == "wide" || slot == "hero" ? "PIC1.PNG" : nullptr;
+            if (name && fs::is_regular_file(*hackpackArt / name, ec)) from = *hackpackArt / name;
+        }
+        const bool embeddedLogo = from.empty() && hackpackArt && slot == "logo";
+        if (from.empty() && !embeddedLogo) continue;
         fs::path existing;
         for (const char* ext : {".png", ".jpg", ".jpeg", ".webp", ".ico"})
             if (fs::exists(grid / (stem + ext), ec)) existing = grid / (stem + ext);
         if (existing.empty()) {
-            existing = grid / (stem + utf8(from.extension()));
-            fs::copy_file(from, existing, fs::copy_options::overwrite_existing);
+            existing = grid / (stem + (from.extension() == ".jpg" ? ".jpg" : ".png"));
+            if (embeddedLogo) {
+                auto temporary = existing;
+                temporary += ".safehouse-writing";
+                std::ofstream file(temporary, std::ios::binary);
+                file.write(reinterpret_cast<const char*>(cane_game_hackpack), sizeof(cane_game_hackpack));
+                file.close();
+                if (!file) throw std::runtime_error(trf("Could not write %s", utf8(existing).c_str()));
+                fs::rename(temporary, existing);
+            } else {
+                fs::copy_file(from, existing);
+            }
             ++copied;
         }
-        if (std::string(source) == "icon") icon = existing;
+        if (slot == "icon") icon = existing;
     }
     return icon;
 }
@@ -411,7 +430,8 @@ inline fs::path artDirectory(const std::string& key) {
 inline fs::path artDirectory(GameId game) { return artDirectory(cane::game(game).key); }
 // Adds (or updates) a shortcut in every account, with the artwork in artDir. Throws before writing anything for an
 // account whose shortcuts.vdf cannot be read.
-inline Result add(const Installation& s, const Shortcut& sc, const fs::path& artDir) {
+inline Result add(const Installation& s, const Shortcut& sc, const fs::path& artDir,
+                  const std::optional<fs::path>& hackpackArt = std::nullopt) {
     Result result;
     const std::string stamp = utcStamp();
     for (const auto& account : s.accounts) {
@@ -433,7 +453,7 @@ inline Result add(const Installation& s, const Shortcut& sc, const fs::path& art
             entry->key = std::to_string(next);
         }
         int copied = 0;
-        const fs::path icon = copyArt(artDir, account / "config" / "grid", sc.appId, copied);
+        const fs::path icon = copyArt(artDir, account / "config" / "grid", sc.appId, copied, hackpackArt);
         entry->setU32("appid", sc.appId);
         entry->setString("AppName", sc.name);
         entry->setString("Exe", sc.exe);
@@ -506,8 +526,10 @@ inline Result add(const Installation& s, const Shortcut& sc, const fs::path& art
     return result;
 }
 // The game's shortcut (`safehouse --play <game>`).
-inline Result add(const Installation& s, GameId game, const fs::path& program = launcherProgram(), const fs::path& art = {}) {
-    return add(s, shortcutFor(game, program), art.empty() ? artDirectory(game) : art);
+inline Result add(const Installation& s, GameId game, const fs::path& program = launcherProgram(), const fs::path& art = {},
+                  const fs::path& hackpackArt = {}) {
+    return add(s, shortcutFor(game, program), art.empty() ? artDirectory(game) : art,
+               game == GameId::Hackpack ? std::optional(hackpackArt) : std::nullopt);
 }
 // The Collection Style Launcher's shortcut (its artwork: share/safehouse/steam/collection, the SafeHouse logo).
 inline Result addCollection(const Installation& s, const fs::path& program = launcherProgram()) {

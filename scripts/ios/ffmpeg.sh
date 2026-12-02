@@ -31,6 +31,7 @@ CONFIGURE_ARGS=(
   --enable-avformat --enable-protocol=file --enable-demuxer=mpegvideo
   --enable-decoder=mpeg2video --enable-decoder=mpeg1video --enable-parser=mpegvideo
   --enable-decoder=flac --enable-encoder=flac --enable-parser=flac
+  --enable-decoder=mp3float --enable-parser=mpegaudio
   --enable-cross-compile --target-os=darwin --arch=aarch64
 )
 RECIPE="$(printf 'ffmpeg-%s %s %s\n' "$FFMPEG_VERSION" "$SDK" "$MIN_IOS"; printf '%s\n' "${CONFIGURE_ARGS[@]}")"

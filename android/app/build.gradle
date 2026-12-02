@@ -51,6 +51,9 @@ android {
             // Signed with the SafeHouse release key when SAFEHOUSE_ANDROID_KEYSTORE is set; development APKs use
             // Android's debug key (assembleDebug).
             if (safehouseKeystore) signingConfig signingConfigs.safehouse
+            // (device tests of a release-signed build: run-as, files/env.txt, GameActivity's debug-arguments;
+            // build-package.py with SAFEHOUSE_ANDROID_DEBUGGABLE=1. Never for a published package.)
+            if (project.findProperty('safehouseDebuggable') == 'true') debuggable true
         }
     }
     compileOptions {
@@ -62,6 +65,8 @@ android {
             jniLibs.srcDirs = [providers.gradleProperty('safehouseJniDir').getOrElse('src/main/jniLibs')]
             assets.srcDirs = [providers.gradleProperty('safehouseAssetsDir').getOrElse('src/main/assets')]
         }
+        // (the debuggable release build of device tests: the debug overlay too, adb starts the game: src/debug)
+        if (project.findProperty('safehouseDebuggable') == 'true') release { manifest.srcFile 'src/debug/AndroidManifest.xml' }
     }
     packaging {
         jniLibs { useLegacyPackaging true }

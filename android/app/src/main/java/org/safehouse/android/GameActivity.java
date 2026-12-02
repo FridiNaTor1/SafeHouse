@@ -12,6 +12,7 @@ import android.view.ViewGroup;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.PowerManager;
+import android.view.KeyEvent;
 import org.libsdl.app.SDLActivity;
 
 /** The game (Sly 1: libSly1-Release.so, Sly 2: libSly2-Release.so, Sly 3: libSly3-Release.so; the intent's "program") in its own process
@@ -30,6 +31,10 @@ public class GameActivity extends SDLActivity {
     private static volatile boolean sessionAttached;
     private boolean stray;
     private PowerManager.OnThermalStatusChangedListener thermalListener;
+    // Android 13+'s back (the gesture, predictive back with targetSdk 36): no KEYCODE_BACK reaches the window, the system
+    // closes the activity. A game that reads Back itself (Bentley's Hackpack: Circle in the menus, the pause in a stage;
+    // Bentley-Release/ape/core.cpp traps it) gets it as the key, pressed for a moment.
+    private Object backCallback;
     @Override protected String[] getLibraries() { return new String[] {"SDL2", NativeBridge.gameLibrary(getIntent())}; }
     // The immersive activity of the hybrid app on a VR headset (the manifest's VR category; the game's OpenXR session
     // owns the display). FlatGameActivity: false, a flat window (a 2D panel on a headset).
@@ -92,6 +97,15 @@ public class GameActivity extends SDLActivity {
             controls = new TouchControls(this);
             mLayout.addView(controls, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             capture = DebugCapture.start(this, mSurface, controls);
+            if (Build.VERSION.SDK_INT >= 33 && "Bentley-Release".equals(NativeBridge.gameLibrary(getIntent()))) {
+                final Handler handler = new Handler(Looper.getMainLooper());
+                android.window.OnBackInvokedCallback callback = () -> {
+                    SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+                    handler.postDelayed(() -> SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK), 120);
+                };
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                backCallback = callback;
+            }
         } catch (Exception error) {
             System.err.println("Cannot attach the private launcher session pipes");
             NativeBridge.reportExit(1, "the game could not connect to the launcher (" + error.getMessage() + ")"); finish();
@@ -154,6 +168,8 @@ public class GameActivity extends SDLActivity {
         }
         if (controls != null) controls.close();
         if (capture != null) capture.stop();
+        if (backCallback != null && Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback)backCallback);
         if (thermalListener != null && Build.VERSION.SDK_INT >= 29) {
             PowerManager power = (PowerManager)getSystemService(Context.POWER_SERVICE);
             if (power != null) power.removeThermalStatusListener(thermalListener);

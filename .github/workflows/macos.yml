@@ -68,7 +68,7 @@ jobs:
           SAFEHOUSE_BUILD_DATE: ${{ inputs.build-date }}
           CANE_GIT_HASH: ${{ inputs.commit }}
         run: >-
-          cmake --preset macos-release -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg" -DBUILD_TESTING=ON
+          cmake --preset macos-release -DCANE_BUILD_BENTLEY=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg" -DBUILD_TESTING=ON
           -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION" -DSAFEHOUSE_BUILD_DATE="$SAFEHOUSE_BUILD_DATE" -DCANE_GIT_HASH="$CANE_GIT_HASH"
 
       - name: Build

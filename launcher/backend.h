@@ -9,11 +9,16 @@
 #include <ctime>
 #include <deque>
 #include <mutex>
+#include <utility>
 
 #include "install.h"
 #include "user_folders.h"
 #include "process.h"
 #include "regions.h"
+#if defined(CANE_HACKPACK)
+#include "../File Extractor/hackpack/hp_rpcs3.h"
+#include "../File Extractor/hackpack/hp_crypto.h"   // hp::KeyFile::check: the key file is checked before it is saved
+#endif
 namespace cane {
 // One installed region of a game (regions.h). Storage: the first region installed keeps the game's original folder
 // installations/<game> (so the installs made before regions, and older launchers, keep working, read in place), each
@@ -644,12 +649,18 @@ struct LauncherBackend {
     // The game's runtime program is next to the launcher (or in the custom
     // runtime folder).
     bool runtimeAvailable(GameId game) const {
+#if defined(CANE_HACKPACK)
+        if (game == GameId::Hackpack) return hackpackRuntimeAvailable();
+#endif
         const char* runtime = cane::game(game).runtime;
         std::error_code ec;
         return runtime && fs::is_regular_file(tools / executableName(runtime), ec);
     }
     // The installation manifest matches this launcher's asset format.
     bool assetsInstalled(GameId game) const {
+#if defined(CANE_HACKPACK)
+        if (game == GameId::Hackpack) return !hackpackLicense().empty();
+#endif
         auto in = installation(game, selectedRegion(game));
         return in && in->current;
     }
@@ -722,6 +733,250 @@ struct LauncherBackend {
         return trf("The installation folder's path is long (%d characters): %s. If the installation fails, choose a shorter "
                    "installation folder in Settings > Games, e.g. C:\\Games.", int(n), utf8(dir).c_str());
     }
+#if defined(CANE_HACKPACK)
+    // Bentley's Hackpack (CANE_BUILD_BENTLEY; Bentley-Release/notes/LAUNCHER.md): a regular game of the launcher in
+    // builds that have it. It installs from the PSN .pkg + .rap or an RPCS3 game folder (not a disc image, so games.h's
+    // installable() stays false for it). A PS3 constants file can still be passed with the command-line --keys option.
+    fs::path hackpackKeyFile() const { return locations.config / "keys" / "ps3-keys.txt"; }
+    // The translated text for a key file problem (hp::KeyFile::check): what the file is and what is needed; a parse
+    // problem names the line and the constant, never a value.
+    static std::string hackpackKeyProblemText(const hp::KeyFileProblem& p) {
+        using K = hp::KeyFileProblem;
+        const char* f = p.file.c_str();
+        const std::string hint = std::string(" ") + tr("The PS3 key file is a small text file (ps3-keys.txt) with one PS3 constant per line, "
+                                                       "like RAP_KEY = <32 hex digits>. It is not the game's .pkg or .rap.");
+        switch (p.kind) {
+        case K::None: return {};
+        case K::Unreadable: return trf("Can't read \"%s\".", f);
+        case K::Empty: return trf("\"%s\" is empty, so it isn't the PS3 key file.", f) + hint;
+        case K::TooBig:
+            return trf("\"%s\" is too big to be the PS3 key file (%s).", f, (std::to_string((p.size + (1u << 20) - 1) >> 20) + " MB").c_str()) + hint;
+        case K::Pkg: return trf("\"%s\" is a game package (.pkg), not the PS3 key file.", f) + hint;
+        case K::Rap: return trf("\"%s\" is a license file (.rap), not the PS3 key file: keep it beside the .pkg.", f) + hint;
+        case K::Edat:
+        case K::Self:
+        case K::Psarc: return trf("\"%s\" is one of the game's encrypted files, not the PS3 key file.", f) + hint;
+        case K::DiscImage: return trf("\"%s\" is a disc image, not the PS3 key file.", f) + hint;
+        case K::Archive: return trf("\"%s\" is an archive (.zip, .7z, .rar). Unpack it and choose the key file inside.", f) + hint;
+        case K::Binary: return trf("\"%s\" isn't a text file, so it isn't the PS3 key file.", f) + hint;
+        case K::NoConstants: return trf("\"%s\" has no lines like RAP_KEY = <32 hex digits>, so it isn't the PS3 key file.", f) + hint;
+        case K::BadHex: return trf("\"%s\", line %d (%s): the value must be hex digits (0-9, A-F).", f, p.line, p.name.c_str());
+        case K::OddHex: return trf("\"%s\", line %d (%s): the value has an odd number of hex digits.", f, p.line, p.name.c_str());
+        case K::WrongSize:
+            return trf("\"%s\", line %d (%s): the value has %d bytes; it needs %d.", f, p.line, p.name.c_str(), int(p.got), int(p.need));
+        case K::Missing: return trf("\"%s\" lacks these PS3 constants: %s.", f, p.missing.c_str());
+        }
+        return {};
+    }
+    // Checks the chosen key file (hp::KeyFile::check: size, kind, every line, the constants the Hackpack needs) and only
+    // then copies it to hackpackKeyFile() (owner-only on Unix; through a temporary file, so a failed copy leaves the
+    // old one). A wrong file throws the translated text and is never copied: a user once picked the game's 1.95 GB .pkg.
+    void setHackpackKeyFile(const fs::path& chosen) {
+        const fs::path dst = hackpackKeyFile();
+        const hp::KeyFile base = hp::KeyFile::builtin();   // (a file of only some constants is fine over the built-in ones)
+        if (const auto p = hp::KeyFile::check(chosen, nullptr, utf8(chosen.filename()), hackpackBuiltinKeys() ? &base : nullptr))
+            throw std::runtime_error(hackpackKeyProblemText(p));
+        std::error_code ec;
+        if (fs::equivalent(chosen, dst, ec)) return;
+        fs::create_directories(dst.parent_path());
+        fs::path tmp = dst;
+        tmp += ".new";
+        fs::copy_file(chosen, tmp, fs::copy_options::overwrite_existing);
+        fs::permissions(tmp, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
+        std::lock_guard lock(m_hpKeyMutex);
+        fs::rename(tmp, dst);
+        m_hpKeyStamp = {};
+        m_hpKeyNote.clear();
+    }
+    static constexpr bool hackpackBuiltinKeys() { return hp::KeyFile::hasBuiltin(); }
+    // Restore the built-in constants if an older launcher saved an invalid override.
+    bool hackpackOwnKeys() {
+        std::lock_guard lock(m_hpKeyMutex);
+        const fs::path keyFile = hackpackKeyFile();
+        std::error_code ec;
+        if (!fs::is_regular_file(keyFile, ec)) return m_hpKeyStamp = {}, false;
+        const KeyStamp stamp{fs::file_size(keyFile, ec), static_cast<long long>(fs::last_write_time(keyFile, ec).time_since_epoch().count()), true};
+        if (stamp.size == m_hpKeyStamp.size && stamp.time == m_hpKeyStamp.time && m_hpKeyStamp.known) return m_hpKeyStamp.ok;
+        const hp::KeyFile base = hp::KeyFile::builtin();
+        const auto p = hp::KeyFile::check(keyFile, nullptr, "ps3-keys.txt", hackpackBuiltinKeys() ? &base : nullptr);
+        m_hpKeyStamp = stamp;
+        m_hpKeyStamp.ok = !p;
+        if (p && p.kind != hp::KeyFileProblem::Unreadable) {
+            m_hpKeyNote = trf("The saved PS3 key file was not usable and was removed: %s", hackpackKeyProblemText(p).c_str());
+            fs::remove(keyFile, ec);
+            m_hpKeyStamp = {};
+        }
+        return m_hpKeyStamp.ok;
+    }
+    std::string takeHackpackKeyNote() {
+        std::lock_guard lock(m_hpKeyMutex);
+        return std::exchange(m_hpKeyNote, {});
+    }
+    struct KeyStamp {
+        std::uintmax_t size = 0;
+        long long time = 0;
+        bool known = false, ok = false;
+    };
+    KeyStamp m_hpKeyStamp;          // (the last check of the saved key file; the page and an install job ask)
+    std::string m_hpKeyNote;
+    std::mutex m_hpKeyMutex;
+    // "full" / "trial" from the installation's manifest, "" when it is not installed
+    std::string hackpackLicense() const {
+        try {
+            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            if (m.value("game", std::string{}) == "hackpack") return m.value("license", std::string{"trial"});
+        } catch (...) {
+        }
+        return {};
+    }
+    // Play: Bentley-Release beside the launcher (a CANE_BUILD_BENTLEY build), the launcher's runtime contract
+    // (--data-dir installations/hackpack --user-dir <profile>/hackpack). games.h keeps the Hackpack's runtime unset (the
+    // builds without it say "in development"); runtimeAvailable / assetsInstalled / play answer for it here.
+    bool hackpackRuntimeAvailable() const {
+        std::error_code ec;
+        return fs::is_regular_file(tools / executableName("Bentley-Release"), ec);
+    }
+    // the installation's asset version (0 when not installed) and the source it was installed from ("" if gone)
+    int hackpackInstalledVersion() const {
+        try {
+            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            if (m.value("game", std::string{}) == "hackpack" && m.contains("asset_version") && m.at("asset_version").is_number_integer())
+                return m.at("asset_version").get<int>();
+        } catch (...) {
+        }
+        return 0;
+    }
+    std::string hackpackInstalledSource() const {
+        try {
+            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            const std::string p = m.contains("source") && m.at("source").is_object() ? m.at("source").value("path", std::string{}) : std::string{};
+            std::error_code ec;
+            if (!p.empty() && fs::exists(path(p), ec)) return p;
+        } catch (...) {
+        }
+        return {};
+    }
+    // an installation in an older asset format (cane::hackpackAssetVersion): Play updates it first, in place when it
+    // is from cane::hackpackUpgradableFrom on (the extractor writes only what changed), else it asks for a reinstall
+    bool hackpackOutdated() const {
+        const int v = hackpackInstalledVersion();
+        return v > 0 && v < hackpackAssetVersion;
+    }
+    void playHackpack(const std::atomic<bool>& cancel, const LogFunction& log) {
+        if (hackpackLicense().empty()) throw std::runtime_error(tr("Install the game with this launcher version first"));
+        if (hackpackOutdated()) {
+            if (hackpackInstalledVersion() < hackpackUpgradableFrom)
+                throw std::runtime_error(tr("These game files are from an older SafeHouse version: reinstall the game to keep playing."));
+            log("Updating the installation (asset version " + std::to_string(hackpackInstalledVersion()) + " -> " +
+                std::to_string(hackpackAssetVersion) + ")");
+#if defined(CANE_ANDROID)
+            // (the phone / tablet apps: the picked files' copy was removed after the install; the update reads the game's
+            // executable again, so the files are chosen once more and the install updates in place: hp_install.h)
+            if (hackpackInstalledSource().empty() && findHackpackSource().empty())
+                throw std::runtime_error("This installation needs an update: choose your .pkg + .rap (or the RPCS3 folder) again with "
+                                         "\"Install from\"; it updates in place (dev)");
+#endif
+            installHackpack(hackpackInstalledSource(), cancel, log);
+            if (hackpackOutdated()) throw std::runtime_error(tr("The game files could not be updated: reinstall the game."));
+        }
+        fs::create_directories(userDir(GameId::Hackpack));
+        syncDebugMode(GameId::Hackpack);
+        explainedProcess({utf8(binary("Bentley-Release")), "--data-dir", utf8(baseDir(GameId::Hackpack)), "--user-dir",
+                          utf8(userDir(GameId::Hackpack))}, cancel, log);
+    }
+#if defined(CANE_ANDROID)
+    // the first install source in the app's folders on the storage (and the storage itself with All files access): an
+    // RPCS3 game folder (NPUA80882), a dev_hdd0 / rpcs3 folder, or a folder with the Hackpack's .pkg; "" when none
+    std::string findHackpackSource() const {
+        std::error_code ec;
+        auto hasPkg = [&](const fs::path& d) {
+            for (auto& f : fs::directory_iterator(d, ec)) {
+                std::string ext = utf8(f.path().extension());
+                for (auto& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+                if (ext == ".pkg") return true;
+            }
+            return false;
+        };
+        for (const auto& [folder, kind] : android::externalFolders()) {
+            const fs::path base = path(folder);
+            std::vector<fs::path> bases{base};
+            if (kind == "shared" || kind == "card") bases.push_back(base / "Download");
+            for (const auto& b : bases) {
+                for (const fs::path& c : {b / "NPUA80882", b / "dev_hdd0", b / "rpcs3" / "dev_hdd0", b / "RPCS3" / "dev_hdd0"}) {
+                    if (fs::is_regular_file(c / "USRDIR" / "EBOOT.BIN", ec)) return utf8(c);
+                    if (fs::is_regular_file(c / "game" / "NPUA80882" / "USRDIR" / "EBOOT.BIN", ec)) return utf8(c);
+                }
+                for (auto& d : fs::directory_iterator(b, ec))
+                    if (d.is_directory(ec) && (utf8(d.path().filename()).find("ackpack") != std::string::npos) && hasPkg(d.path()))
+                        return utf8(d.path());
+                if (kind != "shared" && kind != "card" && hasPkg(b)) return utf8(b);
+            }
+        }
+        return {};
+    }
+#else
+    std::string findHackpackSource() const {
+        const auto folder = hp::findRpcs3GameFolder();
+        return folder ? utf8(*folder) : std::string{};
+    }
+#endif
+    // source: a .pkg, the folder with the .pkg and .rap, an RPCS3 game folder, or "" (RPCS3's, found by the extractor)
+    void installHackpack(const std::string& source, const std::atomic<bool>& cancel, const LogFunction& log) {
+        const bool ownKeys = hackpackOwnKeys();
+        const bool haveKeys = ownKeys || hackpackBuiltinKeys();
+        if (const std::string note = takeHackpackKeyNote(); !note.empty()) {   // (a saved copy was removed: why)
+            if (!haveKeys) throw std::runtime_error(note);
+            log(note);
+        }
+        if (!haveKeys) throw std::runtime_error("This build needs a PS3 key file. Use --install-hackpack SOURCE --keys FILE.");
+        std::vector<std::string> arguments{utf8(binary("cane-extractor")), "--game", "hackpack", "--output",
+                                           utf8(baseDir(GameId::Hackpack)), "--require-full", "--non-interactive", "--progress=jsonl"};
+        // (the user's own key file when saved; else the extractor's built-in constants)
+        if (ownKeys) arguments.insert(arguments.end(), {"--keys", utf8(hackpackKeyFile())});
+        std::string from = source;
+#if defined(CANE_ANDROID)
+        // Android: no RPCS3 to find; the files a computer put in the app's own folder on the storage (Android/data/
+        // org.safehouse.android/files, no permission needed) or, with All files access, on the storage itself
+        if (from.empty()) from = findHackpackSource();
+        if (from.empty())
+            throw std::runtime_error("No Bentley's Hackpack files were found. Choose the .pkg and .rap (or the RPCS3 game folder) "
+                                     "with \"Install from files\".");
+        // (the document picker's copy, files/imports/hackpack: removed after the install, as a disc image's copy)
+        struct ImportCleanup {
+            fs::path dir;
+            ~ImportCleanup() {
+                std::error_code ec;
+                if (!dir.empty()) fs::remove_all(dir, ec);
+            }
+        } importCleanup;
+        if (const char* home = std::getenv("HOME"); home && *home) {
+            std::error_code ec;
+            const fs::path imports = fs::weakly_canonical(path(home) / "imports" / "hackpack", ec);
+            const std::string chosen = utf8(fs::weakly_canonical(path(from), ec));
+            if (!imports.empty() && chosen.rfind(utf8(imports), 0) == 0 && !config.value("keep_imported_iso", false)) importCleanup.dir = imports;
+        }
+#endif
+        if (!from.empty()) arguments.insert(arguments.end(), {"--source", from});
+        std::string reason;
+        const LogFunction watch = [&](const std::string& line) {
+            if (!line.empty() && line.front() == '{') {
+                const auto event = json::parse(line, nullptr, false);
+                if (event.is_object() && event.value("stage", std::string{}) == "error") reason = event.value("item", std::string{});
+            }
+            log(line);
+        };
+        try {
+            checkedProcess(arguments, tools, cancel, watch);
+        } catch (...) {
+            try {
+                InstallationTransaction cleanup(baseDir(GameId::Hackpack));
+            } catch (...) {
+            }
+            if (cancel || reason.empty()) throw;
+            throw std::runtime_error(reason);
+        }
+    }
+#endif
     // Installs a disc image into its region's folder (regionDir): the disc decides the region, so another region's
     // disc installs beside the existing ones and the same region's disc replaces (re-extracts) that one.
     void install(const std::string& iso, GameId game, const std::atomic<bool>& cancel, const LogFunction& log) {
@@ -909,12 +1164,37 @@ struct LauncherBackend {
         const bool enabled = debugModeIn(debugModeFile());
         std::ofstream(target) << "[Debug]\nDebug Mode=" << (enabled ? 1 : 0) << '\n';
     }
+    // Earlier installations can still use artwork from their saved or detected RPCS3 folder.
+    fs::path shortcutArtwork(GameId id) const {
+#if defined(CANE_HACKPACK)
+        if (id == GameId::Hackpack) {
+            std::error_code ec;
+            const auto hasArtwork = [&](const fs::path& dir) {
+                return !dir.empty() && (fs::is_regular_file(dir / "ICON0.PNG", ec) || fs::is_regular_file(dir / "PIC1.PNG", ec));
+            };
+            const auto artwork = baseDir(id) / "artwork";
+            if (hasArtwork(artwork)) return artwork;
+            const auto source = path(hackpackInstalledSource());
+            if (hasArtwork(source)) return source;
+            auto detected = path(findHackpackSource());
+            if (!detected.empty() && fs::is_directory(detected / "game" / hp::kTitleId, ec)) detected /= fs::path("game") / hp::kTitleId;
+            if (hasArtwork(detected)) return detected;
+        }
+#else
+        (void)id;
+#endif
+        return {};
+    }
+
     // Runtime contract (all games): <runtime> --data-dir <installations/KEY>
     // --user-dir <profile>[/KEY], started in the runtime's own folder.
     // The region played is the selected one (`region`, when given, is selected first and so remembered).
     // vr: Sly 2 in VR (Sly2-Release --vr: an OpenXR headset; the game runs flat when it finds none). The launcher's
     // "Play in VR" (ui/game_page.h, vr_probe.h) and `--play-vr sly2`.
     void play(GameId game, const std::atomic<bool>& cancel, const LogFunction& log, const std::string& region = {}, bool vr = false) {
+#if defined(CANE_HACKPACK)
+        if (game == GameId::Hackpack) return playHackpack(cancel, log);
+#endif
         if (!region.empty()) {
             if (!installation(game, region))
                 throw std::runtime_error(trf("%s has no %s installation", cane::game(game).shortName, tr(regionName(region)).c_str()));

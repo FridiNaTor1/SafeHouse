@@ -105,7 +105,7 @@ jobs:
           SAFEHOUSE_BUILD_DATE: ${{ inputs.build-date }}
           CANE_GIT_HASH: ${{ inputs.commit }}
         run: >-
-          cmake -G Ninja -S . -B build/ios-device -DCMAKE_TOOLCHAIN_FILE=cmake/ios-toolchain.cmake
+          cmake -G Ninja -S . -DCANE_BUILD_BENTLEY=ON -B build/ios-device -DCMAKE_TOOLCHAIN_FILE=cmake/ios-toolchain.cmake
           -DCMAKE_OSX_SYSROOT=iphoneos -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg-iphoneos"
           -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION" -DSAFEHOUSE_BUILD_DATE="$SAFEHOUSE_BUILD_DATE" -DCANE_GIT_HASH="$CANE_GIT_HASH"
 
@@ -183,7 +183,7 @@ jobs:
         if: inputs.simulator
         run: |
           set -o pipefail
-          cmake -G Ninja -S . -B build/ios-sim -DCMAKE_TOOLCHAIN_FILE=cmake/ios-toolchain.cmake \
+          cmake -G Ninja -S . -DCANE_BUILD_BENTLEY=ON -B build/ios-sim -DCMAKE_TOOLCHAIN_FILE=cmake/ios-toolchain.cmake \
             -DCMAKE_OSX_SYSROOT=iphonesimulator -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg-iphonesimulator"
           cmake --build build/ios-sim --parallel 3 -- -k 0 2>&1 | tee build/ios-sim-build.log || {
             echo "::group::first errors"; grep -E "error:|undefined|ld: |FAILED:" build/ios-sim-build.log | sort -u | head -n 300; echo "::endgroup::"; exit 1; }

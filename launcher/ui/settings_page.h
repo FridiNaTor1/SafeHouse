@@ -15,12 +15,14 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <vector>
 #if defined(__ANDROID__)
 #include <sys/system_properties.h>
 #endif
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
+#include "../../platform/hackpack_language.h"
 #include "../backend.h"
 #include "../install_location.h"
 #include "../native_dialog.h"
@@ -37,6 +39,7 @@
 #include "sly2_settings.h"
 #include "sly1_settings.h"
 #include "sly3_settings.h"
+#include "hackpack_settings.h"
 #include "sly3_action_bindings.h"
 #include "audio_devices_sdl.h"
 #include "monitor_select_glfw.h"
@@ -97,8 +100,6 @@ class SettingsPage {
     static constexpr int kAdvancedCapture = 1000;
     // (Sly 1's rhythm minigame keys: Settings.ini [Keyboard] Rhythm Triangle / Square / Circle / Cross)
     static constexpr int kRhythmCapture = 900;
-    // (Sly 1's cutscene / conversation skip: Settings.ini [Keyboard] / [Controller] Skip Cutscene, sly1_settings.h)
-    static constexpr int kSkipCapture = 950;
 public:
     enum Category { Display, Graphics, Audio, Controls, Interface, Launcher, Games, Advanced, CategoryCount };
     static constexpr std::array<const char*, CategoryCount> names{ N_("Display"), N_("Graphics"), N_("Audio"), N_("Controls"),
@@ -168,22 +169,38 @@ public:
         m_focusRail = true;
     }
     void open(GameId game) {
-        if (hasSettings(game)) m_game = game;
+        if (hasSettings(game) && (game != GameId::Hackpack || hackpackShown())) m_game = game;
         if (!shown(category)) category = Display;
         open();
     }
     GameId game() const { return m_game; }
     // The games whose settings this page edits.
-    static bool hasSettings(GameId game) { return game == GameId::Sly1 || game == GameId::Sly2 || game == GameId::Sly3; }
+    // (Bentley's Hackpack: in a CANE_BUILD_BENTLEY build; Bentley-Release/notes/QOL.md)
+    static bool hasSettings(GameId game) {
+        return game == GameId::Sly1 || game == GameId::Sly2 || game == GameId::Sly3 || game == GameId::Hackpack;
+    }
+    bool hackpack() const { return m_game == GameId::Hackpack; }
+    // (the Hackpack's settings only in a CANE_BUILD_BENTLEY build)
+    bool hackpackShown() const {
+#if defined(CANE_HACKPACK)
+        return true;
+#else
+        return false;
+#endif
+    }
     // Every game keeps its options in Settings.ini (platform/sly1_settings.h, sly2_settings.h, sly3_settings.h: each its
     // own schema). iniGame(): Sly 2 and Sly 3, which share most rows (Sly 1 has rows of its own).
-    bool iniGame() const { return m_game == GameId::Sly2 || m_game == GameId::Sly3; }
+    // (the Hackpack's file is the same format with Sly 3's PC keys: platform/hackpack_settings.h; its rows are the ones
+    // Bentley-Release reads)
+    bool iniGame() const { return m_game == GameId::Sly2 || m_game == GameId::Sly3 || m_game == GameId::Hackpack; }
     settings::Sly2Load loadIni(settings::Sly2Settings& s) const {
         if (m_game == GameId::Sly1) return settings::loadSly1(m_backend.userDir(m_game), s);
+        if (hackpack()) return settings::loadHackpack(m_backend.userDir(m_game), s);
         return m_game == GameId::Sly3 ? settings::loadSly3(m_backend.userDir(m_game), s) : settings::loadSly2(m_backend.userDir(m_game), s);
     }
     bool saveIni(const settings::Sly2Settings& s) const {
         if (m_game == GameId::Sly1) return settings::saveSly1(m_backend.userDir(m_game), s);
+        if (hackpack()) return settings::saveHackpack(m_backend.userDir(m_game), s);
         return m_game == GameId::Sly3 ? settings::saveSly3(m_backend.userDir(m_game), s) : settings::saveSly2(m_backend.userDir(m_game), s);
     }
     // Whether a category applies to the shown game.
@@ -334,6 +351,7 @@ private:
     // The shown game's defaults (Sly 2 has its own keyboard / mouse layout).
     // (Sly 1: its own keyboard layout, Sly 2's action for action: sly1_settings.h sly1Defaults)
     settings::SystemSettings gameDefaults() const {
+        if (hackpack()) return settings::hackpackDefaults().system;
         return iniGame() ? settings::sly2Defaults() : m_game == GameId::Sly1 ? settings::sly1Defaults().system : settings::defaults();
     }
     void load() {
@@ -350,7 +368,7 @@ private:
             m_sly2Saved = m_sly2.game;
         }
         // (Sly 3: the same file in its folder, sly3_action_bindings.h; Sly 1: its own actions, sly1_action_bindings.h)
-        if (iniGame()) m_actions = sly2input::load(m_backend.userDir(m_game));
+        if (iniGame() && !hackpack()) m_actions = sly2input::load(m_backend.userDir(m_game));
         if (m_game == GameId::Sly1) m_actions1 = sly1input::load(m_backend.userDir(m_game));
         std::error_code ec;
         m_mtime = fs::last_write_time(file(), ec);
@@ -385,9 +403,9 @@ private:
     // ------------------------------------------------------------ Advanced Input Mapping
     // Sly 2 / Sly 3 share sly2input's table (Sly 3 offers a subset); Sly 1 has its own (sly1input). The file format,
     // <user-dir>/Saves/advanced_controls.json, is the same.
-    bool actionGame() const { return iniGame() || m_game == GameId::Sly1; }
+    bool actionGame() const { return (iniGame() && !hackpack()) || m_game == GameId::Sly1; }   // (not the Hackpack's games)
     fs::path actionPath() const { return sly2input::profilePath(m_backend.userDir(m_game)); }
-    bool actionsEnabled() const { return m_game == GameId::Sly1 ? m_actions1.enabled : iniGame() && m_actions.enabled; }
+    bool actionsEnabled() const { return m_game == GameId::Sly1 ? m_actions1.enabled : actionGame() && m_actions.enabled; }
     void setActionsEnabled(bool on) { (m_game == GameId::Sly1 ? m_actions1.enabled : m_actions.enabled) = on; }
     bool actionsReadOnly() const { return m_game == GameId::Sly1 ? m_actions1.readOnly : m_actions.readOnly; }
     size_t actionCount() const { return m_game == GameId::Sly1 ? sly1input::kActionCount : sly2input::kActionCount; }
@@ -429,6 +447,8 @@ private:
             // (the file read again first: keys added by hand or by another build since are kept)
             settings::Sly2Settings onDisk;
             if (loadIni(onDisk) == settings::Sly2Load::Ok) m_sly2.unknown = onDisk.unknown;
+            for (const auto& [section, key, value] : m_unknownEdits) m_sly2.unknown.set(section, key, value);
+            m_unknownEdits.clear();
             m_saveOk = saveIni(m_sly2);
             if (m_saveOk) m_sly2Saved = m_sly2.game;
         }
@@ -539,15 +559,6 @@ private:
             commitActions();
             return;
         }
-        if (m_captureAction == kSkipCapture) {
-            if (key != GLFW_KEY_DELETE && !settings::validKeyboardBinding(key)) { m_captureNote = tr("That key cannot be bound."); return; }
-            // (its own binding: it may share a key with an action, e.g. Enter is also Start; while a scene can be skipped
-            //  the key only skips)
-            m_sly2.sly1.skipKey = key == GLFW_KEY_DELETE ? settings::kKeyUnknown : key;
-            m_captureAction = -1;
-            commit();
-            return;
-        }
         if (m_captureAction >= kRhythmCapture) {
             if (key == settings::kKeyUnknown || !settings::validCameraKey(key)) { m_captureNote = tr("That key cannot be bound."); return; }
             // (the minigame's keys may be the movement's: they only count there; among themselves the two swap)
@@ -572,7 +583,6 @@ private:
     }
     const char* captureName() const {
         if (m_captureAction >= kAdvancedCapture) return tr(actionLabel(size_t(m_captureAction - kAdvancedCapture)));
-        if (m_captureAction == kSkipCapture) return tr(skipLabel());
         if (m_captureAction >= kRhythmCapture) return tr(rhythmNames[static_cast<size_t>(m_captureAction - kRhythmCapture)]);
         return tr(m_captureAction >= settings::kBindingCount ? cameraNames[static_cast<size_t>(m_captureAction - settings::kBindingCount)]
                                                              : standardLabel(m_captureAction));
@@ -580,8 +590,7 @@ private:
     // Action capture accepts mouse buttons and the wheel after the click that
     // selected the row has been released. Camera bindings use keyboard keys.
     void pollMouseCapture() {
-        if (!capturing() || m_captureController ||
-            (m_captureAction >= settings::kBindingCount && m_captureAction < kAdvancedCapture && m_captureAction != kSkipCapture)) return;
+        if (!capturing() || m_captureController || (m_captureAction >= settings::kBindingCount && m_captureAction < kAdvancedCapture)) return;
         const auto& io = ImGui::GetIO();
         if (!m_captureArmed) {
             bool held = false;
@@ -602,8 +611,7 @@ private:
             commitActions();
             return;
         }
-        if (m_captureAction == kSkipCapture) m_sly2.sly1.skipKey = binding;
-        else m_settings.keyboardBindings[m_captureAction] = binding;
+        m_settings.keyboardBindings[m_captureAction] = binding;
         m_captureAction = -1;
         m_captureCooldown = ImGui::GetTime() + 0.3;
         commit();
@@ -648,7 +656,6 @@ private:
         if (pressed < 0) return;
         const bool advanced = m_captureAction >= kAdvancedCapture;
         if (advanced) actionBindings(true)[size_t(m_captureAction - kAdvancedCapture)] = pressed;
-        else if (m_captureAction == kSkipCapture) m_sly2.sly1.skipPad = pressed;
         else m_settings.gamepadBindings[m_captureAction] = pressed;
         m_captureAction = -1;
         m_captureCooldown = ImGui::GetTime() + 0.3;
@@ -798,7 +805,8 @@ private:
             std::copy(std::begin(d.monitor), std::end(d.monitor), s.monitor);
             m_sly2.upscale = settings::Sly2UpscaleOptions{};
             if (m_game == GameId::Sly2) m_sly2.vr.worldScale = settings::Sly2VrOptions{}.worldScale;
-            if (iniGame() || m_game == GameId::Sly1) m_sly2.hudPlacement = settings::Sly2Settings{}.hudPlacement;
+            if (iniGame() || m_game == GameId::Sly1)
+                m_sly2.hudPlacement = hackpack() ? settings::hackpackDefaults().hudPlacement : settings::Sly2Settings{}.hudPlacement;
             if (m_game == GameId::Sly1) m_sly2.sly1.autoIconify = settings::Sly1Options{}.autoIconify;
             break;
         case Graphics:
@@ -807,6 +815,7 @@ private:
             s.renderer = d.renderer;
             if (m_game == GameId::Sly3) m_sly2.game.nativeOpenGLPresentation = 0;
             if (iniGame()) m_sly2.outlineThickness = settings::Sly2Settings{}.outlineThickness;
+            if (hackpack()) setUnknown("Graphics", "Edge Smoothing", "Morphological"), setUnknown("Graphics", "Brightness", "50");
             if (m_game == GameId::Sly1) {
                 const settings::Sly1Options o;
                 s.anisotropy = d.anisotropy;
@@ -844,7 +853,6 @@ private:
             m_sly2.game.invertTurret = settings::Sly2GameOptions{}.invertTurret;
             if (m_game == GameId::Sly1) m_sly2.sly1.deadZone = settings::Sly1Options{}.deadZone;
             if (m_game == GameId::Sly1) m_sly2.sly1.rhythmKeys = settings::Sly1Options{}.rhythmKeys;
-            if (m_game == GameId::Sly1) m_sly2.sly1.skipKey = settings::Sly1Options{}.skipKey, m_sly2.sly1.skipPad = settings::Sly1Options{}.skipPad;
             break;
         case Interface: s.guiStyle = d.guiStyle, s.guiScale = d.guiScale; break;
         case Launcher:
@@ -873,13 +881,16 @@ private:
     // ------------------------------------------------------------ rows
     // The game whose settings are shown (Sly 1 / Sly 2 / Sly 3).
     void gameRow(bool locked) {
-        static const std::vector<std::string> games{ cane::game(GameId::Sly1).shortName, cane::game(GameId::Sly2).shortName,
-                                                     cane::game(GameId::Sly3).shortName };
-        int index = m_game == GameId::Sly3 ? 2 : m_game == GameId::Sly2 ? 1 : 0;
+        std::vector<std::string> games{ cane::game(GameId::Sly1).shortName, cane::game(GameId::Sly2).shortName,
+                                        cane::game(GameId::Sly3).shortName };
+        // (Bentley's Hackpack in a CANE_BUILD_BENTLEY build)
+        if (hackpackShown()) games.push_back(cane::game(GameId::Hackpack).shortName);
+        else if (hackpack()) m_game = GameId::Sly1;
+        int index = hackpack() ? 3 : m_game == GameId::Sly3 ? 2 : m_game == GameId::Sly2 ? 1 : 0;
         ImGui::BeginDisabled(locked);
         if (stepperRow(tr("Game"), &index, games)) {
             cancelCapture();
-            m_game = index == 2 ? GameId::Sly3 : index == 1 ? GameId::Sly2 : GameId::Sly1;
+            m_game = index == 3 ? GameId::Hackpack : index == 2 ? GameId::Sly3 : index == 1 ? GameId::Sly2 : GameId::Sly1;
             if (!shown(category)) category = Display;
             load();
         }
@@ -951,10 +962,17 @@ private:
         // (iOS: the game is always in step with the display, Sly2-Release display.cpp)
         toggle(tr("VSync"), m_settings.vsyncEnabled, tr("Matches the frame rate to the display to stop tearing."));
 #endif
-        const std::vector<std::string> aspects{ tr("Fit to screen"), "4:3", "16:9", "16:10", tr("4:3 (PS2)"), tr("16:9 (PS2)") };
-        int aspect = m_settings.aspectMode;
-        if (stepperRow(tr("Aspect ratio"), &aspect, aspects)) m_settings.aspectMode = aspect, commit();
-        describe(tr("Fit to screen uses the whole window. The PS2 options match the original framing."));
+        if (hackpack()) {
+            std::vector<std::string> aspects{tr("Match screen")};
+            for (int i = 1; i < settings::kHackpackAspectCount; ++i) aspects.push_back(settings::kHackpackAspects[i].name);
+            int aspect = m_settings.aspectMode;
+            if (stepperRow(tr("Aspect ratio"), &aspect, aspects)) m_settings.aspectMode = aspect, commit();
+        } else {
+            const std::vector<std::string> aspects{ tr("Fit to screen"), "4:3", "16:9", "16:10", tr("4:3 (PS2)"), tr("16:9 (PS2)") };
+            int aspect = m_settings.aspectMode;
+            if (stepperRow(tr("Aspect ratio"), &aspect, aspects)) m_settings.aspectMode = aspect, commit();
+            describe(tr("Fit to screen uses the whole window. The PS2 options match the original framing."));
+        }
         // (Settings.ini [Display] HUD Placement: Sly2-Release / Sly3-Release display.h hudPlacement, Sly 1's
         // safehouse/hudbox.h; the games' Display options have the same row. Replaces the original's Center Screen.)
         if (iniGame() || m_game == GameId::Sly1) {
@@ -1018,7 +1036,7 @@ private:
 #endif
     }
     void upscalingRows() {
-        if (!iniGame() || vrHeadsetDevice()) return;
+        if (!iniGame() || vrHeadsetDevice()) return;   // (the Hackpack too since hp-aa: Bentley-Release/agl, notes/QOL.md)
         settings::Sly2UpscaleOptions& u = m_sly2.upscale;
         toggle(tr("Upscaling"), u.enabled,
                tr("Draws the 3D scene smaller and scales it up to the screen with a sharpening upscaler: faster, nearly as "
@@ -1035,7 +1053,24 @@ private:
         describe(tr("How large the 3D scene is drawn, as a share of the screen's width and height. Lower is faster."));
         rangeRow(tr("Sharpness"), u.sharpness, 0, 100, 10, tr("How much the upscaled picture is sharpened."), percent);
     }
-    void graphicsRows() {
+    // (Bentley's Hackpack: the options Bentley-Release has; notes/QOL.md): Sly 2's internal resolution and MSAA rows
+    // (Bentley-Release/agl: the scene's size and its multisampled targets), the game's own Edge Smoothing (its MLAA look)
+    // and Brightness (the Options page's slider: the original's output gamma)
+    void hackpackGraphicsRows() {
+        internalResolutionRow();
+        msaaRow();
+        const std::string* aa = m_sly2.unknown.find("Graphics", "Edge Smoothing");
+        int edge = aa && *aa == "Off" ? 1 : 0;
+        const std::vector<std::string> edges{ tr("On"), tr("Off") };
+        if (stepperRow(tr("Edge smoothing"), &edge, edges)) setUnknown("Graphics", "Edge Smoothing", edge ? "Off" : "Morphological"), commit();
+        describe(tr("Smooths jagged edges the way the original's MLAA did. Off: the edges as drawn."));
+        const std::string* b = m_sly2.unknown.find("Graphics", "Brightness");
+        int brightness = b ? std::clamp(std::atoi(b->c_str()), 0, 100) : 50;
+        if (rangeRow(tr("Brightness"), brightness, 0, 100, 5,
+                     tr("The original's brightness option, the same slider as on the game's Options page. The middle is the original's default."), percent))
+            setUnknown("Graphics", "Brightness", std::to_string(brightness).c_str()), commit();
+    }
+    void internalResolutionRow() {
         refreshMonitors();
         const int monitor = monitorHeight();
         std::vector<int> heights;
@@ -1049,6 +1084,8 @@ private:
         if (stepperRow(tr("Internal resolution"), &index, labels, nullptr, index < 0 ? stored.c_str() : nullptr))
             m_settings.internalResolutionHeight = heights[static_cast<size_t>(index)], commit();
         describe(tr("Renders the 3D scene at this height, then scales it to the window. Native matches the window."));
+    }
+    void msaaRow() {
         std::vector<int> samples{ 0 };
         std::vector<std::string> aa{ tr("Off") };
         for (int n : { 2, 4, 8, 16 })
@@ -1062,6 +1099,42 @@ private:
             commit();
         }
         describe(tr("Smooths jagged edges (MSAA). Higher values cost more GPU time."));
+    }
+    void setUnknown(const char* section, const char* key, const char* value) {
+        m_sly2.unknown.set(section, key, value);
+        m_unknownEdits.emplace_back(section, key, value);
+    }
+    void rendererRow() {
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+        // (settings v21 renderer: Sly2-Release / Sly3-Release renderer.h, Sly 1's gl.cpp through platform/vulkan/vk_game.h,
+        // platform/renderer_choice.h: Auto is Vulkan with OpenGL the fallback; Linux and Windows, where the games have the
+        // Vulkan renderer)
+        if (iniGame() || m_game == GameId::Sly1) {
+            const std::vector<std::string> renderers{ tr("Auto (Vulkan)"), "Vulkan", "OpenGL" };
+            int renderer = std::clamp(m_settings.renderer, 0, 2);
+            if (stepperRow(tr("Renderer"), &renderer, renderers)) m_settings.renderer = renderer, commit();
+            describe(tr("Auto uses Vulkan and switches to OpenGL by itself when the graphics driver cannot run Vulkan. After a "
+                        "Vulkan start that failed, Auto uses OpenGL for the next few starts and then tries Vulkan again (also "
+                        "after an update); choosing Vulkan here tries it at once. Takes effect the next time the game starts."));
+        }
+#elif defined(__ANDROID__)
+        // (Sly2-Release renderer.cpp on Android: Auto is Vulkan, OpenGL ES when it cannot start, for VR, or after a
+        // start that stopped in its first frames; Sly 1 the same through platform/vulkan/vk_game.h and
+        // platform/render/gles_sly1.h, without VR)
+        if (iniGame() || m_game == GameId::Sly1) {
+            const std::vector<std::string> renderers{ tr("Automatic"), "Vulkan", "OpenGL ES" };
+            int renderer = std::clamp(m_settings.renderer, 0, 2);
+            if (stepperRow(tr("Renderer"), &renderer, renderers)) m_settings.renderer = renderer, commit();
+            describe(tr("Auto uses Vulkan, and OpenGL ES when this device cannot run it, in VR, or for a few starts after a "
+                        "start on Vulkan crashed; then it tries Vulkan again. Vulkan tries it at once. Takes effect the next "
+                        "time the game starts."));
+        }
+#endif
+    }
+    void graphicsRows() {
+        if (hackpack()) return hackpackGraphicsRows(), rendererRow();
+        internalResolutionRow();
+        msaaRow();
         static const std::vector<float> distances{ 0.75f, 1.0f, 1.5f, 2.0f, 3.0f };
         const std::vector<std::string> distanceLabels{ tr("Low"), tr("Original"), tr("High"), tr("Very high"), tr("Extreme") };
         int d = -1;
@@ -1094,39 +1167,8 @@ private:
             toggle(tr("3D mode (red/cyan glasses)"), m_sly2.game.mode3d,
                    tr("The original's 3D mode for red/cyan glasses. On: the game asks whether to play in 3D, and the job "
                       "menu offers a start in 3D. Off: never asked, normal picture."));
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
-        // (settings v21 renderer: Sly2-Release / Sly3-Release renderer.h, Sly 1's gl.cpp through platform/vulkan/vk_game.h,
-        // platform/renderer_choice.h: Auto is Vulkan with OpenGL the fallback; Linux and Windows, where the games have the
-        // Vulkan renderer)
-        if (iniGame() || m_game == GameId::Sly1) {
-            const std::vector<std::string> renderers{ tr("Auto (Vulkan)"), "Vulkan", "OpenGL" };
-            int renderer = std::clamp(m_settings.renderer, 0, 2);
-            if (stepperRow(tr("Renderer"), &renderer, renderers)) m_settings.renderer = renderer, commit();
-            describe(tr("Auto uses Vulkan and switches to OpenGL by itself when the graphics driver cannot run Vulkan. After a "
-                        "Vulkan start that failed, Auto uses OpenGL for the next few starts and then tries Vulkan again (also "
-                        "after an update); choosing Vulkan here tries it at once. Takes effect the next time the game starts."));
-        }
-#elif defined(__ANDROID__)
-        // (Sly2-Release renderer.cpp on Android: Auto is Vulkan, OpenGL ES when it cannot start, for VR, or after a
-        // start that stopped in its first frames; Sly 1 the same through platform/vulkan/vk_game.h and
-        // platform/render/gles_sly1.h, without VR)
-        if (iniGame() || m_game == GameId::Sly1) {
-            const std::vector<std::string> renderers{ tr("Automatic"), "Vulkan", "OpenGL ES" };
-            int renderer = std::clamp(m_settings.renderer, 0, 2);
-            if (stepperRow(tr("Renderer"), &renderer, renderers)) m_settings.renderer = renderer, commit();
-            describe(tr("Auto uses Vulkan, and OpenGL ES when this device cannot run it, in VR, or for a few starts after a "
-                        "start on Vulkan crashed; then it tries Vulkan again. Vulkan tries it at once. Takes effect the next "
-                        "time the game starts."));
-        }
-#endif
-#ifdef _WIN32
-        if (m_game == GameId::Sly3) {
-            const std::vector<std::string> presentation{ tr("Automatic"), "Native OpenGL" };
-            if (stepperRow(tr("OpenGL presentation"), &m_sly2.game.nativeOpenGLPresentation, presentation)) commit();
-            describe(tr("Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game."));
-        }
-#endif
-        if (m_game != GameId::Sly1) return;   // (Sly 2 has no fog option)
+        rendererRow();
+        if (m_game != GameId::Sly1) rturn;   // (Sly 2 has no fog option)
         // (Sly 1's own Settings.ini keys, platform/sly1_settings.h: the game's PC video options)
         const std::vector<std::string> fogs{ tr("PS2 style"), tr("PS3 style"), tr("Off") };
         int fog = m_settings.fogType == settings::Fog_PS3 ? 1 : m_settings.fogType == settings::Fog_Off ? 2 : 0;
@@ -1201,6 +1243,55 @@ private:
         }
 #endif
     }
+    // (Bentley's Hackpack, Settings.ini [Language] Language: the 16 string tables of the install; Auto: the PC's)
+    void hackpackLanguageRow() {
+        using cane::settings::kHackpackLanguages;
+        std::vector<std::string> labels{ tr("System default") };
+        int index = 0;
+        for (const auto& language : kHackpackLanguages) {
+            if (m_sly2.game.language == language.strings) index = int(labels.size());
+            labels.push_back(language.label);
+        }
+        if (stepperRow(tr("Language"), &index, labels)) {
+            m_sly2.game.language = index ? kHackpackLanguages[index - 1].strings : "";
+            commit();
+        }
+    }
+    // (Bentley's Hackpack, Settings.ini [Spark Runner]: the tilt's inputs, game/tilt.h; the user's controls: a gyro pad
+    // tilts with its gyro, the mouse while its button is held, other pads with the stick)
+    void hackpackMinigameRows() {
+        section(tr("Spark Runner"));
+        auto get = [&](const char* key, const char* def) {
+            const std::string* v = m_sly2.unknown.find("Spark Runner", key);
+            return v ? *v : std::string(def);
+        };
+        static const char* const modes[] = { "Auto", "Gyro", "Mouse", "Stick" };
+        const std::vector<std::string> modeLabels{ tr("Automatic"), tr("Gyro"), tr("Mouse"), tr("Stick") };
+        int mode = 0;
+        for (int i = 0; i < 4; ++i)
+            if (get("Tilt Input", "Auto") == modes[i]) mode = i;
+        if (stepperRow(tr("Tilt input"), &mode, modeLabels)) setUnknown("Spark Runner", "Tilt Input", modes[mode]), commit();
+        describe(tr("How the board tilts. Automatic: a controller's gyro where it has one, the mouse while its button is held, "
+                    "or the left stick."));
+        auto pctRow = [&](const char* label, const char* key, const char* def, int lo, int hi, int step) {
+            int v = std::atoi(get(key, def).c_str());
+            if (v <= 0) v = std::atoi(def);
+            if (rangeRow(label, v, lo, hi, step, "", percent)) setUnknown("Spark Runner", key, std::to_string(v).c_str()), commit();
+        };
+        pctRow(tr("Tilt sensitivity"), "Tilt Sensitivity", "100", 25, 300, 25);
+        pctRow(tr("Mouse tilt sensitivity"), "Mouse Tilt Sensitivity", "100", 25, 300, 25);
+        // (the button's name as the bindings show it; [Spark Runner] Mouse Tilt Button Left / Right / Middle; the inversion
+        // and the gyro's recentring stay in the file)
+        static const char* const buttons[] = { "Left", "Right", "Middle" };
+        const std::vector<std::string> buttonLabels{ keyName(settings::kMouseBindingBase), keyName(settings::kMouseBindingBase + 1),
+                                                     keyName(settings::kMouseBindingBase + 2) };
+        int button = 0;
+        for (int i = 0; i < 3; ++i)
+            if (get("Mouse Tilt Button", "Left") == buttons[i]) button = i;
+        if (stepperRow(tr("Mouse tilt button"), &button, buttonLabels)) setUnknown("Spark Runner", "Mouse Tilt Button", buttons[button]), commit();
+        caption(tr("System Cracker: the crosshair follows the mouse and left click fires. Alter Ego: the mouse aims a crosshair and "
+                   "left click fires at it."));
+    }
     void audioRows() {
         if (m_game == GameId::Sly1) {
             const std::vector<std::string> speakers{ tr("Stereo"), tr("Mono") };
@@ -1208,6 +1299,9 @@ private:
             if (stepperRow(tr("Speakers"), &speaker, speakers)) m_settings.stereoEnabled = speaker == 0, commit();
             describe(tr("Mono mixes both channels together, for a single speaker or one ear."));
             sly1LanguageRow();
+            audioDeviceRows(true);
+        } else if (hackpack()) {
+            hackpackLanguageRow();
             audioDeviceRows(true);
         } else if (iniGame()) {
             // (the original's Speakers option, Settings.ini; values settings::Sly2Speakers)
@@ -1401,55 +1495,6 @@ private:
         }
         ImGui::PopID();
     }
-    // Sly 1's cutscene / conversation skip: its own key or controller button (Settings.ini Skip Cutscene), beside the
-    // PS2 buttons' bindings and kept in both of the input mappings.
-    static const char* skipLabel() { return N_("Skip cutscene / conversation"); }
-    void skipRow(bool controller, input::Family family) {
-        ImGui::PushID(controller ? 401 : 400);
-        const char* label = tr(skipLabel());
-        const Row r = rowBehavior(label, px(52), false, 0.45f);
-        if (r.visible) {
-            const bool capturingThis = m_captureAction == kSkipCapture && m_captureController == controller;
-            if (r.activated && !r.disabled && !capturingThis && ImGui::GetTime() > m_captureCooldown) startCapture(kSkipCapture, controller);
-            auto* dl = ImGui::GetWindowDrawList();
-            const float cy = r.bb.GetCenter().y;
-            dl->AddText(fonts().body, fonts().body->FontSize, { r.bb.Min.x + px(56), std::round(cy - fonts().body->FontSize * 0.5f) },
-                        ink(color::text), label);
-            recordLayout(label, r.bb);
-            const float right = r.control.Max.x;
-            const int value = controller ? m_sly2.sly1.skipPad : m_sly2.sly1.skipKey;
-            if (capturingThis) {
-                const float pulse = 0.55f + 0.45f * std::sin(static_cast<float>(ImGui::GetTime()) * 6.0f);
-                const char* prompt = controller ? tr("Press a button…") : tr("Press a key or mouse button…");
-                const auto t = measure(fonts().tab, prompt);
-                dl->AddRect({ r.control.Min.x, r.bb.Min.y + px(8) }, { right, r.bb.Max.y - px(8) }, ink(color::cta, pulse), px(6), 0, px(2));
-                dl->AddText(fonts().tab, fonts().tab->FontSize, { std::round(r.control.GetCenter().x - t.x * 0.5f), std::round(cy - t.y * 0.5f) },
-                            ink(color::cta), prompt);
-                m_help = m_captureNote.empty() ? std::string(controller ? tr("Select, then press the controller button to use for this action.")
-                                                                        : tr("Select, then press the key to use for this action. Escape cancels."))
-                                               : m_captureNote;
-            } else if (value == settings::kKeyUnknown) {
-                const auto t = measure(fonts().body, tr("Unbound"));
-                dl->AddText(fonts().body, fonts().body->FontSize, { right - t.x, std::round(cy - t.y * 0.5f) }, ink(color::muted), tr("Unbound"));
-            } else if (controller) {
-                const auto button = input::fromGlfwBinding(value);
-                const char* name = input::buttonLabel(button, family);
-                const auto t = measure(fonts().body, name);
-                dl->AddText(fonts().body, fonts().body->FontSize, { right - t.x, std::round(cy - t.y * 0.5f) }, ink(color::text2), name);
-                const float glyph = px(30);
-                const float gw = padButtonWidth(glyph, family, button);
-                if (button != input::Button::Count) drawPadButton(dl, { right - t.x - px(12) - gw * 0.5f, cy }, glyph, family, button);
-            } else {
-                const std::string name = keyName(value);
-                const float h = px(30), w = keycapWidth(name.c_str(), h);
-                drawKeycap(dl, { right - w, std::round(cy - h * 0.5f) - px(1) }, h, name.c_str());
-            }
-            if (!capturingThis && (ImGui::IsItemFocused() || ImGui::IsItemHovered()))
-                m_help = tr("Hold it to skip a cutscene or a binocucom conversation (one press with Instant skip cutscenes). "
-                            "While a scene can be skipped it does nothing else.");
-        }
-        ImGui::PopID();
-    }
     static std::vector<std::string> promptStyleNames() {
         std::vector<std::string> names;
         for (int style = 0; style <= input::kPromptStyleLast; ++style) names.emplace_back(tr(input::promptStyleName(style)));
@@ -1582,10 +1627,10 @@ private:
         describe(tr("Which buttons the game's prompts show. Automatic follows the controller or keyboard you used last."));
         toggle(tr("Original PlayStation icons"), m_settings.alwaysOriginalPsPrompts,
                tr("Every device shows the game's original PlayStation 2 button icons. Off: PS4 / PS5 pads show their own icons, other devices theirs."));
-        toggle(tr("Instant skip cutscenes"), m_settings.instantSkipCutscenes,
-               m_game == GameId::Sly1 ? tr("One press of the skip button skips a cutscene or a conversation. Off: hold it for 2 seconds.")
-                                      : tr("One press of Circle skips a cutscene. Off: hold Circle for 2 seconds."));
-        if (m_game == GameId::Sly1 || iniGame()) {
+        if (!hackpack())
+            toggle(tr("Instant skip cutscenes"), m_settings.instantSkipCutscenes,
+                   tr("One press of Circle skips a cutscene. Off: hold Circle for 2 seconds."));
+        if (m_game == GameId::Sly1 || (iniGame() && !hackpack())) {
             const std::vector<std::string> cameraRotationLabels{ tr("Off"), tr("On") };
             int cameraRotation = m_settings.autoCameraRotation != 0 ? 1 : 0;
             if (stepperRow(tr("Automatic camera rotation"), &cameraRotation, cameraRotationLabels))
@@ -1622,11 +1667,10 @@ private:
             }
         }
         if (!advanced) for (int i = 0; i < settings::kBindingCount; ++i) bindingRow(i, true, family);
-        if (m_game == GameId::Sly1) skipRow(true, family);
         section(tr("Keyboard"));
         if (!advanced) for (int i = 0; i < settings::kBindingCount; ++i) bindingRow(i, false, family);
-        if (m_game == GameId::Sly1) skipRow(false, input::Family::Keyboard);
-        for (int i = 0; i < settings::kCameraKeyCount; ++i) cameraKeyRow(i);
+        if (!hackpack())
+            for (int i = 0; i < settings::kCameraKeyCount; ++i) cameraKeyRow(i);
         // (Sly 1: the rhythm minigame's own keys; with Advanced Input Mapping on they are its action group's)
         if (m_game == GameId::Sly1 && !advanced) {
             caption(tr("Rhythm minigame"), color::text2);
@@ -1635,6 +1679,7 @@ private:
         ImGui::Indent(px(16));
         caption(tr("Escape also pauses and goes back, and Enter confirms in menus."));
         ImGui::Unindent(px(16));
+        if (hackpack()) return hackpackMinigameRows();
         section(tr("Mouse"));
         toggle(tr("Mouse camera"), m_settings.mouseCamera,
                tr("While playing, the mouse turns the camera and aims the binocucom. Pause to free the cursor."));
@@ -2910,6 +2955,8 @@ private:
     bool m_paneFocused = false, m_focusRail = false, m_scrollTop = false, m_fixture = false;
     std::string m_help, m_captureNote, m_saveFolderHelp, m_logFolderText;
     GameId m_game = GameId::Sly1;
+    // (the Hackpack's own keys, kept in the file's unknown keys: set again after commit() re-reads them from disk)
+    std::vector<std::tuple<std::string, std::string, std::string>> m_unknownEdits;
     char m_source[4096]{};
     std::array<std::vector<Installation>, kGameCount> m_installs;
     std::array<std::string, kGameCount> m_selected;
