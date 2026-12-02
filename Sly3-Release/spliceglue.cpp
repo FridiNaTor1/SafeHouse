@@ -1077,9 +1077,9 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         r.SetMethod(pm);
         return r;
     }
-    if (pbasic == &s_swbasic && bifk == 111 && optid == 983)
+    if (pbasic == &s_swbasic && bifk == 111 && EopidFromOptid(S3CID(0x01), optid) == 985)
     {
-        // orig3: 0x10A9D8 (Sly 3 EOPID 985, the world's option 983, a method (int player, object)) -> 0x1F4B00: player
+        // orig3: 0x10A9D8 (the world's EOPID 985, option 983 in USA and 985 in PAL) -> 0x1F4B00: player
         // i's pad record (0x36E740 + i * 0x11C0) +0x110C set to the object: the old one's vt slot 83 told -1, the new
         // one's its index (a Carmelita-class guard takes the pad: aicarm3.h), GAME +0x10 / +0x14 the character. The two-
         // player games give player 2's pad to Carmelita (Cops and Robbers' start) and take a player's pad while it is
