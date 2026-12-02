@@ -6714,6 +6714,8 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         auto reject = [&](const char* why) { reasons += std::string(reasons.empty() ? "" : "; ") + props.deviceName + ": " + why; };
         // (the version the device's core features are used at: below 1.3, the newer features through their extensions)
         const uint32_t devApi = DeviceApi(props);
+        // (a custom driver package for another Adreno generation: refused, NoteStartFailed puts the system's back)
+        if (const std::string why = CustomDriverMismatch(props.deviceName); !why.empty()) { reject(why.c_str()); continue; }
         if (devApi < VK_API_VERSION_1_1 || FForcedFailure("olddriver")) { reject("Vulkan 1.1 is required"); continue; }
         if (FForcedFailure("feature")) { reject("no descriptor indexing (SLY2N_VKFAIL)"); continue; }
         uint32_t ne = 0;

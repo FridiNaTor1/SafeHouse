@@ -1794,6 +1794,13 @@ private:
     double m_nextDrivers = -1;
     std::string m_driverNote, m_gpu;
     bool m_driverImporting = false;
+    // The Adreno generation a package is built for when it is not this GPU's (0: it fits or names none).
+    int mismatchGeneration(const android::vkdriver::Package& p) const {
+        namespace drv = android::vkdriver;
+        if (drv::generationMismatch(m_gpu, drv::label(p) + " " + p.description + " " + p.library).empty()) return 0;
+        return drv::packageGeneration(drv::label(p) + " " + p.description + " " + p.library);
+    }
+    std::string gpuName() const { const size_t at = m_gpu.find("Adreno"); return at == std::string::npos ? m_gpu : m_gpu.substr(at); }
     void vulkanDriverRows() {
         namespace drv = android::vkdriver;
         if (m_gpu.empty())
@@ -1807,9 +1814,15 @@ private:
                 else if (!status.path.empty()) {
                     try {
                         const auto package = drv::importZip(path(status.path), android_get_device_api_level());
-                        drv::select({ package.id, package.library, drv::label(package) });
                         drv::clearLastError();
-                        m_driverNote = trf("%s imported and chosen. It is used the next time a game starts.", drv::label(package).c_str());
+                        // (a driver built for another Adreno generation: imported, not chosen, vulkan_driver.h)
+                        if (const int g = mismatchGeneration(package))
+                            m_driverNote = trf("%s imported but not chosen: it is for Adreno %dxx GPUs, this device has an %s. "
+                                               "SafeHouse keeps using the system driver.", drv::label(package).c_str(), g, gpuName().c_str());
+                        else {
+                            drv::select({ package.id, package.library, drv::label(package) });
+                            m_driverNote = trf("%s imported and chosen. It is used the next time a game starts.", drv::label(package).c_str());
+                        }
                     } catch (const std::exception& e) {
                         m_driverNote = trf("The driver package was not imported: %s", e.what());
                     }
@@ -1841,13 +1854,19 @@ private:
         }
         ImGui::BeginDisabled(m_fixture || m_driverImporting);
         if (stepperRow(tr("Vulkan driver"), &index, labels, m_gpu.empty() ? nullptr : m_gpu.c_str())) {
+            drv::clearLastError();
+            m_driverNote.clear();
             if (index == 0) drv::select({});
             else {
                 const auto& p = m_drivers[size_t(index - 1)];
-                drv::select({ p.id, p.library, drv::label(p) });
+                // (built for another Adreno generation: refused, the system driver kept, vulkan_driver.h)
+                if (const int g = mismatchGeneration(p)) {
+                    drv::select({});
+                    m_driverNote = trf("%s is for Adreno %dxx GPUs, this device has an %s: SafeHouse keeps using the system driver.",
+                                       drv::label(p).c_str(), g, gpuName().c_str());
+                } else
+                    drv::select({ p.id, p.library, drv::label(p) });
             }
-            drv::clearLastError();
-            m_driverNote.clear();
         }
         describe(tr("The Vulkan driver every game uses. System driver is the one your device came with. A custom driver (for "
                     "example Mesa Turnip for Adreno GPUs) can run better or worse: if a game crashes while starting with it, "

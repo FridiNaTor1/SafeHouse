@@ -89,6 +89,17 @@ void* OpenCustomDriver()
 
 bool CustomDriverActive() { return g_customDriver; }
 
+std::string CustomDriverMismatch(const char* deviceName)
+{
+#if defined(__ANDROID__)
+    if (!g_customDriver || !deviceName) return "";
+    const std::string why = cane::android::vkdriver::generationMismatch(deviceName, g_customName);
+    return why.empty() ? why : "the custom driver " + g_customName + " does not fit: " + why;
+#else
+    (void)deviceName;
+    return "";
+#endif
+}
 
 void NoteStartFinished()
 {

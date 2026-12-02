@@ -80,6 +80,9 @@ bool LoadDevice(VkDevice device, uint32_t apiVersion, std::string* error);
 void UnloadLoader();
 // Android: a custom driver package (android/vulkan_driver.h) is in use instead of the system's driver.
 bool CustomDriverActive();
+// (Android) Why the custom driver cannot drive the device named deviceName ("" when it may): built for another Adreno
+// generation (android/vulkan_driver.h generationMismatch).
+std::string CustomDriverMismatch(const char* deviceName);
 // The game's Vulkan start finished (its first frames shown, or a normal exit before them): a custom driver is trusted.
 void NoteStartFinished();
 // The game's Vulkan start failed with this reason: a custom driver goes back to the system's (the next start).
