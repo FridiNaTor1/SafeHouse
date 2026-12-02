@@ -86,7 +86,8 @@ glm::mat4 MatObjectAt(LO* plo, float t)
 // +0x1020 of the point it is reached (*pg = the distance less +0x1020: <= 0); more than +0x1020 below / above (or t 0):
 // 1010000 + the height; else the horizontal shortfall's acceleration over t: min(4 shortfall / t, 1e6); *ppos the
 // position at t, *pvel the velocity at t)
-float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3* ppos, glm::vec3* pvel)
+float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3* ppos, glm::vec3* pvel,
+               bool fWallHook = false)
 {
     const glm::vec3 pos = PosActorJ(pa), v = VelActorJ(pa), g = GravActor(pa);
     const float h = t * 0.5f;
@@ -97,9 +98,18 @@ float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3
     glm::vec3 d = posPt - posT;
     const float d2 = (d.x * d.x + d.y * d.y) + d.z * d.z;
     const float r = pa->g1020;
+    float penetration = 0.0f;
+    glm::vec3 planeCorrection(0.0f);
+    if (fWallHook)
+    {
+        // The wall hook fit keeps the actor in front of the plane defined by its local -X axis and 25-unit offset.
+        const glm::vec3 normal = glm::normalize(-glm::vec3(m[0]));
+        penetration = std::max(0.0f, 25.0f + glm::dot(normal, glm::vec3(m[3])) - glm::dot(normal, posT));
+        planeCorrection = normal * penetration;
+    }
     float score;
     glm::vec3 posOut;
-    if (d2 < r * r)
+    if (d2 < r * r && penetration == 0.0f)
     {
         score = std::sqrt(d2) - r;
         posOut = posT;
@@ -114,13 +124,23 @@ float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3
         }
         else
         {
+            d -= planeCorrection;
             d.z = 0.0f;
             const float l = Len(d);
             const glm::vec3 dir = l < F32(0x38D1B717) ? glm::vec3(0.0f) : d * (1.0f / l);
             const float sShort = l - std::sqrt(r * r - dz * dz);
-            const float a = (sShort + sShort) / (t * t);
-            vT = (v + g * t) + (dir * a) * t;
-            score = std::min(((2.0f + 2.0f) * sShort) / t, 1000000.0f);  // (0x2BF910: 2)
+            if (penetration > 0.0f)
+            {
+                const glm::vec3 correction = planeCorrection + dir * sShort;
+                vT += correction * (2.0f / t);
+                score = std::min((4.0f * Len(correction)) / t, 1000000.0f);
+            }
+            else
+            {
+                const float a = (sShort + sShort) / (t * t);
+                vT += (dir * a) * t;
+                score = std::min(((2.0f + 2.0f) * sShort) / t, 1000000.0f);  // (0x2BF910: 2)
+            }
             posOut = (pos + v * h) + vT * h;
         }
     }
@@ -437,12 +457,12 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
                 std::printf("jumptgt: rail %d g %.3f (s %.1f) score %.2f t %.3f end %.1f %.1f %.1f vel %.1f %.1f %.1f\n", prail->oid, gBestRail, g26,
                             gScore, t, posT.x, posT.y, posT.z, velT.x, velT.y, velT.z);
         }
-        // Sly 3's ordinary cane hooks are active RESPONSE targets (USA 0x1BC18C, PAL 0x1BC42C).
-        // Their descriptor supplies the player mask and maximum drop. Kind 3 uses a separate plane fit.
+        // Sly 3's cane hooks are active RESPONSE targets (USA 0x1BC18C, PAL 0x1BC42C).
+        // Their descriptor supplies the player mask and maximum drop. Kind 3 constrains the fit to the wall's front.
         for (LO* phook : AploJtList(psw, JTL_Jump2))
         {
             if (ploPrev && phook != ploPrev) continue;
-            if (phook->U32Field(0, 0x124) == 3) continue;
+            const bool fWallHook = phook->U32Field(0, 0x124) == 3;
             const JTDESC d = JtDescOf(phook, JTL_Jump2);
             if (!(d.mask & grfMask)) continue;
             const glm::vec3 posHook = PosJtLo(phook);
@@ -453,10 +473,11 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
                 if (glm::dot(dh, dh) > 1000000.0f) continue;
             }
             float t = 0.0f, g = 0.0f;
-            MinimizeRange([&](float tt) { return GFitJump(pa, phook, glm::vec3(0.0f), tt, nullptr, nullptr); }, 0.5f, 0.25f, 0.25f, 3.0f, &t, &g);
+            MinimizeRange([&](float tt) { return GFitJump(pa, phook, glm::vec3(0.0f), tt, nullptr, nullptr, fWallHook); },
+                          0.5f, 0.25f, 0.25f, 3.0f, &t, &g);
             g += F32(phook->U32Field3(0, 0x16C));
             glm::vec3 posHit(0.0f), vHit(0.0f);
-            GFitJump(pa, phook, glm::vec3(0.0f), t, &posHit, &vHit);
+            GFitJump(pa, phook, glm::vec3(0.0f), t, &posHit, &vHit, fWallHook);
             if (FPrint())
                 std::printf("jumptgt: hook %d at %.1f %.1f %.1f score %.2f time %.3f end %.1f %.1f %.1f\n",
                             phook->oid, posHook.x, posHook.y, posHook.z, g, t, posHit.x, posHit.y, posHit.z);
