@@ -17,10 +17,28 @@ layout(location = 7) in vec4 aBoneIdx;
 layout(location = 8) in vec4 aBoneWgt;
 
 struct AglDraw { vec4 vc[48]; vec4 fc[8]; ivec4 info; };
+#ifdef CANE_VTXTEX
+// (platform/render/gl_vertex_storage.h: a driver with too few vertex-stage storage blocks: the same words as RGBA32UI
+// texture buffers on unit 16 + the binding; an AglDraw is 57 texels)
+layout(binding = 16) uniform highp usamplerBuffer caneAglDraws;
+layout(binding = 17) uniform highp usamplerBuffer caneAglBones;
+#else
 layout(std430, binding = 0) readonly buffer AglDraws { AglDraw draws[]; };
 layout(std430, binding = 1) readonly buffer AglBones { vec4 bones[]; };
+#endif
 uniform int uDraw;
-vec4 VC(int i) { return draws[uDraw].vc[i]; }
+#ifdef CANE_VTXTEX
+vec4 AGL_VC(int i) { return uintBitsToFloat(texelFetch(caneAglDraws, uDraw * 57 + i)); }
+vec4 AGL_FC(int i) { return uintBitsToFloat(texelFetch(caneAglDraws, uDraw * 57 + 48 + i)); }
+ivec4 AGL_INFO() { return ivec4(texelFetch(caneAglDraws, uDraw * 57 + 56)); }
+vec4 AGL_BONE(int i) { return uintBitsToFloat(texelFetch(caneAglBones, i)); }
+#else
+vec4 AGL_VC(int i) { return draws[uDraw].vc[i]; }
+vec4 AGL_FC(int i) { return draws[uDraw].fc[i]; }
+ivec4 AGL_INFO() { return draws[uDraw].info; }
+vec4 AGL_BONE(int i) { return bones[i]; }
+#endif
+vec4 VC(int i) { return AGL_VC(i); }
 
 layout(location = 0) out vec4 vColor;
 layout(location = 1) out vec4 vUvProj;
@@ -32,14 +50,14 @@ void main()
 {
     vec3 pos = aPos, nrm = aNormal;
 #if SKIN
-    int base = draws[uDraw].info.x;
+    int base = AGL_INFO().x;
     vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
     for (int k = 0; k < 4; ++k)
     {
         int b = base + 3 * int(aBoneIdx[k]);
-        r0 += aBoneWgt[k] * bones[b];
-        r1 += aBoneWgt[k] * bones[b + 1];
-        r2 += aBoneWgt[k] * bones[b + 2];
+        r0 += aBoneWgt[k] * AGL_BONE(b);
+        r1 += aBoneWgt[k] * AGL_BONE(b + 1);
+        r2 += aBoneWgt[k] * AGL_BONE(b + 2);
     }
     vec4 p0 = vec4(aPos, 1.0);
     pos = vec3(dot(p0, r0), dot(p0, r1), dot(p0, r2));

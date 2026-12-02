@@ -25,9 +25,24 @@ layout(location = 5) in vec3 aTangent;
 layout(location = 6) in vec3 aBinormal;
 
 struct AglDraw { vec4 vc[48]; vec4 fc[8]; ivec4 info; };
+#ifdef CANE_VTXTEX
+// (platform/render/gl_vertex_storage.h: a driver with too few vertex-stage storage blocks: the same words as RGBA32UI
+// texture buffers on unit 16 + the binding; an AglDraw is 57 texels)
+layout(binding = 16) uniform highp usamplerBuffer caneAglDraws;
+#else
 layout(std430, binding = 0) readonly buffer AglDraws { AglDraw draws[]; };
+#endif
 uniform int uDraw;
-vec4 VC(int i) { return draws[uDraw].vc[i]; }
+#ifdef CANE_VTXTEX
+vec4 AGL_VC(int i) { return uintBitsToFloat(texelFetch(caneAglDraws, uDraw * 57 + i)); }
+vec4 AGL_FC(int i) { return uintBitsToFloat(texelFetch(caneAglDraws, uDraw * 57 + 48 + i)); }
+ivec4 AGL_INFO() { return ivec4(texelFetch(caneAglDraws, uDraw * 57 + 56)); }
+#else
+vec4 AGL_VC(int i) { return draws[uDraw].vc[i]; }
+vec4 AGL_FC(int i) { return draws[uDraw].fc[i]; }
+ivec4 AGL_INFO() { return draws[uDraw].info; }
+#endif
+vec4 VC(int i) { return AGL_VC(i); }
 
 layout(location = 0) out vec4 vColor;
 layout(location = 1) out vec3 vUvFog;   // TEXCOORD0: uv, fog amount
@@ -53,7 +68,7 @@ void main()
     // the directional light: saturate(saturate(N.L) * intensity * colour)
     float ndl = clamp(dot(aNormal, VC(18).xyz), 0.0, 1.0);
     vec3 light = VC(16).xyz;
-    int points = draws[uDraw].info.y;
+    int points = AGL_INFO().y;
     if (points > 0)
     {
         for (int i = 0; i < points; ++i)
