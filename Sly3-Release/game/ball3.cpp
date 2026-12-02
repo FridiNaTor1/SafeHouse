@@ -549,11 +549,18 @@ void UpdateBallMotion3(MURRAY* p)
     }
 }
 
-// orig3 0x1E23F0 case 17 (in the ground states): no ball yet, a floor since the last ball ended, nothing carried; in
-// state 22 only the ball's own button (its end)
+// orig3 0x1E23F0 case 17: no ball yet, a floor since the last ball ended, nothing carried.
 bool FBallCanStart3(MURRAY* p)
 {
     if (p->state == 22) return true;
+    if (p->state == 2)
+    {
+        // orig3 0x1BD830: kind 16 and jump states 8 and 10..22 reject the Ball. The native jump numbers
+        // use state 6 for entering a hiding spot and 9..21 plus c_jsRideLink for the original 10..22.
+        const JUMP& jump = p->jump;
+        if (jump.kind == 16 || jump.state == 6 || (jump.state >= 9 && jump.state <= 21) || jump.state == c_jsRideLink)
+            return false;
+    }
     return p->ball.mode == -1 && p->tFloor > p->ball.tMode && !p->plo13F0;
 }
 

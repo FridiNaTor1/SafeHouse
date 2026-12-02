@@ -1733,14 +1733,16 @@ int FMurray1B84E0(MURRAY* p) { return (p->pasega190C || p->n1810 != -1) ? p->f18
 bool FMurrayCanDo(MURRAY* p, int n)
 {
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8 (the binocucom)
-    // (s3-gadgets) orig3 0x1E23F0: Be The Ball (Sly 3's item 17): in state 22 only its own button; else from the ground
-    // states with no ball, a floor since the last one and nothing carried
+    // orig3 0x1E23F0: Be The Ball (Sly 3's item 17) has its own ground and jump permissions.
     const bool fBall = n == sly3::Item2FromItem3(17);
     if (p->state == 22) return fBall;
     switch (p->state)
     {
     case 0: case 1: case 9: case 10: if (fBall) return sly3::FBallCanStart3(p); break;
-    case 2: if (!FJumpCanDo(&p->jump, n)) return false; break;      // 0x19C8D0 (+0x2C0)
+    case 2:
+        if (fBall) return sly3::FBallCanStart3(p);
+        if (!FJumpCanDo(&p->jump, n)) return false;                 // 0x19C8D0 (+0x2C0)
+        break;
     case 13: if (!FInteractCanDo(p, n)) return false; break;        // 0x194558 (+0x4C0)
     case 20: WarnOnce("0x19EEF0 (+0xF50's slot 99, Murray)"); return false;
     case 5:
