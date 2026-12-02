@@ -550,7 +550,7 @@ CRef RefSmaTime(BASIC* p, int c, CRef* a) { return RefSmaThunk(p, c, a, 1); }
 CRef RefSmaSnap(BASIC* p, int c, CRef* a) { return RefSmaThunk(p, c, a, 2); }
 CRef RefSmaRetract(BASIC* p, int c, CRef* a) { return RefSmaThunk(p, c, a, 3); }
 
-CRef RefSmaOption(int bifk, SMA* psma, int optid, int optid3, const CRef* pref)
+CRef RefSmaOption(int bifk, SMA* psma, int optid, const CRef* pref)
 {
     CRef r;
     auto method = [&](PFNTHUNK pfn, int creq) {
@@ -562,38 +562,35 @@ CRef RefSmaOption(int bifk, SMA* psma, int optid, int optid3, const CRef* pref)
         rm.SetMethod(pm);
         return rm;
     };
+    // Resolve the SMA's option against the active disc. Option 249 snaps to a state in PAL and retracts in USA.
+    const int eopid = EopidFromOptid(0xAD, optid);
     if (bifk == 111)
     {
-        // The SMA owner and goal use option IDs 265 and 529 in USA, and 266 and 530 in PAL.
-        switch (EopidFromOptid(0xAD, optid3))
+        switch (eopid)
         {
         case 415: if (psma->palo) r.SetBasic(psma->palo); return r;
         case 416: r.SetS32(OidSmaGoal(psma)); return r;
-        }
-        switch (optid)
-        {
-        case 0x1E1: r.SetS32(OidSmaCur(psma)); return r;
-        case 0x1E2: r.SetS32(OidSmaNextOrCur(psma)); return r;
-        case 0x1E3: r.SetF32(psma->svtLocal); return r;
-        case 0x1E4: if (psma->psm) r.SetBasic(psma->psm); return r;
-        // 182 (EOPID 378, type 0x2086 at field +0x30): its ASEGA (e.g. Ep8 final's job method 1266 snaps Clock-La's
-        // SMA 7697 to her talk pose 16939, then its ASEGA's transforms with ASEGA option 248)
-        case 0xB6: if (psma->pasega) r.SetBasic(psma->pasega); return r;
-        case 0x1E5: r.SetS32(static_cast<int>(psma->grfMask)); return r;
-        case 0x1DF: return method(RefSmaSeek, 1);
-        case 0x1E0: return method(RefSmaTime, 1);
-        case 0xEC: return method(RefSmaSnap, 1);
-        case 0xED: return method(RefSmaRetract, 0);
+        case 417: return method(RefSmaSeek, 1);
+        case 418: return method(RefSmaTime, 1);
+        case 419: r.SetS32(OidSmaCur(psma)); return r;
+        case 420: r.SetS32(OidSmaNextOrCur(psma)); return r;
+        case 421: r.SetF32(psma->svtLocal); return r;
+        // The current transition, used by Clock-La's final dialogue to animate its transforms after snapping.
+        case 422: if (psma->pasega) r.SetBasic(psma->pasega); return r;
+        case 423: return method(RefSmaSnap, 1);
+        case 424: return method(RefSmaRetract, 0);
+        case 425: if (psma->psm) r.SetBasic(psma->psm); return r;
+        case 426: r.SetS32(static_cast<int>(psma->grfMask)); return r;
         default: return r;
         }
     }
     if (bifk == 110 && pref)
     {
-        switch (optid)
+        switch (eopid)
         {
-        case 0x1DE: SetSmaGoal(psma, pref->m_n); break;
-        case 0x1E3: SetSmaSpeed(psma, pref->m_tagk == TAGK_F32 ? pref->m_g : static_cast<float>(pref->m_n)); break;
-        case 0x1E5: SetSmaMask(psma, static_cast<uint32_t>(pref->m_n)); break;
+        case 416: SetSmaGoal(psma, pref->m_n); break;
+        case 421: SetSmaSpeed(psma, pref->m_tagk == TAGK_F32 ? pref->m_g : static_cast<float>(pref->m_n)); break;
+        case 426: SetSmaMask(psma, static_cast<uint32_t>(pref->m_n)); break;
         default: break;
         }
     }
@@ -1234,7 +1231,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
         return ref;
     }
-    if (SMA* psma = dynamic_cast<SMA*>(pbasic)) return RefSmaOption(bifk, psma, optid2, optid, pref);
+    if (SMA* psma = dynamic_cast<SMA*>(pbasic)) return RefSmaOption(bifk, psma, optid, pref);
     if (PADCTL* ppc = dynamic_cast<PADCTL*>(pbasic))
     {
         // the controller state (class 0x89): 900..907 its sticks (EOPIDs 987..994, fields +0x10..+0x2C), 908 / 909
