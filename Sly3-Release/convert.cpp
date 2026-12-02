@@ -16,6 +16,7 @@
 #include "fmv.h"
 #include "region.h"
 #include "snd989.h"
+#include "spiop.h"
 #include "sw.h"
 #include "wavfile.h"
 #include "worldparts.h"
@@ -510,7 +511,7 @@ bool FConvertAudio(FILEINFO& f, std::vector<uint8_t>& ab, const fs::path& root, 
         {
             const uint32_t cbPer = Le32(ab.data() + 4), ibData = Le32(ab.data() + 8), rate = Le32(ab.data() + 0x10);
             const uint32_t nch = Le32(ab.data() + 0x14), loop = Le32(ab.data() + 0x7FC);
-            if (nch == 0 || nch >= 6 || rate == 0) { error = "bad VPK header"; return false; }
+            if (nch == 0 || nch > kVpkMaxChannels || rate == 0) { error = "bad VPK header"; return false; }
             if (cbPer % 16 || loop % 16) { error = "a VPK size or loop off the 16-byte blocks"; return false; }
             std::vector<std::vector<int16_t>> aas;
             std::vector<WAVSTEM> astem;
