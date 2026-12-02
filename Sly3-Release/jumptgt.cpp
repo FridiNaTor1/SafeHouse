@@ -873,7 +873,8 @@ void NearestOnSegment(const glm::vec3& pos, const glm::vec3& p0, const glm::vec3
 }
 }  // namespace
 
-// orig: part of 0x00197F98 (its target search; see jump.h)
+// Sly 3 automatic acquisition scans HIDE (USA 0x1B9DF8, PAL 0x1BA098).
+// The separate RESPONSE registry is selected by Circle.
 void FindJumpHideTarget(JUMP* pj)
 {
     ACTOR* pa = pj->pactor;
@@ -881,8 +882,7 @@ void FindJumpHideTarget(JUMP* pj)
     const glm::vec3 pos = PosActorJ(pa);  // sp+0x10
     const glm::vec3 vel = VelActorJ(pa);  // sp+0x20 (vt slot 33)
     const glm::vec3 base(pa->vecBase);    // +0x240
-    LO* ploA = nullptr;  // s4
-    LO* ploB = nullptr;  // s6
+    LO* ploHide = nullptr;
     float gBest = F32(0x44BB8000), tBest = 0.0f;  // f22 (1500) / f23
     glm::vec3 posEnd(0.0f), velEnd(0.0f);  // sp+0x40 / sp+0x60
     // the side test (0x11EE08): the horizontal relative motion over min(t, 0.25) passes within the limit of the target
@@ -903,7 +903,7 @@ void FindJumpHideTarget(JUMP* pj)
         }
         return true;
     };
-    // list A (0x3E13E4, cid 0x58): free, within 600 horizontally, its top (+0x158 above it) not below the actor
+    // Free hiding spots within 600 horizontally, with their top at or above the actor.
     for (LO* plo : AploJtList(psw, JTL_Jump))
     {
         if (NHideState(plo) != 0) continue;
@@ -918,38 +918,13 @@ void FindJumpHideTarget(JUMP* pj)
         if (gBest < sc) continue;
         const glm::vec3 vT = FIsLoDerivedFrom(plo, S3CID(0x30)) ? VelAloPos(static_cast<ALO*>(plo)) : glm::vec3(0.0f);  // vt slot 33
         if (!fSide(t, vT, tt, F32(0x42C80000))) continue;  // 100 (0x2BF83C)
-        ploA = plo;
-        ploB = nullptr;
+        ploHide = plo;
         posEnd = pv;
         velEnd = pw;
         tBest = tt;
         gBest = sc;
     }
-    // list B (0x3E1420, cid 0x28): within 600 (0x2BF840) horizontally, its own side limit +0xE8 (100)
-    for (LO* plo : AploJtList(psw, JTL_Jump2))
-    {
-        const glm::vec3 t = PosJtLo(plo);
-        const float r = F32(0x44160000);
-        const glm::vec3 d0 = pos - t;
-        if (r * r < d0.x * d0.x + d0.y * d0.y) continue;
-        float tt = 0.0f, sc = 0.0f;
-        glm::vec3 pv(0.0f), pw(0.0f);
-        FitJumpToPoint(pj, vel, plo, t - base, glm::vec3(0.0f), &tt, &sc, &pv, &pw);
-        if (gBest < sc) continue;
-        XF* pxfT = PxfSlot32(plo);
-        const glm::vec3 vT = pxfT ? VelXfPoint(pxfT, nullptr, t) : glm::vec3(0.0f);  // 0x22D348
-        const uint32_t u = plo->U32Field(0, 0xE8, 0x42C80000u);  // (0x19C9B8: 100)
-        float lim;
-        std::memcpy(&lim, &u, 4);
-        if (!fSide(t, vT, tt, lim)) continue;
-        ploB = plo;
-        ploA = nullptr;
-        posEnd = pv;
-        velEnd = pw;
-        tBest = tt;
-        gBest = sc;
-    }
-    if (!ploA && !ploB) return;
+    if (!ploHide) return;
     // the jump aimed: the record's time, its end and end velocity (the launch's z plus g t) in its parent's space
     if (XF* pxf = PxfPos(pa->palo))
     {
@@ -959,10 +934,9 @@ void FindJumpHideTarget(JUMP* pj)
         pxf->aseg[1] = glm::vec4(VecConvertXfs(nullptr, pxf->pxfRef, glm::vec3(velEnd.x, velEnd.y, z)), 0.0f);  // 0x22FCC8
     }
     if (FPrint())
-        std::printf("jumptgt: jump to %s %d t %.3f score %.2f end %.1f %.1f %.1f\n", ploA ? "hide" : "list B", (ploA ? ploA : ploB)->oid, tBest, gBest,
-                    posEnd.x, posEnd.y, posEnd.z);
-    if (ploA) SetJumpAnimState(pj, 6, ploA);  // 0x195FB8
-    else SetJumpAnimState(pj, 8, ploB);
+        std::printf("jumptgt: jump to hide %d t %.3f score %.2f end %.1f %.1f %.1f\n",
+                    ploHide->oid, tBest, gBest, posEnd.x, posEnd.y, posEnd.z);
+    SetJumpAnimState(pj, 6, ploHide);
 }
 
 // orig: 0x00197F98's path to the state's object and its speed test (see jump.h)
