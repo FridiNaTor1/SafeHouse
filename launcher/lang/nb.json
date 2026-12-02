@@ -790,6 +790,7 @@
   "That file is not a disc image (.iso or .chd).": "Den filen er ikke en plateavbildning (.iso eller .chd).",
   "That file is not a PlayStation 2 disc image (or it is damaged). Choose the .iso or .chd of your %s disc.": "Den filen er ikke en PlayStation 2-plateavbildning (eller den er skadet). Velg .iso- eller .chd-filen av platen din med %s.",
   "That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.": "Det er %s. SafeHouse gjenkjenner denne utgaven, men den støttes ikke ennå. %s installeres fra en plate fra %s.",
+  "That is %s. This revision is not supported or the disc image is damaged.": "Det er %s. Denne revisjonen støttes ikke, eller plateavbildningen er skadet.",
   "That is another PlayStation 2 game (%s), not %s.": "Det er et annet PlayStation 2-spill (%s), ikke %s.",
   "That key cannot be bound.": "Den tasten kan ikke tildeles.",
   "The %s port is not ready to play yet; your files are ready for it.": "Porteringen av %s kan ikke spilles ennå; filene dine er klare for den.",

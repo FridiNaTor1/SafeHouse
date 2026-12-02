@@ -790,6 +790,7 @@
   "That file is not a disc image (.iso or .chd).": "That file is not a disc image (.iso or .chd).",
   "That file is not a PlayStation 2 disc image (or it is damaged). Choose the .iso or .chd of your %s disc.": "That file is not a PlayStation 2 disc image (or it is damaged). Choose the .iso or .chd of your %s disc.",
   "That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.": "That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.",
+  "That is %s. This revision is not supported or the disc image is damaged.": "That is %s. This revision is not supported or the disc image is damaged.",
   "That is another PlayStation 2 game (%s), not %s.": "That is another PlayStation 2 game (%s), not %s.",
   "That key cannot be bound.": "That key cannot be bound.",
   "The %s port is not ready to play yet; your files are ready for it.": "The %s port is not ready to play yet; your files are ready for it.",

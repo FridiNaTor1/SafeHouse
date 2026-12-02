@@ -790,6 +790,7 @@
   "That file is not a disc image (.iso or .chd).": "Dat bestand is geen disc-image (.iso of .chd).",
   "That file is not a PlayStation 2 disc image (or it is damaged). Choose the .iso or .chd of your %s disc.": "Dat bestand is geen PlayStation 2-disc-image (of het is beschadigd). Kies de .iso of .chd van je disc van %s.",
   "That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.": "Dat is %s. SafeHouse herkent deze uitgave, maar ondersteunt hem nog niet. %s installeert vanaf een disc voor %s.",
+  "That is %s. This revision is not supported or the disc image is damaged.": "Dat is %s. Deze revisie wordt niet ondersteund of de disc-image is beschadigd.",
   "That is another PlayStation 2 game (%s), not %s.": "Dat is een andere PlayStation 2-game (%s), niet %s.",
   "That key cannot be bound.": "Die toets kan niet worden toegewezen.",
   "The %s port is not ready to play yet; your files are ready for it.": "De port van %s is nog niet speelbaar; je bestanden zijn er klaar voor.",

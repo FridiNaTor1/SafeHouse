@@ -790,6 +790,7 @@
   "That file is not a disc image (.iso or .chd).": "Questo file non è un'immagine disco (.iso o .chd).",
   "That file is not a PlayStation 2 disc image (or it is damaged). Choose the .iso or .chd of your %s disc.": "Questo file non è un'immagine disco PlayStation 2 (o è danneggiato). Scegli il .iso o il .chd del tuo disco di %s.",
   "That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.": "È %s. SafeHouse riconosce questa versione, ma non è ancora supportata. %s si installa da un disco %s.",
+  "That is %s. This revision is not supported or the disc image is damaged.": "È %s. Questa revisione non è supportata oppure l'immagine disco è danneggiata.",
   "That is another PlayStation 2 game (%s), not %s.": "È un altro gioco PlayStation 2 (%s), non %s.",
   "That key cannot be bound.": "Questo tasto non può essere assegnato.",
   "The %s port is not ready to play yet; your files are ready for it.": "Il porting di %s non è ancora giocabile; i tuoi file sono pronti.",

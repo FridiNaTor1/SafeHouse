@@ -790,6 +790,7 @@
   "That file is not a disc image (.iso or .chd).": "そのファイルはディスクイメージ（.iso または .chd）ではありません。",
   "That file is not a PlayStation 2 disc image (or it is damaged). Choose the .iso or .chd of your %s disc.": "そのファイルは PlayStation 2 のディスクイメージではありません（または破損しています）。%s のディスクの .iso または .chd を選んでください。",
   "That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.": "これは %s です。SafeHouse はこのリリースを認識していますが、まだ対応していません。%s のインストールには %s のディスクが必要です。",
+  "That is %s. This revision is not supported or the disc image is damaged.": "これは %s です。このリビジョンは未対応か、ディスクイメージが破損しています。",
   "That is another PlayStation 2 game (%s), not %s.": "これは別の PlayStation 2 のゲーム（%s）で、%s ではありません。",
   "That key cannot be bound.": "そのキーは割り当てられません。",
   "The %s port is not ready to play yet; your files are ready for it.": "%s の移植版はまだ遊べません。ファイルの準備はできています。",

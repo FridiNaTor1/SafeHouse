@@ -790,6 +790,7 @@
   "That file is not a disc image (.iso or .chd).": "Tämä tiedosto ei ole levykuva (.iso tai .chd).",
   "That file is not a PlayStation 2 disc image (or it is damaged). Choose the .iso or .chd of your %s disc.": "Tämä tiedosto ei ole PlayStation 2 -levykuva (tai se on vioittunut). Valitse pelin %s levysi .iso- tai .chd-tiedosto.",
   "That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.": "Tämä on %s. SafeHouse tunnistaa tämän julkaisun, mutta sitä ei vielä tueta. %s asennetaan levyltä, jonka alue on %s.",
+  "That is %s. This revision is not supported or the disc image is damaged.": "Tämä on %s. Tätä versiota ei tueta tai levykuva on vioittunut.",
   "That is another PlayStation 2 game (%s), not %s.": "Tämä on toinen PlayStation 2 -peli (%s), ei %s.",
   "That key cannot be bound.": "Tätä näppäintä ei voi määrittää.",
   "The %s port is not ready to play yet; your files are ready for it.": "Pelin %s käännös ei ole vielä pelattavissa; tiedostosi ovat sitä varten valmiina.",
