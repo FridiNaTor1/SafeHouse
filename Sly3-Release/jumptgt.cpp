@@ -437,41 +437,35 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
                 std::printf("jumptgt: rail %d g %.3f (s %.1f) score %.2f t %.3f end %.1f %.1f %.1f vel %.1f %.1f %.1f\n", prail->oid, gBestRail, g26,
                             gScore, t, posT.x, posT.y, posT.z, velT.x, velT.y, velT.z);
         }
-        // the hooks (0x3E13B4: cid 0x13 with +0xE8 bit 1; the forced one only, when forced): not more than +0x108 below,
-        // within 1000; the best jump time (0x19ABB8 = 0x19C300 to the hook's own point over [0.25, 3] from 0.5), its end
-        // and velocity; under 2500 (+0x2BF8EC: 0); its path clear (0x19AE00 with the actor's velocity, to the hook)
-        for (LO* phook : AploJtList(psw, JTL_Point))
+        // Sly 3's ordinary cane hooks are active RESPONSE targets (USA 0x1BC18C, PAL 0x1BC42C).
+        // Their descriptor supplies the player mask and maximum drop. Kind 3 uses a separate plane fit.
+        for (LO* phook : AploJtList(psw, JTL_Jump2))
         {
-            if (FPrint() && (phook->oid == 42970 || Len(glm::vec3(MatJtLo(phook)[3]) - pos) < 1500.0f))
-                std::printf("jumptgt: hook %d cid 0x%X e8 %X mask %X/%X height %.1f dz %.1f\n", phook->oid, phook->Cid(), phook->U32Field(0, 0xE8, 0),
-                            JtDescOf(phook, JTL_Point).mask, grfMask, JtDescOf(phook, JTL_Point).height, pos.z - MatJtLo(phook)[3].z);
-            if (phook != ploPrev)
-            {
-                if (ploPrev) continue;
-                if (!(phook->U32Field(0, 0xE8, 0) & 1)) continue;
-                if (!FIsLoDerivedFrom(phook, S3CID(0x13))) continue;
-            }
-            const JTDESC d = JtDescOf(phook, JTL_Point);
+            if (ploPrev && phook != ploPrev) continue;
+            if (phook->U32Field(0, 0x124) == 3) continue;
+            const JTDESC d = JtDescOf(phook, JTL_Jump2);
             if (!(d.mask & grfMask)) continue;
-            const glm::vec3 posHook = glm::vec3(MatJtLo(phook)[3]);  // 0x1A62E8
+            const glm::vec3 posHook = PosJtLo(phook);
             if (phook != ploPrev)
             {
                 if (d.height < pos.z - posHook.z) continue;
                 const glm::vec3 dh = posHook - pos;
-                if (1000000.0f < (dh.x * dh.x + dh.y * dh.y) + dh.z * dh.z) continue;
+                if (glm::dot(dh, dh) > 1000000.0f) continue;
             }
             float t = 0.0f, g = 0.0f;
             MinimizeRange([&](float tt) { return GFitJump(pa, phook, glm::vec3(0.0f), tt, nullptr, nullptr); }, 0.5f, 0.25f, 0.25f, 3.0f, &t, &g);
+            g += F32(phook->U32Field3(0, 0x16C));
             glm::vec3 posHit(0.0f), vHit(0.0f);
-            GFitJump(pa, phook, glm::vec3(0.0f), t, &posHit, &vHit);  // 0x19C300
+            GFitJump(pa, phook, glm::vec3(0.0f), t, &posHit, &vHit);
             if (FPrint())
-                std::printf("jumptgt: hook %d candidate score %.2f t %.3f end %.1f %.1f %.1f\n", phook->oid, g, t, posHit.x, posHit.y, posHit.z);
+                std::printf("jumptgt: hook %d at %.1f %.1f %.1f score %.2f time %.3f end %.1f %.1f %.1f\n",
+                            phook->oid, posHook.x, posHook.y, posHook.z, g, t, posHit.x, posHit.y, posHit.z);
             if (phook != ploPrev)
             {
                 if (!(g < 2500.0f)) continue;
-                g = GTargetScore(pj, phook, g, 0.0f);  // (D_002BF8EC)
+                g = GTargetScore(pj, phook, g, 0.0f);
                 if (gBest <= g) continue;
-                if (FJumpPathBlocked(pa, t, pos, VelActorJ(pa), posHit, vHit, &posHook)) continue;
+                if (FJumpPathBlocked(pa, t, pos, vLaunch, posHit, vHit, &posHook)) continue;
             }
             stBest = 14;
             ploBest = phook;
