@@ -550,7 +550,7 @@ CRef RefSmaTime(BASIC* p, int c, CRef* a) { return RefSmaThunk(p, c, a, 1); }
 CRef RefSmaSnap(BASIC* p, int c, CRef* a) { return RefSmaThunk(p, c, a, 2); }
 CRef RefSmaRetract(BASIC* p, int c, CRef* a) { return RefSmaThunk(p, c, a, 3); }
 
-CRef RefSmaOption(int bifk, SMA* psma, int optid, const CRef* pref)
+CRef RefSmaOption(int bifk, SMA* psma, int optid, int optid3, const CRef* pref)
 {
     CRef r;
     auto method = [&](PFNTHUNK pfn, int creq) {
@@ -564,10 +564,14 @@ CRef RefSmaOption(int bifk, SMA* psma, int optid, const CRef* pref)
     };
     if (bifk == 111)
     {
+        // The SMA owner and goal use option IDs 265 and 529 in USA, and 266 and 530 in PAL.
+        switch (EopidFromOptid(0xAD, optid3))
+        {
+        case 415: if (psma->palo) r.SetBasic(psma->palo); return r;
+        case 416: r.SetS32(OidSmaGoal(psma)); return r;
+        }
         switch (optid)
         {
-        case 0xFB: if (psma->palo) r.SetBasic(psma->palo); return r;
-        case 0x1DE: r.SetS32(OidSmaGoal(psma)); return r;
         case 0x1E1: r.SetS32(OidSmaCur(psma)); return r;
         case 0x1E2: r.SetS32(OidSmaNextOrCur(psma)); return r;
         case 0x1E3: r.SetF32(psma->svtLocal); return r;
@@ -1230,7 +1234,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
         return ref;
     }
-    if (SMA* psma = dynamic_cast<SMA*>(pbasic)) return RefSmaOption(bifk, psma, optid2, pref);
+    if (SMA* psma = dynamic_cast<SMA*>(pbasic)) return RefSmaOption(bifk, psma, optid2, optid, pref);
     if (PADCTL* ppc = dynamic_cast<PADCTL*>(pbasic))
     {
         // the controller state (class 0x89): 900..907 its sticks (EOPIDs 987..994, fields +0x10..+0x2C), 908 / 909
