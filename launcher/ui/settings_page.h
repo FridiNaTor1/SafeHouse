@@ -1168,7 +1168,14 @@ private:
                    tr("The original's 3D mode for red/cyan glasses. On: the game asks whether to play in 3D, and the job "
                       "menu offers a start in 3D. Off: never asked, normal picture."));
         rendererRow();
-        if (m_game != GameId::Sly1) rturn;   // (Sly 2 has no fog option)
+#ifdef _WIN32
+        if (m_game == GameId::Sly3) {
+            const std::vector<std::string> presentation{ tr("Automatic"), "Native OpenGL" };
+            if (stepperRow(tr("OpenGL presentation"), &m_sly2.game.nativeOpenGLPresentation, presentation)) commit();
+            describe(tr("Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game."));
+        }
+#endif
+        if (m_game != GameId::Sly1) return;   // (Sly 2 has no fog option)
         // (Sly 1's own Settings.ini keys, platform/sly1_settings.h: the game's PC video options)
         const std::vector<std::string> fogs{ tr("PS2 style"), tr("PS3 style"), tr("Off") };
         int fog = m_settings.fogType == settings::Fog_PS3 ? 1 : m_settings.fogType == settings::Fog_Off ? 2 : 0;
