@@ -1141,9 +1141,9 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             r.SetS32(i);
             return r;
         }
-    if (pbasic == &s_swbasic && bifk == 111 && optid == 1000)
+    if (pbasic == &s_swbasic && bifk == 111 && EopidFromOptid(S3CID(0x01), optid) == 1001)
     {
-        // orig3: 0x10ADB8 (Sly 3 EOPID 1001, the world's option 1000, a method (int selection)) -> 0x1A9478: whether the
+        // orig3: 0x10ADB8 (the world's EOPID 1001, option 1000 in USA and 1002 in PAL) -> 0x1A9478: whether the
         // selected players' pads are paused (selection 0 / 1 / -1 both: the player records' +0x1180 counts, raised by
         // PauseGame 0x1A93C8 -> 0x1A9630); natively the one pause count (ai.cpp PauseGame, SW +0x3D78). E.g. v_canal's
         // police boat (block 139806 module 0) fires and jumps only while it is false.
