@@ -155,18 +155,6 @@ inline constexpr AdrenoFamily kAdrenoFamilies[] = {
     {7, true, ""},
     {8, false, N_("Mesa Turnip does not draw on Adreno 8xx GPUs yet (the picture stays black).")},
 };
-// The generation in a GL / Vulkan renderer name ("Adreno (TM) 840" -> 8); 0 when it names no Adreno.
-inline int adrenoGeneration(const std::string& gpu) {
-    const size_t at = gpu.find("Adreno");
-    if (at == std::string::npos) return 0;
-    for (size_t i = at + 6; i < gpu.size(); ++i)
-        if (gpu[i] >= '1' && gpu[i] <= '9') {
-            size_t digits = 0;
-            while (i + digits < gpu.size() && gpu[i + digits] >= '0' && gpu[i + digits] <= '9') ++digits;
-            return digits == 3 ? gpu[i] - '0' : 0;
-        }
-    return 0;
-}
 // Why custom drivers may not work on this GPU ("" when they are known to): an Adreno generation Turnip cannot drive, older
 // than 6xx, or not known yet.
 inline std::string blockedReason(const std::string& gpu) {

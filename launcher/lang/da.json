@@ -1017,6 +1017,8 @@
   "The drive is full. Free some space or choose another installation folder.": "Drevet er fuldt. Frigør plads, eller vælg en anden installationsmappe.",
   "The installation folder's path is long (%d characters): %s. If the installation fails, choose a shorter installation folder in Settings > Games, e.g. C:\\Games.": "Installationsmappens sti er lang (%d tegn): %s. Hvis installationen mislykkes, så vælg en kortere installationsmappe under Indstillinger > Spil, f.eks. C:\\Games.",
   "%s imported and chosen. It is used the next time a game starts.": "%s importeret og valgt. Den bruges, næste gang et spil starter.",
+  "%s imported but not chosen: it is for Adreno %dxx GPUs, this device has an %s. SafeHouse keeps using the system driver.": "%s importeret, men ikke valgt: den er til Adreno %dxx-GPU'er, denne enhed har en %s. SafeHouse bruger fortsat systemets driver.",
+  "%s is for Adreno %dxx GPUs, this device has an %s: SafeHouse keeps using the system driver.": "%s er til Adreno %dxx-GPU'er, denne enhed har en %s: SafeHouse bruger fortsat systemets driver.",
   ".zip": ".zip",
   "A .zip with meta.json and the driver library, as emulators use them (for example a Turnip build). It is copied into the app; SafeHouse ships no drivers.": "En .zip med meta.json og driverbiblioteket, sådan som emulatorer bruger dem (for eksempel en Turnip-build). Den kopieres ind i appen; SafeHouse leverer ingen drivere.",
   "Allow folders anywhere…": "Tillad mapper overalt…",

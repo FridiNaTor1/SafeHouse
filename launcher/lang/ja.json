@@ -1017,6 +1017,8 @@
   "The drive is full. Free some space or choose another installation folder.": "ドライブがいっぱいです。空き容量を増やすか、別のインストールフォルダーを選んでください。",
   "The installation folder's path is long (%d characters): %s. If the installation fails, choose a shorter installation folder in Settings > Games, e.g. C:\\Games.": "インストールフォルダーのパスが長くなっています（%d 文字）: %s。インストールに失敗する場合は、設定 > ゲーム で文字数の少ないインストールフォルダー（例: C:\\Games）を選んでください。",
   "%s imported and chosen. It is used the next time a game starts.": "%s をインポートして選択しました。次にゲームを起動したときに使われます。",
+  "%s imported but not chosen: it is for Adreno %dxx GPUs, this device has an %s. SafeHouse keeps using the system driver.": "%s をインポートしましたが選択していません: Adreno %dxx GPU 用で、このデバイスは %s です。SafeHouse はシステムのドライバーを使い続けます。",
+  "%s is for Adreno %dxx GPUs, this device has an %s: SafeHouse keeps using the system driver.": "%s は Adreno %dxx GPU 用で、このデバイスは %s です: SafeHouse はシステムのドライバーを使い続けます。",
   ".zip": ".zip",
   "A .zip with meta.json and the driver library, as emulators use them (for example a Turnip build). It is copied into the app; SafeHouse ships no drivers.": "meta.json とドライバーライブラリを含む .zip(エミュレーターで使われる形式。例: Turnip のビルド)。アプリ内にコピーされます。SafeHouse にドライバーは含まれていません。",
   "Allow folders anywhere…": "任意の場所のフォルダーを許可…",

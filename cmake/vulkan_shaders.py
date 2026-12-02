@@ -592,7 +592,7 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
             glsl = out_dir / f'{key}{suffix}.{stage}.glsl'
             binary = out_dir / f'{key}{suffix}.{stage}.spv'
             glsl.write_text(text, encoding='utf-8')
-            proc = subprocess.run([str(glslang), '-V', '--target-env', 'vulkan1.2', '--quiet', '-S', stage, '-o', str(binary),
+            proc = subprocess.run([str(glslang), '-V', '--target-env', 'vulkan1.1', '--quiet', '-S', stage, '-o', str(binary),
                                    str(glsl)], capture_output=True, text=True)
             if proc.returncode != 0:
                 sys.stderr.write(proc.stdout + proc.stderr)

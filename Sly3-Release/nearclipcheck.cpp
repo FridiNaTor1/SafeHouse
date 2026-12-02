@@ -438,7 +438,7 @@ NEARCLIPCHECK NearClipCheck(const GLSHADER* const* apsh, int cpsh, bool fPull, b
     o.ssboMap = NewBuffer(GL_SHADER_STORAGE_BUFFER, amap, sizeof(amap));
 
     // the vertices: as attributes (render.cpp FlushArena's layout) or pulled (bindings 6 / 7, the index = the vertex)
-    std::vector<COL> acol(sc.avtx.size());
+    std::vector<COL> acol((sc.avtx.size() + 1) & ~size_t(1));   // (even: whole texels, gl_vertex_storage.h)
     for (size_t i = 0; i < sc.avtx.size(); ++i) std::memcpy(acol[i].rgbaA, sc.avtx[i].rgbaA, 4), std::memcpy(acol[i].rgbaB, sc.avtx[i].rgbaB, 4);
     glGenVertexArrays(1, &o.vao);
     glBindVertexArray(o.vao);

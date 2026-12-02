@@ -8,7 +8,15 @@ precise gl_Position;
 // test of the VU1 program P_A (the two faces on either side of the edge face opposite ways on screen), drawn
 // as a screen-space quad of the edge (P_A offsets along the edge's normal) instead of a GL line.
 
+#ifdef CANE_VTXTEX
+// (platform/render/gl_vertex_storage.h: a driver with too few vertex-stage storage blocks: the same words as RGBA32UI
+// texture buffers on unit 16 + the binding)
+layout(binding = 24) uniform highp usamplerBuffer caneEdges;
+vec4 EDGE(int i) { return uintBitsToFloat(texelFetch(caneEdges, i)); }
+#else
 layout(std430, binding = 8) readonly buffer EDGEBUFFER { vec4 edges[]; };
+vec4 EDGE(int i) { return edges[i]; }
+#endif
 
 
 uniform mat4 matWorldToClip;
@@ -19,20 +27,30 @@ uniform int edgeBase;
 // Skinned borders (animation code): per edge vertex its weights and the group's bone indices, the frame's bone
 // matrices (P_A 60: the positions skinned with up to 4 bones).
 struct EDGESKIN { vec4 w; uvec4 b; };
+#ifdef CANE_VTXTEX
+layout(binding = 25) uniform highp usamplerBuffer caneEdgeSkin;   // (2 texels an edge vertex)
+layout(binding = 18) uniform highp usamplerBuffer caneBones;
+EDGESKIN SKIN(int i) { return EDGESKIN(uintBitsToFloat(texelFetch(caneEdgeSkin, 2 * i)), texelFetch(caneEdgeSkin, 2 * i + 1)); }
+vec4 CaneBoneCol(uint i) { return uintBitsToFloat(texelFetch(caneBones, int(i))); }
+mat4 BONE(uint i) { return mat4(CaneBoneCol(4u * i), CaneBoneCol(4u * i + 1u), CaneBoneCol(4u * i + 2u), CaneBoneCol(4u * i + 3u)); }
+#else
 layout(std430, binding = 9) readonly buffer EDGESKINBUFFER { EDGESKIN askin[]; };
 layout(std430, binding = 2) readonly buffer BONES { mat4 abone[]; };
+EDGESKIN SKIN(int i) { return askin[i]; }
+mat4 BONE(uint i) { return abone[i]; }
+#endif
 uniform int cbone;
 uniform int iboneFirst;
 
 vec4 PosWorld(int i)
 {
-    vec4 p = vec4(edges[i].xyz, 1.0);
+    vec4 p = vec4(EDGE(i).xyz, 1.0);
     if (cbone <= 0) return matModel * p;
-    EDGESKIN s = askin[i];
+    EDGESKIN s = SKIN(i);
     uint c = uint(cbone) - 1u;
     uint f = uint(iboneFirst);
-    vec4 q = s.w.x * (abone[f + min(s.b.x, c)] * p) + s.w.y * (abone[f + min(s.b.y, c)] * p)
-           + s.w.z * (abone[f + min(s.b.z, c)] * p) + s.w.w * (abone[f + min(s.b.w, c)] * p);
+    vec4 q = s.w.x * (BONE(f + min(s.b.x, c)) * p) + s.w.y * (BONE(f + min(s.b.y, c)) * p)
+           + s.w.z * (BONE(f + min(s.b.z, c)) * p) + s.w.w * (BONE(f + min(s.b.w, c)) * p);
     return vec4(q.xyz, 1.0);
 }
 

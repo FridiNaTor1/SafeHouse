@@ -11,6 +11,7 @@
 #include "cm.h"
 #include "emitter.h"
 #include "gl.h"
+#include "render/gl_vertex_storage.h"
 #include "vr.h"
 #include "light.h"
 #include "laserrender.h"
@@ -506,7 +507,8 @@ void FlushArena()
     // (perf-3) the colours in a buffer of their own: the run-time lighting rewrites them (8 bytes a vertex, not the
     // whole vertex), a dynamic buffer (Mesa warns on, and may stall for, updates of a static one)
     {
-        std::vector<GPUCOL> acol(s_avtxArena.size());
+        // (an even count: 16-byte texels whole where the vertex stage reads them as a texture buffer, gl_vertex_storage.h)
+        std::vector<GPUCOL> acol((s_avtxArena.size() + 1) & ~size_t(1));
         for (size_t i = 0; i < acol.size(); ++i) acol[i] = ColOfGpuVtx(s_avtxArena[i]);
         glGenBuffers(1, &vboColor);
         glBindBuffer(GL_ARRAY_BUFFER, vboColor);
@@ -1111,7 +1113,7 @@ struct STREAMRING
             if (s_fOff || !pfnBufferStorage) { fDisabled = true; return; }
             GLint a = 0;
             glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &a);
-            align = std::max<size_t>(256, size_t(std::max(a, 1)));
+            align = std::max<size_t>({256, size_t(std::max(a, 1)), cane::gl::vtxstore::OffsetAlignment()});
         }
         if (buf)
         {
@@ -5377,7 +5379,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             if (!fMapped) UploadStream(GL_ELEMENT_ARRAY_BUFFER, pc.ebo, s_aipull.data(), s_aipull.size() * 4, std::max<size_t>(s_aipull.size(), 1) * 4);
             if (fBind) glBindVertexArray(0);
             if (fBind) glBindBuffer(GL_SHADER_STORAGE_BUFFER, pc.ssbo);
-            if (!fMapped) UploadStream(GL_SHADER_STORAGE_BUFFER, pc.ssbo, s_adrawmap.data(), s_adrawmap.size() * 4, std::max<size_t>(s_adrawmap.size(), 1) * 4);
+            if (!fMapped) UploadStream(GL_SHADER_STORAGE_BUFFER, pc.ssbo, s_adrawmap.data(), s_adrawmap.size() * 4, (std::max<size_t>(s_adrawmap.size(), 1) + 3) / 4 * 16);
             pc.adei = s_adei;
             pc.arunsig = s_arunsig;
         }
@@ -5403,7 +5405,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                          (g_fGlobBindless || g_fGlobArrays ? s_adrawgpu.size() * sizeof(GLuint64) * (FDrawStateLayout() ? 2 : 1) : 0) + 8 * (s_ring.align + 16);
     size_t offRing = s_ring.Alloc(cbAll);
     auto upload = [&](GLenum target, GLuint buf, const void* pv, size_t cb) -> BUFRANGE {
-        const size_t cbBind = std::max<size_t>(cb, 16);
+        // (whole 16-byte units: a texture buffer's texels where the vertex stage reads them so, gl_vertex_storage.h)
+        const size_t cbBind = std::max<size_t>((cb + 15) / 16 * 16, 16);
         if (offRing != SIZE_MAX)
         {
             const size_t o = (offRing + s_ring.align - 1) / s_ring.align * s_ring.align;

@@ -19,6 +19,7 @@
 #include "vulkan/gl_vulkan.h"
 #endif
 #include "bentley_shaders.h"
+#include "render/gl_vertex_storage.h"
 #if CANE_GLES1
 #include "render/gles_sly1.h"
 #endif
@@ -203,7 +204,8 @@ Program link(const std::string& vert, const std::string& frag, const std::string
     } else
 #endif
     {
-        const GLuint v = compile(GL_VERTEX_SHADER, withDefines(ShaderSource(vert), defines), vert);
+        // (CANE_VTXTEX: the draw constants and bones as texture buffers, gl_vertex_storage.h)
+        const GLuint v = compile(GL_VERTEX_SHADER, withDefines(ShaderSource(vert), defines + cane::gl::vtxstore::Define()), vert);
         const GLuint f = compile(GL_FRAGMENT_SHADER, withDefines(ShaderSource(frag), defines), frag);
         if (v && f) {
             p.id = glCreateProgram();
@@ -424,6 +426,9 @@ GLFWwindow* OpenWindow(const WindowOptions& o) {
         std::printf("Renderer: %s\n", cane::gles1::Name());
     }
 #endif
+    // (2026-12-02) the vertex programs' storage blocks (AglDraws, AglBones): as texture buffers where the driver allows
+    // fewer in the vertex stage (many Mali GLES drivers allow none; platform/render/gl_vertex_storage.h)
+    if (!s.vulkan) cane::gl::vtxstore::Init(2, 0x3u);
     return w;
 }
 GLFWwindow* OpenWindow(int width, int height, bool visible, const char* title) {
