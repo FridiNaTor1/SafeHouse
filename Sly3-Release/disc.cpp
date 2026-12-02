@@ -183,6 +183,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x344F00, 0x345880, 0x24},  // episode name text IDs
     {0x345140, 0x345AC0, 117 * 12},  // Sly parts, clips and post-load bindings
     {0x345710, 0x346090, 0x90},  // camera settings
+    {0x345860, 0x3461E0, 9 * 12},  // tumble lock parts and scripts
     {0x345920, 0x3462A0, 0x345FAC - 0x345920},  // pause, options and save pages
     {0x345FD8, 0x346A60, 127 * 12},  // Murray parts and clips
     {0x348BE0, 0x349660, (15 + 11 + 8) * 0x20},  // Sly, Bentley and Murray gadget menus
