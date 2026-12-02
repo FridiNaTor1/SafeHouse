@@ -185,6 +185,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x345710, 0x346090, 0x90},  // camera settings
     {0x345920, 0x3462A0, 0x345FAC - 0x345920},  // pause, options and save pages
     {0x345FD8, 0x346A60, 127 * 12},  // Murray parts and clips
+    {0x348BE0, 0x349660, (15 + 11 + 8) * 0x20},  // Sly, Bentley and Murray gadget menus
     {0x349070, 0x349AF0, 64 * 12},  // loot values and localized text IDs
     {0x349960, 0x34A3E0, 0x274},  // episode job and challenge lists and weights
     s_palVtables,
