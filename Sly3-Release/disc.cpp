@@ -168,6 +168,7 @@ constexpr PALTABLE s_palTables[] = {
     {sly3::VA_BIFS, sly3::pal::VA_BIFS, 12 * sly3::CBIF},
     {0x342890, 0x343210, 84 * 12},  // Bentley parts and clips
     {0x342DD0, 0x343750, 59 * 12},  // common actor parts and clips
+    {0x344088, 0x344A08, 4 * 12},  // Carmelita's shot and charge parts
     {0x344880, 0x345200, 0x18},  // code panel objects
     {0x3448E0, 0x345260, 4},  // episode chooser open flag
     {0x3448E8, 0x345268, 0x164},  // episode chooser backdrop parts and groups
