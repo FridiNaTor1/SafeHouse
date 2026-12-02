@@ -1438,7 +1438,12 @@ void RegisterTaskMethods3()
     RegisterObjectGetter3(750, [](LO* plo) {
         const SCPT3* p = PscptOfLo3(plo);
         static const bool s_fAll = std::getenv("SLY3_SCPT750ALL") != nullptr;
-        const bool fHandler = s_fAll || hackgame3::FActive(s_psw) || (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
+        constexpr int iworldOutback = 8;
+        constexpr OID oidBossAScript = 2870;
+        // The Outback dart proxy reads the boss script's running state to set Bentley's dart speed.
+        const bool fOutbackBoss = plo && s_psw && s_psw->filter == iworldOutback && plo->oid == oidBossAScript;
+        const bool fHandler = s_fAll || fOutbackBoss || hackgame3::FActive(s_psw) ||
+                              (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
         return RefBool(fHandler && p && FScptRunning3(p));
     });
     RegisterObjectGetter3(1395, [](LO* plo) { const TASK3* p = PtaskOfLo3(plo); return RefBool(p && FTaskDone3(p)); });
