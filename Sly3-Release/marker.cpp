@@ -3,6 +3,7 @@
 // 0x1403D0) and the binocucom's view (0x150160). See marker.h.
 #include "marker.h"
 #include "game/sly3.h"
+#include "game/task3.h"
 
 #include "activate.h"
 #include "alo.h"
@@ -220,7 +221,7 @@ void MarkerAlphas(LO* plo, const MARKER& m, float* pgMarker, float* pgLabel)
         *pgMarker = *pgLabel = 0.0f;
         return;
     }
-    const bool fJob = g_psw && g_psw->tasks.pjobCur;                                       // SW +0x3B0C
+    const bool fJob = g_tasks3.pjobCur != nullptr;
     bool fHide = false;
     switch (m.kind)
     {
@@ -399,7 +400,7 @@ void UpdateMarker(LO* plo)
         const float r = m.fIn ? m.sFar : m.sNear;
         f = glm::length(PosWorld(pj) - PosWorld(plo)) < r;
     }
-    if ((m.kind == 0 || m.kind == 2) && g_psw->tasks.pjobCur) f = 0;
+    if ((m.kind == 0 || m.kind == 2) && g_tasks3.pjobCur) f = 0;
     if (f != m.fIn)
     {
         m.fIn = f;
