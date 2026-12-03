@@ -28,11 +28,13 @@
 #include "../alo.h"
 #include "../brx.h"
 #include "../bsp.h"
+#include "../card3.h"
 #include "../clock.h"
 #include "../cm.h"
 #include "../cmworld.h"
 #include "../crv.h"
 #include "../disc.h"
+#include "../frontend.h"
 #include "../animfind.h"
 #include "../lo.h"
 #include "../nav.h"
@@ -2575,13 +2577,10 @@ void UpdateBattle()
             SetBattleState(b, b.index >= int(b.aslot.size()) ? 6 : 3);
             break;
         case 6:
-        {
-            // a face button (0xF0: Triangle, Circle, Cross, Square) on the first pad
-            PADCTL* ppad = nullptr;
-            if (SHIP3* ps = PshipFind(b.target)) ppad = PpadOf(ps->palo) ? PpadOf(ps->palo) : PpadOf(ps->owner);
-            if ((ppad && GrfPadctlTakePressed(ppad, 0xF0, 0.1f)) || std::getenv("SLY3_SHIPTALLYSKIP")) SetBattleState(b, 7);
+            // The tally reads UI input while ship and actor controls are paused.
+            if ((!FCardMessageShown3() && !FTitleShown() && GrfbtnTakePressed(0xF0)) || std::getenv("SLY3_SHIPTALLYSKIP"))
+                SetBattleState(b, 7);
             break;
-        }
         case 7: SetBattleState(b, 8); break;
         case 8: SetBattleState(b, 0); break;
         default: break;
@@ -2609,6 +2608,10 @@ struct INITBATTLE3
 {
     INITBATTLE3()
     {
+        // The tally pauses ship simulation while its screen and confirmation use the real clock.
+        RegisterSwPass(0x2267C0, [](SW* psw) {
+            if (psw == g_psw && g_clock.dtReal > 0.0f && Battle().fPaused) UpdateBattle();
+        });
         // 2019: (ship, ships, flag) starts a battle (0x219F70)
         RegisterObjectMethod3(0x111728, [](LO* plo, const std::vector<CRef>& a) {
             BATTLE3& b = Battle();
