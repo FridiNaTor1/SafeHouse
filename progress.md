@@ -133,7 +133,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
-| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second battle, accepted the tally and sailed into the third battle. |
+| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. PAL then defeated all four opponents in a separate third-battle replay and cold resumed the completed job’s autosave. The map has additional jobs. |
 | 33 | `p_dive` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 34 | `p_island_map` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 
