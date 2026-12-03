@@ -607,6 +607,15 @@ void DiverForces(ALO* palo)
         d.stroke = std::clamp(d.stroke - dt * 2.0f, 0.0f, 1.0f);   // 0x11EE68 with {0, 1}
         if (d.stroke > 0.0f)
         {
+            // The authored rail modes taper a vertical stroke at the current tilt limit.
+            if (d.mode == 1 || d.mode == 2)
+            {
+                static const cmm::SMP s_smp{1.0f, 0.0f, 0.2f};
+                const bool fUp = d.dirStroke.z > 0.0f;
+                float dgTilt = 0.0f;
+                cmm::GSmooth(d.tilt, fUp ? d.lmTilt.gMin : d.lmTilt.gMax, g_clock.dt, &s_smp, &dgTilt);
+                d.dirStroke.z *= fUp ? -dgTilt : dgTilt;
+            }
             // 0x26C390: the stroke's clip 2250 x (1 - sin(pi t) / 2) x +0x230 (x +0x22C turbo), in the object's frame
             const float a = 1.0f - std::sin(d.stroke * kPi) * 0.5f;
             dv = glm::mat3(m) * (d.dirStroke * (a * 2250.0f * d.strokeScale * (d.fTurbo ? d.turbo : 1.0f)));
