@@ -11,6 +11,7 @@
 #include "alo.h"
 #include "clock.h"
 #include "cls.h"
+#include "disc.h"
 #include "lo.h"
 #include "po.h"
 #include "so.h"
@@ -632,8 +633,7 @@ void SetClueState(LO* plo, PICKUP& p, int n)
 
 // orig: 0x001C68F0 (0x5D, the charm: 0 the rest's time; 1 only when the current player can take it (vt slot 80) and
 // heals it by +0x23C..+0x240 (slot 81): TODO, taken as yes; the HUD effect (kind 9): TODO; +0x210's message; event 5; gone)
-// orig: 0x001C77E8 (0x5E, the loot: 0 the rest's time; 1 the progress loot / mplootkc / "<kind>" + 1 (the kind's entry
-// +0x244: TODO); +0x210's message; event 5; gone)
+// orig3: 0x001F8E70 (0x6A, the loot: 0 the rest's time; 1 the item value is added to the coin balance, then event 5).
 void SetOtherPickupState(LO* plo, PICKUP& p, int n)
 {
     if (p.state == n) return;
@@ -713,11 +713,13 @@ void SetOtherPickupState(LO* plo, PICKUP& p, int n)
         }
         else if (p.iloot >= 0 && p.iloot < static_cast<int>(p.aloot.size()))
         {
+            // Sly 3's LOOT collection credits the item's value directly (USA 0x1F8EE4, PAL 0x1F935C).
             const int index = p.aloot[p.iloot].index;
-            const auto path = std::vector<std::string>{"loot", "mplootkc", std::to_string(index)};
-            const CRef cur = RefGetProgress(path);
-            CRef next; next.SetS32(cur.RefCoerceS32().m_n + 1);
-            FSetProgress(path, next);  // orig: 0x1C77E8 / 0x1D8B20
+            if (index >= 0 && index < 64)
+            {
+                const int amount = int(g_disc.U32Elf(0x349070 + 12u * static_cast<uint32_t>(index)));
+                if (amount > 0) SetCoins(std::min(CCoins() + amount, 9999));
+            }
             StartPickupPe(p.ppeCollect);  // orig3 +0x194
             if (p.ploCollect)
             {
