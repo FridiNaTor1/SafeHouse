@@ -47,16 +47,21 @@ It also identifies the Korean retail discs and the European and USA demos. Bentl
 PAL and USA have separate verification scores based on native Windows tests. The percentages measure completed checks. See the [map-by-map progress and baseline](progress.md).
 
 ```mermaid
-graph TD
-    Prelude["Prelude · PAL 80% · USA 80%"]
-    Hazard["Hazard Room · PAL 60% · USA 60%"]
-    Venice["Venice · PAL 64% · USA 56%"]
-    Outback["Outback · PAL 17% · USA 11%"]
-    Holland["Holland · PAL 13% · USA 13%"]
-    China["China · PAL 25% · USA 18%"]
-    Pirates["Pirates · PAL 15% · USA 10%"]
-    Kaine["Kaine finale · PAL 12% · USA 8%"]
-    Prelude --> Hazard --> Venice --> Outback --> Holland --> China --> Pirates --> Kaine
+---
+config:
+  xyChart:
+    width: 820
+    height: 565
+    xAxis:
+      labelFontSize: 13
+  themeVariables:
+    xyChart:
+      plotColorPalette: '#416dce'
+---
+xychart-beta horizontal
+    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 17%", "Outback · USA 11%", "Holland · PAL 13%", "Holland · USA 13%", "China · PAL 25%", "China · USA 18%", "Pirates · PAL 15%", "Pirates · USA 10%", "Kaine finale · PAL 12%", "Kaine finale · USA 8%"]
+    y-axis "Verification score (%)" 0 --> 100
+    bar [80, 80, 60, 60, 64, 56, 17, 11, 13, 13, 25, 18, 15, 10, 12, 8]
 ```
 
 ## Download and play
