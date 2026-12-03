@@ -1038,6 +1038,13 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
         return r;
     }
+    const int worldOption = pbasic == &s_swbasic && bifk == 111 ? EopidFromOptid(S3CID(0x01), optid) : -1;
+    if (worldOption == 986)
+    {
+        // The current player lookup is native in both regions. PAL's option number has no Sly 2 alias.
+        CRef ref;
+        if (FMakeObjectMethod(0x10AA80, pbasic, 1, &ref)) return ref;
+    }
     const int optid2 = sly3::Optid2FromOptid3(optid);
     s_optid3Cur = optid;
     if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 && optid != 759 && optid != 1344)
@@ -1077,7 +1084,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         r.SetMethod(pm);
         return r;
     }
-    if (pbasic == &s_swbasic && bifk == 111 && EopidFromOptid(S3CID(0x01), optid) == 985)
+    if (worldOption == 985)
     {
         // orig3: 0x10A9D8 (the world's EOPID 985, option 983 in USA and 985 in PAL) -> 0x1F4B00: player
         // i's pad record (0x36E740 + i * 0x11C0) +0x110C set to the object: the old one's vt slot 83 told -1, the new
@@ -1141,7 +1148,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             r.SetS32(i);
             return r;
         }
-    if (pbasic == &s_swbasic && bifk == 111 && EopidFromOptid(S3CID(0x01), optid) == 1001)
+    if (worldOption == 1001)
     {
         // orig3: 0x10ADB8 (the world's EOPID 1001, option 1000 in USA and 1002 in PAL) -> 0x1A9478: whether the
         // selected players' pads are paused (selection 0 / 1 / -1 both: the player records' +0x1180 counts, raised by
