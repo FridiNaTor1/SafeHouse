@@ -722,9 +722,7 @@ CRef RefCameraOption(int bifk, int optid, const CRef* value)
     return CRef(TAGK_Void);
 }
 
-// The HUD prompt widget (0x3DA0C0, cid 0x9A) as the splice sees it (bif 137, 0x125690): option 979 shows a string
-// (0x10F460 -> 0x1DA4B8 (id, seconds; < 0 until ended)), 980 ends one (0x10F508 -> 0x1DA578); e.g. the safe
-// house's "Press X to play as Sly" (SM 27339's state handler: 305 / 306 / 307 / 308 by the character)
+// The HUD prompt widget (class 0xC5, bif 137) shows, then ends prompts such as "Press X to play as Sly".
 struct PROMPTBASIC : BASIC
 {
 } s_promptbasic;
@@ -1038,6 +1036,21 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
         return r;
     }
+    if (pbasic == &s_promptbasic)
+    {
+        if (bifk != 111) return CRef(TAGK_Void);
+        // The widget's show and end methods have different option IDs in PAL and USA.
+        const int eopid = EopidFromOptid(0xC5, optid);
+        if (eopid != 1466 && eopid != 1467) return CRef(TAGK_Void);
+        const bool show = eopid == 1466;
+        auto pm = std::make_shared<CMethod>();
+        pm->m_pbasic = pbasic;
+        pm->m_pfnthunk = show ? RefPromptShow : RefPromptEnd;
+        pm->m_crefReq = show ? 2 : 1;
+        CRef ref;
+        ref.SetMethod(pm);
+        return ref;
+    }
     const int worldOption = pbasic == &s_swbasic && bifk == 111 ? EopidFromOptid(S3CID(0x01), optid) : -1;
     if (worldOption == 986)
     {
@@ -1175,17 +1188,6 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     // direction to its target: with the LOX's load rotation it never matched.)
     if (bifk == 111 && optid2 >= 34 && optid2 <= 36)
         if (LO* ploCm = dynamic_cast<LO*>(pbasic); ploCm && ploCm->Cid() == 0x05) return RefCameraOption(bifk, optid2, pref);
-    if (pbasic == &s_promptbasic)
-    {
-        if (bifk != 111 || (optid2 != 979 && optid2 != 980)) return CRef(TAGK_Void);
-        auto pm = std::make_shared<CMethod>();
-        pm->m_pbasic = pbasic;
-        pm->m_pfnthunk = optid2 == 979 ? RefPromptShow : RefPromptEnd;
-        pm->m_crefReq = optid2 == 979 ? 2 : 1;
-        CRef rm;
-        rm.SetMethod(pm);
-        return rm;
-    }
     if (pbasic == &s_sndbasic) return RefSoundOption(bifk, optid2, pref);
     if (AIJOB* pjob = dynamic_cast<AIJOB*>(pbasic))
     {
