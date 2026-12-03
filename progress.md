@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 38%", "Overall · USA 36%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 35%", "Holland · USA 35%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 36%", "Kaine finale · USA 36%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 39%", "Overall · USA 37%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 35%", "Holland · USA 35%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 36%", "Kaine finale · USA 36%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 38, 0, 80, 0, 60, 0, 64, 0, 31, 0, 35, 0, 33, 0, 25, 0, 36, 0]
-    bar [0, 0, 36, 0, 80, 0, 60, 0, 56, 0, 29, 0, 35, 0, 30, 0, 25, 0, 36]
+    bar [0, 39, 0, 80, 0, 80, 0, 64, 0, 31, 0, 35, 0, 33, 0, 25, 0, 36, 0]
+    bar [0, 0, 37, 0, 80, 0, 80, 0, 56, 0, 29, 0, 35, 0, 30, 0, 25, 0, 36]
 ```
 
 ## Implementation milestones
@@ -78,7 +78,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 2 | `i_trainer` | 60% → 60% | 60% → 60% | Both authored lessons complete and the menu returns to episode selection. |
+| 2 | `i_trainer` | 60% → 80% | 60% → 80% | Both authored lessons completed and returned to episode selection. Both editions cold resumed their own native post-lesson autosave with Navigation and Climbing marked complete. |
 
 ### Venice
 
@@ -160,10 +160,9 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | --- | --- | ---: | ---: | --- |
 | 2026-12-03 | `ff8c3bf` | 26% | 21% | First scored snapshot from native Windows campaign and checkpoint results. |
 | 2026-12-03 | `feb0ba2` | 35% | 33% | An additional 18 PAL and 23 USA startup checks passed. Every playable retail map now has a recorded native load on both discs. |
-
 | 2026-12-03 | `708a745` | 36% | 34% | Native quarry replays started Big Truck training, and separate boss checkpoint replays completed the final job on both discs. |
-
 | 2026-12-03 | `7cb1a2b` | 36% | 34% | Both editions completed the boss map from its authored opening through the original exit to the ending. |
 | 2026-12-03 | `7cb1a2b` | 38% | 36% | Both editions passed Kaine’s first ancestor statue and resumed the finished Holland Flight Roster job after a cold restart. |
+| 2026-12-03 | `223919d` | 39% | 37% | Each region cold resumed its native Hazard Room autosave with both authored lessons complete. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
