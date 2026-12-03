@@ -2149,7 +2149,7 @@ void UpdateMurrayTransitions(MURRAY* p)
         {
             const int v = p->state;
             if (v == 12) { if (p->n1840 == 3) SetJumpKind(&p->jump, 0xB, 0, 0); }
-            else if (v == 5) SetJumpKind(&p->jump, 0x10, 0, 0);
+            else if (v == 5 || v == kMurrayShakeState) SetJumpKind(&p->jump, 0x10, 0, 0);
             else if (v == 13) { if (p->n4C8 != 1 && p->n4C8 != 12) SetJumpKind(&p->jump, 0, 0, 0); }
             else SetJumpKind(&p->jump, 0, 0, 0);
         }
@@ -2201,6 +2201,9 @@ void UpdateMurrayTransitions(MURRAY* p)
         case 6: UpdateMurrayHold(p); break;  // 0x1B5820
         case 4: UpdateMurrayCarryTransitions(p); break; // 0x1B92F8
         case 5: UpdateMurrayCarryHeld(p); break; // 0x1B5380
+        case kMurrayShakeState:
+            if (!p->pasega || FAsegaRetracted(p->pasega)) SetMurrayState(p, 5);  // orig3 0x1DD43C
+            break;
         case 3: UpdateMurrayFlop(p); break;
         case 9: UpdateMurrayBehavior(p); break;  // 0x1B5990
         case 17:
@@ -2393,7 +2396,7 @@ void SetMurrayState(MURRAY* p, int n)
         SetJumpAnimState(&p->jump, -1, nullptr);  // 0x195FB8
         break;
     case 1: case 10: p->g1A0 = UGaitPhase(p, p->g1A0); break;
-    case 7: case 8: case 19: case 21: break;
+    case 7: case 8: case 19: case 21: case kMurrayShakeState: break;
     case 12: SetMurrayBerserk(p, -1); break;  // 0x1B8D30
     case 11: SetMurrayPunch(p, -1); break;  // 0x1B86B0
     case 3: SetMurrayFlopPhase(p, -1); break;
@@ -2456,6 +2459,10 @@ void SetMurrayState(MURRAY* p, int n)
     case 14: SetBinocState(p, -1); break;  // 0x19CD38 (+0xF00)
     case 6: psm = p->psm1520; break;       // (the hold: its state machine from no state)
     case 5: SetMurrayCarryMove(p, 0); UpdateActorStepMesh(p); return;
+    case kMurrayShakeState:
+        paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1660u);  // orig3 0x1DEBA8: the shake clip, oid 541
+        p->vecVel = glm::vec3(0.0f);
+        break;
     case 7:
         paseg = p->paseg1AE0 && FPowerupOwned(17) ? p->paseg1AE0 : p->paseg140C;
         p->vecVel = glm::vec3(0.0f);
@@ -2614,7 +2621,7 @@ void UpdateMurray(LO* plo)
     case 19: case 21: break;
     case 14: case 16: break;   // (Sly 2's 0x1B50B0 has no part for 14 (the binocucom) / 16, Sly 3's 0x1DD590 none for their twins: AUDIT4 PLAYER-19)
     case 13: UpdateInteract(p); break;      // 0x191A10 (+0x4C0)
-    case 4: case 5: break; // original 0x2A71E0: no additional state4/5 update body
+    case 4: case 5: case kMurrayShakeState: break;
     case 17: UpdateGangScriptAnim(p, false); break;
     case 18: UpdateGangScriptAnim(p, true); break;
     case 22: sly3::UpdateBall3(p); break;   // (s3-gadgets) orig3 0x1E3488
@@ -2624,7 +2631,9 @@ void UpdateMurray(LO* plo)
     // 0x1B82A0
     switch (p->state)
     {
-    case 0: case 1: case 4: case 5: case 7: case 8: case 9: case 10: case 18: case 21: UpdateActorSupport(p); break;
+    case 0: case 1: case 4: case 5: case 7: case 8: case 9: case 10: case 18: case 21: case kMurrayShakeState:
+        UpdateActorSupport(p);
+        break;
     case 13: UpdateSafeInteract(p); break;
     case 20: UpdateSafePipe(p); break;
     default: break;
@@ -2787,13 +2796,12 @@ void OnMurrayMessage(LO* plo, int msgk, void* pv)
         break;
     case 0x1F5: if (p->n1450 == 1) SetMurrayCarry(p, 2); break;   // (0x1C7)
     case 0x185:
-        // (new in Sly 3) a carried guard (the carry's use +0x1540, its owner +0x190 of class 0x3A) is shaken: his pocket
-        // is taken toward the point 450 ahead of Murray (0x156DC0 -> 0x1F1E18; a prize that is no coin / charm is held up)
-        if (p->plo13F0)
-            if (LO* ploOwner = PloInteractOidField(p->plo13F0, 0x180); ploOwner && FIsLoDerivedFrom(ploOwner, S3CID(0x38)) && p->plo10DC)
+        // orig3 0x1DF258: shake the carried guard's prize toward the point 450 units ahead.
+        if (p->state == kMurrayShakeState && p->plo13F0)
+            if (LO* ploOwner = PloInteractOidField(p->plo13F0, 0x180); ploOwner && FIsLoDerivedFrom(ploOwner, S3CID(0x38)))
             {
                 const glm::mat4 m = MatJtLo(p->palo);
-                LO* r = PloTakePocket(p->plo10DC, glm::vec3(m[3]) + 450.0f * glm::vec3(m[0]), false);
+                LO* r = PloTakePocket(ploOwner, glm::vec3(m[3]) + 450.0f * glm::vec3(m[0]), false);
                 if (r && !FIsLoDerivedFrom(r, S3CID(0x5B)) && !FIsLoDerivedFrom(r, S3CID(0x5D)))
                     if (ASEG* paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x145Cu)) StartPrizeInteract(p, paseg, r, -1);   // (0x154EF0; the part stored under FN3_TAG)
             }

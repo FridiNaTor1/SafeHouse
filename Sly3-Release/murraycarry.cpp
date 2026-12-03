@@ -18,6 +18,7 @@
 #include "jt.h"
 #include "joy.h"
 #include "mat.h"
+#include "pocket.h"
 #include "po.h"
 #include "so.h"
 #include "smrun.h"
@@ -251,7 +252,18 @@ void UpdateMurrayCarryHeld(MURRAY* p) {
         SetJumpKind(&p->jump,15,0,0);
         return;
     }
-    if (sly2actions::Take(pc,sly2actions::Action::CarryThrow,0xA0,0.0f)) { SetMurrayState(p,7);return; }
+    const bool guard = FIsLoDerivedFrom(a, S3CID(0x38));
+    if (sly2actions::Take(pc, sly2actions::Action::CarryThrow, guard ? 0x80 : 0xA0, 0.0f)) {
+        SetMurrayState(p, 7);
+        return;
+    }
+    // orig3 0x1DD908: Circle shakes a carried guard while its pocket still has an entry.
+    if (guard && GrfPadctlPressedWithin(pc, 0x20, 0.0f)) {
+        ForgetPadctlPresses(pc, 0x20);
+        const POCKET& pocket = PocketOf(a);
+        if (pocket.i < pocket.c) SetMurrayState(p, kMurrayShakeState);
+        return;
+    }
     // Triangle starts the regular slam when Murray has the authored animation.
     if (sly2actions::Take(pc, sly2actions::Action::CarrySlam, 0x10, 0.0f) &&
         FStartMurrayCarrySlam(p)) return;
