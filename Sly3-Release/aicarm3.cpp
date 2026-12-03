@@ -7,6 +7,7 @@
 #include "aijobs.h"
 #include "activate.h"
 #include "alo.h"
+#include "animfind.h"
 #include "so.h"
 #include "asega.h"
 #include "clock.h"
@@ -1035,8 +1036,10 @@ void JOBCARM3::Fire()
     if (!pguard || !g_psw) return;
     const uint32_t ib = stGun == 3 ? 0x17F0 : stGun == 4 ? 0x17F4 : 0x17EC;
     ALO* palo = pguard->palo;
-    LO* pproxy = PloFindSwObjectByOid(g_psw, OID(palo->U32Field3(0, ib, 0xFFFFFFFFu)));
-    if (!pproxy && ib != 0x17EC) pproxy = PloFindSwObjectByOid(g_psw, OID(palo->U32Field3(0, 0x17EC, 0xFFFFFFFFu)));
+    // The authored object references resolve relative to Carmelita. In m_ext,
+    // an ape's projectile proxy has the same object ID as her own proxy.
+    LO* pproxy = PloFindSwNearest(palo, OID(palo->U32Field3(0, ib, 0xFFFFFFFFu)));
+    if (!pproxy && ib != 0x17EC) pproxy = PloFindSwNearest(palo, OID(palo->U32Field3(0, 0x17EC, 0xFFFFFFFFu)));
     LO* po = pproxy ? PloAcquireProxyObject(g_psw, pproxy, false) : nullptr;
     if (!po || !FCidDerivedFrom(po->Cid(), S3CID(0x30)))
     {
