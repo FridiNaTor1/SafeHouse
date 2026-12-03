@@ -21,9 +21,9 @@ config:
       plotColorPalette: '#416dce'
 ---
 xychart-beta horizontal
-    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 29%", "Outback · USA 26%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 24%", "Kaine finale · USA 24%"]
+    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 28%", "Kaine finale · USA 28%"]
     y-axis "Verification score (%)" 0 --> 100
-    bar [80, 80, 60, 60, 64, 56, 29, 26, 28, 28, 33, 30, 25, 25, 24, 24]
+    bar [80, 80, 60, 60, 64, 56, 31, 29, 28, 28, 33, 30, 25, 25, 28, 28]
 ```
 
 ## How to read the score
@@ -72,7 +72,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
-| 9 | `o_quarry` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions entered normally from the resumed Outback hub, cleared three guards, and started Big Truck training. The USA replay used a copy of the proven PAL post-cave save. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
@@ -118,11 +118,11 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 35 | `m_ext` | 40% → 40% | 40% → 40% | The original finale passed the first thresholds and reached the scene after the blue platform on both discs. |
+| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions reached the western ledges. Carmelita entered the original trigger and started the next scene after the controlled-player fix. |
 | 36 | `m_underwater` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 38 | `m_gauntlet` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 39 | `m_boss` | 20% → 20% | 0% → 20% | PAL loaded for a separate phase fixture. The credits route needs a continuous test. USA also passed the native startup check. |
+| 39 | `m_boss` | 20% → 40% | 0% → 40% | Boss checkpoint replays completed Carmelita’s phase and triggered the ending transition on both discs. The full run from the start of the episode remains open. |
 
 ### Retail menu records
 
@@ -137,5 +137,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | --- | --- | ---: | ---: | --- |
 | 2026-12-03 | `ff8c3bf` | 26% | 21% | First scored snapshot from native Windows campaign and checkpoint results. |
 | 2026-12-03 | `feb0ba2` | 35% | 33% | An additional 18 PAL and 23 USA startup checks passed. Every playable retail map now has a recorded native load on both discs. |
+
+| 2026-12-03 | `708a745` | 36% | 34% | Native quarry replays started Big Truck training, and separate boss checkpoint replays completed the final job on both discs. |
 
 Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
