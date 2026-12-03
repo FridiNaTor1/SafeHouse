@@ -96,7 +96,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions towed the van to shore, completed the ice and RC defense tasks and reached the Panda King turret. |
+| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job, including the Panda King turret, and resumed in China with the completed job after a cold start. |
 | 24 | `c_intro` | 60% → 60% | 40% → 40% | The fireworks and lift sequence led to the flashback on both discs. PAL also cleared the earlier bamboo objectives. |
 | 25 | `c_flashback` | 60% → 60% | 60% → 60% | The flashback finished and returned to the China hub on both discs. |
 | 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
@@ -110,7 +110,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
-| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second battle with all three ships sunk and the tally accepted. |
+| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second battle, accepted the tally and sailed into the third battle. |
 | 33 | `p_dive` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 34 | `p_island_map` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 
