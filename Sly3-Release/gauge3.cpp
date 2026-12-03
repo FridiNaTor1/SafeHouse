@@ -60,6 +60,7 @@ struct GAUGE3
     float gTarget = 0.0f;     // +0x12C
     int idHandle = -1;        // +0x140 (the part selected for the state)
     int idFace = -1;          // +0x144 (the face's part: 0x7AF, the two-player game's per character)
+    bool fHiddenAtZeroHealth = false;
 };
 std::map<LO*, GAUGE3> s_mpgauge;
 // (s3-hack) an SO's gauge, Sly 3 EOPID 948 (optid 949, the SO's +0x168, an object of class 0xA3): e.g. h_hack's two ships
@@ -127,7 +128,11 @@ void SelectHandle(GAUGE3& g, int id)
 void SetGaugeState(GAUGE3& g, int n)
 {
     if (n == g.state) return;
-    if (g.state == -1) g.idFace = -1;   // (shown again: the face selected again)
+    if (g.state == -1)
+    {
+        g.idFace = -1;   // (shown again: the face selected again)
+        g.fHiddenAtZeroHealth = false;
+    }
     g.state = n;
     switch (n)
     {
@@ -167,7 +172,11 @@ void StepGauge(GAUGE3& g)
         case 1:
         case 5:
         case 6:
-            if (g.hTarget <= 0.0f) SetGaugeState(g, -1);
+            if (g.hTarget <= 0.0f)
+            {
+                g.fHiddenAtZeroHealth = true;
+                SetGaugeState(g, -1);
+            }
             else if (g.hTarget < g.hShown) SetGaugeState(g, 2);
             else if (g.hShown < g.hTarget) SetGaugeState(g, 3);
             else if (g.gTarget != g.gShown) SetGaugeState(g, 4);
@@ -497,10 +506,19 @@ void SetGaugePlayer3(LO* player)
 {
     GAUGE3* pg = PgaugeOfPlayer(player);
     LO* plo = pg ? pg->plo : nullptr;
-    if (plo == s_ploShown) return;
-    if (s_ploShown)
-        if (auto it = s_mpgauge.find(s_ploShown); it != s_mpgauge.end()) SetGaugeState(it->second, -1);
-    s_ploShown = plo;
+    if (plo == s_ploShown)
+    {
+        // An in-place checkpoint retry can restore health while keeping the same player and gauge.
+        if (!pg || !pg->fHiddenAtZeroHealth) return;
+        ReadFractions(*pg);
+        if (pg->hTarget <= 0.0f) return;
+    }
+    else
+    {
+        if (s_ploShown)
+            if (auto it = s_mpgauge.find(s_ploShown); it != s_mpgauge.end()) SetGaugeState(it->second, -1);
+        s_ploShown = plo;
+    }
     if (!pg) return;
     SetGaugeState(*pg, 0);
     ShowScreenObj(plo, -1);
@@ -517,7 +535,11 @@ void ShowGaugeOf3(LO* player, bool fShow)
         SetGaugeState(*pg, 0);
         ShowScreenObj(pg->plo, -1);
     }
-    else SetGaugeState(*pg, -1);
+    else
+    {
+        pg->fHiddenAtZeroHealth = false;
+        SetGaugeState(*pg, -1);
+    }
 }
 
 // orig3 0x0021E0C8 (the update of each shown gauge, after the base update)
