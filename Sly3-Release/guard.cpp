@@ -999,6 +999,14 @@ void RefreshGuardTargets(GUARD* pg)
         return m;
     }();
     if (pg->grfState & s_mask) return;
+    // orig3 USA 0x25120C / PAL 0x251874: the forgetful guards clear a passed password when their
+    // detector no longer sees the current player. The Sly 3 perception mask also excludes ridden guards.
+    if (pg->fPassed11BC && FScripts3Active() && pg->pdet && GuardField3(pg, 0x11C0) == 1 &&
+        !FGuardState(pg, IstateGuard2FromIstate3(0x41)))
+    {
+        const DETENTRY* entry = PdetentryFind(pg->pdet, PloPoCurrent(g_psw));
+        if (entry && entry->st == 0) pg->fPassed11BC = 0;
+    }
     if (pg->pdet && !pg->acid398.empty() && g_splicegame.pfnFindObjectsByClass)
     {
         struct CANDIDATE { float distance; LO* plo; int st; float t8; };
