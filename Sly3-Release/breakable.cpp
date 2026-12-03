@@ -22,6 +22,7 @@
 #include "brx.h"
 #include "cls.h"
 #include "emitter.h"
+#include "frame.h"
 #include "lo.h"
 #include "objmethod.h"
 #include "po.h"
@@ -259,7 +260,7 @@ void RunItems(LO* plo, BRK& b, const BRKEV& ev)
 }
 
 // orig: 0x001BB400 (the deferred hit: the current event's items, the next event after its n hits) (orig3: 0x1E5508:
-// the hit event (slot 3's 0x13: natively the splice symbol 0x10), the player's projectiles (0x59 whose owner is the player) count as the player's
+// the hit event (slot 3's 0x13), the player's projectiles (0x59 whose owner is the player) count as the player's
 // drops (8: not kept natively, below), the noise unless a guard 0x3A hit it (Sly 2 excepted 0x3C), at the end the listeners' 0x17, event 5 and the broadcast 0xD)
 void RunHit(LO* plo)
 {
@@ -281,9 +282,9 @@ void RunHit(LO* plo)
         };
         b.grf168 = (v == 0x100 || v == 0x10000 || v == 0x20000 || (b.ploHit && FIsLoDerivedFrom(b.ploHit, S3CID(0x3B))) || fPlayerShot()) ? 8 : 0;
     }
-    // vt slot 3 (orig3 passes 0x13 to the slot; the slot's splice symbol is the one the copied code knows as 0x10: sent
-    // as 0x13 natively, Ep1's canal chase targets never told their task (ep1_canal stalled at 2341))
-    Event(plo, 0x10);
+    // Use the Sly 3 hit handler when present. Keep the older hit symbol for scripts that only bind it.
+    const bool fHasHitHandler = plo->pframe && plo->pframe->PrefFindBinding(0x13, 1);
+    Event(plo, fHasHitHandler ? 0x13 : 0x10);
     if (b.grf168 & 1) return;
     if (b.icur < 0) return;  // (the event -1 alone: TODO when it is current)
     RunItems(plo, b, b.evAny);
