@@ -78,7 +78,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 2 | `i_trainer` | 60% → 80% | 60% → 80% | Both authored lessons completed and returned to episode selection. Both editions cold resumed their own native post-lesson autosave with Navigation and Climbing marked complete. |
+| 2 | `i_trainer` | 60% → 80% | 60% → 80% | Both authored lessons completed and returned to episode selection. Both editions cold resumed their own native post-lesson autosave with Navigation and Climbing marked complete. A separate replay verified the restored L3 waypoint and the next Navigation trigger on both discs. |
 
 ### Venice
 
