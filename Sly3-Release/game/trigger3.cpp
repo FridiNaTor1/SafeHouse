@@ -15,6 +15,7 @@
 #include "../clock.h"
 #include "../cls.h"
 #include "../lo.h"
+#include "../spliceglue.h"
 #include "../sw.h"
 #include "../worldaccess.h"
 #include "../xf.h"
@@ -564,6 +565,11 @@ void AddNewTriggers3(SW* psw)
                     t.apair.push_back(o.aval[i + 1].n);
                     if (std::getenv("SLY3_TRIGPRINT")) std::printf("trigger3: %d task pair {%d %d}\n", plo->oid, o.aval[i].n, o.aval[i + 1].n);
                 }
+            if (o.eopid == 491 && !o.aval.empty())  // the enter script linked in the trigger's instance
+            {
+                LO* pscpt = PloFindRelative(plo, o.aval[0].n);
+                t.pscpt = FIsLoDerivedFrom(pscpt, 0x87) ? pscpt : nullptr;
+            }
         }
         if (s_fPrint && t.f17)
             std::printf("trigger3: %d class 0x17 kind %d mask 0x%X source %d\n", plo->oid, t.k17, t.mask17, t.oidSource17);
