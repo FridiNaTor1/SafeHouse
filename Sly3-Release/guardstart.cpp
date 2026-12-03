@@ -976,6 +976,13 @@ struct INITKINDMETHODS
             r.SetBool(pg && pg->fWatchOff3 == 0);
             return r;
         });
+        // Sly 3's guard-kind setter (0x250B58) also records whether the kind is zero.
+        RegisterObjectSetter3(264, [](LO* plo, const CRef& r) {
+            if (!FLoGuard(plo)) return;
+            const int nKind = r.RefCoerceS32().m_n;
+            plo->SetField3(0, 0x2F0, static_cast<uint32_t>(nKind));
+            plo->SetField3(0, 0x1018, nKind == 0);
+        });
         // (Sly 3) EOPID 370: the guard's scale (orig3 0x2575F8)
         RegisterObjectSetter3(370, [](LO* plo, const CRef& r) {
             if (GUARD* pg = PguardFromLo(plo)) ApplyGuardScale3(pg, r.m_tagk == TAGK_F32 ? r.m_g : float(r.RefCoerceS32().m_n));

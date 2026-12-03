@@ -265,7 +265,7 @@ void FillPocket(LO* plo)
     int iep = IepisodeCur();  // 0x25E188
     if (iep == -1) iep = 3;
     if (iep < 0 || iep > 8) iep = 3;
-    const int nKind = static_cast<int>(plo->U32Field(0, 0x2F0, 0));  // option 264
+    const int nKind = static_cast<int>(plo->U32Field3(0, 0x2F0, 0));  // option 264
     const uint32_t vaTbl = ((0 < nKind && nKind < 3) ? 0x346D50u : 0x346B30u) + 0x3Cu * static_cast<uint32_t>(iep);
     const auto u = [&](uint32_t ib) { return g_disc.U32Elf(vaTbl + ib); };
     const int nLow = static_cast<int>(u(0)), nHigh = static_cast<int>(u(4));
