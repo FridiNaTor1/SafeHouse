@@ -1436,7 +1436,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     if (bifk == 111)
     {
         CRef ref;
-        if (eopid == S3EOPID(15)) ref.SetS32(plo->oid);  // (field +0x18: the oid)
+        if (eopid == 0) ref.SetS32(plo->Cid());  // Sly 3's 0x13B868 returns the concrete class ID.
+        else if (eopid == S3EOPID(15)) ref.SetS32(plo->oid);  // (field +0x18: the oid)
         else if (eopid == S3EOPID(13)) ref.SetF32(plo->sRadius);
         else if (eopid == S3EOPID(14)) ref.SetS32(plo->st);
         else if (eopid == S3EOPID(255) && PguardFromLo(plo)) ref.SetS32(PguardFromLo(plo)->n33C);  // (field +0x33C: a guard's health)
