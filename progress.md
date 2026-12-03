@@ -88,7 +88,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three boats with their original health, returned to Venice and cold resumed the resulting autosave. A later full PAL replay verified the corrected chase camera and reopened its new autosave. |
 | 5 | `v_apt` | 40% → 40% | 40% → 40% | PAL reached the final password check. Both editions collected the third safe and replayed the same guard’s second prompt in checkpoint tests. |
 | 6 | `v_gauntlet` | 80% → 80% | 40% → 40% | PAL finished Into the Depths and cold resumed. Both editions crossed the synchronized doors and reached the third timed door. |
-| 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. |
+| 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
 
 ### Outback
 

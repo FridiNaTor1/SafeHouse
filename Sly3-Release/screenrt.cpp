@@ -6,7 +6,9 @@
 #include <array>
 #include <bit>
 #include "screen3.h"
+#include "game/dial3.h"
 #include "game/sly3.h"
+#include "promptglyph.h"
 #include "worldglobals.h"
 #include "region.h"
 #include "dance.h"
@@ -850,8 +852,11 @@ void DrawScreenObjs(SW* psw)
     // in the world's order (the objects' draw: 0x212C50's 0x218220 queues each at its depth)
     // the visible ones (0x213300's test) at their depths (+0xA4 << 18: the higher on top)
     std::vector<std::pair<LO*, SCREENRT*>> adraw;
+    const bool fKeyboardSafeDial = PromptKeyboardActive() && sly3::FSafeDialActive3();
+    const OID oidControllerGuide = g_disc.Region() == DISCREGION::Europe ? 88061 : 88055;
     for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
     {
+        if (fKeyboardSafeDial && plo->oid == oidControllerGuide) continue;
         if (g_pfnScreenObjSkip3 && g_pfnScreenObjSkip3(plo)) continue;   // (screenrt.h: s3-plane's duel3)
         auto it = s_mpsrt.find(plo);
         if (static const char* s_szWhyOid = std::getenv("SLY3_SCREENWHY_OID"); s_szWhyOid && std::atoi(s_szWhyOid) == plo->oid)

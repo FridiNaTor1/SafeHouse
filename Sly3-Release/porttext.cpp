@@ -217,6 +217,18 @@ constexpr ROW s_arow[] = {
         "Kreis halten zum Überspringen", "Mantén Círculo para saltar", "Houd Rondje ingedrukt om over te slaan",
         "Mantém Círculo para saltar", "Hold Cirkel nede for at springe over", "Ohita pitämällä Ympyrää pohjassa",
         "Hold Sirkel inne for å hoppe over", "Håll Cirkel för att hoppa över", "丸ボタン長押しでスキップ"}},
+    {PTX_SafeDialKeyboard, {"Hold %s until the light comes on. Then hold %s, then %s, stopping at each light.",
+        "Maintiens %s jusqu'au signal lumineux, puis %s, puis %s, en t'arrêtant à chaque signal.",
+        "Tieni premuto %s fino al segnale luminoso, poi %s e infine %s, fermandoti a ogni segnale.",
+        "Halte %s bis zum Lichtsignal, dann %s und danach %s. Halte bei jedem Signal an.",
+        "Mantén %s hasta que se encienda la luz. Luego usa %s y %s, parando en cada señal.",
+        "Houd %s ingedrukt tot het lampje oplicht. Doe hetzelfde met %s en daarna met %s.",
+        "Mantém %s até a luz acender. Repete com %s e depois com %s.",
+        "Hold %s nede, til lyset tændes. Gentag med %s og derefter %s.",
+        "Pidä %s pohjassa, kunnes valo syttyy. Toista näppäimillä %s ja %s.",
+        "Hold %s inne til lyset tennes. Gjenta med %s og deretter %s.",
+        "Håll nere %s tills lampan tänds. Upprepa med %s och sedan %s.",
+        "ランプが点くまで%sを押し続けよう。次に%s、最後に%sを押し続けよう。"}},
 
     // P: Replay Jobs (G: the word for a job: Abandon Job 0x6B, Jobs 0x138; the "Operation:" style of the game's
     // operation jobs, Operation: Wet Tiger 0x1BE; the Japanese names an operation "作戦" as its job names do not)

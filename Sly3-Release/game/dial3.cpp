@@ -665,13 +665,26 @@ struct INITDIAL3
     }
 } s_initdial3;
 NATIVEFN3(0x1C9D10, ResetDial);
+
+const DIAL3* PdialControllingPlayer()
+{
+    if (!g_psw) return nullptr;
+    const auto it = s_mpdial.find(PloPoCurrent(g_psw));
+    if (it == s_mpdial.end() || it->second.psw != g_psw || !it->second.fCharacter) return nullptr;
+    return &it->second;
+}
 }  // namespace
+
+bool sly3::FSafeDialActive3()
+{
+    const DIAL3* d = PdialControllingPlayer();
+    return d && d->state >= 1 && d->state <= 4;
+}
 
 bool sly3::FSafeDialInputActive3()
 {
-    if (!g_psw) return false;
-    const auto it = s_mpdial.find(PloPoCurrent(g_psw));
-    return it != s_mpdial.end() && it->second.psw == g_psw && it->second.fCharacter && it->second.state == 3;
+    const DIAL3* d = PdialControllingPlayer();
+    return d && d->state == 3;
 }
 
 void ResetDials3() { s_mpdial.clear(); }

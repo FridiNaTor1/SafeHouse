@@ -8,6 +8,8 @@
 #include "jobend3.h"
 #include "gauge3.h"
 #include "game/task3.h"
+#include "game/dial3.h"
+#include "actioninput.h"
 #include "lo.h"
 #include "clock.h"
 #include "screenrt.h"
@@ -21,7 +23,9 @@
 #include "joy.h"
 #include "photo.h"
 #include "po.h"
+#include "pcinput.h"
 #include "porttext.h"
+#include "promptglyph.h"
 #include "region.h"
 #include "shop.h"
 #include "savedata.h"
@@ -243,7 +247,16 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         if (idText == -1) idText = pjob && pjob->plo ? int(pjob->plo->U32Field3(0, 0xC8, uint32_t(-1))) : -1;
         return StrText3(psw, idText);
     }
-    case STR_PROMPT: return StrText3(psw, s_idPrompt);   // 0x25F5E8
+    case STR_PROMPT:   // 0x25F5E8
+    {
+        const int idDialPrompt = g_disc.Region() == DISCREGION::Europe ? 1583 : 1586;
+        if (s_idPrompt != idDialPrompt || !PromptKeyboardActive() || !sly3::FSafeDialActive3()) return StrText3(psw, s_idPrompt);
+        const std::string right = StrPortKeyName(sly2actions::Binding(PCA_Right, false));
+        const std::string left = StrPortKeyName(sly2actions::Binding(PCA_Left, false));
+        char text[320];
+        std::snprintf(text, sizeof(text), StrPort(PTX_SafeDialKeyboard).c_str(), right.c_str(), left.c_str(), right.c_str());
+        return text;
+    }
     case STR_CARD_MESSAGE: return StrCardMessage3(psw, s_idCardMessage);   // 0x1D1A70
     case STR_CARD_PROMPT:   // 0x1D1AB0 (the strings 0x323D80.. ; texts 0x47 OK, 0x45 Yes, 0x46 No)
         if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, IdCardText3(0x47));
