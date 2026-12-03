@@ -591,7 +591,7 @@ void UpdateGadgetFlags()
 {
     for (GADGETENT& e : s_gm.aent)
     {
-        e.grf = (e.grf & ~6u) | (FItemOpen(e.key) ? 2u : 0u) | (FItemOwned(e.key) ? 4u : 0u);
+        e.grf = (e.grf & ~6u) | (FItemOpen(e.key) ? 2u : 0u) | (FPowerupOwned(e.key) ? 4u : 0u);
     }
 }
 
