@@ -1709,7 +1709,8 @@ void PostLoadMurray(MURRAY* p)
     for (int i = 0; i < 5; ++i) p->apasegPunch[i] = PPart<ASEG>(palo, 0x17FC + 4 * i);
     BindJumpParts(p);
     BindGaitParts(&p->gaitWalk, palo, 0x1320);  // 0x20B868
-    BindGaitParts(&p->gait1460, palo, 0x1460);
+    // The Sly 3 carry gait uses parts +0x15B4 and +0x15F4 for its walking blend.
+    BindGaitParts(&p->gait1460, palo, FN3_TAG | 0x15A0u);
     BindGaitParts(&p->gait1630, palo, 0x1630);
     BindGaitParts(&p->gaitRun, palo, 0x1540);
     BindRootBlendParts(&p->rb16F0, palo, 0x16F0);  // 0x1A0300
