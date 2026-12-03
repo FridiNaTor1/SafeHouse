@@ -18,6 +18,7 @@
 #include "stepphys.h"
 #include "so.h"
 #include "sw.h"
+#include "update.h"
 #include "game/sly3.h"
 #include "game/task3.h"
 
@@ -33,8 +34,13 @@ namespace
 {
 bool FPrint() { static const bool s_f = std::getenv("SLY3_RIDEPRINT") != nullptr; return s_f; }
 
-// the links' riders (orig3: the link's +0x178)
-std::unordered_map<const LO*, LO*> s_mprider;
+// The original link stores the rider and a callback guard at +0x178 and +0x17C.
+struct RIDE3LINK
+{
+    LO* ploRider = nullptr;
+    bool fDispatching = false;
+};
+std::unordered_map<const LO*, RIDE3LINK> s_mprider;
 
 constexpr uint32_t BTN3_Triangle = 0x10, BTN3_Cross = 0x40, BTN3_Square = 0x80;
 
@@ -98,8 +104,33 @@ float RadRideStick(const PADCTL* ppc, float rad) { return ppc && ppc->uJoy > 0.0
 void SetRideRider3(LO* plink, LO* ploRider)
 {
     if (!plink) return;
-    if (ploRider) s_mprider[plink] = ploRider;
-    else s_mprider.erase(plink);
+    auto it = s_mprider.find(plink);
+    if (it == s_mprider.end())
+    {
+        if (!ploRider) return;
+        it = s_mprider.try_emplace(plink).first;
+    }
+
+    RIDE3LINK& link = it->second;
+    if (link.fDispatching || link.ploRider == ploRider) return;
+
+    // orig3 0x1A28C8: the leave event sees the old rider and the enter event sees the new one.
+    link.fDispatching = true;
+    if (link.ploRider)
+    {
+        if (ploRider) NotifyLo(plink, 1, plink);
+        HandleLoSpliceEvent(plink, 6, false, 0, nullptr);
+    }
+    link.ploRider = ploRider;
+    if (ploRider)
+    {
+        HandleLoSpliceEvent(plink, 5, false, 0, nullptr);
+        link.fDispatching = false;
+    }
+    else
+    {
+        s_mprider.erase(plink);
+    }
     if (FPrint()) std::printf("ride3: link %d rider %d\n", plink->oid, ploRider ? ploRider->oid : -1);
 }
 
@@ -126,7 +157,7 @@ LO* PloGuardRider3(GUARD* pg)
     LO* plink = PloRideLink3(pg);
     if (!plink) return nullptr;
     const auto it = s_mprider.find(plink);
-    return it == s_mprider.end() ? nullptr : it->second;
+    return it == s_mprider.end() ? nullptr : it->second.ploRider;
 }
 
 void ReleaseGuardRide3(LO* ploGuard)
