@@ -193,6 +193,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x349070, 0x349AF0, 64 * 12},  // loot values and localized text IDs
     {0x349460, 0x349EE0, 43 * 12},  // Guru parts and clips
     {0x349960, 0x34A3E0, 0x274},  // episode job and challenge lists and weights
+    {0x349CD0, 0x34A750, 13 * 12},  // diver movement and reaction clips
     s_palVtables,
 };
 
