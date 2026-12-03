@@ -116,6 +116,7 @@ Sly 3 (`Sly3-Release`) is built and packaged wherever Sly 2 is (`CANE_BUILD_SLY3
 The launcher verifies the user's USA (`SCUS-97464`) or Europe v1.00 (`SCES-53409`) retail disc. On Windows the
 extractor installs indexed game files, and the launcher runs `Sly3-Release --convert-worlds` to unpack the moddable
 world parts. Once installed, the game reads the extracted files directly. The Switch installation keeps a local
-disc image, split when required for FAT32. Sly 3's renderer is OpenGL (OpenGL ES 3.2 on Android, Metal on Apple,
-deko3d on the Switch). Its native Vulkan renderer and the tile-GPU paths are separate work.
+disc image, split when required for FAT32. On Windows and Linux, builds with `glslang` (or `glslangValidator`) and
+Python 3 include Vulkan and fall back to OpenGL. SafeHouse also supports OpenGL ES on Android, Metal on Apple and
+deko3d on Switch.
 

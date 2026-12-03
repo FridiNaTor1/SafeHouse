@@ -2,7 +2,8 @@
 
 - A continuous run from a real Prelude save completed the boss, both Hazard Room lessons, the Venice rooftop approach, the Interpol escape and the Venice chase. It finished the Recon job and opened the next Venice briefing. The run used ordinary controller inputs and accelerated dialogue. Separate normal-speed runs verified the Prelude boss and exit after a cold resume and the Venice route into Interpol.
 - A pause-menu save at Prelude checkpoint 1803 reopens the boss encounter after restarting SafeHouse. Reloading an unfinished Recon save returns to the Venice hub. The completed Recon autosave persists after a cold restart and opens the next briefing.
-- Separate episode-entry tests completed the four Outback rings and tasks 2580 and 2584. China checkpoint tests on PAL and USA completed Murray's five-pillar route, transferred control to the RC car and destroyed the first bamboo target.
+- A separate PAL Outback playthrough crossed the four cane rings, the wall hooks and the long wire, then finished the Guru scene and opened the next task. The wall grabs and releases were also checked on the USA disc.
+- China checkpoint tests on PAL and USA completed Murray's five-pillar route, transferred control to the RC car and destroyed the first bamboo target. From the PAL RC checkpoint, controller play completed all seven bamboo targets, crossed the fourteen bamboo spires as Sly and reached Murray at the pinwheels.
 - The PAL campaign still needs a continuous verification from a new game through the credits. Later episode checks cover their stated objectives.
 
 **s3-ai, round 23 (2026-11-13):** a guard's hit reaction is Sly 3's task event 0xF (orig3 0x16D038 / 0x16D0C0 / 0x16D388:
