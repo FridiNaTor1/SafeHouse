@@ -42,6 +42,23 @@ Japan and Korea. For Sly 3, SafeHouse installs the USA (`SCUS-97464`) and Europe
 It also identifies the Korean retail discs and the European and USA demos. Bentley's Hackpack uses the USA release
 (`NPUA80882`).
 
+## Sly 3 campaign progress
+
+PAL and USA have separate verification scores based on native Windows tests. The percentages measure completed checks. See the [map-by-map progress and baseline](progress.md).
+
+```mermaid
+graph TD
+    Prelude["Prelude · PAL 80% · USA 80%"]
+    Hazard["Hazard Room · PAL 60% · USA 60%"]
+    Venice["Venice · PAL 64% · USA 56%"]
+    Outback["Outback · PAL 17% · USA 11%"]
+    Holland["Holland · PAL 13% · USA 13%"]
+    China["China · PAL 25% · USA 18%"]
+    Pirates["Pirates · PAL 15% · USA 10%"]
+    Kaine["Kaine finale · PAL 12% · USA 8%"]
+    Prelude --> Hazard --> Venice --> Outback --> Holland --> China --> Pirates --> Kaine
+```
+
 ## Download and play
 
 1. Get the latest package from the **[Releases page](https://github.com/FridiNaTor1/SafeHouse/releases)**:

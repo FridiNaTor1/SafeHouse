@@ -1,0 +1,135 @@
+# Sly 3 campaign progress
+
+Windows x64 verification for the European v1.00 (`SCES-53409`) and USA (`SCUS-97464`) retail discs. Both install from the player’s ISO and boot from extracted data. Continuous runs from New Game through the credits are pending on both editions.
+
+The first per-map baseline was recorded on **2026-12-03** at `ff8c3bf`. The unmodified `v0.3.157` release is the build reference. It built on Windows x64 and its extractor accepted the tested USA disc. Comparable map-by-map results start with the ledger below. [Detailed runtime evidence](Sly3-Release/STATUS.md#pal-and-usa-campaign-verification)
+
+## Verified progress by episode
+
+Each percentage is the rounded average of the map scores for that episode. PAL and USA are measured independently. The total averages the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
+
+```mermaid
+graph TD
+    Prelude["Prelude · PAL 80% · USA 80%"]
+    Hazard["Hazard Room · PAL 60% · USA 60%"]
+    Venice["Venice · PAL 64% · USA 56%"]
+    Outback["Outback · PAL 17% · USA 11%"]
+    Holland["Holland · PAL 13% · USA 13%"]
+    China["China · PAL 25% · USA 18%"]
+    Pirates["Pirates · PAL 15% · USA 10%"]
+    Kaine["Kaine finale · PAL 12% · USA 8%"]
+    Prelude --> Hazard --> Venice --> Outback --> Holland --> China --> Pirates --> Kaine
+```
+
+## How to read the score
+
+Each cell is **baseline → current**. The baseline stays fixed. The score is the highest consecutive verification step supported by evidence for that edition.
+
+| Score | Evidence required |
+| ---: | --- |
+| 0% | No qualifying run has been recorded in this ledger. |
+| 20% | The native Windows build loads the authored map from extracted retail data. |
+| 40% | Normal input completes an authored objective or advances an authored sequence. |
+| 60% | Required objectives within the map pass and the original exit or next story transition works. |
+| 80% | A cold restart resumes from the first available legitimate save and preserves the completed progress. |
+| 100% | The map passes on the ordinary campaign route, with the applicable graphics, audio and input checks at normal speed. |
+
+An isolated checkpoint can prove loading or a specific objective. A map completion needs the preceding authored sequence verified as well. A dash in the evidence column indicates that the ledger has no result for that map. The scores track test coverage, and the time remaining depends on the defects each test reveals.
+
+## Level-by-level verification
+
+The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared by the Prelude and the Kaine finale, so the two story passages are scored independently. The entry for `sampler_menu` records its place in the table.
+
+### Prelude
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 35 | `m_ext` | 80% → 80% | 80% → 80% | Original exit and cold resume of the completed Prelude on both discs. |
+
+### Hazard Room
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 2 | `i_trainer` | 60% → 60% | 60% → 60% | Both authored lessons complete and the menu returns to episode selection. |
+
+### Venice
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon and Canal Chase saved on both discs. PAL finished Octavio’s job. USA cleared its first photo and the tail. The hub still has later jobs. |
+| 4 | `v_canal` | 80% → 80% | 80% → 80% | All three boats hit, return to Venice and cold resume of the resulting autosave. |
+| 5 | `v_apt` | 40% → 40% | 40% → 40% | PAL reached the final password check. Both editions collected the third safe in a checkpoint replay. |
+| 6 | `v_gauntlet` | 80% → 80% | 40% → 40% | PAL finished Into the Depths and cold resumed. Both editions crossed the synchronized doors and reached the third timed door. |
+| 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. |
+
+### Outback
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
+| 9 | `o_quarry` | 0% → 0% | 0% → 0% | — |
+| 10 | `o_arena` | 0% → 0% | 0% → 0% | — |
+| 11 | `o_cave_a` | 0% → 0% | 0% → 0% | — |
+| 12 | `o_cave_b` | 20% → 20% | 0% → 0% | PAL loaded in the native world survey. |
+| 13 | `o_bar` | 0% → 0% | 0% → 0% | — |
+| 14 | `o_cave_murray` | 60% → 60% | 40% → 40% | PAL defeated all three drills and exited the cave. Both editions broke the first obstacles and opened the piston door. |
+
+### Holland
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening and character selection connected to the hotel on both discs. |
+| 16 | `h_hotel` | 60% → 60% | 60% → 60% | Dimitri’s conversation and the hotel exit activated the next castle task on both discs. |
+| 17 | `h_hangar_a` | 0% → 0% | 0% → 0% | — |
+| 18 | `h_hangar_b` | 0% → 0% | 0% → 0% | — |
+| 19 | `h_hangar_c` | 0% → 0% | 0% → 0% | — |
+| 20 | `h_sewer` | 0% → 0% | 0% → 0% | — |
+| 21 | `h_dogfight` | 0% → 0% | 0% → 0% | — |
+| 22 | `h_hack` | 0% → 0% | 0% → 0% | — |
+
+### China
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions towed the van to shore and handed control back to Murray for the ice task. |
+| 24 | `c_intro` | 60% → 60% | 40% → 40% | The fireworks and lift sequence led to the flashback on both discs. PAL also cleared the earlier bamboo objectives. |
+| 25 | `c_flashback` | 60% → 60% | 60% → 60% | The flashback finished and returned to the China hub on both discs. |
+| 26 | `c_forest` | 0% → 0% | 0% → 0% | — |
+| 27 | `c_apt` | 20% → 20% | 0% → 0% | PAL loaded in the native world survey. |
+| 28 | `c_hall_a` | 20% → 20% | 0% → 0% | PAL loaded in the native world survey. |
+| 29 | `c_hall_b` | 0% → 0% | 0% → 0% | — |
+| 30 | `c_tilt_hall` | 0% → 0% | 0% → 0% | — |
+
+### Pirates
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 31 | `p_ext` | 20% → 20% | 0% → 0% | PAL loaded through the episode chooser. |
+| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | The opening captain rewarded the chart after cannon setup. Two ships sank in the second battle on each disc. |
+| 33 | `p_dive` | 0% → 0% | 0% → 0% | — |
+| 34 | `p_island_map` | 0% → 0% | 0% → 0% | — |
+
+### Kaine finale
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 35 | `m_ext` | 40% → 40% | 40% → 40% | The original finale passed the first thresholds and reached the scene after the blue platform on both discs. |
+| 36 | `m_underwater` | 0% → 0% | 0% → 0% | — |
+| 37 | `m_vault` | 0% → 0% | 0% → 0% | — |
+| 38 | `m_gauntlet` | 0% → 0% | 0% → 0% | — |
+| 39 | `m_boss` | 20% → 20% | 0% → 0% | PAL loaded for a separate phase fixture. The credits route needs a continuous test. |
+
+### Retail menu records
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 0 | `dvd_menu` | 40% → 40% | 40% → 40% | Episode selection worked after a cold resume on both discs. |
+| 1 | `sampler_menu` | — | — | The retail world table has a placeholder with no world file. |
+
+## Progress history
+
+| Date | Reference commit | PAL | USA | Evidence |
+| --- | --- | ---: | ---: | --- |
+| 2026-12-03 | `ff8c3bf` | 26% | 21% | First scored snapshot from native Windows campaign and checkpoint results. |
+
+Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
