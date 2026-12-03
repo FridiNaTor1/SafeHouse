@@ -174,9 +174,10 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf = 0x10;
         amount = 0;
     }
-    // (the original ignores its own owner's projectiles; natively the copied Sly 2 senders also hit the guard itself,
-    // e.g. its landing, with Sly 2's negative amounts)
-    if (!fFatal && pctm->ploSender == palo) return false;
+    // Keep the copied physics senders from hitting themselves on landing. Explicit Sly 3 script contacts can name
+    // the same guard at both ends (the shark's dismount reaction, for example).
+    const bool fSelfFromScript = pctm->fFromScript3 && pctm->ploSender == palo;
+    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
     if (!fFatal && PloProjectileLauncher(pctm->ploSender) == palo) return false;
@@ -219,7 +220,12 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     // and only for a hit that already is one (8): a flinch-only hit (4: an NPC's, e.g. Ep2 job 2843's Murray on guard
     // 46470) staggered scripted guards and stalled the job (gate13d: movie 314 lost). TODO(ai): 0x255D78 and the state
     // kind masks +0x370..+0x378, then the flinch's own stagger)
-    else if ((grf & 8) && pctm->ploSender && FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A))) grf |= 0x20;
+    // Explicit self contacts can stagger on a flinch row, as in the original's 0x252224 path.
+    else if (((grf & 8) || (fSelfFromScript && (grf & 4))) && pctm->ploSender &&
+             FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)))
+    {
+        grf |= 0x20;
+    }
     if (s_fDebug)
         std::printf("hit3: guard %d hp %d/%d flags 0x%X -> %s\n", palo->oid, pg->n33C, pg->n338, grf,
                     (grf & 0x10) ? "knocked out" : (grf & 0x20) ? "stagger" : (grf & 8) ? "hit" : (grf & 4) ? "flinch" : "none");

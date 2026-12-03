@@ -151,6 +151,7 @@ struct CTMSG
     ALO* paloAccepted = nullptr; // +0x48
     float t = 0.0f;              // +0x4C: when it was accepted
     int nKill3 = 0;              // (Sly 3's hit record +0x28, 0x240CB0's sixth argument: a fatal hit, e.g. a ram into a plane)
+    bool fFromScript3 = false;
 };
 
 // (Sly 3) the contact as a splice object: Sly 3's hit record is a BASIC (class 0xC4, 0x60 bytes, made by orig3 0x240CB0)
