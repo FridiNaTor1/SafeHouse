@@ -246,6 +246,20 @@ void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs)
 {
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
+    // Rigid groups can move away from the object's own bounds, as on the rising firework wheel in China.
+    // Include their animated bounds before the renderer tests the whole entry against the camera frustum.
+    for (size_t i = 0; i < gs.aglob.size(); ++i)
+    {
+        const GLOB& glob = gs.aglob[i];
+        const XF* pxfOwner = sgs.apxfOwner[i];
+        if (!pxfOwner || pxfOwner == palo->apxfRef[2] || !sgs.afVisible[i] || !glob.fDraw || !sgs.aamatBone[i].empty())
+            continue;
+
+        const glm::mat4& mat = sgs.amatGlob[i];
+        const glm::vec3 center(MulMat4Vec4(mat, glm::vec4(glob.posCenter, 1.0f)));
+        const float scale = std::max({glm::length(glm::vec3(mat[0])), glm::length(glm::vec3(mat[1])), glm::length(glm::vec3(mat[2]))});
+        sgs.sBoundsRadius = std::max(sgs.sBoundsRadius, glm::distance(sgs.posBounds, center) + glob.sRadius * scale);
+    }
     PlaceTrailScene(palo, sgs);
     PlaceRopeMeshScene(palo, sgs);
     // debug: SLY2N_SCENELIST=t: every object placed in the scene in the frame at clock t: its bounds' screen point
