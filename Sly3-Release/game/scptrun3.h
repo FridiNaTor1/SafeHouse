@@ -62,6 +62,11 @@ struct SCPTHOST3
     virtual void* PloInWorldCopy(void* plo, void* ploNear) { (void)ploNear; return plo; }
     // FIsLoDerivedFrom(plo, cid) 0x13B500 (the handlers' class checks: 0x31 job, 0x32 / 0x33 / 0x34 actors, 0x87 SCPT)
     virtual bool FDerivedFrom(void* plo, int cid) { (void)plo; (void)cid; return plo != nullptr; }
+    virtual void* PloFindProxy(int oid, void* ploContext)
+    {
+        void* pproxy = PloFind(4, oid, ploContext);
+        return pproxy && FDerivedFrom(pproxy, 0x08) ? pproxy : nullptr;
+    }
     // another script object (0x0F / 0x10 alarms, 0x11 stop, 0x17 start)
     virtual SCPT3* PscptFromLo(void* plo) { (void)plo; return nullptr; }
 

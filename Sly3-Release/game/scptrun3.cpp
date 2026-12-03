@@ -1166,16 +1166,16 @@ void ExecCmd(RUN3* p)
         }
         case 0x6F:  // a proxy's instance: the current one (flag 1) or a new one; flag 2 locks its row
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = A(c, 1) & 1 ? s_phost->PloProxyCurrent(pproxy) : s_phost->PloProxyAcquire(pproxy);
             if (plo && (A(c, 1) & 2)) s_phost->LockProxyRow(pproxy, plo);
             return;
         }
         case 0x70:  // a proxy's instance released (flag 1: its row unlocked first)
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = s_phost->PloProxyInstance(pproxy);
             if (!plo) return;
             if (A(c, 1) & 1) s_phost->UnlockProxyRow(pproxy, plo);
@@ -1250,8 +1250,8 @@ void ExecCmd(RUN3* p)
             return;
         case 0x71: case 0x72:  // orig3: a proxy's current instance (0x1FBEC0): its row locked (0x1FC060) / unlocked (0x1FC090)
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = s_phost->PloProxyInstance(pproxy);
             if (!plo) return;
             if (c.id == 0x71) s_phost->LockProxyRow(pproxy, plo);

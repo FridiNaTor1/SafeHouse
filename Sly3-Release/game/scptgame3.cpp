@@ -204,6 +204,18 @@ struct GAMESCPTHOST3 : SCPTHOST3
             if (LO* p = PloFindSwNearest(ploCtx, oid)) return p;
         return PloFindSwObjectByOid(s_psw, oid);
     }
+    void* PloFindProxy(int oid, void* ploContext) override
+    {
+        LO* plo = Plo(PloFind(4, oid, ploContext));
+        if (FDerivedFrom(plo, 0x08)) return plo;
+
+        // The original kind-4 lookup (0x17DC10) excludes a pool row's own oid from the world's namespace,
+        // even while its actor is active. The Kaine rescue uses the same oid for the doctor and both proxies.
+        LO* ploCtx = Plo(ploContext);
+        if (!plo || !plo->ploNsRow || plo->oidInstance == oid || !ploCtx || !FLoInWorldNs(ploCtx)) return nullptr;
+        LO* pproxy = PloFindSwObjectByOid(s_psw, oid);
+        return FDerivedFrom(pproxy, 0x08) && FLoInWorldNs(pproxy) ? pproxy : nullptr;
+    }
     void* PloInWorldCopy(void* plo, void* ploNear) override
     {
         LO* p = Plo(plo);
