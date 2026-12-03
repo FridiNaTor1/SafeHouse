@@ -182,7 +182,8 @@ void SetMurrayCarry(MURRAY* p,int phase) {
             p->mode1404=PxfPos(owner)->mode; p->mode1408=PxfRot(owner)->mode;
             SetAloParent(owner,nullptr,nullptr,15);
             SetAloContactsOff(owner,true);
-            const ASEGEV* ev=Event(p->pasega?p->pasega->paseg:nullptr,0x1C7);
+            // The Sly 3 attach event ends the pickup trajectory and advances the carry to phase 2.
+            const ASEGEV* ev=Event(p->pasega?p->pasega->paseg:nullptr,0x1F5);
             if (!ev) return;
             float duration=(ev->t-p->pasega->t)/p->pasega->svt;
             glm::mat4 predicted(1.0f); // 0x2309E8 initializes the chain accumulator
@@ -272,37 +273,45 @@ void UpdateMurrayCarryHeld(MURRAY* p) {
     }
 }
 
-// orig: 0x001B5E98: authored target selection; no scene-specific object ids.
+// orig3: 0x1DE4D8 (USA), 0x1DE950 (PAL): choose from the world's INTEREST objects.
 void ChooseMurrayThrowTarget(MURRAY* p) {
-    float max=p->g1410*1.3f; LO* best=nullptr;
-    const bool printCandidates=std::getenv("SLY2N_THROWCANDIDATES")!=nullptr;
-    if(printCandidates) {
-        const glm::vec3 pos=PosAloCenter(p->palo);
+    float max = p->g1410 * 1.3f;
+    LO* best = nullptr;
+    const glm::vec3 origin = PosAloCenter(p->palo);
+    const LO* carryUse = p->plo13F0;
+    const uint32_t carryType = carryUse ? carryUse->U32Field3(0, 0x1AC, uint32_t(-1)) : uint32_t(-1);
+    const bool printCandidates = std::getenv("SLY2N_THROWCANDIDATES") != nullptr;
+    if (printCandidates) {
         std::fprintf(stderr,"throw-origin: frame %d pos %.3f %.3f %.3f heading %.6f type %d\n",g_iframeHarness,
-            pos.x,pos.y,pos.z,RadStepHeading(p),p->plo13F0?int(p->plo13F0->U32Field(0,0x19C,uint32_t(-1))):-1);
+            origin.x, origin.y, origin.z, RadStepHeading(p), static_cast<int>(carryType));
     }
-    if(g_psw) for(LO* point:AploJtList(g_psw,JTL_Point)) {
-        if(!(point->U32Field(0,0xE8)&0x10000))continue;
-        if(printCandidates) {
-            const glm::vec3 pos=PosJtLo(point),d=pos-PosAloCenter(p->palo);
-            std::fprintf(stderr,"throw-candidate: frame %d oid %d parent %d active %d flags %X type %d pos %.3f %.3f %.3f distance %.3f dz %.3f angle %.6f\n",
-                g_iframeHarness,point->oid,point->paloParent?point->paloParent->oid:-1,point->iupd>=0,point->U32Field(0,0xE8),
-                int(point->U32Field(0,0xF4,uint32_t(-1))),pos.x,pos.y,pos.z,glm::length(glm::vec2(d)),d.z,
-                RadNormalize(std::atan2(d.y,d.x)-RadStepHeading(p)));
+    if (g_psw && carryUse) {
+        const ALO* owner = Owner(p);
+        for (LO* point : g_psw->mpcidaplo[0x11]) {
+            if (!point || !point->fInWorld || point->fRemoved) continue;
+            uint32_t flags = point->U32Field3(0, 0xD8);
+            // The converted flags and radius can share a field. The authored flag option keeps its original value.
+            for (const OPT& option : point->aopt)
+                if (option.eopid == 249 && !option.aval.empty()) flags = static_cast<uint32_t>(option.aval[0].n);
+            if (!(flags & 0x10000)) continue;
+
+            const uint32_t type = point->U32Field3(0, 0xE4, uint32_t(-1));
+            const glm::vec3 pos = PosLoWorld(point);
+            const glm::vec3 delta = pos - origin;
+            const float distance = glm::length(glm::vec2(delta));
+            const float angle = RadNormalize(std::atan2(delta.y, delta.x) - RadStepHeading(p));
+            if (printCandidates)
+                std::fprintf(stderr,"throw-candidate: frame %d oid %d parent %d active %d flags %X type %d pos %.3f %.3f %.3f distance %.3f dz %.3f angle %.6f\n",
+                    g_iframeHarness, point->oid, point->paloParent ? point->paloParent->oid : -1, point->iupd >= 0,
+                    flags, static_cast<int>(type), pos.x, pos.y, pos.z, distance, delta.z, angle);
+            if (type != carryType || FLoInParentChain(point, owner)) continue;  // 0x1A22F8
+            if (distance > max || distance < 150.0f || std::abs(delta.z) > 500.0f || std::abs(angle) > 1.0f) continue;
+            best = point;
+            max = distance;
+            p->pos1420 = pos;
         }
-        // orig0x184380: matching carried-use kind and outside the carried owner's hierarchy (nothing carried, e.g.
-        // a script's throw (method 938) after a skipped pick-up: the original reads the PS2's low RAM at 0x19C; natively
-        // no point matches)
-        if(!p->plo13F0||point->U32Field(0,0xF4,uint32_t(-1))!=p->plo13F0->U32Field(0,0x19C,uint32_t(-1)))continue;
-        bool under=false;
-        for(LO* a=point;a;a=a->paloParent)if(a==Owner(p)){under=true;break;}
-        if(under)continue;
-        glm::vec3 d=PosJtLo(point)-PosAloCenter(p->palo);float dist=glm::length(glm::vec2(d));
-        if(dist>max||dist<150||d.z>500)continue;
-        if(std::abs(RadNormalize(std::atan2(d.y,d.x)-RadStepHeading(p)))>1.0f)continue;
-        best=point;max=dist;p->pos1420=PosJtLo(point);
     }
-    if(!best)p->pos1420=PosAloCenter(p->palo)+cmm::SetVectorCylind(p->radHeading,p->g1410,0);
+    if (!best) p->pos1420 = origin + cmm::SetVectorCylind(p->radHeading, p->g1410, 0);
     if(std::getenv("SLY2N_CARRYPRINT"))std::fprintf(stderr,"carry-target: frame %d point %d (cid 0x%X parent %d) at %.1f %.1f %.1f speed %.1f\n",g_iframeHarness,
         best?best->oid:-1,best?best->Cid():-1,best&&best->paloParent?best->paloParent->oid:-1,p->pos1420.x,p->pos1420.y,p->pos1420.z,p->g1414);
 }

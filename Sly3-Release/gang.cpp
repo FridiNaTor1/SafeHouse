@@ -1698,12 +1698,13 @@ void PostLoadMurray(MURRAY* p)
     p->psmIdle = PPart<SM>(palo, 0x1028);
     p->paseg13E0 = PPart<ASEG>(palo, 0x13E0);
     p->paseg1AE8 = PPart<ASEG>(palo, 0x1AE8);
-    p->plo13EC = PloPart(palo, 0x13EC);
-    p->paseg140C = PPart<ASEG>(palo, 0x140C);
-    p->paseg1AE0 = PPart<ASEG>(palo, 0x1AE0);
+    // Both retail builds select these Sly 3 parts for the carry anchor and the throw and pickup clips.
+    p->plo13EC = PloPart(palo, FN3_TAG | 0x153Cu);
+    p->paseg140C = PPart<ASEG>(palo, FN3_TAG | 0x155Cu);
+    p->paseg1AE0 = PPart<ASEG>(palo, FN3_TAG | 0x1AC0u);
     p->psm1510 = PPart<SM>(palo, 0x1510);
-    p->paseg1440 = PPart<ASEG>(palo, 0x1440);
-    p->paseg1444 = PPart<ASEG>(palo, 0x1444);
+    p->paseg1440 = PPart<ASEG>(palo, FN3_TAG | 0x157Cu);
+    p->paseg1444 = PPart<ASEG>(palo, FN3_TAG | 0x1580u);
     p->psm1520 = PPart<SM>(palo, 0x1520);
     for (int i = 0; i < 5; ++i) p->apasegPunch[i] = PPart<ASEG>(palo, 0x17FC + 4 * i);
     BindJumpParts(p);
