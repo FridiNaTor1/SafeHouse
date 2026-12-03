@@ -96,33 +96,36 @@ public:
         dl->AddLine({ o.x + w - px(1), o.y }, { o.x + w - px(1), bottom }, u32(color::divider), px(1));
         m_ids.clear();
         const float pad = px(14);
+        const bool compact = theme().scale > 1.0f && bottom - o.y < px(570);
         // Brand: the emblem with "SafeHouse" beside it, a size smaller when the rail is narrow.
-        const float logoH = px(60);
+        const float logoH = px(compact ? 40 : 60), logoTop = o.y + px(compact ? 10 : 16);
         ImFont* brandFont = brandWidth(logoH, fonts().title) <= w - pad * 2 ? fonts().title : fonts().heading;
         const float brandW = brandWidth(logoH, brandFont);
-        drawBrand(dl, { std::round(o.x + (w - brandW) * 0.5f), o.y + px(16) }, logoH, brandFont);
-        recordLayout("brand", ImRect({ std::round(o.x + (w - brandW) * 0.5f), o.y + px(16) },
-                                     { std::round(o.x + (w + brandW) * 0.5f), o.y + px(16) + logoH }));
-        float y = o.y + px(16) + logoH + px(16);
+        drawBrand(dl, { std::round(o.x + (w - brandW) * 0.5f), logoTop }, logoH, brandFont);
+        recordLayout("brand", ImRect({ std::round(o.x + (w - brandW) * 0.5f), logoTop },
+                                     { std::round(o.x + (w + brandW) * 0.5f), logoTop + logoH }));
+        float y = logoTop + logoH + px(compact ? 8 : 16);
         dl->AddText(fonts().label, fonts().label->FontSize, { o.x + pad + px(6), y }, u32(color::muted), tr("GAMES"));
-        y += fonts().label->FontSize + px(8);
+        y += fonts().label->FontSize + px(compact ? 4 : 8);
         // Footer rows first, so the game tiles can share the rest.
         const bool quit = kQuitEntry && onQuit;
-        const float linkH = px(30), tileGap = px(6);
+        const float linkH = px(compact ? 24 : 30), tileGap = px(compact ? 4 : 6);
+        const auto footerRowsHeight = [&](float rowH) {
+            return rowH * (quit ? 3 : 2) + px(quit ? 12 : 8) + px(12) + linkH + px(10);
+        };
         const auto tilesFor = [&](float rowH) {
-            const float rowsH = rowH * (quit ? 3 : 2) + px(quit ? 12 : 8) + px(12) + linkH + px(10);
-            return std::floor((bottom - rowsH - px(12) - y - tileGap * (kGameCount - 1)) / kGameCount);
+            return std::floor((bottom - footerRowsHeight(rowH) - px(12) - y - tileGap * (kGameCount - 1)) / kGameCount);
         };
         // (a short window, e.g. the smallest 960 x 600, with Quit's third row: the rows a little lower, the tiles smaller)
-        const float rowH = quit && tilesFor(px(44)) < px(48) ? px(38) : px(44);
-        const float rowsH = rowH * (quit ? 3 : 2) + px(quit ? 12 : 8) + px(12) + linkH + px(10);
-        const float tileH = std::clamp(tilesFor(rowH), px(40), px(86));
+        const float rowH = compact ? px(28) : quit && tilesFor(px(44)) < px(48) ? px(38) : px(44);
+        const float rowsH = footerRowsHeight(rowH);
+        const float tileH = std::clamp(tilesFor(rowH), 1.0f, px(86));
         for (const auto& g : games()) {
             item(g.key, { o.x + pad * 0.5f, y }, { o.x + w - pad * 0.5f, y + tileH }, view != View::Settings && view != View::About && game == g.id,
                  [&](ImDrawList* d, const ImRect& bb, bool selected, bool hovered) {
                      const Image& logo = images().games[static_cast<int>(g.id)];
                      if (!logo.texture) return;
-                     const float maxW = bb.GetWidth() - px(36), maxH = bb.GetHeight() - px(16);
+                     const float maxW = bb.GetWidth() - px(36), maxH = std::max(1.0f, bb.GetHeight() - px(compact ? 6 : 16));
                      float lw = maxW, lh = lw / logo.aspect;
                      if (lh > maxH) lh = maxH, lw = lh * logo.aspect;
                      const ImVec2 a{ std::round(bb.GetCenter().x - lw * 0.5f + px(2)), std::round(bb.GetCenter().y - lh * 0.5f) };

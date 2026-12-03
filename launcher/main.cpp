@@ -308,7 +308,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     // The interface scale: the "Launcher size" setting times a factor for big
     // windows (1440p and 4K screens), in quarter steps.
     float userScale = std::clamp(backend.config.value("ui_scale", 1.0f), 1.0f, 1.5f);
-    if (fixture) userScale = 1.0f;
+    if (fixture && !fixture->live) userScale = 1.0f;
     const auto windowScale = [](int w, int h) {
         const float fit = std::min(static_cast<float>(w) / 1280.0f, static_cast<float>(h) / 800.0f);
         return std::clamp(std::floor(fit * 4.0f) / 4.0f, 1.0f, 2.0f);
@@ -713,8 +713,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::vec(ui::color::bg));
         if (shell.view == ui::View::Game) {
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-            ImGui::BeginChild("page", pageSize, ImGuiChildFlags_None,
-                              ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::BeginChild("page", pageSize, ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
             ImGui::PopStyleVar();
             page.draw(shell.game, pageSize);
         } else {
