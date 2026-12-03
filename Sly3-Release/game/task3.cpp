@@ -318,6 +318,7 @@ void JobBegin3(JOB3* p)
 }
 
 void ChangeTaskState3(TASK3* p, int n);
+}  // namespace
 
 // orig3: 0x21F5D0(id, 1) -> 0x21F510: power-up id (Sly 3's) acquired ("powerUps mppukfAcquired <id>", GAME +0xC = id,
 // the broadcast 0x4C (Sly 2's 0x3B here)), then 0x1C0130: the players (class 0x33) told (vt slot 118: shop.cpp
@@ -337,6 +338,8 @@ void GrantPowerup3(int id)
     if (s_fPrint) std::printf("task3: power-up %d granted\n", id);
 }
 
+namespace
+{
 // orig3 0x185088's Sly 3 part (savedata.cpp UpdateGameTimers): the current episode's "dt" ("episode" <0x150600's name>
 // "dt", SW +0x4278[0x25E188()]) when not in the two-player games (D_0036DBE0 == 2) nor in world 0 (0x25E150); the
 // current job's +0xA8 ("time_played", EOPID 1387, saved by 0x187D30) while the pads were used in the last 10 s (the
@@ -345,9 +348,6 @@ void GrantPowerup3(int id)
 // raises the suck value by dt / the range's width (0x171D98): e.g. Ep3's dogfight 1807 (900..1800 s). +0x68 has no
 // writer but its option: it starts at 0 with the task's object at a world load and keeps counting across the in-place
 // retries (transition.cpp ResetSwInPlace3). SLY3_NOCHKSUCK=1: not counted.
-}  // namespace
-namespace
-{
 // (MISSION EOPID 1360, +0x68, settable: the checkpoint task's suck timer kept on the native task)
 struct INITTASKTIMER3
 {

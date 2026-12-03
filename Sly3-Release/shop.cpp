@@ -46,6 +46,8 @@
 
 #include <glm/glm.hpp>
 
+void GrantPowerup3(int id);   // game/task3.cpp, orig3 0x21F5D0
+
 namespace
 {
 int32_t NElf(uint32_t va) { return int32_t(g_disc.U32Elf(va)); }  // (an address comes back as the USA one: disc.h)
@@ -402,17 +404,12 @@ void UpdateShop(SW* psw)
                 const int cost = ItemCost(item), have = CCoins();
                 if (p.msg == 0)
                 {
-                    // bought (0x1DAF38: the progress, and the broadcast 0x3B)
+                    // orig3 0x21FE98: charge, then grant the authored Sly 3 item.
                     SetShopMsg(-1, -1);
                     SetCoins(have - cost);
-                    CRef r;
-                    r.SetBool(true);
-                    FSetProgress({"powerUps", "mppukfAcquired", std::to_string(item)}, r);
-                    g_taskmgr.nItemC = item;   // (0x1DAF38: the task manager's +0xC)
-                    if (psw) BroadcastTaskEvent(psw, 0x3B, nullptr);
+                    GrantPowerup3(sly3::Item3FromItem2(item));
                     BuildShopList();
                     PsndStartSound(0x29);  // (0x1FBB90 + 0x1FB2F8)
-                    NotifyPlayersPowerups(psw);  // 0x19F0A8
                 }
                 else if (have < cost) SetShopMsg(1, 0x44);   // (orig3 0x21FE98: Sly 3's texts; Sly 2's 0x35 / 0x34)
                 else SetShopMsg(0, 0x43);
