@@ -28,6 +28,7 @@ int NRandInRange(int nLow, int nHigh);  // (util.h: 0x11D3F8)
 #include "actor.h"
 #include "sly.h"
 #include "anim.h"
+#include "animfind.h"
 #include "cm.h"
 #include "cmworld.h"
 
@@ -288,6 +289,15 @@ void ApplyCheckpoint(SW* psw, LO* plo)
     BroadcastTaskEvent(psw, 0x1A, plo);
 }
 
+// Sly 3's ApplyCheckpoint ends by starting its +0x170 script with player 0 (USA 0x280198, PAL 0x280838).
+void StartCheckpointScript3(SW* psw, LO* plo)
+{
+    if (!plo || !FScripts3Active()) return;
+    const OID oid = static_cast<OID>(plo->U32Field(0, 0x170, static_cast<uint32_t>(-1)));
+    if (LO* pscpt = PloFindSwNearest(plo, oid))
+        StartScptOfLo3(pscpt, PloPoCurrent(psw));
+}
+
 CRef RefVoidMethod() { return CRef(TAGK_Void); }
 struct INITCHKMETHODS
 {
@@ -333,7 +343,11 @@ struct INITCHKMETHODS
 }
 
 // (Sly 3's SCPT 0x12 on a checkpoint: orig3 0x280010, game/scptgame3.cpp)
-void ApplyCheckpointLo(SW* psw, LO* plo) { ApplyCheckpoint(psw, plo); }
+void ApplyCheckpointLo(SW* psw, LO* plo)
+{
+    ApplyCheckpoint(psw, plo);
+    StartCheckpointScript3(psw, plo);
+}
 
 // orig 0x00228170
 void TriggerWarp(LO* pwarp)
@@ -960,6 +974,8 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         if (!psly->fInWorld) AddLo(psw.get(), psly);
         EnablePo(psw.get(), psly, 1);
     }
+    // At world entry the original applies the checkpoint after selecting the current player (0x25BBA0).
+    StartCheckpointScript3(psw.get(), pchk);
     // (s3-player, orig3 0x152720: each player's post-load wears the game's player entry's outfit again: a disguise
     // kept across the reload; outfit3.h)
     if (FScripts3Active()) RestoreOutfits3(psw.get());
