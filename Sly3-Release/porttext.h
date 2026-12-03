@@ -114,11 +114,9 @@ std::string StrPortActionGroup(std::string_view group);
 // The language is the USA disc's English (the strings are the port's original ones).
 bool FPortEnglish();
 
-// The game's own PS2 messages said for a PC (the memory card's: the save data, "do not close the game"; the USB
-// headset option's "(for PlayStation 2)") in the current language, as UTF-8, or null when the string is not one of
-// them. The disc's text id. Used where the game's strings are looked up (splayer.cpp StrLocalized) while
-// FPcWording(): the "Original PlayStation Icons" option shows the original wording.
-const char* SzPcWording(int idDisc);
+// PC wording for a card dialog using its USA message ID. Returns UTF-8 or null to use the disc text.
+// The "Original PlayStation Icons" option always uses the disc text.
+const char* SzPcCardWording(int idUsa);
 bool FPcWording();
 
 // The pause menu's "Exit to Episode Menu" in the languages whose text says "DVD menu" (Dutch, Portuguese, Danish,

@@ -102,14 +102,8 @@ std::string StrLocalized(const SW* psw, int id)
     for (const auto& [n, str] : psw->atext)
         if (n == id)
         {
-            // (native: the PS2's memory card messages said for a PC, porttext.h; not a text mod's string, not with
-            // the "Original PlayStation Icons" option)
             const bool fModded = std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) != psw->aidTextModded.end();
             if (const char* sz = SzEpisodeMenuWording(id); sz && !fModded) return StrToGameText(sz);
-            if (FPcWording())
-                if (const char* sz = SzPcWording(id);
-                    sz && std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) == psw->aidTextModded.end())
-                    return StrToGameText(sz);
             return str;
         }
     return "";

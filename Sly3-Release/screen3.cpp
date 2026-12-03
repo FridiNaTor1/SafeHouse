@@ -21,6 +21,7 @@
 #include "joy.h"
 #include "photo.h"
 #include "po.h"
+#include "porttext.h"
 #include "region.h"
 #include "shop.h"
 #include "savedata.h"
@@ -87,6 +88,22 @@ int CClueCollectedCur();           // vault.cpp
 int CClueNeededCur();
 namespace
 {
+int IdCardText3(int idUsa)
+{
+    // The PAL card messages and their Yes, No and Continue labels start two entries earlier.
+    return g_disc.Region() == DISCREGION::Europe ? idUsa - 2 : idUsa;
+}
+
+std::string StrCardMessage3(const SW* psw, int idUsa)
+{
+    const int id = IdCardText3(idUsa);
+    std::string text = StrText3(psw, id);
+    if (psw && !text.empty() && FPcWording() &&
+        std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) == psw->aidTextModded.end())
+        if (const char* wording = SzPcCardWording(idUsa)) return StrToGameText(wording);
+    return text;
+}
+
 // orig3: 0x0025F1D8: player 0's character (class 0x33) in the binocucom: its zoom (+0xF78 mode 0: the recon policy's
 // +0x3C, 1: the free policy's +0xC4, times +0xF94; natively the copied binocucom's g3C) as "x%d" (Sly, 0x34) or
 // "x%5.3f" (Bentley, 0x36; D_00327EE8 / D_00327EF0); Murray (Sly 2's Far / Near / YIKES) has none in Sly 3
@@ -227,11 +244,11 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         return StrText3(psw, idText);
     }
     case STR_PROMPT: return StrText3(psw, s_idPrompt);   // 0x25F5E8
-    case STR_CARD_MESSAGE: return StrText3(psw, s_idCardMessage);   // 0x1D1A70
+    case STR_CARD_MESSAGE: return StrCardMessage3(psw, s_idCardMessage);   // 0x1D1A70
     case STR_CARD_PROMPT:   // 0x1D1AB0 (the strings 0x323D80.. ; texts 0x47 OK, 0x45 Yes, 0x46 No)
-        if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, 0x47);
+        if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, IdCardText3(0x47));
         if (s_kindCardPrompt == 2 || s_kindCardPrompt == 3)
-            return "&2S&. : " + StrText3(psw, 0x45) + "       " + StrText3(psw, 0x46) + " : &2T&.";
+            return "&2S&. : " + StrText3(psw, IdCardText3(0x45)) + "       " + StrText3(psw, IdCardText3(0x46)) + " : &2T&.";
         return {};
     case STR_TITLE:   // 0x222140 (USA: one language, no names after; 0x36F790 == 1: text 0x12 alone)
         return StrText3(psw, s_fTitleProgress ? 14 : 13) + "\n" + StrText3(psw, 17);

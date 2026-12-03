@@ -694,7 +694,7 @@ struct PCROW
     const char* asz[11];
 };
 // clang-format off
-[[maybe_unused]] constexpr PCROW s_apcrow[] = {
+constexpr PCROW s_apcrow[] = {
     {0x11, {
         "No save folder was found\n\nSly 2 requires 100 KB of free space\n\nPlease check the save folder or you will not be able to save your progress\n",
         "Aucun dossier de sauvegarde n'a été trouvé.\n\nSly 2 nécessite 100 KB d'espace libre.\n\nVérifie le dossier de sauvegarde, sinon tu ne pourras pas sauvegarder ta partie.\n",
@@ -975,11 +975,28 @@ constexpr PCROW3 s_apcrow3[] = {
 // clang-format on
 }  // namespace
 
-const char* SzPcWording(int idDisc)
+const char* SzPcCardWording(int idUsa)
 {
-    // Sly 3 (USA, English): its own ids (Sly 2's rows above are kept for reference, unused)
-    for (const PCROW3& r : s_apcrow3)
-        if (r.id == idDisc) return r.sz;
+    const int language = IlangTable();
+    if (language == LANG_English)
+    {
+        for (const PCROW3& row : s_apcrow3)
+            if (row.id == idUsa) return row.sz;
+        return nullptr;
+    }
+
+    // These messages do not name either game and can use the existing localized wording.
+    int idShared;
+    switch (idUsa)
+    {
+    case 0x26: idShared = 0x1A; break; // Saving
+    case 0x2E: idShared = 0x21; break; // Erasing
+    case 0x2F: idShared = 0x22; break; // Auto-save notice
+    case 0x30: idShared = 0x23; break; // Auto-save failure
+    default: return nullptr;
+    }
+    for (const PCROW& row : s_apcrow)
+        if (row.idUsa == idShared) return row.asz[language];
     return nullptr;
 }
 
