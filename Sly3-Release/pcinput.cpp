@@ -14,6 +14,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 
 #include "display.h"
 #include "frontend.h"
+#include "game/dial3.h"
 #include "hackmouse.h"
 #include "joy.h"
 #include "menu.h"
@@ -514,9 +515,12 @@ constexpr uint16_t s_abtnAction[PCA_Max] = {
 
 float Deadzone(float g) { return std::fabs(g) < 0.15f ? 0.0f : g; }
 int s_jidPad = -1;
+int s_safeDialKeyboardTurn = 0;
 bool s_fVrPadLast = false;   // (the VR controllers were the pad last step)
 uint64_t s_grfKeyboardPrev = 0;
 }  // namespace
+
+int sly3::NSafeDialKeyboardTurn() { return s_safeDialKeyboardTurn; }
 
 void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, float* pxr, float* pyr, bool* pfPad)
 {
@@ -662,10 +666,16 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     if (FHackMouseMode())
         for (int a = 0; a < PCA_Max; ++a)
             if (g_pcinput.keyboard[size_t(a)] == st::kMouseBindingBase + GLFW_MOUSE_BUTTON_LEFT) afKey[a] = false;
-    if (afKey[PCA_Left] && !afKey[PCA_Right]) xl = -1.0f;
-    if (afKey[PCA_Right] && !afKey[PCA_Left]) xl = 1.0f;
-    const bool fTankTracks = sly2actions::TankTrackAxes(yl, yr);
-    if (!fTankTracks)
+    // A held movement binding turns the safe instead of holding the stick at one angle.
+    const bool fDial = sly3::FSafeDialInputActive3() && !fMenu && !FDebugMenuOpen();
+    s_safeDialKeyboardTurn = fDial ? int(afKey[PCA_Right]) - int(afKey[PCA_Left]) : 0;
+    if (!fDial)
+    {
+        if (afKey[PCA_Left] && !afKey[PCA_Right]) xl = -1.0f;
+        if (afKey[PCA_Right] && !afKey[PCA_Left]) xl = 1.0f;
+    }
+    const bool fTankTracks = !fDial && sly2actions::TankTrackAxes(yl, yr);
+    if (!fDial && !fTankTracks)
     {
         if (afKey[PCA_Up] && !afKey[PCA_Down]) yl = 1.0f;
         if (afKey[PCA_Down] && !afKey[PCA_Up]) yl = -1.0f;
@@ -673,7 +683,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // (PC) the tank (FTankSticks: a script drives one track by each stick's Y): with the keyboard, the left / right track
     // keys (A / D) drive their track forward, both together; forward alone drives both, back reverses the held tracks
     // (or both). The controller keeps its sticks.
-    if (!sly2actions::profile.enabled && FTankSticks() && !fMenu && !cane::input::tracker().lastWasGamepad())
+    if (!fDial && !sly2actions::profile.enabled && FTankSticks() && !fMenu && !cane::input::tracker().lastWasGamepad())
     {
         const bool fL = FKeyHeld(window, g_pcinput.tankKeys[0]), fR = FKeyHeld(window, g_pcinput.tankKeys[1]);
         const bool fFwd = afKey[PCA_Up], fBack = afKey[PCA_Down];

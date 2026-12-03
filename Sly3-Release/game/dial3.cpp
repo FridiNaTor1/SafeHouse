@@ -24,6 +24,8 @@
 // Not kept: the object's +0x3C bit 0x200 while dialing (no native reader). Debug: SLY3_DIALPRINT=1; SLY3_DIALTEST=1
 // turns the stick by itself through the combination while a dial has the pad.
 
+#include "dial3.h"
+
 #include "../activate.h"
 #include "../alo.h"
 #include "../animfind.h"
@@ -59,6 +61,7 @@ extern int g_iframeHarness;                                    // (the harness's
 namespace
 {
 constexpr float kPi2 = 6.28318548f;
+constexpr float kKeyboardTurnRate = 2.5f;
 
 bool FPrint()
 {
@@ -488,7 +491,9 @@ void UpdateDial(LO* plo)
         std::sscanf(s_sz, "%d,%d", &f, &oid);
         if (g_iframeHarness == f && (oid == -1 || oid == plo->oid)) ActivateDial(plo, PloPoCurrent(d.psw));
     }
-    const STICK s = StickNow(d);
+    const int keyboardTurn = d.state == 3 && d.fCharacter && PloPoCurrent(d.psw) == plo ? sly3::NSafeDialKeyboardTurn() : 0;
+    STICK s = StickNow(d);
+    if (keyboardTurn) s.u = 1.0f;
     UpdateStates(d, s);
     static const cmm::SMP s_smpSettle{10.0f, 0.0f, 0.25f};
     static const cmm::SMP s_smpSpin{100.0f, 20.0f, 0.25f};
@@ -510,6 +515,11 @@ void UpdateDial(LO* plo)
         break;
     case 1:
     {
+        if (keyboardTurn)
+        {
+            gTarget = float(keyboardTurn) * kKeyboardTurnRate;
+            break;
+        }
         float dh = cmm::RadNormalize(std::atan2(s.y, s.x) - d.heading);
         if (dh > 0.1f) dh -= 0.1f;
         else if (dh < -0.1f) dh += 0.1f;
@@ -656,6 +666,13 @@ struct INITDIAL3
 } s_initdial3;
 NATIVEFN3(0x1C9D10, ResetDial);
 }  // namespace
+
+bool sly3::FSafeDialInputActive3()
+{
+    if (!g_psw) return false;
+    const auto it = s_mpdial.find(PloPoCurrent(g_psw));
+    return it != s_mpdial.end() && it->second.psw == g_psw && it->second.fCharacter && it->second.state == 3;
+}
 
 void ResetDials3() { s_mpdial.clear(); }
 
