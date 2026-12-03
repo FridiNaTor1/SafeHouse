@@ -19,6 +19,7 @@
 #include "so.h"
 #include "sw.h"
 #include "update.h"
+#include "vecmat.h"
 #include "game/sly3.h"
 #include "game/task3.h"
 
@@ -207,8 +208,7 @@ void JOBRIDE3::Exit()
     fSteer = fHeading = false;
 }
 
-// orig3: 0x1F5C58: the rider's player (its +0x130) drives the guard (0x1F4B00), the ground watcher off (0x259D10 on
-// +0x4B0); (the rider's +0x164 copied, mode 3's +0x1B8: not ported)
+// orig3: 0x1F5C58: give the guard the rider's pad, disable the ground watcher and use angular motion for swimming.
 void JOBRIDE3::GiveRiderPad()
 {
     if (!pguard || !ploRider || !g_psw) return;
@@ -218,6 +218,7 @@ void JOBRIDE3::GiveRiderPad()
     if (NPoEnabled(palo) != 1) EnablePo(g_psw, palo, 1);
     ++pguard->watchA.cOff3;
     pguard->watchA.fOn = 0;
+    if (NMode(pguard) == 3) SetStepMotionKind3(palo, 1);
 }
 
 // orig3: 0x1F5CC8: the rider told to get off (0x22D318), whose state change releases the ride (0x22D2B0 -> 0x1F5CF0)
@@ -365,8 +366,7 @@ void JOBRIDE3::Update()
         default: break;
         }
     } while (st != old && ++cguard < 8);
-    // 0x257D78 (states 2, 5, 6, with a rider): the heading to the stick in the player's view (mode 3's swim: not ported);
-    // the walk's feet by the stick's deflection
+    // 0x257D78: the rider sets the walking heading and deflection here. SteerRide3 applies the swim branch.
     fSteer = fHeading = false;
     if (st == 3)
     {
@@ -530,6 +530,18 @@ void SteerRide3(GUARD* pg)
 {
     JOBRIDE3* p = PjobRide(pg);
     if (!p) return;
+    if (NMode(pg) == 3 && (p->st == 2 || p->st == 5 || p->st == 6))
+    {
+        // USA 0x257D78, PAL 0x2583E0: the horizontal stick sets swim yaw velocity. The authored move supplies forward speed.
+        const PADCTL* pad = p->Ppad();
+        constexpr cmm::SMP swimTurn{12.0f, 0.6f, 1.0f};
+        const float turn = p->ploRider
+            ? cmm::GSmooth(AngVelAlo(pg->palo).z, pad ? -2.0f * pad->x : 0.0f, g_clock.dt, &swimTurn, nullptr)
+            : 0.0f;
+        St(pg).posTarget = glm::vec4(0.0f, 0.0f, turn, 0.0f);
+        SetGuardHeading(pg, RadGuardHeading(pg));
+        return;
+    }
     if (p->fHeading) SetGuardHeading(pg, p->radHeading);
     if (p->fSteer && p->st == 3)
     {
