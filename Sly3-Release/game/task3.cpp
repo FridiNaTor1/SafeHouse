@@ -223,7 +223,8 @@ void SetTaskCur3(TASK3* p)
 bool FTaskPrereqsDone(const TASK3* p)
 {
     for (const TASK3* px : p->aprereq)
-        if (px->nState < 2 && !(px->nState == 1 && px->plo && false)) return false;  // TODO(sly3): +0x5C (no EOPID in m_ext)
+        if (px->nState < 2 &&
+            !(px->nState == 1 && px->plo && px->plo->U32Field3(0, 0x5C, 0))) return false;  // EOPID 1398
     return true;
 }
 
