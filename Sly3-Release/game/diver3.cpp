@@ -261,8 +261,9 @@ void SetDiverState(DIVER3& d, int st)
         if (fNew)
         {
             ShowScreenObj(d.hud, -1);
-            StartScreenObjPart(d.hud, 0x3CA);
-            StartScreenObjPart(d.hud, 0x3D2);
+            // The authored meter parts live in child groups. The root part links those groups into the HUD.
+            SelectScreenObjPart(d.hud, 0x3CA);
+            SelectScreenObjPart(d.hud, 0x3D2);
         }
         else HideScreenObj(d.hud);
     }
@@ -281,14 +282,14 @@ void SetDiverState(DIVER3& d, int st)
             if (d.fCam) SetCmFov(&g_cm, 1.1f);   // (0x167960)
             if (d.ascptCam[1]) StartScptOfLo3(d.ascptCam[1], palo);   // 0x225EE8(+0x1D8, p): the camera up
             if (d.aclip[10]) ApplyAsegCur(d.aclip[10], palo, 0.0f, 1.0f, 9, &d.pasega);   // +0x2A4
-            if (d.hud) StartScreenObjPart(d.hud, 0x3F0);
+            if (d.hud) SelectScreenObjPart(d.hud, 0x3F0);
         }
         break;
     case 1:
-        if (d.hud) StartScreenObjPart(d.hud, 0x3EF);
+        if (d.hud) SelectScreenObjPart(d.hud, 0x3EF);
         break;
     case 3:
-        if (d.hud) StartScreenObjPart(d.hud, 0x3F1);
+        if (d.hud) SelectScreenObjPart(d.hud, 0x3F1);
         break;
     case 4:
         if (d.fCam) SetCmFov(&g_cm, 1.4f);
@@ -433,7 +434,7 @@ void UpdateDiverLook(DIVER3& d, PADCTL* ppad)
     }
 }
 
-// orig3 0x26D9F0 / 0x26D7B0 (the HUD's meters not drawn): the hit points shown, the flash, the energy's refill
+// orig3 0x26D9F0 / 0x26D7B0: the hit points shown, the flash, and the energy's refill
 void UpdateDiverMeters(DIVER3& d)
 {
     const int hp = NSoHealth3(d.palo);
