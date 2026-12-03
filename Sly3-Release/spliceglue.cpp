@@ -36,6 +36,7 @@
 
 #include "brx.h"
 #include "booty.h"
+#include "crv.h"
 #include "disc.h"
 #include "lo.h"
 #include "sidebag.h"
@@ -472,6 +473,12 @@ struct SOEBASIC : BASIC
     ALO* palo = nullptr;
     size_t isoe = 0;
     uint32_t worldSerial = 0;
+};
+
+// Retail class 0xBC holds the result of a path query. Option 36 reads its world position.
+struct CURVEPOINTBASIC : BASIC
+{
+    glm::vec3 pos{0.0f};
 };
 
 // orig: 0x00101588 -> 0x001F85E0 / 0x001F6030 (option 195: the first entry with this tag). (orig3: 0x101710, the same C in the Sly 3 decomp)
@@ -1071,6 +1078,12 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     if (SOEBASIC* handle = dynamic_cast<SOEBASIC*>(pbasic)) return RefSoeOption(bifk, handle, optid2, pref);
     if (XFBASIC* handle = dynamic_cast<XFBASIC*>(pbasic)) return RefXfHandleOption(bifk, handle, optid2, pref);
+    if (const auto* point = dynamic_cast<const CURVEPOINTBASIC*>(pbasic))
+    {
+        CRef ref;
+        if (bifk == 111 && optid == 36) ref.SetVector(point->pos);
+        return ref;
+    }
     if (CSnd* psnd = dynamic_cast<CSnd*>(pbasic)) return RefSoundObjectOption(psnd, bifk, optid2, pref);
     if (auto* attachment = dynamic_cast<VEHICLEATTACH*>(pbasic)) return RefVehicleAttachmentOption(attachment, bifk, optid2, pref);
     // EOPID 1458 (field +0x14): the running game's node, read by the jobs' end scripts.
@@ -1681,6 +1694,18 @@ struct INITENSURE
                     break;
                 }
             return r;
+        });
+        // Sly 3 PATH EOPID 1330 (PAL option 1245, USA option 1243): project a world position onto the path.
+        // The retail thunk 0x10D5D8 calls NearestCrvAll and returns a curve-point object.
+        RegisterObjectMethod3(0x10D5D8, [](LO* plo, const std::vector<CRef>& a) {
+            CRef ref;
+            if (a.empty() || a[0].m_tagk != TAGK_Vector) return ref;
+            const CRV* curve = PcrvFromLo(plo);
+            if (!curve) return ref;
+            auto point = std::make_shared<CURVEPOINTBASIC>();
+            NearestCrvAll(curve, a[0].GetVector(), &point->pos, nullptr, nullptr, nullptr);
+            ref.SetOwnedBasic(std::move(point));
+            return ref;
         });
         // 0x1013E8 (option 182 of an ALO: its ASEGA of the ASEG with this oid; 0x1F6788 walks the ASEGA list
         // 0x3E1218), e.g. the boot world's skip of the intro ((s4059 123962 123963): ((alo 182) aseg) then 237)
