@@ -933,13 +933,14 @@ void UpdateJumpTransitions(JUMP* pj)
             break;
         case 18:
         {
-            // the flight onto Murray's hands (Bentley): Murray's +0x1910 picks him up (its state 3) when the flight's
-            // end is within the pickup clip's (+0x1974) event 0x1C7; then as the others
+            // Start Murray's pickup in time for the partner to arrive at the clip's pickup marker.
             XF* pxf = PxfPos(pa->palo);
             MURRAY* pm = PmurrayGlobal();
             if (pxf && pm)
             {
-                const float tLabel = GEventAseg11(pm->jtthrow1910.pickup, 0x1C7);  // 0x12F990
+                const JTTHROW& toss = pm->jtthrow1910;
+                // The retail jump uses the default clip's timing, even when pickup plays a scripted clip.
+                const float tLabel = GEventAseg11(toss.pickup, toss.scriptedPickup ? 0x1F5 : 0x1C7);
                 if (pxf->tTarget - tLabel <= g_clock.t && pm->jtthrow1910.state != 3)
                 {
                     SetJtThrowState(pm->jtthrow1910, 3);  // 0x2206C8 (+0x1910, 3)

@@ -321,13 +321,15 @@ void SetJtThrowState(JTTHROW& t, int state)
     if (old == -1)
     {
         if (!t.selected) return;
-        if (!SelectedBentley(t)) AttachReachObject(&actor->inter.reach, t.selected);
+        if (!t.scriptedPickup && !SelectedBentley(t)) AttachReachObject(&actor->inter.reach, t.selected);
         if (PcarryFromLo(t.selected)) SetCarryState(t.selected, 0);
         actor->vecVel = glm::vec3(0.0f);
     }
     else if (old == 3 && state != 4)
     {
-        if (BENTLEY* bentley = SelectedBentley(t)) EnablePo(g_psw, bentley->palo, 1);
+        // The thrower borrowed the selected player's pad during pickup (orig3 0x27359C).
+        if (t.scriptedPickup) EnablePo(g_psw, t.selected, 1);
+        else if (BENTLEY* bentley = SelectedBentley(t)) EnablePo(g_psw, bentley->palo, 1);
     }
     t.state = state;
     t.time = g_clock.t;
@@ -378,6 +380,8 @@ void SetJtThrowState(JTTHROW& t, int state)
         ReleaseReachObject(&actor->inter.reach);
         RemoveMarker(t);
         t.selected = nullptr;
+        t.scriptedPickup = nullptr;
+        t.scriptedRelease = nullptr;
         LogState(t, old);
         return;
     case 0:
@@ -388,7 +392,8 @@ void SetJtThrowState(JTTHROW& t, int state)
     case 1: clip = t.holdTurn[0]; break;
     case 2: clip = t.holdTurn[1]; break;
     case 3:
-        clip = t.pickup;
+        clip = t.scriptedPickup ? t.scriptedPickup : t.pickup;
+        t.scriptedPickupReady = false;
         EnablePo(g_psw, actor->palo, 1);
         break;
     case 4:
@@ -406,7 +411,7 @@ void SetJtThrowState(JTTHROW& t, int state)
     case 5: clip = t.aimTurn[0]; break;
     case 6: clip = t.aimTurn[1]; break;
     case 7:
-        clip = t.throwBlend;
+        clip = t.scriptedRelease ? t.scriptedRelease : t.throwBlend;
         if (CARRY* carry = PcarryFromLo(t.selected)) SpendActorPower(actor, carry->kind);
         break;
     }
@@ -415,6 +420,23 @@ void SetJtThrowState(JTTHROW& t, int state)
     UpdateActorStepMesh(actor);
     RecalcSwOxfFilterForObject(actor->palo);
     LogState(t, old);
+}
+
+// Original setup: USA 0x1E2388, PAL 0x1E2800.
+void StartScriptedSlyToss(MURRAY* murray, ASEG* pickup, ASEG* release,
+                         float elevation, const glm::vec3& target)
+{
+    SLY* sly = PslyGlobal();
+    if (!sly) return;
+    JTTHROW& t = murray->jtthrow1910;
+    if (t.state != -1 && t.selected != sly->palo) SetJtThrowState(t, -1);
+    t.selected = sly->palo;
+    t.scriptedPickup = pickup;
+    t.scriptedRelease = release;
+    t.scriptedElevation = elevation;
+    t.targetWorld = target;
+    SetMurrayState(murray, 15);
+    if (t.state == -1) SetJtThrowState(t, 0);
 }
 
 // orig: 0x0021F418 (called by the player's transitions, once per frame).
@@ -483,7 +505,15 @@ void UpdateJtThrow(JTTHROW& t)
             if (!animation || FAsegaRetracted(animation)) SetJtThrowState(t, 0);
             break;
         case 3:
-            if (!animation || FAsegaRetracted(animation))
+            if (t.scriptedPickup)
+            {
+                SLY* sly = PslyFromLo(t.selected);
+                const bool carried = sly && sly->jts == jts::Carried;
+                if (!animation || FAsegaRetracted(animation)) SetJtThrowState(t, carried ? 7 : 0);
+                else if (carried && t.scriptedPickupReady && sly2actions::Take(pad, sly2actions::Action::Jump, 0x40, 0.25f))
+                    SetJtThrowState(t, 7);
+            }
+            else if (!animation || FAsegaRetracted(animation))
             {
                 BENTLEY* bentley = SelectedBentley(t);
                 SetJtThrowState(t, bentley && bentley->state == BS3_Carried ? 4 : 0);
@@ -583,12 +613,16 @@ void ReleaseJtThrow(JTTHROW& t)
         release = bentley->state == BS3_Carried && SetThrownBentleyState(bentley, 1);
     else if (SLY* sly = PslyFromLo(selected))
     {
-        // orig3 0x2730D8: Sly thrown only from his state 0x14 (on Murray): the jump's kind 8 (0x1B7268; its exit leaves
-        // the parent and the holds), then the velocities below. (Sly 3 aims Sly's launch again from where he is
-        // (0x212480 with the controller's pitch +0x144) and sets the jump's +0x370 / +0x35C 3: TODO(player): natively
-        // the planned launch's velocity; the original's data never selects Sly)
         release = sly->jts == jts::Carried;
-        if (release) SetJumpKind(&sly->jump, 8, 0, 0);
+        if (release)
+        {
+            // Original 0x2730D8 recalculates the scripted arc from Sly's position at release.
+            if (t.scriptedRelease)
+                if (const SOST* mass = Psost(selected))
+                    t.velocity = JtThrowLaunchVelocity(PosJtLo(selected), t.targetWorld, mass->dvGravity, t.scriptedElevation);
+            SetJumpKind(&sly->jump, 8, 0, nullptr);
+            if (t.scriptedRelease) sly->jump.n40 = 3;
+        }
     }
     else
     {

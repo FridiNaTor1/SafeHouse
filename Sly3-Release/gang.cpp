@@ -2484,10 +2484,10 @@ void SetMurrayState(MURRAY* p, int n)
         break;
     case 12: case 19: break;  // (12: Berserker Charge's phases by 0x1B8D30 after)
     case 15:
-        // the Bentley toss (option 939, 0x1B9880): the holding frame +0x191C added (vt slot 8), the global Bentley
-        // selected (+0x1920), the controller's hold (0x2206C8(+0x1910, 0)), the linear constraint, still (vt slot 35)
+        // The holding frame also serves the scripted toss to Sly in Sly 3.
         if (p->jtthrow1910.peer) AddLo(s_psw, p->jtthrow1910.peer);
-        p->jtthrow1910.selected = PbentleyGlobal() ? PbentleyGlobal()->palo : nullptr;
+        if (!p->jtthrow1910.scriptedPickup)
+            p->jtthrow1910.selected = PbentleyGlobal() ? PbentleyGlobal()->palo : nullptr;
         SetJtThrowState(p->jtthrow1910, 0);
         SetAloCnstrLin(p->palo, 1);
         SetAloVelocityTo(p->palo, glm::vec3(0.0f));
@@ -2798,7 +2798,10 @@ void OnMurrayMessage(LO* plo, int msgk, void* pv)
         break;
     // orig3 0x1DEFE8: 0x247 / 0x248 (state 23's boat +0x1C90: its +0x1F0 = 1 / the oars' splash 0x20F508)
     case 0x247: case 0x248: OnMurrayRowEvent3(p, pm->n); break;
-    // (not ported: 0x21A (the toss controller +0x18E0 in its state 3: +0x19A8 = 1))
+    case 0x21A:
+        if (p->state == 15 && p->jtthrow1910.state == 3 && p->jtthrow1910.scriptedPickup)
+            p->jtthrow1910.scriptedPickupReady = true;
+        break;
     default: break;
     }
 }

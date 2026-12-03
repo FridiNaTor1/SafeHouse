@@ -198,11 +198,10 @@ bool FJumpPathBlocked(ACTOR* pa, float t, const glm::vec3& pos0, const glm::vec3
             continue;
         for (SOE* psoe : poxa->apsoe)
         {
-            // (0x19B0A8 with a list: no bit-48 sensors, no attachment marked 4, none of the list's)
-            const bool f = papoxaSkip ? !psoe->f48 && psoe->palo && Poxa(psoe->palo) && !(Poxa(psoe->palo)->grf & 4) &&
-                                            std::find(papoxaSkip->begin(), papoxaSkip->end(), Poxa(psoe->palo)) == papoxaSkip->end()
-                                      : FTrajectoryEntry(poxaOwn, psoe);
-            if (apsoe.size() < 0x100 && f) apsoe.push_back(psoe);
+            if (apsoe.size() >= 0x100 || !FTrajectoryEntry(poxaOwn, psoe)) continue;
+            // Sly 3's partner filter (0x1BBC28) excludes the pair after the normal trajectory check.
+            if (papoxaSkip && std::find(papoxaSkip->begin(), papoxaSkip->end(), Poxa(psoe->palo)) != papoxaSkip->end()) continue;
+            apsoe.push_back(psoe);
         }
     }
     LSG lsg;
@@ -545,7 +544,7 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
             }
     }
     // the partner (orig3 0x1BBCA8 flag 0x800): Murray in his state 15 (Sly 3's 16) with his +0x1910 controller (Sly 3's
-    // +0x18E0) holding (state 0) and selecting this player (+0x18F0: always Bentley, 0x1E2358): its holding frame
+    // +0x18E0) holding (state 0) and selecting this player (+0x18F0): its holding frame
     // +0x191C's point (0x19A4A0, at rest), the end's z velocity the launch's plus g t; under 2500, not more than 650
     // above it (new in Sly 3), Murray's score with the bias -500 (0x2BF904), its path clear of all but the two of them
     // (0x19AE00 with 0x19B0A8): the state 18 (Sly 3's kind 19)
