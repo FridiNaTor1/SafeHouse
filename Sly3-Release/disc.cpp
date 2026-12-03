@@ -190,6 +190,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x346650, 0x3470D8, 49 * 12},  // Panda King parts and clips
     {0x346B30, 0x3475B8, 9 * 0x3C},  // pocket rewards by episode
     {0x346D50, 0x3477D8, 9 * 0x3C},  // pocket rewards for guard kinds 1 and 2
+    {0x346FC0, 0x347A40, 12},  // pickup state machine part
     {0x348BE0, 0x349660, (15 + 11 + 8) * 0x20},  // Sly, Bentley and Murray gadget menus
     {0x349070, 0x349AF0, 64 * 12},  // loot values and localized text IDs
     {0x349460, 0x349EE0, 43 * 12},  // Guru parts and clips
