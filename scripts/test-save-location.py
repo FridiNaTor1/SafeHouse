@@ -44,6 +44,9 @@ with tempfile.TemporaryDirectory(prefix="safehouse-saves-") as t:
     default = base / "user" if WINDOWS else config_dir
     config_file = config_dir / "launcher.json"
 
+    def read_config():
+        return json.loads(config_file.read_text(encoding="utf-8"))
+
     def run(*args):
         return subprocess.run([str(launcher), *map(str, args)], env=env, capture_output=True, timeout=60)
 
@@ -71,7 +74,7 @@ with tempfile.TemporaryDirectory(prefix="safehouse-saves-") as t:
     check(r.returncode == 0 and last(r) == str(moved), "--save-dir --move: <folder>/SafeHouse Saves (%s)" % r.stderr.decode()[-300:])
     got = {k: v for k, v in tree(moved).items() if k != ".safehouse-saves"}
     check(got == mine, "every file copied, byte for byte (%s)" % sorted(got))
-    check(json.loads(config_file.read_text()).get("user_dir") == str(moved), "launcher.json user_dir")
+    check(read_config().get("user_dir") == str(moved), "launcher.json user_dir")
     check(abs((moved / "sly2/Saves/save1").stat().st_mtime - stamp) < 2, "the saves keep their dates")
     left = set(tree(default))
     check(not any(k in left for k in mine), "the old copies are removed (%s)" % sorted(left))
@@ -88,9 +91,9 @@ with tempfile.TemporaryDirectory(prefix="safehouse-saves-") as t:
         game = bin_dir / "Sly1-Release"
         game.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "' + str(root / "runtime-args.txt") + '"\n')
         game.chmod(0o755)
-        cfg = json.loads(config_file.read_text())
+        cfg = read_config()
         cfg["runtime_dir"] = str(bin_dir)
-        config_file.write_text(json.dumps(cfg))
+        config_file.write_text(json.dumps(cfg), encoding="utf-8")
         r = run("--play", "sly1")
         args = (root / "runtime-args.txt").read_text().splitlines() if (root / "runtime-args.txt").exists() else []
         check(r.returncode == 0 and args[2:4] == ["--user-dir", str(moved)], "--play passes the new folder as --user-dir (%s)" % args)
@@ -118,16 +121,16 @@ with tempfile.TemporaryDirectory(prefix="safehouse-saves-") as t:
     (root / "Third").rename(root / "Third away")
     r = run("--save-dir")
     check(r.returncode == 0 and "(chosen folder missing)" in r.stdout.decode() and str(default) in r.stdout.decode()
-          and json.loads(config_file.read_text()).get("user_dir") == str(third), "a missing folder: the default is used, the choice kept (%s)" % r.stdout)
+          and read_config().get("user_dir") == str(third), "a missing folder: the default is used, the choice kept (%s)" % r.stdout)
     (root / "Third away").rename(root / "Third")
     # a folder inside the current one is refused, nothing changes
     r = run("--save-dir", third / "inner", "--move")
-    check(r.returncode != 0 and json.loads(config_file.read_text()).get("user_dir") == str(third), "a folder inside the current one is refused")
+    check(r.returncode != 0 and read_config().get("user_dir") == str(third), "a folder inside the current one is refused")
     # back to the default, moving
     r = run("--save-dir", "default", "--move")
     check(not (default / ".safehouse-saves").exists(), "the default folder gets no marker")
     check(r.returncode == 0 and last(r) == str(default) + " (default)" and (default / "Saves/slot9.sav").read_bytes() == b"copied in by hand"
-          and "user_dir" not in json.loads(config_file.read_text()) and not third.exists(), "back to the default with --move (%s)" % r.stderr.decode()[-300:])
+          and "user_dir" not in read_config() and not third.exists(), "back to the default with --move (%s)" % r.stderr.decode()[-300:])
 if failures:
     print("%d check(s) failed" % len(failures))
     sys.exit(1)
