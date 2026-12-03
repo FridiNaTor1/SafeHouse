@@ -2,9 +2,16 @@
 
 - A continuous run from a real Prelude save completed the boss, both Hazard Room lessons, the Venice rooftop approach, the Interpol escape and the Venice chase. Resuming the Recon autosave led to a complete Canal Chase, with all three boats hit and the authored return to Venice. These runs used ordinary controller inputs and accelerated dialogue. Separate normal-speed runs verified the Prelude boss and exit after a cold resume and the Venice route into Interpol.
 - A pause-menu save at Prelude checkpoint 1803 reopens the boss encounter after restarting SafeHouse. Reloading an unfinished Recon save returns to the Venice hub. A cold restart after the Canal Chase kept both Recon and Canal Chase complete and made the other Venice jobs available.
-- A PAL Outback playthrough from episode entry completed Search for the Guru and loaded the next day. It used the original cane rings, wall hooks and long wire. Both regions passed the wall grab and release checks and the isolated stockade scene.
+- A continuation from the PAL Canal Chase save completed the first two Octavio photos and both pursuits through the third photo's opening. All four photos also accepted ordinary controller input at their original checkpoints.
+- A PAL Outback playthrough from episode entry completed Search for the Guru and continued into the original Spelunking cave on Day Two. Murray lifted and threw the rock to break the first blocking pillar and the first stalagmite. The same stock pickup and aimed throw broke both obstacles in the separate USA cave test. Both regions passed the wall grab and release checks and the isolated stockade scene.
 - China checkpoint tests on PAL and USA completed Murray's five-pillar route and reached the original RC car. A PAL run from the RC checkpoint completed all seven bamboo targets, crossed the fourteen bamboo spires as Sly and cleared both pinwheels. The same normal pinwheel inputs completed both targets and opened the fireworks objective on the USA disc.
+- The first captain strike changes Sly's health from 40 to 30 in PAL and from 40 to 37 in USA. A separate PAL controller replay crossed onto the original ship and defeated the first captain actor. The full boarding objective still needs verification.
 - The PAL campaign still needs a continuous verification from a new game through the credits. Later episode checks cover their stated objectives.
+
+## Windows reference and save regression
+
+- The unmodified v0.3.157 built as Windows x64. Its extractor accepted the tested Sly 2 PAL and Sly 3 USA images. The current build also accepts the verified Sly 3 PAL v1.00 image.
+- The current Windows build passed 15 targeted regressions. Sly 2 PAL resumed a copy of a real Paris save, wrote progress through Save and Quit, and reopened the new save after a cold start. The save-folder test also verifies moves to folders with accented names, fallback when the chosen folder is unavailable, and refusal to move saves into their own subfolder.
 
 **s3-ai, round 23 (2026-11-13):** a guard's hit reaction is Sly 3's task event 0xF (orig3 0x16D038 / 0x16D0C0 / 0x16D388:
 the hit / sleep jobs' Enter); the copied Sly 2 jobs sent 0x15, which had no Sly 3 row, so no job module heard a hit. Now
