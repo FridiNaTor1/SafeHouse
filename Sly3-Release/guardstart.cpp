@@ -7,6 +7,7 @@
 
 #include "guard.h"
 #include "frame.h"
+#include "aicarm3.h"
 #include "aipassword3.h"
 #include "game/sly3.h"
 #include "game/scptgame3.h"
@@ -1240,9 +1241,13 @@ void ResetCarmelita3Slot31(LO* plo, LO* pproxy) { ResetGuard(plo, pproxy); }
 NATIVEFN3(0x15F528, ResetCarmelita3Slot31);
 NATIVEFN(0x206748, DetachGuardSlot27);
 // orig3: 0x0015F5A0 (Carmelita 0x3C's vt slot 32 = Sly 2 slot 27): the guards' 0x251000, her shot list +0x17F8 emptied
-// (none natively: aicarm3.cpp PloShotTarget) and 0x251A58(p, 0) (her navigation record: TODO(sly3 ai), as slot 31's).
+// and 0x251A58(p, 0) (her navigation record: TODO(sly3 ai), as slot 31's).
 // Before, the slot had no function (audit3 F21: "[vt] no native function", 5 survey cases).
-void DetachCarmelita3Slot32(LO* plo, LO* pproxy) { DetachGuardSlot27(plo, pproxy); }
+void DetachCarmelita3Slot32(LO* plo, LO* pproxy)
+{
+    DetachGuardSlot27(plo, pproxy);
+    ClearCarmShotTargets3(plo);
+}
 NATIVEFN3(0x15F5A0, DetachCarmelita3Slot32);
 
 // The guards at the start: 0x2061D8 queues 0x206170 (slot 26 (0), then their splice message 0xE) unless the guard's
