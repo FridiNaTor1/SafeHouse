@@ -44,24 +44,33 @@ It also identifies the Korean retail discs and the European and USA demos. Bentl
 
 ## Sly 3 campaign progress
 
-PAL and USA have separate verification scores based on native Windows tests. The percentages measure completed checks. See the [map-by-map progress and baseline](progress.md).
+The implementation score tracks project milestones. PAL and USA gameplay scores track native Windows verification. See the [implementation checklist and map-by-map baseline](progress.md).
+
+**Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
 
 ```mermaid
 ---
 config:
   xyChart:
-    width: 820
-    height: 565
+    width: 860
+    height: 658
     xAxis:
       labelFontSize: 13
   themeVariables:
     xyChart:
-      plotColorPalette: '#416dce'
+      plotColorPalette: '#d47627, #416dce, #14826e'
+  themeCSS: |
+    .bar-plot-0 rect:not(:first-child),
+    .bar-plot-1 rect:nth-of-type(odd),
+    .bar-plot-2 rect:first-child,
+    .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 28%", "Kaine finale · USA 28%"]
-    y-axis "Verification score (%)" 0 --> 100
-    bar [80, 80, 60, 60, 64, 56, 31, 29, 28, 28, 33, 30, 25, 25, 28, 28]
+    x-axis ["Implementation · 71%", "Overall · PAL 36%", "Overall · USA 34%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 32%", "Kaine finale · USA 32%"]
+    y-axis "Progress (%)" 0 --> 100
+    bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    bar [0, 36, 0, 80, 0, 60, 0, 64, 0, 31, 0, 28, 0, 33, 0, 25, 0, 32, 0]
+    bar [0, 0, 34, 0, 80, 0, 60, 0, 56, 0, 29, 0, 28, 0, 30, 0, 25, 0, 32]
 ```
 
 ## Download and play

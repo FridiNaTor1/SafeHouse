@@ -4,27 +4,50 @@ Windows x64 verification for the European v1.00 (`SCES-53409`) and USA (`SCUS-97
 
 The first per-map baseline was recorded on **2026-12-03** at `ff8c3bf`. The unmodified `v0.3.157` release is the build reference. It built on Windows x64 and its extractor accepted the tested USA disc. Comparable map-by-map results start with the ledger below. [Detailed runtime evidence](Sly3-Release/STATUS.md#pal-and-usa-campaign-verification)
 
-## Verified progress by episode
+## Implementation and gameplay progress
 
-Each percentage is the rounded average of the map scores for that episode. PAL and USA are measured independently. The total averages the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
+Implementation is a project-wide checklist score. Episode gameplay percentages are the rounded averages of their map scores. The PAL and USA totals average the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
+
+**Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
 
 ```mermaid
 ---
 config:
   xyChart:
-    width: 820
-    height: 565
+    width: 860
+    height: 658
     xAxis:
       labelFontSize: 13
   themeVariables:
     xyChart:
-      plotColorPalette: '#416dce'
+      plotColorPalette: '#d47627, #416dce, #14826e'
+  themeCSS: |
+    .bar-plot-0 rect:not(:first-child),
+    .bar-plot-1 rect:nth-of-type(odd),
+    .bar-plot-2 rect:first-child,
+    .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 28%", "Kaine finale · USA 28%"]
-    y-axis "Verification score (%)" 0 --> 100
-    bar [80, 80, 60, 60, 64, 56, 31, 29, 28, 28, 33, 30, 25, 25, 28, 28]
+    x-axis ["Implementation · 71%", "Overall · PAL 36%", "Overall · USA 34%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 32%", "Kaine finale · USA 32%"]
+    y-axis "Progress (%)" 0 --> 100
+    bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    bar [0, 36, 0, 80, 0, 60, 0, 64, 0, 31, 0, 28, 0, 33, 0, 25, 0, 32, 0]
+    bar [0, 0, 34, 0, 80, 0, 60, 0, 56, 0, 29, 0, 28, 0, 30, 0, 25, 0, 32]
 ```
+
+## Implementation milestones
+
+**5 of 7 milestones complete (71%).** The first snapshot was recorded on 2026-12-03. Each completed milestone counts equally.
+
+| Milestone | State | Completion evidence |
+| --- | --- | --- |
+| Disc recognition and installation gate | Complete | SafeHouse checks the retail serial and revision for PAL v1.00 and USA and recognizes the listed unsupported regional discs and demos. |
+| Retail-data extraction and native launch | Complete | Both retail editions extract locally and the launcher starts the Windows runtime from the installed files. |
+| Regional runtime and world loading | Complete | The native Windows runtime loads every playable world from both regional installations. |
+| Save and resume infrastructure | Complete | Game-created saves have survived a cold restart and restored mission progress on both editions. |
+| Windows build and launcher delivery | Complete | The Windows x64 build and the launcher installation, startup, and update smoke checks pass. |
+| Campaign missions and transitions | Open | Resolve remaining native gameplay and story-transition defects in PAL and USA. |
+| Presentation, controls and performance | Open | Resolve remaining graphics, audio, input and frame-pacing defects across the campaign. |
 
 ## How to read the score
 
@@ -122,7 +145,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 36 | `m_underwater` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 38 | `m_gauntlet` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 39 | `m_boss` | 20% → 40% | 0% → 40% | Boss checkpoint replays completed Carmelita’s phase and triggered the ending transition. Both regions’ ending movies decoded in full. An earlier PAL boss replay also grabbed the flying machine and reached the cover sequence. |
+| 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase from the authored opening of the last map and triggered the ending. Both regions’ ending movies decoded in full. |
 
 ### Retail menu records
 
@@ -140,4 +163,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | 2026-12-03 | `708a745` | 36% | 34% | Native quarry replays started Big Truck training, and separate boss checkpoint replays completed the final job on both discs. |
 
-Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
+| 2026-12-03 | `7cb1a2b` | 36% | 34% | Both editions completed the boss map from its authored opening through the original exit to the ending. |
+
+Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
