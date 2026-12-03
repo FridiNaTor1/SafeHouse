@@ -89,7 +89,10 @@ bool FFalloffScaleDelta3(const ALO* palo, glm::mat4* pdmat)
     if (pcp != &g_cmpolicies.cpfollow && pcp->VtOrig() != 0x367990) return false;
     static const bool s_fOff = std::getenv("SLY3_NOFALLOFFSCALE") != nullptr;
     if (s_fOff) return false;
-    const glm::mat4& w = palo->axf[0]->matWorld;
+    // The guard's draw routine uses its object record for distance and the scale transform.
+    const XF* pxf = fGuard ? palo->apxfRef[2] : palo->axf[0].get();
+    if (!pxf) return false;
+    const glm::mat4& w = pxf->matWorld;
     const float d = glm::distance(glm::vec3(w[3]), g_cm.pos);
     const float c = GSwOptionField3(988, 0, 0.7f), l = GSwOptionField3(988, 1, 0.0002f), q = GSwOptionField3(988, 2, 0.0f);
     const float gMin = GSwOptionField3(989, 0, 1.0f), gMax = GSwOptionField3(989, 1, 1.5f);
