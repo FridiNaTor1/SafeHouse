@@ -1525,12 +1525,11 @@ void ApplyTaskSms3(SW* psw, TASK3* p, int n)
         if (e.nState != -1 && e.nState != n) continue;
         if (e.fInstant && p->nMode == 0) continue;
         if (e.iworld != -1 && e.iworld != g_nFilterCur3) continue;
-        // CploFindSwNearest(sw, 0x205, oid, 0, 1, ...): exactly one object of that oid
-        LO* plo = nullptr;
-        int c = 0;
-        for (const auto& pl : psw->aploAll)
-            if (pl->oid == e.oid) { plo = pl.get(); ++c; }
-        if (c != 1 || !FIsLoDerivedFrom(plo, sly3::CID_ALO)) continue;
+        // The task can name a placed instance by its alias, such as the second cellar door.
+        if (e.oid == -1) continue;
+        const auto& matches = AploOfOid(psw, e.oid);
+        if (matches.size() != 1 || !FIsLoDerivedFrom(matches.front(), sly3::CID_ALO)) continue;
+        LO* plo = matches.front();
         SMA* psma = nullptr;  // PsmaFindAloSm 0x23FB68 (the SM's oid, -1 any)
         for (SMA* pa : g_apsma)
             if (pa->palo == plo && (e.oidSm == -1 || (pa->psm && pa->psm->oid == e.oidSm))) { psma = pa; break; }
