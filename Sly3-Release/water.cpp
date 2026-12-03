@@ -36,6 +36,7 @@
 #include "detect.h"
 #include "lox.h"
 #include "pe.h"
+#include "projectile.h"
 #include "lo.h"
 #include "mat.h"
 #include "sound.h"
@@ -521,6 +522,11 @@ void SettleWaterNodes(ALO* pw)
         const bool fWas = (s.grf148 & FL148_WAS) != 0, fIn = (s.grf148 & FL148_IN) != 0;
         if (fWas != fIn)
         {
+            if (fIn && FCidDerivedFrom(pn->po->Cid(), 0x59))
+            {
+                PROJECTILEWATERMSG message{pw, pn->po};
+                NotifyLo(pn->po, 6, &message);
+            }
             if (fWas) UnlinkObjNode(pn);
             else LinkObjNode(pn);
         }
