@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 36%", "Overall · USA 34%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 32%", "Kaine finale · USA 32%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 38%", "Overall · USA 36%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 31%", "Outback · USA 29%", "Holland · PAL 35%", "Holland · USA 35%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 36%", "Kaine finale · USA 36%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 36, 0, 80, 0, 60, 0, 64, 0, 31, 0, 28, 0, 33, 0, 25, 0, 32, 0]
-    bar [0, 0, 34, 0, 80, 0, 60, 0, 56, 0, 29, 0, 28, 0, 30, 0, 25, 0, 32]
+    bar [0, 38, 0, 80, 0, 60, 0, 64, 0, 31, 0, 35, 0, 33, 0, 25, 0, 36, 0]
+    bar [0, 0, 36, 0, 80, 0, 60, 0, 56, 0, 29, 0, 35, 0, 30, 0, 25, 0, 36]
 ```
 
 ## Implementation milestones
@@ -95,7 +95,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
-| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions entered normally, cleared three guards and caught the first red scorpion in Big Truck training. The USA replay used a copy of the PAL post-cave save. |
+| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions entered from post-cave progress, cleared three guards and caught eight red scorpions to unlock the drill tower. The USA replay used a copy of the PAL post-cave save. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
@@ -109,7 +109,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. Castle checkpoint replays reached the Baron’s window on both discs. PAL continued to the outer tower pipe. |
 | 16 | `h_hotel` | 60% → 60% | 60% → 60% | Dimitri’s conversation and the hotel exit activated the next castle task on both discs. |
 | 17 | `h_hangar_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 18 | `h_hangar_b` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
 | 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 20 | `h_sewer` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 21 | `h_dogfight` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
@@ -144,7 +144,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 35 | `m_ext` | 40% → 40% | 40% → 40% | Ordinary PAL and USA routes defeated the land beast, freed Sly and reached the Guru’s shark objective. |
 | 36 | `m_underwater` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 38 | `m_gauntlet` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions used the first ancestor statue with normal controller input from the authored map opening and activated the route to the second statue. |
 | 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase from the authored opening of the last map and triggered the ending. Both regions’ ending movies decoded in full. |
 
 ### Retail menu records
@@ -164,5 +164,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-03 | `708a745` | 36% | 34% | Native quarry replays started Big Truck training, and separate boss checkpoint replays completed the final job on both discs. |
 
 | 2026-12-03 | `7cb1a2b` | 36% | 34% | Both editions completed the boss map from its authored opening through the original exit to the ending. |
+| 2026-12-03 | `7cb1a2b` | 38% | 36% | Both editions passed Kaine’s first ancestor statue and resumed the finished Holland Flight Roster job after a cold restart. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
