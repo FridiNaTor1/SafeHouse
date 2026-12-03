@@ -778,32 +778,32 @@ PADCTL* PpadctlOfOwner(const PADWRAP3* pw)
 }
 }
 
-CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int optid3)
+CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int eopid)
 {
     CRef r;
     // (debug: SLY3_PADPRINT=1: the pad object's options asked, its owner and whether it has a controller state)
     if (static const bool s_f = std::getenv("SLY3_PADPRINT") != nullptr; s_f)
     {
         const PADCTL* ppc = PpadctlOfOwner(pw);
-        std::printf("pad3: option %d of %d (bif %d): padctl %s control %d buttons 0x%X x %.2f paused %d joy 0x%X\n", optid3, pw && pw->plo ? pw->plo->oid : -1,
+        std::printf("pad3: EOPID %d of %d (bif %d): padctl %s control %d buttons 0x%X x %.2f paused %d joy 0x%X\n", eopid, pw && pw->plo ? pw->plo->oid : -1,
                     bifk, ppc ? "yes" : "no", ppc ? ppc->nControl : -2, ppc ? ppc->grfbtn : 0, ppc ? ppc->x : 0.0f, g_gamepause.c78, g_joyps2.grfbtn);
     }
     if (bifk != 111) return r;
-    if (optid3 >= 1072 && optid3 <= 1077)
+    if (eopid >= 1081 && eopid <= 1086)
     {
         // orig3: 0x2B58D8 + the descriptor's offset: INPUT_INTERFACE_DATA {leftX, leftY, leftAmount, rightX, rightY,
         // rightAmount} = the PADCTL's x, y, uJoy, x2, y2, uJoy2
         const PADCTL* ppc = PpadctlOfOwner(pw);
         const float ag[] = {ppc ? ppc->x : 0.0f, ppc ? ppc->y : 0.0f, ppc ? ppc->uJoy : 0.0f,
                             ppc ? ppc->x2 : 0.0f, ppc ? ppc->y2 : 0.0f, ppc ? ppc->uJoy2 : 0.0f};
-        r.SetF32(ag[optid3 - 1072]);
+        r.SetF32(ag[eopid - 1081]);
         return r;
     }
-    if (optid3 == 1078 || optid3 == 1079)
+    if (eopid == 1087 || eopid == 1088)
     {
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pw;
-        if (optid3 == 1078)
+        if (eopid == 1087)
         {
             // orig3: 0x10B400 (int mask, float dt) -> 0x1A7A80: the buttons pressed within dt, taken
             pm->m_crefReq = 2;

@@ -76,7 +76,7 @@ struct PADWRAP3 : BASIC
     LO* plo = nullptr;
 };
 class CRef;
-CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int optid3);
+CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int eopid);
 
 // the current player object and the enable (the world code's interface)
 LO* PloPoCurrent(SW* psw);                   // orig 0x001C4840 (0x1C4A48 with the override)

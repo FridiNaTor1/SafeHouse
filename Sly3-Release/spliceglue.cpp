@@ -1008,8 +1008,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     // (Sly 3: the handlers below compare Sly 2 option ids: the Sly 3 id converted at their entry, game/optid3.h; an
     // object's options (the LO path after them) are Sly 3's)
-    // (Sly 3's pad object over an SO, class 0xBB: its options are Sly 3's own, po.cpp)
-    if (PADWRAP3* pw = dynamic_cast<PADWRAP3*>(pbasic)) return RefPadwrap3Option(bifk, pw, optid);
+    // The class 0xBB pad options have different IDs on PAL and USA discs.
+    if (PADWRAP3* pw = dynamic_cast<PADWRAP3*>(pbasic)) return RefPadwrap3Option(bifk, pw, EopidFromOptid(0xBB, optid));
     // (Sly 3's hit record, class 0xC4: so.h CTMSGBASIC3; options by the Sly 3 descriptor 0x32CA80 rows 1644..1651)
     if (CTMSGBASIC3* pm = dynamic_cast<CTMSGBASIC3*>(pbasic))
     {
