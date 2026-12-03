@@ -443,12 +443,14 @@ void EvaluateZone(LO* pzone, ZONESTATE& zs)
         UpdateZoneCamera(zs, 0);
         zs.ploFocus = po;
     }
-    // (Sly 3, interim: its zones have no update of their own (vt slot 18 is the LO's): the camera picks them. An
-    // actor's own zones (its parts, e.g. Sly's 1725 / 1726, the jump's +0x454 / +0x458) are only its actor zone
-    // (SetActorZone), never by position: they move with him)
-    const bool fActorPart = pzone->paloParent && FIsLoDerivedFrom(PloRoot(pzone), S3CID(0x34));
-    const int f = fActorPart && zs.nForced == -1 ? 0
-                : zs.nForced == -1 ? FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po))) : zs.nForced;
+    // SetActorZone controls actor-owned zones, including Sly's jump zones when he rides another object.
+    int f = zs.nForced;
+    if (f == -1)
+    {
+        const LO* powner = pzone->paloParent;
+        while (powner && !FIsLoDerivedFrom(powner, S3CID(0x34))) powner = powner->paloParent;
+        f = !powner && FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po)));
+    }
     static const bool s_fDbg = std::getenv("SLY2_CMZONEEVAL") != nullptr;
     if (s_fDbg && f != zs.k)
     {
