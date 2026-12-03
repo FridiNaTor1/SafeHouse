@@ -72,7 +72,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
-| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions entered normally from the resumed Outback hub, cleared three guards, and started Big Truck training. The USA replay used a copy of the proven PAL post-cave save. |
+| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions entered normally, cleared three guards and caught the first red scorpion in Big Truck training. The USA replay used a copy of the PAL post-cave save. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
@@ -83,7 +83,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. The native PAL castle route reached the moat and caught the second climbing hook in a checkpoint replay. |
+| 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. Castle checkpoint replays reached the Baron’s window on both discs. PAL continued to the outer tower pipe. |
 | 16 | `h_hotel` | 60% → 60% | 60% → 60% | Dimitri’s conversation and the hotel exit activated the next castle task on both discs. |
 | 17 | `h_hangar_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 18 | `h_hangar_b` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
@@ -118,11 +118,11 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions reached the western ledges. Carmelita entered the original trigger and started the next scene after the controlled-player fix. |
+| 35 | `m_ext` | 40% → 40% | 40% → 40% | Ordinary PAL and USA routes defeated the land beast, freed Sly and reached the Guru’s shark objective. |
 | 36 | `m_underwater` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 38 | `m_gauntlet` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 39 | `m_boss` | 20% → 40% | 0% → 40% | Boss checkpoint replays completed Carmelita’s phase and triggered the ending transition on both discs. The full run from the start of the episode remains open. |
+| 39 | `m_boss` | 20% → 40% | 0% → 40% | Boss checkpoint replays completed Carmelita’s phase and triggered the ending transition. Both regions’ ending movies decoded in full. An earlier PAL boss replay also grabbed the flying machine and reached the cover sequence. |
 
 ### Retail menu records
 
