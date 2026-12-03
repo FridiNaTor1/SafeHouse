@@ -888,8 +888,7 @@ CRef RefWorldOption(int bifk, int optid, const CRef* pref)
         if (pref) s_mpWorldOption[s_optid3Cur] = *pref;
         return CRef(TAGK_Void);
     }
-    // (Sly 3) option 508 (Sly 2 id 454; EOPID 1007, thunk 0x10AEC0 -> 0x25ED20): a method (index, ids, ids) that
-    // fills the world's dialog table (game/scptgame3.h SetWorldDialogTable3)
+    // The world's dialog table method (EOPID 1007) has three arguments: index and two lists of dialog IDs.
     if (optid == 454 && bifk == 111)
     {
         auto pm = std::make_shared<CMethod>();
@@ -1058,7 +1057,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         CRef ref;
         if (FMakeObjectMethod(0x10AA80, pbasic, 1, &ref)) return ref;
     }
-    const int optid2 = sly3::Optid2FromOptid3(optid);
+    // The world dialog table method is option 508 in USA and 509 in PAL. Resolve it by the world descriptor.
+    const int optid2 = worldOption == 1007 ? 454 : sly3::Optid2FromOptid3(optid);
     s_optid3Cur = optid;
     if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 && optid != 759 && optid != 1344)
     {
