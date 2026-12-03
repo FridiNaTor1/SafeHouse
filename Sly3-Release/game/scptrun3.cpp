@@ -635,7 +635,11 @@ void ExecCmd(RUN3* p)
             return;
         }
         case 0x11: case 0x17:  // stop / start the script oid
-            if (SCPT3* pt = s_phost->PscptFromLo(PloFind(p, A(c, 0))))
+        {
+            const int oidScpt = A(c, 0);
+            // Stop's -1 names the current script (USA 0x227170, PAL 0x2277D8).
+            SCPT3* pt = c.id == 0x11 && oidScpt == -1 ? ps : s_phost->PscptFromLo(PloFind(p, oidScpt));
+            if (pt)
             {
                 if (c.id == 0x11) StopScpt3(pt);
                 else
@@ -645,6 +649,7 @@ void ExecCmd(RUN3* p)
                 }
             }
             return;
+        }
         case 0x14: p->plo24 = PloFind(p, c.oid); return;  // "with": the default target
         case 0x15: s_phost->ScriptEvent(ps, A(c, 0)); return;
         case 0x1E: s_phost->ApplyCheckpointTasks(A(c, 0), A(c, 1), p->ploContext); return;
