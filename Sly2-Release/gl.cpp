@@ -14,6 +14,7 @@
 #include "controller_family.h"
 #include "gamepad_mappings.h"
 #include "glfw_platform.h"
+#include "render/gl_vertex_storage.h"
 #if defined(__ANDROID__)
 #include "gles_sly2.h"
 #endif
@@ -119,7 +120,7 @@ bool GLSHADER::FInit(const char* vertexFile, const char* geometryFile, const cha
     auto withPrefix = [&](std::string src) {
         const size_t i = src.find("#version");
         const size_t j = i == std::string::npos ? 0 : src.find('\n', i) + 1;
-        src.insert(j, szPrefix);
+        src.insert(j, std::string(cane::gl::vtxstore::Define()) + szPrefix);
         return src;
     };
     const std::string vs = withPrefix(ShaderSource(vertexFile)), fs = withPrefix(ShaderSource(fragmentFile));
@@ -423,7 +424,16 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         const char* szPull = std::getenv("SLY2N_VKPULL");
         g_fDrawUniform = szPull && *szPull ? std::atoi(szPull) == 1 : FVulkanTileGpu() && !FVulkanAvoidVertexPulling();
     }
+    // (SLY2N_GLPULL=1: OpenGL ES's pulled draws (glob.vert CANE_PULL, render.cpp's merged runs) on desktop OpenGL: a test
+    // of the Android OpenGL ES path, with SAFEHOUSE_VTXTEX=1 its texture-buffer form, gl_vertex_storage.h)
+    else if (std::getenv("SLY2N_GLPULL") && std::atoi(std::getenv("SLY2N_GLPULL")) == 1)
+        g_fDrawUniform = true;
 #endif
+    // (2026-12-02) glob.vert's storage blocks (records, draws, bones, warps, warp matrices, texture layers; OpenGL ES's
+    // pulled vertices, colours and draw map) and celborder.vert's (edges, their skinning): as texture buffers where the
+    // driver allows fewer in the vertex stage (platform/render/gl_vertex_storage.h; the Galaxy S21+'s Adreno 660 never
+    // linked glob.vert). The Vulkan renderer's programs bind their buffers as Vulkan does.
+    if (!FRendererVulkan()) cane::gl::vtxstore::Init(g_fDrawUniform ? 9 : 6, g_fDrawUniform ? 0x7FFu : 0x33Fu);
     const char* szRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     g_fDirectRuns = szRenderer && !std::strncmp(szRenderer, "D3D12 (", 7);
     StartupPcInput();   // (the prompt icons' atlases: pcinput.h / promptglyph.h)
@@ -490,7 +500,10 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     if (g_fDrawUniform && FRendererVulkan()) glGetIntegerv(GL_MAX_DUAL_SOURCE_DRAW_BUFFERS, &cDualSource);
     g_fBlend1 = g_fDrawUniform && FRendererVulkan() && cDualSource > 0 &&
                 !(std::getenv("SLY2N_VKBLEND1") && std::atoi(std::getenv("SLY2N_VKBLEND1")) == 0);
-    const std::string pullDef = g_fDrawUniform && FRendererVulkan() ? "#define CANE_PULL 1\n#define CANE_BLEND1 1\n" : "";
+    std::string pullDef = g_fDrawUniform && FRendererVulkan() ? "#define CANE_PULL 1\n#define CANE_BLEND1 1\n" : "";
+#if !defined(__ANDROID__)
+    if (g_fDrawUniform && !FRendererVulkan()) pullDef = "#define CANE_PULL 1\n";   // (SLY2N_GLPULL; Android: gles_sly2.cpp's header)
+#endif
     // (all the glob programs, with the near-clip stage or (fNearClip false, the check below failed) without it: the
     // GLSHADERs reset first, as at the start)
     auto buildGlob = [&](bool fNearClip) {
@@ -505,7 +518,8 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
             fGlobGeom = fNearClip && glGlobShader.FInit("glob.vert", "glob.geom", "glob.frag", (globPrefix + "#define GEOM 1\n").c_str());
             return fGlobGeom || glGlobShader.FInit("glob.vert", "glob.frag", globPrefix.c_str());
         };
-        g_fGlobBindless = fBindlessWanted && FBindlessWorks() && initGlob("#extension GL_ARB_bindless_texture : require\n#define BINDLESS 1\n");
+        // (the texture-buffer path, gl_vertex_storage.h, reads the bound textures' layers: no handles)
+        g_fGlobBindless = fBindlessWanted && !cane::gl::vtxstore::Active() && FBindlessWorks() && initGlob("#extension GL_ARB_bindless_texture : require\n#define BINDLESS 1\n");
         // (perf-5) without bindless textures: the pass draws' textures as layers of array textures (render.cpp LayerRefOfTex),
         // so runs join across textures of one size; needs glCopyImageSubData and glTexStorage3D (GL 4.3 / GLES 3.2).
         // SLY2N_NOTEXARRAYS=1: each run binds its texture as before. Not on the Switch (its programs are built offline).

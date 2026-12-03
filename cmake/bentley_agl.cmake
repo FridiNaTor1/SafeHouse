@@ -15,7 +15,8 @@ add_library(bentley_agl STATIC
  "${bentley_dir}/agl/agl_level.cpp" "${bentley_dir}/agl/agl_families.cpp" "${bentley_dir}/agl/agl_frame.cpp"
  "${bentley_dir}/agl/agl_fx.cpp" "${bentley_dir}/agl/agl_outline.cpp"
  "${bentley_dir}/agl/agl_viewer.cpp" "${bentley_gen}/bentley_shaders.h"
- "${CMAKE_CURRENT_SOURCE_DIR}/platform/vulkan/vk_game.cpp")
+ "${CMAKE_CURRENT_SOURCE_DIR}/platform/vulkan/vk_game.cpp"
+ "${CMAKE_CURRENT_SOURCE_DIR}/platform/render/gl_vertex_storage.cpp")
 target_include_directories(bentley_agl PUBLIC "${bentley_dir}" "${CMAKE_CURRENT_SOURCE_DIR}/File Extractor"
  "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/libchdr/deps/lzma-26.02/include" PRIVATE "${bentley_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/platform")
 target_link_libraries(bentley_agl PUBLIC cane_ui cane_chd Threads::Threads)

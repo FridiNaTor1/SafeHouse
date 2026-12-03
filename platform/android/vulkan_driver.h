@@ -11,6 +11,7 @@
 // Files under the app's files folder (HOME): drivers/<id>/ (the package: meta.json and its libraries),
 // drivers/selected.txt ("<id>\n<library>\n<name>\n"; absent or empty: the system driver), drivers/starting.txt (the
 // pid of a game starting Vulkan on the custom driver; removed when the start finished), drivers/last-error.txt.
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -64,6 +65,44 @@ inline bool writeText(const std::filesystem::path& path, const std::string& text
     }
     std::filesystem::rename(tmp, path, ec);
     return !ec;
+}
+
+// The Adreno generation in a GL / Vulkan renderer name ("Adreno (TM) 840" -> 8); 0 when it names no Adreno.
+inline int adrenoGeneration(const std::string& gpu) {
+    const size_t at = gpu.find("Adreno");
+    if (at == std::string::npos) return 0;
+    for (size_t i = at + 6; i < gpu.size(); ++i)
+        if (gpu[i] >= '1' && gpu[i] <= '9') {
+            size_t digits = 0;
+            while (i + digits < gpu.size() && gpu[i + digits] >= '0' && gpu[i + digits] <= '9') ++digits;
+            return digits == 3 ? gpu[i] - '0' : 0;
+        }
+    return 0;
+}
+
+// (2026-12-02) The Adreno generation a driver package is built for, from its name / description / library as the
+// packages name it ("Qualcomm Adreno 840 Vulkan 1.4", "Turnip A8XX Draft", "a7xx"); 0: not named (a generic Turnip
+// build: any generation it supports). A Qualcomm driver for another generation does not drive this GPU (the Galaxy
+// S21+'s Adreno 660 with an Adreno 840 package, 2026-12-01: Vulkan did not start).
+inline int packageGeneration(const std::string& text) {
+    if (const int g = adrenoGeneration(text)) return g;
+    for (size_t i = 0; i + 4 <= text.size(); ++i) {
+        const char a = text[i], d = text[i + 1], x1 = text[i + 2], x2 = text[i + 3];
+        const bool word = i == 0 || !std::isalnum(static_cast<unsigned char>(text[i - 1]));
+        const bool end = i + 4 == text.size() || !std::isalnum(static_cast<unsigned char>(text[i + 4]));
+        if (word && end && (a == 'A' || a == 'a') && d >= '5' && d <= '9' && (x1 == 'x' || x1 == 'X') && (x2 == 'x' || x2 == 'X'))
+            return d - '0';
+    }
+    return 0;
+}
+
+// Why a package (its label and description) cannot drive the GPU named gpu ("" when it may): built for another Adreno
+// generation. English; the launcher translates the fixed part.
+inline std::string generationMismatch(const std::string& gpu, const std::string& packageText) {
+    const int device = adrenoGeneration(gpu), package = packageGeneration(packageText);
+    if (device == 0 || package == 0 || device == package) return "";
+    return "This driver is for Adreno " + std::to_string(package) + "xx GPUs; this device has an " + gpu.substr(gpu.find("Adreno")) +
+           " (" + std::to_string(device) + "xx)";
 }
 
 // The chosen driver (empty: the system's). A package that is gone counts as none.

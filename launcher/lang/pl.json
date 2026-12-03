@@ -1020,6 +1020,8 @@
   "The drive is full. Free some space or choose another installation folder.": "Dysk jest pełny. Zwolnij miejsce albo wybierz inny folder instalacji.",
   "The installation folder's path is long (%d characters): %s. If the installation fails, choose a shorter installation folder in Settings > Games, e.g. C:\\Games.": "Ścieżka folderu instalacji jest długa (znaki: %d): %s. Jeśli instalacja się nie powiedzie, wybierz krótszy folder instalacji w Ustawienia > Gry, np. C:\\Games.",
   "%s imported and chosen. It is used the next time a game starts.": "Zaimportowano i wybrano %s. Zostanie użyty przy następnym uruchomieniu gry.",
+  "%s imported but not chosen: it is for Adreno %dxx GPUs, this device has an %s. SafeHouse keeps using the system driver.": "Zaimportowano %s, ale nie wybrano: jest przeznaczony dla układów Adreno %dxx, a to urządzenie ma %s. SafeHouse nadal używa sterownika systemowego.",
+  "%s is for Adreno %dxx GPUs, this device has an %s: SafeHouse keeps using the system driver.": "%s jest przeznaczony dla układów Adreno %dxx, a to urządzenie ma %s: SafeHouse nadal używa sterownika systemowego.",
   ".zip": ".zip",
   "A .zip with meta.json and the driver library, as emulators use them (for example a Turnip build). It is copied into the app; SafeHouse ships no drivers.": "Plik .zip z meta.json i biblioteką sterownika, w formie używanej przez emulatory (na przykład kompilacja Turnip). Zostanie skopiowany do aplikacji; SafeHouse nie zawiera sterowników.",
   "Allow folders anywhere…": "Zezwól na foldery w dowolnym miejscu…",

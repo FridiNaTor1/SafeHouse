@@ -204,7 +204,7 @@ endfunction()
 
 # ---- Sly 2
 file(GLOB sly2_sources CONFIGURE_DEPENDS "${root}/Sly2-Release/*.cpp" "${root}/Sly2-Release/*.c")
-list(APPEND sly2_sources "${root}/platform/render/fsr.cpp" "${root}/platform/render/texmod.cpp")   # (shared with Sly 3)
+list(APPEND sly2_sources "${root}/platform/render/fsr.cpp" "${root}/platform/render/texmod.cpp" "${root}/platform/render/gl_vertex_storage.cpp")   # (shared with Sly 3)
 add_library(sly2_game STATIC ${sly2_sources} "${root}/Libraries/miniz/miniz.c" "${root}/Libraries/lz4/lz4.c" "${root}/Libraries/lz4/lz4hc.c" "${root}/assets/prompts/prompt_data.cpp")
 cane_switch_game(sly2_game sly2)
 target_include_directories(sly2_game PRIVATE "${root}/Sly2-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"
@@ -254,7 +254,7 @@ target_sources(sly2_game PRIVATE "${gen}/sly2/embedded_shaders.h" "${gen}/sly2/s
 
 # ---- Sly 3 (forked from Sly 2: the same build, its numbers in game/)
 file(GLOB sly3_sources CONFIGURE_DEPENDS "${root}/Sly3-Release/*.cpp" "${root}/Sly3-Release/*.c" "${root}/Sly3-Release/game/*.cpp")
-list(APPEND sly3_sources "${root}/platform/render/fsr.cpp" "${root}/platform/render/texmod.cpp")   # (shared with Sly 2)
+list(APPEND sly3_sources "${root}/platform/render/fsr.cpp" "${root}/platform/render/texmod.cpp" "${root}/platform/render/gl_vertex_storage.cpp")   # (shared with Sly 2)
 add_library(sly3_game STATIC ${sly3_sources} "${root}/Libraries/miniz/miniz.c" "${root}/Libraries/lz4/lz4.c" "${root}/Libraries/lz4/lz4hc.c" "${root}/assets/prompts/prompt_data.cpp")
 cane_switch_game(sly3_game sly3)
 target_include_directories(sly3_game PRIVATE "${root}/Sly3-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"

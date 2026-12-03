@@ -45,12 +45,12 @@ void* ProcAddress(const char* name) {
 bool FillGlad(std::string& error) {
     // (2026-11-24, Android 5+: older devices and the emulator's software renderer have OpenGL ES 3.0 / 3.1; the games'
     // OpenGL path needs 3.2 (geometry stage, vertex-stage storage buffers). Said plainly instead of the first missing
-    // entry point; the launcher shows it. Vulkan 1.3, where the device has it, runs without this.)
+    // entry point; the launcher shows it. Vulkan 1.1+, where the device has it, runs without this.)
     int major = 0, minor = 0;
     const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     if (version && std::sscanf(version, "OpenGL ES %d.%d", &major, &minor) == 2 && (major < 3 || (major == 3 && minor < 2))) {
         error = "This device cannot run the game: its graphics driver offers OpenGL ES " + std::to_string(major) + "." +
-                std::to_string(minor) + ", the game needs OpenGL ES 3.2 or Vulkan 1.3";
+                std::to_string(minor) + ", the game needs OpenGL ES 3.2 or Vulkan 1.1";
         return false;
     }
     std::string missing;

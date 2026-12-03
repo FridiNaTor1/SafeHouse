@@ -29,9 +29,17 @@ precise gl_Position;
 // (OpenGL ES without EXT_base_instance, gl.cpp g_fDrawUniform: render.cpp draws a run of sub-draws as one draw of a
 // per-frame index list; each index holds the run's sub-draw (bits 22..31, from caneDrawBase) and the vertex (bits
 // 0..21, from caneVertexBase), and the vertex is read here from the arena's buffers (render.cpp GPUVTX / GPUCOL))
+#ifdef CANE_VTXTEX
+// (platform/render/gl_vertex_storage.h: a driver with too few vertex-stage storage blocks: the same buffers' words as
+// RGBA32UI texture buffers on unit 16 + the binding)
+layout (binding = 22) uniform highp usamplerBuffer canePullV;     // binding 6: 3 texels a vertex
+layout (binding = 23) uniform highp usamplerBuffer canePullC;     // binding 7: 2 vertices a texel
+layout (binding = 26) uniform highp usamplerBuffer canePullMap;   // binding 10: 4 draw indices a texel
+#else
 layout (std430, binding = 6) readonly buffer PULLVTX { uint apullv[]; };   // GPUVTX: 12 words a vertex
 layout (std430, binding = 7) readonly buffer PULLCOL { uint apullc[]; };   // GPUCOL: 2 words a vertex
 layout (std430, binding = 10) readonly buffer PULLDRAWMAP { uint adrawmap[]; };   // the pass's segments' draw indices
+#endif
 uniform uint caneDrawBase;
 uniform uint caneVertexBase;
 vec3 aPos;
@@ -48,6 +56,22 @@ void CanePull()
 {
     uint id = uint(gl_VertexID);
     caneVertexId = caneVertexBase + (id & 0x3FFFFFu);
+#ifdef CANE_VTXTEX
+    uint imap = caneDrawBase + (id >> 22);
+    aDraw = (caneDrawBase & 0x80000000u) != 0u ? (caneDrawBase & 0x7FFFFFFFu) : texelFetch(canePullMap, int(imap >> 2))[imap & 3u];
+    uvec4 w0 = texelFetch(canePullV, int(caneVertexId * 3u));
+    uvec4 w1 = texelFetch(canePullV, int(caneVertexId * 3u + 1u));
+    uvec4 w2 = texelFetch(canePullV, int(caneVertexId * 3u + 2u));
+    aPos = uintBitsToFloat(w0.xyz);
+    aUv = uintBitsToFloat(uvec2(w0.w, w1.x));
+    aNormal = uintBitsToFloat(uvec3(w1.w, w2.x, w2.y));
+    aBone = CaneBytes(w2.z);
+    aWeight = unpackUnorm4x8(w2.w);
+    uvec4 cc = texelFetch(canePullC, int(caneVertexId >> 1));
+    uvec2 c2 = (caneVertexId & 1u) != 0u ? cc.zw : cc.xy;
+    aRgbaA = vec4(CaneBytes(c2.x));
+    aRgbaB = vec4(CaneBytes(c2.y));
+#else
     aDraw = (caneDrawBase & 0x80000000u) != 0u ? (caneDrawBase & 0x7FFFFFFFu) : adrawmap[caneDrawBase + (id >> 22)];
     uint o = caneVertexId * 12u;
     aPos = vec3(uintBitsToFloat(apullv[o]), uintBitsToFloat(apullv[o + 1u]), uintBitsToFloat(apullv[o + 2u]));
@@ -58,6 +82,7 @@ void CanePull()
     uint c = caneVertexId * 2u;
     aRgbaA = vec4(CaneBytes(apullc[c]));
     aRgbaB = vec4(CaneBytes(apullc[c + 1u]));
+#endif
 }
 #define CANE_VERTEX_ID caneVertexId
 #else
@@ -83,15 +108,54 @@ struct REC
     vec4 specPos;   // kind 1's point (the group's space)
     uvec4 warp;     // space warps (wr.h): the state vectors' first + 1 (0: none), vertex count, first matrix, count | flags
 };
+#ifndef CANE_VTXTEX
 layout (std430, binding = 0) readonly buffer RECS { REC arec[]; };
+#endif
 // The frame's bone matrices (animation code, bone.cpp: each bone's record world x its binding, 0x1684D0); a skinned
 // vertex (in the group's owner space) is the weighted sum of its bones' transforms (P_G 726).
+#ifndef CANE_VTXTEX
 layout (std430, binding = 2) readonly buffer BONES { mat4 abone[]; };
+#endif
 // The space warps (WR, cid 0x73): per warped vertex and matrix a state vector; per WR four position and four
 // coordinate matrices (glm columns = the original's rows). The VU program adds sum(matrix x state) to the vertex.
+#ifdef CANE_VTXTEX
+// (gl_vertex_storage.h: the same words as RGBA32UI texture buffers on unit 16 + the binding; a record is 10 texels, a
+// matrix 4: the bits the storage blocks hold)
+layout (binding = 16) uniform highp usamplerBuffer caneRecs;
+layout (binding = 17) uniform highp usamplerBuffer caneDraws;
+layout (binding = 18) uniform highp usamplerBuffer caneBones;
+layout (binding = 19) uniform highp usamplerBuffer caneWarps;
+layout (binding = 20) uniform highp usamplerBuffer caneWarpMats;
+vec4 CaneVec4(highp usamplerBuffer t, uint i) { return uintBitsToFloat(texelFetch(t, int(i))); }
+mat4 CaneMat4(highp usamplerBuffer t, uint i) { return mat4(CaneVec4(t, i), CaneVec4(t, i + 1u), CaneVec4(t, i + 2u), CaneVec4(t, i + 3u)); }
+mat4 REC_MODEL(uint i) { return CaneMat4(caneRecs, i * 10u); }
+vec4 REC_FOG(uint i) { return CaneVec4(caneRecs, i * 10u + 4u); }
+uvec4 REC_BONE(uint i) { return texelFetch(caneRecs, int(i * 10u + 5u)); }
+vec4 REC_SPEC0(uint i) { return CaneVec4(caneRecs, i * 10u + 6u); }
+vec4 REC_SPEC1(uint i) { return CaneVec4(caneRecs, i * 10u + 7u); }
+vec4 REC_SPECPOS(uint i) { return CaneVec4(caneRecs, i * 10u + 8u); }
+uvec4 REC_WARP(uint i) { return texelFetch(caneRecs, int(i * 10u + 9u)); }
+vec4 DRAW(uint i) { return CaneVec4(caneDraws, i); }
+mat4 BONE(uint i) { return CaneMat4(caneBones, i * 4u); }
+vec4 WARP(uint i) { return CaneVec4(caneWarps, i); }
+mat4 WARPMAT(uint i) { return CaneMat4(caneWarpMats, i * 4u); }
+#else
 layout (std430, binding = 3) readonly buffer WARPS { vec4 awarp[]; };
 layout (std430, binding = 4) readonly buffer WARPMATS { mat4 amatWarp[]; };
 layout (std430, binding = 1) readonly buffer DRAWS { vec4 adraw[]; };   // SAA du, dv (P_G 421 adds it to every ST), object alpha (qw8.x), record
+// (the record's fields read where they are used, as before: the accessors are the storage blocks' own reads)
+mat4 REC_MODEL(uint i) { return arec[i].model; }
+vec4 REC_FOG(uint i) { return arec[i].fog; }
+uvec4 REC_BONE(uint i) { return arec[i].bone; }
+vec4 REC_SPEC0(uint i) { return arec[i].spec0; }
+vec4 REC_SPEC1(uint i) { return arec[i].spec1; }
+vec4 REC_SPECPOS(uint i) { return arec[i].specPos; }
+uvec4 REC_WARP(uint i) { return arec[i].warp; }
+vec4 DRAW(uint i) { return adraw[i]; }
+mat4 BONE(uint i) { return abone[i]; }
+vec4 WARP(uint i) { return awarp[i]; }
+mat4 WARPMAT(uint i) { return amatWarp[i]; }
+#endif
 #ifdef BINDLESS
 // (perf-3, ARB_bindless_texture) each pass draw's texture + sampler handle (render.cpp: 0 = the bound tex)
 #ifdef CANE_DRAWSTATE
@@ -109,7 +173,13 @@ flat out uvec2 vTexh;
 #endif
 #ifdef TEXARRAY
 // (perf-5, no bindless: render.cpp g_fGlobArrays) each pass draw's layer + 1 in the bound array texture (0: the bound tex)
+#ifdef CANE_VTXTEX
+layout (binding = 21) uniform highp usamplerBuffer caneLayers;   // (2 draws a texel)
+uvec2 LAYER(uint i) { uvec4 t = texelFetch(caneLayers, int(i >> 1)); return (i & 1u) != 0u ? t.zw : t.xy; }
+#else
 layout (std430, binding = 5) readonly buffer TEXLAYERS { uvec2 alayer[]; };
+uvec2 LAYER(uint i) { return alayer[i]; }
+#endif
 flat out uint vLayer;
 #endif
 
@@ -128,7 +198,7 @@ void main()
 #ifdef CANE_PULL
     CanePull();
 #endif
-    vec4 d = adraw[aDraw];
+    vec4 d = DRAW(aDraw);
 #ifdef CANE_DRAWSTATE
     uvec4 texhds = atexh[aDraw];
     vTexh = texhds.xy;
@@ -143,26 +213,26 @@ void main()
 #endif
 #endif
 #ifdef TEXARRAY
-    vLayer = alayer[aDraw].x;
+    vLayer = LAYER(aDraw).x;
 #endif
     // (the record's fields read where they are used, not the whole record per vertex: a skinned vertex never reads the
     // model matrix, and only the view-angle groups read the spec fields)
     uint irec = floatBitsToUint(d.w);   // (no const: GLSL ES wants constant initializers there)
-    vec4 fogParams = arec[irec].fog;
-    uvec4 recBone = arec[irec].bone;
-    uvec4 recWarp = arec[irec].warp;
+    vec4 fogParams = REC_FOG(irec);
+    uvec4 recBone = REC_BONE(irec);
+    uvec4 recWarp = REC_WARP(irec);
     vec4 posWorld;
     if (recBone.y != 0u)
     {
         vec4 p = vec4(aPos, 1.0);
-        posWorld = aWeight.x * (abone[recBone.x + min(aBone.x, recBone.y - 1u)] * p)
-                 + aWeight.y * (abone[recBone.x + min(aBone.y, recBone.y - 1u)] * p)
-                 + aWeight.z * (abone[recBone.x + min(aBone.z, recBone.y - 1u)] * p)
-                 + aWeight.w * (abone[recBone.x + min(aBone.w, recBone.y - 1u)] * p);
+        posWorld = aWeight.x * (BONE(recBone.x + min(aBone.x, recBone.y - 1u)) * p)
+                 + aWeight.y * (BONE(recBone.x + min(aBone.y, recBone.y - 1u)) * p)
+                 + aWeight.z * (BONE(recBone.x + min(aBone.z, recBone.y - 1u)) * p)
+                 + aWeight.w * (BONE(recBone.x + min(aBone.w, recBone.y - 1u)) * p);
         posWorld.w = 1.0;
     }
     else
-        posWorld = arec[irec].model * vec4(aPos, 1.0);
+        posWorld = REC_MODEL(irec) * vec4(aPos, 1.0);
     vec2 duv = vec2(0.0);
     if (recWarp.x != 0u)
     {
@@ -171,9 +241,9 @@ void main()
         vec3 dpos = vec3(0.0);
         for (uint imat = 0u; imat < cmat; ++imat)
         {
-            vec4 st = awarp[recWarp.x - 1u + imat * recWarp.y + ivtx];
-            dpos += (amatWarp[recWarp.z + imat] * st).xyz;
-            duv += (amatWarp[recWarp.z + 4u + imat] * st).xy;
+            vec4 st = WARP(recWarp.x - 1u + imat * recWarp.y + ivtx);
+            dpos += (WARPMAT(recWarp.z + imat) * st).xyz;
+            duv += (WARPMAT(recWarp.z + 4u + imat) * st).xy;
         }
         if ((recWarp.w & 0x100u) != 0u) posWorld.xyz += dpos;
         if ((recWarp.w & 0x200u) == 0u) duv = vec2(0.0);
@@ -181,20 +251,20 @@ void main()
     gl_Position = matWorldToClip * posWorld;
     vec4 c = icolor == 0 ? aRgbaA : (icolor == 1 ? aRgbaB : rgbaConst);
     float aA = aRgbaA.a;
-    if ((icolor == 0 || icolor == 1 || icolor == 3) && arec[irec].spec1.z != 0.0)
+    if ((icolor == 0 || icolor == 1 || icolor == 3) && REC_SPEC1(irec).z != 0.0)
     {
         // P_G 638: the direction to the camera in the group's space (1909's matrix; 0: -view direction, 1: from the
         // point, 2: from the vertex), . the S8 normal (n x 127, truncated as 0x16A000 packs it), a quadratic gain
         // clamped, colour A's alpha x gain rounded (FTOI0 of a x g + 0.5)
-        mat4 model = arec[irec].model;
-        vec4 spec0 = arec[irec].spec0, spec1 = arec[irec].spec1;
+        mat4 model = REC_MODEL(irec);
+        vec4 spec0 = REC_SPEC0(irec), spec1 = REC_SPEC1(irec);
         mat3 mInv = inverse(mat3(model));
         vec3 v;
         if (spec0.w == 0.0) v = mInv * -dirCamera;
         else
         {
             vec3 cam = mInv * (posCamera - model[3].xyz);
-            v = spec0.w == 1.0 ? cam - arec[irec].specPos.xyz : cam - aPos;
+            v = spec0.w == 1.0 ? cam - REC_SPECPOS(irec).xyz : cam - aPos;
         }
         v = normalize(v);
         float x = dot(v, trunc(aNormal * 127.0));

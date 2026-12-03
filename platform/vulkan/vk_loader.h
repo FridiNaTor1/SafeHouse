@@ -75,10 +75,14 @@ bool LoadLoader(std::string* error);
 // The instance's entry points; false (the missing one's name in *error) when a required one is absent.
 bool LoadInstance(VkInstance instance, std::string* error);
 // The device's entry points (vkGetDeviceProcAddr: no loader trampoline per call).
-bool LoadDevice(VkDevice device, std::string* error);
+// (apiVersion: the version the device is used at; below 1.2 / 1.3 the promoted entry points by their extension names)
+bool LoadDevice(VkDevice device, uint32_t apiVersion, std::string* error);
 void UnloadLoader();
 // Android: a custom driver package (android/vulkan_driver.h) is in use instead of the system's driver.
 bool CustomDriverActive();
+// (Android) Why the custom driver cannot drive the device named deviceName ("" when it may): built for another Adreno
+// generation (android/vulkan_driver.h generationMismatch).
+std::string CustomDriverMismatch(const char* deviceName);
 // The game's Vulkan start finished (its first frames shown, or a normal exit before them): a custom driver is trusted.
 void NoteStartFinished();
 // The game's Vulkan start failed with this reason: a custom driver goes back to the system's (the next start).
