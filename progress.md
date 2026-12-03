@@ -21,9 +21,9 @@ config:
       plotColorPalette: '#416dce'
 ---
 xychart-beta horizontal
-    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 17%", "Outback · USA 11%", "Holland · PAL 13%", "Holland · USA 13%", "China · PAL 25%", "China · USA 18%", "Pirates · PAL 15%", "Pirates · USA 10%", "Kaine finale · PAL 12%", "Kaine finale · USA 8%"]
+    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 29%", "Outback · USA 26%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 24%", "Kaine finale · USA 24%"]
     y-axis "Verification score (%)" 0 --> 100
-    bar [80, 80, 60, 60, 64, 56, 17, 11, 13, 13, 25, 18, 15, 10, 12, 8]
+    bar [80, 80, 60, 60, 64, 56, 29, 26, 28, 28, 33, 30, 25, 25, 24, 24]
 ```
 
 ## How to read the score
@@ -72,11 +72,11 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
-| 9 | `o_quarry` | 0% → 0% | 0% → 0% | — |
-| 10 | `o_arena` | 0% → 0% | 0% → 0% | — |
-| 11 | `o_cave_a` | 0% → 0% | 0% → 0% | — |
-| 12 | `o_cave_b` | 20% → 20% | 0% → 0% | PAL loaded in the native world survey. |
-| 13 | `o_bar` | 0% → 0% | 0% → 0% | — |
+| 9 | `o_quarry` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
+| 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 14 | `o_cave_murray` | 60% → 60% | 40% → 40% | PAL defeated all three drills and exited the cave. Both editions broke the first obstacles and opened the piston door. |
 
 ### Holland
@@ -85,12 +85,12 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ---: | --- | ---: | ---: | --- |
 | 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening and character selection connected to the hotel on both discs. |
 | 16 | `h_hotel` | 60% → 60% | 60% → 60% | Dimitri’s conversation and the hotel exit activated the next castle task on both discs. |
-| 17 | `h_hangar_a` | 0% → 0% | 0% → 0% | — |
-| 18 | `h_hangar_b` | 0% → 0% | 0% → 0% | — |
-| 19 | `h_hangar_c` | 0% → 0% | 0% → 0% | — |
-| 20 | `h_sewer` | 0% → 0% | 0% → 0% | — |
-| 21 | `h_dogfight` | 0% → 0% | 0% → 0% | — |
-| 22 | `h_hack` | 0% → 0% | 0% → 0% | — |
+| 17 | `h_hangar_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 18 | `h_hangar_b` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 20 | `h_sewer` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 21 | `h_dogfight` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 22 | `h_hack` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 
 ### China
 
@@ -99,30 +99,30 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions towed the van to shore and handed control back to Murray for the ice task. |
 | 24 | `c_intro` | 60% → 60% | 40% → 40% | The fireworks and lift sequence led to the flashback on both discs. PAL also cleared the earlier bamboo objectives. |
 | 25 | `c_flashback` | 60% → 60% | 60% → 60% | The flashback finished and returned to the China hub on both discs. |
-| 26 | `c_forest` | 0% → 0% | 0% → 0% | — |
-| 27 | `c_apt` | 20% → 20% | 0% → 0% | PAL loaded in the native world survey. |
-| 28 | `c_hall_a` | 20% → 20% | 0% → 0% | PAL loaded in the native world survey. |
-| 29 | `c_hall_b` | 0% → 0% | 0% → 0% | — |
-| 30 | `c_tilt_hall` | 0% → 0% | 0% → 0% | — |
+| 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 27 | `c_apt` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
+| 28 | `c_hall_a` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
+| 29 | `c_hall_b` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 30 | `c_tilt_hall` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 
 ### Pirates
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 31 | `p_ext` | 20% → 20% | 0% → 0% | PAL loaded through the episode chooser. |
-| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | The opening captain rewarded the chart after cannon setup. Two ships sank in the second battle on each disc. |
-| 33 | `p_dive` | 0% → 0% | 0% → 0% | — |
-| 34 | `p_island_map` | 0% → 0% | 0% → 0% | — |
+| 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
+| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | PAL completed the second battle with all three ships sunk and the tally accepted. USA has sunk two ships in that battle. |
+| 33 | `p_dive` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 34 | `p_island_map` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 
 ### Kaine finale
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 35 | `m_ext` | 40% → 40% | 40% → 40% | The original finale passed the first thresholds and reached the scene after the blue platform on both discs. |
-| 36 | `m_underwater` | 0% → 0% | 0% → 0% | — |
-| 37 | `m_vault` | 0% → 0% | 0% → 0% | — |
-| 38 | `m_gauntlet` | 0% → 0% | 0% → 0% | — |
-| 39 | `m_boss` | 20% → 20% | 0% → 0% | PAL loaded for a separate phase fixture. The credits route needs a continuous test. |
+| 36 | `m_underwater` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 38 | `m_gauntlet` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 39 | `m_boss` | 20% → 20% | 0% → 20% | PAL loaded for a separate phase fixture. The credits route needs a continuous test. USA also passed the native startup check. |
 
 ### Retail menu records
 
@@ -136,5 +136,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | Date | Reference commit | PAL | USA | Evidence |
 | --- | --- | ---: | ---: | --- |
 | 2026-12-03 | `ff8c3bf` | 26% | 21% | First scored snapshot from native Windows campaign and checkpoint results. |
+| 2026-12-03 | `feb0ba2` | 35% | 33% | An additional 18 PAL and 23 USA startup checks passed. Every playable retail map now has a recorded native load on both discs. |
 
 Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.

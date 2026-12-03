@@ -59,9 +59,9 @@ config:
       plotColorPalette: '#416dce'
 ---
 xychart-beta horizontal
-    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 17%", "Outback · USA 11%", "Holland · PAL 13%", "Holland · USA 13%", "China · PAL 25%", "China · USA 18%", "Pirates · PAL 15%", "Pirates · USA 10%", "Kaine finale · PAL 12%", "Kaine finale · USA 8%"]
+    x-axis ["Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 60%", "Hazard Room · USA 60%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 29%", "Outback · USA 26%", "Holland · PAL 28%", "Holland · USA 28%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 24%", "Kaine finale · USA 24%"]
     y-axis "Verification score (%)" 0 --> 100
-    bar [80, 80, 60, 60, 64, 56, 17, 11, 13, 13, 25, 18, 15, 10, 12, 8]
+    bar [80, 80, 60, 60, 64, 56, 29, 26, 28, 28, 33, 30, 25, 25, 24, 24]
 ```
 
 ## Download and play
