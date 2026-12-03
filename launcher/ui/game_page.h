@@ -345,6 +345,7 @@ public:
                         case 1: openFolderSafe(m_backend.dataDir(id)); break;
                         case 2: openEditor(); break;
                         case 3: openLocalisation(); break;
+                        case 4: openFolderSafe(m_backend.userDir(id) / "Mods"); break;
                         }
                     }
                 }
@@ -718,6 +719,7 @@ private:
     std::vector<Link> links(GameId id, const GameStatus& s) const {
         std::vector<Link> out{{N_("Open save folder"), Icon::Folder, 0}};
         if (s.assets || s.repair) out.push_back({N_("Open game folder"), Icon::Folder, 1});
+        if (id == GameId::Sly3) out.push_back({N_("Open Mods folder"), Icon::Folder, 4});
         if (id == GameId::Sly2 && s.assets && openEditor) out.push_back({N_("Map editor"), Icon::Cog, 2});
         if (id == GameId::Sly2 && s.assets && openLocalisation) out.push_back({N_("Translate"), Icon::Chat, 3});
         return out;
