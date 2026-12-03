@@ -1388,6 +1388,7 @@ bool FCmdDone(RUN3* p, int icmd)
         if (A(c, 1)) RemoveAlarm(ps, A(c, 0));
         return true;
     case 0x2F: return p->gWait < TScpt(ps) - p->tStart;
+    case 0x40: return F(A(c, 0)) < TScpt(ps) - p->tStart;  // orig3 0x229C28: wait for the rumble duration
     case 0x16:  // the actor's script animation ended (a step after: the field cleared first), or the ASEG retracted
         if (p->ploAnim)
         {
