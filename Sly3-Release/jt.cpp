@@ -152,14 +152,15 @@ uint32_t GrfPlayerOfCid(CID cid) { return cid == S3CID(0x35) ? 1u : cid == S3CID
 //   the loader's setter options, in their order: EOPID 1073 (0x184028, objects: each listed one's +0x1000 ORed in, after
 //   the load by 0x13E5E0) and EOPID 1074 (0x184040, a class: 0x34 all = 7, 0x35 Sly |= 1, 0x37 Bentley |= 2, 0x36
 //   Murray |= 4);
-//   0x183F50 (the use's PostLoad): 0 -> 7.
+//   the use's PostLoad supplies the default when the mask is zero (Sly 2 0x183F50: 7, Sly 3 0x1A1E58: 0xFF).
 // R49: 1074 was not applied, so the uses only Murray may take (Ep4 Trojan Tank's crank bars 80399 / 80401: 1074 = 0x36)
 // were everybody's; Sly took them and the use's script waited for Murray forever.
 uint32_t UseMaskInit(LO* plo, uint32_t ib)
 {
+    constexpr uint32_t defaultMask = 0xffu;
     const uint32_t uCached = plo->U32Field(0, ib + 0x20, 0xFFFFFFFFu);  // (Sly 3: the mask is +0x20)
     if (uCached != 0xFFFFFFFFu) return uCached;
-    if (!g_psw) return FIsLoDerivedFrom(plo, S3CID(0x24)) ? 4u : 7u;
+    if (!g_psw) return FIsLoDerivedFrom(plo, S3CID(0x24)) ? 4u : defaultMask;
     uint32_t mask = FIsLoDerivedFrom(plo, S3CID(0x24)) ? 4u : 0u;
     for (const OPT& o : plo->aopt)
     {
@@ -178,7 +179,7 @@ uint32_t UseMaskInit(LO* plo, uint32_t ib)
             }
         }
     }
-    if (!mask) mask = 7u;
+    if (!mask) mask = defaultMask;
     if (std::getenv("SLY2N_JTPRINT")) std::printf("jt use %d: players 0x%X\n", plo->oid, mask);
     plo->SetField(0, ib + 0x20, mask);
     return mask;
