@@ -274,6 +274,8 @@ struct LauncherBackend {
         std::error_code ec;
         for (GameId g : {GameId::Sly1, GameId::Sly2, GameId::Sly3})
             if (fs::is_regular_file(c / cane::game(g).key / "installation.json", ec)) return c;
+        if (fs::is_regular_file(c / "sly3-pal" / "installation.json", ec) ||
+            fs::is_regular_file(c / "sly3-usa" / "installation.json", ec)) return c;
         return c / brand::userFolder;
     }
     bool customInstallRoot() const {
@@ -573,10 +575,12 @@ struct LauncherBackend {
             if (out.empty() || std::none_of(out.begin(), out.end(), [&](const Installation& o) { return o.region == in.region; }))
                 out.push_back(in);
         };
+        if (game == GameId::Sly3) consider(base.parent_path() / "sly3-pal", "europe");
         for (const auto& r : knownRegions(game)) consider(base.parent_path() / (prefix + r.key), r.key);
         if (customInstallRoot()) {
             const fs::path root = installRoot();
             consider(root / cane::game(game).key, {});
+            if (game == GameId::Sly3) consider(root / "sly3-pal", "europe");
             for (const auto& r : knownRegions(game)) consider(root / (prefix + r.key), r.key);
         }
         for (const auto& dir : rememberedInstallPaths(game)) {
@@ -620,6 +624,10 @@ struct LauncherBackend {
         return newRegionDir(game, region, installRoot());
     }
     fs::path newRegionDir(GameId game, const std::string& region, const fs::path& root) const {
+        if (game == GameId::Sly3) {
+            if (region == "europe") return root / "sly3-pal";
+            if (region == "usa") return root / "sly3-usa";
+        }
         std::error_code ec;
         const fs::path base = root / cane::game(game).key;
         if (folders::detail::comparable(root) == folders::detail::comparable(defaultInstallRoot())) {
