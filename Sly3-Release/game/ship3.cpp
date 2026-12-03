@@ -3026,6 +3026,16 @@ LO* PloShipGauge3(LO* ship)
     SHIP3* ps = PshipFind(ship);
     return ps ? ps->child : nullptr;
 }
+bool FShipGaugeReplacesPlayerGauge3(const LO* player)
+{
+    if (!player || !g_psw) return false;
+    // Phase 1 gives the owning character control on the deck. The ship gauge is
+    // hidden when the battle changes to boarding the enemy ship.
+    for (LO* ship : g_psw->mpcidaplo[CID_SHIP])
+        if (const SHIP3* ps = PshipFind(ship); ship->fInWorld && ps && ps->phase == 1 && ps->owner == player &&
+            FScreenObjVisible(ps->child)) return true;
+    return false;
+}
 void SetShipGauge3(LO* ship, LO* pgauge)
 {
     if (SHIP3* ps = PshipFind(ship)) ps->child = pgauge;

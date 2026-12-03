@@ -29,6 +29,7 @@
 #include "splitscreen3.h"
 #include "game/sly3.h"
 #include "game/biplane3.h"
+#include "game/ship3.h"
 #include "game/task3.h"
 #include "challenge3.h"
 #include "ai.h"
@@ -590,7 +591,11 @@ void UpdateGauges3(SW* psw, LO* player)
         }
         s_ploShown = nullptr;
     }
-    else if (g_fGaugeFollowsPlayer3) SetGaugePlayer3(s_fOff || FCardMessageShown3() ? nullptr : player);
+    else if (g_fGaugeFollowsPlayer3)
+    {
+        const bool fHide = s_fOff || FCardMessageShown3() || FShipGaugeReplacesPlayerGauge3(player);
+        SetGaugePlayer3(fHide ? nullptr : player);
+    }
     for (auto& [plo, g] : s_mpgauge)
     {
         if (g.state == -1) continue;
