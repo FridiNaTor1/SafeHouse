@@ -750,9 +750,9 @@ struct INITPOSETTERS
         RegisterObjectSetter3(938, [](LO* plo, const CRef& ref) {   // orig3: 0x1F43D0
             // (s3-hack: a hack object's, e.g. Ep3's windmill job refilling the ship at each hack's activation)
             if (FSetHackHp3(plo, false, NOfRef(ref))) return;
-            if (FPlainSo(plo)) SetSoHealth(plo, NOfRef(ref));
-            else if (GUARD* pg = PguardFromLo(plo)) pg->n33C = std::max(std::min(NOfRef(ref), pg->n338), 0);
-            else if (ACTOR* pa = PactorFromLo(plo); pa && DmgCounterOf(pa)) *DmgCounterOf(pa) = std::max(NOfRef(ref), 0);
+            if (GUARD* pg = PguardFromLo(plo)) pg->n33C = std::max(std::min(NOfRef(ref), pg->n338), 0);
+            // The ship scripts clear the player's SO field. The actor's saved damage counter is separate.
+            else if (FIsLoDerivedFrom(plo, sly3::CID_SO)) SetSoHealth(plo, NOfRef(ref));
         });
         RegisterObjectSetter3(937, [](LO* plo, const CRef& ref) {   // orig3: 0x1F43F8
             if (FSetHackHp3(plo, true, NOfRef(ref))) return;
