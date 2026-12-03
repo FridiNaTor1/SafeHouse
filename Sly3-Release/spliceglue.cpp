@@ -1060,7 +1060,10 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     // The world dialog table method is option 508 in USA and 509 in PAL. Resolve it by the world descriptor.
     const int optid2 = worldOption == 1007 ? 454 : sly3::Optid2FromOptid3(optid);
     s_optid3Cur = optid;
-    if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 && optid != 759 && optid != 1344)
+    // Sly 3's BIF 125 uses the challenge manager's class 0xC6 option table.
+    const int challengeOption = pbasic == &s_cmbasic && bifk == 111 ? EopidFromOptid(0xC6, optid) : -1;
+    if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 &&
+        optid != 759 && challengeOption != 1458 && challengeOption != 1465)
     {
         static std::set<int> s_aoptid;
         if (s_aoptid.insert(optid).second)
@@ -1070,19 +1073,17 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     if (XFBASIC* handle = dynamic_cast<XFBASIC*>(pbasic)) return RefXfHandleOption(bifk, handle, optid2, pref);
     if (CSnd* psnd = dynamic_cast<CSnd*>(pbasic)) return RefSoundObjectOption(psnd, bifk, optid2, pref);
     if (auto* attachment = dynamic_cast<VEHICLEATTACH*>(pbasic)) return RefVehicleAttachmentOption(attachment, bifk, optid2, pref);
-    // (Sly 3's bif 125: the challenge manager 0x4BC230; audit 4 CORE-08) option 1344 (EOPID 1458, kind 0x20AA, field
-    // +0x14): the running game's node (a class 0xAA object), read by the jobs' end scripts (e.g. ep3 job 3202's)
-    if (pbasic == &s_cmbasic && bifk == 111 && optid == 1344)
+    // EOPID 1458 (field +0x14): the running game's node, read by the jobs' end scripts.
+    if (challengeOption == 1458)
     {
         CRef r;
         if (LO* p = PloChallengeNode3()) r.SetBasic(p);
         else r.SetBasic(nullptr);
         return r;
     }
-    if (pbasic == &s_cmbasic && bifk == 111 && optid == 759)
+    if (challengeOption == 1465)
     {
-        // (Sly 3's bif 125 is the challenge manager 0x4BC230 (class 0xC6), natively the camera's basic) orig3: 0x10E940
-        // (EOPID 1465, option 759: a method (kind, value, line)) -> 0x284A90: the challenge's timer / counter by kind;
+        // orig3: 0x10E940 -> 0x284A90, a method (kind, value, line) for the challenge's timer or counter.
         // 11 / 12 the job complete (0x1871C0: Cops and Robbers' end, splice 51407 with the winner's line 5255 / 5254)
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pbasic;
