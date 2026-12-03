@@ -61,7 +61,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon and Canal Chase saved on both discs. PAL finished Octavio’s job. USA cleared its first photo and the tail. The hub still has later jobs. |
+| 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon, Canal Chase and Octavio’s four photos and eavesdrop finished and cold resumed on both discs. The hub still has later jobs. |
 | 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three boats with their original health, returned to Venice and cold resumed the resulting autosave. |
 | 5 | `v_apt` | 40% → 40% | 40% → 40% | PAL reached the final password check. Both editions collected the third safe and replayed the same guard’s second prompt in checkpoint tests. |
 | 6 | `v_gauntlet` | 80% → 80% | 40% → 40% | PAL finished Into the Depths and cold resumed. Both editions crossed the synchronized doors and reached the third timed door. |
@@ -83,7 +83,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening and character selection connected to the hotel on both discs. |
+| 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. The native PAL castle route reached the moat and caught the second climbing hook in a checkpoint replay. |
 | 16 | `h_hotel` | 60% → 60% | 60% → 60% | Dimitri’s conversation and the hotel exit activated the next castle task on both discs. |
 | 17 | `h_hangar_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 18 | `h_hangar_b` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
@@ -96,7 +96,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job, including the Panda King turret, and resumed in China with the completed job after a cold start. |
+| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job and cold resumed in China. Ordinary pickpocketing then added coins that persisted after another restart. |
 | 24 | `c_intro` | 60% → 60% | 40% → 40% | The fireworks and lift sequence led to the flashback on both discs. PAL also cleared the earlier bamboo objectives. |
 | 25 | `c_flashback` | 60% → 60% | 60% → 60% | The flashback finished and returned to the China hub on both discs. |
 | 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
