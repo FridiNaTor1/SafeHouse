@@ -870,7 +870,11 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         if (pselected)
         {
             AddLo(psw.get(), pselected);
-            EnablePo(psw.get(), pselected, 1);
+            // Carmelita's player reaction is installed by the character switch, in addition to the generic pad.
+            if (FCidDerivedFrom(pselected->Cid(), sly3::CID_CARMELITA))
+                SetPlayer0Character3(psw.get(), pselected);
+            else
+                EnablePo(psw.get(), pselected, 1);
             const CHKPNT* pc = dynamic_cast<const CHKPNT*>(pchk);
             bool fPaired = false;
             if (pc)
