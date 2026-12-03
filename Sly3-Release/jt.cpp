@@ -217,9 +217,15 @@ JTDESC JtDescOf(LO* plo, JTL jtl)
         case 0x10: d.prio = static_cast<int>(u); break;
         case 0x14: d.id = static_cast<int>(u); break;
         case 0x18: d.kind = u; break;
-        case 0x20: d.mask = u; break;  // orig3: the players' mask moved to +0x20 (EOPID 913; +0x1C is new, 1 by the ctor 0x1A0708)
+        case 0x20: d.mask = u; break;  // orig3: the players' mask moved to +0x20 (+0x1C is new, 1 by the ctor 0x1A0708)
         default: break;
         }
+    }
+    if (jtl == JTL_Use)
+    {
+        // The USE players' mask can live at its mapped Sly 2 field key (EOPID 1178).
+        const OPTFIELDKEY key = OptionFieldKey(plo->Cid(), 1178);
+        if (key.fValid) d.mask = plo->U32Field(key.pfnGet, key.ib, d.mask);
     }
     return d;
 }

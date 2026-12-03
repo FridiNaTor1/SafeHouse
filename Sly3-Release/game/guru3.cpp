@@ -20,6 +20,7 @@
 #include "disc.h"
 #include "interact.h"
 #include "joy.h"
+#include "jt.h"
 #include "jump.h"
 #include "lo.h"
 #include "po.h"
@@ -326,6 +327,8 @@ void UpdateGuru(LO* plo)
     if (!p) return;
     UpdateActor(p);   // 0x152A48
     if (!plo->fInWorld) return;
+    // The original actor update rates uses (0x1B61A0, flag 0x80) before the Guru handles Circle.
+    if (FIsGuru3(plo)) UpdateJtCandidates(p, 0x80);
     ApplyRouteTeleportActor(p);   // (debug: a route's teleport / tail step with the Guru as the current player)
     UpdateActorBinoc(p, 0x4F0);   // 0x22C500 (+0xF60 while busy)
     // (s3-player: the ride job's get-off, airide3.cpp's Triangle: the Guru's 0x22D318)
