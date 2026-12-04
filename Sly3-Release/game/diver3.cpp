@@ -480,16 +480,29 @@ void UpdateDiverMeters(DIVER3& d)
     }
 }
 
-// orig3 0x26D228: something else that blocks within r of pos (the world's sphere query 0x25D0D8; natively the SOs'
-// centres only)
-bool FBlocked(const glm::vec3& pos, float r, ALO* self)
+// Retail 0x26D228 tests nearby physics entries, including static BSP geometry.
+bool FBlocked(const glm::vec3& pos, float r, const ALO* self)
 {
-    if (!g_psw) return false;
-    for (const auto& up : g_psw->aploAll)
+    FlushSwOxaDirty1();
+    std::vector<glm::vec3> contacts;
+    std::vector<glm::vec4> planes;
+    std::vector<int> kinds;
+    std::vector<const void*> surfaces;
+    for (const OXA* attachment : g_physw.apoxa)
     {
-        LO* plo = up.get();
-        if (plo == self || !plo->fInWorld || !FIsLoDerivedFrom(plo, sly3::CID_SO)) continue;
-        if (glm::length(PosAloCenter(static_cast<ALO*>(plo)) - pos) < r) return true;
+        if (attachment->grf & 4) continue;
+        const glm::vec3 offset = attachment->posCenter - pos;
+        const float reach = attachment->sRadius + r;
+        if (glm::dot(offset, offset) > reach * reach) continue;
+        for (SOE* entry : attachment->apsoe)
+        {
+            if (entry->f48 || entry->palo == self) continue;
+            if (entry->f49) return true;
+            if (entry->bsp.abspn.empty()) continue;
+            UpdateSoeWorld(entry);
+            if (CsbiSphereEntry(pos, entry, nullptr, 1, r, &contacts, &planes, &kinds, &surfaces) > 0)
+                return true;
+        }
     }
     return false;
 }
@@ -499,7 +512,8 @@ void TrySurface(DIVER3& d)
 {
     const glm::vec3 pos = glm::vec3(MatWorld(d.palo)[3]);
     const glm::vec3 posUp = pos + glm::vec3(0, 0, 400.0f);
-    const float r = 50.0f;   // (+0xD4's +8: the object's radius)
+    if (d.palo->asoe.empty()) return;
+    const float r = d.palo->asoe.front().sRadius;
     if (FBlocked(posUp, r, d.palo)) return;
     d.posDive = pos - glm::vec3(0, 0, 10.0f);
     if (FBlocked(d.posDive, r, d.palo)) return;
