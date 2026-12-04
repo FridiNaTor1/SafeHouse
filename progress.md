@@ -180,6 +180,8 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 - In paired Venice tests, a guard that explicitly forgot Sly stopped pursuing and the music left its alert layer on both editions. A subsequent sighting restarted the pursuit. Shooting and proximity without sight kept the last-seen time intact.
 - A controlled Venice drop knocked out an ordinary guard on both editions when its authored contact specified it. The same guard survived a short supported landing.
 - A cold PAL launch with an existing slot waited at the title. Through Select, New Game started an empty second slot and Load Game opened the existing slot. The original slot copy kept the same checksum in both tests.
+- Dutch PAL title screenshots verified the New Game prompt with an empty profile and the Resume Game prompt with a populated slot. The menu prompt is visible in both.
+- The Windows Sly 3 Audio settings include a controller speaker toggle. A wired DualShock 4 received an in-game Venice line with the toggle enabled. With it disabled the line used the normal output. The previous named controller setting migrated to the enabled toggle.
 - The PAL chapter menu opening and back actions show the intended localized labels. The PAL and USA replays both open and close the chapter page.
 - Bentley responds to movement input after death in both Venice replays. The PAL in-place retry restores the hideout character selector, and the USA replay returns Bentley directly at its later checkpoint.
 - The Ferris wheel camera follows Octavio's live actor on PAL and USA. The opening shot and the following dialogue show Octavio in the gondola with Sly hanging below it.
