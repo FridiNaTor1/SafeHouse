@@ -127,6 +127,7 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cfenv>
 #include <ctime>
@@ -197,6 +198,60 @@ void SetPeCameraOf(const CAMERA& cam)
     const float aspect = g_gl.renderHeight > 0 ? float(g_gl.renderWidth) / float(g_gl.renderHeight) : 4.0f / 3.0f;
     SetPeCamera(cam.pos, matRows, cam.MatWorldToClip(aspect));
 }
+
+// Additional render cameras share the scene's pair of simulation steps. The regular first view still uses frameinterp.cpp.
+struct SPLITCAMERASTEPS
+{
+    const CM* pcmSource = nullptr;
+    const LO* ploSeat = nullptr;
+    const LO* ploFocus = nullptr;
+    CAMERA prev, cur;
+    bool fPrev = false;
+
+    bool FSameSource(const CM& cm, const LO* plo) const
+    {
+        return pcmSource == &cm && ploSeat == plo && ploFocus == cm.psoFocusPrev && !cm.fCut;
+    }
+
+    void Snapshot(const CM& cm, const LO* plo)
+    {
+        fPrev = FSameSource(cm, plo);
+        if (fPrev) prev = cur;
+        pcmSource = cm.fCut ? nullptr : &cm;
+        ploSeat = plo;
+        ploFocus = cm.psoFocusPrev;
+        cur = CameraFromCm(cm);
+    }
+
+    CAMERA CameraAt(const CM& cm, const LO* plo, float u)
+    {
+        if (!FSameSource(cm, plo))
+        {
+            pcmSource = nullptr;
+            return CameraFromCm(cm);
+        }
+        // As in InterpolateSteps: a teleport, respawn or cut draws the latest step.
+        constexpr float sJump = 400.0f;
+        if (!fPrev || !(glm::distance(prev.pos, cur.pos) <= sJump)) return cur;
+
+        u = std::clamp(u, 0.0f, 1.0f);
+        // CameraFromCm always supplies the matrix. Rebuild an orthonormal basis after blending its rows.
+        const glm::vec3 xBlend = glm::mix(prev.mat[0], cur.mat[0], u);
+        if (glm::dot(xBlend, xBlend) < 1e-8f) return cur;
+        const glm::vec3 x = glm::normalize(xBlend);
+        const glm::vec3 zBlend = glm::mix(prev.mat[2], cur.mat[2], u);
+        const glm::vec3 zProjected = zBlend - x * glm::dot(zBlend, x);
+        if (glm::dot(zProjected, zProjected) < 1e-8f) return cur;
+        const glm::vec3 z = glm::normalize(zProjected);
+
+        CAMERA cam = cur;
+        cam.pos = glm::mix(prev.pos, cur.pos, u);
+        cam.fovY = glm::mix(prev.fovY, cur.fovY, u);
+        cam.rMRDAdjust = glm::mix(prev.rMRDAdjust, cur.rMRDAdjust, u);
+        cam.mat = glm::mat3(x, glm::cross(z, x), z);
+        return cam;
+    }
+};
 
 // (PC, splitscreen3.h) the split screen: each player's view drawn into its own target at its rectangle's size (the
 // renderer's scene target swapped for it: the projection is Hor+ at the view's aspect, the HUD's canvas fits the view
@@ -1019,6 +1074,25 @@ int RunGame(const GAMEOPTS& go)
     auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     // the display rates above 60 Hz: 60 Hz steps, the frames drawn between them (frameinterp.h)
     FRAMEACCUM accum;
+    std::array<SPLITCAMERASTEPS, split3::kMaxSeats> aSplitCamera;
+    auto resetSnapshots = [&]
+    {
+        ResetStepSnapshots();
+        aSplitCamera = {};
+    };
+    auto snapshotStep = [&]
+    {
+        SnapshotStep(scene, CameraFromCm(g_cm));
+        const int cview = split3::FActive() && !split3::FSharedView() ? split3::CView() : 0;
+        const int ivFirst = cview > 0 && galleon3::PcmSpectator(0) ? 0 : 1;
+        for (int iv = 0; iv < split3::kMaxSeats; ++iv)
+        {
+            if (iv >= ivFirst && iv < cview)
+                aSplitCamera[iv].Snapshot(split3::CmView(iv), split3::PloPlayer(psw.get(), iv));
+            else
+                aSplitCamera[iv].pcmSource = nullptr;
+        }
+    };
     static const char* s_szFrameInterp = std::getenv("SLY2N_FRAMEINTERP");   // (=fps: forced, a virtual display at that rate)
     for (int frame = 0; go.cframe < 0 || frame < go.cframe;)
     {
@@ -1079,7 +1153,7 @@ int RunGame(const GAMEOPTS& go)
             }
             scene = SCENE{};
             apalo.clear();
-            ResetStepSnapshots();
+            resetSnapshots();
             (void)FPcCharTakeSceneRebuild();
             (void)FTakeOutfitSceneRebuild3();   // (s3-decomp)
             (void)hackgame3::FTakeSceneRebuild();   // (s3-hack)
@@ -1099,7 +1173,7 @@ int RunGame(const GAMEOPTS& go)
             InvalidateSceneLookups();
             scene = SCENE{};
             apalo.clear();
-            ResetStepSnapshots();
+            resetSnapshots();
             CBuildSceneFromSw(psw.get(), scene, &apalo);
             ApproximateBakeLighting(scene);
             BuildSceneGpu(scene);
@@ -2139,7 +2213,7 @@ int RunGame(const GAMEOPTS& go)
                 accum = FRAMEACCUM{};
                 accum.fActive = fWant;
                 accum.fpsVirtual = s_szFrameInterp ? std::atof(s_szFrameInterp) : 0.0;
-                ResetStepSnapshots();
+                resetSnapshots();
             }
         }
         const int cstep = accum.fActive ? accum.Steps(now() / 1000.0) : 1;
@@ -2161,7 +2235,7 @@ int RunGame(const GAMEOPTS& go)
                 static const bool s_fDrawAllStep = std::getenv("SLY2N_DRAWALL") != nullptr;
                 if (CAddNewAlosToScene(psw.get(), scene, &apalo) > 0) BuildSceneGpu(scene);
                 UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-                SnapshotStep(scene, CameraFromCm(g_cm));
+                snapshotStep();
             }
         }
         // (skipcut.h) a skipped cutscene: the game runs on to its natural end, many steps a frame (up to ~25 ms)
@@ -2208,10 +2282,10 @@ int RunGame(const GAMEOPTS& go)
                 accum.tLast = now() / 1000.0;   // (the skip's real time is no gameplay time to catch up)
             if (fSkipped && accum.fActive && fDraws)
             {
-                ResetStepSnapshots();
+                resetSnapshots();
                 if (CAddNewAlosToScene(psw.get(), scene, &apalo) > 0) BuildSceneGpu(scene);
                 UpdateSceneFromSw(scene, apalo, psw.get());
-                SnapshotStep(scene, CameraFromCm(g_cm));
+                snapshotStep();
             }
         }
         if (fWindow)
@@ -2596,7 +2670,13 @@ int RunGame(const GAMEOPTS& go)
                         if (fBox) EnsureSplitViewFb(f, r.dx, r.dy, 0);
                         else rs = split3::VIEWRECT{0, 0, r.dx, r.dy};
                         EnsureSplitViewFb(fs, rs.dx, rs.dy, msaa);
-                        CAMERA camView = iv == 0 && !galleon3::PcmSpectator(0) ? cam : CameraFromCm(split3::CmView(iv));   // (galleon3.h: a sunk player's view)
+                        CAMERA camView = cam;
+                        if (iv != 0 || galleon3::PcmSpectator(0))   // (galleon3.h: a sunk player's view)
+                        {
+                            const CM& cmView = split3::CmView(iv);
+                            camView = accum.fActive ? aSplitCamera[iv].CameraAt(cmView, split3::PloPlayer(psw.get(), iv), accum.U())
+                                                    : CameraFromCm(cmView);
+                        }
                         if (iv != 0) camView.grfChannels = cam.grfChannels;
                         const GLuint afbo[3] = {g_gl.fbo, g_gl.fbc, g_gl.rbo};
                         g_gl.fbo = fs.fbo, g_gl.fbc = fs.fbc, g_gl.rbo = fs.rbo, g_gl.fboMsaa = fs.fboMsaa;
