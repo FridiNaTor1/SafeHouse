@@ -249,6 +249,12 @@ void Stroke(DIVER3& d, const glm::vec3& dir)
     if (d.stroke < 0.5f) d.stroke += 1.0f;
 }
 
+void PositionDiverReticle(const DIVER3& d)
+{
+    if (d.hud)
+        SetScreenObjPartMatrix(d.hud, 0x3BC, {1.0f, 0.0f, 0.0f, 1.0f, d.xhair.x * 320.0f + 320.0f, d.xhair.y * -240.0f + 240.0f});
+}
+
 // orig3 0x26CD30
 void SetDiverState(DIVER3& d, int st)
 {
@@ -264,6 +270,8 @@ void SetDiverState(DIVER3& d, int st)
             // The authored meter parts live in child groups. The root part links those groups into the HUD.
             SelectScreenObjPart(d.hud, 0x3CA);
             SelectScreenObjPart(d.hud, 0x3D2);
+            // The original forces the reticle placement when the HUD becomes visible (USA 0x26CDB0).
+            PositionDiverReticle(d);
         }
         else HideScreenObj(d.hud);
     }
@@ -468,7 +476,7 @@ void UpdateDiverMeters(DIVER3& d)
         static const cmm::SMP s_smpX{2.0f, 0.2f, 1.0f};
         d.xhair = cmm::PosSmooth(d.xhair, d.xhairTarget, g_clock.dt, &s_smpX, nullptr);
         d.xhair.z = 4000.0f;
-        if (d.hud) SetScreenObjPartMatrix(d.hud, 0x3BC, {1.0f, 0.0f, 0.0f, 1.0f, d.xhair.x * 320.0f + 320.0f, d.xhair.y * -240.0f + 240.0f});
+        PositionDiverReticle(d);
     }
 }
 
