@@ -116,6 +116,10 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
   options for the camera, the binocucom and the turrets, for the controller and the mouse.
 - **Controller button icons** for Xbox, Steam Controller, Steam Deck, Nintendo Switch, PS5, PS4 and PS3, or the
   original PS2 icons if you prefer them.
+- **Sly 3 controller speaker on Windows:** connect a DualShock 4 v2 or DualSense by USB. In **Options → Audio Devices**,
+  choose **DS4 speaker** or **PS5 speaker** as the **Headset Output Device** for in-game dialogue, and select your main
+  speakers under **Output Device** for music and effects. The DualShock 4 v2 was tested on hardware. The DualSense USB
+  reports were tested in software and still need a listening test on a physical controller.
 - **Dynamic input icons** that switch instantly to whatever you're playing with.
 - **Windows, Linux, SteamOS, macOS, Android, the Meta Quest, the Nintendo Switch and Switch 2.**
 - **VR (Sly 2)** on PC headsets and the Meta Quest.
