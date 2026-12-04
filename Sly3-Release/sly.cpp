@@ -118,6 +118,8 @@ void WarnOnce(const std::string& what)
 }
 
 constexpr uint32_t BTN_CROSS = 0x40, BTN_SQUARE = 0x80, BTN_CIRCLE = 0x20, BTN_TRIANGLE = 0x10, BTN_R1 = 0x8;
+constexpr uint32_t kTakedownClip = FN3_TAG | 0x1AB8u;
+constexpr uint32_t kSilentTakedownClip = FN3_TAG | 0x1ABCu;
 constexpr uint32_t BTN_L3 = 0x200, BTN_R3 = 0x400;
 
 PADCTL* PpadctlOfActor(ACTOR* p)
@@ -1282,14 +1284,14 @@ void SetSlyState(SLY* p, int n, int m)
             p->grf10E0 |= 4;
             if (FPowerupOwned(0x1C))  // vt slot 113 (0x1C): the juggle
             {
-                paseg = PPart<ASEG>(palo, 0x2050);
+                paseg = PPart<ASEG>(palo, kSilentTakedownClip);
                 UpdateSlyJuggleVelocity(p);  // 0x1AFF00
                 SetAloVelocityTo(palo, p->matHeading * -p->vecVel);
                 TurnActorNow(p);  // 0x24F0B0
             }
             else
             {
-                paseg = PPart<ASEG>(palo, 0x1D1C);
+                paseg = PPart<ASEG>(palo, kTakedownClip);
                 const glm::vec3 posTarget = PosAloCenter(static_cast<ALO*>(p->plo10DC));
                 SetStepPhysHeadingToward(palo, -(posTarget - PosAloCenter(palo)));  // 0x24E8E8
                 TurnActorNow(p);  // 0x24F0B0
@@ -1889,9 +1891,9 @@ void UpdateSlyInput(SLY* p)
         }
         break;
     case Takedown:
-        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, 0x2050))
+        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, kSilentTakedownClip))
             UpdateSlyJuggleVelocity(p);  // 0x1AFF00 (the juggle's clip +0x1ABC playing)
-        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, 0x1D1C));   // (+0x1AB8)
+        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, kTakedownClip));   // (+0x1AB8)
         break;
     case ScriptAnim: case ScriptDrive:
     {

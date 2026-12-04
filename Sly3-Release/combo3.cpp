@@ -29,6 +29,7 @@
 
 #include "actanim.h"
 #include "actor.h"
+#include "aijobs.h"
 #include "aseg.h"
 #include "asega.h"
 #include "disc.h"
@@ -348,6 +349,31 @@ bool FCanAttack3(const CMBR3& c)
     }
 }
 
+// Retail 0x139FE0 checks Square against Sly's own airborne guard before the ordinary cane combos.
+bool FStartTakedown(CMBR3& c, PADCTL* ppad)
+{
+    constexpr uint32_t btnSquare = 0x80;
+    constexpr float dtPress = 0.35f;
+    if (!c.psly || !ppad || !c.p->plo10DC ||
+        !GrfPadctlPressedWithin(ppad, btnSquare, dtPress) || !FCanAttack3(c))
+        return false;
+
+    GUARD* guard = PguardFromLo(c.p->plo10DC);
+    if (!guard) return false;
+    const glm::vec3 offset = PosAloCenter(guard->palo) - PosAloCenter(c.p->palo);
+    if (offset.x * offset.x + offset.y * offset.y >= 400.0f * 400.0f ||
+        offset.z <= 250.0f || offset.z >= 1000.0f)
+        return false;
+
+    const auto* launch = dynamic_cast<JOBB1*>(PjobFind(guard, 0xB1));
+    if (!launch || launch->ploOwner != c.p->palo || launch->stLaunch < 0 || launch->stLaunch >= 2)
+        return false;
+
+    SetSlyState(c.psly, jts::Takedown, -1);
+    GrfPadctlTakePressed(ppad, btnSquare, dtPress);
+    return true;
+}
+
 // orig3 0x13ADE0: may a combo start (none playing, or its window open)
 bool FCanStart(const CMBR3& c) { return !c.pasega || FAsegaRetracted(c.pasega) || c.fWindow; }
 
@@ -633,7 +659,7 @@ void UpdateCombo3(ACTOR* p)
     CMBR3& c = *pc;
     PADCTL* ppad = PpadctlOfActor3(p);
     if (c.psly) c.fAttack = c.psly->jts == jts::Attack;   // (state 23 left by another state change: NGeneric3)
-    // TODO(player): 0x139FE0's takedown: a guard target within 400 whose job 0xDA is Sly's: square -> state 13
+    if (FStartTakedown(c, ppad)) return;
     const uint32_t grf = GrfNormalizeCombo(GrfComboConditions(c));
     const uint32_t grfHeld = ppad ? ppad->grfbtn : 0;
     if (ppad && FCanStart(c) && FCanAttack3(c))
