@@ -33,6 +33,7 @@
 #include "game/sly3.h"
 #include "game/cond3.h"
 #include "../platform/platform.h"
+#include "../platform/save_profile.h"
 
 #include <chrono>
 #include <cstdio>
@@ -531,7 +532,7 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--clear-texture-cache")) command = "clear-texture-cache";
         else if (!std::strcmp(argv[i], "--build-texture-cache")) command = "build-texture-cache";
         else if (!std::strcmp(argv[i], "--texcache-selftest") && i + 1 < argc) { command = "texcache-selftest"; arg = argv[++i]; }
-        // the launcher's runtime contract: --data-dir <installations/sly2> --user-dir <profile>/sly2
+        // The launcher gives Sly 3 its own installation and profile directories.
         else if (!std::strcmp(argv[i], "--data-dir") && i + 1 < argc) cane::dataOverride = cane::absolutePath(cane::path(argv[++i]));
         else if (!std::strcmp(argv[i], "--user-dir") && i + 1 < argc) cane::userOverride = cane::absolutePath(cane::path(argv[++i]));
         // display options for this run (over Settings.ini; display.h)
@@ -738,6 +739,11 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "renderer-selftest"))
         return cane::renderer::selfTest([](const char* sz) { RENDERER r; return FParseRenderer(sz, &r) ? int(r) : -1; });
     if (command && !std::strcmp(command, "rumble-selftest")) return RumbleSelfTestCommand();
+    if (!command)
+    {
+        try { cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408); }
+        catch (const std::exception& e) { std::fprintf(stderr, "Sly 3 save folder: %s\n", e.what()); return 2; }
+    }
     if (command && !std::strcmp(command, "gl-selftest"))   // (no disc; --renderer as for play)
     {
         if (fRendererArg) g_rendererWanted = rendererArg;

@@ -20,6 +20,8 @@ from pathlib import Path
 WINDOWS = os.name == "nt"
 SLY1_USA = "d4ba3ce30047ffb2a825ef13d37a48c4df63aa57977157a194f66bd0b859796c"
 launcher = Path(sys.argv[1]).resolve()
+if any((root / "portable.txt").is_file() for root in (launcher.parent, launcher.parent.parent)):
+    sys.exit("Use a non-portable launcher copy. A portable build ignores the isolated test profile.")
 failures = []
 
 
@@ -59,7 +61,8 @@ with tempfile.TemporaryDirectory(prefix="safehouse-saves-") as t:
     # the player's files (Sly 1 in the root, the later games in sly2/ sly3/), and the launcher's own
     mine = {"Saves/slot1.sav": b"sly1 save" * 50, "Settings.ini": b"[Display]\n", "Debug Mode.ini": b"[Debug]\nDebug Mode=0\n",
             "sly2/Saves/save1": b"sly2 save" * 300, "sly2/Settings.ini": b"[Audio]\n", "sly2/Mods/Textures/a.png": b"png",
-            "sly3/Saves/save2": b"sly3 save" * 20}
+            "sly3/Saves/save1": b"sly3 slot one" * 20, "sly3/Saves/save2": b"sly3 save" * 20,
+            "sly2/Saves/.safehouse-profile": b"sly2\n", "sly3/Saves/.safehouse-profile": b"sly3\n"}
     for rel, data in mine.items():
         (default / rel).parent.mkdir(parents=True, exist_ok=True)
         (default / rel).write_bytes(data)
@@ -110,6 +113,8 @@ with tempfile.TemporaryDirectory(prefix="safehouse-saves-") as t:
     aside = sorted(other.glob("Replaced */sly2/Saves/save1"))
     check(r.returncode == 0 and (other / "sly2/Saves/save1").read_bytes() == mine["sly2/Saves/save1"] and len(aside) == 1
           and aside[0].read_bytes() == b"their save", "a different file of the same name is kept in Replaced <date> (%s)" % r.stderr.decode()[-200:])
+    check((other / "sly3/Saves/save1").read_bytes() == mine["sly3/Saves/save1"],
+          "the Sly 2 slot conflict leaves the same-numbered Sly 3 slot intact")
     check(not moved.exists(), "the emptied old folder is removed")
     # without --move: only the setting (the saves there are used, the current ones stay)
     third = root / "Third/SafeHouse Saves"
