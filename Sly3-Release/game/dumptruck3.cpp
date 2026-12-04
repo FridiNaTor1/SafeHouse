@@ -8,8 +8,8 @@
 // the contacts 0x27BF98 (slot 63: the ram sensors while they have a filter, the body's impacts, the wheels), the
 // overlap 0x27C1C0 (slot 58), the release 0x27A068 (slot 32); the bounds (slot 54 0x27C278) and the drawn wheels
 // (0x27C2F8) are vehicle.cpp's.
-// Not ported: the rumble, the body lean (part 0x22's controller), the wheels' dust (0x774), slot 59 (0x27C238: the new
-// contacts' mu / elasticity 0.5 / 0.1) and slot 85 (0x27C9E8), the watched objects' list (0x1F4670).
+// Not ported: the body lean (part 0x22's controller), the wheels' dust (0x774), slot 85 (0x27C9E8) and the watched
+// objects' list (0x1F4670).
 // Debug: SLY3_TRUCKPRINT=1.
 
 #include "vehicle.h"
@@ -23,6 +23,7 @@
 #include "pe.h"
 #include "po.h"
 #include "routetele.h"
+#include "rumble.h"
 #include "so.h"
 #include "sound.h"
 #include "spliceglue.h"
@@ -198,7 +199,17 @@ void UpdateTruck(LO* plo)
         if (grf & 0x40) v.drive = v.maxSpeed;               // X: +0x32C
         else if (grf & 0xA0) v.drive = -rc.slipReverse;     // Square / Circle: -+0x330
         else v.drive = 0.0f;
-        // (the rumble every 0.25 s while driven: not ported)
+        // PAL 0x27A83C / USA 0x27A19C: pulse the large motor according to the truck's speed while driving.
+        constexpr float pulsePeriod = 0.25f;
+        if (v.drive != 0.0f && g_clock.t - t.rumbleTime > pulsePeriod)
+        {
+            const float speedRatio = Clamp01(glm::length(VelAloPos(v.owner)) / std::fabs(v.drive));
+            const auto strength = static_cast<uint8_t>(std::max(75l, std::lround(255.0f * speedRatio)));
+            const float stepDuration = std::lerp(0.05f, 0.025f, speedRatio);
+            const RUMPAT pattern{2, {{0, strength, stepDuration}, {0, 0, stepDuration}}};
+            TriggerJoyRumblePattern3(pattern, pulsePeriod);
+            t.rumbleTime = g_clock.t;
+        }
         if (t.sounds[6] != -1)
         {
             if (grf & 0x10)
@@ -373,6 +384,14 @@ void TruckOwnContacts(ALO* owner, SOE* entry, int inodeLimit, const BSPREF& tree
     VehicleOwnContacts(owner, entry, inodeLimit, tree, root, ppxp);   // (the still test and the four wheels: 0x27B588)
 }
 NATIVEFN3(0x27BF98, TruckOwnContacts);
+
+// PAL 0x27C8D8 / USA 0x27C238, slot 59. The truck overrides both coefficients on a new contact.
+void TruckXpNew(ALO*, XP* contact, int)
+{
+    contact->mu = 0.5f;
+    contact->elas = 0.1f;
+}
+NATIVEFN3(0x27C238, TruckXpNew);
 
 // orig3 0x27C1C0 (vt slot 58): the base's (0x23EDC8), then the pair's contacts dropped from the impacts and the wheels
 void TruckRemoveContacts(ALO* owner, ALO* other)

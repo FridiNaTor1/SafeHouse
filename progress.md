@@ -95,7 +95,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
-| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions entered from post-cave progress, cleared three guards and caught eight red scorpions to unlock the drill tower. The USA replay used a copy of the PAL post-cave save. |
+| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions reached the drill tower. An earlier fixed-step PAL replay completed the 20-scorpion objective, exited, and reopened the resulting save. Rendered PAL and USA completion still need verification. The runtime now uses the retail truck collision response and vibration pattern. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
