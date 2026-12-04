@@ -864,7 +864,16 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         if (g_pfnHudPiece3 && pso && g_pfnHudPiece3(pso->oid, int(&el - pso->aelem.data()), el, st)) return;   // (hud.h: s3-plane's duel3)
         switch (el.kind)
         {
-        case SELEMK_Sprite: g_hud.DrawSprite(el, st); break;
+        case SELEMK_Sprite:
+            if (pso && pso->oid == sly3ui::OID_MARKER_PING)
+            {
+                HUDSTATE orange = st;
+                orange.scale = glm::vec4(0.0f, 0.0f, 0.0f, st.scale.a);
+                orange.offset = glm::vec4(255.0f, 150.0f, 36.0f, st.offset.a);
+                g_hud.DrawSprite(el, orange);
+            }
+            else g_hud.DrawSprite(el, st);
+            break;
         case SELEMK_Quad: g_hud.DrawQuad(el, st); break;
         case SELEMK_Image:
             if (y.prtgtOwner) g_hud.DrawRtgtQuad(el, st, GlTextureOfRtgt(IrtgtOfOwner(y.prtgtOwner)));

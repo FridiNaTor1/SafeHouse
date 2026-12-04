@@ -9,6 +9,10 @@
 #include "game/dial3.h"
 #include "game/sly3.h"
 #include "promptglyph.h"
+#include "actioninput.h"
+#include "pcinput.h"
+#include "controlspage.h"
+#include "../platform/button_prompts.h"
 #include "worldglobals.h"
 #include "region.h"
 #include "dance.h"
@@ -43,6 +47,7 @@
 #include "brx.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -732,6 +737,7 @@ void UpdateTaskCounter(SCREENRT* p)
 
 void UpdateScreenObjs(SW* psw)
 {
+    UpdateMarkerPing(psw);
     // (debug: SLY2N_SCREENLOOPSCAN: once per world, every screen object's looping key sounds: splayer.cpp)
     if (static const bool s_fScan = std::getenv("SLY2N_SCREENLOOPSCAN") != nullptr; s_fScan && psw)
         if (static uint32_t s_serialScanned = 0; s_serialScanned != psw->serial)
@@ -821,6 +827,70 @@ void PlaceHudObj(const LO* plo, const CHud::MARK& mark, float dx)
 }
 }  // namespace
 
+namespace
+{
+bool FGuideGroupActive(const CScreenPlayer& player, size_t group)
+{
+    if (group >= player.agroup.size()) return false;
+    const auto& entries = player.agroup[group].aentry;
+    return std::any_of(entries.begin(), entries.end(), [](const SENTRYRT& entry) { return entry.ipart > 0; });
+}
+
+void DrawAlternateControllerGuide(const CScreenPlayer& player, const FONTBRX* icons, cane::input::Family family)
+{
+    using cane::input::Button;
+    using cane::input::Family;
+    const bool dial = sly3::FSafeDialActive3();
+    const bool camera = !dial && FGuideGroupActive(player, 10);
+    const bool click = !dial && !camera && FGuideGroupActive(player, 12);
+    const auto& atlas = cane::input::promptAtlas();
+    const float z = (g_zScreenBase + 32.0f) / 16777216.0f;
+    const auto quad = [&](unsigned tex, const cane::input::IconUV& uv, float x, float y, float w, float h, glm::vec4 color) {
+        if (tex && uv.valid) g_hud.DrawTexQuad(tex, x, y, x + w, y + h, uv.u0, uv.v0, uv.u1, uv.v1, color, z);
+    };
+    const float pulse = 0.5f + 0.5f * std::sin(g_clock.t3C * 12.0f);
+    const glm::vec4 ink(128.0f);
+    const float size = 22.0f + 3.0f * pulse;
+
+    if (family == Family::Keyboard)
+    {
+        if (click && icons)
+        {
+            const PROMPTKEYGLYPH key('{', sly2actions::Binding(PCA_L3, false), -2, family);
+            g_hud.DrawIconGlyph(*icons, '{', 550.0f, 90.0f, size, g_zScreenBase + 32.0f);
+        }
+        else if (dial || camera)
+        {
+            const auto key = [&](int binding, float x, float y) {
+                const int id = cane::input::promptKeyForBinding(binding);
+                quad(atlas.keyboardTexture(), atlas.keyUV(id), x - size * 0.5f, y - size * 0.5f, size, size, ink);
+            };
+            if (camera && g_pcinput.fMouseCamera)
+                quad(atlas.keyboardTexture(), atlas.keyUV(cane::input::kMouseMoveKey), 534.0f, 73.0f, 32.0f, 32.0f, ink);
+            else if (camera)
+            {
+                key(g_pcinput.cameraKeys[0], 521.0f, 96.0f);
+                key(g_pcinput.cameraKeys[1], 577.0f, 96.0f);
+                key(g_pcinput.cameraKeys[2], 549.0f, 67.0f);
+                key(g_pcinput.cameraKeys[3], 549.0f, 96.0f);
+            }
+            else
+            {
+                key(sly2actions::Binding(PCA_Left, false), 533.0f, 90.0f);
+                key(sly2actions::Binding(PCA_Right, false), 567.0f, 90.0f);
+            }
+        }
+        return;
+    }
+
+    Button active = Button::Count;
+    if (camera) active = Button::RS;
+    else if (dial) active = Button::LS;
+    else if (click) active = cane::input::fromGlfwBinding(sly2actions::Binding(PCA_L3, true));
+    DrawTutorialGamepad(family, active, pulse, z);
+}
+}  // namespace
+
 void DrawScreenObjs(SW* psw)
 {
     if (!psw) return;
@@ -852,11 +922,9 @@ void DrawScreenObjs(SW* psw)
     // in the world's order (the objects' draw: 0x212C50's 0x218220 queues each at its depth)
     // the visible ones (0x213300's test) at their depths (+0xA4 << 18: the higher on top)
     std::vector<std::pair<LO*, SCREENRT*>> adraw;
-    const bool fKeyboardSafeDial = PromptKeyboardActive() && sly3::FSafeDialActive3();
     const OID oidControllerGuide = g_disc.Region() == DISCREGION::Europe ? 88061 : 88055;
     for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
     {
-        if (fKeyboardSafeDial && plo->oid == oidControllerGuide) continue;
         if (g_pfnScreenObjSkip3 && g_pfnScreenObjSkip3(plo)) continue;   // (screenrt.h: s3-plane's duel3)
         auto it = s_mpsrt.find(plo);
         if (static const char* s_szWhyOid = std::getenv("SLY3_SCREENWHY_OID"); s_szWhyOid && std::atoi(s_szWhyOid) == plo->oid)
@@ -896,6 +964,11 @@ void DrawScreenObjs(SW* psw)
         if (s_fDbg) std::printf("screen %d cid 0x%X: state %d part 0x%X prio %d listed %d inlist %d pause %d\n", plo->oid, unsigned(plo->Cid()), p->state, p->id7C, p->prio,
                                 int(p->fListed), int(p->fInList), int(p->fPause));
         g_zScreenBase = float(std::max(0, p->prio)) * 262144.0f;   // (+0xA4 << 18)
+        if (plo->oid == oidControllerGuide && !cane::input::isPlayStationFamily(cane::input::tracker().family()))
+        {
+            DrawAlternateControllerGuide(p->player, picons, cane::input::tracker().family());
+            continue;
+        }
         // (the binocucom's full-screen pieces: screen3.h FWideEdgesScreen3)
         g_hud.fWideEdgesObj = FWideEdgesScreen3(plo);
         g_hud.oidObj = plo->oid;
@@ -1177,6 +1250,21 @@ struct INITSCREENMETHODS
         RegisterObjectMethod(0x10DE58, [](LO* plo, const std::vector<CRef>& a) {   // 0x212828: the arguments (+0xCC), shown
             const std::vector<int> an = AnArgList(a, 0);
             ShowScreenObjArgs(plo, int(std::min<size_t>(an.size(), 10)), an.data());
+            return RefVoid();
+        });
+        // The controller tutorial polls its current part before starting the next demonstration.
+        RegisterObjectMethod3(0x10CD60, [](LO* plo, const std::vector<CRef>& a) {
+            CRef result;
+            result.SetBool(FScreenObjBusy(plo, NArg(a, 0, -1)));
+            return result;
+        });
+        RegisterObjectMethod3(0x10CDE0, [](LO* plo, const std::vector<CRef>& a) {
+            if (SCREENRT* p = Psrt(plo); p && !a.empty() && a[0].m_tagk == TAGK_Matrix)
+            {
+                const glm::mat4& m = a[0].GetMatrix();
+                p->fXY = true;
+                p->mXY = {m[0].x, m[0].y, m[1].x, m[1].y, m[2].x, m[2].y};
+            }
             return RefVoid();
         });
     }

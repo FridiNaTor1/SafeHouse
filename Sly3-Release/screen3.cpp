@@ -250,6 +250,13 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
     case STR_PROMPT:   // 0x25F5E8
     {
         const int idDialPrompt = g_disc.Region() == DISCREGION::Europe ? 1583 : 1586;
+        const int idCameraLesson = g_disc.Region() == DISCREGION::Europe ? 925 : 928;
+        if (g_psw && g_psw->filter == 2 && s_idPrompt == idCameraLesson && PromptKeyboardActive())
+        {
+            if (g_pcinput.fMouseCamera) return StrPort(PTX_MouseCamera);
+            return StrPort(PTX_CameraLeft) + " " + StrPortKeyName(g_pcinput.cameraKeys[0]) + "   " +
+                   StrPort(PTX_CameraRight) + " " + StrPortKeyName(g_pcinput.cameraKeys[1]);
+        }
         if (s_idPrompt != idDialPrompt || !PromptKeyboardActive() || !sly3::FSafeDialActive3()) return StrText3(psw, s_idPrompt);
         const std::string right = StrPortKeyName(sly2actions::Binding(PCA_Right, false));
         const std::string left = StrPortKeyName(sly2actions::Binding(PCA_Left, false));
