@@ -271,7 +271,7 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
             return "&2S&. : " + StrText3(psw, IdCardText3(0x45)) + "       " + StrText3(psw, IdCardText3(0x46)) + " : &2T&.";
         return {};
     case STR_TITLE:   // 0x222140 (USA: one language, no names after; 0x36F790 == 1: text 0x12 alone)
-        return StrText3(psw, s_fTitleProgress ? 14 : 13) + "\n" + StrText3(psw, 17);
+        return StrText3(psw, IdText(s_fTitleProgress ? 14 : 13)) + "\n" + StrText3(psw, IdText(17));
     default:
     {
         std::string str;
