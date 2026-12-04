@@ -261,6 +261,7 @@ struct SCPTHOST3
     virtual void ActorPathStep(void* ploActor, void* pcrv, int b1, int b2, float g3, int f104) { (void)ploActor; (void)pcrv; (void)b1; (void)b2; (void)g3; (void)f104; }
     virtual void ActorStepTo(void* ploActor, const float pos[3], float g1, int b2, float g3, int f104) { (void)ploActor; (void)pos; (void)g1; (void)b2; (void)g3; (void)f104; }
     virtual bool FActorJobDone(void* ploActor, int kind) { (void)ploActor; (void)kind; return true; }
+    virtual void ClearActorJobs(void* ploActor) { (void)ploActor; }
     // 0x19: RunDockRsmgs 0x25D478: the one object oid (a proxy: its instance; an ALO) and its SM (oidSm, -1 any):
     // its goal set (fSnap: snapped); returns the SMA (the run keeps it for the done test), null when none
     virtual void* RunSmGoal(int oid, int oidSm, int oidGoal, bool fSnap, void* ploContext)

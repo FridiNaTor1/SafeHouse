@@ -329,6 +329,8 @@ void RetireRun(RUN3* p)
     if (!p || p->fRetired) return;
     DEPTH depth;
     SCPT3* ps = p->pscpt;
+    const SCPTCMD3* pc = Pcmd(ps, p->icmdCur);
+    void* ploJobActor = pc && (pc->id == 0x33 || pc->id == 0x34) ? p->ploJobActor : nullptr;
     auto it = std::find_if(ps->arun.begin(), ps->arun.end(), [p](const auto& up) { return up.get() == p; });
     if (it == ps->arun.end()) return;
     s_arunRetired.push_back(std::move(*it));
@@ -379,7 +381,8 @@ void RetireRun(RUN3* p)
         s_phost->CloseBinoc(p->ploBinoc);
         p->ploBinoc = nullptr;
     }
-    // (0x22B890: ClearJobs(actor +0x29C) when the current command is 0x33 / 0x34: job commands, not ported)
+    // Retail cancels an unfinished 0x33 or 0x34 actor job when its script run retires (0x22B890).
+    if (ploJobActor) s_phost->ClearActorJobs(ploJobActor);
     SetRunPending(p, -1, nullptr);
     SelectRunZone(p, nullptr);  // 0x22B090 (0x24's zone)
     LockPlayer(p, false);

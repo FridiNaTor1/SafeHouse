@@ -362,7 +362,10 @@ struct GAMESCPTHOST3 : SCPTHOST3
             if (!ploFirst) ploFirst = plo;
             if (plo->fInWorld && !FCidDerivedFrom(plo->Cid(), CID(sly3::CID_PROXY))) return plo;
         }
-        return ploFirst ? ploFirst : PloFindSwObjectByOid(s_psw, oid);
+        LO* plo = ploFirst ? ploFirst : PloFindSwObjectByOid(s_psw, oid);
+        // A camera key may name a streaming proxy whose active actor has a different object ID (0x2267E8).
+        if (plo && FCidDerivedFrom(plo->Cid(), CID(sly3::CID_PROXY))) return PloProxyInstanceOf(plo);
+        return plo;
     }
     static CMPOSE3 PoseOfCm()
     {
@@ -1266,6 +1269,10 @@ struct GAMESCPTHOST3 : SCPTHOST3
     }
     bool FActorJobDone(void* pa, int kind) override
     { return !g_scpthooks3.pfnFActorJobDone || g_scpthooks3.pfnFActorJobDone(Plo(pa), kind); }
+    void ClearActorJobs(void* ploActor) override
+    {
+        if (ACTOR* actor = PactorFromLo(Plo(ploActor))) ClearJobs(actor);
+    }
     // 0x68: TriggerExit 0x27FCC8 (the world flow code): the point (exit +0x178, the option field EOPID 834 writes) unless -1
     void TriggerExit(void* pv, int oidPoint) override
     {
