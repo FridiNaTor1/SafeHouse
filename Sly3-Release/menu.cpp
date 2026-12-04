@@ -503,6 +503,9 @@ std::string StrAudioDevice(const std::string& name, bool fInput, PTX ptxDefault,
 {
     const std::string n = cane::audio::cleanName(name);
     if (n.empty()) return StrPort(ptxDefault);
+#ifdef _WIN32
+    if (ptxLabel == PTX_HeadsetOutputDevice && n == kDS4SpeakerOutput) return StrToGameText(n);
+#endif
     std::string shown = n;
     // (the row on one line: the label and the name within about 36 letters, the page's width at its font size)
     const size_t cmax = std::max<size_t>(14, 36 - std::min<size_t>(22, StrPort(ptxLabel).size() + 2));
@@ -1285,7 +1288,11 @@ void CycleAudio(const MENUENT& e)
                        : e.id == NID_AudioHeadsetOutput ? &g_saveopts.headsetOutputDevice : nullptr;
     if (!pname) return;
     const cane::audio::DeviceList list = ListAudioDevices();
-    const std::vector<std::string> choices = cane::audio::deviceChoices(e.id == NID_AudioInput ? list.inputs : list.outputs, *pname);
+    std::vector<std::string> devices = e.id == NID_AudioInput ? list.inputs : list.outputs;
+#ifdef _WIN32
+    if (e.id == NID_AudioHeadsetOutput) devices.emplace_back(kDS4SpeakerOutput);
+#endif
+    const std::vector<std::string> choices = cane::audio::deviceChoices(devices, *pname);
     size_t i = 0;
     for (size_t k = 0; k < choices.size(); ++k)
         if (choices[k] == cane::audio::cleanName(*pname)) i = k;

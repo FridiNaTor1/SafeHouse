@@ -64,6 +64,8 @@ std::string SzAudioOutputOpen();   // the output device open ("" the default)
 void SetMicCapture(bool fOn);
 float GMicLevel();
 bool FHeadsetOutputReady();
+inline constexpr char kDS4SpeakerOutput[] = "DS4 speaker";
+bool FControllerSpeakerOutputReady();
 
 // A mono voice's (or a stereo voice's two channels') levels into the stereo mix; 1.0 is the SPU2's 0x3FFF.
 void SetVoiceLevels(IXAudio2SourceVoice* pvoice, int cchSource, float gLeft, float gRight);

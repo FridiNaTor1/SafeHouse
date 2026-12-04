@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "ds4_speaker.h"
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
 #ifdef __SWITCH__
@@ -41,6 +42,11 @@ IXAudio2* s_pxaudio2Headset = nullptr;
 IXAudio2MasteringVoice* s_pmasterHeadset = nullptr;
 int s_cHeadsetStreams = 0;
 bool s_fMicWanted = false;
+#ifdef _WIN32
+SDL_hid_device_* s_ds4Speaker = nullptr;
+std::string s_ds4SpeakerPath;
+unsigned char s_ds4PreviousRoute = 0;
+#endif
 
 void ApplyMasterVolume()
 {
@@ -208,6 +214,11 @@ void CloseHeadsetOutput()
     s_pmasterHeadset = nullptr;
     if (s_pxaudio2Headset) s_pxaudio2Headset->Release();
     s_pxaudio2Headset = nullptr;
+#ifdef _WIN32
+    CloseDS4Speaker(s_ds4Speaker, s_ds4PreviousRoute);
+    s_ds4Speaker = nullptr;
+    s_ds4SpeakerPath.clear();
+#endif
     s_devHeadset.open.clear();
     s_devHeadset.started = false;
 }
@@ -374,9 +385,30 @@ void FollowHeadsetOutput(const std::vector<std::string>& outputs)
 #ifdef SLY2_AUDIO_DEVICES
     const bool fWanted = s_fMicWanted && !s_devHeadset.wanted.empty();
     const int i = fWanted ? cane::audio::findDevice(outputs, s_devHeadset.wanted) : -1;
-    const std::string target = i >= 0 ? outputs[size_t(i)] : std::string();
-    const std::string want = !target.empty() && target == s_devOut.open ? std::string() : target;
-    if (s_pxaudio2Headset && s_devHeadset.open == want) return;
+    std::string target = i >= 0 ? outputs[size_t(i)] : std::string();
+    std::string gameOutput = s_devOut.open;
+#ifdef _WIN32
+    DS4SpeakerDevice speaker;
+    if (s_devHeadset.wanted == kDS4SpeakerOutput)
+    {
+        speaker = FindDS4Speaker(outputs);
+        target = speaker.output;
+        if (!target.empty() && gameOutput.empty())
+        {
+            char* name = nullptr;
+            if (SDL_GetDefaultAudioInfo(&name, nullptr, 0) == 0 && name)
+                gameOutput = cane::audio::cleanName(name);
+            SDL_free(name);
+            if (gameOutput.empty()) target.clear();
+        }
+    }
+#endif
+    const std::string want = target == gameOutput ? std::string() : target;
+    if (s_pxaudio2Headset && s_devHeadset.open == want
+#ifdef _WIN32
+        && s_ds4SpeakerPath == speaker.path
+#endif
+       ) return;
     if (!s_pxaudio2Headset && want.empty()) return;
     if (s_cHeadsetStreams > 0) return;   // (a line playing there finishes first: SDL keeps a lost device's clock)
     CloseHeadsetOutput();
@@ -392,10 +424,23 @@ void FollowHeadsetOutput(const std::vector<std::string>& outputs)
         CloseHeadsetOutput();
         return;
     }
+#ifdef _WIN32
+    if (!speaker.path.empty())
+    {
+        s_ds4Speaker = OpenDS4Speaker(speaker.path, s_ds4PreviousRoute);
+        if (!s_ds4Speaker)
+        {
+            CloseHeadsetOutput();
+            return;
+        }
+        s_ds4SpeakerPath = std::move(speaker.path);
+    }
+#endif
     s_pmasterHeadset->SetVolume(kOutputGain);
     s_devHeadset.open = opened;
     s_devHeadset.started = true;
-    std::printf("audio: USB Headset dialogue on \"%s\"\n", opened.c_str());
+    std::printf("audio: %s dialogue on \"%s\"\n",
+                FControllerSpeakerOutputReady() ? "DualShock 4 speaker" : "USB Headset", opened.c_str());
 #else
     (void)outputs;
 #endif
@@ -439,7 +484,8 @@ void PollAudioDevices(bool fNow)
 {
 #ifdef SLY2_AUDIO_DEVICES
     // (every device the default and no headset: no work at all, the default device as before)
-    if (!g_pxaudio2 || (s_devOut.wanted.empty() && s_devOut.open.empty() && !s_fMicWanted && !s_pxaudio2Headset)) return;
+    if (!g_pxaudio2 || (s_devOut.wanted.empty() && s_devOut.open.empty() && !s_fMicWanted && !s_pxaudio2Headset &&
+                       s_devHeadset.wanted != kDS4SpeakerOutput)) return;
     static auto s_tNext = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
     if (!fNow && now < s_tNext) return;
@@ -492,6 +538,14 @@ cane::audio::DeviceList ListAudioDevices()
 std::string SzAudioOutputOpen() { return s_devOut.open; }
 bool FHeadsetOutputReady() { return s_pxaudio2Headset && s_pmasterHeadset; }
 
+bool FControllerSpeakerOutputReady()
+{
+#ifdef _WIN32
+    return s_ds4Speaker && FHeadsetOutputReady();
+#else
+    return false;
+#endif
+}
 
 bool CPcmStream::FOpen(int cch, int rate, float frqMax, bool fHeadset)
 {
@@ -596,7 +650,10 @@ void CPcmStream::SetMatrix(const float matrix[4])
     if (!m_pvoice || !pout) return;
     if (m_cch == 1)
     {
-        const float m[2] = {matrix[0], matrix[2]};
+        const bool fController = m_fHeadset && FControllerSpeakerOutputReady();
+        // The DS4 built-in speaker receives the right channel of its USB audio output.
+        const float m[2] = {fController ? 0.0f : matrix[0],
+                            fController ? std::max(matrix[0], matrix[2]) : matrix[2]};
         m_pvoice->SetOutputMatrix(pout, 1, 2, m);
     }
     else

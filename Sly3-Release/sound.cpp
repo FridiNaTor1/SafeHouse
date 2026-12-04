@@ -618,10 +618,11 @@ void CSndVoice::StartIop()
         return;
     }
     Pause();
-    const int fHeadset = (g_sound.fEffect && n == 2) ? m_pstream->fNoHeadset == 0 : 0;
+    const bool fHeadset = n == 2 && (FControllerSpeakerOutputReady() ||
+                                   (g_sound.fEffect && !m_pstream->fNoHeadset));
     m_cbusy = 1;
     CSndRef keep(this);
-    const uint32_t id = SpiopStart(m_pstream->fk.isector, CvtW(m_gVolCur * 1024.0f), m_pan, n, m_flags | 1, fHeadset != 0);
+    const uint32_t id = SpiopStart(m_pstream->fk.isector, CvtW(m_gVolCur * 1024.0f), m_pan, n, m_flags | 1, fHeadset);
     SetDirty(0x3F, 0);
     // orig: 0x1FCBA8 (the callback: its id, or failed: resumed and stopped)
     m_h = id;
