@@ -724,14 +724,26 @@ void CScreenPlayer::ResetPartAt(int idPart, int match)
 void CScreenPlayer::SetPartMatrix(int idPart, const std::array<float, 6>& m)
 {
     if (!pso) return;
+    bool foundPart = false;
     for (size_t ig = 0; ig < pso->agroup.size(); ++ig)
         for (const SPART& part : pso->agroup[ig].apart)
             if (part.id == idPart)
             {
                 agroup[ig].fMat = true;
                 agroup[ig].mat = m;
+                foundPart = true;
                 break;
             }
+    if (foundPart) return;
+
+    // Sly 3 charts also address groups by the ID on the reference element (retail 0x262990).
+    for (const SELEM& element : pso->aelem)
+        if (element.kind == SELEMK_Ref && element.n == idPart && element.ref < agroup.size())
+        {
+            agroup[element.ref].fMat = true;
+            agroup[element.ref].mat = m;
+            break;
+        }
 }
 
 void CScreenPlayer::Update(float dt)

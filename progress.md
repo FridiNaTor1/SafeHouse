@@ -95,7 +95,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
-| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions reached the drill tower. An earlier fixed-step PAL replay completed the 20-scorpion objective, exited, and reopened the resulting save. Rendered PAL and USA completion still need verification. The runtime uses the retail truck collision response, vibration pattern, and reverse camera handling. |
+| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions opened the final wave and drove forward and in reverse in matched Vulkan and headless checks. The PAL reverse-camera comparison kept identical truck positions. An earlier fixed-step PAL replay completed 20/20 and reopened the resulting save. Completion of that objective on the current build remains open. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
@@ -133,7 +133,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
-| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. Separate third-battle replays defeated all four opponents and cold resumed the completed job’s autosave on both editions. The runtime now drives the ship hull's heel from the retail wind settings. The map has additional jobs. |
+| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. Separate third-battle replays defeated all four opponents and cold resumed the completed job’s autosave on both editions. Targeted rendered checks opened the sea chart, showed the ship icon and closed the chart to resume sailing. The map has additional jobs. |
 | 33 | `p_dive` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 34 | `p_island_map` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 
@@ -142,7 +142,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. |
-| 36 | `m_underwater` | 0% → 60% | 0% → 60% | Both editions complete the original underwater fight and return to Kaine through its authored exit. The PAL run used the fixed simulation clock. USA used normal-speed Vulkan. The runtime now uses the retail angular acceleration for the dive. Tunnel visibility and cold resume remain open. |
+| 36 | `m_underwater` | 0% → 60% | 0% → 60% | Earlier runs completed the underwater fight and returned to Kaine. The current build reaches the boss after restoring the steering used by those runs. Both editions cold resumed their archived native post-dive autosaves at the next Kaine objective. Tunnel visibility and a full post-fix boss replay remain open. |
 | 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions used the first ancestor statue with normal controller input from the authored map opening. PAL then crossed the first moving platforms and four rope anchors to the second spire. |
 | 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase from the authored opening of the last map and triggered the ending. Both regions’ ending movies decoded in full. |
