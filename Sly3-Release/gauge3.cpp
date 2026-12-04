@@ -257,6 +257,8 @@ void UpdateFace(GAUGE3& g)
 GAUGE3* PgaugeOfPlayer(LO* player)
 {
     if (!player) return nullptr;
+    if (auto it = s_mpgauge.find(PloSoGauge3(player)); it != s_mpgauge.end() && it->second.player == player)
+        return &it->second;
     for (auto& [plo, g] : s_mpgauge)
         if (g.player == player) return &g;
     return nullptr;
@@ -493,7 +495,7 @@ struct INITSOGAUGE3
         });
         RegisterObjectGetter3(948, [](LO* plo) {
             CRef r;
-            if (LO* p = PloSoGauge3(plo)) r.SetBasic(p);
+            if (LO* p = PloGaugeOf3(plo)) r.SetBasic(p);
             return r;
         });
     }
@@ -526,20 +528,27 @@ void SetGaugePlayer3(LO* player)
 
 // orig3 0x21E4F0 / 0x21E558 called by others on the actor's +0x168 (Sly's state 22, the guard's check: 0x1ADDD0 hides it
 // entering, shows it leaving): the gauge's slot 54 (state -1, the base hide) / 56 (state 0, the base show)
-void ShowGaugeOf3(LO* player, bool fShow)
+bool FShowGauge3(LO* plo, bool fShow)
 {
-    GAUGE3* pg = PgaugeOfPlayer(player);
-    if (!pg || !pg->plo) return;
+    auto it = s_mpgauge.find(plo);
+    if (it == s_mpgauge.end()) return false;
+    GAUGE3& g = it->second;
     if (fShow)
     {
-        SetGaugeState(*pg, 0);
-        ShowScreenObj(pg->plo, -1);
+        SetGaugeState(g, 0);
+        ShowScreenObj(plo, -1);
     }
     else
     {
-        pg->fHiddenAtZeroHealth = false;
-        SetGaugeState(*pg, -1);
+        g.fHiddenAtZeroHealth = false;
+        SetGaugeState(g, -1);
     }
+    return true;
+}
+
+void ShowGaugeOf3(LO* player, bool fShow)
+{
+    FShowGauge3(PloGaugeOf3(player), fShow);
 }
 
 // orig3 0x0021E0C8 (the update of each shown gauge, after the base update)

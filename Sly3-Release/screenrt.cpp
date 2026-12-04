@@ -6,6 +6,7 @@
 #include <array>
 #include <bit>
 #include "screen3.h"
+#include "gauge3.h"
 #include "game/dial3.h"
 #include "game/sly3.h"
 #include "promptglyph.h"
@@ -1230,8 +1231,14 @@ struct INITSCREENMETHODS
 {
     INITSCREENMETHODS()
     {
-        RegisterObjectMethod(0x10DAF0, [](LO* plo, const std::vector<CRef>&) { ShowScreenObj(plo, -1); return RefVoid(); });   // vt slot 49 (-1)
-        RegisterObjectMethod(0x10DB78, [](LO* plo, const std::vector<CRef>&) { HideScreenObj(plo); return RefVoid(); });        // vt slot 50
+        RegisterObjectMethod(0x10DAF0, [](LO* plo, const std::vector<CRef>&) {   // Retail's virtual show also starts a gauge's state machine.
+            if (!FShowGauge3(plo, true)) ShowScreenObj(plo, -1);
+            return RefVoid();
+        });
+        RegisterObjectMethod(0x10DB78, [](LO* plo, const std::vector<CRef>&) {
+            if (!FShowGauge3(plo, false)) HideScreenObj(plo);
+            return RefVoid();
+        });
         RegisterObjectMethod(0x10DBF8, [](LO* plo, const std::vector<CRef>& a) { SelectScreenObjPart(plo, NArg(a, 0, -1)); return RefVoid(); });  // 0x213B00
         RegisterObjectMethod(0x10DC80, [](LO* plo, const std::vector<CRef>& a) { ResetScreenObjPart(plo, NArg(a, 0, -1)); return RefVoid(); });   // 0x213928
         RegisterObjectMethod(0x10DD08, [](LO* plo, const std::vector<CRef>& a) {   // 0x212E40 (the fraction, the part)
