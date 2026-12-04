@@ -174,10 +174,11 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf = 0x10;
         amount = 0;
     }
-    // Keep the copied physics senders from hitting themselves on landing. Explicit Sly 3 script contacts can name
-    // the same guard at both ends (the shark's dismount reaction, for example).
+    // Keep ordinary physics self-contacts out. The original guard drop watcher (0x259CA8) sends a self-contact
+    // whose authored knockout byte determines whether the unsupported drop knocks out this guard.
     const bool fSelfFromScript = pctm->fFromScript3 && pctm->ploSender == palo;
-    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript) return false;
+    const bool fFallKnockout = pctm->fGuardFall3 && kind == 0x4000 && (grf & 0x10) && !pg->f4A4;
+    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
     if (!fFatal && PloProjectileLauncher(pctm->ploSender) == palo) return false;

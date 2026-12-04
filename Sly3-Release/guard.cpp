@@ -869,6 +869,7 @@ void SetWatchA(WATCHA* p, int n)
         contact.ploReceiver = p->pguard->palo;
         contact.grfFilter = 0x4000;
         contact.nState = 0;
+        contact.fGuardFall3 = true;
         PaloAcceptContact(&contact);  // orig: 0x001F7598
     }
 }
