@@ -13,6 +13,7 @@
 #include "clock.h"
 #include "guard.h"
 #include "lo.h"
+#include "marker.h"
 #include "objmethod.h"
 #include "po.h"
 #include "smrun.h"
@@ -616,9 +617,12 @@ void JOBCARM3::UpdatePad()
     PADCTL* ppc = Ppad();
     if (!ppc) return;
     GUARD* pg = pguard;
-    // L3: a line (0x2459F8(0x2A)) and the player's camera reset (0x168670): the line only (the camera's reset is the
-    // view camera's own)
-    if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.15f)) PsndStartSound(0x2A);
+    // L3 plays the sound and reveals the job markers (orig3 0x160138 and 0x160158).
+    if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.15f))
+    {
+        PsndStartSound(0x2A);
+        RevealWorldMarkers();
+    }
     const float z = UStick(ppc);
     int old;
     int guard = 0;

@@ -468,12 +468,18 @@ void PostLoadMarker(SW* psw, LO* plo)
 // has bottles (0x15E9C8 of class 0x5F, 0x1618B0), the sound 0x32, SW +0x4754 the time, CM +0x4A4 counted)
 void ShowWorldStats()
 {
-    EnsureWorld(g_psw);
     if (IepisodeCur() == 0) return;  // 0x210AE0
     ShowCoinCounter();
     if (g_psw && !g_psw->mpcidaplo[S3CID(0x5F)].empty()) ShowClueCounter();
     // (Sly 3: the sound 0x2A, orig3 0x1528E0 / 0x1600F0 / 0x2859F0; Sly 2's 0x32 is Sly 3's binocucom opening)
     if (CSnd* ps = PsndNewPlain(0x2A)) ps->SetSource(nullptr);  // 0x1FBB90 / 0x1FB2F8
+    RevealWorldMarkers();
+}
+
+// orig3 0x168670 updates the marker timer and counts the camera request.
+void RevealWorldMarkers()
+{
+    EnsureWorld(g_psw);
     s_tL3 = g_clock.t;
     g_cm.cFreeStarts++;  // CM +0x4A4
     if (FPrint())

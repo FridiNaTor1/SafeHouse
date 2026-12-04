@@ -24,6 +24,7 @@
 
 ## Windows reference and save regression
 
+- The runtime uses the angular acceleration from both Sly 3 retail executables when steering Dimitri. Carmelita's L3 input now refreshes the job-marker timer. Gameplay checks for these changes are pending.
 - Startup checks on the guard-fix build loaded 18 additional PAL maps and 23 additional USA maps directly from the extracted installations. Counting the earlier mission evidence, each playable retail map now has a native Windows load recorded for both discs.
 - The unmodified v0.3.157 built as Windows x64. Its extractor accepted the tested Sly 2 PAL and Sly 3 USA images. The current build also accepts the verified Sly 3 PAL v1.00 image.
 - The current Windows build passed 24 targeted regressions, including launcher localization, Sly 2 audio device handling, controller detection, monitor selection and the Collection launcher. The Japanese Sly 2 disc check was skipped because the disc was unavailable. The XDG desktop shortcut fixture now runs only on Linux, where it writes to a temporary directory. The packaged Sly 2 PAL runtime resumed a copy of a real Paris save in Dutch, continued with controller input, wrote a new save and reopened it after a cold start. The save-folder test also verifies moves to folders with accented names, fallback when the chosen folder is unavailable, and refusal to move saves into their own subfolder.
