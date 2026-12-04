@@ -6,6 +6,7 @@ safe to change.
 
 Both games have a **Mods folder**: you drop replacement files into it, and the game uses them instead of the
 originals. The installation itself is never touched, so removing a file from Mods brings the original back.
+Choose **Open Mods folder** on the game's SafeHouse page to open the folder. SafeHouse creates it on first use.
 
 ---
 
@@ -21,7 +22,6 @@ originals. The installation itself is never touched, so removing a file from Mod
 - A second region, such as Europe installed beside USA, is in `installations/sly2-europe`. The Mods folder is shared
   by both.
 - SafeHouse's **Open game folder** button opens the installation.
-- Create the `Mods` folder if it doesn't exist.
 - When the game starts with mods, its log prints `mods: N files from ...`.
 
 The installation looks like this:
