@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 42%", "Overall · USA 40%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 64%", "Venice · USA 56%", "Outback · PAL 37%", "Outback · USA 34%", "Holland · PAL 38%", "Holland · USA 38%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 48%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 42%", "Overall · USA 41%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 64%", "Venice · USA 64%", "Outback · PAL 37%", "Outback · USA 34%", "Holland · PAL 38%", "Holland · USA 38%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 48%", "Kaine finale · USA 48%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     bar [0, 42, 0, 80, 0, 80, 0, 64, 0, 37, 0, 38, 0, 33, 0, 25, 0, 48, 0]
-    bar [0, 0, 40, 0, 80, 0, 80, 0, 56, 0, 34, 0, 38, 0, 30, 0, 25, 0, 48]
+    bar [0, 0, 41, 0, 80, 0, 80, 0, 64, 0, 34, 0, 38, 0, 30, 0, 25, 0, 48]
 ```
 
 ## Implementation milestones
@@ -87,7 +87,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon, Canal Chase and Octavio’s four photos and eavesdrop finished and cold resumed on both discs. Both editions restored the health HUD on the frame Sly regained health after an in-place Recon checkpoint retry. The hub still has later jobs. |
 | 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three boats with their original health, returned to Venice and cold resumed the resulting autosave. A fresh PAL campaign continued from its own Recon autosave, sank all three boats and cold resumed in Venice. |
 | 5 | `v_apt` | 40% → 40% | 40% → 40% | PAL reached the final password check. Both editions collected the third safe and replayed the same guard’s second prompt in checkpoint tests. |
-| 6 | `v_gauntlet` | 80% → 80% | 40% → 40% | PAL finished Into the Depths and cold resumed. A USA checkpoint run with Bentley active completed the third timed door, the final fight and the original exit to Venice. The guard-room scene started when the encounter volume became empty. A run from the USA Octavio autosave reached the room after retrying the laser corridor, with guards still inside its encounter volume. |
+| 6 | `v_gauntlet` | 80% → 80% | 40% → 80% | Both editions finished Into the Depths from their Octavio autosaves and cold resumed in Venice. In USA, the original scene started after Sly took out all three guards. The same run passed the third timed door, finished the final fight and saved with the next Day Two objective active. |
 | 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
 
 ### Outback
@@ -213,5 +213,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-04 | `a02b87e` | 41% | 39% | Both editions repeated the full dive route, saved after returning to Kaine, and cold resumed the next objective. |
 | 2026-12-04 | `c1298a7` | 42% | 39% | Both editions finished Big Truck after the tower and reopened their game-created autosaves. The preceding gate, first wave and tower lever had already passed on PAL. |
 | 2026-12-04 | `24e684d` | 42% | 40% | A USA controller replay climbed the drill tower, operated the original lever and returned control to Murray for the remaining scorpions. |
+| 2026-12-04 | `82b2b9a` | 42% | 41% | USA finished Into the Depths from the Octavio autosave and resumed the next Day Two objective after a cold restart. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
