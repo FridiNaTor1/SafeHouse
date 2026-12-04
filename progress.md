@@ -85,7 +85,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon, Canal Chase and Octavio’s four photos and eavesdrop finished and cold resumed on both discs. Both editions restored the health HUD on the frame Sly regained health after an in-place Recon checkpoint retry. The hub still has later jobs. |
-| 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three boats with their original health, returned to Venice and cold resumed the resulting autosave. A fresh PAL campaign continued from its own Recon autosave, sank all three boats and cold resumed in Venice. |
+| 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three enemy boats at their original hit counts, returned to Venice and cold resumed. The player gondola's damage remains open in the published build. |
 | 5 | `v_apt` | 40% → 40% | 40% → 40% | PAL reached the final password check. Both editions collected the third safe and replayed the same guard’s second prompt in checkpoint tests. |
 | 6 | `v_gauntlet` | 80% → 80% | 40% → 80% | Both editions finished Into the Depths from their Octavio autosaves and cold resumed in Venice. In USA, the original scene started after Sly took out all three guards. The same run passed the third timed door, finished the final fight and saved with the next Day Two objective active. |
 | 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
