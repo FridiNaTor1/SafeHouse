@@ -1257,6 +1257,15 @@ void ActivateTasksAtStartCore3(const std::vector<TASK3*>& a)
         if (g_tasks3.areq.empty()) break;
     }
     g_tasks3.nDispatch = 1;
+    // The Hazard Room's switches set up their interaction before task progress is restored.
+    // Refresh the authored switch handler once it can read the restored lesson state.
+    if (g_transition.iwrecCur == 2)
+    {
+        const OID oidSwitch = g_disc.Region() == DISCREGION::Europe ? 163534 : 163526;
+        constexpr uint32_t symRefreshAvailability = 1936;
+        for (LO* plo : AploOfOid(g_psw, oidSwitch))
+            if (plo->fInWorld) HandleLoSpliceEvent(plo, symRefreshAvailability, false, 0, nullptr);
+    }
     // saved (mode 0), then 0x188420 per task (mode 1: +0xC0, the player character inherited from a prerequisite)
     for (TASK3* p : a)
     {
