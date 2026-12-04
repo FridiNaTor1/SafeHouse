@@ -42,18 +42,13 @@ IXAudio2* s_pxaudio2Headset = nullptr;
 IXAudio2MasteringVoice* s_pmasterHeadset = nullptr;
 int s_cHeadsetStreams = 0;
 bool s_fMicWanted = false;
+bool s_fControllerSpeakerWanted = false;
 #ifdef _WIN32
 SDL_hid_device_* s_controllerSpeaker = nullptr;
 std::string s_controllerSpeakerPath;
 unsigned short s_controllerSpeakerProduct = 0;
 unsigned char s_controllerPreviousRoute = 0;
 
-unsigned short ControllerSpeakerProduct(const std::string& choice)
-{
-    if (choice == kDS4SpeakerOutput) return kDualShock4V2;
-    if (choice == kDualSenseSpeakerOutput) return kDualSense;
-    return 0;
-}
 #endif
 
 void ApplyMasterVolume()
@@ -398,19 +393,27 @@ void FollowHeadsetOutput(const std::vector<std::string>& outputs)
     std::string gameOutput = s_devOut.open;
 #ifdef _WIN32
     ControllerSpeakerDevice speaker;
-    const unsigned short product = ControllerSpeakerProduct(s_devHeadset.wanted);
-    if (product)
+    unsigned short product = 0;
+    if (s_fControllerSpeakerWanted)
     {
-        speaker = FindControllerSpeaker(outputs, product);
-        target = speaker.output;
-        if (!target.empty() && gameOutput.empty())
+        if (gameOutput.empty())
         {
             char* name = nullptr;
             if (SDL_GetDefaultAudioInfo(&name, nullptr, 0) == 0 && name)
                 gameOutput = cane::audio::cleanName(name);
             SDL_free(name);
-            if (gameOutput.empty()) target.clear();
+            if (gameOutput.empty()) gameOutput = cane::audio::cleanName(DefaultWindowsAudioOutput());
         }
+        if (!gameOutput.empty())
+            for (const unsigned short candidate : {kDualShock4V2, kDualSense})
+            {
+                speaker = FindControllerSpeaker(outputs, candidate);
+                if (speaker.output.empty() || speaker.output == gameOutput) continue;
+                product = candidate;
+                target = speaker.output;
+                break;
+            }
+        if (!product) speaker = {};
     }
 #endif
     const std::string want = target == gameOutput ? std::string() : target;
@@ -461,11 +464,14 @@ void FollowHeadsetOutput(const std::vector<std::string>& outputs)
 }
 }  // namespace
 
-void SetAudioDevices(const std::string& output, const std::string& input, const std::string& headsetOutput)
+void SetAudioDevices(const std::string& output, const std::string& input, const std::string& headsetOutput,
+                     bool controllerSpeaker)
 {
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
     const std::string out = cane::audio::cleanName(output), in = cane::audio::cleanName(input);
-    const bool fChanged = out != s_devOut.wanted || in != s_devIn.wanted || cane::audio::cleanName(headsetOutput) != s_devHeadset.wanted;
+    const bool fChanged = out != s_devOut.wanted || in != s_devIn.wanted ||
+                          cane::audio::cleanName(headsetOutput) != s_devHeadset.wanted ||
+                          controllerSpeaker != s_fControllerSpeakerWanted;
     s_devOut.wanted = out;
     if (in != s_devIn.wanted)
     {
@@ -473,6 +479,7 @@ void SetAudioDevices(const std::string& output, const std::string& input, const 
         CloseMic();   // (reopened on the new one by the poll, while USB Headset is on)
     }
     s_devHeadset.wanted = cane::audio::cleanName(headsetOutput);
+    s_fControllerSpeakerWanted = controllerSpeaker;
     if (fChanged && g_pxaudio2) PollAudioDevices(true);
 }
 
@@ -499,7 +506,7 @@ void PollAudioDevices(bool fNow)
 #ifdef SLY2_AUDIO_DEVICES
     // (every device the default and no headset: no work at all, the default device as before)
     if (!g_pxaudio2 || (s_devOut.wanted.empty() && s_devOut.open.empty() && !s_fMicWanted && !s_pxaudio2Headset &&
-                       s_devHeadset.wanted != kDS4SpeakerOutput && s_devHeadset.wanted != kDualSenseSpeakerOutput)) return;
+                       !s_fControllerSpeakerWanted)) return;
     static auto s_tNext = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
     if (!fNow && now < s_tNext) return;

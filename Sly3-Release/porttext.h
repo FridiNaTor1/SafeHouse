@@ -68,7 +68,7 @@ enum PTX : int
     // (audio, notes/AUDIO_2026-11-10.md) the options' Audio Devices page: the game's output, the microphone (USB
     // Headset), the headset's speaker; a device's values ("%s (not connected)": a chosen device that is missing)
     PTX_AudioDevicesPage, PTX_OutputDevice, PTX_InputDevice, PTX_HeadsetOutputDevice, PTX_SystemDefault, PTX_SameAsOutput,
-    PTX_NotConnected,
+    PTX_ControllerSpeaker, PTX_NotConnected,
     // (splitscreen3.h) the split screen's binding screen and view tags: "Player %d", "Player %d, press (X) / %s" (%s the
     // Space key's name), a lost pad, the devices, the options
     PTX_SplitTitle, PTX_SplitPlayerN, PTX_SplitPress, PTX_SplitReconnect, PTX_SplitKeyboard, PTX_SplitWaiting,

@@ -147,7 +147,7 @@ enum NATIVEID : int
     NID_LongShadows = NID_Pc2, NID_InvertPage, NID_PadInvertX, NID_PadInvertY, NID_BinocInvertX, NID_BinocInvertY,
     NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation,
     NID_RemapPage,   // Remap Controls...: the Remap page (remappage.h)
-    NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput,   // Audio Devices... (audio.h)
+    NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput, NID_ControllerSpeaker,
     // (settings v22, display.h monitor; platform/monitor_select.h) Monitor: after the window mode (desktop only)
     NID_Monitor,
     // (upscaling, fsr.h; display.h fUpscale) Upscaling, then while it is on its method, preset and sharpness: on the display
@@ -503,10 +503,6 @@ std::string StrAudioDevice(const std::string& name, bool fInput, PTX ptxDefault,
 {
     const std::string n = cane::audio::cleanName(name);
     if (n.empty()) return StrPort(ptxDefault);
-#ifdef _WIN32
-    if (ptxLabel == PTX_HeadsetOutputDevice && (n == kDS4SpeakerOutput || n == kDualSenseSpeakerOutput))
-        return StrToGameText(n);
-#endif
     std::string shown = n;
     // (the row on one line: the label and the name within about 36 letters, the page's width at its font size)
     const size_t cmax = std::max<size_t>(14, 36 - std::min<size_t>(22, StrPort(ptxLabel).size() + 2));
@@ -656,6 +652,7 @@ std::string StrNative(int id)
     case NID_AudioInput: return StrPortValue(PTX_InputDevice, StrAudioDevice(g_saveopts.inputDevice, true, PTX_SystemDefault, PTX_InputDevice));
     case NID_AudioHeadsetOutput:
         return StrPortValue(PTX_HeadsetOutputDevice, StrAudioDevice(g_saveopts.headsetOutputDevice, false, PTX_SameAsOutput, PTX_HeadsetOutputDevice));
+    case NID_ControllerSpeaker: return onOff(PTX_ControllerSpeaker, g_saveopts.fControllerSpeaker);
     case NID_ResetKeys: return StrPort(PTX_ResetKeyboardMapping);
     default:
         if (id >= NID_KeyFirst && id < NID_KeyFirst + PCA_Max + 4)
@@ -1280,23 +1277,29 @@ std::vector<MENUENT> AentAudio()
         e.pfnSelect = PFN_NativeAudio;
         a.push_back(e);
     }
+#ifdef _WIN32
+    MENUENT speaker;
+    speaker.id = NID_ControllerSpeaker;
+    speaker.pfnSelect = PFN_NativeAudio;
+    a.push_back(speaker);
+#endif
     return a;
 }
 void CycleAudio(const MENUENT& e)
 {
+    if (e.id == NID_ControllerSpeaker)
+    {
+        g_saveopts.fControllerSpeaker = !g_saveopts.fControllerSpeaker;
+        ApplySoundOptions();
+        FSaveDisplaySettings(cane::userDirectory());
+        return;
+    }
     std::string* pname = e.id == NID_AudioOutput ? &g_saveopts.outputDevice
                        : e.id == NID_AudioInput  ? &g_saveopts.inputDevice
                        : e.id == NID_AudioHeadsetOutput ? &g_saveopts.headsetOutputDevice : nullptr;
     if (!pname) return;
     const cane::audio::DeviceList list = ListAudioDevices();
-    std::vector<std::string> devices = e.id == NID_AudioInput ? list.inputs : list.outputs;
-#ifdef _WIN32
-    if (e.id == NID_AudioHeadsetOutput)
-    {
-        devices.emplace_back(kDS4SpeakerOutput);
-        devices.emplace_back(kDualSenseSpeakerOutput);
-    }
-#endif
+    const std::vector<std::string>& devices = e.id == NID_AudioInput ? list.inputs : list.outputs;
     const std::vector<std::string> choices = cane::audio::deviceChoices(devices, *pname);
     size_t i = 0;
     for (size_t k = 0; k < choices.size(); ++k)

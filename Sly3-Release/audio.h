@@ -50,7 +50,8 @@ bool FCreateGameSourceVoice(IXAudio2SourceVoice** ppvoice, int cch, int rate, fl
 // ---- (PC) the audio devices by name (notes/AUDIO_2026-11-10.md; platform/audio_devices.h): "" the system default.
 // A chosen device that is missing plays on (records from) the default, and is taken again when it is back.
 namespace cane::audio { struct DeviceList; }
-void SetAudioDevices(const std::string& output, const std::string& input, const std::string& headsetOutput);
+void SetAudioDevices(const std::string& output, const std::string& input, const std::string& headsetOutput,
+                     bool controllerSpeaker = false);
 // From the game loop (every 2 s; fNow: at once): follows unplugged / returning devices; no work while every device is
 // the default and the USB headset is off
 void PollAudioDevices(bool fNow = false);
@@ -64,8 +65,6 @@ std::string SzAudioOutputOpen();   // the output device open ("" the default)
 void SetMicCapture(bool fOn);
 float GMicLevel();
 bool FHeadsetOutputReady();
-inline constexpr char kDS4SpeakerOutput[] = "DS4 speaker";
-inline constexpr char kDualSenseSpeakerOutput[] = "PS5 speaker";
 bool FControllerSpeakerOutputReady();
 
 // A mono voice's (or a stereo voice's two channels') levels into the stereo mix; 1.0 is the SPU2's 0x3FFF.

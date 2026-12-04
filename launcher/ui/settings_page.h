@@ -827,6 +827,7 @@ private:
             m_sly2.game.speakers = settings::Sly2GameOptions{}.speakers;
             m_sly2.game.outputDevice.clear(), m_sly2.game.inputDevice.clear(), m_sly2.game.headsetOutputDevice.clear();
             m_sly2.game.usbHeadset = 0;
+            m_sly2.game.controllerSpeaker = 0;
             break;
         case Controls:
             if (actionsEnabled()) {
@@ -1239,6 +1240,11 @@ private:
         deviceRow(tr("Output device"), m_sly2.game.outputDevice, m_audioDevices.outputs, N_("System default"),
                   tr("Where the game's sound plays. A chosen device that is unplugged plays on the system default until it is back."));
         if (outputOnly) return;
+#ifdef _WIN32
+        if (m_game == GameId::Sly3)
+            toggle(tr("Controller speaker"), m_sly2.game.controllerSpeaker,
+                   tr("Play in-game dialogue through a compatible USB PlayStation controller speaker when connected."));
+#endif
         toggle(tr("USB Headset"), m_sly2.game.usbHeadset,
                tr("The PS2's USB headset option. On: a loud shout into the microphone makes a noise nearby guards come to check, and "
                   "the dialogue plays on the headset output. The same as the in-game USB Headset option."));

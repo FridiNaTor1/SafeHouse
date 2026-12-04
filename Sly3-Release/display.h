@@ -120,6 +120,7 @@ struct SAVEOPTS
     // (flags "fUseHeadset": the sound manager's +0x10, sound.cpp UpdateMicNoise / spiop's headset tracks)
     std::string outputDevice, inputDevice, headsetOutputDevice;
     bool fHeadset = false;
+    bool fControllerSpeaker = false;
     // (texmod.h: Settings.ini [Graphics] Texture Cache / Texture Streaming)
     bool fTextureCache = cane::settings::kTextureCacheDefault != 0;
     bool fTextureStreaming = cane::settings::kTextureStreamingDefault != 0;

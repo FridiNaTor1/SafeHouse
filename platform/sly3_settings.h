@@ -34,6 +34,11 @@ inline const std::vector<Sly2Key>& sly3Schema() {
         std::vector<Sly2Key> k;
         for (const Sly2Key& key : sly2Schema())
             if (sly3HasKey(key.section, key.key)) k.push_back(key);
+#ifdef _WIN32
+        k.push_back(detail::gameBoolKey("Audio", "Controller Speaker",
+                                        "Play in-game dialogue through a compatible USB PlayStation controller speaker",
+                                        &Sly2GameOptions::controllerSpeaker));
+#endif
         static std::vector<std::string> names;   // (the keys' storage: Sly2Key holds pointers)
         names.reserve(14);
         for (int kind = 0; kind < 7; ++kind)
@@ -85,13 +90,28 @@ inline const GameIniLayout& sly3Layout() {
 }
 
 using Sly3Settings = Sly2Settings;
+inline void normalizeSly3ControllerSpeaker(Sly3Settings& s) {
+#ifdef _WIN32
+    // Older builds stored the controller choice in the USB headset output field.
+    if (s.game.headsetOutputDevice == "DS4 speaker" || s.game.headsetOutputDevice == "PS5 speaker") {
+        s.game.controllerSpeaker = 1;
+        s.game.headsetOutputDevice.clear();
+    }
+#else
+    (void)s;
+#endif
+}
 inline fs::path sly3SettingsPath(const fs::path& userDir) { return sly2SettingsPath(userDir); }
 inline std::string sly3ToIni(const Sly3Settings& s) { return gameToIni(s, sly3Layout()); }
 inline Sly3Settings sly3FromIni(std::string_view text, std::vector<std::string>* invalidOut = nullptr) {
-    return gameFromIni(text, sly3Layout(), invalidOut);
+    Sly3Settings s = gameFromIni(text, sly3Layout(), invalidOut);
+    normalizeSly3ControllerSpeaker(s);
+    return s;
 }
 inline Sly2Load loadSly3(const fs::path& userDir, Sly3Settings& out, std::vector<std::string>* invalidOut = nullptr) {
-    return loadGameIni(userDir, sly3Layout(), out, invalidOut);
+    const Sly2Load result = loadGameIni(userDir, sly3Layout(), out, invalidOut);
+    normalizeSly3ControllerSpeaker(out);
+    return result;
 }
 inline bool saveSly3(const fs::path& userDir, const Sly3Settings& s) { return saveGameIni(userDir, sly3Layout(), s); }
 

@@ -47,6 +47,8 @@ int SettingsSelfTest()
 #ifdef _WIN32
     Check(Has(td, "OpenGL Presentation = Automatic"), "OpenGL presentation is automatic by default");
     Check(!Has(st::sly2ToIni(d), "OpenGL Presentation"), "no OpenGL presentation key in Sly 2's file");
+    Check(Has(td, "Controller Speaker = Off") && !Has(st::sly2ToIni(d), "Controller Speaker"),
+          "the controller speaker is a Sly 3 opt-in");
 #else
     Check(!Has(td, "OpenGL Presentation"), "no Windows presentation key on this platform");
 #endif
@@ -63,6 +65,8 @@ int SettingsSelfTest()
     c.game.mode3d = 1;
 #ifdef _WIN32
     c.game.nativeOpenGLPresentation = 1;
+    c.game.controllerSpeaker = 1;
+    c.game.headsetOutputDevice = "Other headset";
 #endif
     std::vector<std::string> invalid;
     const st::Sly3Settings back = st::sly3FromIni(st::sly3ToIni(c), &invalid);
@@ -74,6 +78,14 @@ int SettingsSelfTest()
     Check(back.game.camReverse[3][1] == 1 && back.game.camReverse[3][0] == 0 && back.game.camReverse[0][1] == 0, "a camera option");
     Check(back.game.mode3d == 1 && Has(st::sly3ToIni(c), "3D Mode = On"), "the 3-D mode on");
 #ifdef _WIN32
+    Check(back.game.controllerSpeaker == 1 && back.game.headsetOutputDevice == c.game.headsetOutputDevice,
+          "controller routing keeps the chosen headset output");
+    for (const char* speaker : {"DS4 speaker", "PS5 speaker"})
+    {
+        const auto legacy = st::sly3FromIni(std::string("[Audio]\nHeadset Output Device = ") + speaker + '\n');
+        Check(legacy.game.controllerSpeaker == 1 && legacy.game.headsetOutputDevice.empty(),
+              "previous controller selection enables the toggle");
+    }
     Check(back.game.nativeOpenGLPresentation == 1 && Has(st::sly3ToIni(c), "OpenGL Presentation = Native"),
           "native OpenGL presentation round trips");
     invalid.clear();

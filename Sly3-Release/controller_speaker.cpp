@@ -5,8 +5,10 @@
 #include <SDL_hidapi.h>
 #include <windows.h>
 #include <cfgmgr32.h>
+#include <mmdeviceapi.h>
 #include <initguid.h>
 #include <devpkey.h>
+#include <functiondiscoverykeys_devpkey.h>
 
 #include <algorithm>
 #include <array>
@@ -21,6 +23,16 @@ constexpr unsigned char kAudioRouteReport = 0xe0;
 constexpr unsigned char kSpeakerRoute = 3;
 constexpr wchar_t kAudioEndpointClass[] = L"{c166523c-fe0c-4a94-a586-f1a80cfbbf3e}";
 constexpr ULONG kAudioEndpointFilter = CM_GETIDLIST_FILTER_CLASS | CM_GETIDLIST_FILTER_PRESENT;
+
+std::string Utf8Name(const wchar_t* name)
+{
+    const int count = WideCharToMultiByte(CP_UTF8, 0, name, -1, nullptr, 0, nullptr, nullptr);
+    if (count < 2) return {};
+    std::string output(static_cast<size_t>(count), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, name, -1, output.data(), count, nullptr, nullptr);
+    output.pop_back();
+    return output;
+}
 
 bool FContainer(const wchar_t* id, GUID& container)
 {
@@ -92,15 +104,36 @@ ControllerSpeakerDevice FindControllerSpeaker(const std::vector<std::string>& ou
                 CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_FriendlyName, &type,
                     reinterpret_cast<PBYTE>(name.data()), &bytes, 0) != CR_SUCCESS || type != DEVPROP_TYPE_STRING)
                 continue;
-            const int count = WideCharToMultiByte(CP_UTF8, 0, name.data(), -1, nullptr, 0, nullptr, nullptr);
-            if (count < 2) continue;
-            std::string output(static_cast<size_t>(count), '\0');
-            WideCharToMultiByte(CP_UTF8, 0, name.data(), -1, output.data(), count, nullptr, nullptr);
-            output.pop_back();
-            if (std::count(outputs.begin(), outputs.end(), output) == 1) return {pad->path, output};
+            const std::string output = Utf8Name(name.data());
+            if (!output.empty() && std::count(outputs.begin(), outputs.end(), output) == 1) return {pad->path, output};
         }
     }
     return {};
+}
+
+std::string DefaultWindowsAudioOutput()
+{
+    const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return {};
+
+    IMMDeviceEnumerator* enumerator = nullptr;
+    IMMDevice* device = nullptr;
+    IPropertyStore* properties = nullptr;
+    PROPVARIANT value{};
+    std::string name;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&enumerator))) &&
+        SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) &&
+        SUCCEEDED(device->OpenPropertyStore(STGM_READ, &properties)) &&
+        SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR && value.pwszVal)
+        name = Utf8Name(value.pwszVal);
+
+    PropVariantClear(&value);
+    if (properties) properties->Release();
+    if (device) device->Release();
+    if (enumerator) enumerator->Release();
+    if (SUCCEEDED(initialized)) CoUninitialize();
+    return name;
 }
 
 SDL_hid_device* OpenControllerSpeaker(const std::string& path, unsigned short product, unsigned char& previousRoute)
