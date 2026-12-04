@@ -35,6 +35,7 @@
 #include "lo.h"
 #include "brx.h"
 #include "clock.h"
+#include "detect.h"
 #include "guard.h"
 #include "po.h"
 #include "savedata.h"
@@ -304,10 +305,20 @@ uint32_t GrfComboConditions(CMBR3& c)
         grf |= 0.0f < l.y ? 0x4 : 0x8;
     }
     else grf |= cmm::RadNormalize(radFacing - p->radHeading) < 0.0f ? 0x4 : 0x8;   // (0x139BB0: the facing against the heading)
-    // the target's kind: none / not a guard 0x10; a guard knocked down 0x80 (0x2533C0 6 / 0x2A), aware of Sly 0x40, else
-    // 0x20. TODO(player): the guard's states 6 / 0x2A and its awareness (0x170500) from the AI code's guard
-    if (!ptarget || !PguardFromLo(ptarget)) grf |= 0x10;
-    else grf |= 0x20;
+    // Retail 0x139D34: the rear interaction volume and the guard's hit/launch states allow a lift.
+    // Definitions 7559 and 7561 require this flag for the grounded Triangle attack.
+    if (GUARD* pg = ptarget ? PguardFromLo(ptarget) : nullptr)
+    {
+        if (p->n10E4 == 3 || FGuardState(pg, IstateGuard2FromIstate3(6)) ||
+            FGuardState(pg, IstateGuard2FromIstate3(0x2A)))
+            grf |= 0x80;
+        else
+        {
+            const DETENTRY* seen = pg->pdet ? PdetentryFind(pg->pdet, p->palo) : nullptr;
+            grf |= seen && seen->st != -1 && seen->st != 0 ? 0x40 : 0x20;
+        }
+    }
+    else grf |= 0x10;
     // the generic state: in the air 0x10000, on the ground 0x20000; 0x200000 for state 6, else 0x100000
     const int g = NGeneric3(c);
     if (g == 1) grf |= 0x10000;
