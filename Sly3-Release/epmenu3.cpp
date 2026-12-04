@@ -997,6 +997,8 @@ bool FStrEpMenu3(int id, std::string* pstr)
     const EPMENU3& p = s_epm3;
     const SW* psw = s_pswEpm;
     auto text = [&](int idText) { return StrText3(psw, idText); };
+    // The retail PAL episode page uses 0x83/0x84 for Start/Continue and 0x4D for Back.
+    const int pageTextOffset = g_disc.Region() == DISCREGION::Europe ? -2 : 0;
     if (id >= 1468 && id <= 1477)
     {
         // orig3 0x17C730: the wheel's names around the episode shown (k - 3 from it)
@@ -1006,7 +1008,7 @@ bool FStrEpMenu3(int id, std::string* pstr)
     }
     switch (id)
     {
-    case 1478: *pstr = FEpMenu3Active() ? text(DtEpisode3(p.cur) <= 0.0f ? 0x85 : 0x86) : ""; return true;   // 0x17C7A8
+    case 1478: *pstr = FEpMenu3Active() ? text((DtEpisode3(p.cur) <= 0.0f ? 0x85 : 0x86) + pageTextOffset) : ""; return true;   // 0x17C7A8
     case 1479:   // 0x17C848: "%d%%"
     {
         if (!FEpMenu3Active()) { pstr->clear(); return true; }
@@ -1024,7 +1026,7 @@ bool FStrEpMenu3(int id, std::string* pstr)
         *pstr = ach;
         return true;
     }
-    case 1499: *pstr = text(0x4F) + " : " + SzMenuBackGlyph(); return true;   // 0x17C950 "Back : &2T&."
+    case 1499: *pstr = text(0x4F + pageTextOffset) + " : " + SzMenuBackGlyph(); return true;   // 0x17C950 "Back : &2T&."
     case 1500:   // 0x17CFC0: the episode's name
         *pstr = FEpMenu3Active() && p.cur >= 0 && p.cur < 9 ? text(NElf(VA_NAMES + 4 * uint32_t(p.cur))) : "";
         return true;
