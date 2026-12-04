@@ -142,7 +142,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. |
-| 36 | `m_underwater` | 0% → 60% | 0% → 60% | Both editions complete the original underwater fight and return to Kaine through its authored exit. The PAL run used the fixed simulation clock. USA used normal-speed Vulkan. Tunnel visibility and cold resume remain open. |
+| 36 | `m_underwater` | 0% → 60% | 0% → 60% | Both editions complete the original underwater fight and return to Kaine through its authored exit. The PAL run used the fixed simulation clock. USA used normal-speed Vulkan. The runtime now uses the retail angular acceleration for the dive. Tunnel visibility and cold resume remain open. |
 | 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions used the first ancestor statue with normal controller input from the authored map opening. PAL then crossed the first moving platforms and four rope anchors to the second spire. |
 | 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase from the authored opening of the last map and triggered the ending. Both regions’ ending movies decoded in full. |
