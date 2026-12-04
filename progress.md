@@ -169,6 +169,8 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | Venice switch | Sly's interaction icon appears at a green wall switch, but the switch does not respond. | Locate the switch in the campaign and verify its Circle interaction and task conditions on both editions. |
 | ThiefNet | Directional navigation now moves the selection bar with the gadget description on both editions. The mouse wheel uses the usual menu path. | Verify the physical mouse wheel and correct the PAL labels in the description box. |
 | Dialogue animation | Dimitri and Carmelita's mouths appear stationary while they speak in the reported scenes. | Identify the dialogue lines and compare the mouth animation with the retail scenes. |
+| Guards during dialogue | The player reports an already alerted guard continuing to attack when a conversation starts. | Reproduce an active attack at the start of a blocking conversation and compare it with retail. Keep the combat callouts that play during active fights working. |
+| Run 'n Bomb | The first balloon anchor now accepts the bomb on both editions. | Verify the second balloon and the mission ending with controller input. |
 
 ## Verified player fixes
 
@@ -177,6 +179,11 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 - Bentley responds to movement input after death in both Venice replays. The PAL in-place retry restores the hideout character selector, and the USA replay returns Bentley directly at its later checkpoint.
 - The Ferris wheel camera follows Octavio's live actor on PAL and USA. The opening shot and the following dialogue show Octavio in the gondola with Sly hanging below it.
 - PAL and USA controller replays from the Ferris wheel checkpoint complete Octavio's mission and return movement control to Sly. A death and in-place respawn in the same sessions preserve control. Before the fix a retired scene's movement jobs replaced the player's stick input, including after respawn.
+- The completed Octavio saves from both retail editions reopen from the title. Sly can leave the Venice hideout and move in the hub. An older full PAL controller recording diverges before the first photo on both the pre-fix and updated Windows builds.
+- Bentley stays in his standing pose while held at the paired switch and at the dock in Into the Depths. Both editions keep his original helmet alignment after the dock dialogue.
+- Bentley's separate health meter in the computer room follows four hits on both editions. The same test reaches zero and runs the original retry.
+- Sly 2 and Sly 3 keep the same slot number in separate folders during launcher save migration. Standalone runtime checks also reject a shared profile owned by the other game and preserve the original save bytes.
+- In Run 'n Bomb, PAL and USA controller replays from the mission checkpoint show the lit bomb on Sly's back, attach it to the first balloon anchor and complete that objective. The bomb stays on the anchor until the mission script removes it.
 
 ## Progress history
 
