@@ -775,7 +775,8 @@ void UpdateBentleyTransitions(BENTLEY* p)
         case BS3_Interact: fTimed = p->n4C8 != 1 && p->n4C8 != 12; break;
         default: break;
         }
-        if (fTimed && 0.1f < g_clock.t - p->tFloor)
+        // The retail floor timer ignores constrained actors (0x2503C8).
+        if (fTimed && !FAloStill(p->palo) && 0.1f < g_clock.t - p->tFloor)
         {
             if (std::getenv("SLY2N_GANGDEBUG")) std::printf("bentley: off the floor: t %.4f tFloor %.4f\n", g_clock.t, p->tFloor);
             SetJumpKind(&p->jump, 0, 0, 0);
