@@ -159,13 +159,12 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | Area | Report | Scope to verify |
 | --- | --- | --- |
 | Hazard Room | The camera and waypoint lessons now animate the PlayStation guide and show the Xbox or keyboard and mouse prompts in native replays. | Check the other lessons and verify the prompts with physical controllers. |
-| Combat | Triangle triggers the aerial slam, but the standing uppercut does not fire. | Identify the expected actor and grounded input sequence, then check both retail editions. |
 | Bentley's bombs | Holding Triangle shows a floating bomb and no placement arm. The animation and action also fail when trying to plant a bomb in a guard's money pouch. | Verify the arm and bomb attachment and test ordinary placement and the guard-pouch action on PAL and USA. |
 | Bentley's movement | Bentley sometimes jumps sideways near a canal in Venice while the controls are idle. | Record input, hit reactions and collision during the displacement to identify its cause. |
 | Bentley's rocket boost | The two flame trails appear detached below Bentley's wheelchair in Venice. | Compare the emitter attachment points and flame motion during the same jump on PAL and USA. |
 | Venice boat sequence | At the opening, the camera and Carmelita's placement are wrong and shots appear to come from unexpected directions. The player reports normal behavior later in the scene. | Compare the opening camera, Carmelita's starting attachment and the first shot origins on PAL and USA. |
 | Venice canal chase | The player's boat health appears unchanged during the chase. | Compare the boat's damage state and its HUD after confirmed hits on PAL and USA. |
-| Octavio's tail | The photo review is black during Bentley's short debrief. The player reports missing guards on the first attempt, with guards appearing after the mission fails and restarts. | Verify the captured frame is shown and compare guard spawns on the first attempt and after retry in both retail editions. |
+| Octavio's tail | The player reports missing guards on the first attempt, with guards appearing after the mission fails and restarts. | Compare guard spawns on the first attempt and after retry in both retail editions. |
 | Venice switch | Sly's interaction icon appears at a green wall switch, but the switch does not respond. | Locate the switch in the campaign and verify its Circle interaction and task conditions on both editions. |
 | ThiefNet | Directional navigation now moves the selection bar with the gadget description on both editions. The mouse wheel uses the usual menu path. | Verify the physical mouse wheel and correct the PAL labels in the description box. |
 | Dialogue animation | Dimitri and Carmelita's mouths appear stationary while they speak in the reported scenes. | Identify the dialogue lines and compare the mouth animation with the retail scenes. |
@@ -175,6 +174,9 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 ## Verified player fixes
 
 - The native PAL and USA Hazard Room replays show a compact waypoint and the orange L3 ping. The waypoint lesson completes with the usual controller input.
+- Both editions resumed the reported Hazard Room save through the title menu. Circle started Navigation at the restored red switch, and reaching the first route marker preserved the completed Climbing lesson.
+- In Venice, PAL and USA controller replays used the original standing Triangle attack from behind a guard and finished with Square. The finisher reduced the guard's health to zero. A separate PAL replay verified the Silent Obliteration variant.
+- The PAL review displays the captured Octavio photo during Bentley's debrief. A matching USA review had identical pixels before and after the disc table fix.
 - The PAL chapter menu opening and back actions show the intended localized labels. The PAL and USA replays both open and close the chapter page.
 - Bentley responds to movement input after death in both Venice replays. The PAL in-place retry restores the hideout character selector, and the USA replay returns Bentley directly at its later checkpoint.
 - The Ferris wheel camera follows Octavio's live actor on PAL and USA. The opening shot and the following dialogue show Octavio in the gondola with Sly hanging below it.
