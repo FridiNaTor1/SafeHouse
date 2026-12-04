@@ -40,6 +40,7 @@
 #include "xf.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -131,6 +132,8 @@ struct STAND
 {
     int id = 0;               // +0x180 (0x13CEF8: the world's counter SW +0x463C)
     LO* pbooty = nullptr;     // +0x194
+    LO* pIncoming = nullptr;  // A delivery already flying toward this stand.
+    OID oidDeliveredBy = -1;  // Wait for this carrier to step away before allowing automatic pickup.
     NOISE* pnoise = nullptr;  // +0x198 the noise of a theft (0x156C80(G, 1, ...))
 };
 std::unordered_map<const LO*, STAND> s_mpstand;
@@ -139,6 +142,16 @@ std::unordered_map<const SW*, int> s_mpcstand;     // SW +0x463C
 WORLD_TABLE(s_mpcstand);   // (PC: moved aside while a kept world loads, worldglobals.h)
 std::unordered_map<const ACTOR*, LO*> s_mpcarried;  // ACTOR +0x11A8
 WORLD_TABLE(s_mpcarried);   // (PC: moved aside while a kept world loads, worldglobals.h)
+
+// Retail keeps the stand records and the players' carried items in the running game (0x185770/0x1857E8).
+std::array<std::array<int, 32>, 40> s_aStandRecords{};
+std::unordered_map<OID, int> s_mpCarriedRecords;
+
+struct STANDSLOT
+{
+    int world = -1;
+    int index = -1;
+};
 
 BOOTY* Pbooty(const LO* plo)
 {
@@ -162,7 +175,7 @@ STAND* Pstand(const LO* plo)
     return &s_mpstand[plo];
 }
 // cid 0x25's fields (0x13CEB8 init: +0x184 0x2BC, +0x188 -1, +0x18C 15; the load's options)
-int NStandDefault(const LO* p) { return static_cast<int>(p->U32Field(0, 0x184, 0x2BC)); }
+int NStandDefault(const LO* p) { return static_cast<int>(p->U32Field(0, 0x184, 0x313)); }
 int NStand188(const LO* p) { return static_cast<int>(p->U32Field(0, 0x188, static_cast<uint32_t>(-1))); }
 float GStand18C(const LO* p)
 {
@@ -223,14 +236,6 @@ ALO* PaloHolder(const ACTOR* pa)
     return nullptr;
 }
 
-// the player's progress name (vt slot 103: 0x18DE08 "sly" / 0x136CB0 "bentley" / 0x1B9B60 "murray")
-const char* SzPlayer(const ACTOR* pa)
-{
-    if (!pa || !pa->palo) return nullptr;
-    return FIsLoDerivedFrom(pa->palo, S3CID(0x35)) ? "sly" : FIsLoDerivedFrom(pa->palo, S3CID(0x37)) ? "bentley"
-         : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
-}
-
 CRef RefS32(int n)
 {
     CRef r;
@@ -239,52 +244,43 @@ CRef RefS32(int n)
 }
 int NRefS32(const CRef& r) { return r.m_tagk == TAGK_S32 ? r.m_n : 0; }
 
-// orig: 0x0013D1A8 (the stand's save path: the current world's key + booty aoidAssembly <+0x180>)
-std::vector<int16_t> AkeyStand(const LO* pstand)
+int* PstandRecord(STANDSLOT slot)
 {
-    std::vector<int16_t> akey;
-    const auto& awrec = AwrecWorlds();
-    const int i = g_transition.iwrecCur;
-    if (i < 0 || i >= static_cast<int>(awrec.size()) || !pstand) return akey;
-    akey.assign(awrec[static_cast<size_t>(i)].an.begin(), awrec[static_cast<size_t>(i)].an.end());
-    akey.push_back(static_cast<int16_t>(NSymProgress("booty")));
-    akey.push_back(static_cast<int16_t>(NSymProgress("aoidAssembly")));
-    akey.push_back(static_cast<int16_t>(s_mpstand[pstand].id));
-    return akey;
+    if (unsigned(slot.world) >= s_aStandRecords.size()) return nullptr;
+    auto& records = s_aStandRecords[slot.world];
+    if (unsigned(slot.index) >= records.size()) return nullptr;
+    return &records[slot.index];
 }
 
-// orig: 0x00143410 (the stand slot of any level, "episode <e> level <l> booty aoidAssembly <i>" for i < 15, whose value
-// is n (an actor's oid: its booty is held by that actor); empty: none). The levels: the world records' keys.
-std::vector<int16_t> AkeyStandHeldBy(int n)
+void SetStandRecord(const STAND& stand, int record)
 {
-    std::vector<std::vector<uint16_t>> aan;
-    for (const WREC& w : AwrecWorlds())
-        if (!w.an.empty() && std::find(aan.begin(), aan.end(), w.an) == aan.end()) aan.push_back(w.an);
-    for (const auto& an : aan)
-        for (int i = 0; i < 15; ++i)
-        {
-            std::vector<int16_t> akey(an.begin(), an.end());
-            akey.push_back(static_cast<int16_t>(NSymProgress("booty")));
-            akey.push_back(static_cast<int16_t>(NSymProgress("aoidAssembly")));
-            akey.push_back(static_cast<int16_t>(i));
-            const CRef r = RefGetProgressKey(akey);
-            if (r.m_tagk == TAGK_S32 && r.m_n == n) return akey;
-        }
+    if (int* p = PstandRecord({g_transition.iwrecCur, stand.id})) *p = record;
+}
+
+// 0x185860 finds the source stand by the object ID of the character carrying its item.
+STANDSLOT StandHeldBy(OID oid)
+{
+    for (size_t world = 0; world < s_aStandRecords.size(); ++world)
+    {
+        const auto& records = s_aStandRecords[world];
+        auto it = std::find(records.begin(), records.end(), oid);
+        if (it != records.end()) return {int(world), int(it - records.begin())};
+    }
     return {};
 }
 
 void SetPlayerBootyProgress(const ACTOR* pa, int n)
 {
-    if (const char* sz = SzPlayer(pa)) FSetProgress({sz, "oidBooty"}, RefS32(n));  // 0x1D8B20 on vt slot 103
+    if (n == -1) s_mpCarriedRecords.erase(pa->palo->oid);
+    else s_mpCarriedRecords[pa->palo->oid] = n;
 }
 
-// orig: 0x00143AF0 (the stand slot held by the actor gets the booty n back; the actor's oidBooty -1)
-std::vector<int16_t> AkeyReturnBooty(ACTOR* pa, int n)
+STANDSLOT ReturnBootyToSource(ACTOR* pa, int n)
 {
-    const std::vector<int16_t> akey = AkeyStandHeldBy(pa->palo->oid);
-    if (!akey.empty()) FSetProgressKey(akey, RefS32(n));
+    const STANDSLOT slot = StandHeldBy(pa->palo->oid);
+    if (int* p = PstandRecord(slot)) *p = n;
     SetPlayerBootyProgress(pa, -1);
-    return akey;
+    return slot;
 }
 
 // orig: 0x00143678 (the save of a booty moved: k 0 taken from / put on pstand, 1 delivered (0x1433C8, the safe
@@ -304,19 +300,16 @@ void SaveBootyMove(ACTOR* pa, int k, LO* pstand)
         {
             if (!ps->pbooty)
             {
-                const std::vector<int16_t> akey = AkeyStandHeldBy(pa->palo->oid);
-                if (!akey.empty()) FSetProgressKey(akey, RefS32(-1));
+                if (int* p = PstandRecord(StandHeldBy(pa->palo->oid))) *p = -1;
             }
-            FSetProgressKey(AkeyStand(pstand), RefS32(IdBooty(pcarried)));
+            SetStandRecord(*ps, IdBooty(pcarried));
         }
-        else FSetProgressKey(AkeyStand(pstand), RefS32(pa->palo->oid));
+        else SetStandRecord(*ps, pa->palo->oid);
         break;
     }
     case 1:
     {
-        const std::vector<int16_t> akey = AkeyStandHeldBy(pa->palo->oid);
-        if (!akey.empty()) FSetProgressKey(akey, RefS32(-1));
-        SetPlayerBootyProgress(pa, -1);
+        ReturnBootyToSource(pa, -1);
         const BOOTYREC* pr = pcarried ? Prec(pcarried) : nullptr;
         if (pr && pr->n4 != -1)
         {
@@ -328,19 +321,10 @@ void SaveBootyMove(ACTOR* pa, int k, LO* pstand)
     }
     case 2:
     {
-        const std::vector<int16_t> akey = AkeyReturnBooty(pa, IdBooty(pcarried));
-        // the slot in this world (its key's first 4 symbols the world's): its stand (+0x180 = the index) is the
-        // carried booty's +0x15C
-        const auto& awrec = AwrecWorlds();
-        const int i = g_transition.iwrecCur;
-        if (akey.size() < 7 || i < 0 || i >= static_cast<int>(awrec.size())) break;
-        const auto& an = awrec[static_cast<size_t>(i)].an;
-        if (an.size() < 4) break;
-        bool fSame = true;
-        for (size_t j = 0; j < 4; ++j) fSame = fSame && static_cast<uint16_t>(akey[j]) == an[j];
-        if (!fSame) break;
+        const STANDSLOT slot = ReturnBootyToSource(pa, IdBooty(pcarried));
+        if (slot.world != g_transition.iwrecCur || slot.index < 0) break;
         for (LO* p : AploOfClass(g_psw, S3CID(0x25)))  // 0x15E9C8(G, 5, 0x25, 0, 15)
-            if (Pstand(p)->id == akey[6])
+            if (Pstand(p)->id == slot.index)
             {
                 if (BOOTY* pb = Pbooty(pcarried)) pb->pstand = p;
                 break;
@@ -351,18 +335,18 @@ void SaveBootyMove(ACTOR* pa, int k, LO* pstand)
     }
 }
 
-// orig: 0x0013D248 (the booty a stand holds by the save: 0 its default +0x184, 7..9 (a player's oid: carried) none,
-// 0x2BF..0x2C1 as 0x2BC..0x2BE)
+// 0x14ECD0 reads the stand's current record or falls back to its authored default.
 int IdStandSaved(LO* pstand)
 {
-    int n = NRefS32(RefGetProgressKey(AkeyStand(pstand)));
-    if (n == 0) n = NStandDefault(pstand);
-    else if (n >= 7 && n < 10) n = -1;
+    const bool authoredOnly = pstand->U32Field3(0, 0x1AC, 0) != 0;
+    const int* saved = authoredOnly ? nullptr : PstandRecord({g_transition.iwrecCur, Pstand(pstand)->id});
+    const int n = saved && *saved ? *saved : NStandDefault(pstand);
+    if (saved && (n == 24 || n == 25 || n == 26 || (n >= 28 && n <= 31))) return -1;
     switch (n)
     {
-    case 0x2BF: n = 0x2BC; break;
-    case 0x2C0: n = 0x2BD; break;
-    case 0x2C1: n = 0x2BE; break;
+    case 0x316: return 0x313;
+    case 0x317: return 0x314;
+    case 0x318: return 0x315;
     default: break;
     }
     return n;
@@ -372,7 +356,7 @@ int IdStandSaved(LO* pstand)
 void AttachStandBooty(LO* pstand)
 {
     STAND* ps = Pstand(pstand);
-    if (!ps || ps->pbooty) return;
+    if (!ps || ps->pbooty || ps->pIncoming) return;
     LO* pproxy = PloBootyProxy();
     if (FPrint()) std::printf("booty: attach stand %d: proxy %d saved %d\n", pstand->oid, pproxy ? pproxy->oid : -1, IdStandSaved(pstand));
     if (!pproxy) return;
@@ -393,7 +377,8 @@ void SetStandBooty(LO* pstand, int n)
     STAND* ps = Pstand(pstand);
     if (!ps) return;
     if (ps->pbooty) SetBootyState(ps->pbooty, 0);
-    FSetProgressKey(AkeyStand(pstand), RefS32(n));
+    ps->oidDeliveredBy = -1;
+    SetStandRecord(*ps, n);
     if (n != -1) AttachStandBooty(pstand);
 }
 
@@ -519,7 +504,10 @@ void SetBootyState(LO* plo, int n)
         b.fFlight = false;  // +0x18C
         if (n == 4) b.g180 = 0.3f;
         break;
-    case 3: b.fFlight = false; break;
+    case 3:
+        if (STAND* ps = Pstand(b.pstand); ps && ps->pIncoming == plo) ps->pIncoming = nullptr;
+        b.fFlight = false;
+        break;
     case 4:
         b.pcarrier = nullptr;
         if (pc)
@@ -618,6 +606,11 @@ void SetBootyState(LO* plo, int n)
     case 3:
     {
         LO* pstand = b.pstand;
+        if (STAND* ps = Pstand(pstand))
+        {
+            ps->pIncoming = plo;
+            ps->oidDeliveredBy = pc ? pc->palo->oid : -1;
+        }
         const glm::vec3 posFrom = pc && PaloHolder(pc) ? PosLoWorld(PaloHolder(pc)) : PosAloCenter(palo);
         if (pstand)
         {
@@ -771,7 +764,9 @@ void UpdateBootyStand3(LO* plo)
     if (PFNUPDATE pfn = PfnUpdateOrig(0x1A5E28)) pfn(plo);   // (0x1C8168: LO's update)
     if (FStand190(plo)) return;
     static const auto s_pfnDamage = reinterpret_cast<int (*)(LO*)>(PvNativeFn(0x140F70));   // (vt slot 81: NActorDamageStatus)
-    if (!g_psw) return;
+    STAND* ps = Pstand(plo);
+    if (!g_psw || !ps) return;
+    const int* standRecord = PstandRecord({g_transition.iwrecCur, ps->id});
     const glm::vec3 pos = PosLoWorld(plo);
     // (PC: four players in a two-player game (split screen's teams): the second Sly, player 3, uses them too)
     const int cplayer = split3::FActive() ? split3::CView() : 1;
@@ -779,13 +774,19 @@ void UpdateBootyStand3(LO* plo)
     {
         LO* pp = split3::PloPlayer(g_psw, i);
         ACTOR* pa = pp ? PactorFromLo(pp) : nullptr;
-        if (!pa || (s_pfnDamage && s_pfnDamage(pp) != 0)) continue;
-        if (glm::length(pos - PosLoWorld(pp)) < 400.0f)
+        if (!pa) continue;
+        const bool fInRange = glm::length(pos - PosLoWorld(pp)) < 400.0f;
+        if (ps->oidDeliveredBy == pp->oid)
         {
-            if (FPrint()) std::printf("booty: player %d (%d) at stand %d t %.3f\n", i, pp->oid, plo->oid, g_clock.t);
-            FUseBootyStand(plo, pa);   // (vt slot 55: 0x14EB40)
-            return;
+            if (fInRange) continue;
+            ps->oidDeliveredBy = -1;
         }
+        if (!fInRange || (s_pfnDamage && s_pfnDamage(pp) != 0)) continue;
+        // The source stand is still marked as held by this player when the pickup finishes in its radius.
+        if (standRecord && *standRecord == pp->oid) continue;
+        if (FPrint()) std::printf("booty: player %d (%d) at stand %d t %.3f\n", i, pp->oid, plo->oid, g_clock.t);
+        FUseBootyStand(plo, pa);   // (vt slot 55: 0x14EB40)
+        return;
     }
 }
 
@@ -898,6 +899,19 @@ struct INITBOOTY
         RegisterObjectSetter(1169, [](LO* plo, const CRef& r) {
             plo->SetField(0, 0x190, r.m_tagk == TAGK_Bool ? r.m_bool : r.m_n);
         });
+        // Run 'n Bomb disables proximity pickup during the briefing, then enables updates when the timer starts.
+        RegisterObjectSetter3(1280, [](LO* plo, const CRef& r) {
+            const bool enabled = r.m_tagk == TAGK_Bool ? r.m_bool : r.m_n != 0;
+            plo->SetField3(0, 0x1B0, enabled);
+            uint32_t& flags = g_psw && plo->iupd >= 0 ? g_psw->aupd[plo->iupd].grf : plo->grfUpd;
+            if (enabled) flags |= GRFUPD_Update;
+            else flags &= ~GRFUPD_Update;
+        });
+        RegisterObjectGetter3(1280, [](LO* plo) {
+            CRef r;
+            r.SetBool(plo->U32Field3(0, 0x1B0, 1) != 0);
+            return r;
+        });
         // the actors' methods: 0x10B0B8 -> 0x1432E0 (given n), 0x10B140 -> 0x143380 (dropped), 0x10B1B8 -> 0x1433C8 (put back)
         RegisterObjectMethod(0x10B0B8, [](LO* plo, const std::vector<CRef>& a) {
             if (ACTOR* pa = PactorOf(plo)) GiveActorBooty(pa, NArg(a, 0));
@@ -1003,6 +1017,7 @@ void GiveActorBooty(ACTOR* pa, int n)
     Pbooty(o)->pcarrier = pa;
     SetBootyState(o, 6);
     SetBootyState(o, 4);
+    SetPlayerBootyProgress(pa, n);
 }
 
 // orig: 0x0013D020
@@ -1010,6 +1025,7 @@ bool FUseBootyStand(LO* pstand, ACTOR* pa)
 {
     STAND* ps = Pstand(pstand);
     if (!ps) return false;
+    if (ps->pIncoming) return true;
     if (!pa || !FIsLoDerivedFrom(pa->palo, S3CID(0x34))) return true;  // 0x132B10(q, 0x34)
     LO* pqa = PlootCarriedBy(pa);
     LO* ppa = ps->pbooty;
@@ -1081,14 +1097,14 @@ void OnBootyStandRegistered(LO* plo)
     PostDeferredCall(plo, 0x13CF38, [](void* object, int) { AttachStandBooty(static_cast<LO*>(object)); });
 }
 
-// orig: 0x00143BD8 (the save's oidBooty: put back (0x143AF0) when the load asks it (+0x3BF4 0x40), else carried again)
+// Restore the carried item during an in-game world transition, or return it to its stand on a checkpoint load.
 void PostLoadActorBooty(ACTOR* pa)
 {
-    const char* sz = SzPlayer(pa);
-    if (!sz) return;
-    const int n = NRefS32(RefGetProgress({sz, "oidBooty"}));
-    if (static_cast<unsigned>(n + 1) < 2) return;
-    if (g_transition.req.flags & 0x40) AkeyReturnBooty(pa, n);
+    if (!pa || !pa->palo) return;
+    const auto it = s_mpCarriedRecords.find(pa->palo->oid);
+    if (it == s_mpCarriedRecords.end()) return;
+    const int n = it->second;
+    if (g_transition.req.flags & 0x40) ReturnBootyToSource(pa, n);
     else GiveActorBooty(pa, n);
 }
 
@@ -1109,6 +1125,12 @@ void ResetBooties()
     s_mpstand.clear();
     s_mpcstand.clear();
     s_mpcarried.clear();
+}
+
+void ResetBootyTransport3()
+{
+    s_aStandRecords = {};
+    s_mpCarriedRecords.clear();
 }
 
 // orig: 0x0013BF30 (the booty's vt slot 27, a pooled holder detached: back to state 0 (0x13C560)); natively it was

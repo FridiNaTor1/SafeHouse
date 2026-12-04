@@ -8,6 +8,7 @@
 #include "rumble.h"
 #include "game/sly3.h"
 #include "frontend.h"
+#include "booty.h"
 #include "game/scptgame3.h"
 #include "challenge3.h"
 #include "tally3.h"
@@ -975,6 +976,7 @@ void ShowTitle()
 // orig: 0x00165E38 func_00165E38
 void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 {
+    ResetBootyTransport3();
     const float dt = GRef(RefProgressOfSave(*pgs, {"dt"}));
     std::printf("game: start from a save (dt %g, slot %d)\n", dt, g_islotChosen + 1);
     if (s_fTitle && dt == 0.0f)
