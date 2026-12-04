@@ -28,6 +28,11 @@
 
 using cmm::F32;
 
+int NHookKind(const LO* plo)
+{
+    return static_cast<int>(plo->U32Field(0, FIsLoDerivedFrom(plo, S3CID(0x28)) ? 0x148 : 0x124, 0));
+}
+
 namespace
 {
 struct JTLDEF

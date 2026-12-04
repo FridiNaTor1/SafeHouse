@@ -41,9 +41,9 @@ struct INITINTERACTMETHODS
     INITINTERACTMETHODS()
     {
         // EOPID 1105's setter (USA 0x1A35A8) writes the RESPONSE kind at +0x148.
-        // Keep it in the compatibility field read by the native jump and hang states.
+        // The retail +0x124 belongs to the hook's authored vector, which can load after this setter.
         RegisterObjectSetter3(1105, [](LO* plo, const CRef& value) {
-            plo->SetField(0, 0x124, static_cast<uint32_t>(value.RefCoerceS32().m_n));
+            plo->SetField(0, 0x148, static_cast<uint32_t>(value.RefCoerceS32().m_n));
         });
         // orig: 0x001FFD98, EOPID 751 (option 342): the actor's vt slot 89
         // returns its current jump kind (Sly 0x0018D620), including 1 in flight.

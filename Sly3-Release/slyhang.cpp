@@ -180,7 +180,7 @@ void EnterSlyHang(SLY* p)
     HandleLoSpliceEvent(phook, 5, false, 0, nullptr);
     const float radFrame = RadHangFrame(p);
     const float radBack = RadNormalize(radFrame + kPi);
-    const int nKind = static_cast<int>(phook->U32Field(0, 0x124, 0));
+    const int nKind = NHookKind(phook);
     switch (nKind)
     {
     case 1: SetStepPhysHeading(p->palo, radFrame); p->fHangBack = 0; break;

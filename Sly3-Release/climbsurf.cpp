@@ -28,6 +28,7 @@
 #include "sly.h"
 #include "sm.h"
 #include "so.h"
+#include "spliceglue.h"
 #include "update.h"
 #include "vecmat.h"
 #include "worldaccess.h"
@@ -448,7 +449,8 @@ bool FSlyHangFollowJump(SLY* p)
 {
     LO* phook = p->ploOther;
     if (!phook) return false;
-    LO* ptarget = phook->U32Field(0, 0x138, 0) ? PloFindSwNearest(phook, static_cast<OID>(phook->U32Field(0, 0x138, 0))) : nullptr;
+    const OID target = static_cast<OID>(phook->U32Field3(0, 0x15C, 0));
+    LO* ptarget = target ? PloFindRelative(phook, target, 4) : nullptr;
     glm::vec3 vTarget(0.0f);
     if (ptarget && FIsLoDerivedFrom(ptarget, S3CID(10)))
     {

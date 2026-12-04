@@ -2472,9 +2472,8 @@ void UpdateSlyHook(SLY* p)
         }
         else
         {
-            // a hook (cid 0x13): +0x18C4; its kind +0x124 3: the hang-follow (17), else the swing (4, 1)
             p->ploOther = plo;
-            if (plo->U32Field(0, 0x124, 0) == 3) SetSlyState(p, jts::HangFollow, -1);
+            if (NHookKind(plo) == 3) SetSlyState(p, jts::HangFollow, -1);
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         return;

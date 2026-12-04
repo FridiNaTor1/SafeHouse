@@ -461,7 +461,7 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
         for (LO* phook : AploJtList(psw, JTL_Jump2))
         {
             if (ploPrev && phook != ploPrev) continue;
-            const bool fWallHook = phook->U32Field(0, 0x124) == 3;
+            const bool fWallHook = NHookKind(phook) == 3;
             const JTDESC d = JtDescOf(phook, JTL_Jump2);
             if (!(d.mask & grfMask)) continue;
             const glm::vec3 posHook = PosJtLo(phook);
@@ -828,12 +828,12 @@ void ArriveJumpTarget(JUMP* pj)
         }
         break;
     case 14:
-        // the hook: the owner's +0x18C4; its kind +0x124 3: the hang-follow (state 0x16), else the swing (3, 1)
+        // A wall hook enters hang-follow; the other hook kinds enter the swing.
         if (FPrint()) std::printf("jumptgt: arrived at hook %d t %.3f\n", pj->ploC ? pj->ploC->oid : -1, g_clock.t);
         if (SLY* p = dynamic_cast<SLY*>(pa))
         {
             p->ploOther = pj->ploC;
-            if (pj->ploC && pj->ploC->U32Field(0, 0x124, 0) == 3) SetSlyState(p, jts::HangFollow, -1);
+            if (pj->ploC && NHookKind(pj->ploC) == 3) SetSlyState(p, jts::HangFollow, -1);
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         break;

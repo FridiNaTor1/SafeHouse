@@ -56,6 +56,7 @@ struct JTDESC
 const std::vector<LO*>& AploJtList(SW* psw, JTL jtl);
 uint32_t IbJtDesc(JTL jtl);
 JTDESC JtDescOf(LO* plo, JTL jtl);
+int NHookKind(const LO* plo);
 // orig: 0x001841F0 (a use's players (+0xFC) AND the actor's +0x1000: EOPID 1072's method 0x10D660)
 bool FUseAllows(LO* puse, const ACTOR* pa);
 bool FJtInList(LO* plo, JTL jtl);
