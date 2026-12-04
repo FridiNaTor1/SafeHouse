@@ -16,9 +16,9 @@
 //  - the hits 0x214370 (vt slot 78: by side, the cannons lost 0x217F68, mode 5 / 7), the reset 0x213F08 / 0x215640;
 //  - the battle manager (class 0x9B, the object 1943: 0x219768 / 0x219A18 / 0x21A068 / 0x21A1C8 / 0x21A300 / 0x21A450):
 //    the participants, the end, the tally screen 1945 (strings 1952..1966).
-// Not ported (noted): the sails' / cannons' animation labels (0x239DB8 / 0x239CE8: D_00325BC0 / D_00325CA0), the
-//  hull's heel 0x2179A0's sway, the engine sound 0x217040, the map screen's markers 0x219210 (mode 3), the BSP
-//  ship-ship contacts 0x214F88 / 0x214DA8, the path planner 0x1ED1B0 (a straight route, the original's fallback).
+//  - the hull's wind-driven heel (0x2179A0) through the rotation controller on the authored hull transform.
+// Not ported: the engine sound 0x217040, the map screen's markers 0x219210 (mode 3), and the path planner 0x1ED1B0
+//  (the native route uses the original's straight-line fallback).
 // Debug: SLY3_SHIPPRINT=1 (options, modes, hits, shots), =2 (each ship every second).
 
 #include "ship3.h"
@@ -115,7 +115,7 @@ struct GOAL3
     float accel = 0.0f;          // +0x08 (1956): the drive's limit (0x1205F0)
     SMP smp{0.0f, 0.0f, 0.0f};   // +0x0C (1960): the rudder's smoothing
     float rudderMax = 0.0f;      // +0x18 (1959)
-    SMP smpSway{0.0f, 0.0f, 0.0f};   // +0x1C (1958): the heel's smoothing (not drawn)
+    SMP smpSway{0.0f, 0.0f, 0.0f};   // +0x1C (1958): the heel's smoothing
     float sway = 0.0f;           // +0x28 (1957)
 };
 
@@ -161,6 +161,11 @@ struct SHIP3
     float speed = 0.0f;                       // +0x224
     float yawRate = 0.0f;                     // +0x228
     float rudder = 0.0f;                      // +0x22C
+    float heel = 0.0f;                        // +0x230
+    CTRLPOS* heelController = nullptr;        // +0x238
+    float nextGust = 0.0f;                    // +0x23C
+    float gustTarget = 0.0f;                  // +0x240
+    float gust = 0.0f;                        // +0x244
     float height = 0.0f;                      // +0x248 (the reset's z)
     float sink = 0.0f;                        // +0x24C (2012)
     LO* nav = nullptr;                        // +0x250 (1977)
@@ -667,6 +672,20 @@ void InitShip(SHIP3& s)
                 break;
             }
     if (SM* psm = dynamic_cast<SM*>(s.anim)) s.psmaShip = PsmaApplySm(psm, s.palo, -1, 0);
+    for (const auto& transform : s.palo->axf)
+    {
+        // PAL 0x214164 / USA 0x213D04: tag 0x78F is the joint that lets the hull heel independently.
+        if (transform->kind != 6 || transform->tag != 0x78F) continue;
+        // A cloned transform can already own a copy of the position controller.
+        for (CTRL* ctrl = transform->pctrlFirst; ctrl; ctrl = ctrl->pnext)
+            if (auto* position = dynamic_cast<CTRLPOS*>(ctrl); position && position->prio == 1 && position->mode == XFM_Seek && position->state == 2)
+            {
+                s.heelController = position;
+                break;
+            }
+        if (!s.heelController) s.heelController = PctrlNewPos(s.palo, transform.get(), 1, XFM_Seek, 2, glm::vec4(0.0f));
+        break;
+    }
     s.hp = s.hpMax;
     s.hpSave = s.hpMax;
     s.fInit = true;
@@ -678,6 +697,7 @@ void InitShip(SHIP3& s)
                     s.outer, s.inner, s.hpMax[0], s.hpMax[1], s.balls ? s.balls->oid : -1, s.nav ? s.nav->oid : -1, s.patrol ? s.patrol->oid : -1, s.ccannon[0], s.ccannon[1],
                     s.targetGroup);
         if (s.shape) std::printf("ship3: %d   outline %d (cid 0x%X)\n", s.palo->oid, s.shape->oid, unsigned(s.shape->Cid()));
+        if (s.heelController) std::printf("ship3: %d   hull heel joint %d\n", s.palo->oid, s.heelController->pxf->tag);
         std::printf("ship3: %d   collides with cids", s.palo->oid);
         for (int c : s.acidCollide) std::printf(" 0x%X", c);
         std::printf(", oids");
@@ -1599,6 +1619,34 @@ void TraceBalls()
         ++it;
     }
 }
+// PAL 0x217E00 / USA 0x2179A0: the hull leans away from the wind, with gusts on a broad reach.
+void UpdateShipHeel(SHIP3& s)
+{
+    if (!s.heelController) return;
+    if (const GOAL3* goal = Pgoal(s))
+    {
+        const float wind = std::fabs(s.windAngle);
+        const float phase = wind / kPi;
+        float target = goal->sway * (phase < 0.5f ? std::lerp(0.75f, 1.0f, phase * 2.0f)
+                                                 : std::lerp(1.0f, 0.1f, (phase - 0.5f) * 2.0f));
+        if (wind >= 0.785f && wind <= 2.356f)
+        {
+            constexpr SMP gustSmoothing{1.0f, 0.0f, 0.5f};
+            if (g_clock.t > s.nextGust)
+            {
+                s.gustTarget = GRandInRange(0.25f, 1.25f);
+                s.nextGust = g_clock.t + GRandInRange(1.0f, 2.5f);
+            }
+            s.gust = GSmooth(s.gust, s.gustTarget, g_clock.dt, &gustSmoothing, nullptr);
+            target *= s.gust;
+        }
+        s.heel = GSmooth(s.heel, s.windAngle > 0.0f ? -target : target, g_clock.dt, &goal->smpSway, nullptr);
+    }
+    else if (s.mode != 7)
+        s.heel = 0.0f;
+    SetCtrlPos(s.heelController, glm::vec4(s.heel, 0.0f, 0.0f, 0.0f));
+}
+
 void UpdateShip(LO* plo)
 {
     if (PFNUPDATE base = PfnUpdateOrig(0x1F36E0)) base(plo);   // 0x23C660
@@ -1631,6 +1679,7 @@ void UpdateShip(LO* plo)
     if (g_clock.t != s_tBattle) { s_tBattle = g_clock.t; UpdateShipBattle3(); UpdateGalleonAuto3(); if (NPrint() >= 3) TraceBalls(); }
     UpdateMotion(s);
     UpdateCannons(s);
+    UpdateShipHeel(s);
     UpdateShipGauge(s);
     CarryDeck(s);
     if (NPrint() >= 2)

@@ -95,7 +95,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
-| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions reached the drill tower. An earlier fixed-step PAL replay completed the 20-scorpion objective, exited, and reopened the resulting save. Rendered PAL and USA completion still need verification. The runtime now uses the retail truck collision response and vibration pattern. |
+| 9 | `o_quarry` | 0% → 40% | 0% → 40% | Both editions reached the drill tower. An earlier fixed-step PAL replay completed the 20-scorpion objective, exited, and reopened the resulting save. Rendered PAL and USA completion still need verification. The runtime uses the retail truck collision response, vibration pattern, and reverse camera handling. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
@@ -119,7 +119,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job, earned enough coins through ordinary play to buy the Grapple-Cam, and cold resumed the completed purchase. |
+| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job, earned enough coins through ordinary play to buy the Grapple-Cam, and cold resumed the completed purchase. PAL now uses the retail bindings for Bentley's Fishing Pole. |
 | 24 | `c_intro` | 60% → 60% | 40% → 40% | The fireworks and lift sequence led to the flashback on both discs. PAL also cleared the earlier bamboo objectives. |
 | 25 | `c_flashback` | 60% → 60% | 60% → 60% | The flashback finished and returned to the China hub on both discs. |
 | 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
@@ -133,7 +133,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
-| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. Separate third-battle replays defeated all four opponents and cold resumed the completed job’s autosave on both editions. The map has additional jobs. |
+| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. Separate third-battle replays defeated all four opponents and cold resumed the completed job’s autosave on both editions. The runtime now drives the ship hull's heel from the retail wind settings. The map has additional jobs. |
 | 33 | `p_dive` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 34 | `p_island_map` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 

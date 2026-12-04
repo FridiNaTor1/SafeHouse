@@ -8,8 +8,8 @@
 // the contacts 0x27BF98 (slot 63: the ram sensors while they have a filter, the body's impacts, the wheels), the
 // overlap 0x27C1C0 (slot 58), the release 0x27A068 (slot 32); the bounds (slot 54 0x27C278) and the drawn wheels
 // (0x27C2F8) are vehicle.cpp's.
-// Not ported: the body lean (part 0x22's controller), the wheels' dust (0x774), slot 85 (0x27C9E8) and the watched
-// objects' list (0x1F4670).
+// Camera focus slot 85 (0x27C9E8) shares the RC car's reverse handling in cmfocus3.cpp.
+// Not ported: the body lean (part 0x22's controller), the wheels' dust (0x774) and the watched objects' list (0x1F4670).
 // Debug: SLY3_TRUCKPRINT=1.
 
 #include "vehicle.h"
