@@ -1121,10 +1121,11 @@ void ExecCmd(RUN3* p)
             if (!c.fFlag) p->psma = nullptr;  // orig3 0x22B718: without the wait flag the SMA is released at once
             return;
         case 0x42: s_phost->SetEyesClosed(A(c, 0), A(c, 1), F(A(c, 2)), p->ploContext); return;
-        case 0x55:  // the target actor's effects held (once per actor, at most 4)
+        case 0x55:  // the target PO's effects held (once per object, at most 4)
         {
             void* pa = p->plo28;
-            if (!pa || !s_phost->FDerivedFrom(pa, 0x33)) return;
+            // HoldRunEffects checks PO (USA 0x22B4A8, PAL 0x22BB10), which includes guards such as Dr. M.
+            if (!pa || !s_phost->FDerivedFrom(pa, 0x32)) return;
             for (const RUN3::HOLD& h : p->ahold)
                 if (h.plo == pa) return;
             if (p->ahold.size() >= 4) return;
