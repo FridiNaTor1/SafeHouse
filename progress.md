@@ -85,9 +85,9 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon, Canal Chase and Octavio’s four photos and eavesdrop finished and cold resumed on both discs. Both editions restored the health HUD on the frame Sly regained health after an in-place Recon checkpoint retry. The hub still has later jobs. |
-| 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three boats with their original health, returned to Venice and cold resumed the resulting autosave. A later full PAL replay verified the corrected chase camera and reopened its new autosave. |
+| 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three boats with their original health, returned to Venice and cold resumed the resulting autosave. A fresh PAL campaign continued from its own Recon autosave, sank all three boats and cold resumed in Venice. |
 | 5 | `v_apt` | 40% → 40% | 40% → 40% | PAL reached the final password check. Both editions collected the third safe and replayed the same guard’s second prompt in checkpoint tests. |
-| 6 | `v_gauntlet` | 80% → 80% | 40% → 40% | PAL finished Into the Depths and cold resumed. Both editions crossed the synchronized doors and reached the third timed door. |
+| 6 | `v_gauntlet` | 80% → 80% | 40% → 40% | PAL finished Into the Depths and cold resumed. A USA checkpoint run with Bentley active completed the third timed door, the final fight and the original exit to Venice. A continuous USA run from the Octavio autosave reached the guard room after retrying the laser corridor. |
 | 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
 
 ### Outback
@@ -167,7 +167,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | Octavio's tail | The player reports missing guards on the first attempt, with guards appearing after the mission fails and restarts. | Compare guard spawns on the first attempt and after retry in both retail editions. |
 | Venice switch | Sly's interaction icon appears at a green wall switch, but the switch does not respond. | Locate the switch in the campaign and verify its Circle interaction and task conditions on both editions. |
 | ThiefNet | Directional navigation now moves the selection bar with the gadget description on both editions. The mouse wheel uses the usual menu path. | Verify the physical mouse wheel and correct the PAL labels in the description box. |
-| Dialogue animation | Dimitri and Carmelita's mouths appear stationary while they speak in the reported scenes. | Identify the dialogue lines and compare the mouth animation with the retail scenes. |
+| Dialogue animation | The reported Dr. M, Carmelita and Dimitri scenes now bind their dialogue animation targets. | Check the elephant's body animation and the other reported conversations. |
 | Guards during dialogue | The player reports an already alerted guard continuing to attack when a conversation starts. | Reproduce an active attack at the start of a blocking conversation and compare it with retail. Keep the combat callouts that play during active fights working. |
 | Run 'n Bomb | The first balloon anchor now accepts the bomb on both editions. | Verify the second balloon and the mission ending with controller input. |
 
@@ -182,6 +182,10 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 - A cold PAL launch with an existing slot waited at the title. Through Select, New Game started an empty second slot and Load Game opened the existing slot. The original slot copy kept the same checksum in both tests.
 - Dutch PAL title screenshots verified the New Game prompt with an empty profile and the Resume Game prompt with a populated slot. The menu prompt is visible in both.
 - The Windows Sly 3 Audio settings include a controller speaker toggle. A wired DualShock 4 received an in-game Venice line with the toggle enabled. With it disabled the line used the normal output. The previous named controller setting migrated to the enabled toggle.
+- The OpenGL texture-buffer path rendered a resumed Sly 2 Paris save and the PAL Sly 3 Canal Chase after correcting the source copy for odd vertex counts. All 13 targeted Windows runtime checks passed.
+- The prologue and Venice dialogue commands bind the original face and mouth animation targets for Dr. M and Carmelita on both editions. The full Venice conversation reached its original exit at task 2123. Matched USA frames also show Dr. M using the authored speaking gestures.
+- The hotel dialogue binds its original face and mouth animations to the placed Dimitri on PAL and USA. The previous look-up selected an unused copy of the same character.
+- A PAL replay shortened a pause on the ledge where a projectile had interrupted the prologue. It completed the shaft and boss fight, returned to the episode menu and wrote a native autosave with the Dr. M dialogue fix active.
 - The PAL chapter menu opening and back actions show the intended localized labels. The PAL and USA replays both open and close the chapter page.
 - Bentley responds to movement input after death in both Venice replays. The PAL in-place retry restores the hideout character selector, and the USA replay returns Bentley directly at its later checkpoint.
 - The Ferris wheel camera follows Octavio's live actor on PAL and USA. The opening shot and the following dialogue show Octavio in the gondola with Sly hanging below it.
