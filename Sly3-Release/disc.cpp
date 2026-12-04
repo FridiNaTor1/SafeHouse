@@ -182,6 +182,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x344EB0, 0x345830, 0x24},
     {0x344ED8, 0x345858, 0x24},
     {0x344F00, 0x345880, 0x24},  // episode name text IDs
+    {0x344F28, 0x3458A8, 10 * 12},  // Bentley's Fishing Pole parts and clips
     {0x345140, 0x345AC0, 117 * 12},  // Sly parts, clips and post-load bindings
     {0x345710, 0x346090, 0x90},  // camera settings
     {0x345860, 0x3461E0, 9 * 12},  // tumble lock parts and scripts
