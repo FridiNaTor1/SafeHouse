@@ -177,6 +177,9 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 - Both editions resumed the reported Hazard Room save through the title menu. Circle started Navigation at the restored red switch, and reaching the first route marker preserved the completed Climbing lesson.
 - In Venice, PAL and USA controller replays used the original standing Triangle attack from behind a guard and finished with Square. The finisher reduced the guard's health to zero. A separate PAL replay verified the Silent Obliteration variant.
 - The PAL review displays the captured Octavio photo during Bentley's debrief. A matching USA review had identical pixels before and after the disc table fix.
+- In paired Venice tests, a guard that explicitly forgot Sly stopped pursuing and the music left its alert layer on both editions. A subsequent sighting restarted the pursuit. Shooting and proximity without sight kept the last-seen time intact.
+- A controlled Venice drop knocked out an ordinary guard on both editions when its authored contact specified it. The same guard survived a short supported landing.
+- A cold PAL launch with an existing slot waited at the title. Through Select, New Game started an empty second slot and Load Game opened the existing slot. The original slot copy kept the same checksum in both tests.
 - The PAL chapter menu opening and back actions show the intended localized labels. The PAL and USA replays both open and close the chapter page.
 - Bentley responds to movement input after death in both Venice replays. The PAL in-place retry restores the hideout character selector, and the USA replay returns Bentley directly at its later checkpoint.
 - The Ferris wheel camera follows Octavio's live actor on PAL and USA. The opening shot and the following dialogue show Octavio in the gondola with Sly hanging below it.
