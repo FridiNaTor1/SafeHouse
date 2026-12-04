@@ -272,8 +272,8 @@ void SetSafeHouseState(SW* psw, LO* plo, int n)
         for (LO* p : std::vector<LO*>(psw->mpcidaplo[cid])) RemoveLo(psw, p);
     // its state machine at the state of the progress "oidPoCurrent" (else its first)
     OID oidSm = static_cast<OID>(plo->U32Field(0, 0x184, static_cast<uint32_t>(-1)));
-    // (Sly 3 +0x194: the option 1516 (Sly 2's 1337) as the loader keeps it)
-    if (oidSm == -1)
+    // A same-world reset can clear the cached OID. Option 1516 retains the authored state machine.
+    if (oidSm <= 0)
         for (const OPT& o : plo->aopt)
             if (o.eopid == S3EOPID(1337) && !o.aval.empty()) oidSm = static_cast<OID>(o.aval[0].n);
     LO* plosm = oidSm != -1 ? PloFindSwObjectByOid(psw, oidSm) : nullptr;
