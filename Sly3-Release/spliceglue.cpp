@@ -16,7 +16,6 @@
 #include "cls.h"
 #include "spliceglue.h"
 #include "splitscreen3.h"
-#include "game/ship3.h"
 #include "aicarm3.h"
 #include "challenge3.h"
 #include "cmworld.h"
@@ -1124,14 +1123,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         pm->m_pfnthunk = [](BASIC*, int c, CRef* a) {
             const int i = c > 0 ? a[0].RefCoerceS32().m_n : -1;
             LO* plo = c > 1 && a[1].m_tagk == TAGK_Basic ? dynamic_cast<LO*>(a[1].m_pbasic) : nullptr;
-            // (s3-plane: 0x1F4B38 tells the new object its index by its vt slot 83: a ship (0x2147B0) sails (mode 2), its
-            // machine reaches the sailing state 1947 (the character at the helm, SCPT 44238), as the Galleon Duel's rounds
-            // need before the battle's state 1949 puts him on the deck)
-            if (plo && FShip3(plo) && i >= 0) OnShipEnable3(plo, i);
-            // (player 0: the current player, as SCPT 0x13 (scptgame3.cpp): v_ext's checkpoint 424 gives the pad to the
-            // safe house 15065 after the arrival's flyover, whose enable shows the chooser (po.cpp SetSafeHouseState))
-            if (i == 0 && plo) SetPlayer0Character3(g_psw, plo);
-            split3::SetPlayerCharacter(g_psw, i, plo);
+            split3::AssignPlayerPad(g_psw, i, plo);
             return CRef(TAGK_Void);
         };
         CRef r;

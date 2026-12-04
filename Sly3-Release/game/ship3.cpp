@@ -1949,9 +1949,9 @@ struct INITSHIP3
         RegisterObjectGetter3(2010, [](LO* plo) { CRef r; SHIP3* s = PshipOf(plo); r.SetS32(s ? s->busy : 0); return r; });
         RegisterObjectGetter3(1978, [](LO* plo) {
             CRef r;
-            SHIP3* s = PshipOf(plo);
-            if (s && s->owner) r.SetBasic(s->owner);
-            if (NPrint() >= 2) std::printf("ship3: %d's owner (1978): %d\n", plo ? plo->oid : -1, s && s->owner ? s->owner->oid : -1);
+            LO* owner = PloShipOwner3(plo);
+            if (owner) r.SetBasic(owner);
+            if (NPrint() >= 2) std::printf("ship3: %d's owner (1978): %d\n", plo ? plo->oid : -1, owner ? owner->oid : -1);
             return r;
         });
         // the methods (orig3 thunks 0x110AA8..0x1116A0)
@@ -2170,6 +2170,17 @@ NATIVEFN3(0x213F08, ResetShip);
 float RadWind3() { return WindHeading(); }
 
 bool FShip3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo, CID_SHIP); }
+
+LO* PloShipOwner3(LO* ship)
+{
+    const SHIP3* s = PshipOf(ship);
+    return s ? s->owner : nullptr;
+}
+
+void SetShipOwner3(LO* ship, LO* owner)
+{
+    if (SHIP3* s = PshipOf(ship)) s->owner = owner;
+}
 
 // orig3 0x002151E8 (vt slot 90, a power-up given (the SO option 947, 0x10A4A0)): a ship whose character has its pad
 // (phase +0x1B8 1) takes the next of its shuffled power-ups (+0x4F0: 0x213C90's {0x3E..0x42} unless the computer's,
