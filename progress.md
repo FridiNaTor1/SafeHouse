@@ -28,10 +28,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 42%", "Overall · USA 42%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 64%", "Venice · USA 72%", "Outback · PAL 37%", "Outback · USA 34%", "Holland · PAL 38%", "Holland · USA 38%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 48%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 43%", "Overall · USA 42%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 72%", "Venice · USA 72%", "Outback · PAL 37%", "Outback · USA 34%", "Holland · PAL 38%", "Holland · USA 38%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 48%", "Kaine finale · USA 48%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 42, 0, 80, 0, 80, 0, 64, 0, 37, 0, 38, 0, 33, 0, 25, 0, 48, 0]
+    bar [0, 43, 0, 80, 0, 80, 0, 72, 0, 37, 0, 38, 0, 33, 0, 25, 0, 48, 0]
     bar [0, 0, 42, 0, 80, 0, 80, 0, 72, 0, 34, 0, 38, 0, 30, 0, 25, 0, 48]
 ```
 
@@ -86,7 +86,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ---: | --- | ---: | ---: | --- |
 | 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon, Canal Chase and Octavio’s four photos and eavesdrop finished and cold resumed on both discs. Both editions restored the health HUD on the frame Sly regained health after an in-place Recon checkpoint retry. The hub still has later jobs. |
 | 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three enemy boats at their original hit counts, returned to Venice and cold resumed. The player gondola's damage remains open in the published build. |
-| 5 | `v_apt` | 40% → 40% | 40% → 80% | USA passed all three password gates, opened all three safes and finished the escape from its Into the Depths autosave. The original Guard Duty autosave reopened with the job complete. PAL reached the final password check, and a separate PAL checkpoint replay collected the third safe. |
+| 5 | `v_apt` | 40% → 80% | 40% → 80% | Both editions passed all three password gates, opened all three safes and escaped from their Into the Depths autosaves. The original Guard Duty autosaves reopened with the job complete. |
 | 6 | `v_gauntlet` | 80% → 80% | 40% → 80% | Both editions finished Into the Depths from their Octavio autosaves and cold resumed in Venice. In USA, the original scene started after Sly took out all three guards. The same run passed the third timed door, finished the final fight and saved with the next Day Two objective active. |
 | 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
 
@@ -215,5 +215,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-04 | `24e684d` | 42% | 40% | A USA controller replay climbed the drill tower, operated the original lever and returned control to Murray for the remaining scorpions. |
 | 2026-12-04 | `82b2b9a` | 42% | 41% | USA finished Into the Depths from the Octavio autosave and resumed the next Day Two objective after a cold restart. |
 | 2026-12-04 | `32d1175` | 42% | 42% | USA finished Guard Duty from its Into the Depths autosave and reopened the mission completion autosave. |
+| 2026-12-04 | `458709d` | 43% | 42% | PAL finished Guard Duty from its Into the Depths autosave and reopened the mission completion autosave. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
