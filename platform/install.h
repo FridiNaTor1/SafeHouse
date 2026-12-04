@@ -81,9 +81,10 @@ inline constexpr const char* sly2ExecutableSha1 = "de2af92a54de71e33edc8a160c31c
 inline constexpr uint32_t sly2VolumeBlocks = 1408272;
 inline constexpr const char* sly2ImageName = "disc.iso";
 inline constexpr const char* sly2SystemFiles[] = {"SYSTEM.CNF", "SCUS_973.16", "IOPRP300.IMG"};
-// Sly 3 indexes the extracted files by their original sectors. Older installs keep a local disc image.
+// Sly 3 indexes the extracted files by their original sectors. Version 3 converts audio and movies for direct playback.
 inline constexpr int sly3DiscImageAssetVersion = 1;
-inline constexpr int sly3AssetVersion = 2;
+inline constexpr int sly3Ps2AssetVersion = 2;
+inline constexpr int sly3AssetVersion = 3;
 inline constexpr const char* sly3ExecutableSha1 = "5941b7877e6bf5dfb8acb2d04a3c5059367f385b";
 inline constexpr uint32_t sly3VolumeBlocks = 1735232;
 inline constexpr const char* sly3SystemFiles[] = {"SYSTEM.CNF", "SCUS_974.64", "IOPRP300.IMG"};
@@ -126,11 +127,11 @@ inline constexpr DiscVariant sly2Variants[] = {
     {"SCKA_200.44", "SCKA-20044", "Korea", "1966d60483d3e5ab514018697104228da7194539", 1382480, sly2KoreaSystemFiles,
      std::size(sly2KoreaSystemFiles), 4773726250ull},
 };
-// The extracted files are about 3.03 GiB (USA) and 3.82 GiB (PAL), before filesystem overhead.
+// WAV and M2V conversions take about 5.5 GiB (USA) and 10.7 GiB (PAL), before filesystem overhead.
 #ifdef __SWITCH__
 inline constexpr uint64_t sly3UsaInstalledBytes = 0, sly3PalInstalledBytes = 0;
 #else
-inline constexpr uint64_t sly3UsaInstalledBytes = 3328ull << 20, sly3PalInstalledBytes = 4096ull << 20;
+inline constexpr uint64_t sly3UsaInstalledBytes = 5632ull << 20, sly3PalInstalledBytes = 11264ull << 20;
 #endif
 inline constexpr DiscVariant sly3Variants[] = {
     {"SCUS_974.64", "SCUS-97464", "USA", sly3ExecutableSha1, sly3VolumeBlocks,
@@ -362,7 +363,8 @@ inline bool manifestCurrent(const json& m, GameId game) {
         if (game == GameId::Sly3) {
             const auto* d = discImageInstall(game);
             const int version = m.at("asset_version").get<int>();
-            return (version == sly3DiscImageAssetVersion || (version == sly3AssetVersion && m.value("layout", "") == "files")) &&
+            const bool extracted = version == sly3Ps2AssetVersion || version == sly3AssetVersion;
+            return (version == sly3DiscImageAssetVersion || (extracted && m.value("layout", "") == "files")) &&
                    d->variantBySha1(m.at("disc_sha1").get<std::string>());
         }
         if (const DiscImageInstall* d = discImageInstall(game))

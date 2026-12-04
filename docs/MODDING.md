@@ -846,8 +846,8 @@ text (`files/Text/<Language>.json`, as `Mods/Text/`) and languages (`files/Langu
 `Mods/Languages/`). Every package is read, in load order: a later package's texture or string wins, and the loose
 Mods folder's win over all.
 
-**Sly 3** (in development) reads packages the same way, with `"game": "sly3"`: its worlds are installed as parts
-beside the disc image (`Worlds/<world>/World/...`, made by the installer), so a package's
+**Sly 3** (in development) reads packages the same way, with `"game": "sly3"`. Its worlds are installed as parts
+(`Worlds/<world>/World/...`), so a package's
 `files/Worlds/m_ext/World/Text.json` replaces that part, and `files/Textures/`, `files/Text/` and `files/Languages/`
 work as for Sly 2. `Sly3-Release --mod-package DIR` and `--no-mod-packages` as above; `--world-check` checks the
 installed parts against the disc. A part that changes size (a group's objects added or removed) is fine: the game
@@ -857,6 +857,10 @@ Sly 3's save folder, `Editor/Sly 3/`): options by Sly 3's own names, curves, dup
 jobs (a new job from an existing one), scripts, dialogue and text, and **buttons and what they trigger**: a use (a
 button, a switch, a gang member's ability spot) can set a task's state, start a script or run an object's state
 machine (the Inspector's Links). Model import and textures are Sly 2's only for now.
+
+New Sly 3 installations play WAV music and dialogue from `Music/` and `Dialog/`. Movies play their M2V video and
+separate WAV tracks from `Movies/`, including the selected language on PAL. Music WAVs keep their original loops and
+stem metadata. Older installations with VPK, VAG and PSS files remain playable.
 
 **New jobs keep their progress.** A job made in the map editor has tasks the game's save has no place for (adding one
 would change the save's layout and clear every save). The editor lists them in `mod.json`:

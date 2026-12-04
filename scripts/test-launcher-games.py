@@ -391,11 +391,19 @@ def main():
         sly3 = data / "installations/sly3"
         sly3.mkdir(parents=True)
         (sly3 / "disc.iso").write_bytes(b"disc")
-        (sly3 / "installation.json").write_text(json.dumps({
+        legacy_sly3 = {
             "schema": 1, "game": "sly3", "asset_version": 1,
             "disc_sha1": "5941b7877e6bf5dfb8acb2d04a3c5059367f385b",
             "files": [{"path": "disc.iso", "size": 4,
-                       "sha256": "c7f4f3f6ad3b6e8cb6a2e0b6ff41ee28cbdd88e0f1d1a36e9ce3d1b8e0e1b2e1"}]}))
+                       "sha256": hashlib.sha256(b"disc").hexdigest()}]}
+        for version in (2, 3):
+            manifest = dict(legacy_sly3, asset_version=version, layout="files")
+            (sly3 / "installation.json").write_text(json.dumps(manifest))
+            result = run([copied, "--installs"], env=env)
+            assert result.returncode == 0, result
+            assert any(line.startswith("sly3 usa ") and " ready " in line
+                       for line in result.stdout.decode().splitlines()), (version, result)
+        (sly3 / "installation.json").write_text(json.dumps(legacy_sly3))
         result = run([copied, "--play", "sly3"], env=env)
         assert result.returncode != 0 and b"in development" in result.stderr, result
         if os.name != "nt":
@@ -421,26 +429,41 @@ def main():
             shutil.copy2(extractor, bin_dir / extractor.name)
             real_runtime(launcher, bin_dir, "Sly3-Release")
             runtime = bin_dir / ("Sly3-Release.exe" if os.name == "nt" else "Sly3-Release")
-            for iso, boot in ((a.sly3_iso, "SCUS_974.64"), (a.sly3_pal_iso, "SCES_534.09")):
+            shutil.rmtree(sly3)
+            pal_tracks = ("English", "French", "Italian", "German", "Spanish", "Portuguese",
+                          "Dutch", "Danish", "Norwegian", "Swedish", "Finnish")
+            for iso, boot, folder in ((a.sly3_iso, "SCUS_974.64", "sly3-usa"),
+                                      (a.sly3_pal_iso, "SCES_534.09", "sly3-pal")):
                 if iso is None:
                     continue
-                shutil.rmtree(sly3)
+                installed = data / "installations" / folder
                 result = run([copied, "--install", iso], env=env, timeout=3600)
                 assert result.returncode == 0, result.stderr[-2000:]
-                manifest = json.loads((sly3 / "installation.json").read_text())
-                assert (manifest["game"], manifest["layout"], manifest["disc"]) == ("sly3", "files", boot)
-                assert not (sly3 / "disc.iso").exists()
-                export = json.loads((sly3 / "extraction_manifest.json").read_text())
+                manifest = json.loads((installed / "installation.json").read_text())
+                assert (manifest["game"], manifest["layout"], manifest["disc"], manifest["asset_version"]) == (
+                    "sly3", "files", boot, 3)
+                assert not (installed / "disc.iso").exists()
+                export = json.loads((installed / "extraction_manifest.json").read_text())
                 assert (export["game"], export["format"]) == ("sly3", "sly3-files")
                 world_parts = {f["path"] for f in export["files"] if f.get("layout") == "parts"}
                 assert sum(w.get("path") in world_parts for w in export["worlds"]) == 39
                 assert {"world", "movie", "music", "dialog", "bank"} <= {f["kind"] for f in export["files"]}
                 listed = {f["path"] for f in manifest["files"]}
                 for name in ("SYSTEM.CNF", boot, "IOPRP300.IMG", "extraction_manifest.json"):
-                    assert name in listed and (sly3 / name).is_file(), name
-                result = run([copied, "--verify", "sly3"], env=env, timeout=3600)
+                    assert name in listed and (installed / name).is_file(), name
+                for kind, suffix in (("music", ".wav"), ("dialog", ".wav"), ("movie", ".m2v")):
+                    for entry in (entry for entry in export["files"] if entry["kind"] == kind):
+                        assert entry["path"].endswith(suffix) and entry["path"] in listed, entry
+                        for audio in entry.get("audio", []):
+                            assert audio["path"].endswith(".wav") and audio["path"] in listed, audio
+                            if audio["track"] > 0 and boot == "SCES_534.09":
+                                language = pal_tracks[audio["track"] - 1]
+                                assert audio["language"] == language, audio
+                                assert pathlib.PurePosixPath(audio["path"]).parent.name == language, audio
+                region = "europe" if boot == "SCES_534.09" else "usa"
+                result = run([copied, "--verify", "sly3", "--region", region], env=env, timeout=3600)
                 assert result.returncode == 0 and b"Installation verified" in result.stdout, result
-                result = run([runtime, "--data-dir", sly3, "--user-dir", work / "sly3-direct-test", "--list-keys"], env=env)
+                result = run([runtime, "--data-dir", installed, "--user-dir", work / "sly3-direct-test", "--list-keys"], env=env)
                 assert result.returncode == 0 and b"world 35 " in result.stdout, result
                 print("Sly 3 extracted, verified, and opened:", boot)
         if a.sly2_iso:

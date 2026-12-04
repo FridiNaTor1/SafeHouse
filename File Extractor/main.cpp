@@ -1396,8 +1396,8 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
         Progress("convert",0,1,"");
         std::vector<std::string> convert{cane::utf8(pcbrx::Tool(d.converterTool)),"--disc",cane::utf8(isoPath),"--convert",cane::utf8(out)};
         if(d.game==cane::GameId::Sly3) {
-            // Preserve the original bank and stream formats, loop points, and multilingual movie tracks.
-            convert.insert(convert.end(), {"--ps2-formats","--no-export-textures"});
+            // Write playable PCM with loop and stem metadata, plus separate audio tracks for the M2V movies.
+            convert.insert(convert.end(), {"--no-flac","--no-export-textures"});
         }
         if(!g_languagesDir.empty()) {convert.push_back("--languages-dir");convert.push_back(cane::utf8(fs::absolute(g_languagesDir)));}
         pcbrx::RunTool(convert,
