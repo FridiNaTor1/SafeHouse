@@ -72,7 +72,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 35 | `m_ext` | 80% → 80% | 80% → 80% | Original exit and cold resume of the completed Prelude on both discs. |
+| 35 | `m_ext` | 80% → 80% | 80% → 80% | Original exit and cold resume of the completed Prelude on both discs. Both editions played the restored spring-pad animation and reached the factory roof in the same replay. |
 
 ### Hazard Room
 

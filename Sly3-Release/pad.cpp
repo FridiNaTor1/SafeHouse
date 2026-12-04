@@ -492,7 +492,7 @@ void LaunchPad3(LO* plo, PAD3& p)
     }
     if (std::getenv("SLY2N_PADDEBUG"))
         std::printf("pad3 %d: launch of %d to %.0f %.0f %.0f t %.3f\n", plo->oid, p.ploFound ? p.ploFound->oid : -1, pos.x, pos.y, pos.z, g_clock.t);
-    if (p.paseg) ApplyAsegCur(p.paseg, palo, 0.0f, 0.0f, 1, &p.pasega);
+    if (p.paseg) ApplyAsegCur(p.paseg, palo, 0.0f, 1.0f, 0, &p.pasega);  // original PAL and USA play the bounce from the start
 }
 // orig3: 0x0015D8C8 (the launch pad's mode; 2 throws)
 void SetLaunchPadMode(LO* plo, PAD3& p, int mode)
