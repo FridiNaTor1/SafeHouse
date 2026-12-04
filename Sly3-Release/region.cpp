@@ -98,11 +98,12 @@ int LanguageFromDiscId(int id)
     return found == std::end(s_aPalLanguageId) ? -1 : int(found - std::begin(s_aPalLanguageId));
 }
 
-int MovieAudioStream()
+int MovieAudioStream(int lang)
 {
-    const int lang = LangWorld();
     return g_disc.Region() == DISCREGION::Europe ? DiscLanguageId(lang) : lang + 1;
 }
+
+int MovieAudioStream() { return MovieAudioStream(LangWorld()); }
 
 int LanguageOfDiscIndex(int i)
 {

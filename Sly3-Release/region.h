@@ -31,6 +31,7 @@ extern int g_nLangChosen;
 int CLanguagesDisc();
 int LanguageOfDiscIndex(int i);
 int LanguageFromDiscId(int id);
+int MovieAudioStream(int lang);  // the authored stream number for a language on a multilingual disc
 int MovieAudioStream();
 bool FLanguageOnDisc(int lang);
 // (PC) The languages the player can choose: the disc's, then the ones the shared languages folder and the mods

@@ -577,8 +577,8 @@ bool FConvertAudio(FILEINFO& f, std::vector<uint8_t>& ab, const fs::path& root, 
             json ea = {{"track", track}};
             if (track > 0)
             {
-                const int lang = track - 1;
-                const char* name = lang < LANG_Max ? s_aszLanguageName[lang] : "Unknown";
+                const int lang = g_disc.Region() == DISCREGION::Europe ? LanguageFromDiscId(track) : track - 1;
+                const char* name = lang >= 0 && lang < LANG_Max ? s_aszLanguageName[lang] : "Unknown";
                 rel = "Movies/" + std::string(name) + "/" + rel.substr(7);
                 ea["language"] = name;
             }
