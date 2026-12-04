@@ -169,7 +169,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ThiefNet | Directional navigation now moves the selection bar with the gadget description on both editions. The mouse wheel uses the usual menu path. | Verify the physical mouse wheel and correct the PAL labels in the description box. |
 | Dialogue animation | The reported Dr. M, Carmelita and Dimitri scenes now bind their dialogue animation targets. | Check the elephant's body animation and the other reported conversations. |
 | Guards during dialogue | The player reports an already alerted guard continuing to attack when a conversation starts. | Reproduce an active attack at the start of a blocking conversation and compare it with retail. Keep the combat callouts that play during active fights working. |
-| Run 'n Bomb | The first balloon anchor now accepts the bomb on both editions. | Verify the second balloon and the mission ending with controller input. |
+| Run 'n Bomb | Both editions reached the final swing hook with controller input after placing both bombs. The tested jump from that hook still selects a lower spire. | Catch the moving pipe, finish the mission and cold resume from its autosave on both editions. |
 
 ## Verified player fixes
 

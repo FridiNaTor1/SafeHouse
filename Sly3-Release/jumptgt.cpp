@@ -74,12 +74,25 @@ glm::vec3 GravActor(ACTOR* pa)
 }
 float Len(const glm::vec3& v) { return std::sqrt((v.x * v.x + v.y * v.y) + v.z * v.z); }
 
-// The object's world matrix t seconds on (orig: its vt slot 32's record, 0x2309E8 predicted by t, times the object's
-// matrix in the record's frame). TODO(actors): a moving record's prediction; the static ones' is their matrix.
+// The object's vt slot 32 record (ALO 0x1F3FB0: the object record; LOX 0x231550: +0x50).
+XF* PxfSlot32(LO* plo)
+{
+    if (!plo) return nullptr;
+    if (FIsLoDerivedFrom(plo, S3CID(0x30))) return PxfObj(static_cast<ALO*>(plo));
+    if (FIsLoDerivedFrom(plo, S3CID(3))) return static_cast<LOX*>(plo)->pxf;
+    return nullptr;
+}
+
+// The retail fit predicts the target's transform chain at the end of the jump, then applies its local frame.
 glm::mat4 MatObjectAt(LO* plo, float t)
 {
-    (void)t;
-    return MatJtLo(plo);
+    XF* frame = PxfSlot32(plo);
+    if (!frame) return MatJtLo(plo);
+
+    glm::mat4 predicted(1.0f);
+    PredictXfChain(frame, nullptr, t, &predicted, nullptr);
+    if (FIsLoDerivedFrom(plo, S3CID(0x30))) return predicted;
+    return predicted * static_cast<const LOX*>(plo)->mat;
 }
 
 // orig: 0x0019C300 (a jump of t seconds to the object's local point: the actor's ballistic position then; within
@@ -218,15 +231,6 @@ bool FJumpPathBlocked(ACTOR* pa, float t, const glm::vec3& pos0, const glm::vec3
     }
     if (pposEnd && hit(pos1, *pposEnd) && lsg.t1 != 1.0f && 50.0f < Len(lsg.pos0 - *pposEnd)) return true;
     return false;
-}
-
-// The object's vt slot 32 record (ALO 0x1F3FB0: the object record; LOX 0x231550: +0x50)
-XF* PxfSlot32(LO* plo)
-{
-    if (!plo) return nullptr;
-    if (FIsLoDerivedFrom(plo, S3CID(0x30))) return PxfObj(static_cast<ALO*>(plo));
-    if (FIsLoDerivedFrom(plo, S3CID(3))) return static_cast<LOX*>(plo)->pxf;
-    return nullptr;
 }
 
 // orig: 0x0019A400 (the time the launch velocity's rise takes to bring the actor to the target's height: the later
