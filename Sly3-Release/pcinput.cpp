@@ -235,7 +235,7 @@ bool FMouseMenuUp()
 {
     bool FEpisodeMenuActive();   // frontend.cpp
     if (g_fMoviePlaying) return false;   // (a movie over the episode menu, the title: no cursor)
-    return FMenuShown() || FTitleShown() || FEpisodeMenuActive() || FDebugMenuOpen() || FGadgetMenuShown() || FJobHelpShown();
+    return FMenuShown() || FTitleShown() || FEpisodeMenuActive() || FDebugMenuOpen() || FGadgetMenuShown() || FJobHelpShown() || FShopShown();
 }
 
 // ------------------------------------------------------------ the mouse
