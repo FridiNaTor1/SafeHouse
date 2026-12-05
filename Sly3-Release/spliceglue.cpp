@@ -1064,7 +1064,20 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         if (FMakeObjectMethod(0x10AA80, pbasic, 1, &ref)) return ref;
     }
     // The world dialog table method is option 508 in USA and 509 in PAL. Resolve it by the world descriptor.
-    const int optid2 = worldOption == 1007 ? 454 : sly3::Optid2FromOptid3(optid);
+    int optid2 = worldOption == 1007 ? 454 : sly3::Optid2FromOptid3(optid);
+    AIJOB* pjob = dynamic_cast<AIJOB*>(pbasic);
+    if (pjob && bifk == 111)
+    {
+        // PAL and USA assign different option IDs to these JOB and JOBSCRIPT properties.
+        // Turf War's flight script reads the command list to find its authored route markers.
+        const int cid = dynamic_cast<JOBSCRIPT*>(pjob) ? S3CID(0xA9) : S3CID(0x9B);
+        switch (EopidFromOptid(cid, optid))
+        {
+        case 1534: optid2 = 1171; break;  // Actor
+        case 1537: optid2 = 1172; break;  // Command list
+        case 1538: optid2 = 236; break;   // Seek marker
+        }
+    }
     s_optid3Cur = optid;
     // Sly 3's BIF 125 uses the challenge manager's class 0xC6 option table.
     const int challengeOption = pbasic == &s_cmbasic && bifk == 111 ? EopidFromOptid(0xC6, optid) : -1;
@@ -1195,7 +1208,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     if (bifk == 111 && optid2 >= 34 && optid2 <= 36)
         if (LO* ploCm = dynamic_cast<LO*>(pbasic); ploCm && ploCm->Cid() == 0x05) return RefCameraOption(bifk, optid2, pref);
     if (pbasic == &s_sndbasic) return RefSoundOption(bifk, optid2, pref);
-    if (AIJOB* pjob = dynamic_cast<AIJOB*>(pbasic))
+    if (pjob)
     {
         // BASIC's private bindings use the same path on jobs as on LO objects (0x200BA0..0x200D10).
         auto sidebag = [&]() -> CSidebag& {
