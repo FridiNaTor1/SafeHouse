@@ -1014,9 +1014,10 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
             PFN pfn = reinterpret_cast<PFN>(PvNativeVt(pt, 75));
             return pfn ? pfn(static_cast<ALO*>(pt), pctm) : pctm->grfAccepted != 0;
         }
-        // the change: none with the actor's authored +0x29C (EOPID 232: e.g. Sly, the AI partner of Boardroom
-        // Brawl's battle 10:1591, option 358) or while flashing, else scaled
-        if (pa->palo && pa->palo->U32Field(0, 0x29C)) delta = 0;
+        // Sly 3's PO +0x2C4 keeps health unchanged on ordinary hits while preserving the hit reaction.
+        // The penthouse heist script sets it on Sly while Bentley handles the pumps.
+        const bool fProtectHealth = FScripts3Active() && pa->palo && pa->palo->U32Field3(0, 0x2C4);
+        if (fProtectHealth || (pa->palo && pa->palo->U32Field(0, 0x29C))) delta = 0;
         else if (d.nFlash != 1) delta = NScaleDamage(pa->palo, NDamageDelta3(&req));
         if (req.grfFilter == 0x100000)
         {
