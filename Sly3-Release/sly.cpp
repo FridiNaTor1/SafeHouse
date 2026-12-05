@@ -400,11 +400,9 @@ void InitActorFields(ACTOR* pa)
     // the jump (0x195950)
     InitJump(&pa->jump, pa);
     InitDamage(pa);  // 0x1A0B18 (+0xDF0)
-    // orig: 0x13E818 field options 726/728 are loaded after the constructor in the original. Native actor
-    // initialization runs after BRX loading, so restore those authored capacities after the damage init.
+    // Native actor initialization runs after BRX loading. Keep the authored gadget capacity and power flag.
     if (pa->palo)
     {
-        SetDmgCapacity(pa, int32_t(pa->palo->U32Field(0, 0xDFC, uint32_t(DmgCapacityOf(pa)))));
         pa->n1300 = int32_t(pa->palo->U32Field(0, 0x1300, uint32_t(pa->n1300)));
         pa->f10F0 = int32_t(pa->palo->U32Field(0, 0x10F0, uint32_t(pa->f10F0)));  // (EOPID 725, a loaded field)
     }
@@ -845,8 +843,11 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
     int32_t* pnMp = PnProgressSlot({psz, "mpCur"});
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
-        std::printf("players' start: %s health %d / %d power %d (save +0x%X)\n", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1,
-                    UOffsetInGameSave(pc));
+    {
+        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1);
+        if (pc == &pa->dmg.cLocalHealth) std::printf(" (actor-local)\n");
+        else std::printf(" (save +0x%X)\n", UOffsetInGameSave(pc));
+    }
     if (!pc || !(*pc == 0 || fReset)) return;
     *pc = DmgCapacityOf(pa);                // 0x144188(capacity)
     const int nMpMax = pa->n1300;           // orig 0x1440D0 reads the actor's actual maximum

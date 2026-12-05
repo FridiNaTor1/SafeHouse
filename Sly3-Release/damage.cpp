@@ -783,11 +783,12 @@ void InitDamage(ACTOR* pa)
     pa->nSubDF4 = -1;
     d.nFlash = -1;
     d.dtFlash = 2.0f;
-    d.cCapacity = 0x28;
-    // the counter: Sly's is the save's health (0x3D4AB0: the save +0x50); TODO(actors) the others' (Bentley's /
-    // Murray's post-loads)
-    static int s_nCounterNone = 0x28;
-    d.pcount = dynamic_cast<SLY*>(pa) ? reinterpret_cast<int*>(g_gamesave.ab + 0x50) : &s_nCounterNone;
+    // BRX options are available before the native damage controller is initialized.
+    d.cCapacity = pa->palo ? static_cast<int32_t>(pa->palo->U32Field(0, 0xDFC, 0x28)) : 0x28;
+    d.cLocalHealth = d.cCapacity;
+    // StartPlayerCounters binds an authored progress field when the disc provides one.
+    // Otherwise each actor needs its own counter, including during chapter character handoffs.
+    d.pcount = dynamic_cast<SLY*>(pa) ? reinterpret_cast<int*>(g_gamesave.ab + 0x50) : &d.cLocalHealth;
 }
 
 int* DmgCounterOf(ACTOR* pa) { return Dmg(pa).pcount; }
