@@ -901,6 +901,9 @@ void UpdateBentleyTransitions(BENTLEY* p)
 void SetBentleyHold(BENTLEY* p, int n)
 {
     if (n == p->n16B0) return;
+    // Both Sly 3 retail builds toggle the bomb arm at the boundaries of the hold state.
+    if (p->n16B0 == -1 || n == -1)
+        ShowAloGlobs(p->palo, 0x2B6, n != -1);
     p->n16B0 = n;
     ASEG* paseg = nullptr;
     int grfapl = 1;
