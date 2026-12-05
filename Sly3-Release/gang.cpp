@@ -6,6 +6,7 @@
 #include "gang.h"
 #include "game/guru3.h"
 #include "game/items3.h"
+#include "game/scptgame3.h"
 #include "game/sly3.h"
 #include "actioninput.h"
 #include "climb.h"
@@ -1471,8 +1472,18 @@ void UpdateBentley(LO* plo)
         // orig: 0x00134DA8 case BS3_Push: facing the object ahead (+0x10DC, 0x2046F0); the push blend's speed (+0x1410's xy
         // length) by the stick and the clip's rate, away from the stick's direction, through the root blend
         if (p->plo10DC) FaceActorToward(p, p->plo10DC);
+        const float u = UJoy(p);
+        if (u == 0.0f && FScripts3Active())
+        {
+            // Retail Sly 3's push blend gives the stationary clip full weight with a neutral stick.
+            // The inherited blend can pick a sideways clip and move Bentley even with zero input.
+            static const std::vector<float> aweightStationary = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            p->vecVel = glm::vec3(0.0f);
+            SetBlendWeights(p->rb13E0.pbl, aweightStationary);
+            break;
+        }
         const glm::vec4& v1 = p->rb13E0.avel[1];  // (+0x1410)
-        const float f = UJoy(p) * std::sqrt(v1.x * v1.x + v1.y * v1.y) * (p->pasega ? p->pasega->svt : 1.0f);
+        const float f = u * std::sqrt(v1.x * v1.x + v1.y * v1.y) * (p->pasega ? p->pasega->svt : 1.0f);
         p->n1038 = -1;
         p->vecVel = glm::transpose(p->matHeading) * cmm::SetVectorCylind(RadJoy(p) + 3.1415927f, f, 0.0f);
         SteerRootBlend(p, &p->rb13E0);  // 0x1A0450
