@@ -703,7 +703,7 @@ struct INITPOCKETMETHODS
             }
             return CRef(TAGK_Void);
         });
-        RegisterObjectGetter(773, [](LO* plo) {  // Sly option 756, +0x1BCC
+        RegisterObjectGetter3(816, [](LO* plo) {  // Sly 3's pickpocketed prize, actor +0x1458
             CRef r;
             if (SLY* p = PslyFromLo(plo)) r.SetBasic(p->plo1BCC);
             return r;

@@ -1427,6 +1427,14 @@ struct INITPICKUP
         RegisterLoUpdate(0x1C6588, UpdateCoin);
         g_pfnSmaOwnRandom = [](const SMA* psma) { return psma->palo && Ppickup(psma->palo) != nullptr; };
         for (uint32_t pfn : {0x1C5E48u, 0x1C6880u, 0x1C7778u}) RegisterLoUpdate(pfn, UpdatePickupOther);
+        // EOPID 962: the prize scene collects the held pickup after the display (0x1F8260 -> 0x1F7700).
+        RegisterObjectMethod3(0x10A6C8, [](LO* plo, const std::vector<CRef>&) {
+            if (PICKUP* p = Ppickup(plo); p && p->state != 2) {
+                p->ploCollector = nullptr;
+                SetPickupState(plo, 1);
+            }
+            return CRef(TAGK_Void);
+        });
         // orig: 0x200BA0 / 0x200C28, EOPID 897: +0x150 / vt slot 76.
         RegisterObjectGetter(897, [](LO* plo) { CRef r; PICKUP* p = Ppickup(plo); r.SetS32(p ? p->state : -1); return r; });
         RegisterObjectSetter(897, [](LO* plo, const CRef& r) { SetPickupState(plo, r.RefCoerceS32().m_n); });

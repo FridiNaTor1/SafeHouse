@@ -17,6 +17,7 @@
 #include "crv.h"
 #include "jt.h"
 #include "lo.h"
+#include "pickup.h"
 #include "so.h"
 #include "stepphys.h"
 #include "vecmat.h"
@@ -169,6 +170,8 @@ void StartReachGrab(REACH* p, LO* plo)
         if (p->pctrl9C->FFirst()) rot->tTarget = p->t94;
     }
     SetAloContactsOff(palo, true);  // 0x1F6860(1)
+    // The retail reach grabs put a pickup in the held state before touch can collect it in flight.
+    if (FIsLoDerivedFrom(plo, S3CID(0x5A))) SetPickupState(plo, 6);  // 0x20914C: class 0x66, slot 80(5)
     if (std::getenv("SLY2N_INTERPRINT"))
     {
         const glm::vec3 relative(InverseAffineMatrix4(actor) * target[3]);
