@@ -146,7 +146,7 @@ bool FGuardBusy(GUARD* pg) { return pg->f32C != 0 || pg->f298 != 0 || FGuardStat
 // contact (message 12) with Sly 2's flags (0x40 knocked out: FGuardHitMatters, 0x20 a hit, 0xA0 a surprised one) and no
 // amount left (the health is already lowered here), the dart's sleep (8) and the launch (7) directly.
 // Not ported: vt slots 97 (an instant knockout) / 80 (a kind ignored), a projectile of the guard's own owner, the
-// state-dependent kind masks +0x370..+0x378, the shield (+0x4C8, message 0x12), the guard states 0x16 / 0x10 / 0xE,
+// state-dependent kind masks +0x370..+0x378, the guard states 0x16 / 0x10 / 0xE,
 // the hit effects (D_00479C28 / D_00479C34), the flinch's clip and broadcast 0xF.
 bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
 {
@@ -178,10 +178,38 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     // whose authored knockout byte determines whether the unsupported drop knocks out this guard.
     const bool fSelfFromScript = pctm->fFromScript3 && pctm->ploSender == palo;
     const bool fFallKnockout = pctm->fGuardFall3 && kind == 0x4000 && (grf & 0x10) && !pg->f4A4;
-    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout) return false;
+    const bool fRecoveringFall = pctm->fGuardFall3 && kind == 0x4000 && pg->fRecover3;
+    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
     if (!fFatal && PloProjectileLauncher(pctm->ploSender) == palo) return false;
+    // Retail message 0x12 sends a guard with recovery enabled to its last supported position.
+    // With no recorded floor, it sends the guard a fatal contact of kind 0x800 instead.
+    if (!fFatal && pg->fRecover3 && (kind == 0x2000 || kind == 0x4000))
+    {
+        SetAloEntryMode(palo, 0);
+        if (pg->pos4B0.w != 0.0f)
+        {
+            if (auto* reaction = dynamic_cast<JOBREACT*>(PjobFind(pg, 0x9C)))
+            {
+                AIMSG recover;
+                recover.k = 24;
+                reaction->React(recover);
+            }
+        }
+        else
+        {
+            CTMSG noRecovery;
+            noRecovery.ploSender = palo;
+            noRecovery.ploReceiver = palo;
+            noRecovery.grfFilter = 0x800;
+            noRecovery.nState = 10;
+            noRecovery.fKill3 = 1;
+            noRecovery.pos = pctm->pos;
+            PaloAcceptContact(&noRecovery);
+        }
+        return true;
+    }
     if (amount < 0) amount = -amount;
     // (orig3 0x240CB0 -> 0x240C78 -> 0x172268: a contact's amount to a player's object (class 0x31 under a player's
     // control, 0x1F4350(receiver, -1)) is scaled by the suck: 1 .. 0.5 (D_0036BD20 +0x20 / +0x24), at least 1; e.g. the

@@ -266,6 +266,7 @@ struct GUARD
     LO* ppeMode3 = nullptr;       // (Sly 3 +0x17C8: Bentley's effect +0x19C0 played on the guard in modes 0xC / 0xF (native 34 / 37))
     WATCHB watchB;                // +0x49C
     int f4A0 = 1, f4A4 = 0;       // +0x4A0 / +0x4A4
+    bool fRecover3 = false;        // Sly 3's EOPID 354 enables recovery after a fall or water hit.
     glm::vec4 pos4B0{0.0f};       // +0x4B0
     std::vector<KINDE> akinde;    // +0x4C0 count, +0x4D0 (Sly 2: up to 32; Sly 3 +0x4D0 / +0x4E0, unbounded: 64 here)
     std::vector<std::unique_ptr<KIND3>> akind3;  // owns the entries' stable kind-3 tuning objects

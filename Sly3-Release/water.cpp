@@ -19,9 +19,9 @@
 // wake's emitter, +0x17C the ripple, +0x180 the wake's sound on, +0x184 / +0x188 a contact state / filter (-10 /
 // 0x2000: read by the players' 0x1A28B0).
 // Sly 3 (WATER 0x65, 0x180 bytes; EOPIDs 925..935): +0x140 the flow, +0x150 the splash PE, +0x154 a PE (not read by
-// the water's code), +0x158 the wake's ripple PE, +0x15C the wake's sound on, +0x160 / +0x164 / +0x168 (925 / 926 /
-// 927: the 0x281928 setter's +0x164), +0x16C the splash's sound, +0x170 the one camera (player) that draws it (vt slot
-// 21 0x280CC8), +0x174 / +0x178 the flow zones (EOPID 929). Ported here: the flow and its zones, the splash, the wake's
+// the water's code), +0x158 the wake's ripple PE, +0x15C the wake's sound on, +0x160 / +0x164 / +0x168 the guard
+// contact kind, amount and knockout flag (925 / 926 / 927), +0x16C the splash's sound, +0x170 the drawing camera
+// (vt slot 21 0x280CC8), +0x174 / +0x178 the flow zones (EOPID 929). Ported here: the flow and its zones, the splash, the wake's
 // ripple and sound flag; the slot 21 camera filter is the draw's (render: split screen). The mass states' buoyancy +0xD4 / drag +0xD8 are options 59 / 60 (getter
 // 0x1F7BF0); the water's own are 1 (0x228BB0).
 #include "so.h"

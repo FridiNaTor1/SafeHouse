@@ -336,6 +336,14 @@ void JOBREACT::React(const AIMSG& m)
         o->Enter();
         break;
     }
+    case 24:
+    {
+        // Retail reaction 17 starts the settle job at the supported point selected by water recovery.
+        auto* settle = static_cast<JOBSETTLE3*>(job(CID_JOBSETTLE3));
+        settle->goal.pos = pguard->pos4B0;
+        settle->Enter();
+        break;
+    }
     case 17:
     {
         auto* o = static_cast<JOBMOVE*>(job(0x9E));
@@ -378,6 +386,7 @@ bool JOBREACT::FChildDone() const
     if (auto* p = dynamic_cast<JOBSCRIPT*>(pc)) return p->FDone();
     if (auto* p = dynamic_cast<JOBB0*>(pc)) return p->FDone();
     if (auto* p = dynamic_cast<JOBNAVPOINT*>(pc)) return p->FDone();
+    if (auto* p = dynamic_cast<JOBSETTLE3*>(pc)) return p->FDone();
     if (auto* p = dynamic_cast<JOBBD*>(pc)) return p->st == -1;          // (0x17DE40)
     if (auto* p = dynamic_cast<JOBPURSUE*>(pc)) return p->st == -1;      // (0x175810)
     if (auto* p = dynamic_cast<JOBPROX*>(pc)) return p->st == -1;        // (orig3 0x163C10(-1) -> 0x238AB8)
