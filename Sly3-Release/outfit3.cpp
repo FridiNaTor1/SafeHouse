@@ -56,6 +56,7 @@
 
 namespace
 {
+constexpr int kVeniceDisguiseId = 0x759;
 struct ITEM { int kind = 0; int oid = -1; int value = -1; LO* plo = nullptr; };
 struct PAIR { int oid = -1; ASEG* paseg = nullptr; SM* psm = nullptr; };
 struct REC
@@ -337,7 +338,7 @@ SM* PsmAppliedOutfitIdle(const OUTFIT& o)
     const REC& r = o.arec[size_t(o.icur)];
     // The Venice disguise streams its own idle graph and clips with the costume meshes.
     static const bool s_fAllOutfits = std::getenv("SLY3_OUTFITSM") != nullptr;
-    return r.id == 0x759 || s_fAllOutfits ? r.apair[0].psm : nullptr;
+    return r.id == kVeniceDisguiseId || s_fAllOutfits ? r.apair[0].psm : nullptr;
 }
 
 // The game's player entries (GAME 0x36C700 +0x18 + i x 0x10, i the player's bit in its +0x164 (0x185720)): +0xC the
@@ -697,11 +698,11 @@ GAIT* PgaitOutfit3(LO* ploPlayer, int sfx)
     LO* plo = PloOutfitWith(ploPlayer, -1);
     if (!plo) return nullptr;
     OUTFIT& o = s_mpoutfit[plo];
-    // (natively off: with the outfit's gait Sly leaves the floor after 6 frames of running and stays in the air (its
-    // clips' root velocity as BindGait reads it: not found yet); SLY3_OUTFITGAIT=1 turns it on for that work)
-    static const bool s_fOn = std::getenv("SLY3_OUTFITGAIT") != nullptr;
-    if (o.icur < 0 || !o.fApplied || !s_fOn) return nullptr;
+    if (o.icur < 0 || !o.fApplied || (o.cHold && !FOldOutfitHold())) return nullptr;
     REC& r = o.arec[size_t(o.icur)];
+    // The Venice disguise has two authored locomotion clips with horizontal root motion.
+    static const bool s_fAllOutfits = std::getenv("SLY3_OUTFITGAIT") != nullptr;
+    if (r.id != kVeniceDisguiseId && !s_fAllOutfits) return nullptr;
     if (!r.apair[1].paseg) return nullptr;
     if (!r.pgait && FCidDerivedFrom(ploPlayer->Cid(), S3CID(0x30)))
     {
