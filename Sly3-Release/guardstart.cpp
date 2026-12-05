@@ -40,6 +40,7 @@ bool FGuardRunsCommands(LO* pguard, LO* pcmds);             // scptai.cpp: 0x171
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <unordered_map>
 
 void BindLoPartsTable(ALO* palo, int c, uint32_t vaTable);  // loaders.cpp: orig 0x1A64E8
@@ -944,9 +945,9 @@ struct INITKINDMETHODS
             const GUARD* pg = PguardFromLo(plo);
             if (!pg) return r;
             std::shared_ptr<CPair> head, tail;
-            // (Sly 3: the scripts see Sly 3's indices (guard3.cpp), highest first)
+            // The authored scripts read the higher Sly 3 states too, including a ridden guard (65).
             std::vector<int> an3;
-            for (int i = 0x2E; i >= 0; --i)
+            for (int i = std::numeric_limits<decltype(pg->grfState)>::digits - 1; i >= 0; --i)
                 if (pg->grfState & GrfStateBit(i))
                     if (const int n3 = IstateGuard3FromIstate2(i); n3 >= 0) an3.push_back(n3);
             std::sort(an3.rbegin(), an3.rend());
