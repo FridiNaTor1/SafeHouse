@@ -9,6 +9,7 @@
 #include "animfind.h"
 #include "aseg.h"
 #include "brx.h"
+#include "carry.h"
 #include "asega.h"
 #include "clock.h"
 #include "xf.h"
@@ -68,6 +69,7 @@ struct REWARD
     XF* pxf = nullptr;
     LO* pproxy = nullptr;
     LO* plo = nullptr;
+    LO* plantedGiver = nullptr;
 };
 std::unordered_map<LO*, REWARD> s_mpreward;
 WORLD_TABLE(s_mpreward);   // (PC: moved aside while a kept world loads, worldglobals.h)
@@ -249,6 +251,37 @@ bool FPocketPickable(LO* plo)
     return (p.nMode < -1 || 0 < p.nMode) && !p.fPlanted;
 }
 
+// orig3 0x13EE68 event 0x2E8: replace the guard's current reward with the bomb at its placement record.
+bool FPlantPocketBomb(LO* giver, LO* bomb, LO* proxy)
+{
+    LO* pocket = PloPocket(giver);
+    if (!pocket || !proxy || !FIsLoDerivedFrom(bomb, S3CID(0x65)) || !FPocketPickable(giver)) return false;
+    ALO* model = static_cast<ALO*>(pocket);
+    XF* point = nullptr;
+    for (const auto& xf : model->axf)
+        if (xf && xf->tag == 0x255 && xf->kind == 0xD) { point = xf.get(); break; }
+    if (!point) return false;
+
+    REWARD& reward = s_mpreward[pocket];
+    if (reward.pproxy && reward.plo) UnlockProxyRowOf(g_psw, reward.pproxy, reward.plo);
+    SetCarryState(bomb, 6);
+    RemoveLo(g_psw, bomb);
+    SetAloParent(static_cast<ALO*>(bomb), model, point, 0);
+    reward = {point, proxy, bomb, giver};
+    PocketOf(giver).fPlanted = 1;
+    if (FPrint()) std::printf("pocket %d: planted bomb %d t %.3f\n", giver->oid, bomb->oid, g_clock.t);
+    return true;
+}
+
+void FinishPocketBomb(LO* pocket, LO* bomb)
+{
+    const auto it = s_mpreward.find(pocket);
+    if (it == s_mpreward.end() || it->second.plo != bomb || !it->second.plantedGiver) return;
+    LO* giver = it->second.plantedGiver;
+    ClearReward(pocket);
+    if (giver->fInWorld) NextPocketPrize(giver);
+}
+
 // orig3: 0x001F1A30 (Sly 2's FillPocket 0x1F1A40: the giver's start, unless +0x4A0: the planted flag +0x4A4 and the
 // pocket object's reward cleared (0x1F2950); a prize set before (a carryable 0x68 whose task is done is dropped) is
 // kept, else one is drawn (0x30C with the chance, its kind by the weights; -1 none); then the coins (NRandInRange(nLow,
@@ -375,7 +408,16 @@ void NextPocketPrize(LO* plo)
 }
 
 // orig: 0x001C2DB8
-void ClearReward(LO* ppocket) { s_mpreward[ppocket] = REWARD{}; }
+void ClearReward(LO* ppocket)
+{
+    REWARD& reward = s_mpreward[ppocket];
+    if (reward.plantedGiver)
+    {
+        UnlockProxyRowOf(g_psw, reward.pproxy, reward.plo);
+        PocketOf(reward.plantedGiver).fPlanted = 0;
+    }
+    reward = REWARD{};
+}
 // the pocket object's launch point record (+0x150; null: none readied)
 XF* PxfRewardPoint(LO* ppocket)
 {

@@ -4,6 +4,7 @@
 #include "game/sly3.h"
 #include "worldglobals.h"
 #include "carry.h"
+#include "pocket.h"
 #include "game/items3.h"
 
 #include "ainoise.h"
@@ -365,7 +366,8 @@ void SetCarryState(LO* plo, int n)
 void OnCarryRemove(LO* plo)
 {
     CARRYRT* pc = Pcarry(plo);
-    if (!pc) return;
+    // orig3 0x276EC8 keeps a planted carryable's state machine alive in the pocket.
+    if (!pc || pc->state == 6) return;
     SetCarryState(plo, -1);
     ClearSmaHandle(&pc->psma);
     pc->fSma = false;
@@ -661,8 +663,9 @@ struct INITCARRY
         });
         // EOPID 1110 (thunk 0x10D9E0): 0x224E70 (the blast: its activation parent none (0x1A58D0(p, 0, 1)), at its place)
         RegisterObjectMethod(0x10D9E0, [](LO* plo, const std::vector<CRef>& a) {
-            if (Pcarry(plo))
+            if (const CARRYRT* pc = Pcarry(plo))
             {
+                LO* pocket = pc->state == 6 ? plo->paloParent : nullptr;
                 // 0x1A58D0(p, 0, 1): the ALO's vt slot 10 (0x1F21B8), whose physics move (slot 13) gives a bomb that had
                 // landed on an object (LandCarry: parented, sharing its attachment) its own attachment again before the
                 // blast, so the blast's 'not its own' test (0x20FA10) keeps that object (U61; the reference's bomb
@@ -670,6 +673,7 @@ struct INITCARRY
                 if (FCidDerivedFrom(plo->Cid(), S3CID(0x30))) SetAloParent(static_cast<ALO*>(plo), nullptr, nullptr, 1);
                 else SetLoParentActivation(g_psw, plo, nullptr);
                 BlastCarry(plo, GArg(a, 0));
+                if (pocket) FinishPocketBomb(pocket, plo);
             }
             return CRef(TAGK_Void);
         });

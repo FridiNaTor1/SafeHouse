@@ -655,6 +655,21 @@ void SetBentleyHold(BENTLEY* p, int n);
 void ReleaseBentleyCarried(BENTLEY* p);
 namespace
 {
+LO* PloBentleyBombPocket(BENTLEY* p)
+{
+    const CARRY* bomb = PcarryFind(p->ploCarried);
+    if (!bomb || bomb->kind != 4 || p->n10E4 != 3 || !p->plo10DC || !FPocketPickable(p->plo10DC))
+        return nullptr;
+    return PloPocket(p->plo10DC);
+}
+
+void DropBentleyHeldObject(BENTLEY* p, int state)
+{
+    if (p->ploCarried) SetCarryState(p->ploCarried, state);
+    ReleaseBentleyCarried(p);
+    SetJumpKind(&p->jump, 0xB, 0, 0);
+}
+
 // orig: 0x00136118 (state 6's transitions: the summon's end, the carried object's let go (the button released, or
 // it touched something), else held / falling)
 void UpdateBentleyHold(BENTLEY* p)
@@ -678,12 +693,28 @@ void UpdateBentleyHold(BENTLEY* p)
             else if (!pc || pc->n158 == 4 ||
                      !(GrfbtnHeld(p) & (GrfAbilityButton(p, p->pabil16B4 ? p->pabil16B4->id : -1) | BTN_TRIANGLE)))  // 0x1C4728 (0x141EA8(ability) | 0x10)
             {
-                if (p->ploCarried) SetCarryState(p->ploCarried, 1);  // vt slot 76 (1)
-                ReleaseBentleyCarried(p);                           // 0x136298
-                SetJumpKind(&p->jump, 0xB, 0, 0);                   // 0x195A00 (11)
+                DropBentleyHeldObject(p, 1);
             }
             else if (0.1f < g_clock.t - p->tFloor) SetBentleyHold(p, 2);
+            else if (LO* pocket = PloBentleyBombPocket(p);
+                     pocket && glm::length(PosJtLo(pocket) - PosJtLo(p->palo)) < 300.0f)
+                SetBentleyHold(p, 3);
             else SetBentleyHold(p, 1);
+        }
+        else if (s == 3)
+        {
+            const CARRY* pc = PcarryFind(p->ploCarried);
+            if (!pc || pc->n158 == 4) DropBentleyHeldObject(p, 4);
+            else if (0.1f < g_clock.t - p->tFloor) SetBentleyHold(p, 2);
+            else if (!PloBentleyBombPocket(p)) SetBentleyHold(p, 1);
+            else if (!(GrfbtnHeld(p) & (GrfAbilityButton(p, p->pabil16B4 ? p->pabil16B4->id : -1) | BTN_TRIANGLE)))
+                SetBentleyHold(p, 4);
+        }
+        else if (s == 4)
+        {
+            const CARRY* pc = PcarryFind(p->ploCarried);
+            if ((pc && pc->n158 == 4) || !p->pasega || FAsegaRetracted(p->pasega))
+                DropBentleyHeldObject(p, 4);
         }
         if (p->n16B0 == s || p->state != BS3_Hold) break;
     }
@@ -916,6 +947,9 @@ void SetBentleyHold(BENTLEY* p, int n)
         if (!paseg) paseg = p->rb14F0.apaseg[7];  // (+0x15D4)
         grfapl = 9;
         break;
+    // orig3 0x13F440: use the pocket approach and placement clips.
+    case 3: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x164Cu); grfapl = 9; p->vecVel = glm::vec3(0.0f); break;
+    case 4: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1650u); p->vecVel = glm::vec3(0.0f); break;
     default: break;
     }
     ClearSmaHandle(&p->psma);  // 0x1F15B8
@@ -1519,7 +1553,11 @@ void UpdateBentley(LO* plo)
         PcCarmGangMotion(p, fCarmAim, true);   // (PC addition)
         break;
     case BS3_Jump: UpdateJumpInput(&p->jump); break;  // 0x197F98
-    case BS3_Hold: if (p->n16B0 == 1) UpdateBentleyHoldMotion(p); break;
+    case BS3_Hold:
+        if (p->n16B0 == 1) UpdateBentleyHoldMotion(p);
+        else if (p->n16B0 == 3 || p->n16B0 == 4)
+            if (LO* pocket = PloBentleyBombPocket(p)) FaceActorToward(p, pocket);
+        break;
     case BS3_Fish: sly3::UpdateFish3(p); break;   // (s3-gadgets) orig3 0x13DE58 case 16: 0x17EF78(+0x1830)
     case BS3_Push: case BS3_Push6: case BS3_Push7:
     {
@@ -1689,6 +1727,18 @@ void OnBentleyMessage(LO* plo, int msgk, void* pv)
     {
         if (pm->n == 0x1EF) p->fPushBlendLocked = true;
         else if (pm->n == 0x1F0) p->fPushBlendLocked = false;
+        if (pm->n == 0x2E8 && p->state == BS3_Hold && p->n16B0 == 4)
+        {
+            if (PloBentleyBombPocket(p) && p->pabil16B4 &&
+                FPlantPocketBomb(p->plo10DC, p->ploCarried, p->pabil16B4->plo4))
+            {
+                // The pocket owns the bomb's proxy row until the fuse finishes.
+                p->ploCarried = nullptr;
+                p->pabil16B4 = nullptr;
+            }
+            else DropBentleyHeldObject(p, 4);
+            return;
+        }
         if (std::getenv("SLY2N_GANGDEBUG") && pm->n == 0x216)
             std::printf("bentley: summon event t %.3f ability %p id %d proxy %d\n", g_clock.t, (void*)p->pabil16B4,
                         p->pabil16B4 ? p->pabil16B4->id : -1, p->pabil16B4 && p->pabil16B4->plo4 ? p->pabil16B4->plo4->oid : -1);
