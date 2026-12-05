@@ -508,6 +508,8 @@ format each in a file of its own, so you can change one part without touching th
 - `World/Text.json`: the level's text, every language: `{"id": 305, "English": "Press &2X&. to play as Sly."}`.
   Edit a string and put the file at the same path in Mods. (`Mods/Text/<Language>.json`, above, changes a string
   in every level at once; it is applied on top.)
+  New Sly 3 PAL exports use the `sly3-text` format. Each entry in `languageIds` preserves the disc ID for the name at the
+  same position in `languages`. Existing `sly2-text` exports still load with their original disc IDs.
 - `World/<nnn> <group>/Scripts.splice`: the scripts of one group (the level's objects come in groups: `227 jt` is
   Sly, `245 murray` Murray, `147 npc_dimitri` Dimitri, the groups named after the level are the level itself). They
   are the game's compiled scripts written as S-expressions: `(define sym1049 #obj:0)`, `(<seto!> sym1053 178 #t)`.
