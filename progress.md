@@ -84,7 +84,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon, Canal Chase and Octavio’s four photos and eavesdrop finished and cold resumed on both discs. Both editions restored the health HUD on the frame Sly regained health after an in-place Recon checkpoint retry. In Run ’n Bomb, both editions placed both charges, climbed the moving pipe and landed on the high cigar point at the sign. |
+| 3 | `v_ext` | 40% → 40% | 40% → 40% | Recon, Canal Chase and Octavio’s four photos and eavesdrop finished and cold resumed on both discs. Both editions restored the health HUD on the frame Sly regained health after an in-place Recon checkpoint retry. In Run ’n Bomb, both editions placed both charges, climbed the moving pipe, hit the sign and regained control with the final objective active. |
 | 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions sank all three enemy boats at their original hit counts, returned to Venice and cold resumed. The player gondola's damage remains open in the published build. |
 | 5 | `v_apt` | 40% → 80% | 40% → 80% | Both editions passed all three password gates, opened all three safes and escaped from their Into the Depths autosaves. The original Guard Duty autosaves reopened with the job complete. |
 | 6 | `v_gauntlet` | 80% → 80% | 40% → 80% | Both editions finished Into the Depths from their Octavio autosaves and cold resumed in Venice. In USA, the original scene started after Sly took out all three guards. The same run passed the third timed door, finished the final fight and saved with the next Day Two objective active. |
@@ -169,7 +169,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ThiefNet | Directional navigation now moves the selection bar with the gadget description on both editions. The mouse wheel uses the usual menu path. | Verify the physical mouse wheel and correct the PAL labels in the description box. |
 | Dialogue animation | The reported Dr. M, Carmelita and Dimitri scenes now bind their dialogue animation targets. | Check the elephant's body animation and the other reported conversations. |
 | Guards during dialogue | The player reports an already alerted guard continuing to attack when a conversation starts. | Reproduce an active attack at the start of a blocking conversation and compare it with retail. Keep the combat callouts that play during active fights working. |
-| Run 'n Bomb | PAL and USA controller replays caught the moving pipe and reached the high cigar point. On PAL, the sign obscured Sly on arrival with the default camera. | Check the camera at the sign, finish the mission and cold resume its autosave on both editions. |
+| Run 'n Bomb | PAL and USA controller replays caught the moving pipe, jumped from the high cigar point, hit the sign and completed the following scene. On PAL, the sign obscured Sly on arrival at the high point with the default camera. | Check the camera at the sign, finish the final objective and cold resume the mission autosave on both editions. |
 
 ## Verified player fixes
 
