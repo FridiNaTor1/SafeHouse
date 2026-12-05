@@ -169,7 +169,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ThiefNet | Directional navigation now moves the selection bar with the gadget description on both editions. The mouse wheel uses the usual menu path. | Verify the physical mouse wheel and correct the PAL labels in the description box. |
 | Dialogue animation | The reported Dr. M, Carmelita and Dimitri scenes now bind their dialogue animation targets. | Check the elephant's body animation and the other reported conversations. |
 | Guards during dialogue | The player reports an already alerted guard continuing to attack when a conversation starts. | Reproduce an active attack at the start of a blocking conversation and compare it with retail. Keep the combat callouts that play during active fights working. |
-| Run 'n Bomb | PAL and USA controller replays caught the moving pipe, jumped from the high cigar point, hit the sign and completed the following scene. On PAL, the sign obscured Sly on arrival at the high point with the default camera. | Check the camera at the sign, finish the final objective and cold resume the mission autosave on both editions. |
+| Run 'n Bomb | Both editions reached and hit the sign. PAL returned to Bentley and started the final chase. Restoring the original guard script stop command let Octavio run his chase route. PAL cleared the first obstacle before a later hit forced a checkpoint retry. USA passed two guards on the return to Bentley before a third interrupted the route. The PAL camera can lose sight of Sly at the sign. | Finish the return to Bentley on USA. Finish the chase and cold resume its mission autosave on both editions. Check the camera at the sign on PAL. |
 
 ## Verified player fixes
 
