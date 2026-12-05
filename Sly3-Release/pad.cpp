@@ -27,6 +27,7 @@
 #include "update.h"
 #include "vtnative.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -334,6 +335,7 @@ struct PAD3 : TRIGGERSTATE
     int fStay = 0;            // +0x13C
     int fNoScan = 0;          // +0x220
     std::vector<int> acid;    // +0x18C
+    std::vector<int> excludedSoeTags;  // +0x228/+0x22C, EOPID 467
     // Sly 3's launch pad (cid 0x5E, vt 0x3546C8, size 0x270, derived from 0x5D): the pad its toucher stands on throws
     // it up / toward a target (e.g. m_ext's 30844 on the post beside the factory, the Intro's way up to the tower)
     bool fLaunch = false;
@@ -389,6 +391,7 @@ PAD3& Pad3(LO* plo)
             case 459: p.fNoScan = n; break;
             case 468: p.dtRearm = v.k == 1 || v.k == 10 ? v.ag[0] : static_cast<float>(v.n); break;
             case 464: if (p.acid.size() < 0x26) p.acid.push_back(n); break;
+            case 467: if (p.excludedSoeTags.size() < 4) p.excludedSoeTags.push_back(n); break;
             default: break;
             }
         }
@@ -430,11 +433,12 @@ PAD3& Pad3(LO* plo)
     SetPad3State(plo, p, 0);  // slot 17 0x15C730 -> 0x15BE30 / slot 31 -> 0x15BE10: state 0
     return p;
 }
-// orig3: 0x0015C9A8 (vt slot 80: the toucher accepted by the class list; the entry / pair lists are not used by the
-// levels ported so far)
-bool FPad3Accepts(const PAD3& p, LO* plo)
+// orig3: 0x0015C9A8 (vt slot 80): reject the pad's excluded geometry before checking the toucher's class.
+bool FPad3Accepts(const PAD3& p, LO* plo, const SOE* psoePad)
 {
     if (!plo) return false;
+    if (psoePad && std::find(p.excludedSoeTags.begin(), p.excludedSoeTags.end(), psoePad->tag) != p.excludedSoeTags.end())
+        return false;
     if (p.fLaunch && p.acid.empty()) return false;
     if (p.acid.empty()) return true;
     for (int cid : p.acid)
@@ -574,7 +578,7 @@ void UpdatePad3(LO* plo)
                     const int i = poxa->pso == pxp->axpd[0].paloRoot ? 0 : 1;
                     if (pxp->axpd[i].palo != palo) continue;
                     LO* po = pxp->axpd[1 - i].paloRoot;
-                    if (!FPad3Accepts(p, po)) continue;
+                    if (!FPad3Accepts(p, po, pxp->axpd[i].psoe)) continue;
                     // (orig3 0x15D758, the launch pad's slot 80: only from above: the contact's normal up (z >= 0.7,
                     // the pad's end as the original gets it) and the toucher not below the contact point)
                     if (p.fLaunch)
