@@ -1017,8 +1017,26 @@ int RunGame(const GAMEOPTS& go)
     const std::string ramPath = go.loadmaps + "/w" + go.world + "/final.ram";
     CAMERA cam = CameraFromRam(ramPath, opts);
     const bool fWindow = !go.fHeadless;
-    // (a headless run draws for --screenshot or SLY2N_SHOTEVERY's frames: the scene and GL then exist)
-    const bool fDraws = fWindow || !go.screenshot.empty() || std::getenv("SLY2N_SHOTEVERY") != nullptr ||
+    // SLY2N_SHOTEVERY=dir:N sets the directory and interval. SLY2N_SHOTAT=F,F adds specific frames.
+    // Headless screenshot requests also need a scene and a graphics context.
+    const char* shotEvery = std::getenv("SLY2N_SHOTEVERY");
+    const char* interval = shotEvery ? std::strrchr(shotEvery, ':') : nullptr;
+    if (interval && interval == shotEvery + 1 && (interval[1] == '/' || interval[1] == '\\'))
+        interval = nullptr;  // Windows drive letter in a path without an interval.
+    std::string shotDir = shotEvery ? shotEvery : "";
+    if (interval) shotDir.resize(size_t(interval - shotEvery));
+    if (shotDir.empty()) shotDir = ".";
+    const int shotInterval = interval ? std::atoi(interval + 1) : 0;
+    const char* shotFrom = std::getenv("SLY2N_SHOTFROM");
+    const int firstShotFrame = shotFrom ? std::atoi(shotFrom) : 0;
+    std::vector<int> shotFrames;
+    for (const char* frame = std::getenv("SLY2N_SHOTAT"); frame && *frame;)
+    {
+        shotFrames.push_back(std::atoi(frame));
+        frame = std::strchr(frame, ',');
+        if (frame) ++frame;
+    }
+    const bool fDraws = fWindow || !go.screenshot.empty() || shotEvery || !shotFrames.empty() ||
                         std::getenv("SLY2N_RENDERALL") != nullptr;
     if (fDraws)
     {
@@ -2356,19 +2374,8 @@ int RunGame(const GAMEOPTS& go)
         const double t1 = now();
         double t2 = t1;
         // (debug: SLY2N_SHOTEVERY=dir:N also writes every N-th frame to dir/frame_NNNNNN_tT.png, T the game clock)
-        static const char* s_pchzShotEvery = std::getenv("SLY2N_SHOTEVERY");
-        static const std::string s_strShotDir = s_pchzShotEvery ? std::string(s_pchzShotEvery, std::strcspn(s_pchzShotEvery, ":")) : "";
-        static const int s_cShotEvery = s_pchzShotEvery && std::strchr(s_pchzShotEvery, ':') ? std::atoi(std::strchr(s_pchzShotEvery, ':') + 1) : 0;
-        // (SLY2N_SHOTFROM=F: only from frame F on)
-        static const int s_frameShotFrom = std::getenv("SLY2N_SHOTFROM") ? std::atoi(std::getenv("SLY2N_SHOTFROM")) : 0;
-        // (SLY2N_SHOTAT=F,F,...: also those frames (as named), e.g. the frames whose camera matches a PCSX2 state's)
-        static const std::vector<int> s_aframeShotAt = [] {
-            std::vector<int> a;
-            for (const char* q = std::getenv("SLY2N_SHOTAT"); q && *q; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr) a.push_back(std::atoi(q));
-            return a;
-        }();
-        const bool fShotEvery = (s_cShotEvery > 0 && (frame + 1) % s_cShotEvery == 0 && frame >= s_frameShotFrom) ||
-                                (!s_aframeShotAt.empty() && std::find(s_aframeShotAt.begin(), s_aframeShotAt.end(), frame + 1) != s_aframeShotAt.end());
+        const bool fShotEvery = (shotInterval > 0 && (frame + 1) % shotInterval == 0 && frame >= firstShotFrame) ||
+                                std::find(shotFrames.begin(), shotFrames.end(), frame + 1) != shotFrames.end();
         const bool fDrawFrame = fWindow || (!go.screenshot.empty() && frame + 1 == go.cframe) || fShotEvery ||
                                 (fDraws && (FPhotoCapturePending() || FAnimatedOverlayNeedsFrame() || std::getenv("SLY2N_RENDERALL")));
         if (fDrawFrame)
@@ -2816,7 +2823,7 @@ int RunGame(const GAMEOPTS& go)
                 char ach[64];
                 if (accum.fActive) std::snprintf(ach, sizeof ach, "/frame_d%06d_%06d_t%.2f.png", cframeTimed, frame + 1, g_clock.t);   // (a frame per display frame)
                 else std::snprintf(ach, sizeof ach, "/frame_%06d_t%.2f.png", frame + 1, g_clock.t);
-                g_gl.FWriteScreenshot(s_strShotDir + ach);
+                g_gl.FWriteScreenshot(shotDir + ach);
             }
             t2 = now();
             if (fWindow)
