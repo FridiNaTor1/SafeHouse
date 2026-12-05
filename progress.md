@@ -111,7 +111,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 11 | `o_cave_a` | 0% → 40% | 0% → 40% | On `f6fd283`, both editions used their own Big Truck autosaves with the original Dark Caves checkpoint (11:2820). Both opened the two dial locks with the regular controller input, completed tasks 2820 and 2822, and reached the exit-side chamber with task 2824 active. The original exit and cold resume remain open. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
 | 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 14 | `o_cave_murray` | 60% → 60% | 40% → 40% | On `f6fd283`, USA cold resumed its Guru autosave and completed tasks 2602 and 2605 in one run. Separate controller runs from the original cave checkpoint passed the three pressure plates in both editions. PAL also completed 2613 on that run. A separate PAL run from the drill checkpoint destroyed all three drills, returned to the hub and created a pause-menu save. A cold title resume kept the completed job and next objective. Completing the entire cave on a single campaign route remains open on both discs. |
+| 14 | `o_cave_murray` | 60% → 60% | 40% → 40% | On `f6fd283`, USA cold resumed its Guru autosave and completed tasks 2602 and 2605 in one run. Separate controller runs from the original cave checkpoint passed the three pressure plates in both editions. PAL also completed 2613 on that run. Matched runs from the drill checkpoint destroyed all three drills, returned to the hub and created pause-menu saves. Cold title resumes kept the completed job and next objective on each disc. Completing the entire cave on a single campaign route remains open on both discs. |
 
 ### Holland
 
@@ -241,6 +241,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-04 | `82b2b9a` | 42% | 41% | USA finished Into the Depths from the Octavio autosave and resumed the next Day Two objective after a cold restart. |
 | 2026-12-04 | `32d1175` | 42% | 42% | USA finished Guard Duty from its Into the Depths autosave and reopened the mission completion autosave. |
 | 2026-12-04 | `458709d` | 43% | 42% | PAL finished Guard Duty from its Into the Depths autosave and reopened the mission completion autosave. |
-| 2026-12-05 | `f6fd283` | 44% | 43% | Both editions opened the two Dark Caves dial locks from the original checkpoint. PAL verified the three Spelunking pressure plates and cold resumed the separate drill-room completion. |
+| 2026-12-05 | `f6fd283` | 44% | 43% | Both editions opened the two Dark Caves dial locks and checked the three Spelunking pressure plates and the separate drill-room save and cold resume. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
