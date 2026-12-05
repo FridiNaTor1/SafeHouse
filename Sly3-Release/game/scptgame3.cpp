@@ -278,7 +278,6 @@ struct GAMESCPTHOST3 : SCPTHOST3
         CSndVoice* p = PsndStartDialog(d.aid[0], d.fQuiet, Plo(d.ploSpeaker));   // (orig3 0x228A6C: the command's target actor as the speaker)
         if (FPrint()) std::printf("scpt3: frame %d dialog %d%s\n", s_cframe, d.aid[0], p ? "" : " (no line)");
         if (!p) return false;
-        NoteStreamStarted3();   // (the song clock 0x2483D8: the last stream started)
         if (ploSource) p->SetSource(ploSource);
         if (d.sFalloffEnd > 0) p->SetFalloff(d.sFalloffStart, d.sFalloffEnd);
         p->SetVolume(d.gVolume);
@@ -287,7 +286,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
     bool FDialogPlaying(int id) override { return ::FDialogPlaying(id); }
     void StopDialog() override { ::StopDialog(); }
     void ResetDialogSubtitle() override { ::ResetDialogSubtitle(); }
-    void PushMusic(int id) override { PsndPushMusic(id); NoteStreamStarted3(); }
+    void PushMusic(int id) override { PsndPushMusic(id); NoteDirectorMusicStarted3(); }
     void PopMusic(int id) override { ::PopMusic(id); }
 
     // the binocucom (hooks, else the interim state machine)
