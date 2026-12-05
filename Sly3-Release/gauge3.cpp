@@ -12,6 +12,7 @@
 #include "cls.h"
 #include "damage.h"
 #include "gadget.h"
+#include "po.h"
 #include "savedata.h"
 #include "sound.h"
 #include "lo.h"
@@ -65,7 +66,7 @@ struct GAUGE3
 std::map<LO*, GAUGE3> s_mpgauge;
 // (s3-hack) an SO's gauge, Sly 3 EOPID 948 (optid 949, the SO's +0x168, an object of class 0xA3): e.g. h_hack's two ships
 // name their gauges this way (92988 Bentley's, 92986 / 92984 the second player's: the job's script), the gauges having
-// no parent there. The gauge's player (+0x13C) is the SO naming it, else its parent.
+// no parent there. The gauge's player (+0x13C) can also be an SO separate from its parent, such as the Canal Chase boat.
 std::map<const LO*, LO*> s_mpgaugeOwner;   // gauge -> its SO (cleared with the world: ResetGauges3 from hudwidget.cpp)
 struct GAUGESLOT3 { float u = 0.0f, v = 0.0f; };
 std::map<const LO*, GAUGESLOT3> s_mpgaugeSlot;   // (s3-hack) a gauge moved into its player's corner (SetGaugeSlot3)
@@ -95,6 +96,18 @@ bool FDefaultValues(LO* player, GAUGEVALUES3* pv)
         return pv->cHitMax > 0;
     }
     ACTOR* actor = player ? PactorFromLo(player) : nullptr;
+    if (!actor && player && FCidDerivedFrom(player->Cid(), sly3::CID_SO) && !FCidDerivedFrom(player->Cid(), sly3::CID_PO))
+    {
+        const int cHitMax = NSoHealthMax3(player);
+        if (cHitMax > 0)
+        {
+            pv->cHit = NSoHealth3(player);
+            pv->cHitMax = cHitMax;
+            pv->nPower = 0;
+            pv->nPowerMax = 0;
+            return true;
+        }
+    }
     int* health = actor ? DmgCounterOf(actor) : nullptr;
     if (!health || DmgCapacityOf(actor) <= 0) return false;
     pv->cHit = *health;
@@ -434,6 +447,7 @@ void InitGauges3(SW* psw)
         GAUGE3 g;
         g.plo = plo;
         g.player = plo->paloParent;
+        if (auto it = mpgaugeSo.find(plo); it != mpgaugeSo.end()) g.player = it->second;
         if (auto it = s_mpgaugeOwner.find(plo); it != s_mpgaugeOwner.end()) g.player = it->second;
         else
             // (s3-hack) the gauge's own player, EOPID 1250 (optid 1184, +0x13C, kind 0x2031): e.g. h_hack's 92988 names
@@ -444,8 +458,6 @@ void InitGauges3(SW* psw)
                     if (LO* p = PloFindRelative(plo, o->aval[0].n, 5)) g.player = p;
                     break;
                 }
-        if (!g.player)
-            if (auto it = mpgaugeSo.find(plo); it != mpgaugeSo.end()) g.player = it->second;
         s_mpgauge[plo] = g;
         if (static const bool s_f = std::getenv("SLY3_GAUGEPRINT") != nullptr; s_f)   // (debug: the world's gauges)
             std::printf("gauge3: %d (inst %d) player %d (cid 0x%X) in world %d\n", plo->oid, plo->oidInstance, g.player ? g.player->oid : -1,

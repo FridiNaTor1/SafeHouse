@@ -681,6 +681,13 @@ void SetSoHealth(LO* plo, int n)   // orig3: 0x1F43D0 (clamped to 0..max)
     plo->SetField(0, 0x16C, static_cast<uint32_t>(n));
 }
 
+int FSoIgnoresHit3(LO* plo, int)
+{
+    const int player = static_cast<int32_t>(plo->U32Field(0, 0x130, 0xFFFFFFFFu));
+    return plo->U32Field(0, 0x180, 0) != 0 || FActorHitsPaused3(player);
+}
+NATIVEFN3(0x1F42E8, FSoIgnoresHit3);
+
 struct INITPOSETTERS
 {
     INITPOSETTERS()
@@ -722,6 +729,15 @@ struct INITPOSETTERS
             pw->plo = plo;
             CRef r;
             r.SetOwnedBasic(std::move(pw));
+            return r;
+        });
+        // The script's SO hit filter calls virtual slot 80. The Canal Chase checks it before deducting boat health.
+        RegisterObjectMethod3(0x10A598, [](LO* plo, const std::vector<CRef>& a) {
+            const int kind = a.empty() ? 0 : a.front().RefCoerceS32().m_n;
+            using PFN = int (*)(LO*, int);
+            const auto pfn = plo && plo->pcls ? reinterpret_cast<PFN>(PvNativeFn(FN3_TAG | plo->pcls->PfnOrig3(80))) : nullptr;
+            CRef r;
+            r.SetBool(pfn && pfn(plo, kind));
             return r;
         });
         // Sly 3's SO health: EOPID 937 (option 939) the maximum +0x170 (getter 0x1F43F0, setter 0x1F43F8: then the health
