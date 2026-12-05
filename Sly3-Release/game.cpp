@@ -2807,7 +2807,8 @@ int RunGame(const GAMEOPTS& go)
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
-                g_gl.RememberOverlaySourceFrame();
+                // The shutter frame already contains the photo border. Preserve it until the review captures it.
+                if (!FAnimatedOverlayPreservesPreviousFrame()) g_gl.RememberOverlaySourceFrame();
                 if (FGpuMarks()) GpuMark("animated overlay");
             }
             g_gl.BeginNativeUi(false);   // (upscaling: the overlay's own frames at the picture's size too)
