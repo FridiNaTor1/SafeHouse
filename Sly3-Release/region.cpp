@@ -212,7 +212,13 @@ constexpr TEXTIDRANGE s_aidrJapan[] = {
     {0x27F, 4},   // (0x282 added) the rest
 };
 // IDs compared between the retail startup and front-end worlds. Other ranges have different offsets.
-bool FPalTitleText(int idUsa) { return (idUsa >= 3 && idUsa <= 25) || idUsa == 40 || idUsa == 86; }
+int PalTextOffset(int idUsa)
+{
+    // Both editions store the shop messages in the same order, at different IDs.
+    if (idUsa >= 0x12E && idUsa <= 0x137) return -5;
+    if ((idUsa >= 3 && idUsa <= 25) || (idUsa >= 0x40 && idUsa <= 0x44) || idUsa == 86) return -2;
+    return 0;
+}
 
 // the disc's text id ranges (none: the USA ids)
 const TEXTIDRANGE* PidrDisc(size_t& c)
@@ -235,7 +241,7 @@ const char* SzMenuConfirmGlyph() { return g_disc.Region() == DISCREGION::Japan ?
 int IdText(int idUsa)
 {
     if (g_disc.Region() == DISCREGION::Europe)
-        return FPalTitleText(idUsa) ? idUsa - 2 : idUsa;
+        return idUsa + PalTextOffset(idUsa);
     size_t c = 0;
     const TEXTIDRANGE* aidr = PidrDisc(c);
     if (!aidr || idUsa < 0) return idUsa;
@@ -248,7 +254,10 @@ int IdText(int idUsa)
 int IdTextUsa(int id)
 {
     if (g_disc.Region() == DISCREGION::Europe)
-        return id >= 0 && id <= 84 && FPalTitleText(id + 2) ? id + 2 : id;
+    {
+        if (id >= 0x129 && id <= 0x132) return id + 5;
+        return id >= 0 && id <= 84 && PalTextOffset(id + 2) == -2 ? id + 2 : id;
+    }
     size_t c = 0;
     const TEXTIDRANGE* aidr = PidrDisc(c);
     if (!aidr || id < 0) return id;
