@@ -394,7 +394,7 @@ namespace
 // of (optid, EOPID*)); -1 when the class has none
 int EopidFromOptid(CID cid, int optid)
 {
-    if (cid < 0) return -1;
+    if (cid < 0 || !g_disc.FIsOpen()) return -1;
     const uint32_t c = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8);
     const uint32_t a = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8 + 4);
     int lo = 0, hi = static_cast<int>(c) - 1;
