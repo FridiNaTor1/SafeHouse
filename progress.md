@@ -105,13 +105,13 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 8 | `o_ext` | 40% → 40% | 40% → 40% | Search for the Guru and the first day’s later objectives have PAL progress. The USA stockade was checked separately. |
+| 8 | `o_ext` | 40% → 40% | 40% → 40% | PAL previously completed Search for the Guru. USA resumed its Opera autosave, entered Outback through the chapter menu and completed seven authored goals through 2587 with normal controls. Disengaging aim and taking a different route around the damaging prop made 2580 and 2584 work. The path to 2589 remains open after an original retry. |
 | 9 | `o_quarry` | 0% → 80% | 0% → 80% | Both editions passed the quarry gate, caught the first eight scorpions and operated the tower lever with controller input. The USA replay continued from the authored tower setup through the original handoff to Murray. Separate post-tower replays reached 20/20, returned to the hub and cold resumed each edition’s native autosave. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 11 | `o_cave_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 12 | `o_cave_b` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
 | 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 14 | `o_cave_murray` | 60% → 60% | 40% → 40% | PAL defeated all three drills and exited the cave. Both editions broke the first obstacles and opened the piston door. |
+| 14 | `o_cave_murray` | 60% → 60% | 40% → 40% | An earlier PAL build defeated all three drills and exited. Both editions broke the first obstacles and opened the piston door. On the Windows preview, paired checkpoints landed the first hit on each drill. Retiming the first pickup on USA let Murray grab the guard again and destroy one drill. The full room replay is open on the preview. |
 
 ### Holland
 
