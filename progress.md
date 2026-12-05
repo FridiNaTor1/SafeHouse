@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 46%", "Overall · USA 46%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 49%", "Outback · USA 51%", "Holland · PAL 38%", "Holland · USA 38%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 48%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 47%", "Overall · USA 47%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 51%", "Outback · USA 54%", "Holland · PAL 38%", "Holland · USA 38%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 48%", "Kaine finale · USA 48%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 46, 0, 80, 0, 80, 0, 80, 0, 49, 0, 38, 0, 33, 0, 25, 0, 48, 0]
-    bar [0, 0, 46, 0, 80, 0, 80, 0, 80, 0, 51, 0, 38, 0, 30, 0, 25, 0, 48]
+    bar [0, 47, 0, 80, 0, 80, 0, 80, 0, 51, 0, 38, 0, 33, 0, 25, 0, 48, 0]
+    bar [0, 0, 47, 0, 80, 0, 80, 0, 80, 0, 54, 0, 38, 0, 30, 0, 25, 0, 48]
 ```
 
 ## Implementation milestones
@@ -108,7 +108,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 8 | `o_ext` | 40% → 40% | 40% → 40% | Both editions reached the end of Search for the Guru. On Windows preview `84da183`, USA completed the job from its Opera autosave, cold resumed slot 1, selected Murray normally and passed the two coastal ledges and tasks 2597 and 2599 to enter Spelunking. Both Dark Caves completion saves unlocked Unleash the Guru. Controller replays from the original mission opening completed the disguise tutorial, mounted the guard and rammed through the stockade gate. The approach from the hideout and the drill route remain open. |
 | 9 | `o_quarry` | 0% → 80% | 0% → 80% | Both editions passed the quarry gate, caught the first eight scorpions and operated the tower lever with controller input. The USA replay continued from the authored tower setup through the original handoff to Murray. Separate post-tower replays reached 20/20, returned to the hub and cold resumed each edition’s native autosave. |
 | 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 11 | `o_cave_a` | 0% → 40% | 0% → 40% | PAL cold resumed its Big Truck autosave, entered through the original door and crossed the rotating rails, guard platform and recovery hook. A separate PAL replay from the entry ride crossed the upper rotating spires and descending bridge, climbed from the lower shelf via the wall hook, jumped the laser grid and opened the first lock. A pause-menu save from the earlier route reopened with Big Truck complete and Dark Caves back at its first objective. Separate replays from the lock checkpoint opened both locks and escaped on both editions. The continuous route through both locks and the exit remains open. |
+| 11 | `o_cave_a` | 0% → 60% | 0% → 60% | Both editions resumed their Big Truck autosaves through the title, entered from the normal Outback door, cleared the rotating rails, wall hook, dial lock and timed escape, and returned to the hub with Cave B active. Each wrote a pause-menu save. Both saves reopened with Big Truck complete and the first Dark Caves objective active again. |
 | 12 | `o_cave_b` | 20% → 80% | 0% → 80% | Each edition completed Cave B from its original introduction in one replay, including the nine moving hooks, safe, guard cutscene and timed escape. Both returned through the original exit, wrote pause-menu saves and reopened them through the title with Dark Caves complete. A PAL replay from the Cave A exit crossed both outdoor spires and landed on the roof below the conveyor. The rest of the original hub approach remains open. |
 | 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 14 | `o_cave_murray` | 60% → 60% | 40% → 80% | USA cold resumed its Guru autosave and completed all three pressure plates, all three drills and the original exit in one run on `f6fd283`. The original retry restored Murray's health and kept the plate progress. Both the mission autosave and pause-menu save cold resumed with Spelunking complete and task 2704 active. PAL passed the plates and the drill fight in separate checkpoint replays and reopened the completed pause-menu save. The continuous PAL route remains open. |
@@ -248,5 +248,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-05 | `f6fd283` | 45% | 45% | PAL crossed Cave A's rotating rails during the continuous mission and cold resumed its new manual save at the first objective. Both editions opened the Cave B safe from the original introduction. |
 | 2026-12-05 | `f6fd283` | 46% | 45% | PAL finished Cave B from its original introduction, escaped to Outback and cold resumed a pause-menu save with Dark Caves complete. |
 | 2026-12-05 | `f6fd283` | 46% | 46% | USA also finished Cave B from its original introduction, escaped to Outback and cold resumed a pause-menu save with Dark Caves complete. |
+| 2026-12-05 | `6d17771` | 47% | 47% | Both editions played Cave A from their Big Truck autosaves through the normal hub entrance and original exit. Cave B activated in play. Cold resuming the new saves restored the first Dark Caves objective. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
