@@ -42,6 +42,7 @@
 - The PAL replay from the authored pump-room entry (6:2442) completed raised pipe 2450 with the original jumps and three bombs. The baseline then moved Bentley sideways while the stick was neutral. On `f6a3acc` (runtime `CA9850A7`), the same 55-frame push sample kept him within 0.01 world units of his starting position. Both replays completed the raised pipe before the sample. The replay used a temporary profile.
 - A matched USA replay from the same authored pump-room entry completed west-central pipe 2449 with three bombs before the neutral-stick sample. At frame 2957, the baseline moved Bentley at roughly 228 world units per second. On `f6a3acc`, his horizontal speed was under 0.02 and motion resumed when the stick moved again.
 - A PAL campaign replay on `f6a3acc` completed the raised pipe from the Aboriginal Ball autosave. The original task 2450 reached its completed state after three hits and stayed complete while Bentley reached the southeast pipe and landed its first hit. The source autosave and the replay copy kept the same checksum.
+- A USA campaign replay on `f6a3acc` opened the western pipe (2446), returned across the northern platform and opened the west-central pipe (2449) in the same attempt. Each pipe received three regular bomb hits. Bentley used R1 to face the pipe and moved out of range after each placement.
 - Both campaigns still need continuous verification from New Game through the credits. Later episode checks cover their stated objectives.
 
 ## Windows reference and save regression
