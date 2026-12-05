@@ -1301,10 +1301,8 @@ int FMurrayImmune3Vt(LO* plo, int kind)
     if (p->state == 15 || p->state == 23 || (p->state == 20 && kind == 0x4000)) return 1;
     if (p->state == 13 && (p->n4C8 == 12 || (p->n4C8 == 8 && (p->nSub4CC == 9 || p->nSub4CC == 10)))) return 1;
 
-    // The retail damage status allows a second impulse during airborne knockback. The grounded
-    // reaction and the subsequent flash reject it, so consecutive contacts cannot keep restarting recovery.
-    if (kind != 0x2000 && kind != 0x4000 && p->state == 14 && p->nSubDF4 == 7 && *p->dmg.pcount > 0)
-        return FSoIgnoresHit3(plo, kind);
+    // Retail reaction 7 is the attached sub-object reaction. Ordinary knockback uses retail 8,
+    // represented by native 7, and keeps the actor's standard immunity until recovery ends.
     return FActorImmune(p, kind) || FSoIgnoresHit3(plo, kind);
 }
 NATIVEFN3(0x1E0CC0, FMurrayImmune3Vt);
