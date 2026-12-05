@@ -661,6 +661,13 @@ void ResetPos(SW*)
     ResetRopes();
 }
 
+int FSoIgnoresHit3(LO* plo, int)
+{
+    const int player = static_cast<int32_t>(plo->U32Field(0, 0x130, 0xFFFFFFFFu));
+    return plo->U32Field(0, 0x180, 0) != 0 || FActorHitsPaused3(player);
+}
+NATIVEFN3(0x1F42E8, FSoIgnoresHit3);
+
 namespace
 {
 // (Sly 3's SO health, below: the plain SOs only)
@@ -680,13 +687,6 @@ void SetSoHealth(LO* plo, int n)   // orig3: 0x1F43D0 (clamped to 0..max)
     n = std::max(std::min(n, NSoHealthField(plo, 0x170, 937)), 0);
     plo->SetField(0, 0x16C, static_cast<uint32_t>(n));
 }
-
-int FSoIgnoresHit3(LO* plo, int)
-{
-    const int player = static_cast<int32_t>(plo->U32Field(0, 0x130, 0xFFFFFFFFu));
-    return plo->U32Field(0, 0x180, 0) != 0 || FActorHitsPaused3(player);
-}
-NATIVEFN3(0x1F42E8, FSoIgnoresHit3);
 
 struct INITPOSETTERS
 {

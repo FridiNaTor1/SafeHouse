@@ -1292,6 +1292,22 @@ int FSlyImmuneVt(LO* plo, int kind)
     return pa && FSlyImmune(pa, kind) ? 1 : 0;
 }
 NATIVEFN(0x1A21A0, FSlyImmuneVt);
+
+// Retail Murray's slot 80. The inherited SO check has no damage-controller state.
+int FMurrayImmune3Vt(LO* plo, int kind)
+{
+    MURRAY* p = PmurrayFromLo(plo);
+    if (!p) return 0;
+    if (p->state == 15 || p->state == 23 || (p->state == 20 && kind == 0x4000)) return 1;
+    if (p->state == 13 && (p->n4C8 == 12 || (p->n4C8 == 8 && (p->nSub4CC == 9 || p->nSub4CC == 10)))) return 1;
+
+    // The retail damage status allows a second impulse during airborne knockback. The grounded
+    // reaction and the subsequent flash reject it, so consecutive contacts cannot keep restarting recovery.
+    if (kind != 0x2000 && kind != 0x4000 && p->state == 14 && p->nSubDF4 == 7 && *p->dmg.pcount > 0)
+        return FSoIgnoresHit3(plo, kind);
+    return FActorImmune(p, kind) || FSoIgnoresHit3(plo, kind);
+}
+NATIVEFN3(0x1E0CC0, FMurrayImmune3Vt);
 }  // namespace
 
 // ---- the water (the actor's +0x108C) ----
