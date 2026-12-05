@@ -38,6 +38,7 @@ struct OVERLAY {
     ASEGA* pasega = nullptr;
     int canClose = 1, canSkip = 1, accepts = 1;  // +164/+168/+16C: sheet0, sheet1, sheet0-first
     int dialog = -1;                           // +170
+    bool preservePreviousFrame = false;
 };
 std::map<LO*, OVERLAY> s_overlays;
 WORLD_TABLE(s_overlays);   // (PC: moved aside while a kept world loads, worldglobals.h)
@@ -137,7 +138,7 @@ void PostLoadAnimatedOverlay(LO* plo) {
 }
 
 // orig: 0x147C20.
-void StartAnimatedOverlay(LO* plo, int oidAseg, int dialog) {
+void StartAnimatedOverlay(LO* plo, int oidAseg, int dialog, bool preservePreviousFrame) {
     if (!plo || !FCidDerivedFrom(plo->Cid(), S3CID(0x30))) return;
     if (s_serial != g_psw->serial) { ResetAnimatedOverlays(); s_serial = g_psw->serial; }
     OVERLAY& p = s_overlays[plo]; p.plo = plo; p.dialog = dialog;
@@ -145,6 +146,7 @@ void StartAnimatedOverlay(LO* plo, int oidAseg, int dialog) {
     LO* loAseg = PloFindSwNearest(plo, oidAseg);  // original lookup1: named group
     ASEG* aseg = dynamic_cast<ASEG*>(loAseg);
     if (!aseg) return;
+    p.preservePreviousFrame = preservePreviousFrame;
     aseg->grfAseg |= 0x100;
     SetGrfUpdOfLo(plo, GrfUpdOfLo(plo) | 0x102);
     ApplyAsegCur(aseg, static_cast<ALO*>(plo), 0.0f, 1.0f, 4, &p.pasega);
@@ -161,6 +163,11 @@ bool FAnimatedOverlayDrawNormal() {
 bool FAnimatedOverlayNeedsFrame() {
     const OVERLAY* p = OwnerOverlay();
     return p && (p->state == 0 || p->state == 1);
+}
+
+bool FAnimatedOverlayPreservesPreviousFrame() {
+    const OVERLAY* p = OwnerOverlay();
+    return p && p->state == 0 && p->preservePreviousFrame;
 }
 
 // orig: 0x1477D8. Called after the permitted ordinary world and HUD draw.

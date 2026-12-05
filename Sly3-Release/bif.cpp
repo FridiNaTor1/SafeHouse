@@ -1113,9 +1113,8 @@ CRef RefOpLerp(int, CRef* a, CFrame*)
     const float t = G(a[0]);
     return RefF32((1.0f - t) * G(a[1]) + t * G(a[2]));
 }
-// orig3: 0x125A10 (the float after the clock's current time, 0x36BB9C; current-time 0x1259F0 reads 0x36BB98)
-float g_tSplice2 = 0.0f;
-CRef RefOpTime2(int, CRef*, CFrame*) { return RefF32(g_tSplice2); }
+// Original 0x125A10 reads CLOCK + 4, the scaled frame step used by the game simulation.
+CRef RefOpFrameDelta3(int, CRef*, CFrame*) { return RefF32(g_clock.dt); }
 
 // ---- objects (through g_splicegame, see spliceobj.h)
 CRef RefStub(int bifk)
@@ -1342,7 +1341,7 @@ BIF g_mpbifkbif[BIFK_Max] = {
     BIFN(RefOpMinimum, 1, 1, "min"), BIFN(RefOpModulo, 2, 0, "modulo"),
     BIFN(RefOpLerp, 3, 0, "lerp"),                                                   // 100 new
     BIFN(RefOpCurrentTime, 0, 0, "current-time"),                                    // 101 = Sly 2 96
-    BIFN(RefOpTime2, 0, 0, "clock-time-2"),                                          // 102 new (0x36BB9C)
+    BIFN(RefOpFrameDelta3, 0, 0, "clock-time-2"),                                   // 102
     // 103..: the game's (names from their code where known)
     BIFN(RefOpWorldIndex3, 0, 0, "world-index"),  // orig3 0x125A30: S32 0x25E150() = GAME 0x475480 +0x441C   // Sly 2 97
     BIFN((RefOpGlobalObject<104, 100>), 0, 0, "object-4794C4"),                      // Sly 2 100..102

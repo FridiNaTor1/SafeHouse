@@ -20,8 +20,10 @@
 #include "disc.h"
 #include "interact.h"
 #include "joy.h"
+#include "jt.h"
 #include "jump.h"
 #include "lo.h"
+#include "pair.h"
 #include "po.h"
 #include "routetele.h"
 #include "sly.h"
@@ -326,6 +328,8 @@ void UpdateGuru(LO* plo)
     if (!p) return;
     UpdateActor(p);   // 0x152A48
     if (!plo->fInWorld) return;
+    // The original actor update rates uses (0x1B61A0, flag 0x80) before the Guru handles Circle.
+    if (FIsGuru3(plo)) UpdateJtCandidates(p, 0x80);
     ApplyRouteTeleportActor(p);   // (debug: a route's teleport / tail step with the Guru as the current player)
     UpdateActorBinoc(p, 0x4F0);   // 0x22C500 (+0xF60 while busy)
     // (s3-player: the ride job's get-off, airide3.cpp's Triangle: the Guru's 0x22D318)
@@ -682,9 +686,10 @@ void RefreshPkFwTargets(GURU* p)
     for (LO* plo : g_psw->mpcidaplo[0x11])
     {
         if (!plo) continue;
-        uint32_t grf = plo->U32Field3(0, 0xD8, 0);
-        float sRadius = 2000.0f;   // (Sly 2's +0xE8 default, natively the look's range: sly.cpp UpdateActorLook)
-        if (const uint32_t u = plo->U32Field3(0, 0xE8, 0)) std::memcpy(&sRadius, &u, sizeof sRadius);
+        // The interest initializer (0x26F970) supplies these defaults before its options.
+        // Sly 2 field translation aliases the flags and radius, so read the authored options separately.
+        uint32_t grf = 0x0200017E;
+        float sRadius = 25.0f;
         for (const OPT& o : plo->aopt)
         {
             if (o.eopid == 249 && !o.aval.empty()) grf = uint32_t(o.aval[0].n);
@@ -1043,6 +1048,22 @@ struct INITGURU
                 if ((p->stateFw == 0 || p->stateFw == 1) && p->cCharge > 0) SetPkFwState(p, 2);
             }
             return CRef(TAGK_Void);
+        });
+        // EOPID 1885 exposes the ordered fireworks targets to the firing animation.
+        RegisterObjectGetter3(1885, [](LO* plo) {
+            CRef r(TAGK_None);
+            GURU* p = PguruFromLo(plo);
+            if (!p || !FIsPandaKing3(plo)) return r;
+            std::shared_ptr<CPair> head;
+            for (int i = p->ctarget - 1; i >= 0; --i)
+            {
+                auto entry = PpairNew();
+                entry->m_ref.SetBasic(p->atarget[i].ploOwner);
+                entry->m_ppairNext = std::move(head);
+                head = std::move(entry);
+            }
+            if (head) r.SetPair(std::move(head));
+            return r;
         });
         RegisterObjectSetter3(1886, [](LO* plo, const CRef& r) {
             if (GURU* p = PguruFromLo(plo); p && FIsPandaKing3(plo)) p->cChargeMax = r.RefCoerceS32().m_n;

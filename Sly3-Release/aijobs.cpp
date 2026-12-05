@@ -336,6 +336,14 @@ void JOBREACT::React(const AIMSG& m)
         o->Enter();
         break;
     }
+    case 24:
+    {
+        // Retail reaction 17 starts the settle job at the supported point selected by water recovery.
+        auto* settle = static_cast<JOBSETTLE3*>(job(CID_JOBSETTLE3));
+        settle->goal.pos = pguard->pos4B0;
+        settle->Enter();
+        break;
+    }
     case 17:
     {
         auto* o = static_cast<JOBMOVE*>(job(0x9E));
@@ -378,6 +386,7 @@ bool JOBREACT::FChildDone() const
     if (auto* p = dynamic_cast<JOBSCRIPT*>(pc)) return p->FDone();
     if (auto* p = dynamic_cast<JOBB0*>(pc)) return p->FDone();
     if (auto* p = dynamic_cast<JOBNAVPOINT*>(pc)) return p->FDone();
+    if (auto* p = dynamic_cast<JOBSETTLE3*>(pc)) return p->FDone();
     if (auto* p = dynamic_cast<JOBBD*>(pc)) return p->st == -1;          // (0x17DE40)
     if (auto* p = dynamic_cast<JOBPURSUE*>(pc)) return p->st == -1;      // (0x175810)
     if (auto* p = dynamic_cast<JOBPROX*>(pc)) return p->st == -1;        // (orig3 0x163C10(-1) -> 0x238AB8)
@@ -617,6 +626,14 @@ void JOBMOVE::Enter()
     SetMoveState(0);
 }
 
+// orig3 0x131610 restores the motion kind in effect at move entry. A swimming ride sets its owned moves to angular motion.
+static int NMoveDefaultMotion(const JOBMOVE& job)
+{
+    const GUARD* pg = job.pguard;
+    return job.pparent && job.pparent->cid == CID_JOBRIDE3 && GuardField3(pg, 0x11CC) == 3
+        && pg->palo->U32Field3(0, 0x1B8, 0) == 1 ? 1 : 0;
+}
+
 // orig: 0x001749C0
 void JOBMOVE::SetMoveState(int n)
 {
@@ -654,7 +671,7 @@ void JOBMOVE::SetMoveState(int n)
             St(pg).vecVel = glm::vec3(0.0f);
             WakeAlo(pg->palo);
         }
-        St(pg).nMotion = 0;
+        St(pg).nMotion = NMoveDefaultMotion(*this);
     }
 }
 
@@ -747,7 +764,7 @@ int JOBMOVE::Message(int msg, void* pm)
     GUARD* pg = pguard;
     switch (pev->n)
     {
-    case 0x45: case 0x47: St(pg).nMotion = 0; return 1;   // (the job's +0x44: 0 natively)
+    case 0x45: case 0x47: St(pg).nMotion = NMoveDefaultMotion(*this); return 1;
     case 0x46: St(pg).nMotion = 2; return 1;
     case 0x42: LockJob(this); return 1;
     case 0x40: case 0x41:
@@ -848,7 +865,7 @@ int JOBSTAND::Message(int msg, void* pm)
             }
             if (pev->n == 0x45)
             {
-                St(pg).nMotion = 0;
+                St(pg).nMotion = NMoveDefaultMotion(*this);
                 if (!ploFace && PxfRot(pg->palo)) SetXfMode(pg->palo, PxfRot(pg->palo), 1);
                 return 1;
             }

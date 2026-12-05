@@ -33,6 +33,7 @@
 #include "game/sly3.h"
 #include "game/cond3.h"
 #include "../platform/platform.h"
+#include "../platform/save_profile.h"
 
 #include <chrono>
 #include <cstdio>
@@ -52,12 +53,12 @@ int CmCheck(const std::string& pathTrace, const std::string& pathRam, const std:
 
 namespace
 {
-// The game's data (disc.h): --disc PATH (a disc image, or a folder holding disc.iso), else the data directory (the
-// launcher's --data-dir: installations/sly3, which holds disc.iso and the system files; platform/install.h).
+// The launcher passes the installation directory. Older installs keep their image under disc.iso.
 std::string DiscPath(const std::string& explicitDisc)
 {
     const std::filesystem::path dir = explicitDisc.empty() ? cane::dataDirectory() : cane::path(explicitDisc);
-    if (std::filesystem::is_directory(dir) && std::filesystem::is_regular_file(dir / "disc.iso")) return cane::utf8(dir / "disc.iso");
+    if (std::filesystem::is_directory(dir) && !std::filesystem::is_regular_file(dir / "extraction_manifest.json") &&
+        std::filesystem::is_regular_file(dir / "disc.iso")) return cane::utf8(dir / "disc.iso");
     return explicitDisc.empty() ? cane::utf8(dir) : explicitDisc;
 }
 
@@ -531,7 +532,7 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--clear-texture-cache")) command = "clear-texture-cache";
         else if (!std::strcmp(argv[i], "--build-texture-cache")) command = "build-texture-cache";
         else if (!std::strcmp(argv[i], "--texcache-selftest") && i + 1 < argc) { command = "texcache-selftest"; arg = argv[++i]; }
-        // the launcher's runtime contract: --data-dir <installations/sly2> --user-dir <profile>/sly2
+        // The launcher gives Sly 3 its own installation and profile directories.
         else if (!std::strcmp(argv[i], "--data-dir") && i + 1 < argc) cane::dataOverride = cane::absolutePath(cane::path(argv[++i]));
         else if (!std::strcmp(argv[i], "--user-dir") && i + 1 < argc) cane::userOverride = cane::absolutePath(cane::path(argv[++i]));
         // display options for this run (over Settings.ini; display.h)
@@ -738,6 +739,11 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "renderer-selftest"))
         return cane::renderer::selfTest([](const char* sz) { RENDERER r; return FParseRenderer(sz, &r) ? int(r) : -1; });
     if (command && !std::strcmp(command, "rumble-selftest")) return RumbleSelfTestCommand();
+    if (!command)
+    {
+        try { cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408); }
+        catch (const std::exception& e) { std::fprintf(stderr, "Sly 3 save folder: %s\n", e.what()); return 2; }
+    }
     if (command && !std::strcmp(command, "gl-selftest"))   // (no disc; --renderer as for play)
     {
         if (fRendererArg) g_rendererWanted = rendererArg;
@@ -767,7 +773,7 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "texcache-selftest")) return TextureCacheSelfTest(arg);
     if (command && !std::strcmp(command, "clear-texture-cache")) return ClearTextureCacheCommand();
     if (command && !std::strcmp(command, "build-texture-cache")) return BuildTextureCacheCommand();
-    // the shared languages folder (langstore.h): --languages-dir DIR, SLY2_LANGUAGES, else sly2-languages beside a
+    // the shared languages folder (langstore.h): --languages-dir DIR, SLY2_LANGUAGES, else sly3-languages beside a
     // converted installation (the launcher's installations/sly2, installations/sly2-europe, ...); none for a disc image
     if (!fLanguagesGiven)
     {
@@ -781,7 +787,7 @@ int main(int argc, char** argv)
         {
             // (the folder the installation's languages went to, installation.json "languages_dir"; else beside it)
             const auto dir = std::filesystem::absolute(cane::path(DiscPath(disc)));
-            languagesDir = cane::utf8(dir.parent_path() / "sly2-languages");
+            languagesDir = cane::utf8(dir.parent_path() / "sly3-languages");
             try
             {
                 std::ifstream in(dir / "installation.json");
@@ -793,8 +799,9 @@ int main(int argc, char** argv)
         }
     }
     g_disc.SetLanguagesDirectory(languagesDir);
-    // (--convert-worlds reads the disc's own worlds, not earlier parts or mods)
-    if (command && !std::strcmp(command, "convert-worlds")) g_disc.DisableWorldParts();
+    // When an original disc is the source, conversion reads the world's original records.
+    if (command && (!std::strcmp(command, "convert-worlds") || !std::strcmp(command, "convert") || !std::strcmp(command, "convert-list")))
+        g_disc.DisableWorldParts();
     if (!g_disc.FOpen(DiscPath(disc), error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
     InitLanguageStore();   // (langstore.h: the other regions' languages, imports, mods)
     InitLanguage();   // (region.h: the disc's languages, the PC's language)

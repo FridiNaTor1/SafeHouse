@@ -102,14 +102,8 @@ std::string StrLocalized(const SW* psw, int id)
     for (const auto& [n, str] : psw->atext)
         if (n == id)
         {
-            // (native: the PS2's memory card messages said for a PC, porttext.h; not a text mod's string, not with
-            // the "Original PlayStation Icons" option)
             const bool fModded = std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) != psw->aidTextModded.end();
             if (const char* sz = SzEpisodeMenuWording(id); sz && !fModded) return StrToGameText(sz);
-            if (FPcWording())
-                if (const char* sz = SzPcWording(id);
-                    sz && std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) == psw->aidTextModded.end())
-                    return StrToGameText(sz);
             return str;
         }
     return "";
@@ -139,6 +133,7 @@ void PrintScreenLoopers(const SCREENOBJ* pso)
 void CScreenPlayer::Init(const SCREENOBJ* p)
 {
     pso = p;
+    mpElemMat.clear();
     if (static const int s_oidDump = std::getenv("SLY3_SODUMP") ? std::atoi(std::getenv("SLY3_SODUMP")) : -2; pso && pso->oid == s_oidDump)
         for (size_t g = 0; g < pso->agroup.size(); ++g)
             for (const SPART& part : pso->agroup[g].apart)
@@ -414,6 +409,9 @@ void CScreenPlayer::PlaceSlots(int igroup, int ientry, const std::array<float, 6
             ic1 = LerpRgba(y.kc1, y.nc1, u);
         }
         y.m = Mul(m, v);
+        if (y.pelem && !mpElemMat.empty())
+            if (const auto it = mpElemMat.find(y.pelem->idx); it != mpElemMat.end())
+                y.m = Mul(y.m, it->second);
         CombineColors(pc0, pc1, ic0, ic1, y.c0, y.c1);
         if (y.pelem && y.pelem->kind == SELEMK_Ref && y.ientrySub >= 0)
             Advance(y.pelem->ref, y.ientrySub, y.m, y.c0, y.c1, dt);
@@ -730,14 +728,34 @@ void CScreenPlayer::ResetPartAt(int idPart, int match)
 void CScreenPlayer::SetPartMatrix(int idPart, const std::array<float, 6>& m)
 {
     if (!pso) return;
+    bool foundPart = false;
     for (size_t ig = 0; ig < pso->agroup.size(); ++ig)
         for (const SPART& part : pso->agroup[ig].apart)
             if (part.id == idPart)
             {
                 agroup[ig].fMat = true;
                 agroup[ig].mat = m;
+                foundPart = true;
                 break;
             }
+    if (foundPart) return;
+
+    // Sly 3 addresses the first matching authored element (retail 0x262990).
+    for (const SELEM& element : pso->aelem)
+    {
+        if (element.n != idPart) continue;
+        if (element.kind == SELEMK_Sprite)
+        {
+            mpElemMat.insert_or_assign(element.idx, m);
+            break;
+        }
+        if (element.kind == SELEMK_Ref && element.ref < agroup.size())
+        {
+            agroup[element.ref].fMat = true;
+            agroup[element.ref].mat = m;
+            break;
+        }
+    }
 }
 
 void CScreenPlayer::Update(float dt)
@@ -846,7 +864,16 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         if (g_pfnHudPiece3 && pso && g_pfnHudPiece3(pso->oid, int(&el - pso->aelem.data()), el, st)) return;   // (hud.h: s3-plane's duel3)
         switch (el.kind)
         {
-        case SELEMK_Sprite: g_hud.DrawSprite(el, st); break;
+        case SELEMK_Sprite:
+            if (pso && pso->oid == sly3ui::OID_MARKER_PING)
+            {
+                HUDSTATE orange = st;
+                orange.scale = glm::vec4(0.0f, 0.0f, 0.0f, st.scale.a);
+                orange.offset = glm::vec4(255.0f, 150.0f, 36.0f, st.offset.a);
+                g_hud.DrawSprite(el, orange);
+            }
+            else g_hud.DrawSprite(el, st);
+            break;
         case SELEMK_Quad: g_hud.DrawQuad(el, st); break;
         case SELEMK_Image:
             if (y.prtgtOwner) g_hud.DrawRtgtQuad(el, st, GlTextureOfRtgt(IrtgtOfOwner(y.prtgtOwner)));

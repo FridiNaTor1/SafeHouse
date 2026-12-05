@@ -1077,7 +1077,8 @@ void RegisterLoaders(std::unordered_map<uint32_t, PFNLOAD>& m)
     // turn / landing animation; before, read as a plain ALO, no coin had its SM)
     // (the loot 0x6A's 0x1F8D58 runs 0x1F6668 between its definition table's allocations)
     m[0x1F6668] = m[0x1F8D58] = [](LO* plo, CBinaryInputStream* pbis) { LoadAloFromBrx(plo, pbis); BindLoParts(static_cast<ALO*>(plo), 1, 0x346FC0); };
-    for (uint32_t a : {0x14D3F0u, 0x1DC6F8u, 0x276E80u, 0x223918u, 0x281888u, 0x1D5AB8u})
+    m[0x223918] = LoadLaserFromBrx;          // LASER 0x60 owns its physics attachment (0x2236E8)
+    for (uint32_t a : {0x14D3F0u, 0x1DC6F8u, 0x276E80u, 0x281888u, 0x1D5AB8u})
         m[a] = LoadAloFromBrx;                // ALO loaders whose own setup does not read (TODO(sly3): their setup)
     m[0x1D6C00] = Load1D6C003FromBrx;         // 0x5A..0x5C (0x1B1E00)
     // orig3: 0x15E1D0 (CHASEGRAPH 0x90, Sly 2's 0x14A008): a 0x100-entry scratch (+0x58), the LO's options (0x1C7D98: the

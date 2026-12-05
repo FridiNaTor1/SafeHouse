@@ -427,7 +427,7 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
     else if (reader.FElementary())
     {
         std::string path = g_disc.PathPart(fk.isector, "audio0");
-        if (path.empty()) path = g_disc.PathPart(fk.isector, "audio" + std::to_string(LangWorld() + 1));
+        if (path.empty()) path = g_disc.PathPart(fk.isector, "audio" + std::to_string(MovieAudioStream()));
         if (!path.empty()) audio.FOpenWav(path);
     }
     CPcmStream pcm;
@@ -526,7 +526,7 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
             if (id == 0xE0) feedVideo(pb, cb);
             // orig 0x1B3EC0: the sound streams with the id 0 (one sound track: the USA disc) or the language's + 1 (the
             // European discs: one track per language, 1..11; region.h)
-            else if (cb >= 4 && pathStore.empty() && (pb[3] == 0 || pb[3] == LangWorld() + 1)) audio.AddPacket(pb, cb);
+            else if (cb >= 4 && pathStore.empty() && (pb[3] == 0 || pb[3] == MovieAudioStream())) audio.AddPacket(pb, cb);
             if (apicture.size() > 8) break;  // (sound far behind the pictures: show some first)
         }
     };

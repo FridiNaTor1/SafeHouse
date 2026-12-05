@@ -23,6 +23,7 @@
 #include "clock.h"
 #include "crv.h"
 #include "detect.h"
+#include "objmethod.h"
 #include "ref.h"
 #include "smrun.h"
 #include "spliceobj.h"
@@ -869,6 +870,7 @@ void SetWatchA(WATCHA* p, int n)
         contact.ploReceiver = p->pguard->palo;
         contact.grfFilter = 0x4000;
         contact.nState = 0;
+        contact.fGuardFall3 = true;
         PaloAcceptContact(&contact);  // orig: 0x001F7598
     }
 }
@@ -925,7 +927,11 @@ void UpdateWatchA(WATCHA* p)
         else if (k == 2) { if (!f) SetWatchA(p, 0); }
     } while (p->st != k);
 }
-// orig 0x20D3C0: state 2 sends the watched water's contact (its +0x188 filter, +0x184 state) to the guard
+// The retail water initializer (0x280430) provides these when a volume omits the options.
+constexpr uint32_t kWaterHitKind3 = 0x2000;
+constexpr uint32_t kWaterHitAmount3 = 10;
+
+// State 2 sends the watched water's contact. Sly 3's 0x259F88 reads kind, amount and knockout from the volume.
 void SetWatchB(WATCHB* p, int n)
 {
     if (n == p->st) return;
@@ -937,15 +943,32 @@ void SetWatchB(WATCHB* p, int n)
     CTMSG ctm;
     ctm.ploSender = pw;
     ctm.ploReceiver = po;
-    ctm.grfFilter = pw->U32Field(0, 0x188, 0x2000);
-    ctm.nState = static_cast<int>(pw->U32Field(0, 0x184, static_cast<uint32_t>(-10)));
+    if (FScripts3Active())
+    {
+        ctm.grfFilter = pw->U32Field3(0, 0x160, kWaterHitKind3);
+        ctm.nState = static_cast<int>(pw->U32Field3(0, 0x164, kWaterHitAmount3));
+        ctm.fKill3 = static_cast<int>(pw->U32Field3(0, 0x168));
+    }
+    else
+    {
+        ctm.grfFilter = pw->U32Field(0, 0x188, 0x2000);
+        ctm.nState = static_cast<int>(pw->U32Field(0, 0x184, static_cast<uint32_t>(-10)));
+    }
     ctm.pos = PosLoWorld(po);  // 0x1A62E8
     ctm.vec = VelAloPos(po);   // vt slot 33
     PaloAcceptContact(&ctm);   // 0x1F7598
 }
-// orig 0x20D1F8 (the watched water +0xC, set by the guard's messages 4 / 5 (0x20D460)): 0 until the guard's point is
-// inside it (its vt slot 73) while falling; 1 then, 2 (the contact) once the guard is not busy (vt slot 76), at once
-// (D_002C3E58 0); back to 0 when the water is gone or the guard busy again
+bool FWatchBGuardBusy(GUARD* pg)
+{
+    if (!FScripts3Active()) return FGuardBusy76(pg);
+
+    // The retail water watch uses the guard's slot 80 (0x252408). Its +0x180 gate is
+    // separate from the scripted protection at +0x2C4, which shares the legacy busy field.
+    return pg->f32C || pg->palo->U32Field3(0, 0x180) || FGuardState(pg, IstateGuard2FromIstate3(0x3B));
+}
+
+// State 0 waits for a falling guard to enter the water. State 1 waits for the guard to accept
+// the contact, and state 2 resets when the guard becomes busy or leaves the water.
 void UpdateWatchB(WATCHB* p)
 {
     if (!p->fOn) return;
@@ -963,10 +986,10 @@ void UpdateWatchB(WATCHB* p)
             break;
         case 1:
             if (!p->plo) SetWatchB(p, 0);
-            else if (g_clock.t - p->t > 0.0f && !FGuardBusy76(pg)) SetWatchB(p, 2);
+            else if (g_clock.t - p->t > 0.0f && !FWatchBGuardBusy(pg)) SetWatchB(p, 2);
             break;
         case 2:
-            if (!p->plo || FGuardBusy76(pg)) SetWatchB(p, 0);
+            if (!p->plo || FWatchBGuardBusy(pg)) SetWatchB(p, 0);
             break;
         }
     } while (p->st != k);
@@ -999,6 +1022,14 @@ void RefreshGuardTargets(GUARD* pg)
         return m;
     }();
     if (pg->grfState & s_mask) return;
+    // orig3 USA 0x25120C / PAL 0x251874: the forgetful guards clear a passed password when their
+    // detector no longer sees the current player. The Sly 3 perception mask also excludes ridden guards.
+    if (pg->fPassed11BC && FScripts3Active() && pg->pdet && GuardField3(pg, 0x11C0) == 1 &&
+        !FGuardState(pg, IstateGuard2FromIstate3(0x41)))
+    {
+        const DETENTRY* entry = PdetentryFind(pg->pdet, PloPoCurrent(g_psw));
+        if (entry && entry->st == 0) pg->fPassed11BC = 0;
+    }
     if (pg->pdet && !pg->acid398.empty() && g_splicegame.pfnFindObjectsByClass)
     {
         struct CANDIDATE { float distance; LO* plo; int st; float t8; };
@@ -1129,7 +1160,7 @@ void UpdateGuard(GUARD* pg)
     SteerCarm3(pg);   // (Sly 3's playable Carmelita, aicarm3.h: her pad's feet and heading after the move's steering)
     SteerRide3(pg);   // (Sly 3's ridden guard, airide3.h)
     if (pg->pasega34C && FAsegaRetracted(pg->pasega34C)) RetractAsegaPp(&pg->pasega34C);
-    if (pg->f4A4 && FGuardFloor(pg)) pg->pos4B0 = glm::vec4(PosGuardProbe(pg), 1.0f);
+    if ((pg->f4A4 || pg->fRecover3) && FGuardFloor(pg)) pg->pos4B0 = glm::vec4(PosGuardProbe(pg), 1.0f);
     PrintStepDebug(&St(pg));
 }
 
@@ -1172,14 +1203,20 @@ bool HandleGuardMessage(LO* plo, int msg, void* pv)
 {
     GUARD* pg = PguardFromLo(plo);
     if (!pg) return false;
-    // 4 / 5: a water entered / left ({water, object}: 0x228D20): the +0x49C watcher's water (0x20D460) when the water
-    // has a contact state (+0x184)
+    // The native water update sends 4 and 5 for enter and leave. Sly 3's 0x252440 watches water
+    // that applies damage or knocks the guard out, including water with zero damage and a knockout flag.
     if ((msg == 4 || msg == 5) && pv)
     {
         LO* const* pm = static_cast<LO* const*>(pv);
         if (pm[1] == plo)
         {
-            if (msg == 4 && pm[0] && pm[0]->U32Field(0, 0x184, static_cast<uint32_t>(-10)) != 0) pg->watchB.plo = pm[0];
+            if (msg == 4 && pm[0])
+            {
+                const bool affectsGuard = FScripts3Active()
+                    ? pm[0]->U32Field3(0, 0x164, kWaterHitAmount3) != 0 || pm[0]->U32Field3(0, 0x168) != 0
+                    : pm[0]->U32Field(0, 0x184, static_cast<uint32_t>(-10)) != 0;
+                if (affectsGuard) pg->watchB.plo = pm[0];
+            }
             else if (msg == 5 && pm[0] == pg->watchB.plo) pg->watchB.plo = nullptr;
         }
     }
@@ -1217,6 +1254,19 @@ struct INITGUARDS
         RegisterLoUpdate(0x207350, UpdateGuardLo);
         RegisterLoUpdate(0x14FAF8, UpdateGuard40);
         RegisterLoMessageHandler(HandleGuardMessage);
+        // Sly 3's 0x251A58 toggles the recovery record. Octavio enables it when his fight begins.
+        RegisterObjectSetter3(354, [](LO* plo, const CRef& value) {
+            if (GUARD* pg = PguardFromLo(plo))
+            {
+                const bool enabled = value.m_tagk == TAGK_Bool ? value.m_bool : value.RefCoerceS32().m_n != 0;
+                if (pg->fRecover3 != enabled) pg->pos4B0 = glm::vec4(0.0f);
+                pg->fRecover3 = enabled;
+            }
+        });
+        // The disc loader and script setter both use EOPID 926 rather than a direct field write.
+        RegisterObjectSetter3(926, [](LO* plo, const CRef& value) {
+            plo->SetField3(0, 0x164, static_cast<uint32_t>(value.RefCoerceS32().m_n));
+        });
     }
 } s_initguards;
 }  // namespace

@@ -7,6 +7,7 @@
 
 #include "guard.h"
 #include "frame.h"
+#include "aicarm3.h"
 #include "aipassword3.h"
 #include "game/sly3.h"
 #include "game/scptgame3.h"
@@ -39,6 +40,7 @@ bool FGuardRunsCommands(LO* pguard, LO* pcmds);             // scptai.cpp: 0x171
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <unordered_map>
 
 void BindLoPartsTable(ALO* palo, int c, uint32_t vaTable);  // loaders.cpp: orig 0x1A64E8
@@ -943,9 +945,9 @@ struct INITKINDMETHODS
             const GUARD* pg = PguardFromLo(plo);
             if (!pg) return r;
             std::shared_ptr<CPair> head, tail;
-            // (Sly 3: the scripts see Sly 3's indices (guard3.cpp), highest first)
+            // The authored scripts read the higher Sly 3 states too, including a ridden guard (65).
             std::vector<int> an3;
-            for (int i = 0x2E; i >= 0; --i)
+            for (int i = std::numeric_limits<decltype(pg->grfState)>::digits - 1; i >= 0; --i)
                 if (pg->grfState & GrfStateBit(i))
                     if (const int n3 = IstateGuard3FromIstate2(i); n3 >= 0) an3.push_back(n3);
             std::sort(an3.rbegin(), an3.rend());
@@ -974,6 +976,13 @@ struct INITKINDMETHODS
             const GUARD* pg = PguardFromLo(plo);
             r.SetBool(pg && pg->fWatchOff3 == 0);
             return r;
+        });
+        // Sly 3's guard-kind setter (0x250B58) also records whether the kind is zero.
+        RegisterObjectSetter3(264, [](LO* plo, const CRef& r) {
+            if (!FLoGuard(plo)) return;
+            const int nKind = r.RefCoerceS32().m_n;
+            plo->SetField3(0, 0x2F0, static_cast<uint32_t>(nKind));
+            plo->SetField3(0, 0x1018, nKind == 0);
         });
         // (Sly 3) EOPID 370: the guard's scale (orig3 0x2575F8)
         RegisterObjectSetter3(370, [](LO* plo, const CRef& r) {
@@ -1240,9 +1249,13 @@ void ResetCarmelita3Slot31(LO* plo, LO* pproxy) { ResetGuard(plo, pproxy); }
 NATIVEFN3(0x15F528, ResetCarmelita3Slot31);
 NATIVEFN(0x206748, DetachGuardSlot27);
 // orig3: 0x0015F5A0 (Carmelita 0x3C's vt slot 32 = Sly 2 slot 27): the guards' 0x251000, her shot list +0x17F8 emptied
-// (none natively: aicarm3.cpp PloShotTarget) and 0x251A58(p, 0) (her navigation record: TODO(sly3 ai), as slot 31's).
+// and 0x251A58(p, 0) (her navigation record: TODO(sly3 ai), as slot 31's).
 // Before, the slot had no function (audit3 F21: "[vt] no native function", 5 survey cases).
-void DetachCarmelita3Slot32(LO* plo, LO* pproxy) { DetachGuardSlot27(plo, pproxy); }
+void DetachCarmelita3Slot32(LO* plo, LO* pproxy)
+{
+    DetachGuardSlot27(plo, pproxy);
+    ClearCarmShotTargets3(plo);
+}
 NATIVEFN3(0x15F5A0, DetachCarmelita3Slot32);
 
 // The guards at the start: 0x2061D8 queues 0x206170 (slot 26 (0), then their splice message 0xE) unless the guard's

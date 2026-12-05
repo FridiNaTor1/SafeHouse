@@ -329,6 +329,8 @@ void RetireRun(RUN3* p)
     if (!p || p->fRetired) return;
     DEPTH depth;
     SCPT3* ps = p->pscpt;
+    const SCPTCMD3* pc = Pcmd(ps, p->icmdCur);
+    void* ploJobActor = pc && (pc->id == 0x33 || pc->id == 0x34) ? p->ploJobActor : nullptr;
     auto it = std::find_if(ps->arun.begin(), ps->arun.end(), [p](const auto& up) { return up.get() == p; });
     if (it == ps->arun.end()) return;
     s_arunRetired.push_back(std::move(*it));
@@ -379,7 +381,8 @@ void RetireRun(RUN3* p)
         s_phost->CloseBinoc(p->ploBinoc);
         p->ploBinoc = nullptr;
     }
-    // (0x22B890: ClearJobs(actor +0x29C) when the current command is 0x33 / 0x34: job commands, not ported)
+    // Retail cancels an unfinished 0x33 or 0x34 actor job when its script run retires (0x22B890).
+    if (ploJobActor) s_phost->ClearActorJobs(ploJobActor);
     SetRunPending(p, -1, nullptr);
     SelectRunZone(p, nullptr);  // 0x22B090 (0x24's zone)
     LockPlayer(p, false);
@@ -635,7 +638,11 @@ void ExecCmd(RUN3* p)
             return;
         }
         case 0x11: case 0x17:  // stop / start the script oid
-            if (SCPT3* pt = s_phost->PscptFromLo(PloFind(p, A(c, 0))))
+        {
+            const int oidScpt = A(c, 0);
+            // Stop's -1 names the current script (USA 0x227170, PAL 0x2277D8).
+            SCPT3* pt = c.id == 0x11 && oidScpt == -1 ? ps : s_phost->PscptFromLo(PloFind(p, oidScpt));
+            if (pt)
             {
                 if (c.id == 0x11) StopScpt3(pt);
                 else
@@ -645,6 +652,7 @@ void ExecCmd(RUN3* p)
                 }
             }
             return;
+        }
         case 0x14: p->plo24 = PloFind(p, c.oid); return;  // "with": the default target
         case 0x15: s_phost->ScriptEvent(ps, A(c, 0)); return;
         case 0x1E: s_phost->ApplyCheckpointTasks(A(c, 0), A(c, 1), p->ploContext); return;
@@ -1113,10 +1121,11 @@ void ExecCmd(RUN3* p)
             if (!c.fFlag) p->psma = nullptr;  // orig3 0x22B718: without the wait flag the SMA is released at once
             return;
         case 0x42: s_phost->SetEyesClosed(A(c, 0), A(c, 1), F(A(c, 2)), p->ploContext); return;
-        case 0x55:  // the target actor's effects held (once per actor, at most 4)
+        case 0x55:  // the target PO's effects held (once per object, at most 4)
         {
             void* pa = p->plo28;
-            if (!pa || !s_phost->FDerivedFrom(pa, 0x33)) return;
+            // HoldRunEffects checks PO (USA 0x22B4A8, PAL 0x22BB10), which includes guards such as Dr. M.
+            if (!pa || !s_phost->FDerivedFrom(pa, 0x32)) return;
             for (const RUN3::HOLD& h : p->ahold)
                 if (h.plo == pa) return;
             if (p->ahold.size() >= 4) return;
@@ -1161,16 +1170,16 @@ void ExecCmd(RUN3* p)
         }
         case 0x6F:  // a proxy's instance: the current one (flag 1) or a new one; flag 2 locks its row
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = A(c, 1) & 1 ? s_phost->PloProxyCurrent(pproxy) : s_phost->PloProxyAcquire(pproxy);
             if (plo && (A(c, 1) & 2)) s_phost->LockProxyRow(pproxy, plo);
             return;
         }
         case 0x70:  // a proxy's instance released (flag 1: its row unlocked first)
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = s_phost->PloProxyInstance(pproxy);
             if (!plo) return;
             if (A(c, 1) & 1) s_phost->UnlockProxyRow(pproxy, plo);
@@ -1245,8 +1254,8 @@ void ExecCmd(RUN3* p)
             return;
         case 0x71: case 0x72:  // orig3: a proxy's current instance (0x1FBEC0): its row locked (0x1FC060) / unlocked (0x1FC090)
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = s_phost->PloProxyInstance(pproxy);
             if (!plo) return;
             if (c.id == 0x71) s_phost->LockProxyRow(pproxy, plo);
@@ -1388,6 +1397,7 @@ bool FCmdDone(RUN3* p, int icmd)
         if (A(c, 1)) RemoveAlarm(ps, A(c, 0));
         return true;
     case 0x2F: return p->gWait < TScpt(ps) - p->tStart;
+    case 0x40: return F(A(c, 0)) < TScpt(ps) - p->tStart;  // orig3 0x229C28: wait for the rumble duration
     case 0x16:  // the actor's script animation ended (a step after: the field cleared first), or the ASEG retracted
         if (p->ploAnim)
         {

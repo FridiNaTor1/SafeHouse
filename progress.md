@@ -1,0 +1,253 @@
+# Sly 3 campaign progress
+
+Windows x64 verification for the European v1.00 (`SCES-53409`) and USA (`SCUS-97464`) retail discs. Both install from the player’s ISO and boot from extracted data. Continuous runs from New Game through the credits are pending on both editions.
+
+The first per-map baseline was recorded on **2026-12-03** at `ff8c3bf`. The unmodified `v0.3.157` release is the build reference. It built on Windows x64 and its extractor accepted the tested USA disc. Comparable map-by-map results start with the ledger below. [Detailed runtime evidence](Sly3-Release/STATUS.md#pal-and-usa-campaign-verification)
+
+## Implementation and gameplay progress
+
+Implementation is a project-wide checklist score. Episode gameplay percentages are the rounded averages of their map scores. The PAL and USA totals average the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
+
+**Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 860
+    height: 658
+    xAxis:
+      labelFontSize: 13
+  themeVariables:
+    xyChart:
+      plotColorPalette: '#d47627, #416dce, #14826e'
+  themeCSS: |
+    .bar-plot-0 rect:not(:first-child),
+    .bar-plot-1 rect:nth-of-type(odd),
+    .bar-plot-2 rect:first-child,
+    .bar-plot-2 rect:nth-of-type(even) { display: none; }
+---
+xychart-beta horizontal
+    x-axis ["Implementation · 71%", "Overall · PAL 47%", "Overall · USA 47%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 51%", "Outback · USA 54%", "Holland · PAL 38%", "Holland · USA 38%", "China · PAL 33%", "China · USA 30%", "Pirates · PAL 25%", "Pirates · USA 25%", "Kaine finale · PAL 48%", "Kaine finale · USA 48%"]
+    y-axis "Progress (%)" 0 --> 100
+    bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    bar [0, 47, 0, 80, 0, 80, 0, 80, 0, 51, 0, 38, 0, 33, 0, 25, 0, 48, 0]
+    bar [0, 0, 47, 0, 80, 0, 80, 0, 80, 0, 54, 0, 38, 0, 30, 0, 25, 0, 48]
+```
+
+## Implementation milestones
+
+**5 of 7 milestones complete (71%).** The first snapshot was recorded on 2026-12-03. Each completed milestone counts equally.
+
+| Milestone | State | Completion evidence |
+| --- | --- | --- |
+| Disc recognition and installation gate | Complete | SafeHouse checks the retail serial and revision for PAL v1.00 and USA and recognizes the listed unsupported regional discs and demos. |
+| Retail-data extraction and native launch | Complete | Both retail editions extract locally and the launcher starts the Windows runtime from the installed files. |
+| Regional runtime and world loading | Complete | The native Windows runtime loads every playable world from both regional installations. |
+| Save and resume infrastructure | Complete | Game-created saves have survived a cold restart and restored mission progress on both editions. |
+| Windows build and launcher delivery | Complete | The Windows x64 build and the launcher installation, startup, and update smoke checks pass. |
+| Campaign missions and transitions | Open | Resolve remaining native gameplay and story-transition defects in PAL and USA. |
+| Presentation, controls and performance | Open | Resolve remaining graphics, audio, input and frame-pacing defects across the campaign. |
+
+## Delivery plan
+
+**Goal.** A player can install either retail edition from their ISO, start it natively from SafeHouse, play every required mission through the credits, and resume game-created saves. Builds and pull requests contain code and documentation. Extracted game files stay local.
+
+1. **Fix progression and state first.** Work in campaign order and tackle shared defects once in the common runtime. Start with character health and mission retries, then required interactions, objectives, cutscene handoffs and save or resume failures. Use the affected task or checkpoint to reproduce each defect. Verify the changed behavior on PAL and USA before closing it.
+2. **Finish control and presentation reports.** Prioritize anything that hides an objective, blocks a controller or keyboard action, or makes a required encounter hard to read. The open reports below track input prompts, camera, HUD, dialogue, visual effects and audio. Compare shared fixes with an adjacent scene, and keep the existing Sly 2 behavior covered where code is shared.
+3. **Run the final campaign gates.** After the implementation fixes, run each edition from New Game through the credits with the ordinary mission triggers, retries and game-created saves. Use accelerated fixed-step runs up to the test machine's throughput to find progression failures. Check each level's graphics, audio and input at normal speed. Verify cold resume at the first available save after each episode, and verify PAL, USA and Sly 2 save isolation.
+4. **Verify the shipped build.** Build and package Windows x64, install from both retail ISOs into separate edition directories, and launch from SafeHouse with the ISO removed after extraction. Check unsupported disc recognition, the audio and input settings, and the Sly 2 PAL and USA launch regression. Record the verified build and results in this ledger.
+
+Use the shortest replay that proves each fix. Keep full captures and logs local and report the first failed condition with its map, task and region. Update map percentages only when the corresponding verification gate passes.
+
+## How to read the score
+
+Each cell is **baseline → current**. The baseline stays fixed. The score is the highest consecutive verification step supported by evidence for that edition.
+
+| Score | Evidence required |
+| ---: | --- |
+| 0% | No qualifying run has been recorded in this ledger. |
+| 20% | The native Windows build loads the authored map from extracted retail data. |
+| 40% | Normal input completes an authored objective or advances an authored sequence. |
+| 60% | Required objectives within the map pass and the original exit or next story transition works. |
+| 80% | A cold restart resumes from the first available legitimate save and preserves the completed progress. |
+| 100% | The map passes on the ordinary campaign route, with the applicable graphics, audio and input checks at normal speed. |
+
+An isolated checkpoint can prove loading or a specific objective. A map completion needs the preceding authored sequence verified as well. A dash in the evidence column indicates that the ledger has no result for that map. The scores track test coverage, and the time remaining depends on the defects each test reveals.
+
+## Level-by-level verification
+
+The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared by the Prelude and the Kaine finale, so the two story passages are scored independently. The entry for `sampler_menu` records its place in the table.
+
+### Prelude
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 35 | `m_ext` | 80% → 80% | 80% → 80% | Original exit and cold resume of the completed Prelude on both discs. Both editions played the restored spring-pad animation and reached the factory roof in the same replay. |
+
+### Hazard Room
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 2 | `i_trainer` | 60% → 80% | 60% → 80% | Both authored lessons completed and returned to episode selection. Both editions cold resumed their own native post-lesson autosave with Navigation and Climbing marked complete. A separate replay verified the restored L3 waypoint and the next Navigation trigger on both discs. |
+
+### Venice
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 3 | `v_ext` | 40% → 80% | 40% → 80% | Both editions finished and cold resumed the Venice jobs through Aboriginal Ball. Each continued from its own autosave through the complete opera heist, defeated Octavio and started Outback after reopening the resulting autosave. |
+| 4 | `v_canal` | 80% → 80% | 80% → 80% | Earlier runs sank all three enemy boats and cold resumed. In both editions the player gondola now loses health on mine contact, shows the loss in its gauge, sinks at zero and retries at full health. With player damage active, both controlled tests clear the first enemy boat. On `f6fd283`, the older PAL firing replay repeatedly retried without completing the mission. A full battle and cold resume with the new damage behavior are open. |
+| 5 | `v_apt` | 40% → 80% | 40% → 80% | Both editions passed all three password gates, opened all three safes and escaped from their Into the Depths autosaves. The original Guard Duty autosaves reopened with the job complete. |
+| 6 | `v_gauntlet` | 80% → 80% | 40% → 80% | Both editions finished Into the Depths from their Octavio autosaves and cold resumed in Venice. In USA, the original scene started after Sly took out all three guards. The same run passed the third timed door, finished the final fight and saved with the next Day Two objective active. |
+| 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
+
+### Outback
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 8 | `o_ext` | 40% → 40% | 40% → 40% | Both editions reached the end of Search for the Guru. On Windows preview `84da183`, USA completed the job from its Opera autosave, cold resumed slot 1, selected Murray normally and passed the two coastal ledges and tasks 2597 and 2599 to enter Spelunking. Both Dark Caves completion saves unlocked Unleash the Guru. Matched controller replays from its original opening completed the disguise tutorial, rammed through the stockade gate, crossed the wooden bridge and upper stairway, and reached the original drill briefing. All four drill objectives activated on both editions. The approach from the hideout and the drill fights remain open. |
+| 9 | `o_quarry` | 0% → 80% | 0% → 80% | Both editions passed the quarry gate, caught the first eight scorpions and operated the tower lever with controller input. The USA replay continued from the authored tower setup through the original handoff to Murray. Separate post-tower replays reached 20/20, returned to the hub and cold resumed each edition’s native autosave. |
+| 10 | `o_arena` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 11 | `o_cave_a` | 0% → 60% | 0% → 60% | Both editions resumed their Big Truck autosaves through the title, entered from the normal Outback door, cleared the rotating rails, wall hook, dial lock and timed escape, and returned to the hub with Cave B active. Each wrote a pause-menu save. Both saves reopened with Big Truck complete and the first Dark Caves objective active again. |
+| 12 | `o_cave_b` | 20% → 80% | 0% → 80% | Each edition completed Cave B from its original introduction in one replay, including the nine moving hooks, safe, guard cutscene and timed escape. Both returned through the original exit, wrote pause-menu saves and reopened them through the title with Dark Caves complete. A PAL replay from the Cave A exit crossed both outdoor spires and landed on the roof below the conveyor. The rest of the original hub approach remains open. |
+| 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 14 | `o_cave_murray` | 60% → 60% | 40% → 80% | USA cold resumed its Guru autosave and completed all three pressure plates, all three drills and the original exit in one run on `f6fd283`. The original retry restored Murray's health and kept the plate progress. Both the mission autosave and pause-menu save cold resumed with Spelunking complete and task 2704 active. PAL passed the plates and the drill fight in separate checkpoint replays and reopened the completed pause-menu save. The continuous PAL route remains open. |
+
+### Holland
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. Castle checkpoint replays reached the Baron’s window on both discs. PAL continued to the outer tower pipe. |
+| 16 | `h_hotel` | 60% → 60% | 60% → 60% | Dimitri’s conversation and the hotel exit activated the next castle task on both discs. |
+| 17 | `h_hangar_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
+| 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 20 | `h_sewer` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 21 | `h_dogfight` | 0% → 40% | 0% → 40% | Both editions restored the Baron’s return from the authored boss checkpoint. USA finished all five combat phases and the ending, then cold resumed its first finale autosave. The other dogfight jobs still need coverage. |
+| 22 | `h_hack` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+
+### China
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job, earned enough coins through ordinary play to buy the Grapple-Cam, and cold resumed the completed purchase. PAL now uses the retail bindings for Bentley's Fishing Pole. |
+| 24 | `c_intro` | 60% → 60% | 40% → 40% | The fireworks and lift sequence led to the flashback on both discs. PAL also cleared the earlier bamboo objectives. |
+| 25 | `c_flashback` | 60% → 60% | 60% → 60% | The flashback finished and returned to the China hub on both discs. |
+| 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 27 | `c_apt` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
+| 28 | `c_hall_a` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
+| 29 | `c_hall_b` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 30 | `c_tilt_hall` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+
+### Pirates
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
+| 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. Separate third-battle replays defeated all four opponents and cold resumed the completed job’s autosave on both editions. Targeted rendered checks opened the sea chart, showed the ship icon and closed the chart to resume sailing. The map has additional jobs. |
+| 33 | `p_dive` | 0% → 20% | 0% → 20% | Both editions loaded. Targeted replays verified that Dimitri stays submerged under an obstruction, surfaces after swimming clear, and can dive again. The full mission remains open. |
+| 34 | `p_island_map` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+
+### Kaine finale
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. |
+| 36 | `m_underwater` | 0% → 80% | 0% → 80% | Both editions finished the fight, returned to Kaine and cold resumed the next objective from a native save. Rendered comparisons also verified that the restored reticle starts centered and follows the aim. Tunnel visibility at the claws remains open. |
+| 37 | `m_vault` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
+| 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions used the first ancestor statue with normal controller input from the authored map opening. PAL then crossed the first moving platforms and four rope anchors to the second spire. |
+| 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase from the authored opening of the last map and triggered the ending. Both regions’ ending movies decoded in full. |
+
+### Retail menu records
+
+| World ID | Native map | PAL v1.00 | USA | Latest evidence |
+| ---: | --- | ---: | ---: | --- |
+| 0 | `dvd_menu` | 40% → 40% | 40% → 40% | Episode selection worked after a cold resume on both discs. |
+| 1 | `sampler_menu` | — | — | The retail world table has a placeholder with no world file. |
+
+## Open player reports
+
+| Area | Report | Scope to verify |
+| --- | --- | --- |
+| Hazard Room | The camera and waypoint lessons now animate the PlayStation guide and show the Xbox or keyboard and mouse prompts in native replays. | Check the other lessons and verify the prompts with physical controllers. |
+| Bentley's bombs | The arm appears while Bentley holds a bomb and retracts on release. In PAL and USA opera fixtures positioned behind a guard, normal Triangle input triggered the original pocket placement animation. The bomb appeared in the pouch and its fuse dealt 20 damage to the guard on both discs. | Verify a regular campaign approach to a guard and repeat the placement during wider gameplay testing. |
+| Bentley's movement | Matched PAL and USA replays verified Bentley stays in place with a neutral stick. The retail directional push blend also keeps the tested approaches aligned with the stick. In the PAL campaign replay it let Bentley reach the southeast pipe after the raised pipe. | Verify contact and positioning at the player's reported canal location on both editions. |
+| Venice boat sequence | The reported camera and placement issue is at the opening. Native checkpoint replays capture the handoff from the cutscene to Sly on the barge. On both editions the first four projectiles use Carmelita's own launcher. | Compare the camera and Carmelita's movement with the retail opening. |
+| Venice canal chase | On PAL and USA, mine hits now reduce hull health and update the gauge. At zero health the boat sinks, and a retry restores full health. Both controller replays defeated the first of the three boats with damage active. | Finish all three boats with damage active and cold resume the mission autosave on both editions. |
+| Octavio's tail | Both discs' mission scripts temporarily disable selected route objects and traps, then restore them on exit. An earlier continuous USA replay recorded ordinary guards activating and reacting before the first failure. | Confirm the reported guard locations on both editions during the final campaign pass. |
+| Octavio's escape from the Ferris wheel | Windows `f6fd283` replays from the Ferris wheel checkpoint show the landing and advance the run clip on both editions. Both complete the eavesdrop. The PAL run has floor contact at the start of the escape. | The reported sustained slide was not reproduced in this checkpoint replay. Repeat from the full tailing route during the campaign pass. |
+| Venice switch | Sly's interaction icon appears at a green wall switch, but the switch does not respond. | Locate the switch in the campaign and verify its Circle interaction and task conditions on both editions. |
+| Venice guard passwords | The player reports missing prompts or spoken lines at some guards. Normal-speed captures on Windows preview `84da183` verified the first Guard Duty guard (19900) and the first interior opera guard (PAL 144817, USA 144809). Both checks displayed all four prompts in keyboard/mouse mode and accepted the answer in Dutch PAL and English USA. For all four exchanges, the five audio streams matched the installed WAV samples at the mixer input. The opera tests used a checkpoint with the disguise and player position set for the test. | Verify the remaining guards, controller prompts and physical audio output. |
+| ThiefNet | Directional navigation moves the selection bar with the gadget description on both editions. PAL now shows the correct description heading and affordability message. | Verify the physical mouse wheel on the launcher build. |
+| Dialogue animation | The reported Dr. M, Carmelita and Dimitri scenes now bind their dialogue animation targets. | Check the elephant's body animation and the other reported conversations. |
+| Guards during dialogue | The player reports an already alerted guard continuing to attack when a conversation starts. | Reproduce an active attack at the start of a blocking conversation and compare it with retail. Keep the combat callouts that play during active fights working. |
+| Run 'n Bomb | Both editions completed the full job from their own Guard Duty autosaves with normal controller inputs. Sly used the stage spring pad and crossed the final canal bridge by its ramp. The original opera-house scene completed the job and wrote PAL slot 3 and USA slot 1. Both saves cold resumed on the current Windows build with the job complete. | Check the camera at the sign on PAL, where it can lose sight of Sly. |
+| Turf War | Both editions continued from their own Run 'n Bomb autosaves with ordinary controller input and finished all four fights. The original retries retained earlier fights, the closing scene ran, and the game autosaved PAL slot 3 and USA slot 1. Cold title resumes kept Turf War and Run 'n Bomb complete on both editions. The five route-selection cutoffs stopped in the matched PAL checkpoint test. | Finish the other required Venice jobs on both editions. |
+| Aboriginal Ball | Both editions resumed their own Turf War autosaves and finished all six tanks with normal controller inputs in one run. On PAL, leaving the fourth tank during the boosted bounce kept the tank phase active through the east bank and northeast bridge. Both editions finished the closing objective, wrote a native autosave and restored all six completed tasks and the next heist on a cold title resume. | Verify Chalk Talk 3 movie playback with rendering enabled. |
+| Opera heist | Both editions on `f6fd283` resumed their Aboriginal Ball autosaves and completed the briefing, six pipes, rhythm game, lion boat and both phases of Octavio's fight in a continuous controller replay. PAL wrote slot 3 and USA wrote slot 1. Both resulting autosaves reopened through the title and started Outback. | Check the sequence at normal speed with graphics, audio and input active on both editions. |
+| Opera disguise animation | The Venice disguise uses its original idle graph and locomotion clips. Rendered PAL and USA replays show the upright pose and steps. The paired movement fixture stayed grounded, and both editions reached the interior and passed the first indoor password check with these animations active. | Verify the disguise's jump animation. |
+| Guard reactions to fire | In an Into the Depths checkpoint fixture on both editions, an authored fire trap hit a Doberman guard. The original knockout event attached and emitted the guard's fire particles. The PAL capture shows the effect on the guard. | Identify the fire source in the player report and verify its reaction. |
+
+## Verified player fixes
+
+- Bentley and Murray use separate health counters. A focused checkpoint test set Bentley to 7 HP. After the world change, Murray started at 40 HP on PAL and USA. The same test on the previous USA build started Murray at 7 HP.
+- Murray now uses his retail damage immunity handler. Both builds resolved the handler and took ordinary Octavio hits. During the second fight, a tar projectile took 10 HP from Murray in both editions. Five USA contacts and ten PAL contacts during his grounded recovery left him at 5 HP without restarting the reaction. In the paired USA replay, the old build landed the same first hit and restarted the knockback five times at 5 HP. The PAL probe later ran the original death retry.
+- Murray keeps the retail immunity during the airborne part of ordinary knockback. In both Octavio replays the old runtime applied a second upward launch at the same contact. The updated runtime carries the first trajectory through to recovery.
+- An in-place Opera retry now clears Murray's contact with the removed tar volume. In PAL and USA, a retry triggered while Murray was in that volume restored his safe ground history. A later fall into the canal returned him to the bank on both editions.
+- The native PAL and USA Hazard Room replays show a compact waypoint and the orange L3 ping. The waypoint lesson completes with the usual controller input.
+- Both editions resumed the reported Hazard Room save through the title menu. Circle started Navigation at the restored red switch, and reaching the first route marker preserved the completed Climbing lesson.
+- In Venice, PAL and USA controller replays used the original standing Triangle attack from behind a guard and finished with Square. The finisher reduced the guard's health to zero. A separate PAL replay verified the Silent Obliteration variant.
+- In the opera double jump on PAL and USA, both rocket flames now start at Bentley's wheelchair nozzles while the emitted smoke trails behind. The same USA replay previously left a visible gap under both nozzles.
+- The Octavio photo review retains the white photo border through the animated debrief. Matched PAL and USA Vulkan captures on `f6fd283` show the framed photo, and the original photo objective completes on both.
+- In Into the Depths, Sly can walk into a laser, lose its authored 10 HP, recover and retreat on PAL and USA. The pre-fix runtime stayed at 40 HP at the same intersection.
+- The Silver Watch stays in Sly's hand above the prize card and credits 41 coins once when the card ends. The same Venice pickup fixture verified prize types 1261 and 1263, worth 24 and 54 coins, on PAL and USA.
+- In paired Venice tests, a guard that explicitly forgot Sly stopped pursuing and the music left its alert layer on both editions. A subsequent sighting restarted the pursuit. Shooting and proximity without sight kept the last-seen time intact.
+- A controlled Venice drop knocked out an ordinary guard on both editions when its authored contact specified it. The same guard survived a short supported landing.
+- A cold PAL launch with an existing slot waited at the title. Through Select, New Game started an empty second slot and Load Game opened the existing slot. The original slot copy kept the same checksum in both tests.
+- Dutch PAL title screenshots verified the New Game prompt with an empty profile and the Resume Game prompt with a populated slot. The menu prompt is visible in both.
+- The Windows Sly 3 Audio settings include a controller speaker toggle. A wired DualShock 4 received an in-game Venice line with the toggle enabled. With it disabled the line used the normal output. The previous named controller setting migrated to the enabled toggle.
+- The OpenGL texture-buffer path rendered a resumed Sly 2 Paris save and the PAL Sly 3 Canal Chase after correcting the source copy for odd vertex counts. All 13 targeted Windows runtime checks passed.
+- The prologue and Venice dialogue commands bind the original face and mouth animation targets for Dr. M and Carmelita on both editions. The full Venice conversation reached its original exit at task 2123. Matched USA frames also show Dr. M using the authored speaking gestures.
+- The hotel dialogue binds its original face and mouth animations to the placed Dimitri on PAL and USA. The previous look-up selected an unused copy of the same character.
+- A PAL replay shortened a pause on the ledge where a projectile had interrupted the prologue. It completed the shaft and boss fight, returned to the episode menu and wrote a native autosave with the Dr. M dialogue fix active.
+- The updated PAL runtime cold resumed that autosave through the title, completed both Hazard Room lessons and entered Venice using normal controls.
+- The PAL chapter menu opening and back actions show the intended localized labels. The PAL and USA replays both open and close the chapter page.
+- Bentley responds to movement input after death in both Venice replays. The PAL in-place retry restores the hideout character selector, and the USA replay returns Bentley directly at its later checkpoint.
+- The Ferris wheel camera follows Octavio's live actor on PAL and USA. The opening shot and the following dialogue show Octavio in the gondola with Sly hanging below it.
+- The Ferris wheel checkpoint on both editions plays Octavio's authored landing and then advances his run clip and joint transforms through the escape. Both replays completed the eavesdrop.
+- PAL and USA controller replays from the Ferris wheel checkpoint complete Octavio's mission and return movement control to Sly. A death and in-place respawn in the same sessions preserve control. Before the fix a retired scene's movement jobs replaced the player's stick input, including after respawn.
+- The completed Octavio saves from both retail editions reopen from the title. Sly can leave the Venice hideout and move in the hub. An older full PAL controller recording diverges before the first photo on both the pre-fix and updated Windows builds.
+- Bentley stays in his standing pose while held at the paired switch and at the dock in Into the Depths. Both editions keep his original helmet alignment after the dock dialogue.
+- Bentley's separate health meter in the computer room follows four hits on both editions. The same test reaches zero and runs the original retry.
+- Sly 2 and Sly 3 keep the same slot number in separate folders during launcher save migration. Standalone runtime checks also reject a shared profile owned by the other game and preserve the original save bytes.
+- In Run 'n Bomb, PAL and USA controller replays from the mission checkpoint show the lit bomb on Sly's back, attach it to the first balloon anchor and complete that objective. The bomb stays on the anchor until the mission script removes it.
+
+## Progress history
+
+| Date | Reference commit | PAL | USA | Evidence |
+| --- | --- | ---: | ---: | --- |
+| 2026-12-03 | `ff8c3bf` | 26% | 21% | First scored snapshot from native Windows campaign and checkpoint results. |
+| 2026-12-03 | `feb0ba2` | 35% | 33% | An additional 18 PAL and 23 USA startup checks passed. Every playable retail map now has a recorded native load on both discs. |
+| 2026-12-03 | `708a745` | 36% | 34% | Native quarry replays started Big Truck training, and separate boss checkpoint replays completed the final job on both discs. |
+| 2026-12-03 | `7cb1a2b` | 36% | 34% | Both editions completed the boss map from its authored opening through the original exit to the ending. |
+| 2026-12-03 | `7cb1a2b` | 38% | 36% | Both editions passed Kaine’s first ancestor statue and resumed the finished Holland Flight Roster job after a cold restart. |
+| 2026-12-03 | `223919d` | 39% | 37% | Each region cold resumed its native Hazard Room autosave with both authored lessons complete. |
+| 2026-12-03 | `4739817` | 39% | 37% | Both editions restored the Baron’s return from the authored finale checkpoint. USA completed the combat and ending on the same route. |
+
+| 2026-12-03 | `3dd4abf` | 41% | 38% | PAL and USA finished Dimitri's underwater boss route and returned to Kaine by its original exit. |
+| 2026-12-04 | `a02b87e` | 41% | 39% | Both editions repeated the full dive route, saved after returning to Kaine, and cold resumed the next objective. |
+| 2026-12-04 | `c1298a7` | 42% | 39% | Both editions finished Big Truck after the tower and reopened their game-created autosaves. The preceding gate, first wave and tower lever had already passed on PAL. |
+| 2026-12-04 | `24e684d` | 42% | 40% | A USA controller replay climbed the drill tower, operated the original lever and returned control to Murray for the remaining scorpions. |
+| 2026-12-04 | `82b2b9a` | 42% | 41% | USA finished Into the Depths from the Octavio autosave and resumed the next Day Two objective after a cold restart. |
+| 2026-12-04 | `32d1175` | 42% | 42% | USA finished Guard Duty from its Into the Depths autosave and reopened the mission completion autosave. |
+| 2026-12-04 | `458709d` | 43% | 42% | PAL finished Guard Duty from its Into the Depths autosave and reopened the mission completion autosave. |
+| 2026-12-05 | `f6fd283` | 44% | 43% | Both editions opened the two Dark Caves dial locks and checked the three Spelunking pressure plates and the separate drill-room save and cold resume. |
+| 2026-12-05 | `f6fd283` | 45% | 43% | PAL finished the opera heist in one replay from the Aboriginal Ball autosave, then reopened the new autosave and started Outback. Venice reached 80% on PAL. |
+| 2026-12-05 | `f6fd283` | 45% | 44% | USA also finished the opera heist in one replay from its Aboriginal Ball autosave, then reopened the new autosave and started Outback. Venice reached 80% on both editions. |
+| 2026-12-05 | `f6fd283` | 45% | 45% | USA completed the continuous Spelunking route from its Guru autosave and cold resumed both new saves. PAL entered Dark Caves through the original hub door and finished the Cave A introduction. |
+| 2026-12-05 | `f6fd283` | 45% | 45% | PAL crossed Cave A's rotating rails during the continuous mission and cold resumed its new manual save at the first objective. Both editions opened the Cave B safe from the original introduction. |
+| 2026-12-05 | `f6fd283` | 46% | 45% | PAL finished Cave B from its original introduction, escaped to Outback and cold resumed a pause-menu save with Dark Caves complete. |
+| 2026-12-05 | `f6fd283` | 46% | 46% | USA also finished Cave B from its original introduction, escaped to Outback and cold resumed a pause-menu save with Dark Caves complete. |
+| 2026-12-05 | `6d17771` | 47% | 47% | Both editions played Cave A from their Big Truck autosaves through the normal hub entrance and original exit. Cave B activated in play. Cold resuming the new saves restored the first Dark Caves objective. |
+
+Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.

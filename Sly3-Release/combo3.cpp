@@ -29,12 +29,14 @@
 
 #include "actanim.h"
 #include "actor.h"
+#include "aijobs.h"
 #include "aseg.h"
 #include "asega.h"
 #include "disc.h"
 #include "lo.h"
 #include "brx.h"
 #include "clock.h"
+#include "detect.h"
 #include "guard.h"
 #include "po.h"
 #include "savedata.h"
@@ -304,10 +306,20 @@ uint32_t GrfComboConditions(CMBR3& c)
         grf |= 0.0f < l.y ? 0x4 : 0x8;
     }
     else grf |= cmm::RadNormalize(radFacing - p->radHeading) < 0.0f ? 0x4 : 0x8;   // (0x139BB0: the facing against the heading)
-    // the target's kind: none / not a guard 0x10; a guard knocked down 0x80 (0x2533C0 6 / 0x2A), aware of Sly 0x40, else
-    // 0x20. TODO(player): the guard's states 6 / 0x2A and its awareness (0x170500) from the AI code's guard
-    if (!ptarget || !PguardFromLo(ptarget)) grf |= 0x10;
-    else grf |= 0x20;
+    // Retail 0x139D34: the rear interaction volume and the guard's hit/launch states allow a lift.
+    // Definitions 7559 and 7561 require this flag for the grounded Triangle attack.
+    if (GUARD* pg = ptarget ? PguardFromLo(ptarget) : nullptr)
+    {
+        if (p->n10E4 == 3 || FGuardState(pg, IstateGuard2FromIstate3(6)) ||
+            FGuardState(pg, IstateGuard2FromIstate3(0x2A)))
+            grf |= 0x80;
+        else
+        {
+            const DETENTRY* seen = pg->pdet ? PdetentryFind(pg->pdet, p->palo) : nullptr;
+            grf |= seen && seen->st != -1 && seen->st != 0 ? 0x40 : 0x20;
+        }
+    }
+    else grf |= 0x10;
     // the generic state: in the air 0x10000, on the ground 0x20000; 0x200000 for state 6, else 0x100000
     const int g = NGeneric3(c);
     if (g == 1) grf |= 0x10000;
@@ -335,6 +347,31 @@ bool FCanAttack3(const CMBR3& c)
     case 0: case 1: case 2: case 3: case 6: case 10: return true;
     default: return false;
     }
+}
+
+// Retail 0x139FE0 checks Square against Sly's own airborne guard before the ordinary cane combos.
+bool FStartTakedown(CMBR3& c, PADCTL* ppad)
+{
+    constexpr uint32_t btnSquare = 0x80;
+    constexpr float dtPress = 0.35f;
+    if (!c.psly || !ppad || !c.p->plo10DC ||
+        !GrfPadctlPressedWithin(ppad, btnSquare, dtPress) || !FCanAttack3(c))
+        return false;
+
+    GUARD* guard = PguardFromLo(c.p->plo10DC);
+    if (!guard) return false;
+    const glm::vec3 offset = PosAloCenter(guard->palo) - PosAloCenter(c.p->palo);
+    if (offset.x * offset.x + offset.y * offset.y >= 400.0f * 400.0f ||
+        offset.z <= 250.0f || offset.z >= 1000.0f)
+        return false;
+
+    const auto* launch = dynamic_cast<JOBB1*>(PjobFind(guard, 0xB1));
+    if (!launch || launch->ploOwner != c.p->palo || launch->stLaunch < 0 || launch->stLaunch >= 2)
+        return false;
+
+    SetSlyState(c.psly, jts::Takedown, -1);
+    GrfPadctlTakePressed(ppad, btnSquare, dtPress);
+    return true;
 }
 
 // orig3 0x13ADE0: may a combo start (none playing, or its window open)
@@ -622,7 +659,7 @@ void UpdateCombo3(ACTOR* p)
     CMBR3& c = *pc;
     PADCTL* ppad = PpadctlOfActor3(p);
     if (c.psly) c.fAttack = c.psly->jts == jts::Attack;   // (state 23 left by another state change: NGeneric3)
-    // TODO(player): 0x139FE0's takedown: a guard target within 400 whose job 0xDA is Sly's: square -> state 13
+    if (FStartTakedown(c, ppad)) return;
     const uint32_t grf = GrfNormalizeCombo(GrfComboConditions(c));
     const uint32_t grfHeld = ppad ? ppad->grfbtn : 0;
     if (ppad && FCanStart(c) && FCanAttack3(c))

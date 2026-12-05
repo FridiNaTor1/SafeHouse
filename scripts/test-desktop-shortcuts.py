@@ -48,6 +48,10 @@ def exec_argv(value):  # the spec's Exec rules: string escapes, then quoting, th
     return [a.replace('%%', '%') for a in argv]
 
 def main():
+    if not sys.platform.startswith("linux"):
+        print("Desktop shortcut fixture requires Linux and isolated XDG folders.", file=sys.stderr)
+        return 77
+
     exe = pathlib.Path(sys.argv[1]).resolve()
     art = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else pathlib.Path(__file__).resolve().parent.parent / 'launcher/assets/steam').resolve()
     tmp = pathlib.Path(tempfile.mkdtemp(prefix='safehouse-desktop-'))

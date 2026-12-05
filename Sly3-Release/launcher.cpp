@@ -113,7 +113,8 @@ LAUNCHER& Launcher(LO* plo)
     auto it = MpLauncher().find(plo);
     if (it != MpLauncher().end()) return it->second;
     LAUNCHER& l = MpLauncher()[plo];
-    auto opt = [&](int eopid) -> const OPTVAL* {
+    auto opt = [&](int eopid2) -> const OPTVAL* {
+        const int eopid = sly3::Eopid3FromEopid2(eopid2);
         for (const OPT& o : plo->aopt)
             if (o.eopid == eopid && !o.aval.empty()) return &o.aval[0];
         return nullptr;

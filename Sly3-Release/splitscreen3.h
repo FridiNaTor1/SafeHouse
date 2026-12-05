@@ -91,6 +91,8 @@ int IExtraPlayerOf(const LO* plo);
 // orig3 0x1F4B00 (the world's option 983): player i's character set (null: its pad taken away). Player 1 (i 0) stays
 // the current player natively; player 2's character takes player 2's seat (a Carmelita-class guard: SetCarmPlayer3).
 void SetPlayerCharacter(SW* psw, int i, LO* plo);
+// The world's pad-assignment method (EOPID 985), also used by native multiplayer rounds.
+void AssignPlayerPad(SW* psw, int i, LO* plo);
 // (for the hacking / vehicle games: s3-hack, s3-plane) player i (0-based seat; 0 = the current player, not changed here)
 // drives plo: its pad becomes seat i's (po.cpp EnablePoExtra3: a PADCTL reading seat i's device, the stick in view i's
 // camera) and view i's camera follows it. No-op unless the split screen is on with more than i views.

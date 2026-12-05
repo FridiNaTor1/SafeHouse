@@ -328,6 +328,13 @@ void UpdateLaser(LO* plo)
     }
 }
 
+CRef AddLaserContactClass(LO* plo, const std::vector<CRef>& a)
+{
+    auto& classes = Laser(static_cast<ALO*>(plo)).acid;
+    if (!a.empty() && classes.size() < 7) classes.push_back(NArg(a, 0));
+    return CRef(TAGK_Void);
+}
+
 struct INITLASER
 {
     INITLASER()
@@ -347,14 +354,23 @@ struct INITLASER
             }
             return CRef(TAGK_Void);
         });  // orig: 0x001DF908 via EOPID455
-        RegisterObjectSetter(448, [](LO* plo, const CRef& ref) {
+        RegisterObjectSetter3(500, [](LO* plo, const CRef& ref) {
             auto& v = Laser(static_cast<ALO*>(plo)).aoid;
             if (v.size() < 7) v.push_back(ref.m_n);
-        });  // orig: 0x001DE3D8
-        RegisterObjectSetter(449, [](LO* plo, const CRef& ref) {
-            auto& v = Laser(static_cast<ALO*>(plo)).acid;
-            if (v.size() < 7) v.push_back(ref.m_n);
-        });  // orig: 0x001DE3B0
+        });  // orig3 0x223888: the object IDs allowed to touch the beam
+        // EOPID 501 appends a class ID when loading and refreshes the overlap filter when called at runtime.
+        RegisterObjectMethod3(0x106928, AddLaserContactClass);
+        RegisterObjectMethod3(0x1069B0, [](LO* plo, const std::vector<CRef>& a) {
+            AddLaserContactClass(plo, a);
+            RecalcSwOxfFilterForObject(static_cast<ALO*>(plo));
+            return CRef(TAGK_Void);
+        });
+        RegisterObjectMethod3(0x106A38, [](LO* plo, const std::vector<CRef>&) {
+            ALO* p = static_cast<ALO*>(plo);
+            Laser(p).acid.clear();
+            RecalcSwOxfFilterForObject(p);
+            return CRef(TAGK_Void);
+        });
         RegisterLoUpdate(0x1DF3A0, UpdateLaser);
     }
 } s_initlaser;

@@ -62,6 +62,11 @@ struct SCPTHOST3
     virtual void* PloInWorldCopy(void* plo, void* ploNear) { (void)ploNear; return plo; }
     // FIsLoDerivedFrom(plo, cid) 0x13B500 (the handlers' class checks: 0x31 job, 0x32 / 0x33 / 0x34 actors, 0x87 SCPT)
     virtual bool FDerivedFrom(void* plo, int cid) { (void)plo; (void)cid; return plo != nullptr; }
+    virtual void* PloFindProxy(int oid, void* ploContext)
+    {
+        void* pproxy = PloFind(4, oid, ploContext);
+        return pproxy && FDerivedFrom(pproxy, 0x08) ? pproxy : nullptr;
+    }
     // another script object (0x0F / 0x10 alarms, 0x11 stop, 0x17 start)
     virtual SCPT3* PscptFromLo(void* plo) { (void)plo; return nullptr; }
 
@@ -256,6 +261,7 @@ struct SCPTHOST3
     virtual void ActorPathStep(void* ploActor, void* pcrv, int b1, int b2, float g3, int f104) { (void)ploActor; (void)pcrv; (void)b1; (void)b2; (void)g3; (void)f104; }
     virtual void ActorStepTo(void* ploActor, const float pos[3], float g1, int b2, float g3, int f104) { (void)ploActor; (void)pos; (void)g1; (void)b2; (void)g3; (void)f104; }
     virtual bool FActorJobDone(void* ploActor, int kind) { (void)ploActor; (void)kind; return true; }
+    virtual void ClearActorJobs(void* ploActor) { (void)ploActor; }
     // 0x19: RunDockRsmgs 0x25D478: the one object oid (a proxy: its instance; an ALO) and its SM (oidSm, -1 any):
     // its goal set (fSnap: snapped); returns the SMA (the run keeps it for the done test), null when none
     virtual void* RunSmGoal(int oid, int oidSm, int oidGoal, bool fSnap, void* ploContext)

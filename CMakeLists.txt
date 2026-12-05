@@ -378,8 +378,13 @@ if(CANE_BUILD_SLY2)
   # the audio devices by name (fallback to the default when one is unplugged, taken again when back, the voices keep
   # playing), the USB headset's microphone level (spiop.irx's RMS) from SDL's disk capture; silent (disk driver)
   add_test(NAME sly2-audio COMMAND Sly2-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest")
+  set(_sly2_test_audio_output "${CMAKE_BINARY_DIR}/audio-selftest/out.raw")
+  if(WIN32)
+   # The test switches devices while the old output is open. NUL accepts both Windows write handles.
+   set(_sly2_test_audio_output NUL)
+  endif()
   set_tests_properties(sly2-audio PROPERTIES ENVIRONMENT
-   "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=${CMAKE_BINARY_DIR}/audio-selftest/out.raw;SLY2_AUDIO=0")
+   "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=${_sly2_test_audio_output};SLY2_AUDIO=0")
  endif()
 endif()
 # Sly 3's native port (Sly3-Release/CMakeLists.txt), the same way.
@@ -587,15 +592,16 @@ if(BUILD_TESTING)
    # (launcher/backend.h installRoot / moveInstallation), in private HOMEs.
    add_test(NAME steam-shortcuts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-steam-shortcuts.py" "$<TARGET_FILE:cane-launcher>" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/steam"
             $<$<BOOL:${CANE_BUILD_BENTLEY}>:--hackpack>)
+   if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME save-location COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-save-location.py" "$<TARGET_FILE:cane-launcher>")
+   endif()
    # The update check and in-place update against a local fake release (launcher/update.h; Linux only).
    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # (Linux's XDG profile layout: macOS keeps its profile in Application Support and never had the old folder name)
     add_test(NAME folder-upgrade COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-folder-upgrade.py" "$<TARGET_FILE:cane-launcher>")
     add_test(NAME install-location COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-install-location.py" "$<TARGET_FILE:cane-launcher>")
-    add_test(NAME save-location COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-save-location.py" "$<TARGET_FILE:cane-launcher>")
     add_test(NAME launcher-update COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-update.py" "$<TARGET_FILE:cane-launcher>")
-   endif()
-   if(NOT APPLE)
+    # This fixture redirects Linux XDG folders and gio. Windows uses the user's known folders.
     add_test(NAME desktop-shortcuts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-desktop-shortcuts.py" "$<TARGET_FILE:cane-launcher>" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/steam")
    endif()
   endif()

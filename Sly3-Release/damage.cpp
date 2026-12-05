@@ -783,11 +783,12 @@ void InitDamage(ACTOR* pa)
     pa->nSubDF4 = -1;
     d.nFlash = -1;
     d.dtFlash = 2.0f;
-    d.cCapacity = 0x28;
-    // the counter: Sly's is the save's health (0x3D4AB0: the save +0x50); TODO(actors) the others' (Bentley's /
-    // Murray's post-loads)
-    static int s_nCounterNone = 0x28;
-    d.pcount = dynamic_cast<SLY*>(pa) ? reinterpret_cast<int*>(g_gamesave.ab + 0x50) : &s_nCounterNone;
+    // BRX options are available before the native damage controller is initialized.
+    d.cCapacity = pa->palo ? static_cast<int32_t>(pa->palo->U32Field(0, 0xDFC, 0x28)) : 0x28;
+    d.cLocalHealth = d.cCapacity;
+    // StartPlayerCounters binds an authored progress field when the disc provides one.
+    // Otherwise each actor needs its own counter, including during chapter character handoffs.
+    d.pcount = dynamic_cast<SLY*>(pa) ? reinterpret_cast<int*>(g_gamesave.ab + 0x50) : &d.cLocalHealth;
 }
 
 int* DmgCounterOf(ACTOR* pa) { return Dmg(pa).pcount; }
@@ -1014,9 +1015,10 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
             PFN pfn = reinterpret_cast<PFN>(PvNativeVt(pt, 75));
             return pfn ? pfn(static_cast<ALO*>(pt), pctm) : pctm->grfAccepted != 0;
         }
-        // the change: none with the actor's authored +0x29C (EOPID 232: e.g. Sly, the AI partner of Boardroom
-        // Brawl's battle 10:1591, option 358) or while flashing, else scaled
-        if (pa->palo && pa->palo->U32Field(0, 0x29C)) delta = 0;
+        // Sly 3's PO +0x2C4 keeps health unchanged on ordinary hits while preserving the hit reaction.
+        // The penthouse heist script sets it on Sly while Bentley handles the pumps.
+        const bool fProtectHealth = FScripts3Active() && pa->palo && pa->palo->U32Field3(0, 0x2C4);
+        if (fProtectHealth || (pa->palo && pa->palo->U32Field(0, 0x29C))) delta = 0;
         else if (d.nFlash != 1) delta = NScaleDamage(pa->palo, NDamageDelta3(&req));
         if (req.grfFilter == 0x100000)
         {
@@ -1290,6 +1292,20 @@ int FSlyImmuneVt(LO* plo, int kind)
     return pa && FSlyImmune(pa, kind) ? 1 : 0;
 }
 NATIVEFN(0x1A21A0, FSlyImmuneVt);
+
+// Retail Murray's slot 80. The inherited SO check has no damage-controller state.
+int FMurrayImmune3Vt(LO* plo, int kind)
+{
+    MURRAY* p = PmurrayFromLo(plo);
+    if (!p) return 0;
+    if (p->state == 15 || p->state == 23 || (p->state == 20 && kind == 0x4000)) return 1;
+    if (p->state == 13 && (p->n4C8 == 12 || (p->n4C8 == 8 && (p->nSub4CC == 9 || p->nSub4CC == 10)))) return 1;
+
+    // Retail reaction 7 is the attached sub-object reaction. Ordinary knockback uses retail 8,
+    // represented by native 7, and keeps the actor's standard immunity until recovery ends.
+    return FActorImmune(p, kind) || FSoIgnoresHit3(plo, kind);
+}
+NATIVEFN3(0x1E0CC0, FMurrayImmune3Vt);
 }  // namespace
 
 // ---- the water (the actor's +0x108C) ----

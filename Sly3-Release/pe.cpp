@@ -401,6 +401,13 @@ glm::mat4 MatWorldOfPe(const LO* plo)
     return px->mat;
 }
 
+glm::mat4 MatWorldOfEmissionFrame(const LO* plo)
+{
+    if (dynamic_cast<const LOX*>(plo)) return MatWorldOfPe(plo);
+    if (const auto* palo = dynamic_cast<const ALO*>(plo)) return MatWorldOfAlo(palo);
+    return glm::translate(glm::mat4(1.0f), PosLoWorld(plo));
+}
+
 int NOpt(const LO* plo, int eopid, int nDefault)
 {
     for (const OPT& o : plo->aopt)
@@ -925,7 +932,7 @@ void UpdatePes(SW* psw)
     for (auto it = s_aoneshot.begin(); it != s_aoneshot.end();)
     {
         ONESHOT& os = *it;
-        if (os.ploFrame) os.matFrame = dynamic_cast<const LOX*>(os.ploFrame) ? MatWorldOfPe(os.ploFrame) : MatWorldOfAlo(static_cast<const ALO*>(os.ploFrame));
+        if (os.ploFrame) os.matFrame = MatWorldOfEmissionFrame(os.ploFrame);
         bool fAlive = false;
         GAMERANDKEEP keep(os.fOwnRandom);
         s_fPeOwnRandom = os.fOwnRandom;
@@ -951,6 +958,19 @@ void UpdatePes(SW* psw)
             std::printf("pe: %zu objects, %d instances, %d streams, %d particles\n", psw->mpcidaplo[CID_PE].size(), g_pestats.cinst,
                         g_pestats.cstream, g_pestats.cparticle);
     }
+}
+
+void TriggerPeFromAnimation(LO* ppe)
+{
+    const LO* ploFrame = nullptr;
+    if (NOpt(ppe, 539, 0) == 0)
+    {
+        // The retail one-shot constructor (0x202A88) keeps the authored emission frame.
+        // With no override, InitPe (0x1FE238) uses the effect instance itself, such as a moving rocket nozzle.
+        const int32_t oidFrame = NOpt(ppe, 541, -1);
+        ploFrame = oidFrame != -1 ? PloFindSwNearest(ppe, oidFrame) : ppe;
+    }
+    TriggerPe(ppe, ploFrame, true);
 }
 
 // orig3: 0x1FE840 (a kind-0 effect's instance for the frame object, made when there is none) + its start: the effect
@@ -988,7 +1008,7 @@ void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
     os.inst.ppe = ppe;
     os.inst.kind = 0;
     os.ploFrame = ploFrame;
-    os.matFrame = ploFrame ? (dynamic_cast<const LOX*>(ploFrame) ? MatWorldOfPe(ploFrame) : MatWorldOfAlo(static_cast<const ALO*>(ploFrame))) : MatWorldOfPe(ppe);
+    os.matFrame = ploFrame ? MatWorldOfEmissionFrame(ploFrame) : MatWorldOfPe(ppe);
     s_ploNewFor = ppe;
     for (const PECOMP& comp : *pacomp)
         if (comp.cid == 0xBF || comp.cid == 0xC0) os.inst.astream.push_back(StreamNew(comp));

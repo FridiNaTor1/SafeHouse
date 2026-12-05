@@ -13,6 +13,7 @@
 #include "worldaccess.h"
 #include "cls.h"
 #include "clock.h"
+#include "gang.h"
 #include "jump.h"
 #include "lo.h"
 #include "frame.h"
@@ -26,6 +27,7 @@
 #include "update.h"
 #include "vtnative.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -333,12 +335,14 @@ struct PAD3 : TRIGGERSTATE
     int fStay = 0;            // +0x13C
     int fNoScan = 0;          // +0x220
     std::vector<int> acid;    // +0x18C
+    std::vector<int> excludedSoeTags;  // +0x228/+0x22C, EOPID 467
     // Sly 3's launch pad (cid 0x5E, vt 0x3546C8, size 0x270, derived from 0x5D): the pad its toucher stands on throws
     // it up / toward a target (e.g. m_ext's 30844 on the post beside the factory, the Intro's way up to the tower)
     bool fLaunch = false;
     int mode = 0;             // +0x250  0 idle, 1 touched (0.05 s), 2 the launch
     float tMode = 0.0f;       // +0x254
     LO* ploTarget = nullptr;  // +0x258  EOPID 496: where it throws to (else 300 above the pad, in its frame)
+    std::size_t coptTargetRead = 0;
     ASEG* paseg = nullptr;    // +0x25C  EOPID 497: the pad's bounce, applied at the launch
     ASEGA* pasega = nullptr;  // +0x260
     float gArc = 0.75f;       // +0x264  EOPID 499: the elevation's share (0x15D6D8: 0.75)
@@ -350,10 +354,29 @@ std::unordered_map<LO*, PAD3>& MpPad3()
     WORLD_TABLE_LOCAL(s_mp);
     return s_mp;
 }
+void ReadPad3TargetOptions(LO* plo, PAD3& p)
+{
+    // Streaming proxies append their own bindings to reused instances, such as Venice's gondolas.
+    while (p.coptTargetRead < plo->aopt.size())
+    {
+        const OPT& o = plo->aopt[p.coptTargetRead++];
+        if (o.eopid != 496 || o.aval.empty()) continue;
+        const OID oid = o.aval.front().n;
+        p.ploTarget = nullptr;
+        if (oid < 0) continue;
+        for (LO* pctx = plo->paloParent; pctx && !p.ploTarget; pctx = pctx->paloParent)
+            p.ploTarget = sly3::PloFindOwned3(pctx, oid);
+        if (!p.ploTarget && g_psw) p.ploTarget = PloFindSwObjectByOid(g_psw, oid);
+    }
+}
 PAD3& Pad3(LO* plo)
 {
     PAD3& p = MpPad3()[plo];
-    if (p.fInit) return p;
+    if (p.fInit)
+    {
+        if (p.fLaunch) ReadPad3TargetOptions(plo, p);
+        return p;
+    }
     p.fInit = true;
     p.owner = plo;
     for (const LO* ps = plo; ps; ps = ps->ploCloneOf && ps->ploCloneOf != ps ? ps->ploCloneOf : nullptr)
@@ -368,6 +391,7 @@ PAD3& Pad3(LO* plo)
             case 459: p.fNoScan = n; break;
             case 468: p.dtRearm = v.k == 1 || v.k == 10 ? v.ag[0] : static_cast<float>(v.n); break;
             case 464: if (p.acid.size() < 0x26) p.acid.push_back(n); break;
+            case 467: if (p.excludedSoeTags.size() < 4) p.excludedSoeTags.push_back(n); break;
             default: break;
             }
         }
@@ -380,6 +404,7 @@ PAD3& Pad3(LO* plo)
         p.fLaunch = true;
         p.dtRearm = 0.0f;
         if (p.acid.size() < 4) p.acid.insert(p.acid.begin(), 0x32);
+        ReadPad3TargetOptions(plo, p);
         for (const OPT& o : plo->aopt)
         {
             if (o.aval.empty()) continue;
@@ -387,12 +412,6 @@ PAD3& Pad3(LO* plo)
             const float g = v.k == 1 || v.k == 10 ? v.ag[0] : static_cast<float>(v.n);
             switch (o.eopid)
             {
-            case 496:
-                // (an oid: found from the pad up through its parents, as SCPT objects in a context, else the world's)
-                for (LO* pctx = plo->paloParent; pctx && !p.ploTarget; pctx = pctx->paloParent)
-                    p.ploTarget = sly3::PloFindOwned3(pctx, v.n);
-                if (!p.ploTarget && g_psw) p.ploTarget = PloFindSwObjectByOid(g_psw, v.n);
-                break;
             case 497:
                 for (LO* pc : plo->aploOwned)
                     if (pc->oid == v.n) p.paseg = dynamic_cast<ASEG*>(pc);
@@ -414,21 +433,23 @@ PAD3& Pad3(LO* plo)
     SetPad3State(plo, p, 0);  // slot 17 0x15C730 -> 0x15BE30 / slot 31 -> 0x15BE10: state 0
     return p;
 }
-// orig3: 0x0015C9A8 (vt slot 80: the toucher accepted by the class list; the entry / pair lists are not used by the
-// levels ported so far)
-bool FPad3Accepts(const PAD3& p, LO* plo)
+// orig3: 0x0015C9A8 (vt slot 80): reject the pad's excluded geometry before checking the toucher's class.
+bool FPad3Accepts(const PAD3& p, LO* plo, const SOE* psoePad)
 {
     if (!plo) return false;
+    if (psoePad && std::find(p.excludedSoeTags.begin(), p.excludedSoeTags.end(), psoePad->tag) != p.excludedSoeTags.end())
+        return false;
     if (p.fLaunch && p.acid.empty()) return false;
     if (p.acid.empty()) return true;
     for (int cid : p.acid)
         if (FCidDerivedFrom(plo->Cid(), static_cast<CID>(cid))) return true;  // 0x13B500
     return false;
 }
-// (the original's vt slot 36: an object's position record's world matrix)
-glm::mat4 MatPosAlo3(ALO* palo)
+// Slot 36 reads the object record's world matrix (USA 0x23CFB8, PAL 0x23D620).
+// On animated pads the position record can sit below the object record.
+glm::mat4 MatAloObjectWorld3(ALO* palo)
 {
-    XF* pxf = palo ? PxfPos(palo) : nullptr;
+    const XF* pxf = palo ? PxfObj(palo) : nullptr;
     return pxf ? pxf->matWorld : MatWorldOfAlo(palo);
 }
 // orig3: 0x0015C958 (the pad's enter, the record's vt entry 2: 0x15BF28: event 5, the sound, the enter lists, the
@@ -443,8 +464,9 @@ void EnterPad3(LO* plo, PAD3& p)
 }
 // orig3: 0x0015D908 (the launch pad's throw): the pad's enter, then the toucher thrown at the target (its matrix'
 // position; none: 300 above the pad in its frame, 0x1C9428): an actor not carried / scripted (0x156700) by
-// LaunchActorTo (0x153F68) with the arc / air control; Sly in his Hover Pack state (22) gets the ballistic velocity
-// (0x212480) only when it is higher than his own; (an object of class 0x3A gets the message 8 {target, arc, air}:
+// LaunchActorTo (0x153F68) with the arc / air control. Murray stays in Be The Ball and takes the ballistic velocity
+// (0x212480) only when its vertical component exceeds his own. A compressed ball returns to rolling on launch.
+// An object of class 0x3A gets message 8 {target, arc, air}:
 // TODO(sly3), none seen). Then the pad's bounce (0x137588).
 void LaunchPad3(LO* plo, PAD3& p)
 {
@@ -452,25 +474,29 @@ void LaunchPad3(LO* plo, PAD3& p)
     ALO* palo = FCidDerivedFrom(plo->Cid(), S3CID(0x30)) ? static_cast<ALO*>(plo) : nullptr;
     if (!palo) return;
     glm::vec3 pos;
-    if (p.ploTarget && FCidDerivedFrom(p.ploTarget->Cid(), S3CID(0x30))) pos = glm::vec3(MatPosAlo3(static_cast<ALO*>(p.ploTarget))[3]);
+    if (p.ploTarget && FCidDerivedFrom(p.ploTarget->Cid(), S3CID(0x30))) pos = glm::vec3(MatAloObjectWorld3(static_cast<ALO*>(p.ploTarget))[3]);
     else if (const LOX* plox = dynamic_cast<const LOX*>(p.ploTarget)) pos = glm::vec3((plox->pxf ? plox->pxf->matWorld * plox->mat : plox->mat)[3]);   // (the targets seen are LOX points)
-    else pos = glm::vec3(MatPosAlo3(palo) * glm::vec4(0.0f, 0.0f, 300.0f, 1.0f));
+    else pos = glm::vec3(MatAloObjectWorld3(palo) * glm::vec4(0.0f, 0.0f, 300.0f, 1.0f));
     ACTOR* pa = p.ploFound && FCidDerivedFrom(p.ploFound->Cid(), S3CID(0x33)) ? PactorFromLo(p.ploFound) : nullptr;
     if (pa && !(pa->n270 > 0 || pa->prunScript != nullptr))
     {
-        SLY* psly = PslyGlobal();
-        if (psly && pa == psly && pa->jump.state == 22)
+        MURRAY* pm = PmurrayGlobal();
+        if (pm && pa == pm && pm->state == 22)
         {
             const SOST* pst = pa->palo->psort ? pa->palo->psort->psost.get() : nullptr;
-            const glm::vec3 v = VelBallistic(p.gArc, glm::vec3(MatPosAlo3(palo)[3]), pos - glm::vec3(pa->vecBase),
+            const glm::vec3 v = VelBallistic(p.gArc, glm::vec3(MatAloObjectWorld3(palo)[3]), pos - glm::vec3(pa->vecBase),
                                              pst ? pst->dvGravity : glm::vec3(0.0f, 0.0f, -2275.0f));
-            if (VelAloPos(pa->palo).z < v.z) SetAloVelocityTo(pa->palo, v);   // (TODO(sly3): +0x1AD4 == 1: 0x1E2E88(Sly, 0))
+            if (VelAloPos(pa->palo).z < v.z)
+            {
+                SetAloVelocityTo(pa->palo, v);
+                if (pm->ball.mode == 1) sly3::SetBallMode3(pm, 0);
+            }
         }
         else LaunchActorTo(pa, pos, p.gArc, p.gAir);
     }
     if (std::getenv("SLY2N_PADDEBUG"))
         std::printf("pad3 %d: launch of %d to %.0f %.0f %.0f t %.3f\n", plo->oid, p.ploFound ? p.ploFound->oid : -1, pos.x, pos.y, pos.z, g_clock.t);
-    if (p.paseg) ApplyAsegCur(p.paseg, palo, 0.0f, 0.0f, 1, &p.pasega);
+    if (p.paseg) ApplyAsegCur(p.paseg, palo, 0.0f, 1.0f, 0, &p.pasega);  // original PAL and USA play the bounce from the start
 }
 // orig3: 0x0015D8C8 (the launch pad's mode; 2 throws)
 void SetLaunchPadMode(LO* plo, PAD3& p, int mode)
@@ -552,16 +578,17 @@ void UpdatePad3(LO* plo)
                     const int i = poxa->pso == pxp->axpd[0].paloRoot ? 0 : 1;
                     if (pxp->axpd[i].palo != palo) continue;
                     LO* po = pxp->axpd[1 - i].paloRoot;
-                    if (!FPad3Accepts(p, po)) continue;
+                    if (!FPad3Accepts(p, po, pxp->axpd[i].psoe)) continue;
                     // (orig3 0x15D758, the launch pad's slot 80: only from above: the contact's normal up (z >= 0.7,
                     // the pad's end as the original gets it) and the toucher not below the contact point)
                     if (p.fLaunch)
                     {
                         const glm::vec3 n = i == 1 ? pxp->normal : -pxp->normal;
+                        const float zToucher = MatAloObjectWorld3(static_cast<ALO*>(po))[3].z;
                         if (std::getenv("SLY2N_PADDEBUG"))
                             std::printf("pad3 %d: contact of %d end %d normal %.2f %.2f %.2f at z %.0f, toucher z %.0f\n", plo->oid, po->oid, i,
-                                        pxp->normal.x, pxp->normal.y, pxp->normal.z, pxp->axpd[i].pos.z, glm::vec3(MatPosAlo3(static_cast<ALO*>(po))[3]).z);
-                        if (n.z < 0.7f || glm::vec3(MatPosAlo3(static_cast<ALO*>(po))[3]).z < pxp->axpd[i].pos.z) continue;
+                                        pxp->normal.x, pxp->normal.y, pxp->normal.z, pxp->axpd[i].pos.z, zToucher);
+                        if (n.z < 0.7f || zToucher < pxp->axpd[i].pos.z) continue;
                     }
                     p.ploFound = po;
                     if (std::getenv("SLY2N_PADDEBUG")) std::printf("pad3 %d: touched by %d t %.3f\n", plo->oid, po->oid, g_clock.t);

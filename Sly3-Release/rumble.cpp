@@ -146,8 +146,8 @@ void UpdateRumble(RUMBLE* prumble)
             prumble->dtRumins -= dtReal;
             if (prumble->dtRumins <= 0.0f)
             {
-                if (++prumble->irumins >= prumble->prumpat->crumins) prumble->irumins = 0;
-                const RUMINS& ins = prumble->prumpat->arumins[prumble->irumins];
+                if (++prumble->irumins >= prumble->pattern.crumins) prumble->irumins = 0;
+                const RUMINS& ins = prumble->pattern.arumins[prumble->irumins];
                 SetActDirect(prumble, ins.fHighSpeedMotor, ins.bLowSpeedMotor);
                 prumble->dtRumins = ins.dt;
             }
@@ -182,9 +182,9 @@ void TriggerRumbleRumk(RUMBLE* prumble, int rumk, float dt)
 // orig 0x001D5340 (rums -1 first, so a rumble already running starts over at its first step)
 void TriggerRumbleRumpat(RUMBLE* prumble, const RUMPAT* prumpat, float dt)
 {
-    if (prumble->rums == RUMS_Dead || prumpat->crumins <= 0 || !FVibrationEnabled()) return;
+    if (prumble->rums == RUMS_Dead || prumpat->crumins <= 0 || prumpat->crumins > 32 || !FVibrationEnabled()) return;
     prumble->dtRumble = dt;
-    prumble->prumpat = prumpat;
+    prumble->pattern = *prumpat;
     prumble->irumins = 0;
     prumble->dtRumins = prumpat->arumins[0].dt;
     prumble->rums = RUMS_Nil;
@@ -198,7 +198,7 @@ void SetRumbleRums(RUMBLE* prumble, RUMS rums)
     switch (rums)
     {
     case RUMS_Rumble:
-        SetActDirect(prumble, prumble->prumpat->arumins[0].fHighSpeedMotor, prumble->prumpat->arumins[0].bLowSpeedMotor);
+        SetActDirect(prumble, prumble->pattern.arumins[0].fHighSpeedMotor, prumble->pattern.arumins[0].bLowSpeedMotor);
         prumble->rums = rums;
         break;
     case RUMS_Stop:
@@ -267,6 +267,11 @@ void TriggerJoyRumbleRumk(int rumk, float dt, const char* psz)
         std::fprintf(stderr, "rumble: frame %d tReal %.4f trigger rumk %d dt %.3f (%s)%s\n", g_frameJoy, g_clock.tReal, rumk, dt,
                      psz ? psz : "?", FVibrationEnabled() ? "" : " [vibration option off]");
     if (g_joyps2.joyk >= 3 && g_joyps2.joys == 3) TriggerRumbleRumk(&g_rumble, rumk, dt);
+}
+
+void TriggerJoyRumblePattern3(const RUMPAT& pattern, float dt)
+{
+    if (g_joyps2.joyk >= 3 && g_joyps2.joys == 3) TriggerRumbleRumpat(&g_rumble, &pattern, dt);
 }
 
 void StopJoyRumble() { SetRumbleRums(&g_rumble, RUMS_Stop); }
@@ -381,6 +386,17 @@ int RumbleSelfTestCommand()
     run(10, 2.0f, 5);
     TriggerJoyRumbleRumk(0, 0.05f, "selftest");
     check(aw.size() >= 2 && aw.back().second == std::make_pair(1, 0), "retrigger restarts at the first step");
+
+    aw.clear();
+    g_rumble = RUMBLE{0, 0, RUMS_Idle};
+    g_frameJoy = 0;
+    {
+        RUMPAT pattern{2, {{0, 75, 0.05f}, {0, 0, 0.05f}}};
+        TriggerJoyRumblePattern3(pattern, 0.25f);
+        pattern.arumins[1].bLowSpeedMotor = 255;
+    }
+    for (g_frameJoy = 1; g_frameJoy <= 8; ++g_frameJoy) UpdateRumble(&g_rumble);
+    check(str() == "0:0/75 3:0/0 6:0/75 ", "a vehicle pattern keeps its steps after the caller returns");
 
     s_pawrite = nullptr;
     g_vibrationSetting = vibrationSaved;

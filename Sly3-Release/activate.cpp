@@ -243,6 +243,7 @@ uint32_t GrfUpdInit(CID cid3)
 {
     // (s3-player) the Guru 0x37 (no Sly 2 twin): an SO, so the SO init 0x1C3D70's update bit (his update 0x22C308 never ran)
     if (cid3 == sly3::CID_GURU) return 0x21 | 2;
+    if (cid3 == sly3::CID_PANDA_KING) return 0x21 | 2;
     if (cid3 == sly3::CID_PENELOPE) return 0x21 | 2;   // (Penelope 0x39 likewise: her update 0x1EFFD8)
     // (s3-player) the RC car 0x55 (no Sly 2 twin): an SO (its init 0x203C18 calls the SO init 0x1F3B50)
     if (cid3 == 0x55) return 0x21 | 2;

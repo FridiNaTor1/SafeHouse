@@ -766,6 +766,39 @@ void DrawDevice()
 }
 }  // namespace
 
+void DrawTutorialGamepad(Family family, Button active, float pulse, float depth)
+{
+#ifdef CANE_HAVE_PROMPT_ATLAS
+    const auto& atlas = cane::input::promptAtlas();
+    if (!atlas.device(family) || !PdevlayoutOf(family)) family = Family::Xbox;
+    const auto* device = atlas.device(family);
+    const DEVLAYOUT* layout = PdevlayoutOf(family);
+    if (!device || !layout) return;
+    constexpr float x = 485.0f, y = 85.0f, width = 126.0f;
+    const float height = width * device->body.h / device->body.w;
+    const float u = width * cane::input::PromptAtlas::devicePxPerUnit() / device->body.w;
+    const auto draw = [&](const cane::input::PromptRect& rect, glm::vec4 ink, float z) {
+        const auto uv = cane::input::PromptAtlas::deviceUV(rect);
+        g_hud.DrawTexQuad(atlas.deviceTexture(), x, y, x + width, y + height, uv.u0, uv.v0, uv.u1, uv.v1, ink, z);
+    };
+    draw(device->under, glm::vec4(7.0f, 8.0f, 12.0f, 128.0f), depth);
+    draw(device->body, glm::vec4(54.0f, 64.0f, 77.0f, 128.0f), depth + 1.0f / 65536.0f);
+    if (active == Button::LSPress || active == Button::RSPress)
+        active = active == Button::LSPress ? Button::LS : Button::RS;
+    for (Button button : s_abShown)
+    {
+        const float* pos = layout->aPos[int(button)];
+        if (pos[0] < 0.0f || pos[1] < 0.0f) continue;
+        const glm::vec2 centre(x + (pos[0] - device->ux0) * u, y + (pos[1] - device->uy0) * u);
+        const float size = DuIcon(*layout, button) * u;
+        if (button == active)
+            g_hud.DrawRing(centre.x, centre.y, size * (0.65f + 0.15f * pulse), size * 0.57f, 1.0f,
+                           glm::vec4(128.0f, 87.0f, 17.0f, 128.0f), depth + 2.0f / 65536.0f);
+        DrawIcon(atlas.texture(family), atlas.uv(family, button), centre, size, 1.0f, depth + 3.0f / 65536.0f);
+    }
+#endif
+}
+
 bool FControlsPageBegin(const SCREENOBJ* pso, const std::vector<CTLPIECE>& apiece, const FONTBRX* pfont,
                         const FONTBRX* pfontIcons, const SW* psw)
 {
