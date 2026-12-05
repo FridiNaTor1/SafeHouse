@@ -313,7 +313,8 @@ void PostLoadBentley(BENTLEY* p)
     BindJumpParts(p);
     for (const auto& up : palo->axf)  // +0x10B8 = 0x1F4C58(p, 0xB, 1)
         if (up && up->tag == 0xB && up->kind == 1) { p->pxf10B8 = up.get(); break; }
-    BindRootBlendParts(&p->rb13E0, palo, 0x13E0);  // 0x1A0300
+    p->fRetailPush = PPart<ASEG>(palo, FN3_TAG | 0x1534u) != nullptr;
+    BindRootBlendParts(&p->rb13E0, palo, p->fRetailPush ? FN3_TAG | 0x1530u : 0x13E0u);
     BindRootBlendParts(&p->rb14F0, palo, 0x14F0);
     BindGaitParts(&p->gaitWalk, palo, 0x1320);     // 0x20B868
     BindGaitParts(&p->gaitRun, palo, 0x1600);
@@ -425,7 +426,7 @@ bool FBentleyCanDo(BENTLEY* p, int n)
         return false;
     switch (p->state)
     {
-    case BS3_Idle: case BS3_Walk: case BS3_Push: case BS3_Run: break;
+    case BS3_Idle: case BS3_Walk: case BS3_Push: case BS3_Push6: case BS3_Push7: case BS3_Run: break;
     case BS3_Jump:
         // orig: 0x00136870 -> 0x0019C8D0: all airborne actions use the
         // jump controller's permission, including the Square swing (2).
@@ -752,6 +753,26 @@ void PcCarmGangMotion(T* p, bool fAim, bool fMoving)
     if (fAim) PcCarmFaceAim(p->palo);
 }
 
+// Retail Sly 3 chooses a push stance from the previous local velocity and the backward clip.
+void UpdateBentleyPushBlendMode(BENTLEY* p)
+{
+    const glm::vec3 previous = p->vecVel;
+    const glm::vec3 backward = glm::vec3(p->rb13E0.avel[1]);
+    const float lengths = glm::length(previous) * glm::length(backward);
+    const float cosine = lengths > 0.0f ? glm::dot(previous, backward) / lengths : 0.0f;
+    const bool fMoving = glm::any(glm::greaterThan(glm::abs(previous), glm::vec3(0.0001f)));
+    if (std::abs(cosine) < 0.5f && fMoving)
+    {
+        p->nPushBlend = 2;
+        SetBentleyState(p, previous.y < 0.0f ? BS3_Push6 : BS3_Push7);
+    }
+    else
+    {
+        p->nPushBlend = cosine < 0.0f ? 1 : 0;
+        SetBentleyState(p, BS3_Push);
+    }
+}
+
 // orig: 0x00134850 (the state machine, run until the state stays)
 void UpdateBentleyTransitions(BENTLEY* p)
 {
@@ -795,11 +816,12 @@ void UpdateBentleyTransitions(BENTLEY* p)
             }
             return false;
         };
+        const bool fWalk = (GrfbtnHeld(p) & BTN_R1) || (p->fRetailPush && p->palo->U32Field3(0, 0x13E8));
         switch (p->state)
         {
         case BS3_Idle: case BS3_Walk: case BS3_Run:
             if (FPcCarmGangGround(p, [p](int n) { SetBentleyState(p, n); }, BS3_Idle, BS3_Run, FBentleyCanDo(p, 3))) break;   // (PC addition)
-            if (!(GrfbtnHeld(p) & BTN_R1) && FActorObjectAhead(p, 0)) SetBentleyState(p, BS3_Push);
+            if (!fWalk && FActorObjectAhead(p, 0)) SetBentleyState(p, BS3_Push);
             else if (FBtnTake(p, BTN_CROSS, 0.1f)) SetJumpKind(&p->jump, 1, 0, 0);
             else if (FBtnWithin(p, BTN_R3, F32(0x3E19999A)) && FBentleyCanDo(p, 3))
             {
@@ -812,7 +834,7 @@ void UpdateBentleyTransitions(BENTLEY* p)
             {
                 const float u = UJoy(p);
                 const bool fMove = p->state == 0 ? 0.1f < u : 0.0f < u;
-                if (fMove) SetBentleyState(p, (GrfbtnHeld(p) & BTN_R1) ? BS3_Walk : BS3_Run);
+                if (fMove) SetBentleyState(p, fWalk ? BS3_Walk : BS3_Run);
                 else SetBentleyState(p, 0);
             }
             break;
@@ -820,18 +842,20 @@ void UpdateBentleyTransitions(BENTLEY* p)
             UpdateJumpTransitions(&p->jump);  // 0x197500
             if (!FPcCarm(p->palo)) tryInteract();   // (PC addition: no gadget as Carmelita)
             break;
-        case BS3_Push:
-            // orig: 0x00134850 case BS3_Push: R1 or nothing ahead (wide) stands; else cross jumps, R3 the binocucom, circle
-            // the interaction, triangle the gadget
-            if ((GrfbtnHeld(p) & BTN_R1) || !FActorObjectAhead(p, 1)) SetBentleyState(p, 0);
+        case BS3_Push: case BS3_Push6: case BS3_Push7:
+            // Sly 3's push states share reach checks and controls before the animation can switch the stance.
+            if (fWalk || !FActorObjectAhead(p, 1)) SetBentleyState(p, 0);
             else if (FBtnTake(p, BTN_CROSS, 0.1f)) SetJumpKind(&p->jump, 1, 0, 0);
             else if (FBtnWithin(p, BTN_R3, F32(0x3E19999A)) && FBentleyCanDo(p, 3))
             {
                 ForgetBtn(p, BTN_R3);
+                if (p->fRetailPush) SetBentleyState(p, BS3_Idle);
                 OpenBinoc(p, 0, nullptr, nullptr);
             }
             else if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) FInteractCircle(p);  // 0x1938C0 (+0x4C0, 0xF8FE)
             else tryInteract();
+            if (p->fRetailPush && !p->fPushBlendLocked && p->state >= BS3_Push && p->state <= BS3_Push7)
+                UpdateBentleyPushBlendMode(p);
             break;
         case BS3_Adrenaline:
             if (2.0f < g_clock.t - p->tState) SetBentleyState(p, 0);
@@ -851,7 +875,7 @@ void UpdateBentleyTransitions(BENTLEY* p)
                 EnablePo(g_psw, p->palo, 1);  // vt slot 79 (1)
             }
             break;
-        case BS3_ScriptSm: case BS3_ScriptMove: case BS3_17: case BS3_Push6: case BS3_Push7: break;
+        case BS3_ScriptSm: case BS3_ScriptMove: case BS3_17: break;
         // (s3-gadgets) orig3 0x13D518 case 18: only while his Grapple-Cam (+0x19B8) is flown (its state +0x190 == 1,
         // game/grapplecam3.cpp)
         case BS3_Idle18:
@@ -1191,6 +1215,33 @@ void SteerRootBlend(ACTOR* p, ROOTBLEND* prb)
     SetBlendWeights(prb->pbl, std::vector<float>(aw, aw + 8));  // 0x1384C0
 }
 
+// Retail Sly 3 (USA 0x1C1CA8, PAL 0x1C1F48) reserves clip 0 for the unused share of the push blend.
+void SteerBentleyPushBlend(BENTLEY* p, const glm::vec3& desired, float rate)
+{
+    ROOTBLEND& blend = p->rb13E0;
+    std::vector<float> weights(8, 0.0f);
+    const int forward[] = {1, 4, 5};
+    const int backward[] = {p->vecVel.y < 0.0f ? 2 : 3, 6, 7};
+    const int* slots = p->nPushBlend == 0 ? forward : backward;
+    float sum = 0.0f;
+    if (p->nPushBlend < 2 && rate > 0.0f)
+        for (int i = 0; i < 3; ++i)
+        {
+            const int slot = slots[i];
+            const glm::vec3 root = glm::vec3(blend.avel[slot]);
+            const float scale = rate * glm::dot(root, root);
+            if (scale > 0.0f) weights[slot] = std::max(glm::dot(desired, root) / scale, 0.0f);
+            sum += weights[slot];
+        }
+    if (sum < 1.0f) weights[0] = 1.0f - sum;
+    else for (int i = 0; i < 3; ++i) weights[slots[i]] /= sum;
+
+    glm::vec3 velocity(0.0f);
+    for (int i = 0; i < 8; ++i) velocity += glm::vec3(blend.avel[i]) * weights[i];
+    p->vecVel = velocity * rate;
+    SetBlendWeights(blend.pbl, weights);
+}
+
 // orig: 0x00134DA8's state 6 part (held, 16B0 1): the turn and the speed by the stick (D_002BC940 / 950 / 960), the
 // velocity from the root blend +0x14F0
 void UpdateBentleyHoldMotion(BENTLEY* p, LO* ploFace = nullptr)
@@ -1467,12 +1518,26 @@ void UpdateBentley(LO* plo)
     case BS3_Jump: UpdateJumpInput(&p->jump); break;  // 0x197F98
     case BS3_Hold: if (p->n16B0 == 1) UpdateBentleyHoldMotion(p); break;
     case BS3_Fish: sly3::UpdateFish3(p); break;   // (s3-gadgets) orig3 0x13DE58 case 16: 0x17EF78(+0x1830)
-    case BS3_Push:
+    case BS3_Push: case BS3_Push6: case BS3_Push7:
     {
         // orig: 0x00134DA8 case BS3_Push: facing the object ahead (+0x10DC, 0x2046F0); the push blend's speed (+0x1410's xy
         // length) by the stick and the clip's rate, away from the stick's direction, through the root blend
         if (p->plo10DC) FaceActorToward(p, p->plo10DC);
         const float u = UJoy(p);
+        const float rate = p->pasega ? p->pasega->svt : 1.0f;
+        const glm::mat3 toLocal = glm::transpose(p->matHeading);
+        const float direction = RadJoy(p) + 3.1415927f;
+        if (p->fRetailPush)
+        {
+            // Sly 3 uses clip 4's horizontal speed in the blend and the playing clip in the sideways stances.
+            const bool fBlended = p->state == BS3_Push;
+            const glm::vec2 root = fBlended ? glm::vec2(p->rb13E0.avel[4]) : glm::vec2(VelActorAnimRoot(p));
+            const float speed = u * glm::length(root) * (fBlended ? rate : 1.0f);
+            const glm::vec3 desired = toLocal * cmm::SetVectorCylind(direction, speed, 0.0f);
+            if (fBlended) SteerBentleyPushBlend(p, desired, rate);
+            else p->vecVel = desired;
+            break;
+        }
         if (u == 0.0f && FScripts3Active())
         {
             // Retail Sly 3's push blend gives the stationary clip full weight with a neutral stick.
@@ -1483,9 +1548,9 @@ void UpdateBentley(LO* plo)
             break;
         }
         const glm::vec4& v1 = p->rb13E0.avel[1];  // (+0x1410)
-        const float f = u * std::sqrt(v1.x * v1.x + v1.y * v1.y) * (p->pasega ? p->pasega->svt : 1.0f);
+        const float f = u * std::sqrt(v1.x * v1.x + v1.y * v1.y) * rate;
         p->n1038 = -1;
-        p->vecVel = glm::transpose(p->matHeading) * cmm::SetVectorCylind(RadJoy(p) + 3.1415927f, f, 0.0f);
+        p->vecVel = toLocal * cmm::SetVectorCylind(direction, f, 0.0f);
         SteerRootBlend(p, &p->rb13E0);  // 0x1A0450
         break;
     }
@@ -1497,13 +1562,13 @@ void UpdateBentley(LO* plo)
         p->vecVel = VelActorAnimRoot(p);
         SetStepPhysHeading(p->palo, RadJoy(p));
         break;
-    case BS3_Damage: case BS3_Carried: case BS3_ScriptSm: case BS3_Throw: case BS3_Climb: case BS3_17: case BS3_Idle18: case BS3_Push6: case BS3_Push7: break;
+    case BS3_Damage: case BS3_Carried: case BS3_ScriptSm: case BS3_Throw: case BS3_Climb: case BS3_17: case BS3_Idle18: break;
     default: WarnOnce("Bentley's update of state " + std::to_string(p->state)); break;
     }
     // 0x135EB0
     switch (p->state)
     {
-    case BS3_Idle: case BS3_Walk: case BS3_Push: case BS3_Hold: case BS3_Run: case BS3_ScriptMove: case BS3_Throw: case BS3_Adrenaline: case BS3_Fish: UpdateActorSupport(p); break;
+    case BS3_Idle: case BS3_Walk: case BS3_Push: case BS3_Push6: case BS3_Push7: case BS3_Hold: case BS3_Run: case BS3_ScriptMove: case BS3_Throw: case BS3_Adrenaline: case BS3_Fish: UpdateActorSupport(p); break;
     case BS3_Interact: UpdateSafeInteract(p); break;
     case BS3_Climb: UpdateSafePipe(p); break;
     default: break;
@@ -1619,6 +1684,8 @@ void OnBentleyMessage(LO* plo, int msgk, void* pv)
     if (p->state == BS3_Fish) sly3::OnFishEvent3(p, pm);   // (s3-gadgets) orig3 0x13EE68: 0x17F788 in state 16
     if (pm->pasega == p->pasega)
     {
+        if (pm->n == 0x1EF) p->fPushBlendLocked = true;
+        else if (pm->n == 0x1F0) p->fPushBlendLocked = false;
         if (std::getenv("SLY2N_GANGDEBUG") && pm->n == 0x216)
             std::printf("bentley: summon event t %.3f ability %p id %d proxy %d\n", g_clock.t, (void*)p->pabil16B4,
                         p->pabil16B4 ? p->pabil16B4->id : -1, p->pabil16B4 && p->pabil16B4->plo4 ? p->pabil16B4->plo4->oid : -1);
