@@ -90,8 +90,6 @@ struct SCPTHOOKS3
     // (s3-player) SCPT 0x30's walk toward a point (its done test's every frame): true when a native actor walks there itself
     bool (*pfnActorWalkToward)(LO* ploActor, const float pos[3], float gSpeed, bool fR1) = nullptr;
     bool (*pfnFActorJobDone)(LO* ploActor, int kind) = nullptr;
-    // 0x63: 0x1985A8(guard, plo) (plo may be null)
-    void (*pfnGuardCommand63)(LO* ploGuard, LO* plo) = nullptr;
     // s3-player / s3-ai (round 3): 0x69 the run's actor caught: an actor (cid 0x33: 0x1528E0: unless the Intro's world
     // 35 or 0x1569B8, the game's 0x1853D8 (+0x4FA4 clear), the sound 0x2A, then 0x168670 on its player) or a cid 0x31
     // (0x168670(0x1F4A80(actor), 0)); null: nothing.

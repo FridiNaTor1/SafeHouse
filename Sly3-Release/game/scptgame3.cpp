@@ -86,6 +86,7 @@ constinit SCPTHOOKS3 g_scpthooks3;
 float GRandInRange(float gLow, float gHigh);  // xfmath.h (its SMP clashes with vecmat.h's)
 void TellGuardCommands(LO* pguard, LO* pcmds, bool fRun);  // scptai.cpp (0x171CF8)
 bool FGuardRunsCommands(LO* pguard, LO* pcmds);             // scptai.cpp (0x171DA8)
+void StopGuardScript3(LO* pguard, LO* pcmds);                 // scptai.cpp (0x1985A8)
 bool FFloatsNear(float g1, float g2, float gEpsilon);                // xfmath.h (0x11D4D0)
 void ApplyCheckpointLo(SW* psw, LO* plo); // transition.cpp (orig 0x228750; Sly 3 0x280010)
 void StartFadeLo(LO* plo);                // hudwidget.cpp (0x15E1D8; Sly 3 0x17D7D0)
@@ -954,7 +955,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
                 return;
             }
     }
-    // 0x33 / 0x34 / 0x63: the AI's side (the AI code's hooks; interim: nothing runs, done at once). (0x62: the AI code's above)
+    // 0x33 / 0x34 use the actor movement hooks.
     void ActorPathStep(void* pa, void* pcrv, int b1, int b2, float g3, int f104) override
     { if (g_scpthooks3.pfnActorPathStep) g_scpthooks3.pfnActorPathStep(Plo(pa), Plo(pcrv), b1, b2, g3, f104); }
     void ActorStepTo(void* pa, const float pos[3], float g1, int b2, float g3, int f104) override
@@ -1237,7 +1238,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         p->vecOffset = glm::vec3(d.x, d.y, 0.0f);
     }
     void GuardCommand63(void* pg, void* plo) override
-    { if (g_scpthooks3.pfnGuardCommand63 && pg) g_scpthooks3.pfnGuardCommand63(Plo(pg), Plo(plo)); }
+    { StopGuardScript3(Plo(pg), Plo(plo)); }
     // 0x42 / 0x55 / 0x56 / 0x29: the copied Sly 2 code's bodies (soundglue.cpp, binoc.cpp, interact.cpp)
     void SetEyesClosed(int oid, int n, float g, void* ploContext) override { ::SetEyesClosedOf(Plo(ploContext), oid, n, g); }
     void HoldActorEffects(void* pa, bool fHold, bool f, int grf) override { ::HoldActorEffects(Plo(pa), fHold, f, uint32_t(grf)); }
