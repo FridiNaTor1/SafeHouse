@@ -260,7 +260,7 @@ void OnAsegaEvent(ASEGA* pasega, ASEGEV* pev)
             // particles draw from their own random stream (the survey's played routes keep the game's stream);
             // SLY3_ASEGPE=0 turns these effects off (debug).)
             static const bool s_fOn = [] { const char* psz = std::getenv("SLY3_ASEGPE"); return !psz || std::atoi(psz) != 0; }();
-            if (s_fOn && (!pasega->palo || pasega->palo->fInWorld)) TriggerPe(ploEffect, nullptr, true);
+            if (s_fOn && (!pasega->palo || pasega->palo->fInWorld)) TriggerPeFromAnimation(ploEffect);
             break;
         }
         BURSTPARAMS bp;
