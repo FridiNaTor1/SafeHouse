@@ -1,0 +1,11 @@
+# pinned runtime dependencies (pip install -r requirements.txt)
+fastapi==0.165.0
+starlette==1.10.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+uvicorn==0.55.0
+SQLAlchemy==2.1.9
+psycopg==3.3.9
+psycopg-binary==3.3.9
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0

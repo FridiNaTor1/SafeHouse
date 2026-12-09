@@ -20,6 +20,9 @@
 #             a door fires), #11 (the sprint's finish), #48 (no OpenGL error after cane swings, OpenGL and Vulkan),
 #             #50 (the music's tempo with Fast), #51 (the Hideout's music while paused), #74 (the roosters meet and
 #             explode at 60 and 240 FPS), #49 (High Class Heist's water section not loud), a level that fails to load
+#   coop      local split-screen co-op (Sly1-Release/safehouse/coop.h): High Class Heist with 2 players (the second on a
+#             virtual pad: its stick walks its own Sly, a coin it is put beside goes to the shared count) and with 4
+#             players at 32:9; the log must show the extra Slys loaded and the split screen up, the shots 16:9 / 32:9
 #   windows   (not in the default STEPS) the Windows build under Proton (SLY1_READY_WINBIN: a MinGW cross build with
 #             -DCANE_SLY1_SMOKE_HOOKS=ON and llvm-mingw's DLLs beside it; tools/sly1-wine-smoke.sh on a headless X display
 #             from tools/sly1-headless-x.sh, audio to ALSA's null device): ProjectCane #49 (High Class Heist's water
@@ -32,7 +35,7 @@
 # Output: OUTDIR/<step>/<case>/ (each run's shots/, game.log), OUTDIR/summary.txt (PASS / FAIL / SKIP per case).
 # Exit 0: no case failed.
 set -u
-BIN=$(cd "$1" && pwd); OUT=$2; STEPS=${3:-"regions render places pacing ps3hd input tools minigames bugs"}
+BIN=$(cd "$1" && pwd); OUT=$2; STEPS=${3:-"regions render places pacing ps3hd input tools minigames bugs coop"}
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 # (a machine's own disc paths: SLY1_READY_ENV, or sly1-ready.env in the folder beside this checkout's parent, sourced
@@ -128,7 +131,7 @@ step_places() {
         d=$OUT/places/$id
         # the title (Enter twice) into a new game, the warp once Paris plays, then 3600 swaps in the place
         if SLY1_SMOKE_DEBUG=1 SAFEHOUSE_DEBUGMENU="warp=$id@2400,infinite@2500" SLY1_SMOKE_EVERY=300 \
-            smoke "$d" "$INST" 6600 "257@1200-1206,257@1500-1506"; then
+            smoke "$d" "$INST" 6600 "256@1200-1206,257@1500-1506"; then
             s=$(lastshot "$d")
             okctx=$(grep '^shot ' "$d/shots/log.txt" | awk -v c="ctx=$ctx" '$0 ~ c' | tail -1)
             if [ "$world" != - ] && ! echo "$s" | grep -qi "world=[^=]*$world"; then fail "places/$label" "not in $world: $s"
@@ -215,7 +218,7 @@ EOF
 # dm CASE FRAMES SCRIPT [KEYS]: a smoke run into a new game (Enter twice), Debug mode, the debug menu's test steps
 # (SAFEHOUSE_DEBUGMENU: warp=, chk=, watch=, ... safehouse/testaid.cpp); OUT/CASE/game.log holds the watch lines
 dm() {
-    c=$1; f=$2; script=$3; keys=${4:-"257@1200-1206,257@1500-1506"}; shift 3; [ $# -gt 0 ] && shift
+    c=$1; f=$2; script=$3; keys=${4:-"256@1200-1206,257@1500-1506"}; shift 3; [ $# -gt 0 ] && shift
     SLY1_SMOKE_DEBUG=1 SAFEHOUSE_DEBUGMENU="$script" SLY1_SMOKE_EVERY=${SLY1_SMOKE_EVERY:-300} smoke "$OUT/$c" "$INST" "$f" "$keys"
 }
 # the audio of a smoke run (SLY1_SMOKE_AUDIO: float stereo 48 kHz) analysed by a short Python snippet
@@ -324,7 +327,7 @@ print("%.3f %.3f" % (np.abs(x).max(), hf))' "$a")
     broken=$OUT/bugs/broken-install
     rm -rf "$broken"; mkdir -p "$broken" && cp -al "$INST" "$broken/sly1" &&
         find "$broken/sly1/Worlds" -name 'Into the Machine.brx' -exec rm {} +
-    SLY1_SMOKE_DEBUG=1 SAFEHOUSE_DEBUGMENU="warp=103@2400" smoke "$OUT/bugs/loadfail" "$broken/sly1" 3600 "257@1200-1206,257@1500-1506"
+    SLY1_SMOKE_DEBUG=1 SAFEHOUSE_DEBUGMENU="warp=103@2400" smoke "$OUT/bugs/loadfail" "$broken/sly1" 3600 "256@1200-1206,257@1500-1506"
     if grep -q 'World loading failed' "$OUT/bugs/loadfail/game.log" && grep -q 'exited with 1' "$OUT/bugs/loadfail/smoke.txt"; then
         pass bugs/loadfail "$(grep -o 'World loading failed: .*brx' "$OUT/bugs/loadfail/game.log" | head -1 | sed 's|.*/||')"
     else fail bugs/loadfail "$(tail -1 "$OUT/bugs/loadfail/smoke.txt")"; fi
@@ -350,7 +353,7 @@ step_windows() {
     done
     if SLY1_WINE_DISPLAY=$disp SLY1_SMOKE_DEBUG=1 SLY1_SMOKE_EVERY=300 \
        SAFEHOUSE_DEBUGMENU="warp=102@2400,infinite@2500,chk=2@3000,mixtrace=1@3300$tour,mixtrace=0@5300" \
-       "$HERE/sly1-wine-smoke.sh" "$wb" "$d/loud49" "$d/inst/sly1" 6600 "257@1200-1206,257@1500-1506" > "$d/loud49.txt" 2>&1 &&
+       "$HERE/sly1-wine-smoke.sh" "$wb" "$d/loud49" "$d/inst/sly1" 6600 "256@1200-1206,257@1500-1506" > "$d/loud49.txt" 2>&1 &&
        [ -f "$d/inst/sly1/CameraDiagnostics/eerie_audio_after_saturator.wav" ]; then
         r=$(pyaudio '
 import wave
@@ -374,6 +377,29 @@ print("%d %d %d %.1f %d" % (w.getframerate(), w.getnchannels(), w.getsampwidth()
     else fail windows/export-wav "$(tail -1 "$d/export.txt")"; fi
     kill "$xpid" 2>/dev/null
     rm -rf "$d/inst"
+}
+
+# ---- coop: 2 players at 16:9 (player 2's stick, a coin), then 4 players at 32:9; SAFEHOUSE_COOP's log lines
+step_coop() {
+    need_install || { fail coop "no installation"; return; }
+    d=$OUT/coop/2p
+    if SAFEHOUSE_COOP="players=2;log" SLY1_SMOKE_EXTRA="pad=xbox;pads=2;padaxis=1:-100@3000-3150" \
+        dm coop/2p 3600 "warp=102@2400,coopnear=2:88@2950"; then
+        moved=$(grep '^coop: split=1' "$d/game.log" | awk '{ print $8 }' | sort -u | wc -l)
+        if ! grep -q '^coop: 1 extra Sly(s) loaded' "$d/game.log"; then fail coop/2p "player 2's Sly not loaded"
+        elif [ "$moved" -lt 3 ]; then fail coop/2p "player 2 never walked (split lines: $(grep -c '^coop: split=1' "$d/game.log"))"
+        elif ! grep -q '^coop: test: player 2 beside a class 88' "$d/game.log"; then fail coop/2p "no coin for player 2"
+        else pass coop/2p "split up, player 2 walked ($moved places), $(lastshot "$d")"; fi
+    else fail coop/2p "$(tail -1 "$d/smoke.txt")"; fi
+    d=$OUT/coop/4p-32x9
+    if SAFEHOUSE_COOP="players=4;log" SLY1_SMOKE_SIZE=3840x1080 SLY1_SMOKE_EXTRA="pad=xbox;pads=4" \
+        dm coop/4p-32x9 3300 "warp=102@2400"; then
+        s=$(lastshot "$d")
+        if ! grep -q '^coop: 3 extra Sly(s) loaded' "$d/game.log"; then fail coop/4p-32x9 "the extra Slys not loaded"
+        elif ! grep -q '^coop: split=1.* P4 ' "$d/game.log"; then fail coop/4p-32x9 "never split for 4"
+        elif [ "$(mean "$s" | cut -d. -f1)" -le 3 ]; then fail coop/4p-32x9 "black picture: $s"
+        else pass coop/4p-32x9 "$s"; fi
+    else fail coop/4p-32x9 "$(tail -1 "$d/smoke.txt")"; fi
 }
 
 for s in $STEPS; do

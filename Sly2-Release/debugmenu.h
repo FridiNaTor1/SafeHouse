@@ -28,6 +28,11 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
 
 // The menu is open: game.cpp's step runs UpdateDebugMenu instead of the world.
 bool FDebugMenuOpen();
+// (co-op, coop.h) an extra player's pad for the menu (R1 + Select opens it as theirs); whose menu is open (-1 none); the
+// menu drawn in that player's view
+void DebugMenuPlayerInput(int iplayer, uint16_t grf, float xl, float yl);
+int IDebugMenuPlayer();
+void DrawDebugMenuInView(int iplayer, int width, int height);
 void UpdateDebugMenu(SW* psw);
 
 // game.cpp's step, after the world's update (where the F keys are handled): the queued menu actions, noclip, the

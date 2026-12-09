@@ -33,6 +33,9 @@ struct SNDHOOKS
     // 0x2DDF40 + 0x90) and its rotation world -> camera (the matrix at 0x2DDFA0, as 0x1A7348(0, mat, d) uses
     // it). False: no listener (sounds are heard at full volume, centered).
     bool (*pfnListener)(glm::vec3* ppos, glm::mat3* pmatWorldToCamera) = nullptr;
+    // (co-op, coop.h) the ear nearest a sound among the players (replaces the listener's place and rows when another
+    // player is nearer); null: the one listener
+    void (*pfnListenerNear)(const glm::vec3& posSound, glm::vec3* ppos, glm::mat3* pmat) = nullptr;
     // A sound source (an ALO: bit 60 of +0x28 its "alive" flag, 0x1A6F00 a local point to world).
     bool (*pfnFSourceAlive)(void* psrc) = nullptr;
     glm::vec3 (*pfnSourcePosWorld)(void* psrc, const glm::vec3& posLocal) = nullptr;

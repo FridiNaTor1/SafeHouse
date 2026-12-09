@@ -3,7 +3,7 @@
 // programs declare (2026-12-02).
 //
 // Sly 2 / Sly 3's glob.vert reads up to nine storage blocks in the vertex stage (records, draws, bones, warps, warp
-// matrices, texture layers, and on OpenGL ES the pulled vertices, colours and draw map), the Hackpack's agl programs
+// matrices, texture layers, and on OpenGL ES the pulled vertices, colours and draw map), Hackpack / Sly 4's agl programs
 // two. GL 4.3 and GLES 3.1 / 3.2 guarantee no vertex-stage storage block at all (GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS
 // may be 0); most drivers allow 16 or more, but Adreno 5xx / 6xx's GLES driver allows fewer (the Galaxy S21+'s Adreno 660:
 // "BufferBlock location or component exceeds max allowed", glob.vert never linked and the world stayed black), many Mali

@@ -1,0 +1,8 @@
+[Unit]
+Description=ShadowNet database backup (pg_dump, 14 days kept)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/opt/shadownet/app/deploy/backup.sh

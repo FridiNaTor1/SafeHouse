@@ -551,3 +551,18 @@ bool FResolveWorld(const std::string& w, FK& fk, int& filter, std::string& error
     }
     return true;
 }
+
+// (co-op, coop.h) an object named again (a player's copy: the scripts that find the gang by name keep finding the
+// world's own characters)
+void RenameLoOid(const SW* psw, LO* plo, OID oidNew)
+{
+    if (!psw || !plo || plo->oid == oidNew) return;
+    SW::OIDINDEX& x = psw->oidindex;
+    if (x.mpipos.count(plo))
+    {
+        std::vector<LO*>& a = x.mp[plo->oid];
+        a.erase(std::remove(a.begin(), a.end(), plo), a.end());
+        x.mp[oidNew].push_back(plo);
+    }
+    plo->oid = oidNew;
+}

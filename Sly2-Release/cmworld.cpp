@@ -3,6 +3,7 @@
 #include "turret.h"
 #include "vehiclehooks.h"
 #include "cmworld.h"
+#include "coop.h"
 bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with this file's LM)
 #include "animfind.h"
 #include "pcinput.h"
@@ -90,7 +91,8 @@ const CMJOY* PjoyNative()
     s_joy.grfbtnPressed = fPad ? g_joy.grfbtnPressed : 0;
     s_joy.dradMousePan = s_joy.dradMouseTilt = 0.0f;
     s_joy.dradAimRight = s_joy.dradAimUp = s_joy.cwheelZoom = 0.0f;
-    if (fPad)
+    // (co-op, coop.h: the mouse turns only the camera of the player on the keyboard + mouse)
+    if (fPad && coop::FContextUsesMouse())
     {
         MouseOrbitDelta(&s_joy.dradMousePan, &s_joy.dradMouseTilt);
         MouseAimDelta(MOUSEAIM_Binocucom, &s_joy.dradAimRight, &s_joy.dradAimUp);
@@ -733,6 +735,10 @@ void CmOnWorldLoad(SW* psw)
             EvaluateZones();
             if (0.0f < g_clock.dtReal) UpdateCm(&g_cm);
             TraceCmFrame();
+            coop::UpdateExtraCameras([] {   // (co-op, coop.h: the other players' cameras, each in its context)
+                EvaluateZones();
+                if (0.0f < g_clock.dtReal) UpdateCm(&g_cm);
+            });
             static const bool s_fPrint = std::getenv("SLY2_CMPRINT") != nullptr;
             if (s_fPrint)
             {
@@ -932,5 +938,33 @@ void SetZoneReturn1(LO* pzone, int ib, float g)
     {
         if (ib == 0x170) pz->dtReturn1 = g;
         else if (ib == 0x174) pz->uReturn1 = g;
+    }
+}
+
+// (co-op, coop.h) each extra player's zone states: swapped in with its context (SwapCmZones), made for a world like
+// the load's (BuildCmZonesFor: the zones' parameters from their options, all off)
+namespace
+{
+std::array<std::map<LO*, ZONESTATE>, 4> s_ampzoneCoop;
+}
+void SwapCmZones(int iplayer)
+{
+    if (iplayer > 0 && iplayer < 4) std::swap(s_mpzone, s_ampzoneCoop[size_t(iplayer)]);
+}
+void BuildCmZonesFor(int iplayer, SW* psw)
+{
+    if (iplayer <= 0 || iplayer >= 4) return;
+    std::map<LO*, ZONESTATE>& mp = s_ampzoneCoop[size_t(iplayer)];
+    mp.clear();
+    if (!psw) return;
+    for (LO* plo : AploOfClass(psw, 0x0F))
+    {
+        ZONESTATE& zs = mp[plo];
+        zs.pzcm = std::make_unique<ZONECM>();
+        zs.fInWorld = plo->fInWorld;
+        zs.plo = plo;
+        BuildZonecm(plo, zs, false);
+        // (the forced states the scripts set so far: player 1's)
+        if (auto it = s_mpzone.find(plo); it != s_mpzone.end()) zs.nForced = it->second.nForced, zs.fAlways = it->second.fAlways;
     }
 }

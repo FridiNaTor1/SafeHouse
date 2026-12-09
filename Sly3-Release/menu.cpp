@@ -25,6 +25,7 @@
 #include "../platform/audio_devices.h"
 #include "epmenu3.h"
 #include "card3.h"
+#include "cloudsave.h"
 #include "pcinput.h"
 #include "porttext.h"
 #include "region.h"
@@ -1763,7 +1764,8 @@ void UpdateMenu(SW* psw)
         return;
     case 7:
     {
-        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() | (FDataAccess() ? 0xC : 0));
+        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() |
+                                               (FDataAccess() ? 0xC | 0x100 | cloudsave::BtnUpload() : 0));
         if (grf & 0x800) { CloseMenu(); return; }
         if (grf & BtnMenuBack()) { confirm(); return; }
         if (pe->aent.empty() && grf != 0) { confirm(); return; }
@@ -1784,6 +1786,17 @@ void UpdateMenu(SW* psw)
             if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) return;
             s_islotTarget = IslotOfRow(pe->isel);
             ShowCard(m3::MSG_ERASE);
+            return;
+        }
+        if (FDataAccess() && (grf & (cloudsave::BtnUpload() | 0x100)))
+        {
+            // (ShadowNet, cloudsave.h) Select: Cross-Saves (the cloud save into an empty slot, or the selected slot's game
+            // to the cloud); Square: straight to Upload to Cloud
+            const int islotSel = IslotOfRow(pe->isel);
+            if (grf & 0x100) cloudsave::Start(-1, DtSlot(islotSel) != 0.0f ? islotSel : -1);
+            else if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) return;
+            else cloudsave::Start(IslotOfRow(pe->isel));
+            ShowCard(kMsgCloud);
             return;
         }
         if (FDataAccess() && (grf & (0x4 | 0x8)))
@@ -1893,11 +1906,14 @@ bool FStrMenuScript3(int id, std::string* pstr)
         const PAGE* pe = PpageCur();
         if (!pe || !FDataAccess()) { *pstr = ""; return true; }
         const float g = DtSlot(IslotOfRow(pe->isel));
+        // (ShadowNet, cloudsave.h) Cross-Saves on the help's second line, as the save page's Erase (which keeps the
+        // line when the slot has a game: the button works there too)
+        const std::string strHint = "\n" + cloudsave::StrHint();
         switch (KindDataAccess())
         {
-        case m3::KIND_NEW: *pstr = text(g == 0.0f ? 0x33 : 0x32); break;
-        case m3::KIND_LOAD: *pstr = text(g == 0.0f ? 0x33 : 0x34); break;
-        case m3::KIND_SAVE: *pstr = text(0x36) + (g != 0.0f ? "\n" + text(0x32) : ""); break;
+        case m3::KIND_NEW: *pstr = text(g == 0.0f ? 0x33 : 0x32) + strHint; break;
+        case m3::KIND_LOAD: *pstr = text(g == 0.0f ? 0x33 : 0x34) + strHint; break;
+        case m3::KIND_SAVE: *pstr = text(0x36) + (g != 0.0f ? "\n" + text(0x32) : strHint); break;
         default: *pstr = ""; break;
         }
         return true;

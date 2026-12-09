@@ -5,6 +5,7 @@
 #include <iostream>
 #include <random>
 
+#include "../../ape-common/tests/psarc_fixture.h"
 #include "hp_dump.h"
 
 namespace {
@@ -18,6 +19,7 @@ int g_failed = 0;
         }                                                                             \
     } while (0)
 
+using ape::test::buildPsarc;
 using hp::Bytes;
 void put32be(Bytes& b, size_t o, uint32_t v) {
     if (b.size() < o + 4) b.resize(o + 4);
@@ -47,23 +49,6 @@ void cbcEncrypt(const hp::Aes& aes, const uint8_t iv[16], uint8_t* d, size_t n) 
         std::memcpy(prev, d + o, 16);
     }
 }
-// a zlib stream made of stored deflate blocks (exercises the inflate path without a compressor)
-Bytes zlibStored(const Bytes& data) {
-    Bytes z{0x78, 0x01};
-    size_t o = 0;
-    do {
-        const size_t n = std::min<size_t>(65535, data.size() - o);
-        z.push_back(o + n == data.size() ? 1 : 0);
-        z.push_back(uint8_t(n)), z.push_back(uint8_t(n >> 8)), z.push_back(uint8_t(~n)), z.push_back(uint8_t(~n >> 8));
-        z.insert(z.end(), data.begin() + long(o), data.begin() + long(o + n));
-        o += n;
-    } while (o < data.size());
-    uint32_t a = 1, b = 0;
-    for (uint8_t c : data) a = (a + c) % 65521, b = (b + a) % 65521;
-    app32be(z, b << 16 | a);
-    return z;
-}
-
 // ---------------------------------------------------------------- builders
 struct XNode {
     std::string name;
@@ -146,56 +131,6 @@ hp::XmbValue vflt(std::initializer_list<float> f) {
     int k = 0;
     for (float x : f) v.f[k++] = x;
     return v;
-}
-
-// a PSARC (v1.4, zlib, 64 KiB blocks, absolute paths) with stored-deflate blocks and raw blocks
-Bytes buildPsarc(const std::vector<std::pair<std::string, Bytes>>& files) {
-    const uint32_t bs = 65536;
-    std::vector<Bytes> datas{};
-    std::string manifest;
-    for (size_t i = 0; i < files.size(); ++i) manifest += (i ? "\n" : "") + files[i].first;
-    std::vector<Bytes> all{Bytes(manifest.begin(), manifest.end())};
-    for (const auto& f : files) all.push_back(f.second);
-    std::vector<uint16_t> zs;
-    std::vector<std::pair<uint32_t, Bytes>> stored;  // first block, stored bytes
-    for (size_t i = 0; i < all.size(); ++i) {
-        const uint32_t first = uint32_t(zs.size());
-        Bytes s;
-        size_t o = 0;
-        do {
-            const size_t n = std::min<size_t>(bs, all[i].size() - o);
-            const Bytes part(all[i].begin() + long(o), all[i].begin() + long(o + n));
-            if (i % 2 == 0 && n == bs) {
-                zs.push_back(0);  // a full raw block
-                s.insert(s.end(), part.begin(), part.end());
-            } else {
-                Bytes z = zlibStored(part);
-                if (z.size() >= bs) z = part;  // (never for these tests)
-                zs.push_back(uint16_t(z.size()));
-                s.insert(s.end(), z.begin(), z.end());
-            }
-            o += n;
-        } while (o < all[i].size());
-        stored.push_back({first, s});
-    }
-    const uint32_t entrySize = 30, tocLen = uint32_t(0x20 + all.size() * entrySize + zs.size() * 2);
-    Bytes b;
-    b.insert(b.end(), {'P', 'S', 'A', 'R'});
-    app32be(b, 0x00010004);
-    b.insert(b.end(), {'z', 'l', 'i', 'b'});
-    app32be(b, tocLen), app32be(b, entrySize), app32be(b, uint32_t(all.size())), app32be(b, bs), app32be(b, 3);
-    uint64_t off = tocLen;
-    for (size_t i = 0; i < all.size(); ++i) {
-        for (int k = 0; k < 16; ++k) b.push_back(0);
-        app32be(b, stored[i].first);
-        const uint64_t u = all[i].size();
-        b.push_back(uint8_t(u >> 32)), app32be(b, uint32_t(u));
-        b.push_back(uint8_t(off >> 32)), app32be(b, uint32_t(off));
-        off += stored[i].second.size();
-    }
-    for (uint16_t z : zs) b.push_back(uint8_t(z >> 8)), b.push_back(uint8_t(z));
-    for (const auto& s : stored) b.insert(b.end(), s.second.begin(), s.second.end());
-    return b;
 }
 
 // chunk builders for the cooked level container
@@ -463,7 +398,7 @@ void testXmb() {
         threw = true;
     }
     CHECK(threw);
-    CHECK(hp::XmbNames::builtIn().size() > 1000);
+    CHECK(hp::hackpackXmbNames().size() > 1000);
 }
 
 void testPsarc() {
@@ -603,6 +538,10 @@ void testFormats() {
     const Bytes h = hp::gtfToHtex(g);
     CHECK(std::memcmp(h.data(), "HTEX", 4) == 0 && h.size() == g.size() + 16);
     CHECK(hp::htexToGtf(h) == g);
+    const auto installedGtf = hp::unwrapHtex(h);
+    CHECK(installedGtf.data() == h.data() + hp::HtexHeaderSize && installedGtf.size() == g.size());
+    CHECK(hp::unwrapHtex(std::span(h).first(hp::HtexHeaderSize - 1)).empty());
+    CHECK(hp::unwrapHtex(g).empty());
     CHECK(Bytes(h.begin() + 16 + 128 + 256, h.end()) == Bytes(g.begin() + 128 + 256, g.end()));  // DXT kept
     // the runtime decodes the HTEX form (linear, little-endian) to the same pixels as the original (swizzled, big-endian)
     for (const auto& tx : gtf->textures) {
@@ -743,7 +682,7 @@ void testHavok() {
     CHECK(hp::hk::isBigEndianPackfile(pf.data(), pf.size()));
     const hp::hk::Doc d = hp::hk::read(pf);
     CHECK(d.bigEndian && d.objects.size() == 2);
-    const auto skels = d.named("hkaSkeleton");
+    const auto skels = d.named("hkaSkeleton", hp::hk::hackpackClassLayout());
     CHECK(skels.size() == 1);
     if (skels.size() == 1) {
         const hp::hk::Skeleton s = hp::hk::readSkeleton(*skels[0]);
@@ -777,6 +716,15 @@ void testHavok() {
     Bytes bad = pf;
     put32be(bad, 0x40 + 2 * 0x30 + 36, 0xFFFF0);
     CHECK(!hp::hk::packfileSwapped(bad));
+
+    // Packfile decoding and inheritance use the supplied layout.
+    const hp::hk::ClassDef classes[] = {{"hkaSkeleton", "FixtureBase", 0x50, 0, 1}, {"FixtureBase", "", 0, 0, 0}};
+    const hp::hk::MemberDef members[] = {{"fixtureName", 8, hp::hk::T_CSTRING, hp::hk::T_VOID, "", 0, 0}};
+    const hp::hk::ClassLayout layout(classes, members);
+    const auto alternate = hp::hk::read(pf, layout);
+    const auto objects = alternate.all("FixtureBase", layout);
+    CHECK(objects.size() == 1 && objects[0]->s("fixtureName") == "Skel" && !objects[0]->get("bones"));
+    CHECK(!hp::hk::packfileSwapped(pf, layout));  // the root layout is missing
 }
 // tagfile varints: sign in bit 0, 6 bits, then 7 bits per byte
 void tagInt(Bytes& b, int64_t v) {
@@ -816,7 +764,7 @@ void testTagfile() {
     tagInt(b, 7);
     CHECK(hp::hk::isTagfile(b.data(), b.size()));
     try {
-        const hp::hk::Doc d = hp::hk::read(b);
+        const hp::hk::Doc d = hp::hk::readTagfile(b);
         CHECK(d.objects.size() == 1 && d.root == 0);
         if (!d.objects.empty()) {
             const auto& o = d.objects[0];
@@ -1113,6 +1061,12 @@ Bytes buildMeshLevel() {
     app32le(mtlh, hp::xmbHash("Mat_Test")), appName(mtlh, "Mat_Test");
     mtlh.insert(mtlh.end(), {3, 2, 0x1f, 0x80, 0x80, 0x80, 0x80, 0, 0, 0, 0});
     appF(mtlh, 12), mtlh.insert(mtlh.end(), {0, 0, 0, 0, 0}), app32le(mtlh, hp::xmbHash("SlyProp")), appF(mtlh, 1.0f), appF(mtlh, 4.0f);
+    Bytes rotation{1};
+    for (float value : {1.25f, 2.0f, 3.0f, 0.5f, 0.75f, 4.0f, 0.25f, -0.125f}) appF(rotation, value);
+    rotation.insert(rotation.end(), {1, 2, 0x80, 0xff, 0xff});
+    Bytes scroll{1};
+    for (float value : {-1.0f, 4.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}) appF(scroll, value);
+    scroll.insert(scroll.end(), {0, 0, 0});
     Bytes mvtx, midx;
     buildPlain(mvtx, midx);
     const std::vector<uint16_t> tris = {0, 1, 2, 2, 1, 3};
@@ -1142,12 +1096,66 @@ Bytes buildMeshLevel() {
     appName(camh, "camera_001"), camh.insert(camh.end(), {0, 0, 0});
     auto prof = [&](const char* n, const Bytes& items) { return chunk("PROF", cat({chunk("PRFN", bytes(std::string(n) + '\0')), items, chunk("PRFE", Bytes(0))})); };
     return chunk("FORM", cat({chunk("PLAT", Bytes{1, 3, 0, 0}), prof("Texture", chunk("TEXR", cat({chunk("TXRH", txrh), chunk("TGTF", buildGtf(7))}))),
-                              prof("Material", chunk("MATL", chunk("MTLH", mtlh))), prof("Mesh", mesh),
+                              prof("Material", chunk("MATL", cat({chunk("MTLH", mtlh), chunk("MTLC", rotation), chunk("MTLC", scroll)}))),
+                              prof("Mesh", mesh),
                               prof("GeomDef", chunk("GEOB", cat({chunk("GEOH", geoh), chunk("GLOD", glod), chunk("SKEL", cat({chunk("SKHD", skhd), chunk("BONS", bons)}))}))),
                               prof("LightDef", chunk("LITB", chunk("LITH", lith))), prof("CameraDef", chunk("CAMC", chunk("CAMH", camh))),
                               prof("GeomInst", cat({chunk("GINS", chunk("GINH", instanceRecord("INST_Parent", "STATIC_Test", "", {10, 0, 0}, {0, 0, -1}, {1, 0, 0}))),
                                                      chunk("GINS", chunk("GINH", instanceRecord("INST_Child", "STATIC_Test", "INST_Parent", {1, 0, 0})))})),
                               prof("LightInst", chunk("LINS", chunk("LINH", instanceRecord("LINST_Test", "LIGHT_Test", "", {0, 3, 0}))))}));
+}
+
+void testOutlines() {
+    const Bytes header{1, 5, 0, 0, 0, 0, 0x40, 1};  // scale 2.0
+    const Bytes batchHeader{1, 3, 0, 1, 0, 1};
+    const Bytes legacyBatchHeader(batchHeader.begin(), batchHeader.end() - 1);
+    Bytes vertices(18, 0);
+    put16be(vertices, 0, 32767);
+    put16be(vertices, 8, uint16_t(-32767));
+    const Bytes edgesBe{0, 0, 0, 1, 0, 2, 0, 2};
+    const Bytes edgesLe{0, 0, 1, 0, 2, 0, 2, 0};
+    const Bytes invalidEdges{0, 0, 1, 1, 0, 2, 0, 2};
+    const Bytes bones{3, 200, 0, 0, 7, 0, 0, 0, 2, 13, 0, 0};
+    const Bytes weights{255, 0, 0, 0, 255, 0, 0, 0, 128, 127, 0, 0};
+    const auto batch = [&](const Bytes& counts, const Bytes& edgeData, const Bytes& skin) {
+        return chunk("OUTB", cat({chunk("OUTA", counts), chunk("OUTV", vertices), chunk("OUTE", edgeData), skin}));
+    };
+    auto cooked = hp::Cooked::parse(chunk("FORM", chunk("OUTL", cat({
+        chunk("OTLH", header),
+        batch(batchHeader, edgesBe, cat({chunk("OUTO", bones), chunk("OUTW", weights)})),
+        batch(legacyBatchHeader, edgesLe, chunk("OUTO", bones)),
+        batch(batchHeader, invalidEdges, {}),
+        batch(batchHeader, Bytes(7, 0), {}),
+        batch(batchHeader, edgesBe, cat({chunk("OUTO", bones), chunk("OUTW", Bytes(11, 0))})),
+    }))));
+    auto& chunkOutline = cooked.roots.at(0).children.at(0);
+    const auto outline = hp::readOutline(cooked, chunkOutline);
+    CHECK(outline.header.version == 1 && outline.header.numBatches == 5);
+    CHECK(outline.header.vertScale == 2.0f && outline.header.isSkinned == 1);
+    CHECK(outline.batches.size() == 3);
+    if (outline.batches.size() == 3) {
+        const auto& skinned = outline.batches[0];
+        const auto& unskinned = outline.batches[1];
+        const std::vector<std::array<float, 3>> expectedVertices{{2, 0, 0}, {0, -2, 0}, {0, 0, 0}};
+        CHECK(skinned.vertices == expectedVertices && unskinned.vertices == expectedVertices);
+        const std::vector<std::array<uint16_t, 4>> expectedEdges{{0, 1, 2, 2}};
+        CHECK(skinned.edges == expectedEdges && unskinned.edges == expectedEdges);
+        CHECK(skinned.bones.size() == 3 && skinned.weights.size() == 3 && skinned.maxBone == 13);
+        CHECK(unskinned.bones.empty() && unskinned.weights.empty() && unskinned.maxBone == -1);
+        CHECK(outline.batches[2].bones.empty() && outline.batches[2].weights.empty());
+    }
+
+    const auto headerRecord = hp::readHeaderRecord(cooked.raw, chunkOutline.children.at(0));
+    CHECK(headerRecord.used == 8 && headerRecord.u("numBatches") == 5 && headerRecord.f("vertScale") == 2.0f);
+    const auto legacyRecord = hp::readHeaderRecord(cooked.raw, chunkOutline.children.at(2).children.at(0));
+    CHECK(legacyRecord.used > legacyRecord.size && legacyRecord.u("numVerts") == 3 && legacyRecord.u("numEdges") == 1);
+
+    auto& edgeChunk = chunkOutline.children.at(1).children.at(2);
+    edgeChunk.external = true;
+    cooked.fetch = [](const hp::CookedChunk&) { return Bytes(7, 0); };
+    CHECK(hp::readOutline(cooked, chunkOutline).batches.size() == 2);
+    cooked.fetch = [&](const hp::CookedChunk&) { return edgesBe; };
+    CHECK(hp::readOutline(cooked, chunkOutline).batches.size() == 3);
 }
 
 void testMeshes() {
@@ -1181,6 +1189,36 @@ void testMeshes() {
     CHECK(g.nrm.size() == 4 && g.tan.size() == 4 && std::fabs(g.nrm[0][2] - 1) < 2e-3f && std::fabs(g.tan[0][0] - 1) < 1e-3f);
     CHECK(g.uv[0].size() == 4 && g.uv[0][3][0] == 1.0f && g.uv[0][3][1] == 1.0f && g.col.size() == 4 && g.col[0][3] == 255);
     CHECK(g.joints.size() == 4 && g.joints[0][0] == 2 && g.joints[1][0] == 3 && g.weights[1][0] == 1.0f);
+    if (eg && h) {
+        const auto& packed = eg->segments[0];
+        const std::vector<std::array<float, 3>> expected{{-3.5f, 0.25f, 1}, {4, 0, -1}, {0, -2, 0}, {6, 5, 4}};
+        Bytes stream;
+        for (const auto& position : expected)
+            for (float component : position) putf32be(stream, stream.size(), component);
+
+        Bytes floatMedg = medg;
+        floatMedg.erase(floatMedg.begin() + packed.stream0At, floatMedg.begin() + packed.stream1At);
+        floatMedg.insert(floatMedg.begin() + packed.stream0At, stream.begin(), stream.end());
+        floatMedg[packed.headerAt + 42] = 0; // Input format 0, split across two DMA blocks.
+        floatMedg[packed.headerAt + 4] = 16;
+        floatMedg[packed.headerAt + 6] = 32;
+        const auto edge = hp::EdgeGeometry::parse(floatMedg.data(), floatMedg.size());
+        hp::MeshGeometry decoded;
+        CHECK(edge && hp::decodeEdgeSegment(floatMedg.data(), edge->segments.front(), *h, decoded));
+        CHECK(decoded.pos == expected && decoded.indices == g.indices && decoded.nrm == g.nrm);
+        CHECK(decoded.uv[0] == g.uv[0] && decoded.joints == g.joints);
+
+        if (edge) {
+            const size_t lastComponent = packed.stream0At + stream.size() - 4;
+            put32be(floatMedg, lastComponent, 0x7f800000); // +infinity
+            CHECK(!hp::decodeEdgeSegment(floatMedg.data(), edge->segments.front(), *h, decoded));
+            CHECK(decoded.pos == expected && decoded.indices == g.indices && decoded.nrm == g.nrm);
+            putf32be(floatMedg, lastComponent, expected.back().back());
+        }
+        floatMedg[packed.headerAt + 6] = 31; // Alignment padding cannot complete a vertex.
+        const auto shortEdge = hp::EdgeGeometry::parse(floatMedg.data(), floatMedg.size());
+        CHECK(shortEdge && !hp::decodeEdgeSegment(floatMedg.data(), shortEdge->segments.front(), *h, decoded));
+    }
     const auto hedg = hp::medgToHedg(medg, *h);
     CHECK(hedg.has_value());
     if (hedg) {
@@ -1191,23 +1229,229 @@ void testMeshes() {
         CHECK(hp::le16(&(*hedg)[hp_.paletteAt]) == 2 && hp::le16(&(*hedg)[hp_.paletteAt + 2]) == 3);              // local matrix -> bone
         CHECK(hp::hedgToMedg(*hedg) == medg);
     }
+    // The same container tree can describe inline raw MEDG or an installed HEDG payload.
+    const Bytes firstOutline = chunk("OUTL", chunk("OTLH", Bytes{1}));
+    const Bytes secondOutline = chunk("OUTL", chunk("OTLH", Bytes{2}));
+    auto cooked = hp::Cooked::parse(chunk("FORM", chunk("MESH", cat({
+        chunk("SMSH", cat({chunk("MHDR", mh), chunk("MEDG", medg)})),
+        firstOutline,
+        secondOutline,
+    }))));
+    auto& meshChunk = cooked.roots.at(0).children.at(0);
+    auto rawItem = hp::MeshItem::parse(cooked.raw, meshChunk);
+    CHECK(rawItem && rawItem->subMeshes.size() == 1);
+    if (rawItem && rawItem->subMeshes.size() == 1) {
+        CHECK(rawItem->outlines == std::vector<const hp::CookedChunk*>({&meshChunk.children[1], &meshChunk.children[2]}));
+        const auto& subMesh = rawItem->subMeshes.front();
+        CHECK(subMesh.medg == &meshChunk.children[0].children[1] && subMesh.edge);
+        const auto rawGeometry = hp::decodeRawMesh(cooked.raw, subMesh);
+        CHECK(rawGeometry && rawGeometry->indices == g.indices && rawGeometry->pos == g.pos);
+    }
+    if (hedg) {
+        auto inlineInstall = hp::Cooked::parse(chunk("FORM", chunk("MESH",
+            chunk("SMSH", cat({chunk("MHDR", mh), chunk("MEDG", *hedg)})))));
+        auto& inlineMesh = inlineInstall.roots.at(0).children.at(0);
+        auto& inlineEdge = inlineMesh.children[0].children[1];
+        inlineEdge.codec = hp::CodecEdge;
+        const auto installedItem = hp::MeshItem::parse(inlineInstall.raw, inlineMesh);
+        CHECK(installedItem && installedItem->subMeshes.size() == 1 && !installedItem->subMeshes.front().edge);
+        Bytes inlineStorage;
+        CHECK(hp::readHedg(inlineInstall.payloadView(inlineEdge, inlineStorage), h->vtxScale) && inlineStorage.empty());
+
+        auto& edge = meshChunk.children[0].children[1];
+        edge.codec = hp::CodecEdge;
+        edge.external = true;
+        edge.size = uint32_t(4 + hedg->size());
+        unsigned fetches = 0;
+        cooked.fetch = [&](const hp::CookedChunk& leaf) {
+            CHECK(&leaf == &edge);
+            ++fetches;
+            return *hedg;
+        };
+        const auto item = hp::MeshItem::parse(cooked.raw, meshChunk);
+        CHECK(item && item->subMeshes.size() == 1 && fetches == 0);
+        if (item && item->subMeshes.size() == 1) {
+            const auto& subMesh = item->subMeshes.front();
+            CHECK(subMesh.medg == &edge && !subMesh.edge && !hp::decodeRawMesh(cooked.raw, subMesh));
+            Bytes storage;
+            const auto installed = hp::readHedg(cooked.payloadView(edge, storage), subMesh.header.vtxScale);
+            CHECK(installed && installed->idx == g.indices && fetches == 1);
+            cooked.fetch = [](const hp::CookedChunk&) { return Bytes{0}; };
+            CHECK(!hp::readHedg(cooked.payloadView(edge, storage), subMesh.header.vtxScale));
+            cooked.fetch = [&](const hp::CookedChunk&) {
+                Bytes padded = *hedg;
+                padded.push_back(0);
+                return padded;
+            };
+            CHECK(cooked.payloadView(edge, storage).size() == hedg->size());
+        }
+    }
+    auto& headerLeaf = meshChunk.children[0].children[0];
+    headerLeaf.offset = UINT32_MAX;
+    CHECK(!hp::MeshItem::parse(cooked.raw, meshChunk));
+    CHECK(hp::readMeshPalette(Bytes{5, 0, 1, 1, 255, 0, 7}) == std::vector<uint16_t>({5, 255}));
+
+    // A second segment exercises index rebasing and separate palette and vertex ranges.
+    Bytes twoSegments = medg;
+    twoSegments[0] = 2;
+    twoSegments.insert(twoSegments.end(), medg.begin() + 4, medg.end());
+    twoSegments[medg.size() + 16] = 192;  // second segment uses source matrices 4 and 5
+    const auto installedEdge = hp::medgToHedg(twoSegments, *h);
+    CHECK(installedEdge);
+    if (installedEdge) {
+        const auto layout = hp::Hedg::parse(*installedEdge);
+        const auto mesh = hp::readHedg(*installedEdge, h->vtxScale);
+        CHECK(hp::hedgToMedg(*installedEdge) == twoSegments);
+        CHECK(mesh && mesh->idx == std::vector<uint32_t>({0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7}));
+        CHECK(mesh && mesh->normal && mesh->tangent && mesh->colour && mesh->uv0 && !mesh->uv1 && mesh->skinned && mesh->v.size() == 8);
+        if (mesh && mesh->v.size() == 8 && g.pos.size() == 4 && g.nrm.size() == 4 && g.tan.size() == 4) {
+            CHECK(mesh->v[5].pos[0] == g.pos[1][0] && mesh->v[5].nrm[2] == g.nrm[1][2] && mesh->v[5].tan[0] == g.tan[1][0]);
+            CHECK(mesh->v[7].col[3] == 255 && mesh->v[7].uv0[0] == 1.0f && mesh->v[7].uv0[1] == 1.0f);
+            CHECK(mesh->v[1].bidx[0] == 3.0f && mesh->v[5].bidx[0] == 5.0f && mesh->v[5].bwgt[0] == 1.0f);
+        }
+        CHECK(!hp::readHedg(std::span(*installedEdge).first(installedEdge->size() - 1), h->vtxScale));
+
+        Bytes badIndex = *installedEdge;
+        badIndex[layout.indexAt + 12] = 4;  // past the second segment's vertex range
+        CHECK(!hp::readHedg(badIndex, h->vtxScale));
+        Bytes badVertexRange = *installedEdge;
+        badVertexRange[40 + 32] = 5;  // second segment now runs past the total vertex count
+        CHECK(!hp::readHedg(badVertexRange, h->vtxScale));
+        Bytes badPaletteRange = *installedEdge;
+        std::fill_n(badPaletteRange.begin() + 40 + 16, 4, 255);  // firstPalette + paletteCount overflows a u32
+        CHECK(!hp::readHedg(badPaletteRange, h->vtxScale));
+        Bytes badFlags = *installedEdge;
+        badFlags[16] &= ~1u;  // tangent and binormal require a normal
+        badFlags[12] -= 4;
+        badFlags.erase(badFlags.begin() + layout.vertexAt + 8 * 28, badFlags.begin() + layout.residualAt);
+        CHECK(!hp::readHedg(badFlags, h->vtxScale));
+    }
+    CHECK(!hp::EdgeGeometry::parse(twoSegments.data(), twoSegments.size() - 1));
+
     // MVTX / MIDX codecs
     Bytes mvtx, midx;
     buildPlain(mvtx, midx);
-    const auto ph = hp::MeshHeader::parse(buildMhdr(4, 6, 1, 1, 18, kPlainAttrs).data(), buildMhdr(4, 6, 1, 1, 18, kPlainAttrs).size());
+    auto attrs = kPlainAttrs;
+    attrs[1].type = hp::TypeShortN;
+    attrs[1].count = 2;  // HVTX swaps the two words, but callers still read colour as four raw bytes.
+    mvtx[6] = 10, mvtx[7] = 20, mvtx[8] = 30, mvtx[9] = 40;
+    const Bytes plainHeader = buildMhdr(4, 6, 1, 1, 18, attrs);
+    const auto ph = hp::MeshHeader::parse(plainHeader.data(), plainHeader.size());
     const auto hv = ph ? hp::mvtxToHvtx(mvtx, *ph) : std::nullopt;
     CHECK(hv && std::memcmp(hv->data(), "HVTX", 4) == 0 && hp::hvtxToMvtx(*hv) == mvtx);
-    if (hv) CHECK(hp::le16(&(*hv)[16 + 4 * 8]) == hp::be16(&mvtx[0]) && (*hv)[16 + 4 * 8 + 6] == mvtx[6]);  // half swapped, colour bytes kept
+    if (hv) CHECK(hp::le16(&(*hv)[16 + 4 * 8]) == hp::be16(&mvtx[0]) && (*hv)[16 + 4 * 8 + 6] == mvtx[7]);
     const Bytes hi = hp::midxToHidx(midx);
     CHECK(hp::le16(&hi[16 + 2]) == 2 && hp::hidxToMidx(hi) == midx);
     hp::MeshGeometry pg;
     CHECK(ph && hp::decodePlainMesh(mvtx.data(), mvtx.size(), midx.data(), midx.size(), *ph, pg) && pg.indices.size() == 6 && pg.pos[3][2] == 1.0f &&
           std::fabs(pg.nrm[0][1] - 1) < 1e-3f);
+    if (ph && hv) {
+        using Format = hp::MeshBufferFormat;
+        Bytes skin(32);
+        skin[0] = 1;
+        skin[4] = 255;
+        const std::array<uint16_t, 2> palette{8, 13};
+        const auto raw = hp::readPlainMesh(*ph, mvtx, Format::Raw, midx, Format::Raw, skin, palette);
+        const auto installed = hp::readPlainMesh(*ph, *hv, Format::Installed, hi, Format::Installed, skin, palette);
+        const auto mixed = hp::readPlainMesh(*ph, mvtx, Format::Raw, hi, Format::Installed, skin, palette);
+        CHECK(raw && installed && mixed && raw->idx == installed->idx && raw->idx == mixed->idx);
+        const bool verticesPresent = raw && installed && mixed && raw->v.size() == 4 && installed->v.size() == 4 && mixed->v.size() == 4;
+        CHECK(verticesPresent);
+        if (verticesPresent) {
+            CHECK(installed->normal && installed->colour && installed->uv0 && installed->skinned);
+            CHECK(std::memcmp(raw->v.data(), installed->v.data(), raw->v.size() * sizeof(hp::MeshVertex)) == 0);
+            CHECK(std::memcmp(raw->v.data(), mixed->v.data(), raw->v.size() * sizeof(hp::MeshVertex)) == 0);
+            CHECK(installed->v[0].col[0] == 10 && installed->v[0].col[3] == 40);
+            CHECK(installed->v[0].bidx[0] == 13 && installed->v[0].bwgt[0] == 1.0f);
+        }
+        const auto truncatedVtx = std::span(*hv).first(hv->size() - 1);
+        const auto truncatedIdx = std::span(hi).first(hi.size() - 1);
+        CHECK(!hp::readPlainMesh(*ph, truncatedVtx, Format::Installed, hi, Format::Installed));
+        CHECK(!hp::readPlainMesh(*ph, *hv, Format::Installed, truncatedIdx, Format::Installed));
+        auto invalidHeader = *ph;
+        invalidHeader.attrs[1].offset = UINT32_MAX;
+        CHECK(!hp::readPlainMesh(invalidHeader, mvtx, Format::Raw, midx, Format::Raw));
+    }
     // overlapping attributes are not converted (kept original by the installer)
     std::vector<Attr> overlap = kPlainAttrs;
     overlap[1].offset = 4;
     const auto oh = hp::MeshHeader::parse(buildMhdr(4, 6, 1, 1, 18, overlap).data(), buildMhdr(4, 6, 1, 1, 18, overlap).size());
     CHECK(oh && !hp::mvtxToHvtx(mvtx, *oh));
+}
+
+void testMaterialHeaders() {
+    Bytes texture{1};
+    app32le(texture, 0x12345678);
+    app16le(texture, 64);
+    app16le(texture, 32);
+    texture.insert(texture.end(), {1, 24, 2});
+    const std::string name(32, 'T');
+    texture.insert(texture.end(), name.begin(), name.end());
+    app32le(texture, 1024);
+    app32le(texture, 2048);
+
+    const Bytes texr = chunk("TEXR", cat({chunk("TXRH", texture), chunk("TGTF", Bytes(8, 0))}));
+    const auto chunkTree = hp::Cooked::chunks(texr, 0, uint32_t(texr.size()), 0);
+    const auto& txrh = chunkTree->front().children.front();
+    const auto payload = txrh.inlinePayload(texr);
+    hp::LeIn textureReader(payload.data(), payload.size());
+    const auto header = hp::TextureHeader::read(textureReader);
+    CHECK(!textureReader.bad && textureReader.left() == 0);
+    CHECK(header.version == 1 && header.nameHash == 0x12345678 && header.width == 64 && header.height == 32);
+    CHECK(header.depth == 1 && header.bpp == 24 && header.type == 2);
+    CHECK(header.name == name && header.packBufOfst == 1024 && header.packBufSize == 2048);
+    const auto dump = hp::readHeaderRecord(texr, txrh);
+    CHECK(dump.used == dump.size && dump.str("name") == name && dump.u("packBufSize") == 2048);
+
+    // A truncated record can still contain a name. Reads must stop at the next chunk.
+    const Bytes shortTexr = chunk("TEXR", cat({chunk("TXRH", Bytes(texture.begin(), texture.end() - 4)), chunk("TGTF", Bytes(8, 0xff))}));
+    const auto shortTree = hp::Cooked::chunks(shortTexr, 0, uint32_t(shortTexr.size()), 0);
+    const auto shortDump = hp::readHeaderRecord(shortTexr, shortTree->front().children.front());
+    CHECK(shortDump.used > shortDump.size && shortDump.str("name") == name && shortDump.u("packBufSize") == 0);
+
+    for (uint8_t version : {2, 3, 4}) {
+        Bytes material{version};
+        const auto appendCommon = [&] {
+            app32le(material, 0xa1);
+            appName(material, "Fixture");
+            material.insert(material.end(), {3, 2, 0x38, 11, 12, 13, 14, 21, 22, 23, 24});
+            appF(material, 12.5f);
+        };
+        if (version == 2) {
+            appendCommon();
+            app32le(material, 0xb1);
+            material.insert(material.end(), {1, 2});
+            app32le(material, 0xb2);
+            material.insert(material.end(), {6, 7});
+            for (uint32_t hash : {0xb3, 0xb4, 0xb5}) app32le(material, hash);
+        } else {
+            for (uint32_t hash : {0xb1, 0xb2, 0xb3, 0xb4, 0xb5}) app32le(material, hash);
+            appendCommon();
+            material.insert(material.end(), {1, 2});
+            if (version == 4) material.push_back(0x30);
+            material.insert(material.end(), {6, 7});
+            app32le(material, 0xc1);
+        }
+        CHECK(!hp::MaterialHeader::parse(std::span(material).first(material.size() - 1)));
+        app32le(material, 0x01020304);
+        material.insert(material.end(), {0x01, 0x02, 0x03});
+        const auto parsed = hp::MaterialHeader::parse(material);
+        CHECK(parsed);
+        if (!parsed) continue;
+        CHECK(parsed->version == version && parsed->nameHash == 0xa1 && parsed->name == "Fixture");
+        CHECK(parsed->diffuseHash == 0xb1 && parsed->envMapHash == 0xb2 && parsed->normalMapHash == 0xb3);
+        CHECK(parsed->specularMapHash == 0xb4 && parsed->decalMapHash == 0xb5);
+        CHECK(parsed->blendMode == 3 && parsed->cullMode == 2 && parsed->flags == 0x38);
+        CHECK((parsed->diffuseColor == std::array<uint8_t, 4>{11, 12, 13, 14}));
+        CHECK((parsed->specColor == std::array<uint8_t, 4>{21, 22, 23, 24}));
+        CHECK(parsed->specPower == 12.5f && parsed->clampModeU == 1 && parsed->clampModeV == 2);
+        CHECK(parsed->envMapType == 6 && parsed->envMapBlendMode == 7);
+        CHECK(parsed->sortLayer == (version == 4 ? 0x30 : 0));
+        CHECK(parsed->shaderTypeHash == (version == 2 ? 0 : 0xc1));
+        CHECK(parsed->extra == std::vector<uint32_t>{0x01020304});
+        material[0] = 5;
+        CHECK(!hp::MaterialHeader::parse(material));
+    }
 }
 
 void testScene() {
@@ -1218,6 +1462,24 @@ void testScene() {
     CHECK(L.instances.size() == 3 && L.problems.empty());
     const hp::Material& m = L.materials.begin()->second;
     CHECK(m.name == "Mat_Test" && std::string(m.familyName()) == "SlyProp" && m.additive() && m.doubleSided() && m.extra.size() == 2 && m.specPower == 12);
+    CHECK(m.anims.size() == 2 && m.anim && m.anim->u("channel") == 2);
+    if (m.anims.size() == 2) {
+        const auto& rotation = m.anims[0];
+        const auto& scroll = m.anims[1];
+        CHECK(rotation.used == 36 && rotation.size == 38);
+        CHECK(rotation.u("ver") == 1 && rotation.u("mode") == 1 && rotation.u("channel") == 2 && rotation.u("flags") == 0x80);
+        CHECK(rotation.f("speed") == 1.25f && rotation.f("steps") == 2.0f && rotation.f("limit") == 3.0f);
+        CHECK(rotation.f("delayMin") == 0.5f && rotation.f("delayMax") == 0.75f && rotation.f("playTime") == 4.0f);
+        CHECK(rotation.f("uOffset") == 0.25f && rotation.f("vOffset") == -0.125f);
+        CHECK(scroll.used == scroll.size && scroll.u("channel") == 0 && scroll.f("speed") == -1.0f && scroll.f("steps") == 4.0f);
+    }
+    Bytes shortAnimation{1};
+    for (int i = 0; i < 8; ++i) appF(shortAnimation, float(i + 1));
+    shortAnimation.insert(shortAnimation.end(), {1, 2});
+    const Bytes shortMaterial = chunk("MATL", cat({chunk("MTLC", shortAnimation), chunk("MTLC", Bytes(36, 0xff))}));
+    const auto shortTree = hp::Cooked::chunks(shortMaterial, 0, uint32_t(shortMaterial.size()), 0);
+    const auto shortRecord = hp::readHeaderRecord(shortMaterial, shortTree->front().children.front());
+    CHECK(shortRecord.used > shortRecord.size && shortRecord.f("vOffset") == 8 && shortRecord.u("channel") == 2 && shortRecord.u("flags") == 0);
     CHECK(L.geoms.begin()->second.bones.size() == 4 && L.geoms.begin()->second.bones[3].position[0] == 3 && L.geoms.begin()->second.lods[0].first == 0x1234);
     CHECK(L.lights.begin()->second.f("endAtten") == 5 && L.lights.begin()->second.used == L.lights.begin()->second.size);
     // the child's transform is relative to its parent (rotated 90 degrees about y, at x = 10)
@@ -1232,6 +1494,8 @@ void testScene() {
     {
         const hp::Level T = hp::Level::fromTable(c, table);
         CHECK(T.instances.size() == 3 && T.instances[1].parent == 0 && T.instances[1].rec.fields.empty() && T.geoms.begin()->second.bones.size() == 4);
+        const auto& animations = T.materials.begin()->second.anims;
+        CHECK(animations.size() == 2 && animations[0].u("channel") == 2 && animations[1].u("channel") == 0);
         Bytes bad = table;
         bad[8] ^= 1;   // (another level's node count)
         CHECK(!hp::sceneTableCheck(c, bad).empty());
@@ -1239,7 +1503,7 @@ void testScene() {
     // every item parses with the schemas; the text dump names things
     for (const auto& [prof, it] : c.items())
         if (std::string(hp::installCodecFor("", it->name())).rfind("parsed", 0) == 0) CHECK(hp::sceneItemParses(c.raw, *it));
-    const std::string txt = hp::sceneText(c, hp::XmbNames::builtIn());
+    const std::string txt = hp::sceneText(c, hp::hackpackXmbNames());
     CHECK(txt.find("Mat_Test SlyProp blend=3") != std::string::npos && txt.find("parent=INST_Parent") != std::string::npos);
     const std::string mr = hp::meshReport(c);
     CHECK(mr.find("plain (MVTX/MIDX): 1/1") != std::string::npos && mr.find("Edge (MEDG): 1/1") != std::string::npos &&
@@ -1252,6 +1516,7 @@ void testScene() {
     CHECK(st.meshes == 1 && st.primitives == 2 && st.skins == 2 && st.lights == 1 && st.cameras == 1 && st.textures == 1 && st.triangles == 4);
     const auto j = nlohmann::json::parse(std::ifstream(dir / "test.gltf"));
     CHECK(j["asset"]["version"] == "2.0" && j["nodes"].size() == st.nodes && j["materials"][0]["extras"]["shaderFamily"] == "SlyProp");
+    CHECK(j["materials"][0]["extras"]["uvAnimation"]["channel"] == "2");
     CHECK(fs::file_size(dir / "test.bin") == j["buffers"][0]["byteLength"].get<size_t>() && fs::is_regular_file(dir / std::string(j["images"][0]["uri"])));
     const hp::LevelDraw D = hp::LevelDraw::build(c, false);
     CHECK(D.items.size() == 2);
@@ -1342,6 +1607,8 @@ int main() {
     testFormats();
     testInstaller();
     testMeshes();
+    testOutlines();
+    testMaterialHeaders();
     testScene();
     testHavok();
     testTagfile();

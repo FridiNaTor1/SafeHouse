@@ -2,6 +2,8 @@
 // state machine checked against the reference: the slots it creates are byte-identical to the original's).
 
 #include "card3.h"
+#include "cloudsave.h"
+#include "region.h"
 
 #include "clock.h"
 #include "frontend.h"
@@ -142,6 +144,13 @@ void UpdateCardStatus3()
 void UpdateCardInput3()
 {
     if (!s_card.fShown || TReal() - s_card.tShown <= 0.1f) return;
+    if (s_card.msg == kMsgCloud)
+    {
+        // (cloudsave.h: the card's own Yes / No buttons; Back while waiting drops the request)
+        const uint32_t grf = GrfbtnTakePressed(0x80 | 0x10 | BtnMenuBack() | 0x100);
+        if (!cloudsave::FUpdate((grf & 0x80) != 0, (grf & (0x10 | BtnMenuBack())) != 0, (grf & 0x100) != 0)) CloseCardMessage3();
+        return;
+    }
     switch (NCardPrompt3(s_card.msg))
     {
     case 1:

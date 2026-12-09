@@ -19,7 +19,7 @@
 namespace cane::ui {
 // Editor: the map editor (launcher/editor/editor_page.h), Localisation: the translation tool (launcher/editor/loc_page.h);
 // desktop builds with CANE_LAUNCHER_EDITOR only
-enum class View { Game, Install, Settings, About, Editor, Localisation };
+enum class View { Game, Install, Settings, About, Editor, Localisation, ShadowNet };
 // The rail's Quit entry: the desktops (Linux incl. the Steam Deck's Game Mode and the Steam Frame, Windows, macOS), where
 // the launcher may run full screen from Steam Big Picture with no window buttons. Not on iOS (Apple's guidelines: apps do
 // not quit themselves) or Android / the Meta Quest (the system's Back / Home).
@@ -110,15 +110,15 @@ public:
         const bool quit = kQuitEntry && onQuit;
         const float linkH = px(30), tileGap = px(6);
         const auto tilesFor = [&](float rowH) {
-            const float rowsH = rowH * (quit ? 3 : 2) + px(quit ? 12 : 8) + px(12) + linkH + px(10);
+            const float rowsH = rowH * (quit ? 4 : 3) + px(quit ? 16 : 12) + px(12) + linkH + px(10);
             return std::floor((bottom - rowsH - px(12) - y - tileGap * (kGameCount - 1)) / kGameCount);
         };
         // (a short window, e.g. the smallest 960 x 600, with Quit's third row: the rows a little lower, the tiles smaller)
         const float rowH = quit && tilesFor(px(44)) < px(48) ? px(38) : px(44);
-        const float rowsH = rowH * (quit ? 3 : 2) + px(quit ? 12 : 8) + px(12) + linkH + px(10);
+        const float rowsH = rowH * (quit ? 4 : 3) + px(quit ? 16 : 12) + px(12) + linkH + px(10);
         const float tileH = std::clamp(tilesFor(rowH), px(40), px(86));
         for (const auto& g : games()) {
-            item(g.key, { o.x + pad * 0.5f, y }, { o.x + w - pad * 0.5f, y + tileH }, view != View::Settings && view != View::About && game == g.id,
+            item(g.key, { o.x + pad * 0.5f, y }, { o.x + w - pad * 0.5f, y + tileH }, view != View::Settings && view != View::About && view != View::ShadowNet && game == g.id,
                  [&](ImDrawList* d, const ImRect& bb, bool selected, bool hovered) {
                      const Image& logo = images().games[static_cast<int>(g.id)];
                      if (!logo.texture) return;
@@ -148,6 +148,8 @@ public:
                  [&, target] { open(target, false); }, nullptr);
             ry += rowH + px(4);
         };
+        // ShadowNet (ui/shadownet_page.h): the account, Cross-Saves and leaderboards
+        row("rail-shadownet", "ShadowNet", Icon::Dish, View::ShadowNet);
         row("rail-settings", tr("Settings"), Icon::Cog, View::Settings);
         row("rail-about", tr("About"), Icon::Info, View::About);
         // Quit: like the rows above, but only A / Enter / a click acts (moving the focus onto it does nothing).

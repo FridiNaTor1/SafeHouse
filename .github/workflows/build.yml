@@ -154,6 +154,9 @@ jobs:
           key: ccache-linux-${{ matrix.arch }}-${{ github.sha }}
           restore-keys: ccache-linux-${{ matrix.arch }}-
       - name: Configure (as the local Ubuntu 22.04 packaging build, plus the tests)
+        # ShadowNet's official-build key (cmake/shadownet.cmake): empty for fork PRs, whose builds have ShadowNet disabled
+        env:
+          SHADOWNET_APP_KEY: ${{ secrets.SHADOWNET_APP_KEY }}
         run: >-
           cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCANE_LTO=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_BUILD_BENTLEY=ON
           -DBUILD_TESTING=ON -DGLFW_BUILD_WAYLAND=ON -DGLFW_BUILD_X11=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
@@ -265,6 +268,9 @@ jobs:
           key: ccache-windows-${{ matrix.arch }}-${{ github.sha }}
           restore-keys: ccache-windows-${{ matrix.arch }}-
       - name: Configure
+        # ShadowNet's official-build key (cmake/shadownet.cmake): empty for fork PRs, whose builds have ShadowNet disabled
+        env:
+          SHADOWNET_APP_KEY: ${{ secrets.SHADOWNET_APP_KEY }}
         run: >-
           cmake -S . -B build/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE=${{ matrix.toolchain }} -DCMAKE_BUILD_TYPE=Release
           -DCANE_LTO=OFF -DBUILD_TESTING=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_BUILD_BENTLEY=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
@@ -532,6 +538,7 @@ jobs:
           fi
       - name: Build the APK
         env:
+          SHADOWNET_APP_KEY: ${{ secrets.SHADOWNET_APP_KEY }}
           SAFEHOUSE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SAFEHOUSE_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SAFEHOUSE_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -651,6 +658,7 @@ jobs:
     name: macOS
     needs: version
     uses: ./.github/workflows/macos.yml
+    secrets: inherit   # (SHADOWNET_APP_KEY)
     with:
       version: ${{ needs.version.outputs.version }}
       build-date: ${{ needs.version.outputs.date }}

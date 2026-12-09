@@ -1,18 +1,25 @@
 // Tests of our SCREAM and the SoundMgr facade on synthetic banks (no game data). ctest: bentley_audio.
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "../../ape-common/name_hash.h"
 #include "audio_out.h"
 #include "scream.h"
 #include "soundmgr.h"
+#include "xvag.h"
 
 using scream::Bytes;
 
 namespace {
+
+namespace audio = ape::audio;
 
 int g_fail = 0;
 #define CHECK(c)                                                     \
@@ -213,6 +220,34 @@ void TestBankAndTone() {
     CHECK(on >= 0 && on <= 1);
     CHECK(off >= 23 && off <= 27);  // 0.254 s
     CHECK(!scream::IsSoundAlive(h));
+}
+
+void TestLegacyMpegTone(uint32_t version, uint32_t frameHeader, uint32_t rate, size_t frameSize,
+                        size_t frameCount, int8_t note, uint8_t fine) {
+    if (!scream::HaveMp3Decoder()) return;
+    Reset();
+    BankBuilder b;
+    constexpr size_t headerSize = 0x80;
+    b.samples.resize(headerSize + frameCount * frameSize);
+    be32(b.samples, 0x00, version);
+    be32(b.samples, 0x0C, rate);
+    be32(b.samples, 0x1C, uint32_t(frameSize));
+    be32(b.samples, 0x24, rate / 10);  // 100 ms, shorter than the encoded frames
+    be32(b.samples, 0x2C, 3);
+    for (size_t frame = 0; frame < frameCount; ++frame)
+        be32(b.samples, headerSize + frame * frameSize, frameHeader);  // zero side information and spectral data
+    const uint32_t tone = b.AddTone(0, uint32_t(b.samples.size()));
+    b.gdata[tone + 2] = uint8_t(note);
+    b.gdata[tone + 3] = fine;
+    be16(b.gdata, tone + 0xE, 0x1100);
+    b.sounds.push_back({"MpegTone", 127, 0, 0, 0, {{1, tone, 0}}});
+    const auto bank = scream::BankLoad(b.Build(), "mpeg-test");
+    CHECK(bank != 0);
+    const auto handle = scream::PlaySound(bank, 0);
+    RenderBlocks(0.08);
+    CHECK(scream::IsSoundAlive(handle));
+    RenderBlocks(0.04);
+    CHECK(!scream::IsSoundAlive(handle));
 }
 
 void TestWholeSampleLoop() {
@@ -423,15 +458,19 @@ void TestPitchAndRandom() {
 }
 
 void TestSoundMgr() {
-    CHECK(hpaudio::XmbHash("Name") == 0x0024728bu);
-    CHECK(hpaudio::XmbHash("Small") == 0x04b59ce7u);
-    hpaudio::InitParams ip;
+    CHECK(ape::HashName("Name") == 0x0024728bu);
+    CHECK(ape::HashName("Small") == 0x04b59ce7u);
+    audio::InitParams ip;
     ip.openOutput = true;  // SDL_AUDIODRIVER=dummy under ctest: nothing reaches a speaker
-    hpaudio::Init(ip);
+    audio::Init(ip);
     BankBuilder b;
     const uint32_t s0 = b.AddSample(4, true);
     const uint32_t t0 = b.AddTone(s0, 16 + 64, 127, 10, true);
     b.sounds.push_back({"~Hum", 127, 0, 1, 0, {{1, t0, 0}}});   // (flags bit 0: a looping sound, 0x4dcadc)
+    b.sounds.push_back({"Tone", 127, 0, 0, 0, {}});
+    b.sounds.push_back({".Tone", 127, 0, 0, 0, {}});
+    b.sounds.push_back({".Pulse", 127, 0, 0, 0, {}});
+    b.sounds.push_back({"~Pulse", 127, 0, 0, 0, {}});
     Bytes bank = b.Build();
     tag(bank, "SPMD"), le32(bank, 76), le32(bank, 1);
     const size_t record = bank.size();
@@ -440,104 +479,119 @@ void TestSoundMgr() {
         for (int i = 0; i < 4; ++i) bank[at + size_t(i)] = uint8_t(v >> (8 * i));
     };
     writeLE(4, uint32_t(bank.size() - 4));
-    writeLE(record, hpaudio::XmbHash("~Hum"));
+    writeLE(record, ape::HashName("~Hum"));
     writeLE(record + 39, std::bit_cast<uint32_t>(35.0f));
     writeLE(record + 47, std::bit_cast<uint32_t>(1.0f));
-    CHECK(hpaudio::LoadBankFromMemory(std::move(bank), "TEST"));
-    const hpaudio::SoundDef* d = hpaudio::FindSound("~HUM");  // by the XMB hash: any case
+    CHECK(audio::LoadBankFromMemory(std::move(bank), "TEST"));
+    const audio::SoundDef* d = audio::FindSound("~HUM");  // by the XMB hash: any case
     CHECK(d && d->index == 0 && d->looping);
     CHECK(d && std::abs(d->maxAudible - 31.5f) < 1e-4f);
-    hpaudio::SoundDef* e = hpaudio::EditSound("~Hum");
+    CHECK(audio::FindSound("Hum") == nullptr);
+    CHECK(audio::FindSoundForPlayback("hum") == d);
+    const auto* tone = audio::FindSound("Tone");
+    CHECK(tone && audio::FindSoundForPlayback("Tone") == tone);
+    const auto* markedTone = audio::FindSound(".Tone");
+    CHECK(markedTone && audio::FindSoundForPlayback(".Tone") == markedTone);
+    CHECK(audio::FindSoundForPlayback("~..Tone") == tone);
+    const auto* pulse = audio::FindSound(".Pulse");
+    CHECK(pulse && audio::FindSoundForPlayback("Pulse") == pulse);
+    const auto* ambientPulse = audio::FindSound("~Pulse");
+    CHECK(ambientPulse && audio::FindSoundForPlayback("~Pulse") == ambientPulse);
+    CHECK(audio::FindSoundForPlayback(".Hum") == nullptr);
+    CHECK(audio::FindSoundForPlayback("") == nullptr);
+    audio::SoundDef* e = audio::EditSound("~Hum");
     e->minDist = 1, e->maxDist = 11, e->volCurve = 1;
-    hpaudio::Listener l;  // at the origin, looking down -z
-    hpaudio::SetListener(l);
-    auto sp = hpaudio::Compute3D(*e, l, {5, 0, 0}, {}, false);
+    audio::Listener l;  // at the origin, looking down -z
+    audio::SetListener(l);
+    auto sp = audio::Compute3D(*e, l, {5, 0, 0}, {}, false);
     CHECK(sp.pan == 90);  // on the right
     CHECK(std::abs(sp.volume - 0.6f) < 1e-4f);
-    sp = hpaudio::Compute3D(*e, l, {-3, 0, 0}, {}, false);
+    sp = audio::Compute3D(*e, l, {-3, 0, 0}, {}, false);
     CHECK(sp.pan == 270);
-    sp = hpaudio::Compute3D(*e, l, {0, 0, -20}, {}, false);
+    sp = audio::Compute3D(*e, l, {0, 0, -20}, {}, false);
     CHECK(sp.pan == 0 && sp.volume == 0);
-    hpaudio::PlayRequest rq;
-    rq.flags = hpaudio::PlayRequest::k3D;
+    audio::PlayRequest rq;
+    rq.flags = audio::PlayRequest::k3D;
     rq.pos = {4, 0, 0};
-    const hpaudio::Handle h = hpaudio::Play(d, rq);
-    CHECK(h != 0 && hpaudio::IsPlaying(h));
-    hpaudio::Update(0.016f);
+    const audio::Handle h = audio::Play(d, rq);
+    CHECK(h != 0 && audio::IsPlaying(h));
+    audio::Update(0.016f);
     // past its cut-off (+0x28) a looping 3D sound is stopped and kept virtual (0x3193e8), back in range it starts
     // again (0x311b5c); a one-shot is not started past it
     {
         e->maxAudible = 8;
-        CHECK(scream::IsSoundAlive(hpaudio::ScreamHandle(h)));
-        hpaudio::Listener far = l;
+        CHECK(scream::IsSoundAlive(audio::ScreamHandle(h)));
+        audio::Listener far = l;
         far.pos = {30, 0, 0};
-        hpaudio::SetListener(far);
-        hpaudio::Update(0.016f);
-        CHECK(hpaudio::IsPlaying(h) && hpaudio::ScreamHandle(h) == 0);
-        hpaudio::SetListener(l);
-        hpaudio::Update(0.016f);
-        CHECK(hpaudio::IsPlaying(h) && scream::IsSoundAlive(hpaudio::ScreamHandle(h)));
-        hpaudio::PlayRequest farRq = rq;
+        audio::SetListener(far);
+        audio::Update(0.016f);
+        CHECK(audio::IsPlaying(h) && audio::ScreamHandle(h) == 0);
+        audio::SetListener(l);
+        audio::Update(0.016f);
+        CHECK(audio::IsPlaying(h) && scream::IsSoundAlive(audio::ScreamHandle(h)));
+        audio::PlayRequest farRq = rq;
         farRq.pos = {40, 0, 0};
-        const hpaudio::Handle v = hpaudio::Play(d, farRq);   // a loop out of range: virtual at once
-        CHECK(v != 0 && hpaudio::IsPlaying(v) && hpaudio::ScreamHandle(v) == 0);
-        hpaudio::Stop(v, true);
-        CHECK(!hpaudio::IsPlaying(v));
+        const audio::Handle v = audio::Play(d, farRq);   // a loop out of range: virtual at once
+        CHECK(v != 0 && audio::IsPlaying(v) && audio::ScreamHandle(v) == 0);
+        audio::Stop(v, true);
+        CHECK(!audio::IsPlaying(v));
         e->maxAudible = 60;
     }
-    hpaudio::LoadMixStates({{"SFX", "Music", "Dialog"}, {"MixState", "User1", "User2", "User3"}, {"Quiet", "=.25", "NOP", "=0"}});
-    CHECK(hpaudio::GroupIndex("Dialog") == 2);
-    CHECK(hpaudio::SetMixState("Quiet", 0));
+    audio::LoadMixStates({{"SFX", "Music", "Dialog"}, {"MixState", "User1", "User2", "User3"}, {"Quiet", "=.25", "NOP", "=0"}});
+    CHECK(audio::GroupIndex("Dialog") == 2);
+    CHECK(audio::SetMixState("Quiet", 0));
     CHECK(std::abs(scream::GroupVolume(0) - 0.25f) < 1e-5f && scream::GroupVolume(2) == 0.0f && scream::GroupVolume(1) == 1.0f);
     // ActivateMixState: the active states stack (the latest that sets a group wins); off -> back to the others / full
-    hpaudio::LoadMixStates({{"SFX", "Music", "Dialog"}, {"MixState", "User1", "User2", "User3"}, {"Quiet", "=.25", "NOP", "=0"},
+    audio::LoadMixStates({{"SFX", "Music", "Dialog"}, {"MixState", "User1", "User2", "User3"}, {"Quiet", "=.25", "NOP", "=0"},
                             {"Half", "=.5", "=.5", "NOP"}});
-    CHECK(hpaudio::ActivateMixState("Quiet", true, 0));
-    CHECK(hpaudio::ActivateMixState("Half", true, 0));
+    CHECK(audio::ActivateMixState("Quiet", true, 0));
+    CHECK(audio::ActivateMixState("Half", true, 0));
     CHECK(std::abs(scream::GroupVolume(0) - 0.5f) < 1e-5f && std::abs(scream::GroupVolume(1) - 0.5f) < 1e-5f && scream::GroupVolume(2) == 0.0f);
-    CHECK(hpaudio::ActivateMixState("Half", false, 0));
+    CHECK(audio::ActivateMixState("Half", false, 0));
     CHECK(std::abs(scream::GroupVolume(0) - 0.25f) < 1e-5f && scream::GroupVolume(1) == 1.0f);
-    CHECK(hpaudio::ActivateMixState("Quiet", false, 0));
+    CHECK(audio::ActivateMixState("Quiet", false, 0));
     CHECK(scream::GroupVolume(0) == 1.0f && scream::GroupVolume(2) == 1.0f);
-    CHECK(!hpaudio::ActivateMixState("Nope", true, 0));
+    CHECK(!audio::ActivateMixState("Nope", true, 0));
     // the SoundMgr's "Default" definition (0xe94920): min 40, max 60, start cut-off 60
     {
-        const hpaudio::SoundDef def0;
+        const audio::SoundDef def0;
         CHECK(def0.minDist == 40 && def0.maxDist == 60 && def0.maxAudible == 60 && def0.distPerReg == 1);
     }
-    hpaudio::Stop(h, true);
-    CHECK(!hpaudio::IsPlaying(h));
+    audio::Stop(h, true);
+    CHECK(!audio::IsPlaying(h));
 
-    hpaudio::PlayRequest voice;
-    voice.exclusivityGroup = hpaudio::XmbHash("Dialog");
+    audio::PlayRequest voice;
+    voice.exclusivityGroup = ape::HashName("Dialog");
     voice.exclusivityPriority = 2;
-    const hpaudio::Handle initialVoice = hpaudio::Play(d, voice);
-    CHECK(initialVoice != 0 && hpaudio::IsPlaying(initialVoice));
-    CHECK(hpaudio::Play(d, voice) == 0);
+    const audio::Handle initialVoice = audio::Play(d, voice);
+    CHECK(initialVoice != 0 && audio::IsPlaying(initialVoice));
+    CHECK(audio::Play(d, voice) == 0);
     voice.exclusivityPriority = 1;
-    CHECK(hpaudio::Play(d, voice) == 0);
+    CHECK(audio::Play(d, voice) == 0);
 
-    hpaudio::PlayRequest other = voice;
-    other.exclusivityGroup = hpaudio::XmbHash("Announcer");
-    const hpaudio::Handle otherVoice = hpaudio::Play(d, other);
-    CHECK(otherVoice != 0 && hpaudio::IsPlaying(otherVoice));
+    audio::PlayRequest other = voice;
+    other.exclusivityGroup = ape::HashName("Announcer");
+    const audio::Handle otherVoice = audio::Play(d, other);
+    CHECK(otherVoice != 0 && audio::IsPlaying(otherVoice));
 
     voice.exclusivityPriority = 3;
-    const hpaudio::Handle replacement = hpaudio::Play(d, voice);
-    CHECK(replacement != 0 && hpaudio::IsPlaying(replacement));
-    CHECK(!hpaudio::IsPlaying(initialVoice) && hpaudio::IsPlaying(otherVoice));
-    hpaudio::Stop(replacement, true);
-    const hpaudio::Handle nextVoice = hpaudio::Play(d, voice);
-    CHECK(nextVoice != 0 && hpaudio::IsPlaying(nextVoice));
-    hpaudio::Stop(nextVoice, true);
-    hpaudio::Stop(otherVoice, true);
-    hpaudio::Shutdown();
+    const audio::Handle replacement = audio::Play(d, voice);
+    CHECK(replacement != 0 && audio::IsPlaying(replacement));
+    CHECK(!audio::IsPlaying(initialVoice) && audio::IsPlaying(otherVoice));
+    audio::Stop(replacement, true);
+    const audio::Handle nextVoice = audio::Play(d, voice);
+    CHECK(nextVoice != 0 && audio::IsPlaying(nextVoice));
+    audio::Stop(nextVoice, true);
+    audio::Stop(otherVoice, true);
+    audio::Shutdown();
 }
 
 }  // namespace
 
 int main() {
     TestBankAndTone();
+    TestLegacyMpegTone(1, 0xFFFB68C0u, 32000, 360, 8, -68, 124);  // padded bank tone
+    TestLegacyMpegTone(0, 0xFFF364C0u, 24000, 144, 5, -72, 0);
     TestWholeSampleLoop();
     TestDelaysAndRegisters();
     TestStopAndOnStop();

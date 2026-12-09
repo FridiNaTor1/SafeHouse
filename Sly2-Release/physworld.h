@@ -19,6 +19,7 @@ void ResetPhysWorld();
 // The stepping objects' physics load / post-load parts (0x2039C0 / 0x203A38: step.h), after the world's records'
 // post-load state (anim's InitWorldAnimation resets the records' modes).
 void PostLoadSwPhys(SW* psw);
+void PostLoadLoPhys(LO* plo);   // (its part for one object: co-op's copies, coop.h)
 // Set by the actors' code once a player actor's (0x34..) state code runs natively: without it PostLoadSwPhys keeps
 // the actor's constraints fixed (lin / ang 3) so that it does not slide away at the world's start.
 extern bool (*g_pfnFActorDrivesPhys)(ALO* palo);

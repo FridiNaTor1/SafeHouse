@@ -30,6 +30,10 @@ void InitHudWidgets(SW* psw);
 void UpdateHud(SW* psw);
 // The frame's 2D: the shown screen objects into g_hud and flushed into the scene target.
 void DrawHud(SW* psw, int width, int height);
+// (co-op, coop.h) the character gauge's state swapped for player iplayer's own (its context)
+void SwapHudForPlayer(int iplayer);
+// (co-op) the shared screen objects (coop::FBarHud: drawn into the shared bar)
+void DrawHudBar(SW* psw, int width, int height);
 // (s3-lightning) the sky's fades (0x15DD48 kind +0x6C 0: render kind 1, after the sky, before the world): their colours
 // (GS units) for the scene pass (render.cpp), which sets g_fFadeSkyPass when it drew them (else the HUD draws them)
 int CFadesSky2(glm::vec4* argba, int cmax);

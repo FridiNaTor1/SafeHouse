@@ -39,6 +39,7 @@
 #include "transition.h"
 #include "remappage.h"
 #include "promptglyph.h"
+#include "cloudsave.h"
 #include "../platform/controller_family.h"
 #include "../platform/platform.h"
 #include "../platform/system_settings.h"
@@ -1328,6 +1329,7 @@ bool FLanguageChangeWaiting()
 // Asked once for each choice (the pending pair answered); at the title nothing is lost: the title again in it at once,
 // as its own language menu does.
 constexpr int kMsgLangReload = 0x10001;   // (the card dialog's message: a native one, above the disc's text ids)
+constexpr int kMsgCloud = 0x10002;        // (ShadowNet Cross-Saves, cloudsave.h: its questions and answers)
 int s_langAskedText = -3, s_langAskedVoice = -3;
 bool s_fLangCloseAfter = false;           // (the menu was being closed, not stepped back: closed after "Next Area")
 
@@ -1971,6 +1973,13 @@ void UpdateCard()
     if (!s_card.fShown) return;
     if (s_card.plo && NScreenObjState(s_card.plo) != 2) return;
     if (g_clock.tReal - s_card.tShown <= 0.1f) return;
+    if (s_card.msg == kMsgCloud)
+    {
+        // (cloudsave.h: the card's own Yes / No buttons; Back while waiting drops the request)
+        const uint32_t grf = GrfbtnTakePressed(0x80 | 0x10 | BtnMenuBack() | 0x100);
+        if (!cloudsave::FUpdate((grf & 0x80) != 0, (grf & (0x10 | BtnMenuBack())) != 0, (grf & 0x100) != 0)) CloseCard();
+        return;
+    }
     if (s_card.msg == kMsgLangReload)
     {
         // (the menu's own buttons: the confirm restarts now, Back / Start keep playing with the language from the next area)
@@ -2228,7 +2237,8 @@ void UpdateMenu(SW* psw)
     case 7:
     {
         // (the Japanese build: Circle selects, Cross goes back, Square erases: region.h)
-        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() | (FDataAccess() ? 0xC : 0));
+        const uint32_t grf = GrfbtnTakePressed(0x800 | BtnMenuBack() | BtnMenuConfirm() | BtnMenuErase() |
+                                               (FDataAccess() ? 0xC | 0x100 | cloudsave::BtnUpload() : 0));
         // (lang) the Language... page left with a new language waiting: restart now or from the next area (FAskLanguageReload)
         if ((grf & (0x800 | BtnMenuBack())) && pe->fCanCancel && FLanguagePage(*pe) && FAskLanguageReload((grf & 0x800) != 0)) return;
         if (grf & 0x800) { if (pe->fCanCancel) CloseMenu(); return; }
@@ -2251,6 +2261,17 @@ void UpdateMenu(SW* psw)
             if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) return;
             s_islotTarget = IslotOfRow(pe->isel);
             ShowCardMessage(0x20);
+            return;
+        }
+        if (FDataAccess() && (grf & (cloudsave::BtnUpload() | 0x100)))
+        {
+            // (ShadowNet, cloudsave.h) Select: Cross-Saves (the cloud save into an empty slot, or the selected slot's game
+            // to the cloud); Square: straight to Upload to Cloud
+            const int islotSel = IslotOfRow(pe->isel);
+            if (grf & 0x100) cloudsave::Start(-1, DtSlot(islotSel) != 0.0f ? islotSel : -1);
+            else if (DtSlot(IslotOfRow(pe->isel)) == 0.0f) { PsndStartSound(0x36); return; }
+            else cloudsave::Start(IslotOfRow(pe->isel));
+            ShowCardMessage(kMsgCloud);
             return;
         }
         if (FDataAccess() && (grf & (0x4 | 0x8)))
@@ -2358,11 +2379,14 @@ std::string StrMenuScript(int id)
         const PAGE* pe = PpageCur();
         if (!pe || !FDataAccess()) return "";
         const float g = DtSlot(IslotOfRow(pe->isel));
+        // (ShadowNet, cloudsave.h) Cross-Saves on the help's second line, as the save page's Erase (which keeps the
+        // line when the slot has a game: the button works there too)
+        const std::string strHint = "\n" + cloudsave::StrHint();
         switch (KindDataAccess())
         {
-        case 0x1E: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x25 : 0x26));
-        case 0x1F: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x27 : 0x26));
-        case 0x19: return StrLocalized(s_psw, IdText(0x29)) + (g != 0.0f ? "\n" + StrLocalized(s_psw, IdText(0x25)) : "");
+        case 0x1E: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x25 : 0x26)) + strHint;
+        case 0x1F: return StrLocalized(s_psw, IdText(g != 0.0f ? 0x27 : 0x26)) + strHint;
+        case 0x19: return StrLocalized(s_psw, IdText(0x29)) + (g != 0.0f ? "\n" + StrLocalized(s_psw, IdText(0x25)) : strHint);
         default: return "";
         }
     }
@@ -2390,8 +2414,10 @@ std::string StrMenuScript(int id)
     }
     case 0x2F2:   // orig 0x001AD7E0
         if (s_card.msg == kMsgLangReload) return StrPort(PTX_LangReloadQuestion);
+        if (s_card.msg == kMsgCloud) return cloudsave::StrMessage();
         return s_card.msg >= 0 ? StrLocalized(s_psw, IdText(s_card.msg)) : "";
     case 0x2F3:
+        if (s_card.msg == kMsgCloud) return cloudsave::StrPrompt();
         if (s_card.msg == kMsgLangReload)
             return std::string(SzMenuConfirmGlyph()) + " : " + StrPort(PTX_LangReloadNow) + "       " + StrPort(PTX_LangReloadLater) +
                    " : " + SzMenuBackGlyph();

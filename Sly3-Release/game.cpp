@@ -5,6 +5,7 @@
 //   Sly2-Release [--world W] [--frames N] [--headless] [--fixed-dt] [--press BTN@frame+n,...]
 //               [--frame-dump file] [--screenshot file]
 
+#include "speedrun.h"
 #include "texmod.h"
 #include "renderer.h"
 #include "fastpaths.h"
@@ -2718,6 +2719,7 @@ int RunGame(const GAMEOPTS& go)
                 hackmp3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (hackmp3.h: the Hackathon's players row)
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
+                DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
                 g_gl.RememberOverlaySourceFrame();

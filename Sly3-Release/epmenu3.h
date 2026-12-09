@@ -9,6 +9,7 @@
 // +0x140 the state (0..31), +0x144 the state after the current one, +0x1E8 / +0x1EC the backdrop's idle parts.
 
 #include <string>
+#include <vector>
 
 struct SW;
 struct LO;
@@ -26,7 +27,13 @@ bool FStrEpMenu3(int id, std::string* pstr);
 void SetEpMenuReturn3(int iep);
 
 // orig3: 0x0025E4A0: the episode's jobs all complete (0x349B20: {count, names}; each "<job>" "is_complete")
+// an episode's jobs (their progress keys, in order: the last is the episode's final job)
+std::vector<std::string> AstrEpisodeJobs3(int iep);
 bool FEpisodeComplete3(int iep);
+// (speedrun.h) the final episode (Kaine Island, its jobs m6_*; the new game's prologue is its first): its last job
+// (m6_boss, the final battle with Dr. M) complete, the ending and the credits play
+constexpr int kEpisodeFinal3 = 8;
+bool FFinalJobComplete3();
 // orig3: 0x0025E1F0: the episode's play time ("episode" <name> "dt")
 float DtEpisode3(int iep);
 // orig3: 0x0025E5E8: its percent (jobs 0x349B20 and challenges 0x349B68 done of all: 0, 1..99, 100)

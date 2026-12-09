@@ -13,6 +13,7 @@
 #include "crv.h"
 #include "vtnative.h"
 #include "game.h"
+#include "coop.h"
 #include "breakable.h"
 #include "nav.h"
 #include "skipcut.h"
@@ -21,6 +22,7 @@
 #include "debugmenu.h"
 #include "debugvis.h"
 #include "modnotice.h"
+#include "speedrun.h"
 #include "remappage.h"
 #include "pccharacter.h"
 #include "glob.h"
@@ -861,6 +863,8 @@ int RunGame(const GAMEOPTS& goIn)
         // (a cutscene's skip runs the game alone: skipcut.h)
         UpdateJoy(&g_joy, fWindow && !fFreeCam && !FSkipCutFastForward() ? g_gl.window : nullptr, frame, go.apress);
         JoyBeginFrame();   // (the presses taken this frame: the scripts' (SCPT 0x42) before the HUD's and the menus')
+        // (co-op, coop.h: the other players' devices, the joining)
+        coop::UpdateInput(fWindow && !fFreeCam && !FSkipCutFastForward() ? g_gl.window : nullptr, frame);
         // (debugmenu.h, Debug keys only) the debug menu open: the game frozen, the step is the menu's
         if (FDebugMenuOpen())
         {
@@ -1697,6 +1701,7 @@ int RunGame(const GAMEOPTS& goIn)
         if ((g_grfjoyLock & 8) && g_clock.rDt != 0.0f && 0.1f < g_clock.t / g_clock.rDt) UnlockJoy(8);
         UpdateWipe(psw.get());
         UpdateHud(psw.get());
+        coop::UpdateAfterStep(psw.get());   // (co-op, coop.h: the players joining, hidden in cutscenes, back after them)
         // debug: SLY2N_F6AT=frame does F6 headless
         static const int s_iframeF6 = std::getenv("SLY2N_F6AT") ? std::atoi(std::getenv("SLY2N_F6AT")) : -1;
         if (frame == s_iframeF6) DebugUnlockAll(psw.get());
@@ -2035,7 +2040,13 @@ int RunGame(const GAMEOPTS& goIn)
             for (size_t k = 0; k < cposLight; ++k) posLightOf(k);
 #endif
             static const bool s_fDrawAll = std::getenv("SLY2N_DRAWALL") != nullptr;  // debug: every glob set
-            if (!s_fDrawAll) ApplyDrawPass(psw.get(), scene, apalo);  // orig RenderSw 0x1CDA80's selection
+            {
+                // (co-op, coop.h: what any player's camera volume shows)
+                const uint32_t grfCmKeep = g_actview.grfCm;
+                g_actview.grfCm |= coop::GrfCmExtra();
+                if (!s_fDrawAll) ApplyDrawPass(psw.get(), scene, apalo);  // orig RenderSw 0x1CDA80's selection
+                g_actview.grfCm = grfCmKeep;
+            }
             ApplyRtgtOwners(scene, apalo);   // the binocucom's talking heads (0x1BEB28's lists)
             {
                 // the foreground globs (0x168638: bit 34 and G_GAME +0x3BEC == 0)
@@ -2135,6 +2146,7 @@ int RunGame(const GAMEOPTS& goIn)
             }
             STEREOVIEW sv;
             const bool fEyes = fVr && !vr::FUnfocused() && FAnimatedOverlayDrawNormal() && !FAnimatedOverlayNeedsFrame() && vr::FEyeViews(cam, &sv);
+            bool fCoopViews = false;
             if (FAnimatedOverlayDrawNormal()) {
                 if (fEyes)
                 {
@@ -2171,17 +2183,37 @@ int RunGame(const GAMEOPTS& goIn)
                     glClearDepth(0.0);
                     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
                 }
+                else if (coop::FSplitFrame() && !fVr && !fFreeCam)
+                {
+                    // (co-op, coop.h: a view per player, each with its camera, its scene pass and its own HUD)
+                    fCoopViews = true;
+                    coop::DrawViews([&](int) {
+                        CAMERA camView = CameraFromCm(g_cm);
+                        RENDEROPTS optsView = opts;
+                        ApplyCmFog(g_cm, &optsView);
+                        RenderScene(scene, camView, optsView);
+                        DrawHud(psw.get(), g_gl.renderWidth, g_gl.renderHeight);
+                        RenderSceneForeground(scene, camView, optsView);
+                        coop::DrawViewOverlay(camView);
+                    });
+                    coop::DrawSharedOverlay(psw.get());
+                }
                 else RenderScene(scene, cam, opts);
+                if (!fCoopViews)
+                {
                 g_gl.BeginNativeUi(true);   // (upscaling, gl.h: the scene scaled up; the rest at the picture's size)
                 const double tHud = s_fFpsLog ? now() : 0.0;
                 if (FGpuMarks()) GpuMark("hud");
                 DrawHud(psw.get(), g_gl.renderWidth, g_gl.renderHeight);
                 if (s_fFpsLog) g_msHudFpsLog += now() - tHud;
                 if (!fEyes && !(fVr && vr::FUnfocused())) RenderSceneForeground(scene, cam, opts);   // kinds 22..25 over the HUD (group 10, 0x157CF0)
+                }
+                if (!fEyes && !fVr) coop::DrawFrameOverlay(psw.get());   // (co-op: joining, the safe house's choices)
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
                 NoteDebugVisCamera(cam, !fEyes && !fVr);   // (debugvis.h: the overlays' projection, this frame's camera)
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 DrawModNotices(g_gl.renderWidth, g_gl.renderHeight);     // (modnotice.h: a mod that could not be used, a few seconds)
+                DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
                 g_gl.RememberOverlaySourceFrame();
@@ -2226,6 +2258,7 @@ int RunGame(const GAMEOPTS& goIn)
             // (renderer.h: Vulkan ends its frame at the swap; a headless frame is submitted the same way, as an
             // OpenGL driver flushes on its own)
             g_gl.EndNativeUi();   // (without a window: Present did not)
+            g_gl.RestoreAfterViews();   // (co-op: the scene's MSAA target back for the next frame)
             if (!fWindow && FRendererVulkan()) cane::gl::SwapBuffers(g_gl.window);
         }
         else PrepareAnimatedOverlayFrame();  // same logical boundary for frames without a GL target

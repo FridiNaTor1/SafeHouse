@@ -24,6 +24,8 @@
 //            steamcontroller (the family's USB IDs in an SDL-style GUID, so SafeHouse's controller layer identifies it)
 //   padbtn   its GLFW gamepad buttons held (0 A .. 14 d-pad left; 1000 / 1001 the left / right trigger): B@FIRST-LAST,...
 //   padaxis  its axes held at a value (percent, -100..100; 0 LX, 1 LY, 2 RX, 3 RY): A:V@FIRST-LAST,...
+//   pads     N virtual controllers of that family (1..4, default 1) in joystick slots 1..N (local co-op tests);
+//            padbtn2 / padaxis2 .. padbtn4 / padaxis4 script the second .. fourth as padbtn / padaxis the first
 //
 // The window is created hidden (GLFW_VISIBLE false) and reported focused, so the game takes the scripted input; the
 // real keyboard, mouse and controllers never reach a smoke run, and the cursor mode is only recorded (a hidden test
@@ -86,6 +88,8 @@ struct Smoke
     long every = 300, frames = -1, frame = 0;
     std::vector<long> shots;
     std::vector<Range> keys, mouse, move, cursor, wheel, padbtn, padaxis;
+    std::vector<Range> padbtnN[3], padaxisN[3];   // (pads 2..4)
+    int pads = 1;
     const Pad* pad = nullptr;
     int width = 0, height = 0;
     double x = 320, y = 240;
@@ -150,6 +154,9 @@ Smoke& State()
                 else if (key == "wheel") s.wheel = ParseRanges(value);
                 else if (key == "padbtn") s.padbtn = ParseRanges(value);
                 else if (key == "padaxis") s.padaxis = ParseRanges(value);
+                else if (key == "pads") s.pads = std::atoi(value.c_str()) < 1 ? 1 : std::atoi(value.c_str()) > 4 ? 4 : std::atoi(value.c_str());
+                else if (key.size() == 7 && key.compare(0, 6, "padbtn") == 0 && key[6] >= '2' && key[6] <= '4') s.padbtnN[key[6] - '2'] = ParseRanges(value);
+                else if (key.size() == 8 && key.compare(0, 7, "padaxis") == 0 && key[7] >= '2' && key[7] <= '4') s.padaxisN[key[7] - '2'] = ParseRanges(value);
                 else if (key == "pad") {
                     for (const Pad& pad : kPads)
                         if (value == pad.id) s.pad = &pad;
@@ -213,7 +220,7 @@ void Shot(Smoke& s, GLFWwindow* window)
     }
 }
 
-bool FakePad(int jid) { return State().on && State().pad != nullptr && jid == GLFW_JOYSTICK_1; }
+bool FakePad(int jid) { return State().on && State().pad != nullptr && jid >= GLFW_JOYSTICK_1 && jid < GLFW_JOYSTICK_1 + State().pads; }
 }
 
 namespace
@@ -353,7 +360,7 @@ extern "C" GLFWscrollfun __wrap_glfwSetScrollCallback(GLFWwindow* window, GLFWsc
     return __real_glfwSetScrollCallback(window, callback);
 }
 
-// ---- the virtual controller (joystick slot 1); no other controller exists in a smoke run
+// ---- the virtual controllers (joystick slot 1, or slots 1..pads); no other controller exists in a smoke run
 extern "C" int __wrap_glfwJoystickPresent(int jid)
 {
     if (State().on) return FakePad(jid) ? GLFW_TRUE : GLFW_FALSE;
@@ -373,13 +380,14 @@ extern "C" int __wrap_glfwGetGamepadState(int jid, GLFWgamepadstate* state)
     if (!FakePad(jid) || !state) return GLFW_FALSE;
     *state = {};
     state->axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = state->axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
-    for (const Range& r : s.padbtn)
+    const int ipad = jid - GLFW_JOYSTICK_1;
+    for (const Range& r : ipad == 0 ? s.padbtn : s.padbtnN[ipad - 1])
         if (Within(r, s.now())) {
             if (r.a >= 0 && r.a <= GLFW_GAMEPAD_BUTTON_LAST) state->buttons[r.a] = GLFW_PRESS;
             else if (r.a == 1000) state->axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 1.0f;
             else if (r.a == 1001) state->axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = 1.0f;
         }
-    for (const Range& r : s.padaxis)
+    for (const Range& r : ipad == 0 ? s.padaxis : s.padaxisN[ipad - 1])
         if (Within(r, s.now()) && r.a >= 0 && r.a <= GLFW_GAMEPAD_AXIS_LAST) state->axes[r.a] = float(r.b) / 100.0f;
     return GLFW_TRUE;
 }

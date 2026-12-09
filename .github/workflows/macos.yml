@@ -6,8 +6,8 @@
 #                       build date and commit; build.yml's release job publishes the packages with the others
 #   workflow_dispatch   this workflow alone, by hand (a development build: no version, no update check)
 #
-# Signing is ad hoc (the packages open with right-click > Open the first time). The workflows use no secrets
-# beyond GITHUB_TOKEN.
+# Signing is ad hoc (the packages open with right-click > Open the first time). The only secret is SHADOWNET_APP_KEY
+# (ShadowNet's official-build key, cmake/shadownet.cmake; build.yml passes it with secrets: inherit; empty for forks).
 name: macOS packages
 
 on:
@@ -64,6 +64,7 @@ jobs:
 
       - name: Configure
         env:
+          SHADOWNET_APP_KEY: ${{ secrets.SHADOWNET_APP_KEY }}
           SAFEHOUSE_VERSION: ${{ inputs.version }}
           SAFEHOUSE_BUILD_DATE: ${{ inputs.build-date }}
           CANE_GIT_HASH: ${{ inputs.commit }}

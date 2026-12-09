@@ -20,6 +20,9 @@
 #include "prompt_bar.h"
 #include "shell.h"
 #include "widgets.h"
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+#include "private_ps3_picker.h"
+#endif
 
 namespace cane::ui {
 // What the launcher knows about one game's installation.
@@ -109,6 +112,7 @@ public:
     void useVrFixture(vrprobe::State state, std::string runtime, std::string headset) { m_vr.fixture(state, std::move(runtime), std::move(headset)); }
     // Screenshots: the Sly 3 notice shown before Play.
     void showSly3Notice() { m_confirmSly3 = true; }
+    void showSpeedrun(GameId id) { openSpeedrun(id); }
     // A game that crashed or hung (main.cpp, Job::crashed): what happened and the log folder with its report.
     void showCrash(GameId game, const std::string& message, bool report) {
         m_crashHeading = trf("%s closed unexpectedly", cane::game(game).shortName);
@@ -121,6 +125,17 @@ public:
     void primaryAction(GameId game) {
         const auto& s = status(game);
         if (m_job.busy) return;
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        if (game == GameId::Sly4 && !(s.assets && s.runtime)) {
+            if (m_fixture) return;
+            if (!sly4::assetsUpgradable(m_backend)) m_privatePs3Picker.start(false);
+            else {   // (an older install: brought up to date in place from its own files)
+                installingGame = static_cast<int>(GameId::Sly4);
+                m_job.start("Installation", [this](const auto& log) { sly4::installFromLauncher(m_backend, {}, m_job.cancel, log); });
+            }
+            return;
+        }
+#endif
         if (s.assets && s.runtime) play(game);
         else if (s.outdated) m_confirmReextract = static_cast<int>(game);
         else if (installable(game) && openInstall) openInstall(game);
@@ -135,6 +150,9 @@ public:
         if (!m_job.busy && s.assets && s.runtime) h.push_back({ Button::Start, 0, N_("Play") });
         else if (!m_job.busy && (installable(game) || hackpackOffered(game)))
             h.push_back({ Button::Start, 0, s.outdated ? N_("Re-extract") : s.repair ? N_("Repair") : s.assets ? N_("Reinstall") : N_("Install") });
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        else if (!m_job.busy && game == GameId::Sly4) h.push_back({Button::Start, 0, N_("Choose disc…")});
+#endif
         h.push_back({ backButton(), GLFW_KEY_ESCAPE, N_("Back") });
         h.push_back({ confirmButton(), GLFW_KEY_ENTER, N_("Select") });
         return h;
@@ -156,7 +174,12 @@ public:
         const bool narrow = size.x < px(760);
         const float margin = std::round(std::clamp(size.x * 0.045f, px(24), px(56)));
         const float actionsW = narrow ? std::min(size.x - margin * 2, px(420)) : px(340);
-        const bool hasActions = installable(id) || hackpackOffered(id);
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        const bool privateInstall = id == GameId::Sly4;
+#else
+        constexpr bool privateInstall = false;
+#endif
+        const bool hasActions = installable(id) || hackpackOffered(id) || privateInstall;
         // (Sly 2 runs the native port; the emulated runtime's renderer preview toggle is gone)
         const bool showNativePreview = false;
         const char* previewHelp = tr("Experimental. GS compatibility stays active; F8 switches views.");
@@ -165,9 +188,12 @@ public:
         const float previewH = px(48) + previewHelpH + px(12);
         // Bottom block heights decide how much room the logo gets.
         const bool regionRow = hasActions && s.regions.size() > 1 && !playing && !installing;
-        const float actionsH = !hasActions ? 0.0f : hackpackOffered(id) ? hackpackPanelH(s, installing, actionsW) : px(58) + (regionRow ? controlHeight() + px(10) : 0.0f) + (secondaryCount(id, s, busy) ? gridHeight(id, s, installing, actionsW) : 0.0f)
+        float actionsH = !hasActions ? 0.0f : hackpackOffered(id) ? hackpackPanelH(s, installing, actionsW) : px(58) + (regionRow ? controlHeight() + px(10) : 0.0f) + (secondaryCount(id, s, busy) ? gridHeight(id, s, installing, actionsW) : 0.0f)
                                                           + shortcutRowsHeight(id, s, actionsW)
                                                           + (showNativePreview ? previewH + px(8) : 0.0f);
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        if (privateInstall && s.assets && s.runtime) actionsH += px(66);   // (Play above the install buttons)
+#endif
         const float infoH = px(150);
         const float blockH = narrow ? infoH + (hasActions ? actionsH + px(20) : 0.0f) : std::max(infoH, actionsH);
         // Sly 3: the early-development banner across the top of the page.
@@ -194,7 +220,7 @@ public:
             uint32_t tone = color::muted;
             if (playing) pill = tr("Playing"), tone = color::success;
             else if (installing) pill = tr("Installing"), tone = color::accent;
-            else if (!installable(id) && !hackpackOffered(id)) pill = tr("In development"), tone = color::accent;
+            else if (!hasActions) pill = tr("In development"), tone = color::accent;
             else if (s.outdated) pill = tr("Update needed"), tone = color::warning;
             else if (s.repair) pill = tr("Needs repair"), tone = color::warning;
             else if (s.assets && s.runtime) pill = tr("Ready to play"), tone = color::success;
@@ -203,7 +229,7 @@ public:
             const ImVec2 p = ImGui::GetCursorScreenPos();
             drawPill(dl, p, pill.c_str(), tone);
             float x = p.x + pillSize(pill.c_str()).x + px(8);
-            if (s.assets && !s.runtime && (installable(id) || hackpackOffered(id))) {
+            if (s.assets && !s.runtime && hasActions) {
                 const char* dev = tr("Port in development");
                 drawPill(dl, { x, p.y }, dev, color::accent);
                 x += pillSize(dev).x + px(8);
@@ -234,6 +260,35 @@ public:
         ImGui::SetCursorPos({ ax, ay });
         ImGui::BeginGroup();
         const ImVec2 cta{ actionsW, px(58) };
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        if (privateInstall) {
+            if (installing) {
+                progressButton(cta);
+            } else if (playing) {
+                if (button(tr("Stop game"), Tone::Danger, cta, Icon::Stop)) m_job.cancel = true;
+                takeFocus(!input::tracker().lastWasMouse());
+            } else {
+                ImGui::BeginDisabled(busy);
+                if (s.assets && s.runtime) {
+                    if (bigButton(tr("Play"), cta, Icon::Play)) play(id);
+                    takeFocus(!input::tracker().lastWasMouse());
+                    gap(8);
+                }
+                ImGui::EndDisabled();
+                ImGui::BeginDisabled(busy);
+                const float width = (actionsW - px(8)) * 0.5f;
+                if (button(tr("Choose disc…"), s.assets && s.runtime ? Tone::Secondary : Tone::Primary, {width, cta.y}, Icon::Disc) &&
+                    !m_fixture)
+                    m_privatePs3Picker.start(false);
+                ImGui::SameLine(0, px(8));
+                if (button(tr("Choose a folder…"), Tone::Secondary, {width, cta.y}, Icon::Folder) && !m_fixture)
+                    m_privatePs3Picker.start(true);
+                ImGui::EndDisabled();
+            }
+            ImGui::EndGroup();
+            return;
+        }
+#endif
         if (regionRow) regionPicker(id, s, actionsW, busy);
         if (playing) {
             if (button(tr("Stop game"), Tone::Danger, cta, Icon::Stop)) m_job.cancel = true;
@@ -342,6 +397,7 @@ public:
                         case 1: openFolderSafe(m_backend.dataDir(id)); break;
                         case 2: openEditor(); break;
                         case 3: openLocalisation(); break;
+                        case 4: openSpeedrun(id); break;
                         }
                     }
                 }
@@ -518,7 +574,70 @@ public:
         }
         ImGui::PopStyleVar();
     }
+    // Speedrunner mode (shadownet/speedrun.h, backend.h SpeedrunScope): the category, then the game in a fresh
+    // temporary save folder with the timer; Debug mode or mods: timed, not submitted.
+    // the games whose timer and end triggers exist (shadownet/speedrun.h: Sly1-Release safehouse/shadownet.cpp,
+    // Sly2-Release / Sly3-Release speedrun.cpp, the Hackpack's game/speedrun.cpp); Sly 4 once it can be played through
+    static constexpr bool speedrunSupported(GameId id) {
+        return id == GameId::Hackpack || id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3;
+    }
+    void openSpeedrun(GameId id) {
+        m_speedrunGame = static_cast<int>(id);
+        m_speedrunCategory = 0;
+    }
+    static std::vector<std::pair<const char*, const char*>> speedrunCategories(GameId id) {
+        if (id == GameId::Sly1) return { { "any", N_("Any%") }, { "100", N_("100%") }, { "all-keys", N_("All Keys") } };
+        return { { "any", N_("Any%") }, { "100", N_("100%") } };
+    }
+    void drawSpeedrunDialog() {
+        if (m_speedrunGame >= 0 && !ImGui::IsPopupOpen("Speedrun##sn")) ImGui::OpenPopup("Speedrun##sn");
+        ImGui::SetNextWindowSize({ px(560), 0 });
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { px(24), px(22) });
+        if (ImGui::BeginPopupModal("Speedrun##sn", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
+            const GameId id = static_cast<GameId>(std::clamp(m_speedrunGame, 0, kGameCount - 1));
+            heading(trf("%s: Speedrunner mode", game(id).shortName).c_str());
+            textWrapped(tr("The game starts from scratch in a temporary save folder for this session only, with a timer on screen. "
+                           "Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard."),
+                        fonts().body, color::text2);
+            gap(6);
+            field(tr("Category"));
+            const auto cats = speedrunCategories(id);
+            for (size_t i = 0; i < cats.size(); ++i)
+                if (ImGui::RadioButton(tr(cats[i].second), m_speedrunCategory == static_cast<int>(i))) m_speedrunCategory = static_cast<int>(i);
+            if (debugModeIn(m_backend.debugModeFile())) {
+                gap(4);
+                textWrapped(tr("Debug mode is on: the run is timed, but it cannot go to the leaderboard."), fonts().body, color::warning);
+            }
+            gap(10);
+            const float w = std::floor((ImGui::GetContentRegionAvail().x - px(12)) * 0.5f);
+            if (button(tr("Cancel"), Tone::Secondary, { w, 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+                m_speedrunGame = -1;
+                ImGui::CloseCurrentPopup();
+            }
+            takeFocusNow();
+            ImGui::SameLine(0, px(12));
+            if (button(tr("Start run"), Tone::Cta, { w, 0 }, Icon::Play)) {
+                m_backend.speedrunBoard = std::string(game(id).key) + "." + cats[static_cast<size_t>(std::clamp(m_speedrunCategory, 0, int(cats.size()) - 1))].first;
+                m_speedrunGame = -1;
+                ImGui::CloseCurrentPopup();
+                if (m_fixture) m_backend.speedrunBoard.clear();
+                else play(id);
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar();
+    }
     void drawDialogs() {
+        drawSpeedrunDialog();
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        if (auto source = m_privatePs3Picker.draw(); !source.empty() && !m_job.busy) {
+            installingGame = static_cast<int>(GameId::Sly4);
+            m_job.start("Installation", [this, source = std::move(source)](const auto& log) {
+                sly4::installFromLauncher(m_backend, source, m_job.cancel, log);
+            });
+        }
+#endif
 #if defined(CANE_HACKPACK)
         drawHackpackReinstall();
         drawHackpackPicker();
@@ -717,6 +836,7 @@ private:
         if (s.assets || s.repair) out.push_back({N_("Open game folder"), Icon::Folder, 1});
         if (id == GameId::Sly2 && s.assets && openEditor) out.push_back({N_("Map editor"), Icon::Cog, 2});
         if (id == GameId::Sly2 && s.assets && openLocalisation) out.push_back({N_("Translate"), Icon::Chat, 3});
+        if (s.assets && s.runtime && speedrunSupported(id)) out.push_back({N_("Speedrunner mode"), Icon::Star, 4});
         return out;
     }
     // (button(): a Quiet button's body text, its icon and gap, 12 px each side)
@@ -748,6 +868,13 @@ private:
         const GameInfo& g = game(id);
 #if defined(CANE_HACKPACK)
         if (id == GameId::Hackpack) return hackpackDetail(s, installing);
+#endif
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        if (id == GameId::Sly4)
+            return installing ? tr("Installing your game files. Keep the launcher open until it finishes.") :
+                sly4::assetsUpgradable(m_backend) ? "Installed by an older version of SafeHouse: Start (or choosing the disc again) converts it in place." :
+                s.assets ? "Game files installed. Reinstall from a decrypted USA PS3 disc image or a game folder with BCUS98247 data." :
+                "Install from a decrypted USA PS3 disc image or a game folder with BCUS98247 data.";
 #endif
         if (!installable(id)) return trf("A native port of %s is in development. There is nothing to install yet.", g.title);
         if (installing) return tr("Installing your game files. Keep the launcher open until it finishes.");
@@ -970,6 +1097,14 @@ private:
         }
         m_sly3Confirmed = false;
         if (m_fixture) return;
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        if (id == GameId::Sly4) {
+            playingGame = static_cast<int>(id);
+            m_job.start(std::string("Playing ") + game(id).shortName,
+                        [this](const auto& log) { sly4::play(m_backend, m_job.cancel, log); });
+            return;
+        }
+#endif
         playingGame = static_cast<int>(id);
         m_job.start(std::string("Playing ") + game(id).shortName,
                     [this, id, vr](const auto& log) { m_backend.play(id, m_job.cancel, log, {}, vr); });
@@ -1223,6 +1358,12 @@ private:
                 ImGui::SameLine(0, px(4));
                 if (button(tr("Open game folder"), Tone::Quiet, { 0, px(30) }, Icon::Folder)) openFolderSafe(m_backend.dataDir(GameId::Hackpack));
             }
+            if (ready) {
+                ImGui::SameLine(0, px(4));
+                ImGui::BeginDisabled(busy);
+                if (button(tr("Speedrunner mode"), Tone::Quiet, { 0, px(30) }, Icon::Star)) openSpeedrun(GameId::Hackpack);
+                ImGui::EndDisabled();
+            }
             drawShortcutRows(GameId::Hackpack, s, actionsW, busy);
         }
         if (!m_hpNote.empty()) {
@@ -1282,7 +1423,13 @@ private:
             s.regions = m_backend.installations(g.id);
             s.region = m_backend.selectedRegion(g.id);
             s.assets = (installable(g.id) || hackpackOffered(g.id)) && m_backend.assetsInstalled(g.id);
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+            if (g.id == GameId::Sly4) s.assets = sly4::assetsInstalled(m_backend);
+#endif
             s.runtime = m_backend.runtimeAvailable(g.id);
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+            if (g.id == GameId::Sly4) s.runtime = sly4::runtimeAvailable(m_backend);
+#endif
             s.repair = installable(g.id) && !s.assets && m_backend.needsRepair(g.id);
             s.outdated = installable(g.id) && m_backend.needsReextract(g.id);
 #if defined(CANE_HACKPACK)
@@ -1294,6 +1441,9 @@ private:
             s.onDesktop = s.assets && s.runtime && shortcut::supported(g.id) && shortcut::exists(g.id, shortcut::Where::Desktop);
         }
     }
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+    sly4::InstallPicker m_privatePs3Picker;
+#endif
     LauncherBackend& m_backend;
     Job& m_job;
     std::array<GameStatus, kGameCount> m_status{};
@@ -1304,6 +1454,7 @@ private:
     bool m_showCrash = false;
     std::string m_crashHeading, m_crashText;
     int m_confirmUninstall = -1, m_pending = -1;
+    int m_speedrunGame = -1, m_speedrunCategory = 0;
     bool m_confirmSly3 = false, m_sly3Confirmed = false, m_sly3DontShow = false;
     std::optional<steam::Installation> m_steam;
     vrprobe::Probe m_vr;

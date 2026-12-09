@@ -92,6 +92,9 @@ enum PTX : int
     PTX_UltraQuality, PTX_Quality, PTX_Balanced, PTX_Performance,
     // (display.h hudPlacement) the display options' HUD Placement (4:3 / 16:9 / 16:10 / Match Screen)
     PTX_HudPlacement, PTX_MatchScreen,
+    // (ShadowNet, cloudsave.cpp / speedrun.cpp) the data access pages' Upload to Cloud / Cross-Saves and their card
+    // messages; speedrunner mode's status lines
+    PTX_CloudUpload, PTX_CrossSaves, PTX_CloudWait, PTX_CloudReplace, PTX_CloudUploadAsk, PTX_CloudUploaded, PTX_CloudSave, PTX_CloudNoSave, PTX_CloudDownloadAsk, PTX_CloudSlotsFull, PTX_CloudDownloaded, PTX_CloudSignIn, PTX_CloudVerify, PTX_CloudOfficial, PTX_CloudNetwork, PTX_CloudFailed, PTX_CloudUnreadable, PTX_CloudWriteFailed, PTX_SpeedrunSending, PTX_SpeedrunSent, PTX_SpeedrunBest, PTX_SpeedrunDebug, PTX_SpeedrunMods, PTX_SpeedrunCheats, PTX_SpeedrunNotSent,
     PTX_Max
 };
 

@@ -309,6 +309,63 @@ std::string httpGet(const std::string& url, bool api, const std::string& userAge
     }
     return out;
 }
+std::string httpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers,
+                        const std::string* body, int timeoutMs, std::size_t maxBytes, int& status,
+                        const std::vector<std::string>& wanted, std::vector<std::string>* values) {
+    Environment e;
+    status = -5;
+    jclass stringClass = e.env->FindClass("java/lang/String");
+    auto toArray = [&](const std::vector<std::string>& items) {
+        jobjectArray array = e.env->NewObjectArray(static_cast<jsize>(items.size()), stringClass, nullptr);
+        for (size_t i = 0; i < items.size(); ++i) {
+            auto item = javaString(e.env, items[i]);
+            e.env->SetObjectArrayElement(array, static_cast<jsize>(i), item);
+            e.env->DeleteLocalRef(item);
+        }
+        return array;
+    };
+    auto jmethod = javaString(e.env, method);
+    auto address = javaString(e.env, url);
+    jobjectArray jheaders = toArray(headers), jwanted = toArray(wanted);
+    jobjectArray jvalues = e.env->NewObjectArray(static_cast<jsize>(wanted.size()), stringClass, nullptr);
+    jbyteArray jbody = nullptr;
+    if (body) {
+        jbody = e.env->NewByteArray(static_cast<jsize>(body->size()));
+        if (!body->empty()) e.env->SetByteArrayRegion(jbody, 0, static_cast<jsize>(body->size()), reinterpret_cast<const jbyte*>(body->data()));
+    }
+    auto result = e.env->NewIntArray(1);
+    const jint limit = static_cast<jint>(std::min<std::size_t>(maxBytes, 0x7fffffff));
+    auto reply = static_cast<jbyteArray>(e.env->CallStaticObjectMethod(bridge,
+        e.method("httpRequest", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BII[I[Ljava/lang/String;[Ljava/lang/String;)[B"),
+        jmethod, address, jheaders, jbody, static_cast<jint>(timeoutMs), limit, result, jwanted, jvalues));
+    const bool failed = e.env->ExceptionCheck();
+    if (failed) e.env->ExceptionClear();
+    jint code = -5;
+    if (!failed) e.env->GetIntArrayRegion(result, 0, 1, &code);
+    status = code;
+    if (values) {
+        values->assign(wanted.size(), std::string());
+        for (size_t i = 0; !failed && i < wanted.size(); ++i) {
+            auto v = static_cast<jstring>(e.env->GetObjectArrayElement(jvalues, static_cast<jsize>(i)));
+            if (v) {
+                (*values)[i] = string(e.env, v);
+                e.env->DeleteLocalRef(v);
+            }
+        }
+    }
+    std::string out;
+    if (reply) {
+        const jsize size = e.env->GetArrayLength(reply);
+        out.resize(static_cast<std::size_t>(size));
+        if (size) e.env->GetByteArrayRegion(reply, 0, size, reinterpret_cast<jbyte*>(out.data()));
+        e.env->DeleteLocalRef(reply);
+    }
+    for (jobject o : {static_cast<jobject>(jmethod), static_cast<jobject>(address), static_cast<jobject>(jheaders), static_cast<jobject>(jwanted),
+                      static_cast<jobject>(jvalues), static_cast<jobject>(jbody), static_cast<jobject>(result), static_cast<jobject>(stringClass)})
+        if (o) e.env->DeleteLocalRef(o);
+    if (failed) status = -5;
+    return out;
+}
 std::vector<std::pair<std::string, std::string>> externalFolders() {
     std::vector<std::pair<std::string, std::string>> out;
     try {

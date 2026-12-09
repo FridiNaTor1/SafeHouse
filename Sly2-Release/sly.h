@@ -18,6 +18,7 @@ struct LAUNCHTARGET;
 
 // orig: 0x00188488 / global 0x002E1E40: the most recently initialized Sly, independent of the selected player.
 SLY* PslyGlobal();
+SLY* SwapPslyGlobal(SLY* p);   // (co-op, coop.h)
 
 // The world's start (after the load, the animation's and the physics' post-loads, transition.cpp): every actor's init
 // (0x13FF70 and the class's: Sly 0x188488) and post-load (0x1400B8 and Sly's 0x188608).

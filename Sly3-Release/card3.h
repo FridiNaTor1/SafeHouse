@@ -12,6 +12,9 @@
 
 struct SW;
 
+// (ShadowNet, cloudsave.h) the Cross-Saves dialog's message: a native one, above the disc's text ids
+constexpr int kMsgCloud = 0x10002;
+
 // the boot's card check (the boot queue's kind 5: SetCardState(card, 1), orig3 0x1D0D30)
 void StartCardCheck3();
 // every frame (the HUD's update): the check (UpdateCardStatus 0x1CF0D0) and the dialog's input (0x1D0DC8)

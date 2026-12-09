@@ -146,6 +146,13 @@ void SetSlyXfModes(SLY* p, int mode)
 }  // namespace
 
 SLY* PslyGlobal() { return s_psw == g_psw ? s_psly : nullptr; }
+// (co-op, coop.h) the global Sly (0x2E1E40) swapped for a player's context or kept across a copy's construction
+SLY* SwapPslyGlobal(SLY* p)
+{
+    SLY* pold = s_psly;
+    s_psly = p;
+    return pold;
+}
 
 // (the actor base's helpers, sly.h: also Bentley's / Murray's)
 // orig: 0x00142868 / 0x00142880 (the look timer)
@@ -706,6 +713,19 @@ void PostLoadSly(SLY* p)
 }
 
 int32_t* PnProgressSlot(const std::vector<std::string>& apath);  // savedata.h (0x1D8C10)
+
+// (co-op, coop.h) a Sly copied into the running world: InitWorldActors' part for it (the global Sly kept)
+void InitCopiedSly(LO* plo)
+{
+    SLY* pKeep = s_psly;
+    StepPhysOf(static_cast<ALO*>(plo));
+    if (SLY* p = PslyFromLo(plo))
+    {
+        InitSlyFields(p);
+        PostLoadSly(p);
+    }
+    s_psly = pKeep;
+}
 
 void InitWorldActors(SW* psw)
 {

@@ -2597,6 +2597,29 @@ uint64_t IdScptCutscene()
     return id;
 }
 
+LO* PloScptStarter(const LO* pscpt)
+{
+    for (const auto& [plo, s] : MpScpt())
+        if (plo == pscpt) return s.fRunning ? s.ploStarter : nullptr;
+    return nullptr;
+}
+
+LO* PloScptSceneStarter(uint64_t id)
+{
+    if (!id) return nullptr;
+    for (const auto& [plo, s] : MpScpt())
+        if (s.fRunning && s.idSkipScene == id) return s.ploStarter;
+    return nullptr;
+}
+
+LO* PloScptPauseStarter()
+{
+    for (const auto& [plo, s] : MpScpt())
+        if (s.fRunning && std::any_of(s.arun.begin(), s.arun.end(), [](const PRUN& r) { return !r->fRetired && r->fPause; }))
+            return s.ploStarter;
+    return nullptr;
+}
+
 bool FScptActorGoingTo(const void* pv)
 {
     if (!pv || !MpRunLive().count(pv)) return false;

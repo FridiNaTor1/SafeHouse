@@ -1,5 +1,6 @@
 // pickup.cpp: the pickups (pickup.h). Ported from the decomp's src/hand func_001C4E50 / 001C6508 / 001C60B8 /
 // 001C65F8 / 001C5E48 / 001C6588 / 001C5D18 / 001C6BD0 and the asm (0x1C5148, 0x1C55E0).
+#include "coop.h"
 #include "pickup.h"
 #include "envonce.h"
 #include "worldglobals.h"
@@ -721,7 +722,10 @@ void TestPickupCollect(LO* plo, PICKUP& p)
         return;
     }
     // the players (0x1C4BD8: the current one; the other players of the gang in the world: TODO), then 0x1C5B20
-    if (FPickupTouched(plo, p, PloPoCurrent(g_psw))) SetPickupState(plo, 1);
+    // (co-op, coop.h: any player's touch)
+    bool fTouched = false;
+    coop::ForEachPlayer([&](int, LO* pplayer) { fTouched = fTouched || FPickupTouched(plo, p, pplayer); });
+    if (fTouched) SetPickupState(plo, 1);
 }
 
 // orig: 0x001C6308 (the glint: the pickup's (1, 1, 0) in its frame (0x1A6FC0) against the camera's left (CM +0x70);
@@ -1335,3 +1339,6 @@ int IlootIndexOfPickup(LO* plo)
     const PICKUP* p = plo ? Ppickup(plo) : nullptr;
     return p && p->iloot >= 0 && p->iloot < static_cast<int>(p->aloot.size()) ? p->aloot[p->iloot].index : -1;
 }
+
+// (co-op, coop.h: a free spot near player 1) the pickups' solids in a box
+std::vector<SOE*> AsoeSolidsInBox(const glm::vec3& a, const glm::vec3& b) { return AsoeSolidsIn(a, b); }

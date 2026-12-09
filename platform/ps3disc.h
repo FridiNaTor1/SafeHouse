@@ -65,10 +65,10 @@ public:
     const char* kindName() const { return m_kind == Kind::Folder ? "folder" : m_kind == Kind::Iso ? "disc image" : m_kind == Kind::Zip ? "zip" : "none"; }
 
     // Opens a source. On failure, error is a sentence for the player.
-    bool open(const fs::path& source, std::string& error) {
+    bool open(const fs::path& source, std::string& error, int folderDepth = 2) {
         close();
         std::error_code ec;
-        if (fs::is_directory(source, ec)) return openFolder(source, error);
+        if (fs::is_directory(source, ec)) return openFolder(source, error, folderDepth);
         if (!fs::is_regular_file(source, ec)) {
             error = "The selected file or folder does not exist.";
             return false;
@@ -77,6 +77,7 @@ public:
         if (ext == ".ZIP") return openZip(source, error);
         return openIso(source, error);
     }
+    const std::map<std::string, File>& files() const { return m_files; }
     const File* find(const std::string& rel) const {
         auto it = m_files.find(detail::upper(rel));
         return it == m_files.end() ? nullptr : &it->second;
@@ -224,7 +225,7 @@ private:
         m_kind = Kind::None;
     }
     // A folder: USRDIR is found from the disc's root, PS3_GAME, USRDIR, or one of its game folders.
-    bool openFolder(const fs::path& source, std::string& error) {
+    bool openFolder(const fs::path& source, std::string& error, int folderDepth) {
         auto child = [](const fs::path& dir, const char* name) -> fs::path {
             std::error_code ec;
             for (const auto& e : fs::directory_iterator(dir, ec))
@@ -236,6 +237,7 @@ private:
         if (name == "USRDIR") usrdir = source;
         else if (name == "PS3_GAME") usrdir = child(source, "USRDIR");
         else if (fs::path g = child(source, "PS3_GAME"); !g.empty()) usrdir = child(g, "USRDIR");
+        else if (fs::path data = child(source, "USRDIR"); !data.empty()) usrdir = data;
         else if ((name == "SLY1" || name == "SLY2" || name == "SLY3") && detail::upper(utf8(absolutePath(source).parent_path().filename())) == "USRDIR")
             usrdir = absolutePath(source).parent_path();
         else if (!child(source, "SLY1").empty() || !child(source, "SLY2").empty()) usrdir = source;
@@ -246,7 +248,7 @@ private:
         }
         std::error_code ec;
         for (auto it = fs::recursive_directory_iterator(usrdir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (it.depth() > 2) {
+            if (it.depth() > folderDepth) {
                 it.disable_recursion_pending();
                 continue;
             }
@@ -268,6 +270,16 @@ private:
             if (!fs::is_regular_file(p, ec)) continue;
             File f;
             f.path = std::string("../") + name;
+            f.size = fs::file_size(p, ec);
+            f.local = p;
+            m_files[f.path] = std::move(f);
+        }
+        // the trophy packs (PS3_GAME/TROPDIR/<NPCOMMID>/TROPHY.TRP), as "../TROPDIR/<NPCOMMID>/TROPHY.TRP"
+        for (const auto& set : fs::directory_iterator(usrdir.parent_path() / "TROPDIR", ec)) {
+            const fs::path p = set.path() / "TROPHY.TRP";
+            if (!fs::is_regular_file(p, ec)) continue;
+            File f;
+            f.path = "../TROPDIR/" + detail::upper(utf8(set.path().filename())) + "/TROPHY.TRP";
             f.size = fs::file_size(p, ec);
             f.local = p;
             m_files[f.path] = std::move(f);
@@ -305,7 +317,7 @@ private:
     bool parseIso(const Fetch& fetch, std::string& error) {
         std::vector<uint8_t> pvd;
         if (!fetch(16, 1, pvd) || pvd.size() < 2048 || std::memcmp(pvd.data() + 1, "CD001", 5) != 0 || pvd[0] != 1) {
-            error = "This is not a disc image of The Sly Collection (PS3): it has no ISO 9660 file system. If it is an "
+            error = "Cannot read this PS3 disc image because it has no ISO 9660 file system. If it is an "
                     "encrypted PS3 disc image, decrypt it first.";
             return false;
         }
@@ -346,7 +358,9 @@ private:
                 static const std::string usr = "PS3_GAME/USRDIR/";
                 if (full.compare(0, usr.size(), usr) != 0) {
                     // (and PS3_GAME's own files the launcher reads: PARAM.SFO, the XMB background PIC1.PNG)
-                    if (full == "PS3_GAME/PARAM.SFO" || full == "PS3_GAME/PIC1.PNG") {
+                    const bool trophies = full.rfind("PS3_GAME/TROPDIR/", 0) == 0 && full.size() > 28 &&
+                                          full.compare(full.size() - 11, 11, "/TROPHY.TRP") == 0 && std::count(full.begin(), full.end(), '/') == 3;
+                    if (full == "PS3_GAME/PARAM.SFO" || full == "PS3_GAME/PIC1.PNG" || trophies) {
                         const std::string rel = "../" + full.substr(9);
                         File& f = m_files[rel];
                         f.path = rel;
@@ -362,7 +376,7 @@ private:
             }
         }
         if (m_files.empty()) {
-            error = "This disc image is not The Sly Collection (PS3): it has no PS3_GAME/USRDIR folder.";
+            error = "The disc image has no PS3_GAME/USRDIR folder.";
             return false;
         }
         return true;

@@ -2,6 +2,8 @@
 
 The source/build uses GLFW 3.4 (zlib/libpng), FAudio 25.02 (zlib), SDL2 (zlib), Dear ImGui and ImGuiFileDialog (MIT), GLAD (MIT/public domain components), GLM (MIT), stb (MIT/public domain), nlohmann/json (MIT), PicoSHA2 1.0.1 (MIT), miniz 3.1.2 (MIT; `Libraries/miniz`, the PS3 HD import reads zipped disc images with it, licence in `licenses/miniz.txt`), LZ4 1.10.0 (BSD 2-Clause; `Libraries/lz4`, the `lib/lz4*.c` / `lz4*.h` files of https://github.com/lz4/lz4 at v1.10.0, which compress Sly 2's texture cache; licence in `licenses/lz4.txt`), FFmpeg, and Atkinson Hyperlegible (SIL Open Font License).
 
+The launcher's ShadowNet country picker shows the flags of flag-icons 7.2.3 (MIT, Copyright (c) 2013 Panayiotis Lipiridis; https://github.com/lipis/flag-icons), rendered into `launcher/assets/flags.png` by `tools/make-flag-atlas.py`; licence in `licenses/flag-icons/LICENSE`.
+
 CHD disc images are read with libchdr (BSD-3-Clause; `Libraries/libchdr`, the sources of https://github.com/rtissera/libchdr at 47d7941 with its LZMA SDK (public domain), zstd (BSD), miniz (MIT) and dr_flac (public domain or MIT-0) decoders); its licence is shipped in `licenses/libchdr/`.
 
 The vendored headers retain their copyright/license notices. Downloaded GLFW and FAudio releases retain their license files. The font's OFL is in `launcher/assets/OFL.txt`; PicoSHA2's license is in `platform/picosha2.h`. Windows cross builds use Microsoft.XAudio2.Redist 1.2.13 under its included Microsoft license.

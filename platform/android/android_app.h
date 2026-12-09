@@ -76,6 +76,12 @@ void openUrl(const std::string& url);
 // status, or -1 server name not found, -2 no connection, -3 timed out, -4 larger than maxBytes, -5 another failure.
 // The body when status is 200.
 std::string httpGet(const std::string& url, bool api, const std::string& userAgent, std::size_t maxBytes, int& status);
+// ShadowNet (shadownet/http.h): one HTTPS request through Java (NativeBridge.httpRequest), any method but PATCH. status:
+// the HTTP status (the body is returned for errors too) or httpGet's negative codes (-7: the method is not supported).
+// wanted: response header names; their values (empty when absent) land in *values.
+std::string httpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers,
+                        const std::string* body, int timeoutMs, std::size_t maxBytes, int& status,
+                        const std::vector<std::string>& wanted, std::vector<std::string>* values);
 // Storage besides the private folder (NativeBridge.externalFolders): {path, kind}; kind "primary" / "removable": the
 // app's own folders on the shared storage / an SD card (no permission; removed with the app), "shared" / "card": a
 // volume's root (with all files access).

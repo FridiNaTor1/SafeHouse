@@ -51,6 +51,8 @@ void ReadSaveSlots(const std::string& dirDev);
 // orig 0x001AB630 after the card changed (the folder made): the slots validated, the newest chosen again
 void RechooseSaveSlots();
 // a progress value of a slot (orig 0x2581C0 on the slot's block)
+// (ShadowNet, cloudsave.h) slot i read again from its file (a Cross-Saves download), the newest chosen again
+void ReloadSaveSlot(int islot);
 CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath);
 // orig 0x001AD320 + 0x001ABCE8: the current progress into slot i (its file written)
 bool FWriteSaveSlot(int islot);

@@ -1016,6 +1016,66 @@ public final class NativeBridge {
         }
         return null;
     }
+    /**
+     * ShadowNet (shadownet/http.h): one HTTPS request with a method, header lines ("Name: value") and an optional
+     * body; redirects are not followed. status[0]: the HTTP status (error bodies are returned too), or -1 server not
+     * found, -2 no connection, -3 timed out, -4 answer too large, -5 another failure, -7 method not supported.
+     * wanted: response header names whose values land in values (same index; null when absent).
+     */
+    public static byte[] httpRequest(String method, String address, String[] headers, byte[] body, int timeoutMs, int maxBytes,
+                                     int[] status, String[] wanted, String[] values) {
+        HttpURLConnection connection = null;
+        status[0] = -5;
+        try {
+            URL url = new URL(address);
+            if (!allowedUrl(url)) return null;
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(Math.min(timeoutMs, 10000));
+            connection.setReadTimeout(timeoutMs);
+            connection.setUseCaches(false);
+            try {
+                connection.setRequestMethod(method);
+            } catch (java.net.ProtocolException error) {
+                status[0] = -7;   // (PATCH: HttpURLConnection has no way to send it)
+                return null;
+            }
+            for (String line : headers) {
+                int colon = line.indexOf(':');
+                if (colon > 0) connection.setRequestProperty(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
+            }
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(body.length);
+                try (java.io.OutputStream out = connection.getOutputStream()) { out.write(body); }
+            }
+            status[0] = connection.getResponseCode();
+            for (int i = 0; i < wanted.length && i < values.length; ++i) values[i] = connection.getHeaderField(wanted[i]);
+            InputStream stream = status[0] >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (stream != null) {
+                try (InputStream in = stream) {
+                    byte[] buffer = new byte[65536];
+                    for (int n; (n = in.read(buffer)) > 0;) {
+                        if (out.size() + n > maxBytes) { status[0] = -4; return null; }
+                        out.write(buffer, 0, n);
+                    }
+                }
+            }
+            return out.toByteArray();
+        } catch (UnknownHostException error) {
+            status[0] = -1;
+        } catch (SocketTimeoutException error) {
+            status[0] = -3;
+        } catch (IOException error) {
+            status[0] = -2;
+        } catch (Exception error) {
+            status[0] = -5;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        return null;
+    }
     public static void openUrl(String url) {
         Activity current = activity;
         if (current != null) UI.post(() -> {

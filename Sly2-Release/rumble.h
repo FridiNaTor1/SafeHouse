@@ -76,5 +76,12 @@ extern bool g_fControllerVibration;
 void ShutdownPadRumble();
 // The pad in use (pcinput.cpp, the GLFW joystick id; -1: the keyboard / none) and the window's presence, per frame
 void SetRumblePad(int jid, bool fWindow);
+// (co-op, coop.h) another player's rumble stepped on its own pad (jid)
+void UpdateRumbleOnPad(RUMBLE* prumble, int jid, int instance = -1);
+// (co-op) two pads of the same model share the GUID: the very pad by SDL's instance id. RumblePadInstanceIfShared: the
+// instance of the pad of jid's model with a button held now (call it at a press seen on jid; -1: not known);
+// SetRumblePadInstance: player 1's (-1: by its GUID as before)
+int RumblePadInstanceIfShared(int jid);
+void SetRumblePadInstance(int instance);
 // (tests) --rumble-selftest: the retail table, the mapping, the scheduler's timing
 int RumbleSelfTestCommand();

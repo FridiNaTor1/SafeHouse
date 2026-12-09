@@ -50,6 +50,8 @@ extern int g_islotChosen;   // orig g_save +0xFD50: the slot the game is played 
 void ReadSaveSlots(const std::string& dirDev);
 // orig 0x001AB630 after the card changed (the folder made): the slots validated, the newest chosen again
 void RechooseSaveSlots();
+// (ShadowNet, cloudsave.h) slot i read again from its file (a Cross-Saves download), the newest chosen again
+void ReloadSaveSlot(int islot);
 // a progress value of a slot (orig 0x2581C0 on the slot's block)
 CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath);
 // orig 0x001AD320 + 0x001ABCE8: the current progress into slot i (its file written)

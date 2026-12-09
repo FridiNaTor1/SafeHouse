@@ -331,15 +331,17 @@ int CmdReplay(std::vector<std::string> a) {
     // keep the handle's last values
     struct Fx {
         float lp = 23999, send = 0, gain = 1;
+        bool lpSet = false;   // the filter slot 1 given once: kLowpass from then on
     };
     std::map<std::string, Fx> fx;
     auto effect = [&](const std::string& h, scream::PlayParams& p) {
         if (!(p.mask & scream::PlayParams::kEffect)) return;
         Fx& e = fx[h];
-        if (p.user & 2) e.lp = p.lowpassHz;
+        if (p.user & 2) e.lp = p.lowpassHz, e.lpSet = true;
         if (p.user & 0xE0) e.send = p.reverbSend;
         if (p.user & 0x800) e.gain = p.effectGain;
         p.lowpassHz = e.lp, p.reverbSend = e.send, p.effectGain = e.gain, p.user = 0;
+        if (e.lpSet) p.mask |= scream::PlayParams::kLowpass;
     };
     for (size_t f = 0; f < out.size() / 2;) {
         const double t = double(f) / scream::kSampleRate;

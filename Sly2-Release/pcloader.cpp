@@ -330,7 +330,9 @@ SHDS* PshdsKept(int iwrec)
     return pk && pk->pckws == PCKWS_Ready ? &pk->shds : nullptr;
 }
 
-LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd)
+LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd) { return PloPcCloneIntoWorld(psw, ptmpl, fAdd, {}); }
+
+LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd, const std::function<void(const std::vector<LO*>&)>& pfnBeforeStart)
 {
     if (!psw || !ptmpl) return nullptr;
     const std::size_t i0 = psw->aploLoad.size();
@@ -348,6 +350,7 @@ LO* PloPcCloneIntoWorld(SW* psw, LO* ptmpl, bool fAdd)
     // the world runs: its start's parts for the new objects alone (StartSw: the records, bone bindings, ASEG / SM tables,
     // then each object's slot-15 start in creation order); its start scripts run with the world's next deferred events
     InitAnimationRecordsOf(anew);
+    if (pfnBeforeStart) pfnBeforeStart(anew);
     for (LO* p : anew) StartLoadedLo(psw, p);
     // its emitters and explosions (the world's were built at its first update: the RC chopper's shots and bombs burst
     // with their own explosions, R44)

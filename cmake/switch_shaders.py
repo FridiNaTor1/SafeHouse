@@ -431,8 +431,8 @@ def main():
     CONSTANT_BINDING = CONSTANT_BINDINGS[args.gpu]
 
     if args.bentley:
-        from vulkan_shaders import BENTLEY_PROGRAMS
-        GAMES['hackpack'] = [(*entry[:-1], 'Bentley-Release/shaders') for entry in BENTLEY_PROGRAMS]
+        from vulkan_shaders import AGL_SHADER_DIR, BENTLEY_PROGRAMS
+        GAMES['hackpack'] = [(*entry[:-1], AGL_SHADER_DIR) for entry in BENTLEY_PROGRAMS]
 
     # (game, program): the games' own, then the shared ones
     programs = []

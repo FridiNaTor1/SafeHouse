@@ -8,6 +8,9 @@
 #include "../platform/brx_decompress.h"
 #include "../platform/disc_image.h"
 #include "pcbrx.h"
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+#include "private_ps3_extractor.h"
+#endif
 #if defined(CANE_HACKPACK)
 #include "hackpack/hp_dump.h"   // Bentley's Hackpack: installer and --hackpack-dump (CANE_BUILD_BENTLEY)
 #endif
@@ -1562,6 +1565,7 @@ static int Extract(int argc, char** argv)
             // Bentley's Hackpack (in development, CANE_BUILD_BENTLEY): from the PSN .pkg (+ .rap) or an RPCS3 game folder
             // (--iso/--source: a .pkg, its folder, the game folder; none: RPCS3's, found), with the user's PS3 key file
             hp::InstallOptions o;
+            bool addTrophies=false;
             for(size_t k=i+2;k<args.size();++k) {
                 const auto& a=args[k];
                 auto value=[&]{if(++k==args.size())throw std::runtime_error("Missing value for "+a);return cane::path(args[k]);};
@@ -1571,6 +1575,7 @@ static int Extract(int argc, char** argv)
                 else if(a=="--rap")o.rap=value();
                 else if(a=="--require-full")o.requireFull=true;
                 else if(a=="--reinstall")o.fullReinstall=true;
+                else if(a=="--add-trophies")addTrophies=true;   // (the trophy set into an existing install: docs/TROPHIES.md)
                 else if(a=="--validate-only")o.validateOnly=true;
                 else if(a=="--non-interactive")g_nonInteractive=true;
                 else if(a=="--progress=jsonl") {g_progressJson=true;g_nonInteractive=true;}
@@ -1578,7 +1583,56 @@ static int Extract(int argc, char** argv)
             }
             if(g_progressJson)std::cout.rdbuf(std::cerr.rdbuf());
             o.progress=[](const std::string& stage,size_t done,size_t total,const std::string& item){Progress(stage,done,total,item);};
+            if(addTrophies) {
+                if(o.output.empty())throw std::runtime_error("Missing --output");
+                return Finish(hp::addHackpackTrophies(o.output,o.source,o.keyFile));
+            }
             return Finish(hp::installHackpack(o));
+        }
+#endif
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        else if(option=="--sly4-dump") {
+            if (i + 2 != args.size()) throw std::runtime_error("Usage: cane-extractor --sly4-dump SOURCE");
+            return cane::sly4::dump(cane::path(args[i + 1]));
+        }
+        else if(option=="--sly4-check-install") {
+            // every original archive file rebuilt from the install's packs and compared with its recorded SHA-1 (and,
+            // given the disc, with the disc's archive member byte for byte)
+            if (i + 2 != args.size() && i + 3 != args.size())
+                throw std::runtime_error("Usage: cane-extractor --sly4-check-install INSTALLATION [SOURCE]");
+            std::optional<hp::Psarc> source;
+            if (i + 3 == args.size()) source.emplace(cane::sly4::RetailSource(cane::path(args[i + 2])).archive());
+            const size_t bad = hp::checkInstall(cane::path(args[i + 1]), source ? &*source : nullptr, {}, 4);
+            std::cout << (bad ? "MISMATCHES: " + std::to_string(bad) : std::string("every file rebuilds exactly")) << "\n";
+            return bad ? 1 : 0;
+        }
+        else if(option=="--game" && i+1<args.size() && args[i+1]=="sly4") {
+            g_nonInteractive = true;
+            bool reinstall = false, addTrophies = false;
+            for (size_t k = i + 2; k < args.size(); ++k) {
+                const auto& arg = args[k];
+                auto value = [&] {
+                    if (++k == args.size()) throw std::runtime_error("Missing path for " + arg);
+                    return cane::path(args[k]);
+                };
+                if (arg == "--source" || arg == "--iso") isoPath = value();
+                else if (arg == "--output") requestedOutput = value();
+                else if (arg == "--validate-only") validateOnly = true;
+                else if (arg == "--progress=jsonl") g_progressJson = true;
+                else if (arg == "--reinstall") reinstall = true;
+                else if (arg == "--add-trophies") addTrophies = true;   // (docs/TROPHIES.md)
+                else if (arg != "--non-interactive") throw std::runtime_error("Unknown argument: " + arg);
+            }
+            if (addTrophies) {
+                if (requestedOutput.empty()) throw std::runtime_error("Specify the installation with --output.");
+                return cane::sly4::addTrophies(requestedOutput, isoPath);
+            }
+            // (no --source: an older install in --output is upgraded from its own archive)
+            if (isoPath.empty() && (validateOnly || requestedOutput.empty() || reinstall))
+                throw std::runtime_error("Specify a PS3 ISO or game folder with --source.");
+            if (g_progressJson) std::cout.rdbuf(std::cerr.rdbuf());
+            cane::sly4::install(isoPath, requestedOutput, validateOnly, Progress, reinstall);
+            return 0;
         }
 #endif
         else if(option=="--game") {

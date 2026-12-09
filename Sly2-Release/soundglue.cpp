@@ -1,6 +1,7 @@
 // The sound module in the running game: the per-frame update in the world update's pass (0x226550 calls
 // 0x1FD830 there), the hooks it asks the object model through (sound.h SNDHOOKS), the gait's footsteps.
 
+#include "coop.h"
 #include "actanim.h"
 #include "worldglobals.h"
 #include "bif.h"
@@ -525,6 +526,7 @@ void StartupGameSound()
     g_sndhooks.pfnDialogEvent = FireDialogTarget;
     g_sndhooks.pfnDialogUnbind = UnbindDialogTargets;
     g_sndhooks.pfnListener = FListener;
+    g_sndhooks.pfnListenerNear = coop::NearestEar;
     g_sndhooks.pfnFSourceAlive = FSourceAlive;
     g_sndhooks.pfnSourcePosWorld = PosSourceWorld;
     g_sndhooks.pfnMusicStem = MusicStem;

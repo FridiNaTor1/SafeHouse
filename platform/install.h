@@ -14,6 +14,9 @@
 #include "sha256.h"
 #include "platform.h"
 #include "safe_paths.h"
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+#include "private_ps3_manifest.h"
+#endif
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/file.h>
@@ -329,6 +332,9 @@ inline bool manifestCurrent(const json& m, GameId game) {
         if (game == GameId::Sly1)
             return m.at("asset_version") == assetVersion &&
                    sly1DiscFromSha256(m.at("disc_sha256").get<std::string>()) != nullptr;
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+        if (game == GameId::Sly4) return sly4::manifestCurrent(m);
+#endif
         if (const DiscImageInstall* d = discImageInstall(game))
             return m.at("asset_version") == d->assetVersion && d->variantBySha1(m.at("disc_sha1").get<std::string>());
     } catch (...) {

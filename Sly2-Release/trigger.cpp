@@ -6,6 +6,7 @@
 // started, task states; then state 2 unless +0xA4), leaving sets 0 (0x148860: event 6 and the leave list).
 // The class 0x53 pad update is in pad.cpp; update.cpp owns the deferred-call queue.
 
+#include "coop.h"
 #include "activate.h"
 #include "envonce.h"
 #include "worldglobals.h"
@@ -285,6 +286,10 @@ void UpdateVolumeTrigger(LO* plo)
         }
     if (t.aidObj.empty() && t.aploObj.empty() && t.acid.empty())
         if (LO* p = PloPoCurrent(s_psw)) apo.push_back(p);  // (the world's player objects +0x3EB8)
+    // (co-op, coop.h: the other players' objects too)
+    if (t.aidObj.empty() && t.aploObj.empty() && t.acid.empty())
+        for (int i = 1; i < coop::kMaxPlayers; ++i)
+            if (LO* p = coop::PloPlayer(i)) apo.push_back(p);
     const bool fTrack = plo->U32Field(0, 0x2C8, 0) != 0;
     std::vector<LO*> aploInside;
     bool fFound = false;

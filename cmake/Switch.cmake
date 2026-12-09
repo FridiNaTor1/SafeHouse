@@ -115,7 +115,7 @@ file(GLOB deko_shader_sources CONFIGURE_DEPENDS "${root}/platform/switch/deko/sh
   "${root}/Sly2-Release/*.vert" "${root}/Sly2-Release/*.frag" "${root}/Sly2-Release/*.geom"
   "${root}/Sly3-Release/*.vert" "${root}/Sly3-Release/*.frag" "${root}/Sly3-Release/*.geom")
 if(CANE_BUILD_BENTLEY)
-  file(GLOB hackpack_shader_sources CONFIGURE_DEPENDS "${root}/Bentley-Release/shaders/*.vert" "${root}/Bentley-Release/shaders/*.frag")
+  file(GLOB hackpack_shader_sources CONFIGURE_DEPENDS "${root}/ape-common/agl/shaders/*.vert" "${root}/ape-common/agl/shaders/*.frag")
   list(APPEND deko_shader_sources ${hackpack_shader_sources} "${root}/cmake/vulkan_shaders.py")
   set(hackpack_shaders --bentley)
 endif()
@@ -323,16 +323,19 @@ if(CANE_BUILD_BENTLEY)
   find_package(Threads REQUIRED)
   add_library(cane_ui ALIAS cane_switch)
   add_library(glfw ALIAS cane_switch)
+  add_subdirectory(ape-common/physics EXCLUDE_FROM_ALL)
   add_subdirectory(Bentley-Release/physics EXCLUDE_FROM_ALL)
-  include(cmake/bentley_agl.cmake)
-  set_target_properties(bentley_agl PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ${CANE_SWITCH_LTO})
-  add_subdirectory(Bentley-Release/audio EXCLUDE_FROM_ALL)
+  include(ape-common/agl/agl.cmake)
+  set_target_properties(ape-agl PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ${CANE_SWITCH_LTO})
+  add_subdirectory(ape-common/audio EXCLUDE_FROM_ALL)
+  target_compile_options(ape-gui PRIVATE ${cane_switch_options})
+  set_target_properties(ape-gui PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ${CANE_SWITCH_LTO})
   add_subdirectory(Bentley-Release EXCLUDE_FROM_ALL)
   target_sources(Bentley-Release PRIVATE "${root}/assets/prompts/prompt_data.cpp" ${prompt_headers})
   target_include_directories(Bentley-Release PRIVATE "${root}/assets/prompts" "${gen}/prompts")
   target_compile_definitions(Bentley-Release PRIVATE CANE_HAVE_PROMPT_ATLAS=1)
-  cane_switch_game(Bentley-Release hackpack "$<TARGET_FILE:bentley_agl>" "$<TARGET_FILE:bentley_audio>"
-    "$<TARGET_FILE:bentley_physics_native>" "$<TARGET_FILE:bentley_physics>")
+  cane_switch_game(Bentley-Release hackpack "$<TARGET_FILE:ape-world>" "$<TARGET_FILE:ape-agl>" "$<TARGET_FILE:ape-audio>"
+    "$<TARGET_FILE:ape-gui>" "$<TARGET_FILE:ape-physics-native>" "$<TARGET_FILE:ape-physics>" "$<TARGET_FILE:ape-common>")
 endif()
 
 # ---- SafeHouse.nro: the launcher's main and the games' objects

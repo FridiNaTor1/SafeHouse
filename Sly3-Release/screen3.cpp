@@ -1,6 +1,8 @@
 // See screen3.h.
 
 #include "screen3.h"
+#include "card3.h"
+#include "cloudsave.h"
 #include "pcloader.h"
 
 #include "menu.h"
@@ -224,8 +226,11 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         return StrText3(psw, idText);
     }
     case STR_PROMPT: return StrText3(psw, s_idPrompt);   // 0x25F5E8
-    case STR_CARD_MESSAGE: return StrText3(psw, s_idCardMessage);   // 0x1D1A70
+    case STR_CARD_MESSAGE:   // 0x1D1A70
+        if (s_idCardMessage == kMsgCloud) return cloudsave::StrMessage();   // (ShadowNet, cloudsave.h)
+        return StrText3(psw, s_idCardMessage);
     case STR_CARD_PROMPT:   // 0x1D1AB0 (the strings 0x323D80.. ; texts 0x47 OK, 0x45 Yes, 0x46 No)
+        if (s_idCardMessage == kMsgCloud) return cloudsave::StrPrompt();   // (ShadowNet: its buttons change as it goes)
         if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, 0x47);
         if (s_kindCardPrompt == 2 || s_kindCardPrompt == 3)
             return "&2S&. : " + StrText3(psw, 0x45) + "       " + StrText3(psw, 0x46) + " : &2T&.";

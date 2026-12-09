@@ -150,7 +150,7 @@ inline bool navRightPressed() {
 // ---------------------------------------------------------------- icons
 enum class Icon {
     None, Plus, Search, ChevronLeft, ChevronRight, ChevronDown, Heart, Chat, Check, Copy, Refresh,
-    Folder, Disc, Lock, Warning, Users, Info, External, Close, Play, Star, Cog, Trash, Stop, Wrench, Power, Headset
+    Folder, Disc, Lock, Warning, Dish, Info, External, Close, Play, Star, Cog, Trash, Stop, Wrench, Power, Headset
 };
 inline void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
     const float t = std::max(1.5f, s * 0.09f);
@@ -232,11 +232,22 @@ inline void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
         dl->AddLine({ c.x, c.y - s * 0.12f }, { c.x, c.y + s * 0.08f }, u32(color::bg), t * 1.2f);
         dl->AddCircleFilled({ c.x, c.y + s * 0.18f }, t * 0.75f, u32(color::bg), 8);
         break;
-    case Icon::Users:
-        dl->AddCircleFilled({ c.x, c.y - s * 0.14f }, s * 0.15f, col, 16);
-        dl->PathArcTo({ c.x, c.y + s * 0.36f }, s * 0.3f, IM_PI, IM_PI * 2.0f, 16);
+    case Icon::Dish: {
+        // ShadowNet: a radio dish on a pedestal, tilted towards the upper right, with its feed arm.
+        const float k = 0.70710678f;
+        const ImVec2 d{ c.x - s * 0.06f, c.y - s * 0.08f };                // centre of the dish's rim
+        const float r = s * 0.3f;
+        dl->AddTriangleFilled({ d.x - s * 0.02f, d.y + s * 0.1f }, { c.x - s * 0.22f, c.y + s * 0.38f },
+                              { c.x + s * 0.1f, c.y + s * 0.38f }, col);  // pedestal
+        dl->PathArcTo(d, r, IM_PI * 0.25f, IM_PI * 1.25f, 20);              // the bowl (bulging down-left)
         dl->PathFillConvex(col);
+        const ImVec2 f{ d.x + k * s * 0.3f, d.y - k * s * 0.3f };           // feed (focal point)
+        dl->AddLine({ d.x + k * r, d.y + k * r }, f, col, t * 0.8f);
+        dl->AddLine({ d.x - k * r, d.y - k * r }, f, col, t * 0.8f);
+        dl->AddLine(d, f, col, t);
+        dl->AddCircleFilled(f, t * 1.2f, col, 10);
         break;
+    }
     case Icon::Info:
         dl->AddCircle(c, s * 0.36f, col, 32, t);
         dl->AddLine({ c.x, c.y - s * 0.02f }, { c.x, c.y + s * 0.18f }, col, t * 1.2f);
@@ -1004,6 +1015,7 @@ struct Images {
     float logoAspect = 1.04f; // width / height (launcher/assets/safehouse-logo.png)
     Image games[5];
     std::vector<ImTextureID> developers; // launcher/credits.h kDevelopers order (launcher/assets/developers)
+    Image flags; // launcher/assets/flags.png: the ShadowNet country flags (launcher/shadownet_countries.h order)
 };
 inline Images& images() {
     static Images instance;

@@ -1,6 +1,7 @@
 // See hackmouse.h. Native QoL (Phase 3): no original code.
 
 #include "hackmouse.h"
+#include "coop.h"
 
 #include "cm.h"
 #include "cmworld.h"
@@ -110,6 +111,7 @@ bool FHackMouseMode()
     LO* plo = PloPoCurrent(g_psw);
     if (!plo || HackShipState(plo) < -1) return false;   // (the ship is the player: driven, docked, dead)
     if (FPcMenuMode()) return false;                      // (a menu, a talk: the original's pad)
+    if (coop::FOn() && !coop::FContextUsesMouse()) return false;   // (co-op: only the keyboard + mouse player's hack)
     if (!TestCursors().empty()) return PtestCursorNow() != nullptr;
     return FPcInputLive() && !cane::input::tracker().lastWasGamepad();
 }

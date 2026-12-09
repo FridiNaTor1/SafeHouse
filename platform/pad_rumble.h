@@ -81,10 +81,12 @@ public:
     bool ready() const { return m_ready; }
     // The motors of the pad whose (SDL-format) GUID is `guid` (null / no match: the only attached pad, if there is
     // exactly one). now: seconds, for the rescan's pacing. Returns whether a pad took the write.
-    bool set(const char* guid, Motors motors, double now, uint32_t ms = kHoldMs) {
+    // (instance >= 0: that very pad, SDL's instance id: two pads of the same model share the GUID, pressedInstance)
+    bool set(const char* guid, Motors motors, double now, uint32_t ms = kHoldMs, int instance = -1) {
         if (!m_ready) return false;
         refresh(false, now);
-        SDL_GameController* controller = find(guid);
+        SDL_GameController* controller = instance >= 0 ? findInstance(instance) : nullptr;
+        if (controller == nullptr) controller = find(guid);
         if (controller == nullptr || SDL_GameControllerHasRumble(controller) != SDL_TRUE) return false;
         return SDL_GameControllerRumble(controller, motors.low, motors.high, ms) == 0;
     }
@@ -97,6 +99,30 @@ public:
             for (const Device& device : m_devices)
                 if (SDL_strcasecmp(device.guid, guid) == 0) return;   // (already open)
         refresh(true, now);
+    }
+    // The SDL instance id of the pad with this GUID that has a button held now, when exactly one has (-1: none, or
+    // more than one): tells apart two pads of the same model, whose GUIDs are equal, at a press seen through GLFW.
+    int pressedInstance(const char* guid, double now) {
+        if (!m_ready || guid == nullptr) return -1;
+        refresh(true, now);
+        int found = -1, count = 0;
+        for (const Device& device : m_devices) {
+            if (SDL_strcasecmp(device.guid, guid) != 0 || device.controller == nullptr) continue;
+            bool held = false;
+            for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX && !held; ++b)
+                held = SDL_GameControllerGetButton(device.controller, SDL_GameControllerButton(b)) != 0;
+            for (int a = SDL_CONTROLLER_AXIS_TRIGGERLEFT; a <= SDL_CONTROLLER_AXIS_TRIGGERRIGHT && !held; ++a)
+                held = SDL_GameControllerGetAxis(device.controller, SDL_GameControllerAxis(a)) > 16000;
+            if (held) found = device.instanceId, ++count;
+        }
+        return count == 1 ? found : -1;
+    }
+    // How many attached pads have this GUID.
+    int countWithGuid(const char* guid) const {
+        int n = 0;
+        if (guid != nullptr)
+            for (const Device& device : m_devices) n += SDL_strcasecmp(device.guid, guid) == 0;
+        return n;
     }
     // Every attached pad's motors off (a pad switch, the game's exit).
     void stopAll() {
@@ -148,6 +174,11 @@ private:
             if (SDL_GameControllerHasRumble(controller) == SDL_TRUE) SDL_GameControllerRumble(controller, 0, 0, 0);
             m_devices.push_back(device);
         }
+    }
+    SDL_GameController* findInstance(int instance) const {
+        for (const Device& device : m_devices)
+            if (device.instanceId == instance) return device.controller;
+        return nullptr;
     }
     SDL_GameController* find(const char* guid) const {
         if (guid != nullptr)

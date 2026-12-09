@@ -879,10 +879,12 @@ struct LauncherBackend {
             installHackpack(hackpackInstalledSource(), cancel, log);
             if (hackpackOutdated()) throw std::runtime_error(tr("The game files could not be updated: reinstall the game."));
         }
+        addTrophiesIfMissing(GameId::Hackpack, cancel, log);
         fs::create_directories(userDir(GameId::Hackpack));
         syncDebugMode(GameId::Hackpack);
+        SpeedrunScope speedrun(*this, GameId::Hackpack);
         explainedProcess({utf8(binary("Bentley-Release")), "--data-dir", utf8(baseDir(GameId::Hackpack)), "--user-dir",
-                          utf8(userDir(GameId::Hackpack))}, cancel, log);
+                          utf8(speedrun.userDir)}, cancel, log);
     }
 #if defined(CANE_ANDROID)
     // the first install source in the app's folders on the storage (and the storage itself with All files access): an
@@ -1154,6 +1156,59 @@ struct LauncherBackend {
         return target;
     }
     void play(const std::atomic<bool>& cancel, const LogFunction& log) { play(GameId::Sly1, cancel, log); }
+    // Speedrunner mode (shadownet/speedrun.h; the game page's "Speedrunner mode"): the next start of a game runs with
+    // SAFEHOUSE_SPEEDRUN=<board> and a temporary user folder for this session: Speedrun/<key> in the profile, emptied
+    // first (a fresh game every time), with the game's settings files copied and its other folders (mods, texture
+    // packs) linked, never its Saves. The player's own saves are never touched.
+    std::string speedrunBoard;   // for the next start only ("": a normal start)
+    fs::path speedrunDir(GameId game) const { return locations.user / "Speedrun" / cane::game(game).key; }
+    fs::path prepareSpeedrun(GameId game) const {
+        const fs::path dir = speedrunDir(game), from = userDir(game);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        if (ec) throw std::runtime_error(tr("Cannot prepare the speedrun folder"));
+        for (const auto& e : fs::directory_iterator(from, ec)) {
+            const std::string name = utf8(e.path().filename());
+            if (name == "Saves" || name == "Speedrun" || name == "shadownet") continue;
+            if (game == GameId::Sly1 && gameFromKey(name)) continue;   // (Sly 1's folder is the profile: the other games')
+            std::error_code ec2;
+            if (e.is_regular_file(ec2)) fs::copy_file(e.path(), dir / e.path().filename(), ec2);
+#if !defined(_WIN32)
+            else if (e.is_directory(ec2)) fs::create_directory_symlink(e.path(), dir / e.path().filename(), ec2);
+#endif
+        }
+        return dir;
+    }
+    // The user folder and SAFEHOUSE_SPEEDRUN for one start (both back to normal afterwards).
+    struct SpeedrunScope {
+        fs::path userDir;
+        bool active = false;
+        SpeedrunScope(LauncherBackend& b, GameId game) {
+            const std::string board = std::move(b.speedrunBoard);
+            b.speedrunBoard.clear();
+            active = !board.empty();
+            userDir = active ? b.prepareSpeedrun(game) : b.userDir(game);
+            if (active) {
+                setSpeedrunEnv(board.c_str());
+                // (and in the folder: Android starts the games without the launcher's environment)
+                std::ofstream(userDir / "speedrun.txt") << board << '\n';
+                // the trophies earned in a speedrun go to the real user folder's file (shadownet/trophies.h directory)
+                std::ofstream(userDir / "trophies_dir.txt") << utf8(b.userDir(game) / "Saves") << '\n';
+            }
+        }
+        ~SpeedrunScope() {
+            if (active) setSpeedrunEnv(nullptr);
+        }
+        static void setSpeedrunEnv(const char* value) {
+#ifdef _WIN32
+            _wputenv_s(L"SAFEHOUSE_SPEEDRUN", value ? path(value).wstring().c_str() : L"");
+#else
+            if (value) setenv("SAFEHOUSE_SPEEDRUN", value, 1);
+            else unsetenv("SAFEHOUSE_SPEEDRUN");
+#endif
+        }
+    };
     // Settings > Advanced > Debug mode: one Debug Mode.ini in the profile root (Sly 1's user folder). Sly 2 and Sly 3 run
     // with --user-dir <profile>/KEY, where cane::debugMode() looks, so each start copies the switch there (the root
     // file wins; a missing root file is off).
@@ -1218,8 +1273,9 @@ struct LauncherBackend {
         // "sly2_wide_backgrounds" (the "Widescreen backgrounds" toggle, removed 2026-11-05 as redundant: Sly2-Release's
         // widescreen backgrounds are always on; --wide-backgrounds 0 / SLY2N_WIDEBG=0 still turn them off by hand).
         const std::string runtime = cane::game(game).runtime;
+        SpeedrunScope speedrun(*this, game);
         std::vector<std::string> arguments{utf8(binary(runtime)), "--data-dir", utf8(dataDir(game)),
-                                           "--user-dir", utf8(userDir(game))};
+                                           "--user-dir", utf8(speedrun.userDir)};
         for (auto& a : ps3HdArguments(game)) arguments.push_back(a);
         if (game == GameId::Sly2) {
             // (a languages folder from before the Japanese font was imported: taken from the Japan installation now,
@@ -1232,6 +1288,30 @@ struct LauncherBackend {
             if (vr) arguments.push_back("--vr");
         }
         explainedProcess(arguments, cancel, log);
+    }
+    // The trophy set (docs/TROPHIES.md) into an install made before trophies existed: once per launcher run before Play,
+    // from the source the install records (else RPCS3's copy: cane-extractor --add-trophies). A failure only logs: the
+    // game plays the same without it (its trophy list then shows numbers instead of names and icons).
+    void addTrophiesIfMissing(GameId game, const std::atomic<bool>& cancel, const LogFunction& log) {
+        static std::array<bool, kGameCount> tried{};
+        if (tried[static_cast<size_t>(game)]) return;
+        tried[static_cast<size_t>(game)] = true;
+        const fs::path dir = baseDir(game);
+        try {
+            if (readJson(dir / "installation.json").contains("trophies")) return;
+        } catch (...) {
+            return;
+        }
+        std::vector<std::string> arguments{utf8(binary("cane-extractor")), "--game", cane::game(game).key, "--output", utf8(dir),
+                                           "--add-trophies", "--non-interactive"};
+#if defined(CANE_HACKPACK)
+        if (game == GameId::Hackpack && hackpackOwnKeys()) arguments.insert(arguments.end(), {"--keys", utf8(hackpackKeyFile())});
+#endif
+        try {
+            checkedProcess(arguments, tools, cancel, log);
+        } catch (const std::exception& e) {
+            log(std::string("Trophy names and icons were not added: ") + e.what());
+        }
     }
     // checkedProcess, but a failure's message is the program's own reason (its last line that reads as an error, else
     // its last line) with the exit code, not "Details are in the launcher output" (the toast is all a phone shows).

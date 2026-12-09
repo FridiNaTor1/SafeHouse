@@ -5,7 +5,9 @@
 #include <cstdlib>
 #include <iostream>
 
-#include "hp_psarc.h"
+#include "../../ape-common/param_sfo.h"
+#include "../../ape-common/psarc.h"
+#include "hp_npdrm.h"
 #include "hp_rpcs3.h"
 
 namespace hp {

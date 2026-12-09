@@ -1,7 +1,9 @@
 // Sly2-Release: Sly 2: Band of Thieves as a native PC port (see PLAN.md).
 // Development commands for now; the game loop comes with milestone M2/M3.
 
+#include "coop.h"
 #include "mapstates.h"
+#include "speedrun.h"
 #include "cutscene.h"
 #include "editor_newworld.h"
 #include "renderer.h"
@@ -1027,6 +1029,7 @@ int main(int argc, char** argv)
             go.world = "boot";
             g_fDevCard = false;
         }
+        coop::Startup(cane::userDirectory());   // (co-op, coop.h: the remembered choice, the test switches)
         // the game (default: the Paris hub): the PC options from <user-dir>/Settings.ini
         if (!go.fHeadless)
         {
@@ -1059,6 +1062,7 @@ int main(int argc, char** argv)
         for (JOYPRESS& press : go.apress) press.frame -= go.vbBase;  // (--press-vblank-base: the reference's vblanks)
         // (disc.h: an installed level that cannot be read back. Caught here as well as by the terminate handler: on
         // Windows an uncaught C++ exception goes to the unhandled-exception filter (exit 0x20474343), not std::terminate)
+        SpeedrunInit();   // (speedrun.h: the launcher's speedrunner mode)
         try
         {
             return RunGame(go);

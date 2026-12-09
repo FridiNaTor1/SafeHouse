@@ -1,6 +1,7 @@
 // Sly2-Release: Sly 2: Band of Thieves as a native PC port (see PLAN.md).
 // Development commands for now; the game loop comes with milestone M2/M3.
 
+#include "speedrun.h"
 #include "activate.h"
 #include "glob.h"
 #include "editor.h"
@@ -1031,6 +1032,7 @@ int main(int argc, char** argv)
         go.height = vo.height;
         go.loadmaps = vo.loadmaps;
         for (JOYPRESS& press : go.apress) press.frame -= go.vbBase;  // (--press-vblank-base: the reference's vblanks)
+        SpeedrunInit();   // (speedrun.h: the launcher's speedrunner mode)
         return RunGame(go);
     }
     std::fprintf(stderr,

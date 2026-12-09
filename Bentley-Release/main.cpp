@@ -2,6 +2,7 @@
 // config -> ParseCommandLine -> ApeCore_Init(1) -> mount the data -> the shaders -> ApeCore_Init(-2) -> the render
 // thread -> LoadingScreen_Begin -> Game_Init -> LoadingScreen_End -> the main loop -> Game_Shutdown.
 // The structure, what is ported and the address map: Bentley-Release/notes/ENGINE.md.
+#include "agl/bentley_agl.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -15,7 +16,7 @@
 #include <GLFW/glfw3.h>
 
 #include "game/save.h"
-#include "game/render2d.h"
+#include "../ape-common/agl/render2d.h"
 #if BENTLEY_AGL
 #include "agl/agl.h"
 #include "vulkan/vk_game.h"
@@ -23,8 +24,9 @@
 #include "ape/ape.h"
 #include "ape/apefs.h"
 #include "ape/core.h"
-#include "ape/headless.h"
-#include "ape/perfzones.h"
+#include "agl/headless.h"
+#include "frame_loop.h"
+#include "perfzones.h"
 #include "ape/tune.h"
 #include "game/display.h"
 #include "game/game.h"
@@ -32,6 +34,9 @@
 #include "hackpack_settings.h"
 #include "monitor_select.h"
 #include "platform.h"
+#include "../ape-common/minigames/hackpack_guest.h"
+#include "pad_input.h"
+#include "input_script.h"
 
 int EngineSelftest();   // selftest.cpp
 namespace game::tilt { int Selftest(); }   // game/tilt.cpp
@@ -121,6 +126,7 @@ int parseCommandLine(int argc, char** argv, std::string* command) {
         else if (!std::strcmp(a, "--leak-loads")) leakOpt.loads = std::atoi(next());
         else if (!std::strcmp(a, "--leak-report")) leakOpt.report = next();
         else if (!std::strcmp(a, "--draw-every")) g_drawEvery = std::max(1, std::atoi(next()));
+        else if (!std::strcmp(a, "--guest-stage")) *command = std::string("guest-stage\n") + next();
         else if (!std::strcmp(a, "--tuning-selftest")) *command = "tuning-selftest";
         else if (!std::strcmp(a, "--engine-selftest")) *command = "engine-selftest";
         else if (!std::strcmp(a, "--tilt-selftest")) *command = "tilt-selftest";
@@ -231,6 +237,47 @@ int tuningSelftest() {
 } // namespace
 
 namespace {
+// developers: --guest-stage LEVEL --data-dir <another game's install> (Sly 4's): the guest mode a host game uses for its
+// minigames (ape-common/minigames/hackpack_guest.h) in this program's own window, for checks without the host
+int guestStage(const std::string& level, const std::vector<std::pair<int, std::string>>& shots) {
+    const ape::ApeCoreConfig& cfg = ape::Config();
+    hackpack::guest::Options o;
+    o.window = ape::ApeCore_Window();
+    o.dataDir = cfg.dataDir, o.userDir = cfg.userDir, o.fixedStep = cfg.fixedStep;
+    o.log = [](const std::string& line) { std::printf("%s\n", line.c_str()); };
+    std::string why;
+    if (!hackpack::guest::Begin(o, &why)) return std::fprintf(stderr, "guest: %s\n", why.c_str()), 2;
+    // LEVEL (its own goals, or the MiniGames episode's job that plays it), or GOALS#GOAL (a job's run from that goal)
+    hackpack::guest::Mission mission;
+    if (const size_t hash = level.find('#'); hash != std::string::npos) mission.goalsPath = level.substr(0, hash), mission.firstGoal = level.substr(hash + 1);
+    else mission.level = level;
+    if (!hackpack::guest::StartMission(mission)) return std::fprintf(stderr, "guest: %s did not start\n", level.c_str()), 2;
+    const ape::InputScript script(cfg.input);
+    ape::PadInput pad;
+    int result = 0;
+    for (int frame = 0; cfg.frames <= 0 || frame < cfg.frames; ++frame) {
+        glfwPollEvents();
+        if (glfwWindowShouldClose(ape::ApeCore_Window())) break;
+        pad.Read(ape::PadState{}, std::nullopt, &script, frame);
+        const auto r = hackpack::guest::Update(1.0f / 60.0f, pad.State());
+        int w = cfg.width, h = cfg.height;
+        glfwGetFramebufferSize(ape::ApeCore_Window(), &w, &h);
+        hackpack::guest::Draw(w, h);
+        for (const auto& [f, label] : shots)
+            if (f == frame) writeShot(cfg.shotDir + "/shot_" + label + "." + cfg.shotFormat);
+        r2d::Present();
+        if (r != hackpack::guest::Result::Running) {
+            std::printf("guest: %s %s at frame %d, then \"%s\"\n", level.c_str(), r == hackpack::guest::Result::Won ? "won" : "left", frame,
+                        hackpack::guest::NextGoal().c_str());
+            result = r == hackpack::guest::Result::Won ? 0 : 1;
+            break;
+        }
+    }
+    hackpack::guest::End();
+    ape::ApeCore_Shutdown();
+    return result;
+}
+
 void setEnv(const std::string& name, const char* value) {
 #if defined(_WIN32)
     _putenv_s(name.c_str(), value);
@@ -417,6 +464,7 @@ int main(int argc, char** argv) {
     }
 
     if (!ape::ApeCore_Init(1)) return 3;
+    if (command.rfind("guest-stage\n", 0) == 0) return guestStage(command.substr(12), shots);
     game::display::Apply(ape::ApeCore_Window());
 #if BENTLEY_AGL
     ape::Headless_Verify("the window", cane::vkgame::DeviceName());
@@ -433,7 +481,7 @@ int main(int argc, char** argv) {
     // ApeZip_Open("System\\Shaders.Zip") + RamDisk_Create: the RSX shaders; the renderer has its own
     ape::TraceCall("ApeZip_Open", "System\\Shaders.Zip");
     ape::ApeCore_Init(-2);
-    // AglRenderThread_Create 0x3dce8c: no separate render thread (game/render2d.h)
+    // AglRenderThread_Create 0x3dce8c: no separate render thread
     game::Game& g = game::TheGame();
     game::LoadingScreen_Begin(true);
     ape::SysUtil_CheckCallback();
@@ -445,74 +493,75 @@ int main(int argc, char** argv) {
     // the main loop: one game frame per vsync (the PS3's 59.94 Hz; the clock's dt follows real time like the original)
     using clock = std::chrono::steady_clock;
     auto next = clock::now();
-    int frames = 0;
     PerfLog perf;
-    while (true) {
-        const int state = ape::AppState_Get();
-        if (state != ape::App_Starting && state != ape::App_Running && state != ape::App_SystemMenu) break;
+    ape::RunFrameLoop(cfg.frames, {
+        .poll = [&] {
+            const int state = ape::AppState_Get();
+            if (state != ape::App_Starting && state != ape::App_Running && state != ape::App_SystemMenu)
+                return ape::FrameAction::Stop;
 #if defined(__ANDROID__) || defined(CANE_IOS)
-        // (the app in the background: no surface to draw on and nobody playing; the game waits, its stage paused on the
-        // way back by the touch controls, game/touch.cpp; the clock's dt is clamped to 0.25 s on return)
-        if (GLFWwindow* win = ape::ApeCore_Window(); win && glfwGetWindowAttrib(win, GLFW_ICONIFIED)) {
-            ape::SysUtil_CheckCallback();
-            if (!ape::SysUtil_Continue()) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(40));
-            ape::ApeCore_Update(2);   // (the touch filter sees the focus go and come back)
-            continue;
-        }
+            // Update focus while the backgrounded app waits for its surface to return.
+            if (GLFWwindow* win = ape::ApeCore_Window(); win && glfwGetWindowAttrib(win, GLFW_ICONIFIED)) {
+                ape::SysUtil_CheckCallback();
+                if (!ape::SysUtil_Continue()) return ape::FrameAction::Stop;
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                ape::ApeCore_Update(2);
+                return ape::FrameAction::Idle;
+            }
 #endif
-        perf.begin();
-        game::Game_RunFrame(g);
-        game::Game_Update(g, 2);
-        ape::ApeCore_Update(2);
-        r2d::FrameSync(2);
-        perf.lap(0);
-        // (developers: BENTLEY_AGL_DRAWDUMP=DIR writes the draws of every --shots frame to DIR/draws_<label>.json)
-        if (static const char* dd = std::getenv("BENTLEY_AGL_DRAWDUMP"); dd && *dd)
+            return ape::FrameAction::Run;
+        },
+        .update = [&](int frame) {
+            perf.begin();
+            game::Game_RunFrame(g);
+            game::Game_Update(g, 2);
+            ape::ApeCore_Update(2);
+            r2d::FrameSync(2);
+            perf.lap(0);
+            // BENTLEY_AGL_DRAWDUMP requests a draw dump at every --shots frame.
+            static const char* dumpDir = std::getenv("BENTLEY_AGL_DRAWDUMP");
+            bool capture = false;
+            for (const auto& [f, label] : shots) {
+                if (f != frame) continue;
+                capture = true;
+                if (dumpDir && *dumpDir) agl::RequestDrawDump(std::string(dumpDir) + "/draws_" + label + ".json");
+            }
+            static const int drawEnv = [] {
+                const char* value = std::getenv("BENTLEY_DRAW_EVERY");
+                return value ? std::max(1, std::atoi(value)) : 1;
+            }();
+            return ape::FrameDraw{std::max(g_drawEvery, cfg.fixedStep ? drawEnv : 1), capture};
+        },
+        .draw = [&] { game::Game_Draw(g); },
+        .afterDraw = [&](int frame) {
+            perf.lap(1);
             for (const auto& [f, label] : shots)
-                if (f == frames) agl::RequestDrawDump(std::string(dd) + "/draws_" + label + ".json");
-        // (--draw-every N, or BENTLEY_DRAW_EVERY=N with --fixed-step: one frame in N drawn and presented, and every --shots
-        // frame and the last: the game's logic is the same, a long headless run several times faster)
-        static const int drawEnv = [] { const char* v = std::getenv("BENTLEY_DRAW_EVERY"); return v ? std::max(1, std::atoi(v)) : 1; }();
-        const int drawEvery = std::max(g_drawEvery, cfg.fixedStep ? drawEnv : 1);
-        bool draw = drawEvery <= 1 || frames % drawEvery == 0 || (cfg.frames && frames + 1 >= cfg.frames);
-        for (const auto& [f, label] : shots)
-            if (f == frames) draw = true;
-        if (draw) game::Game_Draw(g);
-        perf.lap(1);
-        for (const auto& [f, label] : shots)
-            if (f == frames) writeShot(cfg.shotDir + "/shot_" + label + "." + cfg.shotFormat);
-        if (game::leak::Enabled() && g.app && !game::leak::Frame(*g.app, frames)) {
+                if (f == frame) writeShot(cfg.shotDir + "/shot_" + label + "." + cfg.shotFormat);
+            return !game::leak::Enabled() || !g.app || game::leak::Frame(*g.app, frame);
+        },
+        .present = [&](ape::FramePresentation reason) {
+            const bool regular = reason == ape::FramePresentation::Regular;
+            if (reason == ape::FramePresentation::LimitReached && !cfg.screenshot.empty())
+                writeShot(cfg.screenshot);
+            if (regular) ape::TraceCall("Agl_Present");
             r2d::Present();
-            break;
-        }
-        ++frames;
-        if (cfg.frames && frames >= cfg.frames) {
-            if (!cfg.screenshot.empty()) writeShot(cfg.screenshot);
-            r2d::Present();
-            break;
-        }
-        if (!draw) continue;
-        ape::TraceCall("Agl_Present");
-        if (draw) r2d::Present();
-        perf.lap(2);
-        if (cfg.fixedStep) {   // (unpaced: the clock steps 1/59.94 s per frame)
-            perf.end();
-            continue;
-        }
-        if (!cfg.hidden) {
-            // the frame-rate cap (Settings.ini [Display] Frame Rate Limit, game/display.cpp); the game's step follows the
-            // frame's real time as the original's does (notes/QOL.md "Frame rate")
-            game::display::Pace();
-            perf.lap(3);
-            perf.end();
-            continue;
-        }
-        next += std::chrono::microseconds(16683);   // 1/59.94 s for a hidden window (nothing paces it)
-        const auto now = clock::now();
-        if (next > now) std::this_thread::sleep_until(next);
-        else next = now;
-    }
+            if (!regular) return;
+
+            perf.lap(2);
+            if (cfg.fixedStep) {
+                perf.end();
+            } else if (!cfg.hidden) {
+                game::display::Pace();   // Settings.ini [Display] Frame Rate Limit
+                perf.lap(3);
+                perf.end();
+            } else {
+                next += std::chrono::microseconds(16683);   // 1/59.94 s for a hidden window
+                const auto now = clock::now();
+                if (next > now) std::this_thread::sleep_until(next);
+                else next = now;
+            }
+        },
+    });
     ape::Headless_Verify("the end of the run");
     const int rc = game::leak::Enabled() ? game::leak::Finish() : 0;
     game::Game_Shutdown(g, 1);

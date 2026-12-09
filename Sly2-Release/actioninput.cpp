@@ -119,6 +119,14 @@ uint32_t ForcedPressed(const PADCTL* pad, uint32_t mask, float dt) {
 }
 
 }
+State::State() { pressed.fill(-FLT_MAX); pressFrame.fill(-1); }
+void SwapState(State& o)
+{
+    std::swap(s_keys, o.keys); std::swap(s_pad, o.pad); std::swap(s_held, o.held);
+    std::swap(s_pressed, o.pressed); std::swap(s_pressFrame, o.pressFrame);
+    std::swap(s_usable, o.usable); std::swap(s_scripted, o.scripted);
+    std::swap(s_frame, o.frame); std::swap(s_stampedFrame, o.stampedFrame);
+}
 void Load(const std::filesystem::path& dir) {
     profile = input::load(dir);
     s_usable = false;

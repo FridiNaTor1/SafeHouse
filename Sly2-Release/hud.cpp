@@ -745,6 +745,15 @@ void CHud::ShiftSince(const MARK& mark, float dx)
         for (VTX& v : m_aquad[i].av) v.pos.x += dx;
 }
 
+void CHud::TransformSince(const MARK& mark, float s, glm::vec2 pivot, glm::vec2 d)
+{
+    auto f = [&](VTX& v) { v.pos = pivot + (v.pos - pivot) * s + d; };
+    for (size_t i = mark.ctri; i < m_atri.size(); ++i) f(m_atri[i]);
+    for (size_t i = mark.cline; i < m_aline.size(); ++i) f(m_aline[i]);
+    for (size_t i = mark.cquad; i < m_aquad.size(); ++i)
+        for (VTX& v : m_aquad[i].av) f(v);
+}
+
 void CHud::Fade(glm::vec4 rgba)
 {
     // (VR Immersive: the fades over the eyes, the whole view: vr.h FTakeEyeFill)

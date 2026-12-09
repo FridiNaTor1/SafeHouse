@@ -9,6 +9,10 @@
 #include "envonce.h"
 #include "vr.h"
 #include "frontend.h"
+#include "speedrun.h"
+#include "shadownet/saves.h"
+#include <ctime>
+#include "savedata.h"
 #include "cheat.h"
 #include "../platform/sly2_settings.h"
 #include "display.h"
@@ -492,6 +496,7 @@ void UpdateExit(LO* plo, SW* psw)
     for (size_t i = 1; i < px->aabKey.size(); ++i)
     {
         QueueMovie(px->aabKey[i].data());
+        SpeedrunExitMovie(px->aabKey[i].data());   // (speedrun.h: the credits end Any%)
         if (SLY2N_ENV("SLY2N_EXITPRINT"))
         {
             const FK fk = FkFromRecord(px->aabKey[i].data());
@@ -680,6 +685,29 @@ void RechooseSaveSlots()
     ChooseNewestSlot();
 }
 
+void ReloadSaveSlot(int islot)
+{
+    if (islot < 0 || islot >= kSlotMax) return;
+    SAVESLOT& s = g_aslot[islot];
+    if (s.path.empty()) s.path = cane::utf8(cane::userDirectory() / "Saves" / ("save" + std::to_string(islot + 1)));
+    s.save = GAMESAVE{};
+    s.fFile = false;
+    s.tWrite = 0;
+    std::ifstream in(cane::path(s.path), std::ios::binary);
+    if (in)
+    {
+        in.read(reinterpret_cast<char*>(s.save.ab), CB_GAMESAVE);
+        if (in.gcount() == CB_GAMESAVE)
+        {
+            std::error_code ec;
+            s.fFile = true;
+            s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
+        }
+        else s.save = GAMESAVE{};
+    }
+    RechooseSaveSlots();
+}
+
 CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath)
 {
     if (islot < 0 || islot >= kSlotMax || !g_aslot[islot].fFile) return CRef{};
@@ -706,6 +734,14 @@ bool FWriteSaveSlot(int islot)
     std::string err;
     if (!FWriteGameSaveBlock(s.path, gs, err)) { std::printf("save: %s\n", err.c_str()); return false; }
     WriteModSave(s.path);   // (mod packages' custom tasks: the side file, modsave.h; nothing without them)
+    {
+        // (ShadowNet, shadownet/saves.h: the launcher's Cross-Saves describe the slot from this side file)
+        CRef r = RefProgressOfSave(gs, {"episodeBest"});
+        if (r.m_tagk == TAGK_Nil) r = RefProgressOfSave(gs, {"episodeCurrent"});
+        const int iep = std::clamp(NRef(r), 0, 8), pct = NGamePercent(gs);
+        shadownet::saves::writeSide(cane::path(s.path), "Episode " + std::to_string(iep) + " - " + std::to_string(pct) + "%",
+                                    {{"percent", pct}, {"episode", iep}}, static_cast<int64_t>(std::time(nullptr)));
+    }
     s.save = gs;
     s.fFile = true;
     s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
@@ -890,6 +926,7 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 {
     const float dt = GRef(RefProgressOfSave(*pgs, {"dt"}));
     std::printf("game: start from a save (dt %g, slot %d)\n", dt, g_islotChosen + 1);
+    if (dt == 0.0f) SpeedrunNewGame();   // (speedrun.h: the timer starts with a new game)
     if (s_fTitle && dt == 0.0f)
     {
         // a new game in the title's world: the title goes (0x1D54B8: the vibration setting; 0x1DD888)
@@ -987,6 +1024,11 @@ void UpdateFrontEnd(SW* psw)
             std::printf("exit %d: at (%.0f %.0f %.0f) state %d inworld %d delay %.3f point %d wipe %d keys %zu\n", plo->oid, pos.x, pos.y, pos.z,
                         plo->nState, plo->fInWorld, GFieldLo(plo, 0x160, 0.0f), int(plo->U32Field(0, 0x150, 0x189)),
                         int(plo->U32Field(0, 0x154, uint32_t(-1))), px ? px->aabKey.size() : 0);
+            // (its movies: their ids, the credits marked: speedrun.h's Any% end)
+            const uint8_t* pbCredits = g_disc.PbElf(0x2A37A8, 64);
+            for (size_t i = 1; px && i < px->aabKey.size(); ++i)
+                std::printf("exit %d: movie %u%s\n", plo->oid, FkFromRecord(px->aabKey[i].data()).id,
+                            pbCredits && FkFromRecord(px->aabKey[i].data()).id == FkFromRecord(pbCredits).id ? " (the credits)" : "");
         }
     }
     for (LO* plo : AploOfClass(psw, 0x1A))

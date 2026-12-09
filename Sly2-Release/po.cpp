@@ -3,6 +3,7 @@
 // ports of the original's 0x1C3D70..0x1C4B00), the enable / current player (the world code) and the safe house's
 // slot 79 (0x1D7418 / 0x1D7480).
 #include "po.h"
+#include "coop.h"
 #include "vr.h"
 #include "actioninput.h"
 #include "rope.h"
@@ -394,10 +395,51 @@ void UpdateAllPadctls()
             }
         }
     }
-    for (auto& ppc : s_lpadctl) UpdatePadctl(ppc.get());
+    // (co-op, coop.h: an extra player's controller state reads that player's pad and camera)
+    for (auto& ppc : s_lpadctl)
+    {
+        if (coop::FOn() && coop::IPlayerOfLo(ppc->plo) > 0) coop::UpdatePadctlFor(ppc->plo, [&] { UpdatePadctl(ppc.get()); });
+        else UpdatePadctl(ppc.get());
+    }
 }
 
 LO* PloPoCurrent(SW*) { return s_ploOverride ? s_ploOverride : s_ploCur; }
+
+// (co-op, coop.h: a player's context) the current player swapped without its side effects; returns the old one
+LO* SwapPoCurrentRaw(LO* plo)
+{
+    LO* pold = s_ploCur;
+    s_ploCur = plo;
+    return pold;
+}
+
+// (co-op, coop.h) an extra player's object takes a pad (its controller state on, as slot 79 (1) does) without
+// becoming the game's current player; off: its controller state off
+void EnablePoCoop(SW* psw, LO* plo, bool fOn)
+{
+    if (!plo) return;
+    PODATA& pd = s_mppodata[plo];
+    if (!pd.ppadctl)
+    {
+        if (!fOn) return;
+        if (s_apo.size() >= 16) return;
+        s_apo.push_back(plo);
+        auto ppc = std::make_unique<PADCTL>();
+        ClearPadctl(ppc.get());
+        ppc->plo = plo;
+        ppc->nControl = -1;
+        pd.ppadctl = ppc.get();
+        s_lpadctl.push_back(std::move(ppc));
+    }
+    SetPadctlControl(pd.ppadctl, fOn ? 1 : 0);
+    if (plo->pcls && plo->pcls->PfnOrig(79) == 0x1406E8)
+    {
+        PtargetrecOf(plo)->nMode = fOn ? 0 : -1;
+        if (fOn)
+            if (ACTOR* pa = PactorFromLo(plo)) ClearJobs(pa);
+    }
+    (void)psw;
+}
 
 void SetPoCurrent(SW* psw, LO* plo)
 {

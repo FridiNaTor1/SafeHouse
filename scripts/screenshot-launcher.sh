@@ -48,6 +48,10 @@ shot install-sly1-installed xbox --game sly1 --screen install --installed-fixtur
 shot install-sly2 xbox --game sly2 --screen install --installed-fixture
 shot install-progress-sly1 xbox --game sly1 --screen install-progress
 shot install-progress-sly2 xbox --game sly2 --screen install-progress --installed-fixture
+# ShadowNet (ui/shadownet_page.h fixtures: fake account, saves and boards; no network).
+for s in signin register forgot country verify account password delete saves upload download boards trophies trophies-local admin unofficial; do
+    shot "shadownet-$s" xbox --screen "shadownet:$s"
+done
 # Settings and About.
 for c in display graphics audio controls interface launcher advanced; do
     shot "settings-$c" xbox --screen "settings:$c" --installed-fixture

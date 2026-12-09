@@ -7,6 +7,7 @@
 #include "murraycarry.h"
 #include "trail.h"
 #include "activate.h"
+#include "coop.h"
 #include "display.h"
 #include "nav.h"
 #include <execinfo.h>
@@ -179,6 +180,16 @@ void CheckLoRoot(SW* psw, LO* plo)
         if (grf & plo->bMask)
         {
             const glm::vec3 d = PosLoWorld(plo) - (plo->st == 0 ? posA : posB);
+            fIn = glm::dot(d, d) < plo->sRadius * plo->sRadius;
+        }
+        // (co-op, coop.h: near any player's camera or object)
+        for (int k = 0; !fIn && k < coop::CActivationViewpoints(); ++k)
+        {
+            glm::vec3 pc, pp;
+            uint32_t grfK = 0;
+            coop::ActivationViewpoint(k, &pc.x, &pp.x, &grfK);
+            if (!(grfK & plo->bMask)) continue;
+            const glm::vec3 d = PosLoWorld(plo) - (plo->st == 0 ? pc : pp);
             fIn = glm::dot(d, d) < plo->sRadius * plo->sRadius;
         }
         break;
@@ -441,7 +452,9 @@ void UpdateSwActivation(SW* psw)
     const glm::vec3 posB = PosPlayer(pos);
     const float gA = glm::distance(pos, psw->posCmLast);
     const float gB = glm::distance(posB, psw->posPoLast);
-    if (S_STOP < gA || S_STOP < gB || n != psw->grfCmLast)
+    // (co-op, coop.h: the other players' viewpoints too; every root is looked at each step, none put aside)
+    const int cvpCoop = coop::CActivationViewpoints();
+    if (S_STOP < gA || S_STOP < gB || n != psw->grfCmLast || cvpCoop > 0)
     {
         psw->ploStop = nullptr;
         psw->grfCmLast = n;
@@ -477,7 +490,15 @@ void UpdateSwActivation(SW* psw)
             {
                 const float d = glm::distance(PosLoWorld(plo), plo->st == 0 ? pos : posB) - plo->sRadius;
                 fIn = d < 0.0f;
-                if (S_STOP < std::fabs(d) - (plo->st == 0 ? gA : gB)) moveToEnd(plo);
+                if (cvpCoop == 0 && S_STOP < std::fabs(d) - (plo->st == 0 ? gA : gB)) moveToEnd(plo);
+            }
+            for (int k = 0; !fIn && k < cvpCoop; ++k)
+            {
+                glm::vec3 pc, pp;
+                uint32_t grfK = 0;
+                coop::ActivationViewpoint(k, &pc.x, &pp.x, &grfK);
+                if (!(grfK & plo->bMask)) continue;
+                fIn = glm::distance(PosLoWorld(plo), plo->st == 0 ? pc : pp) < plo->sRadius;
             }
             break;
         default: break;

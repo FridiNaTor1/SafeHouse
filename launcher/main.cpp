@@ -7,6 +7,8 @@
 #include <imgui/imgui_internal.h>
 
 #include <atomic>
+#include <fstream>
+#include <map>
 #include <deque>
 #include <iostream>
 #include <mutex>
@@ -14,6 +16,9 @@
 #include <thread>
 
 #include "backend.h"
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+#include "private_ps3_launcher.h"
+#endif
 #include "collection/collection.h"
 #include "desktop_shortcut.h"
 #include "steam.h"
@@ -32,6 +37,7 @@
 #include "ui/job.h"
 #include "ui/osk.h"
 #include "ui/settings_page.h"
+#include "ui/shadownet_page.h"
 #include "ui/shell.h"
 #include "ui/touch_scroll.h"
 #include "ui/update_dialog.h"
@@ -52,6 +58,7 @@
 extern "C" void cane_glfw_safe_area(GLFWwindow* window, float* left, float* top, float* right, float* bottom);
 #endif
 #include "launcher_logo.h"
+#include "launcher_flags.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb/stb_image.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -176,6 +183,15 @@ std::string activityText(const std::string& label, const std::string& stage, flo
 // "a" and "b" are confirm and back, so they press the physical button the
 // prompt family uses (east and south for Nintendo). Runs between
 // FaceButtonSwap::begin() and end(), where ImGui sees physical positions.
+// ShadowNet: the games started from here read the session from this folder (shadownet/shadownet.h sessionDir); a
+// game started on its own has none and asks the player to sign in through the launcher.
+void setShadowNetEnvironment(const cane::fs::path& dir) {
+#ifdef _WIN32
+    _wputenv_s(L"SAFEHOUSE_SHADOWNET_DIR", dir.wstring().c_str());
+#else
+    setenv(shadownet::kDirEnv, dir.c_str(), 1);
+#endif
+}
 void replayNav(const ui::fixtures::Options& options, int frame, cane::launcher::PadEdges& pad) {
     auto& io = ImGui::GetIO();
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
@@ -331,11 +347,30 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::images().logo = logo.imgui();
     ui::images().logoAspect = logo.aspect();
     ui::images().icon = icon.imgui();
+    Texture flags(cane_flags, sizeof(cane_flags), "flags");
+    ui::images().flags = {flags.imgui(), flags.aspect()};
     std::vector<std::unique_ptr<Texture>> gameLogos;
     for (int i = 0; i < cane::kGameCount; ++i) {
         gameLogos.push_back(std::make_unique<Texture>(cane_game_logos[i].data, cane_game_logos[i].size, "game logo"));
         ui::images().games[i] = {gameLogos.back()->imgui(), gameLogos.back()->aspect()};
     }
+    // The trophy icons of the installed games (ui/trophies_view.h): read from the install on first use, kept for the run.
+    std::map<std::string, std::unique_ptr<Texture>> trophyIcons;
+    ui::trophyIconLoader() = [&trophyIcons](const std::string& file) -> ImTextureID {
+        auto it = trophyIcons.find(file);
+        if (it == trophyIcons.end()) {
+            std::unique_ptr<Texture> t;
+            std::ifstream in(cane::path(file), std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(in)), {});
+            try {
+                if (!bytes.empty() && bytes.size() < (8u << 20))
+                    t = std::make_unique<Texture>(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), "trophy icon");
+            } catch (const std::exception&) {
+            }
+            it = trophyIcons.emplace(file, std::move(t)).first;
+        }
+        return it->second ? it->second->imgui() : nullptr;
+    };
     // The developers' pictures (the About page; without their silhouettes).
     std::vector<std::unique_ptr<Texture>> developerPictures;
     ui::images().developers.clear();
@@ -355,6 +390,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::GamePage page(backend, job);
     ui::InstallPage install(backend, job);
     ui::SettingsPage settings(backend, job, window);
+    // ShadowNet (ui/shadownet_page.h): the games this launcher starts find the session through SAFEHOUSE_SHADOWNET_DIR
+    ui::ShadowNetPage shadownetPage(backend);
+    if (!fixture || fixture->live) setShadowNetEnvironment(shadownetPage.sessionDir());
     ui::UpdateUi updates(backend);
     settings.updates = &updates;
     // Settings > Launcher > Start the Collection Style Launcher: it opens, this window closes (games quit back to it).
@@ -450,7 +488,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         else if (s.rfind("settings", 0) == 0) {
             shell.open(ui::View::Settings);
             if (auto colon = s.find(':'); colon != std::string::npos) settings.selectCategory(s.substr(colon + 1));
-        }
+        } else if (s == "shadownet") shell.open(ui::View::ShadowNet);
         ui::layoutRecording() = !fixture->layoutPath.empty();
     } else if (fixture) {
         offscreen = std::make_unique<Offscreen>(fixture->width, fixture->height);
@@ -490,12 +528,18 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             if (auto colon = s.find(':'); colon != std::string::npos) ui::aboutScrollTarget() = s.substr(colon + 1);
         }
         else if (s == "sly3-notice") page.showSly3Notice();
+        else if (s == "speedrun") page.showSpeedrun(shell.game);
         else if (s == "crash")   // (the dialog after a game crashed: the message as the launcher makes it, process.h)
             page.showCrash(shell.game, "Sly2-Release crashed: access violation (reading 0x0) (0xC0000005) at Sly2-Release.exe+0x1a2b3c, thread 4242 (main) "
                                        "(Sly2-Release.exe, exit 0xC0000005, access violation)", true);
         else if (s == "editor" && page.openEditor) page.openEditor();
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s == "quit-confirm") shell.askQuit();
+        else if (s.rfind("shadownet", 0) == 0) {   // "shadownet[:signin|register|...]" (ui/shadownet_page.h fixture)
+            const auto colon = s.find(':');
+            shadownetPage.fixture(colon == std::string::npos ? std::string() : s.substr(colon + 1));
+            shell.open(ui::View::ShadowNet);
+        }
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
         else if (s == "desktop-shortcut-done") page.showDesktopShortcut(shell.game, true);
         else if (s.rfind("settings", 0) == 0) {
@@ -661,6 +705,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 } else if (shell.view == ui::View::Editor || shell.view == ui::View::Localisation) {
                     shell.open(ui::View::Game);
                 } else if (shell.view == ui::View::Settings && settings.back()) {
+                } else if (shell.view == ui::View::ShadowNet && shadownetPage.back()) {
                 } else if (inPage)
                     shell.focusRail();
             }
@@ -677,6 +722,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         wasFocused = focusedNow;
         if (shell.changed) {
             if (shell.view == ui::View::Settings) settings.open(shell.game);
+            if (shell.view == ui::View::ShadowNet) shadownetPage.open();
             if (shell.view == ui::View::Install && install.game() != shell.game) install.open(shell.game);
             if (!fixture && shell.game != backend.lastGame()) try {
                     backend.setLastGame(shell.game);
@@ -734,6 +780,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::Install: install.draw(false); break;
             case ui::View::Settings: settings.draw(gameRunning || busy); break;
             case ui::View::About: ui::aboutPage(); break;
+            case ui::View::ShadowNet: shadownetPage.draw(gameRunning || busy); break;
 #ifdef CANE_LAUNCHER_EDITOR
             case ui::View::Editor: editorPage.draw(); break;
             case ui::View::Localisation: locPage.draw(); break;
@@ -772,6 +819,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 for (const auto& h : install.hints()) hints.push_back(h);
                 break;
             case ui::View::Settings: hints = settings.hints(); break;
+            case ui::View::ShadowNet: hints = shadownetPage.hints(); break;
             case ui::View::About:
             case ui::View::Localisation:
             case ui::View::Editor: hints = {{ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}, {ui::confirmButton(), GLFW_KEY_ENTER, N_("Select")}}; break;
@@ -784,6 +832,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         ImGui::End();
         install.drawDialogs();
         settings.drawDialogs();
+        shadownetPage.drawDialogs();
         page.drawDialogs();
         updates.drawDialog(busy || gameRunning);
         cane::launcher::drawOnScreenKeyboard();
@@ -1297,6 +1346,17 @@ int main(int argc, char** argv) {
                 }
                 backend.installHackpack(source, cancel, log);
                 std::cout << "hackpack installed: " << backend.hackpackLicense() << "\n";
+                return 0;
+            }
+#endif
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+            if (args[0] == "--install-sly4") {
+                if (args.size() != 2) throw std::runtime_error("Usage: safehouse --install-sly4 SOURCE");
+                cane::sly4::installFromLauncher(backend, args[1], cancel, log);
+                return 0;
+            }
+            if (args[0] == "--play" && args.size() == 2 && args[1] == "sly4") {
+                cane::sly4::play(backend, cancel, log);
                 return 0;
             }
 #endif

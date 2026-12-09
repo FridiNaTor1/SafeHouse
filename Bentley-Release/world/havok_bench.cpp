@@ -6,6 +6,7 @@
 //   - the physics files (HVKD) loaded into bphys bodies;
 //   - sampling: every clip at 64 times (the per-call cost a frame pays per animated entity);
 //   - OUT.poses.bin (every sample's bits), OUT.skel.txt, OUT.phys.txt: compared with `cmp` between two runs.
+#include "agl/bentley_agl.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -16,10 +17,10 @@
 #include <malloc.h>
 #endif
 
-#include "../ape/apefs.h"
-#include "../ape/leveldef.h"
+#include "ape/apefs.h"
+#include "ape/leveldef.h"
 #include "agl/agl.h"
-#include "anim.h"
+#include "../../ape-common/world/anim.h"
 #include "hackpack/hp_gltf.h"
 #include "hackpack/hp_install.h"
 #if BENTLEY_PHYSICS
@@ -272,7 +273,7 @@ int Dev_BenchHavok(const std::string& level, const std::string& out) {
             }
             auto b = Clock::now();
             searchMs += ms(a, b);
-#if __has_include("hackpack/hp_hknative.h")
+#if __has_include("../../ape-common/havok_native.h")
             a = Clock::now();
             size_t sum = 0;
             for (int rep = 0; rep < 16; ++rep) sum += c->BoneMap(*sk).size();

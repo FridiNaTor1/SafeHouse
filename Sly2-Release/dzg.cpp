@@ -467,7 +467,12 @@ void ApplyDzg(DZG* p, float gMax, float gMaxAngular)
         }
     }
     auto limit = [](glm::vec3 v, float gMaxL) {
+        // (a near-singular system - bodies on top of each other, e.g. co-op players placed together - can give rows so
+        // large that the sum overflows: the PS2's FPU saturates at +-FLT_MAX, IEEE gives inf and then NaN, which would
+        // stay in the object's place for good; such a step moves nothing. Finite steps are untouched.)
+        if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) return glm::vec3(0.0f);
         const float l = std::sqrt(std::fabs(Dot3(v, v)));
+        if (!std::isfinite(l)) return glm::vec3(0.0f);
         if (gMaxL < l) v = v * (gMaxL / l);
         return v;
     };

@@ -77,6 +77,12 @@ void StartupPcInput();
 // The window's input for one game step (UpdateJoy): the buttons in libpad's layout (joy.h BTN_*) and the sticks
 // (-1..1, y up). fPad: a gamepad is there. Also updates the mouse and the last used device.
 void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, float* pxr, float* pyr, bool* pfPad);
+// (co-op, coop.h) an extra player's device for one step (jid >= 0 its gamepad, -1 the keyboard + mouse): the plain
+// bindings, the camera keys, Escape as Start
+void ReadPcInputDevice(GLFWwindow* window, int jid, uint16_t* pgrf, float* pxl, float* pyl, float* pxr, float* pyr);
+// (co-op) the advanced action profile's actions (actioninput.h) sampled from one device (jid >= 0 a gamepad, -1 the
+// keyboard): an extra player's, in its context (its own sly2actions::State swapped in)
+void SampleActionsFromDevice(GLFWwindow* window, int jid);
 
 // ---- the mouse (mouseinput.h of ThiefRush)
 // The cursor is captured while the game is played (no menu, no title, the window focused).

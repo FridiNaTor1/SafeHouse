@@ -2720,6 +2720,22 @@ void GetMurrayCpdefi(MURRAY& a, const ACTORPOSE& pose, const ACTORCMCTX& ctx, CP
     }
 }
 
+// (co-op, coop.h) a Bentley or Murray copied into the running world: InitWorldGang's part for it
+void InitCopiedGang(LO* plo)
+{
+    StepPhysOf(static_cast<ALO*>(plo));
+    if (BENTLEY* p = PbentleyFromLo(plo))
+    {
+        InitBentley(p);
+        PostLoadBentley(p);
+    }
+    else if (MURRAY* p = PmurrayFromLo(plo))
+    {
+        InitMurray(p);
+        PostLoadMurray(p);
+    }
+}
+
 void InitWorldGang(SW* psw)
 {
     s_psw = psw;

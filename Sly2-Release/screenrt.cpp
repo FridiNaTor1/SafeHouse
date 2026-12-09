@@ -2,6 +2,8 @@
 // 0x212C50, 0x2132D0, 0x213830, 0x213928, 0x213B00), m_210E90_p3.cpp (0x2129E8, 0x212E40, 0x213898, 0x211348),
 // round4_paris_high_more.cpp (0x212880), the string table 0x2A8B90 (0x21AA60).
 
+#include "coop.h"
+#include <array>
 #include "screenrt.h"
 #include "envonce.h"
 #include "worldglobals.h"
@@ -774,8 +776,13 @@ void DrawScreenObjs(SW* psw)
     s_fBinocFrameDrawn = std::any_of(adraw.begin(), adraw.end(), [](const auto& e) { return e.first->oid >= 0x35F && e.first->oid <= 0x361; });
     std::stable_sort(adraw.begin(), adraw.end(), [](const auto& a, const auto& b) { return a.second->prio < b.second->prio; });
     const float dxPlace = DxHudPlacement();   // (HUD Placement: the corner / edge widgets out to the box's sides)
+    coop::BeginHudBarSlots();
     for (auto [plo, p] : adraw)
     {
+        // (co-op, coop.h: the shared counters and the objective go to the shared bar, the rest to each player's view)
+        const bool fShared = coop::FSharedHudObj(plo);
+        if (coop::FViewHud() && coop::FSharedCountersInBar() && fShared) continue;
+        if (coop::FBarHud() && !fShared) continue;
         s_psrtDrawing = p;
         static const bool s_fDbg = SLY2N_ENV("SLY2_HUDDBG") != nullptr;
         if (s_fDbg) std::printf("screen 0x%X: state %d part 0x%X a4 %d a8 %d ac %d b0 %d\n", plo->oid, p->state, p->id7C, int(plo->U32Field(0, 0xA4, 0x7777)),
@@ -789,10 +796,17 @@ void DrawScreenObjs(SW* psw)
         g_hud.fWideRectsOnlyObj = plo->oid == 0x30A && !NoWipeMaskFix();   // (the wipe's Sly mask)
         // (VR, vr.h: in the Immersive view the subtitle box's letterbox bars (the scripted pauses: the safe house's door,
         // Ep1's arrival) would sit in front of the eyes as two black slabs; the Flat Screen view and flat play keep them)
-        g_hud.fNoBarsObj = plo->oid == 0x373 && vr::FImmersiveView() && !vr::FTitleMoment();   // (the title keeps its bars)
+        g_hud.fNoBarsObj = plo->oid == 0x373 && ((vr::FImmersiveView() && !vr::FTitleMoment()) || !coop::FScenePresentationInView());   // (the title keeps its bars)
         const CHud::MARK mark = g_hud.Mark();
         p->player.Draw(pfont, picons, psw);
         PlaceHudObj(plo, mark, dxPlace);
+        if (coop::FBarHud())
+        {
+            glm::vec2 lo, hi;
+            float s = 1.0f;
+            glm::vec2 d(0.0f);
+            if (g_hud.FBoundsSince(mark, lo, hi) && coop::FPlaceInHudBar(plo, lo, hi, &s, &d)) g_hud.TransformSince(mark, s, lo, d);
+        }
         g_hud.EndWideEdgesObj();
         if (fFourThree) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);   // (over the world, under higher priorities)
         g_hud.fWideRectsOnlyObj = false;
@@ -1075,4 +1089,24 @@ void PrintScreenObjState(LO* plo)
         for (const auto& pp : p->player.pso->agroup[size_t(g)].apart) std::printf(" 0x%X/%.3f/%zu", pp.id, pp.dt, pp.akey.size());
         std::printf("\n");
     }
+}
+
+// (co-op, coop.h) one screen object's runtime state per player (the character gauge: each player's own health, its
+// face, its hit flash), swapped in with the player's context; a player's first copy is player 1's
+void SwapScreenRtPlayer(const LO* plo, int iplayer)
+{
+    static std::array<std::unordered_map<const LO*, std::unique_ptr<SCREENRT>>, 4> s_ampsrt;
+    if (!plo || iplayer <= 0 || iplayer >= 4) return;
+    std::unique_ptr<SCREENRT>& pmine = s_ampsrt[size_t(iplayer)][plo];
+    std::unique_ptr<SCREENRT>& pcur = s_mpsrt[plo];
+    if (pcur && (!pmine || pmine->serialSw != pcur->serialSw)) pmine = std::make_unique<SCREENRT>(*pcur);
+    std::swap(pcur, pmine);
+}
+
+void UpdateScreenObjOne(LO* plo)
+{
+    auto it = s_mpsrt.find(plo);
+    if (it == s_mpsrt.end() || !it->second) return;
+    SCREENRT* p = it->second.get();
+    if (p->state >= 2 || p->timers == 2) Update(p);
 }

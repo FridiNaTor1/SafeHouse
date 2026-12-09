@@ -7909,6 +7909,9 @@ void DestroyAll()
         for (Frame& f : g_frames)
         {
             f.lastValue = 0;
+            // (the frame begun last was never submitted: its timestamps would never become available, and a
+            // WAIT_BIT read of them spun for minutes; the timings are of no use now)
+            f.frameTimed = false, f.passTimed = 0, f.markLabels.clear();
             RetireFrame(f);
             if (f.pool) vkDestroyCommandPool(g_device, f.pool, nullptr);
             if (f.acquire) vkDestroySemaphore(g_device, f.acquire, nullptr);

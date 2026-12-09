@@ -4,7 +4,8 @@
 #   - MPEG-1/2 video (the movies), with the raw MPEG video / program stream demuxers and the file protocol (Sly 1 opens
 #     its .m2v cutscenes through libavformat);
 #   - FLAC (European dialog and movie sound; the converter also writes it);
-#   - MP3 (decoder + parser: Bentley's Hackpack's XVAG streams, MPEG-1 layer III frames; Bentley-Release/audio).
+#   - MP3 (decoder + parser: Bentley's Hackpack's XVAG streams, MPEG-1 layer III frames; ape-common/audio).
+#   - Bink (demuxer, video and DCT audio decoders: Sly 4's movies and their sound tracks, Sly4-Release/game/movie.cpp).
 # A system or full FFmpeg pulls in dozens of codec libraries (x265, aom, vpx, codec2, ...), most of the packages' size.
 # macOS builds its own copy with scripts/macos/ffmpeg.sh (no libavformat there: Sly 1 isn't built on macOS).
 #
@@ -31,6 +32,7 @@ CONFIGURE_ARGS=(
   --enable-demuxer=mpegvideo --enable-demuxer=mpegps --enable-protocol=file
   --enable-decoder=flac --enable-encoder=flac --enable-parser=flac --enable-demuxer=flac
   --enable-decoder=mp3float --enable-parser=mpegaudio
+  --enable-demuxer=bink --enable-decoder=bink --enable-decoder=binkaudio_dct
 )
 
 if [ "${1:-}" = "--print-args" ]; then

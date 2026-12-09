@@ -8,6 +8,10 @@
 #include "rumble.h"
 #include "game/sly3.h"
 #include "frontend.h"
+#include "speedrun.h"
+#include "shadownet/saves.h"
+#include <ctime>
+#include "epmenu3.h"
 #include "game/scptgame3.h"
 #include "challenge3.h"
 #include "tally3.h"
@@ -701,6 +705,29 @@ void RechooseSaveSlots()
     ChooseNewestSlot();
 }
 
+void ReloadSaveSlot(int islot)
+{
+    if (islot < 0 || islot >= kSlotMax) return;
+    SAVESLOT& s = g_aslot[islot];
+    if (s.path.empty()) s.path = cane::utf8(cane::userDirectory() / "Saves" / ("save" + std::to_string(islot + 1)));
+    s.save = GAMESAVE{};
+    s.fFile = false;
+    s.tWrite = 0;
+    std::ifstream in(cane::path(s.path), std::ios::binary);
+    if (in)
+    {
+        in.read(reinterpret_cast<char*>(s.save.ab), CB_GAMESAVE);
+        if (in.gcount() == CB_GAMESAVE)
+        {
+            std::error_code ec;
+            s.fFile = true;
+            s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
+        }
+        else s.save = GAMESAVE{};
+    }
+    RechooseSaveSlots();
+}
+
 CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath)
 {
     if (islot < 0 || islot >= kSlotMax || !g_aslot[islot].fFile) return CRef{};
@@ -727,6 +754,12 @@ bool FWriteSaveSlot(int islot)
     std::string err;
     if (!FWriteGameSaveBlock(s.path, gs, err)) { std::printf("save: %s\n", err.c_str()); return false; }
     WriteModSave(s.path);   // (mod packages' custom tasks: the side file, modsave.h; nothing without them)
+    {
+        // (ShadowNet, shadownet/saves.h: the launcher's Cross-Saves describe the slot from this side file)
+        const int pct = NGamePercent3(gs);
+        shadownet::saves::writeSide(cane::path(s.path), std::to_string(pct) + "%", {{"percent", pct}},
+                                    static_cast<int64_t>(std::time(nullptr)));
+    }
     s.save = gs;
     s.fFile = true;
     s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
@@ -931,6 +964,7 @@ void ShowTitle()
 void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 {
     const float dt = GRef(RefProgressOfSave(*pgs, {"dt"}));
+    if (dt == 0.0f) SpeedrunNewGame();   // (speedrun.h: the timer starts with a new game)
     std::printf("game: start from a save (dt %g, slot %d)\n", dt, g_islotChosen + 1);
     if (s_fTitle && dt == 0.0f)
     {

@@ -34,6 +34,18 @@ bool Take(PADCTL* pad, Action action, uint32_t originalButton, float dt);
 bool Within(PADCTL* pad, Action action, uint32_t originalButton, float dt);
 bool Held(PADCTL* pad, Action action, uint32_t originalButton);
 int SelfTest();
+// (co-op, coop.h) one player's sampled actions and presses: each extra player keeps its own and swaps it in around its
+// own code (its pad's sampling, its controller); the profile (the bindings) is shared
+struct State
+{
+    std::array<bool, cane::sly2input::kActionCount> keys{}, pad{}, held{};
+    std::array<float, cane::sly2input::kActionCount> pressed{};
+    std::array<int, cane::sly2input::kActionCount> pressFrame{};
+    bool usable = false, scripted = false;
+    int frame = -1, stampedFrame = -1;
+    State();
+};
+void SwapState(State& other);
 // (fRightStick: the right stick pushed out is a binding too, settings::kGamepadRightStick: input::stickBindable actions)
 int CaptureController(GLFWwindow* window, bool fRightStick = false);
 } // namespace sly2actions

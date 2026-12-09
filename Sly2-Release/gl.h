@@ -77,9 +77,29 @@ public:
     bool FNativeUi() const { return fNativeUi; }
     // Reads the resolved scene as RGBA rows (top row first) and writes a PNG.
     bool FWriteScreenshot(const std::string& path);
+    // (co-op split screen, coop.h) a player's view: the scene target (fbo / fbc / rbo / the MSAA ones, renderWidth /
+    // renderHeight) swapped for view iview's own, made at dx x dy (the scene's MSAA) when its size changes, until EndView,
+    // which resolves it and copies it scaled into the scene target's rectangle (x, y down, dx, dy). After the views,
+    // EndViews: the frame's scene target is the single-sample fbo (its MSAA framebuffer set aside: the views are
+    // resolved already) until RestoreAfterViews at the frame's end.
+    void BeginView(int iview, int dx, int dy);
+    void EndView(int iview, int x, int y, int dx, int dy);
+    void EndViews();
+    void RestoreAfterViews();
+    bool FInView() const { return iviewCur >= 0; }
     void Terminate();
 
 private:
+    struct VIEWTARGET
+    {
+        GLuint fbo = 0, fbc = 0, rbo = 0, fboMsaa = 0, rboColorMsaa = 0, rboDepthMsaa = 0;
+        int dx = 0, dy = 0, msaa = -1;
+    };
+    VIEWTARGET aviewtarget[4], viewtargetMain;
+    int iviewCur = -1;
+    GLuint fboMsaaAside = 0;   // (EndViews: the scene's MSAA framebuffer while the frame draws into fbo)
+    VIEWTARGET TargetNow() const;
+    void SetTarget(const VIEWTARGET& t);
     GLuint fboOverlay = 0, fboOverlaySource[2]{}, texOverlaySource[2]{};
     int iOverlaySource = 0, cOverlaySources = 0;
     // (the overlay's textures' sizes: the scene target's, or the native target's while upscaling)

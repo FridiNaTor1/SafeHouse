@@ -1181,3 +1181,86 @@ void GL::Terminate()
     window = nullptr;
     glfwTerminate();
 }
+
+// ---- (co-op split screen, coop.h) the players' views
+GL::VIEWTARGET GL::TargetNow() const
+{
+    VIEWTARGET t;
+    t.fbo = fbo, t.fbc = fbc, t.rbo = rbo, t.fboMsaa = fboMsaa, t.rboColorMsaa = rboColorMsaa, t.rboDepthMsaa = rboDepthMsaa;
+    t.dx = renderWidth, t.dy = renderHeight, t.msaa = msaa;
+    return t;
+}
+
+void GL::SetTarget(const VIEWTARGET& t)
+{
+    fbo = t.fbo, fbc = t.fbc, rbo = t.rbo, fboMsaa = t.fboMsaa, rboColorMsaa = t.rboColorMsaa, rboDepthMsaa = t.rboDepthMsaa;
+    renderWidth = t.dx, renderHeight = t.dy;
+}
+
+void GL::BeginView(int iview, int dx, int dy)
+{
+    if (iview < 0 || iview >= 4 || iviewCur >= 0) return;
+    EndNativeUi();
+    viewtargetMain = TargetNow();
+    const VIEWTARGET& v = aviewtarget[iview];
+    SetTarget(v);
+    iviewCur = iview;
+    dx = std::max(1, dx);
+    dy = std::max(1, dy);
+    if (!v.fbo || v.dx != dx || v.dy != dy || v.msaa != msaa)
+    {
+        // (CreateFramebuffers releases the view's old targets now in the members, and the overlay's sources, which
+        // follow the scene target's size: made again when next needed)
+        CreateFramebuffers(dx, dy);
+        aviewtarget[iview] = TargetNow();
+    }
+}
+
+void GL::EndView(int iview, int x, int y, int dx, int dy)
+{
+    if (iview != iviewCur) return;
+    VIEWTARGET& v = aviewtarget[iview];
+    v = TargetNow();
+    const VIEWTARGET& m = viewtargetMain;
+    // the destination: the scene's single-sample target (the frame continues there: EndViews), GL's y up
+    const int32_t rcSrc[4] = {0, 0, v.dx, v.dy};
+    const int32_t rcDst[4] = {x, m.dy - y - dy, dx, dy};
+    const bool fScaled = dx != v.dx || dy != v.dy;
+    if (const cane::draw::Packets* pk = PacketsActive(); pk && pk->copy && pk->blit)
+    {
+        if (v.fboMsaa) pk->copy(v.fboMsaa, v.fbo, rcSrc, 0, 0, v.fbo);
+        pk->blit(v.fbo, m.fbo, rcSrc, rcDst, fScaled ? 1 : 0, m.fbo);
+    }
+    else
+    {
+        if (v.fboMsaa)
+        {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, v.fboMsaa);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, v.fbo);
+            glBlitFramebuffer(0, 0, v.dx, v.dy, 0, 0, v.dx, v.dy, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, v.fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m.fbo);
+        glBlitFramebuffer(0, 0, v.dx, v.dy, rcDst[0], rcDst[1], rcDst[0] + dx, rcDst[1] + dy, GL_COLOR_BUFFER_BIT,
+                          fScaled ? GL_LINEAR : GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
+    }
+    SetTarget(m);
+    iviewCur = -1;
+}
+
+void GL::EndViews()
+{
+    if (iviewCur >= 0 || fboMsaaAside) return;
+    // (the views are resolved into fbo: the rest of the frame (the shared overlay, the menus, the present) draws there)
+    fboMsaaAside = fboMsaa;
+    fboMsaa = 0;
+}
+
+void GL::RestoreAfterViews()
+{
+    if (!fboMsaaAside) return;
+    fboMsaa = fboMsaaAside;
+    fboMsaaAside = 0;
+}

@@ -123,10 +123,11 @@ SLY1_PROGRAMS = [
     ('cane_imgui', 'imgui.vert', None, 'imgui.frag', {}, 'platform/vulkan/shaders'),
 ]
 UBO_SLOT = 14
-# Bentley's Hackpack (--game Bentley-Release/shaders): the hand-written shader families (Bentley-Release/notes/
-# RENDER.md) with the variants the render layer asks for (Bentley-Release/agl/agl_families.cpp ProgramKey::defines:
+# Agl (--game ape-common/agl/shaders): the hand-written shader families (Bentley-Release/notes/
+# RENDER.md) with the variants the render layer asks for (ape-common/agl/agl_families.cpp ProgramKey::defines:
 # LIT 0 / 1 / 2, PROP, SPEC, NRM, SKIN) and the post chain's programs (agl_frame.cpp).
-BENTLEY = 'Bentley game'
+AGL_SHADER_DIR = 'ape-common/agl/shaders'
+BENTLEY = 'Agl shaders'
 
 
 def _bentley_programs():
@@ -144,6 +145,12 @@ def _bentley_programs():
                     if skin:
                         d['SKIN'] = '1'
                     add('bentley_' + base + ''.join('_%s%s' % (k.lower(), v) for k, v in sorted(d.items())), base, d)
+    # (Sly 4's SlyHeightFog: the plain, _W and _W_R variants)
+    for w, r in ((0, 0), (1, 0), (1, 1)):
+        add('bentley_sly_heightfog_lit0_r%d_w%d' % (r, w), 'sly_heightfog', {'LIT': '0', 'R': str(r), 'W': str(w)})
+    # (Sly 4's SlyTextureWarp: sly_lit with WARP, unlit and per vertex)
+    for lit in (0, 1):
+        add('bentley_sly_lit_lit%d_warp1' % lit, 'sly_lit', {'LIT': str(lit), 'WARP': '1'})
     for fur in (0, 1):
         base = 'sly_character2'
         for skin in (0, 1):
@@ -167,13 +174,13 @@ def _bentley_programs():
                 if skin:
                     d['SKIN'] = '1'
                 add('bentley_' + base + ''.join('_%s%s' % (k.lower(), v) for k, v in sorted(d.items())), base, d)
-    for frag in ('post_copy', 'post_aa', 'post_gamma'):
+    for frag in ('post_copy', 'post_aa', 'post_gamma', 'post_depth'):
         add('bentley_' + frag, None, {}, vert='post', frag=frag)
     # (the upscaling: FSR 1's EASU and RCAS passes, post_fsr.frag)
     for fsr in (1, 2):
         add('bentley_post_fsr_%d' % fsr, None, {'FSR': str(fsr)}, vert='post', frag='post_fsr')
     # (the level's post effects: post_fx.frag's FX passes, the depth of field's mix)
-    for fx in range(1, 9):
+    for fx in range(1, 12):   # (10: Sly 4's dark screen, 11: its light projectors)
         add('bentley_post_fx_%d' % fx, None, {'FX': str(fx)}, vert='post', frag='post_fx')
     add('bentley_post_fx_8_dof', None, {'FX': '8', 'DOF': '1'}, vert='post', frag='post_fx')
     # (the tile GPUs' path: the desaturation and / or System Cracker's layer composite in the depth of field's pass)
@@ -633,11 +640,17 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--glslang', type=Path, required=True)
     parser.add_argument('--game', default=SLY2, help='the game folder whose GLSL sources are compiled (default Sly2-Release)')
+    parser.add_argument('--shader-pair', nargs=2, action='append', metavar=('VERTEX', 'FRAGMENT'),
+                        help='compile explicit pairs from --game alongside the renderer’s built-in programs')
     args = parser.parse_args()
 
     work = args.output / 'vk_shaders'
     work.mkdir(parents=True, exist_ok=True)
-    if args.game.replace('\\', '/').startswith('Bentley-Release'):
+    if args.shader_pair:
+        table = [(f'custom_{i}', vert, None, frag, {}, args.game)
+                 for i, (vert, frag) in enumerate(args.shader_pair)]
+        table += [p for p in PROGRAMS if p[5] == NATIVE]
+    elif args.game.replace('\\', '/') == AGL_SHADER_DIR:
         # (Bentley's Hackpack: its families and the layer's own programs)
         table = [(k, v, g, f, d, args.game if dr == BENTLEY else dr) for k, v, g, f, d, dr in BENTLEY_PROGRAMS
                  if (args.source / args.game / v).exists() and (args.source / args.game / f).exists()] + \

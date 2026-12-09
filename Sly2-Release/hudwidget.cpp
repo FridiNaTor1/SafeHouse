@@ -2,8 +2,11 @@
 // m_1D93D8_c.cpp (0x1D9520, 0x1D9648, 0x1DA2E0, 0x1DA350), m_1D9DF8_p3.cpp (0x1D9968, 0x1D9DF8); the decomp's
 // func_001DA4B8.c / func_001DA578.c.
 
+#include "speedrun.h"
 #include "vr.h"
 #include "hudwidget.h"
+#include "coop.h"
+#include <array>
 #include "cutscene.h"
 #include "cheat.h"
 #include "actioninput.h"
@@ -70,6 +73,10 @@ struct PROMPT
     LO* plo = nullptr;                 // +0x28 the screen object 0x371
 };
 GAUGE s_gauge;
+// (co-op, coop.h) the extra players' gauges (swapped in with their contexts: SwapHudForPlayer)
+std::array<GAUGE, 4> s_agaugeCoop;
+std::array<HUDPLAYER, 4> s_ahudplayerCoop;
+std::array<uint32_t, 4> s_aserialGaugeCoop{};
 PROMPT s_prompt;
 
 constexpr cmm::SMP s_smpGauge{100.0f, 0.0f, 0.5f};   // D_002C3248
@@ -478,12 +485,16 @@ void UpdateHud(SW* psw)
     // widgets: the menu 0x3D9ED0, the gauge, the prompt, the card dialog, the title
     // The original Select shortcut requires R1 released. Advanced mode gives this menu its own action.
     const bool advanced = sly2actions::Active();
-    if ((g_grfjoyt & 2) && !FTitleShown() && !FMenuShown() && !FShopShown() && !FGadgetMenuShown() && !FJobHelpShown() && PloPlayerPo() &&
-        (advanced ? sly2actions::Pressed(sly2actions::Action::GadgetMenu)
-                  : GrfbtnPressed(0x100) && (GrfbtnHeld() & 0x108) == 0x100))
+    // (co-op: an extra player's request opens its own character's menu; its pad drives the menus meanwhile)
+    const bool fCoopGadget = coop::FTakeGadgetMenuRequest();
+    LO* const ploMenu = coop::PloMenuPlayer(PloPlayerPo());
+    if ((g_grfjoyt & 2) && !FTitleShown() && !FMenuShown() && !FShopShown() && !FGadgetMenuShown() && !FJobHelpShown() && ploMenu &&
+        (coop::IMenuOwner() > 0 ? fCoopGadget
+         : advanced ? sly2actions::Pressed(sly2actions::Action::GadgetMenu)
+                    : GrfbtnPressed(0x100) && (GrfbtnHeld() & 0x108) == 0x100))
     {
-        GrfbtnTakePressed(advanced ? 0x107 : 0x100);
-        OpenGadgetMenu(psw, PloPlayerPo());
+        GrfbtnTakePressed(advanced && coop::IMenuOwner() == 0 ? 0x107 : 0x100);
+        OpenGadgetMenu(psw, ploMenu);
     }
     // orig 0x1D9648 reads the gameplay pad (JoyFor(2)); a failure screen's
     // PauseGame(0) leaves confirmation available but prevents opening this menu.
@@ -499,9 +510,20 @@ void UpdateHud(SW* psw)
     UpdateMenu(psw);
     UpdateShop(psw);
     UpdateJobHelp(psw);
-    UpdateGadgetMenu(psw, PloPlayerPo());
+    UpdateGadgetMenu(psw, coop::PloMenuPlayer(PloPlayerPo()));
     UpdateCheatCodes(psw);   // 0x14BFF8 on 0x2DDEC0 (cheat.h)
     UpdateGauge(s_gauge);
+    // (co-op, coop.h: each extra player's own gauge, in its context)
+    coop::ForEachExtraInContext([psw] {
+        const int i = coop::ICur();
+        if (!s_gauge.plo || s_aserialGaugeCoop[size_t(i)] != psw->serial)
+        {
+            s_aserialGaugeCoop[size_t(i)] = psw->serial;
+            InitGauge(s_gauge, psw);
+        }
+        else UpdateGauge(s_gauge);
+        if (s_gauge.plo) UpdateScreenObjOne(s_gauge.plo);
+    });
     // Development-only semantic trace for comparisons with the original gauge.
     static const bool s_fMeter = std::getenv("SLY2N_HUDMETER") != nullptr;
     if (s_fMeter)
@@ -529,6 +551,7 @@ void UpdateHud(SW* psw)
     // the write is synchronous)
     if (s_ploSaveIcon && FScreenObjIdleLonger(s_ploSaveIcon, 1.0f)) HideScreenObj(s_ploSaveIcon);  // 0x1ADE70: vt slot 50
     UpdateFrontEnd(psw);
+    SpeedrunFrame();   // (speedrun.h)
     UpdateScreenObjs(psw);
     static const bool s_fDbg = std::getenv("SLY2_HUDDBG") != nullptr;
     static int s_stateLast = -2;
@@ -698,4 +721,19 @@ void HudAutoSave(bool fForce)
     const bool f = FWriteSaveSlot(g_islotChosen);
     std::printf("auto-save: slot %d %s\n", g_islotChosen + 1, f ? "written" : "not written");
     if (s_ploSaveIcon) ShowScreenObj(s_ploSaveIcon, -1);  // 0x1ADE38 (vt slot 49)
+}
+
+void SwapHudForPlayer(int iplayer)
+{
+    if (iplayer <= 0 || iplayer >= 4) return;
+    std::swap(s_gauge, s_agaugeCoop[size_t(iplayer)]);
+    std::swap(g_hudplayer, s_ahudplayerCoop[size_t(iplayer)]);
+    if (s_pswHud) SwapScreenRtPlayer(PloScreen(const_cast<SW*>(s_pswHud), 0x36B), iplayer);
+}
+
+void DrawHudBar(SW* psw, int width, int height)
+{
+    g_hud.Begin();
+    DrawScreenObjs(psw);
+    g_hud.Flush(width, height);
 }

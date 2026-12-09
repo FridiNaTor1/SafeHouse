@@ -219,6 +219,35 @@ static void testToi() {
     CHECK(impacts == 1, "continuous contact count %d", impacts);
 }
 
+static void testBulletThroughTriangleSkin() {
+    WorldCinfo info;
+    info.gravity = {};
+    World w(info);
+    BodyCinfo floor;
+    floor.shape = gridMesh(2, 1, 0);
+    const BodyId surface = w.addBody(floor);
+
+    // On the first frame there is no manifold yet, the sphere overlaps the
+    // front of the triangle, and the far endpoint clears the back of it.
+    BodyCinfo c = ball({0.1f, 0.07f, 0}, 0.1f);
+    c.quality = Quality::Bullet;
+    c.allowedPenetrationDepth = 0.04f;
+    c.linearVelocity = {0, -10, 0};
+    const BodyId bullet = w.addBody(c);
+    int impacts = 0;
+    w.onToiContactPoint = [&](const ContactEvent& impact, const Transform&) {
+        CHECK(impact.a == bullet && impact.b == surface && impact.normal.y > 0.99f && impact.impulse > 0,
+              "reports the resolved front-face impact");
+        CHECK(w.body(bullet)->xf.t.y > 0 && w.body(bullet)->xf.t.y < c.position.y,
+              "listener sees the body at the impact");
+        ++impacts;
+    };
+    w.stepFrame(1.0f / 15);
+    CHECK(impacts == 1, "continuous contact count %d", impacts);
+    CHECK(w.body(bullet)->xf.t.y > 0 && w.body(bullet)->linVel.y > 0,
+          "bullet bounces before its full step ends");
+}
+
 static void testCharacterCapsuleWall() {
     // the System Cracker ship (CHARACTER capsule, no rotation, snapped to the floor height and given its velocity
     // every frame, starting at 20 m/s): a 45 degree mesh wall stops it (no tunnelling at 20 m/s) and it slides along the wall
@@ -344,6 +373,79 @@ static void testHavokSolverRules() {
     }
 }
 
+static void testCompoundQueries() {
+    auto sphere = std::make_shared<SphereShape>(0.5f);
+    auto compound = std::make_shared<CompoundShape>(std::vector<CompoundShape::Child>{
+        {sphere, {{}, {-2, 0, 0}}},
+        {sphere, {{}, {2, 0, 0}}},
+    });
+    WorldCinfo ci;
+    ci.gravity = {};
+    World w(ci);
+    BodyCinfo moving;
+    moving.shape = compound;
+    moving.motion = MotionType::Keyframed;
+    const BodyId proxy = w.addBody(moving);
+    BodyCinfo trigger = fixedBox({0, 0, 0}, {0.25f, 0.4f, 0.4f});
+    trigger.trigger = true;
+    const BodyId gap = w.addBody(trigger);
+    trigger.position = {2, 0, 0};
+    const BodyId touching = w.addBody(trigger);
+    const BodyId wall = w.addBody(fixedBox({5, 0, 0}, {0.25f, 1, 1}));
+
+    std::vector<BodyId> overlaps;
+    w.getPenetrations(proxy, overlaps);
+    CHECK(overlaps == std::vector<BodyId>{touching}, "penetrations use child shapes, including the gap");
+    int entered = 0, left = 0;
+    w.onTrigger = [&](BodyId zone, BodyId body, TriggerEvent event) {
+        CHECK(zone == touching && zone != gap && body == proxy, "trigger reports the parent body");
+        if (event == TriggerEvent::Entered) ++entered;
+        else ++left;
+    };
+    w.step(1.0f / 60);
+    w.step(1.0f / 60);
+    CHECK(entered == 1 && left == 0, "compound trigger events fire once per parent pair");
+
+    CastHit cast;
+    CHECK(w.linearCast(*compound, {}, {5, 0, 0}, cast, 0, proxy) && cast.body == wall &&
+          std::fabs(cast.fraction - 0.45f) < 1e-4f, "sweep returns the earlier child, fraction %f", cast.fraction);
+    RayHit ray;
+    CHECK(w.castRay({0, 0, 0}, {4, 0, 0}, ray) && ray.body == proxy && ray.shapeKey == 1 &&
+          std::fabs(ray.fraction - 0.375f) < 1e-4f, "ray returns the first child key, fraction %f", ray.fraction);
+
+    w.setPosition(proxy, {0, 0, 4});
+    w.step(1.0f / 60);
+    CHECK(left == 1, "moving the parent clears overlap");
+
+    w.suspendBody(proxy);
+    CHECK(!w.body(proxy) && !w.castRay({0, 0, 4}, {4, 0, 4}, ray), "the inactive body leaves the query world");
+    w.restoreBody(proxy, {});
+    CHECK(w.body(proxy) && w.body(proxy)->shape == compound, "restoring the proxy retains its id and shape");
+    w.step(1.0f / 60);
+    CHECK(entered == 2 && left == 1, "restoring at the contact position enters again");
+}
+
+static void testSuspendedHinge() {
+    WorldCinfo info;
+    info.gravity = {};
+    World w(info);
+    const BodyId parent = w.addBody(fixedBox({0, 0, 0}, {0.25f, 0.25f, 0.25f}));
+    const BodyId child = w.addBody(ball({0, 2, 0}));
+    w.setLimitedHinge(parent, child, {0, 1, 0}, {0, 0, 1}, 0.5f, 1.0f, 0.1f);
+
+    w.suspendBody(parent);
+    w.step(1.0f / 60);
+    CHECK(!w.body(parent) && w.body(child), "hinge waits for its suspended parent");
+
+    w.restoreBody(parent, {});
+    w.suspendBody(child);
+    w.step(1.0f / 60);
+    CHECK(w.body(parent) && !w.body(child), "hinge waits for its suspended child");
+
+    w.removeBody(child);
+    w.step(1.0f / 60);
+}
+
 int main() {
     testFreeFall();
     testRestAndSleep();
@@ -351,9 +453,12 @@ int main() {
     testRollIncline();
     testSlideFriction();
     testQueries();
+    testCompoundQueries();
+    testSuspendedHinge();
     testFrameSubsteps();
     testTriggerAndFilter();
     testToi();
+    testBulletThroughTriangleSkin();
     testCharacterCapsuleWall();
     testMeshWelding();
     testBoxStack();

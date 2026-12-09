@@ -64,10 +64,10 @@ static int census(const fs::path& dir) {
             ++c["error: unreadable"];
             return;
         }
-        if (d.all("hkpPhysicsData").empty()) return;
+        if (d.all("hkpPhysicsData", hk::hackpackClassLayout()).empty()) return;
         ++files;
         for (const auto& o : d.objects) ++c["class " + o.cls];
-        for (const hk::Object* wc : d.all("hkpWorldCinfo")) {
+        for (const hk::Object* wc : d.all("hkpWorldCinfo", hk::hackpackClassLayout())) {
             std::ostringstream s;
             s << "world: simulationType " << wc->i("simulationType") << " broadPhaseType " << wc->i("broadPhaseType") << " solver "
               << wc->i("solverIterations") << "/" << wc->r("solverTau") << "/" << wc->r("solverDamp") << " microsteps " << wc->i("solverMicrosteps")
@@ -75,7 +75,7 @@ static int census(const fs::path& dir) {
               << wc->i("enableDeactivation") << " cpGeneration " << wc->i("contactPointGeneration");
             ++c[s.str()];
         }
-        for (const hk::Object* m : d.all("hkpExtendedMeshShape")) {
+        for (const hk::Object* m : d.all("hkpExtendedMeshShape", hk::hackpackClassLayout())) {
             const hk::Value* wi = m->get("weldingInfo");
             ++c["mesh: weldingType " + std::to_string(m->i("weldingType")) + (wi && wi->size() ? " with weldingInfo" : " no weldingInfo")];
             if (const hk::Value* ss = m->get("shapesSubparts"); ss && ss->size()) ++c["mesh: has shape subparts"];
@@ -135,7 +135,7 @@ static int level(const fs::path& cooked, const std::string& match) {
     std::cout << n << " bodies\n";
     lw.world.forEachBody([&](Body& b) {
         size_t tris = 0;
-        if (b.shape && !b.shape->convex()) tris = static_cast<const MeshShape&>(*b.shape).triangleCount();
+        if (b.shape && b.shape->type == ShapeType::Mesh) tris = static_cast<const MeshShape&>(*b.shape).triangleCount();
         std::printf("%4u r %.4f %-40s motion %d pos (%.3f %.3f %.3f) aabb (%.1f %.1f %.1f)-(%.1f %.1f %.1f)%s [%s]\n", b.id, b.shape ? b.shape->radius : -1.f, b.name.c_str(), int(b.motion), b.xf.t.x,
                     b.xf.t.y, b.xf.t.z, b.aabb.lo.x, b.aabb.lo.y, b.aabb.lo.z, b.aabb.hi.x, b.aabb.hi.y, b.aabb.hi.z,
                     tris ? (" " + std::to_string(tris) + " triangles").c_str() : "", lw.source[b.id].c_str());
@@ -148,7 +148,7 @@ static int tris(const fs::path& cooked, const std::string& name) {
     LevelWorld lw;
     loadLevel(lw, cooked, "");
     lw.world.forEachBody([&](Body& b) {
-        if (b.name != name || !b.shape || b.shape->convex()) return;
+        if (b.name != name || !b.shape || b.shape->type != ShapeType::Mesh) return;
         const auto& m = static_cast<const MeshShape&>(*b.shape);
         for (uint32_t i = 0; i < m.triangleCount(); ++i) {
             const TriangleShape t = m.triangle(i);
@@ -172,7 +172,7 @@ static int welding(const fs::path& dir) {
         HkxPhysics p;
         if (!loadHkxPhysics(b.data(), b.size(), p, nullptr)) return;
         for (const auto& bc : p.bodies) {
-            if (!bc.shape || bc.shape->convex()) continue;
+            if (!bc.shape || bc.shape->type != ShapeType::Mesh) continue;
             const auto& m = static_cast<const MeshShape&>(*bc.shape);
             if (m.weldingInfo.size() != m.triangleCount()) continue;
             for (uint32_t t = 0; t < m.triangleCount(); ++t)
@@ -408,7 +408,7 @@ static int replay(const fs::path& capture, const std::vector<fs::path>& data, co
                 std::printf("  contact %s #%u at (%.2f %.2f %.2f) q (%.3f %.3f %.3f %.3f): p (%.3f %.3f %.3f) n (%.3f %.3f %.3f) vn0 %.3f impulse %.3f key %u\n",
                             bb.name.c_str(), bb.id, bb.xf.t.x, bb.xf.t.y, bb.xf.t.z, bb.xf.r.x, bb.xf.r.y, bb.xf.r.z, bb.xf.r.w, c.position.x, c.position.y,
                             c.position.z, c.normal.x, c.normal.y, c.normal.z, c.separatingVelocity, c.impulse, c.shapeKeyB);
-                if (bb.shape && !bb.shape->convex() && c.shapeKeyB != 0xFFFFFFFFu) {
+                if (bb.shape && bb.shape->type == ShapeType::Mesh && c.shapeKeyB != 0xFFFFFFFFu) {
                     const TriangleShape tr = static_cast<const MeshShape&>(*bb.shape).triangle(c.shapeKeyB);
                     for (const auto& v : tr.v) {
                         const Vec3 x = bb.xf.apply(v);

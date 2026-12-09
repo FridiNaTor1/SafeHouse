@@ -263,7 +263,7 @@ struct PhysicsDump {
         world.add(m);
     }
     void run() {
-        for (const Object* pd : d.all("hkpPhysicsData")) {
+        for (const Object* pd : d.all("hkpPhysicsData", hackpackClassLayout())) {
             if (const Object* wc = d.obj(pd->get("worldCinfo")))
                 text << "world: gravity " << f3(v3(*wc, "gravity")) << ", collision tolerance " << fmtFloat(wc->r("collisionTolerance")) << ", solver "
                      << wc->i("solverIterations") << " iterations / tau " << fmtFloat(wc->r("solverTau")) << " damp " << fmtFloat(wc->r("solverDamp"))

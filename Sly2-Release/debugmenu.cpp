@@ -2,6 +2,8 @@
 // functions (the world transition 0x210990, the task start 0x1651D8, the players' enable vt slot 79, the actors'
 // teleport slot 38, F9's job end, F6 / F7) and never write the save themselves except where marked "[save]".
 #include "debugmenu.h"
+#include "coop.h"
+#include "../platform/coop_menu.h"
 #include "cheat.h"
 #include "debugphys.h"
 #include "debugvis.h"
@@ -77,13 +79,17 @@ namespace
 {
 // ------------------------------------------------------------ state
 enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_Player, PK_Speed, PK_Display,
-             PK_FreeCam, PK_Overlays, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses };
+             PK_FreeCam, PK_Overlays, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses,
+             PK_Coop };
 // (the pages, the rows, the navigation and the status line: platform/debug_menu.h, shared with Sly 1's menu)
 using PAGE = cane::debugmenu::Page;   // (kind: PAGEK)
 using ITEM = cane::debugmenu::Item;
 using cane::debugmenu::strSlider;
 using cane::debugmenu::gStep;
 cane::debugmenu::Menu s_menu;
+int s_iplayerMenu = 0;          // (co-op, coop.h) the player whose menu it is: its pad drives it, its view shows it
+bool s_fMenuInView = false;     // (co-op) drawn in that player's view this frame
+std::array<uint16_t, 4> s_agrfCoopPrev{};
 std::vector<std::function<void(SW*)>> s_apfnDeferred;   // run by the next world step (UpdateDebugTools)
 SW* s_psw = nullptr;
 
@@ -582,8 +588,34 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             Status("reset: world " + std::to_string(iwrec) + " reloaded at its entrance");
             Close();
         }, StrWorldName(g_transition.iwrecCur));
+        item("Co-Op...", [] { Push(PK_Coop); }, cane::coop::playersText(coop::CPlayers()));
         item("Close", [] { Close(); });
         break;
+    case PK_Coop:
+    {
+        // (co-op, coop.h: the shared page, platform/coop_menu.h)
+        *pstrTitle = s_iplayerMenu > 0 ? "Co-Op (" + cane::coop::playerName(s_iplayerMenu) + "'s menu)" : "Co-Op (local split screen)";
+        cane::coop::MenuHooks h;
+        h.psettings = &coop::Settings();
+        h.setPlayers = [](int n) { coop::SetPlayers(n); };
+        h.seatText = [](int i) { return coop::StrSeat(i); };
+        h.inWorld = [](int i) { return coop::PloPlayer(i) != nullptr; };
+        h.ccharacters = coop::kCharacters;
+        h.characterName = [](int c) { return std::string(coop::PchzCharacterName(c)); };
+        h.setCharacter = [](int i, int c) { coop::SetCharacter(i, c); };
+        const int iself = s_iplayerMenu;
+        h.teleportTo = [iself](int j) {
+            Defer([iself, j](SW* p) {
+                coop::TeleportToPlayer(p, iself, j);
+                Status(cane::coop::playerName(iself) + " teleported to " + cane::coop::playerName(j));
+            });
+        };
+        h.iplayerSelf = iself;
+        h.save = [] { coop::SaveSettings(); };
+        h.status = [](const std::string& s) { Status(s); };
+        a = cane::coop::menuRows(h);
+        break;
+    }
     case PK_Cheats:
         // the original's codes (cheat.h): entered on the pause menu (d-pad, R1); here run at once
         *pstrTitle = "Cheat Codes (enter on the pause menu)";
@@ -982,10 +1014,15 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
     }
     const uint16_t grfNew = uint16_t(grf & ~s_grfRawPrev);
     s_grfRawPrev = grf;
-    s_grfRaw = grf;
-    s_xStick = *pxl;
-    s_yStick = *pyl;
-    const bool fCombo = (grf & BTN_R1) && (grfNew & BTN_Select);   // R1 + Select (the prototype's keys)
+    // (co-op, coop.h: another player's menu takes that player's pad, not this one)
+    if (!(s_menu.fOpen && s_iplayerMenu > 0))
+    {
+        s_grfRaw = grf;
+        s_xStick = *pxl;
+        s_yStick = *pyl;
+    }
+    const bool fCombo = (grf & BTN_R1) && (grfNew & BTN_Select) && !(s_menu.fOpen && s_iplayerMenu > 0);   // R1 + Select (the prototype's keys)
+    if ((fF10Pressed || fCombo) && !s_menu.fOpen) s_iplayerMenu = 0;
     bool fTake = s_menu.fOpen;
     if (fF10Pressed || fCombo)
     {
@@ -1027,6 +1064,44 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
 }
 
 bool FDebugMenuOpen() { return s_menu.fOpen; }
+
+namespace { void DrawDebugMenu(); }
+
+// (co-op, coop.h) an extra player's pad this step: R1 + Select opens the menu as that player's (in its view, driven by
+// its pad) or closes it; while it is open its buttons drive it
+void DebugMenuPlayerInput(int iplayer, uint16_t grf, float xl, float yl)
+{
+    if (iplayer <= 0 || iplayer >= 4 || !g_pcinput.fDebugKeys) return;
+    const uint16_t grfNew = uint16_t(grf & ~s_agrfCoopPrev[size_t(iplayer)]);
+    s_agrfCoopPrev[size_t(iplayer)] = grf;
+    if ((grf & BTN_R1) && (grfNew & BTN_Select))
+    {
+        if (s_menu.fOpen && s_iplayerMenu == iplayer) { Close(); return; }
+        if (!s_menu.fOpen && FCanOpen())
+        {
+            s_iplayerMenu = iplayer;
+            Open();
+            s_grfMenuPrev = grf;
+        }
+    }
+    if (s_menu.fOpen && s_iplayerMenu == iplayer)
+    {
+        s_grfRaw = grf;
+        s_xStick = xl;
+        s_yStick = yl;
+    }
+}
+
+int IDebugMenuPlayer() { return s_menu.fOpen ? s_iplayerMenu : -1; }
+
+void DrawDebugMenuInView(int iplayer, int width, int height)
+{
+    if (!g_pcinput.fDebugKeys || !s_menu.fOpen || iplayer != s_iplayerMenu) return;
+    s_fMenuInView = true;
+    g_hud.Begin();
+    DrawDebugMenu();
+    g_hud.Flush(width, height);
+}
 
 bool FDebugSkipUpdate(const SW* psw, const LO* plo)
 {
@@ -1361,6 +1436,8 @@ void DrawDebugOverlay(int width, int height)
     g_hud.Begin();
     if (fVis) DrawDebugVis(g_psw);
     if (fCross) DrawPcCarmCrosshair();
-    if (g_pcinput.fDebugKeys) DrawDebugMenu();
+    // (co-op: the menu drawn in its player's view this frame is not drawn again over the whole picture)
+    if (g_pcinput.fDebugKeys && !s_fMenuInView) DrawDebugMenu();
+    s_fMenuInView = false;
     g_hud.Flush(width, height);
 }

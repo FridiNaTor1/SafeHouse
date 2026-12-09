@@ -7,9 +7,9 @@
 #include <fstream>
 #include <string>
 
-#include "../ape/leveldef.h"
-#include "../ape/xmb.h"
-#include "director.h"
+#include "ape/leveldef.h"
+#include "ape/xmb.h"
+#include "game/director.h"
 #if BENTLEY_AGL
 #include "hackpack/hp_scene.h"
 #include "hackpack/hp_xmb.h"
@@ -21,7 +21,7 @@ namespace game {
 namespace {
 std::string nameOf(uint32_t h) {
 #if BENTLEY_AGL
-    return hp::XmbNames::builtIn().name(h);
+    return hp::hackpackXmbNames().name(h);
 #else
     char b[16];
     std::snprintf(b, sizeof b, "h_%08x", h);

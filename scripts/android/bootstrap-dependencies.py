@@ -150,7 +150,7 @@ def main(argv=None):
         identity = {**common_identity, 'dependency': manifest[name]}
         if name == 'ffmpeg':
             identity['recipe'] = 3   # (2: FLAC decoder / encoder / parser for multi-language discs' audio; 3: MP3 (mp3float + the
-            # mpegaudio parser) for Bentley's Hackpack's XVAG streams, Bentley-Release/audio/xvag.cpp)
+            # mpegaudio parser) for Bentley's Hackpack's XVAG streams, ape-common/audio/xvag.cpp)
         required = {'ffmpeg': [install / ('lib/lib' + lib + '.so') for lib in ('avformat', 'avcodec', 'avutil', 'swscale')],
                     'sdl2': [install / 'lib/libSDL2.so', install / 'lib/cmake/SDL2/SDL2Config.cmake'],
                     'faudio': [install / 'lib/libFAudio.a']}[name]
