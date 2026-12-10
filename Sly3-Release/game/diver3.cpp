@@ -158,7 +158,8 @@ struct DIVER3
     LO* ascptCam[2]{};                 // +0x1D4 / +0x1D8 (1925 / 1926): the camera scripts going down / up
     ASEG* aclip[13]{};                 // +0x27C.. (parts table 0x349CD0: 1986..1996, 456, 455)
     ASEGA* pasega = nullptr;           // +0x2B0
-    ASEGA* pasegaStroke = nullptr;     // +0x2B4 (+0x2B8 / +0x2BC: none natively)
+    ASEGA* pasegaStroke = nullptr;     // +0x2B4
+    ASEGA* pasegaHit = nullptr;        // +0x2BC
     float tLog = -1.0f;
 };
 std::unordered_map<const LO*, DIVER3> s_mpdiver;
@@ -307,6 +308,7 @@ void SetDiverState(DIVER3& d, int st)
         if (d.aclip[0]) ApplyAsegCur(d.aclip[0], palo, 0.0f, 1.0f, 9, &d.pasega);     // +0x27C
         break;
     case 5:
+        RetractAsegaPp(&d.pasegaHit);
         RetractAsegaPp(&d.pasegaStroke);   // (0x137628 on +0x2BC / +0x2B8 / +0x2B4)
         if (d.aclip[11]) ApplyAsegCur(d.aclip[11], palo, 0.0f, 1.0f, 1, &d.pasega);   // +0x2A8: the death
         Broadcast3(0xC, palo);   // (0x1854C8(GAME, 0xC, p): the mission's death)
@@ -558,6 +560,7 @@ void UpdateDiver(LO* plo)
         SetPoCurrent(g_psw, plo);
     }
     if (d.pasegaStroke && FAsegaRetracted(d.pasegaStroke)) RetractAsegaPp(&d.pasegaStroke);   // (0x138AC8 / 0x137688)
+    if (d.pasegaHit && FAsegaRetracted(d.pasegaHit)) RetractAsegaPp(&d.pasegaHit);
     if (d.state == -1) SetDiverState(d, g_psw && PloPoCurrent(g_psw) == plo ? 1 : 0);   // (the world start's reset 0x26BFC0 / the enable)
     PADCTL* ppad = PpadctlOfSo3(plo);
     if (ppad && ppad->nControl != 1) ppad = nullptr;
@@ -686,13 +689,18 @@ void DiverForces(ALO* palo)
     }
 }
 
+int FDiverIgnoresHit(LO* plo, int kind)   // orig3 0x26CB10 (vt slot 80)
+{
+    return NDiverStatus(plo) != 0 || FSoIgnoresHit3(plo, kind);
+}
+
 // orig3 0x26C990 (vt slot 78)
 bool FAcceptDiverContact(ALO* palo, CTMSG* pctm)
 {
     DIVER3* pd = Pdiver(palo);
     if (!pd || !pctm) return false;
     DIVER3& d = *pd;
-    if (NDiverStatus(palo)) return false;   // slot 80 0x26CB10
+    if (FDiverIgnoresHit(palo, pctm->grfFilter)) return false;
     if (!(pctm->grfAccepted & 2)) return false;
     LO* pfrom = pctm->ploSender;
     if (pfrom && FIsLoDerivedFrom(pfrom, 0x59) && PloProjectileLauncher(pfrom) == palo) return false;
@@ -701,18 +709,22 @@ bool FAcceptDiverContact(ALO* palo, CTMSG* pctm)
     else SetSoHealth3(palo, NSoHealth3(palo) - pctm->nState);
     TriggerJoyRumbleRumk(4, 0.75f);
     JoltCm(&g_cm, 0);
-    if (NSoHealth3(palo) > 0) d.flash = d.dtFlash;
+    if (NSoHealth3(palo) > 0)
+    {
+        d.flash = d.dtFlash;
+        if (d.aclip[12] && !d.pasegaHit) ApplyAsegCur(d.aclip[12], palo, 0.0f, 1.0f, 0, &d.pasegaHit);
+    }
     else SetDiverState(d, 5);
     if (FPrint()) std::printf("dive3: %d hit by %d (%d): hp %d (t %.2f)\n", palo->oid, pfrom ? pfrom->oid : -1, pctm->nState, NSoHealth3(palo), g_clock.t);
     return true;
 }
-int FDiverIgnoresHit(LO* plo, int) { return NDiverStatus(plo) ? 1 : 0; }   // orig3 0x26CB10 (vt slot 80)
 
 // orig3 0x26BFC0 (vt slot 31): the hit points full and shown, no flash, the energy full, state 0
 void ResetDiver(LO* plo, LO*)
 {
     DIVER3* pd = Pdiver(plo);
     if (!pd) return;
+    RetractAsegaPp(&pd->pasegaHit);
     SetSoHealth3(plo, NSoHealthMax3(plo));
     pd->hpShown = NSoHealth3(plo);
     pd->flash = 0.0f;
@@ -723,7 +735,11 @@ void ResetDiver(LO* plo, LO*)
 // orig3 0x26C040 (vt slot 32): out of the world: the clips released, state 0 (as is)
 void ReleaseDiver(LO* plo)
 {
-    if (DIVER3* pd = Pdiver(plo)) pd->state = 0;
+    if (DIVER3* pd = Pdiver(plo))
+    {
+        RetractAsegaPp(&pd->pasegaHit);
+        pd->state = 0;
+    }
 }
 // orig3 0x26CC78 (vt slot 35): the ALO's, then the pan / tilt from the new orientation
 void RotateDiver(ALO* palo, const glm::mat3& basis)
