@@ -1021,6 +1021,14 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
         const GAMESAVE saved = g_gamesave;
         g_gamesave = s_gsPending;
         fDone = FEpisodeComplete3(iep);
+        // Older builds saved the chooser's Intro context as the campaign episode.
+        // A chooser save with a completed later episode can reopen the chooser.
+        const CRef savedWorld = RefGetProgress({"widCurrent"});
+        if (!fDone && iep == sly3::EP_Intro && savedWorld.m_tagk == TAGK_S32 && savedWorld.m_n == 0)
+        {
+            const CRef best = RefGetProgress({"episodeBest"});
+            fDone = best.m_tagk == TAGK_S32 && best.m_n > sly3::EP_Intro && best.m_n < sly3::EP_Max && FEpisodeComplete3(best.m_n);
+        }
         g_gamesave = saved;
     }
     // (s3u-title) not complete: 0x289198(SW, episode, 0x12, the save), epmenu3.cpp StartEpisode3 on the save's record
