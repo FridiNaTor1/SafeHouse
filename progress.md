@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 52%", "Overall · USA 52%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 40%", "Holland · USA 40%", "China · PAL 38%", "China · USA 38%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 53%", "Overall · USA 52%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 43%", "Holland · USA 43%", "China · PAL 38%", "China · USA 38%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 52, 0, 80, 0, 80, 0, 80, 0, 60, 0, 40, 0, 38, 0, 45, 0, 52, 0]
-    bar [0, 0, 52, 0, 80, 0, 80, 0, 80, 0, 60, 0, 40, 0, 38, 0, 45, 0, 48]
+    bar [0, 53, 0, 80, 0, 80, 0, 80, 0, 60, 0, 43, 0, 38, 0, 45, 0, 52, 0]
+    bar [0, 0, 52, 0, 80, 0, 80, 0, 80, 0, 60, 0, 43, 0, 38, 0, 45, 0, 48]
 ```
 
 ## Implementation milestones
@@ -105,7 +105,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 8 | `o_ext` | 40% → 40% | 40% → 40% | Both editions reached the end of Search for the Guru. On Windows preview `84da183`, USA completed the job from its Opera autosave, cold resumed slot 1, selected Murray normally and entered Spelunking. From their own cold-resumed Dark Caves saves, both editions entered Unleash the Guru, passed the stockade, opened the cage and reached the original drill briefing. Separate controller replays destroyed all four drills. Placed-player fixtures finished the refinery and cold resumed with 2690 and 2693 complete. The continuous route through the generator remains open. |
+| 8 | `o_ext` | 40% → 40% | 40% → 40% | Both editions reached the end of Search for the Guru. On Windows preview `84da183`, USA completed the job from its Opera autosave, cold resumed slot 1 and entered Spelunking. From their own cold-resumed Dark Caves saves, both editions passed the stockade and cage and reached the drill briefing. USA continued through all four drills and opened the refinery in the same replay. PAL cleared all four drills from the authored briefing checkpoint in a separate replay. Placed-player fixtures finished the refinery and cold resumed with 2690 and 2693 complete. The linked route through the generator remains open. |
 | 9 | `o_quarry` | 0% → 80% | 0% → 80% | Both editions passed the quarry gate, caught the first eight scorpions and operated the tower lever with controller input. The USA replay continued from the authored tower setup through the original handoff to Murray. Separate post-tower replays reached 20/20, returned to the hub and cold resumed each edition’s native autosave. |
 | 10 | `o_arena` | 0% → 40% | 0% → 40% | Both editions completed the rock pit tutorial, cleared the guards at the first oilfield and carried Murray across the river with the claw. After the original release cue, Murray landed and walked to the next pump. The later arena stages and completion save remain open. |
 | 11 | `o_cave_a` | 0% → 80% | 0% → 80% | Both editions previously resumed their Big Truck autosaves, entered from the normal Outback door and cleared Cave A. New controller replays from the original lock checkpoint finished the timed escape, crossed the outdoor spires and conveyor and entered the second cave. Both continued through Cave B and cold resumed the new saves with Dark Caves complete. |
@@ -119,7 +119,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ---: | --- | ---: | ---: | --- |
 | 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. Castle checkpoint replays reached the Baron’s window on both discs. PAL continued to the outer tower pipe. |
 | 16 | `h_hotel` | 60% → 80% | 60% → 80% | Starting before the hotel, both controller replays completed Dimitri’s conversation, crossed the castle and finished Flight Roster through its original exit. Each game wrote its own completion autosave. Fresh title resumes restored the hotel, castle and roster tasks as complete and enabled task 3027. A manual save in the unfinished job restarts at the hotel on the original PS2 editions. |
-| 17 | `h_hangar_a` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. A PAL replay from the authored sewer exit followed Murray's route through Holland, entered the original hangar door and reached all four active sabotage objectives. |
+| 17 | `h_hangar_a` | 0% → 40% | 0% → 40% | Both replays from the authored sewer exit followed Murray's route through Holland and entered the original hangar door. With ordinary Ball controls, Murray broke all four tethers on PAL and started the helmet objective. USA broke the first tether. |
 | 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
 | 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 20 | `h_sewer` | 0% → 20% | 0% → 20% | PAL cold resumed its Flight Roster autosave, selected Murray, reached the original Frame Team Iceland marker and entered the sewer with task 3064 active. The original briefing handed him the inflatable boat. The first sewer objective remains open. USA passed the startup check. |
@@ -145,17 +145,17 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ---: | --- | ---: | ---: | --- |
 | 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
 | 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. Separate third-battle replays defeated all four opponents and cold resumed the completed job’s autosave on both editions. Targeted rendered checks opened the sea chart, showed the ship icon and closed the chart to resume sailing. The map has additional jobs. |
-| 33 | `p_dive` | 0% → 40% | 0% → 40% | Both editions completed Search, delivered all six cannon rings and caught both moving fish in one controller replay from the authored Search checkpoint. The PAL replay also defeated the first shark. Placed-player fixtures completed all objectives, returned to the ship and cold resumed the original completion autosave. The full shark fight and return still need a continuous controller replay on both editions. |
+| 33 | `p_dive` | 0% → 40% | 0% → 40% | Both editions completed Search, delivered all six cannon rings and caught both moving fish in one controller replay from the authored Search checkpoint. PAL also defeated two sharks. A targeted retry check on each edition restored the sharks' patrols with Search and Collect still complete. Placed-player fixtures completed the full fight, returned to the ship and cold resumed the original autosave. The full fight and return still need a continuous controller replay on both editions. |
 | 34 | `p_island_map` | 0% → 80% | 0% → 80% | Both editions started at the authored island arrival with the job unfinished, reached the original treasure trigger, cleared the two pirates and used the map for all six clues. The dig and closing scene wrote a new autosave and returned Sly to his ship. Both editions cold resumed aboard the ship with the job complete. The preceding sea voyage and normal-speed presentation checks remain open. |
 
 ### Kaine finale
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. |
+| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. USA continued from the chooser through both buoys in one replay. A native retry kept both buoys complete and restarted the third school. |
 | 36 | `m_underwater` | 0% → 80% | 0% → 80% | Both editions finished the fight, returned to Kaine and cold resumed the next objective from a native save. Rendered comparisons also verified that the restored reticle starts centered and follows the aim. Tunnel visibility at the claws remains open. |
 | 37 | `m_vault` | 0% → 40% | 0% → 20% | A PAL controller replay from the authored opening completed Murray's first brawl wave (4515) and started wave two. The original retry kept wave one complete. A separate PAL controller replay completed wave two and started wave three. USA loaded the vault and reached the playable brawl. |
-| 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions used the first ancestor statue with normal controller input from the authored map opening. PAL reached the second statue, crossed the long rope bridge and used the Paraglider to reach the third statue in the same replay. The PAL slot obtained the Paraglider through the normal ThiefNet purchase and preserved it on cold resume. The remaining objectives and original exit are open. |
+| 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions passed the first three ancestor statues from the authored map opening with ordinary controller input. Both slots obtained the Paraglider through ThiefNet and kept it after a cold resume. The remaining objectives and original exit are open. |
 | 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase from the authored opening of the last map and triggered the ending. Both regions’ ending movies decoded in full. |
 
 ### Retail menu records
@@ -258,5 +258,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-10 | `d7906e3` | 52% | 51% | Both editions played from the authored island arrival to the treasure objective, closing scene and original autosave, then cold resumed on the ship with the island job complete. |
 | 2026-12-10 | `945fb31` | 52% | 51% | Both editions linked the Cave A lock checkpoint through the original exit and outdoor climb to a full Cave B clear. Each cold resumed a new save with both caves complete. |
 | 2026-12-10 | `df84866` | 52% | 52% | USA played China’s recon objectives from the first playable checkpoint through the lift and the flashback briefing. Both editions cold resumed Dark Caves and reached the original drill briefing. Both Pirates replays reached the shark fight from Search. |
+| 2026-12-10 | `15aa4da` | 53% | 52% | Both editions broke a Hangar A tether. USA linked the four drills to the refinery briefing after cold resuming Dark Caves. Both editions restored the swimming creatures' patrols after a Pirates retry. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
