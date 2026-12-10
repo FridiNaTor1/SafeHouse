@@ -1213,10 +1213,13 @@ struct INITKINDMETHODS
         // orig: 0x00103AB8 (EOPID 279, e.g. the guards' option 405): is state n in the guard's mask (0x209A68), a bool
         RegisterObjectMethod(0x103AB8, [](LO* p, const std::vector<CRef>& a) {
             const GUARD* pg = PguardFromLo(p);
+            // Scripts pass Sly 3 state indices. The native guard mask uses the mapped indices.
+            const int scriptState = NArg(a, 0);
+            const int nativeState = IstateGuard2FromIstate3(scriptState);
             CRef ref;
-            ref.SetBool(pg && FGuardState(pg, NArg(a, 0)) ? 1 : 0);
+            ref.SetBool(pg && FGuardState(pg, nativeState) ? 1 : 0);
             if (std::getenv("SLY2N_BOSSPRINT"))
-                std::printf("guard state? %d n %d (%zu args) mask 0x%llX -> %d\n", p ? p->oid : -1, NArg(a, 0), a.size(),
+                std::printf("guard state? %d n %d (%zu args) mask 0x%llX -> %d\n", p ? p->oid : -1, scriptState, a.size(),
                             pg ? (unsigned long long)pg->grfState : 0ull, ref.m_bool);
             return ref;
         });
