@@ -152,6 +152,7 @@ struct DIVER3
     glm::vec3 xhairTarget{0.0f, 0.0f, 4000.0f}; // +0x260: where the stick puts it
     float energyShown = 100.0f;        // +0x220
     bool fCam = false;
+    int stBeforeControl = -1;
     LO* hud = nullptr;                 // +0x2C0 (1923): the HUD screen object
     LO* ascptCam[2]{};                 // +0x1D4 / +0x1D8 (1925 / 1926): the camera scripts going down / up
     ASEG* aclip[13]{};                 // +0x27C.. (parts table 0x349CD0: 1986..1996, 456, 455)
@@ -1195,7 +1196,20 @@ NATIVEFN3(0x232670, FAcceptCreatureContact);
 // orig3 0x26C8F8 (vt slot 83, po.cpp's enable): the current player's: swimming (1), else off (0)
 void OnDiverEnable3(LO* plo, int n)
 {
-    if (DIVER3* pd = Pdiver(plo)) SetDiverState(*pd, n == 1 ? 1 : 0);
+    DIVER3* pd = Pdiver(plo);
+    if (!pd) return;
+    // The wreck changes camera channels while Dimitri's object keeps its authored visibility mask.
+    if (n == 1)
+    {
+        if (pd->stBeforeControl < 0) pd->stBeforeControl = plo->st;
+        SetLoSt(g_psw, plo, 1);
+    }
+    else if (pd->stBeforeControl >= 0)
+    {
+        SetLoSt(g_psw, plo, pd->stBeforeControl);
+        pd->stBeforeControl = -1;
+    }
+    SetDiverState(*pd, n == 1 ? 1 : 0);
 }
 void ResetDivers3()
 {
