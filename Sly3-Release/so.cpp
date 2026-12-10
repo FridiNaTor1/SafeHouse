@@ -149,6 +149,9 @@ void InitAloPhys(ALO* p)
     s.nTreeStamp = -1;
     const uint64_t b = p->paloParent ? ((Sort(p->paloParent).grf148 >> 35) & 1) : 1;
     s.grf148 = (s.grf148 & ~FL148_ICED) | (b << 35);
+    // Creature damage contacts default to byte 2 before world options are loaded (PAL 0x2328E0, USA 0x232278).
+    if (FCidDerivedFrom(p->Cid(), 0x7E))
+        SetAloXpBytes(p, 0x03FFFFFF, 2);
 }
 
 // The loader 0x1F31E0 after the entries: their owner, the entries into the attachment (0x1F2B20, before the mass
