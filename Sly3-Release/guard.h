@@ -44,6 +44,8 @@ struct KIND2
     float s1C = 0;                // +0x1C the horizontal distance between the root's ends
     float g28 = 0;                // +0x28 the height term
     int f30 = 0;                  // +0x30
+    float rideJumpHeight = 500.0f;    // Sly 3's KIND2 +0x7C
+    float rideJumpDistance = 800.0f;  // Sly 3's KIND2 +0x80
 };
 // The kind-2 player (orig 0x70 bytes, the guard's +0xDB0; 0x20BF80 start, 0x20C2F8 states, 0x20C0E8 update, 0x20C290
 // the event 0x22, 0x20C6F8 the target, 0x20C080 stop; kind2.cpp): -1 none, 0 playing up to the event 0x22, 1 in the

@@ -421,9 +421,8 @@ void JOBRIDE3::Update()
 // clip set to its take-off marker 0x3D), the gravity the kind's clip gives (+0x60, 0x258FD0: natively KIND2::g28; the
 // reference's guard 119107: -6151) through the flight (0x23ED58, back at the end), the vertical velocity at least what
 // reaches the kind object's height +0x7C above the ground (0x250418: sqrt(2 |g| h)), the flight's time sqrt(-8 h / g),
-// its ground speed +0x80 / that time (+0xF8); the ground watcher off (0x259D10) until the end. +0x7C / +0x80 are the
-// kind-2 object's (Sly 3 class 0x95, its InitLo 0x258F38: 500 / 800; no option writes them: the reference's 119107
-// entries hold 500 / 800 at vblank 5300); natively the kind entry holds the clip, so those defaults
+// its ground speed +0x80 / that time (+0xF8); the ground watcher off (0x259D10) until the end. Class 0x95 supplies
+// +0x7C / +0x80 directly, with defaults 500 / 800 from InitLo 0x258F38.
 void JOBRIDE3::Jump()
 {
     GUARD* pg = pguard;
@@ -431,9 +430,10 @@ void JOBRIDE3::Jump()
     auto* o = static_cast<JOBMOVE*>(PjobPush(pg, 0x9D));
     o->nAnim = IstateGuard2FromIstate3(0x15);
     o->Enter();
-    const float h = 500.0f, d = 800.0f;
     K2PLAY* pk = o->pkinde && o->pkinde->k == 2 ? static_cast<K2PLAY*>(o->pkinde->pvState) : nullptr;
     const KIND2* pt = pk ? pk->ptuning : nullptr;
+    const float h = pt ? pt->rideJumpHeight : 500.0f;
+    const float d = pt ? pt->rideJumpDistance : 800.0f;
     // (0x132C58: the kind's +0x60 times r^2, r the playing clip's rate +0x40: the reference's 119107 flies at 1091 a
     // second, 800 / sqrt(8 x 500 / (6151 x 1.1^2)); the kind-2 player's own accel is the same, kind2.cpp)
     const float rate = pk && pk->pasega ? pk->pasega->svt : 1.0f;

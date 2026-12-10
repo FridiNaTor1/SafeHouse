@@ -528,6 +528,12 @@ void ResolveKinde(KINDE* pe, GUARD* pg)
         pe->plo = po;
         if (pe->grf == -1) pe->grf = 0;
     }
+    else if (po->Cid() == S3CID(0x80))
+    {
+        pe->pk2 = Pk2Resolve(pg, po);
+        pe->k = pe->pk2 ? 2 : -1;
+        if (pe->grf == -1) pe->grf = 0;
+    }
     else pe->k = -1;
 }
 
