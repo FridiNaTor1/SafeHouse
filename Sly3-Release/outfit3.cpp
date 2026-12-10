@@ -57,6 +57,7 @@
 namespace
 {
 constexpr int kVeniceDisguiseId = 0x759;
+constexpr int kSilhouetteOutfitId = 0x75D;
 struct ITEM { int kind = 0; int oid = -1; int value = -1; LO* plo = nullptr; };
 struct PAIR { int oid = -1; ASEG* paseg = nullptr; SM* psm = nullptr; };
 struct REC
@@ -690,6 +691,13 @@ SM* PsmOutfitIdle3(LO* ploPlayer)
     LO* plo = PloOutfitWith(ploPlayer, -1);
     if (!plo) return nullptr;
     const OUTFIT& o = s_mpoutfit[plo];
+    // Retail Sly Stand uses the silhouette's idle graph even during a scripted outfit hold (PAL 0x1AE5E4).
+    // The regular landing graph can otherwise show the blue glove over the silhouette mesh.
+    if (o.icur >= 0 && o.fApplied)
+    {
+        const REC& r = o.arec[size_t(o.icur)];
+        if (r.id == kSilhouetteOutfitId) return r.apair[0].psm;
+    }
     if (o.cHold && !FOldOutfitHold()) return nullptr;
     return PsmAppliedOutfitIdle(o);
 }
