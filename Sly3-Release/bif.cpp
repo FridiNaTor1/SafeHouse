@@ -983,13 +983,13 @@ CRef RefOpClqEvaluate(int, CRef* a, CFrame*)
     const float x = G(a[1]);
     return RefF32(clq.g0 + x * (clq.g1 + x * clq.g2));
 }
-// orig: 0x001233F0 (clamped by an LM)
+// Retail takes the curve, its output limits, then the input to evaluate.
 CRef RefOpClqEvaluateLm(int, CRef* a, CFrame*)
 {
     const CLQ clq = a[0].GetClq();
-    const float x = G(a[1]);
+    const LM lm = a[1].GetLm();
+    const float x = G(a[2]);
     float g = clq.g0 + x * (clq.g1 + x * clq.g2);
-    const LM lm = a[2].GetLm();
     if (g < lm.gMin)
         g = lm.gMin;
     else if (g > lm.gMax)
