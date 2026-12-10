@@ -693,6 +693,16 @@ SM* PsmOutfitIdle3(LO* ploPlayer)
     if (o.cHold && !FOldOutfitHold()) return nullptr;
     return PsmAppliedOutfitIdle(o);
 }
+
+ASEG* PasegOutfitJump3(LO* ploPlayer)
+{
+    LO* plo = PloOutfitWith(ploPlayer, -1);
+    if (!plo) return nullptr;
+    const OUTFIT& o = s_mpoutfit[plo];
+    // The retail kind-17 jump reads slot 3 from the current outfit record.
+    return o.icur >= 0 && o.fApplied ? o.arec[size_t(o.icur)].apair[3].paseg : nullptr;
+}
+
 GAIT* PgaitOutfit3(LO* ploPlayer, int sfx)
 {
     LO* plo = PloOutfitWith(ploPlayer, -1);

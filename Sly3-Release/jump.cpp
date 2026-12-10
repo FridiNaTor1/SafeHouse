@@ -9,6 +9,7 @@
 #include "jump.h"
 #include "game/guru3.h"
 #include "game/sly3.h"
+#include "outfit3.h"
 #include "combo3.h"
 #include "pccharacter.h"   // (PC addition, debug menu only: Carmelita's moveset)
 #include "activate.h"
@@ -463,6 +464,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     ASEGA* pasegaCur = pa->pasega;  // s1
     ASEG* paseg = nullptr;          // s0
+    bool fOutfitClip = false;
     pj->state = n;
     pj->ploC = plo;
     int grfapl = 1;
@@ -479,6 +481,11 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         // parts before the generic jump fallback (owner +0x1518 / +0x1514).
         else if (k == 15) paseg = PPartAseg(palo, 0x1518);
         else if (k == 16) paseg = PPartAseg(palo, 0x1514);
+        else if (k == c_jkOutfit3)
+        {
+            paseg = PasegOutfitJump3(palo);
+            fOutfitClip = paseg != nullptr;
+        }
         if (paseg) break;
         paseg = pj->apasegJump[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
         if (!paseg) paseg = pj->apasegJump[0];
@@ -629,7 +636,8 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         WarnOnce("the jump's state " + std::to_string(n));
         break;
     }
-    if (pj->state == 2 || pj->state == 0) pj->f30 = 0;
+    // The dedicated outfit clip takes precedence over directional jump poses.
+    if (pj->state == 2 || pj->state == 0) pj->f30 = fOutfitClip;
     else if (pj->state == 0x12) RecalcSwOxfFilterForObject(pa->palo);  // 0x134320 (the pair with Murray: 0x220498)
     if (pj->state == -1) return;
     if (!pasegaCur || pasegaCur->paseg != paseg)
