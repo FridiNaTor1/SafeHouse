@@ -209,6 +209,11 @@ bool FDamageImmune(ACTOR* pa, int kind)
     return Dmg(pa).nFlash == 1;
 }
 
+bool FProtectedInteraction(const ACTOR* pa)
+{
+    return pa->n4C8 == 12 || (pa->n4C8 == 8 && (pa->nSub4CC == 9 || pa->nSub4CC == 10));
+}
+
 // orig: 0x001A21A0 (Sly's vt slot 76: in the states 3 / 8 / 21 / 22 the kind 0x4000; state 7 by +0x4C0 (0x194640);
 // then 0x140ED8)
 bool FSlyImmune(ACTOR* pa, int kind)
@@ -224,8 +229,7 @@ bool FSlyImmune(ACTOR* pa, int kind)
         case jts::Interact:
             // orig: 0x00194640: a prize pose, or the two protected phases
             // of a carried-object interaction, rejects every damage kind.
-            if (p->n4C8 == 12 ||
-                (p->n4C8 == 8 && (p->nSub4CC == 9 || p->nSub4CC == 10))) return true;
+            if (FProtectedInteraction(p)) return true;
             break;
         default: break;
         }
@@ -1289,9 +1293,29 @@ NATIVEFN(0x140F70, NActorDamageStatus);
 int FSlyImmuneVt(LO* plo, int kind)
 {
     ACTOR* pa = PactorFromLo(plo);
-    return pa && FSlyImmune(pa, kind) ? 1 : 0;
+    return pa && FSlyImmune(pa, kind);
 }
 NATIVEFN(0x1A21A0, FSlyImmuneVt);
+// Bind the retail overrides directly so the SO fallback cannot bypass the damage reaction.
+int FSlyImmune3Vt(LO* plo, int kind)
+{
+    return FSlyImmuneVt(plo, kind) || FSoIgnoresHit3(plo, kind);
+}
+NATIVEFN3(0x1C3DB8, FSlyImmune3Vt);
+
+int FActorImmune3Vt(LO* plo, int kind)
+{
+    ACTOR* pa = PactorFromLo(plo);
+    return pa && (FActorImmune(pa, kind) || FSoIgnoresHit3(plo, kind));
+}
+NATIVEFN3(0x153668, FActorImmune3Vt);
+
+int FBentleyImmune3Vt(LO* plo, int kind)
+{
+    BENTLEY* p = PbentleyFromLo(plo);
+    return p && ((p->state == BS3_Interact && FProtectedInteraction(p)) || FActorImmune3Vt(plo, kind));
+}
+NATIVEFN3(0x13F3B0, FBentleyImmune3Vt);
 
 // Retail Murray's slot 80. The inherited SO check has no damage-controller state.
 int FMurrayImmune3Vt(LO* plo, int kind)
@@ -1299,7 +1323,7 @@ int FMurrayImmune3Vt(LO* plo, int kind)
     MURRAY* p = PmurrayFromLo(plo);
     if (!p) return 0;
     if (p->state == 15 || p->state == 23 || (p->state == 20 && kind == 0x4000)) return 1;
-    if (p->state == 13 && (p->n4C8 == 12 || (p->n4C8 == 8 && (p->nSub4CC == 9 || p->nSub4CC == 10)))) return 1;
+    if (p->state == 13 && FProtectedInteraction(p)) return 1;
 
     // Retail reaction 7 is the attached sub-object reaction. Ordinary knockback uses retail 8,
     // represented by native 7, and keeps the actor's standard immunity until recovery ends.
