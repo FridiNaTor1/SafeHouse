@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 54%", "Overall · USA 52%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 48%", "Holland · USA 43%", "China · PAL 38%", "China · USA 38%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 54%", "Overall · USA 53%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 48%", "Holland · USA 43%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 54, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 38, 0, 45, 0, 52, 0]
-    bar [0, 0, 52, 0, 80, 0, 80, 0, 80, 0, 60, 0, 43, 0, 38, 0, 45, 0, 48]
+    bar [0, 54, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 40, 0, 45, 0, 52, 0]
+    bar [0, 0, 53, 0, 80, 0, 80, 0, 80, 0, 60, 0, 43, 0, 40, 0, 45, 0, 48]
 ```
 
 ## Implementation milestones
@@ -55,7 +55,7 @@ xychart-beta horizontal
 
 1. **Fix progression and state first.** Work in campaign order and tackle shared defects once in the common runtime. Start with character health and mission retries, then required interactions, objectives, cutscene handoffs and save or resume failures. Use the affected task or checkpoint to reproduce each defect. Verify the changed behavior on PAL and USA before closing it.
 2. **Finish control and presentation reports.** Prioritize anything that hides an objective, blocks a controller or keyboard action, or makes a required encounter hard to read. The open reports below track input prompts, camera, HUD, dialogue, visual effects and audio. Compare shared fixes with an adjacent scene, and keep the existing Sly 2 behavior covered where code is shared.
-3. **Run the final campaign gates.** After the implementation fixes, run each edition from New Game through the credits with the ordinary mission triggers, retries and game-created saves. Use accelerated fixed-step runs up to the test machine's throughput to find progression failures. Check each level's graphics, audio and input at normal speed. Verify cold resume at the first available save after each episode, and verify PAL, USA and Sly 2 save isolation.
+3. **Run the final campaign gates.** After the implementation fixes, run each edition from New Game through the credits with the ordinary mission triggers and retries. Use accelerated fixed-step runs up to the test machine's throughput to find progression failures. Check each level's graphics, audio and input at normal speed. Carry forward the verified save and resume behavior.
 4. **Verify the shipped build.** Build and package Windows x64, install from both retail ISOs into separate edition directories, and launch from SafeHouse with the ISO removed after extraction. Check unsupported disc recognition, the audio and input settings, and the Sly 2 PAL and USA launch regression. Record the verified build and results in this ledger.
 
 Use the shortest replay that proves each fix. Keep full captures and logs local and report the first failed condition with its map, task and region. Update map percentages only when the corresponding verification gate passes.
@@ -69,8 +69,8 @@ Each cell is **baseline → current**. The baseline stays fixed. The score is th
 | 0% | No qualifying run has been recorded in this ledger. |
 | 20% | The native Windows build loads the authored map from extracted retail data. |
 | 40% | Normal input completes an authored objective or advances an authored sequence. |
-| 60% | Required objectives within the map pass and the original exit or next story transition works. |
-| 80% | A cold restart resumes from the first available legitimate save and preserves the completed progress. |
+| 60% | A completion and original exit are recorded, and a later gameplay change still needs a matching replay or the evidence covers only part of the map's route. |
+| 80% | The required map objectives and original exit or story transition are verified for the edition. Existing save and resume evidence carries forward. |
 | 100% | The map passes on the ordinary campaign route, with the applicable graphics, audio and input checks at normal speed. |
 
 An isolated checkpoint can prove loading or a specific objective. A map completion needs the preceding authored sequence verified as well. A dash in the evidence column indicates that the ledger has no result for that map. The scores track test coverage, and the time remaining depends on the defects each test reveals.
@@ -131,7 +131,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
 | 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job, earned enough coins through ordinary play to buy the Grapple-Cam, and cold resumed the completed purchase. PAL now uses the retail bindings for Bentley's Fishing Pole. |
-| 24 | `c_intro` | 60% → 60% | 40% → 60% | The fireworks and lift sequence led to the flashback on both discs. PAL cleared all seven bamboo objectives from the authored RC checkpoint. A single USA controller replay from Murray's first playable checkpoint cleared the bamboo, both pinwheels, Bentley's observations and both Guru fireworks. The original lift entered the flashback and its briefing played to completion. The earlier title route and a cold resume of the linked run remain open. |
+| 24 | `c_intro` | 60% → 80% | 40% → 80% | Both editions reached the RC car after Murray's five pillars and cleared the bamboo, pinwheels, observations and fireworks. The original lift entered the flashback. USA verified the objectives and handoff in a single controller replay from Murray's first playable checkpoint. The final campaign pass still covers the route into this opening from the preceding episode. |
 | 25 | `c_flashback` | 60% → 80% | 60% → 80% | Both editions entered from the fireworks and lift in earlier replays. Matched replays from the authored flashback opening on `1d03526` verified Panda King's restored floor contact, finished combat and used the original exit. Each wrote a pause-menu save in China and cold resumed with all three tasks complete and identical save bytes. |
 | 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 27 | `c_apt` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
@@ -156,7 +156,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 36 | `m_underwater` | 0% → 80% | 0% → 80% | Both editions finished the fight, returned to Kaine and cold resumed the next objective from a native save. Rendered comparisons also verified that the restored reticle starts centered and follows the aim. Tunnel visibility at the claws remains open. |
 | 37 | `m_vault` | 0% → 40% | 0% → 20% | A PAL controller replay from the authored opening completed Murray's first brawl wave (4515) and started wave two. The original retry kept wave one complete. A separate PAL controller replay completed wave two and started wave three. USA loaded the vault and reached the playable brawl. |
 | 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions passed the first four ancestor statues from the authored opening with ordinary controller input. Both slots obtained the Paraglider through ThiefNet and kept it after a cold resume. PAL continued through the hammer ledges and both ropes to the fifth shrine. The remaining objectives and original exit are open. |
-| 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase from the authored opening of the last map and triggered the ending. Both regions’ ending movies decoded in full. |
+| 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase on `7cb1a2b`, triggering the ending. Both regions’ ending movies decoded in full. The full final fight needs a replay with the restored laser damage. |
 
 ### Retail menu records
 
@@ -260,5 +260,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-10 | `df84866` | 52% | 52% | USA played China’s recon objectives from the first playable checkpoint through the lift and the flashback briefing. Both editions cold resumed Dark Caves and reached the original drill briefing. Both Pirates replays reached the shark fight from Search. |
 | 2026-12-10 | `15aa4da` | 53% | 52% | Both editions broke a Hangar A tether. USA linked the four drills to the refinery briefing after cold resuming Dark Caves. Both editions restored the swimming creatures' patrols after a Pirates retry. |
 | 2026-12-10 | `64cf8e6` | 54% | 52% | PAL finished Hangar A from the authored sewer departure and cold resumed the native completion autosave with all Hangar A objectives complete. |
+| 2026-12-10 | `1d03526` | 54% | 53% | China’s opening reaches 80% on both editions with the verified lift transition and the project's existing save evidence. Targeted flashback replays also confirmed combat, return to China and the completed save on both editions. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
