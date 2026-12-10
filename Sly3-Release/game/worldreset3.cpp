@@ -215,15 +215,15 @@ void ResetSwInPlace3(SW* psw)
     // the start tail's 0x1FC458 (natively StartSw's order: the guards' slot 26 + 17, then 17 to the others, then the
     // tasks' restore 0x184AA0 / 0x184B60): the class resets first (slot 31)
     RestoreResetPoses3(psw);
-    // Slot 31 restarts swimming creatures' path animation after slot 32 stopped it. A creature may already be
-    // attached to its path. For the other classes the optional native resets still run on the tree's roots.
+    // Slot 31 restores diver health and restarts the path animations released by swimming creatures.
+    // The optional native reset for other classes still runs on the tree's roots.
     static const bool s_fSlot31 = [] { const char* sz = std::getenv("SLY3_INPLACESLOT31"); return sz && sz[0] == '1'; }();
     using PFN26 = void (*)(LO*, LO*);
     for (LO* plo : [&] { std::vector<LO*> a; for (const auto& pl : psw->aploAll) a.push_back(pl.get()); return a; }())
     {
         if (!plo || plo->fSpareNs) continue;
-        const bool fCreature = FCidDerivedFrom(plo->Cid(), 0x7E);
-        if (!fCreature && (!s_fSlot31 || plo->paloParent || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49))) continue;
+        const bool fSwimmer = FCidDerivedFrom(plo->Cid(), 0x57) || FCidDerivedFrom(plo->Cid(), 0x7E);
+        if (!fSwimmer && (!s_fSlot31 || plo->paloParent || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49))) continue;
         if (PFN26 pfn = reinterpret_cast<PFN26>(PvNativeVt(plo, 26)))
         {
             if (FPrint()) std::printf("inplace: slot 31 of %d (cid 0x%X)\n", plo->oid, plo->Cid());
