@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 54%", "Overall · USA 54%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 48%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 55%", "Overall · USA 53%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 54, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 40, 0, 45, 0, 52, 0]
-    bar [0, 0, 54, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 40, 0, 45, 0, 48]
+    bar [0, 55, 0, 80, 0, 80, 0, 80, 0, 60, 0, 53, 0, 40, 0, 45, 0, 48, 0]
+    bar [0, 0, 53, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 40, 0, 45, 0, 44]
 ```
 
 ## Implementation milestones
@@ -122,7 +122,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 17 | `h_hangar_a` | 0% → 80% | 0% → 80% | Both replays from the authored sewer departure followed Murray's route through Holland and entered the original hangar door. Both broke all four tethers, placed the Viking helmet and returned to Holland through the original exit. The PAL completion save was previously reopened from the title. |
 | 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
 | 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 20 | `h_sewer` | 0% → 20% | 0% → 20% | PAL cold resumed its Flight Roster autosave, selected Murray, reached the original Frame Team Iceland marker and entered the sewer with task 3064 active. The original briefing handed him the inflatable boat. The first sewer objective remains open. USA passed the startup check. |
+| 20 | `h_sewer` | 0% → 60% | 0% → 20% | PAL entered the sewer from its Flight Roster autosave in an earlier run. A continuous replay from the original briefing (20:3064) rowed to the dock, handed control to Sly and reached the hotel through the original exit. The return through the sewer remains open. USA passed the startup check. |
 | 21 | `h_dogfight` | 0% → 40% | 0% → 40% | Both editions restored the Baron’s return from the authored boss checkpoint. USA finished all five combat phases, then cold resumed its first finale autosave. A separate USA run from the authored ACES Semifinals opening completed the runway and fight, returned to the hub and cold resumed the new autosave. PAL Semifinals and the remaining dogfight routes are open. |
 | 22 | `h_hack` | 0% → 20% | 0% → 20% | Both editions entered the local Hackathon through the title menu using a copy of the USA finale save, then exited and relaunched through the normal menu. Two local ships spawned with fresh round counters. The complete round and results screen are open. |
 
@@ -152,10 +152,10 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. USA continued from the chooser through both buoys. A native retry kept both complete. With the restored shark jump, the same USA route gathered the third shark school, destroyed its buoy and started the fourth school briefing. The final school and subsequent transition remain open. |
-| 36 | `m_underwater` | 0% → 80% | 0% → 80% | Both editions finished the fight, returned to Kaine and cold resumed the next objective from a native save. Rendered comparisons also verified that the restored reticle starts centered and follows the aim. Tunnel visibility at the claws remains open. |
+| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. USA continued from the chooser through both buoys. A native retry kept both complete. With the restored shark jump, the same USA route destroyed the third buoy and started the fourth school briefing. The USA replay reached the final school's marker after an electric pulse removed the four resident sharks. The final buoy and subsequent transition remain open. |
+| 36 | `m_underwater` | 0% → 60% | 0% → 60% | Both editions reached the original exit before claw damage was restored. On `d6eb29f`, both take 50 HP per accepted claw hit and restart the original checkpoint at 200 HP after dying. A full route with damage active and tunnel visibility at the claws remain open. |
 | 37 | `m_vault` | 0% → 40% | 0% → 20% | A PAL controller replay from the authored opening completed Murray's first brawl wave (4515) and started wave two. The original retry kept wave one complete. A separate PAL controller replay completed wave two and started wave three. USA loaded the vault and reached the playable brawl. |
-| 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions passed the first four ancestor statues from the authored opening with ordinary controller input. Both slots obtained the Paraglider through ThiefNet and kept it after a cold resume. PAL continued through the hammer ledges and both ropes to the fifth shrine. The remaining objectives and original exit are open. |
+| 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions passed the first four ancestor statues from the authored opening with ordinary controller input. Both slots obtained the Paraglider through ThiefNet and kept it after a cold resume. PAL continued past the hammer ledges, both ropes and the retracting swords, completed the sixth shrine and activated the seventh. The remaining objectives and original exit are open. |
 | 39 | `m_boss` | 20% → 60% | 0% → 60% | Both editions completed all three Sly rounds and Carmelita’s phase on `7cb1a2b`, triggering the ending. Both regions’ ending movies decoded in full. The full final fight needs a replay with the restored laser damage. |
 
 ### Retail menu records
@@ -262,5 +262,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-10 | `64cf8e6` | 54% | 52% | PAL finished Hangar A from the authored sewer departure and cold resumed the native completion autosave with all Hangar A objectives complete. |
 | 2026-12-10 | `1d03526` | 54% | 53% | China’s opening reaches 80% on both editions with the verified lift transition and the project's existing save evidence. Targeted flashback replays also confirmed combat, return to China and the completed save on both editions. |
 | 2026-12-10 | `923053a` | 54% | 54% | USA finished Hangar A from the authored sewer departure, placed the Viking helmet and returned to Holland through the original exit. Hangar A reaches 80% on both editions. |
+| 2026-12-10 | `d6eb29f` | 54% | 53% | PAL completed the sewer boat objective and reached the moving platforms. Both editions verified claw damage and full health after the original underwater retry. The full dive with damage active needs a new completion replay. |
+| 2026-12-10 | `1d03526` | 55% | 53% | PAL completed the outbound sewer route from the boat briefing through the original hotel entrance. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
