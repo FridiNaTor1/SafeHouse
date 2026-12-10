@@ -256,6 +256,7 @@ bool FSlyCanDo(SLY* p, int n)
     switch (n)
     {
     case 1: case 2: case 25: case 30: case 31: case 33: case 34: case 35: case 39: return true;
+    case sly3::ITEM2_SLY3 + 36: return true;   // the treasure map passed its availability and player-state checks above
     case 23:  // orig: 0x18D760 / 0x1CB2C0, retained/free proxy row at threshold 2
         if (LO* proxy = PloSlyPart(p, 0x2010)) return PloProxyFreeRow(g_psw, proxy, 2) != nullptr;
         return false;
