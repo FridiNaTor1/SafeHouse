@@ -140,6 +140,41 @@ KINDE* PkindeOfMask(GUARD* pg, uint64_t mask)
     return pe;
 }
 
+// Sly 3 refreshes its movement capabilities during reset and after resolving a live kind.
+// The USA resolver calls 0x253AA8 from 0x254D14, and the PAL resolver calls 0x254110 from 0x25537C.
+void RefreshGuardCapabilities(GUARD* pg)
+{
+    // orig3 0x253AE0 (the same reset's Sly 3 flags +0x1144, independent of the legacy +0xFE8 cache): by the kind entries the guard has
+    // for Sly 3's states: 0xE -> 2, 0xD -> 4, 0x15 -> 1 (and +0x11E4 the (0x15 | 0x3D) entry's word 4: not kept), 0x24 ->
+    // 8, 0x41 | 0x15 -> 0x10 (the ride's jump: airide3.cpp), 0xC with 0xA / 0xB / 8 / 9 -> 0x20 / 0x40 / 0x80 / 0x100 (job
+    // 0xEA's sides); natively stored in the guard's field storage (GuardField3 +0x1144). E.g. m2_shaman's ridden guards
+    // 119107: 0x1BF in the reference (refguru r19 RAM at vblank 5300), 0 natively before (no jump on the ride)
+    {
+        // (0x255130's rule in Sly 3's order: an entry of a kind (not -1) whose states all are in the mask and include the
+        // mask's lowest Sly 3 state; the native PkindeBest tests the lowest in Sly 2's numbering)
+        auto bit3 = [](int n3) { const int n2 = IstateGuard2FromIstate3(n3); return n2 >= 0 ? GrfStateBit(n2) : 0ull; };
+        auto has = [&](int a3, int b3) {
+            const uint64_t lo = bit3(std::min(a3, b3 < 0 ? a3 : b3));
+            const uint64_t m = bit3(a3) | (b3 >= 0 ? bit3(b3) : 0ull);
+            if (!lo || (b3 >= 0 && !bit3(b3))) return false;
+            for (const KINDE& e : pg->akinde)
+                if (e.k != -1 && e.mask && (e.mask & m) == e.mask && (e.mask & lo)) return true;
+            return false;
+        };
+        uint32_t grf = 0;
+        if (has(0xE, -1)) grf |= 2;
+        if (has(0xD, -1)) grf |= 4;
+        if (has(0x15, -1)) grf |= 1;
+        if (has(0x24, -1)) grf |= 8;
+        if (has(0x41, 0x15)) grf |= 0x10;
+        if (has(0xC, 0xA)) grf |= 0x20;
+        if (has(0xC, 0xB)) grf |= 0x40;
+        if (has(0xC, 8)) grf |= 0x80;
+        if (has(0xC, 9)) grf |= 0x100;
+        pg->palo->SetField(0, 0x1144, grf);
+    }
+}
+
 // orig: 0x00207B70 / 0x00207BC8 (the latter resolves the replaced entry immediately).
 // 0x2090D0 resets the entry's kind payload; it does not retract an ASEGA/SM playing through that entry.
 void SetGuardKinde(GUARD* pg, uint64_t mask, OID oid, int grf, bool fResolve)
@@ -148,7 +183,11 @@ void SetGuardKinde(GUARD* pg, uint64_t mask, OID oid, int grf, bool fResolve)
     if (!pe) return;
     pe->oid = oid;
     pe->grf = grf;
-    if (fResolve) ResolveKinde(pe, pg);
+    if (fResolve)
+    {
+        ResolveKinde(pe, pg);
+        RefreshGuardCapabilities(pg);
+    }
     if (std::getenv("SLY2N_KINDESET"))
         std::printf("kindeset: t %.3f guard %d %p mask 0x%llX oid %d grf %d resolve %d -> k %d\n", g_clock.t, pg->palo->oid,
                     (void*)pg->palo, static_cast<unsigned long long>(mask), oid, grf, fResolve, pe->k);
@@ -640,35 +679,7 @@ void ResetGuard(LO* plo, LO* pproxy)
     if (PkindeBest(pg, GrfStateBit(8))) pg->grfFE8 |= 4;
     if (PkindeBest(pg, GrfStateBit(0xF))) pg->grfFE8 |= 1;
     if (PkindeBest(pg, GrfStateBit(0x11))) pg->grfFE8 |= 8;
-    // orig3 0x253AE0 (the same reset's Sly 3 flags +0x1144, beside Sly 2's +0xFE8 above): by the kind entries the guard has
-    // for Sly 3's states: 0xE -> 2, 0xD -> 4, 0x15 -> 1 (and +0x11E4 the (0x15 | 0x3D) entry's word 4: not kept), 0x24 ->
-    // 8, 0x41 | 0x15 -> 0x10 (the ride's jump: airide3.cpp), 0xC with 0xA / 0xB / 8 / 9 -> 0x20 / 0x40 / 0x80 / 0x100 (job
-    // 0xEA's sides); natively stored in the guard's field storage (GuardField3 +0x1144). E.g. m2_shaman's ridden guards
-    // 119107: 0x1BF in the reference (refguru r19 RAM at vblank 5300), 0 natively before (no jump on the ride)
-    {
-        // (0x255130's rule in Sly 3's order: an entry of a kind (not -1) whose states all are in the mask and include the
-        // mask's lowest Sly 3 state; the native PkindeBest tests the lowest in Sly 2's numbering)
-        auto bit3 = [](int n3) { const int n2 = IstateGuard2FromIstate3(n3); return n2 >= 0 ? GrfStateBit(n2) : 0ull; };
-        auto has = [&](int a3, int b3) {
-            const uint64_t lo = bit3(std::min(a3, b3 < 0 ? a3 : b3));
-            const uint64_t m = bit3(a3) | (b3 >= 0 ? bit3(b3) : 0ull);
-            if (!lo || (b3 >= 0 && !bit3(b3))) return false;
-            for (const KINDE& e : pg->akinde)
-                if (e.k != -1 && e.mask && (e.mask & m) == e.mask && (e.mask & lo)) return true;
-            return false;
-        };
-        uint32_t grf = 0;
-        if (has(0xE, -1)) grf |= 2;
-        if (has(0xD, -1)) grf |= 4;
-        if (has(0x15, -1)) grf |= 1;
-        if (has(0x24, -1)) grf |= 8;
-        if (has(0x41, 0x15)) grf |= 0x10;
-        if (has(0xC, 0xA)) grf |= 0x20;
-        if (has(0xC, 0xB)) grf |= 0x40;
-        if (has(0xC, 8)) grf |= 0x80;
-        if (has(0xC, 9)) grf |= 0x100;
-        plo->SetField(0, 0x1144, grf);
-    }
+    RefreshGuardCapabilities(pg);
     if (static const bool s_f = std::getenv("SLY2N_SHOOTDEBUG") != nullptr; s_f)
         std::fprintf(stderr, "guard start %d cid 0x%X FE8 %x 1144 %x\n", plo->oid, plo->Cid(), pg->grfFE8, plo->U32Field(0, 0x1144, 0));
     // the players watched (0x153EF8 with SW's Sly / Bentley / Murray (0x2E1E40 / 0x2F7900 / 0x2DD5BC) and 0x2DD648)

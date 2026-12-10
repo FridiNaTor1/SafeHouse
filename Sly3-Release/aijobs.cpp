@@ -3052,11 +3052,11 @@ void JOBGOTO::Target17D8A8()
     }
 }
 
-// orig: 0x0017DA28
+// orig: 0x0017DA28 (Sly 3 USA 0x1D7D10 uses the live +0x1144 movement capabilities)
 void JOBGOTO::Search()
 {
     if (st == -1) return;
-    if (!(pguard->grfFE8 & 2)) return;
+    if (!(GuardField3(pguard, 0x1144) & 2)) return;
     if (FJobDone(this)) return;
     SetState(0);
     Target17D8A8();
@@ -3147,11 +3147,11 @@ void JOBGOTO::SetGoal(const GOAL& g)
     Search();
 }
 
-// orig: 0x0017D6C8
+// orig: 0x0017D6C8 (Sly 3 USA reads +0x1144 at 0x1D79E4)
 void JOBGOTO::Update()
 {
     AIJOB::Update();
-    if (!(pguard->grfFE8 & 2)) return;
+    if (!(GuardField3(pguard, 0x1144) & 2)) return;
     while (!FJobDone(this))
     {
         const int s0 = st;
