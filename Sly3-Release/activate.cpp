@@ -15,6 +15,7 @@
 #include "booty.h"
 #include "guard.h"
 #include "ainoise.h"
+#include "aipursuit.h"
 #include "projectile.h"
 #include "so.h"
 #include "sound.h"
@@ -129,6 +130,9 @@ void OnRemove(LO* plo)
     // 0x1BC198: the polygon out of its region and the nav's queue (its merge owner's members requeued: not modelled)
     if (plo->pcls && plo->pcls->PfnOrig(12) == 0x1BC198) RemoveNavPoly(plo);
     if (plo->pcls && plo->pcls->PfnOrig(12) == 0x2064D8) OnRemoveGuard(plo);  // guard.cpp
+    else if (GUARD* guard = PguardFromLo(plo))
+        // A step guard can leave through the base ALO slot while its target record still lists it.
+        SetGuardPursued(guard, nullptr);
     if (plo->pcls && (plo->pcls->PfnOrig(12) == 0x17F110 || plo->pcls->PfnOrig(12) == 0x17F740 ||
                       plo->pcls->PfnOrig(12) == 0x180598 ||
                       FCidDerivedFrom(plo->Cid(), S3CID(0x47))))  // (Sly 3: the hack objects' vt slot 32, hack.cpp)
