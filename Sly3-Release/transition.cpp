@@ -627,7 +627,9 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         setN({"flags", "lang"}, g_nLang);
         setN({"widCurrent"}, psw->filter);
         const int iep = IepisodeCur();
-        setN({"episodeCurrent"}, iep);
+        // The chooser and local two-player worlds can use different episode contexts.
+        // Keep the campaign episode that the next title resume should restore.
+        if (iwrec != 0 && psw->nScreenMode3 != 2) setN({"episodeCurrent"}, iep);
         const CRef rBest = RefGetProgress({"episodeBest"});
         // (orig3 0x25B6B8: not in the two-player games, D_0036DBE0 == 2: the world's screen mode 2)
         if (psw->nScreenMode3 != 2 && (rBest.m_tagk == TAGK_S32 ? rBest.m_n : 0) < iep) setN({"episodeBest"}, iep);
