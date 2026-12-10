@@ -1076,6 +1076,7 @@ void ResetCreature(LO* plo, LO*)
     CREATURE3* pc = Pcreature(plo);
     if (!pc) return;
     CREATURE3& c = *pc;
+    c.hp = c.hpMax;
     if (c.clipPath && c.path) ApplyAsegCur(c.clipPath, c.path, 0.0f, 0.0f, 8, &c.pasegaPath);
     if (c.psm && FIsLoDerivedFrom(plo, sly3::CID_ALO)) ReplaceSmaHandle(c.psm, static_cast<ALO*>(plo), OID(-1), 0, &c.psma);
     c.tLeft = 0.0f;
