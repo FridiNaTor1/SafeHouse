@@ -215,23 +215,21 @@ void ResetSwInPlace3(SW* psw)
     // the start tail's 0x1FC458 (natively StartSw's order: the guards' slot 26 + 17, then 17 to the others, then the
     // tasks' restore 0x184AA0 / 0x184B60): the class resets first (slot 31)
     RestoreResetPoses3(psw);
-    // the classes' slot 31 with a native body (Sly 2's slot 26: birds, vehicles, clue bottles, projectiles, ships,
-    // boats ...; the guards' and the hack objects' come below with the start events), on the tree's roots (the native
-    // bodies tell their children as Sly 2's did). Off unless SLY3_INPLACESLOT31=1: against the reference's job retry
-    // in m_ext (Sly standing at the checkpoint at z -2913.30) it left him at -2912.96 (some ground object's native reset
-    // is not Sly 3's slot 31), without it at -2913.30
+    // Slot 31 restarts swimming creatures' path animation after slot 32 stopped it. A creature may already be
+    // attached to its path. For the other classes the optional native resets still run on the tree's roots.
     static const bool s_fSlot31 = [] { const char* sz = std::getenv("SLY3_INPLACESLOT31"); return sz && sz[0] == '1'; }();
     using PFN26 = void (*)(LO*, LO*);
-    if (s_fSlot31)
-        for (LO* plo : [&] { std::vector<LO*> a; for (const auto& pl : psw->aploAll) a.push_back(pl.get()); return a; }())
+    for (LO* plo : [&] { std::vector<LO*> a; for (const auto& pl : psw->aploAll) a.push_back(pl.get()); return a; }())
+    {
+        if (!plo || plo->fSpareNs) continue;
+        const bool fCreature = FCidDerivedFrom(plo->Cid(), 0x7E);
+        if (!fCreature && (!s_fSlot31 || plo->paloParent || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49))) continue;
+        if (PFN26 pfn = reinterpret_cast<PFN26>(PvNativeVt(plo, 26)))
         {
-            if (!plo || plo->fSpareNs || plo->paloParent || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49)) continue;
-            if (PFN26 pfn = reinterpret_cast<PFN26>(PvNativeVt(plo, 26)))
-            {
-                if (FPrint()) std::printf("inplace: slot 31 of %d (cid 0x%X)\n", plo->oid, plo->Cid());
-                pfn(plo, nullptr);
-            }
+            if (FPrint()) std::printf("inplace: slot 31 of %d (cid 0x%X)\n", plo->oid, plo->Cid());
+            pfn(plo, nullptr);
         }
+    }
     for (const auto& pl : psw->aploAll)
     {
         LO* plo = pl.get();
