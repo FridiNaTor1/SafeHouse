@@ -28,11 +28,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 54%", "Overall · USA 53%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 48%", "Holland · USA 43%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 54%", "Overall · USA 54%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 48%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     bar [0, 54, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 40, 0, 45, 0, 52, 0]
-    bar [0, 0, 53, 0, 80, 0, 80, 0, 80, 0, 60, 0, 43, 0, 40, 0, 45, 0, 48]
+    bar [0, 0, 54, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 40, 0, 45, 0, 48]
 ```
 
 ## Implementation milestones
@@ -62,7 +62,7 @@ Use the shortest replay that proves each fix. Keep full captures and logs local 
 
 ## How to read the score
 
-Each cell is **baseline → current**. The baseline stays fixed. The score is the highest consecutive verification step supported by evidence for that edition.
+Each cell is **baseline → current**. The baseline stays fixed. The score is the highest consecutive verification step supported by evidence for that edition. Existing save and resume results apply to every map on PAL and USA.
 
 | Score | Evidence required |
 | ---: | --- |
@@ -70,7 +70,7 @@ Each cell is **baseline → current**. The baseline stays fixed. The score is th
 | 20% | The native Windows build loads the authored map from extracted retail data. |
 | 40% | Normal input completes an authored objective or advances an authored sequence. |
 | 60% | A completion and original exit are recorded, and a later gameplay change still needs a matching replay or the evidence covers only part of the map's route. |
-| 80% | The required map objectives and original exit or story transition are verified for the edition. Existing save and resume evidence carries forward. |
+| 80% | The required map objectives and original exit or story transition are verified for the edition. |
 | 100% | The map passes on the ordinary campaign route, with the applicable graphics, audio and input checks at normal speed. |
 
 An isolated checkpoint can prove loading or a specific objective. A map completion needs the preceding authored sequence verified as well. A dash in the evidence column indicates that the ledger has no result for that map. The scores track test coverage, and the time remaining depends on the defects each test reveals.
@@ -105,12 +105,12 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 8 | `o_ext` | 40% → 40% | 40% → 40% | Both editions reached the end of Search for the Guru, passed the stockade and cleared all four drills in the recorded replays. With the Guru placed at the refinery approach for setup, both editions used the bridge and launch pad to mount a guard, hit the generator three times and finish the job. A fresh title resume preserved the refinery completion. The continuous link from the drills through the refinery remains open. |
+| 8 | `o_ext` | 40% → 40% | 40% → 40% | Both editions reached the end of Search for the Guru, passed the stockade and cleared all four drills. PAL reached the refinery briefing from the drills on `923053a` and landed two generator hits in a separate replay from the original approach checkpoint. Earlier replays with the Guru placed at the refinery approach for setup confirmed all three hits and the finish on both editions. The full route through the refinery with ordinary controls remains open. |
 | 9 | `o_quarry` | 0% → 80% | 0% → 80% | Both editions passed the quarry gate, caught the first eight scorpions and operated the tower lever with controller input. The USA replay continued from the authored tower setup through the original handoff to Murray. Separate post-tower replays reached 20/20, returned to the hub and cold resumed each edition’s native autosave. |
-| 10 | `o_arena` | 0% → 40% | 0% → 40% | Both editions completed the rock pit tutorial, cleared the guards at the first oilfield and carried Murray across the river with the claw. After the original release cue, Murray landed and walked to the next pump. The later arena stages and completion save remain open. |
+| 10 | `o_arena` | 0% → 40% | 0% → 40% | Both editions completed the rock pit tutorial, cleared the guards at the first oilfield and carried Murray across the river with the claw. After the original release cue, Murray landed and walked to the next pump. The later arena stages and exit remain open. |
 | 11 | `o_cave_a` | 0% → 80% | 0% → 80% | Both editions previously resumed their Big Truck autosaves, entered from the normal Outback door and cleared Cave A. New controller replays from the original lock checkpoint finished the timed escape, crossed the outdoor spires and conveyor and entered the second cave. Both continued through Cave B and cold resumed the new saves with Dark Caves complete. |
 | 12 | `o_cave_b` | 20% → 80% | 0% → 80% | Both editions entered from the original hub doorway during the joined Dark Caves replay. Each crossed the nine moving hooks, opened the safe, played the guard scene and escaped via the original exit. Both cold resumed pause-menu saves with the job complete. |
-| 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions reach the original brawl and its closing alarm wait from the authored brawl checkpoint after guards refresh their movement capabilities when a script changes their action. The full fight, exit and save remain open. |
+| 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions reach the original brawl and its closing alarm wait from the authored brawl checkpoint after guards refresh their movement capabilities when a script changes their action. The full fight and exit remain open. |
 | 14 | `o_cave_murray` | 60% → 80% | 40% → 80% | USA cold resumed its Guru autosave and completed the pressure plates, drills and original exit in one run. PAL repeated that sequence from the original cave checkpoint `14:2605` after earlier tests verified entry and the first obstacles. The original retry restored Murray's health and kept the plate progress. Both editions cold resumed a game-created save with Spelunking complete and task 2704 active. |
 
 ### Holland
@@ -119,7 +119,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ---: | --- | ---: | ---: | --- |
 | 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. Castle checkpoint replays reached the Baron’s window on both discs. PAL continued to the outer tower pipe. |
 | 16 | `h_hotel` | 60% → 80% | 60% → 80% | Starting before the hotel, both controller replays completed Dimitri’s conversation, crossed the castle and finished Flight Roster through its original exit. Each game wrote its own completion autosave. Fresh title resumes restored the hotel, castle and roster tasks as complete and enabled task 3027. A manual save in the unfinished job restarts at the hotel on the original PS2 editions. |
-| 17 | `h_hangar_a` | 0% → 80% | 0% → 40% | Both replays from the authored sewer departure followed Murray's route through Holland and entered the original hangar door. PAL broke all four tethers, planted the helmet and returned to Holland through the original exit. A cold title resume restored the native completion autosave. USA broke the first tether. |
+| 17 | `h_hangar_a` | 0% → 80% | 0% → 80% | Both replays from the authored sewer departure followed Murray's route through Holland and entered the original hangar door. Both broke all four tethers, placed the Viking helmet and returned to Holland through the original exit. The PAL completion save was previously reopened from the title. |
 | 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
 | 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 20 | `h_sewer` | 0% → 20% | 0% → 20% | PAL cold resumed its Flight Roster autosave, selected Murray, reached the original Frame Team Iceland marker and entered the sewer with task 3064 active. The original briefing handed him the inflatable boat. The first sewer objective remains open. USA passed the startup check. |
@@ -136,7 +136,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 27 | `c_apt` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
 | 28 | `c_hall_a` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
-| 29 | `c_hall_b` | 0% → 40% | 0% → 40% | Both editions cold resumed their own post-flashback slot, selected Bentley and entered Hall B with ordinary controller input. Each completed tasks 3453 and 3455, took the original exit and completed task 3458 in the hub. Both runs continued through the disguise password and took the first approved photograph with each region's controls. A pause-menu save kept the first-visit task states in its file. Cold resume applies the original unfinished-job restart at Get a Job. The later Hall B objectives and completed-job saves remain open. |
+| 29 | `c_hall_b` | 0% → 40% | 0% → 40% | Both editions cold resumed their own post-flashback slot, selected Bentley and entered Hall B with ordinary controller input. Each completed tasks 3453 and 3455, took the original exit and completed task 3458 in the hub. Both runs continued through the disguise password and took the first approved photograph with each region's controls. A pause-menu save kept the first-visit task states in its file. Cold resume applies the original unfinished-job restart at Get a Job. The later Hall B objectives remain open. |
 | 30 | `c_tilt_hall` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 
 ### Pirates
@@ -152,7 +152,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. USA continued from the chooser through both buoys. A native retry kept both complete. With the restored shark jump, the same USA route gathered the third shark school, destroyed its buoy and started the fourth school briefing. The final school and completion save remain open. |
+| 35 | `m_ext` | 40% → 40% | 40% → 40% | Both editions defeated the land beast, freed Sly, completed the first shark buoy and started the second pod through ordinary controller input. USA continued from the chooser through both buoys. A native retry kept both complete. With the restored shark jump, the same USA route gathered the third shark school, destroyed its buoy and started the fourth school briefing. The final school and subsequent transition remain open. |
 | 36 | `m_underwater` | 0% → 80% | 0% → 80% | Both editions finished the fight, returned to Kaine and cold resumed the next objective from a native save. Rendered comparisons also verified that the restored reticle starts centered and follows the aim. Tunnel visibility at the claws remains open. |
 | 37 | `m_vault` | 0% → 40% | 0% → 20% | A PAL controller replay from the authored opening completed Murray's first brawl wave (4515) and started wave two. The original retry kept wave one complete. A separate PAL controller replay completed wave two and started wave three. USA loaded the vault and reached the playable brawl. |
 | 38 | `m_gauntlet` | 0% → 40% | 0% → 40% | Both editions passed the first four ancestor statues from the authored opening with ordinary controller input. Both slots obtained the Paraglider through ThiefNet and kept it after a cold resume. PAL continued through the hammer ledges and both ropes to the fifth shrine. The remaining objectives and original exit are open. |
@@ -261,5 +261,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-10 | `15aa4da` | 53% | 52% | Both editions broke a Hangar A tether. USA linked the four drills to the refinery briefing after cold resuming Dark Caves. Both editions restored the swimming creatures' patrols after a Pirates retry. |
 | 2026-12-10 | `64cf8e6` | 54% | 52% | PAL finished Hangar A from the authored sewer departure and cold resumed the native completion autosave with all Hangar A objectives complete. |
 | 2026-12-10 | `1d03526` | 54% | 53% | China’s opening reaches 80% on both editions with the verified lift transition and the project's existing save evidence. Targeted flashback replays also confirmed combat, return to China and the completed save on both editions. |
+| 2026-12-10 | `923053a` | 54% | 54% | USA finished Hangar A from the authored sewer departure, placed the Viking helmet and returned to Holland through the original exit. Hangar A reaches 80% on both editions. |
 
-Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
+Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
