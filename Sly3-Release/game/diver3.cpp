@@ -34,6 +34,7 @@
 // Debug: SLY3_DIVEPRINT=1 (states, strokes, shots, hits; every second the swimmer).
 
 #include "../activate.h"
+#include "../actor.h"
 #include "../alo.h"
 #include "../asega.h"
 #include "../aseg.h"
@@ -894,12 +895,14 @@ void SetCreatureState(LO* plo, CREATURE3& c, int st)
     case 0:
         // the path's clip at its envelope's speed, back on the path (0x1C7A00(p, path, 0) / 0x1C8FB0), the swim clip
         if (c.pasegaPath) SetAsegaSpeed(c.pasegaPath, c.tLeft > 0.0f ? c.ag[kEnvSpeed] : 1.0f);
-        if (c.path && palo && palo->paloParent != c.path)
+        if (c.path && palo)
         {
-            // (0x1C8FB0: back on its place on the path: the records' loaded local matrices)
-            SetAloParent(palo, c.path, nullptr, 0);
-            for (auto& pxf : palo->axf) pxf->mat = pxf->matLoad;
-            UpdateAloXfWorlds(palo);
+            if (XF* pathFrame = PxfObj(c.path))
+            {
+                // 0x1C8FB0 places the creature in the path's frame and adopts the path's motion.
+                SetAloParent(palo, c.path, pathFrame, 0);
+                TeleportAloMat(palo, pathFrame->matWorld, c.path);
+            }
         }
         if (ASEG* p = PclipSwim(c); p && palo) ApplyAsegCur(p, palo, 0.0f, 1.0f, 9, &c.pasega);
         break;
