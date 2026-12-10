@@ -536,6 +536,7 @@ void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks)
     ClearDeferredSpliceEvents();
     ResetPos(psw.get());
     ResetScpts();
+    if (FScripts3Active()) ResetScripts3();  // Retire the old scripts' AI pauses before clearing the world counters.
     ResetLoListeners();
     ResetSpawners();
     g_grfjoyLock = 0;  // (0x20E068: the pad's lock bits cleared with the old world, without 0x1870D0)
