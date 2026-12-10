@@ -28,10 +28,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 53%", "Overall · USA 52%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 43%", "Holland · USA 43%", "China · PAL 38%", "China · USA 38%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 54%", "Overall · USA 52%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 48%", "Holland · USA 43%", "China · PAL 38%", "China · USA 38%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 52%", "Kaine finale · USA 48%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 53, 0, 80, 0, 80, 0, 80, 0, 60, 0, 43, 0, 38, 0, 45, 0, 52, 0]
+    bar [0, 54, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 38, 0, 45, 0, 52, 0]
     bar [0, 0, 52, 0, 80, 0, 80, 0, 80, 0, 60, 0, 43, 0, 38, 0, 45, 0, 48]
 ```
 
@@ -119,7 +119,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ---: | --- | ---: | ---: | --- |
 | 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. Castle checkpoint replays reached the Baron’s window on both discs. PAL continued to the outer tower pipe. |
 | 16 | `h_hotel` | 60% → 80% | 60% → 80% | Starting before the hotel, both controller replays completed Dimitri’s conversation, crossed the castle and finished Flight Roster through its original exit. Each game wrote its own completion autosave. Fresh title resumes restored the hotel, castle and roster tasks as complete and enabled task 3027. A manual save in the unfinished job restarts at the hotel on the original PS2 editions. |
-| 17 | `h_hangar_a` | 0% → 40% | 0% → 40% | Both replays from the authored sewer exit followed Murray's route through Holland and entered the original hangar door. With ordinary Ball controls, Murray broke all four tethers on PAL and started the helmet objective. USA broke the first tether. |
+| 17 | `h_hangar_a` | 0% → 80% | 0% → 40% | Both replays from the authored sewer departure followed Murray's route through Holland and entered the original hangar door. PAL broke all four tethers, planted the helmet and returned to Holland through the original exit. A cold title resume restored the native completion autosave. USA broke the first tether. |
 | 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
 | 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
 | 20 | `h_sewer` | 0% → 20% | 0% → 20% | PAL cold resumed its Flight Roster autosave, selected Murray, reached the original Frame Team Iceland marker and entered the sewer with task 3064 active. The original briefing handed him the inflatable boat. The first sewer objective remains open. USA passed the startup check. |
@@ -259,5 +259,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-10 | `945fb31` | 52% | 51% | Both editions linked the Cave A lock checkpoint through the original exit and outdoor climb to a full Cave B clear. Each cold resumed a new save with both caves complete. |
 | 2026-12-10 | `df84866` | 52% | 52% | USA played China’s recon objectives from the first playable checkpoint through the lift and the flashback briefing. Both editions cold resumed Dark Caves and reached the original drill briefing. Both Pirates replays reached the shark fight from Search. |
 | 2026-12-10 | `15aa4da` | 53% | 52% | Both editions broke a Hangar A tether. USA linked the four drills to the refinery briefing after cold resuming Dark Caves. Both editions restored the swimming creatures' patrols after a Pirates retry. |
+| 2026-12-10 | `64cf8e6` | 54% | 52% | PAL finished Hangar A from the authored sewer departure and cold resumed the native completion autosave with all Hangar A objectives complete. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and save or checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
