@@ -30,11 +30,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 62%", "Overall · USA 58%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 62%", "Overall · USA 59%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 62, 0, 100, 0, 80, 0, 100, 0, 80, 0, 53, 0, 43, 0, 45, 0, 48, 0]
-    bar [0, 0, 58, 0, 100, 0, 80, 0, 100, 0, 71, 0, 48, 0, 40, 0, 45, 0, 44]
+    bar [0, 62, 0, 100, 0, 100, 0, 100, 0, 80, 0, 53, 0, 43, 0, 45, 0, 48, 0]
+    bar [0, 0, 59, 0, 100, 0, 100, 0, 100, 0, 71, 0, 48, 0, 40, 0, 45, 0, 44]
 ```
 
 ## Implementation milestones
@@ -93,7 +93,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 2 | `i_trainer` | 60% → 80% | 60% → 80% | Both authored lessons completed and returned to episode selection. Both editions cold resumed their own native post-lesson autosave with Navigation and Climbing marked complete. A separate replay verified the restored L3 waypoint and the next Navigation trigger on both discs. |
+| 2 | `i_trainer` | 60% → 100% | 60% → 100% | The owner set both editions to 100%. Prior native replays completed both lessons, returned to episode selection and reopened both completed lessons from their own autosave. The restored L3 waypoint and next Navigation trigger were also verified on both discs. |
 
 ### Venice
 
@@ -274,5 +274,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-11 | `9F90F015` | 61% | 58% | PAL completed the China forest opening, landed two hits in Tsao’s aerial duel and verified his scripted recovery. The forest reaches 40% on PAL. |
 | 2026-12-11 | `9F90F015` | 61% | 58% | PAL cleared all four Outback drills and the refinery in one controller replay from 8:2677. The original exit returned to the hub with both refinery tasks complete. The hub reaches 80% and Outback reaches 74% on PAL. |
 | 2026-12-11 | `BBC060E7` | 62% | 58% | PAL completed The Claw from 10:2629 and returned to the Outback hub. All seven PAL Outback maps reach 80%. |
+| 2026-12-11 | Owner update | 62% | 59% | The owner marked Hazard Room at 100% for PAL and USA. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
