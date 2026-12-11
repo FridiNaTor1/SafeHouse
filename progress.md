@@ -30,10 +30,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 65%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 65%", "Holland · USA 63%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 66%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 68%", "Holland · USA 63%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 65, 0, 100, 0, 100, 0, 100, 0, 80, 0, 65, 0, 43, 0, 45, 0, 48, 0]
+    bar [0, 66, 0, 100, 0, 100, 0, 100, 0, 80, 0, 68, 0, 43, 0, 45, 0, 48, 0]
     bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
 ```
 
@@ -126,7 +126,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 17 | `h_hangar_a` | 0% → 80% | 0% → 80% | Both replays from the authored sewer departure followed Murray's route through Holland and entered the original hangar door. Both broke all four tethers, placed the Viking helmet and returned to Holland through the original exit. The PAL completion save was previously reopened from the title. |
 | 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
 | 19 | `h_hangar_c` | 0% → 40% | 0% → 40% | Both editions reached the brawl from the original briefing. PAL landed three engine hits. USA landed all five, finished the brawl and reached security practice. Separate checkpoint replays reached live defense in both editions. All eight traps accepted input on PAL. Completing the defense and reaching the original RC handoff remain open. |
-| 20 | `h_sewer` | 0% → 60% | 0% → 60% | Both editions rowed from the original briefing (20:3064) to the dock, crossed the platforms as Sly and reached the hotel through the original exit. PAL also cleared both hooks and all three rotating rails in the opposite direction from the authored vent checkpoint (20:3078). The original dock trigger completed task 3078 and gave Murray control of the raft. The return crossing and the corresponding USA route remain open. |
+| 20 | `h_sewer` | 0% → 80% | 0% → 60% | Both editions rowed from the original briefing (20:3064) and crossed the platforms to the hotel through the original exit. On `A1E89418`, PAL controller replays completed the return platforms from the vent (20:3078) and the return voyage from the original dock checkpoint (20:3080). Tasks 3078, 3080 and 3082 completed and the original exit opened Holland's exterior. USA has completed the outward route. |
 | 21 | `h_dogfight` | 0% → 80% | 0% → 60% | Both editions finished ACES Semifinals and cleared the heist dogfight. On Windows build `4786694F`, the PAL replay from the original boss checkpoint finished all five phases and the closing task 1821, then returned to the original menu. An earlier USA replay completed the battle and reached the episode chooser. The matching USA replay on the current build remains open. |
 | 22 | `h_hack` | 0% → 40% | 0% → 40% | Both editions launched from the Two Player menu and fired with the right stick. PAL defeated all 390 opening-round enemies at full health, docked both ships and reached the next board after confirming the original tally. USA advanced past the 130- and 270-kill goals. The later rounds and final results remain open. |
 
@@ -278,5 +278,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-11 | `5A1D1980` | 64% | 61% | Both editions finished ACES Semifinals and reached the Black Baron after the heist dogfight. USA reached the sewer dock from the briefing and finished the Hangar C brawl. PAL landed three Hangar C engine hits. |
 | 2026-12-11 | `9D15472F` | 65% | 62% | USA crossed the sewer platforms and reached the hotel from the original briefing. Both editions verified enemy kills counted by the Hackathon script. |
 | 2026-12-11 | `4786694F` | 65% | 62% | PAL finished all five Black Baron phases and the original closing task. The dogfight map reaches 80% and Holland PAL reaches 65%. |
+| 2026-12-11 | `A1E89418` | 66% | 62% | PAL finished the sewer return platforms and return voyage through the original exit. The sewer reaches 80% and Holland PAL reaches 68%. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
