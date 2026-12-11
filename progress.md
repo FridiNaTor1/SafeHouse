@@ -30,10 +30,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 61%", "Overall · USA 58%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 71%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 62%", "Overall · USA 58%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 61, 0, 100, 0, 80, 0, 100, 0, 71, 0, 53, 0, 43, 0, 45, 0, 48, 0]
+    bar [0, 62, 0, 100, 0, 80, 0, 100, 0, 80, 0, 53, 0, 43, 0, 45, 0, 48, 0]
     bar [0, 0, 58, 0, 100, 0, 80, 0, 100, 0, 71, 0, 48, 0, 40, 0, 45, 0, 44]
 ```
 
@@ -109,9 +109,9 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 8 | `o_ext` | 40% → 60% | 40% → 60% | Both editions reached the end of Search for the Guru, passed the stockade and cleared all four drills. From the authored refinery approach (8:2686), PAL and USA replays on Windows build `23F8D2E7` landed all three generator hits, finished job 2663 and returned to the hub with tasks 2690 and 2693 complete. USA kept its guard mounted with a takeoff roughly 90 units farther west. The ordered drill-to-refinery route still needs a continuous replay. |
+| 8 | `o_ext` | 40% → 80% | 40% → 60% | Both editions reached the end of Search for the Guru, passed the stockade and cleared all four drills. PAL now linked all four drills to all three refinery hits and the original return to the hub in one controller replay on `9F90F015` from `8:2677`. Tasks 2690 and 2693 were complete after the transition. The previous USA replay on `23F8D2E7` finished the refinery from `8:2686`. |
 | 9 | `o_quarry` | 0% → 80% | 0% → 80% | Both editions passed the quarry gate, caught the first eight scorpions and operated the tower lever with controller input. The USA replay continued from the authored tower setup through the original handoff to Murray. Separate post-tower replays reached 20/20, returned to the hub and cold resumed each edition’s native autosave. |
-| 10 | `o_arena` | 0% → 40% | 0% → 40% | Both editions completed the rock pit tutorial, cleared the guards at the first oilfield and carried Murray across the river with the claw. After the original release cue, Murray landed and walked to the next pump. The later arena stages and exit remain open. |
+| 10 | `o_arena` | 0% → 80% | 0% → 40% | PAL completed The Claw in one controller replay on Windows build `BBC060E7` from `10:2629`. It cleared the defenses at the first two fields, carried Murray twice, hit all six oil wells and returned to the hub through the original exit. The USA replay reached the second field after carrying Murray. |
 | 11 | `o_cave_a` | 0% → 80% | 0% → 80% | Both editions previously resumed their Big Truck autosaves, entered from the normal Outback door and cleared Cave A. New controller replays from the original lock checkpoint finished the timed escape, crossed the outdoor spires and conveyor and entered the second cave. Both continued through Cave B and cold resumed the new saves with Dark Caves complete. |
 | 12 | `o_cave_b` | 20% → 80% | 0% → 80% | Both editions entered from the original hub doorway during the joined Dark Caves replay. Each crossed the nine moving hooks, opened the safe, played the guard scene and escaped via the original exit. Both cold resumed pause-menu saves with the job complete. |
 | 13 | `o_bar` | 0% → 80% | 0% → 80% | A paired controller replay on Windows build `23F8D2E7` started at the authored brawl checkpoint (13:2763). Both editions continued through the original retries, knocked out the 300 HP opponent and returned to the Outback hub through the closing scene. Task 2763 remained complete after the transition. |
@@ -272,5 +272,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-11 | `23F8D2E7` | 58% | 57% | PAL and USA completed the refinery from the authored Outback checkpoint and returned to the hub. The Outback hub reaches 60% on both editions. |
 | 2026-12-11 | `23F8D2E7` | 60% | 58% | Both editions completed the bar brawl and returned to Outback from checkpoint 13:2763. The bar reaches 80% on each edition. |
 | 2026-12-11 | `9F90F015` | 61% | 58% | PAL completed the China forest opening, landed two hits in Tsao’s aerial duel and verified his scripted recovery. The forest reaches 40% on PAL. |
+| 2026-12-11 | `9F90F015` | 61% | 58% | PAL cleared all four Outback drills and the refinery in one controller replay from 8:2677. The original exit returned to the hub with both refinery tasks complete. The hub reaches 80% and Outback reaches 74% on PAL. |
+| 2026-12-11 | `BBC060E7` | 62% | 58% | PAL completed The Claw from 10:2629 and returned to the Outback hub. All seven PAL Outback maps reach 80%. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
