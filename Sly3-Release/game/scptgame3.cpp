@@ -32,6 +32,7 @@
 #include "../asega.h"
 #include "../aseg.h"
 #include "../clock.h"
+#include "../disc.h"
 #include "../frame.h"
 #include "../sidebag.h"
 #include "../cm.h"
@@ -1457,7 +1458,7 @@ void RegisterTaskMethods3()
     // pools (4 x 78461, 2..4 x 92977), as natively with every script answered (s3-plane's "stopped" was hack 1's warp, 15:3172); the survey's hack 4
     // route was made for one-spawn generators and fails (ep3_job3164 at 3198: redo the route, then drop this rule). Interim: every script in
     // the two-player hacking game (hackgame3.h: its rounds wait for its spawner groups' counts, block 92870), elsewhere
-    // the scripts with a 2429 handler. SLY3_SCPT750ALL=1: every script everywhere.)
+    // the scripts with a 2429 handler or an explicit caller below. SLY3_SCPT750ALL=1: every script everywhere.)
     RegisterObjectGetter3(750, [](LO* plo) {
         const SCPT3* p = PscptOfLo3(plo);
         static const bool s_fAll = std::getenv("SLY3_SCPT750ALL") != nullptr;
@@ -1465,7 +1466,14 @@ void RegisterTaskMethods3()
         constexpr OID oidBossAScript = 2870;
         // The Outback dart proxy reads the boss script's running state to set Bentley's dart speed.
         const bool fOutbackBoss = plo && s_psw && s_psw->filter == iworldOutback && plo->oid == oidBossAScript;
-        const bool fHandler = s_fAll || fOutbackBoss || hackgame3::FActive(s_psw) ||
+        constexpr int iworldDogfight = 21;
+        constexpr OID oidSemifinalFlight = 3147;
+        // PAL ACES Semifinals calls handler 2431 after reading this flag through option 735.
+        // The handler accounts for the lost plane and asks the authored spawner for a replacement.
+        const bool fPalSemifinal = plo && plo->psidebag && s_psw && s_psw->filter == iworldDogfight &&
+                                   plo->oid == oidSemifinalFlight && g_disc.Region() == DISCREGION::Europe &&
+                                   plo->psidebag->FFindBinding(2431, nullptr);
+        const bool fHandler = s_fAll || fOutbackBoss || fPalSemifinal || hackgame3::FActive(s_psw) ||
                               (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
         return RefBool(fHandler && p && FScptRunning3(p));
     });
