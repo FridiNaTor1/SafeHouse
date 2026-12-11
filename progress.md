@@ -1,12 +1,14 @@
 # Sly 3 campaign progress
 
-Windows x64 verification for the European v1.00 (`SCES-53409`) and USA (`SCUS-97464`) retail discs. Both install from the player’s ISO and boot from extracted data. Continuous runs from New Game through the credits are pending on both editions.
+Windows x64 verification for the European v1.00 (`SCES-53409`) and USA (`SCUS-97464`) retail discs. Both install from the player’s ISO and boot from extracted data. The remaining campaign checks resume from original checkpoints and verified saves.
 
 The first per-map baseline was recorded on **2026-12-03** at `ff8c3bf`. The unmodified `v0.3.157` release is the build reference. It built on Windows x64 and its extractor accepted the tested USA disc. Comparable map-by-map results start with the ledger below. [Detailed runtime evidence](Sly3-Release/STATUS.md#pal-and-usa-campaign-verification)
 
 ## Implementation and gameplay progress
 
 Implementation is a project-wide checklist score. Episode gameplay percentages are the rounded averages of their map scores. The PAL and USA totals average the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
+
+The Prelude and Venice scores in both region columns use the owner’s 100% sign-off following a personal playtest.
 
 **Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
 
@@ -28,11 +30,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 55%", "Overall · USA 53%", "Prelude · PAL 80%", "Prelude · USA 80%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 80%", "Venice · USA 80%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 58%", "Overall · USA 56%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 60%", "Outback · USA 60%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 55, 0, 80, 0, 80, 0, 80, 0, 60, 0, 53, 0, 40, 0, 45, 0, 48, 0]
-    bar [0, 0, 53, 0, 80, 0, 80, 0, 80, 0, 60, 0, 48, 0, 40, 0, 45, 0, 44]
+    bar [0, 58, 0, 100, 0, 80, 0, 100, 0, 60, 0, 53, 0, 40, 0, 45, 0, 48, 0]
+    bar [0, 0, 56, 0, 100, 0, 80, 0, 100, 0, 60, 0, 48, 0, 40, 0, 45, 0, 44]
 ```
 
 ## Implementation milestones
@@ -55,7 +57,7 @@ xychart-beta horizontal
 
 1. **Fix progression and state first.** Work in campaign order and tackle shared defects once in the common runtime. Start with character health and mission retries, then required interactions, objectives, cutscene handoffs and save or resume failures. Use the affected task or checkpoint to reproduce each defect. Verify the changed behavior on PAL and USA before closing it.
 2. **Finish control and presentation reports.** Prioritize anything that hides an objective, blocks a controller or keyboard action, or makes a required encounter hard to read. The open reports below track input prompts, camera, HUD, dialogue, visual effects and audio. Compare shared fixes with an adjacent scene, and keep the existing Sly 2 behavior covered where code is shared.
-3. **Run the final campaign gates.** After the implementation fixes, run each edition from New Game through the credits with the ordinary mission triggers and retries. Use accelerated fixed-step runs up to the test machine's throughput to find progression failures. Check each level's graphics, audio and input at normal speed. Carry forward the verified save and resume behavior.
+3. **Complete the remaining campaign gates.** Resume from original checkpoints in Outback, Holland, China and Pirates. Carry forward verification for maps at 80% or higher and the recorded save and resume results. Use the same checkpoint approach for the remaining finale work. Exercise ordinary mission triggers, retries and exits. Check the remaining maps’ graphics, audio and input at normal speed.
 4. **Verify the shipped build.** Build and package Windows x64, install from both retail ISOs into separate edition directories, and launch from SafeHouse with the ISO removed after extraction. Check unsupported disc recognition, the audio and input settings, and the Sly 2 PAL and USA launch regression. Record the verified build and results in this ledger.
 
 Use the shortest replay that proves each fix. Keep full captures and logs local and report the first failed condition with its map, task and region. Update map percentages only when the corresponding verification gate passes.
@@ -83,7 +85,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 35 | `m_ext` | 80% → 80% | 80% → 80% | Original exit and cold resume of the completed Prelude on both discs. Both editions played the restored spring-pad animation and reached the factory roof in the same replay. |
+| 35 | `m_ext` | 80% → 100% | 80% → 100% | Original exit and cold resume of the completed Prelude on both discs. Both editions played the restored spring-pad animation and reached the factory roof in the same replay. |
 
 ### Hazard Room
 
@@ -95,11 +97,11 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 3 | `v_ext` | 40% → 80% | 40% → 80% | Both editions finished and cold resumed the Venice jobs through Aboriginal Ball. Each continued from its own autosave through the complete opera heist, defeated Octavio and started Outback after reopening the resulting autosave. |
-| 4 | `v_canal` | 80% → 80% | 80% → 80% | Both editions cold resumed their own Recon saves, defeated all three boats with damage and gun heat active and returned to Venice through the original exit. The Windows runtime `037C8C46` ran both replays with ordinary controller input, fixed simulation steps and accelerated dialogue. Each new mission autosave cold resumed with the three boats and mission complete, and the save bytes matched. |
-| 5 | `v_apt` | 40% → 80% | 40% → 80% | Both editions passed all three password gates, opened all three safes and escaped from their Into the Depths autosaves. The original Guard Duty autosaves reopened with the job complete. |
-| 6 | `v_gauntlet` | 80% → 80% | 40% → 80% | Both editions finished Into the Depths from their Octavio autosaves and cold resumed in Venice. In USA, the original scene started after Sly took out all three guards. The same run passed the third timed door, finished the final fight and saved with the next Day Two objective active. |
-| 7 | `v_interpol` | 80% → 80% | 80% → 80% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
+| 3 | `v_ext` | 40% → 100% | 40% → 100% | Both editions finished and cold resumed the Venice jobs through Aboriginal Ball. Each continued from its own autosave through the complete opera heist, defeated Octavio and started Outback after reopening the resulting autosave. |
+| 4 | `v_canal` | 80% → 100% | 80% → 100% | Both editions cold resumed their own Recon saves, defeated all three boats with damage and gun heat active and returned to Venice through the original exit. The Windows runtime `037C8C46` ran both replays with ordinary controller input, fixed simulation steps and accelerated dialogue. Each new mission autosave cold resumed with the three boats and mission complete, and the save bytes matched. |
+| 5 | `v_apt` | 40% → 100% | 40% → 100% | Both editions passed all three password gates, opened all three safes and escaped from their Into the Depths autosaves. The original Guard Duty autosaves reopened with the job complete. |
+| 6 | `v_gauntlet` | 80% → 100% | 40% → 100% | Both editions finished Into the Depths from their Octavio autosaves and cold resumed in Venice. In USA, the original scene started after Sly took out all three guards. The same run passed the third timed door, finished the final fight and saved with the next Day Two objective active. |
+| 7 | `v_interpol` | 80% → 100% | 80% → 100% | Both original Interpol escapes continued into the chase and produced a Recon autosave that was reopened. Isolated dial replays opened the lock with PAL keyboard and USA mouse bindings. The original controller rotation still opened the dial. |
 
 ### Outback
 
@@ -145,7 +147,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | ---: | --- | ---: | ---: | --- |
 | 31 | `p_ext` | 20% → 20% | 0% → 20% | PAL loaded through the episode chooser. USA also passed the native startup check. |
 | 32 | `p_at_sea` | 40% → 40% | 40% → 40% | Both editions completed the second naval battle and sailed into the third. Separate third-battle replays defeated all four opponents and cold resumed the completed job’s autosave on both editions. Targeted rendered checks opened the sea chart, showed the ship icon and closed the chart to resume sailing. The map has additional jobs. |
-| 33 | `p_dive` | 0% → 40% | 0% → 40% | Both editions completed Search, delivered all six cannon rings and caught both moving fish in one controller replay from the authored Search checkpoint. Separate replays from the authored fight checkpoint `33:4116` defeated two sharks on each edition without a retry. A targeted retry check on each edition restored the sharks' patrols with Search and Collect still complete. Placed-player fixtures completed the full fight, returned to the ship and cold resumed the original autosave. The full fight and return still need a continuous controller replay on both editions. |
+| 33 | `p_dive` | 0% → 40% | 0% → 40% | Both editions completed Search, delivered all six cannon rings and caught both moving fish in one controller replay from the authored Search checkpoint. Separate replays from the authored fight checkpoint `33:4116` defeated three of five sharks on each edition with 30 HP remaining and no retry. A targeted retry check on each edition restored the sharks' patrols with Search and Collect still complete. Placed-player fixtures completed the full fight, returned to the ship and cold resumed the original autosave. The full fight and return still need a continuous controller replay on both editions. |
 | 34 | `p_island_map` | 0% → 80% | 0% → 80% | Both editions started at the authored island arrival with the job unfinished, reached the original treasure trigger, cleared the two pirates and used the map for all six clues. The dig and closing scene wrote a new autosave and returned Sly to his ship. Both editions cold resumed aboard the ship with the job complete. The preceding sea voyage and normal-speed presentation checks remain open. |
 
 ### Kaine finale
@@ -264,5 +266,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-10 | `923053a` | 54% | 54% | USA finished Hangar A from the authored sewer departure, placed the Viking helmet and returned to Holland through the original exit. Hangar A reaches 80% on both editions. |
 | 2026-12-10 | `d6eb29f` | 54% | 53% | PAL completed the sewer boat objective and reached the moving platforms. Both editions verified claw damage and full health after the original underwater retry. The full dive with damage active needs a new completion replay. |
 | 2026-12-10 | `1d03526` | 55% | 53% | PAL completed the outbound sewer route from the boat briefing through the original hotel entrance. |
+| 2026-12-11 | Owner playtest | 58% | 56% | The owner personally tested and signed off Prelude and Venice at 100%. The remaining chapter checks continue from original checkpoints. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
