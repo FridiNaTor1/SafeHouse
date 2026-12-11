@@ -30,11 +30,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 62%", "Overall · USA 59%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 65%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 63%", "Holland · USA 63%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 62, 0, 100, 0, 100, 0, 100, 0, 80, 0, 53, 0, 43, 0, 45, 0, 48, 0]
-    bar [0, 0, 59, 0, 100, 0, 100, 0, 100, 0, 71, 0, 48, 0, 40, 0, 45, 0, 44]
+    bar [0, 65, 0, 100, 0, 100, 0, 100, 0, 80, 0, 63, 0, 43, 0, 45, 0, 48, 0]
+    bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
 ```
 
 ## Implementation milestones
@@ -121,14 +121,14 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 15 | `h_ext` | 40% → 40% | 40% → 40% | The opening led to the hotel on both discs. Castle checkpoint replays reached the Baron’s window on both discs. PAL continued to the outer tower pipe. |
+| 15 | `h_ext` | 40% → 60% | 40% → 60% | Both editions followed the original castle route to the Flight Roster and Murray's street route to Hangar A. Both launched from the ACES Semifinals runway and returned through the original transition. The remaining hub jobs are open. |
 | 16 | `h_hotel` | 60% → 80% | 60% → 80% | Starting before the hotel, both controller replays completed Dimitri’s conversation, crossed the castle and finished Flight Roster through its original exit. Each game wrote its own completion autosave. Fresh title resumes restored the hotel, castle and roster tasks as complete and enabled task 3027. A manual save in the unfinished job restarts at the hotel on the original PS2 editions. |
 | 17 | `h_hangar_a` | 0% → 80% | 0% → 80% | Both replays from the authored sewer departure followed Murray's route through Holland and entered the original hangar door. Both broke all four tethers, placed the Viking helmet and returned to Holland through the original exit. The PAL completion save was previously reopened from the title. |
 | 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
-| 19 | `h_hangar_c` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
-| 20 | `h_sewer` | 0% → 60% | 0% → 20% | PAL entered the sewer from its Flight Roster autosave in an earlier run. A continuous replay from the original briefing (20:3064) rowed to the dock, handed control to Sly and reached the hotel through the original exit. The return through the sewer remains open. USA passed the startup check. |
-| 21 | `h_dogfight` | 0% → 40% | 0% → 40% | Both editions restored the Baron’s return from the authored boss checkpoint. USA finished all five combat phases, then cold resumed its first finale autosave. A separate USA run from the authored ACES Semifinals opening completed the runway and fight, returned to the hub and cold resumed the new autosave. PAL Semifinals and the remaining dogfight routes are open. |
-| 22 | `h_hack` | 0% → 20% | 0% → 20% | Both editions entered the local Hackathon through the title menu using a copy of the USA finale save, then exited and relaunched through the normal menu. Two local ships spawned with fresh round counters. The complete round and results screen are open. |
+| 19 | `h_hangar_c` | 0% → 40% | 0% → 40% | Both editions reached the brawl from the original briefing. PAL landed three engine hits. USA landed all five, finished the brawl and reached the security practice. A separate USA checkpoint replay completed the practice and reached live defense. The live defense and RC objectives are open. |
+| 20 | `h_sewer` | 0% → 60% | 0% → 60% | Both editions rowed from the original briefing (20:3064) to the dock, crossed the platforms as Sly and reached the hotel through the original exit. The return through the sewer is open in both editions. |
+| 21 | `h_dogfight` | 0% → 60% | 0% → 60% | Both editions finished ACES Semifinals from its runway and returned to the hub. Both cleared the heist dogfight and reached the Black Baron battle. Earlier controller runs finished the five Baron phases from the boss checkpoint and reached the episode chooser. A matching finale replay on the current build remains open. |
+| 22 | `h_hack` | 0% → 40% | 0% → 40% | Both editions launched from the Two Player menu. Both ships fired ordinary shots and the original round script registered enemy kills. USA passed the 130- and 270-kill goals and started another wave. The full round sequence and results screen are open. |
 
 ### China
 
@@ -274,6 +274,8 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-11 | `9F90F015` | 61% | 58% | PAL completed the China forest opening, landed two hits in Tsao’s aerial duel and verified his scripted recovery. The forest reaches 40% on PAL. |
 | 2026-12-11 | `9F90F015` | 61% | 58% | PAL cleared all four Outback drills and the refinery in one controller replay from 8:2677. The original exit returned to the hub with both refinery tasks complete. The hub reaches 80% and Outback reaches 74% on PAL. |
 | 2026-12-11 | `BBC060E7` | 62% | 58% | PAL completed The Claw from 10:2629 and returned to the Outback hub. All seven PAL Outback maps reach 80%. |
-| 2026-12-11 | Owner update | 62% | 59% | The owner marked Hazard Room at 100% for PAL and USA. |
+| 2026-12-11 | Owner update | 63% | 59% | The owner marked Hazard Room at 100% for PAL and USA. |
+| 2026-12-11 | `5A1D1980` | 64% | 61% | Both editions finished ACES Semifinals and reached the Black Baron after the heist dogfight. USA reached the sewer dock from the briefing and finished the Hangar C brawl. PAL landed three Hangar C engine hits. |
+| 2026-12-11 | `9D15472F` | 65% | 62% | USA crossed the sewer platforms and reached the hotel from the original briefing. Both editions verified enemy kills counted by the Hackathon script. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
