@@ -1606,6 +1606,11 @@ void InstallSpliceHooks(SW* psw)
     g_splicegame.pfnFindObjectsByClass = CFindObjectsByClass;
     g_splicegame.pfnRefOption = RefOption;
     g_splicegame.pfnPbasicGlobal = PbasicGlobal;
+    // The retail ballistic built-in reads the supplied object's physics acceleration.
+    g_splicegame.pfnVecAcceleration = [](BASIC* pbasic, glm::vec3* pacc) {
+        if (ALO* palo = dynamic_cast<ALO*>(pbasic))
+            if (const SOST* state = Psost(palo)) *pacc = state->dvGravity;
+    };
 }
 
 // orig: 0x001002A8 / 0x00100350 / 0x001003F8 / 0x00100610 (the methods EOPIDs 4..10 the loader calls, grf 0x401):
