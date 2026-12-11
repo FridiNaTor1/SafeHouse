@@ -768,6 +768,11 @@ void DetachGuardSlot27(LO* plo, LO*)
     pg->tLine11C4 = g_clock.t;
     SetPocketMode(plo, -1);
     pg->f330 = 0;  // 0x2067E0: the one-time knockout notification (0x179898) re-armed for the instance's next use
+    // PAL 0x251700 resets the ground watcher before the next proxy applies its options.
+    pg->watchA.st = 0;
+    pg->watchA.t = g_clock.t;
+    pg->watchA.cOff3 = 0;
+    pg->fWatchOff3 = 0;
     pg->ploF68 = nullptr;           // +0xF68 (its station)
     pg->fFC8 = 0;                   // +0xFC8 held still
     pg->ploFCC = nullptr;           // +0xFCC
