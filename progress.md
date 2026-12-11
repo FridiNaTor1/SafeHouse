@@ -30,10 +30,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 60%", "Overall · USA 58%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 71%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 61%", "Overall · USA 58%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 71%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 60, 0, 100, 0, 80, 0, 100, 0, 71, 0, 53, 0, 40, 0, 45, 0, 48, 0]
+    bar [0, 61, 0, 100, 0, 80, 0, 100, 0, 71, 0, 53, 0, 43, 0, 45, 0, 48, 0]
     bar [0, 0, 58, 0, 100, 0, 80, 0, 100, 0, 71, 0, 48, 0, 40, 0, 45, 0, 44]
 ```
 
@@ -55,7 +55,9 @@ xychart-beta horizontal
 
 **Goal.** A player can install either retail edition from their ISO, start it natively from SafeHouse, play every required mission through the credits, and resume game-created saves. Builds and pull requests contain code and documentation. Extracted game files stay local.
 
-1. **Fix progression and state first.** Work in campaign order and tackle shared defects once in the common runtime. Start with character health and mission retries, then required interactions, objectives, cutscene handoffs and save or resume failures. Use the affected task or checkpoint to reproduce each defect. Verify the changed behavior on PAL and USA before closing it.
+Finish the PAL campaign first. The later USA pass can reuse the runtime fixes and check its regional missions and transitions.
+
+1. **Fix progression and state first.** Work in campaign order and tackle shared defects once in the common runtime. Start with character health and mission retries, then required interactions, objectives, cutscene handoffs and save or resume failures. Use the affected task or checkpoint to reproduce each defect and verify its fix on PAL.
 2. **Finish control and presentation reports.** Prioritize anything that hides an objective, blocks a controller or keyboard action, or makes a required encounter hard to read. The open reports below track input prompts, camera, HUD, dialogue, visual effects and audio. Compare shared fixes with an adjacent scene, and keep the existing Sly 2 behavior covered where code is shared.
 3. **Complete the remaining campaign gates.** Resume from original checkpoints in Outback, Holland, China and Pirates. Carry forward verification for maps at 80% or higher and the recorded save and resume results. Use the same checkpoint approach for the remaining finale work. Exercise ordinary mission triggers, retries and exits. Check the remaining maps’ graphics, audio and input at normal speed.
 4. **Verify the shipped build.** Build and package Windows x64, install from both retail ISOs into separate edition directories, and launch from SafeHouse with the ISO removed after extraction. Check unsupported disc recognition, the audio and input settings, and the Sly 2 PAL and USA launch regression. Record the verified build and results in this ledger.
@@ -135,7 +137,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 23 | `c_ext` | 40% → 40% | 40% → 40% | Both editions finished the Van job, earned enough coins through ordinary play to buy the Grapple-Cam, and cold resumed the completed purchase. PAL now uses the retail bindings for Bentley's Fishing Pole. |
 | 24 | `c_intro` | 60% → 80% | 40% → 80% | Both editions reached the RC car after Murray's five pillars and cleared the bamboo, pinwheels, observations and fireworks. The original lift entered the flashback. USA verified the objectives and handoff in a single controller replay from Murray's first playable checkpoint. The final campaign pass still covers the route into this opening from the preceding episode. |
 | 25 | `c_flashback` | 60% → 80% | 60% → 80% | Both editions entered from the fireworks and lift in earlier replays. Matched replays from the authored flashback opening on `1d03526` verified Panda King's restored floor contact, finished combat and used the original exit. Each wrote a pause-menu save in China and cold resumed with all three tasks complete and identical save bytes. |
-| 26 | `c_forest` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. PAL ran through the original intro from checkpoint `26:1809` until the aerial duel activated, then tested the native first jump, double jump and fall retry. Tsao stayed at full health. |
+| 26 | `c_forest` | 0% → 40% | 0% → 20% | On Windows build `9F90F015`, PAL completed the opening from `26:1809`, activated the duel and landed two cane hits. Tsao follows the aerial path and returns to a bamboo perch at 40 HP after the original recovery script. The rest of the duel and the exit remain open. |
 | 27 | `c_apt` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
 | 28 | `c_hall_a` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
 | 29 | `c_hall_b` | 0% → 40% | 0% → 40% | Both editions cold resumed their own post-flashback slot, selected Bentley and entered Hall B with ordinary controller input. Each completed tasks 3453 and 3455, took the original exit and completed task 3458 in the hub. Both runs continued through the disguise password and took the first approved photograph with each region's controls. A pause-menu save kept the first-visit task states in its file. Cold resume applies the original unfinished-job restart at Get a Job. The later Hall B objectives remain open. |
@@ -269,5 +271,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-11 | Owner playtest | 58% | 56% | The owner personally tested and signed off Prelude and Venice at 100%. The remaining chapter checks continue from original checkpoints. |
 | 2026-12-11 | `23F8D2E7` | 58% | 57% | PAL and USA completed the refinery from the authored Outback checkpoint and returned to the hub. The Outback hub reaches 60% on both editions. |
 | 2026-12-11 | `23F8D2E7` | 60% | 58% | Both editions completed the bar brawl and returned to Outback from checkpoint 13:2763. The bar reaches 80% on each edition. |
+| 2026-12-11 | `9F90F015` | 61% | 58% | PAL completed the China forest opening, landed two hits in Tsao’s aerial duel and verified his scripted recovery. The forest reaches 40% on PAL. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.

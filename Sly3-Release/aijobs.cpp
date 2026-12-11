@@ -3530,7 +3530,7 @@ void JOBRAIL::SetDirection(int forward)
 }
 // orig: 0x0017CE30
 bool JOBRAIL::FDone() const { return std::fabs(pguard->sMove - sGoal) < 50.0f; }
-// orig: 0x0017CB80
+// Sly 3 USA 0x1DA4F0 advances the rail coordinate using the guard's animation-driven speed.
 void JOBRAIL::Update()
 {
     AIJOB::Update();
@@ -3544,14 +3544,15 @@ void JOBRAIL::Update()
             const CRV* curve = PcrvFromLo(guard->ploMove);
             if (!curve) return;
             guard->nMoveKind = guard->sMove < sGoal;
-            glm::vec3 direction;
-            const float look = SWrapCrv(curve, guard->sMove + (guard->nMoveKind ? 150.0f : -150.0f));
-            NearestCrvS(curve, PosAi(guard->palo), look, nullptr, &direction, nullptr, &guard->sMove);
+            const float distance = St(guard).vecVel.x * g_clock.dt;
+            guard->sMove = SWrapCrv(curve, guard->sMove + (guard->nMoveKind ? -distance : distance));
             if (FDone()) SetRailState(1);
             else
             {
+                glm::vec3 direction;
+                EvalCrvS(curve, guard->sMove, nullptr, &direction);
                 if (!guard->nMoveKind) direction = -direction;
-                SetMoveHeading(&guard->move, std::atan2(direction.y, direction.x));
+                SetGuardHeading(guard, std::atan2(direction.y, direction.x));
                 if (auto* move = dynamic_cast<JOBMOVE*>(pchild))
                     if (ASEGA* animation = PasegaOfKinde(move->pkinde)) SetAsegaSpeed(animation, uSpeed);
             }

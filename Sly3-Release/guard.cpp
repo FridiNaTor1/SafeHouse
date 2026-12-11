@@ -918,7 +918,9 @@ bool FWatchA(WATCHA* p)
 // orig 0x20CE70
 void UpdateWatchA(WATCHA* p)
 {
-    if (!p->fOn) return;
+    // PAL 0x25A0A8 also checks the disable count. A flight ending can enable
+    // the local watcher while the mission script still holds it disabled.
+    if (!p->fOn || p->cOff3 > 0) return;
     const bool f = FWatchA(p);
     int k;
     do

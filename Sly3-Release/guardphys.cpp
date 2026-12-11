@@ -1,6 +1,6 @@
 // The guards' (class 0x38..) overrides of the physics' vtable slots, which read their AI state:
 // 85 0x20B090 (the floor probes / contacts), 61 0x206380 (the overlap kind), 75 0x207468 (a contact
-// accepted: the jobs get message12) with86 0x207530 /76 0x207598. Slot59 0x209C88
+// accepted: the jobs get message12) with86 0x207530 /76 0x207598. Sly 3 slot 62 (USA 0x255570)
 // adds the rail contacts for attached movement mode 0, the ladder's (mode 1) and the bar's (mode 2); mode 3 remains unported.
 
 #include "airide3.h"
@@ -47,7 +47,7 @@ int NScaleDamagePlayer3(const LO* plo, int n)
 
 namespace
 {
-// orig: 0x00209C88, slot59, rail case0. The base0x1F4FA8 is empty.
+// Sly 3 slot 62: USA 0x255570, PAL 0x255BD8. Walking on a rail constrains all three axes.
 void AddGuardRailContacts(ALO* palo)
 {
     GUARD* guard = PguardFromLo(palo);
@@ -78,7 +78,7 @@ void AddGuardRailContacts(ALO* palo)
     {
         glm::vec3 position, direction;
         EvalCrvS(curve, guard->sMove, &position, &direction);
-        AddStepLineXps(&StepPhysOf(palo), 0x22, position, direction, PosGuardProbe(guard), guard->ploMove);
+        AddStepLineXps(&StepPhysOf(palo), 7, position, direction, PosGuardProbe(guard), guard->ploMove);
     }
 }
 
@@ -355,6 +355,7 @@ NATIVEFN(0x20B090, GrfGuardXp);
 NATIVEFN(0x206380, OverlapKindGuard);
 NATIVEFN(0x207468, FAcceptContactGuard);
 NATIVEFN(0x209C88, AddGuardRailContacts);
+NATIVEFN3(0x255570, AddGuardRailContacts);
 
 // orig: 0x00207598 (vt slot 76, for the watchers: guard.cpp)
 bool FGuardBusy76(GUARD* pg) { return FGuardBusy(pg); }
