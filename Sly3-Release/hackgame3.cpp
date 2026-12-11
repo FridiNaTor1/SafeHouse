@@ -1201,7 +1201,7 @@ void PrintState()
         std::printf(" | ship %d hp %d st %d gun %d shots %d laser %d arrows %d glow %d", i + 1, hp, HackShip3State(p), NOptRef(p, 2474, -1),
                     NOptRef(p, 2475, -1), inw(6130), inw(93018), inw(74174));
     }
-    // (the job's round state: the entry's kind s5011, the entry s4626, the round's boss s5015 and the board s4997)
+    // The original job counts enemy deaths separately from the native damage path.
     if (LO* pjob = PloJobScpt())
     {
         auto str = [&](int sym) {
@@ -1219,8 +1219,8 @@ void PrintState()
             std::snprintf(sz, sizeof sz, "%d<%d (in world %d hp %d)", p->oid, p->paloParent ? p->paloParent->oid : -1, int(p->fInWorld), hp);
             return std::string(sz);
         };
-        std::printf(" | job round %s kind %s entry %s boss %s board %s", str(1946).c_str(), str(5011).c_str(), str(4626).c_str(), obj(5015).c_str(),
-                    obj(4997).c_str());
+        std::printf(" | job round %s kind %s entry %s kills %s/%s spawned %s boss %s board %s", str(1946).c_str(), str(5011).c_str(),
+                    str(4626).c_str(), str(5014).c_str(), str(5013).c_str(), str(5012).c_str(), obj(5015).c_str(), obj(4997).c_str());
     }
     std::printf("\n");
 }
