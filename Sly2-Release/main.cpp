@@ -39,6 +39,7 @@
 #include "modnotice.h"
 #include "animtest.h"
 #include "../platform/platform.h"
+#include "../platform/save_profile.h"
 #include "../platform/safe_paths.h"
 #include "../platform/sly2_settings.h"
 
@@ -714,6 +715,11 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "renderer-selftest"))
         return cane::renderer::selfTest([](const char* sz) { RENDERER r; return FParseRenderer(sz, &r) ? int(r) : -1; });
     if (command && !std::strcmp(command, "rumble-selftest")) return RumbleSelfTestCommand();
+    if (!command)
+    {
+        try { cane::prepareSeriesSaveProfile(cane::GameId::Sly2, 0x5408, 0x6808); }
+        catch (const std::exception& e) { std::fprintf(stderr, "Sly 2 save folder: %s\n", e.what()); return 2; }
+    }
     if (command && !std::strcmp(command, "gl-selftest"))   // (no disc; --renderer as for play)
     {
         if (fRendererArg) g_rendererWanted = rendererArg;

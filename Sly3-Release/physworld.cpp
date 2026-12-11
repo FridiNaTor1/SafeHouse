@@ -346,7 +346,11 @@ void PlaceAloRegion(ALO* palo)
 {
     if (!Pregent(palo)) return;
     if (g_psw && g_psw->fNavReady) UpdateAloRegion(palo);
-    else PostDeferredCall(palo, 0x1F3868, [](void* pv, int) { UpdateAloRegion(static_cast<ALO*>(pv)); });
+    else PostDeferredCall(palo, 0x1F3868, [](void* pv, int) {
+        // A pooled object may have left the world while navigation was loading.
+        auto* pending = static_cast<ALO*>(pv);
+        if (pending->fInWorld) UpdateAloRegion(pending);
+    });
 }
 
 void OnLoAddPhys(LO* plo)

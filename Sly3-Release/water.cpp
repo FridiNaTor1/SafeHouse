@@ -19,9 +19,9 @@
 // wake's emitter, +0x17C the ripple, +0x180 the wake's sound on, +0x184 / +0x188 a contact state / filter (-10 /
 // 0x2000: read by the players' 0x1A28B0).
 // Sly 3 (WATER 0x65, 0x180 bytes; EOPIDs 925..935): +0x140 the flow, +0x150 the splash PE, +0x154 a PE (not read by
-// the water's code), +0x158 the wake's ripple PE, +0x15C the wake's sound on, +0x160 / +0x164 / +0x168 (925 / 926 /
-// 927: the 0x281928 setter's +0x164), +0x16C the splash's sound, +0x170 the one camera (player) that draws it (vt slot
-// 21 0x280CC8), +0x174 / +0x178 the flow zones (EOPID 929). Ported here: the flow and its zones, the splash, the wake's
+// the water's code), +0x158 the wake's ripple PE, +0x15C the wake's sound on, +0x160 / +0x164 / +0x168 the guard
+// contact kind, amount and knockout flag (925 / 926 / 927), +0x16C the splash's sound, +0x170 the drawing camera
+// (vt slot 21 0x280CC8), +0x174 / +0x178 the flow zones (EOPID 929). Ported here: the flow and its zones, the splash, the wake's
 // ripple and sound flag; the slot 21 camera filter is the draw's (render: split screen). The mass states' buoyancy +0xD4 / drag +0xD8 are options 59 / 60 (getter
 // 0x1F7BF0); the water's own are 1 (0x228BB0).
 #include "so.h"
@@ -36,6 +36,7 @@
 #include "detect.h"
 #include "lox.h"
 #include "pe.h"
+#include "projectile.h"
 #include "lo.h"
 #include "mat.h"
 #include "sound.h"
@@ -509,6 +510,18 @@ void UnlinkObjNode(WNODE* pn)
     WakeAlo(pn->po);
 }
 
+void NotifyWaterMembership(const WNODE& node, bool entered)
+{
+    struct
+    {
+        ALO* pw;
+        ALO* po;
+    } msg{node.pwater, node.po};
+    if (FDbg() && !entered)
+        std::printf("[water] t %.3f %d left water %d\n", g_clock.t, node.po->oid, node.pwater->oid);
+    if (g_pfnLoNotify) g_pfnLoNotify(node.po, entered ? 4 : 5, &msg);
+}
+
 // orig: 0x00228D20 func_00228D20 (the nodes whose object's standing changed linked (entered) / unlinked (left);
 // those whose object is not in now freed; both bits cleared)
 void SettleWaterNodes(ALO* pw)
@@ -521,6 +534,11 @@ void SettleWaterNodes(ALO* pw)
         const bool fWas = (s.grf148 & FL148_WAS) != 0, fIn = (s.grf148 & FL148_IN) != 0;
         if (fWas != fIn)
         {
+            if (fIn && FCidDerivedFrom(pn->po->Cid(), 0x59))
+            {
+                PROJECTILEWATERMSG message{pw, pn->po};
+                NotifyLo(pn->po, 6, &message);
+            }
             if (fWas) UnlinkObjNode(pn);
             else LinkObjNode(pn);
         }
@@ -620,13 +638,7 @@ void UpdateWater(LO* plo)
     {
         const uint64_t f = Sort(pn->po).grf148;
         if (((f & FL148_WAS) != 0) == ((f & FL148_IN) != 0)) continue;
-        struct
-        {
-            ALO* pw;
-            ALO* po;
-        } msg{pw, pn->po};
-        if (FDbg() && (f & FL148_WAS)) std::printf("[water] t %.3f %d left water %d\n", g_clock.t, pn->po->oid, pw->oid);
-        if (g_pfnLoNotify) g_pfnLoNotify(pn->po, (f & FL148_WAS) ? 5 : 4, &msg);
+        NotifyWaterMembership(*pn, (f & FL148_IN) != 0);
     }
     SettleWaterNodes(pw);
 }
@@ -697,22 +709,29 @@ void RemoveAloWater(ALO* p)
 {
     if (auto it = s_mpWaterNodes.find(p); it != s_mpWaterNodes.end())
     {
-        for (WNODE* pn : it->second)
+        auto nodes = std::move(it->second);
+        s_mpWaterNodes.erase(it);
+        const bool isWater = FCidDerivedFrom(p->Cid(), S3CID(CID_WATER));
+        for (WNODE* pn : nodes) UnlinkObjNode(pn);
+        for (WNODE* pn : nodes)
         {
-            UnlinkObjNode(pn);
+            if (isWater) NotifyWaterMembership(*pn, false);
             delete pn;
         }
-        s_mpWaterNodes.erase(it);
     }
     if (auto it = s_mpObjNodes.find(p); it != s_mpObjNodes.end())
     {
-        for (WNODE* pn : std::vector<WNODE*>(it->second))
+        auto nodes = std::move(it->second);
+        s_mpObjNodes.erase(it);
+        for (WNODE* pn : nodes)
+            if (auto owner = s_mpWaterNodes.find(pn->pwater); owner != s_mpWaterNodes.end())
+                std::erase(owner->second, pn);
+        for (WNODE* pn : nodes)
         {
-            auto& a = s_mpWaterNodes[pn->pwater];
-            a.erase(std::remove(a.begin(), a.end(), pn), a.end());
+            // A retry can remove a water volume or its occupant before the usual leave event.
+            if (FCidDerivedFrom(pn->pwater->Cid(), S3CID(CID_WATER))) NotifyWaterMembership(*pn, false);
             delete pn;
         }
-        s_mpObjNodes.erase(it);
     }
     ReleaseWake(p);
     s_mpwake.erase(p);

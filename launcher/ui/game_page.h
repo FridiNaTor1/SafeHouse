@@ -170,21 +170,22 @@ public:
                                                           + (showNativePreview ? previewH + px(8) : 0.0f);
         const float infoH = px(150);
         const float blockH = narrow ? infoH + (hasActions ? actionsH + px(20) : 0.0f) : std::max(infoH, actionsH);
+        const float contentY = o.y - ImGui::GetScrollY();
         // Sly 3: the early-development banner across the top of the page.
-        const float bannerH = id == GameId::Sly3 ? earlyBanner({ o.x + margin, o.y + margin }, size.x - margin * 2) + px(12) : 0.0f;
+        const float bannerH = id == GameId::Sly3 ? earlyBanner({ o.x + margin, contentY + margin }, size.x - margin * 2) + px(12) : 0.0f;
         const float heroTop = margin + bannerH, heroBottom = size.y - margin - blockH - px(24);
         if (logo.texture && heroBottom > heroTop + px(60)) {
             const float maxW = std::min(size.x * 0.6f, px(760)), maxH = (heroBottom - heroTop) * 0.92f;
             float lw = maxW, lh = lw / logo.aspect;
             if (lh > maxH) lh = maxH, lw = lh * logo.aspect;
-            const ImVec2 c{ o.x + size.x * 0.5f, o.y + (heroTop + heroBottom) * 0.5f };
+            const ImVec2 c{ o.x + size.x * 0.5f, contentY + (heroTop + heroBottom) * 0.5f };
             drawGlow(dl, c, lw * 0.78f, lh * 0.82f, g.accent, 0.38f);
             dl->AddImage(logo.texture, { std::round(c.x - lw * 0.5f), std::round(c.y - lh * 0.5f) },
                          { std::round(c.x + lw * 0.5f), std::round(c.y + lh * 0.5f) });
             recordLayout("hero-logo", ImRect({ c.x - lw * 0.5f, c.y - lh * 0.5f }, { c.x + lw * 0.5f, c.y + lh * 0.5f }));
         }
         // Title block.
-        const float blockTop = size.y - margin - blockH;
+        const float blockTop = std::max(heroTop, size.y - margin - blockH);
         const float infoW = narrow || !hasActions ? size.x - margin * 2 : size.x - margin * 2 - actionsW - px(40);
         ImGui::SetCursorPos({ margin, blockTop + (narrow ? 0.0f : std::max(0.0f, blockH - infoH)) });
         ImGui::BeginGroup();
@@ -221,6 +222,7 @@ public:
         }
         ImGui::PopTextWrapPos();
         ImGui::EndGroup();
+        const float infoBottom = ImGui::GetItemRectMax().y - contentY;
 #if defined(CANE_HACKPACK)
         if (id == GameId::Hackpack) {
             hackpackActions(s, size, margin, actionsW, narrow, blockTop, blockH, actionsH, busy, playing, installing);
@@ -230,7 +232,8 @@ public:
         if (!hasActions) return;
         // Actions.
         const float ax = narrow ? margin : size.x - margin - actionsW;
-        const float ay = narrow ? size.y - margin - actionsH : blockTop + std::max(0.0f, blockH - actionsH);
+        const float ay = narrow ? std::max(size.y - margin - actionsH, infoBottom + px(20))
+                                : blockTop + std::max(0.0f, blockH - actionsH);
         ImGui::SetCursorPos({ ax, ay });
         ImGui::BeginGroup();
         const ImVec2 cta{ actionsW, px(58) };
@@ -342,6 +345,7 @@ public:
                         case 1: openFolderSafe(m_backend.dataDir(id)); break;
                         case 2: openEditor(); break;
                         case 3: openLocalisation(); break;
+                        case 4: openFolderSafe(m_backend.userDir(id) / "Mods"); break;
                         }
                     }
                 }
@@ -715,6 +719,8 @@ private:
     std::vector<Link> links(GameId id, const GameStatus& s) const {
         std::vector<Link> out{{N_("Open save folder"), Icon::Folder, 0}};
         if (s.assets || s.repair) out.push_back({N_("Open game folder"), Icon::Folder, 1});
+        if (id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3)
+            out.push_back({N_("Open Mods folder"), Icon::Folder, 4});
         if (id == GameId::Sly2 && s.assets && openEditor) out.push_back({N_("Map editor"), Icon::Cog, 2});
         if (id == GameId::Sly2 && s.assets && openLocalisation) out.push_back({N_("Translate"), Icon::Chat, 3});
         return out;

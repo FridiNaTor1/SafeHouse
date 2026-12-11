@@ -34,6 +34,7 @@
 // Debug: SLY3_DIVEPRINT=1 (states, strokes, shots, hits; every second the swimmer).
 
 #include "../activate.h"
+#include "../actor.h"
 #include "../alo.h"
 #include "../asega.h"
 #include "../aseg.h"
@@ -152,11 +153,13 @@ struct DIVER3
     glm::vec3 xhairTarget{0.0f, 0.0f, 4000.0f}; // +0x260: where the stick puts it
     float energyShown = 100.0f;        // +0x220
     bool fCam = false;
+    int stBeforeControl = -1;
     LO* hud = nullptr;                 // +0x2C0 (1923): the HUD screen object
     LO* ascptCam[2]{};                 // +0x1D4 / +0x1D8 (1925 / 1926): the camera scripts going down / up
     ASEG* aclip[13]{};                 // +0x27C.. (parts table 0x349CD0: 1986..1996, 456, 455)
     ASEGA* pasega = nullptr;           // +0x2B0
-    ASEGA* pasegaStroke = nullptr;     // +0x2B4 (+0x2B8 / +0x2BC: none natively)
+    ASEGA* pasegaStroke = nullptr;     // +0x2B4
+    ASEGA* pasegaHit = nullptr;        // +0x2BC
     float tLog = -1.0f;
 };
 std::unordered_map<const LO*, DIVER3> s_mpdiver;
@@ -249,6 +252,12 @@ void Stroke(DIVER3& d, const glm::vec3& dir)
     if (d.stroke < 0.5f) d.stroke += 1.0f;
 }
 
+void PositionDiverReticle(const DIVER3& d)
+{
+    if (d.hud)
+        SetScreenObjPartMatrix(d.hud, 0x3BC, {1.0f, 0.0f, 0.0f, 1.0f, d.xhair.x * 320.0f + 320.0f, d.xhair.y * -240.0f + 240.0f});
+}
+
 // orig3 0x26CD30
 void SetDiverState(DIVER3& d, int st)
 {
@@ -261,8 +270,11 @@ void SetDiverState(DIVER3& d, int st)
         if (fNew)
         {
             ShowScreenObj(d.hud, -1);
-            StartScreenObjPart(d.hud, 0x3CA);
-            StartScreenObjPart(d.hud, 0x3D2);
+            // The authored meter parts live in child groups. The root part links those groups into the HUD.
+            SelectScreenObjPart(d.hud, 0x3CA);
+            SelectScreenObjPart(d.hud, 0x3D2);
+            // The original forces the reticle placement when the HUD becomes visible (USA 0x26CDB0).
+            PositionDiverReticle(d);
         }
         else HideScreenObj(d.hud);
     }
@@ -281,14 +293,14 @@ void SetDiverState(DIVER3& d, int st)
             if (d.fCam) SetCmFov(&g_cm, 1.1f);   // (0x167960)
             if (d.ascptCam[1]) StartScptOfLo3(d.ascptCam[1], palo);   // 0x225EE8(+0x1D8, p): the camera up
             if (d.aclip[10]) ApplyAsegCur(d.aclip[10], palo, 0.0f, 1.0f, 9, &d.pasega);   // +0x2A4
-            if (d.hud) StartScreenObjPart(d.hud, 0x3F0);
+            if (d.hud) SelectScreenObjPart(d.hud, 0x3F0);
         }
         break;
     case 1:
-        if (d.hud) StartScreenObjPart(d.hud, 0x3EF);
+        if (d.hud) SelectScreenObjPart(d.hud, 0x3EF);
         break;
     case 3:
-        if (d.hud) StartScreenObjPart(d.hud, 0x3F1);
+        if (d.hud) SelectScreenObjPart(d.hud, 0x3F1);
         break;
     case 4:
         if (d.fCam) SetCmFov(&g_cm, 1.4f);
@@ -296,6 +308,7 @@ void SetDiverState(DIVER3& d, int st)
         if (d.aclip[0]) ApplyAsegCur(d.aclip[0], palo, 0.0f, 1.0f, 9, &d.pasega);     // +0x27C
         break;
     case 5:
+        RetractAsegaPp(&d.pasegaHit);
         RetractAsegaPp(&d.pasegaStroke);   // (0x137628 on +0x2BC / +0x2B8 / +0x2B4)
         if (d.aclip[11]) ApplyAsegCur(d.aclip[11], palo, 0.0f, 1.0f, 1, &d.pasega);   // +0x2A8: the death
         Broadcast3(0xC, palo);   // (0x1854C8(GAME, 0xC, p): the mission's death)
@@ -350,7 +363,7 @@ void Shoot(DIVER3& d)
 void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
 {
     if (!ppad) return;
-    auto pressed = [&](uint32_t grf) { return GrfPadctlTakePressed(ppad, grf, 0.0f) != 0; };
+    auto pressed = [&](uint32_t grf) { return GrfPadctlPressedWithin(ppad, grf, 0.0f) != 0; };
     switch (d.mode)
     {
     case 0:
@@ -380,8 +393,8 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
     }
     if (pressed(0x20)) Stroke(d, glm::vec3(0, -1, 0));
     else if (pressed(0x80)) Stroke(d, glm::vec3(0, 1, 0));
-    if (pressed(0x8)) Shoot(d);
-    if (GrfPadctlPressedWithin(ppad, 0xF0, 0.0f))
+    if (GrfPadctlTakePressed(ppad, 0x8, 0.0f)) Shoot(d);
+    if (GrfPadctlTakePressed(ppad, 0xF0, 0.0f))
     {
         d.fTurbo = 0;
         if ((ppad->grfbtn & 0x4) && d.energy >= 25.0f)   // L1 held
@@ -433,7 +446,7 @@ void UpdateDiverLook(DIVER3& d, PADCTL* ppad)
     }
 }
 
-// orig3 0x26D9F0 / 0x26D7B0 (the HUD's meters not drawn): the hit points shown, the flash, the energy's refill
+// orig3 0x26D9F0 / 0x26D7B0: the hit points shown, the flash, and the energy's refill
 void UpdateDiverMeters(DIVER3& d)
 {
     const int hp = NSoHealth3(d.palo);
@@ -467,20 +480,33 @@ void UpdateDiverMeters(DIVER3& d)
         static const cmm::SMP s_smpX{2.0f, 0.2f, 1.0f};
         d.xhair = cmm::PosSmooth(d.xhair, d.xhairTarget, g_clock.dt, &s_smpX, nullptr);
         d.xhair.z = 4000.0f;
-        if (d.hud) SetScreenObjPartMatrix(d.hud, 0x3BC, {1.0f, 0.0f, 0.0f, 1.0f, d.xhair.x * 320.0f + 320.0f, d.xhair.y * -240.0f + 240.0f});
+        PositionDiverReticle(d);
     }
 }
 
-// orig3 0x26D228: something else that blocks within r of pos (the world's sphere query 0x25D0D8; natively the SOs'
-// centres only)
-bool FBlocked(const glm::vec3& pos, float r, ALO* self)
+// Retail 0x26D228 tests nearby physics entries, including static BSP geometry.
+bool FBlocked(const glm::vec3& pos, float r, const ALO* self)
 {
-    if (!g_psw) return false;
-    for (const auto& up : g_psw->aploAll)
+    FlushSwOxaDirty1();
+    std::vector<glm::vec3> contacts;
+    std::vector<glm::vec4> planes;
+    std::vector<int> kinds;
+    std::vector<const void*> surfaces;
+    for (const OXA* attachment : g_physw.apoxa)
     {
-        LO* plo = up.get();
-        if (plo == self || !plo->fInWorld || !FIsLoDerivedFrom(plo, sly3::CID_SO)) continue;
-        if (glm::length(PosAloCenter(static_cast<ALO*>(plo)) - pos) < r) return true;
+        if (attachment->grf & 4) continue;
+        const glm::vec3 offset = attachment->posCenter - pos;
+        const float reach = attachment->sRadius + r;
+        if (glm::dot(offset, offset) > reach * reach) continue;
+        for (SOE* entry : attachment->apsoe)
+        {
+            if (entry->f48 || entry->palo == self) continue;
+            if (entry->f49) return true;
+            if (entry->bsp.abspn.empty()) continue;
+            UpdateSoeWorld(entry);
+            if (CsbiSphereEntry(pos, entry, nullptr, 1, r, &contacts, &planes, &kinds, &surfaces) > 0)
+                return true;
+        }
     }
     return false;
 }
@@ -490,7 +516,8 @@ void TrySurface(DIVER3& d)
 {
     const glm::vec3 pos = glm::vec3(MatWorld(d.palo)[3]);
     const glm::vec3 posUp = pos + glm::vec3(0, 0, 400.0f);
-    const float r = 50.0f;   // (+0xD4's +8: the object's radius)
+    if (d.palo->asoe.empty()) return;
+    const float r = d.palo->asoe.front().sRadius;
     if (FBlocked(posUp, r, d.palo)) return;
     d.posDive = pos - glm::vec3(0, 0, 10.0f);
     if (FBlocked(d.posDive, r, d.palo)) return;
@@ -498,15 +525,26 @@ void TrySurface(DIVER3& d)
     SetDiverState(d, 2);
 }
 
-// orig3 0x26CBE8 / 0x26CC38 (vt slot 61): touching the surface object +0x1D0 (natively: within its radius plus 100, or
-// above its height when it is a plane)
-void UpdateSurfaceContact(DIVER3& d)
+// orig3 0x26CBE8 / 0x26CC38 (vt slot 61): check live physical contacts for the authored surface.
+void UpdateDiverContacts(ALO* palo)
 {
-    d.fSurface = 0;
-    if (!d.surface || !d.surface->fInWorld) return;
-    const glm::vec3 pos = glm::vec3(MatWorld(d.palo)[3]);
-    const glm::vec3 posS = PosLoWorld(d.surface);
-    if (pos.z >= posS.z - 100.0f) d.fSurface = 1;
+    NotifyAloContacts(palo);
+    DIVER3* diver = Pdiver(palo);
+    if (!diver) return;
+    diver->fSurface = false;
+    if (!diver->surface) return;
+    const OXA* attachment = Poxa(palo);
+    if (!attachment) return;
+    for (const OX* overlap = attachment->pox; overlap; overlap = overlap->poxNext)
+        for (const XP* contact = overlap->pxp; contact; contact = contact->pxpNext)
+        {
+            const int other = contact->axpd[0].paloRoot == palo ? 1 : 0;
+            if (contact->axpd[other].paloRoot == diver->surface)
+            {
+                diver->fSurface = true;
+                return;
+            }
+        }
 }
 
 void UpdateDiver(LO* plo)
@@ -522,11 +560,11 @@ void UpdateDiver(LO* plo)
         SetPoCurrent(g_psw, plo);
     }
     if (d.pasegaStroke && FAsegaRetracted(d.pasegaStroke)) RetractAsegaPp(&d.pasegaStroke);   // (0x138AC8 / 0x137688)
+    if (d.pasegaHit && FAsegaRetracted(d.pasegaHit)) RetractAsegaPp(&d.pasegaHit);
     if (d.state == -1) SetDiverState(d, g_psw && PloPoCurrent(g_psw) == plo ? 1 : 0);   // (the world start's reset 0x26BFC0 / the enable)
     PADCTL* ppad = PpadctlOfSo3(plo);
     if (ppad && ppad->nControl != 1) ppad = nullptr;
     if (d.state != 0 && d.state != 5 && ppad && GrfPadctlTakePressed(ppad, 0x200, 0.0f)) PsndStartSound(0x2A, 1.0f, 0, plo);   // the horn (L3)
-    UpdateSurfaceContact(d);
     switch (d.state)
     {
     case 1:
@@ -596,6 +634,15 @@ void DiverForces(ALO* palo)
         d.stroke = std::clamp(d.stroke - dt * 2.0f, 0.0f, 1.0f);   // 0x11EE68 with {0, 1}
         if (d.stroke > 0.0f)
         {
+            // The authored rail modes taper a vertical stroke at the current tilt limit.
+            if (d.mode == 1 || d.mode == 2)
+            {
+                static const cmm::SMP s_smp{1.0f, 0.0f, 0.2f};
+                const bool fUp = d.dirStroke.z > 0.0f;
+                float dgTilt = 0.0f;
+                cmm::GSmooth(d.tilt, fUp ? d.lmTilt.gMin : d.lmTilt.gMax, g_clock.dt, &s_smp, &dgTilt);
+                d.dirStroke.z *= fUp ? -dgTilt : dgTilt;
+            }
             // 0x26C390: the stroke's clip 2250 x (1 - sin(pi t) / 2) x +0x230 (x +0x22C turbo), in the object's frame
             const float a = 1.0f - std::sin(d.stroke * kPi) * 0.5f;
             dv = glm::mat3(m) * (d.dirStroke * (a * 2250.0f * d.strokeScale * (d.fTurbo ? d.turbo : 1.0f)));
@@ -642,13 +689,18 @@ void DiverForces(ALO* palo)
     }
 }
 
+int FDiverIgnoresHit(LO* plo, int kind)   // orig3 0x26CB10 (vt slot 80)
+{
+    return NDiverStatus(plo) != 0 || FSoIgnoresHit3(plo, kind);
+}
+
 // orig3 0x26C990 (vt slot 78)
 bool FAcceptDiverContact(ALO* palo, CTMSG* pctm)
 {
     DIVER3* pd = Pdiver(palo);
     if (!pd || !pctm) return false;
     DIVER3& d = *pd;
-    if (NDiverStatus(palo)) return false;   // slot 80 0x26CB10
+    if (FDiverIgnoresHit(palo, pctm->grfFilter)) return false;
     if (!(pctm->grfAccepted & 2)) return false;
     LO* pfrom = pctm->ploSender;
     if (pfrom && FIsLoDerivedFrom(pfrom, 0x59) && PloProjectileLauncher(pfrom) == palo) return false;
@@ -657,18 +709,22 @@ bool FAcceptDiverContact(ALO* palo, CTMSG* pctm)
     else SetSoHealth3(palo, NSoHealth3(palo) - pctm->nState);
     TriggerJoyRumbleRumk(4, 0.75f);
     JoltCm(&g_cm, 0);
-    if (NSoHealth3(palo) > 0) d.flash = d.dtFlash;
+    if (NSoHealth3(palo) > 0)
+    {
+        d.flash = d.dtFlash;
+        if (d.aclip[12] && !d.pasegaHit) ApplyAsegCur(d.aclip[12], palo, 0.0f, 1.0f, 0, &d.pasegaHit);
+    }
     else SetDiverState(d, 5);
     if (FPrint()) std::printf("dive3: %d hit by %d (%d): hp %d (t %.2f)\n", palo->oid, pfrom ? pfrom->oid : -1, pctm->nState, NSoHealth3(palo), g_clock.t);
     return true;
 }
-int FDiverIgnoresHit(LO* plo, int) { return NDiverStatus(plo) ? 1 : 0; }   // orig3 0x26CB10 (vt slot 80)
 
 // orig3 0x26BFC0 (vt slot 31): the hit points full and shown, no flash, the energy full, state 0
 void ResetDiver(LO* plo, LO*)
 {
     DIVER3* pd = Pdiver(plo);
     if (!pd) return;
+    RetractAsegaPp(&pd->pasegaHit);
     SetSoHealth3(plo, NSoHealthMax3(plo));
     pd->hpShown = NSoHealth3(plo);
     pd->flash = 0.0f;
@@ -679,7 +735,11 @@ void ResetDiver(LO* plo, LO*)
 // orig3 0x26C040 (vt slot 32): out of the world: the clips released, state 0 (as is)
 void ReleaseDiver(LO* plo)
 {
-    if (DIVER3* pd = Pdiver(plo)) pd->state = 0;
+    if (DIVER3* pd = Pdiver(plo))
+    {
+        RetractAsegaPp(&pd->pasegaHit);
+        pd->state = 0;
+    }
 }
 // orig3 0x26CC78 (vt slot 35): the ALO's, then the pan / tilt from the new orientation
 void RotateDiver(ALO* palo, const glm::mat3& basis)
@@ -700,6 +760,10 @@ struct CPDIVER3 : CPLCY
         if (!pd || !pdiver->fInWorld) return;
         const glm::mat4 m = MatWorld(pd->palo);
         SetCmPosMat(&g_cm, glm::vec3(m[3]), glm::mat3(m));
+        // A SCPT camera can restore the lens saved before this policy became active.
+        const bool atSurface = pd->state == 2 || pd->state == 3;
+        const float fov = atSurface ? 1.1f : 1.4f;
+        if (!FScriptCameraActive3() && g_cm.radFOVTarget != fov) SetCmFov(&g_cm, fov);
     }
 };
 CPDIVER3 s_cpdiver;
@@ -847,12 +911,14 @@ void SetCreatureState(LO* plo, CREATURE3& c, int st)
     case 0:
         // the path's clip at its envelope's speed, back on the path (0x1C7A00(p, path, 0) / 0x1C8FB0), the swim clip
         if (c.pasegaPath) SetAsegaSpeed(c.pasegaPath, c.tLeft > 0.0f ? c.ag[kEnvSpeed] : 1.0f);
-        if (c.path && palo && palo->paloParent != c.path)
+        if (c.path && palo)
         {
-            // (0x1C8FB0: back on its place on the path: the records' loaded local matrices)
-            SetAloParent(palo, c.path, nullptr, 0);
-            for (auto& pxf : palo->axf) pxf->mat = pxf->matLoad;
-            UpdateAloXfWorlds(palo);
+            if (XF* pathFrame = PxfObj(c.path))
+            {
+                // 0x1C8FB0 places the creature in the path's frame and adopts the path's motion.
+                SetAloParent(palo, c.path, pathFrame, 0);
+                TeleportAloMat(palo, pathFrame->matWorld, c.path);
+            }
         }
         if (ASEG* p = PclipSwim(c); p && palo) ApplyAsegCur(p, palo, 0.0f, 1.0f, 9, &c.pasega);
         break;
@@ -1029,6 +1095,7 @@ void ResetCreature(LO* plo, LO*)
     CREATURE3* pc = Pcreature(plo);
     if (!pc) return;
     CREATURE3& c = *pc;
+    c.hp = c.hpMax;
     if (c.clipPath && c.path) ApplyAsegCur(c.clipPath, c.path, 0.0f, 0.0f, 8, &c.pasegaPath);
     if (c.psm && FIsLoDerivedFrom(plo, sly3::CID_ALO)) ReplaceSmaHandle(c.psm, static_cast<ALO*>(plo), OID(-1), 0, &c.psma);
     c.tLeft = 0.0f;
@@ -1139,6 +1206,7 @@ NATIVEFN3(0x26CB10, FDiverIgnoresHit);
 NATIVEFN3(0x26CB70, NDiverStatus);
 NATIVEFN3(0x26BFC0, ResetDiver);
 NATIVEFN3(0x26C040, ReleaseDiver);
+NATIVEFN3(0x26CC38, UpdateDiverContacts);
 NATIVEFN3(0x26CC78, RotateDiver);
 NATIVEFN3(0x2323C8, ResetCreature);
 NATIVEFN3(0x232440, ReleaseCreature);
@@ -1148,7 +1216,20 @@ NATIVEFN3(0x232670, FAcceptCreatureContact);
 // orig3 0x26C8F8 (vt slot 83, po.cpp's enable): the current player's: swimming (1), else off (0)
 void OnDiverEnable3(LO* plo, int n)
 {
-    if (DIVER3* pd = Pdiver(plo)) SetDiverState(*pd, n == 1 ? 1 : 0);
+    DIVER3* pd = Pdiver(plo);
+    if (!pd) return;
+    // The wreck changes camera channels while Dimitri's object keeps its authored visibility mask.
+    if (n == 1)
+    {
+        if (pd->stBeforeControl < 0) pd->stBeforeControl = plo->st;
+        SetLoSt(g_psw, plo, 1);
+    }
+    else if (pd->stBeforeControl >= 0)
+    {
+        SetLoSt(g_psw, plo, pd->stBeforeControl);
+        pd->stBeforeControl = -1;
+    }
+    SetDiverState(*pd, n == 1 ? 1 : 0);
 }
 void ResetDivers3()
 {

@@ -60,6 +60,8 @@ void InitVtMap3()
         // 0x1E4FC8 split out (valid event, the hit bit, the trigger classes), then the deferred hit 0x1E5070); the
         // function map paired 0x1BADF0 with the test, so no breakable took a hit
         {0x1BADF0, 0x1E4EE8},
+        // SPAWNER slot 12 clears the spawner's occupied slots after its base removal.
+        {0x1746B8, 0x19A000},
         // (s3-player) Murray (Sly 2 cid 0x36 / Sly 3 0x35): his Sly 3 overrides call the bases and add his carry / throw
         // state 22 (the decomp: 0x1E1D88 -> 0x24F068, 0x1E1C68 -> 0x24E9E0, 0x1E2AC8 -> 0x243F38, 0x1E0D68 -> 0x156948);
         // paired with Sly 2's Murray slots 54 / 58 / 66 / 61 / 70, so his motion (and the pad) runs at all

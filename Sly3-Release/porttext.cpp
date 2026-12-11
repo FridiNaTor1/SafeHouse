@@ -217,6 +217,18 @@ constexpr ROW s_arow[] = {
         "Kreis halten zum Überspringen", "Mantén Círculo para saltar", "Houd Rondje ingedrukt om over te slaan",
         "Mantém Círculo para saltar", "Hold Cirkel nede for at springe over", "Ohita pitämällä Ympyrää pohjassa",
         "Hold Sirkel inne for å hoppe over", "Håll Cirkel för att hoppa över", "丸ボタン長押しでスキップ"}},
+    {PTX_SafeDialKeyboard, {"Hold %s until the light comes on. Then hold %s, then %s, stopping at each light.",
+        "Maintiens %s jusqu'au signal lumineux, puis %s, puis %s, en t'arrêtant à chaque signal.",
+        "Tieni premuto %s fino al segnale luminoso, poi %s e infine %s, fermandoti a ogni segnale.",
+        "Halte %s bis zum Lichtsignal, dann %s und danach %s. Halte bei jedem Signal an.",
+        "Mantén %s hasta que se encienda la luz. Luego usa %s y %s, parando en cada señal.",
+        "Houd %s ingedrukt tot het lampje oplicht. Doe hetzelfde met %s en daarna met %s.",
+        "Mantém %s até a luz acender. Repete com %s e depois com %s.",
+        "Hold %s nede, til lyset tændes. Gentag med %s og derefter %s.",
+        "Pidä %s pohjassa, kunnes valo syttyy. Toista näppäimillä %s ja %s.",
+        "Hold %s inne til lyset tennes. Gjenta med %s og deretter %s.",
+        "Håll nere %s tills lampan tänds. Upprepa med %s och sedan %s.",
+        "ランプが点くまで%sを押し続けよう。次に%s、最後に%sを押し続けよう。"}},
 
     // P: Replay Jobs (G: the word for a job: Abandon Job 0x6B, Jobs 0x138; the "Operation:" style of the game's
     // operation jobs, Operation: Wet Tiger 0x1BE; the Japanese names an operation "作戦" as its job names do not)
@@ -415,6 +427,9 @@ constexpr ROW s_arow[] = {
     {PTX_SameAsOutput, {"Same as Output", "Comme la sortie", "Come l'uscita", "Wie Ausgabe", "Igual que la salida",
         "Zelfde als uitvoer", "Igual à saída", "Samme som udgang", "Sama kuin ulostulo", "Samme som utgang",
         "Samma som utgång", "スピーカーとおなじ"}},
+    {PTX_ControllerSpeaker, {"Controller Speaker", "Haut-parleur manette", "Altoparlante controller",
+        "Controller-Lautsprecher", "Altavoz del mando", "Controllerspeaker", "Altifalante do comando",
+        "Controllerhøjttaler", "Ohjaimen kaiutin", "Kontrollerhøyttaler", "Handkontrollens högtalare", "コントローラースピーカー"}},
     {PTX_NotConnected, {"%s (not connected)", "%s (non connecté)", "%s (non collegato)", "%s (nicht verbunden)",
         "%s (no conectado)", "%s (niet verbonden)", "%s (não ligado)", "%s (ikke tilsluttet)", "%s (ei yhdistetty)",
         "%s (ikke tilkoblet)", "%s (inte ansluten)", "%s (なし)"}},
@@ -694,7 +709,7 @@ struct PCROW
     const char* asz[11];
 };
 // clang-format off
-[[maybe_unused]] constexpr PCROW s_apcrow[] = {
+constexpr PCROW s_apcrow[] = {
     {0x11, {
         "No save folder was found\n\nSly 2 requires 100 KB of free space\n\nPlease check the save folder or you will not be able to save your progress\n",
         "Aucun dossier de sauvegarde n'a été trouvé.\n\nSly 2 nécessite 100 KB d'espace libre.\n\nVérifie le dossier de sauvegarde, sinon tu ne pourras pas sauvegarder ta partie.\n",
@@ -975,11 +990,28 @@ constexpr PCROW3 s_apcrow3[] = {
 // clang-format on
 }  // namespace
 
-const char* SzPcWording(int idDisc)
+const char* SzPcCardWording(int idUsa)
 {
-    // Sly 3 (USA, English): its own ids (Sly 2's rows above are kept for reference, unused)
-    for (const PCROW3& r : s_apcrow3)
-        if (r.id == idDisc) return r.sz;
+    const int language = IlangTable();
+    if (language == LANG_English)
+    {
+        for (const PCROW3& row : s_apcrow3)
+            if (row.id == idUsa) return row.sz;
+        return nullptr;
+    }
+
+    // These messages do not name either game and can use the existing localized wording.
+    int idShared;
+    switch (idUsa)
+    {
+    case 0x26: idShared = 0x1A; break; // Saving
+    case 0x2E: idShared = 0x21; break; // Erasing
+    case 0x2F: idShared = 0x22; break; // Auto-save notice
+    case 0x30: idShared = 0x23; break; // Auto-save failure
+    default: return nullptr;
+    }
+    for (const PCROW& row : s_apcrow)
+        if (row.idUsa == idShared) return row.asz[language];
     return nullptr;
 }
 

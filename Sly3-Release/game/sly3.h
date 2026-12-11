@@ -47,6 +47,18 @@ inline constexpr uint32_t CB_KEY = 0x40;
 inline constexpr int CMOVIE_KEY = 23;
 inline constexpr uint32_t VA_MOVIE_KEYS = 0x3179F8;
 inline constexpr uint32_t CB_MOVIE_FLAGS = 0x3FFF;
+// Europe v1.00 (SCES-53409), verified against the retail ISO and its ELF.
+namespace pal {
+inline constexpr const char* BOOT_FILE = "SCES_534.09";
+inline constexpr uint32_t ELF_SIZE = 3198500, ELF_CRC32 = 0x66C9FCAF;
+inline constexpr uint32_t VA_CLASS_OPTIONS = 0x2EDB98;
+inline constexpr uint32_t VA_WORLD_NAMES = 0x2EE4C8, VA_WORLD_EPISODES = 0x2EE590;
+inline constexpr uint32_t VA_EPISODE_WORLDS = 0x2EE630, VA_WORLD_KEYS = 0x2EE658;
+inline constexpr uint32_t VA_MOVIE_KEYS = 0x3180B8;
+inline constexpr int CMOVIE_KEY = 34, MOVIE_LOGO_A = 342;
+inline constexpr uint32_t VA_EOPIDS = 0x32D400, VA_CLASSES = 0x341360, VA_BIFS = 0x3429B0;
+inline constexpr uint32_t VA_LANGUAGES = 0x342860, VA_LANGUAGE_LABELS = 0x349E90;
+}
 // Classes, options, splice
 inline constexpr uint32_t VA_CLASSES = 0x3409E0;   // 249 x 0x14 {base, cid, cidLast, size, pfnNew}, as Sly 2's
 inline constexpr int CCLASS = 249;

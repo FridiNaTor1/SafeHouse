@@ -4,6 +4,7 @@
 #include "game/sly3.h"
 #include "worldglobals.h"
 #include "carry.h"
+#include "pocket.h"
 #include "game/items3.h"
 
 #include "ainoise.h"
@@ -365,7 +366,8 @@ void SetCarryState(LO* plo, int n)
 void OnCarryRemove(LO* plo)
 {
     CARRYRT* pc = Pcarry(plo);
-    if (!pc) return;
+    // orig3 0x276EC8 keeps a planted carryable's state machine alive in the pocket.
+    if (!pc || pc->state == 6) return;
     SetCarryState(plo, -1);
     ClearSmaHandle(&pc->psma);
     pc->fSma = false;
@@ -490,7 +492,7 @@ struct BLASTHIT
     glm::vec3 pos{0.0f};
     glm::vec3 vec{0.0f};
 };
-void BlastRay(LO* plo, uint32_t grf, const glm::vec3& a, const glm::vec3& b, const std::vector<SOE*>& apsoe,
+void BlastRay(LO* plo, const glm::vec3& a, const glm::vec3& b, const std::vector<SOE*>& apsoe,
               std::vector<BLASTHIT>* pahit)
 {
     LSG lsg;
@@ -534,21 +536,12 @@ void BlastRay(LO* plo, uint32_t grf, const glm::vec3& a, const glm::vec3& b, con
     SetAloAngVelocityTo(pbody, AngVelAlo(pbody) + ang * frac); // slots 34 / 36
 }
 
-// orig: 0x00224BF8 (the blast at pos, radius r: rays in 11 rings (D_002C4368 / D_002C4338) and one toward each
-// attachment in reach; a contact message (filter +0x174, state +0x178) to each object hit; then 0x156698, the
-// noise the guards hear)
-void BlastCarry(LO* plo, float r)
+}  // namespace
+
+// orig3 0x277C08: rays in 11 rings and one toward each nearby attachment.
+// Each object hit receives one contact with the source's filter, amount and fatal flag.
+void BlastAloContact3(ALO* palo, const glm::vec3& pos, float r, uint32_t grf, int nState, int nKill)
 {
-    ALO* palo = static_cast<ALO*>(plo);
-    const glm::vec3 pos = PosAloCenter(palo);  // (0x224E70: 0x1A62E8, the object record's position, not the root's)
-    // (orig3 0x277EB0: Sly 3's +0x154 the filter, +0x158 the amount, +0x15C the fatal flag (0x240CB0's sixth argument),
-    // its EOPIDs 1202 / 1203 / 1204 (Sly 2's 1107 / 1108 at +0x174 / +0x178, which Sly 3's data never has: natively the
-    // blast always took 0 / -10); m_ext's bomb 6763: 0 / 20 (option 1203) / 0, as the reference's RAM)
-    const uint32_t grf = static_cast<uint32_t>(NCarryField(plo, 1202, 0x154, 0));
-    const int nState = NCarryField(plo, 1203, 0x158, 0);
-    const int nKill = NCarryField(plo, 1204, 0x15C, 0);
-    if (std::getenv("SLY2N_CARRYDEBUG"))
-        for (const auto& [k, u] : plo->afield) std::printf("carry %d: blast field getter 0x%X +0x%X = 0x%X\n", plo->oid, unsigned(k >> 32), unsigned(k & 0xFFFFFFFF), u);
     // 0x20FC60 with the filter 0x20FA10 (context: the blast's own attachment): the attachments whose sphere (+0x20,
     // radius +0x30) is within r, their entries not of bit 48, not of an attachment marked 4 nor of its own
     FlushSwOxaDirty1();  // 0x133E30
@@ -566,8 +559,8 @@ void BlastCarry(LO* plo, float r)
             OXA* po = Poxa(pe->palo);
             if (po && (po->grf & 4)) continue;
             if (std::getenv("SLY2N_CARRYDEBUG"))
-                std::printf("carry %d: blast entry of %d (cid 0x%X) oxa %p own %p grf 0x%X\n", plo->oid, pe->palo->oid, pe->palo->Cid(), (void*)po,
-                            (void*)poxaOwn, po ? po->grf : 0);
+                std::printf("carry %d: blast entry of %d (cid 0x%X) oxa %p own %p grf 0x%llX\n", palo->oid, pe->palo->oid, pe->palo->Cid(), (void*)po,
+                            (void*)poxaOwn, static_cast<unsigned long long>(po ? po->grf : 0));
             if (po == poxaOwn) continue;
             if (apsoe.size() < 0x100) apsoe.push_back(pe);
         }
@@ -577,21 +570,21 @@ void BlastCarry(LO* plo, float r)
     static const float s_ag[11] = {-1.5f, -1.2f, -0.9f, -0.6f, -0.3f, 0.0f, 0.3f, 0.6f, 0.9f, 1.2f, 1.5f};
     for (int i = 0; i < 11; ++i)
         for (int j = 0; j < s_ac[i]; ++j)
-            BlastRay(plo, grf, pos, pos + cmm::SetVectorSphere(static_cast<float>(j) * 2.0f * 3.1415927f / static_cast<float>(s_ac[i]), s_ag[i], r),
+            BlastRay(palo, pos, pos + cmm::SetVectorSphere(static_cast<float>(j) * 2.0f * 3.1415927f / static_cast<float>(s_ac[i]), s_ag[i], r),
                      apsoe, &ahit);
     // one more ray toward each of those entries' records (the entry's +0: its record's world position, +0x70)
     for (size_t k = 0; k < apsoe.size(); ++k)
     {
         const SOE* pe = apsoe[k];
         const glm::vec3 posE = pe->pxf ? glm::vec3(pe->pxf->matWorld[3]) : glm::vec3(0.0f);
-        BlastRay(plo, grf, pos, pos + cmm::LimitVectorLength(posE - pos, r), apsoe, &ahit);
+        BlastRay(palo, pos, pos + cmm::LimitVectorLength(posE - pos, r), apsoe, &ahit);
     }
     if (std::getenv("SLY2N_CARRYDEBUG"))
-        std::printf("carry %d: blast r %.0f filter 0x%X state %d: %zu entries, %zu hit\n", plo->oid, r, grf, nState, apsoe.size(), ahit.size());
+        std::printf("carry %d: blast r %.0f filter 0x%X state %d: %zu entries, %zu hit\n", palo->oid, r, grf, nState, apsoe.size(), ahit.size());
     for (const BLASTHIT& h : ahit)
     {
         CTMSG ctm;
-        ctm.ploSender = plo;
+        ctm.ploSender = palo;
         ctm.ploReceiver = h.palo;
         ctm.grfFilter = grf;
         ctm.nState = nState;
@@ -600,6 +593,21 @@ void BlastCarry(LO* plo, float r)
         ctm.vec = h.vec;
         PaloAcceptContact(&ctm);  // 0x1F7598
     }
+}
+
+namespace
+{
+void BlastCarry(LO* plo, float r)
+{
+    ALO* palo = static_cast<ALO*>(plo);
+    const glm::vec3 pos = PosAloCenter(palo);
+    // orig3 0x277EB0: the carryable's contact filter, amount and fatal flag.
+    const uint32_t grf = static_cast<uint32_t>(NCarryField(plo, 1202, 0x154, 0));
+    const int nState = NCarryField(plo, 1203, 0x158, 0);
+    const int nKill = NCarryField(plo, 1204, 0x15C, 0);
+    if (std::getenv("SLY2N_CARRYDEBUG"))
+        for (const auto& [k, u] : plo->afield) std::printf("carry %d: blast field getter 0x%X +0x%X = 0x%X\n", plo->oid, unsigned(k >> 32), unsigned(k & 0xFFFFFFFF), u);
+    BlastAloContact3(palo, pos, r, grf, nState, nKill);
     // 0x156698(SW +0x402C: the fixed noise 709, the blast's place, the bomb)'s +0x54 = 1: the noise the guards hear
     if (NOISE* pn = PnoiseNew(PtmplNoiseFixed(3), pos, plo)) pn->nKind = 1;
 }
@@ -655,8 +663,9 @@ struct INITCARRY
         });
         // EOPID 1110 (thunk 0x10D9E0): 0x224E70 (the blast: its activation parent none (0x1A58D0(p, 0, 1)), at its place)
         RegisterObjectMethod(0x10D9E0, [](LO* plo, const std::vector<CRef>& a) {
-            if (Pcarry(plo))
+            if (const CARRYRT* pc = Pcarry(plo))
             {
+                LO* pocket = pc->state == 6 ? plo->paloParent : nullptr;
                 // 0x1A58D0(p, 0, 1): the ALO's vt slot 10 (0x1F21B8), whose physics move (slot 13) gives a bomb that had
                 // landed on an object (LandCarry: parented, sharing its attachment) its own attachment again before the
                 // blast, so the blast's 'not its own' test (0x20FA10) keeps that object (U61; the reference's bomb
@@ -664,6 +673,7 @@ struct INITCARRY
                 if (FCidDerivedFrom(plo->Cid(), S3CID(0x30))) SetAloParent(static_cast<ALO*>(plo), nullptr, nullptr, 1);
                 else SetLoParentActivation(g_psw, plo, nullptr);
                 BlastCarry(plo, GArg(a, 0));
+                if (pocket) FinishPocketBomb(pocket, plo);
             }
             return CRef(TAGK_Void);
         });

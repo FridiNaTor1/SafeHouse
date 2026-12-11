@@ -80,7 +80,7 @@ inline std::string DescribeContextFailure() {
 }
 #endif
 
-inline bool CreateContext(GLFWwindow* window, std::string* error) {
+inline bool CreateContext(GLFWwindow* window, std::string* error, [[maybe_unused]] bool nativeOpenGLPresentation = false) {
   if (const Backend* b = ActiveBackend()) return b->createContext(window, error);
 #if defined(__APPLE__)
   return gl_metal::CreateContext(window, error);
@@ -92,7 +92,8 @@ inline bool CreateContext(GLFWwindow* window, std::string* error) {
   (void)error;
   glfwMakeContextCurrent(window);
 #if defined(_WIN32)
-  dxgi::Start(window);
+  if (nativeOpenGLPresentation) std::fputs("Presenting through native OpenGL\n", stderr);
+  else dxgi::Start(window);
 #endif
   return true;
 #endif

@@ -10,6 +10,7 @@
 
 #include <array>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct SW;
@@ -90,7 +91,7 @@ public:
     // or (every group having part k) plays its part 0
     void SelectPartAt(int idPart, int match);
     void ResetPartAt(int idPart, int match);
-    // orig: 0x00213CD8: the group having part k is drawn through m (a 2x3)
+    // orig: 0x00213CD8 / orig3 0x00262990: update a group's or authored element's 2x3 transform.
     void SetPartMatrix(int idPart, const std::array<float, 6>& m);
     // the root plays something
     bool FActive() const { return !agroup.empty() && !agroup[0].aentry.empty() && agroup[0].aentry[0].ipart >= 0; }
@@ -100,6 +101,7 @@ public:
     std::array<float, 6> mRoot{1, 0, 0, 1, 0, 0};
 
 private:
+    std::unordered_map<uint32_t, std::array<float, 6>> mpElemMat;
     void StartEntry(int igroup, int ientry, int ipart);
     void ReleaseSlot(SSLOT& slot);
     void Advance(int igroup, int ientry, const std::array<float, 6>& v, uint32_t pc0, uint32_t pc1, float dt);

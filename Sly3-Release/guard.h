@@ -44,6 +44,8 @@ struct KIND2
     float s1C = 0;                // +0x1C the horizontal distance between the root's ends
     float g28 = 0;                // +0x28 the height term
     int f30 = 0;                  // +0x30
+    float rideJumpHeight = 500.0f;    // Sly 3's KIND2 +0x7C
+    float rideJumpDistance = 800.0f;  // Sly 3's KIND2 +0x80
 };
 // The kind-2 player (orig 0x70 bytes, the guard's +0xDB0; 0x20BF80 start, 0x20C2F8 states, 0x20C0E8 update, 0x20C290
 // the event 0x22, 0x20C6F8 the target, 0x20C080 stop; kind2.cpp): -1 none, 0 playing up to the event 0x22, 1 in the
@@ -266,6 +268,7 @@ struct GUARD
     LO* ppeMode3 = nullptr;       // (Sly 3 +0x17C8: Bentley's effect +0x19C0 played on the guard in modes 0xC / 0xF (native 34 / 37))
     WATCHB watchB;                // +0x49C
     int f4A0 = 1, f4A4 = 0;       // +0x4A0 / +0x4A4
+    bool fRecover3 = false;        // Sly 3's EOPID 354 enables recovery after a fall or water hit.
     glm::vec4 pos4B0{0.0f};       // +0x4B0
     std::vector<KINDE> akinde;    // +0x4C0 count, +0x4D0 (Sly 2: up to 32; Sly 3 +0x4D0 / +0x4E0, unbounded: 64 here)
     std::vector<std::unique_ptr<KIND3>> akind3;  // owns the entries' stable kind-3 tuning objects

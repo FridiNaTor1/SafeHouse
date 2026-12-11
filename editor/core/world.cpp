@@ -70,13 +70,14 @@ bool Installation::open(const fs::path& d, std::string& error) {
         return true;
     }
     std::ifstream in(dir / "extraction_manifest.json");
-    if (!in) { error = utf8(dir) + ": no extraction_manifest.json (install Sly 2 from the launcher)"; return false; }
+    if (!in) { error = utf8(dir) + ": no extraction_manifest.json (install the game from the launcher)"; return false; }
     try {
         nlohmann::json m;
         in >> m;
-        if (m.value("game", "") != "sly2") { error = "not a Sly 2 installation"; return false; }
+        game = m.value("game", "");
+        if (game != "sly2" && game != "sly3") { error = "not a Sly 2 or Sly 3 installation"; return false; }
         filesFormat = m.value("format_version", 0);
-        if (filesFormat < 3) { error = "this installation keeps its worlds whole (format " + std::to_string(filesFormat) + "): re-extract Sly 2 to edit its worlds"; return false; }
+        if (filesFormat < 3) { error = "this installation keeps its worlds whole (format " + std::to_string(filesFormat) + "): re-extract the game to edit its worlds"; return false; }
         region = m.value("region", "");
         disc = m.value("disc", "");
         for (const auto& w : m.at("worlds")) {

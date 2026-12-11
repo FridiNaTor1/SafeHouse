@@ -49,8 +49,7 @@ inline std::string regionName(std::string_view key) {
     name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
     return name;
 }
-// The free space an install needs: Sly 1's per region (install.h sly1NeedBytes); Sly 2 converts its disc into files and
-// Sly 3 copies the image: install.h installNeedBytes, the extractor's own check.
+// The launcher and the extractor use the same free-space estimate for each disc revision.
 inline uint64_t discImageNeedBytes(const DiscVariant& v) { return installNeedBytes(v); }
 
 // The game's regions: the installable ones first (in the tables' order, USA first), then the recognized ones.
@@ -192,17 +191,17 @@ inline void checkDiscContents(const fs::path& file, DiscCheck& c) {
                         "disc and try again.", gbText(size).c_str(), gbText(volumeBytes).c_str());
         return;
     }
-    const IsoFile* exe = volume.find(c.identity.bootFile);
-    std::vector<uint8_t> program;
-    if (exe && exe->size && exe->size <= (64u << 20)) {
-        program.resize(exe->size);
-        if (!image->read(uint64_t(exe->sector) * kIsoSector, program.data(), program.size())) program.clear();
-    }
     const std::string bad = trf("The game program on that disc image (%s) does not match any known %s %s disc: the image is damaged or modified "
                                 "(wrong checksum). Make a new copy of your disc and try again.", c.identity.bootFile.c_str(), title.c_str(),
                                 tr(c.region->name).c_str());
     if (game == GameId::Sly1) {
         const Sly1Disc* d = sly1DiscFromBootFile(c.identity.bootFile);
+        const IsoFile* exe = volume.find(c.identity.bootFile);
+        std::vector<uint8_t> program;
+        if (d && exe && exe->size == d->executableSize) {
+            program.resize(exe->size);
+            if (!image->read(uint64_t(exe->sector) * kIsoSector, program.data(), program.size())) program.clear();
+        }
         if (!d || program.size() != d->executableSize || volume.blocks != d->volumeBlocks ||
             picosha2::hash256_hex_string(program) != d->sha256) {
             c.status = DiscCheck::Status::BadChecksum;
@@ -211,15 +210,12 @@ inline void checkDiscContents(const fs::path& file, DiscCheck& c) {
         }
         c.release = c.region->name;
     } else if (const DiscImageInstall* di = discImageInstall(game)) {
-        const std::string sha1 = program.empty() ? std::string{} : sha1Hex(program.data(), program.size());
-        const DiscVariant* found = nullptr;
-        for (size_t i = 0; i < di->variantCount && !found; ++i)
-            if (c.identity.bootFile == di->variants[i].bootFile && sha1 == di->variants[i].executableSha1 &&
-                volume.blocks == di->variants[i].volumeBlocks)
-                found = &di->variants[i];
+        const DiscVariant* found = matchDiscImageVariant(*di, volume, image->reader(), size, c.identity.bootFile);
         if (!found) {
             c.status = DiscCheck::Status::BadChecksum;
-            c.message = bad;
+            c.message = game == GameId::Sly3
+                ? trf("That is %s. This revision is not supported or the disc image is damaged.", c.identity.label.c_str())
+                : bad;
             return;
         }
         c.release = found->region;
@@ -258,7 +254,7 @@ inline DiscCheck checkDisc(const fs::path& file, std::optional<GameId> wanted = 
         c.message = trf("%s does not have a port yet.", c.identity.label.c_str());
         return c;
     }
-    if (!c.region || !c.region->supported) {
+    if (c.identity.kind == DiscIdentity::Kind::OtherRegion || !c.region || !c.region->supported) {
         c.status = DiscCheck::Status::NotSupportedYet;
         c.message = trf("That is %s. SafeHouse recognizes this release, but it is not supported yet. %s installs from a %s disc.",
                         c.identity.label.c_str(), cane::game(*c.game).shortName, supportedRegionList(*c.game).c_str());

@@ -767,6 +767,15 @@ struct INITHACK3
         HACK3FLAG(1582, fCooldown);
         HACK3FLAG(1583, fKeepTarget);
 #undef HACK3FLAG
+        // The generator assigns the current board's mesh again each time it spawns a pooled enemy.
+        RegisterObjectSetter3(1572, [](LO* plo, const CRef& ref) {
+            if (!plo || plo->Cid() != S3CID(0x49)) return;
+            HACKSO& h = Hack(plo);
+            h.ploNav = ref.m_tagk == TAGK_Basic ? dynamic_cast<LOXMESH*>(ref.m_pbasic) : nullptr;
+            h.crvPath = CRV{};
+            h.sPath = 0.0f;
+            h.tPath = -FLT_MAX;
+        });
         RegisterObjectGetter3(1584, [](LO* plo) {
             CRef r;
             if (LO* p = FHackSo(plo) ? Hack3(plo).ploHitBy : nullptr) r.SetBasic(p);

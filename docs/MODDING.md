@@ -6,6 +6,7 @@ safe to change.
 
 Both games have a **Mods folder**: you drop replacement files into it, and the game uses them instead of the
 originals. The installation itself is never touched, so removing a file from Mods brings the original back.
+Choose **Open Mods folder** on the game's SafeHouse page to open the folder. SafeHouse creates it on first use.
 
 ---
 
@@ -21,7 +22,6 @@ originals. The installation itself is never touched, so removing a file from Mod
 - A second region, such as Europe installed beside USA, is in `installations/sly2-europe`. The Mods folder is shared
   by both.
 - SafeHouse's **Open game folder** button opens the installation.
-- Create the `Mods` folder if it doesn't exist.
 - When the game starts with mods, its log prints `mods: N files from ...`.
 
 The installation looks like this:
@@ -508,6 +508,8 @@ format each in a file of its own, so you can change one part without touching th
 - `World/Text.json`: the level's text, every language: `{"id": 305, "English": "Press &2X&. to play as Sly."}`.
   Edit a string and put the file at the same path in Mods. (`Mods/Text/<Language>.json`, above, changes a string
   in every level at once; it is applied on top.)
+  New Sly 3 PAL exports use the `sly3-text` format. Each entry in `languageIds` preserves the disc ID for the name at the
+  same position in `languages`. Existing `sly2-text` exports still load with their original disc IDs.
 - `World/<nnn> <group>/Scripts.splice`: the scripts of one group (the level's objects come in groups: `227 jt` is
   Sly, `245 murray` Murray, `147 npc_dimitri` Dimitri, the groups named after the level are the level itself). They
   are the game's compiled scripts written as S-expressions: `(define sym1049 #obj:0)`, `(<seto!> sym1053 178 #t)`.
@@ -846,8 +848,8 @@ text (`files/Text/<Language>.json`, as `Mods/Text/`) and languages (`files/Langu
 `Mods/Languages/`). Every package is read, in load order: a later package's texture or string wins, and the loose
 Mods folder's win over all.
 
-**Sly 3** (in development) reads packages the same way, with `"game": "sly3"`: its worlds are installed as parts
-beside the disc image (`Worlds/<world>/World/...`, made by the installer), so a package's
+**Sly 3** (in development) reads packages the same way, with `"game": "sly3"`. Its worlds are installed as parts
+(`Worlds/<world>/World/...`), so a package's
 `files/Worlds/m_ext/World/Text.json` replaces that part, and `files/Textures/`, `files/Text/` and `files/Languages/`
 work as for Sly 2. `Sly3-Release --mod-package DIR` and `--no-mod-packages` as above; `--world-check` checks the
 installed parts against the disc. A part that changes size (a group's objects added or removed) is fine: the game
@@ -857,6 +859,10 @@ Sly 3's save folder, `Editor/Sly 3/`): options by Sly 3's own names, curves, dup
 jobs (a new job from an existing one), scripts, dialogue and text, and **buttons and what they trigger**: a use (a
 button, a switch, a gang member's ability spot) can set a task's state, start a script or run an object's state
 machine (the Inspector's Links). Model import and textures are Sly 2's only for now.
+
+New Sly 3 installations play WAV music and dialogue from `Music/` and `Dialog/`. Movies play their M2V video and
+separate WAV tracks from `Movies/`, including the selected language on PAL. Music WAVs keep their original loops and
+stem metadata. Older installations with VPK, VAG and PSS files remain playable.
 
 **New jobs keep their progress.** A job made in the map editor has tasks the game's save has no place for (adding one
 would change the save's layout and clear every save). The editor lists them in `mod.json`:

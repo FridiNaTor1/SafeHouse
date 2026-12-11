@@ -118,6 +118,8 @@ void WarnOnce(const std::string& what)
 }
 
 constexpr uint32_t BTN_CROSS = 0x40, BTN_SQUARE = 0x80, BTN_CIRCLE = 0x20, BTN_TRIANGLE = 0x10, BTN_R1 = 0x8;
+constexpr uint32_t kTakedownClip = FN3_TAG | 0x1AB8u;
+constexpr uint32_t kSilentTakedownClip = FN3_TAG | 0x1ABCu;
 constexpr uint32_t BTN_L3 = 0x200, BTN_R3 = 0x400;
 
 PADCTL* PpadctlOfActor(ACTOR* p)
@@ -398,11 +400,9 @@ void InitActorFields(ACTOR* pa)
     // the jump (0x195950)
     InitJump(&pa->jump, pa);
     InitDamage(pa);  // 0x1A0B18 (+0xDF0)
-    // orig: 0x13E818 field options 726/728 are loaded after the constructor in the original. Native actor
-    // initialization runs after BRX loading, so restore those authored capacities after the damage init.
+    // Native actor initialization runs after BRX loading. Keep the authored gadget capacity and power flag.
     if (pa->palo)
     {
-        SetDmgCapacity(pa, int32_t(pa->palo->U32Field(0, 0xDFC, uint32_t(DmgCapacityOf(pa)))));
         pa->n1300 = int32_t(pa->palo->U32Field(0, 0x1300, uint32_t(pa->n1300)));
         pa->f10F0 = int32_t(pa->palo->U32Field(0, 0x10F0, uint32_t(pa->f10F0)));  // (EOPID 725, a loaded field)
     }
@@ -843,8 +843,11 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
     int32_t* pnMp = PnProgressSlot({psz, "mpCur"});
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
-        std::printf("players' start: %s health %d / %d power %d (save +0x%X)\n", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1,
-                    UOffsetInGameSave(pc));
+    {
+        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1);
+        if (pc == &pa->dmg.cLocalHealth) std::printf(" (actor-local)\n");
+        else std::printf(" (save +0x%X)\n", UOffsetInGameSave(pc));
+    }
     if (!pc || !(*pc == 0 || fReset)) return;
     *pc = DmgCapacityOf(pa);                // 0x144188(capacity)
     const int nMpMax = pa->n1300;           // orig 0x1440D0 reads the actor's actual maximum
@@ -1282,14 +1285,14 @@ void SetSlyState(SLY* p, int n, int m)
             p->grf10E0 |= 4;
             if (FPowerupOwned(0x1C))  // vt slot 113 (0x1C): the juggle
             {
-                paseg = PPart<ASEG>(palo, 0x2050);
+                paseg = PPart<ASEG>(palo, kSilentTakedownClip);
                 UpdateSlyJuggleVelocity(p);  // 0x1AFF00
                 SetAloVelocityTo(palo, p->matHeading * -p->vecVel);
                 TurnActorNow(p);  // 0x24F0B0
             }
             else
             {
-                paseg = PPart<ASEG>(palo, 0x1D1C);
+                paseg = PPart<ASEG>(palo, kTakedownClip);
                 const glm::vec3 posTarget = PosAloCenter(static_cast<ALO*>(p->plo10DC));
                 SetStepPhysHeadingToward(palo, -(posTarget - PosAloCenter(palo)));  // 0x24E8E8
                 TurnActorNow(p);  // 0x24F0B0
@@ -1889,9 +1892,9 @@ void UpdateSlyInput(SLY* p)
         }
         break;
     case Takedown:
-        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, 0x2050))
+        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, kSilentTakedownClip))
             UpdateSlyJuggleVelocity(p);  // 0x1AFF00 (the juggle's clip +0x1ABC playing)
-        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, 0x1D1C));   // (+0x1AB8)
+        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, kTakedownClip));   // (+0x1AB8)
         break;
     case ScriptAnim: case ScriptDrive:
     {
@@ -2470,9 +2473,8 @@ void UpdateSlyHook(SLY* p)
         }
         else
         {
-            // a hook (cid 0x13): +0x18C4; its kind +0x124 3: the hang-follow (17), else the swing (4, 1)
             p->ploOther = plo;
-            if (plo->U32Field(0, 0x124, 0) == 3) SetSlyState(p, jts::HangFollow, -1);
+            if (NHookKind(plo) == 3) SetSlyState(p, jts::HangFollow, -1);
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         return;

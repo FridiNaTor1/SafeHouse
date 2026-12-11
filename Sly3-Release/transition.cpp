@@ -21,12 +21,14 @@ void ResetTriggers();
 #include "screenrt.h"
 #include "screen3.h"
 #include "frontend.h"
+#include "epmenu3.h"
 int NRandInRange(int nLow, int nHigh);  // (util.h: 0x11D3F8)
 #include "hudwidget.h"
 
 #include "actor.h"
 #include "sly.h"
 #include "anim.h"
+#include "animfind.h"
 #include "cm.h"
 #include "cmworld.h"
 
@@ -287,6 +289,15 @@ void ApplyCheckpoint(SW* psw, LO* plo)
     BroadcastTaskEvent(psw, 0x1A, plo);
 }
 
+// Sly 3's ApplyCheckpoint ends by starting its +0x170 script with player 0 (USA 0x280198, PAL 0x280838).
+void StartCheckpointScript3(SW* psw, LO* plo)
+{
+    if (!plo || !FScripts3Active()) return;
+    const OID oid = static_cast<OID>(plo->U32Field(0, 0x170, static_cast<uint32_t>(-1)));
+    if (LO* pscpt = PloFindSwNearest(plo, oid))
+        StartScptOfLo3(pscpt, PloPoCurrent(psw));
+}
+
 CRef RefVoidMethod() { return CRef(TAGK_Void); }
 struct INITCHKMETHODS
 {
@@ -332,7 +343,11 @@ struct INITCHKMETHODS
 }
 
 // (Sly 3's SCPT 0x12 on a checkpoint: orig3 0x280010, game/scptgame3.cpp)
-void ApplyCheckpointLo(SW* psw, LO* plo) { ApplyCheckpoint(psw, plo); }
+void ApplyCheckpointLo(SW* psw, LO* plo)
+{
+    ApplyCheckpoint(psw, plo);
+    StartCheckpointScript3(psw, plo);
+}
 
 // orig 0x00228170
 void TriggerWarp(LO* pwarp)
@@ -396,8 +411,22 @@ const std::vector<WREC>& AwrecWorlds() { return s_awrec; }
 
 int IepisodeCur()
 {
-    const int i = g_transition.iwrecCur;
-    return i >= 0 && i < static_cast<int>(s_awrec.size()) ? s_awrec[i].slot : -1;
+    return g_transition.iepCur;
+}
+
+static int IepisodeForTransition3(int iwrec, int flags)
+{
+    const int iep = iwrec >= 0 && iwrec < static_cast<int>(s_awrec.size()) ? s_awrec[iwrec].slot : -1;
+    if (iep != sly3::EP_Isle || iwrec != sly3::WORLD_PROLOGUE) return iep;
+
+    // PAL 0x25E620: world 35 is the Prelude while it is incomplete with no checkpoint,
+    // or when the checkpoint is one of its authored starts (1798 through 1803).
+    OID oidChk = -1;
+    if (!(flags & 1))
+        oidChk = (flags & 8) && g_taskmgr.oidQueued != -1 ? g_taskmgr.oidQueued : g_gametasks3.oidChk;
+    if ((oidChk >= 1798 && oidChk <= 1803) || (oidChk == -1 && !FEpisodeComplete3(sly3::EP_Intro)))
+        return sly3::EP_Intro;
+    return iep;
 }
 
 const WREC* PwrecEpisodeMain(int iepisode)
@@ -507,6 +536,7 @@ void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks)
     ClearDeferredSpliceEvents();
     ResetPos(psw.get());
     ResetScpts();
+    if (FScripts3Active()) ResetScripts3();  // Retire the old scripts' AI pauses before clearing the world counters.
     ResetLoListeners();
     ResetSpawners();
     g_grfjoyLock = 0;  // (0x20E068: the pad's lock bits cleared with the old world, without 0x1870D0)
@@ -573,8 +603,10 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
     // orig3 0x25C2A8: 0x25AFD8 -> 0x184A08, the game record reset for the title (flags 1) / the pending save, before the
     // file is read (0x14F440: the option sets' progress fallback 0x1500F0 and the tasks read the record; frontend.h)
     OnGameRecordBeforeLoad3(req.flags);
+    t.iepCur = IepisodeForTransition3(iwrec, req.flags);
     if (fk.cb && !FLoadWorldFile(psw.get(), fk, "", &cbRead, &cbFile))
         std::fprintf(stderr, "transition: world record %d did not load\n", iwrec);
+    if (psw->nScreenMode3 == 2) t.iepCur = sly3::EP_MultiPlayer;
     OnReplayWorldLoaded(iwrec, req.flags);   // (QoL Replay Jobs: the front end / the title end a replay)
     LoadSoundBank();  // orig 0x1FD5E8 (the end of 0x13DA18)
     if (!psw->awrec.empty()) s_awrec = psw->awrec;
@@ -596,7 +628,9 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         setN({"flags", "lang"}, g_nLang);
         setN({"widCurrent"}, psw->filter);
         const int iep = IepisodeCur();
-        setN({"episodeCurrent"}, iep);
+        // The chooser and local two-player worlds can use different episode contexts.
+        // Keep the campaign episode that the next title resume should restore.
+        if (iwrec != 0 && psw->nScreenMode3 != 2) setN({"episodeCurrent"}, iep);
         const CRef rBest = RefGetProgress({"episodeBest"});
         // (orig3 0x25B6B8: not in the two-player games, D_0036DBE0 == 2: the world's screen mode 2)
         if (psw->nScreenMode3 != 2 && (rBest.m_tagk == TAGK_S32 ? rBest.m_n : 0) < iep) setN({"episodeBest"}, iep);
@@ -853,7 +887,11 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         if (pselected)
         {
             AddLo(psw.get(), pselected);
-            EnablePo(psw.get(), pselected, 1);
+            // Carmelita's player reaction is installed by the character switch, in addition to the generic pad.
+            if (FCidDerivedFrom(pselected->Cid(), sly3::CID_CARMELITA))
+                SetPlayer0Character3(psw.get(), pselected);
+            else
+                EnablePo(psw.get(), pselected, 1);
             const CHKPNT* pc = dynamic_cast<const CHKPNT*>(pchk);
             bool fPaired = false;
             if (pc)
@@ -939,6 +977,8 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
         if (!psly->fInWorld) AddLo(psw.get(), psly);
         EnablePo(psw.get(), psly, 1);
     }
+    // At world entry the original applies the checkpoint after selecting the current player (0x25BBA0).
+    StartCheckpointScript3(psw.get(), pchk);
     // (s3-player, orig3 0x152720: each player's post-load wears the game's player entry's outfit again: a disguise
     // kept across the reload; outfit3.h)
     if (FScripts3Active()) RestoreOutfits3(psw.get());

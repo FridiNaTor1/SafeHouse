@@ -15,6 +15,7 @@
 #include "booty.h"
 #include "guard.h"
 #include "ainoise.h"
+#include "aipursuit.h"
 #include "projectile.h"
 #include "so.h"
 #include "sound.h"
@@ -129,6 +130,9 @@ void OnRemove(LO* plo)
     // 0x1BC198: the polygon out of its region and the nav's queue (its merge owner's members requeued: not modelled)
     if (plo->pcls && plo->pcls->PfnOrig(12) == 0x1BC198) RemoveNavPoly(plo);
     if (plo->pcls && plo->pcls->PfnOrig(12) == 0x2064D8) OnRemoveGuard(plo);  // guard.cpp
+    else if (GUARD* guard = PguardFromLo(plo))
+        // A step guard can leave through the base ALO slot while its target record still lists it.
+        SetGuardPursued(guard, nullptr);
     if (plo->pcls && (plo->pcls->PfnOrig(12) == 0x17F110 || plo->pcls->PfnOrig(12) == 0x17F740 ||
                       plo->pcls->PfnOrig(12) == 0x180598 ||
                       FCidDerivedFrom(plo->Cid(), S3CID(0x47))))  // (Sly 3: the hack objects' vt slot 32, hack.cpp)
@@ -243,6 +247,7 @@ uint32_t GrfUpdInit(CID cid3)
 {
     // (s3-player) the Guru 0x37 (no Sly 2 twin): an SO, so the SO init 0x1C3D70's update bit (his update 0x22C308 never ran)
     if (cid3 == sly3::CID_GURU) return 0x21 | 2;
+    if (cid3 == sly3::CID_PANDA_KING) return 0x21 | 2;
     if (cid3 == sly3::CID_PENELOPE) return 0x21 | 2;   // (Penelope 0x39 likewise: her update 0x1EFFD8)
     // (s3-player) the RC car 0x55 (no Sly 2 twin): an SO (its init 0x203C18 calls the SO init 0x1F3B50)
     if (cid3 == 0x55) return 0x21 | 2;

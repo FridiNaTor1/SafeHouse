@@ -57,6 +57,7 @@ struct Sly2GameOptions {
     // the headset's speaker (headsetOutputDevice; spiop.cpp, the IRX's lgaud path)
     int usbHeadset = 0;
     std::string headsetOutputDevice;  // "" the game's output (the lines play as without a headset)
+    int controllerSpeaker = 0;        // Sly 3 only: route dialogue to a compatible USB controller
     // (texture mods and packs, Sly2-Release texmod.h) their decoded texels kept in the user's cache folder; their
     // load on the other cores while the game goes on (the original texture drawn until a replacement is ready)
     int textureCache = kTextureCacheDefault;
@@ -68,6 +69,7 @@ struct Sly2GameOptions {
     // question is asked and the job chooser offers its "... in 3-D" start (Sly3-Release gauge3.h FAsk3d3); off (the
     // default), never asked (answered No) and not offered
     int mode3d = 0;
+    int nativeOpenGLPresentation = 0;  // Sly 3 on Windows: use the OpenGL driver's presentation path.
 };
 
 // VR (Sly2-Release vr.h; only used with a headset): [VR] in the file.

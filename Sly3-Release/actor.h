@@ -108,6 +108,7 @@ struct DAMAGE
     float gFlash = 0.0f;           // (the object's +0xD0: the flash's strength; TODO(render))
     struct ASEGA* pasegaHeal = nullptr;  // +0x10C the healing clip's ASEGA (the clip: the actor's part +0xEF8)
     bool fDeathSent = false;       // (Sly 3: the actor's +0xE68: its death broadcast 0xC once, orig3 0x1535E0)
+    int cLocalHealth = 0;          // health storage when this actor has no save-backed counter
 };
 
 // The safe places (orig ACTOR +0x9E0, 0x19F3E8 init): the last 32 floors or interaction descriptions. The world

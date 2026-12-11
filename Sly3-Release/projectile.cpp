@@ -5,6 +5,7 @@
 // build/hand_wip/func_0013B860.cpp).
 
 #include "projectile.h"
+#include "game/scptgame3.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
 #include "pccharacter.h"   // (PC addition, debug menu only: Carmelita's shot)
@@ -59,6 +60,7 @@ struct PROJ
     };
     float tEnd = FLT_MAX;          // +0x154: when the flight ends (0x13B5C8; D_002A4B1C after the end)
     int fHit = 0;                  // +0x174: the impact recorded (0x13B428)
+    LO* waterImpact = nullptr;    // Sly 3 +0x1C0 for the water impact
     glm::vec3 posHit{0.0f};        // +0x180
     glm::mat3 matHit{1.0f};        // +0x190
     glm::vec3 vHit{0.0f}, wHit{0.0f};  // +0x1C0 / +0x1D0
@@ -179,6 +181,24 @@ void ExpireIn(ALO* palo, float g)
     p.tEnd = std::min(p.tEnd, g_clock.t + g);
 }
 
+// orig3 0x14C0B8: a kind-0 projectile entering the water ends at its impact.
+void OnProjectileWaterMessage(LO* plo, int msgk, void* pv)
+{
+    if (msgk != 6 || !pv) return;
+    const auto& message = *static_cast<const PROJECTILEWATERMSG*>(pv);
+    if (message.target != plo || !message.water || message.water->Cid() != 0x65) return;
+    ALO* palo = static_cast<ALO*>(plo);
+    if (UField(palo, 0x150, 0) != 0 || !palo->fInWorld) return;
+    PROJ& p = Proj(palo);
+    if (!p.fHit)
+    {
+        RecordHit(palo, PosAloCenter(palo), AXIS_Z);
+        p.waterImpact = message.water;
+    }
+    ExpireIn(palo, 0.0f);
+}
+NATIVEFN3(0x14C0B8, OnProjectileWaterMessage);
+
 // orig: 0x0013B5E8: the objects near the impact the end hits: the world's entries within the larger radius (0x20FC60
 // with the filter 0x20FA10: not bit 48, not the thrown object's own), not of tag 1 nor of the thrower's attachment,
 // those with a tree touched by the sphere (0x1A93C8: a player's radius +0x160, else +0x15C); each object once
@@ -283,6 +303,28 @@ void EndProjectile(ALO* palo)
     p.fHit = 0;
     p.tEnd = FLT_MAX;
     HandleLoSpliceEvent(palo, 5, false, 0, nullptr);  // (vt slot 3: event 5)
+    p.waterImpact = nullptr;
+}
+
+// Retail missiles inherit water impacts and end immediately when their target leaves the world.
+void OnMissileMessage3(LO* plo, int kind, void* payload)
+{
+    OnProjectileWaterMessage(plo, kind, payload);
+    if (kind != 1 || !payload) return;
+    const auto it = MpProj().find(plo);
+    if (it != MpProj().end() && it->second.target == payload)
+        EndProjectile(static_cast<ALO*>(plo));
+}
+NATIVEFN3(0x1D6E78, OnMissileMessage3);
+
+void SetMissileTargetReference(ALO* missile, PROJ& flight, LO* target)
+{
+    if (flight.target == target) return;
+    const bool notifySly3 = FScripts3Active();
+    if (notifySly3 && flight.target) RemoveLoListener(flight.target, missile);
+    flight.target = target;
+    if (notifySly3 && target)
+        AddLoListener(target, missile, [missile](int kind, void* payload) { OnMissileMessage3(missile, kind, payload); });
 }
 
 // orig: 0x0013AC18 (up to four enabled point descriptions whose parent attachments meet the flight segment)
@@ -446,6 +488,7 @@ void ResetProjectileInstance(LO* plo, LO*)
     p.fHit = 0;
     p.tEnd = FLT_MAX;
     p.attachment = nullptr;
+    p.waterImpact = nullptr;
     SetProjectileLauncher(palo, palo);
     SetAloCnstrLin(palo, 0);
     SetAloCnstrAng(palo, 0);
@@ -461,6 +504,11 @@ struct INITPROJECTILE
     INITPROJECTILE()
     {
         RegisterLoUpdate(0x13AB58, UpdateProjectile);
+        RegisterObjectGetter3(445, [](LO* plo) {
+            CRef result;
+            result.SetBasic(Proj(plo).waterImpact);
+            return result;
+        });
         RegisterObjectGetter(394, [](LO* plo) { CRef r; r.SetBasic(ProjectileOwner(plo)); return r; });
         // Sly 2's EOPID 397 = Sly 3's 442 (option 552): the launcher that threw it (+0x200, Sly 3 +0x1E8: 0x14D1F0 from the
         // launch 0x212770). E.g. the turf war's wave guards' s12 (job 2139's s6087): a hit from a projectile (class 0x59)
@@ -542,6 +590,7 @@ void OnRemoveMissile(LO* plo)
     PROJ& p = it->second;
     ApplyAsegCur(nullptr, static_cast<ALO*>(plo), 0.0f, 1.0f, 0, &p.flightClip);
     DeleteCtrl(&p.motionController);
+    if (FScripts3Active()) SetMissileTargetReference(static_cast<ALO*>(plo), p, nullptr);
     if (std::getenv("SLY2N_HOMINGTRACE"))
     {
         int motionControllers = 0;
@@ -560,7 +609,7 @@ namespace
 void SetMissileTarget(ALO* palo, LO* target, const glm::vec3& point)
 {
     PROJ& p = Proj(palo);
-    p.target = target;
+    SetMissileTargetReference(palo, p, target);
     p.targetPoint = point;
     ASEG* clip = nullptr;
     for (const auto& part : palo->apart)

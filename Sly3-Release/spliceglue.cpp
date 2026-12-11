@@ -16,7 +16,6 @@
 #include "cls.h"
 #include "spliceglue.h"
 #include "splitscreen3.h"
-#include "game/ship3.h"
 #include "aicarm3.h"
 #include "challenge3.h"
 #include "cmworld.h"
@@ -36,6 +35,7 @@
 
 #include "brx.h"
 #include "booty.h"
+#include "crv.h"
 #include "disc.h"
 #include "lo.h"
 #include "sidebag.h"
@@ -394,7 +394,7 @@ namespace
 // of (optid, EOPID*)); -1 when the class has none
 int EopidFromOptid(CID cid, int optid)
 {
-    if (cid < 0) return -1;
+    if (cid < 0 || !g_disc.FIsOpen()) return -1;
     const uint32_t c = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8);
     const uint32_t a = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8 + 4);
     int lo = 0, hi = static_cast<int>(c) - 1;
@@ -472,6 +472,12 @@ struct SOEBASIC : BASIC
     ALO* palo = nullptr;
     size_t isoe = 0;
     uint32_t worldSerial = 0;
+};
+
+// Retail class 0xBC holds the result of a path query. Option 36 reads its world position.
+struct CURVEPOINTBASIC : BASIC
+{
+    glm::vec3 pos{0.0f};
 };
 
 // orig: 0x00101588 -> 0x001F85E0 / 0x001F6030 (option 195: the first entry with this tag). (orig3: 0x101710, the same C in the Sly 3 decomp)
@@ -562,34 +568,35 @@ CRef RefSmaOption(int bifk, SMA* psma, int optid, const CRef* pref)
         rm.SetMethod(pm);
         return rm;
     };
+    // Resolve the SMA's option against the active disc. Option 249 snaps to a state in PAL and retracts in USA.
+    const int eopid = EopidFromOptid(0xAD, optid);
     if (bifk == 111)
     {
-        switch (optid)
+        switch (eopid)
         {
-        case 0xFB: if (psma->palo) r.SetBasic(psma->palo); return r;
-        case 0x1DE: r.SetS32(OidSmaGoal(psma)); return r;
-        case 0x1E1: r.SetS32(OidSmaCur(psma)); return r;
-        case 0x1E2: r.SetS32(OidSmaNextOrCur(psma)); return r;
-        case 0x1E3: r.SetF32(psma->svtLocal); return r;
-        case 0x1E4: if (psma->psm) r.SetBasic(psma->psm); return r;
-        // 182 (EOPID 378, type 0x2086 at field +0x30): its ASEGA (e.g. Ep8 final's job method 1266 snaps Clock-La's
-        // SMA 7697 to her talk pose 16939, then its ASEGA's transforms with ASEGA option 248)
-        case 0xB6: if (psma->pasega) r.SetBasic(psma->pasega); return r;
-        case 0x1E5: r.SetS32(static_cast<int>(psma->grfMask)); return r;
-        case 0x1DF: return method(RefSmaSeek, 1);
-        case 0x1E0: return method(RefSmaTime, 1);
-        case 0xEC: return method(RefSmaSnap, 1);
-        case 0xED: return method(RefSmaRetract, 0);
+        case 415: if (psma->palo) r.SetBasic(psma->palo); return r;
+        case 416: r.SetS32(OidSmaGoal(psma)); return r;
+        case 417: return method(RefSmaSeek, 1);
+        case 418: return method(RefSmaTime, 1);
+        case 419: r.SetS32(OidSmaCur(psma)); return r;
+        case 420: r.SetS32(OidSmaNextOrCur(psma)); return r;
+        case 421: r.SetF32(psma->svtLocal); return r;
+        // The current transition, used by Clock-La's final dialogue to animate its transforms after snapping.
+        case 422: if (psma->pasega) r.SetBasic(psma->pasega); return r;
+        case 423: return method(RefSmaSnap, 1);
+        case 424: return method(RefSmaRetract, 0);
+        case 425: if (psma->psm) r.SetBasic(psma->psm); return r;
+        case 426: r.SetS32(static_cast<int>(psma->grfMask)); return r;
         default: return r;
         }
     }
     if (bifk == 110 && pref)
     {
-        switch (optid)
+        switch (eopid)
         {
-        case 0x1DE: SetSmaGoal(psma, pref->m_n); break;
-        case 0x1E3: SetSmaSpeed(psma, pref->m_tagk == TAGK_F32 ? pref->m_g : static_cast<float>(pref->m_n)); break;
-        case 0x1E5: SetSmaMask(psma, static_cast<uint32_t>(pref->m_n)); break;
+        case 416: SetSmaGoal(psma, pref->m_n); break;
+        case 421: SetSmaSpeed(psma, pref->m_tagk == TAGK_F32 ? pref->m_g : static_cast<float>(pref->m_n)); break;
+        case 426: SetSmaMask(psma, static_cast<uint32_t>(pref->m_n)); break;
         default: break;
         }
     }
@@ -721,9 +728,7 @@ CRef RefCameraOption(int bifk, int optid, const CRef* value)
     return CRef(TAGK_Void);
 }
 
-// The HUD prompt widget (0x3DA0C0, cid 0x9A) as the splice sees it (bif 137, 0x125690): option 979 shows a string
-// (0x10F460 -> 0x1DA4B8 (id, seconds; < 0 until ended)), 980 ends one (0x10F508 -> 0x1DA578); e.g. the safe
-// house's "Press X to play as Sly" (SM 27339's state handler: 305 / 306 / 307 / 308 by the character)
+// The HUD prompt widget (class 0xC5, bif 137) shows, then ends prompts such as "Press X to play as Sly".
 struct PROMPTBASIC : BASIC
 {
 } s_promptbasic;
@@ -889,8 +894,7 @@ CRef RefWorldOption(int bifk, int optid, const CRef* pref)
         if (pref) s_mpWorldOption[s_optid3Cur] = *pref;
         return CRef(TAGK_Void);
     }
-    // (Sly 3) option 508 (Sly 2 id 454; EOPID 1007, thunk 0x10AEC0 -> 0x25ED20): a method (index, ids, ids) that
-    // fills the world's dialog table (game/scptgame3.h SetWorldDialogTable3)
+    // The world's dialog table method (EOPID 1007) has three arguments: index and two lists of dialog IDs.
     if (optid == 454 && bifk == 111)
     {
         auto pm = std::make_shared<CMethod>();
@@ -1007,8 +1011,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     // (Sly 3: the handlers below compare Sly 2 option ids: the Sly 3 id converted at their entry, game/optid3.h; an
     // object's options (the LO path after them) are Sly 3's)
-    // (Sly 3's pad object over an SO, class 0xBB: its options are Sly 3's own, po.cpp)
-    if (PADWRAP3* pw = dynamic_cast<PADWRAP3*>(pbasic)) return RefPadwrap3Option(bifk, pw, optid);
+    // The class 0xBB pad options have different IDs on PAL and USA discs.
+    if (PADWRAP3* pw = dynamic_cast<PADWRAP3*>(pbasic)) return RefPadwrap3Option(bifk, pw, EopidFromOptid(0xBB, optid));
     // (Sly 3's hit record, class 0xC4: so.h CTMSGBASIC3; options by the Sly 3 descriptor 0x32CA80 rows 1644..1651)
     if (CTMSGBASIC3* pm = dynamic_cast<CTMSGBASIC3*>(pbasic))
     {
@@ -1016,29 +1020,69 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         CRef r;
         if (!pc) return r;
         auto n = [&]() { return pref ? (pref->m_tagk == TAGK_F32 ? static_cast<int>(pref->m_g) : pref->RefCoerceS32().m_n) : 0; };
-        switch (optid)
+        // The sender's option is 276 in USA and 277 in PAL. Use the descriptor so both scripts get the sender.
+        switch (EopidFromOptid(0xC4, optid))
         {
-        case 276: if (bifk == 111) r.SetBasic(pc->ploSender); break;  // +0x14
-        case 556: if (bifk == 111) r.SetBasic(pc->ploReceiver); break;  // +0x1C
-        case 123: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfFilter)); else if (bifk == 110) pc->grfFilter = static_cast<uint32_t>(n()); break;
-        // (124, the amount: positive in Sly 3's records; the copied Sly 2 senders (the projectiles' explosions, -10) keep
+        case 1644: if (bifk == 111) r.SetBasic(pc->ploSender); break;  // +0x14
+        case 1646: if (bifk == 111) r.SetBasic(pc->ploReceiver); break;  // +0x1C
+        case 1647: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfFilter)); else if (bifk == 110) pc->grfFilter = static_cast<uint32_t>(n()); break;
+        // (the amount: positive in Sly 3's records; the copied Sly 2 senders (the projectiles' explosions, -10) keep
         // Sly 2's negative count delta, so it is read as its size and written back with the sender's sign. E.g. the
         // turf war's wave guards lower their own health (940) by it in their s12 (job 2139's 2659): with -10 a hit
         // healed them)
-        case 124:
+        case 1648:
             if (bifk == 111) r.SetS32(std::abs(pc->nState));
             else if (bifk == 110) pc->nState = pc->nState < 0 ? -n() : n();
             break;
-        case 1495: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfAccepted)); else if (bifk == 110) pc->grfAccepted = static_cast<uint32_t>(n()); break;
+        case 1651: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfAccepted)); else if (bifk == 110) pc->grfAccepted = static_cast<uint32_t>(n()); break;
         default:
             if (std::getenv("SLY2N_OPTIONPRINT")) std::fprintf(stderr, "option bif %d id %d of a hit record: not ported\n", bifk, optid);
             break;
         }
         return r;
     }
-    const int optid2 = sly3::Optid2FromOptid3(optid);
+    if (pbasic == &s_promptbasic)
+    {
+        if (bifk != 111) return CRef(TAGK_Void);
+        // The widget's show and end methods have different option IDs in PAL and USA.
+        const int eopid = EopidFromOptid(0xC5, optid);
+        if (eopid != 1466 && eopid != 1467) return CRef(TAGK_Void);
+        const bool show = eopid == 1466;
+        auto pm = std::make_shared<CMethod>();
+        pm->m_pbasic = pbasic;
+        pm->m_pfnthunk = show ? RefPromptShow : RefPromptEnd;
+        pm->m_crefReq = show ? 2 : 1;
+        CRef ref;
+        ref.SetMethod(pm);
+        return ref;
+    }
+    const int worldOption = pbasic == &s_swbasic && bifk == 111 ? EopidFromOptid(S3CID(0x01), optid) : -1;
+    if (worldOption == 986)
+    {
+        // The current player lookup is native in both regions. PAL's option number has no Sly 2 alias.
+        CRef ref;
+        if (FMakeObjectMethod(0x10AA80, pbasic, 1, &ref)) return ref;
+    }
+    // The world dialog table method is option 508 in USA and 509 in PAL. Resolve it by the world descriptor.
+    int optid2 = worldOption == 1007 ? 454 : sly3::Optid2FromOptid3(optid);
+    AIJOB* pjob = dynamic_cast<AIJOB*>(pbasic);
+    if (pjob && bifk == 111)
+    {
+        // PAL and USA assign different option IDs to these JOB and JOBSCRIPT properties.
+        // Turf War's flight script reads the command list to find its authored route markers.
+        const int cid = dynamic_cast<JOBSCRIPT*>(pjob) ? S3CID(0xA9) : S3CID(0x9B);
+        switch (EopidFromOptid(cid, optid))
+        {
+        case 1534: optid2 = 1171; break;  // Actor
+        case 1537: optid2 = 1172; break;  // Command list
+        case 1538: optid2 = 236; break;   // Seek marker
+        }
+    }
     s_optid3Cur = optid;
-    if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 && optid != 759 && optid != 1344)
+    // Sly 3's BIF 125 uses the challenge manager's class 0xC6 option table.
+    const int challengeOption = pbasic == &s_cmbasic && bifk == 111 ? EopidFromOptid(0xC6, optid) : -1;
+    if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 &&
+        optid != 759 && challengeOption != 1458 && challengeOption != 1465)
     {
         static std::set<int> s_aoptid;
         if (s_aoptid.insert(optid).second)
@@ -1046,21 +1090,25 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     if (SOEBASIC* handle = dynamic_cast<SOEBASIC*>(pbasic)) return RefSoeOption(bifk, handle, optid2, pref);
     if (XFBASIC* handle = dynamic_cast<XFBASIC*>(pbasic)) return RefXfHandleOption(bifk, handle, optid2, pref);
+    if (const auto* point = dynamic_cast<const CURVEPOINTBASIC*>(pbasic))
+    {
+        CRef ref;
+        if (bifk == 111 && optid == 36) ref.SetVector(point->pos);
+        return ref;
+    }
     if (CSnd* psnd = dynamic_cast<CSnd*>(pbasic)) return RefSoundObjectOption(psnd, bifk, optid2, pref);
     if (auto* attachment = dynamic_cast<VEHICLEATTACH*>(pbasic)) return RefVehicleAttachmentOption(attachment, bifk, optid2, pref);
-    // (Sly 3's bif 125: the challenge manager 0x4BC230; audit 4 CORE-08) option 1344 (EOPID 1458, kind 0x20AA, field
-    // +0x14): the running game's node (a class 0xAA object), read by the jobs' end scripts (e.g. ep3 job 3202's)
-    if (pbasic == &s_cmbasic && bifk == 111 && optid == 1344)
+    // EOPID 1458 (field +0x14): the running game's node, read by the jobs' end scripts.
+    if (challengeOption == 1458)
     {
         CRef r;
         if (LO* p = PloChallengeNode3()) r.SetBasic(p);
         else r.SetBasic(nullptr);
         return r;
     }
-    if (pbasic == &s_cmbasic && bifk == 111 && optid == 759)
+    if (challengeOption == 1465)
     {
-        // (Sly 3's bif 125 is the challenge manager 0x4BC230 (class 0xC6), natively the camera's basic) orig3: 0x10E940
-        // (EOPID 1465, option 759: a method (kind, value, line)) -> 0x284A90: the challenge's timer / counter by kind;
+        // orig3: 0x10E940 -> 0x284A90, a method (kind, value, line) for the challenge's timer or counter.
         // 11 / 12 the job complete (0x1871C0: Cops and Robbers' end, splice 51407 with the winner's line 5255 / 5254)
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pbasic;
@@ -1075,9 +1123,9 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         r.SetMethod(pm);
         return r;
     }
-    if (pbasic == &s_swbasic && bifk == 111 && optid == 983)
+    if (worldOption == 985)
     {
-        // orig3: 0x10A9D8 (Sly 3 EOPID 985, the world's option 983, a method (int player, object)) -> 0x1F4B00: player
+        // orig3: 0x10A9D8 (the world's EOPID 985, option 983 in USA and 985 in PAL) -> 0x1F4B00: player
         // i's pad record (0x36E740 + i * 0x11C0) +0x110C set to the object: the old one's vt slot 83 told -1, the new
         // one's its index (a Carmelita-class guard takes the pad: aicarm3.h), GAME +0x10 / +0x14 the character. The two-
         // player games give player 2's pad to Carmelita (Cops and Robbers' start) and take a player's pad while it is
@@ -1088,14 +1136,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         pm->m_pfnthunk = [](BASIC*, int c, CRef* a) {
             const int i = c > 0 ? a[0].RefCoerceS32().m_n : -1;
             LO* plo = c > 1 && a[1].m_tagk == TAGK_Basic ? dynamic_cast<LO*>(a[1].m_pbasic) : nullptr;
-            // (s3-plane: 0x1F4B38 tells the new object its index by its vt slot 83: a ship (0x2147B0) sails (mode 2), its
-            // machine reaches the sailing state 1947 (the character at the helm, SCPT 44238), as the Galleon Duel's rounds
-            // need before the battle's state 1949 puts him on the deck)
-            if (plo && FShip3(plo) && i >= 0) OnShipEnable3(plo, i);
-            // (player 0: the current player, as SCPT 0x13 (scptgame3.cpp): v_ext's checkpoint 424 gives the pad to the
-            // safe house 15065 after the arrival's flyover, whose enable shows the chooser (po.cpp SetSafeHouseState))
-            if (i == 0 && plo) SetPlayer0Character3(g_psw, plo);
-            split3::SetPlayerCharacter(g_psw, i, plo);
+            split3::AssignPlayerPad(g_psw, i, plo);
             return CRef(TAGK_Void);
         };
         CRef r;
@@ -1139,9 +1180,9 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             r.SetS32(i);
             return r;
         }
-    if (pbasic == &s_swbasic && bifk == 111 && optid == 1000)
+    if (worldOption == 1001)
     {
-        // orig3: 0x10ADB8 (Sly 3 EOPID 1001, the world's option 1000, a method (int selection)) -> 0x1A9478: whether the
+        // orig3: 0x10ADB8 (the world's EOPID 1001, option 1000 in USA and 1002 in PAL) -> 0x1A9478: whether the
         // selected players' pads are paused (selection 0 / 1 / -1 both: the player records' +0x1180 counts, raised by
         // PauseGame 0x1A93C8 -> 0x1A9630); natively the one pause count (ai.cpp PauseGame, SW +0x3D78). E.g. v_canal's
         // police boat (block 139806 module 0) fires and jumps only while it is false.
@@ -1166,19 +1207,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     // direction to its target: with the LOX's load rotation it never matched.)
     if (bifk == 111 && optid2 >= 34 && optid2 <= 36)
         if (LO* ploCm = dynamic_cast<LO*>(pbasic); ploCm && ploCm->Cid() == 0x05) return RefCameraOption(bifk, optid2, pref);
-    if (pbasic == &s_promptbasic)
-    {
-        if (bifk != 111 || (optid2 != 979 && optid2 != 980)) return CRef(TAGK_Void);
-        auto pm = std::make_shared<CMethod>();
-        pm->m_pbasic = pbasic;
-        pm->m_pfnthunk = optid2 == 979 ? RefPromptShow : RefPromptEnd;
-        pm->m_crefReq = optid2 == 979 ? 2 : 1;
-        CRef rm;
-        rm.SetMethod(pm);
-        return rm;
-    }
     if (pbasic == &s_sndbasic) return RefSoundOption(bifk, optid2, pref);
-    if (AIJOB* pjob = dynamic_cast<AIJOB*>(pbasic))
+    if (pjob)
     {
         // BASIC's private bindings use the same path on jobs as on LO objects (0x200BA0..0x200D10).
         auto sidebag = [&]() -> CSidebag& {
@@ -1229,7 +1259,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
         return ref;
     }
-    if (SMA* psma = dynamic_cast<SMA*>(pbasic)) return RefSmaOption(bifk, psma, optid2, pref);
+    if (SMA* psma = dynamic_cast<SMA*>(pbasic)) return RefSmaOption(bifk, psma, optid, pref);
     if (PADCTL* ppc = dynamic_cast<PADCTL*>(pbasic))
     {
         // the controller state (class 0x89): 900..907 its sticks (EOPIDs 987..994, fields +0x10..+0x2C), 908 / 909
@@ -1264,39 +1294,40 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     if (ASEGA* pasega = dynamic_cast<ASEGA*>(pbasic))
     {
-        // the ASEGA's properties (its vtable 0x2CAF48's class): 251 its object (else the ASEG)
+        // The ASEGA's option IDs differ between retail regions. EOPID 123 returns its object
+        // (option 265 in USA, 266 in PAL), while EOPID 124 returns its time.
         CRef r;
-        // 250 (EOPID 116, type 0x206D, field +0x14): its ASEG. Ep4's lightning-puzzle cranks find their crank 88360
+        const int eopid = EopidFromOptid(S3CID(0x86), optid);
+        // EOPID 122: its ASEG. Ep4's lightning-puzzle cranks find their crank 88360
         // relative to it in the turn clip's events (aseg 9216 / 88367 s4): nil found another puzzle's crank
-        if (bifk == 111 && optid2 == 250)
+        if (bifk == 111 && eopid == 122)
         {
             if (pasega->paseg) r.SetBasic(pasega->paseg);
         }
-        else if (bifk == 111 && optid2 == 0xFB)
+        else if (bifk == 111 && eopid == 123)
         {
             if (pasega->palo) r.SetBasic(pasega->palo);
             else if (pasega->paseg) r.SetBasic(pasega->paseg);
         }
-        // orig: 0x001FFD98 / 0x00200598, ASEGA option 253 (EOPID119): local speed at +0x44;
+        // EOPID 125: local speed at +0x44 in Sly 2;
         // its float setter is 0x00131A00 SetAsegaSpeed. RefCoerceF32 matches 0x00129DA8.
-        else if (optid2 == 253 && (bifk == 111 || (bifk == 110 && pref)))
+        else if (eopid == 125 && (bifk == 111 || (bifk == 110 && pref)))
         {
             if (bifk == 111) r.SetF32(pasega->svtLocal);
             else SetAsegaSpeed(pasega, pref->RefCoerceF32().m_g);
         }
-        // orig: 0x001FFD98, EOPID126 -> 0x00131968 FAsegaRetracted.
-        else if (bifk == 111 && optid2 == 255) r.SetBool(FAsegaRetracted(pasega));
-        // EOPID 120 (option 217): the ASEG's speed +0x48, its setter 0x131A20 SetAsegaAsegSpeed (Ep6's paraglide trains)
-        else if (optid2 == 217 && (bifk == 111 || (bifk == 110 && pref)))
+        // EOPID 132: FAsegaRetracted.
+        else if (bifk == 111 && eopid == 132) r.SetBool(FAsegaRetracted(pasega));
+        // EOPID 126: the ASEG's speed (Ep6's paraglide trains).
+        else if (eopid == 126 && (bifk == 111 || (bifk == 110 && pref)))
         {
             if (bifk == 111) r.SetF32(pasega->svtAseg);
             else SetAsegaAsegSpeed(pasega, pref->RefCoerceF32().m_g);
         }
-        // EOPID 118 (option 252): the time +0x1C (read only)
-        else if (bifk == 111 && optid2 == 252) r.SetF32(pasega->t);
-        else if (bifk == 111 && optid2 == 236)
+        else if (bifk == 111 && eopid == 124) r.SetF32(pasega->t);
+        else if (bifk == 111 && eopid == 129)
         {
-            // 236 (class 0x86's EOPID 123, thunk 0x101C68): a method (k, g, svt) -> 0x130D30 SetAsegaTime (k 0 absolute,
+            // EOPID 129: SetAsegaTime(k, g, svt) (k 0 absolute,
             // 1 relative, 2 from the end; and the speed), e.g. Ep6's red train job seeking the train's loop
             auto pm = std::make_shared<CMethod>();
             pm->m_pbasic = pbasic;
@@ -1308,9 +1339,9 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             pm->m_crefReq = 3;
             r.SetMethod(pm);
         }
-        else if (bifk == 111 && optid2 == 248)
+        else if (bifk == 111 && eopid == 131)
         {
-            // 248 (class 0x86's EOPID 125, thunk 0x101D98): a method (f) -> 0x230CF0 SnapAsegaXfs: its transforms put
+            // EOPID 131: SnapAsegaXfs(f), its transforms put
             // at the clip's values now (f: the seeking modes too)
             auto pm = std::make_shared<CMethod>();
             pm->m_pbasic = pbasic;
@@ -1322,10 +1353,10 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             pm->m_crefReq = 1;
             r.SetMethod(pm);
         }
-        else if (bifk == 111 && optid2 == 237)
+        else if (bifk == 111 && eopid == 130)
         {
-            // 237 (class 0x86's EOPID 124, 0x101D20): a method retracting it (RetractAsega 0x130B18: its end list's
-            // events run, so the intro's skip turns its camera object off)
+            // EOPID 130: RetractAsega runs the end list's
+            // events, so the intro's skip turns its camera object off.
             auto pm = std::make_shared<CMethod>();
             pm->m_pbasic = pbasic;
             pm->m_pfnthunk = [](BASIC* pb, int, CRef*) {
@@ -1335,7 +1366,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             pm->m_crefReq = 0;
             r.SetMethod(pm);
         }
-        else if (std::getenv("SLY2N_OPTIONPRINT")) std::fprintf(stderr, "option bif %d id %d of an ASEGA: not ported\n", bifk, optid2);
+        else if (std::getenv("SLY2N_OPTIONPRINT")) std::fprintf(stderr, "option bif %d id %d of an ASEGA: not ported\n", bifk, optid);
         return r;
     }
     LO* plo = PloFromBasic(pbasic);
@@ -1424,7 +1455,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     if (bifk == 111)
     {
         CRef ref;
-        if (eopid == S3EOPID(15)) ref.SetS32(plo->oid);  // (field +0x18: the oid)
+        if (eopid == 0) ref.SetS32(plo->Cid());  // Sly 3's 0x13B868 returns the concrete class ID.
+        else if (eopid == S3EOPID(15)) ref.SetS32(plo->oid);  // (field +0x18: the oid)
         else if (eopid == S3EOPID(13)) ref.SetF32(plo->sRadius);
         else if (eopid == S3EOPID(14)) ref.SetS32(plo->st);
         else if (eopid == S3EOPID(255) && PguardFromLo(plo)) ref.SetS32(PguardFromLo(plo)->n33C);  // (field +0x33C: a guard's health)
@@ -1574,6 +1606,11 @@ void InstallSpliceHooks(SW* psw)
     g_splicegame.pfnFindObjectsByClass = CFindObjectsByClass;
     g_splicegame.pfnRefOption = RefOption;
     g_splicegame.pfnPbasicGlobal = PbasicGlobal;
+    // The retail ballistic built-in reads the supplied object's physics acceleration.
+    g_splicegame.pfnVecAcceleration = [](BASIC* pbasic, glm::vec3* pacc) {
+        if (ALO* palo = dynamic_cast<ALO*>(pbasic))
+            if (const SOST* state = Psost(palo)) *pacc = state->dvGravity;
+    };
 }
 
 // orig: 0x001002A8 / 0x00100350 / 0x001003F8 / 0x00100610 (the methods EOPIDs 4..10 the loader calls, grf 0x401):
@@ -1667,6 +1704,18 @@ struct INITENSURE
                     break;
                 }
             return r;
+        });
+        // Sly 3 PATH EOPID 1330 (PAL option 1245, USA option 1243): project a world position onto the path.
+        // The retail thunk 0x10D5D8 calls NearestCrvAll and returns a curve-point object.
+        RegisterObjectMethod3(0x10D5D8, [](LO* plo, const std::vector<CRef>& a) {
+            CRef ref;
+            if (a.empty() || a[0].m_tagk != TAGK_Vector) return ref;
+            const CRV* curve = PcrvFromLo(plo);
+            if (!curve) return ref;
+            auto point = std::make_shared<CURVEPOINTBASIC>();
+            NearestCrvAll(curve, a[0].GetVector(), &point->pos, nullptr, nullptr, nullptr);
+            ref.SetOwnedBasic(std::move(point));
+            return ref;
         });
         // 0x1013E8 (option 182 of an ALO: its ASEGA of the ASEG with this oid; 0x1F6788 walks the ASEGA list
         // 0x3E1218), e.g. the boot world's skip of the intro ((s4059 123962 123963): ((alo 182) aseg) then 237)

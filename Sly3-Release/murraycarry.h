@@ -2,6 +2,7 @@
 
 struct MURRAY;
 struct LO;
+inline constexpr int kMurrayShakeState = 24;           // authored Sly 3 state 9
 void PostLoadCarryUse(LO* plo);                         // 0x1842B0
 
 void SetMurrayCarry(MURRAY* p, int phase);             // 0x1B93E8

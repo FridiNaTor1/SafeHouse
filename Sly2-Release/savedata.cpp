@@ -247,7 +247,7 @@ bool FLoadGameSave(const std::string& path, std::string& error)
     if (!in) { error = "cannot open " + path; return false; }
     GAMESAVE save;
     in.read(reinterpret_cast<char*>(save.ab), CB_GAMESAVE);
-    if (in.gcount() != CB_GAMESAVE) { error = path + " is not a Sly 2 save slot (0x5408 bytes)"; return false; }
+    if (in.gcount() != CB_GAMESAVE || in.peek() != std::char_traits<char>::eof()) { error = path + " is not a Sly 2 save slot (0x5408 bytes)"; return false; }
     g_gamesave = save;
     return true;
 }

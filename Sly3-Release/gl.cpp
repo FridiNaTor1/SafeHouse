@@ -392,7 +392,7 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         if (!contextFailure.empty()) error += " (" + contextFailure + ")";
         return false;
     }
-    if (!cane::gl::CreateContext(window, &error)) return false;
+    if (!cane::gl::CreateContext(window, &error, g_display.fNativeOpenGLPresentation)) return false;
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(cane::gl::ProcAddress))) { error = "glad failed"; return false; }
     std::printf("OpenGL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 #if defined(__ANDROID__)

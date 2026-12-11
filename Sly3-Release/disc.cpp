@@ -3,6 +3,7 @@
 #include "bis.h"
 #include "cls.h"
 #include "convert.h"
+#include "game/items3.h"
 #include "game/sly3.h"
 
 #include "../platform/brx_decompress.h"
@@ -124,8 +125,7 @@ uint32_t Crc32(const uint8_t* p, size_t cb)
     return ~crc;
 }
 
-// The Sly 3 disc the port knows (its boot executable; game/sly3.h). Any other executable is refused: the port's
-// tables are the USA executable's.
+// The retail executables whose tables the port reads.
 struct KNOWNDISC
 {
     const char* szName;
@@ -141,6 +141,92 @@ struct KNOWNDISC
 };
 const KNOWNDISC s_adisc[] = {
     {"USA (SCUS-97464)", sly3::BOOT_FILE, sly3::ELF_SIZE, sly3::ELF_CRC32, DISCREGION::Usa, nullptr, 0, nullptr, 0, 0, 0},
+    {"Europe v1.00 (SCES-53409)", sly3::pal::BOOT_FILE, sly3::pal::ELF_SIZE, sly3::pal::ELF_CRC32,
+     DISCREGION::Europe, nullptr, 0, nullptr, 0, 4, sly3::pal::VA_LANGUAGE_LABELS},
+};
+
+// Each range is supported by a matching table in the PAL ELF. Addresses outside these tables keep their original value.
+struct PALTABLE { uint32_t vaUsa, vaPal, size; };
+constexpr PALTABLE s_palVtables{0x34E650, 0x34F0D0, 0x36ADD0 - 0x34E650};
+constexpr PALTABLE s_palTables[] = {
+    {0x2CC800, 0x2CCE80, 0x2ED518 - 0x2CC800},  // class option records
+    {0x2ED518, sly3::pal::VA_CLASS_OPTIONS, 8 * sly3::CCLASS},
+    {sly3::VA_WORLD_NAMES, sly3::pal::VA_WORLD_NAMES, 4 * sly3::CWORLD},
+    {sly3::VA_WORLD_EPISODES, sly3::pal::VA_WORLD_EPISODES, 4 * sly3::CWORLD},
+    {sly3::VA_EPISODE_WORLDS, sly3::pal::VA_EPISODE_WORLDS, 9 * 4},
+    {sly3::VA_WORLD_KEYS, sly3::pal::VA_WORLD_KEYS, sly3::CB_KEY * sly3::CWORLD},
+    {0x317530, 0x317BF0, 0x0C},  // ride and vehicle forward vector
+    {0x317550, 0x317C10, 0x10},  // sea wave vertical axis
+    {0x3179F8, sly3::pal::VA_MOVIE_KEYS, 21 * sly3::CB_KEY},
+    {0x317F38, 0x3188B8, 2 * sly3::CB_KEY},  // the repeated logos
+    {0x31ED98, 0x31F718, 0x31EF87 - 0x31ED98},  // world names
+    {0x3210E0, 0x321A60, 0x50},  // code panel digits
+    {0x3213C0, 0x321D40, 0x101},  // episode page task paths
+    {0x326ED0, 0x327830, 0x10C},  // sound moods and their steps
+    {0x327740, 0x3280A0, 0x6BE},  // job and challenge paths
+    {sly3::VA_EOPIDS, sly3::pal::VA_EOPIDS, sly3::CB_EOPID * sly3::CEOPID},
+    {sly3::VA_CLASSES, sly3::pal::VA_CLASSES, 0x14 * sly3::CCLASS},
+    {S3VA(0x2BFBD0), sly3::pal::VA_LANGUAGES, 5 * 8},
+    {sly3::VA_BIFS, sly3::pal::VA_BIFS, 12 * sly3::CBIF},
+    {0x342890, 0x343210, 84 * 12},  // Bentley parts and clips
+    {0x342DD0, 0x343750, 59 * 12},  // common actor parts and clips
+    {sly3::VA_ITEMS, 0x343A18, sly3::CB_ITEM * sly3::C_ITEM},  // gadget use, ownership and text
+    {0x344070, 0x3449F0, 2 * 12},  // animated overlay photograph transforms
+    {0x344088, 0x344A08, 4 * 12},  // Carmelita's shot and charge parts
+    {0x344880, 0x345200, 0x18},  // code panel objects
+    {0x3448E0, 0x345260, 4},  // episode chooser open flag
+    {0x3448E8, 0x345268, 0x164},  // episode chooser backdrop parts and groups
+    {0x344A50, 0x3453D0, 0x390},  // page entries followed by page lists
+    {0x344DE0, 0x345760, 0x24},  // episode chooser page movie pointers
+    {0x344E08, 0x345788, 0x80},  // episode chooser parts
+    {0x344E88, 0x345808, 0x24},
+    {0x344EB0, 0x345830, 0x24},
+    {0x344ED8, 0x345858, 0x24},
+    {0x344F00, 0x345880, 0x24},  // episode name text IDs
+    {0x344F28, 0x3458A8, 10 * 12},  // Bentley's Fishing Pole parts and clips
+    {0x345140, 0x345AC0, 117 * 12},  // Sly parts, clips and post-load bindings
+    {0x345710, 0x346090, 0x90},  // camera settings
+    {0x345860, 0x3461E0, 9 * 12},  // tumble lock parts and scripts
+    {0x345920, 0x3462A0, 0x345FAC - 0x345920},  // pause, options and save pages
+    {0x345FD8, 0x346A60, 127 * 12},  // Murray parts and clips
+    {0x346650, 0x3470D8, 49 * 12},  // Panda King parts and clips
+    {0x346B30, 0x3475B8, 9 * 0x3C},  // pocket rewards by episode
+    {0x346D50, 0x3477D8, 9 * 0x3C},  // pocket rewards for guard kinds 1 and 2
+    {0x346FC0, 0x347A40, 12},  // pickup state machine part
+    {0x348BE0, 0x349660, (15 + 11 + 8) * 0x20},  // Sly, Bentley and Murray gadget menus
+    {0x349070, 0x349AF0, 64 * 12},  // loot values and localized text IDs
+    {0x349370, 0x349DF0, 0x30},  // ThiefNet row IDs, spacing and row count
+    {0x349460, 0x349EE0, 43 * 12},  // Guru parts and clips
+    {0x349960, 0x34A3E0, 0x274},  // episode job and challenge lists and weights
+    {0x349CD0, 0x34A750, 13 * 12},  // diver movement and reaction clips
+    s_palVtables,
+};
+
+// Each class keeps its slots and this adjustments in PAL. The pointed-to functions
+// move independently of the vtables. These ranges were checked against both ELF
+// vtables and apply only when reading a vtable entry.
+struct PALVTFUNCTIONS { uint32_t first, last; int32_t dToUsa; };
+constexpr PALVTFUNCTIONS s_palVtFunctions[] = {
+    {0x151A70, 0x16F9E0,     8},
+    {0x16FC30, 0x18C800,  0x10},
+    {0x197408, 0x1C9FB0, -0x2A0},
+    {0x1CA6A8, 0x1CA6A8, -0x2A8},
+    {0x1CAE10, 0x1CAE10, -0x350},
+    {0x1D0F50, 0x1D1168, -0x3A0},
+    {0x1D2538, 0x1DAC20, -0x3C0},
+    {0x1DB250, 0x1F9758, -0x478},
+    {0x1FB1C8, 0x221EB8, -0x460},
+    {0x2220C8, 0x2255F0, -0x4C0},
+    {0x226AF8, 0x2595F8, -0x668},
+    {0x260930, 0x264A38, -0x670},
+    {0x26A7D8, 0x2700C8, -0x688},
+    {0x274250, 0x290AA0, -0x6A0},
+    {0x29BB20, 0x2C06E0, -0x680},
+};
+// Emitter methods read from option descriptors when no shared Sly 2 descriptor is available.
+constexpr uint32_t s_usaEmitterMethods[] = {
+    0x2BCCF0, 0x2BCD78, 0x2BCE58, 0x2BCF20, 0x2BCF58, 0x2BD188, 0x2BD1F0,
+    0x2BD2B8, 0x2BD320, 0x2BD548, 0x2BD760, 0x2BDC60, 0x2BDD28, 0x2BDD90,
 };
 
 // A file of the image's root directory (ISO 9660): its sector and size.
@@ -201,7 +287,7 @@ FK FkFromRecord(const void* record64)
 {
     const uint8_t* p = static_cast<const uint8_t*>(record64);
     FK fk;
-    fk.isector = (Le32(p + 0x00) ^ Le32(p + 0x34)) + 0xCA0;
+    fk.isector = (Le32(p + 0x00) ^ Le32(p + 0x34)) + sly3::WAD_LBA;
     fk.cb = Le32(p + 0x04) ^ Le32(p + 0x3C);
     fk.id = Le32(p + 0x08) ^ Le32(p + 0x38);
     return fk;
@@ -303,22 +389,27 @@ bool CDisc::FOpenConverted(const std::string& dir, std::string& error)
         std::ifstream in(root / "extraction_manifest.json");
         if (!in)
         {
-            error = dir + " has no extraction_manifest.json: install Sly 2 again from the launcher";
+            error = dir + " has no extraction_manifest.json: install Sly 3 again from the launcher";
             return false;
         }
         in >> m;
-        if (m.value("game", "") != "sly2" || m.value("format", "") != "sly2-files")
+        if (m.value("game", "") != "sly3" || m.value("format", "") != "sly3-files")
         {
-            error = dir + ": not a converted Sly 2 installation";
+            error = dir + ": not a converted Sly 3 installation";
             return false;
         }
         if (m.value("format_version", 0) != SLY2_FILES_FORMAT && m.value("format_version", 0) != SLY2_FILES_FORMAT_WAV &&
             m.value("format_version", 0) != SLY2_FILES_FORMAT_PS2)
         {
-            error = dir + ": installed with another version of the converter: install Sly 2 again from the launcher";
+            error = dir + ": installed with another version of the converter: install Sly 3 again from the launcher";
             return false;
         }
         m_szExe = m.at("executable").get<std::string>();
+        if (std::none_of(std::begin(s_adisc), std::end(s_adisc), [&](const KNOWNDISC& disc) { return m_szExe == disc.szBoot; }))
+        {
+            error = dir + ": unknown Sly 3 executable in the extraction manifest";
+            return false;
+        }
         m_afile.clear();
         m_mpsectorWorldName.clear();
         // the mods folder's files (relative paths as the manifest spells them, "/" separated)
@@ -493,7 +584,7 @@ bool CDisc::FRecognize(const std::string& szBoot, std::vector<uint8_t>&& elf, co
         if (szBoot == d.szBoot && cb == d.cb && crc == d.crc) pdisc = &d;
     if (!pdisc || std::memcmp(elf.data(), "\x7F" "ELF", 4) != 0 || Le32(elf.data() + 0x18) != 0x100008)
     {
-        error = where + " is not a supported Sly 3 disc (USA SCUS-97464)";
+        error = where + " is not a supported Sly 3 disc (USA SCUS-97464 or Europe v1.00 SCES-53409)";
         return false;
     }
     // the two loadable segments (the program; the IOP modules)
@@ -576,10 +667,25 @@ std::string CDisc::SzFileName(uint32_t isector) const
     return it != m_mpsectorName.end() ? it->second : std::string();
 }
 
-uint32_t CDisc::VaRegion(uint32_t vaUsa) const { return m_amap ? VaLookup(m_amap, m_cmap, vaUsa) : vaUsa; }
+uint32_t CDisc::VaRegion(uint32_t vaUsa) const
+{
+    if (m_region == DISCREGION::Europe)
+        for (const PALTABLE& table : s_palTables)
+            if (vaUsa >= table.vaUsa && vaUsa - table.vaUsa < table.size)
+                return table.vaPal + (vaUsa - table.vaUsa);
+    return m_amap ? VaLookup(m_amap, m_cmap, vaUsa) : vaUsa;
+}
 
 uint32_t CDisc::VaUsa(uint32_t vaRegion) const
 {
+    if (m_region == DISCREGION::Europe)
+    {
+        for (uint32_t method : s_usaEmitterMethods)
+            if (vaRegion == method + 0x680) return method;
+        for (const PALTABLE& table : s_palTables)
+            if (vaRegion >= table.vaPal && vaRegion - table.vaPal < table.size)
+                return table.vaUsa + (vaRegion - table.vaPal);
+    }
     return m_amap ? VaLookup(m_amapInverse.data(), m_amapInverse.size(), vaRegion) : vaRegion;
 }
 
@@ -830,9 +936,16 @@ const uint8_t* CDisc::PbElfOwn(uint32_t va, uint32_t cb) const
 uint32_t CDisc::U32Elf(uint32_t va) const
 {
     const uint32_t w = Le32(PbElf(va, 4));
+    if (m_region == DISCREGION::Europe && va >= s_palVtables.vaUsa && va - s_palVtables.vaUsa < s_palVtables.size)
+    {
+        for (const PALVTFUNCTIONS& range : s_palVtFunctions)
+            if (w >= range.first && w <= range.last) return uint32_t(int64_t(w) + range.dToUsa);
+        return w;
+    }
     // (a float or a count in this range would be a denormal or above 1M: the tables have none; a multiple of
     // 0x10000 is a packed value, e.g. the option descriptors' 0x2B0000 / 0x230000, not an address)
-    if (m_amap && w >= m_aseg[0].va && w < m_vaHi && (w & 0xFFFF) != 0) return VaUsa(w);
+    if ((m_amap || m_region == DISCREGION::Europe) && w >= m_aseg[0].va && w < m_vaHi && (w & 0xFFFF) != 0)
+        return VaUsa(w);
     return w;
 }
 
@@ -844,24 +957,33 @@ std::string CDisc::StrElf(uint32_t va) const
 
 std::vector<std::pair<uint32_t, FK>> CDisc::ElfKeys() const
 {
-    // orig3: the world keys (0x2EDFD8, 40; world 1 sampler_menu's is empty) and the movie keys (0x3179F8, 23; the
-    // low bits of a movie key's cb are flags: game/sly3.h), each file once
+    // Both tables return addresses in this disc's own ELF. The movie table adds localized records on PAL.
     std::vector<std::pair<uint32_t, FK>> keys;
     for (int i = 0; i < sly3::CWORLD; ++i)
     {
         const FK fk = FkWorld(i);
-        if (fk.cb) keys.emplace_back(sly3::VA_WORLD_KEYS + sly3::CB_KEY * uint32_t(i), fk);
+        if (fk.cb) keys.emplace_back(VaRegion(sly3::VA_WORLD_KEYS + sly3::CB_KEY * uint32_t(i)), fk);
     }
-    for (int i = 0; i < sly3::CMOVIE_KEY; ++i)
+    const bool pal = m_region == DISCREGION::Europe;
+    const int movieCount = pal ? sly3::pal::CMOVIE_KEY : sly3::CMOVIE_KEY;
+    for (int i = 0; i < movieCount; ++i)
     {
-        const uint32_t va = sly3::VA_MOVIE_KEYS + sly3::CB_KEY * uint32_t(i);
-        FK fk = FkFromRecord(PbElf(va, sly3::CB_KEY));
+        const uint32_t va = (pal ? sly3::pal::VA_MOVIE_KEYS : sly3::VA_MOVIE_KEYS) + sly3::CB_KEY * uint32_t(i);
+        FK fk = FkFromRecord(PbElfOwn(va, sly3::CB_KEY));
         fk.cb &= ~sly3::CB_MOVIE_FLAGS;
         bool fDup = false;
         for (const auto& [vaOther, fkOther] : keys) fDup |= fkOther.isector == fk.isector;
         if (fk.cb && !fDup) keys.emplace_back(va, fk);
     }
     return keys;
+}
+
+const uint8_t* CDisc::PbMovieKey(int index) const
+{
+    const bool pal = m_region == DISCREGION::Europe;
+    if (index < 0 || index >= (pal ? sly3::pal::CMOVIE_KEY : sly3::CMOVIE_KEY)) return nullptr;
+    const uint32_t base = pal ? sly3::pal::VA_MOVIE_KEYS : sly3::VA_MOVIE_KEYS;
+    return PbElfOwn(base + sly3::CB_KEY * uint32_t(index), sly3::CB_KEY);
 }
 
 FK CDisc::FkWorld(int iworld) const
@@ -876,6 +998,12 @@ FK CDisc::FkWorld(int iworld) const
 std::string CDisc::SzWorldElf(int iworld) const
 {
     if (iworld < 0 || iworld >= sly3::CWORLD) return "";
+    if (m_region == DISCREGION::Europe)
+    {
+        const uint32_t va = Le32(PbElf(sly3::VA_WORLD_NAMES + 4u * uint32_t(iworld), 4));
+        const char* name = reinterpret_cast<const char*>(PbElfOwn(va, 1));
+        return std::string(name, strnlen(name, 256));
+    }
     return StrElf(U32Elf(sly3::VA_WORLD_NAMES + 4u * uint32_t(iworld)));
 }
 

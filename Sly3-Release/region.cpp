@@ -35,14 +35,26 @@ bool FRegionLanguages(int& c, uint32_t& vaList)
 
 const char* const s_aszLang[LANG_Max] = {"english", "french", "italian", "german", "spanish", "dutch", "portuguese",
                                         "danish", "finnish", "norwegian", "swedish", "japanese", "korean", "chinese"};
+// PAL's encoded language IDs, in the order of the port's LANGUAGE enum.
+constexpr int s_aPalLanguageId[] = {1, 2, 3, 4, 5, 7, 6, 8, 11, 9, 10};
+
+int DiscLanguageId(int lang)
+{
+    if (g_disc.Region() != DISCREGION::Europe) return lang;
+    return lang >= 0 && lang < int(std::size(s_aPalLanguageId)) ? s_aPalLanguageId[lang] : -1;
+}
 
 // The PC's language (the system locale: LANG / LC_ALL / LC_MESSAGES on Linux, the user locale on Windows) as the
 // console's would be: its ISO 639 code.
 std::string SzSystemLanguage()
 {
     for (const char* var : {"LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"})
-        if (const char* sz = std::getenv(var); sz && *sz && std::strcmp(sz, "C") != 0 && std::strcmp(sz, "POSIX") != 0)
-            return std::string(sz, std::strcspn(sz, "_.@:-"));
+    {
+        const char* sz = std::getenv(var);
+        if (!sz || !*sz) continue;
+        const std::string code(sz, std::strcspn(sz, "_.@:-"));
+        if (!code.empty() && code != "C" && code != "POSIX") return code;
+    }
 #ifdef _WIN32
     // (setlocale(LC_ALL, "") only to read the user's locale name: the process stays in the "C" locale, or every
     // later printf / strtod / sscanf of a number uses the user's decimal comma, e.g. Swedish or German Windows)
@@ -79,12 +91,26 @@ int CLanguagesDisc()
     return FRegionLanguages(c, va) ? c : 1;
 }
 
+int LanguageFromDiscId(int id)
+{
+    if (g_disc.Region() != DISCREGION::Europe || g_fPs3World) return id;
+    const auto* found = std::find(std::begin(s_aPalLanguageId), std::end(s_aPalLanguageId), id);
+    return found == std::end(s_aPalLanguageId) ? -1 : int(found - std::begin(s_aPalLanguageId));
+}
+
+int MovieAudioStream(int lang)
+{
+    return g_disc.Region() == DISCREGION::Europe ? DiscLanguageId(lang) : lang + 1;
+}
+
+int MovieAudioStream() { return MovieAudioStream(LangWorld()); }
+
 int LanguageOfDiscIndex(int i)
 {
     int c = 0;
     uint32_t va = 0;
     if (!FRegionLanguages(c, va) || i < 0 || i >= c) return LANG_English;
-    return int(Le32(g_disc.PbElfOwn(va + 4u * uint32_t(i), 4)));
+    return LanguageFromDiscId(int(Le32(g_disc.PbElfOwn(va + 4u * uint32_t(i), 4))));
 }
 
 bool FLanguageOnDisc(int lang)
@@ -185,20 +211,14 @@ constexpr TEXTIDRANGE s_aidrJapan[] = {
     {0x136, 3},   // the jobs' names and goals
     {0x27F, 4},   // (0x282 added) the rest
 };
-// The European builds' text has one string more: "You have accessed the Ratchet & Clank 3 demo!" (0x6D, the disc's demo),
-// so the ids from the episode names on are the USA ids + 1. v2.01 also moved "WE'LL BE RIGHT BACK!" (USA 0x135) to
-// 0x27F, the strings between in place. (Found by aligning all worlds' texts: USA against each European executable.)
-constexpr TEXTIDRANGE s_aidrEurope100[] = {
-    {0x000, 0},
-    {0x06D, 1},   // (the demo's string added) everything after
-};
-constexpr TEXTIDRANGE s_aidrEurope201[] = {
-    {0x000, 0},
-    {0x06D, 1},   // (the demo's string added) the episode names, the gadgets, ...
-    {0x135, 0x27F - 0x135},   // "WE'LL BE RIGHT BACK!!" (v2.01's 0x27F)
-    {0x136, 0},   // the jobs' names and goals
-    {0x27F, 1},   // (0x27F added) the rest
-};
+// IDs compared between the retail startup and front-end worlds. Other ranges have different offsets.
+int PalTextOffset(int idUsa)
+{
+    // Both editions store the shop messages in the same order, at different IDs.
+    if (idUsa >= 0x12E && idUsa <= 0x137) return -5;
+    if ((idUsa >= 3 && idUsa <= 25) || (idUsa >= 0x40 && idUsa <= 0x44) || idUsa == 86) return -2;
+    return 0;
+}
 
 // the disc's text id ranges (none: the USA ids)
 const TEXTIDRANGE* PidrDisc(size_t& c)
@@ -207,10 +227,6 @@ const TEXTIDRANGE* PidrDisc(size_t& c)
     switch (g_disc.Region())
     {
     case DISCREGION::Japan: c = std::size(s_aidrJapan); return s_aidrJapan;
-    case DISCREGION::Europe:
-        if (std::strncmp(g_disc.SzDisc(), "Europe v1.00", 12) == 0) { c = std::size(s_aidrEurope100); return s_aidrEurope100; }
-        c = std::size(s_aidrEurope201);
-        return s_aidrEurope201;
     default: return nullptr;
     }
 }
@@ -224,6 +240,8 @@ const char* SzMenuConfirmGlyph() { return g_disc.Region() == DISCREGION::Japan ?
 
 int IdText(int idUsa)
 {
+    if (g_disc.Region() == DISCREGION::Europe)
+        return idUsa + PalTextOffset(idUsa);
     size_t c = 0;
     const TEXTIDRANGE* aidr = PidrDisc(c);
     if (!aidr || idUsa < 0) return idUsa;
@@ -235,6 +253,11 @@ int IdText(int idUsa)
 
 int IdTextUsa(int id)
 {
+    if (g_disc.Region() == DISCREGION::Europe)
+    {
+        if (id >= 0x129 && id <= 0x132) return id + 5;
+        return id >= 0 && id <= 84 && PalTextOffset(id + 2) == -2 ? id + 2 : id;
+    }
     size_t c = 0;
     const TEXTIDRANGE* aidr = PidrDisc(c);
     if (!aidr || id < 0) return id;
@@ -301,8 +324,8 @@ std::string StrLanguageHelpLabel(float t)
     int n = 0;
     for (int i = 0; i < c; ++i)
     {
-        const int lang = LanguageOfIndex((i + icur) % c);
-        if (lang >= 0 && lang < LANG_Max && Le32(g_disc.PbElfOwn(vaLabels + 4u * uint32_t(lang), 4))) alang[n++] = lang;
+        const int id = DiscLanguageId(LanguageOfIndex((i + icur) % c));
+        if (id >= 0 && id < LANG_Max && Le32(g_disc.PbElfOwn(vaLabels + 4u * uint32_t(id), 4))) alang[n++] = id;
     }
     if (n == 0) return "";
     const int k = int(std::max(0.0f, t) / 1.75f) % n;

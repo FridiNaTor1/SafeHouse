@@ -37,8 +37,41 @@ Bentley's Hackpack for PlayStation 3.
 | **Bentley's Hackpack** | Includes Alter Ego, System Cracker and Spark Runner. The mobile HUD is a work in progress. |
 | **Sly 3: Honor Among Thieves** | **Early in development, not fully playable.** Rebuilt on the finished Sly 2 port's engine and being ported episode by episode. Expect missing features, visual and audio problems, and crashes; progress may stop at points the port cannot handle yet. |
 
-Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01), Japan and
-Korea. Bentley's Hackpack uses the USA release (NPUA80882).
+Sly 1 supports retail discs from the USA, Europe, Japan and Korea. Sly 2 supports the USA, Europe (v1.00 and v2.01),
+Japan and Korea. For Sly 3, SafeHouse installs the USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs.
+It also identifies the Korean retail discs and the European and USA demos. Bentley's Hackpack uses the USA release
+(`NPUA80882`).
+
+## Sly 3 campaign progress
+
+The implementation score tracks project milestones. PAL and USA gameplay scores track native Windows verification, including the owner's playtest sign-off for Prelude and Venice. The existing save and resume results apply to every map. See the [implementation checklist and map-by-map baseline](progress.md).
+
+**Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 860
+    height: 658
+    xAxis:
+      labelFontSize: 13
+  themeVariables:
+    xyChart:
+      plotColorPalette: '#d47627, #416dce, #14826e'
+  themeCSS: |
+    .bar-plot-0 rect:not(:first-child),
+    .bar-plot-1 rect:nth-of-type(odd),
+    .bar-plot-2 rect:first-child,
+    .bar-plot-2 rect:nth-of-type(even) { display: none; }
+---
+xychart-beta horizontal
+    x-axis ["Implementation · 71%", "Overall · PAL 66%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 70%", "Holland · USA 63%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    y-axis "Progress (%)" 0 --> 100
+    bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    bar [0, 66, 0, 100, 0, 100, 0, 100, 0, 80, 0, 70, 0, 43, 0, 45, 0, 48, 0]
+    bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
+```
 
 ## Download and play
 
@@ -83,6 +116,10 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
   options for the camera, the binocucom and the turrets, for the controller and the mouse.
 - **Controller button icons** for Xbox, Steam Controller, Steam Deck, Nintendo Switch, PS5, PS4 and PS3, or the
   original PS2 icons if you prefer them.
+- **Sly 3 controller speaker on Windows:** connect a DualShock 4 v2 or DualSense by USB. In **Options → Audio Devices**,
+  choose **DS4 speaker** or **PS5 speaker** as the **Headset Output Device** for in-game dialogue, and select your main
+  speakers under **Output Device** for music and effects. The DualShock 4 v2 was tested on hardware. The DualSense USB
+  reports were tested in software and still need a listening test on a physical controller.
 - **Dynamic input icons** that switch instantly to whatever you're playing with.
 - **Windows, Linux, SteamOS, macOS, Android, the Meta Quest, the Nintendo Switch and Switch 2.**
 - **VR (Sly 2)** on PC headsets and the Meta Quest.
@@ -161,6 +198,7 @@ cmake --build --preset linux-release --parallel 4
   grew out of it; without it none of this would exist.
 - **Antonio Mena:** work on the Sly 2 port and the macOS port.
 - **NaGaa95:** Sly 2 - 3 decompilation, the Switch, Switch 2 and Windows ARM ports.
+- **[Mr Shakos](https://github.com/Mr-Shakos):** Sly 3 PAL disc support, native compatibility fixes and campaign testing.
 - **thematuu:** Sly 2 fixes.
 - **cooperbooperscooper:** the First Person VR mode.
 - **fyrnas:** the Mali GPU shader fix on Android.

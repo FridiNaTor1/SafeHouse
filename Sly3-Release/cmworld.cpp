@@ -161,9 +161,7 @@ bool FocusNative(LO* plo, CMFOCUS* pf)
     return true;
 }
 
-// The zone's camera options (EOPID descriptors at 0x2AC880: +0x18 the field offset, +0x24 the getter of the
-// current entry (0x221958) for the entry's fields, +0x1C the setter): the loader 0x220FD0's order: the first entry
-// 0x221818(p, 0x30), the options, 0x221940; the init 0x220ED0's defaults first.
+// Zone camera option descriptors contain the field offset at +0x18, setter at +0x1C and getter at +0x24.
 constexpr uint32_t VA_AEOPID = S3VA(0x2AC880);
 ZONECME* PcmeSelect(ZONECM* pz, int id)  // orig 0x00221818
 {
@@ -275,6 +273,9 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
     zs.nForced = -1;
     pz->grf = 7;
     pz->acme.clear();
+    // Each disc has its own getter addresses. The camera entry and return fields share one getter per group.
+    const uint32_t pfnGetEntry = g_disc.U32Elf(VA_AEOPID + 205 * 0x28 + 0x24);
+    const uint32_t pfnGetReturn = g_disc.U32Elf(VA_AEOPID + 228 * 0x28 + 0x24);
     ZONECME* pcme = PcmeSelect(pz, S3CID(0x30));  // (orig3 0x273CF8: 0x2F, the ALO class)
     for (const OPT& opt : pzone->aopt)
     {
@@ -288,17 +289,17 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
                         pfnGet, pfnSet, v.n, v.ag[0], v.ag[1], v.ag[2]);
         if (grf & 0x100)
         {
-            if (pfnSet == S3FN(0x221818)) pcme = PcmeSelect(pz, v.n);                     // option 176
-            else if (pfnSet == S3FN(0x221960) && pcme) pcme->vecCoefY = glm::vec3(GOpt(v), GOpt(v), 1.0f);  // option 190
+            if (opt.eopid == 203) pcme = PcmeSelect(pz, v.n);
+            else if (opt.eopid == 217 && pcme) pcme->vecCoefY = glm::vec3(GOpt(v), GOpt(v), 1.0f);
             continue;
         }
         if (!(grf & 0x80)) continue;
-        if (pfnGet == S3FN(0x221958))
+        if (pfnGet == 0) SetZoneField(zs, Ib2OfZoneField3(ib), v);
+        else if (pfnGet == pfnGetEntry)
         {
             if (pcme) SetCmeField(pcme, ib, v);
         }
-        else if (pfnGet == 0) SetZoneField(zs, Ib2OfZoneField3(ib), v);
-        else if (pfnGet == 0x2746B0)
+        else if (pfnGet == pfnGetReturn)
         {
             SetZoneField(zs, Ib2OfZoneReturn3(ib), v);
             // (orig3: the zone's own return record +0x130, the follow camera 0x274AC0 reads: {on, dt, u} at 0x0 / 0xC)
@@ -442,12 +443,14 @@ void EvaluateZone(LO* pzone, ZONESTATE& zs)
         UpdateZoneCamera(zs, 0);
         zs.ploFocus = po;
     }
-    // (Sly 3, interim: its zones have no update of their own (vt slot 18 is the LO's): the camera picks them. An
-    // actor's own zones (its parts, e.g. Sly's 1725 / 1726, the jump's +0x454 / +0x458) are only its actor zone
-    // (SetActorZone), never by position: they move with him)
-    const bool fActorPart = pzone->paloParent && FIsLoDerivedFrom(PloRoot(pzone), S3CID(0x34));
-    const int f = fActorPart && zs.nForced == -1 ? 0
-                : zs.nForced == -1 ? FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po))) : zs.nForced;
+    // SetActorZone controls actor-owned zones, including Sly's jump zones when he rides another object.
+    int f = zs.nForced;
+    if (f == -1)
+    {
+        const LO* powner = pzone->paloParent;
+        while (powner && !FIsLoDerivedFrom(powner, S3CID(0x34))) powner = powner->paloParent;
+        f = !powner && FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po)));
+    }
     static const bool s_fDbg = std::getenv("SLY2_CMZONEEVAL") != nullptr;
     if (s_fDbg && f != zs.k)
     {

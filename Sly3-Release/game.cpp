@@ -127,6 +127,7 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cfenv>
 #include <ctime>
@@ -197,6 +198,60 @@ void SetPeCameraOf(const CAMERA& cam)
     const float aspect = g_gl.renderHeight > 0 ? float(g_gl.renderWidth) / float(g_gl.renderHeight) : 4.0f / 3.0f;
     SetPeCamera(cam.pos, matRows, cam.MatWorldToClip(aspect));
 }
+
+// Additional render cameras share the scene's pair of simulation steps. The regular first view still uses frameinterp.cpp.
+struct SPLITCAMERASTEPS
+{
+    const CM* pcmSource = nullptr;
+    const LO* ploSeat = nullptr;
+    const LO* ploFocus = nullptr;
+    CAMERA prev, cur;
+    bool fPrev = false;
+
+    bool FSameSource(const CM& cm, const LO* plo) const
+    {
+        return pcmSource == &cm && ploSeat == plo && ploFocus == cm.psoFocusPrev && !cm.fCut;
+    }
+
+    void Snapshot(const CM& cm, const LO* plo)
+    {
+        fPrev = FSameSource(cm, plo);
+        if (fPrev) prev = cur;
+        pcmSource = cm.fCut ? nullptr : &cm;
+        ploSeat = plo;
+        ploFocus = cm.psoFocusPrev;
+        cur = CameraFromCm(cm);
+    }
+
+    CAMERA CameraAt(const CM& cm, const LO* plo, float u)
+    {
+        if (!FSameSource(cm, plo))
+        {
+            pcmSource = nullptr;
+            return CameraFromCm(cm);
+        }
+        // As in InterpolateSteps: a teleport, respawn or cut draws the latest step.
+        constexpr float sJump = 400.0f;
+        if (!fPrev || !(glm::distance(prev.pos, cur.pos) <= sJump)) return cur;
+
+        u = std::clamp(u, 0.0f, 1.0f);
+        // CameraFromCm always supplies the matrix. Rebuild an orthonormal basis after blending its rows.
+        const glm::vec3 xBlend = glm::mix(prev.mat[0], cur.mat[0], u);
+        if (glm::dot(xBlend, xBlend) < 1e-8f) return cur;
+        const glm::vec3 x = glm::normalize(xBlend);
+        const glm::vec3 zBlend = glm::mix(prev.mat[2], cur.mat[2], u);
+        const glm::vec3 zProjected = zBlend - x * glm::dot(zBlend, x);
+        if (glm::dot(zProjected, zProjected) < 1e-8f) return cur;
+        const glm::vec3 z = glm::normalize(zProjected);
+
+        CAMERA cam = cur;
+        cam.pos = glm::mix(prev.pos, cur.pos, u);
+        cam.fovY = glm::mix(prev.fovY, cur.fovY, u);
+        cam.rMRDAdjust = glm::mix(prev.rMRDAdjust, cur.rMRDAdjust, u);
+        cam.mat = glm::mat3(x, glm::cross(z, x), z);
+        return cam;
+    }
+};
 
 // (PC, splitscreen3.h) the split screen: each player's view drawn into its own target at its rectangle's size (the
 // renderer's scene target swapped for it: the projection is Hor+ at the view's aspect, the HUD's canvas fits the view
@@ -962,8 +1017,26 @@ int RunGame(const GAMEOPTS& go)
     const std::string ramPath = go.loadmaps + "/w" + go.world + "/final.ram";
     CAMERA cam = CameraFromRam(ramPath, opts);
     const bool fWindow = !go.fHeadless;
-    // (a headless run draws for --screenshot or SLY2N_SHOTEVERY's frames: the scene and GL then exist)
-    const bool fDraws = fWindow || !go.screenshot.empty() || std::getenv("SLY2N_SHOTEVERY") != nullptr ||
+    // SLY2N_SHOTEVERY=dir:N sets the directory and interval. SLY2N_SHOTAT=F,F adds specific frames.
+    // Headless screenshot requests also need a scene and a graphics context.
+    const char* shotEvery = std::getenv("SLY2N_SHOTEVERY");
+    const char* interval = shotEvery ? std::strrchr(shotEvery, ':') : nullptr;
+    if (interval && interval == shotEvery + 1 && (interval[1] == '/' || interval[1] == '\\'))
+        interval = nullptr;  // Windows drive letter in a path without an interval.
+    std::string shotDir = shotEvery ? shotEvery : "";
+    if (interval) shotDir.resize(size_t(interval - shotEvery));
+    if (shotDir.empty()) shotDir = ".";
+    const int shotInterval = interval ? std::atoi(interval + 1) : 0;
+    const char* shotFrom = std::getenv("SLY2N_SHOTFROM");
+    const int firstShotFrame = shotFrom ? std::atoi(shotFrom) : 0;
+    std::vector<int> shotFrames;
+    for (const char* frame = std::getenv("SLY2N_SHOTAT"); frame && *frame;)
+    {
+        shotFrames.push_back(std::atoi(frame));
+        frame = std::strchr(frame, ',');
+        if (frame) ++frame;
+    }
+    const bool fDraws = fWindow || !go.screenshot.empty() || shotEvery || !shotFrames.empty() ||
                         std::getenv("SLY2N_RENDERALL") != nullptr;
     if (fDraws)
     {
@@ -1019,6 +1092,25 @@ int RunGame(const GAMEOPTS& go)
     auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     // the display rates above 60 Hz: 60 Hz steps, the frames drawn between them (frameinterp.h)
     FRAMEACCUM accum;
+    std::array<SPLITCAMERASTEPS, split3::kMaxSeats> aSplitCamera;
+    auto resetSnapshots = [&]
+    {
+        ResetStepSnapshots();
+        aSplitCamera = {};
+    };
+    auto snapshotStep = [&]
+    {
+        SnapshotStep(scene, CameraFromCm(g_cm));
+        const int cview = split3::FActive() && !split3::FSharedView() ? split3::CView() : 0;
+        const int ivFirst = cview > 0 && galleon3::PcmSpectator(0) ? 0 : 1;
+        for (int iv = 0; iv < split3::kMaxSeats; ++iv)
+        {
+            if (iv >= ivFirst && iv < cview)
+                aSplitCamera[iv].Snapshot(split3::CmView(iv), split3::PloPlayer(psw.get(), iv));
+            else
+                aSplitCamera[iv].pcmSource = nullptr;
+        }
+    };
     static const char* s_szFrameInterp = std::getenv("SLY2N_FRAMEINTERP");   // (=fps: forced, a virtual display at that rate)
     for (int frame = 0; go.cframe < 0 || frame < go.cframe;)
     {
@@ -1079,7 +1171,7 @@ int RunGame(const GAMEOPTS& go)
             }
             scene = SCENE{};
             apalo.clear();
-            ResetStepSnapshots();
+            resetSnapshots();
             (void)FPcCharTakeSceneRebuild();
             (void)FTakeOutfitSceneRebuild3();   // (s3-decomp)
             (void)hackgame3::FTakeSceneRebuild();   // (s3-hack)
@@ -1099,7 +1191,7 @@ int RunGame(const GAMEOPTS& go)
             InvalidateSceneLookups();
             scene = SCENE{};
             apalo.clear();
-            ResetStepSnapshots();
+            resetSnapshots();
             CBuildSceneFromSw(psw.get(), scene, &apalo);
             ApproximateBakeLighting(scene);
             BuildSceneGpu(scene);
@@ -2139,7 +2231,7 @@ int RunGame(const GAMEOPTS& go)
                 accum = FRAMEACCUM{};
                 accum.fActive = fWant;
                 accum.fpsVirtual = s_szFrameInterp ? std::atof(s_szFrameInterp) : 0.0;
-                ResetStepSnapshots();
+                resetSnapshots();
             }
         }
         const int cstep = accum.fActive ? accum.Steps(now() / 1000.0) : 1;
@@ -2161,7 +2253,7 @@ int RunGame(const GAMEOPTS& go)
                 static const bool s_fDrawAllStep = std::getenv("SLY2N_DRAWALL") != nullptr;
                 if (CAddNewAlosToScene(psw.get(), scene, &apalo) > 0) BuildSceneGpu(scene);
                 UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-                SnapshotStep(scene, CameraFromCm(g_cm));
+                snapshotStep();
             }
         }
         // (skipcut.h) a skipped cutscene: the game runs on to its natural end, many steps a frame (up to ~25 ms)
@@ -2208,10 +2300,10 @@ int RunGame(const GAMEOPTS& go)
                 accum.tLast = now() / 1000.0;   // (the skip's real time is no gameplay time to catch up)
             if (fSkipped && accum.fActive && fDraws)
             {
-                ResetStepSnapshots();
+                resetSnapshots();
                 if (CAddNewAlosToScene(psw.get(), scene, &apalo) > 0) BuildSceneGpu(scene);
                 UpdateSceneFromSw(scene, apalo, psw.get());
-                SnapshotStep(scene, CameraFromCm(g_cm));
+                snapshotStep();
             }
         }
         if (fWindow)
@@ -2282,19 +2374,8 @@ int RunGame(const GAMEOPTS& go)
         const double t1 = now();
         double t2 = t1;
         // (debug: SLY2N_SHOTEVERY=dir:N also writes every N-th frame to dir/frame_NNNNNN_tT.png, T the game clock)
-        static const char* s_pchzShotEvery = std::getenv("SLY2N_SHOTEVERY");
-        static const std::string s_strShotDir = s_pchzShotEvery ? std::string(s_pchzShotEvery, std::strcspn(s_pchzShotEvery, ":")) : "";
-        static const int s_cShotEvery = s_pchzShotEvery && std::strchr(s_pchzShotEvery, ':') ? std::atoi(std::strchr(s_pchzShotEvery, ':') + 1) : 0;
-        // (SLY2N_SHOTFROM=F: only from frame F on)
-        static const int s_frameShotFrom = std::getenv("SLY2N_SHOTFROM") ? std::atoi(std::getenv("SLY2N_SHOTFROM")) : 0;
-        // (SLY2N_SHOTAT=F,F,...: also those frames (as named), e.g. the frames whose camera matches a PCSX2 state's)
-        static const std::vector<int> s_aframeShotAt = [] {
-            std::vector<int> a;
-            for (const char* q = std::getenv("SLY2N_SHOTAT"); q && *q; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr) a.push_back(std::atoi(q));
-            return a;
-        }();
-        const bool fShotEvery = (s_cShotEvery > 0 && (frame + 1) % s_cShotEvery == 0 && frame >= s_frameShotFrom) ||
-                                (!s_aframeShotAt.empty() && std::find(s_aframeShotAt.begin(), s_aframeShotAt.end(), frame + 1) != s_aframeShotAt.end());
+        const bool fShotEvery = (shotInterval > 0 && (frame + 1) % shotInterval == 0 && frame >= firstShotFrame) ||
+                                std::find(shotFrames.begin(), shotFrames.end(), frame + 1) != shotFrames.end();
         const bool fDrawFrame = fWindow || (!go.screenshot.empty() && frame + 1 == go.cframe) || fShotEvery ||
                                 (fDraws && (FPhotoCapturePending() || FAnimatedOverlayNeedsFrame() || std::getenv("SLY2N_RENDERALL")));
         if (fDrawFrame)
@@ -2596,7 +2677,13 @@ int RunGame(const GAMEOPTS& go)
                         if (fBox) EnsureSplitViewFb(f, r.dx, r.dy, 0);
                         else rs = split3::VIEWRECT{0, 0, r.dx, r.dy};
                         EnsureSplitViewFb(fs, rs.dx, rs.dy, msaa);
-                        CAMERA camView = iv == 0 && !galleon3::PcmSpectator(0) ? cam : CameraFromCm(split3::CmView(iv));   // (galleon3.h: a sunk player's view)
+                        CAMERA camView = cam;
+                        if (iv != 0 || galleon3::PcmSpectator(0))   // (galleon3.h: a sunk player's view)
+                        {
+                            const CM& cmView = split3::CmView(iv);
+                            camView = accum.fActive ? aSplitCamera[iv].CameraAt(cmView, split3::PloPlayer(psw.get(), iv), accum.U())
+                                                    : CameraFromCm(cmView);
+                        }
                         if (iv != 0) camView.grfChannels = cam.grfChannels;
                         const GLuint afbo[3] = {g_gl.fbo, g_gl.fbc, g_gl.rbo};
                         g_gl.fbo = fs.fbo, g_gl.fbc = fs.fbc, g_gl.rbo = fs.rbo, g_gl.fboMsaa = fs.fboMsaa;
@@ -2720,7 +2807,8 @@ int RunGame(const GAMEOPTS& go)
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
-                g_gl.RememberOverlaySourceFrame();
+                // The shutter frame already contains the photo border. Preserve it until the review captures it.
+                if (!FAnimatedOverlayPreservesPreviousFrame()) g_gl.RememberOverlaySourceFrame();
                 if (FGpuMarks()) GpuMark("animated overlay");
             }
             g_gl.BeginNativeUi(false);   // (upscaling: the overlay's own frames at the picture's size too)
@@ -2736,7 +2824,7 @@ int RunGame(const GAMEOPTS& go)
                 char ach[64];
                 if (accum.fActive) std::snprintf(ach, sizeof ach, "/frame_d%06d_%06d_t%.2f.png", cframeTimed, frame + 1, g_clock.t);   // (a frame per display frame)
                 else std::snprintf(ach, sizeof ach, "/frame_%06d_t%.2f.png", frame + 1, g_clock.t);
-                g_gl.FWriteScreenshot(s_strShotDir + ach);
+                g_gl.FWriteScreenshot(shotDir + ach);
             }
             t2 = now();
             if (fWindow)
