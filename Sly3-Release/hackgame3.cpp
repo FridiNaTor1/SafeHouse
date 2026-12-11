@@ -10,6 +10,7 @@
 #include "clock.h"
 #include "cm.h"
 #include "cplcy.h"
+#include "disc.h"
 #include "emitter.h"
 #include "eval.h"
 #include "objmethod.h"
@@ -1113,9 +1114,10 @@ LO* PloJobScpt()
     {
         s_pscpt = nullptr;
         s_serialScpt = g_psw->serial;
-        // (three / four players: 1949 wrapped by WrapJobStats, a method)
+        // The retail round script registers its kill callback under a different option on PAL.
+        const int optKill = g_disc.Region() == DISCREGION::Europe ? 1951 : 1949;
         for (const auto& up : g_psw->aploAll)
-            if (const TAGK k = RefOpt(up.get(), 1949).m_tagk; up->pframe && (k == TAGK_Proc || k == TAGK_Method) && up->pframe->PrefFindBinding(SYMID(5015), 0))
+            if (const TAGK k = RefOpt(up.get(), optKill).m_tagk; up->pframe && (k == TAGK_Proc || k == TAGK_Method) && up->pframe->PrefFindBinding(SYMID(5015), 0))
                 s_pscpt = up.get();
     }
     return s_pscpt && s_pscpt->pframe ? s_pscpt : nullptr;
@@ -1188,18 +1190,19 @@ void PrintState()
 {
     static const bool s_f = [] { const char* sz = std::getenv("SLY3_HACKGAMEPRINT"); return sz && std::atoi(sz) >= 2; }();
     if (!s_f || int(g_clock.t * 60.0f) % 120 != 0) return;
+    const int dOpt = g_disc.Region() == DISCREGION::Europe ? 2 : 0;
     LO* pcount = PloFindRelative(nullptr, 3336, 5);
     int cEnemy = 0;
     for (LO* q : g_psw->mpcidaplo[0x4B]) cEnemy += q->fInWorld ? 1 : 0;
-    std::printf("hackgame3 t %.1f: core %d/%d enemies %d", g_clock.t, NOptRef(pcount, 1177, -1), NOptRef(pcount, 1178, -1), cEnemy);
+    std::printf("hackgame3 t %.1f: core %d/%d enemies %d", g_clock.t, NOptRef(pcount, 1177 + dOpt, -1), NOptRef(pcount, 1178 + dOpt, -1), cEnemy);
     for (int i = 0; i < s_g.cship; ++i)
     {
         LO* p = s_g.aship[size_t(i)];
         int hp = -1;
         FHackHp3(p, false, &hp);
         auto inw = [&](int oid) { LO* q = PloFindRelative(p, oid, 4); return q ? int(q->fInWorld) : -1; };
-        std::printf(" | ship %d hp %d st %d gun %d shots %d laser %d arrows %d glow %d", i + 1, hp, HackShip3State(p), NOptRef(p, 2474, -1),
-                    NOptRef(p, 2475, -1), inw(6130), inw(93018), inw(74174));
+        std::printf(" | ship %d hp %d st %d gun %d shots %d laser %d arrows %d glow %d", i + 1, hp, HackShip3State(p), NOptRef(p, 2474 + dOpt, -1),
+                    NOptRef(p, 2475 + dOpt, -1), inw(6130), inw(93018), inw(74174));
     }
     // The original job counts enemy deaths separately from the native damage path.
     if (LO* pjob = PloJobScpt())
