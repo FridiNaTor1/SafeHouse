@@ -30,11 +30,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 58%", "Overall · USA 57%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 63%", "Outback · USA 63%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 60%", "Overall · USA 58%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 80%", "Hazard Room · USA 80%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 71%", "Outback · USA 71%", "Holland · PAL 53%", "Holland · USA 48%", "China · PAL 40%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 58, 0, 100, 0, 80, 0, 100, 0, 63, 0, 53, 0, 40, 0, 45, 0, 48, 0]
-    bar [0, 0, 57, 0, 100, 0, 80, 0, 100, 0, 63, 0, 48, 0, 40, 0, 45, 0, 44]
+    bar [0, 60, 0, 100, 0, 80, 0, 100, 0, 71, 0, 53, 0, 40, 0, 45, 0, 48, 0]
+    bar [0, 0, 58, 0, 100, 0, 80, 0, 100, 0, 71, 0, 48, 0, 40, 0, 45, 0, 44]
 ```
 
 ## Implementation milestones
@@ -112,7 +112,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 10 | `o_arena` | 0% → 40% | 0% → 40% | Both editions completed the rock pit tutorial, cleared the guards at the first oilfield and carried Murray across the river with the claw. After the original release cue, Murray landed and walked to the next pump. The later arena stages and exit remain open. |
 | 11 | `o_cave_a` | 0% → 80% | 0% → 80% | Both editions previously resumed their Big Truck autosaves, entered from the normal Outback door and cleared Cave A. New controller replays from the original lock checkpoint finished the timed escape, crossed the outdoor spires and conveyor and entered the second cave. Both continued through Cave B and cold resumed the new saves with Dark Caves complete. |
 | 12 | `o_cave_b` | 20% → 80% | 0% → 80% | Both editions entered from the original hub doorway during the joined Dark Caves replay. Each crossed the nine moving hooks, opened the safe, played the guard scene and escaped via the original exit. Both cold resumed pause-menu saves with the job complete. |
-| 13 | `o_bar` | 0% → 20% | 0% → 20% | Both editions reach the original brawl and its closing alarm wait from the authored brawl checkpoint after guards refresh their movement capabilities when a script changes their action. The full fight and exit remain open. |
+| 13 | `o_bar` | 0% → 80% | 0% → 80% | A paired controller replay on Windows build `23F8D2E7` started at the authored brawl checkpoint (13:2763). Both editions continued through the original retries, knocked out the 300 HP opponent and returned to the Outback hub through the closing scene. Task 2763 remained complete after the transition. |
 | 14 | `o_cave_murray` | 60% → 80% | 40% → 80% | USA cold resumed its Guru autosave and completed the pressure plates, drills and original exit in one run. PAL repeated that sequence from the original cave checkpoint `14:2605` after earlier tests verified entry and the first obstacles. The original retry restored Murray's health and kept the plate progress. Both editions cold resumed a game-created save with Spelunking complete and task 2704 active. |
 
 ### Holland
@@ -268,5 +268,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-10 | `1d03526` | 55% | 53% | PAL completed the outbound sewer route from the boat briefing through the original hotel entrance. |
 | 2026-12-11 | Owner playtest | 58% | 56% | The owner personally tested and signed off Prelude and Venice at 100%. The remaining chapter checks continue from original checkpoints. |
 | 2026-12-11 | `23F8D2E7` | 58% | 57% | PAL and USA completed the refinery from the authored Outback checkpoint and returned to the hub. The Outback hub reaches 60% on both editions. |
+| 2026-12-11 | `23F8D2E7` | 60% | 58% | Both editions completed the bar brawl and returned to Outback from checkpoint 13:2763. The bar reaches 80% on each edition. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
