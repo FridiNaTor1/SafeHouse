@@ -1,0 +1,66 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "SafeHouse",
+  "repo": "FridiNaTor1/SafeHouse",
+  "inputs": [
+    {
+      "id": "sly1",
+      "label": "Your Sly Cooper and the Thievius Raccoonus disc image (.iso or .chd): USA, Europe, Japan or Korea.",
+      "formats": [{ "type": "file", "extensions": ["iso", "chd"] }],
+      "check": { "ids": ["SCUS-97198", "SCES-50917", "SCPS-15036", "SCKA-20004"] }
+    },
+    {
+      "id": "sly2",
+      "label": "Your Sly 2: Band of Thieves disc image (.iso or .chd): USA, Europe, Japan or Korea.",
+      "formats": [{ "type": "file", "extensions": ["iso", "chd"] }],
+      "check": { "ids": ["SCUS-97316", "SCES-52529", "SCPS-15090", "SCKA-20044"] }
+    },
+    {
+      "id": "sly3",
+      "label": "Your Sly 3: Honor Among Thieves disc image (.iso or .chd) of the USA release, SCUS-97464.",
+      "formats": [{ "type": "file", "extensions": ["iso", "chd"] }],
+      "check": { "ids": ["SCUS-97464"] }
+    }
+  ],
+  "start": {
+    "program": ["bin/safehouse.exe", "SafeHouse-Launcher-Linux-x86_64.AppImage", "SafeHouse", "SafeHouse.app"]
+  },
+  "prepare": {
+    "program": ["bin/safehouse.exe", "SafeHouse-Launcher-Linux-x86_64.AppImage", "SafeHouse", "SafeHouse.app"],
+    "args": ["--install-sly1={input:sly1}", "--install-sly2={input:sly2}", "--install-sly3={input:sly3}"],
+    "label": "Installing the game from your disc image"
+  },
+  "games": [
+    {
+      "id": "sly1",
+      "name": "Sly Cooper and the Thievius Raccoonus",
+      "args": ["--play", "sly1"],
+      "inputs": ["sly1"],
+      "saves": ["{data}/user/Saves"]
+    },
+    {
+      "id": "sly2",
+      "name": "Sly 2: Band of Thieves",
+      "args": ["--play", "sly2"],
+      "inputs": ["sly2"],
+      "saves": ["{data}/user/sly2/Saves"]
+    },
+    {
+      "id": "sly3",
+      "name": "Sly 3: Honor Among Thieves",
+      "args": ["--play", "sly3"],
+      "inputs": ["sly3"],
+      "saves": ["{data}/user/sly3/Saves"]
+    }
+  ],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }],
+    "sly1mods": [{ "path": "{data}/user/Mods" }],
+    "sly2mods": [{ "path": "{data}/user/sly2/Mods" }]
+  },
+  "actions": [
+    { "id": "sly1mods", "label": "Open Sly 1 Mods Folder", "open": "sly1mods" },
+    { "id": "sly2mods", "label": "Open Sly 2 Mods Folder", "open": "sly2mods" }
+  ]
+}
