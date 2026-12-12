@@ -442,6 +442,10 @@ inline fs::path environmentDirectory(const char* key, const fs::path& fallback) 
 // The profile folders (brand::userFolder). Before 2026-11-10 they had the old product name (brand::legacyUserFolder);
 // the launcher moves them once at its start (platform/user_folders.h migrateLegacyFolders()), before it uses these.
 inline UserPaths userPaths(const fs::path& executableDir = executableDirectory()) {
+    // Started by RecompLauncher: its data folder for the game (RECOMPLAUNCHER_DATA) holds everything, as a portable
+    // copy's data/ does, and wins over portable.txt.
+    if (const auto base = environmentDirectory("RECOMPLAUNCHER_DATA", {}); !base.empty())
+        return {base / "installations" / "sly1", base / "user", base / "config", base / "logs", true};
     for (const auto& root : {executableDir.parent_path(), executableDir}) {
         if (fs::is_regular_file(root / "portable.txt")) {
             auto base = root / "data";
