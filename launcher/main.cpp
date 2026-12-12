@@ -1216,6 +1216,51 @@ std::optional<GameId> gameArgument(std::vector<std::string> args, std::string* r
     if (args.size() == 2) return cane::gameFromKey(args[1]);
     return std::nullopt;
 }
+// --install-sly1=ISO --install-sly2=ISO --install-sly3=ISO (any of them): RecompLauncher's setup step
+// (recomplauncher.json "prepare"). Each disc image installs for the game its flag names, unless that region is
+// installed and current already (the step runs again after every update): then it is only selected, as Install does.
+// Prints "progress F TEXT" lines for RecompLauncher, and "wrong-input KEY REASON" for a disc image that is not that
+// game's or does not install. nullopt: the arguments are not this form.
+std::optional<int> setupStep(cane::LauncherBackend& backend, const std::vector<std::string>& args, const std::atomic<bool>& cancel) {
+    std::vector<std::pair<GameId, std::string>> discs;
+    for (const auto& a : args) {
+        const auto eq = a.find('=');
+        const auto game = a.rfind("--install-", 0) == 0 && eq != std::string::npos ? cane::gameFromKey(std::string_view(a).substr(10, eq - 10))
+                                                                                   : std::nullopt;
+        if (!game || !cane::installable(*game)) return std::nullopt;
+        discs.emplace_back(*game, a.substr(eq + 1));
+    }
+    if (discs.empty()) return std::nullopt;
+    for (size_t i = 0; i < discs.size(); ++i) {
+        const auto& [game, iso] = discs[i];
+        const auto check = cane::checkDisc(cane::path(iso), game);
+        if (!check.ok()) {
+            std::cout << "wrong-input " << cane::game(game).key << " " << check.message << std::endl;
+            return 1;
+        }
+        const double start = double(i) / double(discs.size()), share = 1.0 / double(discs.size());
+        if (const auto in = backend.installation(game, check.region->key); in && in->current) {
+            backend.setSelectedRegion(game, check.region->key);
+            std::cout << "progress " << start + share << " " << check.label() << " is installed" << std::endl;
+            continue;
+        }
+        std::cout << "progress " << start << " Installing " << check.label() << std::endl;
+        backend.install(iso, game, cancel, [&](const std::string& line) {
+            if (line.empty() || line.front() != '{') {
+                std::cout << line << std::endl;
+                return;
+            }
+            // (the extractor's progress events: {"stage", "completed", "total", "item"})
+            const auto event = cane::json::parse(line, nullptr, false);
+            const double total = event.is_object() && event.contains("total") && event.at("total").is_number() ? event.at("total").get<double>() : 0;
+            const double done = total > 0 && event.contains("completed") && event.at("completed").is_number() ? event.at("completed").get<double>() : 0;
+            if (total > 0)
+                std::cout << "progress " << start + share * std::min(1.0, done / total) << " Installing " << check.label() << std::endl;
+        });
+    }
+    std::cout << "progress 1 Ready to play" << std::endl;
+    return 0;
+}
 }  // namespace
 // iOS: the SafeHouse launcher and the Collection Style Launcher take turns in the app's one process (collection.h
 // pendingHandover: the one that closed named the next). An iOS app does not quit itself: the collection's Quit leads
@@ -1285,6 +1330,7 @@ int main(int argc, char** argv) {
                 backend.install(args[1], game, cancel, log);
                 return 0;
             }
+            if (const auto code = setupStep(backend, args, cancel)) return *code;
 #if defined(CANE_HACKPACK)
             // --install-hackpack [SOURCE] [--keys FILE]: the Hackpack page's Install without the window (SOURCE: a .pkg,
             // the folder with the .pkg and .rap, an RPCS3 game folder; none: RPCS3's, found). --keys saves the PS3 key
@@ -1493,6 +1539,7 @@ int main(int argc, char** argv) {
             // swap after this program exited).
             if ((args[0] == "--check-update" || args[0] == "--update") && args.size() == 1) {
                 namespace up = cane::update;
+                if (args[0] == "--update" && up::underRecompLauncher()) throw std::runtime_error("RecompLauncher keeps this copy up to date");
                 const auto build = up::current();
                 const auto install = up::detectInstall();
                 std::cout << "current " << up::describe(build) << "\ninstall " << (install.kind == up::Kind::Unsupported ? "unsupported" : up::kindKey(install.kind))
@@ -1612,7 +1659,8 @@ int main(int argc, char** argv) {
             // --collection: the Collection Style Launcher (collection/collection.h); the SafeHouse launcher when the menu
             // is not imported.
             if (args[0] == "--collection" && args.size() == 1) return takeTurns(backend, collectionDesktop(backend, nullptr, {}), true);
-            std::cout << "safehouse [--install ISO | --verify [GAME] [--region R] | --play [GAME] [--region R] | --play-vr sly2 | --installs |\n"
+            std::cout << "safehouse [--install ISO | --install-GAME=ISO... | --verify [GAME] [--region R] | --play [GAME] [--region R] | --play-vr sly2 |\n"
+                         "           --installs |\n"
                          "           --add-to-steam GAME | --steam-status | --add-desktop-shortcut GAME [--menu] | --desktop-shortcut-status |\n"
                          "           --install-dir [FOLDER|default] | --move-install GAME FOLDER [--region R] |\n"
 #ifdef CANE_LAUNCHER_SOURCE_BUILD

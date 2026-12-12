@@ -85,10 +85,6 @@ inline fs::path cacheDirectory(const std::string& game) {
 #if defined(__SWITCH__) || defined(__ANDROID__)
  return userDirectory()/"Cache";
 #else
- const auto exe=executableDirectory();
- for(const auto& root:{exe.parent_path(),exe}) {
-  std::error_code ec; if(fs::is_regular_file(root/"portable.txt",ec)) return root/"data"/"cache"/game;
- }
  auto env=[](const char* key) {
 #ifdef _WIN32
   auto value=_wgetenv(path(key).wstring().c_str()); return value && *value?fs::path(value):fs::path();
@@ -96,6 +92,12 @@ inline fs::path cacheDirectory(const std::string& game) {
   auto value=std::getenv(key); return value && *value?path(value):fs::path();
 #endif
  };
+ // (started by RecompLauncher: the cache folder in its data folder for the game, before a portable copy's)
+ if(auto data=env("RECOMPLAUNCHER_DATA"); !data.empty()) return data/"cache"/game;
+ const auto exe=executableDirectory();
+ for(const auto& root:{exe.parent_path(),exe}) {
+  std::error_code ec; if(fs::is_regular_file(root/"portable.txt",ec)) return root/"data"/"cache"/game;
+ }
 #ifdef _WIN32
  auto base=env("LOCALAPPDATA"); if(base.empty()) return userDirectory()/"Cache";
  return base/brand::userFolder/"Cache"/game;

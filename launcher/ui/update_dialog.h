@@ -88,7 +88,8 @@ public:
     template <class Describe> void settingsRows(Describe describe, bool fixture) {
         if (!available() && !fixture) {
             linkRow(tr("Version"), update::describe(update::current()).c_str(), nullptr, Icon::None);
-            describe(tr("A development build: it does not check for updates."));
+            // (under RecompLauncher, which updates SafeHouse: only the version)
+            if (!update::underRecompLauncher()) describe(tr("A development build: it does not check for updates."));
             return;
         }
         bool on = checkSetting();
