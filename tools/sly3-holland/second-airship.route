@@ -1,0 +1,11 @@
+# Continue from the first deck as the two airships approach each other.
+wait 290
+aim 34 -2270 -1430 run -
+aim 51 -800 -2350 run -
+aim 39 -330 -2500 run CROSS@7+6
+wait 113
+# Glide to the second deck, then follow its moving transmitter.
+aim 439 -4540 -6880 walk R1@0+439
+wait 92
+chase 0x2F 115437 65 164 2800 5200 run follow press=CIRCLE@15+5,CIRCLE@42+5
+wait 280

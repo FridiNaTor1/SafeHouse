@@ -3,7 +3,7 @@
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
 Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
-Use --first-airship for the catapult, paraglider and first transmitter.
+Use --airships for the first two transmitters or --first-airship for the first only.
 Use --muggshot for Carmelita's fight through the original job ending.
 Use --windmills for independent replays of the Windmill hacks and their exits.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
@@ -237,15 +237,20 @@ def check_windmill(lines, checkpoint):
         raise ValueError(f"Missing Windmill transition {goal.strip()}")
 
 
-def check_first_airship(lines):
-    # The heist activates all four objectives at once. Only the USE
-    # confirmation on this airship and the live task pair count as 1/4.
+def check_airships(lines, count):
+    # All four objectives activate together. A marker or landing alone
+    # cannot count as a transmitter. Check each USE and its two live tasks.
+    targets = ((3265, 94591), (3268, 94593))
+    if not 1 <= count <= len(targets):
+        raise ValueError(f"Unknown airship count {count}")
     start = "task3: state 3265 -> 1 (state 0)"
-    events = iter(("flow: world 15 h_ext loaded ", "task3: state 3261 -> 2 (state 1)", start,
-                   "pad3 30844: launch of 24 ", "task3: broadcast 0x4E object 94591 ",
-                   "task3: broadcast 0x1D object 94591 ", "task3: state 3265 -> 2 (state 1)",
-                   "task3: state 3267 -> 1 (state 0)", "task3: state 3267 -> 2 (state 1)",
-                   "route: completed at frame "))
+    sequence = ["flow: world 15 h_ext loaded ", "task3: state 3261 -> 2 (state 1)", start]
+    for task, device in targets[:count]:
+        sequence.extend(("pad3 30844: launch of 24 ", f"task3: broadcast 0x4E object {device} ",
+                         f"task3: broadcast 0x1D object {device} ", f"task3: state {task} -> 2 (state 1)",
+                         f"task3: state {task + 2} -> 1 (state 0)", f"task3: state {task + 2} -> 2 (state 1)"))
+    sequence.append("route: completed at frame ")
+    events = iter(sequence)
     goal = next(events)
     active = False
     for line in lines:
@@ -259,7 +264,7 @@ def check_first_airship(lines):
             active = active or goal == start
             goal = next(events, None)
     if goal is not None:
-        raise ValueError(f"Missing first transmitter event {goal.strip()}")
+        raise ValueError(f"Missing airship event {goal.strip()}")
 
 
 def check_muggshot(lines):
@@ -443,7 +448,7 @@ def check_final(lines, report=False, replay=False):
         raise ValueError(f"Missing Hackathon event {expected[index]}")
 
 
-def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False):
+def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False, airships=0):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -506,8 +511,8 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                     check_defense(game.stdout)
                     print("All six tanks and the remaining guards cleared, job 3101 complete", flush=True)
                 elif checkpoint == "15:3261":
-                    check_first_airship(game.stdout)
-                    print("First airship transmitter placed (1/4)", flush=True)
+                    check_airships(game.stdout, airships)
+                    print(f"Airship transmitters placed ({airships}/4)", flush=True)
                 elif checkpoint == "15:1808":
                     check_muggshot(game.stdout)
                     print("Muggshot defeated and job 3225 complete", flush=True)
@@ -546,6 +551,7 @@ def main():
     modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
     modes.add_argument("--rc-defense", action="store_true", help="Finish the full RC defense from 15:3129.")
     modes.add_argument("--rowboat", action="store_true", help="Row from 15:3281 through the runway transition.")
+    modes.add_argument("--airships", action="store_true", help="Place the first two transmitters in one run.")
     modes.add_argument("--first-airship", action="store_true", help="Place the first transmitter from PAL 15:3261.")
     modes.add_argument("--muggshot", action="store_true", help="Fight Muggshot as Carmelita from PAL 15:1808.")
     modes.add_argument("--windmills", action="store_true", help="Replay the Windmill hacks and check each exit.")
@@ -562,8 +568,11 @@ def main():
                  "row 3287 2600\nwaittask 3289 1 800\nwait 120\n")
         run(exe, data, "15:3281", 8000, route)
         return
-    if args.first_airship:
-        run(exe, data, "15:3261", 4800, (HERE / "first-airship.route").read_text(encoding="ascii"))
+    if args.first_airship or args.airships:
+        route = (HERE / "first-airship.route").read_text(encoding="ascii")
+        if args.airships:
+            route += (HERE / "second-airship.route").read_text(encoding="ascii")
+        run(exe, data, "15:3261", 6400 if args.airships else 4800, route, airships=2 if args.airships else 1)
         return
     if args.muggshot:
         # Jump down to street level, leave the aiming view and fire in
