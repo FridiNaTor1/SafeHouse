@@ -30,10 +30,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 68%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 80%", "Holland · USA 63%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 70%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 80%", "Holland · USA 63%", "China · PAL 50%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 68, 0, 100, 0, 100, 0, 100, 0, 80, 0, 80, 0, 43, 0, 45, 0, 48, 0]
+    bar [0, 70, 0, 100, 0, 100, 0, 100, 0, 80, 0, 80, 0, 50, 0, 45, 0, 48, 0]
     bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
 ```
 
@@ -138,7 +138,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 24 | `c_intro` | 60% → 80% | 40% → 80% | Both editions reached the RC car after Murray's five pillars and cleared the bamboo, pinwheels, observations and fireworks. The original lift entered the flashback. USA verified the objectives and handoff in a single controller replay from Murray's first playable checkpoint. The final campaign pass still covers the route into this opening from the preceding episode. |
 | 25 | `c_flashback` | 60% → 80% | 60% → 80% | Both editions entered from the fireworks and lift in earlier replays. Matched replays from the authored flashback opening on `1d03526` verified Panda King's restored floor contact, finished combat and used the original exit. Each wrote a pause-menu save in China and cold resumed with all three tasks complete and identical save bytes. |
 | 26 | `c_forest` | 0% → 40% | 0% → 20% | On Windows build `9F90F015`, PAL completed the opening from `26:1809`, activated the duel and landed two cane hits. Tsao follows the aerial path and returns to a bamboo perch at 40 HP after the original recovery script. The rest of the duel and the exit remain open. |
-| 27 | `c_apt` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
+| 27 | `c_apt` | 20% → 80% | 0% → 20% | The [PAL apartment replay](tools/sly3-china/apartment.route) started outdoors at 23:3632, entered the apartment, selected the third reply and returned through the original exit. Task 3637 completed and 3640 became active in the hub. USA passed the startup check. |
 | 28 | `c_hall_a` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
 | 29 | `c_hall_b` | 0% → 40% | 0% → 40% | Both editions cold resumed their own post-flashback slot, selected Bentley and entered Hall B with ordinary controller input. Each completed tasks 3453 and 3455, took the original exit and completed task 3458 in the hub. Both runs continued through the disguise password and took the first approved photograph with each region's controls. A pause-menu save kept the first-visit task states in its file. Cold resume applies the original unfinished-job restart at Get a Job. The later Hall B objectives remain open. |
 | 30 | `c_tilt_hall` | 0% → 20% | 0% → 20% | Both editions loaded in the native startup check. |
@@ -286,5 +286,6 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-13 | `C33B203F` | 68% | 62% | PAL cleared all six Hackathon boards and exited to the original menu using two scripted controllers. Seven of the eight Holland maps now reach 80%, bringing Holland PAL to 78%. |
 | 2026-12-13 | `C821388E` | 68% | 62% | PAL finished the RC defense and the Wolf ride through their original job exits with ordinary controls. The remaining exterior objectives keep Holland at 78%. |
 | 2026-12-13 | `1095BA8B` | 68% | 62% | The PAL hotel replay reached the square and completed the Muggshot fight and job ending without a retry. All eight Holland maps now meet the 80% objective and exit criteria. |
+| 2026-12-13 | `1095BA8B` | 70% | 62% | The China apartment passed from the outdoor briefing through the handoff back in town. China PAL reached 50%. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
