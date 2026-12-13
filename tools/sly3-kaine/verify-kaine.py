@@ -12,8 +12,44 @@ check_inputs = replay["check_inputs"]
 def verify(lines, expected, *, save_loaded=False):
     # Returning the item to its outer stand must never complete the delivery.
     reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
+    if expected is TUNNEL:
+        reject = ("dive3: 27666 hit by 28009 ",)
     replay["verify"](lines, expected, reject, save_loaded=save_loaded)
 
+
+TUNNEL = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 4398 -> 1 (state 0)",
+    "flow: transition to world 36 requested (point 15835,",
+    "flow: world 36 m_underwater loaded ",
+    "task3: state 4398 -> 1 (state -1)",
+    "task3: state 4398 -> 2 (state 1)",
+    "task3: state 4403 -> 1 (state 0)",
+    *(f"dive3: 27666 hit by 28009 (50): hp {hp} " for hp in (150, 100, 50)),
+    "task3: state 4403 -> 2 (state 1)",
+    "task3: state 4405 -> 1 (state 0)",
+    "task3: state 4405 -> 2 (state 1)",
+    "task3: state 4408 -> 1 (state 0)",
+    "dive3: 27666 hit by 15850 (25): hp 25 ",
+    "jobend3: job 4396 state 9 ",
+    "flow: transition to world 36 requested (point 424,",
+    "jobend3: job 4396 state 8 ",
+    "dive3: 27666 hit by 15850 (25): hp 0 ",
+    "flow: world 36 m_underwater reset in place ",
+    "jobend3: job 4396 state 0 ",
+    "task3: state 4408 -> 1 (state -1)",
+    "task3: state 4408 -> 1 (state 0)",
+    "task3: state 4408 -> 2 (state 1)",
+    "task3: state 4411 -> 1 (state 0)",
+    "task3: state 4411 -> 2 (state 1)",
+    "jobend3: job 4396 state 1 ",
+    "jobend3: job 4396 state 8 ",
+    "flow: transition to world 35 requested (point 15964,",
+    "route: completed at frame ",
+    "flow: world 35 m_ext loaded ",
+    "task3: state 4408 -> 3 (state -1)",
+    "task3: state 4411 -> 3 (state -1)",
+)
 
 OUTER_RETURN = (
     "flow: world 37 m_vault loaded ",
@@ -222,6 +258,7 @@ TENTH = (
 )
 
 SCENARIOS = {
+    "tunnel": ("35:1843", 11700, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY3_DIVEPRINT="1"), TUNNEL),
     "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
     "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
