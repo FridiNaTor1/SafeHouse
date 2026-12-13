@@ -51,6 +51,87 @@ TUNNEL = (
     "task3: state 4411 -> 3 (state -1)",
 )
 
+RIDE = "ride3: guard 15763 ridden by 29 (mode 3,"
+SHARK_JUMP = "ride3: guard 15763 jumps: kind 2 oid 25190 "
+
+SHARK_SECOND = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 4381 -> 1 (state 0)",
+    "task3: state 4381 -> 2 (state 1)",
+    "task3: state 4383 -> 1 (state 0)",
+    RIDE, *((SHARK_JUMP,) * 3),
+    "task3: broadcast 0x1D object 16483 ",
+    SHARK_JUMP, RIDE,
+    "task3: state 4383 -> 2 (state 1)",
+    "task3: state 4384 -> 1 (state 0)",
+    RIDE,
+    "task3: broadcast 0x1E object 16483 ",
+    *((SHARK_JUMP,) * 4),
+    "exec 36945 [5] 29 interact5",
+    "task3: state 4384 -> 2 (state 1)",
+    "task3: state 4385 -> 1 (state 0)",
+    "task3: state 4385 -> 2 (state 1)",
+    "task3: state 4387 -> 1 (state 0)",
+)
+
+SHARK_THIRD = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 4385 -> 1 (state 0)",
+    "task3: state 4385 -> 2 (state 1)",
+    "task3: state 4387 -> 1 (state 0)",
+    RIDE, *((SHARK_JUMP,) * 3),
+    "task3: broadcast 0x1D object 16484 ",
+    "route: step 10's script 36564 command 5 ran ",
+    *((SHARK_JUMP,) * 3), RIDE, RIDE,
+    "task3: state 4387 -> 2 (state 1)",
+    "task3: state 4388 -> 1 (state 0)",
+    RIDE,
+    "task3: broadcast 0x1E object 16484 ",
+    *((SHARK_JUMP,) * 4),
+    "exec 36945 [5] 29 interact5",
+    "task3: state 4388 -> 2 (state 1)",
+    "task3: state 4389 -> 1 (state 0)",
+    "task3: state 4389 -> 2 (state 1)",
+    "task3: state 4391 -> 1 (state 0)",
+    "exec 4390 [14] 17 startscpt",
+)
+
+SHARK_FOURTH = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 4389 -> 1 (state 0)",
+    "task3: state 4389 -> 2 (state 1)",
+    "task3: state 4391 -> 1 (state 0)",
+    RIDE, *((SHARK_JUMP,) * 7),
+    "route: step 7's script 36564 command 5 ran ",
+    "task3: broadcast 0x1D object 16485 ",
+    SHARK_JUMP, SHARK_JUMP,
+    "task3: broadcast 0x1E object 16485 ",
+    "task3: broadcast 0x1D object 16485 ",
+    *((SHARK_JUMP,) * 4), RIDE, RIDE, RIDE,
+    "task3: state 4391 -> 2 (state 1)",
+    "task3: state 4392 -> 1 (state 0)",
+    RIDE,
+    "task3: broadcast 0x1E object 16485 ",
+    *(event for step, count in ((15, 4), (18, 4), (21, 3)) for event in (
+        f"route: step {step}'s script 36564 command 5 ran ",
+        *((SHARK_JUMP,) * count),
+    )),
+    "exec 36945 [5] 29 interact5",
+    "task3: state 4392 -> 2 (state 1)",
+    "task3: state 4393 -> 1 (state 0)",
+    "exec 4394 [22] 52 dialog",
+    "task3: state 4393 -> 2 (state 1)",
+    "task3: state 1843 -> 1 (state 0)",
+    "jobend3: job 4369 state 1 ",
+    "jobend3: job 4369 state 2 ",
+    "jobend3: job 4369 state 0 ",
+    "exec 4105 [33] 1E chkptasks",
+    "task3: state 1843 -> 2 (state 1)",
+    "task3: state 4398 -> 1 (state 0)",
+    "exec 4105 [34] 68 exit",
+    *TUNNEL[2:5],
+)
+
 OUTER_RETURN = (
     "flow: world 37 m_vault loaded ",
     "task3: state 4523 -> 1 (state 0)",
@@ -257,7 +338,12 @@ TENTH = (
     *GAUNTLET_EXIT[2:],
 )
 
+SHARK_FLAGS = dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1", SLY3_RIDEPRINT="1")
+
 SCENARIOS = {
+    "shark-second": ("35:4381", 3100, SHARK_FLAGS, SHARK_SECOND),
+    "shark-third": ("35:4385", 4580, SHARK_FLAGS, SHARK_THIRD),
+    "shark-fourth": ("35:4389", 12440, SHARK_FLAGS, SHARK_FOURTH),
     "tunnel": ("35:1843", 11700, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY3_DIVEPRINT="1"), TUNNEL),
     "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
