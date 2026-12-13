@@ -30,10 +30,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 79%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 58%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 79%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 60%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 79, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 58, 0, 45, 0, 48, 0]
+    bar [0, 79, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 60, 0, 45, 0, 48, 0]
     bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
 ```
 
@@ -140,8 +140,8 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 26 | `c_forest` | 0% → 60% | 0% → 20% | On Windows build `9F90F015`, PAL completed the opening from `26:1809`, activated the duel and landed two cane hits. Tsao follows the aerial path and returns to a bamboo perch at 40 HP after the original recovery script. PAL now completes the ground phase from 26:3617, commits the job and returns to town. Finishing the aerial duel and reaching the ground phase in one run remain open. |
 | 27 | `c_apt` | 20% → 80% | 0% → 20% | The [PAL apartment replay](tools/sly3-china/apartment.route) started outdoors at 23:3632, entered the apartment, selected the third reply and returned through the original exit. Task 3637 completed and 3640 became active in the hub. USA passed the startup check. |
 | 28 | `c_hall_a` | 20% → 20% | 0% → 20% | PAL loaded in the native world survey. USA also passed the native startup check. |
-| 29 | `c_hall_b` | 0% → 60% | 0% → 40% | Both editions cold resumed their own post-flashback slot, selected Bentley and entered Hall B with ordinary controller input. Each completed tasks 3453 and 3455, took the original exit and completed task 3458 in the hub. Both runs continued through the disguise password and took the first approved photograph with each region's controls. A pause-menu save kept the first-visit task states in its file. Cold resume applies the original unfinished-job restart at Get a Job. PAL also finished Get a Job from the second visit with three accepted interior photos, the original exit and task 3537 active. The separate bridal exit reached 3788. The hack and vase sequence still need coverage. |
-| 30 | `c_tilt_hall` | 0% → 40% | 0% → 20% | Both editions loaded in the native startup check. PAL completed the front door interaction, waited for Penelope to finish her path and drove the RC car. The maze, alarms and trapdoor remain open. |
+| 29 | `c_hall_b` | 0% → 60% | 0% → 40% | Both editions cold resumed their own post-flashback slot, selected Bentley and entered Hall B with ordinary controller input. Each completed tasks 3453 and 3455, took the original exit and completed task 3458 in the hub. Both runs continued through the disguise password and took the first approved photograph with each region's controls. A pause-menu save kept the first-visit task states in its file. Cold resume applies the original unfinished-job restart at Get a Job. PAL also finished Get a Job from the second visit with three accepted interior photos, the original exit and task 3537 active. The separate bridal exit reached 3788. The [PAL vase replay](tools/sly3-china/vases.route) stabilized all 16 vases and took the exit to 3775. The ThiefNet hack remains open. |
+| 30 | `c_tilt_hall` | 0% → 60% | 0% → 20% | Both editions loaded in the native startup check. PAL completed the front door interaction, waited for Penelope to finish her path and drove the RC car. From [30:3758](tools/sly3-china/trapdoor.route), Murray crossed the hall, synchronized both switches with Penelope and returned through the trapdoor to town. The RC maze and alarms remain open. |
 
 ### Pirates
 
@@ -289,5 +289,7 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-13 | `1095BA8B` | 70% | 62% | The China apartment passed from the outdoor briefing through the handoff back in town. China PAL reached 50%. |
 | 2026-12-13 | Owner sign-off | 77% | 62% | The owner confirmed Outback and Holland at 100% on PAL. The USA scores and all baselines are unchanged. |
 | 2026-12-13 | `AC360F60` | 79% | 62% | PAL completed Tsao’s ground duel and two Hall B exits from their respective checkpoints. Penelope reached the doorway and control passed to the RC car. China reached 58%. |
+| 2026-12-13 | `AC360F60` | 79% | 62% | The PAL trapdoor replay completed task 3758 and activated 3761 in the hub. China reached 60%. |
+| 2026-12-13 | `4CCB71C5` | 79% | 62% | PAL Hall B passed the vase objective and its exit after the inset camera and script notification fixes. Hall B stays at 60% pending the hack. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.

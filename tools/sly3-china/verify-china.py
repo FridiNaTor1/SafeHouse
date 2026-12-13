@@ -87,7 +87,44 @@ DOOR = (
     "exec 3718 [126] 60 hint",
     "rccar3: 38546 mode 1 drive 900 "
 )
+TRAPDOOR = (
+    "flow: world 30 c_tilt_hall loaded ",
+    "task3: state 3758 -> 1 (state 0)",
+    "exec 3759 [25] 15 vcall15",
+    "exec 3760 [34] 56 releasefx",
+    "exec 3759 [64] 19 dock",
+    "exec 3759 [70] 52 dialog",
+    "exec 3759 [71] 17 startscpt",
+    "exec 3760 [34] 56 releasefx",
+    "exec 3759 [123] 1E chkptasks",
+    "task3: state 3758 -> 2 (state 1)",
+    "task3: state 3761 -> 1 (state 0)",
+    "exec 3759 [125] 68 exit",
+    "flow: transition to world 23 requested (point 69858,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3758 -> 2 (state -1)",
+    "task3: state 3761 -> 1 (state -1)",
+)
+VASES = (
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3766 -> 1 (state 0)",
+    "task3: state 3766 -> 2 (state 1)",
+    "task3: state 3768 -> 1 (state 0)",
+    *(event for cmd in (8, 15, 22, 29, 36, 43, 51, 58, 65, 72, 79, 86, 93, 100, 107, 114)
+      for event in (f"exec 3773 [{cmd}] 19 dock", "interact 24 uses 68934 (cid 0x21)")),
+    "exec 3773 [115] 1F x1F",
+    "exec 3773 [145] 1E chkptasks",
+    "task3: state 3768 -> 2 (state 1)",
+    "task3: state 3775 -> 1 (state 0)",
+    "exec 3773 [147] 68 exit",
+    "flow: transition to world 23 requested (point 69931,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3768 -> 2 (state -1)",
+    "task3: state 3775 -> 1 (state -1)",
+)
 SCENARIOS = {
+    "vases": ("29:3766", 6200, VASES),
+    "trapdoor": ("30:3758", 5100, TRAPDOOR),
     "door": ("30:3714", 3495, DOOR),
     "apartment": ("23:3632", 9800, APARTMENT),
     "tsao": ("26:3617", 8200, TSAO),
@@ -108,6 +145,7 @@ def verify(lines, expected):
                                         and not (goal and line.startswith(goal))):
             raise ValueError(line.strip())
         event = re.sub(r"^scpt3: frame \d+ ", "", line)
+        event = re.sub(r"^interact t [0-9.]+: ", "interact ", event)
         event = re.sub(r"^photo 24: frame \d+ t [0-9.]+ ", "", event)
         event = re.sub(r"^(pathstep: actor 31 )t [0-9.]+ ", r"\1", event)
         if goal and event.startswith(goal):
@@ -141,6 +179,8 @@ def main():
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"))
         if args.scenario == "door":
             env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
+        elif args.scenario == "vases":
+            env["SLY2N_INTERPRINT"] = "1"
         elif args.scenario == "tsao":
             env["SLY2N_HITDEBUG"] = "1"
         elif args.scenario == "prince":
