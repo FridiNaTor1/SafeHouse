@@ -45,6 +45,7 @@
   "Importing mod package…": "Tuodaan modipakettia…",
   "Install Sly 2 first (its game page).": "Asenna ensin Sly 2 (sen pelisivulla).",
   "Install Sly 3 first (its game page).": "Asenna ensin Sly 3 (sen pelisivulla).",
+  "Install and enable format 3 packages in SlyForge.": "Asenna ja ota käyttöön muodon 3 paketit SlyForgessa.",
   "Installed mod packages": "Asennetut modipaketit",
   "Installed: %s loads %s now (Mods/Packages).": "Asennettu: %s lataa nyt paketin %s (Mods/Packages).",
   "Jobs": "Keikat",

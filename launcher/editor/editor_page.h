@@ -29,7 +29,12 @@ namespace cane::ui {
 
 class EditorPage {
 public:
-    explicit EditorPage(LauncherBackend& backend) : m_backend(backend) {
+    enum class Mode { Editor, Sly3Mods };
+    explicit EditorPage(LauncherBackend& backend, Mode mode = Mode::Editor) : m_backend(backend), m_mode(mode) {
+        if (m_mode == Mode::Sly3Mods) {
+            m_game = GameId::Sly3;
+            return;
+        }
         // (development / screenshots: SAFEHOUSE_EDITOR_GAME=sly3 starts on Sly 3, SAFEHOUSE_EDITOR_VIEW=gameplay on its data)
         if (const char* sz = std::getenv("SAFEHOUSE_EDITOR_GAME"); sz && std::strcmp(sz, "sly3") == 0) m_game = GameId::Sly3;
         if (const char* sz = std::getenv("SAFEHOUSE_EDITOR_VIEW"); sz && std::strcmp(sz, "gameplay") == 0) m_view = 1;
@@ -42,6 +47,12 @@ public:
         namespace ce = cane::editor;
         if (!m_loaded) load();
         pollModImport();
+        if (m_mode == Mode::Sly3Mods) {
+            heading("Sly 3");
+            if (!m_error.empty()) textWrapped(m_error.c_str(), fonts().body, color::warning);
+            else drawPackages();
+            return;
+        }
         heading(tr("Map Editor"));
         if (sly3Available()) {
             static const char* const kGames[] = {"Sly 2", "Sly 3"};
@@ -149,6 +160,8 @@ public:
         endCard();
         gap(12);
         drawProjects();
+        gap(12);
+        drawPackages();
     }
 
 private:
@@ -196,13 +209,15 @@ private:
             ImGui::PopID();
         }
         endCard();
-        gap(12);
-        // ---- installed packages (each game's Mods/Packages)
+    }
+
+    void drawPackages() {
         beginCard("ed-packages", {0, 0}, 16);
         overline(tr("Installed mod packages"));
         ImGui::BeginDisabled(m_modPickerOpen || m_modImport.valid());
         if (button(tr("Import mod…"), Tone::Secondary, {0, px(32)}, Icon::Folder)) startModPicker();
         ImGui::EndDisabled();
+        if (sly3()) caption(tr("Install and enable format 3 packages in SlyForge."));
         if (m_modImport.valid()) caption(tr("Importing mod package…"));
         else if (m_packages.empty()) caption(tr("No installed mod packages."));
         drawPackageCards();
@@ -287,6 +302,7 @@ private:
         fs::path dir, cover;
         std::string name, id, version, author, description, warning;
         bool enabled = true;
+        bool managedBySdk = false;
     };
 
     void drawPackageCards() {
@@ -321,6 +337,11 @@ private:
 
             ImGui::TableSetColumnIndex(2);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(17));
+            if (package.managedBySdk) {
+                caption("SlyForge");
+                ImGui::PopID();
+                continue;
+            }
             bool enabled = package.enabled;
             const auto toggle = std::string(enabled ? tr("Enabled") : tr("Disabled")) + "###mod-enabled";
             if (ImGui::Checkbox(toggle.c_str(), &enabled)) {
@@ -456,6 +477,10 @@ private:
             return;
         }
         if (!m_inst.open(dataDir(), m_error)) return;
+        if (m_mode == Mode::Sly3Mods) {
+            scanPackages();
+            return;
+        }
         if (m_world < 0 || m_world >= int(m_inst.worlds.size()))
             for (std::size_t i = 0; i < m_inst.worlds.size(); ++i)
                 if (m_inst.worlds[i].record == (sly3() ? 3 : 2)) m_world = int(i);
@@ -470,6 +495,8 @@ private:
     }
 
     void scanProjects() {
+        scanPackages();
+        if (m_mode == Mode::Sly3Mods) return;
         m_projects.clear();
         std::error_code ec;
         for (const auto& e : fs::directory_iterator(projectsDir(), ec)) {
@@ -488,6 +515,38 @@ private:
             m_projects.push_back(p);
         }
         std::sort(m_projects.begin(), m_projects.end(), [](const Proj& a, const Proj& b) { return a.name < b.name; });
+    }
+
+    // Format 3 permissions are bound to a digest. The launcher can show these packages,
+    // but only the SDK library can grant access. A folder rename cannot enable them.
+    static void readSdkDetails(Pkg& k) {
+        k.managedBySdk = true;
+        std::error_code ec;
+        const auto file = k.dir / cane::mods::kManifestName;
+        if (fs::file_size(file, ec) > 65536 || ec) return;
+        std::ifstream in(file);
+        auto meta = nlohmann::json::parse(in, nullptr, false);
+        if (!meta.is_object() || meta["format"] != cane::mods::kFormat || meta["format_version"] != 3 ||
+            meta["game"] != "sly3" || !meta["id"].is_string()) return;
+        const auto field = [&](const char* key) {
+            return meta[key].is_string() ? meta[key].get<std::string>() : std::string{};
+        };
+        k.id = field("id");
+        if (!cane::mods::validId(k.id)) return;
+        k.name = field("name");
+        if (k.name.empty()) k.name = k.id;
+        k.author = field("author");
+        k.version = field("version");
+        k.description = field("description");
+        k.warning.clear();
+        cane::mods::Manifest cover;
+        cover.dir = k.dir;
+        cover.extra = std::move(meta);
+        k.cover = modCoverPath(cover);
+    }
+
+    void scanPackages() {
+        std::error_code ec;
         m_packages.clear();
         for (const auto& e : fs::directory_iterator(modsDir() / cane::mods::kPackagesFolder, ec)) {
             if (!e.is_directory()) continue;
@@ -509,6 +568,7 @@ private:
             } else {
                 k.name = folder;
                 k.warning = std::move(error);
+                if (sly3() && m.formatVersion == 3) readSdkDetails(k);
             }
             m_packages.push_back(std::move(k));
         }
@@ -577,6 +637,7 @@ private:
     }
 
     LauncherBackend& m_backend;
+    const Mode m_mode;
     GameId m_game = GameId::Sly2;
     int m_view = 0;   // (Sly 3) 0 the groups, 1 the gameplay data
     bool m_loaded = false;

@@ -392,6 +392,12 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     page.openInstall = [&](GameId game) { openInstall(game); };
 #ifdef CANE_LAUNCHER_EDITOR
     ui::EditorPage editorPage(backend);
+    // A separate instance keeps pending file selections and imports bound to the right game.
+    ui::EditorPage sly3Mods(backend, ui::EditorPage::Mode::Sly3Mods);
+    page.openSly3Mods = [&] {
+        sly3Mods.open();
+        shell.open(ui::View::Mods);
+    };
     page.openEditor = [&] {
         editorPage.open();
         shell.open(ui::View::Editor);
@@ -446,6 +452,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         else if (s == "reextract") page.showReextract(shell.game);
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
         else if (s == "editor" && page.openEditor) page.openEditor();
+        else if (s == "mods" && page.openSly3Mods) page.openSly3Mods();
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s.rfind("settings", 0) == 0) {
             shell.open(ui::View::Settings);
@@ -494,6 +501,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             page.showCrash(shell.game, "Sly2-Release crashed: access violation (reading 0x0) (0xC0000005) at Sly2-Release.exe+0x1a2b3c, thread 4242 (main) "
                                        "(Sly2-Release.exe, exit 0xC0000005, access violation)", true);
         else if (s == "editor" && page.openEditor) page.openEditor();
+        else if (s == "mods" && page.openSly3Mods) page.openSly3Mods();
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s == "quit-confirm") shell.askQuit();
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
@@ -658,7 +666,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 if (showLogs) showLogs = false;
                 else if (shell.view == ui::View::Install) {
                     if (!install.back()) shell.open(ui::View::Game);
-                } else if (shell.view == ui::View::Editor || shell.view == ui::View::Localisation) {
+                } else if (shell.view == ui::View::Editor || shell.view == ui::View::Localisation || shell.view == ui::View::Mods) {
                     shell.open(ui::View::Game);
                 } else if (shell.view == ui::View::Settings && settings.back()) {
                 } else if (inPage)
@@ -735,6 +743,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::About: ui::aboutPage(); break;
 #ifdef CANE_LAUNCHER_EDITOR
             case ui::View::Editor: editorPage.draw(); break;
+            case ui::View::Mods: sly3Mods.draw(); break;
             case ui::View::Localisation: locPage.draw(); break;
 #endif
             default: break;
@@ -773,6 +782,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::Settings: hints = settings.hints(); break;
             case ui::View::About:
             case ui::View::Localisation:
+            case ui::View::Mods:
             case ui::View::Editor: hints = {{ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}, {ui::confirmButton(), GLFW_KEY_ENTER, N_("Select")}}; break;
             }
         }
@@ -830,6 +840,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     for (auto& picture : ui::images().developers) picture = nullptr;
 #ifdef CANE_LAUNCHER_EDITOR
     editorPage.releaseGraphics();
+    sly3Mods.releaseGraphics();
 #endif
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();

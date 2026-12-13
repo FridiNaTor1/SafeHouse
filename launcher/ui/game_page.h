@@ -51,6 +51,7 @@ public:
     std::function<void(GameId, std::string)> reextract;
     // Sly 2's map editor (desktop: launcher/editor/editor_page.h); null where the build has none.
     std::function<void()> openEditor;
+    std::function<void()> openSly3Mods;
     // Sly 2's translation tool (desktop: launcher/editor/loc_page.h); null where the build has none.
     std::function<void()> openLocalisation;
     // The game the running job plays, or -1.
@@ -346,6 +347,7 @@ public:
                         case 2: openEditor(); break;
                         case 3: openLocalisation(); break;
                         case 4: openFolderSafe(m_backend.userDir(id) / "Mods"); break;
+                        case 5: openSly3Mods(); break;
                         }
                     }
                 }
@@ -710,7 +712,7 @@ private:
         if (installing) return 1;
         return s.assets ? (4 + (s.texturesMissing ? 1 : 0) + 1) / 2 : 0;
     }
-    // The links under the grid: the folders, then (Sly 2, desktop) the Map Editor and the translation tool.
+    // Keep folder access available even when no desktop package manager is built.
     struct Link {
         const char* label;
         Icon icon;
@@ -719,6 +721,7 @@ private:
     std::vector<Link> links(GameId id, const GameStatus& s) const {
         std::vector<Link> out{{N_("Open save folder"), Icon::Folder, 0}};
         if (s.assets || s.repair) out.push_back({N_("Open game folder"), Icon::Folder, 1});
+        if (id == GameId::Sly3 && s.assets && openSly3Mods) out.push_back({N_("Manage mods"), Icon::Cog, 5});
         if (id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3)
             out.push_back({N_("Open Mods folder"), Icon::Folder, 4});
         if (id == GameId::Sly2 && s.assets && openEditor) out.push_back({N_("Map editor"), Icon::Cog, 2});

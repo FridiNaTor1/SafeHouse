@@ -45,6 +45,7 @@
   "Importing mod package…": "MODパッケージをインポート中…",
   "Install Sly 2 first (its game page).": "先に Sly 2 をインストールしてください（ゲームのページで）。",
   "Install Sly 3 first (its game page).": "先に Sly 3 をインストールしてください（ゲームのページで）。",
+  "Install and enable format 3 packages in SlyForge.": "形式3のパッケージはSlyForgeでインストールして有効化してください。",
   "Installed mod packages": "インストール済みの MOD パッケージ",
   "Installed: %s loads %s now (Mods/Packages).": "インストールしました: %s は今後 %s を読み込みます（Mods/Packages）。",
   "Jobs": "ジョブ",

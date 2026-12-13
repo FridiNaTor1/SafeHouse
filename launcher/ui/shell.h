@@ -19,7 +19,7 @@
 namespace cane::ui {
 // Editor: the map editor (launcher/editor/editor_page.h), Localisation: the translation tool (launcher/editor/loc_page.h);
 // desktop builds with CANE_LAUNCHER_EDITOR only
-enum class View { Game, Install, Settings, About, Editor, Localisation };
+enum class View { Game, Install, Settings, About, Editor, Localisation, Mods };
 // The rail's Quit entry: the desktops (Linux incl. the Steam Deck's Game Mode and the Steam Frame, Windows, macOS), where
 // the launcher may run full screen from Steam Big Picture with no window buttons. Not on iOS (Apple's guidelines: apps do
 // not quit themselves) or Android / the Meta Quest (the system's Back / Home).
