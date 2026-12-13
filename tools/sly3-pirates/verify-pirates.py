@@ -177,6 +177,123 @@ SQUID_ENDING = (
     "jobend3: job 4071 state 0 ",
 )
 
+SQUID_INTRO = (
+    SEA,
+    "exec 4075 [1] 1E chkptasks",
+    "task3: state 4074 -> 2 (state 1)",
+    "task3: state 4076 -> 1 (state 0)",
+    "exec 4077 [207] 1E chkptasks",
+    "task3: state 4076 -> 2 (state 1)",
+    "task3: state 4078 -> 1 (state 0)",
+    "route: step 1's script 4077 command 207 ran ",
+    *(("optwatch: bif 111 option 2121 of 4078: ",) * 6),
+    "exec 4079 [5] 1E chkptasks",
+    "task3: state 4078 -> 2 (state 1)",
+    "task3: state 4080 -> 1 (state 0)",
+    "exec 4081 [40] 1E chkptasks",
+    "task3: state 4080 -> 2 (state 1)",
+    "task3: state 4082 -> 1 (state 0)",
+)
+
+SQUID_TAR = (
+    SEA,
+    "exec 4081 [40] 1E chkptasks",
+    "task3: state 4080 -> 2 (state 1)",
+    "task3: state 4082 -> 1 (state 0)",
+    "route: step 1's script 4081 command 40 ran ",
+    *(("optwatch: bif 111 option 2116 of 4082: ", "optwatch: bif 111 option 2117 of 4082: ") * 54),
+    "exec 4083 [11] 1E chkptasks",
+    "task3: state 4082 -> 2 (state 1)",
+    "task3: state 4084 -> 1 (state 0)",
+    "route: completed at frame ",
+    "exec 4085 [21] 1E chkptasks",
+    "task3: state 4084 -> 2 (state 1)",
+    "task3: state 4086 -> 1 (state 0)",
+)
+
+SQUID_CLEAR = (
+    SEA,
+    "exec 4085 [21] 1E chkptasks",
+    "task3: state 4084 -> 2 (state 1)",
+    "task3: state 4086 -> 1 (state 0)",
+    "route: step 1's script 4085 command 21 ran ",
+    *(("optwatch: bif 111 option 2121 of 4086: ",) * 40),
+    "exec 4087 [6] 1E chkptasks",
+    "task3: state 4086 -> 2 (state 1)",
+    "task3: state 4088 -> 1 (state 0)",
+    "exec 4089 [36] 1E chkptasks",
+    "task3: state 4088 -> 2 (state 1)",
+    "task3: state 4090 -> 1 (state 0)",
+)
+
+SQUID_REDUX = (
+    SEA,
+    "exec 4089 [36] 1E chkptasks",
+    "task3: state 4088 -> 2 (state 1)",
+    "task3: state 4090 -> 1 (state 0)",
+    "route: step 1's script 4089 command 36 ran ",
+    *(("optwatch: bif 111 option 2116 of 4090: ", "optwatch: bif 111 option 2117 of 4090: ") * 51),
+    "exec 4091 [7] 1E chkptasks",
+    "task3: state 4090 -> 2 (state 1)",
+    "task3: state 4092 -> 1 (state 0)",
+)
+
+ESCORT = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 3979 -> 1 (state -1)",
+    "trigger3: 51533 fires ",
+    "exec 3967 [7] 30 anim30",
+    "player3: 0x30 walk of 31 toward ",
+    "walk30 frame ",
+    "exec 3967 [7] 30 anim30",
+    "player3: 0x30 walk of 31 toward ",
+    "walk30 frame ",
+    "trigger3: 50342 enter: SCPT 3968 alarm 50604",
+    "exec 3968 [23] 1E chkptasks",
+    *(f"task3: state {task} -> 2 (state 1)" for task in range(3969, 3980, 2)),
+    "task3: state 3981 -> 2 (state 1)",
+    "task3: state 3983 -> 2 (state 1)",
+    "jobend3: job 3907 state 1 ",
+    "jobend3: job 3907 state 2 ",
+    "jobend3: job 3907 state 0 ",
+)
+
+
+# This longer route proves job progression. It still uses the runtime's
+# placement fallback on several deck obstacles. ESCORT checks the final walk.
+ESCORT_ROUTE = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 3963 -> 1 (state 0)",
+    "task3: state 3963 -> 2 (state 1)",
+    *(f"task3: state {task} -> 1 (state 0)" for task in range(3969, 3980, 2)),
+    "trigger3: 51528 fires ",
+    "trigger3: 51529 fires ",
+    "trigger3: 51530 fires ",
+    *ESCORT[9:],
+)
+
+
+def verify_escort_walk(lines):
+    # Both calls must actually move Penelope. The first path can still hit scenery.
+    walk = 0
+    moved = False
+    for line in lines:
+        if "exec 3967 [7] 30 anim30" in line:
+            if walk and not moved:
+                raise ValueError("Penelope never started the first walk")
+            walk += 1
+            moved = False
+        elif walk and line.startswith("walk30 frame ") and " actor 31 " in line and " vel " in line:
+            moved |= float(line.split(" vel ")[1]) > 100
+        elif walk == 2 and line.startswith("player3: 0x30 walk of 31 ") and "placed" in line:
+            raise ValueError("Penelope was placed at the exit")
+        elif line.startswith("trigger3: 50342 enter:"):
+            if walk != 2 or not moved:
+                raise ValueError("Penelope did not walk into the exit")
+            walk = 0
+        yield line
+
+
 SQUID_ROUND = (
     "interact 24 uses 44938 (cid 0x21)",
     "ship3: 44092/0 broadside 0 by its user 24's cannon 44908/",
@@ -300,6 +417,14 @@ HEIST_ENTRY = (
 
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2121"), SQUID_INTRO),
+    "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2119,2121,2122"), SQUID_CLEAR),
+    "escort-route": ("31:3963", 11000, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13",
+                                           SLY3_TRIGPRINT="1"), ESCORT_ROUTE),
+    "escort": ("31:3979", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13",
+                                    SLY3_TRIGPRINT="1", SLY3_WALKPRINT="1"), ESCORT),
+    "squid-redux": ("32:4088", 4030, dict(SLY2N_OPTWATCH="2116,2117,2121"), SQUID_REDUX),
+    "squid-tar": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2116,2117"), SQUID_TAR),
     "jolly": ("31:4062", 4550, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1",
                                    SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), JOLLY),
     "recon": ("31:3892", 14600, dict(SLY2_LANGUAGE="dutch", SLY3_SCREENHOOKPRINT="1"), RECON),
@@ -322,6 +447,8 @@ SCENARIOS = {
 
 
 def verify(lines, expected):
+    if expected is ESCORT:
+        lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
     replay["verify"](lines, expected, pickups if expected is RINGS else ())
 
