@@ -499,7 +499,11 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
             if (!paseg) paseg = pj->apasegFall[0];
             if (!paseg) paseg = pj->apasegJump[0];
         }
-        pj->f28 = 0;
+        // PAL 0x1405D8 sets Bentley's jump limit to three with the passive
+        // upgrade (retail item 11, FPowerupOwned uses the mapped ID 12).
+        // 0x1B9380 compares completed boosts and blocks repeats in state 2.
+        pj->f28 = n == 3 && pj->n28Sly3 > 0 && pj->n28Sly3 < 3 &&
+                  dynamic_cast<BENTLEY*>(pa) && FPowerupOwned(12);
         break;
     case 11: case 12: case 13: case 14: case 15:
         if (XF* pxf = PxfPos(palo)) SetXfMode(palo, pxf, 0x11);
