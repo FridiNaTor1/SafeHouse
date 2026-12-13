@@ -192,6 +192,46 @@ DRAGON = (
     *DRAGON_RECOVERY,
     *DRAGON_RECOVERY,
     *dragon_hits(7581, 7579),
+    "task3: broadcast 0x1E object 70114 ",
+    "task3: broadcast 0x1E object 90617 ",
+    "task3: broadcast 0x1D object 5929 ",
+    "task3: broadcast 0x1D object 70114 ",
+    "exec 3798 [8] 52 dialog",
+    "task3: broadcast 0x1D object 70119 ",
+    "task3: broadcast 0x1E object 5929 ",
+    "task3: broadcast 0x1D object 90811 ",
+    "task3: broadcast 0x1D object 90617 ",
+    *(f"task3: broadcast 0x{code} object {oid} "
+      for oid in (90806, 90802, 90796, 90793) for code in ("1D", "1E")),
+    "task3: broadcast 0x1D object 70118 ",
+    "task3: broadcast 0x1E object 70118 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    "task3: broadcast 0x59 object 7581 ",
+    *dragon_hits(7579),
+    "task3: broadcast 0x1D object 9735 ",
+    "task3: broadcast 0x4E object 9735 ",
+    "task3: broadcast 0x1E object 9735 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *DRAGON_HIT,
+    *dragon_hits(7581, 7579),
+    "task3: broadcast 0xA object 24 ",
+    "task3: broadcast 0x1D object 3800 ",
+    "task3: broadcast 0x1E object 3800 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579, 7581, 7579, 7581),
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579),
+    "task3: broadcast 0xA object 24 ",
+    "task3: broadcast 0x1E object 70114 ",
+    "task3: broadcast 0x1E object 90617 ",
+    *(f"task3: broadcast 0x{code} object {oid} " for oid in (87872, 34070) for code in ("1D", "1E")),
+    "task3: broadcast 0x1D object 5929 ",
+    "task3: broadcast 0x1D object 90621 ",
 )
 
 BATTERY = (
@@ -205,6 +245,18 @@ BATTERY = (
     "task3: broadcast 0x41 object 9991 ",
     "exec 3703 [5] 0E blockE",
     "booty 9991: state 2 -> 4 (record 16676)",
+    "booty 9991: state 4 -> 3 (record 16676)",
+    "exec 3707 [3] 19 dock",
+    "booty 9991: state 3 -> 1 (record 16676)",
+    "exec 3707 [7] 1E chkptasks",
+    "task3: state 3702 -> 2 (state 1)",
+    "task3: state 3708 -> 1 (state 0)",
+    "task3: state 3708 -> 2 (state 1)",
+    "jobend3: job 3684 state 1 ",
+    "task3: state 3702 -> 3 (state 2)",
+    "task3: state 3708 -> 3 (state 2)",
+    "jobend3: job 3684 state 2 ",
+    "jobend3: job 3684 state 0 ",
 )
 
 # One short held burst exercises all eight race proxy rows, alternating the two launch points.
@@ -215,6 +267,30 @@ BURST = (
     "route: step 4 at frame 880 ",
     *(f"rccar3: 38546 shot 38587 (root 38587 in world 1 active 1) from {muzzle} "
       for muzzle in (35487, 35489) * 4),
+)
+
+RACE = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3680 -> 1 (state 0)",
+    "route: step 2's player 38546 current ",
+    "racer3: 69428 start at s 0 of 108616 ",
+    "route: step 4 at frame 880 ",
+    "exec 3681 [65] 15 vcall15",
+    "rccar3: 38546 shot 38587 ",
+    "route: step 4's drive along 69430 ended ",
+    "exec 3681 [93] 0F alarmF",
+    "exec 3681 [115] 15 vcall15",
+    "racer3: 69428 stop at s ",
+    "racer3: 69428 in its shape 89076: message 6",
+    "exec 3681 [171] 1E chkptasks",
+    "task3: state 3680 -> 2 (state 1)",
+    "task3: state 3683 -> 1 (state 0)",
+    "task3: state 3683 -> 2 (state 1)",
+    "jobend3: job 3672 state 1 ",
+    "task3: state 3680 -> 3 (state 2)",
+    "task3: state 3683 -> 3 (state 2)",
+    "jobend3: job 3672 state 2 ",
+    "jobend3: job 3672 state 0 ",
 )
 
 MAZE = (
@@ -391,8 +467,9 @@ SCENARIOS = {
     "balcony": ("28:3573", 2600, BALCONY),
     "jump": ("28:3573", 184, JUMP),
     "boost": ("28:3573", 184, BOOST),
-    "dragon": ("23:3788", 10150, DRAGON),
-    "battery": ("23:3697", 4700, BATTERY),
+    "dragon": ("23:3788", 12900, DRAGON),
+    "battery": ("23:3697", 8450, BATTERY),
+    "race": ("23:3680", 11400, RACE),
     "burst": ("23:3680", 1010, BURST),
     "alarms": ("30:3721", 10700, ALARMS),
     "maze": ("30:3716", 8300, MAZE),
@@ -479,6 +556,8 @@ def main():
         elif args.scenario == "grapple":
             # The isolated checkpoint lacks the player's slot assignments.
             env.update(SLY3_GADGETSLOTS="13", SLY3_GRAPPLEPRINT="1", SLY3_BCASTPRINT="1")
+        elif args.scenario == "race":
+            env.update(SLY2N_DRIVECOAST="1.25", SLY3_RACERPRINT="1", SLY3_RCPRINT="1")
         elif args.scenario == "battery":
             env.update(SLY3_BCASTPRINT="1", SLY2N_BOOTYPRINT="1")
         elif args.scenario == "dragon":

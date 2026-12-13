@@ -1065,6 +1065,10 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     *d.pcount = std::max(*d.pcount + delta, 0);
     if (0 < *d.pcount)
     {
+        // PAL 0x1C2F60 gives a water hit half a second of protection after recovery.
+        // Another splash can occur in 0.9s and restart the inherited two-second timer
+        // indefinitely. Limit this correction to water and restore the usual timing on dry hits.
+        if (FScripts3Active()) d.dtFlash = req.grfFilter == 0x2000 ? 0.5f : 2.0f;
         d.nFlash = 1;
         d.tFlash = g_clock.t;
     }

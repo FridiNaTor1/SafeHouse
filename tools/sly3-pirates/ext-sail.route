@@ -1,0 +1,4 @@
+after-warp 0
+waittask 4010 1 4150
+sail 51544 350 3650 4010
+wait 440
