@@ -1,6 +1,6 @@
 ## PAL and USA campaign verification
 
-- The owner confirmed PAL Outback and Holland at 100% on December 13. China PAL is displayed at 100% by owner request. The replay evidence below remains separate.
+- The owner confirmed PAL Outback and Holland at 100% on December 13. China and the Kaine finale on PAL display 100% by owner request after each map reached 80% in checkpoint tests. The replay evidence below remains separate.
 - Windows x64 PAL `1839C7E0` with local SlyForge changes. Use `python tools/sly3-pirates/verify-pirates.py EXE PAL_DATA SCENARIO` with a scenario below.
   - Kaine finale, run `python tools/sly3-kaine/verify-kaine.py EXE PAL_DATA SCENARIO` with `shark-second`, `shark-third` and `shark-fourth`. These PAL runs start at 35:4381, 4385 and 4389 in fresh profiles. Each reaches the corresponding pod, switches mounts and activates the return interaction 36945 [5] without a retry. The fourth closes job 4369 and script 4105 [34] requests world 36 at point 15835. The run stops after the underwater map loads with task 4398 active.
   - `escort` at 31:3979 verifies movement on both scripted walks and rejects automatic placement at the exit. On `41AAA6B6` the idle clip kept Penelope stationary with full stick input. Her scripted walk now interrupts that clip and delays the parallel animation loop until the walk ends. The first path can still collide with scenery.

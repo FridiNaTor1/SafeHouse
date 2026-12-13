@@ -44,7 +44,7 @@ It also identifies the Korean retail discs and the European and USA demos. Bentl
 
 ## Sly 3 campaign progress
 
-The implementation score tracks project milestones. PAL and USA gameplay scores track native Windows verification, including the owner's playtest sign-off for Prelude and Venice. China PAL is set to 100% at the owner’s request. All eight maps first passed the 80% checkpoint milestone. The existing save and resume results apply to every map. See the [implementation checklist and map-by-map baseline](progress.md).
+The implementation score tracks project milestones. PAL and USA gameplay scores track native Windows verification, including the owner's playtest sign-off for Prelude and Venice. China and the Kaine finale on PAL display 100% by owner request. All maps in each chapter first passed the 80% checkpoint milestone. The [checkpoint evidence](progress.md#kaine-finale) lists remaining presentation and continuous-play checks. The existing save and resume results apply to every map. See the [implementation checklist and map-by-map baseline](progress.md).
 
 **Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
 
@@ -66,10 +66,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 95%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 100%", "China · USA 40%", "Pirates · PAL 75%", "Pirates · USA 45%", "Kaine finale · PAL 80%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 97%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 100%", "China · USA 40%", "Pirates · PAL 75%", "Pirates · USA 45%", "Kaine finale · PAL 100%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 95, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 75, 0, 80, 0]
+    bar [0, 97, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 75, 0, 100, 0]
     bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
 ```
 
