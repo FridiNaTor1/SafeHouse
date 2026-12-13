@@ -232,6 +232,45 @@ DRAGON = (
     *(f"task3: broadcast 0x{code} object {oid} " for oid in (87872, 34070) for code in ("1D", "1E")),
     "task3: broadcast 0x1D object 5929 ",
     "task3: broadcast 0x1D object 90621 ",
+    "task3: broadcast 0x1D object 70114 ",
+    "task3: broadcast 0x1D object 70119 ",
+    "task3: broadcast 0x1E object 5929 ",
+    "task3: broadcast 0x1E object 90621 ",
+    "task3: broadcast 0x1D object 90811 ",
+    "task3: broadcast 0x1D object 90617 ",
+    "task3: broadcast 0x1E object 90811 ",
+    *(f"task3: broadcast 0x{code} object {oid} " for oid in (90802, 90799, 90793) for code in ("1D", "1E")),
+    "task3: broadcast 0x1D object 70118 ",
+    "task3: broadcast 0x1E object 70118 ",
+    "task3: broadcast 0x1D object 9735 ",
+    "task3: broadcast 0x4E object 9735 ",
+    "task3: broadcast 0x1E object 9735 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x1D object 70118 ",
+    "task3: broadcast 0x4E object 70118 ",
+    "task3: broadcast 0x1E object 70118 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579),
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *DRAGON_HIT,
+    *dragon_hits(7581, 7579, 7581, 7579),
+    "task3: state 3797 -> 2 (state 1)",
+    "task3: state 1822 -> 1 (state 0)",
+    "task3: broadcast 0x1D object 2509 ",
+    "exec 2509 [152] 1E chkptasks",
+    "task3: state 1822 -> 2 (state 1)",
+    "task3: state 3805 -> 1 (state 0)",
+    "task3: state 3807 -> 1 (state 0)",
+    "jobend3: job 3712 state 1 ",
+    "route: completed at frame ",
+    "task3: state 3797 -> 3 (state 2)",
+    "task3: state 1822 -> 3 (state 2)",
+    "jobend3: job 3712 state 8 ",
+    "flow: transition to world 0 requested (point 424,",
+    "flow: movie 366 skipped (headless,",
+    "flow: world 0 dvd_menu loaded ",
 )
 
 BATTERY = (
@@ -467,7 +506,7 @@ SCENARIOS = {
     "balcony": ("28:3573", 2600, BALCONY),
     "jump": ("28:3573", 184, JUMP),
     "boost": ("28:3573", 184, BOOST),
-    "dragon": ("23:3788", 12900, DRAGON),
+    "dragon": ("23:3788", 17090, DRAGON),
     "battery": ("23:3697", 8450, BATTERY),
     "race": ("23:3680", 11400, RACE),
     "burst": ("23:3680", 1010, BURST),
@@ -490,7 +529,10 @@ SCENARIOS = {
 
 
 def verify(lines, expected):
-    pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected, "route: completed at frame "))
+    # For the dragon, input ends during the job handoff. Require the subsequent movie and menu load.
+    complete = "route: completed at frame "
+    trailer = () if complete in expected else (complete,)
+    pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected, *trailer))
     goal = next(pending)
     unlocked = set()
     entered = False
