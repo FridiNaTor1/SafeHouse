@@ -87,6 +87,14 @@ DOOR = (
     "exec 3718 [126] 60 hint",
     "rccar3: 38546 mode 1 drive 900 "
 )
+HEIST = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3713 -> 2 (state 1)",
+    "task3: state 3714 -> 1 (state 0)",
+    "flow: transition to world 30 requested (point 69761,",
+    DOOR[0],
+    *DOOR[2:],
+)
 TRAPDOOR = (
     "flow: world 30 c_tilt_hall loaded ",
     "task3: state 3758 -> 1 (state 0)",
@@ -122,14 +130,100 @@ VASES = (
     "task3: state 3768 -> 2 (state -1)",
     "task3: state 3775 -> 1 (state -1)",
 )
-# Green key transfer from Bentley's ship to the matching receiver.
-KEY = (
-    "optwatch: bif 111 option 2311 of 68937: ",
-    "optwatch: bif 111 option 2311 of 74254: ",
-    "optwatch: bif 111 option 2312 of 74269: 76132",
-    "optwatch: bif 111 option 2312 of 74254: 76132",
-    "optwatch: bif 111 option 2313 of 74269: ",
-    "task3: broadcast 0x1D object 74254 ",
+
+
+def key_transfer(color):
+    """Match the ship pickup, color check and handoff to a receiver."""
+    return (
+        "optwatch: bif 111 option 2311 of 68937: ",
+        "optwatch: bif 111 option 2311 of 74254: ",
+        f"optwatch: bif 111 option 2312 of 74269: {color}",
+        f"optwatch: bif 111 option 2312 of 74254: {color}",
+        "optwatch: bif 111 option 2313 of 74269: ",
+        "task3: broadcast 0x1D object 74254 ",
+    )
+
+
+CRYPT = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3667 -> 1 (state 0)",
+    "task3: state 3667 -> 2 (state 1)",
+    "task3: state 3669 -> 1 (state 0)",
+    "task3: state 3669 -> 2 (state 1)",
+    "task3: state 3670 -> 1 (state 0)",
+    "task3: state 3670 -> 2 (state 1)",
+    "jobend3: job 3629 state 1 ",
+    "task3: state 3669 -> 3 (state 2)",
+    "task3: state 3670 -> 3 (state 2)",
+    "jobend3: job 3629 state 8 ",
+    "flow: transition to world 23 requested (point 424,",
+    "flow: world 23 c_ext reset in place ",
+    "jobend3: job 3629 state 0 ",
+)
+
+TREETOPS = (
+    TSAO[0],
+    "task3: state 1809 -> 2 (state 1)",
+    "task3: state 3603 -> 1 (state 0)",
+    *(f"hit3: guard 68943 hp {hp}/60 " for hp in (50, 40, 30, 20, 10, 5, 0)),
+    "task3: state 3603 -> 2 (state 1)",
+    "task3: state 3614 -> 1 (state 0)",
+    "task3: state 3614 -> 2 (state 1)",
+    "task3: state 3617 -> 1 (state 0)",
+    *TSAO[1:3],
+)
+
+GRAPPLE = (
+    "flow: world 28 c_hall_a loaded ",
+    "task3: state 3565 -> 1 (state 0)",
+    "grapple3: 6623 placed at ",
+    "grapple3: 6623 state 0 -> 1 ",
+    "grapple3: 6623 grapple 1 -> 2 ",
+    "grapple3: hook holds 1 at ",
+    "grapple3: 6623 grapple 2 -> 4 ",
+    "grapple3: 6623 grapple 4 -> 5 ",
+    "grapple3: 6623 grapple 5 -> 1 ",
+    "grapple3: 6623 attached to 1 at ",
+    "task3: broadcast 0x61 object 6623 ",
+    "grapple3: 6623 noise (dialog ",
+    "task3: broadcast 0x1D object 70227 ",
+    "exec 3566 [4] 52 dialog",
+    "grapple3: 6623 state 1 -> 2 ",
+    "exec 3567 [3] 39 remove",
+    "exec 3567 [8] 19 dock",
+    "task3: state 3565 -> 2 (state 1)",
+    "task3: state 3568 -> 1 (state 0)",
+    "task3: state 3568 -> 2 (state 1)",
+    "task3: state 3570 -> 1 (state 0)",
+)
+THIEFNET = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3585 -> 2 (state 1)",
+    "task3: state 3587 -> 1 (state 0)",
+    "flow: transition to world 29 requested (point 68950,",
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3587 -> 2 (state 1)",
+    "task3: state 3589 -> 1 (state 0)",
+    "exec 3590 [20] 1E chkptasks",
+    "task3: state 3589 -> 2 (state 1)",
+    "task3: state 3591 -> 1 (state 0)",
+    *key_transfer(76130),
+    *key_transfer(76130),
+    *key_transfer(76131),
+    *key_transfer(76131),
+    "task3: broadcast 0x10 object 68951 ",
+    "task3: broadcast 0x4A object 74225 ",
+    "task3: state 3591 -> 2 (state 1)",
+    "task3: state 3594 -> 1 (state 0)",
+    "task3: state 3594 -> 2 (state 1)",
+    "task3: state 3596 -> 1 (state 0)",
+    "exec 3595 [17] 68 exit",
+    "flow: transition to world 23 requested (point 68957,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3591 -> 2 (state -1)",
+    "task3: state 3594 -> 2 (state -1)",
+    "task3: state 3596 -> 1 (state -1)",
+    "exec 3597 [1] ",
 )
 WEBCAM = (
     "flow: world 28 c_hall_a loaded ",
@@ -137,13 +231,13 @@ WEBCAM = (
     *(("task3: broadcast 0x4B object 78460 ",) * 3),
     *(("task3: broadcast 0x10 object 74216 ",) * 2),
     "task3: broadcast 0x10 object 78387 ",
-    *KEY,
+    *key_transfer(76132),
     "task3: broadcast 0x10 object 78387 ",
-    *KEY,
+    *key_transfer(76132),
     *(("task3: broadcast 0x10 object 78467 ",) * 2),
     *(("task3: broadcast 0x10 object 78387 ",) * 2),
-    *KEY,
-    *KEY,
+    *key_transfer(76132),
+    *key_transfer(76132),
     "task3: state 3578 -> 2 (state 1)",
     "task3: state 3581 -> 1 (state 0)",
     "task3: state 3581 -> 2 (state 1)",
@@ -156,6 +250,11 @@ WEBCAM = (
 )
 
 SCENARIOS = {
+    "crypt": ("23:3667", 3900, CRYPT),
+    "treetops": ("26:1809", 14320, TREETOPS),
+    "grapple": ("28:3562", 3020, GRAPPLE),
+    "heist": ("23:3713", 4940, HEIST),
+    "thiefnet": ("23:3585", 8000, THIEFNET),
     "webcam": ("28:3578", 7500, WEBCAM),
     "vases": ("29:3766", 6200, VASES),
     "trapdoor": ("30:3758", 5100, TRAPDOOR),
@@ -170,19 +269,25 @@ SCENARIOS = {
 def verify(lines, expected):
     pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected, "route: completed at frame "))
     goal = next(pending)
+    unlocked = set()
     entered = False
     for line in lines:
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
             raise ValueError(line.strip())
-        # Success can request state 8 after the stamp and commit. Reject any other restart.
-        if "reset in place" in line or (re.match(r"jobend3: job \d+ state [5-9] ", line)
-                                        and not (goal and line.startswith(goal))):
+        # Only the expected post-commit transition may reset the world in place.
+        if ("reset in place" in line or re.match(r"jobend3: job \d+ state [5-9] ", line)) and not (
+                goal and line.startswith(goal)):
             raise ValueError(line.strip())
         event = re.sub(r"^scpt3: frame \d+ ", "", line)
         event = re.sub(r"^interact t [0-9.]+: ", "interact ", event)
         event = re.sub(r"^photo 24: frame \d+ t [0-9.]+ ", "", event)
         event = re.sub(r"^(pathstep: actor 31 )t [0-9.]+ ", r"\1", event)
         if goal and event.startswith(goal):
+            if goal == "task3: broadcast 0x1D object 74254 ":
+                match = re.match(r"(?:0x)?([0-9a-fA-F]+) ", event[len(goal):])
+                if not match or int(match[1], 16) in unlocked:
+                    raise ValueError(f"Missing or repeated key receiver: {event.strip()}")
+                unlocked.add(int(match[1], 16))
             entered |= goal.startswith("flow: world ")
             goal = next(pending, None)
         elif line.startswith("flow: world ") or (entered and line.startswith("flow: transition to world ")):
@@ -211,13 +316,16 @@ def main():
                    SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
                    SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"))
-        if args.scenario == "webcam":
+        if args.scenario == "grapple":
+            # The isolated checkpoint lacks the player's slot assignments.
+            env.update(SLY3_GADGETSLOTS="13", SLY3_GRAPPLEPRINT="1", SLY3_BCASTPRINT="1")
+        elif args.scenario in ("webcam", "thiefnet"):
             env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2311,2312,2313")
-        elif args.scenario == "door":
+        elif args.scenario in ("door", "heist"):
             env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
         elif args.scenario == "vases":
             env["SLY2N_INTERPRINT"] = "1"
-        elif args.scenario == "tsao":
+        elif args.scenario in ("tsao", "treetops"):
             env["SLY2N_HITDEBUG"] = "1"
         elif args.scenario == "prince":
             env["SLY2N_PHOTOPRINT"] = "1"

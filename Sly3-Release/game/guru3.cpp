@@ -1065,6 +1065,13 @@ struct INITGURU
             if (head) r.SetPair(std::move(head));
             return r;
         });
+        // The crypt script compares the current charge to this limit to select the full volley.
+        RegisterObjectGetter3(1886, [](LO* plo) {
+            CRef r;
+            GURU* p = PguruFromLo(plo);
+            r.SetS32(p && FIsPandaKing3(plo) ? p->cChargeMax : 0);
+            return r;
+        });
         RegisterObjectSetter3(1886, [](LO* plo, const CRef& r) {
             if (GURU* p = PguruFromLo(plo); p && FIsPandaKing3(plo)) p->cChargeMax = r.RefCoerceS32().m_n;
         });
