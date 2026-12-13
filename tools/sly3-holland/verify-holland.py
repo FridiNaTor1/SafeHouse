@@ -1,11 +1,15 @@
 """Replay Holland scenarios against a local Sly 3 PAL v1.00 installation.
 
-By default, run the three Hangar C checkpoints and the RC regression. With
---hackathon-save, copy an episode chooser save to a temporary profile and
-test the four-player HUD, respawn, scoring and a shared power-up. This checks
+By default, run the three Hangar C checkpoints and the RC regression.
+Use --wolf-only for the ride and its end sequence. --hackathon-save copies
+a chooser save to a temporary profile and tests the four-player HUD,
+respawn, scoring and a shared power-up. This checks
 game state, including the gauge bindings. Inspect the HUD layout separately.
 Use --hackathon-final SAVE for a separate assisted two-player test of all
-six board transitions. Both Hackathon tests inject power-ups.
+six board transitions. Both of these diagnostics inject power-ups.
+Use --hackathon-replay SAVE for the controller-only two-seat clear. Configure
+with -DSLY3_HOLLAND_REPLAY=ON and rebuild Sly3-Release for that test only.
+It uses the original job, health, waves, scoring, docks and menu exit.
 
 Example from the repository root on Windows
     python tools/sly3-holland/verify-holland.py build/windows-cross/bin/Sly3-Release.exe build/extract-check/data/installations/sly3-pal
@@ -69,16 +73,99 @@ def check_trace(lines, objectives):
         raise ValueError(f"Missing transition for {expected}")
 
 
-def sweep(start, offset):
+def sweep(start, offset, steps=32):
     # Rotate the right stick. Player one uses route-relative frames.
     ring = [(None, 0), (218, 37), (255, None), (218, 218),
             (None, 255), (37, 218), (0, None), (37, 37)]
     presses = []
-    for i in range(32):
+    for i in range(steps):
         for axis, value in zip(("RX", "RY"), ring[(i + offset) % 8]):
             if value is not None:
                 presses.append(f"{axis}={value}@{start + 37 * i}+36")
     return ",".join(presses)
+
+
+def replay_inputs():
+    """Two scripted controllers. Only sticks and ordinary menu buttons."""
+    route = []
+    for block in range(8):
+        controls = sweep(1, 0, 128)
+        if block >= 2:
+            start = 2600 if block == 2 else 48
+            controls += "".join(f",CROSS@{f}+5" for f in range(start, 4680, 75))
+        route.append(f"input 4740 {controls}")
+    route.append("wait 1150")
+    confirm = ",".join(f"CROSS@{f}+5" for f in range(25, 4800, 75))
+    route.extend([f"input 4800 {confirm}"] * 4)
+    finish = ",".join(f"CROSS@{f}+5" for f in range(25, 3401, 75))
+    route.extend([f"input 4800 {finish},TRIANGLE@3630+6,TRIANGLE@4380+6", "wait 1500"])
+
+    # Player two uses absolute frames, player one is relative to each block.
+    pad = [sweep(5755 + 4740 * block, 2, 128) for block in range(5)]
+    pad.append(sweep(29455, 2, 2))
+    pad.extend(f"CROSS@{f}+5" for f in range(17350, 75000, 75))
+
+    # Dock each ship whenever its exit opens. Separate the seats for the
+    # gunship waves, then circle the perimeter with staggered patrols.
+    pilot = ["1:dock", "2:dock", "1:-620 450@18550", "2:-620 -450@18550",
+             "1:530 450@19950", "2:530 -450@19950", "1:30 -35@20000", "2:-175 -200@20000"]
+    patrols = (("-540 320", "270 260", "-120 545"), ("639 -683", "639 -258", "214 -683"))
+    for i, frame in enumerate(range(43620, 70400, 84)):
+        for seat, patrol in enumerate(patrols, 1):
+            pilot.append(f"{seat}:{patrol[i % 3]}@{frame}")
+    return "\n".join(route) + "\n", ",".join(pad), ";".join(pilot)
+
+
+def check_wolf(lines):
+    # The original ride script increments its private counter on 0x10. It only
+    # updates 3219 for counts 1..14. Number 15 completes 3218 directly.
+    ride = "task3: state 3218 -> 1 (state 0)"
+    done = "task3: state 3218 -> 2 (state 1)"
+    goals = iter((
+        "flow: world 15 h_ext loaded ", "exec 3216 [43] ",
+        "ride3: link 24818 rider 29", "task3: broadcast 0x1A object 94494 ",
+        "task3: state 3212 -> 2 (state 1)", ride, done,
+        "task3: state 3221 -> 1 (state 0)", "exec 3222 [1] ",
+        "ride3: link 24818 rider -1", "exec 3222 [27] ",
+        "task3: state 3221 -> 2 (state 1)", "task3: state 3158 -> 1 (state 0)",
+        "task3: broadcast 0x24 object 3202 ", "jobend3: job 3202 state 1 ",
+        "task3: state 3161 -> 1 (state 0)", "jobend3: job 3202 state 2 ",
+        "jobend3: job 3202 state 0 ", "route: completed at frame ",
+    ))
+    expected = next(goals)
+    started = False
+    knockouts = updates = 0
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        if re.match(r"jobend3: job 3202 state [4-9] ", line) or "reset in place" in line:
+            raise ValueError(line.strip())
+        if started and line.startswith((ride, "task3: state 3218 -> -", "flow: world ", "flow: transition to world ")):
+            raise ValueError("Wolf replay restarted or left the world")
+        if expected == done:
+            if line.startswith("ride3: link 24818 rider -1"):
+                raise ValueError("Rider lost the wolf before finishing")
+            if re.match(r"task3: broadcast 0x10 object (96500|101536|113486) \S+ \(job 3202\)", line):
+                if knockouts != updates:
+                    raise ValueError("Missing HUD update between knockouts")
+                knockouts += 1
+            if line.startswith("optwatch: bif 111 option 1154 of 3219:"):
+                updates += 1
+                if updates != knockouts or updates >= 15:
+                    raise ValueError("Unexpected wolf counter update")
+        if expected is None:
+            continue
+        match = (line.startswith("scpt3: ") and expected in line) if expected.startswith("exec ") else line.startswith(expected)
+        if not match:
+            continue
+        if expected == ride:
+            started = True
+        if expected == done and (knockouts, updates) != (15, 14):
+            raise ValueError(f"Wolf had {knockouts}/15 knockouts and {updates}/14 HUD updates")
+        expected = next(goals, None)
+    if expected is not None:
+        raise ValueError(f"Missing Wolf transition {expected.strip()} after {knockouts}/15 knockouts")
+    return knockouts
 
 
 def check_hackathon(lines):
@@ -125,16 +212,21 @@ def check_hackathon(lines):
                          f"Deaths {deaths}, recipients {sorted(shared)}, restored {restored}")
 
 
-def check_final(lines):
+def check_final(lines, report=False, replay=False):
     # A game over also displays a tally. The boss event and the final two
     # dock exits must precede the last result before it can count.
     expected = []
     for board in range(1, 6):
         expected.extend([f"hackgame3: round {board} over: every player docked (2 ships,",
                          "tally3: 3335 state 9 -> 0", f"hackgame3: round {board + 1} starts"])
-    expected.extend(["boss 92862<92861 (in world 1 hp 300)", "scpt3: alarm 94450 set",
-                     "scpt3: alarm 94448 set", "exec 3338 [77]",
-                     "hackgame3: round 6 over: every player docked (2 ships,",
+    expected.extend(["boss 92862<92861 (in world 1 hp 300)", "scpt3: alarm 94450 set"])
+    # The assisted run specifically exercises SyncBossKill, which reissues
+    # 94448. A regular kill can already have signalled 94448 before 94450.
+    if replay:
+        expected.extend(["exec 3338 [77]", "kills 1/1 spawned 1 boss nil"])
+    else:
+        expected.extend(["scpt3: alarm 94448 set", "exec 3338 [77]"])
+    expected.extend(["hackgame3: round 6 over: every player docked (2 ships,",
                      "tally3: 3335 state 9 -> 0", "jobend3: job 3334 state 3 ",
                      "jobend3: job 3334 state 8 ", "flow: world 0 dvd_menu loaded"])
     index = 0
@@ -144,12 +236,14 @@ def check_final(lines):
         if "has no power-up method" in line or "scpt3: alarm 94419 set" in line:
             raise ValueError(line.strip())
         if index < len(expected) and expected[index] in line:
+            if report:
+                print(line.strip(), flush=True)
             index += 1
     if index < len(expected):
         raise ValueError(f"Missing Hackathon event {expected[index]}")
 
 
-def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False):
+def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -161,6 +255,9 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                    SLY2N_ROUTE=f"{tape}@0", SLY2N_FASTDIALOG="1", SLY3_TASKPRINT="1",
                    SLY2N_TRANSLOG="1", SLY2N_AUTOSAVEDIR=str(root / "writes"),
                    SAFEHOUSE_CRASH_DIR=str(root / "crash"))
+        if checkpoint == "15:3212":
+            env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
+                       SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1154")
         if checkpoint == "15:3129":
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1")
         command = [str(exe), "--data-dir", str(data), "--user-dir", str(profile),
@@ -171,7 +268,13 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         else:
             (profile / "Saves").mkdir()
             shutil.copyfile(save, profile / "Saves" / "save1")
-            if final:
+            if replay:
+                movement, pad, pilot = replay_inputs()
+                tape.write_text(route + movement, encoding="ascii")
+                env.update(SLY3_SPLITSEATS="s,s", SLY3_HACKGAMEPRINT="2",
+                           SLY3_SPLITPRESS2=pad, SLY3_HACKGAMEPILOT=pilot, SLY3_HACKATHON_REPLAY="1",
+                           SLY3_SCPTPRINT="1", SLY3_TALLYPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1")
+            elif final:
                 # The stock diagnostic power-up clears waves. Suspend it
                 # during the board change so the final boss can register.
                 powers = ";".join(f"1:2@{frame}" for frame in range(185, 42700, 52)
@@ -191,10 +294,12 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
                               text=True, errors="replace") as game:
             try:
-                if save is None:
+                if checkpoint == "15:3212":
+                    print(f"Wolf {check_wolf(game.stdout)}/15, job complete and task 3161 live", flush=True)
+                elif save is None:
                     check_trace(game.stdout, objectives)
-                elif final:
-                    check_final(game.stdout)
+                elif final or replay:
+                    check_final(game.stdout, report=True, replay=replay)
                 else:
                     check_hackathon(game.stdout)
             except Exception:
@@ -213,6 +318,9 @@ def main():
     modes.add_argument("--hackathon-save", type=Path, help="Test Hackathon only with a local PAL episode chooser save.")
     modes.add_argument("--hackathon-final", type=Path, metavar="SAVE",
                        help="Test the PAL boss and final tally with diagnostic power-ups.")
+    modes.add_argument("--hackathon-replay", type=Path, metavar="SAVE",
+                       help="Replay all six PAL boards with controller inputs (SLY3_HOLLAND_REPLAY build).")
+    modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
@@ -221,9 +329,15 @@ def main():
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != PAL_SHA1:
         parser.error("Expected an extracted Sly 3 PAL v1.00 installation.")
     print("Sly3-Release SHA256", hashlib.sha256(exe.read_bytes()).hexdigest())
-    if args.hackathon_save or args.hackathon_final:
+    if args.wolf_only:
+        run(exe, data, "15:3212", 16200, (HERE / "wolf-ride.route").read_text())
+        return
+    if args.hackathon_save or args.hackathon_final or args.hackathon_replay:
         route = (HERE / "hackathon-menu.route").read_text().rstrip() + "\n"
-        if args.hackathon_final:
+        if args.hackathon_replay:
+            run(exe, data, "Hackathon (two controllers)", 70400, route,
+                save=args.hackathon_replay.resolve(strict=True), replay=True)
+        elif args.hackathon_final:
             cross = ",".join(f"CROSS@{frame}+5" for frame in range(25, 4800, 75))
             route += f"input 4800 {cross}\n" * 7
             # Cross confirms the final tally. Triangle leaves the result screen.

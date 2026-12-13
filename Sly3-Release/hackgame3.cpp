@@ -1062,6 +1062,10 @@ bool FDockGoal(int iseat, const glm::vec3& pos, glm::vec2* pgoal)
     else *pgoal = t + std::min(0.0f, along + 100.0f) * a;   // (a point ahead on the line: held on it)
     return true;
 }
+#ifdef SLY3_HOLLAND_REPLAY
+#include "../tools/sly3-holland/hackathon-replay.inl"
+#endif
+
 void ScriptedSeatPilot(int iseat, int frame, float a[4], uint16_t*)
 {
     static const bool s_fParsed = [] {
@@ -1092,10 +1096,21 @@ void ScriptedSeatPilot(int iseat, int frame, float a[4], uint16_t*)
     LO* pship = s_g.aship[size_t(iseat)];
     if (!pship || !pship->fInWorld || HackShip3State(pship) == 4) return;
     const glm::vec3 pos = PosAloCenter(static_cast<ALO*>(pship));
+#ifdef SLY3_HOLLAND_REPLAY
+    const int board = hackathon_replay::Board();
+    hackathon_replay::Aim(board, pship, pos, a);
+#endif
     glm::vec2 goal(0.0f);
-    if (fDock && FDockGoal(iseat, pos, &goal)) {}
-    else if (pcur) goal = glm::vec2(pcur->x, pcur->y);
-    else return;
+    const bool docking = fDock && FDockGoal(iseat, pos, &goal);
+    if (!docking)
+    {
+        if (!pcur) return;
+        goal = glm::vec2(pcur->x, pcur->y);
+    }
+#ifdef SLY3_HOLLAND_REPLAY
+    // Once a late board opens the docks, approach them even under fire.
+    if (!(docking && board >= 5) && hackathon_replay::Steer(board, iseat, frame, pship, pos, goal, a)) return;
+#endif
     // (stuck against a dock's body or another ship for 2 s: half a second toward the section's middle, then on)
     struct STUCK { glm::vec2 pos{1e9f}; int frame = 0, frameEscape = -1; };
     static STUCK s_astuck[kMaxShips];
