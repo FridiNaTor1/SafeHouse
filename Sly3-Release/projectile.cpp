@@ -737,7 +737,18 @@ int OverlapKindProjectile(ALO* pa, ALO* pb)
 {
     int r = OverlapKindAlo(pa, pb);
     const LO* plaunch = Proj(pa).plaunch;
-    if (plaunch && PloRoot(pb) == PloRoot(const_cast<LO*>(plaunch))) r = std::max(r, 1);  // 0x134310
+    if (plaunch && PloRoot(pb) == PloRoot(const_cast<LO*>(plaunch))) return std::max(r, 1);  // 0x134310
+
+    // Holland's RC hook is relaunched by Splice without a proxy reset. Its
+    // fixed constraints and the tank's fixed root make the broad phase skip
+    // the pair. Only request a geometry test while npc_tank has enabled the
+    // turret's hook response (option 127). Event 12 still decides the catch.
+    constexpr int oidRcHook = 88865, oidTankTurret = 92377;
+    if (r == 1 && pa->oid == oidRcHook)
+        if (const OXA* other = Poxa(pb))
+            for (const SOE* entry : other->apsoe)
+                if (entry->palo && entry->palo->oid == oidTankTurret && GrfAloXpBytes(entry->palo, 0x100) == 2)
+                    return 2;
     return r;
 }
 // orig: 0x001B1F40 (classes 0x50..0x52, vt slot 61): 0x13BBF8, and at least 1 with the objects of the oid list

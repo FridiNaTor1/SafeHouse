@@ -69,6 +69,8 @@ struct GAME
     const SW* psw = nullptr;
     uint32_t serial = 0;
     std::array<LO*, kMaxShips> aship{};
+    std::array<int, kMaxShips> padLocks{};
+    bool bossDefeated = false;
     int cship = 0;
     float tLast = -1.0f;
 };
@@ -162,6 +164,29 @@ void SyncCamera()
     }
 }
 
+// h_hack has different option and object numbers on each disc. In particular,
+// PAL 2479 holds a job ID. Calling it as the USA power-up procedure drops the
+// effect. The piece owner and attacker come from the retail class tables.
+struct HACKGAMEIDS
+{
+    int optPieceOwner, optAttacker, optKill;
+    int optBody, optArrows, optRefresh, optRespawn;
+    int optGun, optShots, optPower;
+    int oidBentley, oidSly, oidPenelope;
+    int oidArrows, oidGlow, oidBoss;
+};
+
+const HACKGAMEIDS& HackIds()
+{
+    static constexpr HACKGAMEIDS usa{
+        552, 1447, 1949, 2463, 2464, 2465, 2466, 2474, 2475, 2479,
+        92988, 92986, 92984, 93018, 74174, 92856};
+    static constexpr HACKGAMEIDS pal{
+        553, 1449, 1951, 2465, 2466, 2467, 2468, 2476, 2477, 2481,
+        92994, 92992, 92990, 93024, 74180, 92862};
+    return g_disc.Region() == DISCREGION::Europe ? pal : usa;
+}
+
 CRef RefOpt(LO* plo, int optid)
 {
     if (!plo || !g_splicegame.pfnRefOption) return CRef();
@@ -253,9 +278,9 @@ GAUGEDEF GaugeDefChar(int ichar)
 {
     switch (ichar)
     {
-    case hackmp3::CHAR_Bentley: return GAUGEDEF{-1, 92988, -1, false, 18.0f, 158.0f, 7.0f, 82.0f};
-    case hackmp3::CHAR_Sly: return GAUGEDEF{-1, 92986, -1, true, 475.0f, 621.0f, 7.0f, 82.0f};
-    case hackmp3::CHAR_Penelope: return GAUGEDEF{-1, 92984, -1, true, 475.0f, 621.0f, 7.0f, 82.0f};
+    case hackmp3::CHAR_Bentley: return GAUGEDEF{-1, HackIds().oidBentley, -1, false, 18.0f, 158.0f, 7.0f, 82.0f};
+    case hackmp3::CHAR_Sly: return GAUGEDEF{-1, HackIds().oidSly, -1, true, 475.0f, 621.0f, 7.0f, 82.0f};
+    case hackmp3::CHAR_Penelope: return GAUGEDEF{-1, HackIds().oidPenelope, -1, true, 475.0f, 621.0f, 7.0f, 82.0f};
     case hackmp3::CHAR_Carmelita: return GAUGEDEF{3, 7465, 28, false, 16.0f, 160.0f, 9.0f, 91.0f};
     case hackmp3::CHAR_Murray: return GAUGEDEF{3, 6094, 26, false, 16.0f, 160.0f, 9.0f, 91.0f};
     case hackmp3::CHAR_PandaKing: return GAUGEDEF{23, 7465, 30, false, 16.0f, 160.0f, 9.0f, 91.0f};
@@ -275,7 +300,7 @@ bool s_fGaugeKeptWanted = false;          // (a kept world asked for: pumped eac
 void SyncGauges()
 {
     if (split3::FBinding()) return;   // (the select is up)
-    if (NOptRef(s_g.aship[1], 2463, -1) == -1) return;   // (the job's start (s1621) names the second player's first)
+    if (NOptRef(s_g.aship[1], HackIds().optBody, -1) == -1) return;   // (the job's start (s1621) names the second player's first)
     std::array<LO*, kMaxShips> aused{};
     for (int i = 0; i < s_g.cship; ++i)
     {
@@ -315,18 +340,6 @@ void SyncGauges()
 // recoloured, as the select's cards show them (hackmp3 FShipScene's colours): each such ship's parts (its glob sets
 // with blue-set globs: the body, the guns, the glow, the arrows) get glob sets of their own, the blue set's vertex
 // colours scaled to the character's colour; the arrows (93018) take the partner's character, as their 2464 does)
-int IsetOfGlob3(const GLOB& g)   // 0 green 0x16BD5..7, 1 blue 0x16BDB..D, 2 pink 0x16BD8..A
-{
-    for (const SUBGLOB& sg : g.asubglob)
-        if (sg.pshd)
-        {
-            const int32_t id = sg.pshd->id;
-            if (id >= 0x16BD5 && id <= 0x16BD7) return 0;
-            if (id >= 0x16BDB && id <= 0x16BDD) return 1;
-            if (id >= 0x16BD8 && id <= 0x16BDA) return 2;
-        }
-    return -1;
-}
 bool FTintChar(int ichar, int* pr, int* pg, int* pb)
 {
     switch (ichar)
@@ -356,7 +369,7 @@ void TintAlo(ALO* palo, int ichar)
     }
     const std::shared_ptr<GLOBSET> pgsOrig = it != s_mpglobsetOrig.end() ? it->second : palo->pglobset;
     bool fBlue = false;
-    for (const GLOB& gl : pgsOrig->aglob) fBlue = fBlue || IsetOfGlob3(gl) == 1;
+    for (const GLOB& gl : pgsOrig->aglob) fBlue = fBlue || hackmp3::ShipColourSet(gl) == hackmp3::kSetBlue;
     if (!fBlue) return;
     s_mpglobsetOrig[palo] = pgsOrig;
     auto pgs = std::make_shared<GLOBSET>(*pgsOrig);
@@ -364,7 +377,7 @@ void TintAlo(ALO* palo, int ichar)
     {
         gl.pgl = nullptr;
         for (SUBGLOB& sg : gl.asubglob) sg.pgpu = nullptr;
-        if (IsetOfGlob3(gl) != 1) continue;
+        if (hackmp3::ShipColourSet(gl) != hackmp3::kSetBlue) continue;
         // (the blue set's shade is its blue channel: the mid shader's 0x83)
         for (VTXGLOB& v : gl.avtx)
             for (uint32_t* p : {&v.rgbaA, &v.rgbaB})
@@ -392,7 +405,7 @@ void SyncTints()
         s_aicharTintedArrows[size_t(i)] = icharArrows;
         LO* parrows = nullptr;
         for (LO* pc : static_cast<ALO*>(p)->aploChild)
-            if (pc->oid == 93018) parrows = pc;
+            if (pc->oid == HackIds().oidArrows) parrows = pc;
         std::vector<ALO*> apalo{static_cast<ALO*>(p)};
         for (size_t k = 0; k < apalo.size(); ++k)
             for (LO* pc : apalo[k]->aploChild)
@@ -407,7 +420,7 @@ void SyncColours()
 {
     if (split3::FBinding()) return;   // (the select is up)
     // (the job's start (s1621) sets them first: until then the script's own would replace ours)
-    if (NOptRef(s_g.aship[1], 2463, -1) == -1) return;
+    if (NOptRef(s_g.aship[1], HackIds().optBody, -1) == -1) return;
     for (int i = 0; i < s_g.cship; ++i)
     {
         LO* p = s_g.aship[size_t(i)];
@@ -416,10 +429,10 @@ void SyncColours()
         // (the partner: two players the other one, more the next in seat order)
         const int iPartner = s_g.cship == 2 ? 1 - i : (i + 1) % s_g.cship;
         const int nArrow = NCodeChar(hackmp3::IcharPlayer(iPartner));
-        if (NOptRef(p, 2463, -1) == nBody && NOptRef(p, 2464, -1) == nArrow) continue;
-        SetOptRef(p, 2463, RefN(nBody));
-        SetOptRef(p, 2464, RefN(nArrow));
-        CallOpt(p, 2465);
+        if (NOptRef(p, HackIds().optBody, -1) == nBody && NOptRef(p, HackIds().optArrows, -1) == nArrow) continue;
+        SetOptRef(p, HackIds().optBody, RefN(nBody));
+        SetOptRef(p, HackIds().optArrows, RefN(nArrow));
+        CallOpt(p, HackIds().optRefresh);
         s_aicharTinted[size_t(i)] = -1;   // (tinted again after the script's colours)
         if (FPrint()) std::printf("hackgame3: player %d's colours %d / %d\n", i + 1, nBody, nArrow);
     }
@@ -453,14 +466,14 @@ CRef Thunk2479(BASIC* pbasic, int c, CRef* a)
         LO* p = s_g.aship[size_t(i)];
         if (p == pself || !FAlive(p) || (n != 3 && p == ppartner)) continue;
         if (FPrint()) std::printf("hackgame3: power-up %d shared to player %d\n", n, i + 1);
-        CallOpt(p, 2479, {RefN(n), RefB(true)});
+        CallOpt(p, HackIds().optPower, {RefN(n), RefB(true)});
     }
     return CRef(TAGK_Void);
 }
 void Wrap2479(LO* p)
 {
     if (!p || s_mp2479.count(p)) return;
-    const CRef orig = RefOpt(p, 2479);
+    const CRef orig = RefOpt(p, HackIds().optPower);
     if (orig.m_tagk != TAGK_Proc)
     {
         if (FPrint()) std::printf("hackgame3: ship %p has no power-up method (tag %d)\n", (void*)p, int(orig.m_tagk));
@@ -473,7 +486,7 @@ void Wrap2479(LO* p)
     pm->m_pfnthunk = Thunk2479;
     CRef r;
     r.SetMethod(pm);
-    SetOptRef(p, 2479, r);
+    SetOptRef(p, HackIds().optPower, r);
 }
 
 // the chain's links each frame (three / four ships): each living ship's +0x30C its successor
@@ -684,10 +697,19 @@ bool FEveryoneDocked()
         if (LO* p = s_g.aship[size_t(i)]; FAlive(p) && HackShip3State(p) != 4) return false;
     return true;
 }
+// PAL job 3338 raises 94450 only for the enemy registered as its boss.
+// It appends a final kill-count wait after that boss entry. The kill callback
+// can finish before the runner arms this last wait, leaving no next kill.
+constexpr int kPalBossDefeated = 94450;
+constexpr int kPalKillCount = 94448;
+
 bool FHoldAlarm(SCPT3* ps, int n)
 {
+    if (s_fAlarmRelease || !ps || ps->oid != 3338 || !FCurrent(g_psw)) return false;
+    if (n == kPalBossDefeated && g_disc.Region() == DISCREGION::Europe)
+        s_g.bossDefeated = true;
     const int firstExitAlarm = HackDockOptions().firstExitAlarm;
-    if (s_fAlarmRelease || !ps || ps->oid != 3338 || (n != firstExitAlarm && n != firstExitAlarm + 1) || s_aexit.empty() || !FCurrent(g_psw)) return false;
+    if ((n != firstExitAlarm && n != firstExitAlarm + 1) || s_aexit.empty()) return false;
     if (FEveryoneDocked()) return false;
     if (std::find(s_anAlarmHeld.begin(), s_anAlarmHeld.end(), n) == s_anAlarmHeld.end()) s_anAlarmHeld.push_back(n);
     if (FPrint()) std::printf("hackgame3: alarm %d held until every player is docked\n", n);
@@ -742,7 +764,6 @@ void MakeExitDocks(SW* psw)
         if (FPrint()) std::printf("hackgame3: exit dock %d (section %d) copied at %.0f %.0f %.0f\n", porig->oid, pparent->oid, vo.x + kDxExitCopy, vo.y, vo.z);
     }
     WrapExitDocks();
-    g_pfnScptAlarmHold3 = FHoldAlarm;
     for (int i = 2; i < s_g.cship; ++i) SetOptRef(s_g.aship[size_t(i)], HackDockOptions().optSeat, RefN(-1));
 }
 // ---- PC, three / four players: the tally counts every player. The job's stats (module 138's s5023 (ship, stat, n):
@@ -777,11 +798,11 @@ CRef Thunk1949(BASIC* pbasic, int c, CRef* a)
     if (it == s_mpjob1949.end() || c < 1) return CRef(TAGK_Void);
     CallRef(it->second, {a[0]});
     LO* pdead = a[0].m_tagk == TAGK_Basic ? dynamic_cast<LO*>(a[0].m_pbasic) : nullptr;
-    CRef rk = RefOpt(pdead, 1447);
+    CRef rk = RefOpt(pdead, HackIds().optAttacker);
     LO* pkiller = rk.m_tagk == TAGK_Basic ? dynamic_cast<LO*>(rk.m_pbasic) : nullptr;
     if (pkiller && FCidDerivedFrom(pkiller->Cid(), 0x4C))   // (a piece: its ship, 552)
     {
-        CRef rs = RefOpt(pkiller, 552);
+        CRef rs = RefOpt(pkiller, HackIds().optPieceOwner);
         pkiller = rs.m_tagk == TAGK_Basic ? dynamic_cast<LO*>(rs.m_pbasic) : nullptr;
     }
     if (pkiller && PloStatShip(pkiller) != pkiller)
@@ -879,7 +900,7 @@ void WrapJobRespawn(SW* psw)
         wrap(p81, Thunk4981);
         s_mpjob2466.clear();
         for (const auto& uq : psw->aploAll)
-            if (RefOpt(uq.get(), 2466).m_tagk == TAGK_Proc) WrapProc(uq.get(), 2466, s_mpjob2466, Thunk2466, 1);
+            if (RefOpt(uq.get(), HackIds().optRespawn).m_tagk == TAGK_Proc) WrapProc(uq.get(), HackIds().optRespawn, s_mpjob2466, Thunk2466, 1);
         if (FPrint()) std::printf("hackgame3: the job's respawn (%d) keeps players 3 / 4 out of players 1 / 2's slots\n", p->oid);
         break;
     }
@@ -891,7 +912,7 @@ void WrapJobStats(SW* psw)
     s_mpjob1949.clear();
     if (s_g.cship < 3) return;
     for (const auto& up : psw->aploAll)
-        if (LO* p = up.get(); p->pframe && RefOpt(p, 1949).m_tagk == TAGK_Proc)
+        if (LO* p = up.get(); p->pframe && RefOpt(p, HackIds().optKill).m_tagk == TAGK_Proc)
             if (CRef* pref = p->pframe->PrefFindBinding(SYMID(5023), 0); pref && pref->m_tagk == TAGK_Proc)
             {
                 s_pjob = p;
@@ -901,7 +922,7 @@ void WrapJobStats(SW* psw)
                 pm->m_crefReq = 3;
                 pm->m_pfnthunk = Thunk5023;
                 pref->SetMethod(pm);
-                WrapProc(p, 1949, s_mpjob1949, Thunk1949, 1);
+                WrapProc(p, HackIds().optKill, s_mpjob1949, Thunk1949, 1);
                 if (FPrint()) std::printf("hackgame3: the job's stats (%d) count players 3 / 4 with players 1 / 2\n", p->oid);
                 break;
             }
@@ -912,11 +933,42 @@ void FoldShots(int iplayer)
     if (iplayer < 2 || iplayer >= s_g.cship) return;
     LO* p = s_g.aship[size_t(iplayer)];
     LO* pl = s_g.aship[size_t(iplayer - 2)];
-    const int n = NOptRef(p, 2475, 0);
+    const int n = NOptRef(p, HackIds().optShots, 0);
     if (n <= 0) return;
-    SetOptRef(pl, 2475, RefN(NOptRef(pl, 2475, 0) + n));
-    SetOptRef(p, 2475, RefN(0));
+    SetOptRef(pl, HackIds().optShots, RefN(NOptRef(pl, HackIds().optShots, 0) + n));
+    SetOptRef(p, HackIds().optShots, RefN(0));
     if (FPrint()) std::printf("hackgame3: player %d's %d shots counted with player %d\n", iplayer + 1, n, iplayer - 1);
+}
+
+// Recheck the recorded count only while the original runner is waiting
+// for it. Never grant a kill or move the runner, docks or tally ourselves.
+void SyncBossKill()
+{
+    LO* job = PloFindRelative(nullptr, 3338, 5);
+    SCPT3* ps = job ? PscptOfLo3(job) : nullptr;
+    if (!ps || !ps->fRunning || !job->pframe || FScptAlarm3(ps, 94419))
+    {
+        s_g.bossDefeated = false;
+        return;
+    }
+    for (const auto& run : ps->arun)
+    {
+        if (!run || size_t(run->icmdCur) >= ps->acmd.size()) continue;
+        const SCPTCMD3& cmd = ps->acmd[size_t(run->icmdCur)];
+        if (cmd.id != 0x0E || cmd.an.empty() || cmd.an[0] != kPalKillCount) continue;
+        s_g.bossDefeated = false;
+        const auto count = [job](int sym) {
+            const CRef* r = job->pframe->PrefFindBinding(SYMID(sym), 0);
+            return r && r->m_tagk == TAGK_S32 ? r->m_n : -1;
+        };
+        const int spawned = count(5012), target = count(5013), killed = count(5014);
+        if (count(1946) == 5 && target > 0 && target == spawned && killed >= target && !FScptAlarm3(ps, kPalKillCount))
+        {
+            if (FPrint()) std::printf("hackgame3: boss defeated before final wait (%d kills, target %d)\n", killed, target);
+            SetScptAlarm3(ps, kPalKillCount, true);
+        }
+        break;
+    }
 }
 
 // (each step: players 1 / 2's held alarms fired once every living player 3 / 4 is held in a dock)
@@ -1082,7 +1134,10 @@ void SyncExtraShips()
         LO* pl = s_g.aship[size_t(i - 2)];
         if (!p || !pl || !p->fInWorld || !pl->fInWorld) continue;
         const int sl = HackShip3State(pl), s = HackShip3State(p);
-        if (s_cExitOpen > 0) continue;   // (a round's end: each player flies into its own exit dock, held there on its own)
+        // A start dock owns a respawning ship until its own release. Mirroring
+        // a running partner early hid the occupant from the next respawn and
+        // let the dock overwrite the previous player's pending pad release.
+        if (s_cExitOpen > 0 || FShipPaused(p)) continue;
         if ((sl == 4 || sl == 5) && s != sl && s != 6)
         {
             const glm::vec3 v = PosLoWorld(pl);
@@ -1138,7 +1193,7 @@ LO* PloJobScpt()
         s_pscpt = nullptr;
         s_serialScpt = g_psw->serial;
         // The retail round script registers its kill callback under a different option on PAL.
-        const int optKill = g_disc.Region() == DISCREGION::Europe ? 1951 : 1949;
+        const int optKill = HackIds().optKill;
         for (const auto& up : g_psw->aploAll)
             if (const TAGK k = RefOpt(up.get(), optKill).m_tagk; up->pframe && (k == TAGK_Proc || k == TAGK_Method) && up->pframe->PrefFindBinding(SYMID(5015), 0))
                 s_pscpt = up.get();
@@ -1158,7 +1213,7 @@ bool FBossNotTaken()
     const CRef* pref = pjob->pframe->PrefFindBinding(SYMID(5015), 0);
     const LO* pboss = pref ? dynamic_cast<const LO*>(pref->m_pbasic) : nullptr;
     for (LO* q : g_psw->mpcidaplo[0x4B])   // (Sly 3's HACKENEMY)
-        if (q->oid == 92856 && q->fInWorld && q != pboss) return true;
+        if (q->oid == HackIds().oidBoss && q->fInWorld && q != pboss) return true;
     return false;
 }
 
@@ -1202,7 +1257,7 @@ void DebugPowerUps()
         if (LO* p = PloShip(ip - 1))
         {
             std::printf("hackgame3: player %d takes power-up %d (debug)\n", ip, n);
-            CallOpt(p, 2479, {RefN(n), RefB(false)});
+            CallOpt(p, HackIds().optPower, {RefN(n), RefB(false)});
         }
     }
 }
@@ -1224,8 +1279,8 @@ void PrintState()
         int hp = -1;
         FHackHp3(p, false, &hp);
         auto inw = [&](int oid) { LO* q = PloFindRelative(p, oid, 4); return q ? int(q->fInWorld) : -1; };
-        std::printf(" | ship %d hp %d st %d gun %d shots %d laser %d arrows %d glow %d", i + 1, hp, HackShip3State(p), NOptRef(p, 2474 + dOpt, -1),
-                    NOptRef(p, 2475 + dOpt, -1), inw(6130), inw(93018), inw(74174));
+        std::printf(" | ship %d hp %d st %d gun %d shots %d laser %d arrows %d glow %d", i + 1, hp, HackShip3State(p), NOptRef(p, HackIds().optGun, -1),
+                    NOptRef(p, HackIds().optShots, -1), inw(6130), inw(HackIds().oidArrows), inw(HackIds().oidGlow));
     }
     // The original job counts enemy deaths separately from the native damage path.
     if (LO* pjob = PloJobScpt())
@@ -1353,6 +1408,37 @@ bool FTakeSceneRebuild()
 LO* PloShip(int iplayer) { return iplayer >= 0 && iplayer < s_g.cship ? s_g.aship[size_t(iplayer)] : nullptr; }
 int CShips() { return s_g.cship; }
 
+// PAL 0x1A9668 / 0x1A96C0 adjust each selected pad's +0x1180 nesting
+// count. The docks pass flags 0. Keep the locks local to this match so
+// docking one ship cannot pause another player's controls or the tally.
+void ChangePadPause(int player, bool pause)
+{
+    if (!FCurrent(g_psw)) return;
+    for (int i = 0; i < s_g.cship; ++i)
+    {
+        if (player != -1 && player != i) continue;
+        int& depth = s_g.padLocks[size_t(i)];
+        depth = pause ? depth + 1 : std::max(0, depth - 1);
+        if (FPrint()) std::printf("hackgame3: player %d pad locks %d\n", i + 1, depth);
+    }
+}
+
+bool FPadPaused(int player)
+{
+    if (!FCurrent(g_psw)) return false;
+    for (int i = 0; i < s_g.cship; ++i)
+        if ((player == -1 || player == i) && s_g.padLocks[size_t(i)] > 0) return true;
+    return false;
+}
+
+bool FShipPaused(const LO* ship)
+{
+    if (!FCurrent(g_psw)) return false;
+    for (int i = 0; i < s_g.cship; ++i)
+        if (ship == s_g.aship[size_t(i)]) return s_g.padLocks[size_t(i)] > 0;
+    return false;
+}
+
 void OnWorldStart(SW* psw)
 {
     s_g = GAME{};
@@ -1455,6 +1541,7 @@ void OnWorldStart(SW* psw)
             }
     }
     s_mp2479.clear();
+    g_pfnScptAlarmHold3 = FHoldAlarm;
     MakeExitDocks(psw);
     WrapJobStats(psw);
     WrapJobRespawn(psw);
@@ -1469,10 +1556,11 @@ void OnShipUpdate(LO* plo)
     if (!FCurrent(g_psw) || plo != s_g.aship[0]) return;
     SyncCamera();
     SyncColours();
-    if (!split3::FBinding() && NOptRef(s_g.aship[1], 2463, -1) != -1) SyncTints();
+    if (!split3::FBinding() && NOptRef(s_g.aship[1], HackIds().optBody, -1) != -1) SyncTints();
     SyncGauges();
     SyncChain();
     SyncExtraShips();
+    if (s_g.bossDefeated) SyncBossKill();
     SyncExitAlarms();
     LogRounds();
     DebugPowerUps();
