@@ -82,6 +82,7 @@
 void SetLauncherAim(LO* plaunch, LO* ptarget, const glm::vec3& offset);   // launcher.cpp
 void LaunchFrom(LO* plaunch, LO* po);                                     // launcher.cpp
 CRef RefGetProgress(const std::vector<std::string>& apath);              // savedata.cpp
+glm::vec3 SquishGrappleEye(CM*, const CMSOLIDS&, PFNCMHITWEIGHT, const glm::vec3&, float);
 void EnterBentleyGrappleState3(LO* pbentley);                            // gang.cpp (0x13E510(+0x1AC, 18))
 void ClearBentleyGrappleCam3(LO* pbentley);                              // gang.cpp (Bentley's slot 116 (0xD), 0x1403F8)
 int GrappleProgressWeapon3();                                            // (below)
@@ -412,7 +413,10 @@ bool FPlacementSolid(const SOE* psoe, const GRAPPLE3* pg)
     if (psoe->f48) return false;
     if (FIsLoDerivedFrom(plo, 0x65)) return true;
     if (psoe->f50) return false;
-    return true;
+    // The retail placement filter checks the attachment as well as the entry
+    // (PAL 0x287E98). Inactive contact volumes can enclose the entire throw.
+    const OXA* attachment = Poxa(psoe->palo);
+    return attachment && !(attachment->grf & 4);
 }
 // orig3 0x287890: the point pushed out to 75 from the solids within 100 (five passes; false when it moved more than
 // 100 from pos or did not settle within 5)
@@ -425,7 +429,7 @@ bool FPlaceGrapple(const GRAPPLE3* pg, const glm::vec3& pos, glm::vec3* ppos)
         CMSOLIDS asolid;
         for (SOE* psoe : AsolidWithTree(start - glm::vec3(100.0f), start + glm::vec3(100.0f)))
             if (FPlacementSolid(psoe, pg)) asolid.push_back(psoe);
-        const glm::vec3 res = SquishCmEye(&g_cm, asolid, GPlaneMargin, start, start, 75.0f, FLT_MAX);
+        const glm::vec3 res = SquishGrappleEye(&g_cm, asolid, GPlaneMargin, start, 75.0f);
         cur = res;
         if (100.0f < glm::length(res - pos)) return false;
         if (glm::length(res - start) < 5.0f)
