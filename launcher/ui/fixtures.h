@@ -16,6 +16,7 @@ struct Options {
     std::optional<GameId> game; // --game KEY (default: the remembered game)
     int width = 1280, height = 800;
     bool installed = false;     // --installed-fixture: Sly 1 installed
+    std::string sly3Region;     // --sly3-installed-fixture europe|usa
     bool sly2Installed = false; // --sly2-installed-fixture: Sly 2 files installed
     bool sly2Runtime = false;   // --sly2-runtime-fixture: Sly2-Release present
     std::string layoutPath;     // --dump-layout

@@ -462,7 +462,7 @@ inline void developersCard(float width) {
     recordLayout("credits-developers", ImRect(cardTop, { cardTop.x + avail, y }));
     endCard();
 }
-inline void aboutPage() {
+inline void aboutPage(bool showSly3Notice) {
     ImGuiWindow* page = ImGui::GetCurrentWindow();
     titleBar(tr("About"), false);
     const ImVec2 area = ImGui::GetContentRegionAvail();
@@ -488,10 +488,12 @@ inline void aboutPage() {
         textWrapped(tr(brand::credit), fonts().body, color::text);
         recordLayout("credits-safehouse", ImRect(p, { p.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y }));
     }
-    gap(2);
-    textWrapped(tr("Sly Cooper and the Thievius Raccoonus and Sly 2: Band of Thieves are fully playable. "
-                "Sly 3: Honor Among Thieves is in early development and not fully playable yet: expect missing features and crashes."),
-                fonts().caption, color::text2);
+    if (showSly3Notice) {
+        gap(2);
+        textWrapped(tr("Sly Cooper and the Thievius Raccoonus and Sly 2: Band of Thieves are fully playable. "
+                    "Sly 3: Honor Among Thieves is in early development and not fully playable yet: expect missing features and crashes."),
+                    fonts().caption, color::text2);
+    }
     divider(14);
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();

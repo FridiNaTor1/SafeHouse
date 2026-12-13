@@ -173,7 +173,7 @@ public:
         const float blockH = narrow ? infoH + (hasActions ? actionsH + px(20) : 0.0f) : std::max(infoH, actionsH);
         const float contentY = o.y - ImGui::GetScrollY();
         // Sly 3: the early-development banner across the top of the page.
-        const float bannerH = id == GameId::Sly3 ? earlyBanner({ o.x + margin, contentY + margin }, size.x - margin * 2) + px(12) : 0.0f;
+        const float bannerH = needsSly3Notice(id, s.region) ? earlyBanner({ o.x + margin, contentY + margin }, size.x - margin * 2) + px(12) : 0.0f;
         const float heroTop = margin + bannerH, heroBottom = size.y - margin - blockH - px(24);
         if (logo.texture && heroBottom > heroTop + px(60)) {
             const float maxW = std::min(size.x * 0.6f, px(760)), maxH = (heroBottom - heroTop) * 0.92f;
@@ -972,8 +972,8 @@ private:
     }
     void play(GameId id, bool vr = false) {
         if (m_job.busy) return;
-        // Sly 3 asks first (until "Don't show again").
-        if (id == GameId::Sly3 && !m_sly3Confirmed && !m_backend.sly3NoticeHidden()) {
+        // Only the USA installation needs the early-development confirmation.
+        if (needsSly3Notice(id, status(id).region) && !m_sly3Confirmed && !m_backend.sly3NoticeHidden()) {
             m_confirmSly3 = true;
             return;
         }

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases"><b>Download</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-preview-18cc6d4"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -75,7 +75,11 @@ xychart-beta horizontal
 
 ## Download and play
 
-1. Get the Windows x64 Sly 3 preview from **[Mr Shakos Releases](https://github.com/Mr-Shakos/SafeHouse/releases)**. Choose `SafeHouse-Launcher-Windows-x86_64-Setup.exe` or `SafeHouse-Launcher-Windows-x86_64-Portable.zip`. For the portable build, unzip it and open `SafeHouse.exe`.
+1. Get the Windows x64 Sly 3 preview from **[Mr Shakos Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-preview-18cc6d4)**. Choose `SafeHouse-Launcher-Windows-x86_64-Setup.exe` or `SafeHouse-Launcher-Windows-x86_64-Portable.zip`. For the portable build, unzip it and open `SafeHouse.exe`.
+
+   The Windows preview includes a Sly 3 runtime with local SlyForge gadget support. Building the tagged source alone does not include that runtime extension. [Campaign progress](progress.md#pirates) explains the PAL checkpoint and owner scores.
+
+   **Optional Survey Jetpack** — Download the [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-preview-18cc6d4/Survey-Jetpack-PAL.sly3mod) or [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-preview-18cc6d4/Survey-Jetpack-USA.sly3mod) package for your installed edition. In Sly 3, open **Mods**, import the `.sly3mod` and enable it. In game, press **Select** as Sly, highlight Survey Jetpack and assign **L1**, **L2** or **R2**. Close with **Triangle**, then hold the assigned button for thrust. The two packages share an ID. Install one at a time.
 
    The **[upstream releases](https://github.com/FridiNaTor1/SafeHouse/releases)** offer these packages:
 

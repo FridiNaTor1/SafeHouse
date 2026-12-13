@@ -64,7 +64,9 @@ for f in $CONTROL_FAMILIES; do
 done
 shot about xbox --screen about --installed-fixture
 # Sly 3: the notice before Play; the community links under About in the rail.
-shot sly3-notice xbox --game sly3 --installed-fixture --screen sly3-notice
+shot game-sly3-pal xbox --game sly3 --sly3-installed-fixture europe
+shot game-sly3-usa xbox --game sly3 --sly3-installed-fixture usa
+shot sly3-notice xbox --game sly3 --sly3-installed-fixture usa --screen sly3-notice
 # (down from About: Quit, the desktops' last rail row (the focus alone does nothing), then the community links)
 shot nav-rail-quit xbox --screen about --installed-fixture --nav b,down
 shot nav-rail-discord xbox --screen about --installed-fixture --nav b,down,down

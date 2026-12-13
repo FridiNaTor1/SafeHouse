@@ -363,7 +363,7 @@ public:
 private:
     // ---------------------------------------------------------------- state
     struct Status {
-        bool assets = false, runtime = false, outdated = false;
+        bool assets = false, runtime = false, outdated = false, showNotice = false;
     };
     struct PageInfo {
         Page page;
@@ -393,7 +393,7 @@ private:
         if (!installable(gameOf(p)) && !hackpackOffered(gameOf(p))) return State::Unavailable;
         const Status& st = m_status[size_t(gameOf(p))];
         if (!st.assets) return State::NotInstalled;
-        if (gameOf(p) == GameId::Sly3 || !st.runtime) return State::InDevelopment;
+        if (st.showNotice || !st.runtime) return State::InDevelopment;
         return State::Playable;
     }
     void refreshStatus(bool now) {
@@ -402,11 +402,15 @@ private:
         for (int g = 0; g < kGameCount; ++g) {
             if (!installable(GameId(g)) && !hackpackOffered(GameId(g))) continue;
             Status st;
-            if (m_fixture.active) st.assets = st.runtime = m_fixture.installed[size_t(g)];
-            else try {
+            if (m_fixture.active) {
+                st.assets = st.runtime = m_fixture.installed[size_t(g)];
+                st.showNotice = needsSly3Notice(GameId(g), "usa");
+            } else try {
                     st.assets = m_backend.assetsInstalled(GameId(g));
                     st.runtime = m_backend.runtimeAvailable(GameId(g));
                     st.outdated = m_backend.needsReextract(GameId(g));
+                    if (GameId(g) == GameId::Sly3)
+                        st.showNotice = needsSly3Notice(GameId(g), m_backend.selectedRegion(GameId(g)));
                 } catch (...) {
                 }
             m_status[size_t(g)] = st;
@@ -781,7 +785,7 @@ private:
             }
             sound(Sfx::Select);
             // Sly 3: the SafeHouse launcher's own question first (until "Don't show again")
-            if (g == GameId::Sly3 && !m_sly3Confirmed && !(m_fixture.active ? false : m_backend.sly3NoticeHidden())) {
+            if (m_status[size_t(g)].showNotice && !m_sly3Confirmed && !(m_fixture.active ? false : m_backend.sly3NoticeHidden())) {
                 m_confirm = true, m_confirmChoice = 2, m_confirmHide = false;
                 return;
             }
@@ -1063,7 +1067,8 @@ private:
                 }
             }
         } else {
-            note = tr(brand::sly3Notice);  // (Sly 3, installed)
+            note = m_status[size_t(g)].showNotice ? tr(brand::sly3Notice)
+                                                  : trf("%s is still in development: this build cannot play it yet.", game(g).shortName);
             width = 420;
         }
         // the note frame: right of and under the page's centre, clear of the arrow

@@ -19,7 +19,7 @@ FOCUS = (0x5E, 0xC0, 0xFF)
 LOGO_GOLD = (0xF0, 0xC8, 0x20)  # the cane of the SafeHouse logo (the emblem)
 SIZES = ["1280x800", "960x600", "1920x1080", "2560x1440"]
 SINGLE = ["game-sly1-notinstalled", "game-sly2-notinstalled", "game-sly2-installed", "game-sly2-ready",
-          "game-sly2-installing", "game-sly3", "game-sly4", "game-hackpack", "install-sly1-notinstalled",
+          "game-sly2-installing", "game-sly3", "game-sly3-pal", "game-sly3-usa", "game-sly4", "game-hackpack", "install-sly1-notinstalled",
           "install-sly1-installed", "install-sly2", "install-progress-sly1", "install-progress-sly2", "about",
           "nav-rail", "nav-rail-down", "nav-enter-page", "nav-open-install", "nav-install-back", "nav-rb",
           "nav-nintendo-enter", "nav-keyboard-down", "nav-settings-row", "install-path", "binding-capture",
@@ -63,7 +63,9 @@ LABELS = {
     "game-sly2-vr-steamvr": ({"Play", "Play in VR"}, {"Install"}),
     "quit-confirm": ({"Cancel", "Quit"}, set()),
     # Sly 3's early-development banner, on its page only; the confirmation before it plays.
-    "game-sly3": ({"Install", "sly3-notice"}, {"Play"}), "game-sly4": (set(), {"Play", "Install"}),
+    "game-sly3": ({"Install"}, {"Play", "sly3-notice"}),
+    "game-sly3-pal": ({"Play"}, {"Install", "sly3-notice"}),
+    "game-sly3-usa": ({"Play", "sly3-notice"}, {"Install"}), "game-sly4": (set(), {"Play", "Install"}),
     "game-hackpack": (set(), {"Play", "Install"}),
     "install-path": ({"Search"}, set()),
     "sly3-notice": ({"sly3-notice", "Don't show again", "Cancel", "Play anyway"}, set()),

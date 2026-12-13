@@ -464,6 +464,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         std::array<ui::GameStatus, cane::kGameCount> statuses{};
         statuses[0] = {fixture->installed, true, false, fixture->installed ? fixtureIso(0) : std::string{}};
         statuses[1] = {fixture->sly2Installed, fixture->sly2Runtime, false, fixture->sly2Installed ? fixtureIso(1) : std::string{}};
+        auto& sly3 = statuses[static_cast<size_t>(GameId::Sly3)];
+        sly3.region = fixture->sly3Region;
+        sly3.assets = sly3.runtime = !sly3.region.empty();
         page.useFixture(statuses);
         if (fixture->vr == "ready") page.useVrFixture(cane::vrprobe::State::Ready, "SteamVR/OpenXR", "Valve Index");
         else if (fixture->vr == "steamvr") page.useVrFixture(cane::vrprobe::State::SteamVrIdle, "SteamVR", "");
@@ -740,7 +743,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             switch (shell.view) {
             case ui::View::Install: install.draw(false); break;
             case ui::View::Settings: settings.draw(gameRunning || busy); break;
-            case ui::View::About: ui::aboutPage(); break;
+            case ui::View::About:
+                ui::aboutPage(needsSly3Notice(GameId::Sly3, page.status(GameId::Sly3).region));
+                break;
 #ifdef CANE_LAUNCHER_EDITOR
             case ui::View::Editor: editorPage.draw(); break;
             case ui::View::Mods: sly3Mods.draw(); break;
@@ -1154,6 +1159,9 @@ bool screenshotOptions(const std::vector<std::string>& args, ui::fixtures::Optio
             if (std::sscanf(args[++i].c_str(), "%dx%d", &options.width, &options.height) != 2 || options.width < 320 ||
                 options.height < 240 || options.width > 7680 || options.height > 4320)
                 return false;
+        } else if (a == "--sly3-installed-fixture" && i + 1 < args.size()) {
+            options.sly3Region = args[++i];
+            if (options.sly3Region != "usa" && options.sly3Region != "europe") return false;
         } else if (a == "--installed-fixture") options.installed = true;
         else if (a == "--sly2-installed-fixture") options.sly2Installed = true;
         else if (a == "--sly2-runtime-fixture") options.sly2Runtime = true;
