@@ -4,6 +4,7 @@ By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
 Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
 Use --airships for all four transmitters through the runway handoff or --first-airship for one.
+Use --hotel to start with Bentley in the hotel and play through the fight.
 Use --muggshot for Carmelita's fight through the original job ending.
 Use --windmills for independent replays of the Windmill hacks and their exits.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
@@ -272,12 +273,26 @@ def check_airships(lines, count, first_step=None):
     check_heist(lines, sequence)
 
 
-def check_muggshot(lines):
+HOTEL_EVENTS = (
+    "flow: world 16 h_hotel loaded ",
+    "task3: state 3228 -> 1 (state 0)", "task3: state 3228 -> 2 (state 1)",
+    "task3: state 3231 -> 1 (state 0)", "task3: broadcast 0x1D object 94580 ",
+    "task3: state 3231 -> 2 (state 1)", "task3: state 3233 -> 1 (state 0)",
+    "flow: transition to world 15 requested (point 93991,",
+    "flow: world 15 h_ext loaded ", "task3: state 3233 -> 2 (state 1)",
+    "task3: state 3235 -> 1 (state 0)", "task3: broadcast 0x12 object 28 ",
+    "task3: state 3235 -> 2 (state 1)", "task3: state 3238 -> 1 (state 0)",
+    "task3: broadcast 0x1D object 94581 ", "task3: state 3238 -> 2 (state 1)",
+    "task3: state 1808 -> 1 (state 0)",
+)
+
+
+def check_muggshot(lines, hotel=False):
     # A contact alone is not a hit. Require each native HP change, the KO
     # and the job's normal return to idle in the same attempt.
-    restart = ("task3: state 3247 -> 1 ", "flow: world ", "flow: transition to world ")
+    approach = HOTEL_EVENTS if hotel else ("flow: world 15 h_ext loaded ",)
     start = "task3: state 3247 -> 1 (state 0)"
-    events = iter(("flow: world 15 h_ext loaded ", "task3: state 1808 -> 2 (state 1)", start,
+    events = iter((*approach, "task3: state 1808 -> 2 (state 1)", start,
                    *(f"hit3: guard 93689 hp {hp}/1250 " for hp in range(1225, 0, -25)),
                    "hit3: guard 93689 hp 0/1250 flags 0x14 -> knocked out",
                    "task3: state 3247 -> 2 (state 1)", "task3: state 3248 -> 1 (state 0)",
@@ -285,16 +300,18 @@ def check_muggshot(lines):
                    "jobend3: job 3225 state 2 ", "jobend3: job 3225 state 0 ",
                    "route: completed at frame "))
     goal = next(events)
-    active = False
+    entered = False
     for line in lines:
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
             raise ValueError(line.strip())
-        if "reset in place" in line or (active and line.startswith(restart)):
-            raise ValueError("Muggshot replay restarted or left the world")
+        if "reset in place" in line:
+            raise ValueError("Muggshot replay restarted")
         if goal and line.startswith(goal):
-            active = active or goal == start
+            entered = True
             goal = next(events, None)
-        elif line.startswith(("jobend3: job 3225 ", "hit3: guard 93689 hp ")):
+        elif (line.startswith(("jobend3: job 3225 ", "hit3: guard 93689 hp ", "task3: state 3247 -> 1 "))
+              or (entered and line.startswith(("flow: world ", "flow: transition to world ")))
+              or (hotel and re.match(r"task3: state (3228|3231|3233|3235|3238|1808) -> 1 \(state 0\)", line))):
             raise ValueError(f"Unexpected Muggshot event {line.strip()}")
     if goal is not None:
         raise ValueError(f"Missing Muggshot event {goal.strip()}")
@@ -471,8 +488,10 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         if checkpoint == "15:3261":
             env.update(SLY2N_PADDEBUG="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
-        if checkpoint == "15:1808":
+        if checkpoint in ("15:1808", "16:3228"):
             env.update(SLY2N_HITDEBUG="1", SLY3_JOBENDPRINT="1")
+            if checkpoint == "16:3228":
+                env["SLY3_BCASTPRINT"] = "1"
         if checkpoint == "15:3281":
             env.update(SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
         if checkpoint in WINDMILLS:
@@ -524,8 +543,8 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                         raise ValueError("Missing boarding input")
                     check_airships(game.stdout, airships, first_step)
                     print(f"Airship transmitters placed ({airships}/4)", flush=True)
-                elif checkpoint == "15:1808":
-                    check_muggshot(game.stdout)
+                elif checkpoint in ("15:1808", "16:3228"):
+                    check_muggshot(game.stdout, hotel=checkpoint == "16:3228")
                     print("Muggshot defeated and job 3225 complete", flush=True)
                 elif checkpoint == "15:3281":
                     check_rowboat(game.stdout)
@@ -564,6 +583,7 @@ def main():
     modes.add_argument("--rowboat", action="store_true", help="Row from 15:3281 through the runway transition.")
     modes.add_argument("--airships", action="store_true", help="Place all four transmitters and row to the runway in one run.")
     modes.add_argument("--first-airship", action="store_true", help="Place the first transmitter from PAL 15:3261.")
+    modes.add_argument("--hotel", action="store_true", help="Play PAL 16:3228 through Muggshot's defeat and job exit.")
     modes.add_argument("--muggshot", action="store_true", help="Fight Muggshot as Carmelita from PAL 15:1808.")
     modes.add_argument("--windmills", action="store_true", help="Replay the Windmill hacks and check each exit.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
@@ -586,15 +606,16 @@ def main():
             route += rowing
         run(exe, data, "15:3261", 19000 if args.airships else 4800, route, airships=len(decks))
         return
-    if args.muggshot:
+    if args.hotel or args.muggshot:
         # Jump down to street level, leave the aiming view and fire in
         # 41-frame cycles. Keep the shot timing relative to each input step.
         shots = ",".join(f"R1@{6 + 41 * i}+9" for i in range(50))
         last = ",".join(f"R1@{2 + 41 * i}+9" for i in range(10))
-        route = ("after-warp 0\nwaittask 3247 1 4370\nwait 45\n"
+        approach = (HERE / "hotel.route").read_text(encoding="ascii") if args.hotel else "after-warp 0\n"
+        route = (approach + "waittask 3247 1 4370\nwait 45\n"
                  "chase 0x40 93689 1200 240 -1300 2700 walk follow jump=55\n"
                  f"input 2050 TRIANGLE@0+5,{shots}\ninput 480 {last}\nwait 1100\n")
-        run(exe, data, "15:1808", 8100, route)
+        run(exe, data, "16:3228" if args.hotel else "15:1808", 18600 if args.hotel else 8100, route)
         return
     if args.windmills:
         for checkpoint, (tape, frames, _, _) in WINDMILLS.items():
