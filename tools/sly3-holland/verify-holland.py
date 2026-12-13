@@ -1,6 +1,7 @@
 """Replay Holland scenarios against a local Sly 3 PAL v1.00 installation.
 
 By default, run the three Hangar C checkpoints and the RC regression.
+Use --rc-defense for the full tank and guard waves.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
 a chooser save to a temporary profile and tests the four-player HUD,
 respawn, scoring and a shared power-up. This checks
@@ -114,6 +115,32 @@ def replay_inputs():
         for seat, patrol in enumerate(patrols, 1):
             pilot.append(f"{seat}:{patrol[i % 3]}@{frame}")
     return "\n".join(route) + "\n", ",".join(pad), ";".join(pilot)
+
+
+def check_defense(lines):
+    # The last group shares its alarm. Require each turret to complete its
+    # native response, then the all-clear, both live task completions and exit.
+    tank = ("exec 113930 [1] ", "exec 113930 [7] ")
+    events = iter(("task3: state 3131 -> 1 (state 0)",
+                   "exec 3132 [21] ", "exec 3132 [28] ",
+                   *tank, "alarm 93804 set", "exec 3132 [66] ",
+                   *tank, "alarm 93804 set", "exec 3132 [85] ",
+                   *tank, "alarm 93804 set", "exec 3132 [89] ",
+                   *tank, *tank, *tank, "alarm 93804 set", "exec 3132 [113] ",
+                   "alarm 93801 set", "exec 3132 [116] ", "task3: state 3131 -> 2 (state 1)",
+                   "task3: state 3135 -> 1 (state 0)", "task3: state 3135 -> 2 (state 1)",
+                   "jobend3: job 3101 state 1 ", "jobend3: job 3101 state 2 ",
+                   "jobend3: job 3101 state 0 "))
+    expected = next(events)
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        if re.match(r"jobend3: job 3101 state [4-9] ", line) or "reset in place" in line:
+            raise ValueError(line.strip())
+        if expected and (line.startswith(expected) or (line.startswith("scpt3: ") and expected in line)):
+            expected = next(events, None)
+    if expected:
+        raise ValueError(f"Missing RC defense event {expected.strip()}")
 
 
 def check_wolf(lines):
@@ -243,7 +270,7 @@ def check_final(lines, report=False, replay=False):
         raise ValueError(f"Missing Hackathon event {expected[index]}")
 
 
-def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False):
+def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -294,7 +321,10 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
                               text=True, errors="replace") as game:
             try:
-                if checkpoint == "15:3212":
+                if defense:
+                    check_defense(game.stdout)
+                    print("All six tanks and the remaining guards cleared, job 3101 complete", flush=True)
+                elif checkpoint == "15:3212":
                     print(f"Wolf {check_wolf(game.stdout)}/15, job complete and task 3161 live", flush=True)
                 elif save is None:
                     check_trace(game.stdout, objectives)
@@ -321,6 +351,7 @@ def main():
     modes.add_argument("--hackathon-replay", type=Path, metavar="SAVE",
                        help="Replay all six PAL boards with controller inputs (SLY3_HOLLAND_REPLAY build).")
     modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
+    modes.add_argument("--rc-defense", action="store_true", help="Finish the full RC defense from 15:3129.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
@@ -329,6 +360,9 @@ def main():
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != PAL_SHA1:
         parser.error("Expected an extracted Sly 3 PAL v1.00 installation.")
     print("Sly3-Release SHA256", hashlib.sha256(exe.read_bytes()).hexdigest())
+    if args.rc_defense:
+        run(exe, data, "15:3129", 23000, (HERE / "rc-defense.route").read_text(), defense=True)
+        return
     if args.wolf_only:
         run(exe, data, "15:3212", 16200, (HERE / "wolf-ride.route").read_text())
         return
