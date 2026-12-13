@@ -30,10 +30,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 66%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 70%", "Holland · USA 63%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 67%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 80%", "Outback · USA 71%", "Holland · PAL 73%", "Holland · USA 63%", "China · PAL 43%", "China · USA 40%", "Pirates · PAL 45%", "Pirates · USA 45%", "Kaine finale · PAL 48%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 66, 0, 100, 0, 100, 0, 100, 0, 80, 0, 70, 0, 43, 0, 45, 0, 48, 0]
+    bar [0, 67, 0, 100, 0, 100, 0, 100, 0, 80, 0, 73, 0, 43, 0, 45, 0, 48, 0]
     bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
 ```
 
@@ -121,14 +121,14 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 
 | World ID | Native map | PAL v1.00 | USA | Latest evidence |
 | ---: | --- | ---: | ---: | --- |
-| 15 | `h_ext` | 40% → 60% | 40% → 60% | Both editions followed the original castle route to the Flight Roster and Murray's route to Hangar A. Both launched ACES Semifinals from its runway and returned through the original transition. PAL cleared the RC chopper's first wave with two cable throws and counted all four Wolf darts through the original checkpoint for the next objective. The remaining hub objectives are open. |
+| 15 | `h_ext` | 40% → 60% | 40% → 60% | Both editions followed the original castle route to the Flight Roster and Murray's route to Hangar A. Both launched ACES Semifinals from its runway and returned through the original transition. PAL cleared both opening RC chopper waves, grappled the first two tanks and triggered the next tank wave. The remaining defense is open. Bentley landed four darts and the Guru mounted the wolf from the next checkpoint. The remaining hub objectives are open. |
 | 16 | `h_hotel` | 60% → 80% | 60% → 80% | Starting before the hotel, both controller replays completed Dimitri’s conversation, crossed the castle and finished Flight Roster through its original exit. Each game wrote its own completion autosave. Fresh title resumes restored the hotel, castle and roster tasks as complete and enabled task 3027. A manual save in the unfinished job restarts at the hotel on the original PS2 editions. |
 | 17 | `h_hangar_a` | 0% → 80% | 0% → 80% | Both replays from the authored sewer departure followed Murray's route through Holland and entered the original hangar door. Both broke all four tethers, placed the Viking helmet and returned to Holland through the original exit. The PAL completion save was previously reopened from the title. |
 | 18 | `h_hangar_b` | 0% → 80% | 0% → 80% | Both editions solved both safes, finished the Flight Roster job, returned to Holland and cold resumed the original autosave. USA entered via the castle route. PAL started at the authored hangar opening. |
-| 19 | `h_hangar_c` | 0% → 60% | 0% → 40% | PAL landed three of five engine hits in the brawl. USA landed all five and reached practice. Separate PAL controller replays on `07413E01` completed practice, then cleared the live-defense waves and closing sequence from the original defense checkpoint. The original exit activated the RC chopper task in Holland. The PAL brawl remains open. |
+| 19 | `h_hangar_c` | 0% → 80% | 0% → 40% | PAL [controller replays](tools/sly3-holland/verify-holland.py) on `07413E01` and `CEF4D074` cleared all five engine strikes in one life, reached practice, completed the trap lessons and cleared live defense. The original exit returned to Holland and activated the RC chopper job. These were three separate checkpoint runs. USA cleared the brawl and practice. |
 | 20 | `h_sewer` | 0% → 80% | 0% → 60% | Both editions rowed from the original briefing (20:3064) and crossed the platforms to the hotel through the original exit. On `A1E89418`, PAL controller replays completed the return platforms from the vent (20:3078) and the return voyage from the original dock checkpoint (20:3080). Tasks 3078, 3080 and 3082 completed and the original exit opened Holland's exterior. USA has completed the outward route. |
 | 21 | `h_dogfight` | 0% → 80% | 0% → 60% | Both editions finished ACES Semifinals and cleared the heist dogfight. On Windows build `4786694F`, the PAL replay from the original boss checkpoint finished all five phases and the closing task 1821, then returned to the original menu. An earlier USA replay completed the battle and reached the episode chooser. The matching USA replay on the current build remains open. |
-| 22 | `h_hack` | 0% → 40% | 0% → 40% | Both editions launched from the Two Player menu and fired with the right stick. On PAL, a replay with the navigation fix cleared the first three rounds with 390, 390 and 640 kills. Both ships docked and confirmed the original tallies. A later replay reached 438 kills at the fourth round's intermediate goal before the shared lives ran out. USA previously advanced past the 130- and 270-kill goals. |
+| 22 | `h_hack` | 0% → 40% | 0% → 40% | Both editions launched Hackathon and fired with the right stick. A PAL replay using only simulated controller input cleared boards one to four and reached 415 kills on board five. With diagnostic power-ups, PAL cleared the final boss and showed the six-board score and returned to the menu. A separate [four-player test](tools/sly3-holland/verify-holland.py) verified HUD bindings, respawns and the shared laser. Boards five and six still need a clear with ordinary controls. USA previously passed the 130- and 270-kill goals.
 
 ### China
 
@@ -280,5 +280,8 @@ The PAL and USA retail world tables contain the same 40 IDs. `m_ext` is shared b
 | 2026-12-11 | `4786694F` | 65% | 62% | PAL finished all five Black Baron phases and the original closing task. The dogfight map reaches 80% and Holland PAL reaches 65%. |
 | 2026-12-11 | `A1E89418` | 66% | 62% | PAL finished the sewer return platforms and return voyage through the original exit. The sewer reaches 80% and Holland PAL reaches 68%. |
 | 2026-12-11 | `07413E01` | 66% | 62% | PAL cleared the Hangar C defense and exited to the original RC chopper task. Hangar C reaches 60% and Holland PAL reaches 70%. Hackathon's second board now keeps enemy navigation on the active layer and reached 245 kills. |
+| 2026-12-13 | `07413E01` | 67% | 62% | PAL finished the Hangar C brawl and repeated practice, live defense and the original exit. Six of eight Holland maps now have 80% verification. Holland PAL reaches 73%. |
+| 2026-12-13 | `CEF4D074` | 67% | 62% | The PAL RC chopper now catches enabled tank turrets. Two successive tanks signaled their removal. All three Hangar C checkpoint replays passed again. |
+| 2026-12-13 | `984AB904` | 67% | 62% | PAL Hackathon released all four controllers after docking and respawns. A separate assisted run scored 463,500 points and exited through the original menu. The verification scores stay unchanged. |
 
 Update the implementation row and both charts when a milestone changes state. Update a map’s current score and evidence when a dated test proves another step or finds a regression. Record the test’s commit, edition and starting checkpoint in the runtime status. When a score changes, update both graphs and add a history row. Keep the two baseline scores for each map fixed.
