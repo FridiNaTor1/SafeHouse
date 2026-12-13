@@ -34,6 +34,7 @@
 #include "asega.h"
 #include "disc.h"
 #include "lo.h"
+#include "objmethod.h"
 #include "brx.h"
 #include "clock.h"
 #include "detect.h"
@@ -836,6 +837,30 @@ void SetCombo3Listed(ACTOR* p, int oidDef, bool fIn)
     if (fIn) pc->alist.insert(pc->alist.begin(), pd);
     if (FComboDbg()) std::printf("combo3: f %.3f def %d %s the list\n", g_clock.t, oidDef, fIn ? "into" : "out of");
 }
+
+namespace
+{
+// Splice optids 1503/1504 on a combo definition (EOPIDs 1657/1658) change
+// the owner's list at runtime, just like animation events 25/26.
+template<bool fIn>
+CRef RefSetComboListed(LO* plo, const std::vector<CRef>&)
+{
+    // BRX also invokes these thunks while reading each definition. PcmbrOf
+    // consumes those initial options once the owner and all its clips exist.
+    if (!g_psw || g_psw->iweChannel >= 0 || !plo || plo->Cid() != 0x94) return CRef(TAGK_Void);
+    if (ACTOR* p = PactorFromLo(plo->paloParent)) SetCombo3Listed(p, plo->oid, fIn);
+    return CRef(TAGK_Void);
+}
+
+struct INITCOMBOMETHODS
+{
+    INITCOMBOMETHODS()
+    {
+        RegisterObjectMethod3(0x10FCC0, RefSetComboListed<true>);
+        RegisterObjectMethod3(0x10FD38, RefSetComboListed<false>);
+    }
+} s_initComboMethods;
+}  // namespace
 
 // orig3 0x1398F0 on the runner's definition (+0x10DC): its clip while moving (+0xA4 / +0xA8): the actor may move
 bool FCombo3DefMoves(ACTOR* p)

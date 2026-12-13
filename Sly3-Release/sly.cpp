@@ -2076,7 +2076,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
             if (pa->jtthrow.state != -1) ReleaseJtThrow(pa);
             break;
         }
-        if (psly || sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo)) sly3::HandleCombo3Event(pa, pmsg);  // (Sly 3: orig3 0x153738 passes every message to 0x13A770)
+        if (psly || sly3::PguruFromLo(pa->palo)) sly3::HandleCombo3Event(pa, pmsg);  // (Sly 3: orig3 0x153738 passes every message to 0x13A770)
         const bool fOwn = pmsg->pasega == pa->pasega || (pa->psma && pa->psma->pasega == pmsg->pasega) ||
                           (psly && pmsg->pasega == psly->pasegaMode);
         if (static const bool s_f = std::getenv("SLY3_SLYEVPRINT") != nullptr; s_f && psly)   // (debug: Sly's events)
@@ -2190,7 +2190,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
     {
         struct HITMSG { LO* receiver; LO* sender; CTMSG* pctm; };   // (so.cpp's message 0xB)
         const auto* hit = static_cast<const HITMSG*>(pv);
-        if (hit && hit->sender == pa->palo && (psly || sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo))) sly3::HandleCombo3Contact(pa, hit->pctm);  // (Sly 3: 0x13A770 message 12)
+        if (hit && hit->sender == pa->palo && (psly || sly3::PguruFromLo(pa->palo))) sly3::HandleCombo3Contact(pa, hit->pctm);  // (Sly 3: 0x13A770 message 12)
         if (hit && hit->sender == pa->palo)
         {
             RetractAsegaPp(&pa->pasegaAbility);
@@ -2400,7 +2400,8 @@ void UpdateActor(ACTOR* pa)
     if (!pa->watch.fActive) UpdateJobs(pa);  // 0x1EED10 (also during damage, as in 0x1403D0)
     // (Sly 3) orig3 0x152A48: the actor's combos (vt +0x314; Sly's 0x139FE0) before the damage
     if (SLY* psly = dynamic_cast<SLY*>(pa); psly && !FPcCarm(psly->palo)) sly3::UpdateCombo3(psly);
-    else if (sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo)) sly3::UpdateCombo3(pa);   // (the Panda King's +0x10D0 the same)   // (the Guru's vt +0x314: 0x139FC0 -> 0x13A178)
+    // The Guru, Panda King and Penelope all use the same combo controller.
+    else if (sly3::PguruFromLo(pa->palo)) sly3::UpdateCombo3(pa);
 }
 
 namespace

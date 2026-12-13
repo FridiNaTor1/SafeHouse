@@ -373,6 +373,10 @@ void UpdateGuru(LO* plo)
         break;
     default: break;
     }
+    // Damage recovery starts the flash timer on leaving state 5. Keep
+    // advancing it for Penelope, as for Sly, or guards still see her as
+    // recovering (status 1) long after the reaction has ended.
+    if (p->state != 5 && p->dmg.nFlash != -1 && FIsLoDerivedFrom(plo, CID_PENELOPE)) UpdateDamage(p);
     // 0x22C570: the safe ground (states 0..2 / 7: the floor; 4: the interaction's)
     switch (p->state)
     {
