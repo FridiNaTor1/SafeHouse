@@ -178,25 +178,32 @@ def check_rowboat(lines):
 WINDMILLS = {
     "15:3173": ("windmill-one.route", 4070, 2, 3),
     "15:3181": ("windmill-two.route", 5900, 1, 4),
+    "15:3189": ("windmill-three.route", 4650, 1, 2),
+    "15:3196": ("windmill-four.route", 6150, 1, 2),
 }
 
 
 def check_windmill(lines, checkpoint):
     start = int(checkpoint.split(":")[1])
-    hack, leave, handoff = start + 3, start + 5, start + 7
+    hack = start + (3 if start in (3173, 3181) else 2)
+    leave, handoff = hack + 2, hack + 4
     _, _, need_docks, need_locks = WINDMILLS[checkpoint]
     enter_event = f"task3: state {hack} -> 1 (state 0)"
     clear_event = f"task3: state {hack} -> 2 (state 1)"
     # The first board has an extra dock at the entrance and two swarm alarms.
-    opening = ["scpt3: alarm 93899 set"]
+    opening = ["scpt3: alarm 93899 set"] if start in (3173, 3181) else []
     if start == 3173:
         opening = ["task3: broadcast 0x4A object 74225 ", *opening,
                    "scpt3: alarm 93902 set", "scpt3: alarm 93904 set"]
+    # The last dock ends the job instead of activating another traversal.
+    final = start == 3196
+    ending = (["jobend3: job 3164 state 1 ", "jobend3: job 3164 state 2 ",
+               "jobend3: job 3164 state 0 "] if final else [f"task3: state {handoff} -> 1 (state 0)"])
     expected = iter((
         "flow: world 15 h_ext loaded ", f"task3: state {start} -> 2 (state 1)",
         enter_event, "exec 3168 [2] ", *opening, clear_event,
         f"task3: state {leave} -> 1 (state 0)", f"exec {leave + 1} [1] ",
-        f"task3: state {leave} -> 2 (state 1)", f"task3: state {handoff} -> 1 (state 0)",
+        f"task3: state {leave} -> 2 (state 1)", *ending,
         "route: completed at frame ",
     ))
     goal = next(expected)
@@ -205,7 +212,9 @@ def check_windmill(lines, checkpoint):
     for line in lines:
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
             raise ValueError(line.strip())
-        if line.startswith("jobend3: job 3164 ") or "reset in place" in line:
+        if line.startswith("jobend3: job 3164 ") and not (final and goal in ending and line.startswith(goal)):
+            raise ValueError(f"Unexpected Windmill job transition {line.strip()}")
+        if "reset in place" in line:
             raise ValueError(line.strip())
         if started and line.startswith((f"task3: state {hack} -> 1 ", "flow: world ", "flow: transition to world ")):
             raise ValueError("Windmill replay restarted or left the world")
