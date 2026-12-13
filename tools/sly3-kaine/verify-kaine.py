@@ -7,7 +7,22 @@ import runpy
 HERE = Path(__file__).resolve().parent
 replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
 check_inputs = replay["check_inputs"]
-verify = replay["verify"]
+
+
+def verify(lines, expected, *, save_loaded=False):
+    # Returning the item to its outer stand must never complete the delivery.
+    reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
+    replay["verify"](lines, expected, reject, save_loaded=save_loaded)
+
+
+OUTER_RETURN = (
+    "flow: world 37 m_vault loaded ",
+    "task3: state 4523 -> 1 (state 0)",
+    "booty: 25 uses stand 16255 (id 0): carried -1, on it 10069 ",
+    "task3: state 4526 -> 1 (state 0)",
+    "booty: 25 uses stand 16255 (id 0): carried 10069, on it -1 ",
+    "booty: 25 uses stand 16255 (id 0): carried -1, on it 10069 ",
+)
 
 VAULT_EXIT = (
     "flow: world 37 m_vault loaded ",
@@ -42,6 +57,54 @@ VAULT_DELIVERY = (
     "exec 4528 [2] 15 vcall15",
 )
 
+def grip(oid, code="1D"):
+    return f"task3: broadcast 0x{code} object {oid} "
+
+
+SEVENTH = (
+    "flow: world 38 m_gauntlet loaded ",
+    "task3: state 4493 -> 1 (state 0)",
+    "exec 4494 [7] 56 releasefx",
+    *(grip(oid) for oid in (19748, 19750, 19748, 19750, 19748, 19574)),
+    "task3: state 4493 -> 2 (state 1)",
+    "task3: state 4495 -> 1 (state 0)",
+    "exec 4496 [5] 52 dialog",
+    grip(16577),
+    "exec 4496 [7] 56 releasefx",
+)
+
+EIGHTH = (
+    "flow: world 38 m_gauntlet loaded ",
+    "task3: state 4495 -> 1 (state 0)",
+    "exec 4496 [7] 56 releasefx",
+    *((grip(19525), grip(19525, "1E")) * 3),
+    grip(19437), grip(19444), grip(19437, "1E"),
+    *((grip(19441), grip(19441, "1E"), grip(19437), grip(19437, "1E")) * 3),
+    grip(19441), grip(16942), grip(19444, "1E"), grip(19441, "1E"), grip(16942, "1E"),
+    grip(16950), grip(18385), grip(18385, "1E"), grip(16950, "1E"),
+    "task3: state 4495 -> 2 (state 1)",
+    "task3: state 4497 -> 1 (state 0)",
+    "exec 4498 [5] 52 dialog",
+    grip(16579),
+    "exec 4498 [7] 56 releasefx",
+)
+
+NINTH = (
+    "flow: world 38 m_gauntlet loaded ",
+    "task3: state 4497 -> 1 (state 0)",
+    "exec 4498 [7] 56 releasefx",
+    grip(18385), grip(16948), grip(18385, "1E"),
+    grip(18022), grip(16948, "1E"), grip(18022, "1E"),
+    *((grip(18022), grip(18022, "1E")) * 3),
+    *((grip(18972), grip(18972, "1E"), grip(18967), grip(18967, "1E")) * 2),
+    grip(18695), grip(18695, "1E"), grip(18586), grip(18385), grip(18586, "1E"), grip(18385, "1E"),
+    "task3: state 4497 -> 2 (state 1)",
+    "task3: state 4499 -> 1 (state 0)",
+    "exec 4500 [5] 52 dialog",
+    grip(16585),
+    "exec 4500 [7] 56 releasefx",
+)
+
 RAIL_HOPS = ("task3: broadcast 0x1D object 16218 ", "task3: broadcast 0x1E object 16218 ") * 8
 GAUNTLET_EXIT = (
     "flow: world 38 m_gauntlet loaded ",
@@ -66,7 +129,45 @@ GAUNTLET_EXIT = (
     "task3: state 1847 -> 1 (state -1)",
 )
 
+def sly_hits(*health):
+    return tuple(f"hit3: guard 9137 hp {hp}/200 flags 0x4 -> flinch" for hp in health)
+
+
+BOSS = (
+    "flow: world 39 m_boss loaded ",
+    "task3: state 1848 -> 2 (state 1)",
+    "task3: state 4550 -> 1 (state 0)",
+    "route: step 1's script 4553 command 10 ran ",
+    "exec 4551 [10] 15 vcall15",
+    *sly_hits(190, 180, 170, 160, 150, 140, 130),
+    "exec 4551 [22] 0B retire",
+    "route: step 16's script 4553 command 10 ran ",
+    "exec 4551 [33] 62 guardcmd",
+    *sly_hits(120, 110, 100, 90, 80, 70, 60),
+    "exec 4551 [45] 0B retire",
+    "route: step 30's script 4553 command 10 ran ",
+    "exec 4551 [56] 62 guardcmd",
+    *sly_hits(50, 40, 30, 20, 10, 10),
+    "exec 4551 [68] 0B retire",
+    "task3: state 4550 -> 2 (state 1)",
+    "task3: state 4560 -> 1 (state 0)",
+    "route: step 44's player 28 current ",
+    *(f"hit3: guard 9137 hp {hp}/200 flags 0x8 -> hit" for hp in (20, 16, 12, 8, 4)),
+    "hit3: guard 9137 hp 0/200 flags 0x18 -> knocked out",
+    "task3: state 4560 -> 2 (state 1)",
+    "task3: state 4568 -> 1 (state 0)",
+    "flow: transition to world 0 requested (point 424,",
+    "flow: movie 373 skipped (headless,",
+    "flow: movie 343 skipped (headless,",
+    "flow: world 0 dvd_menu loaded ",
+)
+
 SCENARIOS = {
+    "vault-return": ("37:4523", 5400, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), OUTER_RETURN),
+    "gauntlet-ninth": ("38:4497", 3960, dict(SLY3_BCASTPRINT="1"), NINTH),
+    "gauntlet-seventh": ("38:4493", 4230, dict(SLY3_BCASTPRINT="1"), SEVENTH),
+    "gauntlet-eighth": ("38:4495", 4730, dict(SLY3_BCASTPRINT="1"), EIGHTH),
+    "boss": ("39:1848", 18600, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY2N_HITDEBUG="1"), BOSS),
     "gauntlet-exit": ("38:4501", 3900, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), GAUNTLET_EXIT),
     "vault-delivery": ("37:4519", 9300, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), VAULT_DELIVERY),
     "vault-exit": ("37:4538", 3250, dict(SLY2_LANGUAGE="dutch"), VAULT_EXIT),
@@ -74,4 +175,4 @@ SCENARIOS = {
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__)
+    replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-eighth"})
