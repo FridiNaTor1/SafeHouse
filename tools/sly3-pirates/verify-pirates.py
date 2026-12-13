@@ -415,8 +415,49 @@ HEIST_ENTRY = (
     "task3: state 4147 -> 1 (state -1)",
 )
 
+PLANK = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4150 -> 1 (state -1)",
+    "exec 4152 [180] 6C x6C",
+    "exec 4152 [188] 6C x6C",
+    "exec 4152 [255] 1F x1F",
+    "exec 4152 [213] 6C x6C",
+    "exec 4152 [221] 6C x6C",
+    "exec 4152 [331] 1F x1F",
+    "exec 4152 [245] 6C x6C",
+    "exec 4152 [252] 6C x6C",
+    "exec 4152 [359] 1F x1F",
+    "exec 4152 [401] 1E chkptasks",
+    "task3: state 4150 -> 2 (state 1)",
+    "task3: state 4164 -> 1 (state 0)",
+    "route: completed at frame ",
+    "exec 4165 [43] 1E chkptasks",
+    "task3: state 4164 -> 2 (state 1)",
+    "task3: state 4167 -> 1 (state 0)",
+)
+
+HARBOUR = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4164 -> 1 (state -1)",
+    "row3: 50641 state -1 -> 2 ",
+    "exec 4165 [43] 1E chkptasks",
+    "task3: state 4164 -> 2 (state 1)",
+    "task3: state 4167 -> 1 (state 0)",
+    "task3: broadcast 0x1D object 51608 ",
+    "exec 4168 [2] 1E chkptasks",
+    "task3: state 4167 -> 2 (state 1)",
+    "task3: state 4169 -> 1 (state 0)",
+    "row3: 50641 state 2 -> 1 ",
+    "exec 4170 [42] 1E chkptasks",
+    "task3: state 4169 -> 2 (state 1)",
+    "task3: state 4171 -> 1 (state 0)",
+    "route: completed at frame ",
+)
+
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
+    "plank": ("31:4150", 5950, {}, PLANK),
     "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2121"), SQUID_INTRO),
     "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2119,2121,2122"), SQUID_CLEAR),
     "escort-route": ("31:3963", 11000, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13",

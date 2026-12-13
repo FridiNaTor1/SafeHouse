@@ -1,0 +1,15 @@
+after-warp 0
+waitcmd 4152 180 2520 ever
+input 30 CROSS@15+5
+waitcmd 4152 188 2000 ever
+input 30 SQUARE@15+5
+waitcmd 4152 213 2000 ever
+input 30 CROSS@15+5
+waitcmd 4152 221 2000 ever
+input 30 CIRCLE@15+5
+waitcmd 4152 245 2000 ever
+input 30 CROSS@15+5
+waitcmd 4152 252 2000 ever
+input 30 TRIANGLE@15+5
+waitcmd 4152 401 1300 ever
+wait 140
