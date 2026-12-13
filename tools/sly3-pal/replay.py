@@ -11,7 +11,7 @@ import tempfile
 
 def check_inputs(route):
     # The legacy broadside step can reposition Sly. Only allow normal input and synchronization.
-    allowed = {"wait", "waitcmd", "waittask", "waitpo", "input", "chase", "aim", "move", "look", "sail"}
+    allowed = {"wait", "waitcmd", "waittask", "waitpo", "input", "chase", "aim", "move", "point", "look", "sail"}
     steps = [line.split() for line in route.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     if not steps or steps[0] != ["after-warp", "0"]:
         raise ValueError("Missing checkpoint start")

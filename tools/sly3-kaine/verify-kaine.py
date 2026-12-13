@@ -61,6 +61,28 @@ def grip(oid, code="1D"):
     return f"task3: broadcast 0x{code} object {oid} "
 
 
+SIXTH = (
+    "flow: world 38 m_gauntlet loaded ",
+    "task3: state 4480 -> 1 (state 0)",
+    "task3: state 4480 -> 1 (state -1)",
+    "exec 4481 [3] 52 dialog",
+    "exec 4481 [4] 56 releasefx",
+    "task3: state 4480 -> 2 (state 1)",
+    "task3: state 4482 -> 1 (state 0)",
+    *(event for prev, task, oid in zip(
+        (4482, 4483, 4485, 4487, 4489, 4491),
+        range(4483, 4494, 2),
+        (16529, 16531, 16536, 16539, 16542, 16558),
+    ) for event in (
+        grip(oid, "4E"),
+        f"task3: state {prev} -> 2 (state 1)",
+        f"task3: state {task} -> 1 (state 0)",
+        f"exec {task+1} [5] 52 dialog",
+        grip(oid),
+        f"exec {task+1} [7] 56 releasefx",
+    )),
+)
+
 SEVENTH = (
     "flow: world 38 m_gauntlet loaded ",
     "task3: state 4493 -> 1 (state 0)",
@@ -162,7 +184,47 @@ BOSS = (
     "flow: world 0 dvd_menu loaded ",
 )
 
+
+VAULT_KEYS = (
+    "flow: world 37 m_vault loaded ",
+    "task3: state 4523 -> 1 (state 0)",
+    "booty: 25 uses stand 16255 (id 0): carried -1, on it 10069 ",
+    "task3: state 4523 -> 2 (state 1)",
+    "task3: state 4526 -> 1 (state 0)",
+    "booty: 25 uses stand 24740 (id 4): carried 10069, on it -1 ",
+    "task3: state 4526 -> 2 (state 1)",
+    *(event for task, stand in ((4527, 2), (4534, 3), (4536, 1)) for event in (
+        f"task3: state {task} -> 1 (state 0)",
+        f"booty: 25 uses stand 16255 (id {stand}): carried -1, on it 10069 ",
+        "booty: 25 uses stand 24740 (id 4): carried 10069, on it -1 ",
+        f"task3: state {task} -> 2 (state 1)",
+    )),
+    *VAULT_EXIT[1:],
+)
+
+TENTH = (
+    "flow: world 38 m_gauntlet loaded ",
+    "task3: state 4499 -> 1 (state 0)",
+    "task3: state 4499 -> 1 (state -1)",
+    "exec 4500 [5] 52 dialog",
+    "exec 4500 [7] 56 releasefx",
+    *(event for oid in (18022, 18022, 19835, 19837, 19846, 19848)
+      for event in (grip(oid), grip(oid, "1E"))),
+    grip(16600, "4E"),
+    "task3: state 4499 -> 2 (state 1)",
+    "task3: state 4501 -> 1 (state 0)",
+    grip(16600),
+    "exec 4502 [15] 52 dialog",
+    "exec 4502 [19] 56 releasefx",
+    "exec 4502 [25] 52 dialog",
+    "exec 4502 [38] 56 releasefx",
+    *GAUNTLET_EXIT[2:],
+)
+
 SCENARIOS = {
+    "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
+    "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
+    "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
     "vault-return": ("37:4523", 5400, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), OUTER_RETURN),
     "gauntlet-ninth": ("38:4497", 3960, dict(SLY3_BCASTPRINT="1"), NINTH),
     "gauntlet-seventh": ("38:4493", 4230, dict(SLY3_BCASTPRINT="1"), SEVENTH),
@@ -175,4 +237,4 @@ SCENARIOS = {
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-eighth"})
+    replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"})
