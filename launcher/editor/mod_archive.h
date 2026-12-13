@@ -97,6 +97,14 @@ inline size_t writeArchiveFile(void* stream, mz_uint64, const void* data, size_t
 }
 }  // namespace archive_detail
 
+// This is a handoff, never a successful legacy install. Keep format 3 out of
+// the unpacker even for callers that don't support the SDK.
+struct SdkReviewRequired : std::runtime_error {
+    std::filesystem::path archive;
+    explicit SdkReviewRequired(const std::filesystem::path& source)
+        : std::runtime_error("Sly 3 format 3 packages require SlyForge review."), archive(source) {}
+};
+
 // An archive is published only after extracting all files to a private directory on the same filesystem.
 inline Manifest importArchive(const std::filesystem::path& source, const std::filesystem::path& modsDir,
                               const std::string& game, const std::string& region, int filesFormat) {
@@ -164,6 +172,10 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
     std::string error;
     const auto json = nlohmann::json::parse(manifestText, nullptr, false);
     if (!json.is_object()) throw std::runtime_error("The archive's mod.json is invalid.");
+    if (game == "sly3" && json.contains("format") && json["format"] == kFormat &&
+        json.contains("format_version") && json["format_version"].is_number_integer() && json["format_version"] == 3 &&
+        json.contains("game") && json["game"] == "sly3")
+        throw SdkReviewRequired(source);
     if (!manifestFromJson(json, manifest, error)) throw std::runtime_error(error);
     if (manifest.hasLua() && !hasLuaEntry)
         throw std::runtime_error("The Lua mod needs a non-empty scripts/main.lua of at most 64 KiB.");
