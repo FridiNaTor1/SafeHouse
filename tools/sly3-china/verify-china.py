@@ -28,7 +28,72 @@ APARTMENT = (
     "task3: state 3637 -> 2 (state 1)",
     "task3: state 3640 -> 1 (state 0)",
 )
-SCENARIOS = {"apartment": ("23:3632", 9800, APARTMENT)}
+TSAO = (
+    "flow: world 26 c_forest loaded ",
+    "task3: state 3617 -> 2 (state 1)",
+    "task3: state 3620 -> 1 (state 0)",
+    "hit3: guard 68943 hp 290/300 ",
+    "hit3: guard 68943 hp 0/300 ",
+    "task3: state 3620 -> 2 (state 1)",
+    "task3: state 3622 -> 1 (state 0)",
+    "task3: state 3622 -> 2 (state 1)",
+    "jobend3: job 3584 state 1 ",
+    "task3: state 3622 -> 3 (state 2)",
+    "jobend3: job 3584 state 8 ",
+    "flow: transition to world 23 requested (point 424,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3622 -> 3 (state -1)",
+    "task3: state 3628 -> 1 (state -1)",
+)
+PRINCE = (
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3489 -> 2 (state 1)",
+    "task3: state 3491 -> 2 (state 1)",
+    "7 -> 8 target 68591 ",
+    "task3: state 3492 -> 2 (state 1)",
+    "7 -> 8 target 68592 ",
+    "task3: state 3495 -> 2 (state 1)",
+    "7 -> 8 target 68593 ",
+    "task3: state 3498 -> 2 (state 1)",
+    "task3: state 3501 -> 2 (state 1)",
+    "task3: state 3503 -> 2 (state 1)",
+    "task3: state 3506 -> 2 (state 1)",
+    "jobend3: job 3449 state 1 ",
+    "task3: state 3506 -> 3 (state 2)",
+    "jobend3: job 3449 state 8 ",
+    "flow: transition to world 23 requested (point 70152,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3537 -> 1 (state 0)",
+)
+BRIDE = (
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3781 -> 1 (state 0)",
+    "task3: state 3781 -> 2 (state 1)",
+    "task3: state 3788 -> 1 (state 0)",
+    "flow: transition to world 23 requested (point 69980,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3788 -> 1 (state -1)",
+)
+DOOR = (
+    "flow: world 30 c_tilt_hall loaded ",
+    "task3: state 3714 -> 1 (state 0)",
+    "exec 3715 [6] 52 dialog",
+    "task3: state 3714 -> 2 (state 1)",
+    "task3: state 3716 -> 1 (state 0)",
+    "exec 3718 [37] 0C blockC",
+    "pathstep: actor 31 done 1 ",
+    "exec 3718 [35] ",
+    "player 0's character -> 38546",
+    "exec 3718 [126] 60 hint",
+    "rccar3: 38546 mode 1 drive 900 "
+)
+SCENARIOS = {
+    "door": ("30:3714", 3495, DOOR),
+    "apartment": ("23:3632", 9800, APARTMENT),
+    "tsao": ("26:3617", 8200, TSAO),
+    "prince": ("29:3489", 5600, PRINCE),
+    "bride": ("29:3781", 6800, BRIDE),
+}
 
 
 def verify(lines, expected):
@@ -38,9 +103,13 @@ def verify(lines, expected):
     for line in lines:
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
             raise ValueError(line.strip())
-        if "reset in place" in line or re.match(r"jobend3: job \d+ state (8|9) ", line):
+        # Success can request state 8 after the stamp and commit. Reject any other restart.
+        if "reset in place" in line or (re.match(r"jobend3: job \d+ state [5-9] ", line)
+                                        and not (goal and line.startswith(goal))):
             raise ValueError(line.strip())
         event = re.sub(r"^scpt3: frame \d+ ", "", line)
+        event = re.sub(r"^photo 24: frame \d+ t [0-9.]+ ", "", event)
+        event = re.sub(r"^(pathstep: actor 31 )t [0-9.]+ ", r"\1", event)
         if goal and event.startswith(goal):
             entered |= goal.startswith("flow: world ")
             goal = next(pending, None)
@@ -70,6 +139,12 @@ def main():
                    SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
                    SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"))
+        if args.scenario == "door":
+            env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
+        elif args.scenario == "tsao":
+            env["SLY2N_HITDEBUG"] = "1"
+        elif args.scenario == "prince":
+            env["SLY2N_PHOTOPRINT"] = "1"
         command = [exe, "--data-dir", data, "--user-dir", root, "--frames", str(frames),
                    "--headless", "--fixed-dt", "--no-mod-packages", "--world", checkpoint]
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,

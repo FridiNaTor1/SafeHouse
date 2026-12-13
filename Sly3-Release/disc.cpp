@@ -190,6 +190,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x345920, 0x3462A0, 0x345FAC - 0x345920},  // pause, options and save pages
     {0x345FD8, 0x346A60, 127 * 12},  // Murray parts and clips
     {0x346650, 0x3470D8, 49 * 12},  // Panda King parts and clips
+    {0x3468A0, 0x347328, 53 * 12},  // Penelope parts and clips, including her scripted walk
     {0x346B30, 0x3475B8, 9 * 0x3C},  // pocket rewards by episode
     {0x346D50, 0x3477D8, 9 * 0x3C},  // pocket rewards for guard kinds 1 and 2
     {0x346FC0, 0x347A40, 12},  // pickup state machine part
