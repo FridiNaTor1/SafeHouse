@@ -1,6 +1,6 @@
 ## PAL and USA campaign verification
 
-- The owner confirmed PAL Outback and Holland at 100% on December 13. The existing native checkpoint notes below retain their original scope.
+- The owner confirmed PAL Outback and Holland at 100% on December 13. China PAL is displayed at 100% by owner request. The replay evidence below remains separate.
 - Pirates PAL, Windows x64 `F55DB977` with local SlyForge changes. Run `python tools/sly3-pirates/verify-pirates.py EXE PAL_DATA SCENARIO` with the extracted Europe v1.00 data. These are separate headless controller replays with accelerated dialogue and temporary profiles.
   - `ext-sail` at 31:4005 completes 4010, exits via 4011 [5] and loads the sea at point 50690 with 4014 active.
   - `water-recovery` at 31:4062 reproduces repeated splashes after Murray leaves the boat. On `5D1E1293` the next hit came 0.9 seconds after recovery, continually renewing two seconds of protection. Task 4064 timed out. With the PAL water interval from 0x1C2F60 the fourth splash exhausts HP. One mission retry on frame 961 completes 4062 and activates 4064. This verifies recovery only. The other scenarios reject retries.
