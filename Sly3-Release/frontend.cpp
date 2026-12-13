@@ -428,6 +428,7 @@ void UpdateEpMenu(EPMENU& p, SW* psw)
 }
 
 // ------------------------------------------------------------ the exits (class 0x1A, orig +0x134..)
+LO* s_ploStartupScriptExit = nullptr;
 std::unordered_map<const LO*, float> s_mptLoad;   // +0x158 (the state +0x13C / +0x140: LO::nState / tState)
 }  // namespace
 
@@ -469,9 +470,31 @@ void SetExitState(LO* plo, int n)
 // orig3: 0x0027FCC8 TriggerExit (Sly 2 0x2283D0): an armed exit (state 3) fires: its tasks (0x185908, the pairs at
 // +0x18C / +0x190), state 4 and its load time (after the +0x188 delay), vt slot 3 (5). (Sly 3 revokes no camera
 // policies here; its fields: the chain flag +0x124, the delay +0x188, natively at OFF_EXIT_*.)
+// Startup scripts run before the first exit update. An exit without a volume
+// cannot receive a later entry event. Keep its explicit request until it arms.
+// PAL 0x280368 requires state 3 and 0x2804C8 requires a positive load time.
+void TriggerStartupScriptExit3(LO* plo)
+{
+    const auto* px = dynamic_cast<const LOXSHAPE*>(plo);
+    if ((plo->nState == 0 || plo->nState == 1) && plo->fInWorld && !plo->fRemoved &&
+        px && px->geom.apos.empty() && px->bsp.abspn.empty() && !px->aabKey.empty() &&
+        !plo->U32Field(0, OFF_EXIT_CHAIN, 0))
+    {
+        if (!s_ploStartupScriptExit) s_ploStartupScriptExit = plo;
+        return;
+    }
+    TriggerExit(plo);
+}
+
+void ResetStartupScriptExit3()
+{
+    s_ploStartupScriptExit = nullptr;
+}
+
 void TriggerExit(LO* plo)
 {
     if (plo->nState != 3) return;
+    s_ploStartupScriptExit = nullptr;
     if (plo->U32Field(0, OFF_EXIT_CHAIN, 0))
     {
         SetExitState(plo, 0);
@@ -540,6 +563,8 @@ void UpdateExit(LO* plo, SW* psw)
         case 0: if (!f) SetExitState(plo, 1); break;
         default: break;
         }
+        if (plo == s_ploStartupScriptExit && plo->nState == 3 && !psw->ploExitPending)
+            TriggerExit(plo);
         return;
     }
     if (plo->nState != 4) return;

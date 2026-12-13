@@ -82,6 +82,9 @@
 #include <string>
 #include <vector>
 
+void TriggerStartupScriptExit3(LO* plo);  // frontend.cpp
+void ResetStartupScriptExit3();
+
 constinit SCPTHOOKS3 g_scpthooks3;
 
 float GRandInRange(float gLow, float gHigh);  // xfmath.h (its SMP clashes with vecmat.h's)
@@ -1287,6 +1290,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (oidPoint != -1) plo->SetField(0, OFF_EXIT_POINT, uint32_t(oidPoint));   // (+0x178: frontend.h)
         if (std::getenv("SLY2N_EXITPRINT")) std::printf("scpt3: exit %d triggered (point %d)\n", plo->oid, oidPoint);
         if (g_scpthooks3.pfnTriggerExit) g_scpthooks3.pfnTriggerExit(plo);
+        else if (s_cframe == 0) TriggerStartupScriptExit3(plo);
         else ::TriggerExit(plo);
     }
     // (the executor's trace: SLY3_SCPTCMP=FILE in tools/scpttrace3.py's format, for scptcmp3.py)
@@ -1756,6 +1760,7 @@ void StopScripts3()
 
 void ResetScripts3()
 {
+    ResetStartupScriptExit3();
     // (a new world: the old world's scripts go with its objects, without their stop events: those reach the old
     // world's freed objects (a world reloaded by an exit crashed in HandleLoSpliceEvent); the original's SW is simply
     // cleared by the transition 0x25C2A8's memset. the world flow code)
