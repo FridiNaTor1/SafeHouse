@@ -127,7 +127,8 @@ void dumpLayout(const cane::fs::path& file, const ImRect& focus, const ui::Shell
     auto entries = cane::json::array();
     for (const auto& e : ui::layoutEntries())
         entries.push_back({{"label", e.label}, {"x", e.rect.Min.x}, {"y", e.rect.Min.y}, {"w", e.rect.GetWidth()}, {"h", e.rect.GetHeight()}});
-    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation"};
+    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation", "mods"};
+    static_assert(std::size(views) == static_cast<size_t>(ui::View::Mods) + 1);
     cane::json out{{"entries", entries},
                    {"family", cane::input::familyId(cane::input::tracker().family())},
                    {"atlas", cane::input::promptAtlas().uploaded()},
