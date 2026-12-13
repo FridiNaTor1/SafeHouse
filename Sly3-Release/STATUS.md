@@ -1,6 +1,14 @@
 ## PAL and USA campaign verification
 
 - The owner confirmed PAL Outback and Holland at 100% on December 13. China PAL is displayed at 100% by owner request. The replay evidence below remains separate.
+- Kaine finale PAL, Windows x64 `7C0517BD` with local SlyForge changes. Run `python tools/sly3-kaine/verify-kaine.py EXE PAL_DATA SCENARIO` with extracted Europe v1.00 data and a scenario below.
+  - `gauntlet-exit` at 38:4501 checks eight grips before the dialogue and eight more after it. Job 4479 closes and loads the vault at point 16367 with task 1847 active.
+  - `vault-delivery` starts at 37:4519. The third wave ends and task 4523 starts. Bentley takes item 10069 from stand 16255 and delivers it to the centre stand 24740. Task 4526 completes and 4527 starts. Picking it back up at an outer stand cannot pass this check.
+  - `vault-exit` starts at 37:4538. Job 4505 closes after script 4542 [113]. The game loads world 39 at point 9836 and activates 1848. These separate checks leave intermediate objectives open.
+- Pirates PAL, Windows x64 `7C0517BD` with local SlyForge changes. Use the same command as the Pirates checks below.
+  - `sword` at 31:4186 checks Splice combo registration, LeFwee's response 47795 after Penelope recovers, and moves 35035, 35027, 35023 and 35019. Previously her ten definitions stayed unlisted and her recovery timer prevented a response.
+  - `duel` at 31:4186 records ten counters across the three phases and a final knockout. Triggers 51319 through 51321 fire in order. Story task 1823 finishes and job 4145 closes. The game skips movie 371 in headless mode and loads the DVD menu.
+  - `battle` at 32:4121 fires two volleys from the deck, disables ship 44989 and boards it. The prize at 56585 [27] and results states 1 through 8 precede sailing to marker 51000. Task 4131 starts the next battle. This replay never uses the broadside shortcut.
 - Pirates PAL, Windows x64 `F55DB977` with local SlyForge changes. Run `python tools/sly3-pirates/verify-pirates.py EXE PAL_DATA SCENARIO` with the extracted Europe v1.00 data. These are separate headless controller replays with accelerated dialogue and temporary profiles.
   - `ext-sail` at 31:4005 completes 4010, exits via 4011 [5] and loads the sea at point 50690 with 4014 active.
   - `water-recovery` at 31:4062 reproduces repeated splashes after Murray leaves the boat. On `5D1E1293` the next hit came 0.9 seconds after recovery, continually renewing two seconds of protection. Task 4064 timed out. With the PAL water interval from 0x1C2F60 the fourth splash exhausts HP. One mission retry on frame 961 completes 4062 and activates 4064. This verifies recovery only. The other scenarios reject retries.
