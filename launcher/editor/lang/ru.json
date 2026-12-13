@@ -45,6 +45,7 @@
   "Importing mod package…": "Импорт пакета мода…",
   "Install Sly 2 first (its game page).": "Сначала установите Sly 2 (на странице игры).",
   "Install Sly 3 first (its game page).": "Сначала установите Sly 3 (на странице игры).",
+  "Install and enable format 3 packages in SlyForge.": "Установите и включите пакеты формата 3 в SlyForge.",
   "Installed mod packages": "Установленные пакеты модов",
   "Installed: %s loads %s now (Mods/Packages).": "Установлено: %s теперь загружает %s (Mods/Packages).",
   "Jobs": "Задания",

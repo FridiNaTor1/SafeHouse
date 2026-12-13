@@ -92,6 +92,7 @@
   "Importing mod package…": "모드 패키지 가져오는 중…",
   "Install Sly 2 first (its game page).": "먼저 Sly 2를 설치하세요(게임 페이지에서).",
   "Install Sly 3 first (its game page).": "먼저 Sly 3를 설치하세요(게임 페이지에서).",
+  "Install and enable format 3 packages in SlyForge.": "형식 3 패키지는 SlyForge에서 설치하고 활성화하세요.",
   "Installed mod packages": "설치된 모드 패키지",
   "Installed: %s loads %s now (Mods/Packages).": "설치됨: 이제 %s이(가) %s을(를) 불러옵니다(Mods/Packages).",
   "Its language code (fo, is, pl, ...).": "언어 코드(fo, is, pl, ...).",
