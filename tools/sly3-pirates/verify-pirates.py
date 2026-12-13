@@ -106,6 +106,16 @@ WATER_RECOVERY = (
     "task3: state 4064 -> 1 (state 0)",
 )
 
+ROWBOAT = (
+    *WATER_RECOVERY,
+    "row3: jolly 50641 cannon -1 -> 0 ",
+    *(event for _ in range(20) for event in (
+        "row3: jolly 50641 cannon 0 -> 1 ",
+        "row3: jolly 50641 cannon 1 -> 2 ",
+        "row3: jolly 50641 shot 62592 (cid 0x59)",
+    )),
+)
+
 RINGS = (
     "flow: world 33 p_dive loaded ",
     "task3: state 4107 -> 2 (state 1)",
@@ -134,6 +144,24 @@ SQUID_ENDING = (
     "task3: state 4096 -> 3 (state 2)",
     "jobend3: job 4071 state 2 ",
     "jobend3: job 4071 state 0 ",
+)
+
+SQUID_ROUND = (
+    "interact 24 uses 44938 (cid 0x21)",
+    "ship3: 44092/0 broadside 0 by its user 24's cannon 44908/",
+    "optwatch: bif 111 option 2117 of 4094: ",
+)
+
+SQUID = (
+    SEA,
+    "exec 4093 [122] 1E chkptasks",
+    "task3: state 4092 -> 2 (state 1)",
+    "task3: state 4094 -> 1 (state 0)",
+    "route: step 1's script 4093 command 122 ran ",
+    *(SQUID_ROUND * 3),
+    "exec 4095 [3] 1E chkptasks",
+    "task3: state 4094 -> 2 (state 1)",
+    *SQUID_ENDING[1:],
 )
 
 SWORD = (
@@ -178,8 +206,18 @@ DUEL = (
     "flow: world 0 dvd_menu loaded ",
 )
 
+ROWBOAT_HIT = (
+    *WATER_RECOVERY,
+    "row3: jolly 50641 cannon -1 -> 0 ",
+    "row3: jolly 50641 shot 62592 (cid 0x59)",
+    "breakable 64178 hit by 62592 (filter 0x100 bytes 0x2), event 0 ",
+)
+
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "rowboat-hit": ("31:4062", 1750, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), ROWBOAT_HIT),
+    "squid": ("32:4092", 9100, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2117"), SQUID),
+    "rowboat": ("31:4062", 2670, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), ROWBOAT),
     "duel": ("31:4186", 9560, dict(SLY3_COMBODBG="1", SLY2N_HITDEBUG="1", SLY3_TRIGPRINT="1"), DUEL),
     "battle": ("32:4121", 8600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), BATTLE),
     "sword": ("31:4186", 5210, dict(SLY3_COMBODBG="1", SLY2N_SELDEBUG="1"), SWORD),

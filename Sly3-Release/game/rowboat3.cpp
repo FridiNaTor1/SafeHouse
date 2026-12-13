@@ -754,6 +754,13 @@ void UpdateJolly(LO* plo)
     // (the world's start runs every object's slot 31 (orig3 0x1FC868): this reset's state 0; natively only the hack
     // objects get that call (guardstart.cpp SendStartEvents3), so the first update stands for it)
     if (pj->state == -2) ResetJolly(plo, nullptr);
+    // An in-place retry can reattach the rower after ReleaseJolly without
+    // slot 31. Restore only the cannon's idle state (PAL 0x210468) once
+    // this boat is being rowed again. ResetBoat would cancel the new ride.
+    else if (pj->state == -1 && plo->fInWorld && g_psw && PloPoCurrent(g_psw) == plo)
+    {
+        if (ROWBOAT3* pb = Pboat(plo); pb && pb->state == 2) SetJollyState(plo, *pj, 0);
+    }
     SyncJollyCamera(plo, *pj);
     UpdateJollyCannon(plo, *pj);
 }
