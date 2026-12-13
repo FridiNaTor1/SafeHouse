@@ -393,6 +393,7 @@ void RetireRun(RUN3* p)
         s_phost->StopSound(p->psnd);
         p->psnd = nullptr;
     }
+    s_phost->ReleaseSmGoal(*p);
     s_phost->EndRunCamera(*p);  // 0x22BEE8
 }
 
@@ -1117,8 +1118,10 @@ void ExecCmd(RUN3* p)
             return;
         }
         case 0x19:  // an object's SM to a goal (RunDockRsmgs 0x25D478: flags 3 (snap) when the byte is set, else 1)
+            if (p->psma) s_phost->ReleaseSmGoal(*p);
             p->psma = s_phost->RunSmGoal(A(c, 0), A(c, 1), A(c, 2), A(c, 3) != 0, p->ploContext);
-            if (!c.fFlag) p->psma = nullptr;  // orig3 0x22B718: without the wait flag the SMA is released at once
+            if (c.fFlag && p->psma) s_phost->WatchSmGoal(*p, A(c, 2));
+            else p->psma = nullptr;  // orig3 0x22B718: without the wait flag the SMA is released at once
             return;
         case 0x42: s_phost->SetEyesClosed(A(c, 0), A(c, 1), F(A(c, 2)), p->ploContext); return;
         case 0x55:  // the target PO's effects held (once per object, at most 4)
@@ -1480,7 +1483,8 @@ bool FCmdDone(RUN3* p, int icmd)
     }
     case 0x19:  // the SMA reached its goal (or retracted)
         if (!p->psma) return true;
-        if (!s_phost->FSmGoalReached(p->psma, A(c, 2))) return false;
+        if (!s_phost->FSmGoalReached(*p, A(c, 2))) return false;
+        s_phost->ReleaseSmGoal(*p);
         p->psma = nullptr;
         return true;
     case 0x33: case 0x34:

@@ -267,7 +267,9 @@ struct SCPTHOST3
     virtual void* RunSmGoal(int oid, int oidSm, int oidGoal, bool fSnap, void* ploContext)
     { (void)oid; (void)oidSm; (void)oidGoal; (void)fSnap; (void)ploContext; return nullptr; }
     // the done test's: FSmaRetracted 0x239CC0 / OidSmaGoal 0x239E70
-    virtual bool FSmGoalReached(void* psma, int oidGoal) { (void)psma; (void)oidGoal; return true; }
+    virtual void WatchSmGoal(RUN3&, int) {}
+    virtual bool FSmGoalReached(const RUN3&, int) { return true; }
+    virtual void ReleaseSmGoal(RUN3&) {}
     // 0x63: 0x1985A8(guard, plo) (the guard's second command kind: the AI code)
     virtual void GuardCommand63(void* ploGuard, void* plo) { (void)ploGuard; (void)plo; }
     virtual void Caught(void* plo) { (void)plo; }
