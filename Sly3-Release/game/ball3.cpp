@@ -12,7 +12,7 @@
 // -100 + 0.5 h), limited by the highest point reached so far. Square spins him toward the stick.
 //
 // Not ported: the body's squash matrix (the controller +0x1B10 made by 0x1DCD88 and the ring of the last 8 pushes),
-// the blast of an impact over 2500 (0x277C08: radius 225, filter 0x400, state 0x28), the world's ceiling SW +0x4FF0
+// the world's ceiling SW +0x4FF0
 // (EOPID 1008), the look record's +0x1C (ALO +0x10C) set to -1 while a ball.
 
 #include "game/ball3.h"
@@ -23,6 +23,7 @@
 #include "alo.h"
 #include "aseg.h"
 #include "asega.h"
+#include "carry.h"
 #include "clock.h"
 #include "cls.h"
 #include "dzg.h"
@@ -200,6 +201,7 @@ void SetBallMode3(MURRAY* p, int k)
     case 0: paseg = b.paseg; grfapl = 9; break;
     case -1:
     {
+        b.posImpactBlast.reset();
         // out of the ball: the entry's flag and mesh back, its points pulled inside the radius and the mesh's velocities /
         // accelerations zeroed, the world geometry stale (+0xBC / +0xC0 = -1), the motion kind 0, the angular
         // constraint on, the fast target faded out, the partner removed, the inertia's gain 1, the heading his facing
@@ -236,8 +238,9 @@ void SetBallMode3(MURRAY* p, int k)
         grfapl = 9;
         if (2500.0f < b.vecGather.z)
         {
-            // (0x277C08(p, his position, 225, 0x400, 0x28, 0): the blast, not ported) and the big burst +0x1AF8
-            PnoiseNew(PtmplNoiseFixed(0), PosAloCenter(palo), palo);
+            // Dispatch the contact after the solver finishes. A hit can remove a collision object.
+            b.posImpactBlast = PosAloCenter(palo);
+            PnoiseNew(PtmplNoiseFixed(0), *b.posImpactBlast, palo);
             BurstAt(p, b.ploBig);
         }
         break;
@@ -366,6 +369,13 @@ void UpdateBall3(MURRAY* p)
 {
     BALL3& b = p->ball;
     ALO* palo = p->palo;
+    if (b.posImpactBlast)
+    {
+        const glm::vec3 pos = *b.posImpactBlast;
+        b.posImpactBlast.reset();
+        BlastAloContact3(palo, pos, 225.0f, 0x400, 0x28, 0);
+        if (p->state != 22) return;
+    }
     STEPPHYS& s = StepPhysOf(palo);
     PADCTL* pc = Ppadctl(p);
     const float g = GGravity(p);
@@ -549,11 +559,18 @@ void UpdateBallMotion3(MURRAY* p)
     }
 }
 
-// orig3 0x1E23F0 case 17 (in the ground states): no ball yet, a floor since the last ball ended, nothing carried; in
-// state 22 only the ball's own button (its end)
+// orig3 0x1E23F0 case 17: no ball yet, a floor since the last ball ended, nothing carried.
 bool FBallCanStart3(MURRAY* p)
 {
     if (p->state == 22) return true;
+    if (p->state == 2)
+    {
+        // orig3 0x1BD830: kind 16 and jump states 8 and 10..22 reject the Ball. The native jump numbers
+        // use state 6 for entering a hiding spot and 9..21 plus c_jsRideLink for the original 10..22.
+        const JUMP& jump = p->jump;
+        if (jump.kind == 16 || jump.state == 6 || (jump.state >= 9 && jump.state <= 21) || jump.state == c_jsRideLink)
+            return false;
+    }
     return p->ball.mode == -1 && p->tFloor > p->ball.tMode && !p->plo13F0;
 }
 

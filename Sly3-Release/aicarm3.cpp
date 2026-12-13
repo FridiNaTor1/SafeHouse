@@ -7,11 +7,14 @@
 #include "aijobs.h"
 #include "activate.h"
 #include "alo.h"
+#include "animfind.h"
 #include "so.h"
 #include "asega.h"
 #include "clock.h"
 #include "guard.h"
 #include "lo.h"
+#include "marker.h"
+#include "objmethod.h"
 #include "po.h"
 #include "smrun.h"
 #include "activate.h"
@@ -59,6 +62,22 @@ bool FPrint() { static const bool s_f = std::getenv("SLY3_CARMPRINT") != nullptr
 
 // the guard's +0x130 (the player index) by object
 std::unordered_map<const LO*, int> s_mpiplayer;
+std::unordered_map<const LO*, std::vector<LO*>> s_mpShotTargets;
+
+const bool s_fRegisterShotTargets = [] {
+    // EOPID 1548 supplies up to 32 targets for Carmelita's aim (orig3 0x1628C8).
+    RegisterObjectMethod3(0x10EFF0, [](LO* plo, const std::vector<CRef>& args) {
+        auto& targets = s_mpShotTargets[plo];
+        targets.clear();
+        for (const CPair* entry = args.empty() ? nullptr : args[0].m_ppair.get();
+             entry && targets.size() < 32; entry = entry->m_ppairNext.get())
+            if (const CRef& ref = entry->m_ref; ref.m_tagk == TAGK_Basic && FBasicLive(ref.m_pbasic))
+                if (auto* target = dynamic_cast<LO*>(ref.m_pbasic)) targets.push_back(target);
+        if (FPrint()) std::printf("carm3: %d authored shot targets %zu\n", plo->oid, targets.size());
+        return CRef(TAGK_Void);
+    });
+    return true;
+}();
 struct CARMPOWER { int kind = -1; int meter = 0; };
 std::unordered_map<const LO*, CARMPOWER> s_mppower;   // (orig3 the guard's +0x18B0 and SO +0x174)
 
@@ -598,9 +617,12 @@ void JOBCARM3::UpdatePad()
     PADCTL* ppc = Ppad();
     if (!ppc) return;
     GUARD* pg = pguard;
-    // L3: a line (0x2459F8(0x2A)) and the player's camera reset (0x168670): the line only (the camera's reset is the
-    // view camera's own)
-    if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.15f)) PsndStartSound(0x2A);
+    // L3 plays the sound and reveals the job markers (orig3 0x160138 and 0x160158).
+    if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.15f))
+    {
+        PsndStartSound(0x2A);
+        RevealWorldMarkers();
+    }
     const float z = UStick(ppc);
     int old;
     int guard = 0;
@@ -1018,8 +1040,10 @@ void JOBCARM3::Fire()
     if (!pguard || !g_psw) return;
     const uint32_t ib = stGun == 3 ? 0x17F0 : stGun == 4 ? 0x17F4 : 0x17EC;
     ALO* palo = pguard->palo;
-    LO* pproxy = PloFindSwObjectByOid(g_psw, OID(palo->U32Field3(0, ib, 0xFFFFFFFFu)));
-    if (!pproxy && ib != 0x17EC) pproxy = PloFindSwObjectByOid(g_psw, OID(palo->U32Field3(0, 0x17EC, 0xFFFFFFFFu)));
+    // The authored object references resolve relative to Carmelita. In m_ext,
+    // an ape's projectile proxy has the same object ID as her own proxy.
+    LO* pproxy = PloFindSwNearest(palo, OID(palo->U32Field3(0, ib, 0xFFFFFFFFu)));
+    if (!pproxy && ib != 0x17EC) pproxy = PloFindSwNearest(palo, OID(palo->U32Field3(0, 0x17EC, 0xFFFFFFFFu)));
     LO* po = pproxy ? PloAcquireProxyObject(g_psw, pproxy, false) : nullptr;
     if (!po || !FCidDerivedFrom(po->Cid(), S3CID(0x30)))
     {
@@ -1064,8 +1088,7 @@ void JOBCARM3::Fire()
                               posAim.z, VelAloPos(pp).x, VelAloPos(pp).y, VelAloPos(pp).z);
 }
 
-// orig3: 0x161720: the shot's target: of the POs in the world (class 0x32; the list +0x17F8 first when it has entries: none
-// natively) but herself and the friendly guards (class 0x3A with +0x2F0, option 264, 2), the nearest within her range
+// orig3: 0x161720: the closest authored target in range, or the closest PO other than Carmelita and friendly guards.
 // (+0x187C: Sly 3 EOPID 1549, 6000 by default) and 150 away at least, within 0.3 rad up / down and 0.2 rad of her heading
 // (aimed: within +-0.4 of the view)
 LO* JOBCARM3::PloShotTarget()
@@ -1078,6 +1101,32 @@ LO* JOBCARM3::PloShotTarget()
         if (o.eopid == 1549 && !o.aval.empty() && o.aval[0].ag[0] > 0.0f) gMax = o.aval[0].ag[0];
     const float radYaw = St(pguard).radHeading;
     LO* pBest = nullptr;
+    const auto consider = [&](LO* p) {
+        const glm::vec3 d = PosLoWorld(p) - pos;
+        const float l = glm::length(d);
+        if (l > gMax || l < 150.0f) return;
+        if (stAim == 1)
+        {
+            // Aimed shots use the view cone, including targets above Carmelita.
+            const CM& cm = split3::FActive() ? split3::CmView(std::max(0, IPlayerCarm3(palo))) : g_cm;
+            const glm::vec3 q = ConvertCmWorldToScreen(&cm, PosLoWorld(p));
+            if (q.z < 0.0f || std::fabs(q.x) > 0.4f || std::fabs(q.y) > 0.4f) return;
+        }
+        else
+        {
+            const float radPitch = std::atan2(d.z, glm::length(glm::vec2(d)));
+            const float radDir = std::atan2(d.y, d.x);
+            if (std::fabs(radPitch) > 0.3f || std::fabs(std::remainder(radDir - radYaw, 2.0f * float(M_PI))) > 0.2f) return;
+        }
+        gMax = l;
+        pBest = p;
+    };
+    if (const auto it = s_mpShotTargets.find(palo); it != s_mpShotTargets.end() && !it->second.empty())
+    {
+        for (LO* p : it->second)
+            if (FBasicLive(p) && p->fInWorld) consider(p);
+        return pBest;
+    }
     for (int cid = 0; cid < int(g_psw->mpcidaplo.size()); ++cid)
     {
         if (g_psw->mpcidaplo[size_t(cid)].empty() || !FCidDerivedFrom(cid, 0x32)) continue;
@@ -1092,26 +1141,7 @@ LO* JOBCARM3::PloShotTarget()
                     if (o.eopid == 264 && !o.aval.empty() && o.aval[0].n == 2) fFriend = true;
                 if (fFriend) continue;
             }
-            const glm::vec3 d = PosLoWorld(p) - pos;
-            const float l = glm::length(d);
-            if (l > gMax || l < 150.0f) continue;
-            if (stAim == 1)
-            {
-                // aimed (+0x40 1): in front of her view's camera (0x1F4A80 -> 0x1678C8) within +-0.4 of its screen
-                // (D_00320B28 / B30): high targets (the turf war's wave guards over the canal) are taken when aimed at
-                const CM& cm = split3::FActive() ? split3::CmView(std::max(0, IPlayerCarm3(palo))) : g_cm;
-                const glm::vec3 q = ConvertCmWorldToScreen(&cm, PosLoWorld(p));
-                if (q.z < 0.0f || std::fabs(q.x) > 0.4f || std::fabs(q.y) > 0.4f) continue;
-            }
-            else
-            {
-                // free (0x120BA8's pitch within +-0.3 (D_00320B38), the yaw within +-0.2 of her heading (D_00320B40))
-                const float radPitch = std::atan2(d.z, glm::length(glm::vec2(d)));
-                const float radDir = std::atan2(d.y, d.x);
-                if (std::fabs(radPitch) > 0.3f || std::fabs(std::remainder(radDir - radYaw, 2.0f * float(M_PI))) > 0.2f) continue;
-            }
-            gMax = l;
-            pBest = p;
+            consider(p);
         }
     }
     return pBest;
@@ -1270,4 +1300,14 @@ void KeepCarmFlashlightOff3(LO* plo)
     if (fAgain) SetCarmFlashlightOff3(plo);
 }
 
-void ResetCarm3() { s_mpiplayer.clear(); s_mppower.clear(); s_mpflash.clear(); s_mpbag.clear(); s_mpbox.clear(); }
+void ClearCarmShotTargets3(const LO* plo) { s_mpShotTargets.erase(plo); }
+
+void ResetCarm3()
+{
+    s_mpiplayer.clear();
+    s_mppower.clear();
+    s_mpflash.clear();
+    s_mpbag.clear();
+    s_mpbox.clear();
+    s_mpShotTargets.clear();
+}

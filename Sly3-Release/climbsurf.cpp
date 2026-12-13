@@ -24,9 +24,11 @@
 #include "lo.h"
 #include "objmethod.h"
 #include "po.h"
+#include "projectile.h"
 #include "sly.h"
 #include "sm.h"
 #include "so.h"
+#include "spliceglue.h"
 #include "update.h"
 #include "vecmat.h"
 #include "worldaccess.h"
@@ -44,6 +46,8 @@ using cmm::F32;
 
 glm::mat3 InverseMatrix3(const glm::mat3& mat);                             // mat.h (0x11B340)
 glm::mat3 BuildLookAtMatrix(const glm::vec3& vecX, const glm::vec3& vecY);  // mat.h (0x11B830)
+glm::vec3 VelBallisticLaunch(float gPitch, const glm::vec3& posStart, const glm::vec3& pos,
+                             const glm::vec3& accel);  // launcher.cpp (orig3 0x212480)
 
 namespace
 {
@@ -439,39 +443,14 @@ void UpdateSlyHangFollow(SLY* p)
     }
 }
 
-namespace
-{
-// orig: 0x001D6848 (the launch velocity from start to end under acc: the angle k between the line's elevation (at
-// least 0) and straight up, blended by sin g; the speed that reaches end on that angle; zero when none does)
-glm::vec3 VecBallisticVelocity(float g, const glm::vec3& start, const glm::vec3& end, const glm::vec3& acc)
-{
-    float k = std::sin(g);
-    glm::vec3 delta = end - start;
-    const float z = delta.z;
-    delta.z = 0.0f;
-    const float len = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
-    float angle = std::atan2(z, len);
-    if (angle < 0.0f) angle = 0.0f;
-    k = angle + (1.57079637f - angle) * k;
-    float q = acc.z / ((z - len * std::tan(k)) * 2.0f);
-    if (q <= 0.0f) return glm::vec3(0.0f);
-    q = std::sqrt(q);
-    const float speed = len * q / std::cos(k);
-    glm::vec3 vel = delta;
-    vel.z = len * std::tan(k);
-    const float l = std::sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z);
-    return vel * (speed / l);
-}
-}  // namespace
-
-// orig: 0x0018A8C8 (state 22's cross): the jump toward the hook's target (+0x138: a curve (cid 10): its point at
-// s = length (0.5 - 0.5 side); else its point (or (-50 0 300)) in the hook's frame turned by side * 0.5 about x),
-// the ballistic velocity 0x1D6848 (angle blend 0.5), scaled by the stick's size; the jump kind 0xC with that velocity flattened as its air target
+// Sly 3's wall hook release (USA 0x1AC7F0): choose the target by stick direction, predict its motion over the
+// ballistic flight, then scale the launch by the stick magnitude. Neutral Cross retains 70% launch strength.
 bool FSlyHangFollowJump(SLY* p)
 {
     LO* phook = p->ploOther;
     if (!phook) return false;
-    LO* ptarget = phook->U32Field(0, 0x138, 0) ? PloFindSwNearest(phook, static_cast<OID>(phook->U32Field(0, 0x138, 0))) : nullptr;
+    const OID target = static_cast<OID>(phook->U32Field3(0, 0x15C, 0));
+    LO* ptarget = target ? PloFindRelative(phook, target, 4) : nullptr;
     glm::vec3 vTarget(0.0f);
     if (ptarget && FIsLoDerivedFrom(ptarget, S3CID(10)))
     {
@@ -482,24 +461,41 @@ bool FSlyHangFollowJump(SLY* p)
         const glm::mat4 m = MatJtLo(phook);
         glm::vec3 vLocal = ptarget ? glm::vec3(glm::inverse(m) * glm::vec4(glm::vec3(MatJtLo(ptarget)[3]), 1.0f))
                                    : glm::vec3(-50.0f, 0.0f, 300.0f);  // (D_002BF370)
-        const glm::mat3 r = glm::mat3(glm::rotate(glm::mat4(1.0f), p->gHangAmount * 0.5f, glm::vec3(1.0f, 0.0f, 0.0f)));  // 0x2BF364
+        const float turn = F32(phook->U32Field3(0, 0x160, 0x3F000000u));
+        const glm::mat3 r = glm::mat3(glm::rotate(glm::mat4(1.0f), p->gHangAmount * turn, glm::vec3(1.0f, 0.0f, 0.0f)));
         vTarget = glm::vec3(m * glm::vec4(r * vLocal, 1.0f));
     }
     const glm::vec3 from = PosLoWorld(p->palo);
-    const glm::vec3 to = vTarget - glm::vec3(p->vecBase);
+    const glm::vec3 base(p->vecBase);
     const SOST* ps = Psost(p->palo);
     const glm::vec3 g = ps ? ps->dvGravity : glm::vec3(0.0f, 0.0f, -1750.0f);
-    const glm::vec3 v = VecBallisticVelocity(0.5f, from, to, g);  // 0x1D6848 (0.5: the launch angle's blend, not a time)
+    glm::vec3 v = VelBallisticLaunch(0.5f, from, vTarget - base, g);
+    float times[2]{};
+    const int count = cmm::CSolveQuadratic(g.z * 0.5f, v.z + 1.0f, from.z + base.z - vTarget.z, times);
+    const float flight = times[std::max(count, 1) - 1];
+    if (flight > 0.0f)
+    {
+        LO* frame = ptarget ? ptarget : phook;
+        const float lead = std::min(flight, F32(phook->U32Field3(0, 0x164, 0x7F7FFFFFu)));
+        vTarget = PredictProjectileAim(frame, PosJtConvert(nullptr, frame, vTarget), lead);
+        v = (vTarget - base - from) / flight;
+        v.z -= g.z * (0.5f * flight);
+    }
+    const float u = p->gHangWeight;
+    const float strength = std::clamp(0.7f + u * (0.6f - 0.3f * u), 0.0f, 1.0f);
     if (std::getenv("SLY2N_HANGPRINT"))
+    {
         if (ptarget) { const glm::mat4 mh = MatJtLo(phook); const glm::vec3 pt = glm::vec3(MatJtLo(ptarget)[3]);
             std::printf("hangfollow: hook pos %.1f %.1f %.1f x %.3f %.3f %.3f y %.3f %.3f %.3f z %.3f %.3f %.3f target pos %.1f %.1f %.1f base %.1f %.1f %.1f\n",
                         mh[3].x, mh[3].y, mh[3].z, mh[0].x, mh[0].y, mh[0].z, mh[1].x, mh[1].y, mh[1].z, mh[2].x, mh[2].y, mh[2].z, pt.x, pt.y, pt.z,
                         p->vecBase.x, p->vecBase.y, p->vecBase.z); }
         std::printf("hangfollow: target obj %d curve %d len %.2f\n", ptarget ? ptarget->oid : -1, ptarget && FIsLoDerivedFrom(ptarget, S3CID(10)) ? 1 : 0,
                     ptarget && FIsLoDerivedFrom(ptarget, S3CID(10)) && PcrvFromLo(ptarget) ? SLengthCrv(PcrvFromLo(ptarget)) : 0.0f),
-        std::printf("hangfollow: jump t %.3f hook %d amount %.4f weight %.4f target %.1f %.1f %.1f from %.1f %.1f %.1f v %.1f %.1f %.1f\n", g_clock.t, phook->oid,
-                    p->gHangAmount, p->gHangWeight, vTarget.x, vTarget.y, vTarget.z, from.x, from.y, from.z, v.x, v.y, v.z);
-    SetAloVelocityTo(p->palo, v * p->gHangWeight);
+        std::printf("hangfollow: jump t %.3f hook %d amount %.4f weight %.4f strength %.4f target %.1f %.1f %.1f from %.1f %.1f %.1f v %.1f %.1f %.1f\n",
+                    g_clock.t, phook->oid, p->gHangAmount, u, strength, vTarget.x, vTarget.y, vTarget.z,
+                    from.x, from.y, from.z, v.x, v.y, v.z);
+    }
+    SetAloVelocityTo(p->palo, v * strength);
     SetJumpKind(&p->jump, 0xC, 0, 0);
     p->jump.vecA0 = glm::vec3(v.x, v.y, 0.0f);  // (QwProjectOut(v, z))
     return true;

@@ -44,33 +44,12 @@ std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, cons
     const std::unique_ptr<cane::DiscImage> image = cane::DiscImage::open(isoPath, &error);
     if (!image) return error;
     if (!progress(0.0f, "Checking your ISO", fs::path(isoPath).filename().string())) return "cancelled";
-    const cane::IsoVolume volume = cane::readIsoVolume(image->reader());
+    const cane::DiscReader read = image->reader();
+    const cane::IsoVolume volume = cane::readIsoVolume(read);
     const uint64_t imageSize = uint64_t(volume.blocks) * cane::kIsoSector;
-    // the release: its executable with its SHA-1, the volume's size, the system files and the data file where the game
-    // reads them
-    const cane::DiscVariant* variant = nullptr;
-    for (size_t k = 0; k < d.variantCount && !variant && volume.valid; ++k)
-    {
-        const cane::DiscVariant& v = d.variants[k];
-        const cane::IsoFile* exe = volume.find(v.bootFile);
-        if (!exe || volume.blocks != v.volumeBlocks || image->size() < imageSize) continue;
-        std::vector<uint8_t> executable(exe->size);
-        if (image->read(uint64_t(exe->sector) * cane::kIsoSector, executable.data(), executable.size()) &&
-            cane::sha1Hex(executable.data(), executable.size()) == v.executableSha1)
-            variant = &v;
-    }
-    bool valid = variant != nullptr;
-    for (size_t i = 0; valid && i < variant->systemFileCount; ++i)
-    {
-        const cane::IsoFile* file = volume.find(variant->systemFiles[i]);
-        valid = file && uint64_t(file->sector) * cane::kIsoSector + file->size <= imageSize;
-    }
-    if (valid && d.dataFile)
-    {
-        const cane::IsoFile* file = volume.find(d.dataFile);
-        valid = file && file->sector == d.dataFileSector && uint64_t(file->sector) * cane::kIsoSector + file->size <= imageSize;
-    }
-    if (!valid)
+    const auto identity = cane::identifyDisc(read);
+    const cane::DiscVariant* variant = cane::matchDiscImageVariant(d, volume, read, image->size(), identity.bootFile);
+    if (!variant)
         return std::string("That disc image is damaged or not an original ") + cane::game(game).title + " disc" + Releases(d) + ".";
 
     // one pass: the image copied and hashed

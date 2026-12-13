@@ -80,6 +80,7 @@ void SetCarmPlayer3(LO* plo, int iplayer);
 int IPlayerCarm3(const LO* plo);
 // a world loaded: no guard has a pad
 void ResetCarm3();
+void ClearCarmShotTargets3(const LO* plo);
 // her flashlight off while a person plays her (her splice's option 1839 -> s1414 #f: the beam's groups hidden, its sight
 // shapes out of the world), as the original's playable kinds do; Keep: again when a reset of hers showed it (each update)
 void SetCarmFlashlightOff3(LO* plo);

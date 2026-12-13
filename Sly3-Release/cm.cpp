@@ -603,8 +603,8 @@ glm::vec3 PosCmAvoid(CM* pcm, const glm::vec3& pos, const glm::vec3& posTarget)
 // orig: 0x0014EDA0 SquishCmEye: the hits of the sphere (radius sRadius) at pos with the entries (0x1A93C8, at most 64),
 // each weighted by pfn; the normals' Gram system solved (0x11AD30, limit 4 sMax) for the push, limited to sMax
 // (0x11E9F8), added to v.
-glm::vec3 SquishCmEye(CM* pcm, const CMSOLIDS& asolid, PFNCMHITWEIGHT pfn, const glm::vec3& pos, const glm::vec3& v,
-                      float sRadius, float sMax)
+static glm::vec3 ResolveSphereContacts(CM* pcm, const CMSOLIDS& asolid, PFNCMHITWEIGHT pfn, const glm::vec3& pos, const glm::vec3& v,
+                      float sRadius, float sMax, bool cameraHull)
 {
     std::vector<glm::vec3> apos;
     std::vector<glm::vec4> aplane;
@@ -612,7 +612,7 @@ glm::vec3 SquishCmEye(CM* pcm, const CMSOLIDS& asolid, PFNCMHITWEIGHT pfn, const
     std::vector<const void*> apv;
     int c = 0;
     for (SOE* psoe : asolid)
-        c += CsbiSphereEntry(pos, psoe, nullptr, 0x40 - c, sRadius, &apos, &aplane, &akind, &apv, static_cast<int>(psoe->bsp.x8));
+        c += CsbiSphereEntry(pos, psoe, nullptr, 0x40 - c, sRadius, &apos, &aplane, &akind, &apv, cameraHull ? static_cast<int>(psoe->bsp.x8) : -1);
     if (c == 0) return v;
     static const bool s_fDbg = std::getenv("SLY2N_CMAVOIDDBG") != nullptr;
     if (s_fDbg)
@@ -633,6 +633,19 @@ glm::vec3 SquishCmEye(CM* pcm, const CMSOLIDS& asolid, PFNCMHITWEIGHT pfn, const
     glm::vec3 s(0.0f);
     for (int k = 0; k < c; ++k) s += glm::vec3(aplane[k]) * ax[k];
     return v + LimitVectorLength(s, sMax);
+}
+
+glm::vec3 SquishCmEye(CM* pcm, const CMSOLIDS& asolid, PFNCMHITWEIGHT pfn, const glm::vec3& pos, const glm::vec3& v,
+                      float sRadius, float sMax)
+{
+    return ResolveSphereContacts(pcm, asolid, pfn, pos, v, sRadius, sMax, true);
+}
+
+// PAL 0x287FD0 passes zero for the hull flag at 0x16731C. The camera hull
+// can fill open space in a room, so a thrown gadget needs the full tree.
+glm::vec3 SquishGrappleEye(CM* pcm, const CMSOLIDS& asolid, PFNCMHITWEIGHT pfn, const glm::vec3& pos, float radius)
+{
+    return ResolveSphereContacts(pcm, asolid, pfn, pos, pos, radius, FLT_MAX, false);
 }
 
 // orig: 0x0014F268 ConvertCmScreenToWorld

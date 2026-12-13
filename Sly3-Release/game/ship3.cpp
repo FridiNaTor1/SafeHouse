@@ -16,9 +16,9 @@
 //  - the hits 0x214370 (vt slot 78: by side, the cannons lost 0x217F68, mode 5 / 7), the reset 0x213F08 / 0x215640;
 //  - the battle manager (class 0x9B, the object 1943: 0x219768 / 0x219A18 / 0x21A068 / 0x21A1C8 / 0x21A300 / 0x21A450):
 //    the participants, the end, the tally screen 1945 (strings 1952..1966).
-// Not ported (noted): the sails' / cannons' animation labels (0x239DB8 / 0x239CE8: D_00325BC0 / D_00325CA0), the
-//  hull's heel 0x2179A0's sway, the engine sound 0x217040, the map screen's markers 0x219210 (mode 3), the BSP
-//  ship-ship contacts 0x214F88 / 0x214DA8, the path planner 0x1ED1B0 (a straight route, the original's fallback).
+//  - the hull's wind-driven heel (0x2179A0) through the rotation controller on the authored hull transform.
+// Not ported: the engine sound 0x217040 and the path planner 0x1ED1B0
+//  (the native route uses the original's straight-line fallback).
 // Debug: SLY3_SHIPPRINT=1 (options, modes, hits, shots), =2 (each ship every second).
 
 #include "ship3.h"
@@ -28,11 +28,13 @@
 #include "../alo.h"
 #include "../brx.h"
 #include "../bsp.h"
+#include "../card3.h"
 #include "../clock.h"
 #include "../cm.h"
 #include "../cmworld.h"
 #include "../crv.h"
 #include "../disc.h"
+#include "../frontend.h"
 #include "../animfind.h"
 #include "../lo.h"
 #include "../nav.h"
@@ -113,7 +115,7 @@ struct GOAL3
     float accel = 0.0f;          // +0x08 (1956): the drive's limit (0x1205F0)
     SMP smp{0.0f, 0.0f, 0.0f};   // +0x0C (1960): the rudder's smoothing
     float rudderMax = 0.0f;      // +0x18 (1959)
-    SMP smpSway{0.0f, 0.0f, 0.0f};   // +0x1C (1958): the heel's smoothing (not drawn)
+    SMP smpSway{0.0f, 0.0f, 0.0f};   // +0x1C (1958): the heel's smoothing
     float sway = 0.0f;           // +0x28 (1957)
 };
 
@@ -159,6 +161,11 @@ struct SHIP3
     float speed = 0.0f;                       // +0x224
     float yawRate = 0.0f;                     // +0x228
     float rudder = 0.0f;                      // +0x22C
+    float heel = 0.0f;                        // +0x230
+    CTRLPOS* heelController = nullptr;        // +0x238
+    float nextGust = 0.0f;                    // +0x23C
+    float gustTarget = 0.0f;                  // +0x240
+    float gust = 0.0f;                        // +0x244
     float height = 0.0f;                      // +0x248 (the reset's z)
     float sink = 0.0f;                        // +0x24C (2012)
     LO* nav = nullptr;                        // +0x250 (1977)
@@ -665,6 +672,20 @@ void InitShip(SHIP3& s)
                 break;
             }
     if (SM* psm = dynamic_cast<SM*>(s.anim)) s.psmaShip = PsmaApplySm(psm, s.palo, -1, 0);
+    for (const auto& transform : s.palo->axf)
+    {
+        // PAL 0x214164 / USA 0x213D04: tag 0x78F is the joint that lets the hull heel independently.
+        if (transform->kind != 6 || transform->tag != 0x78F) continue;
+        // A cloned transform can already own a copy of the position controller.
+        for (CTRL* ctrl = transform->pctrlFirst; ctrl; ctrl = ctrl->pnext)
+            if (auto* position = dynamic_cast<CTRLPOS*>(ctrl); position && position->prio == 1 && position->mode == XFM_Seek && position->state == 2)
+            {
+                s.heelController = position;
+                break;
+            }
+        if (!s.heelController) s.heelController = PctrlNewPos(s.palo, transform.get(), 1, XFM_Seek, 2, glm::vec4(0.0f));
+        break;
+    }
     s.hp = s.hpMax;
     s.hpSave = s.hpMax;
     s.fInit = true;
@@ -676,6 +697,7 @@ void InitShip(SHIP3& s)
                     s.outer, s.inner, s.hpMax[0], s.hpMax[1], s.balls ? s.balls->oid : -1, s.nav ? s.nav->oid : -1, s.patrol ? s.patrol->oid : -1, s.ccannon[0], s.ccannon[1],
                     s.targetGroup);
         if (s.shape) std::printf("ship3: %d   outline %d (cid 0x%X)\n", s.palo->oid, s.shape->oid, unsigned(s.shape->Cid()));
+        if (s.heelController) std::printf("ship3: %d   hull heel joint %d\n", s.palo->oid, s.heelController->pxf->tag);
         std::printf("ship3: %d   collides with cids", s.palo->oid);
         for (int c : s.acidCollide) std::printf(" 0x%X", c);
         std::printf(", oids");
@@ -780,6 +802,51 @@ void SetPhase(SHIP3& s, int phase)
     }
 }
 
+// Retail 0x219210: the ship and the first three job markers use the world's chart bounds (EOPIDs 995 and 996).
+void ShowShipMap(SHIP3& s)
+{
+    ShowScreenObj(s.mapScreen, -1);
+    if (!g_psw) return;
+
+    std::array<LM, 2> bounds{};
+    for (const OPT& option : g_psw->aoptSw)
+        if ((option.eopid == 995 || option.eopid == 996) && !option.aval.empty())
+            bounds[option.eopid - 995] = {option.aval[0].ag[0], option.aval[0].ag[1]};
+
+    const auto project = [](float position, const LM& range, float low, float high, float extent) {
+        const float width = range.gMax - range.gMin;
+        const float fraction = width != 0.0f ? (position - range.gMin) / width : 0.0f;
+        return extent * std::clamp(fraction, low, high);
+    };
+    const auto pointOnMap = [&](LO* object) {
+        const glm::vec3 position = PosOf(object);
+        return glm::vec2(project(position.x, bounds[0], 0.0390625f, 0.9609375f, 640.0f),
+                         project(-position.y, bounds[1], 0.075f, 0.92500007f, 480.0f));
+    };
+
+    constexpr int playerPart = 0x3EB;
+    const glm::vec2 ship = pointOnMap(s.palo);
+    const float heading = Heading(s.palo);
+    const float c = std::cos(heading), sn = std::sin(heading);
+    SetScreenObjPartMatrix(s.mapScreen, playerPart, {c, -sn, sn, c, ship.x, ship.y});
+
+    constexpr std::array<int, 3> markerParts{0x3EC, 0x3ED, 0x3EE};
+    size_t index = 0;
+    for (LO* marker : g_psw->mpcidaplo[S3CID(0x78)])
+    {
+        if (!marker || !marker->fInWorld || marker->fRemoved) continue;
+        const int part = markerParts[index++];
+        const glm::vec2 point = pointOnMap(marker);
+        SelectScreenObjPart(s.mapScreen, part);
+        SetScreenObjPartMatrix(s.mapScreen, part, {1.0f, 0.0f, 0.0f, 1.0f, point.x, point.y});
+        if (index == markerParts.size()) break;
+    }
+    if (NPrint()) std::printf("ship3: %d map %d at %.1f %.1f with %zu markers (visible %d)\n",
+                              s.palo->oid, s.mapScreen->oid, ship.x, ship.y, index, FScreenObjVisible(s.mapScreen));
+    for (; index < markerParts.size(); ++index)
+        SetScreenObjPartMatrix(s.mapScreen, markerParts[index], {});
+}
+
 void SetMode(SHIP3& s, int mode)
 {
     if (s.mode == mode) return;
@@ -792,6 +859,7 @@ void SetMode(SHIP3& s, int mode)
         const bool fWas = s.mode == 2 || s.mode == 3, fIs = mode == 2 || mode == 3;
         if (fWas != fIs || s.mode == -1) SetZoneForced(s.focus, fIs ? 1 : 0);
     }
+    if (s.mode == 3 && s.mapScreen) HideScreenObj(s.mapScreen);
     s.mode = mode;
     s.tMode = g_clock.t;
     s.igoal = IgoalForMode(s, mode);
@@ -801,6 +869,7 @@ void SetMode(SHIP3& s, int mode)
         else if (mode == 4) SetPhase(s, 1);
         else SetPhase(s, -1);
     }
+    if (mode == 3 && s.mapScreen) ShowShipMap(s);
     s.rudder = 0.0f;
     switch (mode)
     {
@@ -848,6 +917,13 @@ void SetMode(SHIP3& s, int mode)
     // (SCPT 44240's 2162 = "came from 1947"): the sailing state is reached first)
     if (s.psmaShip && mode == 4 && s.phase != 2 && OidSmaCur(s.psmaShip) != 1947 && OidSmaGoal(s.psmaShip) == 1947) SnapSmaGoal(s.psmaShip, 1947);
     if (s.psmaShip && mode >= 0 && mode < 8) SeekSma(s.psmaShip, s_agoalShip[mode]);
+}
+
+void UpdateShipMapInput(SHIP3& s)
+{
+    // The chart's screen object pauses the simulation. Its buttons still close it on the real-time pass.
+    PADCTL* pad = PpadOf(s.palo);
+    if (!pad || GrfPadctlTakePressed(pad, 0x6F0, 0.1f)) SetMode(s, 2);
 }
 
 // orig3 0x2171E8: the computer's sailing submode (0 the patrol curve, 1 back to it, 2 chase, 3 broadside, 4 back on the mesh)
@@ -1194,8 +1270,7 @@ void UpdateMotion(SHIP3& s)   // orig3 0x216020
             else SteerByPad(s);
             break;
         case 3:
-            // the map (Triangle and the others close it again: 0x1A7A80 with 0x6F0)
-            if (PADCTL* ppad = PpadOf(s.palo); !ppad || GrfPadctlTakePressed(ppad, 0x6F0, 0.1f)) SetMode(s, 2);
+            UpdateShipMapInput(s);
             break;
         default: break;
         }
@@ -1597,6 +1672,34 @@ void TraceBalls()
         ++it;
     }
 }
+// PAL 0x217E00 / USA 0x2179A0: the hull leans away from the wind, with gusts on a broad reach.
+void UpdateShipHeel(SHIP3& s)
+{
+    if (!s.heelController) return;
+    if (const GOAL3* goal = Pgoal(s))
+    {
+        const float wind = std::fabs(s.windAngle);
+        const float phase = wind / kPi;
+        float target = goal->sway * (phase < 0.5f ? std::lerp(0.75f, 1.0f, phase * 2.0f)
+                                                 : std::lerp(1.0f, 0.1f, (phase - 0.5f) * 2.0f));
+        if (wind >= 0.785f && wind <= 2.356f)
+        {
+            constexpr SMP gustSmoothing{1.0f, 0.0f, 0.5f};
+            if (g_clock.t > s.nextGust)
+            {
+                s.gustTarget = GRandInRange(0.25f, 1.25f);
+                s.nextGust = g_clock.t + GRandInRange(1.0f, 2.5f);
+            }
+            s.gust = GSmooth(s.gust, s.gustTarget, g_clock.dt, &gustSmoothing, nullptr);
+            target *= s.gust;
+        }
+        s.heel = GSmooth(s.heel, s.windAngle > 0.0f ? -target : target, g_clock.dt, &goal->smpSway, nullptr);
+    }
+    else if (s.mode != 7)
+        s.heel = 0.0f;
+    SetCtrlPos(s.heelController, glm::vec4(s.heel, 0.0f, 0.0f, 0.0f));
+}
+
 void UpdateShip(LO* plo)
 {
     if (PFNUPDATE base = PfnUpdateOrig(0x1F36E0)) base(plo);   // 0x23C660
@@ -1629,6 +1732,7 @@ void UpdateShip(LO* plo)
     if (g_clock.t != s_tBattle) { s_tBattle = g_clock.t; UpdateShipBattle3(); UpdateGalleonAuto3(); if (NPrint() >= 3) TraceBalls(); }
     UpdateMotion(s);
     UpdateCannons(s);
+    UpdateShipHeel(s);
     UpdateShipGauge(s);
     CarryDeck(s);
     if (NPrint() >= 2)
@@ -1783,6 +1887,7 @@ void ResetShipRecord(SHIP3& s)
     s.hpSave = s.hpMax;
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < s.ccannon[size_t(i)]; ++j) SetCannonState(s.acannon[size_t(i)][size_t(j)], 0, 3.4028235e38f);
+    if (s.mode == 3 && s.mapScreen) HideScreenObj(s.mapScreen);
     s.mode = -1;
     SetMode(s, 0);
     if (s.phase == 2) SetSubmode(s, s.patrol ? 1 : 2);
@@ -1810,6 +1915,20 @@ struct INITSHIP3
     INITSHIP3()
     {
         RegisterLoUpdate(FN3_TAG | 0x215FD8, UpdateShip);
+        RegisterSwPass(0x2267C0, [](SW* psw) {
+            if (psw != g_psw || g_clock.dtReal <= 0.0f) return;
+            const auto update = [](LO* player) {
+                if (SHIP3* ship = PshipFind(player); ship && ship->mode == 3)
+                {
+                    // The ordinary pad-control pass is skipped while the chart is pausing the world.
+                    if (PADCTL* pad = PpadOf(player)) UpdatePadctl(pad);
+                    UpdateShipMapInput(*ship);
+                }
+            };
+            update(PloPoCurrent(psw));
+            if (split3::FActive())
+                for (int seat = 1; seat < split3::kMaxSeats; ++seat) update(split3::PloPlayer(psw, seat));
+        });
         // the scripts' setters (the field options) and methods
         static constexpr int s_aeset[] = {1955, 1956, 1957, 1959, 1962, 1973, 1974, 1975, 1976, 1977, 1978, 1979, 1980, 1981, 1982, 1983, 1984, 1990,
                                           1991, 1992, 1993, 1994, 2001, 2002, 2003, 2004, 2007, 2010, 2011, 2012};
@@ -1830,9 +1949,9 @@ struct INITSHIP3
         RegisterObjectGetter3(2010, [](LO* plo) { CRef r; SHIP3* s = PshipOf(plo); r.SetS32(s ? s->busy : 0); return r; });
         RegisterObjectGetter3(1978, [](LO* plo) {
             CRef r;
-            SHIP3* s = PshipOf(plo);
-            if (s && s->owner) r.SetBasic(s->owner);
-            if (NPrint() >= 2) std::printf("ship3: %d's owner (1978): %d\n", plo ? plo->oid : -1, s && s->owner ? s->owner->oid : -1);
+            LO* owner = PloShipOwner3(plo);
+            if (owner) r.SetBasic(owner);
+            if (NPrint() >= 2) std::printf("ship3: %d's owner (1978): %d\n", plo ? plo->oid : -1, owner ? owner->oid : -1);
             return r;
         });
         // the methods (orig3 thunks 0x110AA8..0x1116A0)
@@ -1942,7 +2061,10 @@ void DetachShip32(LO* plo, LO* pproxy)
 {
     DetachSoBase32(plo, pproxy);
     if (SHIP3* ps = PshipFind(plo))
+    {
         if (ps->fx) HideScreenObj(ps->fx);
+        if (ps->mode == 3 && ps->mapScreen) HideScreenObj(ps->mapScreen);
+    }
 }
 // orig3 0x215008 (vt slot 63, Sly 2's 60: the own contacts of the ship with another object's entry k): the ALO's
 // (0x23EDD0: none); an entry of a class 0x62 object (the wind barriers) is tested against +0x544, which nothing in the
@@ -2048,6 +2170,17 @@ NATIVEFN3(0x213F08, ResetShip);
 float RadWind3() { return WindHeading(); }
 
 bool FShip3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo, CID_SHIP); }
+
+LO* PloShipOwner3(LO* ship)
+{
+    const SHIP3* s = PshipOf(ship);
+    return s ? s->owner : nullptr;
+}
+
+void SetShipOwner3(LO* ship, LO* owner)
+{
+    if (SHIP3* s = PshipOf(ship)) s->owner = owner;
+}
 
 // orig3 0x002151E8 (vt slot 90, a power-up given (the SO option 947, 0x10A4A0)): a ship whose character has its pad
 // (phase +0x1B8 1) takes the next of its shuffled power-ups (+0x4F0: 0x213C90's {0x3E..0x42} unless the computer's,
@@ -2575,13 +2708,10 @@ void UpdateBattle()
             SetBattleState(b, b.index >= int(b.aslot.size()) ? 6 : 3);
             break;
         case 6:
-        {
-            // a face button (0xF0: Triangle, Circle, Cross, Square) on the first pad
-            PADCTL* ppad = nullptr;
-            if (SHIP3* ps = PshipFind(b.target)) ppad = PpadOf(ps->palo) ? PpadOf(ps->palo) : PpadOf(ps->owner);
-            if ((ppad && GrfPadctlTakePressed(ppad, 0xF0, 0.1f)) || std::getenv("SLY3_SHIPTALLYSKIP")) SetBattleState(b, 7);
+            // The tally reads UI input while ship and actor controls are paused.
+            if ((!FCardMessageShown3() && !FTitleShown() && GrfbtnTakePressed(0xF0)) || std::getenv("SLY3_SHIPTALLYSKIP"))
+                SetBattleState(b, 7);
             break;
-        }
         case 7: SetBattleState(b, 8); break;
         case 8: SetBattleState(b, 0); break;
         default: break;
@@ -2609,6 +2739,10 @@ struct INITBATTLE3
 {
     INITBATTLE3()
     {
+        // The tally pauses ship simulation while its screen and confirmation use the real clock.
+        RegisterSwPass(0x2267C0, [](SW* psw) {
+            if (psw == g_psw && g_clock.dtReal > 0.0f && Battle().fPaused) UpdateBattle();
+        });
         // 2019: (ship, ships, flag) starts a battle (0x219F70)
         RegisterObjectMethod3(0x111728, [](LO* plo, const std::vector<CRef>& a) {
             BATTLE3& b = Battle();
@@ -3022,6 +3156,16 @@ LO* PloShipGauge3(LO* ship)
 {
     SHIP3* ps = PshipFind(ship);
     return ps ? ps->child : nullptr;
+}
+bool FShipGaugeReplacesPlayerGauge3(const LO* player)
+{
+    if (!player || !g_psw) return false;
+    // Phase 1 gives the owning character control on the deck. The ship gauge is
+    // hidden when the battle changes to boarding the enemy ship.
+    for (LO* ship : g_psw->mpcidaplo[CID_SHIP])
+        if (const SHIP3* ps = PshipFind(ship); ship->fInWorld && ps && ps->phase == 1 && ps->owner == player &&
+            FScreenObjVisible(ps->child)) return true;
+    return false;
 }
 void SetShipGauge3(LO* ship, LO* pgauge)
 {

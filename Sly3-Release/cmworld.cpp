@@ -161,9 +161,7 @@ bool FocusNative(LO* plo, CMFOCUS* pf)
     return true;
 }
 
-// The zone's camera options (EOPID descriptors at 0x2AC880: +0x18 the field offset, +0x24 the getter of the
-// current entry (0x221958) for the entry's fields, +0x1C the setter): the loader 0x220FD0's order: the first entry
-// 0x221818(p, 0x30), the options, 0x221940; the init 0x220ED0's defaults first.
+// Zone camera option descriptors contain the field offset at +0x18, setter at +0x1C and getter at +0x24.
 constexpr uint32_t VA_AEOPID = S3VA(0x2AC880);
 ZONECME* PcmeSelect(ZONECM* pz, int id)  // orig 0x00221818
 {
@@ -275,6 +273,9 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
     zs.nForced = -1;
     pz->grf = 7;
     pz->acme.clear();
+    // Each disc has its own getter addresses. The camera entry and return fields share one getter per group.
+    const uint32_t pfnGetEntry = g_disc.U32Elf(VA_AEOPID + 205 * 0x28 + 0x24);
+    const uint32_t pfnGetReturn = g_disc.U32Elf(VA_AEOPID + 228 * 0x28 + 0x24);
     ZONECME* pcme = PcmeSelect(pz, S3CID(0x30));  // (orig3 0x273CF8: 0x2F, the ALO class)
     for (const OPT& opt : pzone->aopt)
     {
@@ -288,17 +289,17 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
                         pfnGet, pfnSet, v.n, v.ag[0], v.ag[1], v.ag[2]);
         if (grf & 0x100)
         {
-            if (pfnSet == S3FN(0x221818)) pcme = PcmeSelect(pz, v.n);                     // option 176
-            else if (pfnSet == S3FN(0x221960) && pcme) pcme->vecCoefY = glm::vec3(GOpt(v), GOpt(v), 1.0f);  // option 190
+            if (opt.eopid == 203) pcme = PcmeSelect(pz, v.n);
+            else if (opt.eopid == 217 && pcme) pcme->vecCoefY = glm::vec3(GOpt(v), GOpt(v), 1.0f);
             continue;
         }
         if (!(grf & 0x80)) continue;
-        if (pfnGet == S3FN(0x221958))
+        if (pfnGet == 0) SetZoneField(zs, Ib2OfZoneField3(ib), v);
+        else if (pfnGet == pfnGetEntry)
         {
             if (pcme) SetCmeField(pcme, ib, v);
         }
-        else if (pfnGet == 0) SetZoneField(zs, Ib2OfZoneField3(ib), v);
-        else if (pfnGet == 0x2746B0)
+        else if (pfnGet == pfnGetReturn)
         {
             SetZoneField(zs, Ib2OfZoneReturn3(ib), v);
             // (orig3: the zone's own return record +0x130, the follow camera 0x274AC0 reads: {on, dt, u} at 0x0 / 0xC)
@@ -442,12 +443,14 @@ void EvaluateZone(LO* pzone, ZONESTATE& zs)
         UpdateZoneCamera(zs, 0);
         zs.ploFocus = po;
     }
-    // (Sly 3, interim: its zones have no update of their own (vt slot 18 is the LO's): the camera picks them. An
-    // actor's own zones (its parts, e.g. Sly's 1725 / 1726, the jump's +0x454 / +0x458) are only its actor zone
-    // (SetActorZone), never by position: they move with him)
-    const bool fActorPart = pzone->paloParent && FIsLoDerivedFrom(PloRoot(pzone), S3CID(0x34));
-    const int f = fActorPart && zs.nForced == -1 ? 0
-                : zs.nForced == -1 ? FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po))) : zs.nForced;
+    // SetActorZone controls actor-owned zones, including Sly's jump zones when he rides another object.
+    int f = zs.nForced;
+    if (f == -1)
+    {
+        const LO* powner = pzone->paloParent;
+        while (powner && !FIsLoDerivedFrom(powner, S3CID(0x34))) powner = powner->paloParent;
+        f = !powner && FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po)));
+    }
     static const bool s_fDbg = std::getenv("SLY2_CMZONEEVAL") != nullptr;
     if (s_fDbg && f != zs.k)
     {
@@ -469,6 +472,28 @@ struct CMOBJSTATE
     int fEnabled = 0;  // +0x124
 };
 std::map<LO*, CMOBJSTATE> s_mpcmobj;
+LO* s_insetObject = nullptr;
+CMINSET3 s_inset;
+
+bool FInsetViewport(LO* camera, CMINSET3& view)
+{
+    if (!camera || camera->Cid() != 0x05) return false;
+    for (const OPT& opt : camera->aopt)
+    {
+        if (opt.aval.empty()) continue;
+        const int edge = opt.aval.front().n;
+        switch (opt.eopid)
+        {
+        case 184: view.left = edge; break;
+        case 185: view.right = edge; break;
+        case 186: view.top = edge; break;
+        case 187: view.bottom = edge; break;
+        }
+    }
+    return view.left >= 0 && view.left < view.right && view.right <= 640 &&
+           view.top >= 0 && view.top < view.bottom && view.bottom <= 480 &&
+           (view.right - view.left < 640 || view.bottom - view.top < 480);
+}
 
 void BuildCmobj(LO* plo, CMOBJSTATE& cs)
 {
@@ -886,6 +911,7 @@ void CmOnWorldLoad(SW* psw)
         zs.plo = plo;
         BuildZonecm(plo, zs, fPrint);
     }
+    s_insetObject = nullptr;
     s_mpcmobj.clear();
     for (LO* plo : AploOfClass(psw, S3CID(0x2C)))
     {
@@ -937,7 +963,25 @@ void SetCmFocusObject(LO* plo, bool fOn)
 }
 
 // orig: 0x0012E6A0 / 0x0012E6E8 (the camera object's enable / disable, vt slots of 0x1A5800 / 0x1A5848)
-void EnableCmObject(LO* plo, bool fOn)
+bool FGetCmInset3(CMINSET3* view)
+{
+    if (!s_insetObject || !s_psw || !view) return false;
+    const auto it = s_mpcmobj.find(s_insetObject);
+    if (it == s_mpcmobj.end()) return false;
+    const CMOBJ& obj = *it->second.pcmobj;
+    *view = s_inset;
+    CM cm{};
+    if (obj.ploTarget) SetCmLookAt(&cm, PosLoNative(obj.plo), PosLoNative(obj.ploTarget), 0, 0);
+    else SetCmPosMat(&cm, PosLoNative(obj.plo), MatLoNative(obj.plo));
+    cm.sNearClip = g_cm.sNearClip;
+    cm.sFarClip = g_cm.sFarClip;
+    cm.nCur = g_cm.nCur;
+    cm.radFOV = obj.radFOV > 0.0f ? obj.radFOV : 1.0f;
+    view->camera = CameraFromCm(cm);
+    return true;
+}
+
+void EnableCmObject(LO* plo, bool fOn, LO* camera)
 {
     if (std::getenv("SLY2N_POPRINT"))
     {
@@ -954,6 +998,15 @@ void EnableCmObject(LO* plo, bool fOn)
     }
     auto it = s_mpcmobj.find(plo);
     if (it == s_mpcmobj.end() || !it->second.fEnabled) return;
+    // 0x130BC0/0x130C20 act on the supplied camera. Hall B uses an inset
+    // for the mining crew while the player remains in the vase room.
+    CMINSET3 inset;
+    if (FInsetViewport(camera, inset))
+    {
+        if (fOn) { s_insetObject = plo; s_inset = inset; }
+        else if (s_insetObject == plo) s_insetObject = nullptr;
+        return;
+    }
     CMOBJ* p = it->second.pcmobj.get();
     if (fOn) SetCmPolicy(&g_cm, 10, &g_cmpolicies.cplookat, nullptr, p);
     else RevokeCmPolicy(&g_cm, 15, 10, &g_cmpolicies.cplookat, nullptr, p);

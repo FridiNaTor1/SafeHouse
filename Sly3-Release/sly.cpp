@@ -118,6 +118,8 @@ void WarnOnce(const std::string& what)
 }
 
 constexpr uint32_t BTN_CROSS = 0x40, BTN_SQUARE = 0x80, BTN_CIRCLE = 0x20, BTN_TRIANGLE = 0x10, BTN_R1 = 0x8;
+constexpr uint32_t kTakedownClip = FN3_TAG | 0x1AB8u;
+constexpr uint32_t kSilentTakedownClip = FN3_TAG | 0x1ABCu;
 constexpr uint32_t BTN_L3 = 0x200, BTN_R3 = 0x400;
 
 PADCTL* PpadctlOfActor(ACTOR* p)
@@ -398,11 +400,9 @@ void InitActorFields(ACTOR* pa)
     // the jump (0x195950)
     InitJump(&pa->jump, pa);
     InitDamage(pa);  // 0x1A0B18 (+0xDF0)
-    // orig: 0x13E818 field options 726/728 are loaded after the constructor in the original. Native actor
-    // initialization runs after BRX loading, so restore those authored capacities after the damage init.
+    // Native actor initialization runs after BRX loading. Keep the authored gadget capacity and power flag.
     if (pa->palo)
     {
-        SetDmgCapacity(pa, int32_t(pa->palo->U32Field(0, 0xDFC, uint32_t(DmgCapacityOf(pa)))));
         pa->n1300 = int32_t(pa->palo->U32Field(0, 0x1300, uint32_t(pa->n1300)));
         pa->f10F0 = int32_t(pa->palo->U32Field(0, 0x10F0, uint32_t(pa->f10F0)));  // (EOPID 725, a loaded field)
     }
@@ -843,8 +843,11 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
     int32_t* pnMp = PnProgressSlot({psz, "mpCur"});
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
-        std::printf("players' start: %s health %d / %d power %d (save +0x%X)\n", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1,
-                    UOffsetInGameSave(pc));
+    {
+        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1);
+        if (pc == &pa->dmg.cLocalHealth) std::printf(" (actor-local)\n");
+        else std::printf(" (save +0x%X)\n", UOffsetInGameSave(pc));
+    }
     if (!pc || !(*pc == 0 || fReset)) return;
     *pc = DmgCapacityOf(pa);                // 0x144188(capacity)
     const int nMpMax = pa->n1300;           // orig 0x1440D0 reads the actor's actual maximum
@@ -1282,14 +1285,14 @@ void SetSlyState(SLY* p, int n, int m)
             p->grf10E0 |= 4;
             if (FPowerupOwned(0x1C))  // vt slot 113 (0x1C): the juggle
             {
-                paseg = PPart<ASEG>(palo, 0x2050);
+                paseg = PPart<ASEG>(palo, kSilentTakedownClip);
                 UpdateSlyJuggleVelocity(p);  // 0x1AFF00
                 SetAloVelocityTo(palo, p->matHeading * -p->vecVel);
                 TurnActorNow(p);  // 0x24F0B0
             }
             else
             {
-                paseg = PPart<ASEG>(palo, 0x1D1C);
+                paseg = PPart<ASEG>(palo, kTakedownClip);
                 const glm::vec3 posTarget = PosAloCenter(static_cast<ALO*>(p->plo10DC));
                 SetStepPhysHeadingToward(palo, -(posTarget - PosAloCenter(palo)));  // 0x24E8E8
                 TurnActorNow(p);  // 0x24F0B0
@@ -1889,9 +1892,9 @@ void UpdateSlyInput(SLY* p)
         }
         break;
     case Takedown:
-        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, 0x2050))
+        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, kSilentTakedownClip))
             UpdateSlyJuggleVelocity(p);  // 0x1AFF00 (the juggle's clip +0x1ABC playing)
-        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, 0x1D1C));   // (+0x1AB8)
+        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, kTakedownClip));   // (+0x1AB8)
         break;
     case ScriptAnim: case ScriptDrive:
     {
@@ -2073,7 +2076,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
             if (pa->jtthrow.state != -1) ReleaseJtThrow(pa);
             break;
         }
-        if (psly || sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo)) sly3::HandleCombo3Event(pa, pmsg);  // (Sly 3: orig3 0x153738 passes every message to 0x13A770)
+        if (psly || sly3::PguruFromLo(pa->palo)) sly3::HandleCombo3Event(pa, pmsg);  // (Sly 3: orig3 0x153738 passes every message to 0x13A770)
         const bool fOwn = pmsg->pasega == pa->pasega || (pa->psma && pa->psma->pasega == pmsg->pasega) ||
                           (psly && pmsg->pasega == psly->pasegaMode);
         if (static const bool s_f = std::getenv("SLY3_SLYEVPRINT") != nullptr; s_f && psly)   // (debug: Sly's events)
@@ -2187,7 +2190,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
     {
         struct HITMSG { LO* receiver; LO* sender; CTMSG* pctm; };   // (so.cpp's message 0xB)
         const auto* hit = static_cast<const HITMSG*>(pv);
-        if (hit && hit->sender == pa->palo && (psly || sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo))) sly3::HandleCombo3Contact(pa, hit->pctm);  // (Sly 3: 0x13A770 message 12)
+        if (hit && hit->sender == pa->palo && (psly || sly3::PguruFromLo(pa->palo))) sly3::HandleCombo3Contact(pa, hit->pctm);  // (Sly 3: 0x13A770 message 12)
         if (hit && hit->sender == pa->palo)
         {
             RetractAsegaPp(&pa->pasegaAbility);
@@ -2397,7 +2400,8 @@ void UpdateActor(ACTOR* pa)
     if (!pa->watch.fActive) UpdateJobs(pa);  // 0x1EED10 (also during damage, as in 0x1403D0)
     // (Sly 3) orig3 0x152A48: the actor's combos (vt +0x314; Sly's 0x139FE0) before the damage
     if (SLY* psly = dynamic_cast<SLY*>(pa); psly && !FPcCarm(psly->palo)) sly3::UpdateCombo3(psly);
-    else if (sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo)) sly3::UpdateCombo3(pa);   // (the Panda King's +0x10D0 the same)   // (the Guru's vt +0x314: 0x139FC0 -> 0x13A178)
+    // The Guru, Panda King and Penelope all use the same combo controller.
+    else if (sly3::PguruFromLo(pa->palo)) sly3::UpdateCombo3(pa);
 }
 
 namespace
@@ -2470,9 +2474,8 @@ void UpdateSlyHook(SLY* p)
         }
         else
         {
-            // a hook (cid 0x13): +0x18C4; its kind +0x124 3: the hang-follow (17), else the swing (4, 1)
             p->ploOther = plo;
-            if (plo->U32Field(0, 0x124, 0) == 3) SetSlyState(p, jts::HangFollow, -1);
+            if (NHookKind(plo) == 3) SetSlyState(p, jts::HangFollow, -1);
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         return;

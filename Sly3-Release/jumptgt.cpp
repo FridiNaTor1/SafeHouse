@@ -74,19 +74,33 @@ glm::vec3 GravActor(ACTOR* pa)
 }
 float Len(const glm::vec3& v) { return std::sqrt((v.x * v.x + v.y * v.y) + v.z * v.z); }
 
-// The object's world matrix t seconds on (orig: its vt slot 32's record, 0x2309E8 predicted by t, times the object's
-// matrix in the record's frame). TODO(actors): a moving record's prediction; the static ones' is their matrix.
+// The object's vt slot 32 record (ALO 0x1F3FB0: the object record; LOX 0x231550: +0x50).
+XF* PxfSlot32(LO* plo)
+{
+    if (!plo) return nullptr;
+    if (FIsLoDerivedFrom(plo, S3CID(0x30))) return PxfObj(static_cast<ALO*>(plo));
+    if (FIsLoDerivedFrom(plo, S3CID(3))) return static_cast<LOX*>(plo)->pxf;
+    return nullptr;
+}
+
+// The retail fit predicts the target's transform chain at the end of the jump, then applies its local frame.
 glm::mat4 MatObjectAt(LO* plo, float t)
 {
-    (void)t;
-    return MatJtLo(plo);
+    XF* frame = PxfSlot32(plo);
+    if (!frame) return MatJtLo(plo);
+
+    glm::mat4 predicted(1.0f);
+    PredictXfChain(frame, nullptr, t, &predicted, nullptr);
+    if (FIsLoDerivedFrom(plo, S3CID(0x30))) return predicted;
+    return predicted * static_cast<const LOX*>(plo)->mat;
 }
 
 // orig: 0x0019C300 (a jump of t seconds to the object's local point: the actor's ballistic position then; within
 // +0x1020 of the point it is reached (*pg = the distance less +0x1020: <= 0); more than +0x1020 below / above (or t 0):
 // 1010000 + the height; else the horizontal shortfall's acceleration over t: min(4 shortfall / t, 1e6); *ppos the
 // position at t, *pvel the velocity at t)
-float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3* ppos, glm::vec3* pvel)
+float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3* ppos, glm::vec3* pvel,
+               bool fWallHook = false)
 {
     const glm::vec3 pos = PosActorJ(pa), v = VelActorJ(pa), g = GravActor(pa);
     const float h = t * 0.5f;
@@ -97,9 +111,18 @@ float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3
     glm::vec3 d = posPt - posT;
     const float d2 = (d.x * d.x + d.y * d.y) + d.z * d.z;
     const float r = pa->g1020;
+    float penetration = 0.0f;
+    glm::vec3 planeCorrection(0.0f);
+    if (fWallHook)
+    {
+        // The wall hook fit keeps the actor in front of the plane defined by its local -X axis and 25-unit offset.
+        const glm::vec3 normal = glm::normalize(-glm::vec3(m[0]));
+        penetration = std::max(0.0f, 25.0f + glm::dot(normal, glm::vec3(m[3])) - glm::dot(normal, posT));
+        planeCorrection = normal * penetration;
+    }
     float score;
     glm::vec3 posOut;
-    if (d2 < r * r)
+    if (d2 < r * r && penetration == 0.0f)
     {
         score = std::sqrt(d2) - r;
         posOut = posT;
@@ -114,13 +137,23 @@ float GFitJump(ACTOR* pa, LO* plo, const glm::vec3& posLocal, float t, glm::vec3
         }
         else
         {
+            d -= planeCorrection;
             d.z = 0.0f;
             const float l = Len(d);
             const glm::vec3 dir = l < F32(0x38D1B717) ? glm::vec3(0.0f) : d * (1.0f / l);
             const float sShort = l - std::sqrt(r * r - dz * dz);
-            const float a = (sShort + sShort) / (t * t);
-            vT = (v + g * t) + (dir * a) * t;
-            score = std::min(((2.0f + 2.0f) * sShort) / t, 1000000.0f);  // (0x2BF910: 2)
+            if (penetration > 0.0f)
+            {
+                const glm::vec3 correction = planeCorrection + dir * sShort;
+                vT += correction * (2.0f / t);
+                score = std::min((4.0f * Len(correction)) / t, 1000000.0f);
+            }
+            else
+            {
+                const float a = (sShort + sShort) / (t * t);
+                vT += (dir * a) * t;
+                score = std::min(((2.0f + 2.0f) * sShort) / t, 1000000.0f);  // (0x2BF910: 2)
+            }
             posOut = (pos + v * h) + vT * h;
         }
     }
@@ -178,11 +211,10 @@ bool FJumpPathBlocked(ACTOR* pa, float t, const glm::vec3& pos0, const glm::vec3
             continue;
         for (SOE* psoe : poxa->apsoe)
         {
-            // (0x19B0A8 with a list: no bit-48 sensors, no attachment marked 4, none of the list's)
-            const bool f = papoxaSkip ? !psoe->f48 && psoe->palo && Poxa(psoe->palo) && !(Poxa(psoe->palo)->grf & 4) &&
-                                            std::find(papoxaSkip->begin(), papoxaSkip->end(), Poxa(psoe->palo)) == papoxaSkip->end()
-                                      : FTrajectoryEntry(poxaOwn, psoe);
-            if (apsoe.size() < 0x100 && f) apsoe.push_back(psoe);
+            if (apsoe.size() >= 0x100 || !FTrajectoryEntry(poxaOwn, psoe)) continue;
+            // Sly 3's partner filter (0x1BBC28) excludes the pair after the normal trajectory check.
+            if (papoxaSkip && std::find(papoxaSkip->begin(), papoxaSkip->end(), Poxa(psoe->palo)) != papoxaSkip->end()) continue;
+            apsoe.push_back(psoe);
         }
     }
     LSG lsg;
@@ -199,15 +231,6 @@ bool FJumpPathBlocked(ACTOR* pa, float t, const glm::vec3& pos0, const glm::vec3
     }
     if (pposEnd && hit(pos1, *pposEnd) && lsg.t1 != 1.0f && 50.0f < Len(lsg.pos0 - *pposEnd)) return true;
     return false;
-}
-
-// The object's vt slot 32 record (ALO 0x1F3FB0: the object record; LOX 0x231550: +0x50)
-XF* PxfSlot32(LO* plo)
-{
-    if (!plo) return nullptr;
-    if (FIsLoDerivedFrom(plo, S3CID(0x30))) return PxfObj(static_cast<ALO*>(plo));
-    if (FIsLoDerivedFrom(plo, S3CID(3))) return static_cast<LOX*>(plo)->pxf;
-    return nullptr;
 }
 
 // orig: 0x0019A400 (the time the launch velocity's rise takes to bring the actor to the target's height: the later
@@ -437,41 +460,36 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
                 std::printf("jumptgt: rail %d g %.3f (s %.1f) score %.2f t %.3f end %.1f %.1f %.1f vel %.1f %.1f %.1f\n", prail->oid, gBestRail, g26,
                             gScore, t, posT.x, posT.y, posT.z, velT.x, velT.y, velT.z);
         }
-        // the hooks (0x3E13B4: cid 0x13 with +0xE8 bit 1; the forced one only, when forced): not more than +0x108 below,
-        // within 1000; the best jump time (0x19ABB8 = 0x19C300 to the hook's own point over [0.25, 3] from 0.5), its end
-        // and velocity; under 2500 (+0x2BF8EC: 0); its path clear (0x19AE00 with the actor's velocity, to the hook)
-        for (LO* phook : AploJtList(psw, JTL_Point))
+        // Sly 3's cane hooks are active RESPONSE targets (USA 0x1BC18C, PAL 0x1BC42C).
+        // Their descriptor supplies the player mask and maximum drop. Kind 3 constrains the fit to the wall's front.
+        for (LO* phook : AploJtList(psw, JTL_Jump2))
         {
-            if (FPrint() && (phook->oid == 42970 || Len(glm::vec3(MatJtLo(phook)[3]) - pos) < 1500.0f))
-                std::printf("jumptgt: hook %d cid 0x%X e8 %X mask %X/%X height %.1f dz %.1f\n", phook->oid, phook->Cid(), phook->U32Field(0, 0xE8, 0),
-                            JtDescOf(phook, JTL_Point).mask, grfMask, JtDescOf(phook, JTL_Point).height, pos.z - MatJtLo(phook)[3].z);
-            if (phook != ploPrev)
-            {
-                if (ploPrev) continue;
-                if (!(phook->U32Field(0, 0xE8, 0) & 1)) continue;
-                if (!FIsLoDerivedFrom(phook, S3CID(0x13))) continue;
-            }
-            const JTDESC d = JtDescOf(phook, JTL_Point);
+            if (ploPrev && phook != ploPrev) continue;
+            const bool fWallHook = NHookKind(phook) == 3;
+            const JTDESC d = JtDescOf(phook, JTL_Jump2);
             if (!(d.mask & grfMask)) continue;
-            const glm::vec3 posHook = glm::vec3(MatJtLo(phook)[3]);  // 0x1A62E8
+            const glm::vec3 posHook = PosJtLo(phook);
             if (phook != ploPrev)
             {
                 if (d.height < pos.z - posHook.z) continue;
                 const glm::vec3 dh = posHook - pos;
-                if (1000000.0f < (dh.x * dh.x + dh.y * dh.y) + dh.z * dh.z) continue;
+                if (glm::dot(dh, dh) > 1000000.0f) continue;
             }
             float t = 0.0f, g = 0.0f;
-            MinimizeRange([&](float tt) { return GFitJump(pa, phook, glm::vec3(0.0f), tt, nullptr, nullptr); }, 0.5f, 0.25f, 0.25f, 3.0f, &t, &g);
+            MinimizeRange([&](float tt) { return GFitJump(pa, phook, glm::vec3(0.0f), tt, nullptr, nullptr, fWallHook); },
+                          0.5f, 0.25f, 0.25f, 3.0f, &t, &g);
+            g += F32(phook->U32Field3(0, 0x16C));
             glm::vec3 posHit(0.0f), vHit(0.0f);
-            GFitJump(pa, phook, glm::vec3(0.0f), t, &posHit, &vHit);  // 0x19C300
+            GFitJump(pa, phook, glm::vec3(0.0f), t, &posHit, &vHit, fWallHook);
             if (FPrint())
-                std::printf("jumptgt: hook %d candidate score %.2f t %.3f end %.1f %.1f %.1f\n", phook->oid, g, t, posHit.x, posHit.y, posHit.z);
+                std::printf("jumptgt: hook %d at %.1f %.1f %.1f score %.2f time %.3f end %.1f %.1f %.1f\n",
+                            phook->oid, posHook.x, posHook.y, posHook.z, g, t, posHit.x, posHit.y, posHit.z);
             if (phook != ploPrev)
             {
                 if (!(g < 2500.0f)) continue;
-                g = GTargetScore(pj, phook, g, 0.0f);  // (D_002BF8EC)
+                g = GTargetScore(pj, phook, g, 0.0f);
                 if (gBest <= g) continue;
-                if (FJumpPathBlocked(pa, t, pos, VelActorJ(pa), posHit, vHit, &posHook)) continue;
+                if (FJumpPathBlocked(pa, t, pos, vLaunch, posHit, vHit, &posHook)) continue;
             }
             stBest = 14;
             ploBest = phook;
@@ -530,7 +548,7 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
             }
     }
     // the partner (orig3 0x1BBCA8 flag 0x800): Murray in his state 15 (Sly 3's 16) with his +0x1910 controller (Sly 3's
-    // +0x18E0) holding (state 0) and selecting this player (+0x18F0: always Bentley, 0x1E2358): its holding frame
+    // +0x18E0) holding (state 0) and selecting this player (+0x18F0): its holding frame
     // +0x191C's point (0x19A4A0, at rest), the end's z velocity the launch's plus g t; under 2500, not more than 650
     // above it (new in Sly 3), Murray's score with the bias -500 (0x2BF904), its path clear of all but the two of them
     // (0x19AE00 with 0x19B0A8): the state 18 (Sly 3's kind 19)
@@ -814,12 +832,12 @@ void ArriveJumpTarget(JUMP* pj)
         }
         break;
     case 14:
-        // the hook: the owner's +0x18C4; its kind +0x124 3: the hang-follow (state 0x16), else the swing (3, 1)
+        // A wall hook enters hang-follow; the other hook kinds enter the swing.
         if (FPrint()) std::printf("jumptgt: arrived at hook %d t %.3f\n", pj->ploC ? pj->ploC->oid : -1, g_clock.t);
         if (SLY* p = dynamic_cast<SLY*>(pa))
         {
             p->ploOther = pj->ploC;
-            if (pj->ploC && pj->ploC->U32Field(0, 0x124, 0) == 3) SetSlyState(p, jts::HangFollow, -1);
+            if (pj->ploC && NHookKind(pj->ploC) == 3) SetSlyState(p, jts::HangFollow, -1);
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         break;
@@ -858,7 +876,8 @@ void NearestOnSegment(const glm::vec3& pos, const glm::vec3& p0, const glm::vec3
 }
 }  // namespace
 
-// orig: part of 0x00197F98 (its target search; see jump.h)
+// Sly 3 automatic acquisition scans HIDE (USA 0x1B9DF8, PAL 0x1BA098).
+// The separate RESPONSE registry is selected by Circle.
 void FindJumpHideTarget(JUMP* pj)
 {
     ACTOR* pa = pj->pactor;
@@ -866,8 +885,7 @@ void FindJumpHideTarget(JUMP* pj)
     const glm::vec3 pos = PosActorJ(pa);  // sp+0x10
     const glm::vec3 vel = VelActorJ(pa);  // sp+0x20 (vt slot 33)
     const glm::vec3 base(pa->vecBase);    // +0x240
-    LO* ploA = nullptr;  // s4
-    LO* ploB = nullptr;  // s6
+    LO* ploHide = nullptr;
     float gBest = F32(0x44BB8000), tBest = 0.0f;  // f22 (1500) / f23
     glm::vec3 posEnd(0.0f), velEnd(0.0f);  // sp+0x40 / sp+0x60
     // the side test (0x11EE08): the horizontal relative motion over min(t, 0.25) passes within the limit of the target
@@ -888,7 +906,7 @@ void FindJumpHideTarget(JUMP* pj)
         }
         return true;
     };
-    // list A (0x3E13E4, cid 0x58): free, within 600 horizontally, its top (+0x158 above it) not below the actor
+    // Free hiding spots within 600 horizontally, with their top at or above the actor.
     for (LO* plo : AploJtList(psw, JTL_Jump))
     {
         if (NHideState(plo) != 0) continue;
@@ -903,38 +921,13 @@ void FindJumpHideTarget(JUMP* pj)
         if (gBest < sc) continue;
         const glm::vec3 vT = FIsLoDerivedFrom(plo, S3CID(0x30)) ? VelAloPos(static_cast<ALO*>(plo)) : glm::vec3(0.0f);  // vt slot 33
         if (!fSide(t, vT, tt, F32(0x42C80000))) continue;  // 100 (0x2BF83C)
-        ploA = plo;
-        ploB = nullptr;
+        ploHide = plo;
         posEnd = pv;
         velEnd = pw;
         tBest = tt;
         gBest = sc;
     }
-    // list B (0x3E1420, cid 0x28): within 600 (0x2BF840) horizontally, its own side limit +0xE8 (100)
-    for (LO* plo : AploJtList(psw, JTL_Jump2))
-    {
-        const glm::vec3 t = PosJtLo(plo);
-        const float r = F32(0x44160000);
-        const glm::vec3 d0 = pos - t;
-        if (r * r < d0.x * d0.x + d0.y * d0.y) continue;
-        float tt = 0.0f, sc = 0.0f;
-        glm::vec3 pv(0.0f), pw(0.0f);
-        FitJumpToPoint(pj, vel, plo, t - base, glm::vec3(0.0f), &tt, &sc, &pv, &pw);
-        if (gBest < sc) continue;
-        XF* pxfT = PxfSlot32(plo);
-        const glm::vec3 vT = pxfT ? VelXfPoint(pxfT, nullptr, t) : glm::vec3(0.0f);  // 0x22D348
-        const uint32_t u = plo->U32Field(0, 0xE8, 0x42C80000u);  // (0x19C9B8: 100)
-        float lim;
-        std::memcpy(&lim, &u, 4);
-        if (!fSide(t, vT, tt, lim)) continue;
-        ploB = plo;
-        ploA = nullptr;
-        posEnd = pv;
-        velEnd = pw;
-        tBest = tt;
-        gBest = sc;
-    }
-    if (!ploA && !ploB) return;
+    if (!ploHide) return;
     // the jump aimed: the record's time, its end and end velocity (the launch's z plus g t) in its parent's space
     if (XF* pxf = PxfPos(pa->palo))
     {
@@ -944,10 +937,9 @@ void FindJumpHideTarget(JUMP* pj)
         pxf->aseg[1] = glm::vec4(VecConvertXfs(nullptr, pxf->pxfRef, glm::vec3(velEnd.x, velEnd.y, z)), 0.0f);  // 0x22FCC8
     }
     if (FPrint())
-        std::printf("jumptgt: jump to %s %d t %.3f score %.2f end %.1f %.1f %.1f\n", ploA ? "hide" : "list B", (ploA ? ploA : ploB)->oid, tBest, gBest,
-                    posEnd.x, posEnd.y, posEnd.z);
-    if (ploA) SetJumpAnimState(pj, 6, ploA);  // 0x195FB8
-    else SetJumpAnimState(pj, 8, ploB);
+        std::printf("jumptgt: jump to hide %d t %.3f score %.2f end %.1f %.1f %.1f\n",
+                    ploHide->oid, tBest, gBest, posEnd.x, posEnd.y, posEnd.z);
+    SetJumpAnimState(pj, 6, ploHide);
 }
 
 // orig: 0x00197F98's path to the state's object and its speed test (see jump.h)

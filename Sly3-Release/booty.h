@@ -1,8 +1,7 @@
 #pragma once
 
 // Carrying: the booty (cid 0x67, module 0x13BDF0..0x13CEB4; e.g. job 1810's forged painting, object 6435) and its
-// stands (cid 0x25, a use: 0x13CEB8..0x13D3F8, the save's "aoidAssembly"), the carrier's side (ACTOR +0x11A4 the
-// holder part, +0x11A8 the booty carried; 0x1432E0..0x143BD4, the save's "<player>.oidBooty"). booty.cpp.
+// stands (cid 0x25, a use), and the carrier. Sly 3 tracks stand records and the carried item in the running game.
 //
 // The booty object is one mesh with every piece of booty as a group; a record (+0x154 / +0x158, 0x2C bytes, added by
 // the load's options) picks the groups shown and the collision tag. States (+0x184): 0 out of the world, 1 on its
@@ -48,3 +47,4 @@ void OnBootyStandRegistered(LO* plo);
 void PostLoadActorBooty(ACTOR* pa);
 void QueuePostLoadActorBooty(LO* plo);  // (the actor resolved at the deferred calls)
 void ResetBooties();  // a new world
+void ResetBootyTransport3();  // a new game or a save selected from the title

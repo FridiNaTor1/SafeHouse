@@ -11,6 +11,12 @@ file(GLOB sly3n_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "$
      "${CMAKE_CURRENT_SOURCE_DIR}/game/*.cpp")
 # (platform/render: the renderer pieces Sly 2 and Sly 3 share, built against each game's own headers: FSR 1, texture mods)
 list(APPEND sly3n_sources "${CANE_ROOT}/platform/render/fsr.cpp" "${CANE_ROOT}/platform/render/texmod.cpp" "${CANE_ROOT}/platform/render/gl_vertex_storage.cpp")
+
+option(SLY3_HOLLAND_REPLAY "Include the optional two-seat PAL Hackathon test driver" OFF)
+if(SLY3_HOLLAND_REPLAY)
+  set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/hackgame3.cpp" APPEND PROPERTY COMPILE_DEFINITIONS SLY3_HOLLAND_REPLAY)
+endif()
+
 # (test build: the files' static constructors in reverse order, as MinGW runs them on Windows: its CRT walks the .ctors
 # list backwards. A Linux run of it shows a Windows-only static initialization order dependency; PACKAGING.md section 7)
 option(SLY3_REVERSE_INIT_ORDER "Link Sly3-Release's sources in reverse order (init-order test build)" OFF)
@@ -152,7 +158,7 @@ elseif(WIN32)
   endif()
   target_include_directories(Sly3-Release PRIVATE "${CANE_FFMPEG_ROOT}/include")
   target_link_directories(Sly3-Release PRIVATE "${CANE_FFMPEG_ROOT}/lib")
-  target_link_libraries(Sly3-Release PRIVATE avcodec avutil swscale winmm)   # (winmm: platform/frame_pacer.h's timeBeginPeriod)
+  target_link_libraries(Sly3-Release PRIVATE avcodec avutil swscale winmm cfgmgr32 ole32)
 else()
   include("${CANE_ROOT}/cmake/ffmpeg.cmake")
   cane_link_ffmpeg(Sly3-Release avcodec avutil swscale)

@@ -1,0 +1,9 @@
+after-warp 0
+waittask 3491 1 800
+aim 771 1160 130 run -
+input 50 R3@5+5
+point 140 1192 127 63 -
+input 900 R1@10+4,R1@140+4,R1@270+4,R1@400+4,R1@530+4,R1@660+4,R1@790+4
+waittask 3506 2 7000
+waittask 3537 1 800
+wait 60

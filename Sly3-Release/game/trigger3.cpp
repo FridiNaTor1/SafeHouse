@@ -15,6 +15,8 @@
 #include "../clock.h"
 #include "../cls.h"
 #include "../lo.h"
+#include "../splitscreen3.h"
+#include "../spliceglue.h"
 #include "../sw.h"
 #include "../worldaccess.h"
 #include "../xf.h"
@@ -52,7 +54,7 @@ struct TRIG3
     LO* ploFirst = nullptr;       // +0x134: the first object inside at the last check
     std::vector<LO*> aploWatch;   // +0x138 / +0x13C (0x15C260 / 0x15C2B8: up to 8)
     bool fList = false;           // +0x244 (EOPID 478): the objects inside kept (+0x23C / +0x240), a change sends message 9
-    std::vector<LO*> aploList;    // +0x23C / +0x240 (sorted; EOPID 479 = optid 586 reads it: not registered, see PaploTriggerInside3)
+    std::vector<LO*> aploList;    // +0x23C / +0x240 (sorted; EOPID 479 reads it)
     std::vector<int> aoidWatch;   // (EOPID 480 via 0x106348 -> 0x15C260: the watched objects' oids, resolved at the first check)
     bool fWatchResolved = false;
     std::vector<int> acid;        // +0x17C / +0x180 (EOPID 483 via 0x15C4A8: up to 4 classes)
@@ -227,8 +229,9 @@ std::vector<LO*> AploInside(TRIG3& t, std::size_t cMax)
     }
     if (t.aploWatch.empty() && t.acid.empty())
     {
-        // the players (0x1F4B30 over the two pad slots 0x36E740 + i * 0x11C0): the native world's player actors
-        for (LO* plo : s_psw->mpcidaplo[sly3::CID_JT]) acand.push_back(plo);
+        // The actor controlled by each pad (0x15D354 -> 0x1F4B30), including playable guards.
+        for (int seat = 0; seat < split3::CSeats(); ++seat)
+            if (LO* plo = split3::PloPlayer(s_psw, seat)) acand.push_back(plo);
     }
     else
     {
@@ -564,6 +567,11 @@ void AddNewTriggers3(SW* psw)
                     t.apair.push_back(o.aval[i + 1].n);
                     if (std::getenv("SLY3_TRIGPRINT")) std::printf("trigger3: %d task pair {%d %d}\n", plo->oid, o.aval[i].n, o.aval[i + 1].n);
                 }
+            if (o.eopid == 491 && !o.aval.empty())  // the enter script linked in the trigger's instance
+            {
+                LO* pscpt = PloFindRelative(plo, o.aval[0].n);
+                t.pscpt = FIsLoDerivedFrom(pscpt, 0x87) ? pscpt : nullptr;
+            }
         }
         if (s_fPrint && t.f17)
             std::printf("trigger3: %d class 0x17 kind %d mask 0x%X source %d\n", plo->oid, t.k17, t.mask17, t.oidSource17);
@@ -701,8 +709,7 @@ struct INITTRIGMETHODS3
 
 }  // namespace sly3
 
-// orig3 0x15D6A0 (EOPID 479, optid 586): the sorted objects inside (+0x23C / +0x240) as a list. (debug: on only with
-// SLY3_TRIGLIST=1 until v_gauntlet's SCPT 2323 loop (while guards stay inside trigger 139787) can end natively)
+// orig3 0x15D6A0 (EOPID 479, optid 586): the sorted objects inside (+0x23C / +0x240) as a list.
 #include "../objmethod.h"
 #include "../pair.h"
 #include "../ref.h"
@@ -712,10 +719,8 @@ struct INITTRIGLIST3
 {
     INITTRIGLIST3()
     {
-        if (!std::getenv("SLY3_TRIGLIST")) return;
         RegisterObjectGetter3(479, [](LO* plo) {
-            CRef r;
-            r.SetPair(nullptr);
+            CRef r(TAGK_None);  // 0x24AEF8 returns tag 0 when the trigger has no members (the script's null? test).
             const std::vector<LO*>* pa = sly3::PaploTriggerInside3(plo);
             if (!pa) return r;
             std::shared_ptr<CPair> head, tail;
@@ -727,7 +732,7 @@ struct INITTRIGLIST3
                 else head = q;
                 tail = q;
             }
-            r.SetPair(head);
+            if (head) r.SetPair(head);
             return r;
         });
     }

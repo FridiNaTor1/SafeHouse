@@ -45,6 +45,7 @@ struct TRANSITION
     bool fHaveCur = false;
     OID oidPointCur = -1, oidKeyCur = -1;  // orig SW +0x3C88 / +0x3C8C
     int iwrecCur = -1;          // the world record index (the filter)
+    int iepCur = -1;            // the active episode, which can differ from the world's slot
     OID oidTaskQueued = -1;     // orig 0x2DEB30 +0x18 (0x1651D8: started after the load)
     // the wipe (orig3 0x4C4090: +0 the state, +4 a request held, +8 it, +0x50 the wipe screen object, +0x54 its oid,
     // +0x58 / +0x5C the parts it plays out / in, +0x60 wipe 875's bag of part pairs)

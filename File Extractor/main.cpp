@@ -1359,10 +1359,9 @@ static int Identify(const fs::path& isoPath)
     return id.kind==cane::DiscIdentity::Kind::Unreadable?EXIT_FAILURE:EXIT_SUCCESS;
 }
 
-// Sly 2: Band of Thieves and Sly 3: Honor Among Thieves (USA). The games read their data by sector number (Sly 2
-// from areas outside the ISO9660 filesystem, Sly 3 from SLY3.WAD), so the whole image is kept as disc.iso. The
-// filesystem's system files are extracted beside it.
-static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoPath,const fs::path& requestedOutput,bool validateOnly)
+// Disc-based converters write files indexed by the game's original sector keys.
+static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoPath,const fs::path& requestedOutput,
+                            bool validateOnly,std::string_view bootFile)
 {
     const cane::GameInfo& g=cane::game(d.game);
     std::ifstream iso(isoPath,std::ios::binary);
@@ -1370,26 +1369,8 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
     Progress("validate",0,1);
     const auto volume=cane::readIsoVolume(iso);
     const uint64_t imageSize=static_cast<uint64_t>(volume.blocks)*cane::kIsoSector;
-    // the release: the one whose executable is on the image with its SHA-1 (Sly 2: USA, Europe v1.00 / v2.01, Japan)
-    const cane::DiscVariant* variant=nullptr;
-    for(size_t k=0;k<d.variantCount && !variant && volume.valid;++k) {
-        const cane::DiscVariant& v=d.variants[k];
-        const auto* exe=volume.find(v.bootFile);
-        if(!exe || volume.blocks!=v.volumeBlocks || g_isoSize<imageSize)continue;
-        std::vector<uint8_t> executable(exe->size);
-        if(ReadExactAt(iso,static_cast<uint64_t>(exe->sector)*cane::kIsoSector,executable.data(),executable.size()) &&
-           cane::sha1Hex(executable.data(),executable.size())==v.executableSha1)variant=&v;
-    }
-    bool valid=variant!=nullptr;
-    for(size_t i=0;valid && i<variant->systemFileCount;++i) {
-        const auto* file=volume.find(variant->systemFiles[i]);
-        if(!file || static_cast<uint64_t>(file->sector)*cane::kIsoSector+file->size>imageSize)valid=false;
-    }
-    if(valid && d.dataFile) {
-        const auto* file=volume.find(d.dataFile);
-        valid=file && file->sector==d.dataFileSector && static_cast<uint64_t>(file->sector)*cane::kIsoSector+file->size<=imageSize;
-    }
-    if(!valid) {
+    const cane::DiscVariant* variant=cane::matchDiscImageVariant(d,volume,cane::discReader(iso),g_isoSize,bootFile);
+    if(!variant) {
         std::cerr<<"Unsupported or damaged ISO. "<<g.shortName<<" requires the original disc ("<<g.serial<<", executable "<<g.bootFile;
         for(size_t k=1;k<d.variantCount;++k)std::cerr<<"; or "<<d.variants[k].region<<" "<<d.variants[k].serial;
         std::cerr<<").\n";
@@ -1401,7 +1382,7 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
     if(fs::exists(requestedOutput) && (!fs::is_directory(requestedOutput) || (!fs::is_empty(requestedOutput) && !fs::is_regular_file(requestedOutput/"installation.json"))))throw std::runtime_error("Output folder is not an existing SafeHouse installation. Select an empty folder.");
     auto ancestor=fs::absolute(requestedOutput).parent_path();
     while(!fs::exists(ancestor))ancestor=ancestor.parent_path();
-    // (Sly 2 writes its converted files, Sly 3 the image copy: install.h installNeedBytes)
+    // Include enough space for the staged installation before replacing the previous one.
     const uint64_t needBytes=cane::installNeedBytes(*variant);
     if(fs::space(ancestor).available<needBytes) {
         const uint64_t tenths=(needBytes*10+(1ull<<30)-1)>>30;
@@ -1411,10 +1392,13 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
     const fs::path out=transaction.directory();
     cane::json files=cane::json::array();
     if(d.converterTool) {
-        // Sly 2: the game's converter reads the disc once and writes its files,
-        // named, with extraction_manifest.json; then every file is inventoried for the launcher's verification.
+        // The game's converter writes named files and extraction_manifest.json, then the extractor inventories them.
         Progress("convert",0,1,"");
         std::vector<std::string> convert{cane::utf8(pcbrx::Tool(d.converterTool)),"--disc",cane::utf8(isoPath),"--convert",cane::utf8(out)};
+        if(d.game==cane::GameId::Sly3) {
+            // Write playable PCM with loop and stem metadata, plus separate audio tracks for the M2V movies.
+            convert.insert(convert.end(), {"--no-flac","--no-export-textures"});
+        }
         if(!g_languagesDir.empty()) {convert.push_back("--languages-dir");convert.push_back(cane::utf8(fs::absolute(g_languagesDir)));}
         pcbrx::RunTool(convert,
                        [](const std::string& line) {
@@ -1508,30 +1492,6 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
             throw std::runtime_error(std::string("Failed extracting ")+name);
         files.push_back({{"path",name},{"size",data.size()},{"sha256",picosha2::hash256_hex_string(data)}});
         Progress("extract",i+1,variant->systemFileCount,name);
-    }
-    if(d.worldsTool) {
-        // (Sly 3) the worlds as moddable parts beside the image: the game's tool unravels every world (a few seconds);
-        // without the tool the image alone plays (the disc's worlds)
-        const fs::path tool=pcbrx::Tool(d.worldsTool);
-        std::error_code ec;
-        if(fs::exists(tool,ec)) {
-            Progress("worlds",0,1,"");
-            pcbrx::RunTool({cane::utf8(tool),"--data-dir",cane::utf8(out),"--convert-worlds",cane::utf8(out)},
-                           [](const std::string& line) {
-                               size_t done=0,total=0;char item[512]={};
-                               if(std::sscanf(line.c_str(),"worlds %zu %zu %511[^\n]",&done,&total,item)>=2)Progress("worlds",done,total,item);
-                           });
-            if(!fs::is_regular_file(out/"Worlds"/"worlds.json"))throw std::runtime_error("The world conversion wrote no Worlds/worlds.json");
-            const fs::path outIo=cane::paths::longPath(out);   // (\\?\: deeper than MAX_PATH on Windows)
-            std::vector<fs::path> written;
-            for(const auto& e:fs::recursive_directory_iterator(outIo/"Worlds"))if(e.is_regular_file())written.push_back(e.path());
-            std::sort(written.begin(),written.end());
-            size_t n=0;
-            for(const fs::path& p:written) {
-                files.push_back({{"path",cane::utf8(p.lexically_relative(outIo).generic_u8string())},{"size",fs::file_size(p)},{"sha256",cane::hashFile(p)}});
-                if(++n%200==0 || n==written.size())Progress("inventory",n,written.size(),"");
-            }
-        } else std::cerr<<"(no "<<d.worldsTool<<" beside the extractor: the worlds stay in the disc image)\n";
     }
     cane::json manifest={{"schema",1},{"game",g.key},{"asset_version",d.assetVersion},{"extractor_version","0.2.0"},
                          {"disc",variant->bootFile},{"serial",variant->serial},{"region",variant->region},
@@ -1669,7 +1629,8 @@ static int Extract(int argc, char** argv)
             std::cerr<<cane::discMismatch(identity,wanted)<<'\n';
             return Finish(EXIT_FAILURE);
         }
-        if(const cane::DiscImageInstall* d=cane::discImageInstall(wanted))return ExtractDiscImage(*d,isoPath,requestedOutput,validateOnly);
+        if(const cane::DiscImageInstall* d=cane::discImageInstall(wanted))
+            return ExtractDiscImage(*d,isoPath,requestedOutput,validateOnly,identity.bootFile);
     }
     std::ifstream iso(isoPath, std::ios::binary);
     Progress("validate",0,1);

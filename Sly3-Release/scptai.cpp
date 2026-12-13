@@ -51,6 +51,16 @@ bool FGuardRunsCommands(LO* pguard, LO* pcmds)
     return pj && pj->msg.k == 5 && pj->msg.plo == pcmds;
 }
 
+// Sly 3 SCPT 0x63 (USA 0x1985A8, PAL 0x198848) clears the guard's script job.
+// When the command names a list, only clear the job if it is using that list.
+void StopGuardScript3(LO* pguard, LO* pcmds)
+{
+    GUARD* pg = PguardFromLo(pguard);
+    auto* script = pg ? static_cast<JOBSCRIPT*>(PjobFind(pg, 0xA9)) : nullptr;
+    if (script && (!pcmds || script->pcmdlist == pcmds))
+        script->SetTarget(nullptr, 0, nullptr);
+}
+
 
 // The command lists' loader methods (cid 0x71, EOPIDs 595..612: thunks 0x105D58..0x1065E0 -> 0x170B40..0x170DD0):
 // each appends a command (0x170E00) with its arguments.

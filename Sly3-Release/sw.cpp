@@ -240,7 +240,7 @@ void LoadTextFromBrx(SW* psw, CBinaryInputStream* pbis)
     // (PC: a language the disc lacks reads the world's text of the one it falls back to, region.h LangWorld)
     const int langWorld = LangWorld();
     for (int j = 0; j < clang; ++j)
-        if ((alang[j] = pbis->U8Read()) == langWorld) ilang = j;
+        if ((alang[j] = LanguageFromDiscId(pbis->U8Read())) == langWorld) ilang = j;
     const int c = pbis->S16Read();
     for (int i = 0; i < c; ++i)
     {

@@ -36,6 +36,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -471,11 +472,16 @@ void BindDialogTargets(int oidSpeaker, void* ploSpeaker)
     static const int s_aidEffect3[6] = {1757, 1758, 1759, -1, 1760, 1761};  // D_00349850 (its 7th, -1, has no target)
     const int* s_aidEffect = s_fOld ? s_aidEffect2 : s_aidEffect3;
     LO* plo = s_fOld ? nullptr : static_cast<LO*>(ploSpeaker);
-    // 0x15ED78 PloFindSwObjectByClass (kind 5: the first object of the speaker's class or a derived one; the line's
-    // speaker is a class: 0x34 Sly, 0x35 Murray, 0x36 Bentley, ...)
-    if (g_psw && oidSpeaker != -1)
-        for (int c = oidSpeaker; !plo && c >= 0 && c < CID_Max && FCidDerivedFrom(c, oidSpeaker); ++c)
-            if (!g_psw->mpcidaplo[c].empty()) plo = g_psw->mpcidaplo[c].front();
+    // The line may name only the speaker's class. Prefer a placed actor over unused templates and copies.
+    if (!plo && oidSpeaker != -1)
+    {
+        const auto speakers = AploOfClass(g_psw, oidSpeaker);
+        if (!speakers.empty())
+        {
+            const auto placed = std::find_if(speakers.begin(), speakers.end(), [](const LO* p) { return p->fInWorld; });
+            plo = placed == speakers.end() ? speakers.front() : *placed;
+        }
+    }
     if (std::getenv("SLY2N_TALKPRINT"))
         std::printf("talk: speaker class 0x%X: %d\n", oidSpeaker, plo ? plo->oid : -1);
     if (!plo || !FCidDerivedFrom(plo->Cid(), S3CID(0x30))) return;

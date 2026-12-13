@@ -147,7 +147,7 @@ enum NATIVEID : int
     NID_LongShadows = NID_Pc2, NID_InvertPage, NID_PadInvertX, NID_PadInvertY, NID_BinocInvertX, NID_BinocInvertY,
     NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation,
     NID_RemapPage,   // Remap Controls...: the Remap page (remappage.h)
-    NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput,   // Audio Devices... (audio.h)
+    NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput, NID_ControllerSpeaker,
     // (settings v22, display.h monitor; platform/monitor_select.h) Monitor: after the window mode (desktop only)
     NID_Monitor,
     // (upscaling, fsr.h; display.h fUpscale) Upscaling, then while it is on its method, preset and sharpness: on the display
@@ -184,6 +184,44 @@ struct MENUENT
     uint32_t grf = 0;        // +0x1C (1 the page goes back after it, 2 handled)
 };
 
+int MenuTextId(int id)
+{
+    if (g_disc.Region() != DISCREGION::Europe) return id;
+    if ((id >= 0x48 && id <= 0x60) || (id >= 0x77 && id <= 0x7E) ||
+        (id >= 0x32 && id <= 0x36) || id == 0x25 || id == 0x2A || id == 0x2B)
+        return id - 2;
+    if ((id >= 0x88 && id <= 0x96) || (id >= 0xA3 && id <= 0xAB)) return id - 3;
+    return IdText(id);
+}
+
+int ReadMenuTextId(uint32_t va)
+{
+    const int id = NElf(va);
+    if (g_disc.Region() != DISCREGION::Europe || id < 0 || id > 0xAB) return id;
+    if (MenuTextId(id + 2) == id) return id + 2;
+    if (MenuTextId(id + 3) == id) return id + 3;
+    return id;
+}
+
+uint32_t ReadMenuCallback(uint32_t va)
+{
+    const uint32_t fn = uint32_t(NElf(va));
+    if (g_disc.Region() != DISCREGION::Europe) return fn;
+    constexpr uint32_t slotCallbacks[] = {m3::FN_SLOT_NEW, m3::FN_SLOT_LOAD, m3::FN_SLOT_SAVE, m3::FN_INIT_SLOTS};
+    for (uint32_t callback : slotCallbacks)
+        if (fn == callback + 0x3A0) return callback;
+    if (fn == m3::FN_UPD_SLOT + 0x3A8) return m3::FN_UPD_SLOT;
+    constexpr uint32_t pageCallbacks[] = {
+        m3::FN_KEEP_PLAYING, m3::FN_PUSH, m3::FN_YESNO, m3::FN_NO, m3::FN_YES_QUIT, m3::FN_YES_EXIT,
+        m3::FN_YES_EXIT2P, m3::FN_YES_ABANDON, m3::FN_RESET3D, m3::FN_OPTIONS, m3::FN_CTRLHELP,
+        m3::FN_JOBHELP, m3::FN_OTHERJOBS, m3::FN_CYCLE, m3::FN_SLIDER, m3::FN_CAMOPT, m3::FN_TWOPLAYER,
+        m3::FN_INIT_OPTION, m3::FN_INIT_CAMKIND, m3::FN_UPD_QUIT,
+    };
+    for (uint32_t callback : pageCallbacks)
+        if (fn == callback + 0x3C0) return callback;
+    return fn;
+}
+
 std::vector<MENUENT> AentFromElf(uint32_t va, int c)
 {
     std::vector<MENUENT> a;
@@ -191,12 +229,12 @@ std::vector<MENUENT> AentFromElf(uint32_t va, int c)
     {
         const uint32_t v = va + uint32_t(i) * 0x20;
         MENUENT e;
-        e.id = NElf(v);
-        e.pfnSelect = uint32_t(NElf(v + 4));
+        e.id = ReadMenuTextId(v);
+        e.pfnSelect = ReadMenuCallback(v + 4);
         e.n = NElf(v + 8);
         e.vaTab = uint32_t(NElf(v + 0xC));
-        e.pfnUpdate = uint32_t(NElf(v + 0x10));
-        e.pfnInit = uint32_t(NElf(v + 0x14));
+        e.pfnUpdate = ReadMenuCallback(v + 0x10);
+        e.pfnInit = ReadMenuCallback(v + 0x14);
         e.vaAnim = uint32_t(NElf(v + 0x18));
         e.grf = uint32_t(NElf(v + 0x1C));
         a.push_back(e);
@@ -234,15 +272,8 @@ int s_kindCamera = 0;     // orig3 0x3999E8: the camera kind of the Camera Optio
 PAGE* PpageCur() { return s_menu.depth > 0 ? &s_menu.apage[size_t(s_menu.depth)] : nullptr; }
 int IdAnim(const PAGE& pg, uint32_t ib) { return pg.vaAnim ? NElf(pg.vaAnim + ib) : -1; }
 
-// the current world (0x47989C) and episode (0x4798A0, else the world's: 0x25E160); the prologue in m_ext is Intro (1)
+// the current world (0x47989C)
 int WidCur3() { return g_transition.iwrecCur; }
-int IepisodeMenu3()
-{
-    const int wid = WidCur3();
-    if (wid == sly3::WORLD_PROLOGUE) return sly3::EP_Intro;
-    if (wid < 0 || wid >= sly3::CWORLD) return -1;
-    return NElf(sly3::VA_WORLD_EPISODES + 4 * uint32_t(wid));
-}
 
 // ------------------------------------------------------------ the camera preferences (the Camera Options… page)
 // flags joyLeft mpcamprefkfReverseHorizontal / Vertical [kind] (0x1D3DF0 cases 0x8F..0x92: the player +0x1148 / +0x1164)
@@ -287,7 +318,7 @@ void HideMenuWidget()
 // orig3 0x001D2E70: the pause page's episode part (0x345F00[episode])
 int IdEpisodePart()
 {
-    const int iep = IepisodeMenu3();
+    const int iep = IepisodeCur();
     return iep >= 0 && iep < 9 ? NElf(m3::VA_EPISODE_IDLE + 4 * uint32_t(iep)) : -1;
 }
 
@@ -621,6 +652,7 @@ std::string StrNative(int id)
     case NID_AudioInput: return StrPortValue(PTX_InputDevice, StrAudioDevice(g_saveopts.inputDevice, true, PTX_SystemDefault, PTX_InputDevice));
     case NID_AudioHeadsetOutput:
         return StrPortValue(PTX_HeadsetOutputDevice, StrAudioDevice(g_saveopts.headsetOutputDevice, false, PTX_SameAsOutput, PTX_HeadsetOutputDevice));
+    case NID_ControllerSpeaker: return onOff(PTX_ControllerSpeaker, g_saveopts.fControllerSpeaker);
     case NID_ResetKeys: return StrPort(PTX_ResetKeyboardMapping);
     default:
         if (id >= NID_KeyFirst && id < NID_KeyFirst + PCA_Max + 4)
@@ -916,8 +948,8 @@ void CycleOption(MENUENT& e)
     const int c = e.n;
     if (c <= 0) return;
     int i = 0;
-    while (i < c && NElf(e.vaTab + 4 * uint32_t(i)) != e.id) ++i;
-    e.id = NElf(e.vaTab + 4 * uint32_t((i + 1) % c));
+    while (i < c && ReadMenuTextId(e.vaTab + 4 * uint32_t(i)) != e.id) ++i;
+    e.id = ReadMenuTextId(e.vaTab + 4 * uint32_t((i + 1) % c));
     ApplyOption(e);
     e.grf |= 2;
 }
@@ -1105,7 +1137,7 @@ LO* PloMenuPlayer() { return s_psw ? PloPoCurrent(s_psw) : nullptr; }   // (orig
 std::vector<MENUENT> AentPause()
 {
     std::vector<MENUENT> a;
-    const int iep = IepisodeMenu3();
+    const int iep = IepisodeCur();
     const int wid = WidCur3();
     const bool fJob = s_psw && s_psw->tasks.pjobCur;   // (0x4794C4)
     for (const MENUENT& e : AentFromElf(m3::VA_PAUSE, 11))
@@ -1245,16 +1277,30 @@ std::vector<MENUENT> AentAudio()
         e.pfnSelect = PFN_NativeAudio;
         a.push_back(e);
     }
+#ifdef _WIN32
+    MENUENT speaker;
+    speaker.id = NID_ControllerSpeaker;
+    speaker.pfnSelect = PFN_NativeAudio;
+    a.push_back(speaker);
+#endif
     return a;
 }
 void CycleAudio(const MENUENT& e)
 {
+    if (e.id == NID_ControllerSpeaker)
+    {
+        g_saveopts.fControllerSpeaker = !g_saveopts.fControllerSpeaker;
+        ApplySoundOptions();
+        FSaveDisplaySettings(cane::userDirectory());
+        return;
+    }
     std::string* pname = e.id == NID_AudioOutput ? &g_saveopts.outputDevice
                        : e.id == NID_AudioInput  ? &g_saveopts.inputDevice
                        : e.id == NID_AudioHeadsetOutput ? &g_saveopts.headsetOutputDevice : nullptr;
     if (!pname) return;
     const cane::audio::DeviceList list = ListAudioDevices();
-    const std::vector<std::string> choices = cane::audio::deviceChoices(e.id == NID_AudioInput ? list.inputs : list.outputs, *pname);
+    const std::vector<std::string>& devices = e.id == NID_AudioInput ? list.inputs : list.outputs;
+    const std::vector<std::string> choices = cane::audio::deviceChoices(devices, *pname);
     size_t i = 0;
     for (size_t k = 0; k < choices.size(); ++k)
         if (choices[k] == cane::audio::cleanName(*pname)) i = k;
@@ -1334,7 +1380,7 @@ void InitEntries(PAGE& pg)
             // orig3 0x001D5178: the current camera's kind (0x1A9260 on the player: 0 the camera, 1 the binocucom, 2 the
             // grapple-cam, 3 a turret, 4 strafing, 5 swimming, 6 the harpoon) names the entry (player3.cpp)
             s_kindCamera = sly3::NPlayerCamKind3(g_psw);
-            e.id = NElf(m3::VA_CAMKINDS + 4 * uint32_t(s_kindCamera));
+            e.id = ReadMenuTextId(m3::VA_CAMKINDS + 4 * uint32_t(s_kindCamera));
             break;
         case m3::FN_INIT_SLOTS:
         {
@@ -1448,7 +1494,7 @@ void SelectEntry(MENUENT& e)
         e.grf |= 2;
         break;
     case m3::FN_YES_EXIT:                                                // orig3 0x001D5598: the game menu (world 0, dvd_menu)
-        SetEpMenuReturn3(IepisodeMenu3());   // (back on this episode's page: epmenu3.h)
+        SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
         RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
         if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
         e.grf |= 2;
@@ -1847,7 +1893,7 @@ std::string StrMenuScript(int id)
 bool FStrMenuScript3(int id, std::string* pstr)
 {
     char ach[128];
-    auto text = [&](int idText) { return StrText3(s_psw, idText); };
+    auto text = [&](int idText) { return StrText3(s_psw, MenuTextId(idText)); };
     auto strEntry = [&](int idText) -> std::string {
         if (idText >= NID_Base) return StrNative(idText);
         return text(idText);
@@ -1873,7 +1919,7 @@ bool FStrMenuScript3(int id, std::string* pstr)
     {
         // orig3 0x001F58E8: Control Help's line k of the pad's player (its vt slot 91)
         const int idText = IdControlHelpText(PloMenuPlayer(), id - 917);
-        *pstr = idText != -1 ? text(idText) : "";
+        *pstr = idText != -1 ? StrText3(s_psw, idText) : "";
         return true;
     }
     switch (id)
@@ -1963,5 +2009,5 @@ bool FCamReverse3(int kind, bool fVertical)
     return NRef(RefCamPref(kind, fVertical)) != 0;
 }
 
-// (menu.h) the current episode as the pause menu sees it (orig3 0x4798A0, else the world's 0x25E160)
-int IepisodeMenuCur3() { return IepisodeMenu3(); }
+// The pause menu uses the active episode (orig3 0x4798A0), including on shared maps.
+int IepisodeMenuCur3() { return IepisodeCur(); }

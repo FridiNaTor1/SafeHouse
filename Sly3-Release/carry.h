@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <glm/vec3.hpp>
+
 // The carryable objects (cid 0x64: Bentley's mines 0x65, the guard trap 0x66; module 0x224258..0x225800): a state
 // (+0x150: 0 held, 1 dropped, 2 free (physics), 3 triggered, 4 fading, -1 gone), its time, the contact state +0x158
 // and the ability id +0x15C (the carrier's +0x16B4 entry). carry.cpp.
@@ -31,4 +34,5 @@ void OnCarryRemove(LO* plo);
 void SetCarryState(LO* plo, int n);
 // orig: 0x00224258: landing is shared by held contacts and dropped-object updates.
 void LandCarry(LO* plo, LO* touched);
+void BlastAloContact3(ALO* palo, const glm::vec3& pos, float r, uint32_t grf, int nState, int nKill);
 void ResetCarries();

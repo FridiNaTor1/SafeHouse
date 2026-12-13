@@ -1,0 +1,136 @@
+after-warp 0
+waitcmd 3216 43 2100 ever
+waitpo 29 240
+move 1110 5445 55 145 100 1100 walk
+aim 65 700 5445 walk CROSS@8+5
+move 470 4990 70 150 -500 1100 walk
+move 180 4700 60 125 -500 1100 walk
+move 180 3975 62 175 -500 1100 walk
+aim 43 -135 3825 walk CROSS@8+5,CROSS@22+5
+move -110 3975 62 122 -500 1100 walk
+move -110 4410 40 122 -500 1100 walk
+move -400 4700 45 132 -500 1100 walk
+move -400 4845 30 63 -500 1100 walk
+move -690 5135 45 135 -500 1100 walk
+move -980 5425 48 135 -500 1100 walk
+move -980 5570 35 72 -500 1100 walk
+move -1125 5860 50 115 -500 1100 walk
+chase 0x3D 94494 195 180 -500 1400 walk jump=58
+look 25 0 0 0 - lo=94494:90
+aim 30 -1238 6212 walk CROSS@4+5,CIRCLE@21+4 strength=0.66
+waittask 3218 1 270
+wait 36
+chase 0x3A -1 85 328 -800 850 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+chase 0x3A -1 85 2800 -800 2200 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=90
+aim 135 -3780 3940 walk CROSS@4+5,SQUARE@29+4,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 85 380 -800 2300 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 78 -425 5740 walk CROSS@7+6,SQUARE@30+5,SQUARE@68+5
+aim 84 680 6050 walk CROSS@5+6,SQUARE@28+4,SQUARE@55+4
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+wait 33
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+wait 33
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+wait 33
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+wait 33
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+wait 33
+chase 0x3A -1 85 330 -800 815 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+aim 134 -470 -3930 walk CROSS@9+5,CROSS@78+5
+chase 0x3A 113486 85 236 -950 2500 walk follow within=4350 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+# Turn as soon as the southern ram scores. The high west patrol would take us through the blast at -5053,-6819.
+chase 0x3A 96500 58 365 -950 1050 walk follow within=4700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+chase 0x3A 101536 58 285 -950 1050 walk follow within=3400 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 1350 -5290 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 3170 -4800 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 4375 -3390 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 5450 -1450 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 5420 1400 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 4810 3810 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 3430 5470 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 1310 5980 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 -900 5040 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 -3030 4030 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 -5110 3630 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 -5220 2000 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 -3870 -150 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 -3050 -2760 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 -1500 -4700 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 104 440 -5350 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
+chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+# Jump across the southwestern shelf before following the low guard.
+aim 91 -2560 -4020 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
+chase 0x3A 113486 54 495 -950 1500 walk follow within=3850 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+chase 0x3A 96500 54 390 -950 1700 walk follow within=3600 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 -1160 -4750 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 1420 -4900 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 2480 -4190 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 2000 -1900 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 -900 840 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 -1810 4410 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 -4190 3450 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 2
+aim 115 -5280 2050 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
+chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+# After contact 14 stay below the high western patrol. Cross the flat northern road to the next ram.
+skipif 3218 2 1
+aim 153 -3590 3340 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
+skipif 3218 2 1
+chase 0x3A 113486 54 527 -950 1550 walk follow within=5360 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+skipif 3218 2 1
+aim 130 -1150 4050 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
+skipif 3218 2 1
+chase 0x3A 113486 54 282 -950 1600 walk follow within=4300 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+# Wait for the original ride, completion script, exit query and live Hover Pack task.
+waittask 3218 2 210
+waittask 3221 1 270
+waittask 3221 2 1500
+waittask 3158 1 300
+waittask 3161 1 300
+wait 350

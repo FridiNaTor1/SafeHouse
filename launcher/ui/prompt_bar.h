@@ -85,14 +85,13 @@ inline std::string keyCapText(int key) {
     }
     if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F25) return "F" + std::to_string(key - GLFW_KEY_F1 + 1);
     if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) return trf("Num %d", key - GLFW_KEY_KP_0);
-    if ((key >= GLFW_KEY_A && key <= GLFW_KEY_Z) || (key >= GLFW_KEY_0 && key <= GLFW_KEY_9))
-        return std::string(1, static_cast<char>(key));
-    if (glfwGetCurrentContext())
+    if (key >= GLFW_KEY_APOSTROPHE && key <= GLFW_KEY_WORLD_2 && glfwGetCurrentContext())
         if (const char* name = glfwGetKeyName(key, 0); name && *name) {
             std::string text = name;
             for (char& c : text) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c);
             return text;
         }
+    if (key >= 32 && key < 127) return std::string(1, static_cast<char>(key));
     return trf("Key %d", key);
 }
 
@@ -133,7 +132,7 @@ inline float drawKeyPrompt(ImDrawList* drawList, ImVec2 pos, float px, int key, 
     if (key == 0) return 0.0f;
     const auto& atlas = detail::launcherAtlas();
     const unsigned texture = atlas.keyboardTexture();
-    const input::IconUV uv = atlas.keyUV(key);
+    const input::IconUV uv = atlas.keyUV(input::promptKeyForBinding(key));
     if (texture && uv.valid) {
         if (draw && drawList)
             drawList->AddImage(detail::textureId(texture), pos, { pos.x + px, pos.y + px }, { uv.u0, uv.v1 },

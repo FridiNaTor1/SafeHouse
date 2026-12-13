@@ -813,6 +813,7 @@ private:
             s.internalResolutionHeight = d.internalResolutionHeight, s.msaaEnabled = d.msaaEnabled, s.msaaSamples = d.msaaSamples;
             s.drawDistance = d.drawDistance, s.fogType = d.fogType, s.longShadows = d.longShadows, s.fastShadows = d.fastShadows;
             s.renderer = d.renderer;
+            if (m_game == GameId::Sly3) m_sly2.game.nativeOpenGLPresentation = 0;
             if (iniGame()) m_sly2.outlineThickness = settings::Sly2Settings{}.outlineThickness;
             if (hackpack()) setUnknown("Graphics", "Edge Smoothing", "Morphological"), setUnknown("Graphics", "Brightness", "50");
             if (m_game == GameId::Sly1) {
@@ -826,6 +827,7 @@ private:
             m_sly2.game.speakers = settings::Sly2GameOptions{}.speakers;
             m_sly2.game.outputDevice.clear(), m_sly2.game.inputDevice.clear(), m_sly2.game.headsetOutputDevice.clear();
             m_sly2.game.usbHeadset = 0;
+            m_sly2.game.controllerSpeaker = 0;
             break;
         case Controls:
             if (actionsEnabled()) {
@@ -1167,6 +1169,13 @@ private:
                    tr("The original's 3D mode for red/cyan glasses. On: the game asks whether to play in 3D, and the job "
                       "menu offers a start in 3D. Off: never asked, normal picture."));
         rendererRow();
+#ifdef _WIN32
+        if (m_game == GameId::Sly3) {
+            const std::vector<std::string> presentation{ tr("Automatic"), "Native OpenGL" };
+            if (stepperRow(tr("OpenGL presentation"), &m_sly2.game.nativeOpenGLPresentation, presentation)) commit();
+            describe(tr("Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game."));
+        }
+#endif
         if (m_game != GameId::Sly1) return;   // (Sly 2 has no fog option)
         // (Sly 1's own Settings.ini keys, platform/sly1_settings.h: the game's PC video options)
         const std::vector<std::string> fogs{ tr("PS2 style"), tr("PS3 style"), tr("Off") };
@@ -1231,6 +1240,11 @@ private:
         deviceRow(tr("Output device"), m_sly2.game.outputDevice, m_audioDevices.outputs, N_("System default"),
                   tr("Where the game's sound plays. A chosen device that is unplugged plays on the system default until it is back."));
         if (outputOnly) return;
+#ifdef _WIN32
+        if (m_game == GameId::Sly3)
+            toggle(tr("Controller speaker"), m_sly2.game.controllerSpeaker,
+                   tr("Play in-game dialogue through a compatible USB PlayStation controller speaker when connected."));
+#endif
         toggle(tr("USB Headset"), m_sly2.game.usbHeadset,
                tr("The PS2's USB headset option. On: a loud shout into the microphone makes a noise nearby guards come to check, and "
                   "the dialogue plays on the headset output. The same as the in-game USB Headset option."));
@@ -2655,17 +2669,25 @@ private:
                                         : tr("Only your installed disc's language is available."));
     }
     // Settings.ini [Language]: Automatic or one of the languages
-    // (Sly 3) English and the languages folder's (the PS3 import, Settings > Games > Sly 3), Settings.ini's Language
+    // (Sly 3) Languages from the selected disc and installed language packs.
     void sly3LanguageRow() {
         const std::vector<std::string> langs = m_backend.sly3Languages();
-        std::vector<std::string> names{ tr("English") };
-        int index = 0;
-        for (const auto& k : langs) {
-            names.push_back(tr(k));
-            if (k == m_sly2.game.language) index = int(names.size()) - 1;
+        const bool pal = m_backend.selectedRegion(GameId::Sly3) == "europe";
+        std::vector<std::string> keys{ std::string() };
+        std::vector<std::string> names{ tr(pal ? "Automatic" : "English") };
+        if (pal) {
+            keys.push_back("English");
+            names.push_back(tr("English"));
         }
+        for (const auto& k : langs) {
+            keys.push_back(k);
+            names.push_back(tr(k));
+        }
+        int index = 0;
+        for (size_t i = 1; i < keys.size(); ++i)
+            if (keys[i] == m_sly2.game.language) index = int(i);
         if (stepperRow(tr("Language"), &index, names)) {
-            m_sly2.game.language = index == 0 ? std::string() : langs[size_t(index) - 1];
+            m_sly2.game.language = keys[size_t(index)];
             commit();
         }
     }

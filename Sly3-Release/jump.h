@@ -53,10 +53,7 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k);
 // the jump's record is driven to it (mode 0x11: +0xA8 the time, +0xC0 the end, +0xD0 its velocity) in the jump's
 // state of that kind (pipe 15). ploPrev: only that one is re-evaluated.)
 void ChooseJumpTarget(JUMP* pj, LO* ploPrev);
-// orig: 0x00197F98's target search (the jump's states 1 / 3 / 4 / 5 / 17 and >= 23): the free hiding spots of list A
-// (0x3E13E4, cid 0x58: within 600 horizontally, their top +0x158 not below the actor) and the objects of list B
-// (0x3E1420, cid 0x28) the jump fits best (0x19A4A0, under 1500) passing near them (0x11EE08): the jump's record
-// aimed at it, its state 6 (A) or 8 (B)
+// Sly 3's automatic jump target search (USA 0x1B9DF8): aim for a free hiding spot near the trajectory.
 void FindJumpHideTarget(JUMP* pj);
 // orig: 0x00197F98's path (states 6 / 8..13 / 18: predicted object or description point), sampled facing,
 // and speed test (states 6, 8..16, 18: given up (state 4) above 10000).

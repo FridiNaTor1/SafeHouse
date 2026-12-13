@@ -1,0 +1,10 @@
+after-warp 0
+waittask 3632 1 200
+waittask 3635 1 3000
+# Dismiss the opening prompt and choose the third answer.
+wait 3510
+input 90 CROSS@0+5,CIRCLE@60+5
+waittask 3635 2 6000
+waittask 3637 2 1500
+waittask 3640 1 1000
+wait 60

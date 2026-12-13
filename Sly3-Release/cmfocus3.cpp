@@ -22,8 +22,8 @@
 #include "lo.h"
 #include "sly.h"
 #include "so.h"
+#include "vehicle.h"
 
-bool FIsRcCar3(const LO*);          // vehicle.h (game/rccar3.cpp)
 bool FShip3(const LO* plo);         // game/ship3.h
 float GShipLength3(LO* plo);        // game/ship3.cpp (+0x220)
 
@@ -198,10 +198,9 @@ void GetLoCpdefiRaw3(LO* plo, CPDEFIRAW3* pr)
     if (!pa)
     {
         GetSoCpdefiRaw3(plo, pr);   // (the PO's 0x250690 only sets +0x70 5, not read by the camera)
-        if (FIsRcCar3(plo))
+        if (FIsRcCar3(plo) || FIsTruck3(plo))
         {
-            // orig3 0x207F00 (the RC car's slot 85): the velocity kept from pointing behind the car (its record's x row
-            // +0x40): reversing, the camera does not lead backward (MODES-21)
+            // The RC car (USA 0x207F00) and dump truck (USA 0x27C9E8, PAL 0x27D088) remove reverse camera lead.
             const ACTORPOSE pose = PoseFromLo(plo);
             const glm::vec3 n = pose.mat[0];
             const float d = glm::dot(pr->v, n);

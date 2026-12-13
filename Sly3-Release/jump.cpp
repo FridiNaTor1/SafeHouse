@@ -9,6 +9,7 @@
 #include "jump.h"
 #include "game/guru3.h"
 #include "game/sly3.h"
+#include "outfit3.h"
 #include "combo3.h"
 #include "pccharacter.h"   // (PC addition, debug menu only: Carmelita's moveset)
 #include "activate.h"
@@ -463,6 +464,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     ASEGA* pasegaCur = pa->pasega;  // s1
     ASEG* paseg = nullptr;          // s0
+    bool fOutfitClip = false;
     pj->state = n;
     pj->ploC = plo;
     int grfapl = 1;
@@ -479,6 +481,11 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         // parts before the generic jump fallback (owner +0x1518 / +0x1514).
         else if (k == 15) paseg = PPartAseg(palo, 0x1518);
         else if (k == 16) paseg = PPartAseg(palo, 0x1514);
+        else if (k == c_jkOutfit3)
+        {
+            paseg = PasegOutfitJump3(palo);
+            fOutfitClip = paseg != nullptr;
+        }
         if (paseg) break;
         paseg = pj->apasegJump[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
         if (!paseg) paseg = pj->apasegJump[0];
@@ -492,7 +499,11 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
             if (!paseg) paseg = pj->apasegFall[0];
             if (!paseg) paseg = pj->apasegJump[0];
         }
-        pj->f28 = 0;
+        // PAL 0x1405D8 sets Bentley's jump limit to three with the passive
+        // upgrade (retail item 11, FPowerupOwned uses the mapped ID 12).
+        // 0x1B9380 compares completed boosts and blocks repeats in state 2.
+        pj->f28 = n == 3 && pj->n28Sly3 > 0 && pj->n28Sly3 < 3 &&
+                  dynamic_cast<BENTLEY*>(pa) && FPowerupOwned(12);
         break;
     case 11: case 12: case 13: case 14: case 15:
         if (XF* pxf = PxfPos(palo)) SetXfMode(palo, pxf, 0x11);
@@ -629,7 +640,8 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         WarnOnce("the jump's state " + std::to_string(n));
         break;
     }
-    if (pj->state == 2 || pj->state == 0) pj->f30 = 0;
+    // The dedicated outfit clip takes precedence over directional jump poses.
+    if (pj->state == 2 || pj->state == 0) pj->f30 = fOutfitClip;
     else if (pj->state == 0x12) RecalcSwOxfFilterForObject(pa->palo);  // 0x134320 (the pair with Murray: 0x220498)
     if (pj->state == -1) return;
     if (!pasegaCur || pasegaCur->paseg != paseg)
@@ -933,13 +945,14 @@ void UpdateJumpTransitions(JUMP* pj)
             break;
         case 18:
         {
-            // the flight onto Murray's hands (Bentley): Murray's +0x1910 picks him up (its state 3) when the flight's
-            // end is within the pickup clip's (+0x1974) event 0x1C7; then as the others
+            // Start Murray's pickup in time for the partner to arrive at the clip's pickup marker.
             XF* pxf = PxfPos(pa->palo);
             MURRAY* pm = PmurrayGlobal();
             if (pxf && pm)
             {
-                const float tLabel = GEventAseg11(pm->jtthrow1910.pickup, 0x1C7);  // 0x12F990
+                const JTTHROW& toss = pm->jtthrow1910;
+                // The retail jump uses the default clip's timing, even when pickup plays a scripted clip.
+                const float tLabel = GEventAseg11(toss.pickup, toss.scriptedPickup ? 0x1F5 : 0x1C7);
                 if (pxf->tTarget - tLabel <= g_clock.t && pm->jtthrow1910.state != 3)
                 {
                     SetJtThrowState(pm->jtthrow1910, 3);  // 0x2206C8 (+0x1910, 3)

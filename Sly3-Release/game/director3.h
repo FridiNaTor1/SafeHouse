@@ -38,7 +38,7 @@ struct DIRECTOR3
 // a world's start: its directors (the last one's init sets D_00468D04)
 void ResetDirectors3(SW* psw);
 // the song's clock (0x2483D8(D_00474FF0): the last stream started: music 0x59 or a dialog 0x52)
-void NoteStreamStarted3();
+void NoteDirectorMusicStarted3();
 float TDirectorStream3();
 // 0x57: the timeline from the following 0x58 records {time, button}, then the mode (0x20A758, 0x20A6D0)
 void DirectorCmd57_3(int nMode, const std::vector<std::pair<float, int>>& aitem);

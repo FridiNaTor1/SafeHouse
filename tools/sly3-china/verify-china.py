@@ -1,0 +1,632 @@
+"""Replay a PAL China mission from its original checkpoint using controller inputs."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+APARTMENT = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3632 -> 1 (state 0)",
+    "task3: state 3632 -> 2 (state 1)",
+    "exec 3633 [50] 68 exit",
+    "flow: transition to world 27 requested (point 68026,",
+    "flow: world 27 c_apt loaded ",
+    "choices (title 3451):",
+    "choices (title 3452): 3453 3458 3461",
+    "exec 3636 [108] ",
+    "task3: state 3635 -> 2 (state 1)",
+    "task3: state 3637 -> 1 (state 0)",
+    "exec 3636 [139] 68 exit",
+    "flow: transition to world 23 requested (point 69199,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3637 -> 2 (state 1)",
+    "task3: state 3640 -> 1 (state 0)",
+)
+TSAO = (
+    "flow: world 26 c_forest loaded ",
+    "task3: state 3617 -> 2 (state 1)",
+    "task3: state 3620 -> 1 (state 0)",
+    "hit3: guard 68943 hp 290/300 ",
+    "hit3: guard 68943 hp 0/300 ",
+    "task3: state 3620 -> 2 (state 1)",
+    "task3: state 3622 -> 1 (state 0)",
+    "task3: state 3622 -> 2 (state 1)",
+    "jobend3: job 3584 state 1 ",
+    "task3: state 3622 -> 3 (state 2)",
+    "jobend3: job 3584 state 8 ",
+    "flow: transition to world 23 requested (point 424,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3622 -> 3 (state -1)",
+    "task3: state 3628 -> 1 (state -1)",
+)
+PRINCE = (
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3489 -> 2 (state 1)",
+    "task3: state 3491 -> 2 (state 1)",
+    "7 -> 8 target 68591 ",
+    "task3: state 3492 -> 2 (state 1)",
+    "7 -> 8 target 68592 ",
+    "task3: state 3495 -> 2 (state 1)",
+    "7 -> 8 target 68593 ",
+    "task3: state 3498 -> 2 (state 1)",
+    "task3: state 3501 -> 2 (state 1)",
+    "task3: state 3503 -> 2 (state 1)",
+    "task3: state 3506 -> 2 (state 1)",
+    "jobend3: job 3449 state 1 ",
+    "task3: state 3506 -> 3 (state 2)",
+    "jobend3: job 3449 state 8 ",
+    "flow: transition to world 23 requested (point 70152,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3537 -> 1 (state 0)",
+)
+BRIDE = (
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3781 -> 1 (state 0)",
+    "task3: state 3781 -> 2 (state 1)",
+    "task3: state 3788 -> 1 (state 0)",
+    "flow: transition to world 23 requested (point 69980,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3788 -> 1 (state -1)",
+)
+DOOR = (
+    "flow: world 30 c_tilt_hall loaded ",
+    "task3: state 3714 -> 1 (state 0)",
+    "exec 3715 [6] 52 dialog",
+    "task3: state 3714 -> 2 (state 1)",
+    "task3: state 3716 -> 1 (state 0)",
+    "exec 3718 [37] 0C blockC",
+    "pathstep: actor 31 done 1 ",
+    "exec 3718 [35] ",
+    "player 0's character -> 38546",
+    "exec 3718 [126] 60 hint",
+    "rccar3: 38546 mode 1 drive 900 "
+)
+HEIST = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3713 -> 2 (state 1)",
+    "task3: state 3714 -> 1 (state 0)",
+    "flow: transition to world 30 requested (point 69761,",
+    DOOR[0],
+    *DOOR[2:],
+)
+TRAPDOOR = (
+    "flow: world 30 c_tilt_hall loaded ",
+    "task3: state 3758 -> 1 (state 0)",
+    "exec 3759 [25] 15 vcall15",
+    "exec 3760 [34] 56 releasefx",
+    "exec 3759 [64] 19 dock",
+    "exec 3759 [70] 52 dialog",
+    "exec 3759 [71] 17 startscpt",
+    "exec 3760 [34] 56 releasefx",
+    "exec 3759 [123] 1E chkptasks",
+    "task3: state 3758 -> 2 (state 1)",
+    "task3: state 3761 -> 1 (state 0)",
+    "exec 3759 [125] 68 exit",
+    "flow: transition to world 23 requested (point 69858,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3758 -> 2 (state -1)",
+    "task3: state 3761 -> 1 (state -1)",
+)
+VASES = (
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3766 -> 1 (state 0)",
+    "task3: state 3766 -> 2 (state 1)",
+    "task3: state 3768 -> 1 (state 0)",
+    *(event for cmd in (8, 15, 22, 29, 36, 43, 51, 58, 65, 72, 79, 86, 93, 100, 107, 114)
+      for event in (f"exec 3773 [{cmd}] 19 dock", "interact 24 uses 68934 (cid 0x21)")),
+    "exec 3773 [115] 1F x1F",
+    "exec 3773 [145] 1E chkptasks",
+    "task3: state 3768 -> 2 (state 1)",
+    "task3: state 3775 -> 1 (state 0)",
+    "exec 3773 [147] 68 exit",
+    "flow: transition to world 23 requested (point 69931,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3768 -> 2 (state -1)",
+    "task3: state 3775 -> 1 (state -1)",
+)
+
+
+def key_transfer(color):
+    """Match the ship pickup, color check and handoff to a receiver."""
+    return (
+        "optwatch: bif 111 option 2311 of 68937: ",
+        "optwatch: bif 111 option 2311 of 74254: ",
+        f"optwatch: bif 111 option 2312 of 74269: {color}",
+        f"optwatch: bif 111 option 2312 of 74254: {color}",
+        "optwatch: bif 111 option 2313 of 74269: ",
+        "task3: broadcast 0x1D object 74254 ",
+    )
+
+
+DRAGON_HIT = (
+    "optwatch: bif 111 option 2299 of 3797: ",
+    "optwatch: bif 111 option 1154 of 3799: ",
+)
+
+def dragon_hits(*strikes):
+    # Require damage and a matching health update for every swing.
+    return tuple(event for oid in strikes
+                 for event in (f"task3: broadcast 0x59 object {oid} ", *DRAGON_HIT))
+
+
+DRAGON_RECOVERY = (
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *DRAGON_HIT,
+    *dragon_hits(7581, 7579, 7581, 7579),
+)
+
+DRAGON = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3788 -> 1 (state -1)",
+    "exec 3789 [463] 1E chkptasks",
+    "task3: state 3788 -> 2 (state 1)",
+    "task3: state 3797 -> 1 (state 0)",
+    "exec 3798 [5] 0E blockE",
+    "exec 3798 [3] 69 x69",
+    "task3: broadcast 0x1D object 5929 ",
+    "task3: broadcast 0x1D object 70114 ",
+    "exec 3798 [6] 52 dialog",
+    "task3: broadcast 0x1D object 70119 ",
+    "exec 3798 [7] 0E blockE",
+    "task3: broadcast 0x1E object 5929 ",
+    "task3: broadcast 0x1D object 90806 ",
+    "task3: broadcast 0x1E object 90806 ",
+    "task3: broadcast 0x1D object 90802 ",
+    "task3: broadcast 0x1E object 90802 ",
+    "task3: broadcast 0x1D object 90796 ",
+    "task3: broadcast 0x1E object 90796 ",
+    "task3: broadcast 0x1D object 90793 ",
+    "task3: broadcast 0x1E object 90793 ",
+    "task3: broadcast 0x1D object 70118 ",
+    "task3: broadcast 0x1E object 70118 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579),
+    *DRAGON_RECOVERY,
+    *DRAGON_RECOVERY,
+    *dragon_hits(7581, 7579),
+    "task3: broadcast 0x1E object 70114 ",
+    "task3: broadcast 0x1E object 90617 ",
+    "task3: broadcast 0x1D object 5929 ",
+    "task3: broadcast 0x1D object 70114 ",
+    "exec 3798 [8] 52 dialog",
+    "task3: broadcast 0x1D object 70119 ",
+    "task3: broadcast 0x1E object 5929 ",
+    "task3: broadcast 0x1D object 90811 ",
+    "task3: broadcast 0x1D object 90617 ",
+    *(f"task3: broadcast 0x{code} object {oid} "
+      for oid in (90806, 90802, 90796, 90793) for code in ("1D", "1E")),
+    "task3: broadcast 0x1D object 70118 ",
+    "task3: broadcast 0x1E object 70118 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    "task3: broadcast 0x59 object 7581 ",
+    *dragon_hits(7579),
+    "task3: broadcast 0x1D object 9735 ",
+    "task3: broadcast 0x4E object 9735 ",
+    "task3: broadcast 0x1E object 9735 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *DRAGON_HIT,
+    *dragon_hits(7581, 7579),
+    "task3: broadcast 0xA object 24 ",
+    "task3: broadcast 0x1D object 3800 ",
+    "task3: broadcast 0x1E object 3800 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579, 7581, 7579, 7581),
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579),
+    "task3: broadcast 0xA object 24 ",
+    "task3: broadcast 0x1E object 70114 ",
+    "task3: broadcast 0x1E object 90617 ",
+    *(f"task3: broadcast 0x{code} object {oid} " for oid in (87872, 34070) for code in ("1D", "1E")),
+    "task3: broadcast 0x1D object 5929 ",
+    "task3: broadcast 0x1D object 90621 ",
+    "task3: broadcast 0x1D object 70114 ",
+    "task3: broadcast 0x1D object 70119 ",
+    "task3: broadcast 0x1E object 5929 ",
+    "task3: broadcast 0x1E object 90621 ",
+    "task3: broadcast 0x1D object 90811 ",
+    "task3: broadcast 0x1D object 90617 ",
+    "task3: broadcast 0x1E object 90811 ",
+    *(f"task3: broadcast 0x{code} object {oid} " for oid in (90802, 90799, 90793) for code in ("1D", "1E")),
+    "task3: broadcast 0x1D object 70118 ",
+    "task3: broadcast 0x1E object 70118 ",
+    "task3: broadcast 0x1D object 9735 ",
+    "task3: broadcast 0x4E object 9735 ",
+    "task3: broadcast 0x1E object 9735 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x1D object 70118 ",
+    "task3: broadcast 0x4E object 70118 ",
+    "task3: broadcast 0x1E object 70118 ",
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579),
+    "task3: broadcast 0x59 object 7565 ",
+    "task3: broadcast 0x4E object 9735 ",
+    *DRAGON_HIT,
+    *dragon_hits(7581, 7579, 7581, 7579),
+    "task3: state 3797 -> 2 (state 1)",
+    "task3: state 1822 -> 1 (state 0)",
+    "task3: broadcast 0x1D object 2509 ",
+    "exec 2509 [152] 1E chkptasks",
+    "task3: state 1822 -> 2 (state 1)",
+    "task3: state 3805 -> 1 (state 0)",
+    "task3: state 3807 -> 1 (state 0)",
+    "jobend3: job 3712 state 1 ",
+    "route: completed at frame ",
+    "task3: state 3797 -> 3 (state 2)",
+    "task3: state 1822 -> 3 (state 2)",
+    "jobend3: job 3712 state 8 ",
+    "flow: transition to world 0 requested (point 424,",
+    "flow: movie 366 skipped (headless,",
+    "flow: world 0 dvd_menu loaded ",
+)
+
+BATTERY = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3697 -> 1 (state 0)",
+    "exec 3701 [7] 19 dock",
+    "exec 3701 [12] 1E chkptasks",
+    "task3: state 3697 -> 2 (state 1)",
+    "task3: state 3702 -> 1 (state 0)",
+    "exec 3701 [15] 39 remove",
+    "task3: broadcast 0x41 object 9991 ",
+    "exec 3703 [5] 0E blockE",
+    "booty 9991: state 2 -> 4 (record 16676)",
+    "booty 9991: state 4 -> 3 (record 16676)",
+    "exec 3707 [3] 19 dock",
+    "booty 9991: state 3 -> 1 (record 16676)",
+    "exec 3707 [7] 1E chkptasks",
+    "task3: state 3702 -> 2 (state 1)",
+    "task3: state 3708 -> 1 (state 0)",
+    "task3: state 3708 -> 2 (state 1)",
+    "jobend3: job 3684 state 1 ",
+    "task3: state 3702 -> 3 (state 2)",
+    "task3: state 3708 -> 3 (state 2)",
+    "jobend3: job 3684 state 2 ",
+    "jobend3: job 3684 state 0 ",
+)
+
+# One short held burst exercises all eight race proxy rows, alternating the two launch points.
+BURST = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3680 -> 1 (state 0)",
+    "route: step 2's player 38546 current ",
+    "route: step 4 at frame 880 ",
+    *(f"rccar3: 38546 shot 38587 (root 38587 in world 1 active 1) from {muzzle} "
+      for muzzle in (35487, 35489) * 4),
+)
+
+RACE = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3680 -> 1 (state 0)",
+    "route: step 2's player 38546 current ",
+    "racer3: 69428 start at s 0 of 108616 ",
+    "route: step 4 at frame 880 ",
+    "exec 3681 [65] 15 vcall15",
+    "rccar3: 38546 shot 38587 ",
+    "route: step 4's drive along 69430 ended ",
+    "exec 3681 [93] 0F alarmF",
+    "exec 3681 [115] 15 vcall15",
+    "racer3: 69428 stop at s ",
+    "racer3: 69428 in its shape 89076: message 6",
+    "exec 3681 [171] 1E chkptasks",
+    "task3: state 3680 -> 2 (state 1)",
+    "task3: state 3683 -> 1 (state 0)",
+    "task3: state 3683 -> 2 (state 1)",
+    "jobend3: job 3672 state 1 ",
+    "task3: state 3680 -> 3 (state 2)",
+    "task3: state 3683 -> 3 (state 2)",
+    "jobend3: job 3672 state 2 ",
+    "jobend3: job 3672 state 0 ",
+)
+
+MAZE = (
+    "flow: world 30 c_tilt_hall loaded ",
+    "task3: state 3716 -> 1 (state -1)",
+    "exec 3718 [126] 60 hint",
+    "rccar3: 38546 shot 38587 ",
+    "task3: state 3716 -> 2 (state 1)",
+    "task3: state 3721 -> 1 (state 0)",
+    "exec 3722 [1] 06 if",
+    "exec 3722 [47] 1E chkptasks",
+    "task3: state 3721 -> 2 (state 1)",
+    *(f"task3: state {task} -> 1 (state 0)" for task in range(3723, 3753)),
+)
+
+# The controller replay clears the alarm targets in this order. A last-second
+# hit can still fail before script 3755 stops the timer and hands off to Murray.
+ALARM_ORDER = (
+    3750, 3752, 3746, 3727, 3747, 3739, 3733, 3728, 3726, 3725,
+    3724, 3723, 3732, 3731, 3743, 3751, 3748, 3742, 3737, 3736,
+    3735, 3734, 3744, 3730, 3745, 3729, 3738, 3741, 3740, 3749,
+)
+
+ALARMS = (
+    MAZE[0],
+    "task3: state 3721 -> 1 (state -1)",
+    "exec 3722 [47] 1E chkptasks",
+    "task3: state 3721 -> 2 (state 1)",
+    *(f"task3: state {task} -> 2 (state 1)" for task in ALARM_ORDER),
+    "task3: state 3754 -> 1 (state 0)",
+    "exec 3755 [8] 11 stopscpt",
+    "exec 3755 [20] 1E chkptasks",
+    "task3: state 3754 -> 2 (state 1)",
+    "task3: state 3758 -> 1 (state 0)",
+)
+
+CRYPT = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3667 -> 1 (state 0)",
+    "task3: state 3667 -> 2 (state 1)",
+    "task3: state 3669 -> 1 (state 0)",
+    "task3: state 3669 -> 2 (state 1)",
+    "task3: state 3670 -> 1 (state 0)",
+    "task3: state 3670 -> 2 (state 1)",
+    "jobend3: job 3629 state 1 ",
+    "task3: state 3669 -> 3 (state 2)",
+    "task3: state 3670 -> 3 (state 2)",
+    "jobend3: job 3629 state 8 ",
+    "flow: transition to world 23 requested (point 424,",
+    "flow: world 23 c_ext reset in place ",
+    "jobend3: job 3629 state 0 ",
+)
+
+TREETOPS = (
+    TSAO[0],
+    "task3: state 1809 -> 2 (state 1)",
+    "task3: state 3603 -> 1 (state 0)",
+    *(f"hit3: guard 68943 hp {hp}/60 " for hp in (50, 40, 30, 20, 10, 5, 0)),
+    "task3: state 3603 -> 2 (state 1)",
+    "task3: state 3614 -> 1 (state 0)",
+    "task3: state 3614 -> 2 (state 1)",
+    "task3: state 3617 -> 1 (state 0)",
+    *TSAO[1:3],
+)
+
+GRAPPLE = (
+    "flow: world 28 c_hall_a loaded ",
+    "task3: state 3565 -> 1 (state 0)",
+    "grapple3: 6623 placed at ",
+    "grapple3: 6623 state 0 -> 1 ",
+    "grapple3: 6623 grapple 1 -> 2 ",
+    "grapple3: hook holds 1 at ",
+    "grapple3: 6623 grapple 2 -> 4 ",
+    "grapple3: 6623 grapple 4 -> 5 ",
+    "grapple3: 6623 grapple 5 -> 1 ",
+    "grapple3: 6623 attached to 1 at ",
+    "task3: broadcast 0x61 object 6623 ",
+    "grapple3: 6623 noise (dialog ",
+    "task3: broadcast 0x1D object 70227 ",
+    "exec 3566 [4] 52 dialog",
+    "grapple3: 6623 state 1 -> 2 ",
+    "exec 3567 [3] 39 remove",
+    "exec 3567 [8] 19 dock",
+    "task3: state 3565 -> 2 (state 1)",
+    "task3: state 3568 -> 1 (state 0)",
+    "task3: state 3568 -> 2 (state 1)",
+    "task3: state 3570 -> 1 (state 0)",
+    "grapple3: 6623 state 0 -> 1 ",
+    "task3: broadcast 0x1D object 70230 ",
+    "grapple3: 6623 noise (dialog ",
+    "task3: broadcast 0x1E object 70230 ",
+    "task3: broadcast 0x1D object 70229 ",
+    "task3: broadcast 0x1D object 68927 ",
+    "exec 3571 [4] 52 dialog",
+    "exec 3572 [7] 39 remove",
+    "task3: state 3570 -> 2 (state 1)",
+    "task3: state 3573 -> 1 (state 0)",
+    "task3: state 3573 -> 2 (state 1)",
+    "task3: state 3576 -> 1 (state 0)",
+)
+THIEFNET = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3585 -> 2 (state 1)",
+    "task3: state 3587 -> 1 (state 0)",
+    "flow: transition to world 29 requested (point 68950,",
+    "flow: world 29 c_hall_b loaded ",
+    "task3: state 3587 -> 2 (state 1)",
+    "task3: state 3589 -> 1 (state 0)",
+    "exec 3590 [20] 1E chkptasks",
+    "task3: state 3589 -> 2 (state 1)",
+    "task3: state 3591 -> 1 (state 0)",
+    *key_transfer(76130),
+    *key_transfer(76130),
+    *key_transfer(76131),
+    *key_transfer(76131),
+    "task3: broadcast 0x10 object 68951 ",
+    "task3: broadcast 0x4A object 74225 ",
+    "task3: state 3591 -> 2 (state 1)",
+    "task3: state 3594 -> 1 (state 0)",
+    "task3: state 3594 -> 2 (state 1)",
+    "task3: state 3596 -> 1 (state 0)",
+    "exec 3595 [17] 68 exit",
+    "flow: transition to world 23 requested (point 68957,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3591 -> 2 (state -1)",
+    "task3: state 3594 -> 2 (state -1)",
+    "task3: state 3596 -> 1 (state -1)",
+    "exec 3597 [1] ",
+)
+WEBCAM = (
+    "flow: world 28 c_hall_a loaded ",
+    "task3: state 3578 -> 1 (state -1)",
+    *(("task3: broadcast 0x4B object 78460 ",) * 3),
+    *(("task3: broadcast 0x10 object 74216 ",) * 2),
+    "task3: broadcast 0x10 object 78387 ",
+    *key_transfer(76132),
+    "task3: broadcast 0x10 object 78387 ",
+    *key_transfer(76132),
+    *(("task3: broadcast 0x10 object 78467 ",) * 2),
+    *(("task3: broadcast 0x10 object 78387 ",) * 2),
+    *key_transfer(76132),
+    *key_transfer(76132),
+    "task3: state 3578 -> 2 (state 1)",
+    "task3: state 3581 -> 1 (state 0)",
+    "task3: state 3581 -> 2 (state 1)",
+    "jobend3: job 3540 state 1 ",
+    "task3: state 3581 -> 3 (state 2)",
+    "jobend3: job 3540 state 8 ",
+    "flow: transition to world 23 requested (point 70153,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3581 -> 3 (state -1)",
+)
+
+# Same inputs, first takeoff only. The last press cannot start a fourth boost.
+JUMP = ("flow: world 28 c_hall_a loaded ", "task3: state 3576 -> 1 (state 0)",
+        "jump: oid 25 kind 1 t ", "jump: oid 25 kind 6 t ")
+BOOST = (*JUMP, JUMP[-1], JUMP[-1])
+
+BALCONY = (
+    "flow: world 28 c_hall_a loaded ",
+    "task3: state 3573 -> 1 (state -1)",
+    "task3: state 3573 -> 2 (state 1)",
+    "task3: state 3576 -> 1 (state 0)",
+    "interact 25 starts kind 7 on 68934",
+    "interact 25 uses 68934 ",
+    "exec 3577 [4] 39 remove",
+    "exec 3577 [21] 1E chkptasks",
+    "task3: state 3576 -> 2 (state 1)",
+    "task3: state 3578 -> 1 (state 0)",
+    "exec 3579 [2] 52 dialog",
+)
+
+SCENARIOS = {
+    "balcony": ("28:3573", 2600, BALCONY),
+    "jump": ("28:3573", 184, JUMP),
+    "boost": ("28:3573", 184, BOOST),
+    "dragon": ("23:3788", 17090, DRAGON),
+    "battery": ("23:3697", 8450, BATTERY),
+    "race": ("23:3680", 11400, RACE),
+    "burst": ("23:3680", 1010, BURST),
+    "alarms": ("30:3721", 10700, ALARMS),
+    "maze": ("30:3716", 8300, MAZE),
+    "crypt": ("23:3667", 3900, CRYPT),
+    "treetops": ("26:1809", 14320, TREETOPS),
+    "grapple": ("28:3562", 6000, GRAPPLE),
+    "heist": ("23:3713", 4940, HEIST),
+    "thiefnet": ("23:3585", 8000, THIEFNET),
+    "webcam": ("28:3578", 7500, WEBCAM),
+    "vases": ("29:3766", 6200, VASES),
+    "trapdoor": ("30:3758", 5100, TRAPDOOR),
+    "door": ("30:3714", 3495, DOOR),
+    "apartment": ("23:3632", 9800, APARTMENT),
+    "tsao": ("26:3617", 8200, TSAO),
+    "prince": ("29:3489", 5600, PRINCE),
+    "bride": ("29:3781", 6800, BRIDE),
+}
+
+
+def verify(lines, expected):
+    # For the dragon, input ends during the job handoff. Require the subsequent movie and menu load.
+    complete = "route: completed at frame "
+    trailer = () if complete in expected else (complete,)
+    pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected, *trailer))
+    goal = next(pending)
+    unlocked = set()
+    entered = False
+    first_jump = True
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        # Only the expected post-commit transition may reset the world in place.
+        if ("reset in place" in line or re.match(r"jobend3: job \d+ state [5-9] ", line)) and not (
+                goal and line.startswith(goal)):
+            raise ValueError(line.strip())
+        event = re.sub(r"^scpt3: frame \d+ ", "", line)
+        event = re.sub(r"^interact t [0-9.]+: ", "interact ", event)
+        event = re.sub(r"^photo 24: frame \d+ t [0-9.]+ ", "", event)
+        event = re.sub(r"^(pathstep: actor 31 )t [0-9.]+ ", r"\1", event)
+        event = re.sub(r"^booty 9991 (?:0x)?[0-9a-fA-F]+: ", "booty 9991: ", event)
+        if expected in (JUMP, BOOST) and first_jump and event.startswith("jump: oid 25 "):
+            if goal == "route: completed at frame " and event.startswith(JUMP[-2]):
+                first_jump = False
+            elif not goal or not goal.startswith("jump: ") or not event.startswith(goal):
+                raise ValueError(f"Unexpected takeoff or boost: {event.strip()}")
+        if goal and event.startswith(goal):
+            if goal == "task3: broadcast 0x1D object 74254 ":
+                match = re.match(r"(?:0x)?([0-9a-fA-F]+) ", event[len(goal):])
+                if not match or int(match[1], 16) in unlocked:
+                    raise ValueError(f"Missing or repeated key receiver: {event.strip()}")
+                unlocked.add(int(match[1], 16))
+            entered |= goal.startswith("flow: world ")
+            goal = next(pending, None)
+        elif line.startswith("flow: world ") or (entered and line.startswith("flow: transition to world ")):
+            raise ValueError(f"Unexpected world change: {line.strip()}")
+    if goal:
+        raise ValueError(f"Missing event: {goal}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("data", type=Path)
+    parser.add_argument("scenario", choices=SCENARIOS)
+    args = parser.parse_args()
+    exe = args.exe.resolve(strict=True)
+    data = args.data.resolve(strict=True)
+    if not (data / "SCES_534.09").is_file():
+        parser.error("Expected an extracted Sly 3 Europe installation")
+    checkpoint, frames, expected = SCENARIOS[args.scenario]
+    print(f"PAL {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="sly3-china-") as directory:
+        root = Path(directory)
+        route = HERE / ("jump.route" if args.scenario == "boost" else f"{args.scenario}.route")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
+        env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
+                   SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
+                   SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
+                   SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"))
+        if args.scenario == "balcony":
+            env.update(SLY3_GADGETS="1", SLY2N_INTERPRINT="1")
+        elif args.scenario in ("jump", "boost"):
+            env["SLY2N_JUMPPRINT"] = "25"
+            if args.scenario == "boost":
+                # Populate the temporary profile only. Item 11 is passive.
+                env["SLY3_GADGETS"] = "1"
+        elif args.scenario == "grapple":
+            # The isolated checkpoint lacks the player's slot assignments.
+            env.update(SLY3_GADGETSLOTS="13", SLY3_GRAPPLEPRINT="1", SLY3_BCASTPRINT="1")
+        elif args.scenario == "race":
+            env.update(SLY2N_DRIVECOAST="1.25", SLY3_RACERPRINT="1", SLY3_RCPRINT="1")
+        elif args.scenario == "battery":
+            env.update(SLY3_BCASTPRINT="1", SLY2N_BOOTYPRINT="1")
+        elif args.scenario == "dragon":
+            env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2299,1154")
+        elif args.scenario in ("webcam", "thiefnet"):
+            env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2311,2312,2313")
+        elif args.scenario in ("door", "heist", "maze", "burst"):
+            env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
+        elif args.scenario == "vases":
+            env["SLY2N_INTERPRINT"] = "1"
+        elif args.scenario in ("tsao", "treetops"):
+            env["SLY2N_HITDEBUG"] = "1"
+        elif args.scenario == "prince":
+            env["SLY2N_PHOTOPRINT"] = "1"
+        command = [exe, "--data-dir", data, "--user-dir", root, "--frames", str(frames),
+                   "--headless", "--fixed-dt", "--no-mod-packages", "--world", checkpoint]
+        with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace") as game:
+            try:
+                verify(game.stdout, expected)
+            except BaseException:
+                game.kill()
+                raise
+            if game.wait():
+                raise SystemExit(f"Game exited with code {game.returncode}")
+    print(f"Passed PAL {args.scenario} from {checkpoint}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,5 @@
+after-warp 0
+waittask 3680 1 600
+waitpo 38546 900
+wait 878
+input 106 CROSS@0+106,R1@0+106

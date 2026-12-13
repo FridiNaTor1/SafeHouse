@@ -519,7 +519,7 @@ void FlushArena()
     {
         // (an even count: 16-byte texels whole where the vertex stage reads them as a texture buffer, gl_vertex_storage.h)
         std::vector<GPUCOL> acol((s_avtxArena.size() + 1) & ~size_t(1));
-        for (size_t i = 0; i < acol.size(); ++i) acol[i] = ColOfGpuVtx(s_avtxArena[i]);
+        for (size_t i = 0; i < s_avtxArena.size(); ++i) acol[i] = ColOfGpuVtx(s_avtxArena[i]);
         glGenBuffers(1, &vboColor);
         glBindBuffer(GL_ARRAY_BUFFER, vboColor);
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(acol.size() * sizeof(GPUCOL)), acol.data(), GL_DYNAMIC_DRAW);

@@ -1,8 +1,7 @@
 #pragma once
 
-// The game's data. Sly 3 (installations/sly3) is installed as its disc image (disc.iso; platform/install.h): the game
-// data is the ISO9660 file SLY3.WAD at sector 0xCA0, and the game names a file by its 64-byte key, whose start sector
-// is absolute (game/sly3.h). (The converted-files layout is Sly 2's, kept from the fork for a future Sly 3 converter.)
+// The game names a file by its 64-byte key. The extraction manifest maps its absolute start sector to a local file.
+// The same keys can read the original disc directly. Only the USA ISO9660 directory lists SLY3.WAD at sector 0xCA0.
 // The executable is read for its data tables only.
 
 #include <cstddef>
@@ -53,7 +52,7 @@ class CDisc
 {
 public:
     // Opens the converted files (a folder with extraction_manifest.json, or that file) or a disc image; finds the
-    // boot executable and recognizes the disc (USA, Europe v1.00 / v2.01, Japan). With converted files, a file of
+    // boot executable and recognizes the retail USA or Europe v1.00 disc. With converted files, a file of
     // the mods folder (SetModsDirectory) at the same relative path replaces the installed one.
     bool FOpen(const std::string& path, std::string& error);
     // The mods folder (before FOpen; empty: none).
@@ -146,8 +145,9 @@ public:
     uint32_t U32Elf(uint32_t va) const;
     std::string StrElf(uint32_t va) const;
 
-    // The file keys in the executable: the worlds' (0x2EDFD8) and the movies' (0x3179F8), each file once.
+    // The worlds' and movies' file keys, each file once, with addresses in the disc's own ELF.
     std::vector<std::pair<uint32_t, FK>> ElfKeys() const;
+    [[nodiscard]] const uint8_t* PbMovieKey(int index) const;
     // orig3 0x25E070: world iworld's key (0..39; empty for world 1, sampler_menu), its name (0x2EDE48: "m_ext") and
     // its episode (0x2EDF10: sly3::EPISODE); the world of a name, -1 when none.
     [[nodiscard]] FK FkWorld(int iworld) const;

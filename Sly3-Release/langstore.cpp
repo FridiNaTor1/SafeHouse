@@ -795,7 +795,7 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
         {
             if (f.kind != "movie" || f.name.empty()) continue;
             if (f.name.rfind("Logo", 0) == 0 || f.name.rfind("Extra", 0) == 0 || f.name == "Credits") continue;
-            const int track = CLanguagesDisc() > 1 ? d.lang + 1 : 0;
+            const int track = CLanguagesDisc() > 1 ? MovieAudioStream(d.lang) : 0;
             const fs::path base = dirLang / "Movies" / cane::path(f.name);
             fs::path have = o.fReplace ? fs::path() : PathExistingAudio(base);
             const std::string part = g_disc.FConverted() ? g_disc.PathPart(f.isector, "audio" + std::to_string(track)) : std::string();

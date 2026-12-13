@@ -2,6 +2,7 @@
 
 #include "skipcut.h"
 #include "binoc3.h"
+#include "game/dial3.h"
 #include "game/sly3.h"
 
 #include "audio.h"
@@ -92,7 +93,8 @@ uint64_t IdScptCamera3()
 
 uint64_t IdCutscene()
 {
-    if (FMenuShown() || !g_psw) return 0;
+    // The safe keeps its scripted camera while the player is turning the dial.
+    if (FMenuShown() || !g_psw || sly3::FSafeDialActive3()) return 0;
     uint64_t id = IdScptCutscene();
     if (const uint64_t idCam = IdScptCamera3(); idCam && (!id || idCam < id)) id = idCam;
     if (const uint64_t idTalk = IdBinocTalk3(); idTalk && (!id || idTalk < id)) id = idTalk;

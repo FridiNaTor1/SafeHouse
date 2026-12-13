@@ -20,7 +20,6 @@ BIFK Bifk3FromSly2(int bif2);
 
 // The current time for current-time (96; the game's clock sets it).
 extern float g_tSplice;
-extern float g_tSplice2;  // clock-time-2 (102; 0x36BB9C)
 // Random numbers for random (53): the game may install its generator (default: a fixed LCG).
 extern float (*g_pfnGRandomSplice)(float gMin, float gMax);
 extern int (*g_pfnNRandomSplice)();

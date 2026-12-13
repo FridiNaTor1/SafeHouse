@@ -18,6 +18,8 @@
 #include "stepphys.h"
 #include "so.h"
 #include "sw.h"
+#include "update.h"
+#include "vecmat.h"
 #include "game/sly3.h"
 #include "game/task3.h"
 
@@ -33,8 +35,13 @@ namespace
 {
 bool FPrint() { static const bool s_f = std::getenv("SLY3_RIDEPRINT") != nullptr; return s_f; }
 
-// the links' riders (orig3: the link's +0x178)
-std::unordered_map<const LO*, LO*> s_mprider;
+// The original link stores the rider and a callback guard at +0x178 and +0x17C.
+struct RIDE3LINK
+{
+    LO* ploRider = nullptr;
+    bool fDispatching = false;
+};
+std::unordered_map<const LO*, RIDE3LINK> s_mprider;
 
 constexpr uint32_t BTN3_Triangle = 0x10, BTN3_Cross = 0x40, BTN3_Square = 0x80;
 
@@ -98,8 +105,33 @@ float RadRideStick(const PADCTL* ppc, float rad) { return ppc && ppc->uJoy > 0.0
 void SetRideRider3(LO* plink, LO* ploRider)
 {
     if (!plink) return;
-    if (ploRider) s_mprider[plink] = ploRider;
-    else s_mprider.erase(plink);
+    auto it = s_mprider.find(plink);
+    if (it == s_mprider.end())
+    {
+        if (!ploRider) return;
+        it = s_mprider.try_emplace(plink).first;
+    }
+
+    RIDE3LINK& link = it->second;
+    if (link.fDispatching || link.ploRider == ploRider) return;
+
+    // orig3 0x1A28C8: the leave event sees the old rider and the enter event sees the new one.
+    link.fDispatching = true;
+    if (link.ploRider)
+    {
+        if (ploRider) NotifyLo(plink, 1, plink);
+        HandleLoSpliceEvent(plink, 6, false, 0, nullptr);
+    }
+    link.ploRider = ploRider;
+    if (ploRider)
+    {
+        HandleLoSpliceEvent(plink, 5, false, 0, nullptr);
+        link.fDispatching = false;
+    }
+    else
+    {
+        s_mprider.erase(plink);
+    }
     if (FPrint()) std::printf("ride3: link %d rider %d\n", plink->oid, ploRider ? ploRider->oid : -1);
 }
 
@@ -126,7 +158,7 @@ LO* PloGuardRider3(GUARD* pg)
     LO* plink = PloRideLink3(pg);
     if (!plink) return nullptr;
     const auto it = s_mprider.find(plink);
-    return it == s_mprider.end() ? nullptr : it->second;
+    return it == s_mprider.end() ? nullptr : it->second.ploRider;
 }
 
 void ReleaseGuardRide3(LO* ploGuard)
@@ -176,8 +208,7 @@ void JOBRIDE3::Exit()
     fSteer = fHeading = false;
 }
 
-// orig3: 0x1F5C58: the rider's player (its +0x130) drives the guard (0x1F4B00), the ground watcher off (0x259D10 on
-// +0x4B0); (the rider's +0x164 copied, mode 3's +0x1B8: not ported)
+// orig3: 0x1F5C58: give the guard the rider's pad, disable the ground watcher and use angular motion for swimming.
 void JOBRIDE3::GiveRiderPad()
 {
     if (!pguard || !ploRider || !g_psw) return;
@@ -187,6 +218,7 @@ void JOBRIDE3::GiveRiderPad()
     if (NPoEnabled(palo) != 1) EnablePo(g_psw, palo, 1);
     ++pguard->watchA.cOff3;
     pguard->watchA.fOn = 0;
+    if (NMode(pguard) == 3) SetStepMotionKind3(palo, 1);
 }
 
 // orig3: 0x1F5CC8: the rider told to get off (0x22D318), whose state change releases the ride (0x22D2B0 -> 0x1F5CF0)
@@ -334,8 +366,7 @@ void JOBRIDE3::Update()
         default: break;
         }
     } while (st != old && ++cguard < 8);
-    // 0x257D78 (states 2, 5, 6, with a rider): the heading to the stick in the player's view (mode 3's swim: not ported);
-    // the walk's feet by the stick's deflection
+    // 0x257D78: the rider sets the walking heading and deflection here. SteerRide3 applies the swim branch.
     fSteer = fHeading = false;
     if (st == 3)
     {
@@ -390,9 +421,8 @@ void JOBRIDE3::Update()
 // clip set to its take-off marker 0x3D), the gravity the kind's clip gives (+0x60, 0x258FD0: natively KIND2::g28; the
 // reference's guard 119107: -6151) through the flight (0x23ED58, back at the end), the vertical velocity at least what
 // reaches the kind object's height +0x7C above the ground (0x250418: sqrt(2 |g| h)), the flight's time sqrt(-8 h / g),
-// its ground speed +0x80 / that time (+0xF8); the ground watcher off (0x259D10) until the end. +0x7C / +0x80 are the
-// kind-2 object's (Sly 3 class 0x95, its InitLo 0x258F38: 500 / 800; no option writes them: the reference's 119107
-// entries hold 500 / 800 at vblank 5300); natively the kind entry holds the clip, so those defaults
+// its ground speed +0x80 / that time (+0xF8); the ground watcher off (0x259D10) until the end. Class 0x95 supplies
+// +0x7C / +0x80 directly, with defaults 500 / 800 from InitLo 0x258F38.
 void JOBRIDE3::Jump()
 {
     GUARD* pg = pguard;
@@ -400,9 +430,10 @@ void JOBRIDE3::Jump()
     auto* o = static_cast<JOBMOVE*>(PjobPush(pg, 0x9D));
     o->nAnim = IstateGuard2FromIstate3(0x15);
     o->Enter();
-    const float h = 500.0f, d = 800.0f;
     K2PLAY* pk = o->pkinde && o->pkinde->k == 2 ? static_cast<K2PLAY*>(o->pkinde->pvState) : nullptr;
     const KIND2* pt = pk ? pk->ptuning : nullptr;
+    const float h = pt ? pt->rideJumpHeight : 500.0f;
+    const float d = pt ? pt->rideJumpDistance : 800.0f;
     // (0x132C58: the kind's +0x60 times r^2, r the playing clip's rate +0x40: the reference's 119107 flies at 1091 a
     // second, 800 / sqrt(8 x 500 / (6151 x 1.1^2)); the kind-2 player's own accel is the same, kind2.cpp)
     const float rate = pk && pk->pasega ? pk->pasega->svt : 1.0f;
@@ -499,6 +530,18 @@ void SteerRide3(GUARD* pg)
 {
     JOBRIDE3* p = PjobRide(pg);
     if (!p) return;
+    if (NMode(pg) == 3 && (p->st == 2 || p->st == 5 || p->st == 6))
+    {
+        // USA 0x257D78, PAL 0x2583E0: the horizontal stick sets swim yaw velocity. The authored move supplies forward speed.
+        const PADCTL* pad = p->Ppad();
+        constexpr cmm::SMP swimTurn{12.0f, 0.6f, 1.0f};
+        const float turn = p->ploRider
+            ? cmm::GSmooth(AngVelAlo(pg->palo).z, pad ? -2.0f * pad->x : 0.0f, g_clock.dt, &swimTurn, nullptr)
+            : 0.0f;
+        St(pg).posTarget = glm::vec4(0.0f, 0.0f, turn, 0.0f);
+        SetGuardHeading(pg, RadGuardHeading(pg));
+        return;
+    }
     if (p->fHeading) SetGuardHeading(pg, p->radHeading);
     if (p->fSteer && p->st == 3)
     {

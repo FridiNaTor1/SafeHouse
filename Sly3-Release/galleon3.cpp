@@ -218,14 +218,6 @@ CRef RefN(int n) { CRef v; v.SetS32(n); return v; }
 CRef RefB(bool f) { CRef v; v.SetBool(f); return v; }
 CRef RefG(float g) { CRef v; v.SetF32(g); return v; }
 CRef RefLo(LO* plo) { CRef v; if (plo) v.SetBasic(plo); return v; }
-// the world's option 983 (player i's pad to an object: a ship sails), as the splice's ((world 983) i ship)
-void SetSeatObject(int i, LO* plo)
-{
-    BASIC* pw = g_splicegame.pfnPbasicGlobal ? g_splicegame.pfnPbasicGlobal(117) : nullptr;
-    if (!pw || !g_splicegame.pfnRefOption) return;
-    CallRef(g_splicegame.pfnRefOption(111, pw, 983, nullptr), {RefN(i), RefLo(plo)});
-}
-
 std::string StrPlayer(int i)
 {
     char ach[64];
@@ -330,10 +322,10 @@ void StartRound()
         }
         if (p.pship) SetShipGaugeKept3(p.pship, false);
         if (!p.pship) continue;
-        SetSeatObject(i, nullptr);
+        split3::AssignPlayerPad(psw, i, nullptr);
         CallOpt(p.pship, 948);
         if (i >= 2 || r.round > 0) PlaceShip(i);
-        SetSeatObject(i, p.pship);
+        split3::AssignPlayerPad(psw, i, p.pship);
         if (LO* pm = dynamic_cast<LO*>(RefOpt(p.pship, 946).m_pbasic)) CallOpt(pm, 304);
     }
     EndShipBattle3();
@@ -412,7 +404,7 @@ void SetUp()
             if (p.pchar->iupd >= 0) psw->aupd[size_t(p.pchar->iupd)].grf |= GRFUPD_Update;
             else p.pchar->grfUpd |= GRFUPD_Update;
         }
-        SetOptRef(p.pship, 1755, RefLo(p.pchar));   // (the ship's character, EOPID 1978)
+        SetShipOwner3(p.pship, p.pchar);
         CallOpt(p.pship, 41);
         if (p.pchar) SetOptRef(p.pchar, 861, RefB(false));
         if (i == 2)
@@ -980,7 +972,7 @@ LO* PloPlayerWanted(SW* psw, int i)
 LO* PloOwnerOfSeat(SW* psw, int i)
 {
     LO* plo = split3::PloPlayer(psw, i);
-    if (plo && FShip3(plo)) return dynamic_cast<LO*>(RefOpt(plo, 1755).m_pbasic);
+    if (FShip3(plo)) return PloShipOwner3(plo);
     return plo;
 }
 // a seat's character moved at once (a round's restore puts it back on its ship's deck): its view's camera cut to it there

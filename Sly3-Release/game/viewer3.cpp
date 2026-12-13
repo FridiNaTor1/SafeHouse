@@ -8,7 +8,7 @@
 // actor: +0x190 = the actor, state 0 (0x1E8E60): the viewer takes the actor's player's pad (0x1F4B00), the pan / zoom
 // reset, its screen object (EOPID 1255, +0x1BC) shown (vt slot 56). Its update (0x1E8D80, vt slot 18): Triangle or Circle
 // (0x30 within 0.15 s) closes it (state 1: the pad back to the actor (0x1F4B00 with the viewer's player), the screen
-// object hidden (slot 54)); the getter 1189 (EOPID 1256, +0x1C0) says whether Triangle closed it. Else 0x1E8F38: the
+// object hidden (slot 54)); the Boolean getter (USA 1189 / PAL 1191, EOPID 1256, +0x1C0) says whether Triangle closed it. Else 0x1E8F38: the
 // left stick (squared) pans x / y within the ranges +0x1A4 / +0x1AC (EOPIDs 1252 / 1253, -1..1), Cross's pressure
 // (the pad record's +0x111E / 64: 0, 0.5 to 0.75, then 1; natively held = 1) eases the zoom toward its level
 // (GSmooth D_00324BD0 {2.5, 0, 0.7}), the screen object's parts 0x3E0 (scaled by zoom x +0x1B8 (EOPID 1254, 2.5)
@@ -201,7 +201,7 @@ struct INITVIEWER3
             ActivateViewer(plo, PloArg(a, 0));
             return CRef(TAGK_Void);
         });
-        RegisterObjectGetter3(1256, [](LO* plo) { CRef r; VIEWER3* pv = Pviewer(plo); r.SetS32(pv ? pv->fTriangle : 0); return r; });
+        RegisterObjectGetter3(1256, [](LO* plo) { CRef r; VIEWER3* pv = Pviewer(plo); r.SetBool(pv && pv->fTriangle); return r; });
         RegisterObjectSetter3(1254, [](LO* plo, const CRef& r) { if (VIEWER3* pv = Pviewer(plo)) pv->scale = r.GAsFloat(); });
         RegisterObjectSetter3(1255, [](LO* plo, const CRef& r) { if (VIEWER3* pv = Pviewer(plo)) pv->pscreen = dynamic_cast<LO*>(r.m_pbasic); });
     }

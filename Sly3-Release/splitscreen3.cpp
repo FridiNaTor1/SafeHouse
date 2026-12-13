@@ -35,6 +35,8 @@
 #include "sw.h"
 #include "worldaccess.h"
 #include "vr.h"
+#include "game/scptgame3.h"
+#include "game/ship3.h"
 #include "game/sly3.h"
 #include "game/task3.h"
 #include "game/trigger3.h"
@@ -824,6 +826,14 @@ void SetPlayerCharacter(SW* psw, int i, LO* plo)
     if (!s.fActive || i >= s.cview) return;
     s.aplo[size_t(i)] = plo;
     if (plo && PguardFromLo(plo)) SetCarmPlayer3(plo, i);
+}
+
+void AssignPlayerPad(SW* psw, int i, LO* plo)
+{
+    // Let a ship reach its sailing state before the battle places the player on deck.
+    if (plo && FShip3(plo) && i >= 0) OnShipEnable3(plo, i);
+    if (i == 0 && plo) SetPlayer0Character3(psw, plo);
+    SetPlayerCharacter(psw, i, plo);
 }
 
 void GivePlayerObject(SW* psw, int i, LO* plo)

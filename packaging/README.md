@@ -9,6 +9,8 @@ Windows, macOS and iPhone / iPad:
 
 SafeHouse contains no game data. You install each game from your own PlayStation 2 disc image (`.iso`).
 
+Mr Shakos contributed Sly 3 PAL support, native compatibility fixes and campaign testing.
+
 SafeHouse was called ProjectCane until November 2026. It is not affiliated with or endorsed by Sony Interactive
 Entertainment or Sucker Punch Productions.
 

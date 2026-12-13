@@ -31,12 +31,12 @@ namespace
 {
 std::map<const LO*, DIRECTOR3> s_mpdir;
 DIRECTOR3* s_pdirCur = nullptr;   // D_00468D04 (the director whose init ran last)
-float s_tStream = 0.0f;           // the clock's start: the last stream (music / dialog) started
+float s_tMusicStart = 0.0f;
 
 bool FPrint() { static const bool s_f = std::getenv("SLY3_DIRECTORPRINT") != nullptr; return s_f; }
 
-// orig3: 0x2483D8(D_00474FF0): the position of the last stream of the sound manager (1/294912000 s)
-float TStream() { return g_clock.t - s_tStream; }
+// The cue times are relative to the song started by SCPT. The opera finale starts a voice line over its last cue.
+float TStream() { return g_clock.t - s_tMusicStart; }
 
 float GClampLm(float lo, float hi, float g) { return g < lo ? lo : hi < g ? hi : g; }
 
@@ -286,7 +286,7 @@ void ResetDirectors3(SW* psw)
     for (LO* plo : psw->mpcidaplo[0x46]) Dir(plo);   // (each one's init 0x209EB0 sets D_00468D04: the last one)
 }
 
-void NoteStreamStarted3() { s_tStream = g_clock.t; }
+void NoteDirectorMusicStarted3() { s_tMusicStart = g_clock.t; }
 float TDirectorStream3() { return TStream(); }
 
 void DirectorCmd57_3(int nMode, const std::vector<std::pair<float, int>>& aitem)

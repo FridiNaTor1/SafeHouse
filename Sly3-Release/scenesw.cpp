@@ -89,7 +89,10 @@ bool FFalloffScaleDelta3(const ALO* palo, glm::mat4* pdmat)
     if (pcp != &g_cmpolicies.cpfollow && pcp->VtOrig() != 0x367990) return false;
     static const bool s_fOff = std::getenv("SLY3_NOFALLOFFSCALE") != nullptr;
     if (s_fOff) return false;
-    const glm::mat4& w = palo->axf[0]->matWorld;
+    // The guard's draw routine uses its object record for distance and the scale transform.
+    const XF* pxf = fGuard ? palo->apxfRef[2] : palo->axf[0].get();
+    if (!pxf) return false;
+    const glm::mat4& w = pxf->matWorld;
     const float d = glm::distance(glm::vec3(w[3]), g_cm.pos);
     const float c = GSwOptionField3(988, 0, 0.7f), l = GSwOptionField3(988, 1, 0.0002f), q = GSwOptionField3(988, 2, 0.0f);
     const float gMin = GSwOptionField3(989, 0, 1.0f), gMax = GSwOptionField3(989, 1, 1.5f);
@@ -246,6 +249,20 @@ void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs)
 {
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
+    // Rigid groups can move away from the object's own bounds, as on the rising firework wheel in China.
+    // Include their animated bounds before the renderer tests the whole entry against the camera frustum.
+    for (size_t i = 0; i < gs.aglob.size(); ++i)
+    {
+        const GLOB& glob = gs.aglob[i];
+        const XF* pxfOwner = sgs.apxfOwner[i];
+        if (!pxfOwner || pxfOwner == palo->apxfRef[2] || !sgs.afVisible[i] || !glob.fDraw || !sgs.aamatBone[i].empty())
+            continue;
+
+        const glm::mat4& mat = sgs.amatGlob[i];
+        const glm::vec3 center(MulMat4Vec4(mat, glm::vec4(glob.posCenter, 1.0f)));
+        const float scale = std::max({glm::length(glm::vec3(mat[0])), glm::length(glm::vec3(mat[1])), glm::length(glm::vec3(mat[2]))});
+        sgs.sBoundsRadius = std::max(sgs.sBoundsRadius, glm::distance(sgs.posBounds, center) + glob.sRadius * scale);
+    }
     PlaceTrailScene(palo, sgs);
     PlaceRopeMeshScene(palo, sgs);
     // debug: SLY2N_SCENELIST=t: every object placed in the scene in the frame at clock t: its bounds' screen point

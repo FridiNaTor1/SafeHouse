@@ -6,6 +6,7 @@
 // the contacts' friction) and from the disassembly of 0x1E2E88 (the mode's setter: no decomp source).
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 
 #include "sound.h"
 
@@ -41,6 +42,7 @@ struct BALL3
     float sRoll = 0.0f;            // +0x1B20: the rolling sound's distance left
     CSndRef sndRoll;               // +0x1B24
     glm::vec3 vecGather{0.0f};     // +0x1B30: the contacts' velocity change gathered while pressed (mode 1)
+    std::optional<glm::vec3> posImpactBlast;
 };
 
 void InitBall3(MURRAY* p);                 // the parts (table 0x345FD8's entries 107..113)

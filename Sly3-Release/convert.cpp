@@ -1,8 +1,8 @@
-// The Sly 2 disc converter: reads the disc once and writes every file the game can read as a
+// The Sly 3 disc converter: reads the disc once and writes every file the game can read as a
 // named file of the PC layout, with extraction_manifest.json, the index the game reads them through (disc.cpp).
 //
-// The files are found the way the game finds them: the executable's 30 keys, then every world (the boot world's
-// world table, the front end, the 44 world records) loaded with the game's own loaders, every 64-byte file key they
+// The files are found the way the game finds them: the executable's world and movie keys, then every world
+// loaded with the game's own loaders, every 64-byte file key they
 // read collected with what it names (bis.h KEYK: a world, a screen file, an exit's world and movies, the SFX bank,
 // the ambience stream, a dialog line per language, a music track).
 #include "bis.h"
@@ -16,6 +16,7 @@
 #include "fmv.h"
 #include "region.h"
 #include "snd989.h"
+#include "spiop.h"
 #include "sw.h"
 #include "wavfile.h"
 #include "worldparts.h"
@@ -27,6 +28,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -66,116 +68,6 @@ inline bool FProgress(size_t, size_t, const char*, const char*) { return true; }
 #endif
 
 // ---------------------------------------------------------------------------------------------------------
-// Names (CONVERTER.md "Names"): the world records' internal names (their groups' "<code>_pz" / "_vz" / "_rig"),
-// the friendly names, the episodes (the front end's own text 109..117), the music by (first world, music id).
-
-struct WORLDNAME
-{
-    int iwrec;          // the world record (-1: the boot world, -2: the front end)
-    const char* code;   // the world's internal name, from its group names
-    const char* name;   // the friendly name (the folder and the file's name)
-};
-// (the boot world is world record 0 too: one file)
-const WORLDNAME s_aworldname[] = {
-    {0, "jb_intro", "Cairo Museum"},
-    {1, "frontend", "Front End"},
-    {2, "f_nightclub_exterior", "Paris"},
-    {3, "f_nightclub_cellar", "Wine Cellar"},
-    {4, "f_nightclub_disco", "Dimitri's Nightclub"},
-    {5, "f_nightclub_heist", "Printing Press"},
-    {6, "f_nightclub_moulinrouge", "Moulin Rouge"},
-    {7, "f_nightclub_waterpump", "Waterpump Room"},
-    {8, "i_palace_ext", "Rajan's Palace"},
-    {9, "i_palace_int", "Palace Guest Rooms"},
-    {10, "i_palace_basement", "Palace Basement"},
-    {11, "i_palace_ballroom", "Palace Ballroom"},
-    {12, "i_temple_ext", "Jungle Temple"},
-    {13, "i_temple_int", "Spice Factory"},
-    {14, "p_prison_ext", "Prague Prison"},
-    {15, "p_prison_int", "Prison Interior"},
-    {16, "p_prison_vault", "Prison Vault"},
-    {17, "p_castle_ext", "Contessa's Castle"},
-    {19, "p_castle_waterrails", "Castle Water Rails"},
-    {20, "p_castle_guardbreak", "Castle Guard Break"},
-    {21, "p_castle_wolftomb", "The Crypt"},
-    {22, "p_castle_heist", "Castle Heist"},
-    {23, "p_castle_ewoktrainer", "Crypt Training Room"},
-    {24, "p_castle_ewoktomb", "Crypt Tomb"},
-    {25, "p_castle_ewokhall", "Crypt Hall"},
-    {26, "p_castle_ewokwater", "Crypt Water Room"},
-    {27, "c_train_ext", "Canada Train Station"},
-    {28, "c_train_cabins", "Train Cabins"},
-    {29, "c_train_a", "Train A"},
-    {30, "c_train_b", "Train B"},
-    {31, "c_train_c", "Train C"},
-    {32, "c_sawmill_ext", "Sawmill"},
-    {33, "c_sawmill_mulch", "Sawmill Mulch Room"},
-    {34, "c_sawmill_burn", "Sawmill Burn Room"},
-    {35, "c_sawmill_lighthouse", "Lighthouse"},
-    {36, "c_sawmill_bearcave", "Bear Cave"},
-    {37, "c_sawmill_boss", "Jean Bison Battle"},
-    {38, "a_blimp_ext", "Arpeggio's Blimp"},
-    {39, "a_blimp_int", "Blimp Interior"},
-    {40, "a_blimp_engine_room_murray", "Engine Room (Murray)"},
-    {41, "a_blimp_engine_room_bentley", "Engine Room (Bentley)"},
-    {42, "a_blimp_engine_room_jt", "Engine Room (Sly)"},
-    {43, "a_blimp_boss", "Clock-La Battle"},
-};
-
-// The episodes' names when the front end's text has none (its ids 109..117 hold them).
-const char* const s_aszEpisode[9] = {"A Shadow From The Past", "The Black Chateau", "A Starry Eyed Encounter",
-                                     "The Predator Awakes", "Jailbreak", "A Tangled Web", "He Who Tames the Iron Horse",
-                                     "Menace in the North, Eh?", "Anatomy for Disaster"};
-
-struct MUSICNAME
-{
-    int id;             // the music id (one track per id in every world that lists it)
-    const char* name;   // the soundtrack's name or, where that is not certain, its place (CONVERTER.md "Music")
-};
-const MUSICNAME s_amusicname[] = {
-#include "convertmusic.inc"
-};
-
-// The movies' names (CONVERTER.md "Movies"), by what plays them, so they hold on every disc (the European discs number
-// their movies 2055..2097, the USA disc 2004..2059):
-// - The executable's movie keys (USA addresses) are a table: the prologue, then per episode its intro and its ending,
-//   then the extras and the credits. Each intro is also listed by the front end (it starts the episode) and ends on the
-//   episode's title card; each ending is listed by the episode's worlds.
-// - Every other movie listed only by one episode's worlds is one of Bentley's chalk-talk briefings (their exits:
-//   ITEM18_2026-11-02.md, 2006 plays after Ep 1's first job), numbered in id order. The last one of episodes 1..7
-//   opens on the operation's title card.
-// - The USA disc's extras and logos have keys the European discs use otherwise (no extras there): USA only.
-struct MOVIEROLE
-{
-    uint32_t va;        // the key's USA address
-    bool fUsaOnly;
-    const char* name;
-};
-const MOVIEROLE s_amovierole[] = {
-    {0x2A3268, false, "Prologue"},
-    {0x2A36A8, false, "Extra Sly 1 Intro"},
-    {0x2A37A8, false, "Credits"},
-    {S3VA(0x2A3868), false, "Logo Sony"},           // (the boot logo: frontend.cpp 0x2A3868)
-    {0x2A36E8, true, "Extra Commercial"},
-    {0x2A3728, true, "Extra Trailer"},
-    {0x2A3768, true, "Extra Making Of"},
-    {S3VA(0x2A39A8), true, "Logo Sucker Punch"},
-};
-const char* const s_aszOperation[8] = {"Thunder Beak", "Hippo Drop", "Wet Tiger", "Trojan Tank", "High Road", "Choo-Choo",
-                                       "Canada Games", nullptr};
-
-const char* SzWorldName(int iwrec, const char** pcode)
-{
-    for (const WORLDNAME& w : s_aworldname)
-        if (w.iwrec == iwrec)
-        {
-            if (pcode) *pcode = w.code;
-            return w.name;
-        }
-    if (pcode) *pcode = "";
-    return nullptr;
-}
-
 // A file or folder name (no path separators, no characters Windows refuses).
 std::string SzSafe(std::string s)
 {
@@ -194,11 +86,11 @@ const char* const s_aszLanguageName[LANG_Max] = {"English", "French", "Italian",
 
 struct WORLDINFO
 {
-    int iwrec = -1;      // the world record (0: the boot world, 1: the front end)
+    int iwrec = -1;      // the executable world record
     FK fk;
-    int episode = -1;    // (the record's slot; -1 the front end)
+    int episode = -1;    // the executable's episode index
     int kind = 0;
-    std::string code, name, dir;  // dir: Worlds/<episode>/<name>
+    std::string code, name, dir;  // dir: Worlds/<code>
     std::vector<std::pair<int, uint32_t>> amusic;   // (music id, sector)
     std::vector<std::string> agroup;
 };
@@ -209,7 +101,7 @@ struct FILEINFO
     std::string kind;            // world, screen, bank, ambience, music, dialog, movie, icon, data
     int iworld = -1;             // the first world (in record order) that names it (index into s_aworld)
     std::set<int> aiworld;       // every world that names it
-    std::vector<uint32_t> ava;   // the executable's keys (USA addresses)
+    std::vector<uint32_t> ava;   // the keys' addresses in the disc's executable
     int id = -1, lang = -1;      // dialog: line id + language; music: music id (in the first world); screen: oid
     std::string path, name;
     double tSeconds = 0;         // streams: the length
@@ -253,7 +145,8 @@ FILEINFO* PfileNote(const FK& fk, const char* kind)
                       f.fk.cb, fk.id, fk.cb);
         s_awarning.emplace_back(sz);
     }
-    f.fk = fk;
+    // The same sector can be referenced by several keys. Keep the largest logical range at that start.
+    if (fk.cb > f.fk.cb) f.fk = fk;
     if (f.kind.empty() || f.kind == "data") f.kind = kind;
     if (s_iworldCur >= 0)
     {
@@ -297,7 +190,7 @@ std::string KindOfContent(const FK& fk)
 {
     uint8_t h[16] = {};
     FReadDisc(fk.isector, 0, h, sizeof(h));
-    if (!std::memcmp(h, "\x00\x00\x01\xBA", 4)) return "movie";
+    if (!std::memcmp(h, "\x00\x00\x01\xBA", 4) || !std::memcmp(h, "\x00\x00\x01\xB3", 4)) return "movie";
     if (!std::memcmp(h, "VAGp", 4)) return "dialog";
     if (!std::memcmp(h, " KPV", 4)) return "music";
     const uint32_t t = Le32(h), c = Le32(h + 4);
@@ -317,17 +210,13 @@ double TStream(const FK& fk)
 }
 
 // (the record's key and filter as FResolveWorld gives them, without loading the boot world again for each record)
-bool FLoadWorldForCrawl(const WREC& wrec, int iworld)
+bool FLoadWorldForCrawl(const FK& fk, int iworld)
 {
-    const FK fk = wrec.fk;
-    const int filter = iworld;
-    if (fk.cb == 0 || fk.id == 0) return false;
     g_pfnNoteKeyRecord = NoteRecord;
     s_iworldCur = iworld;
-    s_aworld[iworld].fk = fk;
     PfileNote(fk, "world");
     auto psw = std::make_unique<SW>();
-    psw->filter = filter;
+    psw->filter = iworld;
     std::size_t cbRead = 0, cbFile = 0;
     std::vector<WPMARK> amark;   // (where the loader starts each block: the world's parts)
     std::vector<std::pair<std::size_t, std::size_t>> aalign;
@@ -351,14 +240,6 @@ bool FLoadWorldForCrawl(const WREC& wrec, int iworld)
     return f;
 }
 
-std::string StrEpisodeName(int episode, const std::vector<std::pair<int, std::string>>& atextFrontend)
-{
-    if (episode < 0 || episode > 8) return "";
-    for (const auto& [id, str] : atextFrontend)
-        if (id == IdText(109 + episode) && !str.empty()) return str;   // (the Japanese ids differ: region.h)
-    return s_aszEpisode[episode];
-}
-
 bool FCrawl(std::string& error)
 {
     // (a second crawl in the same run, --convert --languages-dir: the installation's languages crawl the converted
@@ -372,67 +253,37 @@ bool FCrawl(std::string& error)
     s_awarning.clear();
     g_disc.SetModsDirectory("");   // (the disc's own data: no text mods in the names)
     InitClasses();
-    // the boot world's table: the world records (and the episodes' names from the front end's text)
-    std::vector<std::pair<int, std::string>> atextFrontend;
-    std::vector<WREC> awrec;
-    {
-        const int langSave = g_nLang;
-        g_nLang = LANG_English;  // (the names: always the English text, every disc has it)
-        auto pswBoot = std::make_unique<SW>();
-        std::size_t cbRead = 0, cbFile = 0;
-        if (!FLoadWorldFile(pswBoot.get(), FkFromRecord(g_disc.PbElf(VA_FK_BOOT_WORLD, 0x40)), "", &cbRead, &cbFile))
-        {
-            error = "the boot world did not load";
-            return false;
-        }
-        awrec = pswBoot->awrec;
-        auto pswFront = std::make_unique<SW>();
-        if (FLoadWorldFile(pswFront.get(), FkFromRecord(g_disc.PbElf(VA_FK_FRONTEND, 0x40)), "", &cbRead, &cbFile))
-            atextFrontend = pswFront->atext;
-        g_nLang = langSave;
-    }
-    // the worlds, in record order
-    for (std::size_t i = 0; i < awrec.size(); ++i)
+    // Sly 3 keeps the world records in the regional executable (including the empty sampler record).
+    for (int i = 0; i < sly3::CWORLD; ++i)
     {
         WORLDINFO wi;
-        wi.iwrec = int(i);
-        wi.episode = awrec[i].slot;
-        wi.kind = awrec[i].kind;
-        const char* code = "";
-        const char* name = SzWorldName(int(i), &code);
-        wi.code = code;
-        char sz[64];
-        std::snprintf(sz, sizeof(sz), "World %02zu", i);
-        wi.name = name ? name : sz;
-        if (i == 1) wi.dir = "Worlds/" + SzSafe(wi.name);
-        else
-        {
-            char szEp[16];
-            std::snprintf(szEp, sizeof(szEp), "%d ", wi.episode);
-            wi.dir = "Worlds/" + std::string(wi.episode == 0 ? "0 " : szEp) + SzSafe(StrEpisodeName(wi.episode, atextFrontend)) + "/" + SzSafe(wi.name);
-        }
-        s_aworld.push_back(wi);
+        wi.iwrec = i;
+        wi.fk = g_disc.FkWorld(i);
+        wi.episode = g_disc.IepisodeOfWorld(i);
+        wi.code = g_disc.SzWorldElf(i);
+        wi.name = wi.code.empty() ? "World " + std::to_string(i) : wi.code;
+        wi.dir = "Worlds/" + SzSafe(wi.name);
+        s_aworld.push_back(std::move(wi));
     }
-    if (s_aworld.size() < 2)
-    {
-        error = "the boot world has no world table";
-        return false;
-    }
-    // the executable's keys (the boot world, the front end, the movies, the memory card icon)
+    // The executable's keys complement the exit, screen and audio keys found by the world loaders.
     for (const auto& [va, fk] : g_disc.ElfKeys())
         if (FILEINFO* p = PfileNote(fk, "data")) p->ava.push_back(va);
-    // every world with the game's loaders (the boot world is record 0, the front end record 1)
     for (std::size_t i = 0; i < s_aworld.size(); ++i)
     {
-        if (!(s_aworld[i].iwrec >= 0 && FkFromRecord(awrec[i].abRecord).cb)) continue;
-        std::printf("crawl: world %zu %s\n", i, s_aworld[i].name.c_str());
+        const WORLDINFO& w = s_aworld[i];
+        if (!w.fk.cb) continue;
+        std::printf("crawl: world %zu %s\n", i, w.name.c_str());
         std::fflush(stdout);
         if (!FProgress(i, s_aworld.size(), "Reading the worlds", s_aworld[i].name.c_str()))
         {
             error = "cancelled";
             return false;
         }
-        FLoadWorldForCrawl(awrec[i], int(i));
+        if (!FLoadWorldForCrawl(w.fk, w.iwrec))
+        {
+            error = "world " + w.name + " did not load";
+            return false;
+        }
         if (s_ppoolTextures)
         {
             std::printf("textures %zu %zu %zu\n", i + 1, s_aworld.size(), i);
@@ -452,6 +303,7 @@ bool FCrawl(std::string& error)
             if (fWorld) f.kind = "world";
             else if (f.fk.id == 1999) f.kind = "icon";
         }
+        if (f.kind == "movie") f.fk.cb &= ~sly3::CB_MOVIE_FLAGS;
     }
     return true;
 }
@@ -481,12 +333,29 @@ uint64_t HashFile(const FK& fk)
     return h;
 }
 
+bool FSameDiscBytes(const FK& a, const FK& b)
+{
+    constexpr std::size_t chunkSize = 1u << 20;
+    std::vector<uint8_t> bytesA(std::min<std::size_t>(a.cb, chunkSize));
+    std::vector<uint8_t> bytesB(bytesA.size());
+    for (uint64_t offset = 0; offset < a.cb;)
+    {
+        const auto count = static_cast<std::size_t>(std::min<uint64_t>(bytesA.size(), a.cb - offset));
+        if (!FReadDisc(a.isector, offset, bytesA.data(), count) || !FReadDisc(b.isector, offset, bytesB.data(), count) ||
+            std::memcmp(bytesA.data(), bytesB.data(), count) != 0)
+            return false;
+        offset += count;
+    }
+    return true;
+}
+
 // The disc stores some files once per world that uses them (the music tracks, the screen files): one file each in
 // the layout (same id, size and bytes), every copy's sector mapped to it.
 void MergeCopies()
 {
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint32_t>> mpidcb;
-    for (const auto& [isector, f] : s_mpfile) mpidcb[{f.fk.id, f.fk.cb}].push_back(isector);
+    for (const auto& [isector, f] : s_mpfile)
+        if (f.kind != "world") mpidcb[{f.fk.id, f.fk.cb}].push_back(isector);
     for (const auto& [k, asector] : mpidcb)
     {
         if (asector.size() < 2) continue;
@@ -495,10 +364,10 @@ void MergeCopies()
         {
             const uint64_t h = HashFile(s_mpfile[isector].fk);
             auto [it, fNew] = mphash.emplace(h, isector);
-            if (fNew) continue;
+            if (fNew || h == 0) continue;
             FILEINFO& fFirst = s_mpfile[it->second];
             FILEINFO& fCopy = s_mpfile[isector];
-            if (fFirst.kind != fCopy.kind) continue;
+            if (fFirst.kind != fCopy.kind || !FSameDiscBytes(fFirst.fk, fCopy.fk)) continue;
             fFirst.aiworld.insert(fCopy.aiworld.begin(), fCopy.aiworld.end());
             if (fFirst.iworld < 0 || (fCopy.iworld >= 0 && fCopy.iworld < fFirst.iworld)) fFirst.iworld = fCopy.iworld;
             fFirst.ava.insert(fFirst.ava.end(), fCopy.ava.begin(), fCopy.ava.end());
@@ -508,57 +377,6 @@ void MergeCopies()
             s_mpfile.erase(isector);
         }
     }
-}
-
-// The movies' names by sector (MOVIEROLE above).
-std::map<uint32_t, std::string> MovieNames()
-{
-    std::map<uint32_t, std::string> mp;
-    const bool fUsa = g_disc.Region() == DISCREGION::Usa;
-    auto roleOfVa = [&](uint32_t va) -> std::string {
-        if (va >= 0x2A32A8 && va < 0x2A36A8)   // the episodes' (intro, ending) pairs
-        {
-            const uint32_t i = (va - 0x2A32A8) / 0x40;
-            return "Ep" + std::to_string(i / 2 + 1) + (i % 2 ? " Ending" : " Intro");
-        }
-        for (const MOVIEROLE& r : s_amovierole)
-            if (r.va == va && (fUsa || !r.fUsaOnly)) return r.name;
-        return "";
-    };
-    // the executable's keys: the episode pairs first (a key the region map sends elsewhere does not override them)
-    for (int pass = 0; pass < 2; ++pass)
-        for (const auto& [isector, f] : s_mpfile)
-        {
-            if (f.kind != "movie" || mp.count(isector)) continue;
-            for (uint32_t va : f.ava)
-            {
-                const bool fPair = va >= 0x2A32A8 && va < 0x2A36A8;
-                if (fPair != (pass == 0)) continue;
-                if (const std::string r = roleOfVa(va); !r.empty()) { mp[isector] = r; break; }
-            }
-        }
-    // the briefings: the other movies only one episode's worlds list (the front end aside), in id order
-    std::map<int, std::vector<std::pair<uint32_t, uint32_t>>> mpepaidsector;
-    for (const auto& [isector, f] : s_mpfile)
-    {
-        if (f.kind != "movie" || mp.count(isector) || !f.ava.empty()) continue;
-        std::set<int> aep;
-        for (int iw : f.aiworld)
-            if (s_aworld[iw].iwrec != 1) aep.insert(s_aworld[iw].episode);
-        if (aep.size() == 1 && *aep.begin() >= 1 && *aep.begin() <= 8) mpepaidsector[*aep.begin()].emplace_back(f.fk.id, isector);
-    }
-    for (auto& [ep, a] : mpepaidsector)
-    {
-        std::sort(a.begin(), a.end());
-        for (std::size_t i = 0; i < a.size(); ++i)
-        {
-            std::string name = "Ep" + std::to_string(ep);
-            if (i + 1 == a.size() && s_aszOperation[ep - 1]) name += std::string(" Operation ") + s_aszOperation[ep - 1];
-            else name += " Briefing " + std::to_string(i + 1);
-            mp[a[i].second] = name;
-        }
-    }
-    return mp;
 }
 
 // The layout's paths (CONVERTER.md "Layout").
@@ -572,10 +390,7 @@ void AssignPaths()
         const auto dot = p.rfind('.');
         return p.substr(0, dot) + " (" + std::to_string(c + 1) + ")" + p.substr(dot);
     };
-    std::map<int, const char*> mpmusic;
-    for (const MUSICNAME& m : s_amusicname) mpmusic[m.id] = m.name;
-    const std::map<uint32_t, std::string> mpmovieName = MovieNames();
-      for (auto& [isector, f] : s_mpfile)
+    for (auto& [isector, f] : s_mpfile)
     {
         const WORLDINFO* pw = f.iworld >= 0 ? &s_aworld[f.iworld] : nullptr;
         char sz[96];
@@ -599,8 +414,7 @@ void AssignPaths()
         else if (f.kind == "ambience") f.path = (pw ? pw->dir + "/Ambience" : "Sounds/Ambience " + std::to_string(f.fk.id)) + (g_fConvertPs2 ? ".vpk" : ".wav");
         else if (f.kind == "music")
         {
-            const char* name = mpmusic.count(f.id) ? mpmusic[f.id] : nullptr;
-            std::snprintf(sz, sizeof(sz), "%02d %s", f.id, name ? name : pw ? pw->name.c_str() : "Unlisted");
+            std::snprintf(sz, sizeof(sz), "%02d %s", f.id, pw ? pw->name.c_str() : "Unlisted");
             f.name = sz;
             f.path = "Music/" + SzSafe(f.name) + (g_fConvertPs2 ? ".vpk" : ".wav");
         }
@@ -613,10 +427,11 @@ void AssignPaths()
         }
         else if (f.kind == "movie")
         {
-            const auto it = mpmovieName.find(isector);
-            if (it != mpmovieName.end()) { std::snprintf(sz, sizeof(sz), "%u %s", f.fk.id, it->second.c_str()); f.name = sz; }
-            else std::snprintf(sz, sizeof(sz), "%u", f.fk.id);
-            f.path = "Movies/" + SzSafe(sz) + (g_fConvertPs2 ? ".pss" : ".m2v");
+            const std::string id = std::to_string(f.fk.id);
+            const uint32_t logo = g_disc.Region() == DISCREGION::Europe ? sly3::pal::MOVIE_LOGO_A : sly3::MOVIE_LOGO_A;
+            const char* label = f.fk.id == logo ? "Logo 1" : f.fk.id == sly3::MOVIE_LOGO_B ? "Logo 2" : nullptr;
+            f.name = id + (label ? " " + std::string(label) : " Movie " + id);
+            f.path = "Movies/" + id + (g_fConvertPs2 ? ".pss" : ".m2v");
         }
         else if (f.kind == "icon") f.path = "Misc/Memory Card Icon.bin";
         else
@@ -696,7 +511,7 @@ bool FConvertAudio(FILEINFO& f, std::vector<uint8_t>& ab, const fs::path& root, 
         {
             const uint32_t cbPer = Le32(ab.data() + 4), ibData = Le32(ab.data() + 8), rate = Le32(ab.data() + 0x10);
             const uint32_t nch = Le32(ab.data() + 0x14), loop = Le32(ab.data() + 0x7FC);
-            if (nch == 0 || nch >= 6 || rate == 0) { error = "bad VPK header"; return false; }
+            if (nch == 0 || nch > kVpkMaxChannels || rate == 0) { error = "bad VPK header"; return false; }
             if (cbPer % 16 || loop % 16) { error = "a VPK size or loop off the 16-byte blocks"; return false; }
             std::vector<std::vector<int16_t>> aas;
             std::vector<WAVSTEM> astem;
@@ -762,8 +577,8 @@ bool FConvertAudio(FILEINFO& f, std::vector<uint8_t>& ab, const fs::path& root, 
             json ea = {{"track", track}};
             if (track > 0)
             {
-                const int lang = track - 1;
-                const char* name = lang < LANG_Max ? s_aszLanguageName[lang] : "Unknown";
+                const int lang = g_disc.Region() == DISCREGION::Europe ? LanguageFromDiscId(track) : track - 1;
+                const char* name = lang >= 0 && lang < LANG_Max ? s_aszLanguageName[lang] : "Unknown";
                 rel = "Movies/" + std::string(name) + "/" + rel.substr(7);
                 ea["language"] = name;
             }
@@ -813,7 +628,14 @@ int g_nConvertFlac = -1;
 bool g_fConvertTextures = true;
 bool g_fConvertWholeWorlds = false;
 
-const char* SzConvertWorldName(int iwrec) { return SzWorldName(iwrec, nullptr); }
+const char* SzConvertWorldName(int iwrec)
+{
+    if (iwrec < 0 || iwrec >= sly3::CWORLD || !g_disc.FIsOpen()) return nullptr;
+    static thread_local std::array<std::string, sly3::CWORLD> names;
+    auto& name = names[iwrec];
+    if (name.empty()) name = g_disc.SzWorldElf(iwrec);
+    return name.empty() ? nullptr : name.c_str();
+}
 
 // --convert-list: the crawl's files and names, nothing written
 int ConvertListCommand()
@@ -859,9 +681,9 @@ int ConvertCommand(const std::string& out)
     const double tCrawl = tNow();
     CheckWorldCodes();
     AssignPaths();
-    // the executable and SYSTEM.CNF (the game's data tables; what the disc is)
+    // The executable supplies the data tables. Keep the system files with it.
     const std::string szExe = g_disc.SzExecutable();
-    for (const std::string& name : {szExe, std::string("SYSTEM.CNF")})
+    for (const std::string& name : {szExe, std::string("SYSTEM.CNF"), std::string("IOPRP300.IMG")})
     {
         std::vector<uint8_t> ab;
         if (!g_disc.FReadRootFile(name, ab) || !FWriteFile(root / name, ab.data(), ab.size()))
@@ -1009,7 +831,8 @@ int ConvertCommand(const std::string& out)
     json worlds = json::array();
     for (const WORLDINFO& w : s_aworld)
     {
-        json e = {{"record", w.iwrec}, {"code", w.code}, {"name", w.name}, {"episode", w.episode}, {"kind", w.kind}};
+        json e = {{"record", w.iwrec}, {"code", w.code}, {"name", w.name}, {"episode", w.episode},
+                  {"episode_code", sly3::SzEpisode(w.episode)}, {"kind", w.kind}};
         if (w.fk.cb) e["path"] = PathOfSector(w.fk.isector);
         json am = json::array();
         for (const auto& [id, isector] : w.amusic) am.push_back({{"id", id}, {"path", PathOfSector(isector)}});
@@ -1019,9 +842,9 @@ int ConvertCommand(const std::string& out)
     json langs = json::array();
     for (int k = 0; k < CLanguagesDisc(); ++k) langs.push_back(s_aszLanguageName[LanguageOfDiscIndex(k)]);
     json manifest = {
-        {"game", "sly2"},
-        {"format", "sly2-files"},
-        {"format_version", g_fConvertPs2 ? SLY2_FILES_FORMAT_PS2 : SLY2_FILES_FORMAT},
+        {"game", "sly3"},
+        {"format", "sly3-files"},
+        {"format_version", SLY2_FILES_FORMAT},
         {"disc", g_disc.SzDisc()},
         {"region", g_disc.Region() == DISCREGION::Usa ? "USA" : g_disc.Region() == DISCREGION::Europe ? "Europe" : "Japan"},
         {"executable", szExe},

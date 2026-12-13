@@ -44,6 +44,7 @@ struct DISPLAY
     // else "<name> | <n> | <x>,<y>"; not connected: the primary one. Desktop only (the menus hide it elsewhere and in VR).
     std::string monitor;
     bool fVsync = false;
+    bool fNativeOpenGLPresentation = false;
     // Native QoL, always on (not in Settings.ini; the launcher dropped its toggle 2026-11-05; --wide-backgrounds 0 or
     // SLY2N_WIDEBG=0 turns it off): the 2D's full-screen backgrounds
     // (vector polygons on the 4:3 canvas's edges: the binocucom's surround, the pause menu's backdrop, the cut
@@ -119,6 +120,7 @@ struct SAVEOPTS
     // (flags "fUseHeadset": the sound manager's +0x10, sound.cpp UpdateMicNoise / spiop's headset tracks)
     std::string outputDevice, inputDevice, headsetOutputDevice;
     bool fHeadset = false;
+    bool fControllerSpeaker = false;
     // (texmod.h: Settings.ini [Graphics] Texture Cache / Texture Streaming)
     bool fTextureCache = cane::settings::kTextureCacheDefault != 0;
     bool fTextureStreaming = cane::settings::kTextureStreamingDefault != 0;

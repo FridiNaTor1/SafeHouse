@@ -272,8 +272,8 @@ void SetSafeHouseState(SW* psw, LO* plo, int n)
         for (LO* p : std::vector<LO*>(psw->mpcidaplo[cid])) RemoveLo(psw, p);
     // its state machine at the state of the progress "oidPoCurrent" (else its first)
     OID oidSm = static_cast<OID>(plo->U32Field(0, 0x184, static_cast<uint32_t>(-1)));
-    // (Sly 3 +0x194: the option 1516 (Sly 2's 1337) as the loader keeps it)
-    if (oidSm == -1)
+    // A same-world reset can clear the cached OID. Option 1516 retains the authored state machine.
+    if (oidSm <= 0)
         for (const OPT& o : plo->aopt)
             if (o.eopid == S3EOPID(1337) && !o.aval.empty()) oidSm = static_cast<OID>(o.aval[0].n);
     LO* plosm = oidSm != -1 ? PloFindSwObjectByOid(psw, oidSm) : nullptr;
@@ -661,6 +661,13 @@ void ResetPos(SW*)
     ResetRopes();
 }
 
+int FSoIgnoresHit3(LO* plo, int)
+{
+    const int player = static_cast<int32_t>(plo->U32Field(0, 0x130, 0xFFFFFFFFu));
+    return plo->U32Field(0, 0x180, 0) != 0 || FActorHitsPaused3(player);
+}
+NATIVEFN3(0x1F42E8, FSoIgnoresHit3);
+
 namespace
 {
 // (Sly 3's SO health, below: the plain SOs only)
@@ -724,6 +731,15 @@ struct INITPOSETTERS
             r.SetOwnedBasic(std::move(pw));
             return r;
         });
+        // The script's SO hit filter calls virtual slot 80. The Canal Chase checks it before deducting boat health.
+        RegisterObjectMethod3(0x10A598, [](LO* plo, const std::vector<CRef>& a) {
+            const int kind = a.empty() ? 0 : a.front().RefCoerceS32().m_n;
+            using PFN = int (*)(LO*, int);
+            const auto pfn = plo && plo->pcls ? reinterpret_cast<PFN>(PvNativeFn(FN3_TAG | plo->pcls->PfnOrig3(80))) : nullptr;
+            CRef r;
+            r.SetBool(pfn && pfn(plo, kind));
+            return r;
+        });
         // Sly 3's SO health: EOPID 937 (option 939) the maximum +0x170 (getter 0x1F43F0, setter 0x1F43F8: then the health
         // set again, clamped), EOPID 938 (option 940) the health +0x16C (getter 0x1F43C8, setter 0x1F43D0: clamped to
         // 0..max). E.g. v_canal's police boat SO 2003 (the reference: 100 / 100 at the chase's start, less per hit): its
@@ -750,9 +766,9 @@ struct INITPOSETTERS
         RegisterObjectSetter3(938, [](LO* plo, const CRef& ref) {   // orig3: 0x1F43D0
             // (s3-hack: a hack object's, e.g. Ep3's windmill job refilling the ship at each hack's activation)
             if (FSetHackHp3(plo, false, NOfRef(ref))) return;
-            if (FPlainSo(plo)) SetSoHealth(plo, NOfRef(ref));
-            else if (GUARD* pg = PguardFromLo(plo)) pg->n33C = std::max(std::min(NOfRef(ref), pg->n338), 0);
-            else if (ACTOR* pa = PactorFromLo(plo); pa && DmgCounterOf(pa)) *DmgCounterOf(pa) = std::max(NOfRef(ref), 0);
+            if (GUARD* pg = PguardFromLo(plo)) pg->n33C = std::max(std::min(NOfRef(ref), pg->n338), 0);
+            // The ship scripts clear the player's SO field. The actor's saved damage counter is separate.
+            else if (FIsLoDerivedFrom(plo, sly3::CID_SO)) SetSoHealth(plo, NOfRef(ref));
         });
         RegisterObjectSetter3(937, [](LO* plo, const CRef& ref) {   // orig3: 0x1F43F8
             if (FSetHackHp3(plo, true, NOfRef(ref))) return;
@@ -778,32 +794,32 @@ PADCTL* PpadctlOfOwner(const PADWRAP3* pw)
 }
 }
 
-CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int optid3)
+CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int eopid)
 {
     CRef r;
     // (debug: SLY3_PADPRINT=1: the pad object's options asked, its owner and whether it has a controller state)
     if (static const bool s_f = std::getenv("SLY3_PADPRINT") != nullptr; s_f)
     {
         const PADCTL* ppc = PpadctlOfOwner(pw);
-        std::printf("pad3: option %d of %d (bif %d): padctl %s control %d buttons 0x%X x %.2f paused %d joy 0x%X\n", optid3, pw && pw->plo ? pw->plo->oid : -1,
+        std::printf("pad3: EOPID %d of %d (bif %d): padctl %s control %d buttons 0x%X x %.2f paused %d joy 0x%X\n", eopid, pw && pw->plo ? pw->plo->oid : -1,
                     bifk, ppc ? "yes" : "no", ppc ? ppc->nControl : -2, ppc ? ppc->grfbtn : 0, ppc ? ppc->x : 0.0f, g_gamepause.c78, g_joyps2.grfbtn);
     }
     if (bifk != 111) return r;
-    if (optid3 >= 1072 && optid3 <= 1077)
+    if (eopid >= 1081 && eopid <= 1086)
     {
         // orig3: 0x2B58D8 + the descriptor's offset: INPUT_INTERFACE_DATA {leftX, leftY, leftAmount, rightX, rightY,
         // rightAmount} = the PADCTL's x, y, uJoy, x2, y2, uJoy2
         const PADCTL* ppc = PpadctlOfOwner(pw);
         const float ag[] = {ppc ? ppc->x : 0.0f, ppc ? ppc->y : 0.0f, ppc ? ppc->uJoy : 0.0f,
                             ppc ? ppc->x2 : 0.0f, ppc ? ppc->y2 : 0.0f, ppc ? ppc->uJoy2 : 0.0f};
-        r.SetF32(ag[optid3 - 1072]);
+        r.SetF32(ag[eopid - 1081]);
         return r;
     }
-    if (optid3 == 1078 || optid3 == 1079)
+    if (eopid == 1087 || eopid == 1088)
     {
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pw;
-        if (optid3 == 1078)
+        if (eopid == 1087)
         {
             // orig3: 0x10B400 (int mask, float dt) -> 0x1A7A80: the buttons pressed within dt, taken
             pm->m_crefReq = 2;

@@ -32,6 +32,7 @@
 #include "../asega.h"
 #include "../aseg.h"
 #include "../clock.h"
+#include "../disc.h"
 #include "../frame.h"
 #include "../sidebag.h"
 #include "../cm.h"
@@ -81,11 +82,15 @@
 #include <string>
 #include <vector>
 
+void TriggerStartupScriptExit3(LO* plo);  // frontend.cpp
+void ResetStartupScriptExit3();
+
 constinit SCPTHOOKS3 g_scpthooks3;
 
 float GRandInRange(float gLow, float gHigh);  // xfmath.h (its SMP clashes with vecmat.h's)
 void TellGuardCommands(LO* pguard, LO* pcmds, bool fRun);  // scptai.cpp (0x171CF8)
 bool FGuardRunsCommands(LO* pguard, LO* pcmds);             // scptai.cpp (0x171DA8)
+void StopGuardScript3(LO* pguard, LO* pcmds);                 // scptai.cpp (0x1985A8)
 bool FFloatsNear(float g1, float g2, float gEpsilon);                // xfmath.h (0x11D4D0)
 void ApplyCheckpointLo(SW* psw, LO* plo); // transition.cpp (orig 0x228750; Sly 3 0x280010)
 void StartFadeLo(LO* plo);                // hudwidget.cpp (0x15E1D8; Sly 3 0x17D7D0)
@@ -204,6 +209,18 @@ struct GAMESCPTHOST3 : SCPTHOST3
             if (LO* p = PloFindSwNearest(ploCtx, oid)) return p;
         return PloFindSwObjectByOid(s_psw, oid);
     }
+    void* PloFindProxy(int oid, void* ploContext) override
+    {
+        LO* plo = Plo(PloFind(4, oid, ploContext));
+        if (FDerivedFrom(plo, 0x08)) return plo;
+
+        // The original kind-4 lookup (0x17DC10) excludes a pool row's own oid from the world's namespace,
+        // even while its actor is active. The Kaine rescue uses the same oid for the doctor and both proxies.
+        LO* ploCtx = Plo(ploContext);
+        if (!plo || !plo->ploNsRow || plo->oidInstance == oid || !ploCtx || !FLoInWorldNs(ploCtx)) return nullptr;
+        LO* pproxy = PloFindSwObjectByOid(s_psw, oid);
+        return FDerivedFrom(pproxy, 0x08) && FLoInWorldNs(pproxy) ? pproxy : nullptr;
+    }
     void* PloInWorldCopy(void* plo, void* ploNear) override
     {
         LO* p = Plo(plo);
@@ -265,7 +282,6 @@ struct GAMESCPTHOST3 : SCPTHOST3
         CSndVoice* p = PsndStartDialog(d.aid[0], d.fQuiet, Plo(d.ploSpeaker));   // (orig3 0x228A6C: the command's target actor as the speaker)
         if (FPrint()) std::printf("scpt3: frame %d dialog %d%s\n", s_cframe, d.aid[0], p ? "" : " (no line)");
         if (!p) return false;
-        NoteStreamStarted3();   // (the song clock 0x2483D8: the last stream started)
         if (ploSource) p->SetSource(ploSource);
         if (d.sFalloffEnd > 0) p->SetFalloff(d.sFalloffStart, d.sFalloffEnd);
         p->SetVolume(d.gVolume);
@@ -274,7 +290,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
     bool FDialogPlaying(int id) override { return ::FDialogPlaying(id); }
     void StopDialog() override { ::StopDialog(); }
     void ResetDialogSubtitle() override { ::ResetDialogSubtitle(); }
-    void PushMusic(int id) override { PsndPushMusic(id); NoteStreamStarted3(); }
+    void PushMusic(int id) override { PsndPushMusic(id); NoteDirectorMusicStarted3(); }
     void PopMusic(int id) override { ::PopMusic(id); }
 
     // the binocucom (hooks, else the interim state machine)
@@ -350,7 +366,10 @@ struct GAMESCPTHOST3 : SCPTHOST3
             if (!ploFirst) ploFirst = plo;
             if (plo->fInWorld && !FCidDerivedFrom(plo->Cid(), CID(sly3::CID_PROXY))) return plo;
         }
-        return ploFirst ? ploFirst : PloFindSwObjectByOid(s_psw, oid);
+        LO* plo = ploFirst ? ploFirst : PloFindSwObjectByOid(s_psw, oid);
+        // A camera key may name a streaming proxy whose active actor has a different object ID (0x2267E8).
+        if (plo && FCidDerivedFrom(plo->Cid(), CID(sly3::CID_PROXY))) return PloProxyInstanceOf(plo);
+        return plo;
     }
     static CMPOSE3 PoseOfCm()
     {
@@ -888,8 +907,9 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (n == 0) SetPlayer0Character3(s_psw, plo);
     }
     bool FPlayerCharacter(void* pv) override { return s_psw && pv && PloPoCurrent(s_psw) == Plo(pv); }
-    // 0x6C's choice menu (s3-ui's hooks; interim: the first line chosen after 1 s)
+    // 0x6C's choice menu. The fallback selects the first line after 1 s.
     int idChoiceAuto = -1, cframeChoice = 0;
+    bool fChoiceWidget = false;
     bool FChoiceMenu() override { return true; }
     void ShowChoices(int idTitle, const std::vector<int>& aid, const std::vector<int>& agrf) override
     {
@@ -899,19 +919,21 @@ struct GAMESCPTHOST3 : SCPTHOST3
             for (int id : aid) std::printf(" %d", id);
             std::printf("\n");
         }
-        if (g_scpthooks3.pfnShowChoices) { g_scpthooks3.pfnShowChoices(idTitle, int(aid.size()), aid.data(), agrf.data()); return; }
+        fChoiceWidget = g_scpthooks3.pfnShowChoices && g_scpthooks3.pfnShowChoices(idTitle, int(aid.size()), aid.data(), agrf.data());
+        if (fChoiceWidget) return;
         idChoiceAuto = aid.empty() ? -1 : aid.front();
         cframeChoice = s_cframe;
     }
     int ChoiceState(int* pid) override
     {
-        if (g_scpthooks3.pfnChoiceState) return g_scpthooks3.pfnChoiceState(pid);
+        if (fChoiceWidget && g_scpthooks3.pfnChoiceState) return g_scpthooks3.pfnChoiceState(pid);
         *pid = idChoiceAuto;
         return s_cframe - cframeChoice < 60 ? 1 : 0;
     }
     void HideChoices() override
     {
-        if (g_scpthooks3.pfnHideChoices) g_scpthooks3.pfnHideChoices();
+        if (fChoiceWidget && g_scpthooks3.pfnHideChoices) g_scpthooks3.pfnHideChoices();
+        fChoiceWidget = false;
         idChoiceAuto = -1;
     }
     void SetLoParent3(void* pv, void* pvParent, int grf) override
@@ -936,7 +958,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
                 return;
             }
     }
-    // 0x33 / 0x34 / 0x63: the AI's side (the AI code's hooks; interim: nothing runs, done at once). (0x62: the AI code's above)
+    // 0x33 / 0x34 use the actor movement hooks.
     void ActorPathStep(void* pa, void* pcrv, int b1, int b2, float g3, int f104) override
     { if (g_scpthooks3.pfnActorPathStep) g_scpthooks3.pfnActorPathStep(Plo(pa), Plo(pcrv), b1, b2, g3, f104); }
     void ActorStepTo(void* pa, const float pos[3], float g1, int b2, float g3, int f104) override
@@ -980,9 +1002,6 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (!psma || oidGoal == -1) return nullptr;
         if (fSnap) SnapSmaGoal(psma, oidGoal);
         else SetSmaGoal(psma, oidGoal);
-        // orig3 0x226D00 case 25: the runner listens to the SMA (0x25D478 registers it; 0x13BD88 removes it) and latches
-        // (+0x64) when the SMA enters the goal (its state message), or at once when it already stands there (0x239E70)
-        SmaLatch(psma, oidGoal);
         return psma;
     }
     // (on by default since round 21; SLY3_SMALATCH=0 turns it off: the interim test of round 20)
@@ -992,24 +1011,18 @@ struct GAMESCPTHOST3 : SCPTHOST3
     // [49]) does not wait for the chopper's hooks, the reference waits 544 / 144 frames. Round 21: the latch is
     // the default (the Ep3 dogfight ep3_job3259 that lost 3295 with it in round 20 keeps it now, after s3-plane's
     // round 5))
-    bool FSmGoalReached(void* pv, int oidGoal) override
+    bool FSmGoalReached(const RUN3& run, int oidGoal) override
     {
-        const SMA* psma = static_cast<const SMA*>(pv);
-        auto it = s_mplatch.find(psma);
-        if (std::find(g_apsma.begin(), g_apsma.end(), psma) == g_apsma.end())   // (freed: its listener list went with it)
-        {
-            if (it != s_mplatch.end()) s_mplatch.erase(it);
-            return true;
-        }
+        const auto* psma = static_cast<const SMA*>(run.psma);
+        if (std::find(g_apsma.begin(), g_apsma.end(), psma) == g_apsma.end()) return true;
         if (FSmaRetracted(psma)) return true;
-        static const bool s_fLatch = FSmaLatchOn();
-        if (!s_fLatch) return OidSmaGoal(psma) == oidGoal;   // (the interim test: the goal set)
+        static const bool latch = FSmaLatchOn();
+        if (!latch) return OidSmaGoal(psma) == oidGoal;
+        const auto it = s_mplatch.find(&run);
         if (it == s_mplatch.end()) return OidSmaCur(psma) == oidGoal;
-        if (!it->second->fLatched || it->second->oidGoal != oidGoal) return false;
-        SMA* p = const_cast<SMA*>(psma);
-        p->aplistener.erase(std::remove(p->aplistener.begin(), p->aplistener.end(), it->second.get()), p->aplistener.end());
-        s_mplatch.erase(it);
-        return true;
+        const auto& listeners = psma->aplistener;
+        if (std::find(listeners.begin(), listeners.end(), it->second.get()) == listeners.end()) return true;
+        return it->second->fLatched && it->second->oidGoal == oidGoal;
     }
     struct SMALATCH : SMALISTENER
     {
@@ -1023,15 +1036,29 @@ struct GAMESCPTHOST3 : SCPTHOST3
                             msg.psma && msg.psma->psm ? msg.psma->psm->oid : -1, msg.oidOld, msg.oidNew, oidGoal, fLatched ? " latched" : "");
         }
     };
-    std::unordered_map<const SMA*, std::unique_ptr<SMALATCH>> s_mplatch;
-    void SmaLatch(SMA* psma, int oidGoal)
+    // 0x226D00 case 25 and 0x25D478 register the waiting runner. In Hall B,
+    // stabilizing a vase changes the same SMA again before script 3773 polls it.
+    // Each waiter must retain its own state-entry notification through that change.
+    std::unordered_map<const RUN3*, std::unique_ptr<SMALATCH>> s_mplatch;
+    void ReleaseSmGoal(RUN3& run) override
     {
-        if (static const bool s_fLatch = FSmaLatchOn(); !s_fLatch) return;   // (SLY3_SMALATCH=0: off)
-        auto& up = s_mplatch[psma];
-        if (!up) up = std::make_unique<SMALATCH>();
-        // (an entry left by a freed SMA whose address a new one reuses: listen anew)
-        if (std::find(psma->aplistener.begin(), psma->aplistener.end(), up.get()) == psma->aplistener.end())
-            psma->aplistener.push_back(up.get());
+        const auto it = s_mplatch.find(&run);
+        if (it == s_mplatch.end()) return;
+        auto* psma = static_cast<SMA*>(run.psma);
+        if (std::find(g_apsma.begin(), g_apsma.end(), psma) != g_apsma.end())
+        {
+            auto& listeners = psma->aplistener;
+            listeners.erase(std::remove(listeners.begin(), listeners.end(), it->second.get()), listeners.end());
+        }
+        s_mplatch.erase(it);
+    }
+    void WatchSmGoal(RUN3& run, int oidGoal) override
+    {
+        if (!FSmaLatchOn()) return;
+        auto* psma = static_cast<SMA*>(run.psma);
+        auto& up = s_mplatch[&run];
+        up = std::make_unique<SMALATCH>();
+        psma->aplistener.push_back(up.get());
         up->oidGoal = oidGoal;
         up->fLatched = OidSmaCur(psma) == oidGoal;
         if (static const bool s_f = std::getenv("SLY3_SMALATCHPRINT") != nullptr; s_f)
@@ -1053,6 +1080,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         ctm.grfFilter = uint32_t(grf);
         ctm.nState = nAmount;
         ctm.fKill3 = fKill;
+        ctm.fFromScript3 = true;
         ctm.pos = sly3::PosLoWorld3(Plo(pfrom));
         if (FPrint()) std::printf("scpt3: frame %d contact %d -> %d filter 0x%X amount %d kill %d\n", s_cframe, Plo(pfrom)->oid, Plo(pto)->oid, grf, nAmount, fKill);
         PaloAcceptContact(&ctm);
@@ -1218,7 +1246,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         p->vecOffset = glm::vec3(d.x, d.y, 0.0f);
     }
     void GuardCommand63(void* pg, void* plo) override
-    { if (g_scpthooks3.pfnGuardCommand63 && pg) g_scpthooks3.pfnGuardCommand63(Plo(pg), Plo(plo)); }
+    { StopGuardScript3(Plo(pg), Plo(plo)); }
     // 0x42 / 0x55 / 0x56 / 0x29: the copied Sly 2 code's bodies (soundglue.cpp, binoc.cpp, interact.cpp)
     void SetEyesClosed(int oid, int n, float g, void* ploContext) override { ::SetEyesClosedOf(Plo(ploContext), oid, n, g); }
     void HoldActorEffects(void* pa, bool fHold, bool f, int grf) override { ::HoldActorEffects(Plo(pa), fHold, f, uint32_t(grf)); }
@@ -1250,6 +1278,10 @@ struct GAMESCPTHOST3 : SCPTHOST3
     }
     bool FActorJobDone(void* pa, int kind) override
     { return !g_scpthooks3.pfnFActorJobDone || g_scpthooks3.pfnFActorJobDone(Plo(pa), kind); }
+    void ClearActorJobs(void* ploActor) override
+    {
+        if (ACTOR* actor = PactorFromLo(Plo(ploActor))) ClearJobs(actor);
+    }
     // 0x68: TriggerExit 0x27FCC8 (the world flow code): the point (exit +0x178, the option field EOPID 834 writes) unless -1
     void TriggerExit(void* pv, int oidPoint) override
     {
@@ -1258,6 +1290,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (oidPoint != -1) plo->SetField(0, OFF_EXIT_POINT, uint32_t(oidPoint));   // (+0x178: frontend.h)
         if (std::getenv("SLY2N_EXITPRINT")) std::printf("scpt3: exit %d triggered (point %d)\n", plo->oid, oidPoint);
         if (g_scpthooks3.pfnTriggerExit) g_scpthooks3.pfnTriggerExit(plo);
+        else if (s_cframe == 0) TriggerStartupScriptExit3(plo);
         else ::TriggerExit(plo);
     }
     // (the executor's trace: SLY3_SCPTCMP=FILE in tools/scpttrace3.py's format, for scptcmp3.py)
@@ -1434,11 +1467,23 @@ void RegisterTaskMethods3()
     // pools (4 x 78461, 2..4 x 92977), as natively with every script answered (s3-plane's "stopped" was hack 1's warp, 15:3172); the survey's hack 4
     // route was made for one-spawn generators and fails (ep3_job3164 at 3198: redo the route, then drop this rule). Interim: every script in
     // the two-player hacking game (hackgame3.h: its rounds wait for its spawner groups' counts, block 92870), elsewhere
-    // the scripts with a 2429 handler. SLY3_SCPT750ALL=1: every script everywhere.)
+    // the scripts with a 2429 handler or an explicit caller below. SLY3_SCPT750ALL=1: every script everywhere.)
     RegisterObjectGetter3(750, [](LO* plo) {
         const SCPT3* p = PscptOfLo3(plo);
         static const bool s_fAll = std::getenv("SLY3_SCPT750ALL") != nullptr;
-        const bool fHandler = s_fAll || hackgame3::FActive(s_psw) || (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
+        constexpr int iworldOutback = 8;
+        constexpr OID oidBossAScript = 2870;
+        // The Outback dart proxy reads the boss script's running state to set Bentley's dart speed.
+        const bool fOutbackBoss = plo && s_psw && s_psw->filter == iworldOutback && plo->oid == oidBossAScript;
+        constexpr int iworldDogfight = 21;
+        constexpr OID oidSemifinalFlight = 3147;
+        // PAL ACES Semifinals calls handler 2431 after reading this flag through option 735.
+        // The handler accounts for the lost plane and asks the authored spawner for a replacement.
+        const bool fPalSemifinal = plo && plo->psidebag && s_psw && s_psw->filter == iworldDogfight &&
+                                   plo->oid == oidSemifinalFlight && g_disc.Region() == DISCREGION::Europe &&
+                                   plo->psidebag->FFindBinding(2431, nullptr);
+        const bool fHandler = s_fAll || fOutbackBoss || fPalSemifinal || hackgame3::FActive(s_psw) ||
+                              (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
         return RefBool(fHandler && p && FScptRunning3(p));
     });
     RegisterObjectGetter3(1395, [](LO* plo) { const TASK3* p = PtaskOfLo3(plo); return RefBool(p && FTaskDone3(p)); });
@@ -1612,6 +1657,7 @@ struct INITCONTACTMETHOD3
             ctm.grfFilter = uint32_t(NArg(a, 0));
             ctm.nState = NArg(a, 1);
             ctm.fKill3 = a.size() > 2 && (a[2].FTrue() || (a[2].m_tagk == TAGK_S32 && a[2].m_n != 0)) ? 1 : 0;
+            ctm.fFromScript3 = true;
             ctm.pos = sly3::PosLoWorld3(pfrom ? pfrom : plo);
             if (FPrint()) std::printf("scpt3: method 130 contact %d -> %d filter 0x%X amount %d kill %d\n", pfrom ? pfrom->oid : -1, plo->oid,
                                       ctm.grfFilter, ctm.nState, ctm.fKill3);
@@ -1714,20 +1760,30 @@ void StopScripts3()
 
 void ResetScripts3()
 {
+    ResetStartupScriptExit3();
     // (a new world: the old world's scripts go with its objects, without their stop events: those reach the old
     // world's freed objects (a world reloaded by an exit crashed in HandleLoSpliceEvent); the original's SW is simply
     // cleared by the transition 0x25C2A8's memset. the world flow code)
     g_gamepause.c84 -= GAMESCPTHOST3::s_cAiPause3;  // (the old world's scripts' AI pauses go with them)
     GAMESCPTHOST3::s_cAiPause3 = 0;
     for (int i = 0; i < 2; ++i) GAMESCPTHOST3::s_ac1180[i] = GAMESCPTHOST3::s_ac1188[i] = GAMESCPTHOST3::s_ac1190[i] = 0;
+    // A transition can discard runs without calling RetireRun. Detach their
+    // listeners before the remaining world objects receive teardown events.
+    for (const auto& script : s_ascpt)
+        for (const auto& run : script->arun)
+            if (run->psma) s_host.ReleaseSmGoal(*run);
     s_ascpt.clear();
     s_host.mpploscpt.clear();
     s_host.asndRun.clear();
     s_mpwdialog.clear();
     s_host.mprunkey.clear();
+    s_host.s_mplatch.clear();
     s_host.mpactorrun.clear();
     s_host.prunCamera = nullptr;
     s_host.radFovTargetSave = 0.0f;
+    s_host.fChoiceWidget = false;
+    s_host.idChoiceAuto = -1;
+    s_host.cframeChoice = 0;
     SetScptCameraActive3(false);   // (PC, skipcut.h: the old world's script camera is gone with it; s3-qol's hold would stay set)
     s_psw = nullptr;
     s_fActive = false;

@@ -8,7 +8,6 @@
 #include "vecmat.h"
 #include <array>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 struct ALO; struct LO; struct XF; struct XP; struct SMA; struct SM;
@@ -60,7 +59,6 @@ struct VEHICLERC3
     float hurtTime = 1, hurt = 0;                         // +0x398 / +0x39C
     LO* resource = nullptr; LO* launcher = nullptr;       // +0x3A4 / +0x3A8
     std::vector<LO*> muzzles, flashes; int cursor = 0;    // +0x3AC.. / +0x3C4.. / +0x3C0
-    std::unordered_map<LO*, float> launched;              // (native: our shots in flight, by their launch time)
     float rate = 10, offset = 3000;                       // +0x3D8 / +0x3DC
     LO* region = nullptr; float nextShot = 0;             // +0x3E0 / +0x3E4
     float heat = 0; bool saturated = false;               // +0x404 / +0x408

@@ -472,9 +472,8 @@ void JOBHIT3::Enter()
     if (pguard->f330) return;
     pguard->f330 = 1;
     if (g_psw) BroadcastTaskEvent(g_psw, hit.psource == PloPoCurrent(g_psw) ? 24 : 23, pguard->palo);
-    // orig 0x179898 (continued): the knocked-out guard spills coins: +0x3D8 when set (InitLo 0x205EB8: -1), else half
-    // (rounded up) of the coins still in its pocket (+0x404 entries of the proxy 0x2B3 from +0x488 to +0x484), from
-    // its point +0x3E0 (0x1A6F00: local to world), the charms' count by +0x3F0 (default -200) (0x154E10)
+    // orig3 0x16D1B8: the knockout uses the guard's authored drop count when set, or half the
+    // remaining pocket coins (proxy 0x30A), rounded up.
     ALO* palo = pguard->palo;
     int n = static_cast<int32_t>(palo->U32Field(0, 0x3D8, uint32_t(-1)));
     if (n < 0)
@@ -482,7 +481,7 @@ void JOBHIT3::Enter()
         const POCKET& p = PocketOf(palo);
         n = 0;
         for (int i = p.i; i < p.c && i < 8; ++i)
-            if (p.ae[i].oid == 0x2B3) n += p.ae[i].c;
+            if (p.ae[i].oid == 0x30A) n += p.ae[i].c;
         n = (n + 1) / 2;
     }
     auto gfield = [palo](uint32_t ib) {

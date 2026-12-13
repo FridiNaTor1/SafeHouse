@@ -223,7 +223,8 @@ void SetTaskCur3(TASK3* p)
 bool FTaskPrereqsDone(const TASK3* p)
 {
     for (const TASK3* px : p->aprereq)
-        if (px->nState < 2 && !(px->nState == 1 && px->plo && false)) return false;  // TODO(sly3): +0x5C (no EOPID in m_ext)
+        if (px->nState < 2 &&
+            !(px->nState == 1 && px->plo && px->plo->U32Field3(0, 0x5C, 0))) return false;  // EOPID 1398
     return true;
 }
 
@@ -318,6 +319,7 @@ void JobBegin3(JOB3* p)
 }
 
 void ChangeTaskState3(TASK3* p, int n);
+}  // namespace
 
 // orig3: 0x21F5D0(id, 1) -> 0x21F510: power-up id (Sly 3's) acquired ("powerUps mppukfAcquired <id>", GAME +0xC = id,
 // the broadcast 0x4C (Sly 2's 0x3B here)), then 0x1C0130: the players (class 0x33) told (vt slot 118: shop.cpp
@@ -337,6 +339,8 @@ void GrantPowerup3(int id)
     if (s_fPrint) std::printf("task3: power-up %d granted\n", id);
 }
 
+namespace
+{
 // orig3 0x185088's Sly 3 part (savedata.cpp UpdateGameTimers): the current episode's "dt" ("episode" <0x150600's name>
 // "dt", SW +0x4278[0x25E188()]) when not in the two-player games (D_0036DBE0 == 2) nor in world 0 (0x25E150); the
 // current job's +0xA8 ("time_played", EOPID 1387, saved by 0x187D30) while the pads were used in the last 10 s (the
@@ -345,9 +349,6 @@ void GrantPowerup3(int id)
 // raises the suck value by dt / the range's width (0x171D98): e.g. Ep3's dogfight 1807 (900..1800 s). +0x68 has no
 // writer but its option: it starts at 0 with the task's object at a world load and keeps counting across the in-place
 // retries (transition.cpp ResetSwInPlace3). SLY3_NOCHKSUCK=1: not counted.
-}  // namespace
-namespace
-{
 // (MISSION EOPID 1360, +0x68, settable: the checkpoint task's suck timer kept on the native task)
 struct INITTASKTIMER3
 {
@@ -1256,6 +1257,15 @@ void ActivateTasksAtStartCore3(const std::vector<TASK3*>& a)
         if (g_tasks3.areq.empty()) break;
     }
     g_tasks3.nDispatch = 1;
+    // The Hazard Room's switches set up their interaction before task progress is restored.
+    // Refresh the authored switch handler once it can read the restored lesson state.
+    if (g_transition.iwrecCur == 2)
+    {
+        const OID oidSwitch = g_disc.Region() == DISCREGION::Europe ? 163534 : 163526;
+        constexpr uint32_t symRefreshAvailability = 1936;
+        for (LO* plo : AploOfOid(g_psw, oidSwitch))
+            if (plo->fInWorld) HandleLoSpliceEvent(plo, symRefreshAvailability, false, 0, nullptr);
+    }
     // saved (mode 0), then 0x188420 per task (mode 1: +0xC0, the player character inherited from a prerequisite)
     for (TASK3* p : a)
     {
@@ -1525,12 +1535,11 @@ void ApplyTaskSms3(SW* psw, TASK3* p, int n)
         if (e.nState != -1 && e.nState != n) continue;
         if (e.fInstant && p->nMode == 0) continue;
         if (e.iworld != -1 && e.iworld != g_nFilterCur3) continue;
-        // CploFindSwNearest(sw, 0x205, oid, 0, 1, ...): exactly one object of that oid
-        LO* plo = nullptr;
-        int c = 0;
-        for (const auto& pl : psw->aploAll)
-            if (pl->oid == e.oid) { plo = pl.get(); ++c; }
-        if (c != 1 || !FIsLoDerivedFrom(plo, sly3::CID_ALO)) continue;
+        // The task can name a placed instance by its alias, such as the second cellar door.
+        if (e.oid == -1) continue;
+        const auto& matches = AploOfOid(psw, e.oid);
+        if (matches.size() != 1 || !FIsLoDerivedFrom(matches.front(), sly3::CID_ALO)) continue;
+        LO* plo = matches.front();
         SMA* psma = nullptr;  // PsmaFindAloSm 0x23FB68 (the SM's oid, -1 any)
         for (SMA* pa : g_apsma)
             if (pa->palo == plo && (e.oidSm == -1 || (pa->psm && pa->psm->oid == e.oidSm))) { psma = pa; break; }

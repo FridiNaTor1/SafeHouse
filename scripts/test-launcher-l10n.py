@@ -5,7 +5,8 @@ Checks: every tr() / trf() / N_() / trv() literal in the launcher sources (plus 
 shows, platform/sly2_action_bindings.h and sly1_action_bindings.h) is a key of en.json and every en.json key is used; every language file has
 exactly en.json's keys, no empty text, the same printf specifiers in the same order and the same leading / trailing
 spaces and line breaks; then, with the launcher binary: --l10n-check (every embedded language loads, the fonts have
-every character it prints) and the system-language detection (LANG / LC_* / LANGUAGE) in private HOME / XDG folders.
+every character it prints) and the system-language detection in private HOME / XDG folders. POSIX locale overrides
+are checked on systems that read them.
 
   test-launcher-l10n.py [LAUNCHER]       run the checks (the binary ones only with LAUNCHER)
   test-launcher-l10n.py --write-en       rewrite en.json from the sources (keeps nothing else)
@@ -170,7 +171,12 @@ def check_binary(launcher, codes):
     errors = []
     with tempfile.TemporaryDirectory(prefix="safehouse-l10n-") as tmp:
         home = Path(tmp)
-        r = subprocess.run([launcher, "--l10n-check"], env=private_env(home), capture_output=True, text=True, timeout=60)
+
+        def run(*args, timeout=30, **env):
+            return subprocess.run([launcher, *args], env=private_env(home, **env),
+                                  capture_output=True, encoding="utf-8", timeout=timeout)
+
+        r = run("--l10n-check", timeout=60)
         if r.returncode != 0:
             errors.append(f"--l10n-check failed ({r.returncode}): {r.stdout}{r.stderr}")
         listed = set()
@@ -197,23 +203,30 @@ def check_binary(launcher, codes):
             ({}, "en"),
             ({"LANG": "fr_FR.UTF-8", "SAFEHOUSE_LANGUAGE": "es"}, "es"),
         ]
+        system_language = "fr"
+        if sys.platform == "win32":
+            system_language = run("--l10n-detect").stdout.strip()
+            if system_language not in codes:
+                errors.append(f"--l10n-detect returned unknown Windows language {system_language!r}")
+            cases = [
+                ({"LANG": "fr_FR.UTF-8", "LC_ALL": "da_DK.UTF-8", "LANGUAGE": "it"}, system_language),
+                ({"SAFEHOUSE_LANGUAGE": "es"}, "es"),
+            ]
         for extra, want in cases:
             if want not in codes:
                 continue
-            r = subprocess.run([launcher, "--l10n-detect"], env=private_env(home, **extra), capture_output=True, text=True, timeout=30)
+            r = run("--l10n-detect", **extra)
             got = r.stdout.strip()
             if got != want:
                 errors.append(f"--l10n-detect with {extra}: {got!r}, expected {want!r}")
         # The setting: launcher.json "language" wins over the system language; "system" follows it.
         config = home / "config" / "safehouse"
-        r = subprocess.run([launcher, "--l10n-detect", "--setting", "de"], env=private_env(home, LANG="fr_FR.UTF-8"),
-                           capture_output=True, text=True, timeout=30)
+        r = run("--l10n-detect", "--setting", "de", LANG="fr_FR.UTF-8")
         if r.stdout.strip() != "de":
             errors.append(f"--l10n-detect --setting de: {r.stdout.strip()!r}")
-        r = subprocess.run([launcher, "--l10n-detect", "--setting", "system"], env=private_env(home, LANG="fr_FR.UTF-8"),
-                           capture_output=True, text=True, timeout=30)
-        if r.stdout.strip() != "fr":
-            errors.append(f"--l10n-detect --setting system: {r.stdout.strip()!r}")
+        r = run("--l10n-detect", "--setting", "system", LANG="fr_FR.UTF-8")
+        if r.stdout.strip() != system_language:
+            errors.append(f"--l10n-detect --setting system: {r.stdout.strip()!r}, expected {system_language!r}")
         if config.exists() or (home / ".config").exists():
             errors.append("--l10n-detect created profile folders")
     return errors

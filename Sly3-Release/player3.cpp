@@ -2,6 +2,8 @@
 // trace. The player's own code is the copied Sly 2 player (sly.cpp, actor.cpp, step*.cpp, jump.cpp ...) dispatched on
 // Sly 3's classes through vtmap3.cpp, with the Sly 3 differences ported from the Sly 3 asm (orig3 comments).
 #include "player3.h"
+#include "disc.h"
+#include "transition.h"
 #include "game/guru3.h"
 #include "codepanel3.h"
 #include "outfit3.h"
@@ -272,7 +274,12 @@ void ActorPathStep3(LO* ploActor, LO* ploPath, int b1, int b2, float g3, int f10
     auto* pstep = static_cast<JOBPATHSTEP3*>(PjobPush(pa, CID_JOBPATHSTEP3));
     pstep->pcrv = pcrv;
     pstep->fForward = b1 != 0;
-    pstep->fNoAvoid = f104;
+    // PAL h_ext, SCPT 3282[28]. The navigation mesh projects the raised boarding
+    // path (z 209..253) down to z -11 and steers Murray off the deck. Follow this
+    // curve directly, keeping the normal walk speed, collision and arrival check.
+    const bool boarding = ploPath->oid == 94185 && ploActor->oid == 26 &&
+                          g_transition.iwrecCur == 15 && g_disc.Region() == DISCREGION::Europe;
+    pstep->fNoAvoid = f104 || boarding;
     pstep->fWalk = b2;
     pstep->uSpeed = g3;
     pstep->Enter();
@@ -480,7 +487,7 @@ void PlayActorScriptAnim3(LO* ploActor, int oidAnim, int grf, int n)
 // walk-ins ended in a frame; the reference's take 60..70 vblanks). The POs with no native actor keep the placement.
 namespace
 {
-struct WALK30 { glm::vec3 pos{0.0f}; int frame = -10; float dBest = 0.0f; int frameBest = 0; int frameFloor = 0; int frameStart = 0; float gSpeed = 1.0f; bool fR1 = false; };
+struct WALK30 { glm::vec3 pos{0.0f}; int frame = -10; float dBest = 0.0f; int frameBest = 0; int frameFloor = 0; int frameStart = 0; float gSpeed = 1.0f; bool fR1 = false; bool interruptedIdle = false; };
 std::unordered_map<const ACTOR*, WALK30>& MpWalk30() { static std::unordered_map<const ACTOR*, WALK30> s_mp; return s_mp; }
 }  // namespace
 
@@ -518,6 +525,11 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
     if (pa->pxpFloor) w.frameFloor = g_iframeMain;
     if (w.frame < g_iframeMain - 1 || glm::length(w.pos - goal) > 10.0f)
     {
+        // A new 0x30 walk owns Penelope's gait. A looping 0x16 idle can
+        // otherwise keep her in root motion with zero velocity despite full stick.
+        w.interruptedIdle = ploActor->Cid() == CID_PENELOPE && ploActor != PloPoCurrent(g_psw) && ActorJumpKind(pa) == 5;
+        if (w.interruptedIdle)
+            ::EndActorScriptAnim(pa);
         w.frameFloor = g_iframeMain;
         if (std::getenv("SLY3_SCPTPRINT")) std::printf("player3: 0x30 walk of %d toward %.0f %.0f %.0f\n", ploActor->oid, pos[0], pos[1], pos[2]);
         w.dBest = d;
@@ -681,7 +693,18 @@ void InstallPlayerHooks3()
     if (!g_scpthooks3.pfnPlayActorScriptAnim) g_scpthooks3.pfnPlayActorScriptAnim = PlayActorScriptAnim3;
     if (!g_scpthooks3.pfnEndActorScriptAnim)
         g_scpthooks3.pfnEndActorScriptAnim = [](LO* plo) { if (ACTOR* pa = PactorFromLo(plo)) ::EndActorScriptAnim(pa); else ::EndPoScriptAnim(plo); };   // 0x156690
-    if (!g_scpthooks3.pfnFActorInScriptAnim) g_scpthooks3.pfnFActorInScriptAnim = ::FActorScriptAnim;   // 0x1566D0
+    if (!g_scpthooks3.pfnFActorInScriptAnim)
+        g_scpthooks3.pfnFActorInScriptAnim = [](LO* plo) {
+            // Keep the parallel idle script waiting while the walk owns its actor.
+            // Otherwise it starts the same stationary clip again two frames later.
+            if (plo && plo->Cid() == CID_PENELOPE)
+            {
+                const auto& walks = MpWalk30();
+                auto it = walks.find(PactorFromLo(plo));
+                if (it != walks.end() && it->second.interruptedIdle && it->second.frame >= g_iframeMain - 1) return true;
+            }
+            return ::FActorScriptAnim(plo);   // 0x1566D0
+        };
     if (!g_scpthooks3.pfnActorPathStep) g_scpthooks3.pfnActorPathStep = ActorPathStep3;
     if (!g_scpthooks3.pfnActorStepTo) g_scpthooks3.pfnActorStepTo = ActorStepTo3;
     if (!g_scpthooks3.pfnActorWalkToward) g_scpthooks3.pfnActorWalkToward = ActorWalkToward3;

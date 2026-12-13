@@ -284,11 +284,14 @@ private:
         if (const char* sz = std::getenv(envData()); sz && *sz) return cane::path(sz);
         return m_backend.dataDir(m_game);
     }
-    // Sly 3 is offered when its worlds are installed as parts (Worlds/worlds.json beside the disc image)
+    // Both the converted installation and the older world index contain editable parts.
     bool sly3Available() const {
         if (const char* sz = std::getenv("SAFEHOUSE_EDITOR_DATA3"); sz && *sz) return true;
+        if (!m_backend.assetsInstalled(GameId::Sly3)) return false;
         std::error_code ec;
-        return m_backend.assetsInstalled(GameId::Sly3) && fs::is_regular_file(m_backend.dataDir(GameId::Sly3) / "Worlds" / "worlds.json", ec);
+        const auto dir = m_backend.dataDir(GameId::Sly3);
+        return fs::is_regular_file(dir / "extraction_manifest.json", ec) ||
+               fs::is_regular_file(dir / "Worlds" / "worlds.json", ec);
     }
     fs::path projectsDir() const { return m_backend.userDir(m_game) / "Editor" / (sly3() ? "Sly 3" : "Sly 2"); }
     fs::path modsDir() const { return m_backend.userDir(m_game) / "Mods"; }

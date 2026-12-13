@@ -110,7 +110,8 @@ std::vector<int> AidFallback(uint32_t lsn, int cch)
             }
             else if (!std::memcmp(h, "VAGp", 4) || FIsFlac(h, sizeof(h))) aid.push_back(0);
             else if (!std::memcmp(h, " KPV", 4))
-                for (uint32_t i = 0; i < Le32(h + 0x14) && i < 6; ++i) aid.push_back(static_cast<int8_t>(h[0x18 + i * 4 + 1]));
+                for (uint32_t i = 0; i < std::min(Le32(h + 0x14), kVpkMaxChannels); ++i)
+                    aid.push_back(static_cast<int8_t>(h[0x18 + i * 4 + 1]));
         }
     }
     if (int(aid.size()) == cch) return aid;
@@ -196,7 +197,7 @@ bool FOpenFile(TRACK& t, uint32_t lsn)
     else if (std::memcmp(h, " KPV", 4) == 0)
     {
         const uint32_t nch = Le32(h + 0x14);
-        if (Le32(h + 0xC) != 0x2000 || nch >= 6 || nch == 0) return false;
+        if (Le32(h + 0xC) != 0x2000 || nch > kVpkMaxChannels || nch == 0) return false;
         f.nch = nch;
         f.size = Le32(h + 4);
         f.data = Le32(h + 8);
