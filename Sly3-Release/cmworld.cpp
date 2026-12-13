@@ -472,6 +472,28 @@ struct CMOBJSTATE
     int fEnabled = 0;  // +0x124
 };
 std::map<LO*, CMOBJSTATE> s_mpcmobj;
+LO* s_insetObject = nullptr;
+CMINSET3 s_inset;
+
+bool FInsetViewport(LO* camera, CMINSET3& view)
+{
+    if (!camera || camera->Cid() != 0x05) return false;
+    for (const OPT& opt : camera->aopt)
+    {
+        if (opt.aval.empty()) continue;
+        const int edge = opt.aval.front().n;
+        switch (opt.eopid)
+        {
+        case 184: view.left = edge; break;
+        case 185: view.right = edge; break;
+        case 186: view.top = edge; break;
+        case 187: view.bottom = edge; break;
+        }
+    }
+    return view.left >= 0 && view.left < view.right && view.right <= 640 &&
+           view.top >= 0 && view.top < view.bottom && view.bottom <= 480 &&
+           (view.right - view.left < 640 || view.bottom - view.top < 480);
+}
 
 void BuildCmobj(LO* plo, CMOBJSTATE& cs)
 {
@@ -889,6 +911,7 @@ void CmOnWorldLoad(SW* psw)
         zs.plo = plo;
         BuildZonecm(plo, zs, fPrint);
     }
+    s_insetObject = nullptr;
     s_mpcmobj.clear();
     for (LO* plo : AploOfClass(psw, S3CID(0x2C)))
     {
@@ -940,7 +963,25 @@ void SetCmFocusObject(LO* plo, bool fOn)
 }
 
 // orig: 0x0012E6A0 / 0x0012E6E8 (the camera object's enable / disable, vt slots of 0x1A5800 / 0x1A5848)
-void EnableCmObject(LO* plo, bool fOn)
+bool FGetCmInset3(CMINSET3* view)
+{
+    if (!s_insetObject || !s_psw || !view) return false;
+    const auto it = s_mpcmobj.find(s_insetObject);
+    if (it == s_mpcmobj.end()) return false;
+    const CMOBJ& obj = *it->second.pcmobj;
+    *view = s_inset;
+    CM cm{};
+    if (obj.ploTarget) SetCmLookAt(&cm, PosLoNative(obj.plo), PosLoNative(obj.ploTarget), 0, 0);
+    else SetCmPosMat(&cm, PosLoNative(obj.plo), MatLoNative(obj.plo));
+    cm.sNearClip = g_cm.sNearClip;
+    cm.sFarClip = g_cm.sFarClip;
+    cm.nCur = g_cm.nCur;
+    cm.radFOV = obj.radFOV > 0.0f ? obj.radFOV : 1.0f;
+    view->camera = CameraFromCm(cm);
+    return true;
+}
+
+void EnableCmObject(LO* plo, bool fOn, LO* camera)
 {
     if (std::getenv("SLY2N_POPRINT"))
     {
@@ -957,6 +998,15 @@ void EnableCmObject(LO* plo, bool fOn)
     }
     auto it = s_mpcmobj.find(plo);
     if (it == s_mpcmobj.end() || !it->second.fEnabled) return;
+    // 0x130BC0/0x130C20 act on the supplied camera. Hall B uses an inset
+    // for the mining crew while the player remains in the vase room.
+    CMINSET3 inset;
+    if (FInsetViewport(camera, inset))
+    {
+        if (fOn) { s_insetObject = plo; s_inset = inset; }
+        else if (s_insetObject == plo) s_insetObject = nullptr;
+        return;
+    }
     CMOBJ* p = it->second.pcmobj.get();
     if (fOn) SetCmPolicy(&g_cm, 10, &g_cmpolicies.cplookat, nullptr, p);
     else RevokeCmPolicy(&g_cm, 15, 10, &g_cmpolicies.cplookat, nullptr, p);

@@ -300,6 +300,35 @@ void EnsureSplitViewFb(SPLITVIEWFB& f, int dx, int dy, int msaa)
 // rendered into the card's own target and copied into the card's model box after the page is drawn (splitscreen3.cpp
 // DrawSelect leaves it for the model)
 SPLITVIEWFB s_ahackcardfb[split3::kMaxSeats];
+void RenderInset3(const SCENE& scene, const RENDEROPTS& opts, const CMINSET3& view)
+{
+    const DISPLAY display = g_display;
+    const int w = g_gl.renderWidth, h = g_gl.renderHeight;
+    const auto x = [&](int u) { return int(std::lround(w * (0.5f + (u / 640.0f - 0.5f) * display.uiScale.x))); };
+    const auto y = [&](int v) { return int(std::lround(h * (0.5f - (v / 480.0f - 0.5f) * display.uiScale.y))); };
+    const int left = x(view.left), bottom = y(view.bottom);
+    const int dx = x(view.right) - left, dy = y(view.top) - bottom;
+    if (dx <= 0 || dy <= 0) return;
+    const GLuint target = g_gl.FboScene();
+    const GLuint fbo = g_gl.fbo, fbc = g_gl.fbc, rbo = g_gl.rbo, msaa = g_gl.fboMsaa;
+    SPLITVIEWFB& fb = s_asplitfb[1];
+    EnsureSplitViewFb(fb, dx, dy, msaa ? std::max(display.msaaSamples, 2) : 0);
+    g_gl.fbo = fb.fbo, g_gl.fbc = fb.fbc, g_gl.rbo = fb.rbo, g_gl.fboMsaa = fb.fboMsaa;
+    g_gl.renderWidth = g_display.renderWidth = dx;
+    g_gl.renderHeight = g_display.renderHeight = dy;
+    g_display.rAspectPicture = float(dx) / dy;
+    RenderScene(scene, view.camera, opts);
+    RenderSceneForeground(scene, view.camera, opts);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_gl.FboScene());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+    glBlitFramebuffer(0, 0, dx, dy, left, bottom, left + dx, bottom + dy, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, target);
+    glViewport(0, 0, w, h);
+    g_gl.fbo = fbo, g_gl.fbc = fbc, g_gl.rbo = rbo, g_gl.fboMsaa = msaa;
+    g_gl.renderWidth = w, g_gl.renderHeight = h;
+    g_display = display;
+}
+
 void RenderHackCards(SW* psw, const SCENE& scene, const RENDEROPTS& opts)
 {
     const int dxAll = g_gl.renderWidth, dyAll = g_gl.renderHeight;
@@ -1378,6 +1407,14 @@ int RunGame(const GAMEOPTS& go)
             const CM& cmv = split3::CmView(i + 1);
             g_actview.aposExtra[i] = cmv.pos;
             g_actview.grfExtra |= static_cast<uint32_t>(cmv.nCur);
+        }
+        // Scripted insets also keep distant objects active. In Hall B the
+        // remote crew advances the mission when each swing makes contact.
+        CMINSET3 insetView;
+        if (!split3::FActive() && g_actview.cExtra < 3 && FGetCmInset3(&insetView))
+        {
+            g_actview.aposExtra[g_actview.cExtra++] = insetView.camera.pos;
+            g_actview.grfExtra |= insetView.camera.grfChannels;
         }
         // (--camera-ram: the picture's camera is the reference's, so is the activation's viewpoint (CM +0x90 / +0x14 of
         // that RAM); else the objects the reference camera activates are missing from the native picture)
@@ -2801,7 +2838,16 @@ int RunGame(const GAMEOPTS& go)
                     split3::DrawOverlay(g_gl.renderWidth, g_gl.renderHeight);
                     RenderHackCards(psw.get(), scene, opts);   // (hackmp3.h: the hackers' select's ships, in the page's cards)
                 }
-                else if (!fEyes) RenderScene(scene, cam, opts);
+                else if (!fEyes)
+                {
+                    RenderScene(scene, cam, opts);
+                    CMINSET3 view;
+                    if (!split3::FActive() && FGetCmInset3(&view))
+                    {
+                        RenderInset3(scene, opts, view);
+                        SetPeCameraOf(cam);
+                    }
+                }
                 g_gl.BeginNativeUi(true);   // (upscaling, gl.h: the scene scaled up; the rest at the picture's size)
                 const double tHud = s_fFpsLog ? now() : 0.0;
                 if (FGpuMarks()) GpuMark("hud");

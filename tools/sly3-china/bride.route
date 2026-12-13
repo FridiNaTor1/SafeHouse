@@ -1,0 +1,5 @@
+after-warp 0
+waittask 3781 1 200
+waittask 3781 2 8600
+waittask 3788 1 800
+wait 60

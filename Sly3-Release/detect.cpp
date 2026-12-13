@@ -475,6 +475,17 @@ struct INITDETECTOR
     INITDETECTOR()
     {
         RegisterLoUpdate(0x153DB0, UpdateDetectorObject);
+        // Sly 3 guard option 479 (0x1049F0 -> 0x1704F0). A sighting broadcasts
+        // 0x12 for the guard. Scripts such as Holland's search for Carmelita
+        // then ask which target was seen before advancing the task.
+        RegisterObjectMethod3(0x1049F0, [](LO* plo, const std::vector<CRef>& a) {
+            const GUARD* guard = PguardFromLo(plo);
+            LO* target = a.empty() ? nullptr : PloDetectorOption(plo, a[0]);
+            const DETENTRY* entry = guard && guard->pdet ? PdetentryFind(guard->pdet, target) : nullptr;
+            CRef result;
+            result.SetS32(entry ? entry->st : -1);
+            return result;
+        });
         // orig: 0x00104228 -> 0x00154038: a watched target's requested state.
         // OTYP 0x106B copies the enum word through 0x00201110, without coercion.
         RegisterObjectMethod(0x104228, [](LO* object, const std::vector<CRef>& args) {

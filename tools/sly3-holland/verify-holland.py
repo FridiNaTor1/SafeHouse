@@ -3,6 +3,9 @@
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
 Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
+Use --airships for all four transmitters through the runway handoff or --first-airship for one.
+Use --hotel to start with Bentley in the hotel and play through the fight.
+Use --muggshot for Carmelita's fight through the original job ending.
 Use --windmills for independent replays of the Windmill hacks and their exits.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
 a chooser save to a temporary profile and tests the four-player HUD,
@@ -119,13 +122,13 @@ def replay_inputs():
     return "\n".join(route) + "\n", ",".join(pad), ";".join(pilot)
 
 
-def check_rowboat(lines):
+def rowboat_events(first_step):
     # A checkpoint can mark old tasks complete while it restores them. Require
     # the live boarding sequence and a stroke through each set of three gates.
     expected = [
         "task3: state 3281 -> 1 (state 0)",
         "exec 3282 [28] 33 job33", "row3: 93595 state 1 -> 2 ",
-        "route: step 1's player 93595 current ",
+        f"route: step {first_step}'s player 93595 current ",
         "row3: rower 26 in world 1 parent 93595 ",
         "exec 3282 [49] ", "exec 3282 [50] ", "exec 3282 [61] ",
     ]
@@ -133,27 +136,42 @@ def check_rowboat(lines):
         (3281, 94599, (94196, 94199, 94201)),
         (3285, 94602, (94215, 94217, 94219)),
         (3287, 94606, (94227, 94229, 94231)),
-    ), start=2):
+    ), start=first_step + 1):
         expected.append("row3: 93595 stroke ")
         for index, alarm in enumerate(alarms):
             expected.append(f"trigger3: {first + index} enter: SCPT {task + 1} alarm {alarm}")
         expected.append(f"task3: state {task} -> 2 (state 1)")
         expected.append(f"route: step {step}'s row ended: task {task} state 2 ")
     expected.extend((
-        "route: step 5's task 3289 state 1 ", "route: completed at frame ",
+        f"route: step {first_step + 4}'s task 3289 state 1 ", "route: completed at frame ",
         "exec 3290 [65] ", "task3: state 3289 -> 2 (state 1)",
         "task3: state 3292 -> 1 (state 0)", "task3: state 3292 -> 2 (state 1)",
         "task3: state 3295 -> 1 (state 0)", "flow: transition to world 21 requested (point 93856,",
         "flow: world 21 h_dogfight loaded ", "exec 3297 [7] ",
     ))
+    return expected
+
+
+def check_rowboat(lines):
+    check_heist(lines, rowboat_events(1))
+
+
+def check_heist(lines, expected):
     pending = iter(expected)
     goal = next(pending)
     entered = False
+    active = False
     for line in lines:
         if line.startswith("flow: world 15 "):
             if entered:
                 raise ValueError("Holland reloaded before the runway exit")
             entered = True
+        if line.startswith("task3: state 3265 -> 1 "):
+            if active:
+                raise ValueError("Airship replay restarted")
+            active = True
+        if line.startswith("jobend3: job 3259 "):
+            raise ValueError(line.strip())
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
             raise ValueError(line.strip())
         if line.startswith("row3: 93595 state 2 -> 3 ") or "reset in place" in line:
@@ -171,7 +189,7 @@ def check_rowboat(lines):
     if not entered:
         raise ValueError("Holland was never loaded")
     if goal is not None:
-        raise ValueError(f"Missing rowing event {goal.strip()}")
+        raise ValueError(f"Missing heist event {goal.strip()}")
 
 
 # checkpoint -> route, frame budget, unique docks, unique locks
@@ -233,6 +251,70 @@ def check_windmill(lines, checkpoint):
         goal = next(expected, None)
     if goal is not None:
         raise ValueError(f"Missing Windmill transition {goal.strip()}")
+
+
+def check_airships(lines, count, first_step=None):
+    # All four objectives activate together. A marker or landing alone
+    # cannot count as a transmitter. Check each USE and its two live tasks.
+    targets = ((3265, 94591), (3268, 94593), (3274, 94597), (3271, 94595))
+    if not 1 <= count <= len(targets):
+        raise ValueError(f"Unknown airship count {count}")
+    start = "task3: state 3265 -> 1 (state 0)"
+    sequence = ["flow: world 15 h_ext loaded ", "task3: state 3261 -> 2 (state 1)", start]
+    for task, device in targets[:count]:
+        sequence.extend(("pad3 30844: launch of 24 ", f"task3: broadcast 0x4E object {device} ",
+                         f"task3: broadcast 0x1D object {device} ", f"task3: state {task} -> 2 (state 1)",
+                         f"task3: state {task + 2} -> 1 (state 0)", f"task3: state {task + 2} -> 2 (state 1)"))
+    if first_step is None:
+        sequence.append("route: completed at frame ")
+    else:
+        sequence.extend(("task3: state 3277 -> 1 (state 0)", "task3: state 3277 -> 2 (state 1)"))
+        sequence.extend(rowboat_events(first_step))
+    check_heist(lines, sequence)
+
+
+HOTEL_EVENTS = (
+    "flow: world 16 h_hotel loaded ",
+    "task3: state 3228 -> 1 (state 0)", "task3: state 3228 -> 2 (state 1)",
+    "task3: state 3231 -> 1 (state 0)", "task3: broadcast 0x1D object 94580 ",
+    "task3: state 3231 -> 2 (state 1)", "task3: state 3233 -> 1 (state 0)",
+    "flow: transition to world 15 requested (point 93991,",
+    "flow: world 15 h_ext loaded ", "task3: state 3233 -> 2 (state 1)",
+    "task3: state 3235 -> 1 (state 0)", "task3: broadcast 0x12 object 28 ",
+    "task3: state 3235 -> 2 (state 1)", "task3: state 3238 -> 1 (state 0)",
+    "task3: broadcast 0x1D object 94581 ", "task3: state 3238 -> 2 (state 1)",
+    "task3: state 1808 -> 1 (state 0)",
+)
+
+
+def check_muggshot(lines, hotel=False):
+    # A contact alone is not a hit. Require each native HP change, the KO
+    # and the job's normal return to idle in the same attempt.
+    approach = HOTEL_EVENTS if hotel else ("flow: world 15 h_ext loaded ",)
+    start = "task3: state 3247 -> 1 (state 0)"
+    events = iter((*approach, "task3: state 1808 -> 2 (state 1)", start,
+                   *(f"hit3: guard 93689 hp {hp}/1250 " for hp in range(1225, 0, -25)),
+                   "hit3: guard 93689 hp 0/1250 flags 0x14 -> knocked out",
+                   "task3: state 3247 -> 2 (state 1)", "task3: state 3248 -> 1 (state 0)",
+                   "task3: state 3248 -> 2 (state 1)", "jobend3: job 3225 state 1 ",
+                   "jobend3: job 3225 state 2 ", "jobend3: job 3225 state 0 ",
+                   "route: completed at frame "))
+    goal = next(events)
+    entered = False
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        if "reset in place" in line:
+            raise ValueError("Muggshot replay restarted")
+        if goal and line.startswith(goal):
+            entered = True
+            goal = next(events, None)
+        elif (line.startswith(("jobend3: job 3225 ", "hit3: guard 93689 hp ", "task3: state 3247 -> 1 "))
+              or (entered and line.startswith(("flow: world ", "flow: transition to world ")))
+              or (hotel and re.match(r"task3: state (3228|3231|3233|3235|3238|1808) -> 1 \(state 0\)", line))):
+            raise ValueError(f"Unexpected Muggshot event {line.strip()}")
+    if goal is not None:
+        raise ValueError(f"Missing Muggshot event {goal.strip()}")
 
 
 def check_defense(lines):
@@ -388,7 +470,7 @@ def check_final(lines, report=False, replay=False):
         raise ValueError(f"Missing Hackathon event {expected[index]}")
 
 
-def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False):
+def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False, airships=0):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -403,6 +485,13 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         if checkpoint == "15:3212":
             env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1154")
+        if checkpoint == "15:3261":
+            env.update(SLY2N_PADDEBUG="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
+                       SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
+        if checkpoint in ("15:1808", "16:3228"):
+            env.update(SLY2N_HITDEBUG="1", SLY3_JOBENDPRINT="1")
+            if checkpoint == "16:3228":
+                env["SLY3_BCASTPRINT"] = "1"
         if checkpoint == "15:3281":
             env.update(SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
         if checkpoint in WINDMILLS:
@@ -446,6 +535,17 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                 if defense:
                     check_defense(game.stdout)
                     print("All six tanks and the remaining guards cleared, job 3101 complete", flush=True)
+                elif checkpoint == "15:3261":
+                    # after-warp is the tape header, not a numbered input step.
+                    commands = [s.split()[0] for s in route.splitlines() if s.strip() and not s.lstrip().startswith("#")]
+                    first_step = commands.index("waitpo") if "waitpo" in commands else None
+                    if airships == 4 and first_step is None:
+                        raise ValueError("Missing boarding input")
+                    check_airships(game.stdout, airships, first_step)
+                    print(f"Airship transmitters placed ({airships}/4)", flush=True)
+                elif checkpoint in ("15:1808", "16:3228"):
+                    check_muggshot(game.stdout, hotel=checkpoint == "16:3228")
+                    print("Muggshot defeated and job 3225 complete", flush=True)
                 elif checkpoint == "15:3281":
                     check_rowboat(game.stdout)
                     print("Murray boarded, crossed nine gates and reached the dogfight briefing", flush=True)
@@ -481,6 +581,10 @@ def main():
     modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
     modes.add_argument("--rc-defense", action="store_true", help="Finish the full RC defense from 15:3129.")
     modes.add_argument("--rowboat", action="store_true", help="Row from 15:3281 through the runway transition.")
+    modes.add_argument("--airships", action="store_true", help="Place all four transmitters and row to the runway in one run.")
+    modes.add_argument("--first-airship", action="store_true", help="Place the first transmitter from PAL 15:3261.")
+    modes.add_argument("--hotel", action="store_true", help="Play PAL 16:3228 through Muggshot's defeat and job exit.")
+    modes.add_argument("--muggshot", action="store_true", help="Fight Muggshot as Carmelita from PAL 15:1808.")
     modes.add_argument("--windmills", action="store_true", help="Replay the Windmill hacks and check each exit.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
     args = parser.parse_args()
@@ -490,10 +594,28 @@ def main():
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != PAL_SHA1:
         parser.error("Expected an extracted Sly 3 PAL v1.00 installation.")
     print("Sly3-Release SHA256", hashlib.sha256(exe.read_bytes()).hexdigest())
-    if args.rowboat:
-        route = ("after-warp 0\nwaitpo 93595 2050\nrow 3281 2700\nrow 3285 2200\n"
-                 "row 3287 2600\nwaittask 3289 1 800\nwait 120\n")
-        run(exe, data, "15:3281", 8000, route)
+    if args.rowboat or args.airships or args.first_airship:
+        rowing = ("waitpo 93595 3900\nrow 3281 2700\nrow 3285 2200\n"
+                  "row 3287 2600\nwaittask 3289 1 800\nwait 120\n")
+        if args.rowboat:
+            run(exe, data, "15:3281", 8000, "after-warp 0\n" + rowing)
+            return
+        decks = ["first"] if args.first_airship else ["first", "second", "third", "fourth"]
+        route = "".join((HERE / f"{deck}-airship.route").read_text(encoding="ascii") for deck in decks)
+        if args.airships:
+            route += rowing
+        run(exe, data, "15:3261", 19000 if args.airships else 4800, route, airships=len(decks))
+        return
+    if args.hotel or args.muggshot:
+        # Jump down to street level, leave the aiming view and fire in
+        # 41-frame cycles. Keep the shot timing relative to each input step.
+        shots = ",".join(f"R1@{6 + 41 * i}+9" for i in range(50))
+        last = ",".join(f"R1@{2 + 41 * i}+9" for i in range(10))
+        approach = (HERE / "hotel.route").read_text(encoding="ascii") if args.hotel else "after-warp 0\n"
+        route = (approach + "waittask 3247 1 4370\nwait 45\n"
+                 "chase 0x40 93689 1200 240 -1300 2700 walk follow jump=55\n"
+                 f"input 2050 TRIANGLE@0+5,{shots}\ninput 480 {last}\nwait 1100\n")
+        run(exe, data, "16:3228" if args.hotel else "15:1808", 18600 if args.hotel else 8100, route)
         return
     if args.windmills:
         for checkpoint, (tape, frames, _, _) in WINDMILLS.items():

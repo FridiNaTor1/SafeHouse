@@ -999,9 +999,6 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (!psma || oidGoal == -1) return nullptr;
         if (fSnap) SnapSmaGoal(psma, oidGoal);
         else SetSmaGoal(psma, oidGoal);
-        // orig3 0x226D00 case 25: the runner listens to the SMA (0x25D478 registers it; 0x13BD88 removes it) and latches
-        // (+0x64) when the SMA enters the goal (its state message), or at once when it already stands there (0x239E70)
-        SmaLatch(psma, oidGoal);
         return psma;
     }
     // (on by default since round 21; SLY3_SMALATCH=0 turns it off: the interim test of round 20)
@@ -1011,24 +1008,18 @@ struct GAMESCPTHOST3 : SCPTHOST3
     // [49]) does not wait for the chopper's hooks, the reference waits 544 / 144 frames. Round 21: the latch is
     // the default (the Ep3 dogfight ep3_job3259 that lost 3295 with it in round 20 keeps it now, after s3-plane's
     // round 5))
-    bool FSmGoalReached(void* pv, int oidGoal) override
+    bool FSmGoalReached(const RUN3& run, int oidGoal) override
     {
-        const SMA* psma = static_cast<const SMA*>(pv);
-        auto it = s_mplatch.find(psma);
-        if (std::find(g_apsma.begin(), g_apsma.end(), psma) == g_apsma.end())   // (freed: its listener list went with it)
-        {
-            if (it != s_mplatch.end()) s_mplatch.erase(it);
-            return true;
-        }
+        const auto* psma = static_cast<const SMA*>(run.psma);
+        if (std::find(g_apsma.begin(), g_apsma.end(), psma) == g_apsma.end()) return true;
         if (FSmaRetracted(psma)) return true;
-        static const bool s_fLatch = FSmaLatchOn();
-        if (!s_fLatch) return OidSmaGoal(psma) == oidGoal;   // (the interim test: the goal set)
+        static const bool latch = FSmaLatchOn();
+        if (!latch) return OidSmaGoal(psma) == oidGoal;
+        const auto it = s_mplatch.find(&run);
         if (it == s_mplatch.end()) return OidSmaCur(psma) == oidGoal;
-        if (!it->second->fLatched || it->second->oidGoal != oidGoal) return false;
-        SMA* p = const_cast<SMA*>(psma);
-        p->aplistener.erase(std::remove(p->aplistener.begin(), p->aplistener.end(), it->second.get()), p->aplistener.end());
-        s_mplatch.erase(it);
-        return true;
+        const auto& listeners = psma->aplistener;
+        if (std::find(listeners.begin(), listeners.end(), it->second.get()) == listeners.end()) return true;
+        return it->second->fLatched && it->second->oidGoal == oidGoal;
     }
     struct SMALATCH : SMALISTENER
     {
@@ -1042,15 +1033,29 @@ struct GAMESCPTHOST3 : SCPTHOST3
                             msg.psma && msg.psma->psm ? msg.psma->psm->oid : -1, msg.oidOld, msg.oidNew, oidGoal, fLatched ? " latched" : "");
         }
     };
-    std::unordered_map<const SMA*, std::unique_ptr<SMALATCH>> s_mplatch;
-    void SmaLatch(SMA* psma, int oidGoal)
+    // 0x226D00 case 25 and 0x25D478 register the waiting runner. In Hall B,
+    // stabilizing a vase changes the same SMA again before script 3773 polls it.
+    // Each waiter must retain its own state-entry notification through that change.
+    std::unordered_map<const RUN3*, std::unique_ptr<SMALATCH>> s_mplatch;
+    void ReleaseSmGoal(RUN3& run) override
     {
-        if (static const bool s_fLatch = FSmaLatchOn(); !s_fLatch) return;   // (SLY3_SMALATCH=0: off)
-        auto& up = s_mplatch[psma];
-        if (!up) up = std::make_unique<SMALATCH>();
-        // (an entry left by a freed SMA whose address a new one reuses: listen anew)
-        if (std::find(psma->aplistener.begin(), psma->aplistener.end(), up.get()) == psma->aplistener.end())
-            psma->aplistener.push_back(up.get());
+        const auto it = s_mplatch.find(&run);
+        if (it == s_mplatch.end()) return;
+        auto* psma = static_cast<SMA*>(run.psma);
+        if (std::find(g_apsma.begin(), g_apsma.end(), psma) != g_apsma.end())
+        {
+            auto& listeners = psma->aplistener;
+            listeners.erase(std::remove(listeners.begin(), listeners.end(), it->second.get()), listeners.end());
+        }
+        s_mplatch.erase(it);
+    }
+    void WatchSmGoal(RUN3& run, int oidGoal) override
+    {
+        if (!FSmaLatchOn()) return;
+        auto* psma = static_cast<SMA*>(run.psma);
+        auto& up = s_mplatch[&run];
+        up = std::make_unique<SMALATCH>();
+        psma->aplistener.push_back(up.get());
         up->oidGoal = oidGoal;
         up->fLatched = OidSmaCur(psma) == oidGoal;
         if (static const bool s_f = std::getenv("SLY3_SMALATCHPRINT") != nullptr; s_f)
@@ -1757,11 +1762,17 @@ void ResetScripts3()
     g_gamepause.c84 -= GAMESCPTHOST3::s_cAiPause3;  // (the old world's scripts' AI pauses go with them)
     GAMESCPTHOST3::s_cAiPause3 = 0;
     for (int i = 0; i < 2; ++i) GAMESCPTHOST3::s_ac1180[i] = GAMESCPTHOST3::s_ac1188[i] = GAMESCPTHOST3::s_ac1190[i] = 0;
+    // A transition can discard runs without calling RetireRun. Detach their
+    // listeners before the remaining world objects receive teardown events.
+    for (const auto& script : s_ascpt)
+        for (const auto& run : script->arun)
+            if (run->psma) s_host.ReleaseSmGoal(*run);
     s_ascpt.clear();
     s_host.mpploscpt.clear();
     s_host.asndRun.clear();
     s_mpwdialog.clear();
     s_host.mprunkey.clear();
+    s_host.s_mplatch.clear();
     s_host.mpactorrun.clear();
     s_host.prunCamera = nullptr;
     s_host.radFovTargetSave = 0.0f;
