@@ -2,6 +2,8 @@
 // trace. The player's own code is the copied Sly 2 player (sly.cpp, actor.cpp, step*.cpp, jump.cpp ...) dispatched on
 // Sly 3's classes through vtmap3.cpp, with the Sly 3 differences ported from the Sly 3 asm (orig3 comments).
 #include "player3.h"
+#include "disc.h"
+#include "transition.h"
 #include "game/guru3.h"
 #include "codepanel3.h"
 #include "outfit3.h"
@@ -272,7 +274,12 @@ void ActorPathStep3(LO* ploActor, LO* ploPath, int b1, int b2, float g3, int f10
     auto* pstep = static_cast<JOBPATHSTEP3*>(PjobPush(pa, CID_JOBPATHSTEP3));
     pstep->pcrv = pcrv;
     pstep->fForward = b1 != 0;
-    pstep->fNoAvoid = f104;
+    // PAL h_ext, SCPT 3282[28]. The navigation mesh projects the raised boarding
+    // path (z 209..253) down to z -11 and steers Murray off the deck. Follow this
+    // curve directly, keeping the normal walk speed, collision and arrival check.
+    const bool boarding = ploPath->oid == 94185 && ploActor->oid == 26 &&
+                          g_transition.iwrecCur == 15 && g_disc.Region() == DISCREGION::Europe;
+    pstep->fNoAvoid = f104 || boarding;
     pstep->fWalk = b2;
     pstep->uSpeed = g3;
     pstep->Enter();

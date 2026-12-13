@@ -17,6 +17,7 @@
 // Debug: SLY3_ROWPRINT=1 (states, strokes, every second the boat), SLY3_ROWTEST=t (h_ext: the boat given the pad after t seconds).
 
 #include "rowboat3.h"
+#include "../disc.h"
 
 #include "../activate.h"
 #include "../brx.h"
@@ -990,16 +991,19 @@ void OnRowboatEnable3(LO* plo, int n)
 }
 
 // (the harness, route.cpp's "row" step) the stick and the strokes that row the current player's boat through task
-// TASK's trigger volumes in order (m3_heist: 3281 94593..94595, 3285 94596..94598, 3287 94600..94602: down the river
-// away from the windmill's beam), the stick in the pad's units (x right, y up) from the camera's heading
+// TASK's three trigger volumes in order. The stick is in pad units (x right, y up) relative to the camera.
 bool FRowStick3(LO* plo, int oidTask, float* px, float* py, bool* pfStroke)
 {
     ROWBOAT3* pb = Pboat(plo);
     if (!pb || pb->state != 2 || !g_psw) return false;
-    static const struct { int task, oid0; } s_atask[] = {{3281, 94593}, {3285, 94596}, {3287, 94600}};
+    // Match the disc's enter alarms for SCPT 3282, 3286 and 3288. The USA
+    // object IDs on PAL lead to unrelated volumes on the opposite bank.
+    static constexpr struct { int task, usa, pal; } s_atask[] = {
+        {3281, 94593, 94599}, {3285, 94596, 94602}, {3287, 94600, 94606}
+    };
     int oid0 = -1;
     for (const auto& t : s_atask)
-        if (t.task == oidTask) oid0 = t.oid0;
+        if (t.task == oidTask) oid0 = g_disc.Region() == DISCREGION::Europe ? t.pal : t.usa;
     if (oid0 == -1) return false;
     static int s_task = -1, s_i = 0;
     if (s_task != oidTask) s_task = oidTask, s_i = 0;
