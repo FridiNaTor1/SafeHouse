@@ -1254,6 +1254,24 @@ int NGuardStatus77(LO* plo)
     return 0;
 }
 NATIVEFN(0x20B3D0, NGuardStatus77);
+namespace
+{
+// SO damage status, EOPID 936 (PAL option 940). The PAL guard virtual at 0x257660
+// tests state 7, then states 5/6. Mission hit handlers read this during the broadcast,
+// including when a knockout is scripted and the object's HP is still positive.
+struct InitSoDamageStatus3
+{
+    InitSoDamageStatus3()
+    {
+        RegisterObjectGetter3(936, [](LO* plo) {
+            CRef r;
+            r.SetS32(PguardFromLo(plo) ? NGuardStatus77(plo) : NPlayerStatus77(plo));
+            return r;
+        });
+    }
+} s_initSoDamageStatus3;
+}
+
 // orig: 0x001BA0B8 (class 0x3C's vt slot 26, e.g. worlds 2 / 39 / 43): the guards' reset 0x206518, then the object at
 // its +0x1050 removed (vt slot 9). Natively that field has no counterpart yet (none of the class's ported functions
 // sets it: 0x1B9F80 / 0x1BA018 / 0x1BA128 / 0x1BA408), so only the reset runs; before, a reused or starting 0x3C

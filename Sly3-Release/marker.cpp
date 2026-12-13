@@ -75,7 +75,7 @@ struct MARKER
     int cidPlayer = 0x32;    // +0x154: the current player's class that triggers it
     float sNear = 300.0f;    // +0x158 / +0x15C: in / out radius
     float sFar = 500.0f;
-    LO* ptask = nullptr;     // +0x160 (its job's name drawn in the binocucom's view, 0x1CD780)
+    LO* ptask = nullptr;     // +0x160 (Sly 3 +0x140, the marker's task)
     int fIn = 0;             // +0x164
     LO* ploAnchor = nullptr;     // +0x168 (the ground point; itself without one)
     ALO* paloIcon = nullptr;     // +0x16C (drawn on top)
@@ -84,7 +84,6 @@ struct MARKER
     int cL3 = -1;            // +0x178 (CM +0x4A4 when it was last placed)
     float h = 0.0f;          // +0x180: the height above the anchor that the camera sees past the world
     int nPowerup = -1;       // +0x184 (the vault's power-up)
-    bool fTaskSought = false;
     JOB* pjob = nullptr;     // +0x188 (the vault's job)
 };
 std::unordered_map<const LO*, MARKER> s_mpmarker;
@@ -224,13 +223,13 @@ float GMarkerScale(const glm::vec3& anchor, float height)
 // a quadratic of u clamped to [0, 1] (D_002BBB60)
 float GCurveUnit(float u, float c0, float c1, float c2) { return std::clamp(c0 + u * (c1 + u * c2), 0.0f, 1.0f); }
 
-// orig: 0x0022A908's alphas: the marker's (L3 / the binocucom within 10 s, fading over 2) and the label's (the
-// binocucom's view only, fading over 1 s), each 0 in the states that hide it
+// PAL 0x1686B8 stores the reveal time in CM +0x444. Both curves in 0x282F10 read it, including on L3.
 void MarkerAlphas(LO* plo, const MARKER& m, float* pgMarker, float* pgLabel)
 {
     const float t = g_clock.t;
-    float g = GCurveUnit(t - std::max(s_tL3 + 10.0f, s_tBinoc + 10.0f), 1.0f, -0.5f, 0.0f);  // D_002C4494.., D_002C44A0
-    float gLabel = GCurveUnit(t - (s_tBinoc + 0.1f), 1.0f, -1.0f, 0.0f);                    // D_002C449C, D_002C44B0
+    const float reveal = std::max(s_tL3, s_tBinoc);
+    float g = GCurveUnit(t - (reveal + 10.0f), 1.0f, -0.5f, 0.0f);
+    float gLabel = GCurveUnit(t - (reveal + 0.1f), 1.0f, -1.0f, 0.0f);
     if (g == 0.0f && gLabel == 0.0f)
     {
         // (both faded out: hidden or not, the same; the progress lookups below are skipped, they cost a frame's draw)
@@ -270,7 +269,7 @@ void MarkerAlphas(LO* plo, const MARKER& m, float* pgMarker, float* pgLabel)
 
 PFNEXTRADRAWS s_pfnExtraPrev = nullptr;
 
-// the frame's job names (0x1CD780's requests: the point, the string, the label's alpha, the marker's scale)
+// the frame's job names (PAL 0x209E08: the point, the string, the label's alpha, the marker's scale)
 struct LABEL
 {
     glm::vec3 pos{0.0f};
@@ -287,10 +286,29 @@ float SRadiusGlobs(const ALO* palo)
     return r;
 }
 
+// PAL 0x2834A0: marker +0x140 -> task +0x6C -> job +0x60. Splice can set the task after
+// PostLoadMarker. Task option 1407 also identifies the exact marker instance in a shared group.
+const TASK3* PtaskMarker3(const LO* marker)
+{
+    const OID oid = static_cast<OID>(marker->U32Field3(0, 0x140, uint32_t(-1)));
+    if (const TASK3* task = PtaskFind3(oid)) return task;
+    for (const auto& task : g_tasks3.atask)
+        if (task->ploShown == marker && task->nState == 1) return task.get();
+    return nullptr;
+}
+
+int IdMarkerName(const JOB3* job)
+{
+    if (!job || !job->plo) return -1;
+    for (const OPT& opt : job->plo->aopt)
+        if (opt.eopid == 1370 && !opt.aval.empty()) return opt.aval[0].n;
+    return static_cast<int>(job->plo->U32Field3(0, 0x60, uint32_t(-1)));
+}
+
 // orig: 0x0022A908 (vt slot 19: the ALO's own draw, then while shown: placed (0x22A220); the scale by the camera's
 // distance to the line (0x11EE08: clamp(0.5 + d / 3500, 1, 5)); the icon +0x16C at the top (the anchor raised by the
 // height and 300 x the scale) scaled, the line +0x170 from the anchor to the top (0x1A5FB8), the base +0x174 at the
-// anchor scaled, all at the marker's alpha (0x1A5EE8); the job's name at the top in the binocucom's view: TODO)
+// anchor scaled, all at the marker's alpha (0x1A5EE8); the job's name above the icon)
 void CollectMarkerDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
 {
     if (s_pfnExtraPrev) s_pfnExtraPrev(scene, aextra);
@@ -365,33 +383,24 @@ void CollectMarkerDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
             mat[3] = glm::vec4(c0, 1.0f);
             draw(m.paloBase, mat);
         }
-        // the job's name over the icon (+0x160 the task, its job's +0x6C string; 0x13E368 the world's strings) at the
-        // label's alpha, (E0 + up x scale x the icon's radius +0xA0)
-        // (+0x160: natively the task showing this marker (its +0x80), found once)
-        if (!m.ptask && !m.fTaskSought)
-        {
-            m.fTaskSought = true;
-            for (LO* pt : g_psw->mpcidaplo[S3CID(0x85)])
-                if (static_cast<TASK*>(pt)->ploShown == pm) { m.ptask = pt; break; }
-        }
-        if (FPrint() && 0.0f < gLabel)
+        if (gLabel <= 0.0f) continue;
+        const TASK3* task = PtaskMarker3(pm);
+        const JOB3* job = task ? task->pjob : nullptr;
+        const int idName = IdMarkerName(job);
+        if (FPrint())
         {
             static int s_c = 0;
             if (s_c++ < 6)
-                std::printf("marker %d: label alpha %.2f task %d cid 0x%X job %d n6c %d\n", pm->oid, gLabel, m.ptask ? m.ptask->oid : -1, m.ptask ? m.ptask->Cid() : 0,
-                            m.ptask && m.ptask->Cid() == S3CID(0x85) && static_cast<const TASK*>(m.ptask)->pjob ? static_cast<const TASK*>(m.ptask)->pjob->oid : -1,
-                            m.ptask && m.ptask->Cid() == S3CID(0x85) && static_cast<const TASK*>(m.ptask)->pjob ? static_cast<const TASK*>(m.ptask)->pjob->n6c : -9);
+                std::printf("marker %d: label alpha %.2f task %d job %d name %d\n", pm->oid, gLabel,
+                            task ? task->oid : -1, job ? job->oid : -1, idName);
         }
-        if (0.0f < gLabel && m.ptask && m.ptask->Cid() == S3CID(0x85))
-            if (const JOB* pjob = static_cast<const TASK*>(m.ptask)->pjob; pjob && pjob->n6c != -1)
-            {
-                LABEL l;
-                l.pos = e0 + up * (scale * SRadiusGlobs(m.paloIcon));
-                l.str = StrLocalized(g_psw, pjob->n6c);
-                l.alpha = gLabel;
-                l.scale = scale;
-                if (!l.str.empty()) s_alabel.push_back(l);
-            }
+        if (idName < 0) continue;
+        LABEL l;
+        l.pos = e0 + up * (scale * SRadiusGlobs(m.paloIcon));
+        l.str = StrLocalized(g_psw, idName);
+        l.alpha = gLabel;
+        l.scale = scale;
+        if (!l.str.empty()) s_alabel.push_back(l);
     }
 }
 
@@ -573,7 +582,7 @@ void NoteBinocView()
     s_tBinoc = g_clock.t;
 }
 
-// orig: 0x001CD780 (each job's name in the binocucom's view: its point on the screen (0x14F308), nothing nearer than
+// orig: 0x001CD780 (each visible job's name: its point on the screen (0x14F308), nothing nearer than
 // the near clip (CM +0x4C); the text size scale x 640 / (CM +0x40 x depth) within [0.4, 1.5] (D_002C1F20 /
 // D_002C1F28), centred over the point, its bottom there; padded 8 (D_002C1F30); light grey 0xC0 at the label's alpha)
 void DrawMarkerLabels(const FONTBRX* pfont, const FONTBRX* picons)
