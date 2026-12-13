@@ -207,6 +207,16 @@ BATTERY = (
     "booty 9991: state 2 -> 4 (record 16676)",
 )
 
+# One short held burst exercises all eight race proxy rows, alternating the two launch points.
+BURST = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3680 -> 1 (state 0)",
+    "route: step 2's player 38546 current ",
+    "route: step 4 at frame 880 ",
+    *(f"rccar3: 38546 shot 38587 (root 38587 in world 1 active 1) from {muzzle} "
+      for muzzle in (35487, 35489) * 4),
+)
+
 MAZE = (
     "flow: world 30 c_tilt_hall loaded ",
     "task3: state 3716 -> 1 (state -1)",
@@ -383,6 +393,7 @@ SCENARIOS = {
     "boost": ("28:3573", 184, BOOST),
     "dragon": ("23:3788", 10150, DRAGON),
     "battery": ("23:3697", 4700, BATTERY),
+    "burst": ("23:3680", 1010, BURST),
     "alarms": ("30:3721", 10700, ALARMS),
     "maze": ("30:3716", 8300, MAZE),
     "crypt": ("23:3667", 3900, CRYPT),
@@ -474,7 +485,7 @@ def main():
             env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2299,1154")
         elif args.scenario in ("webcam", "thiefnet"):
             env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2311,2312,2313")
-        elif args.scenario in ("door", "heist", "maze"):
+        elif args.scenario in ("door", "heist", "maze", "burst"):
             env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
         elif args.scenario == "vases":
             env["SLY2N_INTERPRINT"] = "1"
