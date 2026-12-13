@@ -90,11 +90,31 @@ RINGS = (
     "task3: state 4112 -> 1 (state 0)",
     "task3: activate 4112 -> 4 ",
     "exec 4113 [1] 52 dialog",
+    "event 5 of 54373 ",
+    "event 5 of 54373 ",
+    "task3: state 4112 -> 2 (state 1)",
+    "task3: state 4116 -> 1 (state 0)",
+    "task3: activate 4116 -> 4 ",
+    "exec 4117 [14] 60 hint",
+)
+
+# The final dialogue starts after the encounter. Do not count this as a combat replay.
+SQUID_ENDING = (
+    SEA,
+    "task3: state 4096 -> 1 (state 0)",
+    "exec 4097 [156] 52 dialog",
+    "exec 4097 [167] 1E chkptasks",
+    "task3: state 4096 -> 2 (state 1)",
+    "jobend3: job 4071 state 1 ",
+    "task3: state 4096 -> 3 (state 2)",
+    "jobend3: job 4071 state 2 ",
+    "jobend3: job 4071 state 0 ",
 )
 
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
-    "rings": ("33:4107", 13800, dict(SLY2N_EVENTPRINT="2", SLY2_LANGUAGE="dutch"), RINGS),
+    "squid-ending": ("32:4096", 4100, {}, SQUID_ENDING),
+    "rings": ("33:4107", 16550, dict(SLY2N_EVENTPRINT="2", SLY2_LANGUAGE="dutch"), RINGS),
     "water-recovery": ("31:4062", 1650, dict(SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), WATER_RECOVERY),
     "dive-intro": ("32:4102", 4230, {}, DIVE_INTRO),
     "ext-sail": ("31:4005", 6000, dict(SLY2_LANGUAGE="dutch"), EXT_SAIL),
@@ -126,6 +146,9 @@ def verify(lines, expected):
             raise ValueError(line.strip())
         event = re.sub(r"^interact t [0-9.]+: ", "interact ", line)
         event = re.sub(r"^scpt3: frame \d+ ", "", event)
+        if expected is RINGS and event.startswith(("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")):
+            if not goal or not event.startswith(goal):
+                raise ValueError(f"Unexpected pickup or delivery: {line.strip()}")
         if goal and event.startswith(goal):
             loaded |= event.startswith("flow: world ")
             goal = next(pending, None)
@@ -157,7 +180,7 @@ def main():
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"), **flags)
         cmd = [exe, "--data-dir", data, "--user-dir", root, "--frames", str(frames),
                "--headless", "--fixed-dt", "--no-mod-packages", "--world", checkpoint]
-        # Reproduce the retail RNG and viewport used to record the underwater pickups.
+        # Reproduce the seed settings and viewport used to record the underwater pickups.
         if args.scenario == "rings":
             env.pop("SLY2N_RANDSEED")
             cmd.extend(["--size", "800x450"])
