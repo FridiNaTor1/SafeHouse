@@ -885,7 +885,9 @@ struct INITBOOTY
         // orig: 0x00200BA0's direct object field (EOPID 1170: the stand's +0x194 booty).
         RegisterObjectGetter(1170, [](LO* plo) {
             CRef r;
-            if (const STAND* ps = Pstand(plo); ps && ps->pbooty) r.SetBasic(ps->pbooty);
+            // Sly 3 EOPID 1276 (+0x1A4) returns a BASIC even for an empty stand. null-obj? tests that tag.
+            const STAND* ps = Pstand(plo);
+            r.SetBasic(ps ? ps->pbooty : nullptr);
             return r;
         });
         // the stand's method (0x10E1C0 -> 0x13D328: its booty set to the record n)

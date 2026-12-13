@@ -18,6 +18,37 @@ DECK = (
     *("ship3: 44092/0 fires side 0 from 44908 at 19322 " for _ in range(6)),
 )
 
+ISLAND = (
+    SEA,
+    "exec 4013 [8] 1E chkptasks",
+    "task3: state 4012 -> 2 (state 1)",
+    "task3: state 4014 -> 1 (state 0)",
+    "route: sail 57312 (found) from 44092: ok 1 ",
+    "ship3: battle state 0 -> 1 ",
+    "exec 4015 [6] 1E chkptasks",
+    "task3: state 4014 -> 2 (state 1)",
+    "task3: state 4016 -> 1 (state 0)",
+    *(DECK[4:6] * 3),
+    "ship3: 44989 mode 4 -> 5 ",
+    *DECK[4:6],
+    "ship3: 44989 mode 5 -> 7 ",
+    "ship3: battle state 1 -> 8 ",
+    "exec 4019 [4] 1E chkptasks",
+    "task3: state 4016 -> 2 (state 1)",
+    "task3: state 4020 -> 1 (state 0)",
+    "ship3: battle state 8 -> 0 ",
+    "route: sail 57316 (found) from 44092: ok 1 ",
+    "exec 4021 [1] 1E chkptasks",
+    "exec 4021 [2] 68 exit",
+    "task3: state 4020 -> 2 (state 1)",
+    "task3: state 4022 -> 1 (state 0)",
+    "flow: transition to world 34 requested (point 46948,",
+    "flow: world 34 p_island_map loaded ",
+    "exec 4023 [40] 1E chkptasks",
+    "task3: state 4022 -> 2 (state 1)",
+    "task3: state 4024 -> 1 (state 0)",
+)
+
 BATTLE = (
     *DECK,
     "ship3: 44989/3 hit by 24957 (44092/0) side 1 damage 10: 40 / 30 ",
@@ -106,6 +137,16 @@ WATER_RECOVERY = (
     "task3: state 4064 -> 1 (state 0)",
 )
 
+ROWBOAT = (
+    *WATER_RECOVERY,
+    "row3: jolly 50641 cannon -1 -> 0 ",
+    *(event for _ in range(20) for event in (
+        "row3: jolly 50641 cannon 0 -> 1 ",
+        "row3: jolly 50641 cannon 1 -> 2 ",
+        "row3: jolly 50641 shot 62592 (cid 0x59)",
+    )),
+)
+
 RINGS = (
     "flow: world 33 p_dive loaded ",
     "task3: state 4107 -> 2 (state 1)",
@@ -134,6 +175,24 @@ SQUID_ENDING = (
     "task3: state 4096 -> 3 (state 2)",
     "jobend3: job 4071 state 2 ",
     "jobend3: job 4071 state 0 ",
+)
+
+SQUID_ROUND = (
+    "interact 24 uses 44938 (cid 0x21)",
+    "ship3: 44092/0 broadside 0 by its user 24's cannon 44908/",
+    "optwatch: bif 111 option 2117 of 4094: ",
+)
+
+SQUID = (
+    SEA,
+    "exec 4093 [122] 1E chkptasks",
+    "task3: state 4092 -> 2 (state 1)",
+    "task3: state 4094 -> 1 (state 0)",
+    "route: step 1's script 4093 command 122 ran ",
+    *(SQUID_ROUND * 3),
+    "exec 4095 [3] 1E chkptasks",
+    "task3: state 4094 -> 2 (state 1)",
+    *SQUID_ENDING[1:],
 )
 
 SWORD = (
@@ -178,8 +237,77 @@ DUEL = (
     "flow: world 0 dvd_menu loaded ",
 )
 
+ROWBOAT_HIT = (
+    *WATER_RECOVERY,
+    "row3: jolly 50641 cannon -1 -> 0 ",
+    "row3: jolly 50641 shot 62592 (cid 0x59)",
+    "breakable 64178 hit by 62592 (filter 0x100 bytes 0x2), event 0 ",
+)
+
+JOLLY = (
+    *WATER_RECOVERY,
+    "row3: jolly 50641 cannon -1 -> 0 ",
+    *(f"breakable 64178 hit by 62592 (filter 0x100 bytes 0x2), event {i} at " for i in range(6)),
+    "task3: state 4064 -> 2 (state 1)",
+    "task3: state 4065 -> 1 (state 0)",
+    "task3: state 4065 -> 2 (state 1)",
+    "task3: state 4066 -> 1 (state 0)",
+    "task3: state 4066 -> 2 (state 1)",
+    "jobend3: job 4038 state 1 ",
+    "jobend3: job 4038 state 2 ",
+    "jobend3: job 4038 state 0 ",
+)
+
+RECON = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 3892 -> 1 (state 0)",
+    "task3: state 3892 -> 2 (state 1)",
+    "task3: state 3896 -> 1 (state 0)",
+    # Five turns, three prompts per turn. The seeded dialogue must resolve all nine IDs each turn.
+    *(f"screen3: choice 3839 lines {ids}" for ids in (
+        "4121 4151 4113", "4115 4099 4147", "4149 4133 4125",
+        "4151 4121 4113", "4115 4147 4099", "4149 4125 4133",
+        "4111 4127 4095", "4107 4137 4091", "4141 4109 4117",
+        "4143 4105 4087", "4131 4139 4123", "4157 4101 4093",
+        "4143 4087 4105", "4123 4131 4139", "4093 4157 4101",
+    )),
+    "route: completed at frame ",
+    "exec 3902 [34] 1E chkptasks",
+    "task3: state 3896 -> 2 (state 1)",
+    "task3: state 3904 -> 1 (state 0)",
+    "task3: state 3904 -> 2 (state 1)",
+    "jobend3: job 3848 state 1 ",
+    "jobend3: job 3848 state 8 ",
+    "flow: transition to world 31 requested (point 424,",
+    "flow: movie 367 skipped (headless,",
+    "flow: world 31 p_ext loaded ",
+    "task3: state 3904 -> 3 (state -1)",
+)
+
+HEIST_ENTRY = (
+    SEA,
+    "exec 2423 [1] 1E chkptasks",
+    "exec 2423 [2] 68 exit",
+    "scpt3: exit 3825 triggered (point 51044)",
+    "exit 3825: state 0 -> 1 ",
+    "exit 3825: state 1 -> 3 ",
+    "exit 3825: state 3 -> 4 ",
+    "exit 3825: fired ",
+    "flow: transition to world 31 requested (point 51044,",
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4147 -> 1 (state -1)",
+)
+
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "jolly": ("31:4062", 4550, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1",
+                                   SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), JOLLY),
+    "recon": ("31:3892", 14600, dict(SLY2_LANGUAGE="dutch", SLY3_SCREENHOOKPRINT="1"), RECON),
+    "heist-entry": ("32:4146", 480, dict(SLY2N_EXITPRINT="1"), HEIST_ENTRY),
+    "island": ("32:4012", 8530, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), ISLAND),
+    "rowboat-hit": ("31:4062", 1750, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), ROWBOAT_HIT),
+    "squid": ("32:4092", 9100, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2117"), SQUID),
+    "rowboat": ("31:4062", 2670, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), ROWBOAT),
     "duel": ("31:4186", 9560, dict(SLY3_COMBODBG="1", SLY2N_HITDEBUG="1", SLY3_TRIGPRINT="1"), DUEL),
     "battle": ("32:4121", 8600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), BATTLE),
     "sword": ("31:4186", 5210, dict(SLY3_COMBODBG="1", SLY2N_SELDEBUG="1"), SWORD),

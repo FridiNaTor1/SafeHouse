@@ -11,7 +11,7 @@ import tempfile
 
 def check_inputs(route):
     # The legacy broadside step can reposition Sly. Only allow normal input and synchronization.
-    allowed = {"wait", "waitcmd", "waittask", "waitpo", "input", "chase", "aim", "move", "look", "sail"}
+    allowed = {"wait", "waitcmd", "waittask", "waitpo", "input", "chase", "aim", "move", "point", "look", "sail"}
     steps = [line.split() for line in route.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     if not steps or steps[0] != ["after-warp", "0"]:
         raise ValueError("Missing checkpoint start")
@@ -20,12 +20,13 @@ def check_inputs(route):
             raise ValueError(f"Unexpected route command {step[0]}")
 
 
-def verify(lines, expected, strict_events=()):
+def verify(lines, expected, strict_events=(), *, save_loaded=False):
     # A menu transition can finish after the last controller input.
     complete = "route: completed at frame "
     if complete not in expected:
         expected = (*expected, complete)
-    pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected))
+    save = "flow: save loaded " if save_loaded else "save: none"
+    pending = iter(("disc: Europe v1.00 (SCES-53409)", save, *expected))
     goal = next(pending)
     loaded = False
     for line in lines:
@@ -50,12 +51,19 @@ def verify(lines, expected, strict_events=()):
         raise ValueError(f"Missing event: {goal}")
 
 
-def run(here, scenarios, verify_trace, description, sizes=None):
+def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=()):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("exe", type=Path)
     parser.add_argument("data", type=Path)
     parser.add_argument("scenario", choices=scenarios)
+    if save_scenarios:
+        parser.add_argument("--save", type=Path, help="Copy a PAL save with the Paraglider to the temporary profile")
     args = parser.parse_args()
+    needs_save = args.scenario in save_scenarios
+    if needs_save and not args.save:
+        parser.error("Provide --save for a replay that needs the Paraglider")
+    if not needs_save and getattr(args, "save", None):
+        parser.error("This scenario requires a fresh profile")
     exe, data = args.exe.resolve(), args.data.resolve()
     if not (data / "SCES_534.09").is_file():
         parser.error("Expected extracted Sly 3 Europe data")
@@ -65,6 +73,11 @@ def run(here, scenarios, verify_trace, description, sizes=None):
     print(f"PAL {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
     with tempfile.TemporaryDirectory(prefix=here.name + "-") as directory:
         root = Path(directory)
+        if needs_save:
+            data_save = args.save.read_bytes()
+            print(f"Save SHA256 {hashlib.sha256(data_save).hexdigest()}", flush=True)
+            (root / "Saves").mkdir()
+            (root / "Saves" / "save1").write_bytes(data_save)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
@@ -82,7 +95,10 @@ def run(here, scenarios, verify_trace, description, sizes=None):
         with subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, errors="replace") as game:
             try:
-                verify_trace(game.stdout, expected)
+                if needs_save:
+                    verify_trace(game.stdout, expected, save_loaded=True)
+                else:
+                    verify_trace(game.stdout, expected)
             except BaseException:
                 game.kill()
                 raise

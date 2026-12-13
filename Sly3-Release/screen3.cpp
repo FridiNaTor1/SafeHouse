@@ -4,6 +4,7 @@
 #include "pcloader.h"
 
 #include "menu.h"
+#include "objmethod.h"
 #include "epmenu3.h"
 #include "jobend3.h"
 #include "gauge3.h"
@@ -315,6 +316,7 @@ struct DIALOGCHOICES3
     std::array<OPTION, 3> options;
     int count = 0;
     int idChosen = -1;
+    OID oidSource = -1;
     bool waiting = false;
 };
 DIALOGCHOICES3 s_dialogChoices;
@@ -335,8 +337,26 @@ bool ShowDialogChoices3(int idTitle, int count, const int* ids, const int* butto
     s_dialogChoices = {};
     LO* screen = g_psw ? PloScreen3(g_psw, s_oidDialogChoices) : nullptr;
     if (!screen) return false;
-    // The titleless 0x73 prompt gets its lines from the world script's choice object.
-    if (idTitle == -1 && count > 0 && std::all_of(ids, ids + count, [](int id) { return id == -1; })) return false;
+    // SCPT 0x73 passes only the buttons. The world script sets options 1692..1694
+    // on the choice object (class 0x48) before each prompt, then reads 1695.
+    std::array<int, 3> lines;
+    if (idTitle == -1 && count == int(lines.size()) && std::all_of(ids, ids + count, [](int id) { return id == -1; }))
+    {
+        for (const LO* source : AploOfClass(g_psw, 0x48))
+        {
+            lines.fill(-1);
+            for (const OPT& opt : source->aopt)
+                if (opt.eopid >= 1896 && opt.eopid <= 1898 && !opt.aval.empty())
+                    lines[opt.eopid - 1896] = opt.aval.front().n;
+            if (std::any_of(lines.begin(), lines.end(), [](int id) { return id < 0; })) continue;
+            s_dialogChoices.oidSource = source->oid;
+            ids = lines.data();
+            if (std::getenv("SLY3_SCREENHOOKPRINT"))
+                std::printf("screen3: choice %d lines %d %d %d\n", source->oid, ids[0], ids[1], ids[2]);
+            break;
+        }
+        if (s_dialogChoices.oidSource == -1) return false;
+    }
 
     for (int i = 0; i < 10; ++i) SetScreenObjArg(screen, i, -1);
     SetScreenObjArg(screen, 9, idTitle);
@@ -385,7 +405,8 @@ int NDialogChoiceState3(int* idChosen)
 void HideDialogChoices3()
 {
     if (LO* screen = g_psw ? PloScreen3(g_psw, s_oidDialogChoices) : nullptr) HideScreenObj(screen);
-    s_dialogChoices = {};
+    // The last 0x73 hides the widget before the script reads its selection.
+    s_dialogChoices.waiting = false;
 }
 }  // namespace
 
@@ -527,6 +548,11 @@ struct INITSCREENHOOKS3
         g_scpthooks3.pfnClearHint = [](int id) { HudPromptEnd(id); };
         g_scpthooks3.pfnSetButtonPrompt = [](int grf) { g_dialogsub.grf = uint32_t(grf) & 0xF0; };
         g_scpthooks3.pfnShowChoices = ShowDialogChoices3;
+        RegisterObjectGetter3(1899, [](LO* source) {
+            CRef result;
+            result.SetS32(source->oid == s_dialogChoices.oidSource ? s_dialogChoices.idChosen : -1);
+            return result;
+        });
         g_scpthooks3.pfnChoiceState = NDialogChoiceState3;
         g_scpthooks3.pfnHideChoices = HideDialogChoices3;
     }
