@@ -146,14 +146,10 @@ void Shoot(VEHICLE& v)
     if (rc.resource && rc.launcher && !rc.muzzles.empty())
     {
         LO* pmuzzle = rc.muzzles[rc.cursor % rc.muzzles.size()];
-        // (natively the proxy takes its one instance back while it still flies (the acquire detaches the row); the
-        // original's pool gives a free one or none: no shot while one of ours is still in the world)
-        bool fBusy = false;
-        for (const auto& [plo, t] : rc.launched) fBusy |= plo->fInWorld && g_clock.t - t < 3.0f;
-        LO* po = pmuzzle && !fBusy ? PloAcquireProxyObject(g_psw, rc.resource, false) : nullptr;
+        // PAL 0x2058CC: 0x1FC290 with a1 = 0 takes a free row (minimum score 2). The race proxy has eight.
+        LO* po = pmuzzle ? PloAcquireProxyObject(g_psw, rc.resource, false) : nullptr;
         if (po && FIsLoDerivedFrom(po, S3CID(0x30)))
         {
-            rc.launched[po] = g_clock.t;
             if (FPrint()) std::printf("rccar3: acquired %d in world %d active %d\n", po->oid, po->fInWorld, FLoActive(po));
             // 0x1C8FB0: the shot at the muzzle
             const glm::mat4 m = MatWorld(pmuzzle);
