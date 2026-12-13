@@ -1422,14 +1422,19 @@ struct INITCMOBJMETHODS3
         // look-at policy at order 13 for it, the camera its argument) / 1160 (optid 249, 0x10C2E0 -> 0x130C20). v_ext's
         // arrival flyover (SCPT 2065, ASEG 139061's event 2 on CMOBJ 158096) uses them; natively no Sly 3 camera
         // object was ever pushed and the flyover's shots stayed on Sly at the safe house.
-        RegisterObjectMethod3(0x10C258, [](LO* plo, const std::vector<CRef>&) {
-            EnableCmObject(plo, true);
+        RegisterObjectMethod3(0x10C258, [](LO* plo, const std::vector<CRef>& a) {
+            EnableCmObject(plo, true, CameraArgument(a));
             return CRef(TAGK_Void);
         });
-        RegisterObjectMethod3(0x10C2E0, [](LO* plo, const std::vector<CRef>&) {
-            EnableCmObject(plo, false);
+        RegisterObjectMethod3(0x10C2E0, [](LO* plo, const std::vector<CRef>& a) {
+            EnableCmObject(plo, false, CameraArgument(a));
             return CRef(TAGK_Void);
         });
+    }
+    static LO* CameraArgument(const std::vector<CRef>& args)
+    {
+        if (args.empty() || args.front().m_tagk != TAGK_Basic) return nullptr;
+        return dynamic_cast<LO*>(args.front().m_pbasic);
     }
 } s_initcmobjmethods3;
 }

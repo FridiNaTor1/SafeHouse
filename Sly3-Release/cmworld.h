@@ -24,7 +24,15 @@ void SetCmFocusObject(LO* plo, bool fOn);
 // orig: 0x0012E6A0 / 0x0012E6E8: a camera object (cid 0x2C) enabled / disabled (the scripts' cutscene and briefing
 // views): its view at priority 10. TODO(world/splice): call it from the objects' enable / disable (0x1A5800 /
 // 0x1A5848) once those are dispatched natively.
-void EnableCmObject(LO* plo, bool fOn);
+void EnableCmObject(LO* plo, bool fOn, LO* camera = nullptr);
+
+// Single-player scripted inset. The viewport uses the original 640 by 480 canvas.
+struct CMINSET3
+{
+    CAMERA camera;
+    int left = 0, right = 640, top = 0, bottom = 480;
+};
+bool FGetCmInset3(CMINSET3* view);
 
 // The renderer's camera from the native CM (cm.h CMVIEW: the display's aspect mode included) and the fog.
 CAMERA CameraFromCm(const CM& cm);
