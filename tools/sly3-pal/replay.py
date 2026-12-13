@@ -1,0 +1,91 @@
+"""Verify a native Sly 3 Europe replay in a fresh temporary profile."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+
+def check_inputs(route):
+    # The legacy broadside step can reposition Sly. Only allow normal input and synchronization.
+    allowed = {"wait", "waitcmd", "waittask", "waitpo", "input", "chase", "aim", "move", "look", "sail"}
+    steps = [line.split() for line in route.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    if not steps or steps[0] != ["after-warp", "0"]:
+        raise ValueError("Missing checkpoint start")
+    for step in steps[1:]:
+        if step[0] not in allowed:
+            raise ValueError(f"Unexpected route command {step[0]}")
+
+
+def verify(lines, expected, strict_events=()):
+    # A menu transition can finish after the last controller input.
+    complete = "route: completed at frame "
+    if complete not in expected:
+        expected = (*expected, complete)
+    pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected))
+    goal = next(pending)
+    loaded = False
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid|broadside", line):
+            raise ValueError(line.strip())
+        if ("reset in place" in line or re.match(r"jobend3: job \d+ state [5-9] ", line)) and not (
+                goal and line.startswith(goal)):
+            raise ValueError(line.strip())
+        event = re.sub(r"^interact t [0-9.]+: ", "interact ", line)
+        event = re.sub(r"^scpt3: frame \d+ ", "", event)
+        if event.startswith("combo3: f "):
+            event = re.sub(r"^combo3: f [0-9.]+ ", "combo3: ", event)
+        if event.startswith(strict_events):
+            if not goal or not event.startswith(goal):
+                raise ValueError(f"Unexpected event: {line.strip()}")
+        if goal and event.startswith(goal):
+            loaded |= event.startswith("flow: world ")
+            goal = next(pending, None)
+        elif line.startswith("flow: world ") or (loaded and line.startswith("flow: transition to world ")):
+            raise ValueError(f"Unexpected world change: {line.strip()}")
+    if goal:
+        raise ValueError(f"Missing event: {goal}")
+
+
+def run(here, scenarios, verify_trace, description, sizes=None):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("data", type=Path)
+    parser.add_argument("scenario", choices=scenarios)
+    args = parser.parse_args()
+    exe, data = args.exe.resolve(), args.data.resolve()
+    if not (data / "SCES_534.09").is_file():
+        parser.error("Expected extracted Sly 3 Europe data")
+    checkpoint, frames, flags, expected = scenarios[args.scenario]
+    route = here / f"{args.scenario}.route"
+    check_inputs(route.read_text(encoding="utf-8"))
+    print(f"PAL {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
+    with tempfile.TemporaryDirectory(prefix=here.name + "-") as directory:
+        root = Path(directory)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
+        env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
+                   SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
+                   SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
+                   SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"))
+        for key, value in flags.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
+        cmd = [exe, "--data-dir", data, "--user-dir", root, "--frames", str(frames),
+               "--headless", "--fixed-dt", "--no-mod-packages", "--world", checkpoint]
+        if sizes and args.scenario in sizes:
+            cmd.extend(["--size", sizes[args.scenario]])
+        with subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace") as game:
+            try:
+                verify_trace(game.stdout, expected)
+            except BaseException:
+                game.kill()
+                raise
+            if game.wait():
+                raise SystemExit(f"Game exited with code {game.returncode}")
+    print(f"Passed PAL {args.scenario} from {checkpoint}")

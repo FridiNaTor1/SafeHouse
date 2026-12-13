@@ -1,15 +1,12 @@
 """Run a PAL Pirates controller replay in a clean temporary profile."""
 
-import argparse
-import hashlib
-import os
 from pathlib import Path
-import re
-import subprocess
-import tempfile
+import runpy
 
 
 HERE = Path(__file__).resolve().parent
+replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
+check_inputs = replay["check_inputs"]
 SEA = "flow: world 32 p_at_sea loaded "
 DECK = (
     SEA,
@@ -19,6 +16,34 @@ DECK = (
     "interact 24 uses 44938 (cid 0x21)",
     "ship3: 44092/0 broadside 0 by its user 24's cannon 44908/",
     *("ship3: 44092/0 fires side 0 from 44908 at 19322 " for _ in range(6)),
+)
+
+BATTLE = (
+    *DECK,
+    "ship3: 44989/3 hit by 24957 (44092/0) side 1 damage 10: 40 / 30 ",
+    *DECK[4:],
+    "ship3: 44989/3 hit by 24957 (44092/0) side 1 damage 10: 20 / 0 ",
+    "ship3: 44989 mode 4 -> 5 (phase 2, ",
+    "exec 56585 [9] 0E blockE",
+    "ship3: 44989 mode 5 -> 6 (phase 2, ",
+    "exec 56585 [19] 0E blockE",
+    "exec 4124 [7] 52 dialog",
+    "exec 56585 [27] 2E prize",
+    *(f"ship3: battle state {n} -> {n + 1} " for n in range(1, 8)),
+    "task3: state 4123 -> 2 (state 1)",
+    "task3: state 4125 -> 1 (state 0)",
+    "exec 4126 [2] 1E chkptasks",
+    "task3: state 4125 -> 2 (state 1)",
+    "task3: state 4128 -> 1 (state 0)",
+    "ship3: battle state 8 -> 0 ",
+    "route: sail 51000 (found) from 44092: ok 1 ",
+    "exec 4127 [4] 52 dialog",
+    "task3: state 4128 -> 2 (state 1)",
+    "task3: state 4129 -> 1 (state 0)",
+    "ship3: battle state 0 -> 1 ",
+    "exec 4130 [15] 1E chkptasks",
+    "task3: state 4129 -> 2 (state 1)",
+    "task3: state 4131 -> 1 (state 0)",
 )
 
 DIVE = (
@@ -111,10 +136,55 @@ SQUID_ENDING = (
     "jobend3: job 4071 state 0 ",
 )
 
+SWORD = (
+    "flow: world 31 p_ext loaded ",
+    "combo3: actor 31: 10 definitions, 0 in the list",
+    "combo3: def 35035 into the list",
+    "task3: state 4200 -> 1 (state 0)",
+    "combo3: start def 35035 grf ",
+    "select guard 47680 action 47795: s ",
+    "combo3: start def 35027 grf ",
+    "combo3: start def 35023 grf ",
+    "combo3: start def 35019 grf ",
+)
+
+DUEL = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4200 -> 1 (state 0)",
+    *("combo3: start def 35031 grf " for _ in range(4)),
+    "combo3: start def 35033 grf ",
+    *(f"hit3: guard 47680 hp {hp}/1000 flags 0x8 -> hit" for hp in (990, 980)),
+    "trigger3: 51319 fires (1 task pairs)",
+    "task3: state 4200 -> 2 (state 1)",
+    "task3: state 4202 -> 1 (state 0)",
+    *(f"hit3: guard 47680 hp {hp}/1000 flags 0x8 -> hit" for hp in (970, 960, 950, 940)),
+    "trigger3: 51320 fires (1 task pairs)",
+    "task3: state 4202 -> 2 (state 1)",
+    "task3: state 4204 -> 1 (state 0)",
+    *(f"hit3: guard 47680 hp {hp}/1000 flags 0x8 -> hit" for hp in (930, 920, 910, 900)),
+    "trigger3: 51321 fires (1 task pairs)",
+    "task3: state 4204 -> 2 (state 1)",
+    "task3: state 4205 -> 1 (state 0)",
+    "hit3: guard 47680 hp 890/1000 flags 0x10 -> knocked out",
+    "task3: state 4205 -> 2 (state 1)",
+    "task3: state 1823 -> 1 (state 0)",
+    "task3: state 1823 -> 2 (state 1)",
+    "task3: state 4207 -> 1 (state 0)",
+    "jobend3: job 4145 state 1 (",
+    "route: completed at frame ",
+    "jobend3: job 4145 state 8 (",
+    "flow: transition to world 0 requested ",
+    "flow: movie 371 skipped (headless,",
+    "flow: world 0 dvd_menu loaded ",
+)
+
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "duel": ("31:4186", 9560, dict(SLY3_COMBODBG="1", SLY2N_HITDEBUG="1", SLY3_TRIGPRINT="1"), DUEL),
+    "battle": ("32:4121", 8600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), BATTLE),
+    "sword": ("31:4186", 5210, dict(SLY3_COMBODBG="1", SLY2N_SELDEBUG="1"), SWORD),
     "squid-ending": ("32:4096", 4100, {}, SQUID_ENDING),
-    "rings": ("33:4107", 16550, dict(SLY2N_EVENTPRINT="2", SLY2_LANGUAGE="dutch"), RINGS),
+    "rings": ("33:4107", 16550, dict(SLY2N_RANDSEED=None, SLY2N_EVENTPRINT="2", SLY2_LANGUAGE="dutch"), RINGS),
     "water-recovery": ("31:4062", 1650, dict(SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), WATER_RECOVERY),
     "dive-intro": ("32:4102", 4230, {}, DIVE_INTRO),
     "ext-sail": ("31:4005", 6000, dict(SLY2_LANGUAGE="dutch"), EXT_SAIL),
@@ -123,78 +193,10 @@ SCENARIOS = {
 }
 
 
-def check_inputs(route):
-    # The legacy broadside step can reposition Sly. Only allow normal input and synchronization.
-    allowed = {"wait", "waitcmd", "waittask", "waitpo", "input", "chase", "aim", "move", "look", "sail"}
-    steps = [line.split() for line in route.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-    if not steps or steps[0] != ["after-warp", "0"]:
-        raise ValueError("Missing checkpoint start")
-    for step in steps[1:]:
-        if step[0] not in allowed:
-            raise ValueError(f"Unexpected route command {step[0]}")
-
-
 def verify(lines, expected):
-    pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected, "route: completed at frame "))
-    goal = next(pending)
-    loaded = False
-    for line in lines:
-        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid|broadside", line):
-            raise ValueError(line.strip())
-        if ("reset in place" in line or re.match(r"jobend3: job \d+ state [5-9] ", line)) and not (
-                goal and line.startswith(goal)):
-            raise ValueError(line.strip())
-        event = re.sub(r"^interact t [0-9.]+: ", "interact ", line)
-        event = re.sub(r"^scpt3: frame \d+ ", "", event)
-        if expected is RINGS and event.startswith(("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")):
-            if not goal or not event.startswith(goal):
-                raise ValueError(f"Unexpected pickup or delivery: {line.strip()}")
-        if goal and event.startswith(goal):
-            loaded |= event.startswith("flow: world ")
-            goal = next(pending, None)
-        elif line.startswith("flow: world ") or (loaded and line.startswith("flow: transition to world ")):
-            raise ValueError(f"Unexpected world change: {line.strip()}")
-    if goal:
-        raise ValueError(f"Missing event: {goal}")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("exe", type=Path)
-    parser.add_argument("data", type=Path)
-    parser.add_argument("scenario", choices=SCENARIOS)
-    args = parser.parse_args()
-    exe, data = args.exe.resolve(), args.data.resolve()
-    if not (data / "SCES_534.09").is_file():
-        parser.error("Expected extracted Sly 3 Europe data")
-    checkpoint, frames, flags, expected = SCENARIOS[args.scenario]
-    route = HERE / f"{args.scenario}.route"
-    check_inputs(route.read_text(encoding="utf-8"))
-    print(f"PAL {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
-    with tempfile.TemporaryDirectory(prefix="sly3-pirates-") as directory:
-        root = Path(directory)
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
-        env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
-                   SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
-                   SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
-                   SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"), **flags)
-        cmd = [exe, "--data-dir", data, "--user-dir", root, "--frames", str(frames),
-               "--headless", "--fixed-dt", "--no-mod-packages", "--world", checkpoint]
-        # Reproduce the seed settings and viewport used to record the underwater pickups.
-        if args.scenario == "rings":
-            env.pop("SLY2N_RANDSEED")
-            cmd.extend(["--size", "800x450"])
-        with subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, errors="replace") as game:
-            try:
-                verify(game.stdout, expected)
-            except BaseException:
-                game.kill()
-                raise
-            if game.wait():
-                raise SystemExit(f"Game exited with code {game.returncode}")
-    print(f"Passed PAL {args.scenario} from {checkpoint}")
+    pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
+    replay["verify"](lines, expected, pickups if expected is RINGS else ())
 
 
 if __name__ == "__main__":
-    main()
+    replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450"})
