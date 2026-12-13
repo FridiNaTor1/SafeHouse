@@ -415,30 +415,7 @@ HEIST_ENTRY = (
     "task3: state 4147 -> 1 (state -1)",
 )
 
-PLANK = (
-    "flow: world 31 p_ext loaded ",
-    "task3: state 4150 -> 1 (state -1)",
-    "exec 4152 [180] 6C x6C",
-    "exec 4152 [188] 6C x6C",
-    "exec 4152 [255] 1F x1F",
-    "exec 4152 [213] 6C x6C",
-    "exec 4152 [221] 6C x6C",
-    "exec 4152 [331] 1F x1F",
-    "exec 4152 [245] 6C x6C",
-    "exec 4152 [252] 6C x6C",
-    "exec 4152 [359] 1F x1F",
-    "exec 4152 [401] 1E chkptasks",
-    "task3: state 4150 -> 2 (state 1)",
-    "task3: state 4164 -> 1 (state 0)",
-    "route: completed at frame ",
-    "exec 4165 [43] 1E chkptasks",
-    "task3: state 4164 -> 2 (state 1)",
-    "task3: state 4167 -> 1 (state 0)",
-)
-
-HARBOUR = (
-    "flow: world 31 p_ext loaded ",
-    "task3: state 4164 -> 1 (state -1)",
+HARBOUR_EXIT = (
     "row3: 50641 state -1 -> 2 ",
     "exec 4165 [43] 1E chkptasks",
     "task3: state 4164 -> 2 (state 1)",
@@ -454,10 +431,95 @@ HARBOUR = (
     "route: completed at frame ",
 )
 
+PLANK = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4150 -> 1 (state -1)",
+    "exec 4152 [180] 6C x6C",
+    "exec 4152 [188] 6C x6C",
+    "exec 4152 [255] 1F x1F",
+    "exec 4152 [213] 6C x6C",
+    "exec 4152 [221] 6C x6C",
+    "exec 4152 [331] 1F x1F",
+    "exec 4152 [245] 6C x6C",
+    "exec 4152 [252] 6C x6C",
+    "exec 4152 [359] 1F x1F",
+    "exec 4152 [401] 1E chkptasks",
+    "task3: state 4150 -> 2 (state 1)",
+    "task3: state 4164 -> 1 (state 0)",
+    *HARBOUR_EXIT,
+)
+
+HARBOUR = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4164 -> 1 (state -1)",
+    *HARBOUR_EXIT,
+)
+
+HEIST_SQUID_KO = ("task3: broadcast 0x10 object 46470 ",)
+HEIST_SQUID = (
+    "flow: world 31 p_ext loaded ",
+    "exec 4180 [34] 1E chkptasks",
+    "task3: state 4176 -> 2 (state 1)",
+    "task3: state 4182 -> 1 (state 0)",
+    "route: step 1's task 4182 state 1 ",
+    *(HEIST_SQUID_KO * 60),
+    "exec 4183 [1] 2F rand",
+    *(HEIST_SQUID_KO * 20),
+    "task3: state 4182 -> 2 (state 1)",
+    "task3: state 4184 -> 1 (state 0)",
+    "exec 4185 [3] 1E chkptasks",
+    "task3: state 4184 -> 2 (state 1)",
+    "task3: state 4186 -> 1 (state 0)",
+    "exec 4187 [1] 18 x18",
+)
+
+WHARF_VOLLEY = (
+    "interact 24 uses 44938 (cid 0x21)",
+    "ship3: 44092/0 broadside 0 by its user 24's cannon 44908/",
+    "ship3: 44092/0 fires side 0 from 44908 at 19322 ",
+    "ship3: 62684/0 hit by 24957 (44092/0) ",
+)
+
+WHARF = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4147 -> 1 (state -1)",
+    "exec 4148 [80] 15 vcall15",
+    "ship3: battle state 0 -> 1 ",
+    "route: step 1's script 4148 command 80 ran ",
+    *(WHARF_VOLLEY * 4),
+    "ship3: 62684/0 hit by 24957 (44092/0) side 0 damage 10: 30 / 30 ",
+    *WHARF_VOLLEY,
+    "ship3: 62684/0 hit by 24957 (44092/0) side 1 damage 10: 30 / 0 ",
+    "ship3: 62684 mode 4 -> 5 (phase 2, ",
+    "task3: state 4147 -> 2 (state 1)",
+    "task3: state 4150 -> 1 (state 0)",
+    "ship3: battle state 1 -> 0 ",
+    "exec 4152 [1] 1F x1F",
+)
+
+ASCENT = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 4169 -> 2 (state 1)",
+    "task3: state 4171 -> 1 (state 0)",
+    "trigger3: 51611 fires (1 task pairs)",
+    "task3: state 4171 -> 2 (state 1)",
+    "task3: state 4172 -> 1 (state 0)",
+    "exec 4173 [1] 17 startscpt",
+    "task3: state 4172 -> 2 (state 1)",
+    "task3: state 4176 -> 1 (state 0)",
+    "route: completed at frame ",
+    "exec 4180 [34] 1E chkptasks",
+    "task3: state 4176 -> 2 (state 1)",
+    "task3: state 4182 -> 1 (state 0)",
+)
+
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1"), ASCENT),
+    "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
+    "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
     "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
-    "plank": ("31:4150", 5950, {}, PLANK),
+    "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
     "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2121"), SQUID_INTRO),
     "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2119,2121,2122"), SQUID_CLEAR),
     "escort-route": ("31:3963", 11000, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13",
@@ -491,7 +553,10 @@ def verify(lines, expected):
     if expected is ESCORT:
         lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
-    replay["verify"](lines, expected, pickups if expected is RINGS else ())
+    strict_events = pickups if expected is RINGS else ()
+    if expected is HEIST_SQUID:
+        strict_events = HEIST_SQUID_KO
+    replay["verify"](lines, expected, strict_events)
 
 
 if __name__ == "__main__":
