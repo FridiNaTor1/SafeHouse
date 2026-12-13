@@ -2,6 +2,8 @@
 
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
+Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
+Use --windmills for independent replays of the Windmill hacks and their exits.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
 a chooser save to a temporary profile and tests the four-player HUD,
 respawn, scoring and a shared power-up. This checks
@@ -115,6 +117,122 @@ def replay_inputs():
         for seat, patrol in enumerate(patrols, 1):
             pilot.append(f"{seat}:{patrol[i % 3]}@{frame}")
     return "\n".join(route) + "\n", ",".join(pad), ";".join(pilot)
+
+
+def check_rowboat(lines):
+    # A checkpoint can mark old tasks complete while it restores them. Require
+    # the live boarding sequence and a stroke through each set of three gates.
+    expected = [
+        "task3: state 3281 -> 1 (state 0)",
+        "exec 3282 [28] 33 job33", "row3: 93595 state 1 -> 2 ",
+        "route: step 1's player 93595 current ",
+        "row3: rower 26 in world 1 parent 93595 ",
+        "exec 3282 [49] ", "exec 3282 [50] ", "exec 3282 [61] ",
+    ]
+    for step, (task, first, alarms) in enumerate((
+        (3281, 94599, (94196, 94199, 94201)),
+        (3285, 94602, (94215, 94217, 94219)),
+        (3287, 94606, (94227, 94229, 94231)),
+    ), start=2):
+        expected.append("row3: 93595 stroke ")
+        for index, alarm in enumerate(alarms):
+            expected.append(f"trigger3: {first + index} enter: SCPT {task + 1} alarm {alarm}")
+        expected.append(f"task3: state {task} -> 2 (state 1)")
+        expected.append(f"route: step {step}'s row ended: task {task} state 2 ")
+    expected.extend((
+        "route: step 5's task 3289 state 1 ", "route: completed at frame ",
+        "exec 3290 [65] ", "task3: state 3289 -> 2 (state 1)",
+        "task3: state 3292 -> 1 (state 0)", "task3: state 3292 -> 2 (state 1)",
+        "task3: state 3295 -> 1 (state 0)", "flow: transition to world 21 requested (point 93856,",
+        "flow: world 21 h_dogfight loaded ", "exec 3297 [7] ",
+    ))
+    pending = iter(expected)
+    goal = next(pending)
+    entered = False
+    for line in lines:
+        if line.startswith("flow: world 15 "):
+            if entered:
+                raise ValueError("Holland reloaded before the runway exit")
+            entered = True
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        if line.startswith("row3: 93595 state 2 -> 3 ") or "reset in place" in line:
+            raise ValueError(line.strip())
+        if goal is None:
+            continue
+        if goal.startswith("exec "):
+            if not (line.startswith("scpt3: ") and goal in line):
+                continue
+        elif not line.startswith(goal):
+            continue
+        if goal == "row3: 93595 stroke " and "(row 1 " not in line:
+            continue
+        goal = next(pending, None)
+    if not entered:
+        raise ValueError("Holland was never loaded")
+    if goal is not None:
+        raise ValueError(f"Missing rowing event {goal.strip()}")
+
+
+# checkpoint -> route, frame budget, unique docks, unique locks
+WINDMILLS = {
+    "15:3173": ("windmill-one.route", 4070, 2, 3),
+    "15:3181": ("windmill-two.route", 5900, 1, 4),
+    "15:3189": ("windmill-three.route", 4650, 1, 2),
+    "15:3196": ("windmill-four.route", 6150, 1, 2),
+}
+
+
+def check_windmill(lines, checkpoint):
+    start = int(checkpoint.split(":")[1])
+    hack = start + (3 if start in (3173, 3181) else 2)
+    leave, handoff = hack + 2, hack + 4
+    _, _, need_docks, need_locks = WINDMILLS[checkpoint]
+    enter_event = f"task3: state {hack} -> 1 (state 0)"
+    clear_event = f"task3: state {hack} -> 2 (state 1)"
+    # The first board has an extra dock at the entrance and two swarm alarms.
+    opening = ["scpt3: alarm 93899 set"] if start in (3173, 3181) else []
+    if start == 3173:
+        opening = ["task3: broadcast 0x4A object 74225 ", *opening,
+                   "scpt3: alarm 93902 set", "scpt3: alarm 93904 set"]
+    # The last dock ends the job instead of activating another traversal.
+    final = start == 3196
+    ending = (["jobend3: job 3164 state 1 ", "jobend3: job 3164 state 2 ",
+               "jobend3: job 3164 state 0 "] if final else [f"task3: state {handoff} -> 1 (state 0)"])
+    expected = iter((
+        "flow: world 15 h_ext loaded ", f"task3: state {start} -> 2 (state 1)",
+        enter_event, "exec 3168 [2] ", *opening, clear_event,
+        f"task3: state {leave} -> 1 (state 0)", f"exec {leave + 1} [1] ",
+        f"task3: state {leave} -> 2 (state 1)", *ending,
+        "route: completed at frame ",
+    ))
+    goal = next(expected)
+    docks, locks = set(), set()
+    started = False
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        if line.startswith("jobend3: job 3164 ") and not (final and goal in ending and line.startswith(goal)):
+            raise ValueError(f"Unexpected Windmill job transition {line.strip()}")
+        if "reset in place" in line:
+            raise ValueError(line.strip())
+        if started and line.startswith((f"task3: state {hack} -> 1 ", "flow: world ", "flow: transition to world ")):
+            raise ValueError("Windmill replay restarted or left the world")
+        # Count unique objects. Repeated broadcasts for one lock cannot stand in for another.
+        if started and (m := re.match(r"task3: broadcast 0x1D object (74225|74254) (\S+) \(job 3164\)", line)):
+            (docks if m[1] == "74225" else locks).add(m[2])
+        if goal is None:
+            continue
+        match = (line.startswith("scpt3: ") and goal in line) if goal.startswith("exec ") else line.startswith(goal)
+        if not match:
+            continue
+        if goal == enter_event:
+            started = True
+        if goal == clear_event and (len(docks), len(locks)) != (need_docks, need_locks):
+            raise ValueError(f"Windmill had {len(docks)}/{need_docks} docks and {len(locks)}/{need_locks} locks")
+        goal = next(expected, None)
+    if goal is not None:
+        raise ValueError(f"Missing Windmill transition {goal.strip()}")
 
 
 def check_defense(lines):
@@ -285,6 +403,10 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         if checkpoint == "15:3212":
             env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1154")
+        if checkpoint == "15:3281":
+            env.update(SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
+        if checkpoint in WINDMILLS:
+            env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1")
         if checkpoint == "15:3129":
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1")
         command = [str(exe), "--data-dir", str(data), "--user-dir", str(profile),
@@ -324,6 +446,12 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                 if defense:
                     check_defense(game.stdout)
                     print("All six tanks and the remaining guards cleared, job 3101 complete", flush=True)
+                elif checkpoint == "15:3281":
+                    check_rowboat(game.stdout)
+                    print("Murray boarded, crossed nine gates and reached the dogfight briefing", flush=True)
+                elif checkpoint in WINDMILLS:
+                    check_windmill(game.stdout, checkpoint)
+                    print(f"{WINDMILLS[checkpoint][0]} cleared with the original exit", flush=True)
                 elif checkpoint == "15:3212":
                     print(f"Wolf {check_wolf(game.stdout)}/15, job complete and task 3161 live", flush=True)
                 elif save is None:
@@ -352,6 +480,8 @@ def main():
                        help="Replay all six PAL boards with controller inputs (SLY3_HOLLAND_REPLAY build).")
     modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
     modes.add_argument("--rc-defense", action="store_true", help="Finish the full RC defense from 15:3129.")
+    modes.add_argument("--rowboat", action="store_true", help="Row from 15:3281 through the runway transition.")
+    modes.add_argument("--windmills", action="store_true", help="Replay the Windmill hacks and check each exit.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
@@ -360,6 +490,15 @@ def main():
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != PAL_SHA1:
         parser.error("Expected an extracted Sly 3 PAL v1.00 installation.")
     print("Sly3-Release SHA256", hashlib.sha256(exe.read_bytes()).hexdigest())
+    if args.rowboat:
+        route = ("after-warp 0\nwaitpo 93595 2050\nrow 3281 2700\nrow 3285 2200\n"
+                 "row 3287 2600\nwaittask 3289 1 800\nwait 120\n")
+        run(exe, data, "15:3281", 8000, route)
+        return
+    if args.windmills:
+        for checkpoint, (tape, frames, _, _) in WINDMILLS.items():
+            run(exe, data, checkpoint, frames, (HERE / tape).read_text(encoding="ascii"))
+        return
     if args.rc_defense:
         run(exe, data, "15:3129", 23000, (HERE / "rc-defense.route").read_text(), defense=True)
         return
