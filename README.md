@@ -66,10 +66,10 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 93%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 100%", "China · USA 40%", "Pirates · PAL 70%", "Pirates · USA 45%", "Kaine finale · PAL 72%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 94%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 100%", "China · USA 40%", "Pirates · PAL 75%", "Pirates · USA 45%", "Kaine finale · PAL 72%", "Kaine finale · USA 44%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 93, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 70, 0, 72, 0]
+    bar [0, 94, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 75, 0, 72, 0]
     bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
 ```
 
