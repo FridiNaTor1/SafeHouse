@@ -29,6 +29,10 @@ void OnWorldStart(SW* psw);
 void OnShipUpdate(LO* plo);
 // the game runs in this world
 bool FActive(const SW* psw);
+// The original docks lock their occupant's controller until the launch.
+void ChangePadPause(int player, bool pause);
+bool FPadPaused(int player);
+bool FShipPaused(const LO* ship);
 // the game's ships (players 1..N), null past the last
 LO* PloShip(int iplayer);
 int CShips();

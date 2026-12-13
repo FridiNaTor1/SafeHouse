@@ -3,6 +3,7 @@
 
 #include "challenge3.h"
 #include "epmenu3.h"
+#include "disc.h"
 #include "hud.h"
 #include "porttext.h"
 #include "screenrt.h"
@@ -169,24 +170,22 @@ int IcharStep(int iplayer, int ichar, int d)
     }
     return ichar;
 }
+// Each ship colour has three shades. In PAL the green IDs overlap the
+// USA blue range, so choose the disc first, including on the select screen.
+int ShipColourSet(const GLOB& g)
+{
+    const int first = g_disc.Region() == DISCREGION::Europe ? 0x16BDB : 0x16BD5;
+    for (const SUBGLOB& sg : g.asubglob)
+        if (sg.pshd && sg.pshd->id >= first && sg.pshd->id < first + 9)
+        {
+            constexpr int sets[] = {kSetGreen, kSetPink, kSetBlue};
+            return sets[(sg.pshd->id - first) / 3];
+        }
+    return -1;
+}
+
 namespace
 {
-// the ship model's colour sets (h_hack's shaders: dark / mid / bright of each), the set's mid colour (0xAABBGGRR)
-constexpr int kSetGreen = 0, kSetBlue = 1, kSetPink = 2;
-int IsetOfShader(int32_t id)
-{
-    if (id >= 0x16BD5 && id <= 0x16BD7) return kSetGreen;
-    if (id >= 0x16BD8 && id <= 0x16BDA) return kSetPink;
-    if (id >= 0x16BDB && id <= 0x16BDD) return kSetBlue;
-    return -1;
-}
-int IsetOfGlob(const GLOB& g)
-{
-    for (const SUBGLOB& sg : g.asubglob)
-        if (sg.pshd)
-            if (const int i = IsetOfShader(sg.pshd->id); i >= 0) return i;
-    return -1;
-}
 // the character's colour on the ship: its own set (Bentley, Sly, Penelope), else the blue set recoloured to this mid
 // colour (R, G, B 0..255: Carmelita's yellow, Murray's purple, the Panda King's red, in the sets' style)
 struct TINT { int iset; int r, g, b; };
@@ -260,7 +259,7 @@ bool FShipScene(SW* psw, const SCENE& scene, int ichar, SCENE* pout, glm::vec3* 
         for (size_t i = 0; i < c.afVisible.size() && i < c.pglobset->aglob.size(); ++i)
         {
             GLOB& g = c.pglobset->aglob[i];
-            const int iset = IsetOfGlob(g);
+            const int iset = ShipColourSet(g);
             c.afVisible[i] = iset < 0 || iset == t.iset ? 1 : 0;
             if (!c.afVisible[i]) continue;
             for (const VTXGLOB& v : g.avtx)
@@ -290,7 +289,7 @@ bool FShipScene(SW* psw, const SCENE& scene, int ichar, SCENE* pout, glm::vec3* 
                 glm::vec3 l(1e9f), h(-1e9f);
                 for (const VTXGLOB& v : g.avtx) { const glm::vec3 p = glm::vec3(c.amatGlob[i] * glm::vec4(v.pos, 1.0f)); l = glm::min(l, p), h = glm::max(h, p); }
                 std::printf("shipglob entry %d (palo %d cid 0x%X) glob %zu n0 %d set %d vis %d rp 0x%X vtx %zu bounds %.0f..%.0f %.0f..%.0f %.0f..%.0f\n", c.oid,
-                            c.pglobset->palo ? c.pglobset->palo->oid : -1, c.pglobset->palo ? c.pglobset->palo->Cid() : -1, i, g.n0, IsetOfGlob(g), int(c.afVisible[i]),
+                            c.pglobset->palo ? c.pglobset->palo->oid : -1, c.pglobset->palo ? c.pglobset->palo->Cid() : -1, i, g.n0, ShipColourSet(g), int(c.afVisible[i]),
                             g.grfGroup, g.avtx.size(), l.x, h.x, l.y, h.y, l.z, h.z);
             }
         pout->aglobset.push_back(std::move(c));

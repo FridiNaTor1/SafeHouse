@@ -16,6 +16,7 @@
 #include "cls.h"
 #include "spliceglue.h"
 #include "splitscreen3.h"
+#include "hackgame3.h"
 #include "aicarm3.h"
 #include "challenge3.h"
 #include "cmworld.h"
@@ -728,6 +729,13 @@ CRef RefCameraOption(int bifk, int optid, const CRef* value)
     return CRef(TAGK_Void);
 }
 
+template<bool Pause>
+CRef RefHackPadPause(BASIC*, int count, CRef* args)
+{
+    if (count == 2) hackgame3::ChangePadPause(args[0].RefCoerceS32().m_n, Pause);
+    return CRef(TAGK_Void);
+}
+
 // The HUD prompt widget (class 0xC5, bif 137) shows, then ends prompts such as "Press X to play as Sly".
 struct PROMPTBASIC : BASIC
 {
@@ -1057,6 +1065,16 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         return ref;
     }
     const int worldOption = pbasic == &s_swbasic && bifk == 111 ? EopidFromOptid(S3CID(0x01), optid) : -1;
+    if ((worldOption == 999 || worldOption == 1000) && hackgame3::FActive(s_psw))
+    {
+        auto pm = std::make_shared<CMethod>();
+        pm->m_pbasic = pbasic;
+        pm->m_crefReq = 2;
+        pm->m_pfnthunk = worldOption == 999 ? RefHackPadPause<true> : RefHackPadPause<false>;
+        CRef ref;
+        ref.SetMethod(pm);
+        return ref;
+    }
     if (worldOption == 986)
     {
         // The current player lookup is native in both regions. PAL's option number has no Sly 2 alias.
@@ -1167,8 +1185,10 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             }
         return CRef(TAGK_Void);
     }
-    if (bifk == 111 && optid == 313)
-        if (LO* plo = dynamic_cast<LO*>(pbasic); plo && g_psw)
+    // PAL's docks query 314 for their occupant. A missing result coerces
+    // both docks to player zero, leaving the other player's pad unlocked.
+    if (bifk == 111 && (optid == 313 || optid == 314))
+        if (LO* plo = dynamic_cast<LO*>(pbasic); plo && g_psw && EopidFromOptid(plo->Cid(), optid) == 941)
         {
             // Sly 3 EOPID 941 (an SO's +0x130, set by its vt slot 83 0x1F4B38): the player index whose pad drives it, -1
             // none (natively: the current player 0, a split screen's player characters, a Carmelita with a pad)
@@ -1192,7 +1212,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         pm->m_pfnthunk = [](BASIC*, int c, CRef* a) {
             const int sel = c > 0 ? a[0].RefCoerceS32().m_n : -1;
             CRef rr;
-            rr.SetBool(sel != 1 && g_gamepause.c78 > 0);
+            rr.SetBool((sel != 1 && g_gamepause.c78 > 0) || hackgame3::FPadPaused(sel));
             return rr;
         };
         CRef r;

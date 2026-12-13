@@ -437,9 +437,15 @@ void UpdateShip3(LO* plo)
             return;
         }
     } while (h.state != s);
-    if (h.state != 1) h.vTarget = glm::vec3(0.0f);
+    const bool paused = h.state == 1 && hackgame3::FShipPaused(plo);
+    if (h.state != 1 || paused) h.vTarget = glm::vec3(0.0f);
     float uDrive = 0.0f;
-    if (h.state == 1)
+    if (paused)
+    {
+        for (int i = 0; i < h.cgun; ++i)
+            if (h.agun[i].psma) SetSmaGoal(h.agun[i].psma, 0x84);
+    }
+    else if (h.state == 1)
         if (const PADCTL* ppc = Ppadctl(plo))
         {
             // 0x168108: the left stick's heading in the world (the camera's) while deflected, else kept; the velocity
