@@ -122,7 +122,41 @@ VASES = (
     "task3: state 3768 -> 2 (state -1)",
     "task3: state 3775 -> 1 (state -1)",
 )
+# Green key transfer from Bentley's ship to the matching receiver.
+KEY = (
+    "optwatch: bif 111 option 2311 of 68937: ",
+    "optwatch: bif 111 option 2311 of 74254: ",
+    "optwatch: bif 111 option 2312 of 74269: 76132",
+    "optwatch: bif 111 option 2312 of 74254: 76132",
+    "optwatch: bif 111 option 2313 of 74269: ",
+    "task3: broadcast 0x1D object 74254 ",
+)
+WEBCAM = (
+    "flow: world 28 c_hall_a loaded ",
+    "task3: state 3578 -> 1 (state -1)",
+    *(("task3: broadcast 0x4B object 78460 ",) * 3),
+    *(("task3: broadcast 0x10 object 74216 ",) * 2),
+    "task3: broadcast 0x10 object 78387 ",
+    *KEY,
+    "task3: broadcast 0x10 object 78387 ",
+    *KEY,
+    *(("task3: broadcast 0x10 object 78467 ",) * 2),
+    *(("task3: broadcast 0x10 object 78387 ",) * 2),
+    *KEY,
+    *KEY,
+    "task3: state 3578 -> 2 (state 1)",
+    "task3: state 3581 -> 1 (state 0)",
+    "task3: state 3581 -> 2 (state 1)",
+    "jobend3: job 3540 state 1 ",
+    "task3: state 3581 -> 3 (state 2)",
+    "jobend3: job 3540 state 8 ",
+    "flow: transition to world 23 requested (point 70153,",
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3581 -> 3 (state -1)",
+)
+
 SCENARIOS = {
+    "webcam": ("28:3578", 7500, WEBCAM),
     "vases": ("29:3766", 6200, VASES),
     "trapdoor": ("30:3758", 5100, TRAPDOOR),
     "door": ("30:3714", 3495, DOOR),
@@ -177,7 +211,9 @@ def main():
                    SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
                    SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"))
-        if args.scenario == "door":
+        if args.scenario == "webcam":
+            env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2311,2312,2313")
+        elif args.scenario == "door":
             env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
         elif args.scenario == "vases":
             env["SLY2N_INTERPRINT"] = "1"

@@ -1,0 +1,51 @@
+after-warp 0
+waittask 3578 1 60
+wait 400 fire=78460 untilclear
+move 0 -7270 44 120 24500 25500 walk fire=78460
+wait 900 hold=0:-7260 fire=78460 untilclear
+aim 35 0 -6200 walk - fire=74320,78387
+aim 68 -846 -5721 walk - fire=74320,78387
+aim 83 -640 -4400 walk - fire=74216,74320,78387
+aim 95 -1120 -4870 walk - fire=74216
+aim 152 1080 -4650 walk - fire=74216
+aim 102 -300 -6350 walk - fire=74320,78387
+aim 102 -1150 -5520 walk - fire=74320,78387
+aim 102 120 -4660 walk - fire=74320,78387
+aim 102 1200 -5600 walk - fire=74320,78387
+aim 102 0 -6340 walk - fire=74320,78387
+aim 102 -1140 -5350 walk - fire=74320,78387
+aim 102 25 -4500 walk - fire=74320,78387
+move 54 -5222 35 130 24500 25500 walk fire=74254
+aim 68 480 -4593 walk - fire=@-400:-5400
+aim 56 0 -5000 walk - fire=74320,78387
+aim 123 0 -3370 walk - fire=74320,78387
+aim 90 590 -2800 walk - fire=74320,78387
+aim 105 -512 -2680 walk - fire=74320,78387
+aim 110 -602 -3720 walk - fire=@0:-3304
+aim 110 552 -3880 walk - fire=@0:-3304
+aim 110 642 -2930 walk - fire=@0:-3304
+aim 110 -540 -2770 walk - fire=@0:-3304
+aim 110 -554 -3750 walk - fire=@0:-3304
+aim 110 520 -3840 walk - fire=@0:-3304
+aim 104 0 -3304 walk - fire=@0:-3304
+aim 93 227 -2510 walk - fire=@0:-3304
+aim 37 -110 -2780 walk -
+aim 75 0 -2020 walk - fire=@-600:-1400
+aim 152 -1430 -1730 walk - fire=@-580:-1440
+aim 90 -1640 -1130 walk - fire=@-580:-1440
+aim 132 -1270 -200 walk - fire=74320,78387
+aim 127 -610 780 walk - fire=74320,78387
+aim 132 760 730 walk - fire=74320,78387
+aim 150 1360 -641 walk - fire=74320,78387
+aim 128 410 -1160 walk - fire=74320,78387
+aim 150 -990 -980 walk - fire=74320,78387
+aim 141 -1140 490 walk - fire=74320,78387
+move 22 -74 40 170 24500 25500 walk
+aim 101 -656 1060 walk - fire=@-50:0
+aim 27 -656 1060 walk - fire=@-50:0
+move 106 -321 40 172 24500 25500 walk
+aim 145 654 1061 walk - fire=@0:0
+aim 34 654 1061 walk - fire=@0:0
+aim 66 0 850 walk -
+aim 100 0 1565 walk -
+wait 1550
