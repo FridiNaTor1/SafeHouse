@@ -7,6 +7,9 @@
 #include "deko/gl_deko.h"
 
 #include <switch.h>
+extern "C" {
+#include <libavformat/avformat.h>
+}
 
 #include <atomic>
 #include <cstdio>
@@ -378,6 +381,19 @@ extern "C" int __wrap_putenv(char* string)
     const int r = __real_putenv(string);
     g_envVersion.fetch_add(1, std::memory_order_release);
     return r;
+}
+
+// FFmpeg interprets "sdmc:" in Sly 1's cutscene paths as a URL protocol. Select its file
+// protocol explicitly so the complete device path reaches newlib.
+extern "C" int __real_avformat_open_input(AVFormatContext**, const char*, const AVInputFormat*, AVDictionary**);
+extern "C" int __wrap_avformat_open_input(AVFormatContext** context, const char* url, const AVInputFormat* format, AVDictionary** options)
+{
+    if (url && std::strncmp(url, "sdmc:/", 6) == 0)
+    {
+        const std::string file = std::string("file:") + url;
+        return __real_avformat_open_input(context, file.c_str(), format, options);
+    }
+    return __real_avformat_open_input(context, url, format, options);
 }
 
 // Every pthread starts through CaneSwitch::ThreadEntry, which sets its cores (--wrap in cmake/Switch.cmake).
