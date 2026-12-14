@@ -42,6 +42,7 @@ bool FMovieShortcutSkip(MOVIEGL& m, bool fHeld)
 
 void DrawMoviePicture(MOVIEGL& m, const uint8_t* prgba, int cx, int cy)
 {
+    g_gl.KeepOverlaySourceFrame(true);   // (the movie is drawn over the last frame)
     if (!s_vao)
     {
         s_vao = GlNewVertexArray();

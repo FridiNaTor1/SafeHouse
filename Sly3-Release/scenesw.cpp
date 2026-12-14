@@ -317,6 +317,7 @@ struct DRAWNCACHE
     uint32_t grfCm = 0;
     bool fValid = false;
     std::vector<int8_t> an;
+    std::vector<uint8_t> afHidden;   // the entries found not drawn and hidden on the pass helpers: nothing left to do for them
 } s_drawn;
 }  // namespace
 
@@ -342,28 +343,41 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
     s_drawn.grfCm = g_actview.grfCm;
     s_drawn.fValid = pswDrawn != nullptr;
     s_drawn.an.assign(c, -1);
+    s_drawn.afHidden.assign(c, 0);
 #if SLY2_FASTPATHS
     // (the Switch: the entries' draw tests (FAloDrawn) done first, on the pass helpers, at the draw distance option's 1x:
     // there the test only reads the objects and the world (NDrawDistanceRoot's tree cache serves the other distances),
     // and nothing the loop below does before an entry's test (the vehicles' wheels, the placements' preparation) changes
     // what it reads; the loop takes each answer where it asked for it)
     static std::vector<uint8_t> s_afDrawnAhead;
+    static const bool s_fForced = std::getenv("SLY2_FORCEDRAW") != nullptr;
     const bool fDrawnAhead = pswDrawn && g_display.drawDistance == 1.0f;
     if (fDrawnAhead)
     {
         s_afDrawnAhead.resize(c);
         PassHelpers().ForBlocks(c, 64, [&](size_t iFirst, size_t iLim) {
             for (size_t i = iFirst; i < iLim; ++i)
-                s_afDrawnAhead[i] = scene.aglobset[i].fTransform && FAloDrawn(pswDrawn, apalo[i]) ? 1 : 0;
+            {
+                SCENEGLOBSET& sgs = scene.aglobset[i];
+                s_afDrawnAhead[i] = sgs.fTransform && FAloDrawn(pswDrawn, apalo[i]) ? 1 : 0;
+                // (most of a world: hidden here, as the loop below and ApplyDrawPass hide it, which then pass it over)
+                if (s_afDrawnAhead[i] || !sgs.fTransform || s_fForced || NPcCharDrawOverride(apalo[i]) >= 0) continue;
+                s_drawn.an[i] = 0;
+                s_drawn.afHidden[i] = 1;
+                if (sgs.fVisibleCleared) continue;
+                std::fill(sgs.afVisible.begin(), sgs.afVisible.end(), 0);
+                sgs.fVisibleCleared = true;
+            }
         });
     }
 #endif
     for (size_t i = 0; i < c; ++i)
     {
+        if (s_drawn.afHidden[i]) continue;
 #if SLY2_FASTPATHS
         // (the Switch: the parts of the object four entries ahead that the tests read, and its glob set, prefetched:
         // the objects are scattered over the heap)
-        if (i + 4 < c)
+        if (i + 4 < c && !s_drawn.afHidden[i + 4])
         {
             const ALO* p = apalo[i + 4];
             __builtin_prefetch(&p->pcls);
@@ -430,6 +444,7 @@ void ApplyDrawPass(const SW* psw, SCENE& scene, const std::vector<ALO*>& apalo)
     // (the tests' answers when they are this frame's for this world, entries and camera mask)
     const bool fCache = s_drawn.fValid && s_drawn.psw == psw && s_drawn.papalo == &apalo && s_drawn.grfCm == g_actview.grfCm;
     s_drawn.fValid = false;
+    static const bool s_fDrawDbg = std::getenv("SLY2_DRAWDBG") != nullptr;
     // (debug: SLY3_DRAWNEAR=R,T: once, at clock T, the drawn objects within R of the camera's object)
     static const char* s_szNear = std::getenv("SLY3_DRAWNEAR");
     static bool s_fNearDone = false;
@@ -438,6 +453,7 @@ void ApplyDrawPass(const SW* psw, SCENE& scene, const std::vector<ALO*>& apalo)
     if (fNear) { s_fNearDone = true; std::printf("drawnear: player %d\n", ploNear->oid); }
     for (size_t i = 0; i < scene.aglobset.size() && i < apalo.size(); ++i)
     {
+        if (fCache && !s_fDrawDbg && i < s_drawn.afHidden.size() && s_drawn.afHidden[i]) continue;   // (hidden by UpdateSceneFromSw)
         if (s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str())) continue;
         const int nPc = NPcCharDrawOverride(apalo[i]);   // (PC addition, debug menu only: pccharacter.h)
         if (nPc == 1) continue;

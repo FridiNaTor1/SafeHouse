@@ -35,44 +35,32 @@ NATIVE = 'platform/switch/deko/shaders'
 SLY2 = 'Sly2-Release'
 SLY3 = 'Sly3-Release'
 
+# Sly 2 and Sly 3 request the same variants, each from its own sources except the shared FSR passes.
 # key, vertex, geometry, fragment, defines, directory
-GAMES = {
-    # (Sly 1 runs on Project Cane's deko3d backend, its shaders compiled by cmake/switch_shaders_sly1.py)
-    'sly2': [
-        ('glob', 'glob.vert', None, 'glob.frag', {}, SLY2),
-        ('glob_geom', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1'}, SLY2),
+def game_programs(directory):
+    return [
+        ('glob', 'glob.vert', None, 'glob.frag', {}, directory),
+        ('glob_geom', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1'}, directory),
         # (the variants without the fragment discards: render.cpp draws every run that needs neither the alpha test
         # nor DATE with them, so the GPU tests depth and stencil before the fragments)
-        ('glob_nokill', 'glob.vert', None, 'glob.frag', {'NOKILL': '1'}, SLY2),
-        ('glob_geom_nokill', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1', 'NOKILL': '1'}, SLY2),
-        ('celborder', 'celborder.vert', None, 'celborder.frag', {}, SLY2),
-        ('hud', 'hud.vert', None, 'hud.frag', {}, SLY2),
-        ('overlay', 'overlay.vert', None, 'overlay.frag', {}, SLY2),
-        ('particle', 'particle.vert', None, 'particle.frag', {}, SLY2),
-        ('screen', 'screen.vert', None, 'screen.frag', {}, SLY2),
-        ('shadowcombine', 'shadowcombine.vert', None, 'shadowcombine.frag', {}, SLY2),
-        ('shadowdate', 'shadowcombine.vert', None, 'shadowdate.frag', {}, SLY2),
-        ('shadowvol', 'shadowvol.vert', None, 'shadowvol.frag', {}, SLY2),
-        ('shadowvol_nokill', 'shadowvol.vert', None, 'shadowvol.frag', {'NOKILL': '1'}, SLY2),
+        ('glob_nokill', 'glob.vert', None, 'glob.frag', {'NOKILL': '1'}, directory),
+        ('glob_geom_nokill', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1', 'NOKILL': '1'}, directory),
+        ('celborder', 'celborder.vert', None, 'celborder.frag', {}, directory),
+        ('hud', 'hud.vert', None, 'hud.frag', {}, directory),
+        ('overlay', 'overlay.vert', None, 'overlay.frag', {}, directory),
+        ('particle', 'particle.vert', None, 'particle.frag', {}, directory),
+        ('screen', 'screen.vert', None, 'screen.frag', {}, directory),
+        ('shadowcombine', 'shadowcombine.vert', None, 'shadowcombine.frag', {}, directory),
+        ('shadowdate', 'shadowcombine.vert', None, 'shadowdate.frag', {}, directory),
+        ('shadowvol', 'shadowvol.vert', None, 'shadowvol.frag', {}, directory),
+        ('shadowvol_nokill', 'shadowvol.vert', None, 'shadowvol.frag', {'NOKILL': '1'}, directory),
         # (upscaling, fsr.h: FSR 1's two passes)
         ('fsreasu', 'vrfull.vert', None, 'fsreasu.frag', {}, SLY2),
         ('fsrrcas', 'vrfull.vert', None, 'fsrrcas.frag', {}, SLY2),
-    ],
-    'sly3': [
-        ('glob', 'glob.vert', None, 'glob.frag', {}, SLY3),
-        ('glob_geom', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1'}, SLY3),
-        ('celborder', 'celborder.vert', None, 'celborder.frag', {}, SLY3),
-        ('hud', 'hud.vert', None, 'hud.frag', {}, SLY3),
-        ('overlay', 'overlay.vert', None, 'overlay.frag', {}, SLY3),
-        ('particle', 'particle.vert', None, 'particle.frag', {}, SLY3),
-        ('screen', 'screen.vert', None, 'screen.frag', {}, SLY3),
-        ('shadowcombine', 'shadowcombine.vert', None, 'shadowcombine.frag', {}, SLY3),
-        ('shadowvol', 'shadowvol.vert', None, 'shadowvol.frag', {}, SLY3),
-        # (upscaling, platform/render/fsr.h: Sly 2's FSR 1 programs, shared)
-        ('fsreasu', 'vrfull.vert', None, 'fsreasu.frag', {}, SLY2),
-        ('fsrrcas', 'vrfull.vert', None, 'fsrrcas.frag', {}, SLY2),
-    ],
-}
+    ]
+
+
+GAMES = {'sly2': game_programs(SLY2), 'sly3': game_programs(SLY3)}
 # (every game's: game '' in the table)
 COMMON = [('imgui', 'imgui.vert', None, 'imgui.frag', {}, NATIVE)]
 

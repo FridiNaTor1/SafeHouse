@@ -1,3 +1,4 @@
+#include "../platform/switch/xf_links.h"
 #include "pickup.h"
 #include "game/sly3.h"
 #include "actor.h"
@@ -68,6 +69,8 @@ bool FAlo(const LO* plo) { return FCidDerivedFrom(plo->Cid(), S3CID(0x30)); }
 void UnlinkChild(LO* plo)
 {
     if (!plo->paloParent) return;
+    // Remove/add can reorder siblings even if the parent stays the same.
+    CaneXf::Invalidate();
     auto& a = plo->paloParent->aploChild;
     a.erase(std::remove(a.begin(), a.end(), plo), a.end());
 }
@@ -735,7 +738,7 @@ void DetachProxy(SW* psw, LO* pproxy, int irow)
             {
                 bool fOwn = false;
                 for (const auto& pxf : palo->axf) fOwn |= pxf.get() == palo->axf[0]->pxfRef;
-                if (palo->axf[0]->pxfRef == pxfProxy || !fOwn) palo->axf[0]->pxfRef = nullptr;
+                if (palo->axf[0]->pxfRef == pxfProxy || !fOwn) CaneXf::SetRef(palo->axf[0]->pxfRef, nullptr);
             }
         }
         else if (FCidDerivedFrom(plo->Cid(), S3CID(3)) && static_cast<LOX*>(plo)->pxf == pxfProxy)

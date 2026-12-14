@@ -175,8 +175,9 @@ private:
     // read and the helpers' yield every kcSpinClock polls, not each (they were ~39 % of a desktop profile's samples).
     // How long: kSpinDefault, per platform (battery devices may want less: measured on the device first, so the same
     // everywhere for now); SLY2N_HELPERSPIN=us sets it (0: sleep at once).
-#if defined(__ANDROID__) || defined(__SWITCH__)
-    static constexpr int kSpinDefault = 200;   // (hook: Quest / phones / Switch)
+#if defined(__SWITCH__)
+    // (waking a sleeping helper is slow there)
+    static constexpr int kSpinDefault = 600;
 #else
     static constexpr int kSpinDefault = 200;
 #endif

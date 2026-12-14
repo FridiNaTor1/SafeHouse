@@ -25,6 +25,7 @@
 #include "so.h"
 #include "vecmat.h"
 #include "xfphys.h"
+#include <array>
 #include <cfloat>
 int NRandInRange(int nLow, int nHigh);  // util.h (0x11D3F8)
 float GRandInRange(float gLow, float gHigh);  // xfmath.h (0x11D448)
@@ -391,9 +392,15 @@ void CollectPocketDraws(const SCENE& scene, std::vector<EXTRADRAW>& draws)
     if (!g_psw) return;
     static const int oidOnly = std::getenv("SLY2_ONLYOID") ? std::atoi(std::getenv("SLY2_ONLYOID")) : -2;
     static int prints = std::getenv("SLY2N_POCKETDRAWPRINT") ? 64 : 0;
+    if (s_mpreward.empty()) return;
+    // (a world has a few rewards and hundreds of updated objects: a bit per hashed address passes over nearly all of them)
+    std::array<uint64_t, 16> abit{};
+    const auto hash = [](const LO* plo) { const auto u = reinterpret_cast<uintptr_t>(plo); return size_t((u >> 4) ^ (u >> 14)) & 1023; };
+    for (const auto& [plo, reward] : s_mpreward) abit[hash(plo) >> 6] |= uint64_t(1) << (hash(plo) & 63);
     // RenderSw walks the world's update table; keep its submission order.
     for (const UPDENT& entry : g_psw->aupd)
     {
+        if (!((abit[hash(entry.plo) >> 6] >> (hash(entry.plo) & 63)) & 1)) continue;
         const auto found = s_mpreward.find(entry.plo);
         if (found == s_mpreward.end()) continue;
         ALO* pocket = dynamic_cast<ALO*>(entry.plo);

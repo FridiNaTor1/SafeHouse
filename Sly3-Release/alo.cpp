@@ -20,7 +20,11 @@
 #include "xfphys.h"
 #include "objmethod.h"
 #include "vtnative.h"
+#include "../platform/switch/xf_links.h"
 #include "passhelpers.h"
+#ifdef __SWITCH__
+#include "../platform/switch/root_groups.h"
+#endif
 
 #include <atomic>
 #include <vector>
@@ -129,6 +133,7 @@ void LoadAloXfsFromBrx(ALO* palo, CBinaryInputStream* pbis)
 {
     LOADFN(0x22D7A0);
     const int c = pbis->S16Read();
+    CaneXf::Invalidate();
     palo->axf.clear();
     for (int i = 0; i < c; ++i)
     {
@@ -300,7 +305,18 @@ void UpdateXfWorlds(ALO* palo)
 {
     if (palo->axf.empty()) return;
     const uint64_t gen = NextGenXfWorld();
-    for (auto& pxf : palo->axf) UpdateXfWorld(palo, pxf.get(), gen);
+    for (size_t i = 0; i < palo->axf.size(); ++i)
+    {
+#ifdef __SWITCH__
+        if (i + 5 < palo->axf.size())
+        {
+            XF* ahead = palo->axf[i + 5].get();
+            __builtin_prefetch(&ahead->pxfRef);
+            __builtin_prefetch(&ahead->mat);
+        }
+#endif
+        UpdateXfWorld(palo, palo->axf[i].get(), gen);
+    }
 }
 
 // The ALO and its children's worlds, parents first.
@@ -316,7 +332,8 @@ void UpdateAloHierarchyWorlds(ALO* palo)
 // that root's world of this step when the root comes earlier, of the last step when it comes later. So:
 //  1. each hierarchy is looked over (on the helpers, nothing written): the roots its records refer into and the
 //     roots of children walked here that are another root's (a child list and parent links that disagree);
-//  2. a hierarchy that refers outside itself is walked after the others, in the roots' order, on this thread; so is
+//  2. Switch joins linked roots into ordered groups (root_groups.h) and runs independent groups in parallel.
+//     On other platforms a hierarchy that refers outside itself is walked after the others, in the roots' order, on this thread; so is
 //     a self-contained hierarchy that such a walk earlier in the order reads (it must still hold the last step's);
 //  3. the other self-contained hierarchies first, on the helpers: they read and write only their own records.
 // A record referring to one of no hierarchy walked here, or to one without an owner, makes its hierarchy go in
@@ -369,7 +386,8 @@ void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
 {
     static std::unordered_map<const ALO*, uint32_t> s_mpiroot;
     static std::vector<ALO*> s_apaloKey;
-    if (s_apaloKey != apaloRoot)
+    const bool rootsChanged = s_apaloKey != apaloRoot;
+    if (rootsChanged)
     {
         s_apaloKey = apaloRoot;
         s_mpiroot.clear();
@@ -377,7 +395,23 @@ void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
     }
     const size_t c = apaloRoot.size();
     static std::vector<HIERDEP> s_adep;
+#ifdef __SWITCH__
+    static CaneXf::RootGroups groups;
+    auto isAlo = [](LO* child) { return FCidDerivedFrom(child->Cid(), S3CID(0x30)); };
+    static uint32_t serial, parentChanges;
+    static size_t objects;
+    // The plan holds XF pointers. Discard it on world, topology or storage changes.
+    const bool rebuild = CaneXf::linksChanged.exchange(false, std::memory_order_relaxed) || !g_psw || serial != g_psw->serial ||
+                         objects != g_psw->aploAll.size() || parentChanges != g_cLoParentChanges || rootsChanged;
+    if (!g_psw) CaneXf::Invalidate();
+    if (!rebuild)
+    {
+        groups.Update(PassHelpers(), apaloRoot, rebuild, NextGenXfWorld, isAlo);
+        return;
+    }
+#else
     static std::vector<uint8_t> s_afSerial;
+#endif
     if (s_adep.size() < c) s_adep.resize(c);
     PassHelpers().ForBlocks(c, 16, [&](size_t iFirst, size_t iLim) {
         for (size_t i = iFirst; i < iLim; ++i)
@@ -388,6 +422,16 @@ void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
             ClassifyHierarchy(apaloRoot[i], apaloRoot[i], s_mpiroot, dep);
         }
     });
+#ifdef __SWITCH__
+    groups.Build(s_adep, uint32_t(c));
+    if (g_psw)
+    {
+        serial = g_psw->serial;
+        parentChanges = g_cLoParentChanges;
+        objects = g_psw->aploAll.size();
+    }
+    groups.Update(PassHelpers(), apaloRoot, rebuild, NextGenXfWorld, isAlo);
+#else
     s_afSerial.assign(c, 0);
     for (size_t i = 0; i < c; ++i)
     {
@@ -412,6 +456,7 @@ void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
             std::printf("hierstats: %zu roots, %zu refer outside, %zu walked in order\n", c, cOut, cSerial);
         }
     }
+#endif
 }
 }  // namespace
 
@@ -489,6 +534,7 @@ void CloneAloData(const ALO* paloSrc, ALO* paloDst)
         if (XF* p = find(paloSrc->paloParent, paloDst->paloParent)) return p;
         return pxf;  // a base record (0x2000) or the parent's own
     };
+    CaneXf::Invalidate();
     paloDst->axf.clear();
     for (const auto& pxf : paloSrc->axf)
     {

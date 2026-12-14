@@ -6,6 +6,7 @@
 #include "glob.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
@@ -571,13 +572,13 @@ uint32_t ForwardLitSse(GLOB& glob, const SUBGLOB& sub, uint32_t m, float wAdd, c
 #define FWD_SSE 1
 namespace
 {
-// (as the SSE step's table)
-struct INTENSITY127
-{
-    float a[256];
-    INTENSITY127() { for (int i = 0; i < 256; ++i) a[i] = float(int(float(uint8_t(i)) / 255.0f * 127.0f)); }
-};
-const INTENSITY127 s_intensity127;
+// Skinning uses byte weights. Keep the scalar division's exact float for
+// each byte instead of dividing for each nonzero influence of every vertex.
+constexpr auto s_boneWeight = [] {
+    std::array<float, 256> weights{};
+    for (size_t i = 0; i < weights.size(); ++i) weights[i] = float(i) / 255.0f;
+    return weights;
+}();
 
 // SSE's min / max as the step above uses them (x < y ? x : y, x > y ? x : y), so the lanes keep the scalar code's
 // results bit for bit (NEON's own fmin / fmax differ on signed zeros)
@@ -604,7 +605,6 @@ uint32_t ForwardLitNeon(GLOB& glob, const SUBGLOB& sub, uint32_t m, float wAdd, 
                            &glob.avtx[sub.ivtxFirst + k + 3]};
         if (!(apv[0]->fUnbaked | apv[1]->fUnbaked | apv[2]->fUnbaked | apv[3]->fUnbaked)) continue;
         float32x4_t an[4];
-        alignas(16) float aIntensity[4], aBase[4][4];
         for (int i = 0; i < 4; ++i)
         {
             const VTXGLOB& v = *apv[i];
@@ -620,17 +620,35 @@ uint32_t ForwardLitNeon(GLOB& glob, const SUBGLOB& sub, uint32_t m, float wAdd, 
                         const glm::mat4& b = (*pamatBone)[std::min<size_t>(v.abone[w], cbone - 1)];
                         float32x4_t t = vaddq_f32(vmulq_f32(vld1q_f32(&b[0][0]), nx), vmulq_f32(vld1q_f32(&b[1][0]), ny));
                         t = vaddq_f32(t, vmulq_f32(vld1q_f32(&b[2][0]), nz));
-                        ns = vaddq_f32(ns, vmulq_f32(vdupq_n_f32(float(v.aw[w]) / 255.0f), t));
+                        ns = vaddq_f32(ns, vmulq_f32(vdupq_n_f32(s_boneWeight[v.aw[w]]), t));
                     }
                 n = ns;
             }
             an[i] = n;
-            const uint32_t s = v.rgbaSrc;
-            aIntensity[i] = s_intensity127.a[Max3(Ch(s, 0), Ch(s, 1), Ch(s, 2))];
-            aBase[0][i] = float(uint8_t((Ch(s, 0) * m0 + 255) >> 9));
-            aBase[1][i] = float(uint8_t((Ch(s, 1) * m1 + 255) >> 9));
-            aBase[2][i] = float(uint8_t((Ch(s, 2) * m2 + 255) >> 9));
-            aBase[3][i] = float(glob.fHistoryWorld ? uint8_t(v.rgbaA >> 24) : uint8_t((Ch(s, 3) * m3 + 255) / 510));
+        }
+        // Unpack all four source colours in parallel. For a byte x,
+        // trunc(x / 255 * 127) equals max(x - 1, 0) >> 1.
+        const uint32x4_t src = {apv[0]->rgbaSrc, apv[1]->rgbaSrc, apv[2]->rgbaSrc, apv[3]->rgbaSrc};
+        const uint32x4_t mask = vdupq_n_u32(255);
+        const uint32x4_t red = vandq_u32(src, mask);
+        const uint32x4_t green = vandq_u32(vshrq_n_u32(src, 8), mask);
+        const uint32x4_t blue = vandq_u32(vshrq_n_u32(src, 16), mask);
+        const uint32x4_t peak = vmaxq_u32(vmaxq_u32(red, green), blue);
+        const float32x4_t intensity = vcvtq_f32_u32(vshrq_n_u32(vqsubq_u32(peak, vdupq_n_u32(1)), 1));
+        auto base = [mask](uint32x4_t channel, uint32_t material) {
+            return vcvtq_f32_u32(vshrq_n_u32(vmlaq_n_u32(mask, channel, material), 9));
+        };
+        float32x4_t base3;
+        if (glob.fHistoryWorld)
+        {
+            const uint32x4_t saved = {apv[0]->rgbaA, apv[1]->rgbaA, apv[2]->rgbaA, apv[3]->rgbaA};
+            base3 = vcvtq_f32_u32(vshrq_n_u32(saved, 24));
+        }
+        else
+        {
+            // Exact /510: halve first, then divide by 255 over [0, 32640].
+            const uint32x4_t half = vshrq_n_u32(vmlaq_n_u32(mask, vshrq_n_u32(src, 24), m3), 1);
+            base3 = vcvtq_f32_u32(vshrq_n_u32(vmlaq_n_u32(vdupq_n_u32(257), half, 257), 16));
         }
         // the x's, the y's and the z's of the four normals
         const float32x4x2_t t01 = vtrnq_f32(an[0], an[1]), t23 = vtrnq_f32(an[2], an[3]);
@@ -658,16 +676,14 @@ uint32_t ForwardLitNeon(GLOB& glob, const SUBGLOB& sub, uint32_t m, float wAdd, 
         const float32x4_t midtone = MinSse(remaining, a);
         const float32x4_t shadow = vsubq_f32(remaining, midtone);
         const float32x4_t alphaB = vmulq_f32(vsubq_f32(vAlphaOne, shadow), vAlphaScale);
-        const float32x4_t base3 = vld1q_f32(aBase[3]);
         const float32x4_t correction =
             vreinterpretq_f32_u32(vandq_u32(vcgtq_f32(alphaB, zero), vreinterpretq_u32_f32(vdivq_f32(base3, alphaB))));
-        const float32x4_t intensity = vld1q_f32(aIntensity);
         const int32x4_t aR = vcvtq_s32_f32(vmulq_f32(vaddq_f32(r, vmulq_f32(wR, shadow)), intensity));
         const int32x4_t aG = vcvtq_s32_f32(vmulq_f32(vaddq_f32(g, vmulq_f32(wG, shadow)), intensity));
         const int32x4_t aB = vcvtq_s32_f32(vmulq_f32(vaddq_f32(bl, vmulq_f32(wB, shadow)), intensity));
-        const int32x4_t bR = vcvtq_s32_f32(vmulq_f32(vmulq_f32(vld1q_f32(aBase[0]), midtone), correction));
-        const int32x4_t bG = vcvtq_s32_f32(vmulq_f32(vmulq_f32(vld1q_f32(aBase[1]), midtone), correction));
-        const int32x4_t bB = vcvtq_s32_f32(vmulq_f32(vmulq_f32(vld1q_f32(aBase[2]), midtone), correction));
+        const int32x4_t bR = vcvtq_s32_f32(vmulq_f32(vmulq_f32(base(red, m0), midtone), correction));
+        const int32x4_t bG = vcvtq_s32_f32(vmulq_f32(vmulq_f32(base(green, m1), midtone), correction));
+        const int32x4_t bB = vcvtq_s32_f32(vmulq_f32(vmulq_f32(base(blue, m2), midtone), correction));
         const int32x4_t bA = vcvtq_s32_f32(alphaB);
         // Pack: clamp(c, 0, 255) (int32 -> int16 -> uint8 saturating), the planes interleaved to RGBA per lane
         auto pack = [](int32x4_t x, int32x4_t y, int32x4_t z, int32x4_t w, uint32_t out[4]) {
