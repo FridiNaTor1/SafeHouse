@@ -167,13 +167,18 @@ Bytes ApeFs::ReadBlob(uint32_t i) const {
     const Blob& r = m_blobs.at(i);
     Pack& p = *m_packs.at(r.pack);
     Bytes out(size_t(r.size));
-    std::lock_guard<std::mutex> lock(p.lock);
+    // (a megabyte at a time, so that other threads can read in between)
+    for (size_t done = 0; done < out.size();) {
+        const size_t n = std::min(out.size() - done, size_t(1) << 20);
+        std::lock_guard<std::mutex> lock(p.lock);
 #if defined(_WIN32)
-    _fseeki64(p.f, int64_t(r.offset), SEEK_SET);
+        _fseeki64(p.f, int64_t(r.offset + done), SEEK_SET);
 #else
-    fseeko(p.f, off_t(r.offset), SEEK_SET);
+        fseeko(p.f, off_t(r.offset + done), SEEK_SET);
 #endif
-    if (std::fread(out.data(), 1, out.size(), p.f) != out.size()) out.clear();
+        if (std::fread(out.data() + done, 1, n, p.f) != n) return {};
+        done += n;
+    }
     return out;
 }
 
