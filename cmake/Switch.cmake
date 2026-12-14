@@ -138,6 +138,7 @@ add_library(cane_switch STATIC
   "${root}/platform/switch/runtime.cpp"
   "${root}/platform/switch/glfw_switch.cpp"
   "${root}/platform/switch/audio_switch.cpp"
+  "${root}/platform/switch/audio_audren.cpp"
   "${root}/platform/switch/installer.cpp"
   "${root}/platform/switch/image_install.cpp"
   "${root}/platform/switch/switch_ui.cpp"
@@ -278,7 +279,7 @@ target_sources(sly3_game PRIVATE "${gen}/sly3/embedded_shaders.h" "${gen}/sly3/s
 # the vcxproj's list, SafeHouse's files in Sly1-Release/safehouse, <safehouse/...> headers, CANE_SAFEHOUSE), with the
 # Switch's parts: the deko3d backend and its ImGui renderer, the game's descriptor (platform/switch/sly1/game.cpp), and
 # platform/switch/sly1/include (SDL.h: upstream's controller code over the Switch layer's pads). The audio is the Switch
-# mixer (platform/switch/audio_switch.h, through the fork's platform/audio_linux.h). The installer (the disc's
+# layer's (platform/switch/audio_switch.h, through the fork's platform/audio_linux.h). The installer (the disc's
 # extraction, sly1_pcbrx: the submodule's level tools) is linked into SafeHouse.nro beside the launcher, outside the
 # game object: the level tools' class names are the game's own.
 set(sly1_switch_installer OFF)
