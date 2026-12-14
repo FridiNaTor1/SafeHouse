@@ -2871,14 +2871,17 @@ bool Initialized() { return g_device != nullptr; }
 
 void ResizeOutput(unsigned width, unsigned height)
 {
-    if (!g_device || (width == g_outputWidth && height == g_outputHeight) || !width || !height) return;
+    if (!g_device || !width || !height) return;
     if (g_recording)
     {
-        // (a frame with the old image acquired: shown first)
-        if (g_swapSlot >= 0) Present();
-        else Submit();
+        // Drain uploads, but let swapchain destruction release any pre-sleep image.
+        FlushCopies();
+        Submit();
+        g_recording = false;
     }
     dkQueueWaitIdle(g_queue);
+    for (Frame& f : g_frames) f.submitted = false;
+    g_swapSlot = -1;
     dkSwapchainDestroy(g_swapchain);
     g_swapchain = nullptr;
     dkMemBlockDestroy(g_swapMemory);
@@ -2915,7 +2918,6 @@ void Present()
     saltynx_set_resolution(g_frameResolutionWidth ? g_frameResolutionWidth : g_outputWidth,
                            g_frameResolutionHeight ? g_frameResolutionHeight : g_outputHeight);
     saltynx_frame(1);
-    g_frameResolutionWidth = g_frameResolutionHeight = 0;
     if (!g_recording) BeginFrame();
     FlushCopies();
 #if defined(__SWITCH2__)
@@ -2941,6 +2943,7 @@ void Present()
     dkQueuePresentImage(g_queue, g_swapchain, g_swapSlot);
     f.submitted = true;
     if (dkQueueIsInErrorState(g_queue)) Fatal("the GPU queue is in an error state (a command faulted)");
+    g_frameResolutionWidth = g_frameResolutionHeight = 0;
     g_swapSlot = -1;
     g_recording = false;
     g_commandsPending = false;

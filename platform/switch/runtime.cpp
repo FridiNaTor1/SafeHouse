@@ -248,6 +248,8 @@ bool Startup(int& argc, char**& argv, const Game& game)
 #endif
             return false;
         }
+        // A sleep/wake cycle can leave focus and the output size unchanged.
+        appletSetRestartMessageEnabled(true);
         saltynx_start();
         CaneIo::Initialize();
     }
