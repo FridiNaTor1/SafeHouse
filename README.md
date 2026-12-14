@@ -64,8 +64,8 @@ the USA version (NPUA80882) in RPCS3. You can also choose a folder or ZIP
 containing the game .pkg, unlock .pkg and full-game .rap license. After
 installing, **Reinstall** opens the same source choices. On Nintendo Switch and Switch 2,
 install the game on your computer, then copy the installed `hackpack` folder
-next to the SafeHouse `.nro` on the SD card. On the Nintendo launcher, select
-Hackpack and use L/R to change its language.
+next to the SafeHouse `.nro` on the SD card. Its cover appears when the launcher
+finds `hackpack/data/index.hpi`.
 
 The launcher keeps itself up to date: it checks for a new release at startup and updates in place, leaving your saves
 and games alone ([details](docs/FAQ.md#how-do-i-update)).

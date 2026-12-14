@@ -106,9 +106,9 @@ add_custom_command(OUTPUT "${gen}/launcher_assets.h"
           cane_cover_sly1 "${root}/launcher/assets/steam/sly1/grid.png"
           cane_cover_sly2 "${root}/launcher/assets/steam/sly2/grid.png"
           cane_cover_sly3 "${root}/launcher/assets/steam/sly3/grid.jpg"
-          cane_cover_hackpack "${root}/launcher/assets/games/hackpack-logo.png"
+          cane_cover_hackpack "${root}/platform/switch/launcher/hackpack.png"
   DEPENDS "${root}/launcher/assets/steam/sly1/grid.png" "${root}/launcher/assets/steam/sly2/grid.png"
-          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/launcher/assets/games/hackpack-logo.png" "${root}/cmake/switch_embed.py" VERBATIM)
+          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/platform/switch/launcher/hackpack.png" "${root}/cmake/switch_embed.py" VERBATIM)
 # the shaders, compiled offline for deko3d by uam (uam2 on the Switch 2): the shared GL layer's (launcher, Sly 2, Sly 3)
 # and Sly 1's backend's
 file(GLOB deko_shader_sources CONFIGURE_DEPENDS "${root}/platform/switch/deko/shaders/*"
