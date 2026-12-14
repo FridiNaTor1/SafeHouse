@@ -17,6 +17,7 @@ extern "C" {
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <mutex>
 #include <new>
 #include <string>
 #include <sys/stat.h>
@@ -272,6 +273,39 @@ bool Startup(int& argc, char**& argv, const Game& game)
     return true;
 }
 
+// (here and not in a header: each game's object has its own copy of what a header defines)
+namespace
+{
+std::mutex g_gameEndLock;
+std::vector<std::pair<int, std::function<void()>>> g_gameEnd;
+void EndGameThreads()
+{
+    for (;;)
+    {
+        std::function<void()> stop;
+        {
+            std::lock_guard lock(g_gameEndLock);
+            if (g_gameEnd.empty()) return;
+            stop = std::move(g_gameEnd.back().second);
+            g_gameEnd.pop_back();
+        }
+        stop();
+    }
+}
+}  // namespace
+int AtGameEnd(std::function<void()> stop)
+{
+    static int next = 0;
+    std::lock_guard lock(g_gameEndLock);
+    g_gameEnd.emplace_back(++next, std::move(stop));
+    return next;
+}
+void CancelAtGameEnd(int id)
+{
+    std::lock_guard lock(g_gameEndLock);
+    std::erase_if(g_gameEnd, [id](const auto& e) { return e.first == id; });
+}
+
 int RunGame(const Game& game, int argc, char** argv)
 {
     // (a game without its main: its installer only)
@@ -303,6 +337,7 @@ int RunGame(const Game& game, int argc, char** argv)
     }
     catch (const std::exception& e) { failure = std::string("The game stopped: ") + e.what(); }
     catch (...) { failure = "The game stopped: an unknown error."; }
+    EndGameThreads();
     // (a game returning early, as on an error, still has its window and its audio)
     ReleaseGraphics();
     StopAudio();

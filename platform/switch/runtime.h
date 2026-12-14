@@ -11,6 +11,7 @@
 //   SafeHouse.nro          the program (the one the Homebrew Menu lists; SafeHouse-NX2.nro on the Switch 2)
 //   sly1/, sly2/, sly3/    the installed games (the installers write them)
 //   user/sly1/, user/sly2/ saves and settings, and the PS3 HD textures (PS3 HD/, as in a PC profile)
+#include <functional>
 #include <string>
 
 namespace CaneSwitch
@@ -71,6 +72,11 @@ bool Startup(int& argc, char**& argv, const Game& game);
 // A game, from its Startup to its end, in this process: its main with the installation and the user folder, an error
 // screen when it fails; then Shutdown (back to the launcher). Returns the game's exit code.
 int RunGame(const Game& game, int argc, char** argv);
+// Runs `stop` once the game has returned, the last one given first. For what ends a game's threads: the Homebrew loader
+// aborts when one outlives the program, and destructors are not enough (newlib keeps only 32 exit handlers).
+// Returns what CancelAtGameEnd takes.
+int AtGameEnd(std::function<void()> stop);
+void CancelAtGameEnd(int id);
 // The end of the process: after a game, the launcher next (SafeHouse.nro again, unless the game chose its next program).
 void Shutdown();
 // A full-screen text message (the console), until + is pressed. Safe once the graphics are shut down.

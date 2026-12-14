@@ -18,6 +18,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#ifdef __SWITCH__
+#include "../platform/switch/runtime.h"   // (AtGameEnd)
+#endif
 #if SLY2_FASTPATHS
 #include <chrono>
 #include <condition_variable>
@@ -120,7 +123,24 @@ private:
             m_chelper = i + 1;
         }
         std::printf("pass helpers: %d (fast cores %d)\n", m_chelper, ccore);
+#ifdef __SWITCH__
+        CaneSwitch::AtGameEnd([this] { Stop(); });
+#endif
     }
+#ifdef __SWITCH__
+    void Stop()
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_fStop.store(true, std::memory_order_relaxed);
+            m_sectionSpin.store(((m_sectionSpin.load(std::memory_order_relaxed) >> 8) + 1) << 8, std::memory_order_release);
+        }
+        m_cvWork.notify_all();
+        for (std::thread& t : m_athread) t.join();
+        m_athread.clear();
+        m_chelper = 0;   // (sections run on the caller's thread from here)
+    }
+#endif
     void Helper(int ipart)
     {
         vr::NoteThread(vr::VRTHREAD_Worker);   // (the Quest: on the big cores with the game thread, vr.h)
@@ -151,6 +171,9 @@ private:
                 section = m_sectionSpin.load(std::memory_order_acquire);
             }
             genSeen = section;
+#ifdef __SWITCH__
+            if (m_fStop.load(std::memory_order_relaxed)) return;
+#endif
             // (the part count comes with the section's number: a helper left out of a section never reads the caller's
             // other fields, which the next section may be rewriting; one taking part holds the caller until it is done)
             const int cpart = int(section & 0xFF);
@@ -200,6 +223,9 @@ private:
     }
     std::atomic<uint64_t> m_sectionSpin{0};
     std::atomic<int> m_cdoneSpin{0};
+#ifdef __SWITCH__
+    std::atomic<bool> m_fStop{false};
+#endif
     int m_csleeping = 0;
     bool m_fWaiting = false;
 #endif
