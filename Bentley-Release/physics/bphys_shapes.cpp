@@ -191,6 +191,8 @@ void MeshShape::build() {
         return idx;
     };
     if (n) make(0, n);
+    orderBox.resize(n);
+    for (uint32_t i = 0; i < n; ++i) orderBox[i] = box[order[i]];
 }
 
 void MeshShape::query(const Aabb& q, const std::function<void(uint32_t)>& fn) const {
@@ -202,12 +204,8 @@ void MeshShape::query(const Aabb& q, const std::function<void(uint32_t)>& fn) co
         const Node& nd = nodes[size_t(stack[--sp])];
         if (!nd.box.overlaps(q)) continue;
         if (nd.left < 0) {
-            for (uint32_t i = nd.first; i < nd.first + nd.count; ++i) {
-                const uint32_t t = order[i];
-                Aabb tb;
-                for (int k = 0; k < 3; ++k) tb.add(verts[tris[t * 3 + size_t(k)]]);
-                if (tb.overlaps(q)) fn(t);
-            }
+            for (uint32_t i = nd.first; i < nd.first + nd.count; ++i)
+                if (orderBox[i].overlaps(q)) fn(order[i]);
         } else if (sp < 62) {
             stack[sp++] = nd.right, stack[sp++] = nd.left;
         }
