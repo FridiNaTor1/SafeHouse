@@ -2,6 +2,7 @@
 // (bloom) into the window. RENDER.md "Frame".
 #include <optional>
 #include "agl_internal.h"
+#include "agl_jobs.h"
 
 #include <GLFW/glfw3.h>
 
@@ -49,6 +50,9 @@ unsigned g_targetGen = 0;
 struct State {
     bool vulkan = false;
     std::map<ProgramKey, Program> programs;
+#if defined(CANE_DEKO3D)
+    std::map<ProgramKey, Program> programsOpaque;   // without the alpha test
+#endif
     std::map<std::string, Program> post;
     GLuint drawBuffer = 0, boneBuffer = 0, emptyVao = 0;
     GLuint whiteTex = 0, blackTex = 0, clearTex = 0, flatNormalTex = 0;
@@ -56,6 +60,7 @@ struct State {
     std::vector<uint8_t> falloffRgba;   // (kept until the GL objects exist)
     int falloffW = 0, falloffH = 0;
     Target copy;   // the frame so far, for SlyScreenWarp
+    Target edges;  // Edge Smoothing's first pass
     GLuint samplerCache[3][3]{};   // wrap S x wrap T (repeat / clamp / mirror), trilinear
     GLuint linearClamp = 0;
     Target scene, bright, half[2], quarter[2], dofBlur[2], fx[2];
@@ -131,6 +136,7 @@ struct State {
         GLuint texture = 0;
         bool depthWrite = true;
         std::vector<HudVertex> v;
+        bool outlines = false;   // the cel outlines (drawOutlineQuads)
     };
     std::vector<LateTris> lateTris;   // (WorldTrianglesLate: drawn by EndFrame after the post chain, then cleared)
     Mat4 sceneViewProj;               // the last scene pass's view-projection (the late triangles')
@@ -232,8 +238,8 @@ Program link(const std::string& vert, const std::string& frag, const std::string
         // texture units: the families' samplers in a fixed order (RENDER.md "Textures")
         // texture units: the families' samplers are named after their unit (uTex0..uTex4; the post chain's uSource 0,
         // uBloom 1)
-        static const char* const names[][2] = {{"uTex0", "uSource"}, {"uTex1", "uBloom"}, {"uTex2", nullptr}, {"uTex3", nullptr}, {"uTex4", nullptr}};
-        for (int u = 0; u < 5; ++u)
+        static const char* const names[][2] = {{"uTex0", "uSource"}, {"uTex1", "uBloom"}, {"uTex2", nullptr}, {"uTex3", nullptr}, {"uTex4", nullptr}, {"uTex5", nullptr}};
+        for (int u = 0; u < 6; ++u)
             for (const char* n : names[u])
                 if (n) {
                     const GLint loc = glGetUniformLocation(p.id, n);
@@ -359,13 +365,32 @@ AntiAlias AntiAliasFromName(const std::string& name) {
     return n == "off" || n == "none" || n == "0" ? AntiAlias::Off : AntiAlias::Morphological;
 }
 
-const Program* GetProgram(const ProgramKey& key) {
-    auto it = s.programs.find(key);
-    if (it != s.programs.end()) return it->second.id ? &it->second : nullptr;
+const Program* GetProgram(const ProgramKey& key, bool alphaTest) {
+#if defined(CANE_DEKO3D)
+    // A program that can discard turns off the early depth test.
+    auto& programs = alphaTest ? s.programs : s.programsOpaque;
+#else
+    alphaTest = true;
+    auto& programs = s.programs;
+#endif
+    auto it = programs.find(key);
+    if (it != programs.end()) return it->second.id ? &it->second : nullptr;
     const std::string base = ProgramFile(key);
-    Program p = link(base + ".vert", base + ".frag", key.defines());
-    auto& slot = s.programs[key] = p;
+    Program p;
+    if (!alphaTest) p = link(base + ".vert", base + ".frag", key.defines() + "#define NOKILL 1\n");
+    if (!p.id) p = link(base + ".vert", base + ".frag", key.defines());
+    auto& slot = programs[key] = p;
     return slot.id ? &slot : nullptr;
+}
+// The constants of draw k: a uniform block on deko3d, an index into the storage buffer elsewhere.
+static void BindDraw(const Program& program, GLuint buffer, size_t k) {
+#if defined(CANE_DEKO3D)
+    (void)program;
+    glBindBufferRange(GL_UNIFORM_BUFFER, 0, buffer, GLintptr(k * sizeof(DrawConstants)), GLsizeiptr(sizeof(DrawConstants)));
+#else
+    (void)buffer;
+    glUniform1i(program.uDraw, GLint(k));
+#endif
 }
 const Program* GetPostProgram(const char* vert, const char* frag, const char* defines) {
     const std::string k = std::string(vert) + "|" + frag + "|" + defines;
@@ -449,6 +474,9 @@ bool TexturesCompressed() {
     if (s.vulkan) return CaneVk::NativeBlockCompression();
 #endif
     if (s.vulkan) return false;
+#if defined(CANE_DEKO3D)
+    return true;
+#endif
     // OpenGL: S3TC (every desktop driver)
     static const int has = [] {
         GLint n = 0;
@@ -484,6 +512,11 @@ bool Init() {
     return true;
 }
 void Shutdown() {
+#if defined(CANE_DEKO3D)
+    for (auto& [k, p] : s.programsOpaque)
+        if (p.id) glDeleteProgram(p.id);
+    s.programsOpaque.clear();
+#endif
     for (auto& [k, p] : s.programs)
         if (p.id) glDeleteProgram(p.id);
     s.programs.clear();
@@ -599,6 +632,13 @@ bool tilerPaths() {
     static const bool on = [] { const char* e = std::getenv("BENTLEY_AGL_TILER"); return !(e && *e == '0'); }();
     return on;
 }
+// The Switch draws shadows, god rays and post effects in fewer full-size passes. Elsewhere they stay one pass each, as
+// in the original.
+#if defined(CANE_DEKO3D)
+constexpr bool kMergedPasses = true;
+#else
+constexpr bool kMergedPasses = false;
+#endif
 // the scene target bound and cleared to `rgb` (+ its depth / stencil when BeginFrame left them to clear): one clear
 // where the scene's drawing starts, so the target's render pass begins with it (a clear in BeginFrame followed by
 // System Cracker's TopLayer was a pass of its own: the whole target cleared and written out for nothing)
@@ -623,6 +663,9 @@ void BeginFrame(int width, int height, const FrameOptions& options) {
     s.outW = std::max(1, width), s.outH = std::max(1, height), s.options = options;
     RenderSize(s.outW, s.outH, &width, &height);
     s.width = width, s.height = height, s.scaled = width != s.outW || height != s.outH;
+#if defined(CANE_DEKO3D)
+    CaneDeko::SetFrameResolution(unsigned(width), unsigned(height));
+#endif
     const int samples = MsaaSamples();
 #if CANE_VULKAN
     // (tile GPUs: the layer's multisampled-render-to-single-sampled, on by itself only there. Not on lavapipe: with
@@ -797,17 +840,35 @@ static void initSpriteGeometry() {
 // makes the camera-facing quads and the mesh particles' triangles), drawn with the emitted material's blend
 // (SprParticle / GeoParticle: texture x colour) after the scene's opaque and blended draws, depth test on, no depth
 // write.
-void drawParticles(const Level& L, const View& view, const Mat4& viewProj, const std::array<float, 3>& eye, bool hud = false) {
-    (void)eye;
+// The particles' triangles, by material. startParticles builds the scene's on another core (agl_jobs.h).
+struct ParticleLists {
+    std::map<int, std::vector<ParticleVertex>> byMaterial;
+    std::set<int> meshMaterials;
+    void Build(const Level& L, const Mat4& view, bool hud) {
+        for (auto& [mi, verts] : byMaterial) verts.clear();
+        meshMaterials.clear();
+        BuildParticles(L, view, byMaterial, &meshMaterials, hud);
+    }
+};
+static ParticleLists g_particles;
+static jobs::Async g_particleJob, g_outlineJob;
+void WaitForJobs() { g_particleJob.Wait(), g_outlineJob.Wait(); }
+static bool startParticles(const Level& L, const View& view) {
+    if (L.emitters.empty() || !s.options.particles) return false;
+    g_particleJob.Start([&L, m = view.view] { g_particles.Build(L, m, false); });
+    return true;
+}
+void drawParticles(const Level& L, const View& view, const Mat4& viewProj, bool hud, bool started) {
     if (L.emitters.empty() || !s.options.particles) return;
+    g_particleJob.Wait();
+    if (!started) g_particles.Build(L, view.view, hud);
     if (!hud && (s.queueAdditive || s.frameMask)) s.lowresViewProj = viewProj;
     const Program* p = GetPostProgram("sprite.vert", "sprite.frag");
     if (!p) return;
     using V = ParticleVertex;
-    std::map<int, std::vector<V>> byMaterial;
-    std::set<int> meshMaterials;
-    BuildParticles(L, view.view, byMaterial, &meshMaterials, hud);
-    if (byMaterial.empty()) return;
+    const auto& byMaterial = g_particles.byMaterial;
+    const auto& meshMaterials = g_particles.meshMaterials;
+    if (std::all_of(byMaterial.begin(), byMaterial.end(), [](const auto& m) { return m.second.empty(); })) return;
     initSpriteGeometry();
     glUseProgram(p->id);
     uploadViewProj(p->id, viewProj);
@@ -844,29 +905,36 @@ void drawParticles(const Level& L, const View& view, const Mat4& viewProj, const
 // the queued WorldTriangles (the FX trails), after the particles, as they are drawn
 // the queued additive particles into the low-res buffer (cleared to opaque black as the capture's CLEAR_SURFACE
 // 0xff000000), depth tested against the TopLayer's depth, additive (capture draws 477 / 478: SRC_ALPHA, ONE)
-void drawLowresQueue(const Level& L, const Target& depth) {
+// straight: added to the picture directly.
+void drawLowresQueue(const Level& L, const Target& depth, bool straight = false) {
     s.lowresDrawn = false;
     if (s.lowresQueue.empty()) return;
     const Program* p = GetPostProgram("sprite.vert", "sprite.frag");
     if (!p || !s.vaoSprite) return s.lowresQueue.clear();
-    makeTarget(s.lowres, s.width, s.height, false, s.msrtss);
-    if (!s.lowresFbo) glGenFramebuffers(1, &s.lowresFbo), GpuTrack(GpuKind::Framebuffer, s.lowresFbo, 0);
-    if (s.ms.fbo) {
-        // (MSAA: the multisampled colour with the target's multisampled depth, resolved into the mask below)
-        glBindFramebuffer(GL_FRAMEBUFFER, s.ms.auxFbo);
+    if (straight) {
+        glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(depth));
+        glViewport(0, 0, s.width, s.height);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     } else {
-        glBindFramebuffer(GL_FRAMEBUFFER, s.lowresFbo);
-        if (s.lowresGen[0] != s.lowres.gen || s.lowresGen[1] != depth.gen) {
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.lowres.colour, 0);
-            if (depth.depthTexture) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth.depth, 0);
-            else glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth.depth);
-            s.lowresGen[0] = s.lowres.gen, s.lowresGen[1] = depth.gen;
+        makeTarget(s.lowres, s.width, s.height, false, s.msrtss);
+        if (!s.lowresFbo) glGenFramebuffers(1, &s.lowresFbo), GpuTrack(GpuKind::Framebuffer, s.lowresFbo, 0);
+        if (s.ms.fbo) {
+            // (MSAA: the multisampled colour with the target's multisampled depth, resolved into the mask below)
+            glBindFramebuffer(GL_FRAMEBUFFER, s.ms.auxFbo);
+        } else {
+            glBindFramebuffer(GL_FRAMEBUFFER, s.lowresFbo);
+            if (s.lowresGen[0] != s.lowres.gen || s.lowresGen[1] != depth.gen) {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.lowres.colour, 0);
+                if (depth.depthTexture) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth.depth, 0);
+                else glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth.depth);
+                s.lowresGen[0] = s.lowres.gen, s.lowresGen[1] = depth.gen;
+            }
         }
+        glViewport(0, 0, s.width, s.height);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
     }
-    glViewport(0, 0, s.width, s.height);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(p->id);
     uploadViewProj(p->id, s.lowresViewProj);
     glBindVertexArray(s.vaoSprite);
@@ -890,8 +958,9 @@ void drawLowresQueue(const Level& L, const Target& depth) {
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBindVertexArray(0);
-    if (s.ms.fbo) resolveMs(s.ms.auxFbo, s.lowres.fbo, GL_COLOR_BUFFER_BIT);
     s.lowresQueue.clear();
+    if (straight) return glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (s.ms.fbo) resolveMs(s.ms.auxFbo, s.lowres.fbo, GL_COLOR_BUFFER_BIT);
     s.lowresDrawn = true;
 }
 
@@ -928,6 +997,49 @@ static void drawWorldTris(const Mat4& viewProj, std::span<const State::WorldTris
     glDisable(GL_BLEND);
 }
 
+// The cel outlines as quads, four corners a line (BuildCelOutlines on the Switch).
+static void drawOutlineQuads() {
+#if defined(CANE_DEKO3D) && defined(__ARM_NEON)
+    g_outlineJob.Wait();
+    const size_t quads = OutlineQuads();
+    if (!quads) return;
+    constexpr GLsizei kQuads = 16384;   // as many as 16-bit indices reach
+    static GLuint vao = 0, vbo = 0, ibo = 0;
+    if (!vao) {
+        std::vector<uint16_t> index(size_t(kQuads) * 6);
+        static const uint16_t corner[6] = {0, 1, 2, 0, 2, 3};
+        for (size_t k = 0; k < index.size(); ++k) index[k] = uint16_t(k / 6 * 4 + corner[k % 6]);
+        glGenVertexArrays(1, &vao), glGenBuffers(1, &vbo), glGenBuffers(1, &ibo);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(index.size() * 2), index.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 12, nullptr);
+        glEnableVertexAttribArray(0);
+        GpuTrack(GpuKind::VertexArray, vao, 0), GpuTrack(GpuKind::Buffer, ibo, index.size() * 2);
+    }
+    const uint32_t bytes = uint32_t(quads * 48);
+    void* to = CaneDeko::MapStream(vbo, bytes);
+    if (!to) return;
+    CopyOutlineQuads(static_cast<float*>(to));
+    GpuTrack(GpuKind::Buffer, vbo, bytes);
+    glBindVertexArray(vao);
+    glVertexAttrib4f(1, 0, 0, 0, 1), glVertexAttrib4f(2, 25 / 255.0f, 25 / 255.0f, 25 / 255.0f, 1);   // (agl_outline.cpp: rgba)
+    for (size_t first = 0; first < quads; first += size_t(kQuads))
+        glDrawElementsBaseVertex(GL_TRIANGLES, GLsizei(std::min(quads - first, size_t(kQuads))) * 6, GL_UNSIGNED_SHORT, nullptr, GLint(first * 4));
+    glVertexAttrib4f(2, 0, 0, 0, 1);
+#endif
+}
+static void queueOutlines(const Level& L) {
+#if defined(CANE_DEKO3D) && defined(__ARM_NEON)
+    (void)L;
+    State::LateTris t;
+    t.outlines = true;
+    s.lateTris.push_back(std::move(t));
+#else
+    QueueCelOutlines(L);
+#endif
+}
 // the queued WorldTrianglesLate (Alter Ego's MetaBlobs) into the scene target, with the scene's depth: LESS, each set
 // with its own depth write, alpha blended (the RSX capture rsx_ae: the fans after the bloom, before the HUD)
 static void drawLateTris(const Mat4& viewProj, GLenum depthFunc = GL_LESS) {
@@ -948,6 +1060,11 @@ static void drawLateTris(const Mat4& viewProj, GLenum depthFunc = GL_LESS) {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, t.texture ? t.texture : s.whiteTex);
         glBindSampler(0, sampler(GL_REPEAT, GL_REPEAT));
+        if (t.outlines) {
+            drawOutlineQuads();
+            glBindVertexArray(s.vaoSprite);
+            continue;
+        }
         glBindBuffer(GL_ARRAY_BUFFER, s.vboSprite);
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(sizeof(HudVertex) * t.v.size()), t.v.data(), GL_STREAM_DRAW);
         GpuTrack(GpuKind::Buffer, s.vboSprite, sizeof(HudVertex) * t.v.size());
@@ -970,8 +1087,8 @@ static void drawLateTris(const Mat4& viewProj, GLenum depthFunc = GL_LESS) {
 // Ours draws the sky against the scene's own depth at full size and averages it down to a quarter (the same light
 // mask, without a depth copy: the depth is a renderbuffer on Vulkan); the scatter and the composite as the original.
 namespace {
-template <class F>
-void godRaysPass(GodRays& g, const Mat4& viewProj, const View& view, F drawSky) {
+// The frame's fade and the light's place on the screen; false when there is nothing to draw.
+bool godRaysFade(GodRays& g, const Mat4& viewProj, const View& view) {
     auto clip = [&](const std::array<float, 3>& p) {
         std::array<float, 4> c{};
         for (int r = 0; r < 4; ++r) c[size_t(r)] = viewProj.at(r, 0) * p[0] + viewProj.at(r, 1) * p[1] + viewProj.at(r, 2) * p[2] + viewProj.at(r, 3);
@@ -1000,56 +1117,87 @@ void godRaysPass(GodRays& g, const Mat4& viewProj, const View& view, F drawSky) 
     else if (g.fade > target) g.fade = std::max(target, g.fade - 0.7f * dt);
     static const bool noFade = std::getenv("BENTLEY_AGL_GODRAYS_NOFADE") != nullptr;   // (shots: the settled look at once)
     if (noFade) g.fade = target;
-    if (g.fade <= 0) return;
-    // the light mask: the sky where the scene's depth lets it through
-    // (its colour with the scene's depth: attached again whenever either target was made again; MSAA: the multisampled
-    // colour with the scene's multisampled depth, resolved into it)
-    makeTarget(s.rayMask, s.width, s.height, false, s.msrtss);
-    if (s.rayMaskGen[0] != s.rayMask.gen || s.rayMaskGen[1] != s.scene.gen) {
-        glBindFramebuffer(GL_FRAMEBUFFER, s.rayMask.fbo);
-        if (s.scene.depthTexture) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, s.scene.depth, 0);
-        else glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s.scene.depth);
-        s.rayMaskGen[0] = s.rayMask.gen, s.rayMaskGen[1] = s.scene.gen;
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, s.ms.fbo ? s.ms.auxFbo : s.rayMask.fbo);
-    glViewport(0, 0, s.width, s.height);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(0, 0, 0, 0);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    drawSky();
-    glDepthMask(GL_TRUE);
-    if (s.ms.fbo) resolveMs(s.ms.auxFbo, s.rayMask.fbo, GL_COLOR_BUFFER_BIT);
+    g.light[0] = u, g.light[1] = v;
+    return g.fade > 0;
+}
+void godRaysDraw(const char* gr, const Target& out, GLuint src, int sw, int sh, const float* p0 = nullptr, const float* p1 = nullptr, const float* p2 = nullptr) {
+    const Program* p = GetPostProgram("post.vert", "post_godrays.frag", gr);
+    if (!p) return;
+    glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+    glViewport(0, 0, out.w, out.h);
+    glUseProgram(p->id);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, src);
+    glBindSampler(0, s.linearClamp);
+    const GLint texel = glGetUniformLocation(p->id, "uTexel");
+    if (texel >= 0) glUniform4f(texel, 1.0f / float(sw), 1.0f / float(sh), 0, 0);
+    const char* names[3] = {"uP0", "uP1", "uP2"};
+    const float* ps[3] = {p0, p1, p2};
+    for (int i = 0; i < 3; ++i)
+        if (const GLint l = glGetUniformLocation(p->id, names[i]); l >= 0 && ps[i]) glUniform4fv(l, 1, ps[i]);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+void godRaysTargets() {
+    const int qw = std::max(1, s.width / 4), qh = std::max(1, s.height / 4);
+    for (Target& t : s.rays) makeTarget(t, qw, qh, false);
+}
+// kMergedPasses: the light mask read from the scene just after its sky is drawn, instead of drawing the sky again.
+void godRaysMask() {
+    godRaysTargets();
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
     glBindVertexArray(s.emptyVao);
-    const int qw = std::max(1, s.width / 4), qh = std::max(1, s.height / 4);
-    for (Target& t : s.rays) makeTarget(t, qw, qh, false);
-    auto pass = [&](const char* gr, const Target& out, GLuint src, int sw, int sh, const float* p0, const float* p1, const float* p2) {
-        const Program* p = GetPostProgram("post.vert", "post_godrays.frag", gr);
-        if (!p) return;
-        glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
-        glViewport(0, 0, out.w, out.h);
-        glUseProgram(p->id);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, src);
-        glBindSampler(0, s.linearClamp);
-        const GLint texel = glGetUniformLocation(p->id, "uTexel");
-        if (texel >= 0) glUniform4f(texel, 1.0f / float(sw), 1.0f / float(sh), 0, 0);
-        const char* names[3] = {"uP0", "uP1", "uP2"};
-        const float* ps[3] = {p0, p1, p2};
-        for (int i = 0; i < 3; ++i)
-            if (const GLint l = glGetUniformLocation(p->id, names[i]); l >= 0 && ps[i]) glUniform4fv(l, 1, ps[i]);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    };
-    static const char* const kMask = "#define GR 1\n", *const kScatter = "#define GR 2\n", *const kCopy = "#define GR 3\n";
-    pass(kMask, s.rays[2], s.rayMask.colour, s.width, s.height, nullptr, nullptr, nullptr);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, s.scene.depth);
+    glBindSampler(1, 0);
+    godRaysDraw("#define GR 4\n", s.rays[2], s.scene.colour, s.width, s.height);
+    glActiveTexture(GL_TEXTURE1);   // (the draws that follow write it)
+    glBindTexture(GL_TEXTURE_2D, s.whiteTex);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s.whiteTex);
+    glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(s.scene));
+    glViewport(0, 0, s.width, s.height);
+    glEnable(GL_DEPTH_TEST);
+}
+template <class F>
+void godRaysPass(GodRays& g, bool masked, F drawSky) {
+    if (!masked) {
+        // the light mask: the sky where the scene's depth lets it through
+        // (its colour with the scene's depth: attached again whenever either target was made again; MSAA: the multisampled
+        // colour with the scene's multisampled depth, resolved into it)
+        makeTarget(s.rayMask, s.width, s.height, false, s.msrtss);
+        if (s.rayMaskGen[0] != s.rayMask.gen || s.rayMaskGen[1] != s.scene.gen) {
+            glBindFramebuffer(GL_FRAMEBUFFER, s.rayMask.fbo);
+            if (s.scene.depthTexture) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, s.scene.depth, 0);
+            else glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s.scene.depth);
+            s.rayMaskGen[0] = s.rayMask.gen, s.rayMaskGen[1] = s.scene.gen;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, s.ms.fbo ? s.ms.auxFbo : s.rayMask.fbo);
+        glViewport(0, 0, s.width, s.height);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);
+        drawSky();
+        glDepthMask(GL_TRUE);
+        if (s.ms.fbo) resolveMs(s.ms.auxFbo, s.rayMask.fbo, GL_COLOR_BUFFER_BIT);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glBindVertexArray(s.emptyVao);
+        godRaysTargets();
+        godRaysDraw("#define GR 1\n", s.rays[2], s.rayMask.colour, s.width, s.height);
+    }
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glBindVertexArray(s.emptyVao);
     // (uv: GL's textures start at the bottom row)
-    const float light[4]{u, 1.0f - v, 0, 0}, params[4]{g.density, g.weight, g.decay, g.exposure * g.fade};
-    pass(kScatter, s.rays[0], s.rays[2].colour, qw, qh, light, params, g.colour);
-    pass(kScatter, s.rays[2], s.rays[0].colour, qw, qh, light, params, g.colour);
-    pass(kScatter, s.rays[1], s.rays[2].colour, qw, qh, light, params, g.colour);
+    const float light[4]{g.light[0], 1.0f - g.light[1], 0, 0}, params[4]{g.density, g.weight, g.decay, g.exposure * g.fade};
+    const int qw = s.rays[0].w, qh = s.rays[0].h;
+    for (const auto& [from, to] : {std::pair{2, 0}, {0, 2}, {2, 1}})
+        godRaysDraw("#define GR 2\n", s.rays[to], s.rays[from].colour, qw, qh, light, params, g.colour);
     // into the picture: x (1, 1, 1, intensity), SRC_ALPHA + ONE
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
@@ -1057,7 +1205,7 @@ void godRaysPass(GodRays& g, const Mat4& viewProj, const View& view, F drawSky) 
     const float scale[4]{1, 1, 1, g.intensity};
     Target picture = *s.target;
     picture.fbo = drawFbo(*s.target);
-    pass(kCopy, picture, s.rays[1].colour, qw, qh, scale, nullptr, nullptr);
+    godRaysDraw("#define GR 3\n", picture, s.rays[1].colour, qw, qh, scale);
     glDisable(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(*s.target));
     glViewport(0, 0, s.width, s.height);
@@ -1151,14 +1299,13 @@ void DrawLevel(const Level& L, const View& view) {
         s.frameMask = L.settings.additiveMask && !L.settings.bloom.enable && !maskOff;
         s.outlineDraws.clear();
         drawLevelPass(L, view, false);
-        {
-            const Mat4 cam = view.view.inverse();
-            QueueCelOutlines(L, s.outlineDraws, s.outlineLodScale, s.sceneViewProj, {cam.at(0, 3), cam.at(1, 3), cam.at(2, 3)}, s.height);
-        }
+        if (!s.outlineDraws.empty()) queueOutlines(L);
         s.outlineDraws.clear();
         if (s.frameMask) {
             s.frameMask = false;
-            drawLowresQueue(L, s.scene);
+            // (EndFrame blooms the mask at an intensity of 0.01 or more)
+            const bool bloomed = s.options.post && !s.settings.envProps && s.settings.bloom.intensity >= 0.01f;
+            drawLowresQueue(L, s.scene, kMergedPasses && !bloomed && !s.ms.fbo);
             glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(s.scene));
             glViewport(0, 0, s.width, s.height);
         }
@@ -1447,7 +1594,12 @@ void uploadBones(const Level& L) {
     for (int b = 0; b < 256; ++b) all[size_t(b * 12 + 0)] = all[size_t(b * 12 + 5)] = all[size_t(b * 12 + 10)] = 1.0f;
     all.insert(all.end(), L.bones.begin(), L.bones.end());
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, s.boneBuffer);
-    glBufferData(GL_SHADER_STORAGE_BUFFER, GLsizeiptr(all.size() * 4), all.data(), GL_DYNAMIC_DRAW);
+#if defined(CANE_DEKO3D)
+    const GLenum usage = GL_STREAM_DRAW;
+#else
+    const GLenum usage = GL_DYNAMIC_DRAW;
+#endif
+    glBufferData(GL_SHADER_STORAGE_BUFFER, GLsizeiptr(all.size() * 4), all.data(), usage);
     GpuTrack(GpuKind::Buffer, s.boneBuffer, all.size() * 4);
     const_cast<Level&>(L).bonesDirty = false;
 }
@@ -1602,6 +1754,8 @@ void renderShadowMaps(const Level& L, const View& view) {
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    const Program* programs[2] = {GetPostProgram("shadow_depth.vert", "shadow_depth.frag"),
+                                  GetPostProgram("shadow_depth.vert", "shadow_depth.frag", "#define SKIN 1\n")};
     for (int c = 0; c < 2; ++c) {
         if (!sh.drawn[c]) continue;
         if (!sh.map[c]) {
@@ -1631,12 +1785,12 @@ void renderShadowMaps(const Level& L, const View& view) {
         for (size_t k = 0; k < draws.size(); ++k) {
             if (draws[k].cascade != c) continue;
             const Prim& p = L.prims[size_t(draws[k].prim)];
-            const Program* prog = GetPostProgram("shadow_depth.vert", "shadow_depth.frag", p.skinned ? "#define SKIN 1\n" : "");
+            const Program* prog = programs[p.skinned];
             if (!prog) continue;
             glUseProgram(prog->id);
-            glUniform1i(prog->uDraw, GLint(k));
+            BindDraw(*prog, sh.buffer, k);
             glBindVertexArray(p.vao);
-            glDrawElements(GL_TRIANGLES, GLsizei(p.indexCount), GL_UNSIGNED_INT, nullptr);
+            glDrawElements(GL_TRIANGLES, GLsizei(p.indexCount), p.indexType, nullptr);
         }
     }
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1670,37 +1824,46 @@ void shadowStencil(const MaterialState& m) {
 void applyShadows(const Mat4& viewProj) {
     auto& sh = s.shadows;
     if (!sh.ready) return;
-    makeTarget(sh.mask, s.width, s.height, false);
     Mat4d inv{};
     if (!invertD(toD(viewProj), inv)) return;
-    const Program* mp = GetPostProgram("post.vert", "shadow_mask.frag", "");
-    const Program* ap = GetPostProgram("post.vert", "shadow_apply.frag", "");
+    // (direct: each shadow drawn under its stencil test, without a mask in between)
+    const bool direct = kMergedPasses && !s.ms.fbo && s.scene.depthTexture;
+    const Program* mp = GetPostProgram("post.vert", "shadow_mask.frag", direct ? "#define DIRECT 1\n" : "");
+    const Program* ap = direct ? GetPostProgram("post.vert", "shadow_mask.frag", "#define DIRECT 2\n") : GetPostProgram("post.vert", "shadow_apply.frag", "");
     if (!mp || !ap) return;
     // (MSAA: the multisampled depth resolved into the scene's depth texture first, as for the depth of field)
     if (s.ms.fbo) resolveMs(s.ms.fbo, s.scene.fbo, GL_DEPTH_BUFFER_BIT);
-    glBindFramebuffer(GL_FRAMEBUFFER, sh.mask.fbo);
+    if (!direct) makeTarget(sh.mask, s.width, s.height, false);
+    glBindFramebuffer(GL_FRAMEBUFFER, direct ? drawFbo(s.scene) : sh.mask.fbo);
     glViewport(0, 0, s.width, s.height);
+#if defined(CANE_DEKO3D)
+    if (direct) CaneDeko::TextureBarrier();
+#endif
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glUseProgram(mp->id);
+    float rows[2][16];
     for (int c = 0; c < 2; ++c) {
         const Mat4d m = mulD(toD(sh.light[c]), inv);
-        float rows[16];
-        for (int k = 0; k < 16; ++k) rows[k] = float(m[size_t(k)]);
-        const GLint loc = glGetUniformLocation(mp->id, c ? "uCam1" : "uCam0");
-        if (loc >= 0) glUniform4fv(loc, 4, rows);
+        for (int k = 0; k < 16; ++k) rows[c][k] = float(m[size_t(k)]);
     }
     auto u4 = [](const Program* p, const char* n, float x, float y, float z, float w) {
         const GLint loc = glGetUniformLocation(p->id, n);
         if (loc >= 0) glUniform4f(loc, x, y, z, w);
     };
-    u4(mp, "uP0", 1.0f / kShadowSize, kShadowDistance - kShadowFade, kShadowFade, 0.0f);
-    u4(mp, "uP1", s.nearZ, s.farZ, sh.colour[3], sh.colour[3] * kShadowCharacterScale);
-    u4(mp, "uP2", sh.drawn[0] ? 1.0f : 0.0f, sh.drawn[1] ? 1.0f : 0.0f, kShadowCharacterFade, 0.0f);
+    auto useMask = [&](const Program* p) {
+        glUseProgram(p->id);
+        for (int c = 0; c < 2; ++c)
+            if (const GLint loc = glGetUniformLocation(p->id, c ? "uCam1" : "uCam0"); loc >= 0) glUniform4fv(loc, 4, rows[c]);
+        u4(p, "uP0", 1.0f / kShadowSize, kShadowDistance - kShadowFade, kShadowFade, 0.0f);
+        u4(p, "uP1", s.nearZ, s.farZ, sh.colour[3], sh.colour[3] * kShadowCharacterScale);
+        u4(p, "uP2", sh.drawn[0] ? 1.0f : 0.0f, sh.drawn[1] ? 1.0f : 0.0f, kShadowCharacterFade, 0.0f);
+        if (direct) u4(p, "uColour", sh.colour[0], sh.colour[1], sh.colour[2], 1.0f);
+    };
+    if (!direct) useMask(mp);
     const GLuint units[3] = {s.scene.depth, sh.map[0] ? sh.map[0] : sh.map[1], sh.map[1] ? sh.map[1] : sh.map[0]};
     for (int u = 0; u < 3; ++u) {
         glActiveTexture(GLenum(GL_TEXTURE0 + u));
@@ -1708,31 +1871,47 @@ void applyShadows(const Mat4& viewProj) {
         glBindSampler(GLuint(u), 0);
     }
     glBindVertexArray(s.emptyVao);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    // the colour over the scene (MSAA: every sample of the multisampled target, its stencil per sample)
-    glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(s.scene));
-    glViewport(0, 0, s.width, s.height);
-    for (int u = 1; u < 3; ++u) {
-        glActiveTexture(GLenum(GL_TEXTURE0 + u));
-        glBindTexture(GL_TEXTURE_2D, s.whiteTex);
+    if (!direct) {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        // the colour over the scene (MSAA: every sample of the multisampled target, its stencil per sample)
+        glBindFramebuffer(GL_FRAMEBUFFER, drawFbo(s.scene));
+        glViewport(0, 0, s.width, s.height);
+        for (int u = 1; u < 3; ++u) {
+            glActiveTexture(GLenum(GL_TEXTURE0 + u));
+            glBindTexture(GL_TEXTURE_2D, s.whiteTex);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sh.mask.colour);
+        glBindSampler(0, 0);
     }
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, sh.mask.colour);
-    glBindSampler(0, 0);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glBlendEquation(GL_FUNC_ADD);
     glEnable(GL_STENCIL_TEST);
     glStencilMask(0);
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-    glUseProgram(ap->id);
-    u4(ap, "uColour", sh.colour[0], sh.colour[1], sh.colour[2], 1.0f);
+    if (direct)
+        useMask(mp);
+    else {
+        glUseProgram(ap->id);
+        u4(ap, "uColour", sh.colour[0], sh.colour[1], sh.colour[2], 1.0f);
+        u4(ap, "uChannel", 1, 0, 0, 0);
+    }
     glStencilFunc(GL_EQUAL, 0x00, 0x50);
-    u4(ap, "uChannel", 1, 0, 0, 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (direct)
+        useMask(ap);
+    else
+        u4(ap, "uChannel", 0, 1, 0, 0);
     glStencilFunc(GL_EQUAL, 0x40, 0xff);
-    u4(ap, "uChannel", 0, 1, 0, 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (direct) {
+        for (int u = 0; u < 3; ++u) {   // (the draws that follow write the depth)
+            glActiveTexture(GLenum(GL_TEXTURE0 + u));
+            glBindTexture(GL_TEXTURE_2D, s.whiteTex);
+        }
+        glActiveTexture(GL_TEXTURE0);
+    }
     glDisable(GL_STENCIL_TEST);
     glStencilMask(0xff);
     glDisable(GL_BLEND);
@@ -1753,6 +1932,11 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
     ctx.eye = {camWorld.at(0, 3), camWorld.at(1, 3), camWorld.at(2, 3)};
     if (s.options.lightingMode >= 0) ctx.lightingMode = s.options.lightingMode;
     if (!hud) s.settings = L.settings;
+    // The particles are built meanwhile; waited for wherever this returns.
+    struct Jobs {
+        ~Jobs() { g_particleJob.Wait(); }
+    } waitForJobs;
+    const bool particlesStarted = !hud && startParticles(L, view);
     if (!hud) {
         s.nearZ = view.nearZ;
         s.farZ = view.farZ;
@@ -1763,8 +1947,16 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
         }
     }
 
-    std::vector<DrawItem> items;
     struct OutlinePrim { int instance, prim; };
+    // The draw list, built in parts (agl_jobs.h) and put together in the instances' order.
+    struct Part {
+        std::vector<DrawItem> items;
+        std::vector<OutlinePrim> outlines;
+        std::vector<CelOutlineDraw> celOutlines;
+        struct Lod { int counts[4]{}, culled = 0, faded = 0; } lod;
+    };
+    static std::vector<Part> parts;
+    std::vector<DrawItem> items;
     std::vector<OutlinePrim> outlines;  // the prims of the instances with an outline flash
     // the LOD scale (0x3ea788 -> 0xed5764): min(1, tan(fovY / 2) / tan(27.5 degrees)): a zoomed-in camera picks finer LODs
     const float lodScale = [&] {
@@ -1779,10 +1971,17 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
     const bool pvsOff = Debug().pvsOff;
     const bool pvsCull = !hud && !pvsOff && !L.pvs.empty();
     const uint32_t camMask = pvsCull ? pvsCameraMask(L, ctx.eye) : 0xffffffffu;
-    int lodCounts[4]{}, lodCulled = 0, lodFaded = 0;
     static const bool frustumOff = [] { const char* e = std::getenv("BENTLEY_AGL_FRUSTUM"); return e && *e == '0'; }();
     const Frustum frustum(ctx.viewProj);
-    for (int i = 0; i < int(L.instances.size()); ++i) {
+    const size_t partCount = L.instances.size() < 256 ? 1 : 8;
+    if (parts.size() < partCount) parts.resize(partCount);
+    jobs::Lanes(int(partCount), [&](int lane) {
+    Part& part = parts[size_t(lane)];
+    auto& items = part.items;
+    auto& outlines = part.outlines;
+    auto& [lodCounts, lodCulled, lodFaded] = part.lod;
+    items.clear(), outlines.clear(), part.celOutlines.clear(), part.lod = {};
+    for (int i = int(L.instances.size() * size_t(lane) / partCount), end = int(L.instances.size() * size_t(lane + 1) / partCount); i < end; ++i) {
         const InstanceState& in = L.instances[size_t(i)];
         if (!in.visible || in.model < 0) continue;
         // the HUD geometries (renderPass 0x20) are the HUD camera's (the original's "HUD_3D" render target)
@@ -1812,7 +2011,8 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
         }
         // (the cel outline of the mesh drawn: the original queues the drawn mesh's outline, 0x3d42f4)
         if ((!hud || in.lightFromScene) && !(lodDrawn > 0 ? model.lods[size_t(lodDrawn)].outline : model.outline).empty())
-            s.outlineDraws.push_back({i, lodDrawn});
+            part.celOutlines.push_back({i, lodDrawn});
+        const bool primCull = frustumCull && !in.overlay && in.boneRow == 0 && prims->size() > 1;
         for (int pi : *prims) {
             const Prim& p = L.prims[size_t(pi)];
             const MaterialState* pm = p.material >= 0 ? &L.materials[size_t(p.material)] : nullptr;
@@ -1830,6 +2030,10 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
             if (only && *only && in.name.find(only) == std::string::npos && (!m.src || m.src->name.find(only) == std::string::npos)) continue;
             static const char* skip = std::getenv("BENTLEY_AGL_SKIP");   // (debug: leave out names containing this)
             if (skip && *skip && (in.name.find(skip) != std::string::npos || (m.src && m.src->name.find(skip) != std::string::npos))) continue;
+            if (primCull && !p.skinned && !frustum.holds(in.world, p.boxMin, p.boxMax)) {
+                m.anim.drawn = true;   // (its UV animation steps as when the GPU clips it)
+                continue;
+            }
             const auto c = in.world.point({p.sphere[0], p.sphere[1], p.sphere[2]});
             const auto vc = view.view.point(c);
             // the queue (FUN_003d3da4): the material's bucket; a bucket-0 material with blending goes to queue 4 (the
@@ -1859,6 +2063,21 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
             items.push_back(d);
         }
     }
+    });
+    int lodCounts[4]{}, lodCulled = 0, lodFaded = 0;
+    for (size_t k = 0; k < partCount; ++k) {
+        const Part& part = parts[k];
+        items.insert(items.end(), part.items.begin(), part.items.end());
+        outlines.insert(outlines.end(), part.outlines.begin(), part.outlines.end());
+        s.outlineDraws.insert(s.outlineDraws.end(), part.celOutlines.begin(), part.celOutlines.end());
+        for (int q = 0; q < 4; ++q) lodCounts[q] += part.lod.counts[q];
+        lodCulled += part.lod.culled, lodFaded += part.lod.faded;
+    }
+    if (!hud && !s.layers.on) {
+        g_outlineJob.Wait();
+        BuildCelOutlines(L, s.outlineDraws, lodScale, ctx.viewProj, ctx.eye, s.height);
+        g_outlineJob.Start([] { RunOutlineWork(); });
+    }
     zone.emplace(ape::perf::Sort);
     if (static const bool lodDebug = std::getenv("BENTLEY_AGL_LOD_DEBUG") != nullptr; lodDebug && !hud) {
         static int n = 0;
@@ -1882,6 +2101,21 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
         }
         return a.key < b.key;
     });
+    // Each run of solid draws roughly from near to far, so that the depth test rejects what they hide. The other draws keep
+    // their place.
+    if (kMergedPasses && !hud) {
+        auto solid = [](const DrawItem& d) {
+            return d.bucket == 0 && !d.blend && d.fade >= 1.0f && d.material->depthTest && d.material->depthWrite;
+        };
+        auto offset = [&L](const DrawItem& d) { return L.instances[size_t(d.instance)].sortOffset; };
+        for (size_t k = 0; k < items.size();) {
+            size_t e = k;
+            while (e < items.size() && solid(items[e]) && offset(items[e]) == offset(items[k])) ++e;
+            std::stable_sort(items.begin() + std::ptrdiff_t(k), items.begin() + std::ptrdiff_t(e),
+                             [](const DrawItem& a, const DrawItem& b) { return int(a.depth / 8) < int(b.depth / 8); });
+            k = std::max(e, k + 1);
+        }
+    }
     // (developers: BENTLEY_AGL_DRAWLIST=FILE appends one line per DrawLevel: the sorted draw list's length and a hash of
     // every item (instance, prim, material, bucket, blend, depth, program): equal files = the same draw lists)
     if (static FILE* drawList = [] { const char* p = std::getenv("BENTLEY_AGL_DRAWLIST"); return p && *p ? std::fopen(p, "w") : nullptr; }(); drawList) {
@@ -1956,26 +2190,48 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
         }
     }
     zone.emplace(ape::perf::Constants);
-    std::vector<DrawConstants> consts(items.size() + outlines.size());
+    // (deko3d: written straight into the GPU buffer, except for a dump)
+    static std::vector<DrawConstants> consts;
+    const size_t constCount = std::max<size_t>(1, items.size() + outlines.size());
+    const bool dump = !hud && !g_drawDumpPath.empty();
+    DrawConstants* mapped = nullptr;
+#if defined(CANE_DEKO3D)
+    if (!dump) mapped = static_cast<DrawConstants*>(CaneDeko::MapStream(s.drawBuffer, uint32_t(constCount * sizeof(DrawConstants))));
+#endif
+    if (!mapped) consts.resize(constCount);
     // (the light set per instance, once per pass; BENTLEY_AGL_LIGHTCACHE=0: per draw, as before)
     static std::vector<DrawContext::InstanceLights> lightCache[2];
     static const bool lightCacheOn = [] { const char* e = std::getenv("BENTLEY_AGL_LIGHTCACHE"); return !(e && *e == '0'); }();
     if (lightCacheOn) {
         std::vector<DrawContext::InstanceLights>& c = lightCache[hud ? 1 : 0];
-        c.assign(L.instances.size(), {});
-        ctx.lightCache = &c;
+        static uint32_t stamp = 0;   // marks the entries of this pass
+        if (c.size() != L.instances.size()) c.assign(L.instances.size(), {});
+        ctx.lightCache = &c, ctx.lightStamp = ++stamp;
     }
-    for (size_t k = 0; k < items.size(); ++k) {
-        const DrawItem& d = items[k];
-        FillConstants(ctx, *d.material, L.prims[size_t(d.prim)], L.instances[size_t(d.instance)], consts[k]);
-    }
-    if (!hud && !g_drawDumpPath.empty()) {
+    auto store = [&](size_t k, const DrawConstants& dc) {
+        if (mapped) std::memcpy(static_cast<void*>(&mapped[k]), &dc, offsetof(DrawConstants, info) + sizeof dc.info);
+        else consts[k] = dc;
+    };
+    // (an instance's draws stay in one lane: the first of them fills its light cache entry)
+    const int lanes = items.size() < 64 || !lightCacheOn ? 1 : 6;
+    jobs::Lanes(lanes, [&](int lane) {
+        DrawConstants dc;
+        for (size_t k = 0; k < items.size(); ++k) {
+            const DrawItem& d = items[k];
+            if (d.instance % lanes != lane) continue;
+            const InstanceState& in = L.instances[size_t(d.instance)];
+            FillConstants(ctx, *d.material, L.prims[size_t(d.prim)], in, dc);
+            dc.info[0] = in.boneRow;
+            store(k, dc);
+        }
+    });
+    if (dump) {
         writeDrawDump(g_drawDumpPath, L, ctx, items, consts);
         g_drawDumpPath.clear();
     }
     zone.emplace(ape::perf::Extra);
     for (size_t k = 0; k < outlines.size(); ++k) {
-        DrawConstants& dc = consts[items.size() + k];
+        DrawConstants dc;
         std::memset(&dc, 0, sizeof dc);
         const InstanceState& in = L.instances[size_t(outlines[k].instance)];
         const Mat4 mvp = ctx.viewProj * in.world;
@@ -1984,15 +2240,15 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
         dc.vc[47][0] = s.vulkan ? 0.5f : 1.0f, dc.vc[47][1] = s.vulkan ? 0.5f : 0.0f;   // (uploadViewProj)
         dc.vc[4][3] = in.outlineWidth;   // gvScale.w
         for (int c = 0; c < 4; ++c) dc.fc[0][c] = in.outlineColour[c];
+        dc.info[0] = in.boneRow;
+        store(items.size() + k, dc);
     }
-    for (size_t k = 0; k < items.size(); ++k) consts[k].info[0] = L.instances[size_t(items[k].instance)].boneRow;
-    for (size_t k = 0; k < outlines.size(); ++k) consts[items.size() + k].info[0] = L.instances[size_t(outlines[k].instance)].boneRow;
     zone.emplace(ape::perf::Bones);
     uploadBones(L);
     zone.emplace(ape::perf::LevelSubmit);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, s.drawBuffer);
-    glBufferData(GL_SHADER_STORAGE_BUFFER, GLsizeiptr(std::max<size_t>(1, consts.size()) * sizeof(DrawConstants)), consts.data(), GL_STREAM_DRAW);
-    GpuTrack(GpuKind::Buffer, s.drawBuffer, std::max<size_t>(1, consts.size()) * sizeof(DrawConstants));
+    if (!mapped) glBufferData(GL_SHADER_STORAGE_BUFFER, GLsizeiptr(constCount * sizeof(DrawConstants)), consts.data(), GL_STREAM_DRAW);
+    GpuTrack(GpuKind::Buffer, s.drawBuffer, constCount * sizeof(DrawConstants));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s.drawBuffer);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, s.boneBuffer);
     glEnable(GL_DEPTH_TEST);
@@ -2002,15 +2258,37 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
     const bool noCull = Debug().faceCullOff;
     // (the hub's shadow maps are drawn: the scene's draws write their stencil category, applyShadows reads it)
     const bool shadowed = !hud && s.shadows.ready && s.target == &s.scene;
+    GodRays* rays = nullptr;
+    bool skyRead = false;   // godRaysMask is done
+    if (!hud && L.godRays.enable && s.options.post && s.options.godRays && s.target == &s.scene) {
+        // (the god rays' PVS test, the only one the original makes outside the geometry's draw records: C8e57b8::vf38
+        // sets the effect's bit 6 from the STATIC_LightRays instance's region mask against the camera's; lights and
+        // emitters have no PVS test -- the camera's mask (DAT_00fc3f04 +0x14) is read only by vf0c / vf1c / vf38)
+        GodRays& gr = const_cast<Level&>(L).godRays;
+        gr.pvsVisible = true;
+        if (pvsCull)
+            for (const InstanceState& in : L.instances)
+                if (in.nameHash == 0xda6022eeu && in.model >= 0) {
+                    const uint32_t mask = pvsInstanceMask(L, in, L.models[size_t(in.model)]);
+                    gr.pvsVisible = !mask || (mask & camMask);
+                    if (static const bool dbg = std::getenv("BENTLEY_AGL_LOD_DEBUG") != nullptr; dbg) {
+                        static int n = 0;
+                        if (n++ % 120 == 0) std::fprintf(stderr, "godrays pvs: mask %08x camera %08x visible %d\n", mask, camMask, int(gr.pvsVisible));
+                    }
+                    break;
+                }
+        if (godRaysFade(gr, ctx.viewProj, view)) rays = &gr;
+    }
+    const bool skyOpen = rays && kMergedPasses && !s.ms.fbo && s.scene.depthTexture;   // the sky writes no depth: godRaysMask finds it
     const Program* cur = nullptr;
     auto drawItem = [&](size_t k, bool depthOnly = false) {
         const DrawItem& d = items[k];
-        const Program* prog = GetProgram(d.key);
-        if (!prog) return;
         const MaterialState& m = *d.material;
+        const Program* prog = GetProgram(d.key, m.alphaTest);
+        if (!prog) return;
         const Prim& p = L.prims[size_t(d.prim)];
         if (prog != cur) glUseProgram(prog->id), cur = prog;
-        glUniform1i(prog->uDraw, GLint(k));
+        BindDraw(*prog, s.drawBuffer, k);
         if (d.fade < 1.0f) {
             // (queue 6's colour pass: the draw's alpha as the blend factor; the programs of these opaque materials
             // write alpha 1)
@@ -2026,7 +2304,7 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
             glDisable(GL_BLEND);
         const bool overlay = d.bucket == 1000;
         glDepthFunc(m.depthTest && !overlay ? GL_LEQUAL : GL_ALWAYS);
-        glDepthMask(m.depthWrite || overlay ? GL_TRUE : GL_FALSE);
+        glDepthMask((m.depthWrite && !(skyOpen && d.bucket == 1)) || overlay ? GL_TRUE : GL_FALSE);
         if (shadowed) shadowStencil(m);
         if (m.cull && !noCull) glEnable(GL_CULL_FACE), glCullFace(GL_BACK);
         else glDisable(GL_CULL_FACE);
@@ -2073,7 +2351,7 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
             glBindSampler(GLuint(u), units[u] && units[u] == s.falloffTex ? sampler(GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE) : sampler(m.wrapS, m.wrapT));
         }
         glBindVertexArray(p.vao);
-        glDrawElements(GL_TRIANGLES, GLsizei(p.indexCount), GL_UNSIGNED_INT, nullptr);
+        glDrawElements(GL_TRIANGLES, GLsizei(p.indexCount), p.indexType, nullptr);
     };
     if (hud) {
         drawHudTris();   // (the HUD menus' backgrounds, behind their geometries)
@@ -2097,6 +2375,12 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
     size_t runEnd = 0;
     if (shadowed) glEnable(GL_STENCIL_TEST), glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
     for (size_t k = 0; k < items.size(); ++k) {
+        if (skyOpen && !skyRead && items[k].bucket > 1) {
+            if (shadowed) glDisable(GL_STENCIL_TEST);
+            godRaysMask();
+            if (shadowed) glEnable(GL_STENCIL_TEST);
+            skyRead = true, cur = nullptr;
+        }
         if (k >= runEnd) runEnd = prepassRun(k);
         drawItem(k);
     }
@@ -2113,21 +2397,24 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
             const Program* prog = GetPostProgram("outline.vert", "outline.frag", p.skinned ? "#define SKIN 1\n" : "");
             if (!prog) continue;
             glUseProgram(prog->id);
-            glUniform1i(prog->uDraw, GLint(items.size() + k));
+            BindDraw(*prog, s.drawBuffer, items.size() + k);
             glBindVertexArray(p.vao);
-            glDrawElements(GL_TRIANGLES, GLsizei(p.indexCount), GL_UNSIGNED_INT, nullptr);
+            glDrawElements(GL_TRIANGLES, GLsizei(p.indexCount), p.indexType, nullptr);
         }
         glCullFace(GL_BACK);
     }
     // In the freeze HUD, LineOutline follows the character geometry and precedes the particles and bloom.
     if (hud && !s.outlineDraws.empty()) {
-        QueueCelOutlines(L, s.outlineDraws, lodScale, ctx.viewProj, ctx.eye, s.target->h);
+        g_outlineJob.Wait();
+        BuildCelOutlines(L, s.outlineDraws, lodScale, ctx.viewProj, ctx.eye, s.target->h);
+        g_outlineJob.Start([] { RunOutlineWork(); });
+        queueOutlines(L);
         s.outlineDraws.clear();
         if (!s.lateTris.empty()) drawLateTris(ctx.viewProj, GL_LEQUAL);
     }
     // (the HUD pass: the emitters of the entities in it, with the HUD camera: the prize zoom's sparkles, FUN_002ed470)
     zone.emplace(ape::perf::Particles);
-    drawParticles(L, view, ctx.viewProj, ctx.eye, hud);
+    drawParticles(L, view, ctx.viewProj, hud, particlesStarted);
     zone.emplace(ape::perf::LevelSubmit);
     // the shadow-map light's deferred passes (the original's order: after the scene, the outlines and the particles)
     if (shadowed) {
@@ -2136,27 +2423,11 @@ void drawLevelPass(const Level& L, const View& view, bool hud) {
     }
     if (!hud) drawWorldTris(ctx.viewProj, s.worldTris);
     // the god rays (the post effect C8e5078, RENDER.md "God rays"): after the scene's draws, before the post chain
-    if (!hud && L.godRays.enable && s.options.post && s.options.godRays && s.target == &s.scene) {
-        // (the god rays' PVS test, the only one the original makes outside the geometry's draw records: C8e57b8::vf38
-        // sets the effect's bit 6 from the STATIC_LightRays instance's region mask against the camera's; lights and
-        // emitters have no PVS test -- the camera's mask (DAT_00fc3f04 +0x14) is read only by vf0c / vf1c / vf38)
-        GodRays& gr = const_cast<Level&>(L).godRays;
-        gr.pvsVisible = true;
-        if (pvsCull)
-            for (const InstanceState& in : L.instances)
-                if (in.nameHash == 0xda6022eeu && in.model >= 0) {
-                    const uint32_t mask = pvsInstanceMask(L, in, L.models[size_t(in.model)]);
-                    gr.pvsVisible = !mask || (mask & camMask);
-                    if (static const bool dbg = std::getenv("BENTLEY_AGL_LOD_DEBUG") != nullptr; dbg) {
-                        static int n = 0;
-                        if (n++ % 120 == 0) std::fprintf(stderr, "godrays pvs: mask %08x camera %08x visible %d\n", mask, camMask, int(gr.pvsVisible));
-                    }
-                    break;
-                }
+    if (rays) {
         std::vector<size_t> sky;   // the sky queue (bucket 1: the panoramas), drawn again into the light mask
-        for (size_t k = 0; k < items.size(); ++k)
+        for (size_t k = 0; k < items.size() && !skyRead; ++k)
             if (items[k].bucket == 1) sky.push_back(k);
-        godRaysPass(gr, ctx.viewProj, view, [&]() {
+        godRaysPass(*rays, skyRead, [&]() {
             cur = nullptr;
             for (size_t k : sky) drawItem(k);
         });
@@ -2263,6 +2534,32 @@ void applyOutputGamma(GLFWwindow* window) {
 }
 }  // namespace
 
+namespace {
+// `passes` passes of the blur (post_fx.frag FX 2 / 3) as one: its kernel convolved with itself, two texels a read through
+// the bilinear filter. taps: (distance in texels, weight) pairs, the same on both sides; returns the vec4 they take.
+int WideBlur(int passes, float (&taps)[16]) {
+    static const double w[6] = {0.197413, 0.174666, 0.120978, 0.0655906, 0.0278347, 0.0122245};
+    passes = std::clamp(passes, 1, 5);
+    double k[51]{1}, sum = 0;   // from the middle outwards
+    const int half = passes * 5;
+    for (int p = 0; p < passes; ++p) {
+        double next[51]{};
+        for (int i = 0; i <= half; ++i)
+            for (int j = -5; j <= 5; ++j) next[i] += w[std::abs(j)] * k[std::abs(i - j)];
+        std::copy(next, next + 51, k);
+    }
+    std::fill(taps, taps + 16, 0.0f);
+    int pairs = 0;
+    for (; pairs < 8 && 2 * pairs <= half; ++pairs) {
+        const double a = k[2 * pairs] * (pairs ? 1.0 : 0.5), b = k[2 * pairs + 1];
+        if (a + b < 0.0005) break;
+        taps[2 * pairs] = float(2 * pairs + b / (a + b)), taps[2 * pairs + 1] = float(a + b), sum += 2 * (a + b);
+    }
+    for (int i = 0; i < pairs; ++i) taps[2 * i + 1] = float(taps[2 * i + 1] / sum);
+    return (pairs + 1) / 2;
+}
+}  // namespace
+
 void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
     ape::perf::Scope zone(ape::perf::PostChain);
     const bool drawSparkTrail = !s.sceneClearPending && !s.sparkTrail.v.empty();
@@ -2284,13 +2581,13 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
     GLuint final = s.scene.colour;
     // a pass: a full-screen triangle from src (unit 0; src2 unit 1, src3 unit 2) into out
     auto pass = [&](const Program* p, const Target& out, GLuint src, GLuint src2 = 0, const float* p0 = nullptr, const float* p1 = nullptr,
-                    GLuint src3 = 0, const float* p2 = nullptr, GLuint src4 = 0) {
+                    GLuint src3 = 0, const float* p2 = nullptr, GLuint src4 = 0, GLuint src5 = 0, GLuint src6 = 0) {
         if (!p) return false;
         glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
         glViewport(0, 0, out.w, out.h);
         glUseProgram(p->id);
-        const GLuint tex[4] = {src, src2 ? src2 : s.blackTex, src3 ? src3 : s.blackTex, src4 ? src4 : s.blackTex};
-        for (int u = 0; u < (src4 ? 4 : 3); ++u) {
+        const GLuint tex[6] = {src, src2 ? src2 : s.blackTex, src3 ? src3 : s.blackTex, src4 ? src4 : s.blackTex, src5, src6};
+        for (int u = 0; u < (src6 ? 6 : src4 ? 4 : 3); ++u) {
             glActiveTexture(GLenum(GL_TEXTURE0 + u));
             glBindTexture(GL_TEXTURE_2D, tex[u]);
             glBindSampler(GLuint(u), s.linearClamp);
@@ -2310,11 +2607,38 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
         glDrawArrays(GL_TRIANGLES, 0, 3);
         return true;
     };
+    // Edge Smoothing: on the Switch the edges are found first, and only they are smoothed (post_aa.frag PASS)
+    auto antiAlias = [&](const Target& out, GLuint src) {
+        if (kMergedPasses) {
+            makeTarget(s.edges, out.w, out.h, false);
+            if (pass(GetPostProgram("post.vert", "post_aa.frag", "#define PASS 1\n"), s.edges, src))
+                return pass(GetPostProgram("post.vert", "post_aa.frag", "#define PASS 2\n"), out, src, s.edges.colour);
+        }
+        return pass(GetPostProgram("post.vert", "post_aa.frag"), out, src);
+    };
     auto fx = [](int n, const char* extra = "") {
         static std::map<std::pair<int, std::string>, std::string> defs;   // (by the pass and its extra defines)
         std::string& d = defs[{n, extra}];
         if (d.empty()) d = "#define FX " + std::to_string(n) + "\n" + extra;
         return GetPostProgram("post.vert", "post_fx.frag", d.c_str());
+    };
+    auto gaussian = [&](const Target (&targets)[2], int passes) {
+        if (kMergedPasses && passes > 1) {
+            float taps[16];
+            const float p0[4]{float(WideBlur(passes, taps)), 0, 0, 0};
+            for (int k = 0; k < 2; ++k) {
+                const Program* p = fx(2 + k, "#define WIDE 1\n");
+                if (!p) return;
+                glUseProgram(p->id);
+                if (const GLint l = glGetUniformLocation(p->id, "uTaps"); l >= 0) glUniform4fv(l, 4, taps);
+                pass(p, targets[1 - k], targets[k].colour, 0, p0);
+            }
+            return;
+        }
+        for (int i = 0; i < passes; ++i) {
+            pass(fx(2), targets[1], targets[0].colour);
+            pass(fx(3), targets[0], targets[1].colour);
+        }
     };
     if (!s.layered && s.lowresDrawn) {
         // the frame's additive mask (FUN_003e3350 with the frame's Bloom, before the post chain): FUN_004080b8 blooms it
@@ -2392,16 +2716,10 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
         makeTarget(s.fx[1], s.width, s.height, false);
         int next = 0;
         auto step = [&](const Program* p, GLuint src2, const float* p0, const float* p1 = nullptr, GLuint src3 = 0, const float* p2 = nullptr,
-                        GLuint src4 = 0) {
-            if (pass(p, s.fx[next], final, src2, p0, p1, src3, p2, src4)) final = s.fx[next].colour, next ^= 1;
+                        GLuint src4 = 0, GLuint src5 = 0, GLuint src6 = 0) {
+            if (pass(p, s.fx[next], final, src2, p0, p1, src3, p2, src4, src5, src6)) final = s.fx[next].colour, next ^= 1;
         };
         const int qw = std::max(1, s.width / 4), qh = std::max(1, s.height / 4);
-        auto gaussian = [&](const Target (&targets)[2], int passes) {
-            for (int i = 0; i < passes; ++i) {
-                pass(fx(2), targets[1], targets[0].colour);
-                pass(fx(3), targets[0], targets[1].colour);
-            }
-        };
         auto blurStep = [&](const LevelSettings::Blur& B) {
             makeTarget(s.quarter[0], qw, qh, false);
             makeTarget(s.quarter[1], qw, qh, false);
@@ -2418,13 +2736,15 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
         // the TopLayer's low-res particles: FUN_004080b8's bloom over them (a default Bloom: vThreshold 64 / 255,
         // vAlpha 3 / 6 x 0.25 = 0.125, as captured: draws 479..482), then added to the layer's colour (PostProc_Copy,
         // ONE / SRC_ALPHA over the buffer's alpha 1, colour mask RGB: draw 483)
-        auto topLowresBloom = [&]() {
+        // (folded: the bloom alone, the depth of field's pass adds both: post_fx.frag TOPFX)
+        constexpr float kTopBloom = 3.0f / 6.0f * 0.25f;
+        auto topLowresBloom = [&](bool folded = false) {
             makeTarget(s.quarter[0], qw, qh, false);
             makeTarget(s.quarter[1], qw, qh, false);
-            const float thr[4]{64.0f / 255.0f, 64.0f / 255.0f, 64.0f / 255.0f, 0}, a[4]{3.0f / 6.0f * 0.25f, 0, 0, 0};
+            const float thr[4]{64.0f / 255.0f, 64.0f / 255.0f, 64.0f / 255.0f, 0}, a[4]{kTopBloom, 0, 0, 0};
             pass(fx(1), s.quarter[0], s.lowres.colour, 0, thr);
-            pass(fx(2), s.quarter[1], s.quarter[0].colour);
-            pass(fx(3), s.quarter[0], s.quarter[1].colour);
+            gaussian(s.quarter, 1);
+            if (folded) return;
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE);
             glBlendEquation(GL_FUNC_ADD);
@@ -2442,8 +2762,9 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
             const bool merge = tilerPaths() && !fxBlurAfterDof && !L.radialBlur.enable;
             const bool mergeDesat = merge && L.desaturation.enable;
             const bool mergeComp = merge && layered && !L.warp.enable;
+            const bool foldTop = kMergedPasses && mergeComp && s.lowresDrawn;
             if (mergeComp && s.lowresDrawn) {   // (the TopLayer's own bloom first: it only reads and writes the TopLayer)
-                topLowresBloom();
+                topLowresBloom(foldTop);
                 s.lowresDrawn = false;
             }
             // C8e5018::vf20 starts with one bilinear copy into the PS3's 320 x 180 blur buffer at 720p.
@@ -2455,13 +2776,14 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
             pass(GetPostProgram("post.vert", "post_copy.frag"), s.dofBlur[0], final);
             gaussian(s.dofBlur, L.dof.passes);
             // C8e5018::vf1c reconstructs view depth using the camera of the depth target.
-            const float p0[4]{L.dof.intensity, L.dof.start, L.dof.range, 0};
+            const float p0[4]{L.dof.intensity, L.dof.start, L.dof.range, 4 * kTopBloom};
             const float p1[4]{1.0f / s.nearZ, (s.nearZ - s.farZ) / (s.farZ * s.nearZ), 0, 0};
             const float p2[4]{L.desaturation.tint[0], L.desaturation.tint[1], L.desaturation.tint[2], std::clamp(L.desaturation.intensity, 0.0f, 1.0f)};
             static const char* const variants[4] = {"#define DOF 1\n", "#define DOF 1\n#define DESAT 1\n", "#define DOF 1\n#define COMP 1\n",
                                                     "#define DOF 1\n#define DESAT 1\n#define COMP 1\n"};
-            step(fx(8, variants[(mergeDesat ? 1 : 0) + (mergeComp ? 2 : 0)]), s.dofBlur[0].colour, p0, p1,
-                 s.scene.depth, p2, mergeComp ? s.top.colour : 0);
+            const std::string variant = std::string(variants[(mergeDesat ? 1 : 0) + (mergeComp ? 2 : 0)]) + (foldTop ? "#define TOPFX 1\n" : "");
+            step(fx(8, variant.c_str()), s.dofBlur[0].colour, p0, p1, s.scene.depth, p2, mergeComp ? s.top.colour : 0,
+                 foldTop ? s.lowres.colour : 0, foldTop ? s.quarter[0].colour : 0);
             desatDone = mergeDesat, compositeDone = mergeComp;
         }
         if (fxBlurAfterDof) blurStep(fxBlur);
@@ -2503,7 +2825,18 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
             pass(fx(2), s.quarter[1], s.quarter[0].colour);
             pass(fx(3), s.quarter[0], s.quarter[1].colour);
             const float a[4]{std::clamp(L.bloom.intensity / 6.0f * 0.25f, 0.0f, 1.0f), 0, 0, 0};
-            step(fx(4), s.quarter[0].colour, a);
+            if (kMergedPasses) {   // added to the picture in place
+                const float scale[4]{4 * a[0], 4 * a[0], 4 * a[0], 1};
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_ONE, GL_ONE);
+                glBlendEquation(GL_FUNC_ADD);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+                pass(GetPostProgram("post.vert", "post_godrays.frag", "#define GR 3\n"),
+                     final == s.fx[0].colour ? s.fx[0] : final == s.fx[1].colour ? s.fx[1] : s.scene, s.quarter[0].colour, 0, scale);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                glDisable(GL_BLEND);
+            } else
+                step(fx(4), s.quarter[0].colour, a);
         }
     }
     if (s.layered && !s.options.post) {   // (no post chain: the TopLayer straight over the BottomLayer)
@@ -2561,7 +2894,7 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
     if (s.scaled) {
         if (s.options.antiAlias == AntiAlias::Morphological) {
             makeTarget(s.bright, s.width, s.height, false);
-            if (pass(GetPostProgram("post.vert", "post_aa.frag"), s.bright, final)) final = s.bright.colour;
+            if (antiAlias(s.bright, final)) final = s.bright.colour;
         }
         makeTarget(s.native, s.outW, s.outH, true);
         const Program* easu = g_display.upscale ? GetPostProgram("post.vert", "post_fsr.frag", "#define FSR 1\n") : nullptr;
@@ -2664,11 +2997,11 @@ void EndFrame(GLFWwindow* window, bool present, bool swap, bool fitPicture) {
         if (tilerPaths() && present && window && winW == s.width && winH == s.height && !s.options.keepPicture && !eagerReadback) {
             Target win;
             win.fbo = 0, win.w = winW, win.h = winH;
-            presented = pass(GetPostProgram("post.vert", "post_aa.frag"), win, final);
+            presented = antiAlias(win, final);
         }
         if (!presented) {
             makeTarget(s.bright, s.width, s.height, false);
-            if (pass(GetPostProgram("post.vert", "post_aa.frag"), s.bright, final)) final = s.bright.colour;
+            if (antiAlias(s.bright, final)) final = s.bright.colour;
         }
     }
     // the picture for ReadPixels (the screenshot of the frame as presented): read when asked (the viewer's shots), not

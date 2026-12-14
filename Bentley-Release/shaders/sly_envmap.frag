@@ -105,6 +105,8 @@ void main()
     c *= col;
     float oa = (a * z - z) * FC(1).y + FC(1).y;
     vec4 o = vec4(c + vUvFog.z * (FC(6).rgb - c), oa);
+#ifndef NOKILL
     if (o.a <= FC(7).x) discard;
+#endif
     fragColor = o;
 }

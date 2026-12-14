@@ -52,6 +52,8 @@ void DrawRuns(const Run* runs, size_t count, const std::function<void(const std:
 // glBufferData(size, nullptr, GL_STREAM_DRAW) on a buffer, by its name: its new memory, for the caller to fill before the
 // next draw (write only, in order; any thread). Null: the GL calls then, nothing changed.
 void* MapStream(GLuint buffer, uint32_t size);
+// The draws that follow can read the bound target's depth, as long as they do not write it.
+void TextureBarrier();
 // The GL state back at its defaults (after the installer, before the game).
 void ResetState();
 }

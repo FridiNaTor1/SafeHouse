@@ -34,6 +34,7 @@ from pathlib import Path
 NATIVE = 'platform/switch/deko/shaders'
 SLY2 = 'Sly2-Release'
 SLY3 = 'Sly3-Release'
+BENTLEY = 'Bentley-Release/shaders'
 
 # Sly 2 and Sly 3 request the same variants, each from its own sources except the shared FSR passes.
 # key, vertex, geometry, fragment, defines, directory
@@ -249,6 +250,21 @@ def array_count(array):
     return int(token) if token.isdigit() else 1
 
 
+def draw_block(src, name):
+    """The Hackpack's draws read their constants from a storage buffer, draws[uDraw]. Here they are a uniform block, and
+    the game binds the draw's range of the buffer (agl_frame.cpp BindDraw)."""
+    buffer = 'layout(std430, binding = 0) readonly buffer AglDraws { AglDraw draws[]; };'
+    if 'AglDraws' not in src:
+        return src
+    if src.count(buffer) != 1 or len(re.findall(r'\buniform int uDraw;', src)) != 1:
+        fail(f'{name}: the draws\' buffer is not declared as expected')
+    src = src.replace(buffer, 'layout(std140, binding = 0) uniform AglDraws { AglDraw aglDraw; };')
+    src = src.replace('uniform int uDraw;', '').replace('draws[uDraw]', 'aglDraw')
+    if re.search(r'\b(uDraw|draws)\b', src):
+        fail(f'{name}: a use of the draws\' buffer that is not draws[uDraw]')
+    return src
+
+
 def build_program(root, key, files, defines, directory, out_dir, uam, gpu):
     sources = {}
     stage_defines = dict(defines, DEKO3D='1')
@@ -257,6 +273,8 @@ def build_program(root, key, files, defines, directory, out_dir, uam, gpu):
             continue
         text = (root / directory / name).read_text(encoding='utf-8-sig')
         sources[stage] = preprocess(strip_comments(text), stage_defines)
+        if directory == BENTLEY:
+            sources[stage] = draw_block(sources[stage], f'{key}.{stage}')
     structs = {}
     for src in sources.values():
         structs.update(parse_structs(src))
@@ -457,7 +475,18 @@ def main():
 
     if args.bentley:
         from vulkan_shaders import BENTLEY_PROGRAMS
-        GAMES['hackpack'] = [(*entry[:-1], 'Bentley-Release/shaders') for entry in BENTLEY_PROGRAMS]
+        table = [(*entry[:-1], BENTLEY) for entry in BENTLEY_PROGRAMS]
+        # the variants without the discard (agl_frame.cpp GetProgram)
+        table += [(key + '_nokill', vert, geom, frag, dict(defines, NOKILL='1'), directory) for key, vert, geom, frag, defines, directory in table
+                  if 'NOKILL' in (args.source / directory / frag).read_text(encoding='utf-8')]
+        # the merged passes (agl_frame.cpp kMergedPasses)
+        table += [(f'bentley_post_aa_pass{n}', 'post.vert', None, 'post_aa.frag', {'PASS': str(n)}, BENTLEY) for n in (1, 2)]
+        table += [(f'bentley_post_fx_{n}_wide', 'post.vert', None, 'post_fx.frag', {'FX': str(n), 'WIDE': '1'}, BENTLEY) for n in (2, 3)]
+        table += [('bentley_post_fx_8_dof' + ('_desat' if desat else '') + '_comp_topfx', 'post.vert', None, 'post_fx.frag',
+                   {'FX': '8', 'DOF': '1', 'COMP': '1', 'TOPFX': '1', **({'DESAT': '1'} if desat else {})}, BENTLEY) for desat in (0, 1)]
+        table += [('bentley_post_godrays_4', 'post.vert', None, 'post_godrays.frag', {'GR': '4'}, BENTLEY)]
+        table += [(f'bentley_shadow_direct_{n}', 'post.vert', None, 'shadow_mask.frag', {'DIRECT': str(n)}, BENTLEY) for n in (1, 2)]
+        GAMES['hackpack'] = table
 
     # (game, program): the games' own, then the shared ones
     programs = []

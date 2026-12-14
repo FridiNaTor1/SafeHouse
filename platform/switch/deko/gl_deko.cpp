@@ -447,6 +447,10 @@ struct VertexArray
     std::array<Attrib, kMaxAttribs> attribs{};
     GLuint elements = 0;
     uint32_t version = 1;
+    // (ResolveLayout: what the attributes come to, as of a version)
+    struct Stream { GLuint buffer = 0; uint32_t offset = 0; };
+    std::array<Stream, kMaxAttribs> streams{};
+    uint32_t streamCount = 0, layout = 0, layoutVersion = 0;
 };
 struct SamplerParams
 {
@@ -578,8 +582,7 @@ struct Bound
     std::array<std::array<DkBufExtents, kMaxBindings>, 3> uniforms{};
     std::array<std::array<DkResHandle, kMaxBindings>, 3> textures{};
     // vertex input
-    const VertexArray* vao = nullptr;
-    uint32_t vaoVersion = 0;
+    uint32_t layout = 0;
     std::array<DkBufExtents, kMaxAttribs> vertexBuffers{};
     DkGpuAddr indexAddress = DK_GPU_ADDR_INVALID;
     DkIdxFormat indexFormat = DkIdxFormat_Uint32;
@@ -1120,8 +1123,9 @@ void APIENTRY BindBufferRange(GLenum target, GLuint index, GLuint name, GLintptr
     if (target == GL_SHADER_STORAGE_BUFFER) ++g_storageEpoch;
     BufferBinding(target) = name;
     // a uniform buffer keeps a CPU copy: each draw gets its bound range as of the draw (ResolveUniform)
+    // (but a stream buffer's aligned range: the draws read the ring itself, and any later write goes to other memory)
     Buffer* buf = target == GL_UNIFORM_BUFFER && name ? g_buffers.Get(name) : nullptr;
-    if (buf && !buf->keepShadow)
+    if (buf && !buf->keepShadow && !(buf->stream && offset % DK_UNIFORM_BUF_ALIGNMENT == 0))
     {
         if (buf->stream && buf->serial != Cur().serial) Persist(*buf);
         buf->keepShadow = true;
@@ -1159,7 +1163,6 @@ void APIENTRY DeleteVertexArrays(GLsizei n, const GLuint* names)
         if (!names[i]) continue;
         if (auto vao = g_arrays.Take(names[i]))
         {
-            if (b.vao == vao.get()) b.vao = nullptr;
             if (b.vertexVao == vao.get()) b.vertexVao = nullptr;
         }
         if (s.vertexArray == names[i]) s.vertexArray = 0;
@@ -2084,6 +2087,8 @@ DkBufExtents ResolveUniform(unsigned slot)
     if (!buf || !buf->size || r.offset >= buf->size) return {g_nullUniform.Gpu(), 256};
     uint32_t size = r.whole || !r.size ? buf->size - r.offset : std::min(r.size, buf->size - r.offset);
     size = std::min<uint32_t>(size, 0x10000);
+    if (buf->stream && !buf->keepShadow && r.offset % DK_UNIFORM_BUF_ALIGNMENT == 0)
+        return {Use(*buf) + r.offset, Align(size, DK_UNIFORM_BUF_ALIGNMENT)};
     UniformUpload& u = g_uniformUploads[slot];
     const uint64_t serial = Cur().serial;
     if (u.buffer == r.buffer && u.version == buf->version && u.offset == r.offset && u.size == size && u.serial == serial)
@@ -2235,6 +2240,40 @@ void VertexLayout(const VertexArray& vao, std::array<DkVtxAttribState, kMaxAttri
     buffers[kGenericSlot] = {0, 0};
 }
 
+// The attributes' formats and strides, kept once for all the vertex arrays that share them. The attributes interleaved in
+// one buffer read it as one stream.
+struct Layout
+{
+    std::array<DkVtxAttribState, kMaxAttribs> attribs{};
+    std::array<DkVtxBufferState, kMaxAttribs> buffers{};
+};
+std::vector<Layout> g_layouts(1);   // (0: none)
+void ResolveLayout(VertexArray& vao)
+{
+    Layout l;
+    VertexLayout(vao, l.attribs, l.buffers);
+    vao.streamCount = 0;
+    for (unsigned i = 0; i < kGenericSlot; ++i)
+    {
+        const Attrib& a = vao.attribs[i];
+        if (!a.enabled || !a.buffer) continue;
+        unsigned k = 0;
+        for (; k < vao.streamCount; ++k)
+        {
+            const VertexArray::Stream& st = vao.streams[k];
+            if (st.buffer == a.buffer && a.offset >= st.offset && a.offset - st.offset < a.stride && l.buffers[k].stride == a.stride && l.buffers[k].divisor == a.divisor) break;
+        }
+        if (k == vao.streamCount) vao.streams[vao.streamCount++] = {a.buffer, a.offset}, l.buffers[k] = {a.stride, a.divisor};
+        l.attribs[i].bufferId = k;
+        l.attribs[i].offset = a.offset - vao.streams[k].offset;
+    }
+    for (unsigned k = vao.streamCount; k < kGenericSlot; ++k) l.buffers[k] = {};
+    vao.layout = 1;
+    while (vao.layout < g_layouts.size() && std::memcmp(&g_layouts[vao.layout], &l, sizeof(l)) != 0) ++vao.layout;
+    if (vao.layout == g_layouts.size()) g_layouts.push_back(l);
+    vao.layoutVersion = vao.version;
+}
+
 void ApplyVertexInput()
 {
     DkCmdBuf cmd = Cmd();
@@ -2248,25 +2287,22 @@ void ApplyVertexInput()
         b.vertexBuffers[kGenericSlot] = e;
         b.genericDirty = false;
     }
-    if (b.vao != vao || b.vaoVersion != vao->version)
+    if (vao->layoutVersion != vao->version) ResolveLayout(*vao);
+    if (b.layout != vao->layout)
     {
-        std::array<DkVtxAttribState, kMaxAttribs> attribs{};
-        std::array<DkVtxBufferState, kMaxAttribs> buffers{};
-        VertexLayout(*vao, attribs, buffers);
-        dkCmdBufBindVtxAttribState(cmd, attribs.data(), kMaxAttribs);
-        dkCmdBufBindVtxBufferState(cmd, buffers.data(), kMaxAttribs);
-        b.vao = vao;
-        b.vaoVersion = vao->version;
+        const Layout& l = g_layouts[vao->layout];
+        dkCmdBufBindVtxAttribState(cmd, l.attribs.data(), kMaxAttribs);
+        dkCmdBufBindVtxBufferState(cmd, l.buffers.data(), kMaxAttribs);
+        b.layout = vao->layout;
     }
     // (the attributes' buffers resolved again only when the vertex array, its attributes or a buffer's storage changed)
     if (b.vertexVao == vao && b.vertexVaoVersion == vao->version && b.vertexAddrEpoch == g_addrEpoch) return;
-    for (unsigned i = 0; i < kGenericSlot; ++i)
+    for (unsigned i = 0; i < vao->streamCount; ++i)
     {
-        const Attrib& a = vao->attribs[i];
-        if (!a.enabled || !a.buffer) continue;
-        Buffer* buf = g_buffers.Get(a.buffer);
+        const VertexArray::Stream& st = vao->streams[i];
+        Buffer* buf = g_buffers.Get(st.buffer);
         DkBufExtents e{0, 0};
-        if (buf && buf->gpu && a.offset < buf->size) e = {Use(*buf) + a.offset, buf->size - a.offset};
+        if (buf && buf->gpu && st.offset < buf->size) e = {Use(*buf) + st.offset, buf->size - st.offset};
         DkBufExtents& bound = b.vertexBuffers[i];
         if (bound.addr != e.addr || bound.size != e.size)
         {
@@ -3401,6 +3437,11 @@ void SetSwapInterval(int interval)
     if (g_swapchain && !CaneSwitch::ApplyHighRefresh()) dkSwapchainSetSwapInterval(g_swapchain, uint32_t(g_swapInterval));
 }
 
+void TextureBarrier()
+{
+    if (g_recording) dkCmdBufBarrier(Cmd(), DkBarrier_Fragments, DkInvalidateFlags_Image);
+}
+
 // (CreateProgram's game: the runtime's, set at each Startup)
 const char* g_shaderSet = "";
 void SetShaderSet(const char* game) { g_shaderSet = game ? game : ""; }
@@ -3690,7 +3731,8 @@ void DrawRuns(const Run* runs, size_t count, const std::function<void(const std:
     b.program = b.textureProgram = b.storageProgram = ~0u;
     for (auto& stage : b.storage) stage.fill({DK_GPU_ADDR_INVALID, 0});
     for (auto& stage : b.textures) stage.fill(~DkResHandle(0));
-    b.vao = b.vertexVao = nullptr;
+    b.layout = 0;
+    b.vertexVao = nullptr;
     std::fill(b.vertexBuffers.begin(), b.vertexBuffers.begin() + kGenericSlot, DkBufExtents{DK_GPU_ADDR_INVALID, 0});
     b.indexAddress = DK_GPU_ADDR_INVALID;
     for (const RunProgram& r : g_runPrograms)

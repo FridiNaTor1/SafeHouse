@@ -29,12 +29,21 @@ Family FamilyOf(uint32_t shaderTypeHash);
 // (gModelViewProj c0-3, gmUVXForm c4-5, the family's own c6-15, gvLightData c16-27, gVecFogParams c32, eyelids
 // c33-38) and fragment registers c[0..7] (gvParams c0, gObjSpcEyePos c1, gfBlendAlpha c2, the family's c3-5; the fog
 // colour, fragment c32 in the original, is kept in fc[6]).
+#if defined(CANE_DEKO3D)
+// (bound as a uniform block, at deko3d's alignment)
+struct alignas(256) DrawConstants {
+#else
 struct DrawConstants {
+#endif
     float vc[48][4];
     float fc[8][4];
     int32_t info[4];   // x: first bone row in the bone buffer (skinned), y: flags
 };
+#if defined(CANE_DEKO3D)
+static_assert(sizeof(DrawConstants) == 1024);
+#else
 static_assert(sizeof(DrawConstants) == 56 * 16 + 16, "std430 layout of AglDraw");
+#endif
 
 // A program variant: family + permutation, the defines of the GLSL files.
 struct ProgramKey {
@@ -91,11 +100,13 @@ struct MaterialState {
 struct Prim {
     GLuint vao = 0, vbo = 0, ibo = 0;
     uint32_t indexCount = 0, vertexCount = 0;
+    GLenum indexType = GL_UNSIGNED_INT;
     int material = -1;       // index into Level::materials
     // shadow: a SlyShadowMap sub-mesh (position only, the shadow LOD's proxy): never drawn in colour, only into the
     // shadow map (as every sub-mesh of the GeomDef's shadow LOD, Model::shadowLod)
     bool hasNormal = false, hasTangent = false, hasColor = false, hasUv1 = false, skinned = false, shadow = false;
     std::array<float, 4> sphere{};   // bounding sphere (model space)
+    std::array<float, 3> boxMin{}, boxMax{};
     uint32_t vertexHash = 0, indexHash = 0;   // FNV-1a of the uploaded buffers (only while DumpLevel is wanted)
 };
 struct Model {
@@ -386,6 +397,7 @@ struct GodRays {
     float colour[4]{1, 1, 1, 1};
     float intensity = 1;   // the composite's scale (+0x74)
     float fade = 0;        // (state: the visibility the effect fades towards, +0x54)
+    float light[2]{0.5f, 0.5f};   // (per frame: the light on the screen, top left 0)
     // (per frame: the effect's +0x14 bit 6, C8e57b8::vf38: the STATIC_LightRays instance's PVS mask (FUN_003ba858 keeps
     // it, DAT_00fc53d4) is 0 or meets the camera's; off, C8e46b8::vf10 fades the rays towards 0)
     bool pvsVisible = true;
@@ -468,7 +480,8 @@ struct Program {
     GLint uDraw = -1;
     GLint samplers[4]{-1, -1, -1, -1};
 };
-const Program* GetProgram(const ProgramKey& key);
+// alphaTest false: the variant without the discard, where the platform has one (the Switch)
+const Program* GetProgram(const ProgramKey& key, bool alphaTest = true);
 const Program* GetPostProgram(const char* vert, const char* frag, const char* defines = "");
 std::string ShaderSource(const std::string& file);   // the embedded GLSL (Bentley-Release/shaders)
 
@@ -487,7 +500,7 @@ struct DrawContext {
     // the light set and inverse world matrix per instance, worked out once per pass (FillConstants: every prim of an
     // instance has the same; before, each draw walked every light of the level). Index = instance; null: no cache.
     struct InstanceLights {
-        bool valid = false;
+        uint32_t stamp = 0;     // the pass it belongs to (lightStamp)
         Mat4 inv;
         std::array<float, 3> eyeObj{};
         const LightState* ambient = nullptr;
@@ -496,6 +509,7 @@ struct DrawContext {
         int nPoints = 0;
     };
     std::vector<InstanceLights>* lightCache = nullptr;
+    uint32_t lightStamp = 1;
 };
 ProgramKey SelectProgram(const DrawContext& ctx, const MaterialState& m, const Prim& p, const InstanceState& in, int pointLights);
 Mat4 InstanceDrawWorld(const View& view, const InstanceState& in);
@@ -506,7 +520,20 @@ float CelOutlineWidth(float dist, float fadeStart);   // (the original's line wi
 struct CelOutlineDraw {   // an instance the scene pass drew with an outlined mesh: the LOD it drew
     int instance = -1, lod = 0;
 };
-void QueueCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, float lodScale, const Mat4& viewProj, const std::array<float, 3>& eye,
+// The lines' triangles, then queued. On the Switch BuildCelOutlines only lists the work and RunOutlineWork does it, on any
+// thread (agl_jobs.h).
+void BuildCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, float lodScale, const Mat4& viewProj, const std::array<float, 3>& eye,
                       int height);
+void QueueCelOutlines(const Level& L);
+// Waits for what a frame left to other threads, before its level goes.
+void WaitForJobs();
+#if defined(CANE_DEKO3D) && defined(__ARM_NEON)
+void RunOutlineWork();
+// the lines: four corners of three floats each
+size_t OutlineQuads();
+void CopyOutlineQuads(float* to);
+#else
+inline void RunOutlineWork() {}
+#endif
 
 }  // namespace agl
