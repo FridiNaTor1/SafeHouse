@@ -258,6 +258,7 @@ uint8_t* g_samplerDescriptorsCpu = nullptr;
 DkGpuAddr g_imageDescriptorsGpu = 0, g_samplerDescriptorsGpu = 0;
 DkMemBlock g_codeMemory = nullptr;
 bool g_descriptorsDirty = false;
+bool g_codeDirty = false;          // a program was made since the last draw: its code and constants are new to the GPU's caches
 DkMemBlock g_readback = nullptr;
 uint32_t g_readbackSize = 0;
 
@@ -415,7 +416,10 @@ private:
     std::vector<GLuint> m_free;
 };
 
-void Garbage(const Alloc& a) { if (a) Cur().garbage.push_back(a); }
+// The frame that may still read what is let go of now: the one being recorded, or between two frames the last one
+// submitted (the next slot's fence is an older frame's: its garbage goes as soon as it begins).
+Frame& LastUser() { return g_recording ? Cur() : g_frames[(g_frameIndex + kFrameSlots - 1) % kFrameSlots]; }
+void Garbage(const Alloc& a) { if (a) LastUser().garbage.push_back(a); }
 
 struct Buffer
 {
@@ -696,7 +700,7 @@ void ReleaseImage(std::unique_ptr<Image>& image)
     if (!image) return;
     DropCopiesInto(image.get());
     Garbage(image->memory);
-    if (image->descriptor >= 0) Cur().garbageImageSlots.push_back(uint32_t(image->descriptor));
+    if (image->descriptor >= 0) LastUser().garbageImageSlots.push_back(uint32_t(image->descriptor));
     image.reset();
 }
 
@@ -1371,7 +1375,17 @@ void Replace(Texture& t, std::unique_ptr<Image> image)
     b.textureProgram = ~0u;
     ++g_textureEpoch;
 }
-// (the uncompressed textures are RGBA8, whatever their internal format)
+// The depth formats GL names, all Z24S8 here (the PC's 32-bit float depth too: half the depth traffic).
+bool IsDepthFormat(GLenum internal)
+{
+    switch (internal)
+    {
+    case GL_DEPTH32F_STENCIL8: case GL_DEPTH_COMPONENT32F: case GL_DEPTH24_STENCIL8:
+    case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT16: case GL_DEPTH_COMPONENT: case GL_STENCIL_INDEX8: return true;
+    default: return false;
+    }
+}
+// (the other uncompressed textures are RGBA8, whatever their internal format)
 void APIENTRY TexImage2D(GLenum target, GLint level, GLint, GLsizei width, GLsizei height, GLint, GLenum format, GLenum type, const void* pixels)
 {
     Texture* t = BoundTexture(target);
@@ -1402,7 +1416,10 @@ void APIENTRY TexStorage2D(GLenum target, GLsizei levels, GLenum internal, GLsiz
         Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, compressed, false, false, true));
         return;
     }
-    Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, DkImageFormat_RGBA8_Unorm, false, false, true));
+    // (a depth texture: the target of the passes that read it after)
+    const bool depth = IsDepthFormat(internal);
+    Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, depth ? DkImageFormat_Z24S8 : DkImageFormat_RGBA8_Unorm, false, depth, true));
+    b.targetDirty = true;
 }
 // Compressed blocks into the ring as GL lays them out (rows of 4x4 blocks) and a queued copy: the copy engine takes
 // them as they are (deko3d converts the texel rectangle into blocks).
@@ -1632,16 +1649,7 @@ void APIENTRY RenderbufferStorageMultisample(GLenum, GLsizei samples, GLenum int
 {
     Renderbuffer* rb = g_renderbuffers.Get(s.renderbuffer);
     if (!rb || width <= 0 || height <= 0) { SetError(GL_INVALID_OPERATION); return; }
-    DkImageFormat format = DkImageFormat_RGBA8_Unorm;
-    switch (internal)
-    {
-    // (the PC's 32-bit float depth as Z24S8 too: half the depth traffic)
-    case GL_DEPTH32F_STENCIL8: case GL_DEPTH_COMPONENT32F:
-    case GL_DEPTH24_STENCIL8: case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT: case GL_STENCIL_INDEX8:
-        format = DkImageFormat_Z24S8;
-        break;
-    default: break;   // (colour: RGBA8)
-    }
+    const DkImageFormat format = IsDepthFormat(internal) ? DkImageFormat_Z24S8 : DkImageFormat_RGBA8_Unorm;
     const unsigned n = samples <= 1 ? 1 : samples <= 2 ? 2 : samples <= 4 ? 4 : 8;
     ReleaseImage(rb->image);
     rb->image = MakeImage(uint32_t(width), uint32_t(height), 1, 1, n, format, false, true, false);
@@ -2095,6 +2103,11 @@ bool ApplyProgram()
     if (!p) return false;
     DkCmdBuf cmd = Cmd();
     const Shaders::Program& info = *p->info;
+    if (g_codeDirty)
+    {
+        dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache);
+        g_codeDirty = false;
+    }
     if (b.program != s.program)
     {
         const DkShader* shaders[3];
@@ -3526,6 +3539,7 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
         p->ubo = g_bufferHeap->Allocate(p->uboSize, DK_UNIFORM_BUF_ALIGNMENT);
         std::memset(p->ubo.Cpu(), 0, p->uboSize);
     }
+    g_codeDirty = true;
     for (uint32_t i = 0; i < info->uniformCount; ++i)
     {
         const Shaders::Uniform& u = info->uniforms[i];
@@ -3719,7 +3733,9 @@ void* ProcAddress(const char* name)
 void Shutdown()
 {
     if (!g_device) return;
-    if (g_recording) { Submit(); g_recording = false; }
+    // (a queue the GPU stopped takes no more work, and has nothing left to wait for)
+    if (g_recording && !dkQueueIsInErrorState(g_queue)) Submit();
+    g_recording = false;
     dkQueueWaitIdle(g_queue);
     g_pendingCopies.clear();
     for (Frame& f : g_frames)
