@@ -3,6 +3,7 @@
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
 Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
+Use --ceiling for a climb, warning, stall and recovery with aircraft audio on and off.
 Use --airships for all four transmitters through the runway handoff or --first-airship for one.
 Use --hotel to start with Bentley in the hotel and play through the fight.
 Use --muggshot for Carmelita's fight through the original job ending.
@@ -43,6 +44,30 @@ def practice():
         for button in ("TRIANGLE", "CIRCLE", "CROSS", "SQUARE"):
             inputs.append(f"{button}@{frame + 10}+6")
     return "after-warp 0\n" + ("input 4034 " + ",".join(inputs) + "\n") * 2
+
+
+def check_ceiling(lines, muted):
+    # Guard against retriggering the animation each frame or leaving it on after recovery.
+    events = []
+    sounds = 0
+    complete = False
+    for line in lines:
+        if line.startswith("route: completed at frame "):
+            complete = True
+        if "reset in place" in line or "route: failed" in line:
+            raise ValueError(line.strip())
+        if not line.startswith("plane3: 95697 "):
+            continue
+        if "ceiling warning sound" in line:
+            sounds += 1
+        elif match := re.search(r"ceiling warning (on|off) gauge 95694 t ([0-9.]+)", line):
+            events.append((match[1], float(match[2])))
+        elif match := re.search(r"state (1 -> 3|3 -> 1) \(t ([0-9.]+)", line):
+            events.append((match[1], float(match[2])))
+    if not complete or [name for name, _ in events] != ["on", "1 -> 3", "3 -> 1", "off"]:
+        raise ValueError(f"Unexpected ceiling warning sequence {events}")
+    if events[-1][1] - events[0][1] < 1.0 or sounds != (0 if muted else 2):
+        raise ValueError(f"Unexpected warning duration or sound count {events}, {sounds} sounds")
 
 
 def check_trace(lines, objectives):
@@ -470,7 +495,8 @@ def check_final(lines, report=False, replay=False):
         raise ValueError(f"Missing Hackathon event {expected[index]}")
 
 
-def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False, airships=0):
+def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False,
+        airships=0, muted=False):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -482,6 +508,10 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                    SLY2N_ROUTE=f"{tape}@0", SLY2N_FASTDIALOG="1", SLY3_TASKPRINT="1",
                    SLY2N_TRANSLOG="1", SLY2N_AUTOSAVEDIR=str(root / "writes"),
                    SAFEHOUSE_CRASH_DIR=str(root / "crash"))
+        if checkpoint == "21:1807":
+            env["SLY3_PLANEPRINT"] = "1"
+            if muted:
+                env["SLY3_PLANENOSND"] = "1"
         if checkpoint == "15:3212":
             env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1154")
@@ -532,7 +562,9 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
                               text=True, errors="replace") as game:
             try:
-                if defense:
+                if checkpoint == "21:1807":
+                    check_ceiling(game.stdout, muted)
+                elif defense:
                     check_defense(game.stdout)
                     print("All six tanks and the remaining guards cleared, job 3101 complete", flush=True)
                 elif checkpoint == "15:3261":
@@ -580,6 +612,7 @@ def main():
                        help="Replay all six PAL boards with controller inputs (SLY3_HOLLAND_REPLAY build).")
     modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
     modes.add_argument("--rc-defense", action="store_true", help="Finish the full RC defense from 15:3129.")
+    modes.add_argument("--ceiling", action="store_true", help="Check the aircraft warning with audio on and off.")
     modes.add_argument("--rowboat", action="store_true", help="Row from 15:3281 through the runway transition.")
     modes.add_argument("--airships", action="store_true", help="Place all four transmitters and row to the runway in one run.")
     modes.add_argument("--first-airship", action="store_true", help="Place the first transmitter from PAL 15:3261.")
@@ -594,6 +627,10 @@ def main():
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != PAL_SHA1:
         parser.error("Expected an extracted Sly 3 PAL v1.00 installation.")
     print("Sly3-Release SHA256", hashlib.sha256(exe.read_bytes()).hexdigest())
+    if args.ceiling:
+        for muted in (False, True):
+            run(exe, data, "21:1807", 620, "after-warp 0\ninput 610 LY=255@60+220,LY=0@410+190\n", muted=muted)
+        return
     if args.rowboat or args.airships or args.first_airship:
         rowing = ("waitpo 93595 3900\nrow 3281 2700\nrow 3285 2200\n"
                   "row 3287 2600\nwaittask 3289 1 800\nwait 120\n")
