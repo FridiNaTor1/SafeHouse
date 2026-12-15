@@ -45,5 +45,6 @@ const ModVehicleSpawnSource* SpawnSourceForVehicle(const SW* world, const LO* ve
 LO* PloModVehicleSpawned(const SW* world);
 LO* PloModVehicleDriver(const SW* world);
 bool FModVehicleDriverActive(const SW* world, const LO* vehicle);
+bool FModVehicleTouchesCoin(const SW* world, LO* vehicle, const glm::vec3& center, float radius);
 bool FModVehicleExitPosition(SW* world, LO* vehicle, glm::vec3& center);
 }

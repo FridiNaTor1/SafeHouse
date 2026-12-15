@@ -7,12 +7,15 @@
 #include "motion.h"
 #include "garage.h"
 #include "pose.h"
+#include "object.h"
 
 namespace slyforge::behavior {
-// Read exactly once inside a behavior update. The two request sizes differ,
-// so the host rejects a mismatched role without consuming the request.
+// One successful read per behavior update. A size mismatch does not
+// consume the request. In object tests try ObjectFrame first, then
+// VehicleFrame for registration and model callbacks.
 inline int readFrame(AbilityFrame& in) { return sly_mod_read_frame(&in, sizeof in); }
 inline int readFrame(VehicleFrame& in) { return sly_mod_read_frame(&in, sizeof in); }
+inline int readFrame(ObjectFrame& in) { return sly_mod_read_frame(&in, sizeof in); }
 
 // Start the reply with the received header. Reject a mismatched reply type
 // locally so the caller can still send the right one in this update.
@@ -29,6 +32,17 @@ inline int submitFrame(const VehicleResult& out) {
     if (out.header.kind != Vehicle || !(phase == Register || phase == Control || phase == Traction
         || phase == Impact || phase == GuardImpact || phase == WaterContact
         || phase == Interaction || phase == Placement)) return SLY_E_INVALID_ARGUMENT;
+    return sly_mod_submit_frame(&out, sizeof out);
+}
+// ObjectControl uses the vehicle role. Only negotiated walkable water
+// objects can return the longer deck reply. The host checks that contract.
+inline int submitFrame(const ObjectResult& out) {
+    if (out.header.kind != Vehicle || out.header.phase != ObjectControl) return SLY_E_INVALID_ARGUMENT;
+    return sly_mod_submit_frame(&out, sizeof out);
+}
+inline int submitFrame(const DeckResult& out) {
+    const auto& header = out.motion.header;
+    if (header.kind != Vehicle || header.phase != ObjectControl) return SLY_E_INVALID_ARGUMENT;
     return sly_mod_submit_frame(&out, sizeof out);
 }
 inline int submitFrame(const PanelResult& out) {

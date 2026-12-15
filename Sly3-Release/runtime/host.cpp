@@ -6,6 +6,11 @@
 
 namespace slyforge {
 namespace {
+bool finiteVector(Position v)
+{
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
 // One process-wide namespace for sessions, principals and world handles.
 // IDs are never recycled, including across destruction/recreation of a Host.
 uint64_t nextId()
@@ -46,7 +51,7 @@ Status Host::unloadWorld()
     if (state != Phase::WorldReady) return Status::NotReady;
     state = Phase::Unloading;
     controlled = 0;
-    location = {};
+    playerState = {};
     gadgetReader = nullptr;
     gadgetSerial = {};
     baseCamera = {};
@@ -252,14 +257,25 @@ Status Host::checkWorld(Context who, uint64_t handle)
 
 Status Host::samplePlayer(uint64_t activation, Position position)
 {
+    return samplePlayerState(activation, {0, 0, 0, position, {}});
+}
+
+Status Host::samplePlayerState(uint64_t activation, EntityState sample)
+{
     if (!onThread() || state != Phase::WorldReady) return Status::NotReady;
-    const bool valid = std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z);
+    const bool valid = finiteVector(sample.position);
     if (!valid) activation = 0;
     if (controlled != activation) {
         for (auto& owner : owners) owner.player = 0;
         controlled = activation;
     }
-    location = activation ? position : Position{};
+    // Missing velocity never invalidates a usable position or reuses the last vector.
+    sample.flags = EntityState::Controlled | (sample.flags & (EntityState::DrivenVehicle | EntityState::HasVelocity));
+    if (!(sample.flags & EntityState::HasVelocity) || !finiteVector(sample.velocity)) {
+        sample.flags &= ~EntityState::HasVelocity;
+        sample.velocity = {};
+    }
+    playerState = activation ? sample : EntityState{};
     return valid ? Status::Ok : Status::Invalid;
 }
 
@@ -297,12 +313,24 @@ Status Host::getPlayer(Context who, uint64_t& result)
     return Status::Ok;
 }
 
-Status Host::getPosition(Context who, uint64_t handle, Position& result)
+Status Host::checkEntity(Context who, uint64_t handle)
 {
     Principal* owner{};
     if (auto s = authorize(who, EntityRead, owner); s != Status::Ok) return s;
-    if (!handle || handle != owner->player || !controlled) return Status::Stale;
-    result = location;
+    return handle && handle == owner->player && controlled ? Status::Ok : Status::Stale;
+}
+
+Status Host::getPosition(Context who, uint64_t handle, Position& result)
+{
+    if (auto s = checkEntity(who, handle); s != Status::Ok) return s;
+    result = playerState.position;
+    return Status::Ok;
+}
+
+Status Host::getEntityState(Context who, uint64_t handle, EntityState& result)
+{
+    if (auto s = checkEntity(who, handle); s != Status::Ok) return s;
+    result = playerState;
     return Status::Ok;
 }
 

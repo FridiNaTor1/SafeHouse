@@ -63,7 +63,8 @@ inline void layer(GarageResult& card, unsigned color, XY... xy) {
 // and polygon() calls for a different silhouette.
 inline GarageResult icon(Header header, Shape shape, const char* category, const char* name,
                          unsigned accent = 0xf3bd59ff, unsigned paint = 0x228fa5ff) {
-    GarageResult card{header};
+    GarageResult card{};
+    card.header = header;
     if (!MenuResult::text(card.category, category) || !MenuResult::text(card.name, name)
         || !(accent & 255) || !(paint & 255)) return card;
     card.accent = accent;

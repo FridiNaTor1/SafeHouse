@@ -1,6 +1,7 @@
 // pickup.cpp: the pickups (pickup.h). Ported from the decomp's src/hand func_001C4E50 / 001C6508 / 001C60B8 /
 // 001C65F8 / 001C5E48 / 001C6588 / 001C5D18 / 001C6BD0 and the asm (0x1C5148, 0x1C55E0).
 #include "pickup.h"
+#include "vehicle_host.h"
 #include "worldaccess.h"
 #include "game/sly3.h"
 #include "game/suck3.h"
@@ -123,7 +124,11 @@ void SetCoins(int n)
 }
 // orig: 0x001C67A0 (a coin counted). (The reference with the 100% card stays at 9999 after a coin: the progress value's
 // limit, not in 0x1C67A0 / 0x1617E0 themselves; natively kept here.)
-void AddCoin() { SetCoins(std::min(CCoins() + 1, 9999)); }
+void AddCoin()
+{
+    SetCoins(std::min(CCoins() + 1, 9999));
+    if (std::getenv("SLY2N_PICKUPPRINT")) std::printf("pickup: coin credited, balance %d\n", CCoins());
+}
 
 // D_002C0DA0: the coin's flight to the counter (the top right of the screen at depth 100)
 // D_002C0E10: the charm's flight to the health meter (top left)
@@ -744,6 +749,8 @@ bool FPickupTouched(LO* plo, PICKUP& p, LO* pplayer)
     if (!pplayer || !FCidDerivedFrom(pplayer->Cid(), S3CID(0x30))) return false;
     ALO* pa = static_cast<ALO*>(pplayer);
     const glm::vec3 pos = PosAloCenter(static_cast<ALO*>(plo));
+    if (FIsLoDerivedFrom(plo, S3CID(0x5B)) && sly3::FModVehicleTouchesCoin(g_psw, pplayer, pos, p.sCollect))
+        return true;
     const glm::vec3 d = pos - PosAloCenter(pa);
     const float dd = glm::dot(d, d);
     if (300.0f * 300.0f < dd) return false;  // D_002C0D7C
@@ -911,6 +918,22 @@ void UpdatePickupBase(LO* plo, PICKUP& p)
         [[fallthrough]];
     case 5: TestPickupCollect(plo, p); break;
     case 3:
+        // A vehicle can cross the whole drop before the coin starts falling.
+        // Remember actual contact, then let the arc reach its apex before
+        // starting the normal HUD flight. Never credit a parked vehicle.
+        if (p.fDrop && p.fCollectTimed && FIsLoDerivedFrom(plo, S3CID(0x5B)))
+        {
+            LO* player = PloPoCurrent(g_psw);
+            if (p.ploCollector && (player != p.ploCollector || !sly3::FModVehicleDriverActive(g_psw, player)))
+                p.ploCollector = nullptr;
+            if (!p.ploCollector && sly3::FModVehicleTouchesCoin(g_psw, player, PosAloCenter(static_cast<ALO*>(plo)), p.sCollect))
+                p.ploCollector = player;
+            if (p.ploCollector && p.vel.z < 0.0f)
+            {
+                SetPickupState(plo, 1);
+                break;
+            }
+        }
         if (p.vel.z < 0.0f) SetPickupState(plo, 4);
         break;
     case 4:
@@ -1140,6 +1163,7 @@ void LaunchPickup(LO* plo, const glm::vec3& pos, const glm::vec3& vel, float dtS
     if (plo->iupd >= 0) g_psw->aupd[static_cast<size_t>(plo->iupd)].grf |= GRFUPD_Update;
     else plo->grfUpd |= GRFUPD_Update;
     p->dtSm = dtSm;
+    p->ploCollector = nullptr;  // A reused drop starts with no pending contact.
     p->fLanded = 0;
     SetPickupState(plo, 3);
     p->pos = pos;  // (the record's translation in the world frame: the instance's record keeps its reference)

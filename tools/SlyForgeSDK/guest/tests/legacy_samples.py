@@ -1,6 +1,7 @@
 """Windows regression. Pass CLI, original downloads/slyforge-sdk/samples,
 the v3 samples tree (<name>/<PAL|USA>/dist/*.sly3mod), and a scratch folder.
-Only temporary profiles under the scratch folder are modified.
+Optionally pass a second originals tree to test both Jetpack generations and
+stale cross-generation approvals. Only temporary profiles under scratch are modified.
 """
 import hashlib
 import json
@@ -11,7 +12,8 @@ import tempfile
 import zipfile
 
 
-cli, originals, builds, scratch = map(Path, sys.argv[1:])
+cli, originals, builds, scratch, *other = map(Path, sys.argv[1:])
+assert len(other) <= 1, "Expected at most one alternate originals tree"
 
 
 def run(*items, reject=False):
@@ -19,7 +21,7 @@ def run(*items, reject=False):
     assert p.returncode == int(reject), (items, p.stdout, p.stderr)
     if reject:
         assert p.stderr.strip() and not p.stdout
-        return
+        return p.stderr.strip()
     return json.loads(p.stdout)
 
 
@@ -32,31 +34,94 @@ def sample(name, region):
     return package
 
 
-def check(work, name, region):
+def original_files(source, name, region, destination=None):
+    original, = (source / name).glob(f"* - {region}.sly3mod")
+    with zipfile.ZipFile(original) as z:
+        if destination is not None:
+            z.extractall(destination)
+        return {entry: z.read(entry) for entry in z.namelist() if not entry.endswith("/")}
+
+
+def fingerprint(files):
+    return hashlib.sha256(b"".join(k.encode() + b"\0" + hashlib.sha256(v).digest()
+                                   for k, v in sorted(files.items()))).hexdigest().upper()
+
+
+def check(work, name, region, source, alternate=None):
     root = work / name / region / "Mods"
     package = sample(name, region)
     details = run("inspect", package)
     mod, digest = details["Id"], details["Digest"]
     live = root / "Packages" / mod
     legacy = live if region == "PAL" else live.with_name(mod + ".disabled")
-    original, = (originals / name).glob(f"* - {region}.sly3mod")
-    with zipfile.ZipFile(original) as z:
-        z.extractall(legacy)
-        expected = {entry: z.read(entry) for entry in z.namelist()}
-    fingerprint = hashlib.sha256(b"".join(k.encode() + b"\0" + hashlib.sha256(v).digest()
-                                         for k, v in sorted(expected.items()))).hexdigest().upper()
+    expected = original_files(source, name, region, legacy)
+    assert contents(legacy) == expected
+    previous = fingerprint(expected)
     assert run("list", root) == []
     review = run("inspect", package, root)
     prior = review["ReplacesLegacy"]
-    assert prior["Digest"] == fingerprint and prior["Folder"] == legacy.name
+    assert prior["Digest"] == previous and prior["Folder"] == legacy.name
+    assert prior["ReviewCode"] == hashlib.sha256(
+        f"{legacy}\0{previous}\0{digest}".encode()).hexdigest().upper()
     assert not review["Enabled"] and not review["Diagnostics"]
     backup = root / prior["Backup"]
     assert backup.parent == root / ".slyforge" / "legacy-backups" and not backup.exists()
+    assert backup.name == legacy.name + "-" + previous[:12]
     install = ("install", root, package, digest)
     migrate = (*install, "--replace-legacy", prior["ReviewCode"])
     run(*install, reject=True)
     run(*install, "--replace-legacy", "stale", reject=True)
     run("inspect", sample(name, "USA" if region == "PAL" else "PAL"), root, reject=True)
+
+    def reject_modified():
+        snapshot = contents(legacy)
+        assert "Missing guest files" not in run("inspect", package, root, reject=True)
+        run(*migrate, reject=True)
+        assert contents(legacy) == snapshot and not backup.exists()
+
+    cover = legacy / "cover.png"
+    if "cover.png" in expected:
+        cover.unlink()
+        reject_modified()  # A newer package with its artwork stripped is not the first release.
+    cover.write_bytes(expected.get("cover.png", b"") + b"!")
+    reject_modified()
+    if "cover.png" in expected:
+        cover.write_bytes(expected["cover.png"])
+    else:
+        cover.unlink()
+    manifest = legacy / "mod.json"
+    manifest.write_bytes(expected["mod.json"] + b"\n")
+    reject_modified()  # Even a semantically identical edited manifest invalidates review.
+    manifest.write_bytes(expected["mod.json"])
+    asset = next(k for k in expected if k.startswith("files/") and k.endswith(".json"))
+    (legacy / asset).unlink()
+    reject_modified()
+    (legacy / asset).write_bytes(expected[asset])
+
+    if alternate is not None:
+        # Two original trees can each qualify. Approval binds to one tree only.
+        second = original_files(alternate, name, region)
+        assert ("cover.png" in second) != ("cover.png" in expected)
+        assert {k: v for k, v in second.items() if k.startswith("files/")} == {
+            k: v for k, v in expected.items() if k.startswith("files/")}
+        if "cover.png" in second:
+            cover.write_bytes(second["cover.png"])
+        else:
+            cover.unlink()
+        reject_modified()  # A mixed package must fail even with original files.
+        manifest.write_bytes(second["mod.json"])
+        swapped = run("inspect", package, root)["ReplacesLegacy"]
+        assert swapped["Digest"] == fingerprint(second)
+        assert swapped["ReviewCode"] != prior["ReviewCode"] and swapped["Backup"] != prior["Backup"]
+        run(*migrate, reject=True)
+        assert contents(legacy) == second and not (root / swapped["Backup"]).exists()
+        manifest.write_bytes(expected["mod.json"])
+        if "cover.png" in expected:
+            cover.write_bytes(expected["cover.png"])
+        else:
+            cover.unlink()
+        run(*install, "--replace-legacy", swapped["ReviewCode"], reject=True)
+
     if region == "PAL":
         if name == "jetpack":
             # A valid vehicle under the old ability id must not qualify.
@@ -79,12 +144,6 @@ def check(work, name, region):
         run(*migrate, reject=True)
         assert extra.is_dir()
         extra.rmdir()
-        cover = legacy / "cover.png"
-        cover.write_bytes(expected["cover.png"] + b"!")
-        run("inspect", package, root, reject=True)
-        run(*migrate, reject=True)
-        assert cover.read_bytes() == expected["cover.png"] + b"!"
-        cover.write_bytes(expected["cover.png"])
         disabled = live.with_name(mod + ".disabled")
         live.rename(disabled)
         run(*migrate, reject=True)
@@ -118,10 +177,15 @@ def check(work, name, region):
     run(*migrate, reject=True)
     assert run("enable", root, mod, digest)["ActiveRegions"] == details["Regions"]
     assert contents(backup) == expected
-    print(f"PASS {name} {region} migration, backup and explicit grant", flush=True)
+    edition = "covered" if "cover.png" in expected else "pre-cover"
+    print(f"PASS {name} {region} {edition} migration, backup and explicit grant", flush=True)
 
 
 with tempfile.TemporaryDirectory(dir=scratch) as temporary:
     for kind in ("jetpack", "canal-coupe"):
         for edition in ("PAL", "USA"):
-            check(Path(temporary), kind, edition)
+            if kind == "jetpack" and other:
+                check(Path(temporary) / "first", kind, edition, originals, other[0])
+                check(Path(temporary) / "second", kind, edition, other[0], originals)
+            else:
+                check(Path(temporary), kind, edition, originals)

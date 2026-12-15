@@ -1005,6 +1005,22 @@ bool FModVehicleDriverActive(const SW* world, const LO* vehicle)
     return SpawnSourceForVehicle(world, vehicle) && s_spawn.previous && PloPoCurrent(const_cast<SW*>(world)) == vehicle;
 }
 
+bool FModVehicleTouchesCoin(const SW* world, LO* vehicle, const glm::vec3& center, float radius)
+{
+    if (!FModVehicleDriverActive(world, vehicle)) return false;
+    XF* frame = PxfObj(static_cast<ALO*>(vehicle));
+    if (!frame) return false;
+
+    // Wheel contacts are sensors. Include the space under the chassis down
+    // to the road, in the authored vehicle frame (also when reversing).
+    const auto& size = s_spawn.size;
+    glm::vec3 low = size.bodyMin;
+    low.z = std::min(low.z, -size.groundClearance);
+    const glm::vec3 local = PosConvertXfs(nullptr, frame, center);
+    const glm::vec3 delta = local - glm::clamp(local, low, size.bodyMax);
+    return glm::dot(delta, delta) <= radius * radius;
+}
+
 LO* PloModVehicleDriver(const SW* world)
 {
     return FModVehicleDriverActive(world, s_spawn.car) ? s_spawn.previous : nullptr;
@@ -1033,6 +1049,7 @@ const ModVehicleSpawnSource* SpawnSourceForVehicle(const SW*, const LO*) { retur
 LO* PloModVehicleSpawned(const SW*) { return nullptr; }
 LO* PloModVehicleDriver(const SW*) { return nullptr; }
 bool FModVehicleDriverActive(const SW*, const LO*) { return false; }
+bool FModVehicleTouchesCoin(const SW*, LO*, const glm::vec3&, float) { return false; }
 bool FModVehicleExitPosition(SW*, LO*, glm::vec3&) { return false; }
 }
 #endif

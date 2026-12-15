@@ -8,3 +8,10 @@
 *.h text eol=lf
 *.json text eol=lf
 *.rs text eol=lf
+
+# Match the embedded .slyn files and the released package inputs.
+*/*/include/behavior.h text eol=crlf
+canal-coupe/*/files/vehicles.json text eol=crlf
+jetpack/*/files/Gadgets/Definitions/outback-survey-jetpack/ability.json text eol=crlf
+jetpack/*/src/main.cpp text eol=crlf
+jetpack/*/manifest.json text eol=crlf

@@ -2,6 +2,9 @@
 // One packed RGBA (or tint) followed by 3 to 7 XY pairs per triangle fan.
 // Include via <sly/garage.h>. Keep the line format for the SDK preview.
 
+// This is an X-macro list. Opening it alone in a language server
+// should not declare shapes or block a later include from garage.h.
+#ifdef SLY_GARAGE_SHAPE
 SLY_GARAGE_SHAPE(Car)
 SLY_GARAGE_LAYER(0x11112bff, -35,3, -12,-9, 30,-12, 35,-7, 34,6, -4,22, -34,16)
 SLY_GARAGE_LAYER(0x11112bff, -20,-4, -10,-21, 12,-24, 25,-9, 8,2)
@@ -127,3 +130,4 @@ SLY_GARAGE_LAYER(0xe6fcffff, 1,-9, 3,-10, 5,-9, 2,-7)
 SLY_GARAGE_LAYER(0x11112bff, -17,0, -12,-4, -1,10, -5,13)
 SLY_GARAGE_LAYER(accent, -15,1, -12,-1, -4,10, -6,11)
 SLY_GARAGE_END
+#endif

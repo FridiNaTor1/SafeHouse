@@ -7,6 +7,8 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <cstddef>
 #include <utility>
 #include <optional>
 #include <wasm_export.h>
@@ -27,6 +29,8 @@ struct Binding {
     uint32_t calls{}, permissions{};
     bool exceeded{}, servicing{}, unloading{};
     unsigned serviceCalls{};
+    uint64_t logWindow{};
+    unsigned logCount{};
     Guest::Services services{};
 #ifdef SLY_RUNTIME_BEHAVIOR
     // Guest memory may change immediately after an import. Only the validated
@@ -133,6 +137,40 @@ int32_t getPosition(wasm_exec_env_t env, uint64_t handle, uint32_t offset)
     return copyResult<Position>(env, offset, [handle](Host& host, Context who, Position& result) {
         return host.getPosition(who, handle, result);
     });
+}
+
+int32_t getEntityState(wasm_exec_env_t env, uint64_t handle, uint32_t offset)
+{
+    static_assert(sizeof(EntityState) == 36 && offsetof(EntityState, velocity) == 24);
+    return copyResult<EntityState>(env, offset, [handle](Host& host, Context who, EntityState& result) {
+        return host.getEntityState(who, handle, result);
+    });
+}
+
+// One line per call. Take the id from the approved package, never guest memory.
+// The window belongs to the instance, including all its behavior phases.
+int32_t logMessage(wasm_exec_env_t env, uint32_t level, uint32_t offset, uint32_t length)
+{
+    auto mod = wasm_runtime_get_module_inst(env);
+    auto* b = acquire(mod);
+    if (!b || !(b->permissions & Basic) || !b->host.canInvoke(b->who)) return int32_t(Status::Denied);
+    if (level > 2 || !offset || !length || length > 160 || !wasm_runtime_validate_app_addr(mod, offset, length))
+        return int32_t(Status::Invalid);
+    const auto* text = static_cast<const char*>(wasm_runtime_addr_app_to_native(mod, offset));
+    if (!text) return int32_t(Status::Invalid);
+    for (uint32_t i = 0; i < length; ++i)
+        if (text[i] < ' ' || text[i] > '~') return int32_t(Status::Invalid);
+    if (b->frame - b->logWindow >= 60 || !b->logWindow) {
+        b->logWindow = b->frame;
+        b->logCount = 0;
+    }
+    if (b->logCount >= 4) return int32_t(Status::Limit);
+    ++b->logCount;
+    static constexpr const char* levels[]{"info", "warning", "error"};
+    const auto& id = b->services.modId;
+    std::fprintf(stderr, "sly-mod [%s] %s: %.*s\n", id.empty() ? "preview" : id.c_str(),
+                 levels[level], int(length), text);
+    return int32_t(Status::Ok);
 }
 
 static_assert(sizeof(CameraView) == 40);
@@ -281,9 +319,9 @@ struct Library {
     const std::thread::id thread = std::this_thread::get_id();
     // WAMR keeps and sorts this array in place.
 #ifdef SLY_RUNTIME_BEHAVIOR
-    static constexpr unsigned Count = 16;
+    static constexpr unsigned Count = 18;
 #else
-    static constexpr unsigned Count = 11;
+    static constexpr unsigned Count = 13;
 #endif
     NativeSymbol symbols[Count]{
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -302,6 +340,8 @@ struct Library {
         {"sly_runtime_get_api_version", reinterpret_cast<void*>(getVersion), "(i)i", nullptr},
         {"sly_world_get_current", reinterpret_cast<void*>(getWorld), "(i)i", nullptr},
         {"sly_player_get_entity", reinterpret_cast<void*>(getPlayer), "(i)i", nullptr},
+        {"sly_runtime_log", reinterpret_cast<void*>(logMessage), "(iii)i", nullptr},
+        {"sly_entity_get_state", reinterpret_cast<void*>(getEntityState), "(Ii)i", nullptr},
         {"sly_entity_get_position", reinterpret_cast<void*>(getPosition), "(Ii)i", nullptr},
         {"sly_hud_set_message", reinterpret_cast<void*>(setMessage), "(ii)i", nullptr}
     };
@@ -467,7 +507,7 @@ bool Guest::replaceCode(std::vector<uint8_t> module, bool* restartRequired)
         return false;
     }
     Guest candidate(host);
-    if (!candidate.instantiate(std::move(module), binding.permissions, binding.permissions, nullptr, &binding.who)) {
+    if (!candidate.instantiate(std::move(module), binding.permissions, binding.permissions, &binding.services, &binding.who)) {
         diagnostic = candidate.error();
         return false;
     }

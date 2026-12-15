@@ -2,6 +2,8 @@
 #[link(wasm_import_module = "sly")]
 unsafe extern "C" {
     fn sly_runtime_get_api_version(out_version: *mut u32) -> i32;
+    fn sly_runtime_log(level: u32, text: *const u8, length: u32) -> i32;
+    fn sly_entity_get_state(entity: u64, out_state: *mut EntityState) -> i32;
     fn sly_hud_set_message(text: *const u8, length: u32) -> i32;
     fn sly_world_get_current(out_world: *mut u64) -> i32;
     fn sly_player_get_entity(out_entity: *mut u64) -> i32;
@@ -16,11 +18,38 @@ unsafe extern "C" {
 }
 
 pub const ABI_VERSION: u32 = 1;
+pub const OK: i32 = 0;
+pub const UNSUPPORTED: i32 = -1;
+pub const DENIED: i32 = -2;
+pub const INVALID_ARGUMENT: i32 = -3;
+pub const STALE_HANDLE: i32 = -4;
+pub const NOT_READY: i32 = -5;
+pub const LIMIT: i32 = -6;
+pub const INTERNAL: i32 = -8;
+pub const BUSY: i32 = -9;
 pub const CONFLICT: i32 = -11;
 
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct Vec3 { pub x: f32, pub y: f32, pub z: f32 }
+
+pub const LOG_INFO: u32 = 0;
+pub const LOG_WARNING: u32 = 1;
+pub const LOG_ERROR: u32 = 2;
+pub const ENTITY_CONTROLLED: u32 = 1;
+pub const ENTITY_DRIVEN_VEHICLE: u32 = 2;
+pub const ENTITY_HAS_VELOCITY: u32 = 4;
+
+/// Snapshot of the controlled entity, in centimetres and centimetres per second.
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct EntityState {
+    pub oid: i32,
+    pub cid: i32,
+    pub flags: u32,
+    pub position: Vec3,
+    pub velocity: Vec3,
+}
 
 /// State of one original Sly 3 item. Slot masks use bits 0 to 2.
 #[repr(C)]
@@ -45,6 +74,8 @@ pub struct CameraView {
 
 const _: () = {
     assert!(core::mem::size_of::<Vec3>() == 12);
+    assert!(core::mem::size_of::<EntityState>() == 36);
+    assert!(core::mem::offset_of!(EntityState, velocity) == 24);
     assert!(core::mem::size_of::<GadgetState>() == 16);
     assert!(core::mem::offset_of!(GadgetState, accepted_serial) == 12);
     assert!(core::mem::size_of::<CameraView>() == 40);
@@ -57,6 +88,15 @@ fn output<T: Default>(read: impl FnOnce(*mut T) -> i32) -> Result<T, i32> {
         0 => Ok(value),
         error => Err(error),
     }
+}
+
+/// Up to four lines of 1..160 printable ASCII bytes per 60 host frames.
+pub fn log(level: u32, text: &str) -> i32 {
+    unsafe { sly_runtime_log(level, text.as_ptr(), text.len() as u32) }
+}
+
+pub fn entity_state(entity: u64) -> Result<EntityState, i32> {
+    output(|out| unsafe { sly_entity_get_state(entity, out) })
 }
 
 pub fn player_entity() -> Result<u64, i32> {

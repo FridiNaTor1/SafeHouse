@@ -10,7 +10,7 @@ Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/Sa
 | [Survey Jetpack](jetpack) | Adjust heat, thrust, icon or HUD | [main.cpp](jetpack/PAL/src/main.cpp) | [main.cpp](jetpack/USA/src/main.cpp) |
 | [Canal Taxi](canal-taxi) | Add a second car to the picker | [main.cpp](canal-taxi/PAL/src/main.cpp) | [main.cpp](canal-taxi/USA/src/main.cpp) |
 
-Choose one region per project. PAL maps to Europe. The game recognizes each mod by ID. The Taxi and Coupe have different IDs, so the two can appear together.
+Choose one region per project. PAL maps to Europe. The game recognizes each mod by ID. The Jetpack, Taxi and Coupe work independently. Each contains its own WebAssembly module. The two cars share the garage. Return the current vehicle before placing another one. See the [runtime reference](sdk/Runtime-API.md) for a speed change controlled from C++ and the available calls.
 
 ## Edit, build and play
 
@@ -25,7 +25,7 @@ $project = ".\Samples\canal-coupe\PAL\Canal Coupe.slyn"
 ```
 
 3. In SafeHouse open **Sly 3 → Mods → Import mod…**. Select `Samples/canal-coupe/PAL/dist/canal-coupe.sly3mod`. Review the changes, install and grant the requested permissions. Start Sly 3 again.
-4. In free play use **L3 + R3**. On a default keyboard hold **Tab** and click the **right mouse button**. Choose a car with **Left / Right**. Use **Cross** to place it. Walk to the driver's door and press **Triangle**.
+4. In free play use **L3 + R3**. On a keyboard, hold the key assigned to **L3** and tap the button assigned to **R3**. Check your mappings if you changed them. Choose a car with **Left / Right**. Use **Cross** to place it. Walk to the driver's door and press **Triangle**.
 5. For a second card, repeat the build and import with `Samples/canal-taxi/PAL/Canal Taxi.slyn`. The two mods share the category `Cars`. To try another category, edit the Taxi's category string in the `GarageProfile` case, rebuild and reinstall. Switch categories with **L1 / R1**.
 
 ## Keep your edits together
@@ -65,3 +65,31 @@ The compiler uses the headers under `GuestKit/GuestSDK/include`. The sample fold
 | Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-USA.sly3mod) |
 
 Older Alpha files at the top level of the original project directories remain available in Git for earlier SDK versions. Use the regional subfolders above with the current runtime.
+
+## Read the controlled object
+
+For this example, use the [updated SafeHouse host and matching tools](../../../docs/SLY3-MODS.md#compile-a-mod-enabled-safehouse) from this tree. Start a standalone C++ project with the new CLI. Choose Europe or USA at creation time.
+
+~~~powershell
+& $cli new .\DriveInfo\DriveInfo.slyn --region Europe
+~~~
+
+Keep runtime.basic and hud.write in manifest.json. Add player.read and entity.read. In src/main.cpp, include <sly/sdk.h> and use this update callback. The first call gets a private handle for the current player. The second reads its state. A handle from a previous driver or level expires.
+
+~~~cpp
+void sly_mod_update(float) {
+    static int lastDriver = -1;
+    sly_handle_t actor{};
+    sly::entity::State state{};
+    if (sly::player::entity(actor) != SLY_OK ||
+        sly::entity::state(actor, state) != SLY_OK) return;
+
+    const int driving = (state.flags & SLY_ENTITY_DRIVEN_VEHICLE) != 0;
+    if (driving == lastDriver) return;
+    if (driving) sly::log(SLY_LOG_INFO, "Driving");
+    else sly::log(SLY_LOG_INFO, "On foot");
+    lastDriver = driving;
+}
+~~~
+
+Rebuild, import and approve the new mod. The game log adds the package ID to each line. Look for changes while entering and leaving a mod vehicle. Inspect state.velocity in centimetres per second when SLY_ENTITY_HAS_VELOCITY is set. Host calls are unavailable during shutdown.

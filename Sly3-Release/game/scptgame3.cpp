@@ -799,7 +799,18 @@ struct GAMESCPTHOST3 : SCPTHOST3
     }
     void SetButtonPrompt(int grf) override { if (g_scpthooks3.pfnSetButtonPrompt) g_scpthooks3.pfnSetButtonPrompt(grf); }
     // 0x4E: FButtonPressed 0x1A7A80(pad, mask, 0): the buttons (the game's layout) pressed this frame
-    bool FButtonPressed(void*, int grfMask) override { return (g_joyps2.grfbtnPressed & uint32_t(grfMask)) != 0; }
+    bool FButtonPressed(void* ppad, int grfMask) override
+    {
+        if (g_joyps2.grfbtnPressed & uint32_t(grfMask)) return true;
+
+        // The title intro has its own Start branch (SCPT 4262). Once a skip
+        // is accepted, let that branch finish the camera and actor handoff.
+        // Never put a synthetic Start on the pad the title screen reads.
+        if (ppad || uint32_t(grfMask) != GrfbtnPs2FromLibpad(BTN_Start) ||
+            !FSkipCutFastForward() || !FTitleWorld() || FTitleShown()) return false;
+        const TASK3* attract = PtaskFind3(4253);
+        return attract && attract->nState == 1;
+    }
     // 0x1D: SetClockFactor 0x165548(g_clock, 6, g)
     void SetClockFactor(float g) override { ::SetClockFactor(&g_clock, 6, g); }
     // 0x38 / 0x39: AddRemoveByOid 0x25D740 (an ALO faded in / out over g seconds, else added / removed now: the

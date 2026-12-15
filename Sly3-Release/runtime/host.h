@@ -20,6 +20,13 @@ struct Context {
     uint64_t session{}, owner{}, epoch{};
 };
 struct Position { float x{}, y{}, z{}; };
+struct EntityState {
+    static constexpr uint32_t Controlled = 1, DrivenVehicle = 2, HasVelocity = 4;
+    int32_t oid{}, cid{};
+    uint32_t flags{};
+    Position position{}, velocity{};
+};
+static_assert(sizeof(EntityState) == 36);
 struct StockGadget {
     uint32_t owned{}, assignedMask{}, heldMask{}, acceptedSerial{};
 };
@@ -72,8 +79,10 @@ public:
     Status checkWorld(Context who, uint64_t handle);
     // Activation serials are engine-only. A guest receives its own identifier.
     Status samplePlayer(uint64_t activation, Position position);
+    Status samplePlayerState(uint64_t activation, EntityState sample);
     Status getPlayer(Context who, uint64_t& result);
     Status getPosition(Context who, uint64_t handle, Position& result);
+    Status getEntityState(Context who, uint64_t handle, EntityState& result);
     // The adapter runs on the game thread after permission and quota checks.
     // No script receives an actor pointer or a reference to progress data.
     using GadgetReader = bool (*)(uint32_t item, StockGadget& result);
@@ -118,12 +127,13 @@ private:
     Status issue(Principal& slot, uint32_t permissions, Context& result, uint64_t replacing = 0);
     Status resolve(Context who, Principal*& result);
     Status authorize(Context who, Permission permission, Principal*& result);
+    Status checkEntity(Context who, uint64_t handle);
     const std::thread::id thread = std::this_thread::get_id();
     Phase state{Phase::Disabled};
     uint64_t session{}, epoch{}, hudOwner{}, frameId{};
     int32_t record{-1};
     uint64_t controlled{};
-    Position location{};
+    EntityState playerState{};
     bool inFrame{};
     // Only the first MaxOwners entries are available to grant(). Each mod
     // has one scratch slot for staging and retiring its replacement. All

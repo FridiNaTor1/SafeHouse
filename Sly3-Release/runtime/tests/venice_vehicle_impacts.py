@@ -86,7 +86,11 @@ def audit(out, case, log, err):
     first_overlap = PAIR.search(after)
     contacts = [row for row in CONTACT.findall(after) if row[1] == actor]
     reactions = [row for row in REACTION.findall(after) if row[1] == actor]
-    knocked_out = re.findall(r"^guard 19900 knocked out: \d+ coins", after, re.M)
+    knocked_out = re.findall(r"^guard 19900 knocked out: (\d+) coins", after, re.M)
+    # "collected" runs at the start of the HUD animation. The actual wallet
+    # changes when the coin reaches the counter, potentially many frames later.
+    drops = re.findall(r"^drops: (\d+) of (\d+) \(cid 0x67\)", after, re.M)
+    balances = [int(n) for n in re.findall(r"^pickup: coin credited, balance (\d+)", after, re.M)]
 
     def eligible(contact):
         _, _, driver, closing, relative, limit = contact
@@ -123,9 +127,15 @@ def audit(out, case, log, err):
         checks["native knockout job"] = len(knocked_out) == 1 and any(
             "A3" in row[3].split() for row in samples.values())
         checks["guard displaced in travel direction"] = displacement > 15
+        amount = int(knocked_out[0]) if knocked_out else 0
+        checks["patrol drops real coins"] = amount > 0 and drops == [(str(amount), str(amount))]
+        checks["visible rising arc before collection"] = len(re.findall(
+            r"^pickup \d+ \(cid 0x67\): state 3 -> 2 ", after, re.M)) == amount > 0
+        checks["wallet credited once per coin"] = balances == list(range(1, amount + 1)) and amount > 0
     else:
         checks["no guard damage or knockout"] = bool(hp) and min(hp) == hp[0] and not (
             moving or reactions or knocked_out)
+        checks["no coin reward"] = not (drops or balances)
         if case == "gentle":
             checks["driver approaches below threshold"] = any(
                 3 < peak < float(c[5]) and 3 < float(c[3]) < float(c[5]) for c in contacts)
@@ -135,6 +145,7 @@ def audit(out, case, log, err):
     return {"passed": all(checks.values()), "checks": checks, "actor": actor,
             "vehicle_peak_kmh": round(peak, 2), "seen_hp": sorted(set(hp)),
             "minimum_distance_cm": round(min(distances.values(), default=9999), 2),
+            "coin_drops": drops, "wallet_balances": balances,
             "contact_count": len(contacts), "first_contact": contacts[:1],
             "first_above_threshold": moving[:1], "reactions": reactions,
             "guard_forward_displacement_cm": displacement}

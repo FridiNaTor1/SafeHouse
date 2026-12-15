@@ -10,7 +10,7 @@ Get the [Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/ta
 | Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-USA.sly3mod) |
 | Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-USA.sly3mod) |
 
-Install one region per mod. The first two packages work independently. The Taxi is an optional gold variant with different handling that adds a second car to the picker.
+Install one region per mod. All three packages work independently. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
 
 1. Choose **Sly 3 → Mods → Import mod…** and select the downloaded `.sly3mod`. Leave it packed.
 2. Check the name, edition and requested permissions. Select **Install**. When upgrading an unmodified Alpha sample, review the backup location and choose **Back up and replace**. Keep the backup until you have tested the replacement.
@@ -19,17 +19,17 @@ Install one region per mod. The first two packages work independently. The Taxi 
 
 ## Use the garage
 
-Stand on level ground with space in front of you. Press both stick buttons together (**L3 + R3**) and release them. With default PC controls, hold **Tab** and click the **right mouse button**. If you have remapped the controls, use your bindings for the two stick buttons.
+Stand on level ground with space in front of you. Press both stick buttons together (**L3 + R3**) and release them. On a keyboard, check your bindings for **L3** and **R3** in Settings. For example, if L3 is Left Ctrl and R3 is Mouse Right, hold Left Ctrl and right-click.
 
 Use **Left / Right** to choose among installed cars. **L1 / R1** changes category when another category is available. Use **Up / Down** to pick an action, **Cross / Space** to confirm and **Circle** to close. With only one car installed there is only one card. Return your parked vehicle to the garage before placing a different one.
 
 Walk up to the driver's door and use the prompt to enter. Accelerate with **Cross**. Use **Triangle** again to step out. While moving, the car keeps rolling. An obstructed exit can require a clearer spot.
 
-A direct collision above 16 km/h knocks back an ordinary patrol guard. A gentle nudge leaves the guard on their feet. The car can take damage either way. Mod authors can adjust the limit in `files/vehicles.json` and change `GuardImpact` in `src/main.cpp`.
+A direct collision above 16 km/h knocks back an ordinary patrol guard. A gentle nudge leaves the guard on their feet. The car can take damage either way. On current source builds, a driven vehicle collects coins through the normal pickup system. A parked vehicle earns nothing. A guard with empty pockets has no coins to drop. Mod authors can adjust the limit in `files/vehicles.json` and change `GuardImpact` in `src/main.cpp`.
 
 ## Use the Jetpack
 
-As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or **R2**. Close with **Triangle**. Hold the assigned button for thrust. Release it to cool down and land to refill. Clear the assignment in the gadget menu to unequip it.
+As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or **R2**. Close with **Triangle**. Jump, then hold the assigned button for thrust. The game can reject activation while standing still. Release it to cool down and land to refill. Clear the assignment in the gadget menu to unequip it.
 
 ## Troubleshooting
 
@@ -42,11 +42,34 @@ As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or
 
 Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk/samples). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
 
-This preview uses format 3 and `behavior.2`. A local host build needs Windows x64, the matching [WAMR 2.4.6 source](https://github.com/bytecodealliance/wasm-micro-runtime/tree/WAMR-2.4.6), the standard MinGW build prerequisites, and the following CMake options.
+## Compile a mod-enabled SafeHouse
 
-```text
--DSLY_RUNTIME=ON -DSLY_RUNTIME_WASM=ON -DSLY_RUNTIME_BEHAVIOR=ON
--DSLY_LEGACY_GADGETS=OFF -DSLY_WAMR_ROOT=<clean-WAMR-checkout>
-```
+The public release above predates the new diagnostic and controlled-entity calls. For these imports, build the matching host, validator and SDK from the same commit. Existing packages keep their original ABI.
 
-Use the matching Windows preview's `bin/SlyForge` folder for the package reviewer. The launcher passes it the package, profile and disc region. The classic data-only Jetpack requires a compatibility build. This preview uses the new WASM version.
+A fresh Windows x64 MinGW **game** configuration enables SLY_RUNTIME, SLY_RUNTIME_WASM and SLY_RUNTIME_BEHAVIOR. The in-process editor module and other targets keep their existing defaults. The game loads approved format 3 packages and uses the metered WAMR interpreter. With behavior enabled, SLY_LEGACY_GADGETS defaults to OFF. The old data-only Jetpack requires explicit compatibility support.
+
+- Configure the repository with its normal Windows toolchain. Git fetches WAMR 2.4.6 at commit 0fa421193212b3fb45c7f59ec53662cc2851fcc7. To build offline, set SLY_WAMR_ROOT to a clean local Git checkout of that revision using a CMake argument or environment variable.
+- Install the .NET 9 SDK on the build machine to bundle mod review in the launcher. CMake detects it automatically. Set SLY_BUNDLE_MOD_REVIEW=ON to require bundling for distribution. OFF skips it. AUTO falls back to installed SlyForge if a suitable SDK is missing. Players using the bundle do not need .NET or a compiler.
+- Reusing a build folder preserves explicit cached selections. To upgrade an older build folder, pass the switches below during configuration. To omit the runtime, set SLY_RUNTIME=OFF.
+
+~~~text
+-DCANE_BUILD_LAUNCHER=ON -DCANE_BUILD_SLY3=ON -DSLY_RUNTIME=ON
+-DSLY_RUNTIME_WASM=ON -DSLY_RUNTIME_BEHAVIOR=ON -DSLY_LEGACY_GADGETS=OFF
+-DSLY_BUNDLE_MOD_REVIEW=ON
+~~~
+
+Build both Sly3-Release and cane-launcher. The launcher target also builds slyforge-review. Install the complete build and keep the bin/SlyForge folder intact. The reviewer embeds the digest of its validator. Replacing or re-signing that executable separately invalidates the digest. A package still needs review and an explicit grant before code runs. Build steps alone never enable a mod.
+
+## Check the runtime
+
+Run these commands from the repository root. Supply your own extracted game installations. Use a fresh output directory outside the game and build trees. Use the full guest CLI with its compiler for the last two tests.
+
+~~~powershell
+python tools/SlyForgeSDK/guest/tests/verify_bindings.py
+python tools/SlyForgeSDK/guest/tests/verify_headers.py $compilerBin
+python Sly3-Release/runtime/tests/addon_independence.py $game $cli $installations downloads/slyforge-sdk/samples $newOutput --render
+python Sly3-Release/runtime/Test-PlayerApi.py $game $cli "$installations/sly3-pal" $scratch
+python Sly3-Release/runtime/Test-PlayerApi.py $game $cli "$installations/sly3-usa" $scratch --usa
+~~~
+
+See the [runtime reference](../downloads/slyforge-sdk/guide/Runtime-API.md) for permissions, examples and the difference between engine calls, SDK helpers and planned features.

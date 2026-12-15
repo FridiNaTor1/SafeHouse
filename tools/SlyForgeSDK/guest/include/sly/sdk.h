@@ -10,6 +10,8 @@
 #define SLY_E_STALE_HANDLE (-4)
 #define SLY_E_NOT_READY (-5)
 #define SLY_E_LIMIT (-6)
+#define SLY_E_INTERNAL (-8)
+#define SLY_E_BUSY (-9)
 #define SLY_E_CONFLICT (-11)
 #define SLY_CAMERA_API 1
 typedef unsigned long long sly_handle_t;
@@ -22,6 +24,13 @@ extern "C" {
 // Values are guest offsets in the module's private linear memory.
 __attribute__((import_module("sly"), import_name("sly_runtime_get_api_version")))
 int sly_runtime_get_api_version(unsigned *out_version);
+// runtime.basic, all mod roles. Send 1..160 printable ASCII bytes without a
+// terminator. Four lines per 60 host frames per module. No guest file access.
+#define SLY_LOG_INFO 0u
+#define SLY_LOG_WARNING 1u
+#define SLY_LOG_ERROR 2u
+__attribute__((import_module("sly"), import_name("sly_runtime_log")))
+int sly_runtime_log(unsigned level, const char *text, unsigned length);
 // Optional world.read grant. Handles expire on unload and are never addresses.
 __attribute__((import_module("sly"), import_name("sly_world_get_current")))
 int sly_world_get_current(sly_handle_t *out_world);
@@ -33,6 +42,14 @@ int sly_player_get_entity(sly_handle_t *out_entity);
 // both queries leave their output untouched. Check the return code first.
 __attribute__((import_module("sly"), import_name("sly_entity_get_position")))
 int sly_entity_get_position(sly_handle_t entity, sly_vec3_t *out_position);
+// entity.read, standalone mods. Read in the same frame as player.read.
+// oid and cid are game data, never handles. Velocity is in cm/s when flagged.
+#define SLY_ENTITY_CONTROLLED 1u
+#define SLY_ENTITY_DRIVEN_VEHICLE 2u
+#define SLY_ENTITY_HAS_VELOCITY 4u
+typedef struct { int oid, cid; unsigned flags; sly_vec3_t position, velocity; } sly_entity_state_t;
+__attribute__((import_module("sly"), import_name("sly_entity_get_state")))
+int sly_entity_get_state(sly_handle_t entity, sly_entity_state_t *out_state);
 // gadget.read (standalone mods). Use the stock Sly 3 item ID for this region.
 // owned includes temporary mission loans. Slot bits 0..2 follow the current
 // player's assignments. acceptedSerial counts accepted slot actions in this
@@ -89,11 +106,19 @@ inline int call(const char (&provider)[N], unsigned method, int value, int& resu
     return sly_mod_call(provider, N - 1, method, value, &result);
 }
 inline int version(unsigned& version) { return sly_runtime_get_api_version(&version); }
+template<unsigned N>
+inline int log(unsigned level, const char (&text)[N]) {
+    static_assert(N >= 2 && N <= 161, "Expected 1 to 160 printable ASCII bytes");
+    return sly_runtime_log(level, text, N - 1);
+}
 inline int currentWorld(sly_handle_t& world) { return sly_world_get_current(&world); }
 namespace player {
 inline int entity(sly_handle_t& result) { return sly_player_get_entity(&result); }
 }
 namespace entity {
+using State = sly_entity_state_t;
+static_assert(sizeof(State) == 36);
+inline int state(sly_handle_t actor, State& out) { return sly_entity_get_state(actor, &out); }
 inline int position(sly_handle_t actor, sly_vec3_t& result) { return sly_entity_get_position(actor, &result); }
 }
 namespace gadget {

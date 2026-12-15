@@ -42,12 +42,16 @@ CameraView cameraView(const CAMERA& c)
 void sampleControlledEntity(Host& host)
 {
     LO* player = g_psw ? PloPoCurrent(g_psw) : nullptr;
-    if (!player || !player->fInWorld || !FCidDerivedFrom(player->Cid(), S3CID(0x30))) {
+    if (!player || !player->fInWorld || !player->nAdd || !FCidDerivedFrom(player->Cid(), S3CID(0x30))) {
         host.samplePlayer(0, {});
         return;
     }
-    const auto p = PosAloCenter(static_cast<ALO*>(player));
-    host.samplePlayer(player->nAdd, {p.x, p.y, p.z});
+    auto* actor = static_cast<ALO*>(player);
+    const auto p = PosAloCenter(actor);
+    const auto v = VelAloPos(actor);
+    uint32_t flags = EntityState::HasVelocity;
+    if (sly3::FModVehicleDriverActive(g_psw, player)) flags |= EntityState::DrivenVehicle;
+    host.samplePlayerState(player->nAdd, {player->oid, player->Cid(), flags, {p.x, p.y, p.z}, {v.x, v.y, v.z}});
 }
 
 dev::Vec3 components(glm::vec3 v)
@@ -284,6 +288,7 @@ bool GameHost::worldReady(int record, bool testWorld)
             std::vector<Slot*> providers;
             Guest::Services services;
             services.provide=pkg.provides;
+            services.modId=pkg.id;
             for (const auto& dep : pkg.dependencies) {
                 const auto match=std::find_if(slots.begin(),slots.end(),[&](const auto& slot) {
                     return slot->active && slot->id==dep.id;
@@ -390,11 +395,11 @@ dev::Snapshot GameHost::inspect(int frame, unsigned int serial, bool paused)
         if (host.beginFrame() != Status::Ok) return result;
     }
     World world;
-    Position position;
+    EntityState sample;
     uint64_t handle{};
     const bool ready = host.world(inspector, world) == Status::Ok;
     const bool playerReady = ready && host.getPlayer(inspector, handle) == Status::Ok &&
-        host.getPosition(inspector, handle, position) == Status::Ok;
+        host.getEntityState(inspector, handle, sample) == Status::Ok;
     if (!simulation) host.endFrame();
     if (!ready) return result;
 
@@ -423,9 +428,9 @@ dev::Snapshot GameHost::inspect(int frame, unsigned int serial, bool paused)
     LO* player = playerReady ? PloPoCurrent(g_psw) : nullptr;
     if (appendEntity(*entities, player, true)) {
         result.playerActivation = player->nAdd;
-        result.playerPosition = {position.x, position.y, position.z};
-        const auto velocity = VelAloPos(static_cast<ALO*>(player));
-        if (finiteVector(velocity)) result.playerVelocity = components(velocity);
+        result.playerPosition = {sample.position.x, sample.position.y, sample.position.z};
+        if (sample.flags & EntityState::HasVelocity)
+            result.playerVelocity = {sample.velocity.x, sample.velocity.y, sample.velocity.z};
     }
 
     // Cap both source scanning and output. The controlled entity is always first,

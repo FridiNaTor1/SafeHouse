@@ -1416,7 +1416,10 @@ void AddInteractContacts(ACTOR* pa)
         }
         else if (SLengthCrv(pcrv) - 50.0f < i.s20) { grf = 0x2A; EvalCrvS(pcrv, SLengthCrv(pcrv) - 50.0f, &pos, nullptr); }
     }
-    AddActorLineXps(pa, grf, pos - pa->vecDrawOffset, -dir, PosActorProbe0(pa));
+    // The curve is evaluated in world space above. Keep its one-sided floor
+    // and end stops on the actor. PruneActorPairXps3 removes those contacts
+    // from the owner's pair before FindStepFloor can use them.
+    AddStepLineXps(pa, grf, pos - pa->vecDrawOffset, -dir, PosActorProbe0(pa));
 }
 
 // orig: 0x00194170

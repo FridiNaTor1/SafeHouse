@@ -29,6 +29,8 @@ public:
         bool provide{};
         // Only direct grants, bound after content and edition validation.
         std::vector<std::pair<std::string,Guest*>> targets;
+        // Set by the loader after the package id has been verified.
+        std::string modId{};
     };
     bool load(std::vector<uint8_t> module, uint32_t requested, uint32_t approved, const Services* services=nullptr);
     // After the caller validates the replacement package and exact grants.

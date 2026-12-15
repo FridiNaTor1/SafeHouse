@@ -1,4 +1,4 @@
-"""Verify the C++ player and entity imports with a real PAL Test World input replay.
+"""Verify the C++ player, entity and diagnostics imports with a real PAL or USA Test World input replay.
 
 Usage: python Test-PlayerApi.py RUNTIME_EXE CLI_EXE PAL_DATA_DIR EVIDENCE_DIR
 Each case uses a new project, installed .sly3mod and disposable user directory.
@@ -24,6 +24,18 @@ int sly_mod_init() { return SLY_OK; }
 
 void sly_mod_update(float) {
     ++updates;
+    if (updates == 1) {
+        if (sly::log(9, "bad level") != SLY_E_INVALID_ARGUMENT ||
+            sly::log(SLY_LOG_INFO, "bad\nline") != SLY_E_INVALID_ARGUMENT ||
+            sly_runtime_log(SLY_LOG_INFO, nullptr, 3) != SLY_E_INVALID_ARGUMENT ||
+            sly_runtime_log(SLY_LOG_INFO, "OK", 161) != SLY_E_INVALID_ARGUMENT)
+            __builtin_trap();
+        for (int i = 0; i < 4; ++i)
+            if (sly::log(SLY_LOG_INFO, "checking 100%") != SLY_OK) __builtin_trap();
+        if (sly::log(SLY_LOG_ERROR, "over quota") != SLY_E_LIMIT) __builtin_trap();
+    }
+    if (updates == 2 && sly::log(SLY_LOG_INFO, "over quota") != SLY_E_LIMIT) __builtin_trap();
+    if (updates == 61 && sly::log(SLY_LOG_WARNING, "window renewed") != SLY_OK) __builtin_trap();
     constexpr sly_handle_t sentinel = 0x12345678abcdef01ULL;
     sly_handle_t actor = sentinel;
     int status = sly_player_get_entity(&actor);
@@ -48,6 +60,20 @@ void sly_mod_update(float) {
                 __builtin_fabsf(p.z - want.z) > .01f) __builtin_trap();
         }
     }
+    sly::entity::State state{};
+    state.oid = -15;
+    state.velocity.x = -17.f;
+    if (entityRead) {
+        if (sly::entity::state(sentinel, state) != SLY_E_STALE_HANDLE ||
+            state.oid != -15 || state.velocity.x != -17.f) __builtin_trap();
+        if (sly::entity::state(actor, state) != SLY_OK || state.oid != 24 ||
+            !(state.flags & SLY_ENTITY_CONTROLLED) || (state.flags & SLY_ENTITY_DRIVEN_VEHICLE) ||
+            !(state.flags & SLY_ENTITY_HAS_VELOCITY) ||
+            !__builtin_isfinite(state.velocity.x) || !__builtin_isfinite(state.velocity.y) ||
+            !__builtin_isfinite(state.velocity.z) || state.position.x != p.x ||
+            state.position.y != p.y || state.position.z != p.z) __builtin_trap();
+    } else if (sly::entity::state(actor, state) != SLY_E_DENIED ||
+               state.oid != -15 || state.velocity.x != -17.f) __builtin_trap();
     if (updates == frames - 1) {
         int result = entityRead ? sly::hud::message("Player position verified")
                                 : sly::hud::message("Read permission checks passed");
@@ -56,7 +82,9 @@ void sly_mod_update(float) {
 }
 
 void sly_mod_shutdown() {
-    if (updates != frames || sly::hud::clear() != SLY_OK) __builtin_trap();
+    // Teardown revokes host calls before entering the callback and then
+    // releases the owner's HUD automatically.
+    if (updates != frames || sly::hud::clear() != SLY_E_DENIED) __builtin_trap();
 }
 '''
 
@@ -105,7 +133,7 @@ def run(args, folder, permissions, baseline):
         return log.read_text(encoding="utf-8", errors="replace")
 
     project = folder / "source" / "position.slyn"
-    invoke("new", args.cli, "new", project)
+    invoke("new", args.cli, "new", project, "--region", "USA" if args.usa else "Europe")
     manifest = project.parent / "manifest.json"
     doc = json.loads(manifest.read_text(encoding="utf-8"))
     doc["permissions"] = ["runtime.basic", "hud.write", *permissions]
@@ -133,7 +161,16 @@ def run(args, folder, permissions, baseline):
                  "--headless", "--fixed-dt", "--renderer", "opengl", "--size", "1280x720",
                  "--mod-test-world", "--no-mod-packages", "--guest-library", mods, "--guest-required", "position",
                  "--press", INPUT, "--frames", str(FRAMES), "--frame-dump", "frames.txt", "--screenshot", image)
-    for marker in ("disc: Europe", "SCES-53409", "mod test world: Sly 24 and native test floor ready",
+    # Only the PAL build prints the disc banner. Verify both the real game
+    # installation and the package target on either edition.
+    disc = json.loads((args.data / "extraction_manifest.json").read_bytes())
+    region = "USA" if args.usa else "Europe"
+    verify(disc["game"] == "sly3" and disc["region"] == region and (args.data / disc["executable"]).is_file(), disc)
+    verify(info["Regions"] == [region] and ("disc: Europe" in log) != args.usa, "Wrong disc or package region")
+    edition = () if args.usa else ("SCES-53409",)
+    verify(log.count("sly-mod [position] info: checking 100%") == 4, "Missing or duplicate guest logs")
+    verify("over quota" not in log and "bad level" not in log, "Invalid diagnostic was printed")
+    for marker in (*edition, "sly-mod [position] warning: window renewed", "mod test world: Sly 24 and native test floor ready",
                    "guest initialized, world 4", "sly-runtime: active position ", f"{FRAMES} frames: update",
                    "guest stopped, HUD 0 bytes", "sly-runtime: released position"):
         verify(marker in log, f"Missing {marker!r}, see {folder / 'game.log'}")
@@ -154,6 +191,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("runtime", "cli", "data", "evidence"):
         parser.add_argument(key, type=lambda s: Path(s).resolve(strict=True))
+    parser.add_argument("--usa", action="store_true", help="Build and test the USA edition")
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="player-", dir=args.evidence))
     print(root, flush=True)

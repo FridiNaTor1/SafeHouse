@@ -49,9 +49,18 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
                            "${CANE_ROOT}/platform/render"
                            "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(Sly3-Release PRIVATE _CRT_SECURE_NO_WARNINGS "CANE_TEXMOD_CACHE_GAME=\"sly3\"")
-option(SLY_RUNTIME "Build the experimental Sly 3 native service host" OFF)
-option(SLY_RUNTIME_WASM "Build the metered WAMR adapter for Sly 3" OFF)
-option(SLY_RUNTIME_BEHAVIOR "Enable scoped guest behavior and approved v3 libraries" OFF)
+option(SLY3_SDK_EDITOR_MODULE "Build the in-process SlyForge Windows Map Editor module" OFF)
+# Ship the metered guest host in Windows x64 game builds. Keep the SDK module
+# opt-in and retain cached choices when a parent feature is toggled off and on.
+set(sly3_guest_default OFF)
+if(WIN32 AND MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$"
+   AND NOT SLY3_SDK_EDITOR_MODULE)
+  set(sly3_guest_default ON)
+endif()
+include(CMakeDependentOption)
+option(SLY_RUNTIME "Build the Sly 3 native service host" ${sly3_guest_default})
+cmake_dependent_option(SLY_RUNTIME_WASM "Build the metered WAMR adapter for Sly 3" ${sly3_guest_default} "SLY_RUNTIME" OFF)
+cmake_dependent_option(SLY_RUNTIME_BEHAVIOR "Enable scoped guest behavior and approved v3 libraries" ${sly3_guest_default} "SLY_RUNTIME_WASM" OFF)
 # Classic builds have no WASM ability host. Avoid caching their compatibility
 # default so switching an existing build to behavior.2 excludes Alpha flight.
 if(SLY_RUNTIME_BEHAVIOR)
@@ -61,11 +70,9 @@ if(DEFINED SLY_LEGACY_GADGETS)
   set_property(SOURCE gadget.cpp modgadget.cpp shop.cpp APPEND PROPERTY
                COMPILE_DEFINITIONS SLY_LEGACY_GADGETS=$<BOOL:${SLY_LEGACY_GADGETS}>)
 endif()
-if(SLY_RUNTIME_BEHAVIOR AND NOT SLY_RUNTIME_WASM)
-  message(FATAL_ERROR "SLY_RUNTIME_BEHAVIOR requires SLY_RUNTIME_WASM")
-endif()
-if(SLY_RUNTIME_WASM AND NOT SLY_RUNTIME)
-  message(FATAL_ERROR "SLY_RUNTIME_WASM requires SLY_RUNTIME")
+message(STATUS "Sly 3: runtime=${SLY_RUNTIME}, WASM=${SLY_RUNTIME_WASM}, guest behavior=${SLY_RUNTIME_BEHAVIOR}")
+if(SLY_RUNTIME_BEHAVIOR)
+  message(STATUS "Sly 3: legacy gadgets=${SLY_LEGACY_GADGETS}")
 endif()
 if(SLY_RUNTIME)
   if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -329,7 +336,6 @@ if(SLY3_EDITOR)
   target_compile_definitions(Sly3-Release PRIVATE SLY3_EDITOR=1)
 endif()
 
-option(SLY3_SDK_EDITOR_MODULE "Build the in-process SlyForge Windows Map Editor module" OFF)
 if(SLY3_SDK_EDITOR_MODULE)
   if(NOT WIN32 OR NOT SLY3_EDITOR)
     message(FATAL_ERROR "SLY3_SDK_EDITOR_MODULE requires Windows and SLY3_EDITOR=ON")

@@ -69,6 +69,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
     require(!behavior || !uiDraw, "ui.draw requires a standalone HUD guest");
     require(!behavior || !gadgetRead, "gadget.read requires a standalone HUD guest");
     constexpr unsigned messageImport = 2, drawImport = 1u << 11, inputImport = 1u << 12, gadgetImport = 1u << 13;
+    constexpr unsigned logImport = 1u << 14, entityStateImport = 1u << 15;
     constexpr uint8_t header[]{0,97,115,109,1,0,0,0};
     for (auto v : header) require(all.byte() == v, "expected WebAssembly v1");
     std::vector<std::string> types;
@@ -104,7 +105,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
         case 2:
             // Read UI and gadget names even without grants so a missing permission
             // gives a useful diagnostic. Each import still needs its own unique bit.
-            imported = s.number((behavior ? 2 : 5) + unsigned(call) + unsigned(cameraRead) + 4u*unsigned(cameraWrite) + 3u);
+            imported = s.number((behavior ? 3 : 7) + unsigned(call) + unsigned(cameraRead) + 4u*unsigned(cameraWrite) + 3u);
             for (auto n = imported; n; --n) {
                 require(s.name() == "sly", "foreign guest import");
                 auto name = s.name();
@@ -116,6 +117,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
                 if (name == "sly_ui_input") require(uiInput, "sly_ui_input requires ui.input and ui.draw");
                 if (name == "sly_gadget_get_state") require(gadgetRead, "sly_gadget_get_state requires gadget.read");
                 const unsigned flag =
+                    name == "sly_runtime_log" ? logImport :
                     name == "sly_gadget_get_state" ? gadgetImport :
                     name == "sly_ui_submit" ? drawImport :
                     name == "sly_ui_input" ? inputImport :
@@ -127,11 +129,13 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
                     call && name == "sly_mod_call" ? 8 : behavior
                     ? (name == "sly_mod_read_frame" ? 1 : name == "sly_mod_submit_frame" ? 2 : 0)
                     : (name == "sly_runtime_get_api_version" ? 1 : name == "sly_hud_set_message" ? messageImport : name == "sly_world_get_current" ? 4 :
-                       name == "sly_player_get_entity" ? 16 : name == "sly_entity_get_position" ? 32 : 0);
+                       name == "sly_player_get_entity" ? 16 : name == "sly_entity_get_position" ? 32 :
+                       name == "sly_entity_get_state" ? entityStateImport : 0);
                 require(flag && !(imports & flag), "unrecognized or repeated guest import");
-                const auto sig = flag == drawImport || flag == inputImport || flag == gadgetImport ? "ii:i" :
+                const auto sig = flag == logImport ? "iii:i" :
+                    flag == drawImport || flag == inputImport || flag == gadgetImport ? "ii:i" :
                     flag == 1024 ? "l:i" : flag == 512 ? "lf:i" :
-                    flag == 256 || flag == 32 ? "li:i" : flag == 8 ? "iiiii:i" :
+                    flag == 256 || flag == 32 || flag == entityStateImport ? "li:i" : flag == 8 ? "iiiii:i" :
                     flag >= 64 || (!behavior && flag != 2) ? "i:i" : "ii:i";
                 require(types[type] == sig, "incorrect guest import signature");
                 imports |= flag;
