@@ -1,0 +1,21 @@
+after-warp 0
+waittask 2677 2 2100 -
+aim 150 5960 -5060 walk -
+aim 140 6385 -5050 walk CROSS@20+5,CROSS@45+5
+aim 130 6790 -5220 walk -
+aim 310 6820 -3390 walk CROSS@90+5,CROSS@125+5,CROSS@200+5,CROSS@238+5
+look 170 8500 -4575 620 -
+wait 180
+aim 230 6390 -5050 run CROSS@20+5
+aim 85 5570 -5620 run CROSS@20+5
+wait 1
+aim 105 6400 -5450 walk CROSS@18+5
+aim 120 6410 -5840 walk CROSS@5+5,CROSS@34+5
+aim 145 6660 -6280 walk CROSS@6+5,CROSS@35+5
+chase 0x3A -1 145 105 0 1700 walk jump=54 follow within=3200 press=CIRCLE@6+4,CIRCLE@13+4,CIRCLE@20+4,CIRCLE@27+4,CIRCLE@34+4,CIRCLE@41+4,CIRCLE@48+4,CIRCLE@55+4
+aim 105 6600 -5920 walk - strength=0.67
+aim 80 6460 -5580 walk - strength=0.62
+aim 95 4770 -5650 walk - strength=0.66
+input 125 TRIANGLE@2+6
+waitpo 29 20
+wait 2

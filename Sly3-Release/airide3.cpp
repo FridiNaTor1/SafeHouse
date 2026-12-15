@@ -408,11 +408,11 @@ void JOBRIDE3::Update()
         fSteer = st == 2;
         uStick = ppc->uJoy;
     }
-    else if (st == 2)
+    else if (st == 2 && !ploRider)
     {
-        // (no rider: the walk's feet still; natively the walk's root velocity would carry it on unsteered)
-        fSteer = true;
-        uStick = 0.0f;
+        // PAL 0x1F6508 / 0x2584BC: the walk keeps full ground gain after
+        // dismount. Leave the move's root velocity and last heading intact.
+        St(pg).uTurn = 1.0f;
     }
 }
 
