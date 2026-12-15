@@ -172,6 +172,9 @@ void ReleaseObjects3(SW* psw)
     for (LO* plo : aplo)
         if (FCidDerivedFrom(plo->Cid(), 0x18)) SetExitState(plo, 0);   // (Sly 3 EXIT 0x18)
     CRef refNone;
+    // PAL 0x1FCB94 -> 0x1FCBC8 passes a null object to event 18 (argument kind 0x2002).
+    // Venice switches use null-obj? to keep their trap link when the whole world resets.
+    refNone.SetBasic(nullptr);
     for (LO* plo : aplo)
     {
         // (the native ALO slot 27 tells the children itself: called on the tree's roots)
