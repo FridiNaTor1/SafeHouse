@@ -135,8 +135,12 @@ bool FGuardHitMatters(GUARD* pg, const CTMSG* pctm)
 
 namespace
 {
-// orig: 0x00207598 (vt slot 76: busy)
-bool FGuardBusy(GUARD* pg) { return pg->f32C != 0 || pg->f298 != 0 || FGuardState(pg, 42); }
+// Sly 3 slot 80 (PAL 0x252A70) protects a guard from ordinary contacts and both fall watches.
+// The canal boat sets +0x180 (option 953) while its driver is attached. +0x2C4 is independent.
+bool FGuardBusy3(GUARD* pg)
+{
+    return pg->f32C || pg->palo->U32Field3(0, 0x180) || FGuardState(pg, IstateGuard2FromIstate3(0x3B));
+}
 
 // orig3: 0x00251C08 (Sly 3's guard vt slot 78, paired with Sly 2's slot 75 0x207468 in vtmap3.cpp): a hit taken.
 // Sly 3's hits carry a positive amount (CTMSG::nState, e.g. Sly's cane 10) and the contact's flags (grfAccepted: 2 a
@@ -145,7 +149,7 @@ bool FGuardBusy(GUARD* pg) { return pg->f32C != 0 || pg->f298 != 0 || FGuardStat
 // (0xD asleep, 0xE stagger, 0xF hit, 0x10 knocked out, 0x11 launched) go to the copied reaction job as Sly 2's: the
 // contact (message 12) with Sly 2's flags (0x40 knocked out: FGuardHitMatters, 0x20 a hit, 0xA0 a surprised one) and no
 // amount left (the health is already lowered here), the dart's sleep (8) and the launch (7) directly.
-// Not ported: vt slots 97 (an instant knockout) / 80 (a kind ignored), a projectile of the guard's own owner, the
+// Not ported: the guard-specific cases of slot 97 (an instant knockout),
 // state-dependent kind masks +0x370..+0x378, the guard states 0x16 / 0x10 / 0xE,
 // the hit effects (D_00479C28 / D_00479C34), the flinch's clip and broadcast 0xF.
 bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
@@ -174,6 +178,8 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf = 0x10;
         amount = 0;
     }
+    else if (FScripts3Active() && FGuardBusy3(pg))
+        return false;  // PAL 0x2522FC: fatal contacts bypass slot 80.
     // Keep ordinary physics self-contacts out. The original guard drop watcher (0x259CA8) sends a self-contact
     // whose authored knockout byte determines whether the unsupported drop knocks out this guard.
     const bool fSelfFromScript = pctm->fFromScript3 && pctm->ploSender == palo;
@@ -357,5 +363,9 @@ NATIVEFN(0x207468, FAcceptContactGuard);
 NATIVEFN(0x209C88, AddGuardRailContacts);
 NATIVEFN3(0x255570, AddGuardRailContacts);
 
-// orig: 0x00207598 (vt slot 76, for the watchers: guard.cpp)
-bool FGuardBusy76(GUARD* pg) { return FGuardBusy(pg); }
+// Both watches also call slot 80 (PAL 0x25A17C, 0x25A560 and 0x25A5A0).
+bool FGuardBusy76(GUARD* pg)
+{
+    if (FScripts3Active()) return FGuardBusy3(pg);
+    return pg->f32C || pg->f298 || FGuardState(pg, 42);  // Sly 2 slot 76, 0x207598
+}

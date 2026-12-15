@@ -968,14 +968,6 @@ void SetWatchB(WATCHB* p, int n)
     ctm.vec = VelAloPos(po);   // vt slot 33
     PaloAcceptContact(&ctm);   // 0x1F7598
 }
-bool FWatchBGuardBusy(GUARD* pg)
-{
-    if (!FScripts3Active()) return FGuardBusy76(pg);
-
-    // The retail water watch uses the guard's slot 80 (0x252408). Its +0x180 gate is
-    // separate from the scripted protection at +0x2C4, which shares the legacy busy field.
-    return pg->f32C || pg->palo->U32Field3(0, 0x180) || FGuardState(pg, IstateGuard2FromIstate3(0x3B));
-}
 
 // State 0 waits for a falling guard to enter the water. State 1 waits for the guard to accept
 // the contact, and state 2 resets when the guard becomes busy or leaves the water.
@@ -996,10 +988,10 @@ void UpdateWatchB(WATCHB* p)
             break;
         case 1:
             if (!p->plo) SetWatchB(p, 0);
-            else if (g_clock.t - p->t > 0.0f && !FWatchBGuardBusy(pg)) SetWatchB(p, 2);
+            else if (g_clock.t - p->t > 0.0f && !FGuardBusy76(pg)) SetWatchB(p, 2);
             break;
         case 2:
-            if (!p->plo || FWatchBGuardBusy(pg)) SetWatchB(p, 0);
+            if (!p->plo || FGuardBusy76(pg)) SetWatchB(p, 0);
             break;
         }
     } while (p->st != k);
