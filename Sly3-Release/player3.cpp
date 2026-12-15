@@ -485,7 +485,29 @@ void PlayActorScriptAnim3(LO* ploActor, int oidAnim, int grf, int n)
 // walk-ins ended in a frame; the reference's take 60..70 vblanks). The POs with no native actor keep the placement.
 namespace
 {
-struct WALK30 { glm::vec3 pos{0.0f}; int frame = -10; float dBest = 0.0f; int frameBest = 0; int frameFloor = 0; int frameStart = 0; float gSpeed = 1.0f; bool fR1 = false; bool interruptedIdle = false; };
+// Keep the existing minimum number of updates for slow machines, but also
+// give the actor time to move. During 4262 [98] at 50 Hz the first 61 ticks
+// advance the game by just 0.011 s. A frame-only timeout teleported Sly to 15117.
+struct WALKSTAMP
+{
+    int frame = g_iframeMain;
+    float t = g_clock.t;
+
+    bool Expired(int seconds) const
+    {
+        return g_iframeMain - frame > 60 * seconds && g_clock.t - t >= float(seconds);
+    }
+};
+struct WALK30
+{
+    glm::vec3 pos{0.0f};
+    int frame = -10;
+    float dBest = 0.0f;
+    WALKSTAMP best, floor, start;
+    float gSpeed = 1.0f;
+    bool fR1 = false;
+    bool interruptedIdle = false;
+};
 std::unordered_map<const ACTOR*, WALK30>& MpWalk30() { static std::unordered_map<const ACTOR*, WALK30> s_mp; return s_mp; }
 }  // namespace
 
@@ -511,16 +533,16 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
     // (and its slow / stalled nets count from where it leaves the path: m_ext's RC chopper scene, SCPT 4277 [16], shimmies
     // 1186 along the ledge 15188 at half speed, over 9 s in the reference (build/ref/chop1: still on it at vblank 6550),
     // then walks off its end to 15189)
-    if (fOnPath) w.frameFloor = w.frameStart = w.frameBest = g_iframeMain;
+    if (fOnPath) w.floor = w.start = w.best = WALKSTAMP{};
     // (round 23: 3000, was 1500: 4262 [108] runs Sly 2670 from the elephant to 15070 (the reference's 204 vblanks at
     // 833 a second); the stall / 5 s nets below still place an actor that cannot get there)
     if (w.frame < g_iframeMain - 1 && d > 3000.0f && !fOnPath) return false;
-    if (!pa->pxpFloor && g_iframeMain - w.frameFloor > 60 && w.frame >= g_iframeMain - 1)
+    if (!pa->pxpFloor && w.floor.Expired(1) && w.frame >= g_iframeMain - 1)
     {
         w.frame = -10;
         return false;
     }
-    if (pa->pxpFloor) w.frameFloor = g_iframeMain;
+    if (pa->pxpFloor) w.floor = WALKSTAMP{};
     if (w.frame < g_iframeMain - 1 || glm::length(w.pos - goal) > 10.0f)
     {
         // A new 0x30 walk owns Penelope's gait. A looping 0x16 idle can
@@ -528,13 +550,11 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
         w.interruptedIdle = ploActor->Cid() == CID_PENELOPE && ploActor != PloPoCurrent(g_psw) && ActorJumpKind(pa) == 5;
         if (w.interruptedIdle)
             ::EndActorScriptAnim(pa);
-        w.frameFloor = g_iframeMain;
+        w.floor = w.start = w.best = WALKSTAMP{};
         if (std::getenv("SLY3_SCPTPRINT")) std::printf("player3: 0x30 walk of %d toward %.0f %.0f %.0f\n", ploActor->oid, pos[0], pos[1], pos[2]);
         w.dBest = d;
-        w.frameBest = g_iframeMain;
-        w.frameStart = g_iframeMain;
     }
-    else if (g_iframeMain - w.frameStart > 300)
+    else if (w.start.Expired(5))
     {
         // (a walk still going after 5 s (the reference's walk-ins take 60..70 vblanks): an actor that creeps (c_intro's
         // Penelope, round 21: her states run now, but she moves at ~20 units a second): the interim placement, so the scene
@@ -546,9 +566,9 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
     else if (d < w.dBest - 10.0f)
     {
         w.dBest = d;
-        w.frameBest = g_iframeMain;
+        w.best = WALKSTAMP{};
     }
-    else if (g_iframeMain - w.frameBest > 60)
+    else if (w.best.Expired(1))
     {
         // (no progress for a second: an actor whose states take no stick here (e.g. Ep4 3636's walks 20,000 up, no
         // floor): the interim placement, as before)
