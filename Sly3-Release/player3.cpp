@@ -412,7 +412,7 @@ bool FActorCmdDone3(int id, LO* ploActor, int option)
     {
     case 0x2A: return pa->jtthrow.state == -1;
     case 0x2B: return pa->n4C8 != 9;
-    case 0x2D: return FActorPoseDone(pa);
+    case 0x29: case 0x2D: return FActorPoseDone(pa);   // PAL 0x154D98
     case 0x2E: return pa->n4C8 != 12;
     case 0x35: return pa->n4C8 != 8;
     case 0x6A: return !FOutfitChanging3(ploActor);

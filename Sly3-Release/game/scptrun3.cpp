@@ -1288,7 +1288,8 @@ bool FCmdDone(RUN3* p, int icmd)
     const SCPTCMD3& c = *Pcmd(ps, icmd);
     switch (c.id)
     {
-    case 0x2A: case 0x2B: case 0x2D: case 0x2E: case 0x35:  // orig3 FCmdDone 42 / 43 / 45 / 46 / 53: the actor's own test
+    // PAL 0x229EF0: the cellar scripts (2291, 50527) record each press after the reach settles.
+    case 0x29: case 0x2A: case 0x2B: case 0x2D: case 0x2E: case 0x35:
         return !p->ploPending || s_phost->FActorCmdDone(c.id, p->ploPending);
     case 0x74:  // PAL 0x22A938: wait for aim, throw and deployment. The second operand requests camera control.
         if (!p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x36) || TScpt(ps) - p->tStart > 10.0f) return true;

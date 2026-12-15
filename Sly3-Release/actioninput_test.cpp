@@ -314,14 +314,18 @@ int sly2actions::SelfTest() {
         struct CameraHost : SCPTHOST3 {
             float now = 5.0f;
             int launches = 0, option = -1;
-            bool deployed = false;
+            bool deployed = false, reached = false;
             float T(bool) override { return now; }
-            bool FDerivedFrom(void*, int cid) override { return cid == 0x36; }
+            bool FDerivedFrom(void*, int cid) override { return cid == 0x36 || cid == 0x33; }
             void* PloFind(int, int oid, void*) override { return oid == 42 ? this : nullptr; }
             void ActorCmd(int id, void*, void* target, void*, int, int, const float*) override {
                 if (id == 0x74 && target == this) ++launches;
             }
-            bool FActorCmdDone(int, void*, int n) override { option = n; return deployed; }
+            bool FActorCmdDone(int id, void*, int n) override {
+                if (id == 0x29) return reached;
+                option = n;
+                return deployed;
+            }
         } host;
         SCPT3 camera;
         camera.acmd = {{0, -1, false, 1, 0, {}}, {0x74, -1, true, 0, 0, {42, 1}}};
@@ -338,6 +342,17 @@ int sly2actions::SelfTest() {
         host.deployed = true;
         UpdateScpt3(&camera, 0.016f);
         check(!camera.fRunning && host.launches == 2, "the mission continues as soon as the camera is ready");
+        // The cellar scripts record the time of each press only when the hand has arrived.
+        SCPT3 press;
+        press.acmd = {{0, -1, false, 1, 0, {}}, {0x29, -1, true, 0, 0, {42}}};
+        StartScpt3(&press, &bentleyObject);
+        check(press.fRunning, "a cellar button waits for the hand to reach it");
+        host.now += 10.1f;
+        UpdateScpt3(&press, 10.1f);
+        check(press.fRunning, "the camera timeout does not bypass a pending button press");
+        host.reached = true;
+        UpdateScpt3(&press, 0.016f);
+        check(!press.fRunning, "the script can timestamp the press when the pose settles");
         SetScptHost3(savedHost);
         bentley->jtthrow.state = 4;
         bentley->jtthrow.transitioning = true;
