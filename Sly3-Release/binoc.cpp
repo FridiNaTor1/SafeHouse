@@ -392,8 +392,8 @@ void SetBinocState(ACTOR* pa, int n)
     static const bool s_fPrint = std::getenv("SLY2N_BINOCPRINT") != nullptr;
     if (s_fPrint)
         std::printf("binoc %d: t %.2f state %d -> %d view %d (free pan %.3f tilt %.3f, recon pan %.3f) speaker %d screen %d window %d frame %d\n", palo->oid, g_clock.t, cur, n,
-                    g_cmpolicies.cpfree.radPan, g_cmpolicies.cpfree.radTilt, g_cmpolicies.cprecon.radPan,
-                    pa->nF20, b.ploSpeaker ? b.ploSpeaker->oid : -1, b.ploScreen ? b.ploScreen->oid : -1,
+                    pa->nF20, g_cmpolicies.cpfree.radPan, g_cmpolicies.cpfree.radTilt, g_cmpolicies.cprecon.radPan,
+                    b.ploSpeaker ? b.ploSpeaker->oid : -1, b.ploScreen ? b.ploScreen->oid : -1,
                     b.win.ploWindow ? b.win.ploWindow->oid : -1, b.win.ploFrame ? b.win.ploFrame->oid : -1);
     ASEG* paseg = nullptr;
     b.tState = g_clock.t;
