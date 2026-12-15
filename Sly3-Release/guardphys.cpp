@@ -3,6 +3,7 @@
 // accepted: the jobs get message12) with86 0x207530 /76 0x207598. Sly 3 slot 62 (USA 0x255570)
 // adds the rail contacts for attached movement mode 0, the ladder's (mode 1) and the bar's (mode 2); mode 3 remains unported.
 
+#include "aicarm3.h"
 #include "airide3.h"
 #include "guard.h"
 #include "projectile.h"
@@ -139,6 +140,12 @@ namespace
 // The canal boat sets +0x180 (option 953) while its driver is attached. +0x2C4 is independent.
 bool FGuardBusy3(GUARD* pg)
 {
+    // Carmelita's slot 80 (PAL 0x161B70) checks her pad job before the base guard.
+    if (FCidDerivedFrom(pg->palo->Cid(), 0x3C))
+    {
+        const auto* job = static_cast<const JOBCARM3*>(PjobFind(pg, CID_JOBCARM3));
+        if (job && (job->st == 17 || job->st == 20)) return true;
+    }
     return pg->f32C || pg->palo->U32Field3(0, 0x180) || FGuardState(pg, IstateGuard2FromIstate3(0x3B));
 }
 
@@ -156,6 +163,10 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
 {
     GUARD* pg = PguardFromLo(palo);
     if (!pg) return pctm->grfAccepted != 0;
+    // PAL 0x252290 -> 0x1A9718: a script pausing the guard's own pad blocks even
+    // fatal contacts. An AI guard has no pad (-1) and skips the check.
+    if (FScripts3Active() && FPlayerSeatPaused3(static_cast<int>(palo->U32Field3(0, 0x130, 0xFFFFFFFFu))))
+        return false;
     static const bool s_fDebug = std::getenv("SLY2N_HITDEBUG") != nullptr;
     uint32_t grf = pctm->grfAccepted;
     const uint32_t kind = pctm->grfFilter;
