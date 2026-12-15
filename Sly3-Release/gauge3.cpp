@@ -501,9 +501,13 @@ struct INITSOGAUGE3
 {
     INITSOGAUGE3()
     {
-        // Sly 3 EOPID 948 (optid 949, the SO's +0x168, kind 0x20A3: a gauge): a field store natively kept here
+        // EOPID 948 (PAL option 951): 0x1F51B0 links SO +0x168 and gauge +0x13C.
         RegisterObjectSetter3(948, [](LO* plo, const CRef& r) {
             if (r.m_tagk == TAGK_Basic) SetSoGauge3(plo, dynamic_cast<LO*>(r.m_pbasic));
+            // InitGauges3 resolves the initial load. Later proxy binds pass
+            // an integer OID, e.g. Octavio's proxy 140140 names gauge 2421.
+            else if (s_psw && r.m_tagk == TAGK_S32 && r.m_n > 0)
+                SetSoGauge3(plo, PloFindRelative(plo, r.m_n));
         });
         RegisterObjectGetter3(948, [](LO* plo) {
             CRef r;
