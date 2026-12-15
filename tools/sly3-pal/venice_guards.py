@@ -1,6 +1,6 @@
 """Headless PAL Venice guard regression. Only Sly is repositioned, never the guards.
 
-This exercises navigation, detection and music selection in controlled scenes.
+This exercises navigation, detection, music selection and recycling in controlled scenes.
 The normal controller replays in replay.py do not allow position changes.
 """
 
@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 
 
-def capture(exe, data, moves):
+def capture(exe, data, moves, *, reuse=False):
     with tempfile.TemporaryDirectory(prefix="venice-guards-") as directory:
         root = Path(directory)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
@@ -24,6 +24,12 @@ def capture(exe, data, moves):
                    SLY2N_GUARDLIST="*10", SLY2N_DETSTATE="1", SLY2N_TARGETPRINT="1", SLY2N_STEMPRINT="10")
         cmd = [exe, "--data-dir", data, "--user-dir", root, "--frames", "1250",
                "--headless", "--fixed-dt", "--no-mod-packages", "--world", "3:2268"]
+        if reuse:
+            # Only the two diagnostic views change. The normal camera drives the spawner.
+            env.update(SLY2N_GUARDLIFETRACE="19900", SLY2N_SCENEOID="19900", SLY2_FADEOID="19900",
+                       SLY2N_SHOTAT="120,660", SLY3_CAMATEVERY="500",
+                       SLY3_CAMAT="780,2480,998,477,2885,770;4805,5575,475,5121,5956,300")
+            cmd.extend(["--size", "640x480"])
         trace = subprocess.run(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                timeout=120, text=True, errors="replace", check=True).stdout
     if "disc: Europe v1.00 (SCES-53409)" not in trace or "save: none" not in trace:
@@ -54,6 +60,30 @@ def positions(trace, guard):
     actor, = re.findall(rf"^guards 420 t \S+: {guard} (\S+) at .* stack 9C A5 ", trace, re.M)
     pattern = rf"^guards \d+ t ([\d.]+): {guard} {actor} at (-?\d+) \S+ (-?\d+) stack .* floor (\d)"
     return [(float(t), int(x), int(z), int(floor)) for t, x, z, floor in re.findall(pattern, trace, re.M)]
+
+
+def check_reuse(trace):
+    # The spawner reassigns the same street guard to a different patrol.
+    # A second registration alone used to leave the old target active.
+    events = re.findall(r"^guard life: t \S+ oid 19900 clone 1 (register|unregister) ", trace, re.M)
+    if events != ["register", "unregister", "register"]:
+        raise ValueError(f"Unbalanced street guard reuse: {events}")
+
+    # The same model pointer must be drawn on both sides of the recycling event.
+    # The second picture also contains a different clone of this guard type.
+    before, after = trace.split("oid 19900 clone 1 unregister ", 1)
+
+    def drawn(part):
+        return set(re.findall(r"^sceneoid 19900 (\w+) clone 1 in 1 at .* fade 1\.000000 .*"
+                              r"\| \d+ groups, [1-9]\d* shown, [1-9]\d* skinned", part, re.M))
+
+    if not drawn(before) & drawn(after):
+        raise ValueError("The recycled guard is missing its visible model or skin")
+    for part, x, y in ((before, 477, 2885), (after, 5121, 5956)):
+        centers = re.findall(r"^fadegroup oid 19900 group 3 center (\S+) (\S+) .*"
+                             r"skinned 1 visible 1 .* alpha 1 alpha2 1\s*$", part, re.M)
+        if not any(abs(float(px) - x) < 70 and abs(float(py) - y) < 70 for px, py in centers):
+            raise ValueError(f"No opaque guard body near patrol position {x}, {y}")
 
 
 def main():
@@ -95,6 +125,9 @@ def main():
         raise ValueError("Expected the street guard to follow the ramp and remain grounded")
     check_alert(street, 19900)
     print("Passed PAL street chase, high jump rejection and alert release")
+
+    check_reuse(capture(exe, data, "410:24=7413 3009 1080;980:24=8120 1600 180", reuse=True))
+    print("Passed PAL street guard removal, respawn and visible body on both patrols")
 
 
 if __name__ == "__main__":

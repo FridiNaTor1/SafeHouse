@@ -97,6 +97,10 @@ void InitVtMap3()
         // Without them the guards had no floor contacts (flags 0) and never moved.
         {0x20B090, 0x256CB0},
         {0x204108, 0x257548},
+        // Guard slot 24 (PAL 0x253060) removes the instance from the live list and
+        // timestamps deactivation at +0x1158. The generated pair scores 49, so
+        // without this entry only registration (slot 25) runs on recycled guards.
+        {0x2079A0, 0x2529F8},
         // (s3-ai round 12) the guards' hits (Sly 2 slot 75 / Sly 3 78): Sly 3's 0x251C08 (health, the outcome offered to
         // the job stack as messages 0xD..0x12) had no twin, so the guards fell back to SO's 0x240DA0 (= Sly 2's
         // FAcceptContactAlo: accepted, nothing done) and took no hit at all: no fight could be won. Natively 0x207468's
