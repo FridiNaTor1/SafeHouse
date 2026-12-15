@@ -4,6 +4,7 @@
 #include "pcloader.h"
 
 #include "menu.h"
+#include "frontend.h"
 #include "objmethod.h"
 #include "epmenu3.h"
 #include "jobend3.h"
@@ -240,7 +241,7 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         return ach;
     }
     case 1704:   // 0x2226F0: text 0x4F "Back" + " : " (D_003261B8) + the back glyph (D_003261C0 "&2T&.")
-        return StrText3(psw, 0x4F) + " : " + SzMenuBackGlyph();
+        return StrText3(psw, g_disc.Region() == DISCREGION::Europe ? 0x4D : 0x4F) + " : " + SzMenuBackGlyph();
     case 851:   // 0x186E28: the current job's failure line (SW +0x4044 +0xC8: the Job Failed screen 1067)
     {
         const JOB3* pjob = g_tasks3.pjobCur;
@@ -271,8 +272,17 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         if (s_kindCardPrompt == 2 || s_kindCardPrompt == 3)
             return "&2S&. : " + StrText3(psw, IdCardText3(0x45)) + "       " + StrText3(psw, IdCardText3(0x46)) + " : &2T&.";
         return {};
-    case STR_TITLE:   // 0x222140 (USA: one language, no names after; 0x36F790 == 1: text 0x12 alone)
-        return StrText3(psw, IdText(s_fTitleProgress ? 14 : 13)) + "\n" + StrText3(psw, IdText(17));
+    case STR_TITLE:   // USA 0x222140, PAL 0x222600
+    {
+        std::string text = StrText3(psw, IdText(s_fTitleProgress ? 14 : 13)) + "\n" + StrText3(psw, IdText(17));
+        if (g_disc.VaLanguageLabels())
+        {
+            if (FMenuActive()) return {};
+            const std::string label = StrTitleLanguageHelp3();
+            if (!label.empty()) text += "\n" + label;
+        }
+        return text;
+    }
     default:
     {
         std::string str;
@@ -285,7 +295,6 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
 }
 
 #include "cls.h"
-#include "frontend.h"
 #include "disc.h"
 #include "lo.h"
 #include "screenobj.h"

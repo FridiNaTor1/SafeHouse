@@ -994,9 +994,11 @@ void ShowTitle()
     ShowScreenObj(s_ploTitle, -1);
     EnableVibration();   // 0x1D5498
     s_tTitleShown = g_clock.t;
-    // orig (Europe) 0x1DDBD0: the language menu when the title needs one (0x1DDB68)
-    if (FTitleNeedsLanguage(s_fTitleInputTaken, g_islotCur >= 0)) OpenLanguageMenu(g_psw, false);
+    // PAL 0x221FD8: first use without a chosen language or a continue slot.
+    if (FTitleNeedsLanguage(s_fTitleInputTaken, g_islotCur >= 0)) OpenLanguageMenu(g_psw);
 }
+
+std::string StrTitleLanguageHelp3() { return StrLanguageHelpLabel(g_clock.t - s_tTitleShown); }
 
 // orig: 0x00165E38 func_00165E38
 void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
@@ -1085,6 +1087,12 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 void UpdateTitle3(SW* psw)
 {
     if (!s_ploTitle || FCardMessageShown3() || FMenuShown()) return;
+    s_fTitleInputTaken = true;
+    if (g_disc.Region() == DISCREGION::Europe && GrfbtnTakePressed(0x10))   // PAL 0x222144
+    {
+        OpenLanguageMenu(psw);
+        return;
+    }
     if (GrfbtnTakePressed(0x800))
     {
         g_islotChosen = g_islotCur;

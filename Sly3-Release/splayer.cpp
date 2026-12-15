@@ -875,7 +875,17 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             }
             else g_hud.DrawSprite(el, st);
             break;
-        case SELEMK_Quad: g_hud.DrawQuad(el, st); break;
+        case SELEMK_Quad:
+            // PAL language wheel: the five animated rows end at y=348.
+            // Keep the logo's top at y=357 on the 640x480 canvas.
+            if (pso && pso->oid == 1703 && el.idx == 10 && g_disc.Region() == DISCREGION::Europe)
+            {
+                HUDSTATE logo = st;
+                logo.m[9] += 44.0f * UI_KY;
+                g_hud.DrawQuad(el, logo);
+            }
+            else g_hud.DrawQuad(el, st);
+            break;
         case SELEMK_Image:
             if (y.prtgtOwner) g_hud.DrawRtgtQuad(el, st, GlTextureOfRtgt(IrtgtOfOwner(y.prtgtOwner)));
             break;

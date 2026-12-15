@@ -171,7 +171,11 @@ void InitLanguage()
         if (lang < 0 && sz[0] >= '0' && sz[0] <= '9') lang = std::atoi(sz);
     }
     if (lang < 0 && sz && *sz) lang = LangStoreOfKey(sz);   // (a store language by its folder name)
-    SetLanguage(lang >= 0 && FLanguageAvailable(lang) ? lang : -1);
+    const bool available = lang >= 0 && FLanguageAvailable(lang);
+    SetLanguage(available ? lang : -1);
+    // An explicit choice also lets input replays bypass the first-use menu.
+    // The detected system locale only determines the highlighted row.
+    if (available && sz && *sz) g_nLangChosen = lang;
     if (CLanguages() > 1)
         std::printf("language: %s (%d on the disc, %d in all)\n", SzLanguage(g_nLang), CLanguagesDisc(), CLanguages());
 }
@@ -330,8 +334,12 @@ std::string StrLanguageHelpLabel(float t)
     if (n == 0) return "";
     const int k = int(std::max(0.0f, t) / 1.75f) % n;
     const uint32_t va = Le32(g_disc.PbElfOwn(vaLabels + 4u * uint32_t(alang[k]), 4));
-    const char* p = reinterpret_cast<const char*>(g_disc.PbElfOwn(va, 1));
-    return std::string(p, strnlen(p, 64));
+    // The PAL executable stores these labels as Latin-1 (e.g. Norwegian
+    // "Språk"), unlike the UTF-16 world strings decoded for the renderer.
+    const uint8_t* p = g_disc.PbElfOwn(va, 64);
+    std::string label;
+    for (int i = 0; i < 64 && p[i]; ++i) AppendCh16(label, p[i]);
+    return label;
 }
 
 // orig JP 0x220840 (the Japanese build's line break test) with its tables JP 0x2B25E8 / 0x2B2638

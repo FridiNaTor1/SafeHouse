@@ -28,6 +28,8 @@
 #include "pcinput.h"
 #include "porttext.h"
 #include "region.h"
+#include "langstore.h"
+#include "textmod.h"
 #include "screen3.h"
 #include "sound.h"
 
@@ -92,6 +94,7 @@ constexpr uint32_t VA_PAUSE = 0x345DA0;        // 11: the pause menu (0x1D48D0)
 constexpr uint32_t VA_OPTIONS = 0x345B40;      // 11: the options (0x1D4C48)
 constexpr uint32_t VA_ANIM = 0x345920;         // the default page's animations (9 words: +0x20 the episode's idle)
 constexpr uint32_t VA_ANIM_CTRLHELP = 0x345F30;// Control Help's (0x1D5058)
+constexpr uint32_t VA_ANIM_LANGUAGE_PAL = 0x349E68; // PAL 0x2225BC: no episode backdrop
 constexpr uint32_t VA_NEW = 0x345990, VA_LOAD = 0x3459F0, VA_SAVE = 0x345A50;   // the slots' pages (3 each)
 constexpr uint32_t VA_QUIT = 0x345CA0, VA_SAVEQUIT = 0x345AB0;   // Quit Game / Save and Quit's yes / no (0x1D5320)
 constexpr uint32_t VA_CAMOPT = 0x345B00;       // 2: a camera's Left/Right, Up/Down (0x1D51D8)
@@ -114,6 +117,7 @@ constexpr int PART_MUSIC = 0x3B9, PART_EFFECTS = 0x3BA, PART_CENTER = 0x3BB, PAR
 constexpr int PART_SLOT = 0x696, PART_SLOT_SEL = 0x699;   // + the row (0x1D19D0)
 // the screen objects (0x1D2C20: PloFindSwNearest(sw, 0x405, oid))
 constexpr int OID_PAGE = 1056, OID_PAGE2 = 1057;
+constexpr int OID_LANGUAGE = 1703;
 // the text ids (Sly 3's world text)
 constexpr int TX_KEEP_PLAYING = 0x48, TX_OPTIONS = 0x4A, TX_NEW = 0x4B, TX_LOAD = 0x4C, TX_SAVE = 0x4D, TX_CENTER = 0x4E,
               TX_BACK = 0x4F, TX_EXIT_2P = 0x51, TX_EXIT_MENU = 0x52, TX_CTRLHELP = 0x53, TX_QUIT = 0x56, TX_SAVEQUIT = 0x57,
@@ -159,6 +163,7 @@ enum NATIVEID : int
     // (display.h hudPlacement) HUD Placement: after the aspect ratio (not in VR); 4:3, 16:9, 16:10, Match Screen. In place
     // of the original's Center Screen... (the options page)
     NID_HudPlacement,
+    NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
 constexpr uint32_t PFN_NativeExit = 0xFFFF0002;
@@ -167,6 +172,7 @@ constexpr uint32_t PFN_NativeControls = 0xFFFF0004;      // (a controls option: 
 constexpr uint32_t PFN_NativeControlsPage = 0xFFFF0005;
 constexpr uint32_t PFN_NativeKeyboardPage = 0xFFFF0006;
 constexpr uint32_t PFN_NativeKey = 0xFFFF0007;           // (a key row: the next key pressed binds)
+constexpr uint32_t PFN_NativeLanguage = 0xFFFF0008;
 constexpr uint32_t PFN_NativeInvertPage = 0xFFFF0009;    // (Invert Controls...)
 constexpr uint32_t VA_NativeInvertPage = 0xFFFF0109;
 constexpr uint32_t PFN_RemapPage = 0xFFFF0014;           // (the Remap page over the menu)
@@ -558,6 +564,7 @@ std::string StrMonitorChoice()
 
 std::string StrNative(int id)
 {
+    if (id >= NID_LanguageFirst) return StrLangStoreDisplayName(id - NID_LanguageFirst);
     char ach[96];
     auto onOff = [](PTX ptx, bool f) { return StrPortOnOff(ptx, f); };
     switch (id)
@@ -1535,6 +1542,23 @@ void SelectEntry(MENUENT& e)
         else ShowCard(m3::MSG_OVERWRITE);
         e.grf |= 2;
         break;
+    case PFN_NativeLanguage:
+    {
+        // PAL 0x222080 reloads the same world with flag 2. Its text and
+        // dialogue keys are selected when the world is read.
+        const bool changed = g_nLang != e.n;
+        SetLanguage(e.n);
+        g_nLangChosen = e.n;
+        if (g_saveopts.fStore)
+        {
+            g_saveopts.language = SzLanguageModName(e.n);
+            if (!FSaveDisplaySettings(cane::userDirectory()))
+                std::fprintf(stderr, "language: could not save %s in Settings.ini\n", SzLanguage(e.n));
+        }
+        std::printf("language: %s chosen\n", SzLanguage(e.n));
+        if (changed) RequestTransition(s_psw, nullptr, sly3::POINT_DEFAULT, -1, 2, -1);
+        break;
+    }
     case PFN_NativeDisplay: CycleNative(e); e.grf |= 2; break;
     case PFN_NativeControls: CycleControls(e); e.grf |= 2; break;
     case PFN_NativeAudio: CycleAudio(e); e.grf |= 2; break;
@@ -1706,8 +1730,34 @@ void OpenDataAccessMenu(SW* psw)
 
 void HudAutoSaveFrontEnd() { HudAutoSave(true); }
 
-// (the European build's language menu: the Sly 3 USA disc has one language)
-void OpenLanguageMenu(SW* psw, bool) { (void)psw; }
+// PAL 0x222468: rotate the disc list to start with the current language.
+void OpenLanguageMenu(SW* psw)
+{
+    if (!psw || s_menu.fShown || g_disc.Region() != DISCREGION::Europe) return;
+    LO* screen = PloScreen3(psw, m3::OID_LANGUAGE);
+    const int count = CLanguages();
+    if (!screen || count < 2) return;
+    int current = 0;
+    for (int i = 0; i < count; ++i)
+        if (LanguageOfIndex(i) == g_nLang) current = i;
+    std::vector<MENUENT> rows;
+    for (int i = 0; i < count; ++i)
+    {
+        const int lang = LanguageOfIndex((current + i) % count);
+        if (lang < 0) continue;
+        // PAL table 0x349E28 in the port's LANGUAGE order (not disc ID order).
+        MENUENT entry;
+        entry.id = lang < LANG_Max ? 0x66 + lang : NID_LanguageFirst + lang;
+        entry.pfnSelect = PFN_NativeLanguage;
+        entry.n = lang;
+        rows.push_back(entry);
+    }
+    if (rows.size() < 2) return;
+    s_psw = psw;
+    ShowMenuWidget();
+    PushPage(std::move(rows), 0, screen, m3::VA_ANIM_LANGUAGE_PAL);
+    std::printf("language: title menu opened (%d languages, %s selected)\n", count, SzLanguage(g_nLang));
+}
 
 bool FCardSettled() { return FCardSettled3(); }
 
