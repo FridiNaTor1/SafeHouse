@@ -404,6 +404,7 @@ if(CANE_BUILD_SLY3)
   add_test(NAME sly3-texcache COMMAND Sly3-Release --texcache-selftest "${CMAKE_BINARY_DIR}/texcache-selftest-sly3")
   # the advanced input mapping on Sly 3's classes (actioninput_test.cpp)
   add_test(NAME sly3-action-input COMMAND Sly3-Release --action-input-selftest)
+  add_test(NAME sly3-rumble COMMAND Sly3-Release --rumble-selftest)
   if(WIN32)
    # The Windows speaker-routing tests switch outputs with the original stream still open.
    add_test(NAME sly3-audio COMMAND Sly3-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest-sly3")
