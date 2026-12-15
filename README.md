@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215"><b>Download</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-outback-20261215"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -75,7 +75,7 @@ xychart-beta horizontal
 
 ## Download and play
 
-1. Get the Windows x64 Sly 3 preview from **[Mr Shakos Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215)**. Choose `SafeHouse-Launcher-Windows-x86_64-Setup.exe` or `SafeHouse-Launcher-Windows-x86_64-Portable.zip`. For the portable build, unzip it and open `SafeHouse.exe`.
+1. Get the Windows x64 Sly 3 preview from **[Mr Shakos Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-outback-20261215)**. Choose `SafeHouse-Launcher-Windows-x86_64-Setup.exe` or `SafeHouse-Launcher-Windows-x86_64-Portable.zip`. For the portable build, unzip it and open `SafeHouse.exe`.
 
    **Try Sly 3 mods** — Download [Canal Coupe Garage (PAL)](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-PAL.sly3mod). Choose **Sly 3 → Mods → Import mod…**. Review the permissions, select **Install**, then **Grant and enable**. [Controls, troubleshooting and mod setup](docs/SLY3-MODS.md).
 
