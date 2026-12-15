@@ -14,7 +14,7 @@
 // of the shown buttons, 0x269..0x272; +0x64 the player's wrong answers, 0x273..0x279); the right answer is the
 // challenge row's line (the rows D_00344FC8[episode]). The guard state 0x40 (Sly 3's state 64) is the synthetic native
 // 40 (s3fix5-ai). Not natively: the proxy row lock (0x1FC118 / 0x1FC060), the talking animations (vt slots 94 / 95), the guard's own
-// line table (+0x17C4), the prompt screen object (Sly +0x1F40: 0x260F18 parts 0x3B1..0x3B3 / 0x3AE..0x3B0).
+// line table (+0x17C4).
 
 #include "aipassword3.h"
 
@@ -34,7 +34,11 @@
 #include "lo.h"
 #include "outfit3.h"
 #include "po.h"
+#include "screen3.h"
+#include "screenrt.h"
 #include "sound.h"
+#include "splayer.h"
+#include "spliceglue.h"
 #include "transition.h"
 #include "xfmath.h"
 #include "game/scptgame3.h"
@@ -150,6 +154,13 @@ struct CPRIDE3 : CPLCY
 CPRIDE3 s_cpride;
 bool s_fRideCam = false;
 
+// PAL 0x18BC70 / 0x18BCAC use Sly +0x1F40, his own password bubble.
+// Resolve relative to the player so a second instance cannot take over the prompt.
+LO* PasswordBubble(LO* player)
+{
+    return player ? PloFindRelative(player, 1055) : nullptr;
+}
+
 // D_00321A80 / D_00321A90: where the shown buttons (state 3) and the answer (states 5 / 6) are drawn
 const glm::vec2 c_posShown(0.55f, -0.62f), c_posAnswer(0.3f, 0.7f);
 }  // namespace
@@ -212,7 +223,9 @@ void JOBPASSWORD3::Update()
             }
             break;
         case 4:
-            SetState(5);   // (0x260738 on the prompt screen object: none natively)
+            // PAL 0x18B960 waits for the guard's bubble to close. AddAnswer
+            // still accepts early presses during this transition.
+            if (LO* bubble = PasswordBubble(ploTarget); !bubble || FScreenObjDone(bubble)) SetState(5);
             break;
         case 5:
         {
@@ -289,6 +302,8 @@ void JOBPASSWORD3::SetState(int n)
     if (n == st) return;
     StopLine();
     const int old = st;
+    if (old == 3 || old == 6 || (old == 5 && n != 6))
+        if (LO* bubble = PasswordBubble(ploTarget)) HideScreenObj(bubble);
     st = n;
     tSt = g_clock.t;
     if (FPrint()) std::printf("password: guard %d state %d -> %d t %.3f\n", pguard->palo->oid, old, n, g_clock.t);
@@ -309,9 +324,11 @@ void JOBPASSWORD3::SetState(int n)
     case 3:
         PlayLine(s_bagTones.IdNext(), nullptr);
         tShown = g_clock.t + 0.33f;   // (0x344FEC)
+        if (LO* bubble = PasswordBubble(ploTarget)) ShowScreenObjParts3(bubble, 0x3B1, 0x3B2, 0x3B3);
         break;
     case 5:
         tAnswer = g_clock.t + 0.75f;
+        if (LO* bubble = PasswordBubble(ploTarget)) ShowScreenObjParts3(bubble, 0x3AE, 0x3AF, 0x3B0);
         break;
     case 7:
         PlayLine(prow ? prow->idLine : -1, ploTarget);
@@ -450,9 +467,20 @@ void DrawPasswordButtons3(const FONTBRX* pfont, const FONTBRX* picons)
                     ch = k.ch;
                     scale = sBig;
                 }
+                // The bubble is itself a screen object. Draw above its fill, using
+                // the active binding and dark ink for the other three dots.
+                const bool pressed = k.btn == abtn[i];
+                const glm::vec4 ink = pressed ? glm::vec4(128.0f, 128.0f, 128.0f, 0.0f) : glm::vec4(0.0f);
+                const auto mark = g_hud.Mark();
                 g_hud.DrawTextBox(*pfont, picons, std::string("&2") + ch + "&.", xk - 320.0f, yk - 246.4f, scale * 51.2f,
-                                  1.0f, 1.0f, 640.0f, 492.8f, 0, 0, glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), glm::vec4(1.0f),
-                                  glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), 0.0f);
+                                  1.0f, 1.0f, 640.0f, 492.8f, 0, 0, ink, glm::vec4(1.0f), ink, g_zScreenBase + 64.0f);
+                glm::vec2 lo, hi;
+                if (pressed && g_hud.FBoundsSince(mark, lo, hi))
+                {
+                    const glm::vec2 center = (lo + hi) * 0.5f;
+                    g_hud.DrawRing(center.x, center.y, 0.65f * (hi.y - lo.y), 0.0f, 1.0f,
+                                   glm::vec4(6.0f, 12.0f, 20.0f, 128.0f), g_zScreenBase / 16777216.0f);
+                }
             }
         }
     };
