@@ -8,6 +8,7 @@
 
 #include "clock.h"
 #include "game/sly3.h"
+#include "hackmp3.h"
 #include "joy.h"
 #include "ref.h"
 #include "savedata.h"
@@ -69,6 +70,40 @@ struct LightColor
     bool operator==(const LightColor&) const = default;
 };
 
+// The Galleon Duel and Hackathon palettes give the Guru orange, Panda King red, Penelope pink and
+// Carmelita yellow. Dimitri also has a separate playable diving object (game/diver3.cpp).
+constexpr int kDimitri = S3CID(0x3B), kDiver = 0x57;
+constexpr LightColor HeroColor(int cid)
+{
+    switch (cid)
+    {
+    case sly3::CID_JT: return {0, 0, 255};
+    case sly3::CID_BENTLEY: return {0, 255, 0};
+    case sly3::CID_MURRAY: return {160, 0, 255};
+    case sly3::CID_GURU: return {255, 90, 0};
+    case sly3::CID_PANDA_KING: return {255, 0, 0};
+    case sly3::CID_PENELOPE: return {255, 30, 140};
+    case sly3::CID_CARMELITA: return {255, 235, 0};
+    case kDimitri:
+    case kDiver: return {0, 230, 255};
+    default: return {};
+    }
+}
+
+constexpr int HackHero(int character)
+{
+    switch (character)
+    {
+    case hackmp3::CHAR_Bentley: return sly3::CID_BENTLEY;
+    case hackmp3::CHAR_Sly: return sly3::CID_JT;
+    case hackmp3::CHAR_Penelope: return sly3::CID_PENELOPE;
+    case hackmp3::CHAR_Carmelita: return sly3::CID_CARMELITA;
+    case hackmp3::CHAR_Murray: return sly3::CID_MURRAY;
+    case hackmp3::CHAR_PandaKing: return sly3::CID_PANDA_KING;
+    default: return sly3::CID_NONE;
+    }
+}
+
 struct Lightbar
 {
     bool red = false;
@@ -76,7 +111,6 @@ struct Lightbar
 
     LightColor color(int cid, bool pursued, double now)
     {
-        constexpr LightColor blue{0, 0, 255};
         if (pursued)
         {
             if (now >= nextPhase)
@@ -84,17 +118,11 @@ struct Lightbar
                 red = !red;
                 nextPhase = now + 0.4;  // real seconds, no catch-up flashes after a stall
             }
-            return red ? LightColor{255, 0, 0} : blue;
+            return red ? LightColor{255, 0, 0} : LightColor{0, 0, 255};
         }
         red = false;
         nextPhase = 0;
-        switch (cid)
-        {
-        case sly3::CID_JT: return blue;
-        case sly3::CID_BENTLEY: return {0, 255, 0};
-        case sly3::CID_MURRAY: return {160, 0, 255};
-        default: return {};
-        }
+        return HeroColor(cid);
     }
 };
 
@@ -189,13 +217,16 @@ void UpdateLightbar(int jid, double now)
 #endif
 
     LO* player = g_psw ? PloPoCurrent(g_psw) : nullptr;
-    // A dial or vehicle can temporarily own the pad while GAME retains the character.
-    LO* hero = player;
-    if (player && !FCidDerivedFrom(player->Cid(), sly3::CID_PLAYER))
-        hero = PloFindSwPlayerByOid3(g_psw, g_gametasks3.aoidPlayer[0]);
+    // Carmelita and Dimitri are playable outside the PLAYER class. Honour direct control before
+    // falling back to GAME's character while a dial or a vehicle temporarily owns the pad.
+    int hero = player ? player->Cid() : sly3::CID_NONE;
+    if (hero == 0x4A && hackmp3::FGame(g_psw))
+        hero = HackHero(hackmp3::IcharPlayer(0));
+    else if (player && HeroColor(hero) == LightColor{})
+        if (LO* owner = PloFindSwPlayerByOid3(g_psw, g_gametasks3.aoidPlayer[0])) hero = owner->Cid();
     // Same active-pursuit test as UpdateSpawner. A record can outlive its final guard.
     const TARGETREC* target = player ? PtargetrecFind(player) : nullptr;
-    const auto color = s_light.color(hero ? hero->Cid() : sly3::CID_NONE, target && !target->apguard.empty(), now);
+    const auto color = s_light.color(hero, target && !target->apguard.empty(), now);
     if (color == s_sent) return;
     if (SDL_GameControllerSetLED(pad, color.r, color.g, color.b) == 0) s_sent = color;
     else s_nextPoll = now + 0.5;
@@ -519,6 +550,18 @@ int RumbleSelfTestCommand()
     check(light.color(sly3::CID_BENTLEY, true, 5) == red, "fresh pursuit starts red");
     check(light.color(sly3::CID_BENTLEY, false, 6) == green, "restore Bentley");
     check(light.color(sly3::CID_NONE, false, 7) == LightColor{}, "clear light without a player");
+    const auto checkHero = [&](int cid, LightColor expected, const char* name) {
+        check(light.color(cid, false, 8) == expected, name);
+        check(light.color(cid, true, 9) == red && light.color(cid, true, 9.41) == blue &&
+              light.color(cid, false, 10) == expected, std::string(name) + " restored after pursuit");
+    };
+    checkHero(sly3::CID_GURU, {255, 90, 0}, "Guru orange");
+    checkHero(sly3::CID_PANDA_KING, red, "Panda King red");
+    checkHero(sly3::CID_PENELOPE, {255, 30, 140}, "Penelope pink");
+    checkHero(sly3::CID_CARMELITA, {255, 235, 0}, "Carmelita yellow");
+    checkHero(kDimitri, {0, 230, 255}, "Dimitri cyan");
+    checkHero(kDiver, {0, 230, 255}, "Dimitri diving");
+    check(HackHero(hackmp3::CHAR_Penelope) == sly3::CID_PENELOPE, "Hackathon player choice");
 #ifdef _WIN32
     check(GamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_X, -32768) == -1, "negative stick limit");
     check(GamepadAxis(GLFW_GAMEPAD_AXIS_RIGHT_Y, 32767) == 1, "positive stick limit");
