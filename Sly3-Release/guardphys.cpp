@@ -149,6 +149,17 @@ bool FGuardBusy3(GUARD* pg)
     return pg->f32C || pg->palo->U32Field3(0, 0x180) || FGuardState(pg, IstateGuard2FromIstate3(0x3B));
 }
 
+// PAL 0x252404..0x25244C. A guard knocked into a hazard can switch to its
+// dedicated death animation once. Later body hits must not switch it back to
+// a normal KO, or alternate between two overlapping hazards each frame.
+bool KeepGuardKnockout3(GUARD* pg, uint32_t kind)
+{
+    if (!FGuardState(pg, 7)) return false;
+    if (!(kind & pg->grf358)) return true;
+    const auto* previous = static_cast<const JOBHIT3*>(PjobFind(pg, 0xA3));
+    return previous && (previous->hit.kind & pg->grf358);
+}
+
 // orig3: 0x00251C08 (Sly 3's guard vt slot 78, paired with Sly 2's slot 75 0x207468 in vtmap3.cpp): a hit taken.
 // Sly 3's hits carry a positive amount (CTMSG::nState, e.g. Sly's cane 10) and the contact's flags (grfAccepted: 2 a
 // real hit, 4 a flinch, 8 a hit, 0x10 a knockout, 0x20 a stagger); the health is the SO's +0x16C (natively n33C, its
@@ -157,8 +168,8 @@ bool FGuardBusy3(GUARD* pg)
 // contact (message 12) with Sly 2's flags (0x40 knocked out: FGuardHitMatters, 0x20 a hit, 0xA0 a surprised one) and no
 // amount left (the health is already lowered here), the dart's sleep (8) and the launch (7) directly.
 // Not ported: the guard-specific cases of slot 97 (an instant knockout),
-// state-dependent kind masks +0x370..+0x378, the guard states 0x16 / 0x10 / 0xE,
-// the hit effects (D_00479C28 / D_00479C34), the flinch's clip and broadcast 0xF.
+// state-dependent kind masks +0x370 / +0x374, the guard states 0x16 / 0x10 / 0xE,
+// the hit effects (D_00479C28 / D_00479C34).
 bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
 {
     GUARD* pg = PguardFromLo(palo);
@@ -199,7 +210,15 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
-    if (!fFatal && PloProjectileLauncher(pctm->ploSender) == palo) return false;
+    if (!fFatal)
+    {
+        LO* owner = PloProjectileLauncher(pctm->ploSender);
+        if (owner == palo) return false;
+        // The two vehicle launchers bypass the state filters (PAL 0x252350).
+        // Filter before changing HP. A lethal hit bypasses the later JOBREACT filters.
+        if ((!owner || (!FCidDerivedFrom(owner->Cid(), 0x55) && !FCidDerivedFrom(owner->Cid(), 0x56))) &&
+            KeepGuardKnockout3(pg, kind)) return true;
+    }
     // Retail message 0x12 sends a guard with recovery enabled to its last supported position.
     // With no recorded floor, it sends the guard a fatal contact of kind 0x800 instead.
     if (!fFatal && pg->fRecover3 && (kind == 0x2000 || kind == 0x4000))
@@ -265,7 +284,7 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     // (Sly 3: 0x255D78(p, source, mask 0x2A) makes it a stagger; not in the decomp, natively read as the surprise test,
     // and only for a hit that already is one (8): a flinch-only hit (4: an NPC's, e.g. Ep2 job 2843's Murray on guard
     // 46470) staggered scripted guards and stalled the job (gate13d: movie 314 lost). TODO(ai): 0x255D78 and the state
-    // kind masks +0x370..+0x378, then the flinch's own stagger)
+    // kind masks +0x370 / +0x374, then the flinch's own stagger)
     // Explicit self contacts can stagger on a flinch row, as in the original's 0x252224 path.
     else if (((grf & 8) || (fSelfFromScript && (grf & 4))) && pctm->ploSender &&
              FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)))

@@ -1,4 +1,6 @@
 #include "actioninput.h"
+#include "aihit.h"
+#include "vtnative.h"
 #include "asega.h"
 #include "game/scptrun3.h"
 #include "xf.h"
@@ -162,6 +164,48 @@ int sly2actions::SelfTest() {
     g_grfjoyt = 0;
     check(!Applies(&pad) && !Held(Action::BentleyDart), "locked controls cannot trigger advanced actions");
     g_grfjoyt = 3;
+
+    // PAL Venice guard 56253 has distinct knockout entries for fire and lasers.
+    // Drive the actual contact receiver and job stack without loading animation assets.
+    const auto takeHit = reinterpret_cast<bool (*)(ALO*, CTMSG*)>(PvNativeFn(0x207468));
+    check(takeHit != nullptr, "guard contact receiver registered");
+    if (takeHit) {
+        const int cid = S3CID(0x38);
+        g_acls[cid].cid = cid;
+        g_acls[cid].cidLast = cid + 1;
+        for (int bit : {11, 12}) {
+            ALO object, source;
+            object.pcls = source.pcls = &g_acls[cid];
+            object.fInWorld = false;  // no active world to queue on lock/unlock
+            GUARD* guard = PguardNew(&object);
+            guard->n338 = guard->n33C = 30;
+            PjobPush(guard, 0x9C);
+            guard->aakinde[2][1].k = 0;
+            guard->aakinde[2][11].k = guard->aakinde[2][12].k = 0;
+            auto hit = [&](uint32_t kind, int flags) {
+                CTMSG contact{};
+                contact.ploSender = &source;
+                contact.ploReceiver = &object;
+                contact.grfFilter = kind;
+                contact.grfAccepted = flags;
+                contact.nState = 10;
+                return takeHit(&object, &contact);
+            };
+            check(hit(2, 0x10) && FGuardState(guard, 7), "ordinary knockout started");
+            check(hit(1u << bit, 0x10), "hazard reaches the guard during knockback");
+            auto* reaction = dynamic_cast<JOBHIT3*>(PjobFind(guard, 0xA3));
+            check(reaction && reaction->pkinde == &guard->aakinde[2][bit],
+                  "fire or laser immediately replaces the ordinary knockout");
+            const int hp = guard->n33C;
+            hit(2, 0x10);
+            hit(bit == 11 ? 0x1000u : 0x800u, 0x10);
+            check(reaction && PjobFind(guard, 0xA3) == reaction && guard->n33C == hp,
+                  "overlapping contacts cannot restart or replace a hazard knockout");
+            ClearJobs(guard);
+            ResetGuards();
+            ResetSteps();  // the hit job also creates per-object physics state
+        }
+    }
 
     // Minimal native actors let us check context selection without loading a level.
     for (int cid : {S3CID(0x35), S3CID(0x36), S3CID(0x37)}) { g_acls[cid].cid = cid; g_acls[cid].cidLast = cid + 1; }   // (Sly 3's numbers)
