@@ -13,6 +13,7 @@
 #include "proc.h"
 #include "pcinput.h"
 #include "actor.h"
+#include "binoc3.h"
 #include "cls.h"
 #include "spliceglue.h"
 #include "splitscreen3.h"
@@ -1709,6 +1710,14 @@ struct INITENSURE
         RegisterObjectGetter(214, [](LO* plo) {
             CRef r;
             r.SetS32(NZoneForced(plo));
+            return r;
+        });
+        // PAL 0x1569B0: player +0xF78 == 1. The scripted Binocucom uses a separate
+        // camera here. The Outback gyrocopter checks this flag before each drop.
+        RegisterObjectGetter3(801, [](LO* plo) {
+            const ACTOR* actor = PactorFromLo(plo);
+            CRef r;
+            r.SetBool(NBinocMode3(plo) != -1 || (actor && actor->nF20 == 1));
             return r;
         });
         RegisterObjectSetter(38, [](LO* plo, const CRef& r) {
