@@ -1385,8 +1385,14 @@ void AddInteractContacts(ACTOR* pa)
     }
     if (pa->n4C8 == 4)
     {
-        // the spire: its point held by the line contacts 0x23 (vt slot 82 0x140C30 -> 0x205008)
-        if (i.ploTarget) AddActorLineXps(pa, 0x23, PosJtLo(i.ploTarget) - pa->vecDrawOffset, glm::vec3(0.0f, 1.0f, 0.0f), PosActorProbe0(pa));
+        // PAL 0x1B59C0..0x1B5A24: pin all three axes to the spire, including
+        // the vertical motion of a spring-mounted point. Keep STEP +0x240 at the probe.
+        if (i.ploTarget)
+        {
+            const glm::vec3 probe = PosActorProbe0(pa);
+            AddActorLineXps(pa, 0x07, PosJtLo(i.ploTarget) - pa->vecDrawOffset, glm::vec3(0.0f, 1.0f, 0.0f), probe);
+            pa->posFloor = glm::vec4(probe, 1.0f);
+        }
         return;
     }
     // the rail: the nearest point from the last (+0x1C / +0x20), held along the rail's line (grf 0x22: the axes across
