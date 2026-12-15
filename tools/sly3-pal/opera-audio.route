@@ -1,3 +1,5 @@
 after-warp 0
 # Keep Cross held across the turn change. It must not be a new press.
-input 1045 CROSS@749+68,SQUARE@840+4,CROSS@890+4,CROSS@900+4,CROSS@930+4,CROSS@960+4
+input 1025 CROSS@749+68,SQUARE@840+4,CROSS@890+4,CROSS@900+4,CROSS@930+4,CROSS@960+4
+# Hold Circle through the second demonstration, release it and play the first Circle on time.
+input 495 CIRCLE@25+150,CIRCLE@295+4,CROSS@345+4,CROSS@355+4,CROSS@385+4,CROSS@415+4
