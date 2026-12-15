@@ -188,13 +188,13 @@ DRAGON_APPROACH = (
     "task3: broadcast 0x1E object 70118 ",
 )
 
-# The moving rail catches Sly before he can swing. Check the dismount, the
-# first four ground strikes, the follow-up and the next grip independently.
+# Check the dismount, both attack sequences and the return to the rail.
+# The final contact during the jump does not take HP off the dragon.
 DRAGON_BOARD = (
     *DRAGON_APPROACH,
     "task3: broadcast 0x1D object 9735 ",
     "task3: broadcast 0x1E object 9735 ",
-    *dragon_hits(7581, 7579, 7581, 7579, 7573),
+    *dragon_hits(7579, 7581, 7579, 7581, 7579, 7581, 7579, 7581, 7579),
     "task3: broadcast 0x1D object 9735 ",
 )
 
@@ -524,7 +524,7 @@ SCENARIOS = {
     "balcony": ("28:3573", 2600, BALCONY),
     "jump": ("28:3573", 184, JUMP),
     "boost": ("28:3573", 184, BOOST),
-    "dragon-board": ("23:3788", 9830, DRAGON_BOARD),
+    "dragon-board": ("23:3788", 9990, DRAGON_BOARD),
     "dragon": ("23:3788", 17090, DRAGON),
     "battery": ("23:3697", 8450, BATTERY),
     "race": ("23:3680", 11400, RACE),

@@ -16,5 +16,7 @@ chase 0x2F 70109 20 57 5000 11000 run follow press=CROSS@0+6,CIRCLE@10+6,CIRCLE@
 aim 15 -4900 -4800 run CROSS@4+5
 chase 0x2F 90781 65 47 0 17000 run follow
 chase 0x2F 90781 65 99 0 17000 walk follow strength=0.32 press=SQUARE@1+5,SQUARE@17+5,SQUARE@33+5,SQUARE@49+5
+chase 0x2F 90781 -1 53 0 17000 run follow press=CROSS@0+6
+chase 0x2F 90781 65 99 0 17000 walk follow strength=0.32 press=SQUARE@1+5,SQUARE@17+5,SQUARE@33+5,SQUARE@49+5
 chase 0x2F 70109 20 57 0 17000 run follow press=CROSS@0+7,CROSS@13+5,CIRCLE@21+6,CIRCLE@33+5,CIRCLE@46+5
-wait 60
+wait 70
