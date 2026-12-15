@@ -35,6 +35,7 @@
 #include "frontend.h"
 #include "menu.h"
 #include "modlua.h"
+#include "vehicle_host.h"
 #include "shop.h"
 #include "screenrt.h"
 #include "splayer.h"
@@ -760,7 +761,10 @@ void DrawHud(SW* psw, int width, int height, bool fOverLater)
         DrawHackCursor();   // (hackmouse.h: the hacking minigame's mouse cursor)
         DrawSkipCut();   // (skipcut.h: the hint / the indicator over everything)
         if (psw && !FDebugHudHidden() && !FMenuShown() && !split3::FActive() && !FSkipCutFastForward())
+        {
             sly3mod::DrawHudMessages();
+            sly3::DrawModVehicleSpawnHint(psw);
+        }
     }
     g_hud.Flush(width, height);
     if (fFades && !fOverLater) DrawFadesHud(psw, FADEPH_Over, false, width, height);

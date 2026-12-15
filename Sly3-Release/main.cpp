@@ -1,6 +1,10 @@
 // Sly2-Release: Sly 2: Band of Thieves as a native PC port (see PLAN.md).
 // Development commands for now; the game loop comes with milestone M2/M3.
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "mod_test_object.h"
+#include "modloader.h"
+#endif
 #include "activate.h"
 #include "glob.h"
 #include "editor.h"
@@ -23,6 +27,9 @@
 #include "readtrace.h"
 #include "sw.h"
 #include "game.h"
+#include "mod_test_world.h"
+#include "modcharacter3.h"
+#include "gadget_attachment.h"
 #include "scene.h"
 #include "view.h"
 #include "moviegl.h"
@@ -32,6 +39,7 @@
 #include "animtest.h"
 #include "game/sly3.h"
 #include "game/cond3.h"
+#include "game/items3.h"
 #include "../platform/platform.h"
 #include <charconv>
 #include "../platform/save_profile.h"
@@ -480,6 +488,161 @@ static int GlSelfTestCommand(const std::string& out)
 
 int main(int argc, char** argv)
 {
+#ifdef SLY_RUNTIME_WASM
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (argc == 2 && !std::strcmp(argv[1], "--guest-object-support")) {
+        std::puts("slyforge-guest-object/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--guest-object-preview-support")) {
+        std::puts("slyforge-guest-object-preview/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--guest-ground-preview-support")) {
+        std::puts("slyforge-guest-ground-preview/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--guest-ui-support")) {
+        std::puts("slyforge-guest-ui/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--guest-level-support")) {
+        std::puts("slyforge-guest-level/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-reload-version")) {
+        std::puts("sly3-runtime-reload:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-camera-version")) {
+        std::puts("sly3-runtime-camera:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-menu-version")) {
+        std::puts("sly3-runtime-menu:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-panel-version")) {
+        std::puts("sly3-runtime-panel:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-policy-version")) {
+        std::puts("sly3-runtime-policy:2");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-gadgets-version")) {
+        std::puts("sly3-runtime-gadgets:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-entities-version")) {
+        std::puts("sly3-runtime-entities:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-services-version")) {
+        std::puts("sly3-runtime-services:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-dependencies-version")) {
+        std::puts("sly3-runtime-dependencies:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-library-version")) {
+        std::puts("sly3-runtime-library:1");
+        return 0;
+    }
+#endif
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-world-version")) {
+        std::puts("sly3-runtime-world:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-behavior-version")) {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        std::puts("sly3-runtime-behavior:1");
+        return 0;
+#else
+        return 2;
+#endif
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-test-version")) {
+        std::puts("sly3-runtime-test:0.1");
+        return 0;
+    }
+#endif
+    if (argc == 2 && !std::strcmp(argv[1], "--mod-free-roam-support")) {
+        std::puts("slyforge-mod-free-roam/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--mod-test-world-support")) {
+        std::puts("slyforge-mod-test-world/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--mod-sea-test-support")) {
+        std::puts("slyforge-mod-sea-test/1");
+        return 0;
+    }
+#if SLY3_EDITOR
+    if (argc == 2 && !std::strcmp(argv[1], "--vehicle-appearance-version")) {
+        std::puts("sly3-vehicle-appearance:2");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--vehicle-door-animation-version")) {
+        std::puts("sly3-vehicle-door-animation:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--vehicle-spawn-version")) {
+        std::puts("sly3-vehicle-spawn:1");
+        return 0;
+    }
+#endif
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-player-model-version")) {
+        std::puts("sly3-player-model:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-player-idle-animation-version")) {
+        std::puts("sly3-player-idle-animation:1");
+        return 0;
+    }
+    const bool checkPose = argc == 3 && !std::strcmp(argv[1], "--check-sly-player-pose");
+    if (checkPose || ((argc == 3 || argc == 4) && !std::strcmp(argv[1], "--check-sly-player-model"))) {
+        std::string error;
+        if (!sly3::SlyPlayerVariant::Check(argv[2], argc == 4 ? argv[3] : "", error, checkPose)) {
+            std::fprintf(stderr, "player variant: %s\n", error.c_str());
+            return 1;
+        }
+        std::puts("sly3-player-model:valid");
+        return 0;
+    }
+#endif
+    if (argc == 2 && !std::strcmp(argv[1], "--gadget-definition-version")) {
+        std::puts("sly3-gadget-definition:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--gadget-hud-version")) {
+        std::puts("sly3-gadget-hud:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--gadget-audio-version")) {
+        std::puts("sly3-gadget-audio:1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--gadget-attachment-version")) {
+        std::puts("sly3-gadget-attachment:1");
+        return 0;
+    }
+    if (argc == 3 && !std::strcmp(argv[1], "--check-gadget-attachment")) {
+        std::string error;
+        if (!sly3::CheckGadgetAttachment(cane::path(argv[2]), error)) {
+            std::fprintf(stderr, "gadget attachment: %s\n", error.c_str());
+            return 1;
+        }
+        std::puts("sly3-gadget-attachment:valid");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--gadget-config-version")) {
+        std::puts("sly3-gadget-config:1");
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--mod-api-version")) {
         std::puts("sly3-lua-api:1");
         return 0;
@@ -510,6 +673,10 @@ int main(int argc, char** argv)
     std::string dumpXf;
     GAMEOPTS go;
     bool fGame = false;
+    bool seaTest = false;
+    int seaActor = 0;
+    int seaAiActor = 0;
+    int seaAi = -1;
     bool fExportTextures = false;   // (--export-textures: without --convert, the export command)
     bool fWorldGiven = false;   // (no --world with the launcher's --data-dir: the game as released, from the boot)
     std::string disc, out, trace, dumpObjects, dirMaps = "build/loadmaps";
@@ -555,7 +722,14 @@ int main(int argc, char** argv)
         if (!std::strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
         else if (!std::strcmp(argv[i], "--mods") && i + 1 < argc) { modsDir = argv[++i]; fModsGiven = true; }
         else if (!std::strcmp(argv[i], "--mod-package") && i + 1 < argc) adirModPackage.emplace_back(argv[++i]);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        else if (const auto result = slyforge::ModLoader::parseArgument(i, argc, argv);
+                 result != slyforge::ModLoader::Argument::Unknown) {
+            if (result == slyforge::ModLoader::Argument::Invalid) return 2;
+        }
+#endif
         else if (!std::strcmp(argv[i], "--no-mod-packages")) fNoModPackages = true;
+        else if (!std::strcmp(argv[i], "--list-gadgets")) command = "list-gadgets";
         else if (!std::strcmp(argv[i], "--texture-pack") && i + 1 < argc) texturePack = argv[++i];
         // (texmod.h: the texture cache's folder, else the user's cache folder; its commands)
         else if (!std::strcmp(argv[i], "--cache-dir") && i + 1 < argc) cane::cacheOverride = cane::absolutePath(cane::path(argv[++i]));
@@ -633,6 +807,34 @@ int main(int argc, char** argv)
             fGame = true;
         }
         else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) { go.cframe = std::atoi(argv[++i]); fGame = true; }
+        else if (!std::strcmp(argv[i], "--mod-free-roam")) { go.fModFreeRoam = true; fGame = true; }
+        else if (!std::strcmp(argv[i], "--mod-test-world")) { go.fModTestWorld = true; fGame = true; }
+        else if (!std::strcmp(argv[i], "--mod-sea-test")) { seaTest = true; fGame = true; }
+        else if (!std::strcmp(argv[i], "--sea-actor") || !std::strcmp(argv[i], "--sea-ai-actor"))
+        {
+            const char* option = argv[i];
+            int& oid = !std::strcmp(option, "--sea-actor") ? seaActor : seaAiActor;
+            if (i + 1 >= argc || oid) { std::fprintf(stderr, "%s needs one ship OID\n", option); return 2; }
+            const std::string value = argv[++i];
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), oid);
+            if (result.ec != std::errc{} || result.ptr != value.data() + value.size() || oid <= 0)
+            {
+                std::fprintf(stderr, "%s needs a positive ship OID\n", option);
+                return 2;
+            }
+        }
+        else if (!std::strcmp(argv[i], "--sea-ai"))
+        {
+            if (i + 1 >= argc || seaAi >= 0 || (std::strcmp(argv[i + 1], "on") && std::strcmp(argv[i + 1], "off")))
+            {
+                std::fprintf(stderr, "--sea-ai accepts on or off once\n");
+                return 2;
+            }
+            seaAi = !std::strcmp(argv[++i], "on");
+        }
+        else if (!std::strcmp(argv[i], "--vehicle-appearance-playtest")) { go.fVehicleAppearancePlaytest = true; fGame = true; }
+        else if (!std::strcmp(argv[i], "--vehicle-spawn-playtest")) { go.fVehicleSpawnPlaytest = true; fGame = true; }
+        else if (!std::strcmp(argv[i], "--sly-player-variant") && i + 1 < argc) { go.slyPlayerVariant = argv[++i]; fGame = true; }
         else if (!std::strcmp(argv[i], "--headless")) { go.fHeadless = true; fGame = true; }
         else if (!std::strcmp(argv[i], "--vr")) vr::Request(true);   // (vr.h: a headset through OpenXR, if there is one)
         else if (!std::strcmp(argv[i], "--fixed-dt")) go.fFixedDt = true;
@@ -772,6 +974,24 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--seconds") && i + 1 < argc) tSeconds = std::atof(argv[++i]);
         else rest.emplace_back(argv[i]);
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::privateObjectRequested() && (seaTest || command || !go.fModTestWorld || go.fVehicleSpawnPlaytest
+        || go.fVehicleAppearancePlaytest || go.fModFreeRoam || go.task >= 0 || !go.slyStart.empty() || !go.gangStart.empty()))
+    {
+        std::fprintf(stderr, "--guest-object requires --mod-test-world without another playtest, task or alternate start\n");
+        return 2;
+    }
+#endif
+    if (seaAiActor && (!seaTest || seaAi != 1))
+    {
+        std::fprintf(stderr, "--sea-ai-actor requires --mod-sea-test --sea-ai on\n");
+        return 2;
+    }
+    if ((!seaTest && (seaActor || seaAi >= 0)) || (seaTest && command))
+    {
+        std::fprintf(stderr, "--sea-actor and --sea-ai require --mod-sea-test without another command\n");
+        return 2;
+    }
     if (filter != -2) g_nFilterCur = filter;  // (--test-load)
     cane::configureRuntime(rest);
     if (command && !std::strcmp(command, "test-load")) return TestLoad(arg, arg2, fVerbose);
@@ -786,6 +1006,79 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "rumble-selftest")) return RumbleSelfTestCommand();
     if (!command)
     {
+        if (seaTest)
+        {
+            if (fWorldGiven || go.fModFreeRoam || go.fModTestWorld || go.fVehicleAppearancePlaytest
+                || go.fVehicleSpawnPlaytest || !go.save.empty() || !go.slyStart.empty()
+                || !go.gangStart.empty() || cane::userOverride.empty())
+            {
+                std::fprintf(stderr, "--mod-sea-test requires a separate --user-dir without a world, task, save or other playtest\n");
+                return 2;
+            }
+            sly3::ConfigureModSeaTest(seaActor, seaAi == 1, seaAiActor);
+            go.fModTestWorld = true;
+        }
+        if (go.fModFreeRoam)
+        {
+            if (!fWorldGiven || go.world != "3" || go.task >= 0 || go.fModTestWorld || go.fVehicleAppearancePlaytest
+                || !go.save.empty() || !go.slyStart.empty() || !go.gangStart.empty() || cane::userOverride.empty())
+            {
+                std::fprintf(stderr, "--mod-free-roam requires --world 3 and a separate --user-dir without a task, save or alternate start\n");
+                return 2;
+            }
+            g_fDevCard = false;
+        }
+        if (go.fVehicleSpawnPlaytest)
+        {
+            if ((!fWorldGiven && !go.fModTestWorld) || go.task >= 0 || go.fVehicleAppearancePlaytest || !go.save.empty()
+                || cane::userOverride.empty() || adirModPackage.empty())
+            {
+                std::fprintf(stderr, "--vehicle-spawn-playtest needs --world or --mod-test-world, a mod package and a separate user directory\n");
+                return 2;
+            }
+            g_fDevCard = false;
+        }
+        if (go.fVehicleAppearancePlaytest)
+        {
+            if (!fWorldGiven || go.task >= 0 || go.fModTestWorld || !go.save.empty() || cane::userOverride.empty() || adirModPackage.empty())
+            {
+                std::fprintf(stderr, "--vehicle-appearance-playtest needs --world, --mod-package, and a separate --user-dir; omit a task, --save and --mod-test-world\n");
+                return 2;
+            }
+            g_fDevCard = false;
+        }
+        if (go.fModTestWorld)
+        {
+#ifdef SLY_RUNTIME_WASM
+            if (const auto* behavior = _wgetenv(L"SLY3_RUNTIME_TEST_BEHAVIOR"); behavior && *behavior)
+            {
+#ifdef SLY_RUNTIME_BEHAVIOR
+                if (cane::userOverride.empty() || adirModPackage.size() != 1)
+                {
+                    std::fprintf(stderr, "sly-runtime: staged behavior requires --user-dir and exactly one --mod-package\n");
+                    return 2;
+                }
+#else
+                std::fprintf(stderr, "sly-runtime: guest behaviors disabled\n");
+                return 2;
+#endif
+            }
+            if (const auto* module = _wgetenv(L"SLY3_RUNTIME_TEST_MODULE"); module && *module && cane::userOverride.empty())
+            {
+                std::fprintf(stderr, "sly-runtime: --mod-test-world with a staged module requires --user-dir\n");
+                return 2;
+            }
+#endif
+            if (fWorldGiven || !go.save.empty())
+            {
+                std::fprintf(stderr, "--mod-test-world cannot be combined with --world or --save\n");
+                return 2;
+            }
+            // PAL and USA use records 4 (Venice canal) and 32 (open sea).
+            go.world = seaTest ? "32" : "4";
+            fWorldGiven = true;
+            g_fDevCard = false;
+        }
         try { cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408); }
         catch (const std::exception& e) { std::fprintf(stderr, "Sly 3 save folder: %s\n", e.what()); return 2; }
     }
@@ -813,6 +1106,10 @@ int main(int argc, char** argv)
     g_disc.SetModsDirectory(modsDir);
     // the mod packages: <mods>/Packages/* (platform/mod_package.h, as Sly 2's) and --mod-package DIR / SLY3_MOD_PACKAGE
     if (const char* sz = std::getenv("SLY3_MOD_PACKAGE"); sz && *sz) adirModPackage.emplace_back(sz);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!slyforge::ModLoader::configure(go.fModTestWorld, fNoModPackages, adirModPackage)) return 2;
+    if (slyforge::ModLoader::privateLibrary()) g_disc.SetModsDirectory("");
+#endif
     g_disc.SetModPackages(!fNoModPackages, adirModPackage);
     SetTexturePackDirectory(texturePack);
     if (command && !std::strcmp(command, "texcache-selftest")) return TextureCacheSelfTest(arg);
@@ -848,6 +1145,7 @@ int main(int argc, char** argv)
     if (command && (!std::strcmp(command, "convert-worlds") || !std::strcmp(command, "convert") || !std::strcmp(command, "convert-list")))
         g_disc.DisableWorldParts();
     if (!g_disc.FOpen(DiscPath(disc), error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
+    if (command && !std::strcmp(command, "list-gadgets")) return sly3::ListGadgets();
     InitLanguageStore();   // (langstore.h: the other regions' languages, imports, mods)
     InitLanguage();   // (region.h: the disc's languages, the PC's language)
     if (command && !std::strcmp(command, "list-languages")) return ListLanguagesCommand();

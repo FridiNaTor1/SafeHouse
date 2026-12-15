@@ -84,7 +84,7 @@ const WREC* PwrecEpisodeMain(int iepisode);
 // orig 0x20E068: the old world's end and its objects freed (psw null after it)
 void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks);
 // orig 0x20E890 (the top of every frame): the pending world change. Returns the world (a new one after a load).
-std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw);
+std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw, bool venicePlaytest = false);
 // orig 0x22B198 (from the HUD's update 0x1D9648): the wipe's progress
 void UpdateWipe(SW* psw);
 // the wipe's current cover 0..1 for the renderer (0: none)

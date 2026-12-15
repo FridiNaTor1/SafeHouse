@@ -1,4 +1,13 @@
 #include "modlua.h"
+#ifdef SLY_RUNTIME
+#include "modloader.h"
+#endif
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/ui_game.h"
+#include "porttext.h"
+#include "promptglyph.h"
+#include "region.h"
+#endif
 
 #include "hud.h"
 #include "screenrt.h"
@@ -399,17 +408,24 @@ void WorldReady(int record, const std::string& code, const char* region)
     }
 }
 
-void DrawHudMessages()
+static void DrawMessageRows()
 {
-    if (messages.empty()) return;
+#ifdef SLY_RUNTIME
+    const auto guest = slyforge::ModLoader::message();
+#else
+    constexpr std::string_view guest;
+#endif
+    if (messages.empty() && guest.empty()) return;
     const auto* font = PfontHud();
     if (!font) return;
     constexpr float x = 33.0f, y = 52.0f, right = 614.0f, line = 20.0f, size = 16.0f, depth = 16750000.0f;
-    const auto count = std::min<std::size_t>(messages.size(), 3);
-    g_hud.FillScreenRect(x - 7, y - 4, right, y + float(count) * line + 2.0f,
-        glm::vec4(18, 19, 32, 180), depth / 16777216.0f);
+    const auto luaRows = std::min<std::size_t>(messages.size(), 3);
+    const auto count = luaRows + !guest.empty();
+    if (luaRows)
+        g_hud.FillScreenRect(x - 7, y - 4, right, y + float(luaRows) * line + 2.0f,
+            glm::vec4(18, 19, 32, 180), depth / 16777216.0f);
     for (std::size_t i = 0; i < count; ++i) {
-        const auto& text = messages[messages.size() - count + i];
+        const std::string_view text = i < luaRows ? std::string_view(messages[messages.size() - luaRows + i]) : guest;
         std::string literal;
         literal.reserve(text.size());
         float advance = 0;
@@ -418,12 +434,137 @@ void DrawHudMessages()
             literal.push_back(static_cast<char>(ch));
             advance += font->DxFromCh(ch);
         }
-        const float row = y + float(i) * line;
+        const bool guestRow = i == luaRows;
+        // Leave the stock portrait and all legacy Lua rows unobscured.
+        const float row = guestRow ? std::max(104.f, y + float(luaRows) * line + 10.f) : y + float(i) * line;
         const float width = advance * (size / 51.2f);
         const float sx = std::min(1.0f, (right - x - 8.0f) / std::max(width, 1.0f));
-        g_hud.DrawTextBox(*font, nullptr, literal, x - 320.0f, (row - 224.0f) * 1.1f, size,
+        const float left = guestRow ? 320.f - width * sx * 0.5f : x;
+        if (guestRow)
+            g_hud.FillScreenRect(left - 9, row - 5, left + width * sx + 9, row + line,
+                glm::vec4(18, 19, 32, 180), depth / 16777216.0f);
+        g_hud.DrawTextBox(*font, nullptr, literal, left - 320.0f, (row - 224.0f) * 1.1f, size,
             sx, 1.0f, 0.0f, 0.0f, 0, 0, glm::vec4(231, 217, 255, 0), glm::vec4(1.0f), glm::vec4(0.0f), depth + 100.0f, false);
     }
+}
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+namespace {
+
+// Solid primitives use 640x448 screen units, while the text box origin is
+// relative to the centre of a 640x480 canvas. A full alpha in GS units is 128.
+void GuestText(const FONTBRX& font, const std::string& text, float x, float y, float size,
+               float sx, float sy, glm::vec4 color, float depth)
+{
+    const float alpha = color.a / 128.f;
+    color.a = 0;
+    g_hud.DrawTextBox(font, nullptr, text, x - 320.f, (y - 224.f) * (480.f / 448.f),
+        size, sx, sy, 0, 0, 0, 0, color, glm::vec4(0, 0, 0, alpha),
+        glm::vec4(0), depth, false);
+}
+
+void GuestLabel(const FONTBRX& font, const std::string& text, float x, float y, float width,
+                float size, glm::vec4 color, float depth)
+{
+    float advance = 0;
+    for (size_t i = 0, bytes = 1; i < text.size(); i += bytes)
+        advance += font.DxFromCh(ChDecode(text, i, &bytes));
+    const float sx = std::min(1.f, width / std::max(1.f, advance * size / 51.2f));
+    GuestText(font, text, x, y, size, sx, 1, color, depth);
+}
+
+void GuestButton(const FONTBRX& font, const slyforge::ui::Item& item, glm::vec4 color, float depth)
+{
+    namespace ui = slyforge::ui;
+    const char glyph = item.value == ui::Confirm ? 'X' : item.value == ui::Back ? 'O' :
+        item.value == ui::Previous ? 'L' : item.value == ui::Next ? 'R' : '{';
+    const float cx = float(item.x) + 18.f, y = float(item.y);
+    const auto* icons = PfontHudIcons();
+    if (icons && PromptFamily() != cane::input::Family::Keyboard &&
+        (g_pcinput.fAlwaysOriginalPs || PromptGlyphFor(glyph).kind != PROMPTGLYPH::Original)) {
+        g_hud.DrawTextBox(font, icons, std::string("&2") + glyph + "&.", cx - 320.f,
+            (y - 224.f) * (480.f / 448.f), 18, 1, 1, 0, 0, 1, 0, glm::vec4(0),
+            glm::vec4(1, 1, 1, color.a / 128.f), glm::vec4(0), depth, false);
+        return;
+    }
+    // Fit even multi-character names such as Space inside the same 36x20
+    // footprint, without changing the configured keyboard or controller map.
+    std::string key = PromptLabelFor(glyph);
+    if (key.empty() || key == "Unbound") key = StrPort(PTX_KeyUnbound);
+    else {
+        if (key.rfind("Left ", 0) == 0) key.replace(0, 5, "L ");
+        else if (key.rfind("Right ", 0) == 0) key.replace(0, 6, "R ");
+        key = StrToGameText(key);
+    }
+    // Centre the actual ink. Individual letters have asymmetric side
+    // bearings, and descenders in names such as Space extend below the line.
+    constexpr float size = 12.f;
+    constexpr glm::vec2 scale(size / 51.2f, (size / 51.2f) * (448.f / 480.f));
+    glm::vec2 lo{}, hi{};
+    bool ink = false;
+    float advance = 0;
+    for (size_t i = 0, bytes = 1; i < key.size(); i += bytes) {
+        const auto ch = ChDecode(key, i, &bytes);
+        if (const auto* letter = font.PglyphFromCh(ch)) {
+            for (const auto& poly : letter->apoly) for (const auto& v : poly.axy) {
+                const glm::vec2 p(advance + v[0] / 16.f, v[1] / 16.f);
+                if (!ink) { lo = hi = p; ink = true; }
+                lo = glm::min(lo, p);
+                hi = glm::max(hi, p);
+            }
+        }
+        advance += font.DxFromCh(ch);
+    }
+    const auto extent = (hi - lo) * scale;
+    const float half = std::clamp(extent.x * .5f + 3.f, 13.f, 18.f);
+    g_hud.FillScreenRect(cx - half, y + 1, cx + half, y + 19, color, depth / 16777216.f);
+    g_hud.FillScreenRect(cx - half + 1, y + 2, cx + half - 1, y + 18,
+        glm::vec4(24, 21, 49, color.a), (depth + 4) / 16777216.f);
+    const float sx = std::min(1.f, (half * 2 - 6) / std::max(1.f, extent.x));
+    const float sy = std::min(1.f, 11.f / std::max(1.f, extent.y));
+    const auto center = (lo + hi) * .5f * scale;
+    GuestText(font, key, cx - center.x * sx, y + 10 - (center.y + size * (448.f / 480.f)) * sy,
+              size, sx, sy, color, depth + 8);
+}
+
+void DrawGuestCanvas(const slyforge::ui::Canvas& canvas)
+{
+    if (!canvas.count || !slyforge::game_ui::available(g_psw)) return;
+    const auto* font = PfontHud();
+    // The host supplies a validated, owned snapshot. No guest calls during
+    // rendering. GL_GREATER needs strictly increasing depths for each layer.
+    for (unsigned i = 0; i < canvas.count; ++i) {
+        const auto& item = canvas.items[i];
+        const auto c = item.rgba;
+        const glm::vec4 color(c >> 24, (c >> 16) & 255, (c >> 8) & 255, (c & 255) * (128.f / 255.f));
+        const float depth = (canvas.modal ? 16761000.f : 16750000.f) + 320.f * float(i);
+        const float x = float(item.x), y = float(item.y), w = float(item.width), h = float(item.height);
+        switch (item.op) {
+        case slyforge::ui::Rect:
+            g_hud.FillScreenRect(x, y, x + w, y + h, color, depth / 16777216.f);
+            break;
+        case slyforge::ui::Bar:
+            if (item.value > 0) g_hud.FillScreenRect(x, y, x + w * item.value / 100.f, y + h,
+                                                   color, depth / 16777216.f);
+            break;
+        case slyforge::ui::Label:
+            if (font) GuestLabel(*font, item.text, x, y, w, h, color, depth);
+            break;
+        case slyforge::ui::Button:
+            if (font) GuestButton(*font, item, color, depth);
+            break;
+        }
+    }
+}
+} // namespace
+#endif
+
+void DrawHudMessages()
+{
+    DrawMessageRows();
+#ifdef SLY_RUNTIME_BEHAVIOR
+    slyforge::ModLoader::drawUi(DrawGuestCanvas);
+#endif
 }
 
 } // namespace sly3mod

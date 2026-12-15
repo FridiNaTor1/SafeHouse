@@ -9,6 +9,19 @@
 #include "game/items3.h"
 #include "game/task3.h"
 #include "gadget.h"
+#include "modgadget.h"
+#if SLY_LEGACY_GADGETS
+#include "legacy_gadget.h"
+#endif
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/panel_draw.h"
+#include "modloader.h"
+#include "runtime/host.h"
+#include "shop.h"
+#endif
+#include "gadget_audio.h"
+#include "gadget_attachment.h"
+#include "modsave.h"
 #include "game/treasuremap3.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
@@ -17,6 +30,7 @@
 #include "objmethod.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "actor.h"
 #include "activate.h"
@@ -41,6 +55,7 @@
 #include "guard.h"
 #include "update.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -70,7 +85,7 @@ PADCTL* PpadctlOfActor(ACTOR* p)
 int32_t NElf(uint32_t va) { return int32_t(g_disc.U32Elf(va)); }  // (an address comes back as the USA one: disc.h)
 float GElf(uint32_t va) { int32_t n = NElf(va); float g; std::memcpy(&g, &n, 4); return g; }
 // (Sly 3's table 0x343098, 0x3C bytes: game/items3.h; the code here keeps Sly 2's ids)
-int ItemUse(int id) { return sly3::Item3(sly3::Item3FromItem2(id)).use; }
+int ItemUse(int id) { return sly3::FindGadgetDefinition(id) ? 1 : sly3::Item3(sly3::Item3FromItem2(id)).use; }
 int ItemPower(int id) { return sly3::Item3(sly3::Item3FromItem2(id)).cost; }
 
 constexpr uint32_t s_agrfSlot[3] = {4, 1, 2};   // D_002C3258: L1, L2, R2 (the pad's layout)
@@ -81,11 +96,21 @@ struct ABSLOT
     int state = 0;    // +4 (0 idle, 1 held)
     float t = 0.0f;   // +8
 };
+struct GadgetState
+{
+    float fuel, heat = 0.0f;
+    bool overheated = false;
+};
+
 struct ABILITIES
 {
     SW* psw = nullptr;
     ABSLOT a[3];      // +0x1180
     float g1308 = 0;  // +0x1308 the drained power's fraction
+    int activeGadget = -1;
+    int lastGadget = -1;
+    bool followAirborne = false;
+    std::unordered_map<int, GadgetState> gadgetStates;
     CSndRef snd2044;  // Sly's +0x2044 (the time gadgets' loop)
     bool fShadow2 = false;   // (Sly 3) Shadow Power Level 2 held: Sly's +0x1F1C
     SMA* psmaShield = nullptr;   // (Sly 3) the shield's SMA (+0x1F2C)
@@ -163,6 +188,10 @@ ABILITIES& AbOf(ACTOR* pa)
                 while (*sz && *sz != ',') ++sz;
                 if (*sz == ',') ++sz;
             }
+        if (g_psw && g_psw->nScreenMode3 != 2 && dynamic_cast<SLY*>(pa))
+            for (int i = 0; i < 3; ++i)
+                if (const int id = sly3::GadgetDefinitionId(ModGadgetSlot(i)); id >= 0)
+                    ab.a[i].id = id;
         UpdateAbilityDisplay(pa);  // 0x141EF8's end: vt slot 105
     }
     return ab;
@@ -189,6 +218,206 @@ LO* PloSlyPart(ACTOR* pa, uint32_t ib)
 
 bool FPrint() { static const bool s_f = std::getenv("SLY2N_GADGETPRINT") != nullptr; return s_f; }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+// Only the granted module sees this snapshot. No game pointers cross the ABI.
+slyforge::behavior::AbilityFrame BuildGadgetFrame(ACTOR* actor, const sly3::MODGADGET& def,
+    const GadgetState& state, bool active, slyforge::behavior::Phase phase)
+{
+    using namespace slyforge::behavior;
+    AbilityFrame input{};
+    input.header = {Ability, phase};
+    input.active = active;
+    input.grounded = !!actor->pxpFloor;
+    input.overheated = state.overheated;
+    input.fuel = state.fuel;
+    input.heat = state.heat;
+    input.capacity = def.fuelCapacity;
+    input.context = def.overheatSound >= 0 || def.overheatClip ? GadgetHasOverheatSound : 0u;
+    input.jumpState = -1;
+    if (const auto* sly = dynamic_cast<const SLY*>(actor))
+    {
+        switch (sly->jts)
+        {
+        case jts::Jump: input.context |= GadgetJumping; input.jumpState = sly->jump.state; break;
+        case jts::Stand: input.context |= GadgetStanding; break;
+        case jts::Run: input.context |= GadgetRunning; break;
+        case jts::Walk: input.context |= GadgetWalking; break;
+        case jts::Sneak: input.context |= GadgetSneaking; break;
+        }
+    }
+    return input;
+}
+#endif
+
+bool FCanGadget(SLY* sly, int id)
+{
+    if (!g_psw || g_psw->nScreenMode3 == 2 || PloPoCurrent(g_psw) != sly->palo ||
+        sly->nSubDF4 != -1 || sly->prunScript || !sly->stack.ajob.empty()) return false;
+    ABILITIES& ab = AbOf(sly);
+    if (ab.activeGadget >= 0 && ab.activeGadget != id) return false;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    namespace behavior = slyforge::behavior;
+    const auto* def = sly3::FindGadgetDefinition(id);
+    if (!def || (def->isGuest() && !behavior::Scope::owns(behavior::Ability, def->key))) return false;
+    if (def->usesGuestActions())
+    {
+        const auto it = ab.gadgetStates.find(id);
+        const auto state = it == ab.gadgetStates.end() ? GadgetState{def->fuelCapacity} : it->second;
+        const auto input = BuildGadgetFrame(sly, *def, state, ab.activeGadget == id, behavior::Eligibility);
+        behavior::AbilityResult reply{};
+        return behavior::run(def->key, 0.f, input, reply) && (reply.actions & behavior::GadgetAllow);
+    }
+#endif
+#if SLY_LEGACY_GADGETS
+    if (const auto it = ab.gadgetStates.find(id); it != ab.gadgetStates.end() && (it->second.overheated || it->second.fuel <= 0))
+        return false;
+    if (sly->jts == jts::Jump) return sly->jump.state >= 0 && sly->jump.state <= 4;
+    if (ab.activeGadget == id || !sly->pxpFloor) return false;
+    return sly->jts == jts::Stand || sly->jts == jts::Run || sly->jts == jts::Walk || sly->jts == jts::Sneak;
+#else
+    return false;
+#endif
+}
+
+void PlayGadgetSound(ACTOR* actor, int id, const std::shared_ptr<const sly3::MODGADGETSOUND>& clip)
+{
+    const auto position = PosAloCenter(actor->palo);
+    if (!sly3::FPlayGadgetSound(clip, position) && id >= 0)
+        PsndStartSound(id, 1.0f, 0, nullptr, &position);
+}
+
+template<class Style>
+void EmitPairedTrail(SLY* sly, float back, float span, const Style& style)
+{
+    const float life = style.lifeSeconds;
+    if (!life) return;
+    // A single bounded system per trail type. A replacement changes settings
+    // without allocating a new particle system for every code swap.
+    static uint64_t generation = 0;
+    static PEPSYS* particles = nullptr;
+    static Style previous{};
+    if (generation != GenPeParticles()) { generation = GenPeParticles(); particles = nullptr; }
+    if (!particles || std::memcmp(&previous, &style, sizeof style) != 0)
+    {
+        PEPSYSDESC effects;
+        effects.shd = -1;
+        effects.life = life;
+        effects.kDraw = 1;
+        effects.gFlying = style.stretch;
+        for (auto color : style.colors)
+            effects.argba.push_back(((color >> 24) & 255) | ((color >> 8) & 0xff00)
+                                  | ((color << 8) & 0xff0000) | (color << 24));
+        effects.clqScale[0] = style.startSize;
+        effects.clqScale[1] = style.growth;
+        effects.accel = glm::vec3(0, 0, style.verticalAcceleration);
+        if (!particles) particles = PpepsysNew(effects);
+        else SetPepsys(particles, effects);
+        if (!particles) return;
+        previous = style;
+    }
+    const float heading = sly->radHeading;
+    const glm::vec3 forward(std::cos(heading), std::sin(heading), 0.0f);
+    const glm::vec3 side(-forward.y, forward.x, 0.0f);
+    const glm::vec3 center = PosAloCenter(sly->palo) - forward * back;
+    const glm::vec3 positions[] = {center - side * span, center + side * span};
+    const glm::vec3 motion = VelAloPos(sly->palo) * style.inheritVelocity
+        + forward * style.forwardSpeed + glm::vec3(0, 0, style.verticalSpeed);
+    const glm::vec3 velocities[] = {motion - side * style.spreadSpeed, motion + side * style.spreadSpeed};
+    const float born[] = {g_clock.t, g_clock.t};
+    const float expires[] = {g_clock.t + life, g_clock.t + life};
+    EmitPepsys(particles, 2, positions, velocities, born, expires);
+}
+
+void StartGadget(SLY* sly, int id, const sly3::MODGADGET& def)
+{
+    ABILITIES& ab = AbOf(sly);
+    ab.gadgetStates.try_emplace(id, GadgetState{def.fuelCapacity});
+    bool jump = false, follow = false, playStart = false;
+#if SLY_LEGACY_GADGETS
+    if (!def.usesGuestActions()) {
+        jump = sly->jts != jts::Jump;
+        follow = playStart = true;
+    }
+#endif
+#ifdef SLY_RUNTIME_BEHAVIOR
+    namespace behavior = slyforge::behavior;
+    if (def.isGuest())
+    {
+        // SetJumpKind applies a stock impulse immediately. Ask all callbacks
+        // to accept activation before committing any motion, camera or audio.
+        // Zero elapsed time avoids charging an extra tick on every button press.
+        const auto& state = ab.gadgetStates.at(id);
+        const auto* physics = Psost(sly->palo);
+        behavior::AbilityFrame input{{behavior::Ability, behavior::Reservoir},
+            1, !!sly->pxpFloor, state.overheated, state.fuel, state.heat,
+            def.fuelCapacity, def.fuelPerSecond, def.fuelRecoveryPerSecond,
+            def.heatPerSecond, def.heatRecoveryPerSecond, VelAloPos(sly->palo).z,
+            physics ? std::min(0.f, physics->dvGravity.z) : 0.f, def.liftAcceleration, def.maxRiseSpeed};
+        behavior::AbilityResult reply{};
+        if (!behavior::run(def.key, 0.f, input, reply)) return;
+        if (def.usesGuestActions())
+        {
+            auto decision = BuildGadgetFrame(sly, def, state, false, behavior::Activate);
+            if (!behavior::run(def.key, 0.f, decision, reply) || !(reply.actions & behavior::GadgetAllow)) return;
+            jump = (reply.actions & behavior::GadgetBeginJump) != 0;
+            follow = (reply.actions & behavior::GadgetFollowCamera) != 0;
+            playStart = (reply.actions & behavior::GadgetStartSound) != 0;
+            input.header.phase = behavior::Propulsion;
+            input.context = decision.context;
+            input.jumpState = decision.jumpState;
+        }
+        else
+        {
+            if (reply.overheated || reply.fuel <= 0.f) return;
+            input.header.phase = behavior::Thrust;
+        }
+        if (!behavior::run(def.key, 0.f, input, reply)) return;
+    }
+#endif
+    ab.activeGadget = id;
+    ab.lastGadget = id;
+    ab.followAirborne = follow;
+    if (jump) SetJumpKind(&sly->jump, 1, 0, nullptr);
+    if (playStart) PlayGadgetSound(sly, def.startSound, def.startClip);
+    if (FPrint()) std::printf("jetpack: start %s fuel=%.2f heat=%.2f z=%.2f\n", def.key.c_str(),
+        ab.gadgetStates.at(id).fuel, ab.gadgetStates.at(id).heat, PosAloCenter(sly->palo).z);
+}
+
+void StopGadget(ACTOR* actor, int id, const sly3::MODGADGET& def)
+{
+    ABILITIES& ab = AbOf(actor);
+    if (ab.activeGadget != id) return;
+    ab.activeGadget = -1;
+    const GadgetState& state = ab.gadgetStates.at(id);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    namespace behavior = slyforge::behavior;
+    if (def.usesGuestActions())
+    {
+        // Release ownership even if the guest traps. Never substitute native audio.
+        const auto input = BuildGadgetFrame(actor, def, state, false, behavior::Deactivate);
+        behavior::AbilityResult reply{};
+        if (behavior::run(def.key, 0.f, input, reply))
+        {
+            if (reply.actions & behavior::GadgetOverheatSound)
+                PlayGadgetSound(actor, def.overheatSound, def.overheatClip);
+            else if (reply.actions & behavior::GadgetStopSound)
+                PlayGadgetSound(actor, def.stopSound, def.stopClip);
+        }
+    }
+#endif
+#if SLY_LEGACY_GADGETS
+    if (!def.usesGuestActions()) {
+        if (state.overheated && (def.overheatSound >= 0 || def.overheatClip))
+            PlayGadgetSound(actor, def.overheatSound, def.overheatClip);
+        else
+            PlayGadgetSound(actor, def.stopSound, def.stopClip);
+    }
+#endif
+    if (FPrint()) std::printf("jetpack: stop %s fuel=%.2f heat=%.2f z=%.2f reason=%s\n", def.key.c_str(),
+        state.fuel, state.heat, PosAloCenter(actor->palo).z,
+        state.overheated ? "overheat" : state.fuel <= 0.0f ? "fuel" : "released-or-contact");
+}
+
 // orig: 0x0018D6F8 (the four loaded pocket rows)
 SLY::POCKET* PpocketSly(SLY* p, int id)
 {
@@ -211,6 +440,7 @@ bool FSlyCanDo(SLY* p, int n)
     if (const int idWorn = IdOutfitWorn3(p->palo); !fDisguise && n != 3 && idWorn != -1 && (!s_fTest || (idWorn >= 0x759 && idWorn <= 0x75B)))
         return false;
     if (fDisguise) return st < 0x18;
+    if (sly3::FindGadgetDefinition(n)) return FCanGadget(p, n);
     // orig3 0x1AF308 case 0x24 (Treasure Map): 0x279C28 finds the world's class-0x99 treasure object (game/treasuremap3.cpp)
     if (n == sly3::ITEM2_SLY3 + 36 && (!PloTreasureMap3() || PloMapHolder3())) return false;
     // orig3 0x1AF308 case 0x23 (Rocket Boots): held in Sly 3's state 19 (the native 24), else not airborne (0x2503C8)
@@ -291,6 +521,11 @@ bool FCanDo(ACTOR* pa, int n)
 // manager's +0xC to n and broadcasts the task event 0x3C with the player.
 void StartAbility(ACTOR* pa, int n)
 {
+    if (const auto* def = sly3::FindGadgetDefinition(n))
+    {
+        if (SLY* sly = dynamic_cast<SLY*>(pa)) StartGadget(sly, n, *def);
+        return;
+    }
     if (g_psw) BroadcastTaskEvent(g_psw, 0x3C, pa->palo);   // (taskmgr +0xC = n: not kept natively)
     if (FPrint()) std::printf("gadget: %s starts %d (power %d, t %.3f)\n", SzPlayer(pa), n, NActorPower(pa), g_clock.t);
     if (n == sly3::ITEM2_SLY3 + 34 && dynamic_cast<SLY*>(pa))
@@ -461,6 +696,7 @@ void StartAbility(ACTOR* pa, int n)
 // out), the others 0x141E28 (nothing)
 void EndAbility(ACTOR* pa, int n)
 {
+    if (const auto* def = sly3::FindGadgetDefinition(n)) { StopGadget(pa, n, *def); return; }
     if (FPrint()) std::printf("gadget: %s ends %d (power %d, t %.3f)\n", SzPlayer(pa), n, NActorPower(pa), g_clock.t);
     if (n == sly3::ITEM2_SLY3 + 34) { AbOf(pa).fShadow2 = false; return; }   // orig3 0x1AF990 case 0x22
     if (n == sly3::ITEM2_SLY3 + 35)   // orig3 0x1AF990 case 0x23: still in state 19 (the native 24): the jump kind 11
@@ -482,7 +718,15 @@ void SetAbilityState(ACTOR* pa, ABSLOT& e, int s)
     if (e.state == 1) EndAbility(pa, e.id);   // slot 102
     e.state = s;
     e.t = g_clock.t;
-    if (s == 1) StartAbility(pa, e.id);       // slot 100
+    if (s == 1)
+    {
+        StartAbility(pa, e.id);       // slot 100
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (const auto* def = sly3::FindGadgetDefinition(e.id);
+            def && def->isGuest() && AbOf(pa).activeGadget != e.id)
+            e.state = 0; // A veto or failed preflight never latches a held slot.
+#endif
+    }
     else if (s == 2)
     {
         StartAbility(pa, e.id);
@@ -531,12 +775,40 @@ bool FShieldBlocks3(ACTOR* pa, int kind)
 // orig3: 0x21F410 (ids >= 0x43 never; a power-up the current job lends: its task's state, task3.h NJobLentPowerup3)
 bool FPowerupOwned(int id)
 {
+    if (sly3::FindGadgetDefinition(id)) return g_psw && g_psw->nScreenMode3 != 2;
     const int id3 = sly3::Item3FromItem2(id);   // (the progress keeps Sly 3's ids)
     if (id3 < 0 || id3 >= 0x43) return false;
     if (const int n = NJobLentPowerup3(id3); n != -1) return n != 0;   // (the job's lent power-up: its task done)
     const CRef r = RefGetProgress({"powerUps", "mppukfAcquired", std::to_string(id3)});
     return r.m_tagk == TAGK_S32 ? r.m_n != 0 : r.m_tagk == TAGK_Bool ? r.m_bool != 0 : false;
 }
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+// Read the existing slot records only. AbOf initializes a player's inventory
+// and is therefore deliberately not used by this read-only host import.
+bool ReadStockGadget(uint32_t item, slyforge::StockGadget& out)
+{
+    static_assert(slyforge::Host::GadgetCount == sly3::C_ITEM);
+    if (!g_psw || item >= sly3::C_ITEM) return false;
+    const auto row = sly3::Item3(static_cast<int>(item));
+    if (row.name <= 0 || row.chr < sly3::CHR3_SLY || row.chr > sly3::CHR3_MURRAY) return false;
+    const int id = sly3::Item2FromItem3(static_cast<int>(item));
+    out = {};
+    out.owned = FPowerupOwned(id);
+    if (row.use != 1 && row.use != 2) return true;
+    auto* player = PloPoCurrent(g_psw);
+    if (!player || !player->fInWorld) return true;
+    auto it = s_mpab.find(PactorFromLo(player));
+    if (it == s_mpab.end() || it->second.psw != g_psw) return true;
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto& slot = it->second.a[i];
+        if (slot.id != id) continue;
+        out.assignedMask |= 1u << i;
+        if (slot.state == 1) out.heldMask |= 1u << i;
+    }
+    return true;
+}
+#endif
 
 void StartActorAbility(ACTOR* pa, int id) { StartAbility(pa, id); }
 
@@ -728,6 +1000,32 @@ void UpdateActorAbilities(ACTOR* pa)
                 std::printf("hurt: frame %d %s: accepted %d, health %d -> %d\n", g_iframeMain, SzPlayer(pa), f, cBefore, DmgCounterOf(pa) ? *DmgCounterOf(pa) : -1);
             }
     ABILITIES& ab = AbOf(pa);
+    const float dt = g_clock.dt;
+    if (ab.followAirborne && ab.activeGadget < 0)
+        if (const SLY* sly = dynamic_cast<const SLY*>(pa); !sly || sly->jts != jts::Jump)
+            ab.followAirborne = false;
+    for (auto& [id, state] : ab.gadgetStates)
+    {
+        const auto* def = sly3::FindGadgetDefinition(id);
+        if (!def) continue;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        namespace behavior = slyforge::behavior;
+        if (def->isGuest())
+        {
+            const behavior::AbilityFrame input{{behavior::Ability, behavior::Reservoir},
+                ab.activeGadget == id, !!pa->pxpFloor, state.overheated, state.fuel, state.heat,
+                def->fuelCapacity, def->fuelPerSecond, def->fuelRecoveryPerSecond,
+                def->heatPerSecond, def->heatRecoveryPerSecond, 0, 0, 0, 0};
+            behavior::AbilityResult result{};
+            if (behavior::run(def->key, dt, input, result))
+                state = {result.fuel, result.heat, result.overheated != 0};
+            continue;
+        }
+#endif
+#if SLY_LEGACY_GADGETS
+        sly3::legacy::updateResource(state, ab, id, pa, def, dt);
+#endif
+    }
     if (ab.psmaShield && FPrint())
     {
         static OID s_oidLast = -2;
@@ -760,12 +1058,23 @@ void UpdateActorAbilities(ACTOR* pa)
                 PsndStartSound(0x2E);
                 pa->g1304 = g_clock.t;
             }
-            else SetAbilityState(pa, e, ItemUse(e.id));
+            else
+            {
+                const int use = ItemUse(e.id);
+#ifdef SLY_RUNTIME_BEHAVIOR
+                // The slot passed its native checks. Some effects resolve
+                // later or may fail, so this counts actions, never hits.
+                if ((use == 1 || use == 2) && g_psw && pa->palo == PloPoCurrent(g_psw)
+                    && !sly3::FindGadgetDefinition(e.id))
+                    slyforge::ModLoader::acceptedGadget(sly3::Item3FromItem2(e.id));
+#endif
+                SetAbilityState(pa, e, use);
+            }
         }
         else if (e.state == 1)
         {
             if (!(pc->grfbtn & grf) || !FCanDo(pa, e.id)) SetAbilityState(pa, e, 0);
-            else
+            else if (!sly3::FindGadgetDefinition(e.id))
             {
                 // orig3 0x154608 (vt slot 115): the held item drains its table's +0x10 power a second (Thief Reflexes 2,
                 // Shadow Power 3 / 3, Rocket Boots 5); an empty meter ends it (0x154350 with 0). (Sly 2's 0x141DD0 had
@@ -791,6 +1100,52 @@ void EndActorAbilitySlots(ACTOR* pa)
     for (ABSLOT& e : ab.a) SetAbilityState(pa, e, 0);
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+void DetachGuestGadget(int id)
+{
+    if (!sly3::FindGadgetDefinition(id)) return;
+    if (FGadgetMenuShown()) SetGadgetMenu(-1);
+    // Drop transient bindings without changing the saved choice or dereferencing
+    // actors which could already have left the world.
+    for (auto& [actor, ab] : s_mpab) {
+        for (int i = 0; i < 3; ++i) {
+            auto& slot = ab.a[i];
+            if (slot.id != id) continue;
+            const auto prior = RefGetProgress({"sly","apukCur",std::to_string(i)});
+            slot.id = prior.m_tagk == TAGK_S32 && prior.m_n >= 0 ? sly3::Item2FromItem3(prior.m_n) : -1;
+            slot.state = 0;
+            slot.t = g_clock.t;
+        }
+        if (ab.activeGadget == id) ab.activeGadget = -1;
+        if (ab.lastGadget == id) {
+            ab.lastGadget = -1;
+            ab.followAirborne = false;
+        }
+        ab.gadgetStates.erase(id);
+    }
+}
+#endif
+
+// Only menu input toggles a binding. Programmatic assignment remains idempotent.
+bool UnbindCustomAbility(ACTOR* actor, int slot, int selected)
+{
+    if (!actor || unsigned(slot)>=3 || !dynamic_cast<SLY*>(actor) || !g_psw || g_psw->nScreenMode3==2)
+        return false;
+    const auto* definition=sly3::FindGadgetDefinition(selected);
+    if (!definition || IdActorAbilitySlot(actor,slot)!=selected) return false;
+    auto& entry=AbOf(actor).a[slot];
+    SetAbilityState(actor,entry,0);
+    SetModGadgetSlot(slot,{});
+    // A mod overrides the stock slot without replacing its saved progress.
+    const CRef stock=RefGetProgress({"sly","apukCur",std::to_string(slot)});
+    entry.id=stock.m_tagk==TAGK_S32 && stock.m_n>=0 ? sly3::Item2FromItem3(stock.m_n) : -1;
+    entry.state=0;
+    entry.t=g_clock.t;
+    UpdateAbilityDisplay(actor);
+    if (FPrint()) std::printf("gadget: unbound %s slot=%d restored=%d\n",definition->key.c_str(),slot+1,entry.id);
+    return true;
+}
+
 // orig 0x00141FC8: slot i takes id (its held action ended first), another slot holding id emptied (ended), then the
 // three slots published to the progress "<player> apukCur <j>"
 void SetActorAbilitySlot(ACTOR* pa, int i, int id)
@@ -801,6 +1156,12 @@ void SetActorAbilitySlot(ACTOR* pa, int i, int id)
     ab.a[i].id = id;
     ab.a[i].state = 0;
     ab.a[i].t = g_clock.t;
+    const auto* custom = sly3::FindGadgetDefinition(id);
+    if (dynamic_cast<SLY*>(pa) && g_psw && g_psw->nScreenMode3 != 2)
+    {
+        SetModGadgetSlot(i, custom ? custom->key : std::string());
+        if (custom && FPrint()) std::printf("jetpack: assigned %s slot=%d\n", custom->key.c_str(), i + 1);
+    }
     // (orig3 0x1548E8: the slots' progress "apukCur" is not written in the two-player games (0x36DBE0 == 2): Cops and
     // Robbers' power-ups stay out of the save)
     const char* sz = g_psw && g_psw->nScreenMode3 == 2 ? nullptr : SzPlayer(pa);
@@ -810,8 +1171,14 @@ void SetActorAbilitySlot(ACTOR* pa, int i, int id)
         {
             SetAbilityState(pa, ab.a[j], 0);
             ab.a[j].id = -1;
+            if (custom && sz)
+            {
+                SetModGadgetSlot(j, {});
+                const CRef stock = RefGetProgress({sz, "apukCur", std::to_string(j)});
+                if (stock.m_tagk == TAGK_S32 && stock.m_n >= 0) ab.a[j].id = sly3::Item2FromItem3(stock.m_n);
+            }
         }
-        if (sz)
+        if (sz && !sly3::FindGadgetDefinition(ab.a[j].id))
         {
             CRef r;
             r.SetS32(ab.a[j].id < 0 ? ab.a[j].id : sly3::Item3FromItem2(ab.a[j].id));  // (Sly 3's ids)
@@ -943,3 +1310,123 @@ struct INITGADGETMETHODS
 }  // namespace
 
 int IdActorAbilitySlot(ACTOR* pa, int i) { return pa && i >= 0 && i < 3 ? AbOf(pa).a[i].id : -1; }
+
+namespace
+{
+int EquippedGadgetSlot(ACTOR* actor)
+{
+    if (!actor || sly3::GadgetDefinitions().empty() || !g_psw || g_psw->nScreenMode3 == 2 || !dynamic_cast<SLY*>(actor)) return -1;
+    ABILITIES& ab = AbOf(actor);
+    int firstSlot = -1;
+    for (int i = 0; i < 3; ++i)
+    {
+        const int id = ab.a[i].id;
+        if (!sly3::FindGadgetDefinition(id)) continue;
+        if (firstSlot < 0) firstSlot = i;
+        if (ab.lastGadget == id) return i;
+    }
+    return firstSlot;
+}
+}
+
+const sly3::MODGADGET* sly3::PEquippedGadget(ACTOR* actor)
+{
+    const int slot = EquippedGadgetSlot(actor);
+    return slot < 0 ? nullptr : FindGadgetDefinition(AbOf(actor).a[slot].id);
+}
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+bool slyforge::equippedPanelInput(int id, behavior::AbilityFrame& frame)
+{
+    auto* player = g_psw ? PloPoCurrent(g_psw) : nullptr;
+    auto* actor = player ? PactorFromLo(player) : nullptr;
+    const int slot = EquippedGadgetSlot(actor);
+    if (slot < 0 || IdActorAbilitySlot(actor, slot) != id) return false;
+    const auto* def = sly3::FindGadgetDefinition(id);
+    if (!def) return false;
+    const auto& ab = AbOf(actor);
+    const auto it = ab.gadgetStates.find(id);
+    const auto state = it == ab.gadgetStates.end() ? GadgetState{def->fuelCapacity} : it->second;
+    frame = BuildGadgetFrame(actor, *def, state, id == ab.activeGadget, behavior::Presentation);
+    frame.slotIndex = slot;
+    if (def->showFuelPercent) frame.context |= behavior::ShowPrimaryPercent;
+    if (def->showHeatMeter) frame.context |= behavior::ShowSecondaryMeter;
+    return true;
+}
+#endif
+
+bool sly3::FGadgetHud(ACTOR* actor, GadgetMeter& hud)
+{
+    const int slot = EquippedGadgetSlot(actor);
+    if (slot < 0) return false;
+    ABILITIES& ab = AbOf(actor);
+    const int id = ab.a[slot].id;
+    const MODGADGET& def = *FindGadgetDefinition(id);
+    const auto it = ab.gadgetStates.find(id);
+    const GadgetState state = it == ab.gadgetStates.end() ? GadgetState{def.fuelCapacity} : it->second;
+    const int fuel = std::clamp(int(std::lround(100.0f * state.fuel / def.fuelCapacity)), 0, 100);
+    const int heat = std::clamp(int(std::lround(state.heat)), 0, 100);
+    hud = {slot, fuel, heat, id == ab.activeGadget, state.overheated, def.showFuelPercent, def.showHeatMeter};
+    return true;
+}
+
+void sly3::ApplyGadgetMotion(SLY* sly)
+{
+    if (GadgetDefinitions().empty() || !g_psw || PloPoCurrent(g_psw) != sly->palo) return;
+    const auto it = s_mpab.find(sly);
+    if (it == s_mpab.end()) return;
+    const int id = it->second.activeGadget;
+    const auto* def = FindGadgetDefinition(id);
+    if (!def || g_clock.dt <= 0.0f || !FCanGadget(sly, id)) return;
+    // Collision contacts remain native. A guest returns the new vertical speed
+    // and may submit an emitter request using the style it registered.
+    const SOST* state = Psost(sly->palo);
+    const float gravity = state ? std::max(0.0f, -state->dvGravity.z) : 0.0f;
+    glm::vec3 velocity = VelAloPos(sly->palo);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    namespace behavior = slyforge::behavior;
+    if (def->isGuest())
+    {
+        behavior::AbilityFrame input{};
+        if (def->usesGuestActions())
+            input = BuildGadgetFrame(sly, *def, it->second.gadgetStates.at(id), true, behavior::Propulsion);
+        else input.header = {behavior::Ability, behavior::Thrust};
+        input.velocityZ = velocity.z;
+        input.gravityZ = -gravity;
+        input.liftAcceleration = def->liftAcceleration;
+        input.maxRiseSpeed = def->maxRiseSpeed;
+        behavior::AbilityResult result{};
+        if (!behavior::run(def->key, g_clock.dt, input, result)) return;
+        velocity.z = result.velocityZ;
+        SetAloVelocityTo(sly->palo, velocity);
+        if (def->usesGuestActions()) {
+            if (result.actions & behavior::GadgetExhaust)
+                if (const auto* style = slyforge::currentStyle(def->key))
+                    EmitPairedTrail(sly, result.emitterBackCm, result.emitterHalfSpanCm, style->trail);
+            return;
+        }
+    }
+#endif
+#if SLY_LEGACY_GADGETS
+    if (!def->isGuest()) {
+        sly3::legacy::applyMotion(velocity, def, gravity, g_clock.dt);
+        SetAloVelocityTo(sly->palo, velocity);
+    }
+    EmitPairedTrail(sly, 29.f, 11.f, legacy::DefaultTrail{});
+#endif
+}
+
+
+bool sly3::FGadgetCamera(SLY& sly, GadgetFollow& follow)
+{
+    if (GadgetDefinitions().empty() || sly.jts != jts::Jump || !g_psw || PloPoCurrent(g_psw) != sly.palo) return false;
+    const auto it = s_mpab.find(&sly);
+    if (it == s_mpab.end() || !it->second.followAirborne) return false;
+    follow = {};
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (const auto* def = FindGadgetDefinition(it->second.lastGadget))
+        if (const auto* m = slyforge::currentMotion(slyforge::behavior::Ability, def->key))
+            follow = {m->lowerCm, m->upperCm, m->followSeconds};
+#endif
+    return true;
+}

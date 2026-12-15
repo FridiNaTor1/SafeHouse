@@ -218,6 +218,7 @@ struct SHIP3
     glm::mat4 matPrev{0.0f};                  // (the last frame's matrix: the deck's carry of a copy's character)
     unsigned grfAuto = 0;                     // (the harness: SLY3_GALLEONAUTO's steering for this ship's seat)
     bool fAuto = false;
+    bool fSeaTrial = false;                   // No active mission owns a deck character in free sailing.
  bool fCannonsRow = false;                 // (UpdateShip: a copy's cannons resolved to its own row)
     LO* ploHitBy = nullptr;                   // (galleon3.cpp's free-for-all: the ship whose ball hit it last, and when)
     float tHitBy = -100.0f;
@@ -1026,7 +1027,7 @@ void SteerByPad(SHIP3& s)
                 break;
             }
         }
-        if (fFound && !FBattleOn()) StartBattleNear(s);
+        if (fFound && !s.fSeaTrial && !FBattleOn()) StartBattleNear(s);
     }
     float dir = 0.0f;
     const unsigned grf = GrfShipSteer3(s.palo);
@@ -2960,7 +2961,8 @@ void ReleaseSpawnRec3(SHIPSPAWNER3& sp, SPAWNREC3& r)
 }
 
 // orig3 0x21AF38: the nearest usable sample of the paths (see above); -1 none
-int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3* pmat, int* pfDir)
+int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3* pmat, int* pfDir,
+                      const SHIP3* trial = nullptr)
 {
     const glm::mat4 matShip = MatOf(ploShip);
     const glm::mat4 matInv = glm::inverse(matShip);
@@ -2968,6 +2970,7 @@ int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3*
     const uint32_t uBest = g_disc.U32Elf(0x325E28);
     float best;
     std::memcpy(&best, &uBest, 4);
+    if (trial) best = 40000.0f;
     int ibest = -1;
     for (size_t i = 0; i < sp.apath.size(); ++i)
     {
@@ -2986,10 +2989,18 @@ int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3*
             const float s = (float(k) + 0.5f) * 2000.0f;
             glm::vec3 pos(0.0f), dir(1.0f, 0.0f, 0.0f);
             EvalCrvS(pcrv, s, &pos, &dir);   // (0x22E330)
-            if (FInsideCmPlanes(&g_cm, pos, 4000.0f)) continue;   // (0x167F60 on the player's camera)
-            const glm::vec3 v(matInv * glm::vec4(pos, 1.0f));     // (0x1C9428: in the ship's frame)
-            if (v.x < 0.0f || v.x < std::fabs(v.y)) continue;
             const float d = glm::length(glm::vec2(posShip - pos));
+            if (trial)
+            {
+                // The camera is not live during startup. Leave room for both hulls to turn.
+                if (d < trial->inner + trial->length) continue;
+            }
+            else
+            {
+                if (FInsideCmPlanes(&g_cm, pos, 4000.0f)) continue;   // (0x167F60 on the player's camera)
+                const glm::vec3 v(matInv * glm::vec4(pos, 1.0f));     // (0x1C9428: in the ship's frame)
+                if (v.x < 0.0f || v.x < std::fabs(v.y)) continue;
+            }
             if (best < d) continue;
             best = d;
             ibest = static_cast<int>(i);
@@ -3003,7 +3014,7 @@ int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3*
 }
 
 // orig3 0x21B320: a template (shuffled) attached at the point; the ship along the path
-LO* PloSpawnShip3(SHIPSPAWNER3& sp, LO* path, const glm::vec3& pos, const glm::mat3& mat, int fDir)
+LO* PloSpawnShip3(SHIPSPAWNER3& sp, LO* path, const glm::vec3& pos, const glm::mat3& mat, int fDir, int patrolOid = 0)
 {
     std::vector<int> aorder(sp.atemplate.size());
     for (size_t i = 0; i < aorder.size(); ++i) aorder[i] = static_cast<int>(i);
@@ -3011,6 +3022,16 @@ LO* PloSpawnShip3(SHIPSPAWNER3& sp, LO* path, const glm::vec3& pos, const glm::m
     for (int i : aorder)
     {
         LO* p = sp.atemplate[size_t(i)];
+        if (patrolOid)
+        {
+            // Match the root of a ship template supplied by this world's spawner.
+            // A proxy alias or an OID from another region cannot select a different hull.
+            auto it = g_psw->mpproxy.find(p);
+            if (it == g_psw->mpproxy.end() || it->second.iwe < 0 || size_t(it->second.iwe) >= g_psw->awe.size()) continue;
+            const WE& group = g_psw->awe[size_t(it->second.iwe)];
+            if (group.cloLoaded != 1 || group.aplo.empty() || !FShip3(group.aplo.front())
+                || group.aplo.front()->oid != patrolOid) continue;
+        }
         if (ALO* pa = dynamic_cast<ALO*>(p))
         {
             SetAloPos(pa, pos);        // (vt slot 34)
@@ -3117,6 +3138,37 @@ struct INITSHIPSPAWNER3
     INITSHIPSPAWNER3() { RegisterLoUpdate(FN3_TAG | 0x21ABA8, UpdateShipSpawner3); }
 } s_initshipspawner3;
 }  // namespace
+
+bool SetSeaTrialTraffic3(LO* player, bool enabled, int patrolOid)
+{
+    SHIP3* ship = PshipFind(player);
+    if (!ship || !g_psw || PloPoCurrent(g_psw) != player || ship->phase != 0 || !PpadSteer(*ship)) return false;
+    ship->fSeaTrial = true;
+    LO* spawner = nullptr;
+    for (LO* object : g_psw->mpcidaplo[0x9A])
+    {
+        // A trial owns a single patrol. Prevent debug respawns from replacing it.
+        auto& flags = object->iupd >= 0 ? g_psw->aupd[size_t(object->iupd)].grf : object->grfUpd;
+        flags &= ~GRFUPD_Update;
+        if (FLoActive3(object)) spawner = object;
+    }
+    if (!enabled) return true;
+    SHIPSPAWNER3* sp = Pspawner3(spawner);
+    if (!sp || sp->atemplate.empty()) return false;
+    glm::vec3 pos(0.0f);
+    glm::mat3 mat(1.0f);
+    int direction = 0;
+    const int entry = IentrySpawnPoint3(*sp, player, &pos, &mat, &direction, ship);
+    if (entry < 0) return false;
+    LO* path = sp->apath[size_t(entry)];
+    LO* patrol = PloSpawnShip3(*sp, path, pos, mat, direction, patrolOid);
+    SHIP3* ai = PshipOf(patrol);
+    if (!ai || (patrolOid && patrol->oid != patrolOid) || ai->phase != 2 || ai->mode != 2 || ai->patrol != path) return false;
+    AddLo(g_psw, patrol);
+    if (!FLoActive3(patrol)) return false;
+    std::printf("mod sea: ai ship=%d path=%d phase=%d mode=%d\n", patrol->oid, path->oid, ai->phase, ai->mode);
+    return true;
+}
 
 // (update.cpp's start pass) the spawner's record and its activation (0x21AA68: 0x1C9118(p, 1), always active) with
 // its update on

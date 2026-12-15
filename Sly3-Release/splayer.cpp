@@ -11,6 +11,7 @@
 #include "promptglyph.h"
 #include "hudwidget.h"
 #include "menu.h"
+#include "mod_test_world.h"
 #include "controlspage.h"
 #include "transition.h"
 
@@ -1062,7 +1063,12 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 td.ptext = &text;
                 if (g_pfnTextDrawHook(td)) break;
             }
-            g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, yText, el.ag3[0], sxText, sy, wBox, el.ag3[2], el.ab3[0],
+            // Keep the five animated Test World wheel entries above the logo.
+            // Retain the native horizontal box and the disc's font and highlight.
+            const bool sandboxWheel = scriptText && el.n3 >= 815 && el.n3 <= 824 && sly3::FModTestWorld(psw);
+            const float top = sandboxWheel ? .72f * yText - 14.f : yText;
+            const float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, top, size, sxText, sy, wBox, el.ag3[2], el.ab3[0],
                               0, off, sc, offIcon, st.depth, fWrap);
             break;
         }

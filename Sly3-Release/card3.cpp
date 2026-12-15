@@ -2,6 +2,7 @@
 // state machine checked against the reference: the slots it creates are byte-identical to the original's).
 
 #include "card3.h"
+#include "../platform/platform.h"
 
 #include "clock.h"
 #include "frontend.h"
@@ -46,7 +47,6 @@ bool FFolder() { return g_aslot[0].fFile || g_aslot[1].fFile || g_aslot[2].fFile
 bool FCreateSaves3()
 {
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(g_aslot[0].path).parent_path(), ec);
     GAMESAVE gs;
     ResetGameSave3(gs, false);   // (orig3 0x1D0478 -> 0x21D010(block, 0): the language set)
     bool fOk = true;
@@ -55,11 +55,18 @@ bool FCreateSaves3()
         SAVESLOT& sl = g_aslot[i];
         if (sl.fFile) continue;
         std::string err;
-        if (FWriteGameSaveBlock(sl.path, gs, err))
+        // A failed read can also mean a partial save. Leave it available for recovery.
+        const auto file = cane::path(sl.path);
+        if (std::filesystem::exists(file, ec))
+        {
+            std::printf("card: preserved unreadable slot %d\n", i + 1);
+            continue;
+        }
+        if (FWriteGameSaveBlock(sl.path, gs, err, true))
         {
             sl.save = gs;
             sl.fFile = true;
-            sl.tWrite = std::filesystem::last_write_time(sl.path, ec).time_since_epoch().count();
+            sl.tWrite = std::filesystem::last_write_time(file, ec).time_since_epoch().count();
         }
         else
         {

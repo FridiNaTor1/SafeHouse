@@ -1,0 +1,15 @@
+{
+  "id": "outback-survey-jetpack",
+  "version": "1.1.0",
+  "runtime": {
+    "abi": "behavior.2",
+    "entrypoint": "binaries/main.wasm",
+    "behavior": "ability",
+    "key": "outback-survey-jetpack:ability"
+  },
+  "permissions": [
+    "runtime.basic",
+    "behavior.ability",
+    "hud.panel"
+  ]
+}

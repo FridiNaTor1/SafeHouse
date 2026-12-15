@@ -1,9 +1,13 @@
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "modloader.h"
+#endif
 #include "disc.h"
 #include "worldparts.h"
 #include "bis.h"
 #include "cls.h"
 #include "convert.h"
 #include "game/items3.h"
+#include "modgadget.h"
 #include "game/sly3.h"
 
 #include "../platform/brx_decompress.h"
@@ -283,6 +287,40 @@ uint32_t VaLookup(const REGIONRANGE* a, size_t c, uint32_t va)
     }
     return lo == 0 ? va : uint32_t(int64_t(va) + a[lo - 1].dva);
 }
+
+const char* ModRegion(DISCREGION region)
+{
+    return region == DISCREGION::Europe ? "Europe" : region == DISCREGION::Japan ? "Japan" : "USA";
+}
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+// FRavelWorldFrom locates the final Align(16) from the end of Objects.bin.
+// The replacement can have a different amount of padding, including none
+// for an empty two-byte group. Adjust only this load's copy of the index.
+void PrepareLevelAlignment(nlohmann::json& index, const std::string& relDir,
+                           const std::map<std::string, const std::vector<uint8_t>*>& patches)
+{
+    std::set<std::string> seen;
+    for (auto& entry : index.at("parts"))
+    {
+        if (!entry.contains("file")) continue;
+        const auto rel = relDir + "/" + entry.at("file").get<std::string>();
+        const auto it = patches.find(rel);
+        if (it == patches.end()) continue;
+        if (entry.at("kind") != "objects" || entry.contains("hex") || entry.value("format","bin") != "bin" ||
+            !seen.insert(rel).second) throw std::runtime_error("level object binding changed");
+        const auto& bytes = *it->second;
+        std::vector<WORLDOBJREC> records;
+        std::string error;
+        if (!FParseObjects(bytes.data(),bytes.size(),entry.at("group").get<int>(),records,error))
+            throw std::runtime_error(error);
+        const size_t end = records.empty() ? 2 : records.back().ib + records.back().cb;
+        const size_t padding = bytes.size() - end;
+        entry["aligns"] = nlohmann::json::array({{padding,padding}});
+    }
+    if (seen.size() != patches.size()) throw std::runtime_error("missing level object binding");
+}
+#endif
 }
 
 FK FkFromRecord(const void* record64)
@@ -320,6 +358,10 @@ bool CDisc::FOpen(const std::string& path, std::string& error)
     m_path = path;
     m_fConverted = false;
     ResolveModFiles();
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (this == &g_disc)
+        slyforge::ModLoader::discover(m_fDiscoverPackages ? m_dirMods : "", ModRegion(m_region), m_aidPackage, m_mpModPath);
+#endif
     OpenWorldParts(cane::utf8(p.parent_path()));
     return true;
 }
@@ -336,6 +378,7 @@ void CDisc::ResolveModFiles()
     m_modLuaSources.clear();
     m_mpCustomTask.clear();
     m_adirModRoots.clear();
+    if (this == &g_disc) sly3::ClearGadgetDefinitions();
     auto addTasks = [&](const cane::mods::Manifest& pkg) {
         for (const cane::mods::CustomTasks& ct : cane::mods::customTasks(pkg))
             for (int oid : ct.tasks) m_mpCustomTask[{ct.world, oid}] = pkg.id;   // (a later package's listing wins)
@@ -344,8 +387,14 @@ void CDisc::ResolveModFiles()
         std::error_code ec;
         if (dirRoot.empty() || !fs::is_directory(dirRoot, ec)) return;
         m_adirModRoots.push_back(cane::utf8(dirRoot));
-        for (const auto& e : fs::recursive_directory_iterator(dirRoot, fs::directory_options::skip_permission_denied, ec))
+        for (fs::recursive_directory_iterator it(dirRoot, fs::directory_options::skip_permission_denied, ec), end; it != end; ++it)
         {
+            const auto& e = *it;
+            if (it.depth()==0 && (e.path().filename()==cane::mods::kPackagesFolder || e.path().filename()==".slyforge"))
+            {
+                it.disable_recursion_pending();
+                continue;
+            }
             if (!e.is_regular_file()) continue;
             const std::string rel = cane::utf8(e.path().lexically_relative(dirRoot).generic_u8string());
             if (rel.rfind(std::string(cane::mods::kPackagesFolder) + "/", 0) == 0) continue;   // (the packages themselves)
@@ -355,19 +404,28 @@ void CDisc::ResolveModFiles()
     };
     auto addPackage = [&](const cane::mods::Manifest& pkg) {
         addRoot(pkg.filesDir());
+        if (this == &g_disc) sly3::LoadGadgetDefinitions(pkg.filesDir(), pkg.id);
         m_aidPackage.push_back(pkg.id);
         addTasks(pkg);
         std::erase_if(m_modLuaSources, [&](const auto& source) { return source.first == pkg.id; });
         if (pkg.hasLua()) m_modLuaSources.emplace_back(pkg.id, cane::utf8(pkg.luaPath()));
     };
-    const char* const szRegion = m_region == DISCREGION::Europe ? "Europe" : m_region == DISCREGION::Japan ? "Japan" : "USA";
+    const char* const szRegion = ModRegion(m_region);
     if (m_fDiscoverPackages && !m_dirMods.empty())
     {
-        const cane::mods::Resolved r = cane::mods::discover(cane::path(m_dirMods) / cane::mods::kPackagesFolder, "sly3", szRegion, 0);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        const bool guestReader = this == &g_disc;
+#else
+        constexpr bool guestReader = false;
+#endif
+        const cane::mods::Resolved r = cane::mods::discover(cane::path(m_dirMods) / cane::mods::kPackagesFolder, "sly3", szRegion, 0, guestReader);
         for (const std::string& msg : r.messages) std::fprintf(stderr, "mods: package %s\n", msg.c_str());
         for (const cane::mods::Manifest& pkg : r.packages) addPackage(pkg);
     }
     if (!m_dirMods.empty()) addRoot(cane::path(m_dirMods));
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (this == &g_disc) slyforge::ModLoader::resetOverlay();
+#endif
     for (const std::string& dirPkg : m_adirPackagesExtra)
     {
         cane::mods::Manifest pkg;
@@ -378,9 +436,16 @@ void CDisc::ResolveModFiles()
             std::fprintf(stderr, "mods: package %s: skipped, %s\n", pkg.id.c_str(), why.c_str());
             continue;
         }
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (slyforge::ModLoader::staged()) {
+            if (this == &g_disc) slyforge::ModLoader::stageOverlay(pkg.id, pkg.filesDir());
+            continue;
+        }
+#endif
         addPackage(pkg);
     }
     for (const std::string& id : m_aidPackage) std::printf("mods: package %s\n", id.c_str());
+    if (this == &g_disc) sly3::LoadGadgetOverrides(m_mpModPath);
 }
 
 // The converted files: the manifest's files by disc sector, with packages and loose mods over them.
@@ -426,6 +491,11 @@ bool CDisc::FOpenConverted(const std::string& dir, std::string& error)
         elf.assign(std::istreambuf_iterator<char>(inElf), std::istreambuf_iterator<char>());
         if (!FRecognize(m_szExe, std::move(elf), dir, error)) return false;
         ResolveModFiles();
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (this == &g_disc)
+            slyforge::ModLoader::discover(m_fDiscoverPackages ? m_dirMods : "", ModRegion(m_region),
+                                         m_aidPackage, m_mpModPath, root, &m);
+#endif
         m_afile.clear();
         m_mpsectorWorldName.clear();
         // Music/ and Movies/ files also match by their number: "Music/28.wav" or "Music/28 My Song.wav" replaces
@@ -867,11 +937,41 @@ std::vector<uint8_t> CDisc::ReadWorldParts(const FK& fk, bool fReduced) const
                 const auto* psetDrop = setDrop.empty() ? nullptr : &setDrop;
                 if (m_pfnPartRead)  // the map editor reads its project over the installed world
                     return FRavelWorldFrom(index, m_pfnPartRead, ab, error, pfnKeep, psetDrop, relDir);
-                return FRavelWorld(index, relDir, [&](const std::string& rel) {
+                auto partPath = [&](const std::string& rel) {
                     if (fMods)
                         if (const auto it = m_mpModPath.find(rel); it != m_mpModPath.end()) return it->second;
                     return cane::utf8(root / cane::path(rel));
-                }, ab, error, pfnKeep, psetDrop);
+                };
+#ifdef SLY_RUNTIME_BEHAVIOR
+                // A v3 guest never joins the general mod roots. Substitute the
+                // bytes covered by the grant only in their original world.
+                if (fMods && m_fConverted && this == &g_disc)
+                {
+                    const auto patches = slyforge::ModLoader::levelParts(pent->rel);
+                    if (!patches.empty())
+                    {
+                        PrepareLevelAlignment(index,relDir,patches);
+                        size_t applied = 0;
+                        const bool ok = FRavelWorldFrom(index, [&](const std::string& rel, std::vector<uint8_t>& bytes) {
+                            if (const auto it = patches.find(rel); it != patches.end())
+                            {
+                                bytes = *it->second;
+                                ++applied;
+                                return true;
+                            }
+                            std::ifstream file(cane::path(partPath(rel)), std::ios::binary | std::ios::ate);
+                            const std::streamoff size = file.tellg();
+                            if (size < 0 || !file.seekg(0)) return false;
+                            bytes.resize(size_t(size));
+                            return size == 0 || bool(file.read(reinterpret_cast<char*>(bytes.data()), size));
+                        }, ab, error, pfnKeep, psetDrop, relDir);
+                        if (ok && applied != patches.size()) throw std::runtime_error("missing level patch");
+                        if (ok) std::printf("sly-runtime: applied %zu level parts to %s\n", applied, pent->rel.c_str());
+                        return ok;
+                    }
+                }
+#endif
+                return FRavelWorld(index, relDir, partPath, ab, error, pfnKeep, psetDrop);
             }
             catch (const std::exception& e)
             {

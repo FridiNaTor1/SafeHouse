@@ -241,6 +241,8 @@ void WakeAlo(ALO* palo);                         // 0x1F5078
 // The water (water.cpp, class 0x59): the waters the object is in applied (0x229798, from the gravity slot 70); an
 // object leaving the world dropped from the waters' lists; the lists emptied for a new world.
 void ApplyAloWater(ALO* palo);
+// Returns the water volume and fraction of the body's vertical span inside it, or nullptr and zero when dry.
+ALO* PaloQueryWaterContact3(ALO* palo, float& depth, glm::vec3* ppos = nullptr);
 void RemoveAloWater(ALO* palo);
 void ResetWater();
 // orig 0x228C18's velocity: a world point carried at the water's level (z 0 in its record pxf) with the flow vFlow

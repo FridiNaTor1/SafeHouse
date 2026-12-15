@@ -1,0 +1,10 @@
+*.slyn binary
+*.sly3mod binary
+*.png binary
+*.glb binary
+*.wav binary
+*.cpp text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.json text eol=lf
+*.rs text eol=lf

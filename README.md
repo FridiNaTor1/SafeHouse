@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261213"><b>Download</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -75,13 +75,13 @@ xychart-beta horizontal
 
 ## Download and play
 
-1. Get the Windows x64 Sly 3 preview from **[Mr Shakos Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261213)**. Choose `SafeHouse-Launcher-Windows-x86_64-Setup.exe` or `SafeHouse-Launcher-Windows-x86_64-Portable.zip`. For the portable build, unzip it and open `SafeHouse.exe`.
+1. Get the Windows x64 Sly 3 preview from **[Mr Shakos Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215)**. Choose `SafeHouse-Launcher-Windows-x86_64-Setup.exe` or `SafeHouse-Launcher-Windows-x86_64-Portable.zip`. For the portable build, unzip it and open `SafeHouse.exe`.
 
-   **Try Sly 3 mods** — Download [Canal Coupe Garage (PAL)](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261213/Canal-Coupe-Garage-PAL.sly3mod). Choose **Sly 3 → Mods → Import mod…**. Review the permissions, select **Install**, then **Grant and enable**. [Controls, troubleshooting and mod setup](docs/SLY3-MODS.md).
+   **Try Sly 3 mods** — Download [Canal Coupe Garage (PAL)](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-PAL.sly3mod). Choose **Sly 3 → Mods → Import mod…**. Review the permissions, select **Install**, then **Grant and enable**. [Controls, troubleshooting and mod setup](docs/SLY3-MODS.md).
 
-   The Windows x64 preview includes the SlyForge package reviewer and a mod-enabled Sly 3 runtime. The reviewer and runtime extension are distributed with these builds. Building the tagged launcher source alone does not produce those components. [Campaign progress](progress.md#pirates) explains the PAL checkpoint and owner scores.
+   The Windows x64 preview includes the SlyForge package reviewer and the Sly 3 WAMR runtime. [Edit C++ mods, use the garage and browse SDK headers](downloads/slyforge-sdk/samples). [Campaign progress](progress.md#pirates) explains the PAL checkpoint and owner scores.
 
-   **Optional Survey Jetpack** — Download the [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261213/Survey-Jetpack-PAL.sly3mod) or [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261213/Survey-Jetpack-USA.sly3mod) package for your installed edition. In Sly 3, open **Mods**, import the `.sly3mod` and enable it. In game, press **Select** as Sly, highlight Survey Jetpack and assign **L1**, **L2** or **R2**. Close with **Triangle**, then hold the assigned button for thrust. The two packages share an ID. Install one at a time.
+   **Optional Survey Jetpack** — Download the [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-PAL.sly3mod) or [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-USA.sly3mod) package for your installed edition. In Sly 3, open **Mods**, import the `.sly3mod` and enable it. In game, press **Select** as Sly, highlight Survey Jetpack and assign **L1**, **L2** or **R2**. Close with **Triangle**, then hold the assigned button for thrust. The two packages share an ID. Install one at a time.
 
    The **[upstream releases](https://github.com/FridiNaTor1/SafeHouse/releases)** offer these packages:
 

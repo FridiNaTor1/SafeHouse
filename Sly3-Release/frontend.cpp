@@ -689,13 +689,13 @@ void ReadSaveSlots(const std::string& dirDev)
         std::string pathRead = s.path;
         static const bool s_fNoCard = std::getenv("SLY2N_NOCARD") != nullptr;   // (debug: no card: a new game, no card messages)
         if (!fUser && !dirDev.empty() && !s_fNoCard && i < kSlotsCard) pathRead = dirDev + "/" + name;   // (the development card until the user has one)
-        std::ifstream in(pathRead, std::ios::binary);
+        std::ifstream in(cane::path(pathRead), std::ios::binary);
         if (!in) continue;
         in.read(reinterpret_cast<char*>(s.save.ab), CB_GAMESAVE);
         if (in.gcount() != CB_GAMESAVE || in.peek() != std::char_traits<char>::eof()) continue;
         s.fFile = true;
         std::error_code ec;
-        s.tWrite = std::filesystem::last_write_time(pathRead, ec).time_since_epoch().count();
+        s.tWrite = std::filesystem::last_write_time(cane::path(pathRead), ec).time_since_epoch().count();
     }
     s_fSlotsChosen = false;
 }

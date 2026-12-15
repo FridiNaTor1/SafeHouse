@@ -376,6 +376,12 @@ const char* SzLangStoreKey(int lang)
     return p ? p->key.c_str() : nullptr;
 }
 
+const char* SzLangStoreCode(int lang)
+{
+    const LANGPACK* p = PpackOfLang(lang);
+    return p && !p->code.empty() ? p->code.c_str() : nullptr;
+}
+
 int LangStoreOfKey(const char* key)
 {
     const LANGPACK* p = key ? PpackOfKey(key) : nullptr;

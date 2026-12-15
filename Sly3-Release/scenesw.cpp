@@ -1,5 +1,7 @@
 #include "fastpaths.h"
 #include "scenesw.h"
+#include "mod_test_world.h"
+#include "mod_vehicle_driver.h"
 #include "game/sly3.h"
 #include "debugphys.h"
 #include "simdmat.h"
@@ -394,7 +396,8 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
         // done first; the original places only what it draws)
         static const char* s_szForce = std::getenv("SLY2_FORCEDRAW");
         const bool fForce = s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str());
-        const int nPc = NPcCharDrawOverride(apalo[i]);   // (PC addition, debug menu only: pccharacter.h)
+        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
+        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
 #if SLY2_FASTPATHS
         const bool fNotDrawn = nPc < 0 && pswDrawn && sgs.fTransform && !fForce &&
                                !(s_drawn.an[i] = (fDrawnAhead ? s_afDrawnAhead[i] != 0 : FAloDrawn(pswDrawn, apalo[i])) ? 1 : 0);
@@ -456,7 +459,8 @@ void ApplyDrawPass(const SW* psw, SCENE& scene, const std::vector<ALO*>& apalo)
     for (size_t i = 0; i < scene.aglobset.size() && i < apalo.size(); ++i)
     {
         if (s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str())) continue;
-        const int nPc = NPcCharDrawOverride(apalo[i]);   // (PC addition, debug menu only: pccharacter.h)
+        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
+        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
         if (nPc == 1) continue;
         const int8_t nCached = fCache && i < s_drawn.an.size() ? s_drawn.an[i] : int8_t(-1);
         const bool fDrawn = !(nPc == 0 || !(nCached >= 0 ? nCached != 0 : FAloDrawn(psw, apalo[i])));
@@ -505,10 +509,12 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
     std::vector<ALO*> apaloPc;   // (PC addition, debug menu only: a guest character's objects last, pccharacter.h)
     AppendPcCharSceneAlos(apaloPc);
     const std::vector<LO*> aploPc(apaloPc.begin(), apaloPc.end());
+    const bool sandbox = sly3::FModTestWorld(psw);
     for (int cid = kCidAloFirst3; cid <= kCidAloEnd3; ++cid)
         for (LO* plo : *(cid < kCidAloEnd3 ? &psw->mpcidaplo[cid] : &aploPc))
         {
             ALO* palo = static_cast<ALO*>(plo);
+            if (sandbox && !palo->fInWorld && sly3::NModVehicleDriverDrawOverride(palo) < 0) continue;
             try
             {
                 PostLoadTrail(palo);  // runtime clones own their output mesh before scene construction

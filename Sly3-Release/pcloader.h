@@ -65,6 +65,8 @@ enum PCKWS
 void RequestPcKeptWorld(int iwrec);
 PCKWS PckwsKeptWorld(int iwrec);
 bool FPcKeptWorldsLoading();   // any request not Ready / Failed yet
+// Test replays can exhaust their scripted input before background startup reads finish.
+bool FWaitForPcKeptReads();
 SW* PswKeptWorld(int iwrec);
 LO* PloKeptFind(int iwrec, int oid, CID cidBase = 0);
 const std::vector<std::vector<GLOBBONEBIND>>* PaabindKept(const ALO* palo);

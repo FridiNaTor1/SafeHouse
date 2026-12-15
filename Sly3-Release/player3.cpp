@@ -714,15 +714,15 @@ void InstallPlayerHooks3()
     if (!g_scpthooks3.pfnResetActorAfterPlace) g_scpthooks3.pfnResetActorAfterPlace = ResetActorAfterPlace3;
 }
 
-bool FStartPlayer3(SW* psw)
+bool FStartPlayer3(SW* psw, bool venicePlaytest)
 {
     ::MpScriptAnimPo().clear();
     InstallPlayerHooks3();
-    const char* sz = std::getenv("SLY3_START");
-    if (!sz || !*sz || *sz == '0') return false;
+    const char* sz = venicePlaytest ? nullptr : std::getenv("SLY3_START");
+    if (!venicePlaytest && (!sz || !*sz || *sz == '0')) return false;
     LO* plo = PloSly3(psw);
     // (SLY3_STARTOID=oid: another player object started instead, e.g. Bentley 25 / Murray 26)
-    if (const char* szOid = std::getenv("SLY3_STARTOID"))
+    if (const char* szOid = venicePlaytest ? nullptr : std::getenv("SLY3_STARTOID"))
         for (const auto& up : psw->aploAll)
             if (up->oid == std::atoi(szOid) && FIsLoDerivedFrom(up.get(), S3CID(0x30))) plo = up.get();
     if (!plo)
@@ -731,20 +731,21 @@ bool FStartPlayer3(SW* psw)
         return false;
     }
     ALO* palo = static_cast<ALO*>(plo);
-    glm::vec3 pos = c_posSpawn;
+    // PAL and USA v_ext street near the pizzeria, facing the canal bridge.
+    glm::vec3 pos = venicePlaytest ? glm::vec3(6751.67f, 4927.49f, 163.0f) : c_posSpawn;
     float rad = c_radSpawn;
     // SLY3_START=x,y,z[,rad]: another place
-    if (std::strchr(sz, ','))
+    if (sz && std::strchr(sz, ','))
     {
         float x, y, z, r = rad;
         if (std::sscanf(sz, "%f,%f,%f,%f", &x, &y, &z, &r) >= 3) pos = glm::vec3(x, y, z), rad = r;
     }
     // (the development start skips the prologue's scripts (the script code: the attract, the title, the binocucom), so
     // their cameras do not hold the view; SLY3_START_SCRIPTS=1 keeps them)
-    if (!std::getenv("SLY3_START_SCRIPTS")) ResetScripts3();
+    if (!venicePlaytest && !std::getenv("SLY3_START_SCRIPTS")) ResetScripts3();
     // SLY3_ADDLO=oid,..: objects the development start adds (the ones the skipped scripts / tasks add: e.g. i_trainer's
     // training stations 163607 163795 129582 83655 164129, in the world in the reference from vblank 2400)
-    if (const char* szAdd = std::getenv("SLY3_ADDLO"))
+    if (const char* szAdd = venicePlaytest ? nullptr : std::getenv("SLY3_ADDLO"))
         for (const char* q = szAdd; q && *q; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr)
         {
             const int oid = std::atoi(q);
@@ -783,7 +784,7 @@ bool FStartPlayer3(SW* psw)
     // zone's entry): a cut to that pan (the follow's g_cm.fCut 2 path)
     {
         float radPan = -2.1146f;
-        if (const char* szPan = std::getenv("SLY3_START_PAN")) radPan = float(std::atof(szPan));
+        if (const char* szPan = venicePlaytest ? nullptr : std::getenv("SLY3_START_PAN")) radPan = float(std::atof(szPan));
         g_cm.fCut = 2;
         g_cm.radCutPan = radPan;
         g_cm.radCutTilt = 0.1974f + std::atan(-0.25f * g_cm.yScreenRange);

@@ -334,7 +334,8 @@ struct Resolved {
 };
 
 // The packages in <packagesDir> (each a folder with mod.json) that fit, in load order.
-inline Resolved discover(const std::filesystem::path& packagesDir, const std::string& game, const std::string& region, int filesFormat) {
+inline Resolved discover(const std::filesystem::path& packagesDir, const std::string& game, const std::string& region, int filesFormat,
+                        bool separateGuestReader = false) {
     Resolved r;
     std::error_code ec;
     if (packagesDir.empty() || !std::filesystem::is_directory(packagesDir, ec)) return r;
@@ -346,7 +347,12 @@ inline Resolved discover(const std::filesystem::path& packagesDir, const std::st
         if (folder.empty() || folder[0] == '.') continue;
         Manifest m;
         std::string error;
-        if (!readManifest(e.path(), m, error)) { r.messages.push_back(error); continue; }
+        if (!readManifest(e.path(), m, error)) {
+            // The opt-in Sly 3 guest host validates v3 against separate local grants.
+            // Never hand the legacy overlay or Lua resolver a v3 manifest.
+            if (!separateGuestReader || m.formatVersion != 3) r.messages.push_back(error);
+            continue;
+        }
         if (const std::string why = mismatch(m, game, region, filesFormat); !why.empty()) {
             r.messages.push_back(m.id + ": skipped, " + why);
             continue;

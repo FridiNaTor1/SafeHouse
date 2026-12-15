@@ -1,5 +1,9 @@
 # SlyForge SDK
 
+Start with the [C++ WASM projects](samples) for the current [SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215). Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-WASM-Samples.zip). Each project includes its C++ source, model, settings, `.slyn` snapshot and playable `.sly3mod`. See the [API catalog](guide/Runtime-API.md) and [launcher instructions](../../docs/SLY3-MODS.md).
+
+## Earlier desktop editor
+
 SlyForge is a Windows x64 editor for Sly 3 mods. This guide covers the **0.2.5 Alpha 6 preview**. Use it to edit levels, create models, write Lua, and test changes with the included SafeHouse runtime.
 
 ## Install

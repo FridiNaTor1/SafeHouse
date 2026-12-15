@@ -1,0 +1,16 @@
+{
+  "id": "canal-taxi",
+  "version": "1.0.1",
+  "runtime": {
+    "abi": "behavior.2",
+    "entrypoint": "binaries/main.wasm",
+    "behavior": "vehicle",
+    "key": "canal-taxi"
+  },
+  "permissions": [
+    "runtime.basic",
+    "behavior.vehicle",
+    "hud.panel",
+    "ui.menu"
+  ]
+}

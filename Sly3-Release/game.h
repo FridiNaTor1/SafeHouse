@@ -16,9 +16,14 @@ extern bool g_fDevCard;   // the development memory card as the fallback save (o
 struct GAMEOPTS
 {
     std::string world = "boot";     // a world record index (Sly 3: 0..39), "boot" (the default: the disc's boot) or "frontend"
+    std::string slyPlayerVariant;    // named package variant, automatic when empty, original Sly when "stock"
     int task = -1;                  // a task (job) start: its oid (the reference's --warp W:TASK)
     int cframe = -1;                // stop after this many frames (-1: until the window closes)
     bool fHeadless = false;         // no window (the differential harness)
+    bool fModFreeRoam = false;     // isolated Venice playtest, without the level intro or story scripts
+    bool fModTestWorld = false;     // play a native sandbox with the stock character assets
+    bool fVehicleAppearancePlaytest = false;
+    bool fVehicleSpawnPlaytest = false;
     bool fFixedDt = false;          // every frame 1/60 s
     std::vector<JOYPRESS> apress;   // scripted input
     std::string frameDump;          // per-frame object states (the reference's SLY2_FRAMEDUMP format)

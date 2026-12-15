@@ -39,6 +39,15 @@ const char* SzClass(int cid)
     // racer3.cpp, airide3.h)
     switch (cid)
     {
+    // The Sly 2 classes share layouts, but not character identities. In the Sly 3
+    // worlds both npc_wolf and npc_hopping_vampire use 0x3D.
+    case 0x3D: return "GUARD_3D";
+    case 0x3E: return "LION_BOSS";
+    case 0x3F: return "BARON";
+    case 0x40: return "MUGGSHOT";
+    case 0x41: return "PRINCE";
+    case 0x42: return "LE_FWEE";
+    case 0x43: return "DOCTOR_M";
     case 0x51: return "DUMPTRUCK";
     case 0x52: return "PLANE";
     case 0x55: return "RCCAR";
@@ -57,6 +66,19 @@ const char* SzOptionName(int eopid)
 {
     switch (eopid)
     {
+    // Native guard options (guard.h, guardstart.cpp) and spawner sources (spawner.cpp).
+    case 354: return "guard: recover after a fall or water hit";
+    case 370: return "guard: scale";
+    case 372: return "guard: trigger reaction";
+    case 382: return "guard: always hostile";
+    case 937: return "maximum health";
+    case 938: return "current health";
+    case 1496: return "spawner: source object";
+    case 1497: return "spawner: patrol path";
+    case 1498: return "spawner: source point";
+    case 1500: return "spawner: proxy";
+    case 1504: return "spawner: maximum camera distance";
+    case 1506: return "spawner: offset";
     // jobs (MISSION) and tasks (TASK): game/task3.h
     case 1361: return "job: flag (+0x6C)";
     case 1362: return "job: survives the player's death";
@@ -126,8 +148,9 @@ GAMEAREA AreaOfCid(int cid)
     }
     if (FCidDerivedFrom(cid, S3CID(0x23))) return GA_Buttons;               // uses (AreaOfLo: the gang's by who may use them)
 
+    if (FCidDerivedFrom(cid, sly3::CID_GUARD)) return GA_Guards;
     const int c2 = sly3::Cid2FromCid3(cid);
-    return c2 >= 0 ? AreaOfCid2(c2, FCidDerivedFrom(cid, S3CID(0x38))) : GA_None;
+    return c2 >= 0 ? AreaOfCid2(c2, false) : GA_None;
 }
 
 const char* SzArea(GAMEAREA ga)
@@ -146,7 +169,7 @@ const std::vector<int>& KeyOptionsOfArea(GAMEAREA ga)
         const std::vector<int> a2[GA_Max] = {
             {13, 14},
             {13, 1210, 1211, 1212},
-            {255, 273, 233, 232, 278, 312, 313, 314},
+            {273, 233, 278, 312, 313, 314},
             {13, 432, 433, 434, 441, 1072, 1073, 1076},
             {455, 312, 313, 314, 997, 999, 1002, 1003},
             {778, 779, 786, 788},
@@ -159,6 +182,7 @@ const std::vector<int>& KeyOptionsOfArea(GAMEAREA ga)
             {},
             {},
             {}};
+        for (int e3 : {937, 938, 370, 354, 382, 1496, 1497, 1498, 1500, 1504, 1506}) a[GA_Guards].push_back(e3);
         for (int e3 : {1168, 1164, 1170, 1169, 1166}) { a[GA_Buttons].push_back(e3); a[GA_Gang].push_back(e3); }
         for (int i = 0; i < GA_Max; ++i)
             for (int e2 : a2[i])

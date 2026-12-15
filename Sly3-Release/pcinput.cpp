@@ -18,6 +18,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "hackmouse.h"
 #include "joy.h"
 #include "menu.h"
+#include "mod_vehicle_menu.h"
 #include "shop.h"
 #include "debugmenu.h"
 
@@ -743,6 +744,14 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         if (fCamU) grf |= BTN_Up;
         if (fCamD) grf |= BTN_Down;
         fCamL = fCamR = fCamU = fCamD = false;
+    }
+    else if (sly3::FModVehicleMenuOpen())
+    {
+        // The vehicle overlay keeps gameplay input for its opening chord. Only its
+        // vertical selection uses the configured movement and camera keys as D-pad input.
+        if (fCamU || afKey[PCA_Up]) grf |= BTN_Up;
+        if (fCamD || afKey[PCA_Down]) grf |= BTN_Down;
+        fCamU = fCamD = false;
     }
     if (fCamL && !fCamR) xr = -1.0f;
     if (fCamR && !fCamL) xr = 1.0f;

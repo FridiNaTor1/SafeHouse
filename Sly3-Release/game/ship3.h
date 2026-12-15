@@ -22,6 +22,8 @@ int NShipMode3(const LO* plo);
 // The character whose pad controls the ship (EOPID 1978).
 LO* PloShipOwner3(LO* ship);
 void SetShipOwner3(LO* ship, LO* owner);
+// Single native patrol at startup in the isolated open-sea playtest.
+bool SetSeaTrialTraffic3(LO* player, bool enabled, int patrolOid);
 // the ship's hit points per side (+0x190 / +0x194) and their maximum (+0x198 / +0x19C); false: not a ship
 bool FShipHp3(const LO* plo, int* pport, int* pstarboard, int* pmaxPort, int* pmaxStarboard);
 // the SO's option 948 (orig3 0x10A520 -> 0x1C93A8: removed, added again, reset (vt slot 31)): a sunk ship back afloat

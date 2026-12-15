@@ -10,6 +10,7 @@
 #include "worldglobals.h"
 #include "worldaccess.h"
 #include "guard.h"
+#include "vehicle_host.h"
 
 #include "activate.h"
 #include "task.h"
@@ -136,6 +137,9 @@ bool FSightBlocked(const DETECTOR* pdet, LO* pso)
     if (FScripts3Active() && (pdet->grf & 0x10)) return true;
     const glm::vec3 eye = PosDetectorEye(pdet);
     const glm::vec3 pt = PosAi(pso);  // (D_2BDBF0 (0, 0, 0) in the target's frame, 0x1A6F00)
+    // Unlike a walking player, a vehicle is solid. Its own body must not hide
+    // its centre from a guard. Keep all other geometry in the visibility test.
+    const LO* drivenRoot = sly3::FModVehicleDriverActive(g_psw, pso) ? PloRoot(pso) : nullptr;
     const glm::vec3 mn = glm::min(eye, pt), mx = glm::max(eye, pt);
     std::vector<SOE*> apsoe;
     for (OXA* poxa : g_physw.apoxaActive)
@@ -144,7 +148,10 @@ bool FSightBlocked(const DETECTOR* pdet, LO* pso)
             mx.z < poxa->posMin.z || poxa->posMax.z < mn.z)
             continue;
         for (SOE* psoe : poxa->apsoe)
+        {
+            if (drivenRoot && psoe->palo && PloRoot(psoe->palo) == drivenRoot) continue;
             if (FBlocks(pdet, psoe) && apsoe.size() < 0x100) apsoe.push_back(psoe);
+        }
     }
     if (apsoe.empty()) return false;
     LSG lsg;
@@ -395,9 +402,39 @@ void SetDetentryState(DETECTOR* pdet, DETENTRY* pe, int n)
         BroadcastTaskEvent(g_psw, 0x13, pdet->ploOwner);
 }
 
+namespace
+{
+// Entering a mod vehicle takes its driver out of the update list. Reuse that
+// actor's existing guard slot, including on guards spawned during a drive.
+// Never append a ninth slot or change authored targets on other detectors.
+void SyncGuardDriver(DETECTOR* detector)
+{
+    if (!FLoGuard(detector->ploOwner)) return;
+    LO* driver = sly3::PloModVehicleDriver(g_psw);
+    LO* car = driver ? sly3::PloModVehicleSpawned(g_psw) : nullptr;
+    for (size_t i = 0; i < detector->ae.size(); ++i)
+    {
+        DETENTRY& entry = detector->ae[i];
+        if (!entry.vehicleDriver && (!driver || entry.plo != driver)) continue;
+        LO* actor = entry.vehicleDriver ? entry.vehicleDriver : entry.plo;
+        LO* next = actor == driver && car ? car : actor;
+        LO* prior = entry.plo;
+        if (next == prior || (next == car && PdetentryFind(detector, next))) continue;
+        SetDetentryState(detector, &entry, 0);
+        // A state-change script may remove or reorder the watched entries.
+        if (i >= detector->ae.size() || detector->ae[i].plo != prior) continue;
+        if (GUARD* guard = PguardFromLo(detector->ploOwner); guard && guard->plo38C == prior)
+            SetGuardPursued(guard, nullptr);
+        detector->ae[i].plo = next;
+        detector->ae[i].vehicleDriver = next == actor ? nullptr : actor;
+    }
+}
+}
+
 // orig: 0x00153DE0
 void UpdateDetector(DETECTOR* pdet)
 {
+    SyncGuardDriver(pdet);
     for (size_t i = 0; i < pdet->ae.size(); ++i)
         SetDetentryState(pdet, &pdet->ae[i], NDetectState(pdet, pdet->ae[i].plo, pdet->ae[i].st));
 }

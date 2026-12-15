@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +19,7 @@ namespace fs = std::filesystem;
 
 nlohmann::json s_jCur = nlohmann::json::object();       // {package id: {world: {"oid": state}}}
 nlohmann::json s_jPending = nlohmann::json::object();
+constexpr const char* kGadgetSlots = "$sly3-gadget-slots";
 
 fs::path PathSide(const std::string& pathSlot) { return cane::path(pathSlot + ".mods.json"); }
 
@@ -37,6 +39,14 @@ nlohmann::json JRead(const std::string& pathSlot)
         nlohmann::json out = nlohmann::json::object();
         for (auto ip = j.begin(); ip != j.end(); ++ip)
         {
+            if (ip.key() == kGadgetSlots)
+            {
+                if (ip->is_array() && ip->size() == 3 && std::all_of(ip->begin(), ip->end(), [](const auto& entry) {
+                    return entry.is_string() && entry.template get_ref<const std::string&>().size() <= 113;
+                }))
+                    out[kGadgetSlots] = *ip;
+                continue;
+            }
             if (!ip->is_object()) continue;
             for (auto iw = ip->begin(); iw != ip->end(); ++iw)
             {
@@ -120,3 +130,24 @@ void ClearModSave() { s_jCur = nlohmann::json::object(); }
 void PendModSave(const std::string& pathSlot) { s_jPending = JRead(pathSlot); }
 
 void ApplyPendingModSave() { s_jCur = s_jPending; }
+
+std::string ModGadgetSlot(int slot)
+{
+    if (slot < 0 || slot >= 3) return {};
+    const auto slots = s_jCur.find(kGadgetSlots);
+    return slots != s_jCur.end() ? (*slots)[slot].get<std::string>() : std::string();
+}
+
+void SetModGadgetSlot(int slot, const std::string& key)
+{
+    if (slot < 0 || slot >= 3) return;
+    if (!s_jCur.contains(kGadgetSlots))
+    {
+        if (key.empty()) return;
+        s_jCur[kGadgetSlots] = nlohmann::json::array({"", "", ""});
+    }
+    auto& slots = s_jCur[kGadgetSlots];
+    slots[slot] = key;
+    if (std::all_of(slots.begin(), slots.end(), [](const auto& value) { return value == ""; }))
+        s_jCur.erase(kGadgetSlots);
+}

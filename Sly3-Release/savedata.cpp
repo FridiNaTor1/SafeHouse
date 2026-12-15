@@ -1,4 +1,5 @@
 #include "savedata.h"
+#include "../platform/platform.h"
 #include "region.h"
 #include "worldglobals.h"
 
@@ -310,7 +311,7 @@ bool FSetProgressKey(const std::vector<int16_t>& akey, const CRef& ref)
 
 bool FLoadGameSave(const std::string& path, std::string& error)
 {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(cane::path(path), std::ios::binary);
     if (!in) { error = "cannot open " + path; return false; }
     GAMESAVE save;
     in.read(reinterpret_cast<char*>(save.ab), CB_GAMESAVE);
@@ -322,13 +323,7 @@ bool FLoadGameSave(const std::string& path, std::string& error)
 
 bool FWriteGameSave(const std::string& path, std::string& error)
 {
-    std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-    std::ofstream out(path, std::ios::binary);
-    if (!out) { error = "cannot write " + path; return false; }
-    out.write(reinterpret_cast<const char*>(g_gamesave.ab), CB_GAMESAVE);
-    std::printf("flow: save written %s%s\n", path.c_str(), out ? "" : " (failed)");   // (tools/progression3.py)
-    return static_cast<bool>(out);
+    return FWriteGameSaveBlock(path, g_gamesave, error);
 }
 
 int NSymProgress(const std::string& name) { return SymFromName(name); }
@@ -410,15 +405,52 @@ void CopyGameSaveForSlot(GAMESAVE& gs)
         if (e.ch == k && e.ib < CB_GAMESAVE) gs.ab[e.ib] = 1;
 }
 
-bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::string& error)
+bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::string& error, bool createOnly)
 {
+    namespace fs = std::filesystem;
+    const auto file = cane::path(path);
+    const auto folder = file.parent_path();
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-    std::ofstream out(path, std::ios::binary);
-    if (!out) { error = "cannot write " + path; return false; }
+    if (!folder.empty()) fs::create_directories(folder, ec);
+    if (ec) { error = "cannot create save folder for " + path; return false; }
+
+    // Never open the destination for truncation. An unreadable slot is not an empty slot.
+    const auto status = fs::symlink_status(file, ec);
+    const bool fresh = status.type() == fs::file_type::not_found;
+    if (!fresh && (ec || createOnly || !fs::is_regular_file(status)
+                   || fs::file_size(file, ec) != CB_GAMESAVE || ec))
+    {
+        error = "existing save left intact: " + path;
+        return false;
+    }
+
+    // Stage on the same volume. Only remove files inside a folder we just created.
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto stage = folder / (".slot-" + std::to_string(stamp));
+    const auto temporary = stage / "block";
+    if (!fs::create_directory(stage, ec)) { error = "cannot stage " + path; return false; }
+    std::ofstream out(temporary, std::ios::binary);
     out.write(reinterpret_cast<const char*>(gs.ab), CB_GAMESAVE);
-    std::printf("flow: save written %s%s\n", path.c_str(), out ? "" : " (failed)");   // (tools/progression3.py)
-    return static_cast<bool>(out);
+    out.close();
+    bool ok = out && fs::file_size(temporary, ec) == CB_GAMESAVE && !ec;
+    if (ok && fresh)
+    {
+        // A second process may have created the slot since the card was scanned.
+#ifdef _WIN32
+        ok = MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
+#elif defined(__SWITCH__)
+        ok = !fs::exists(file, ec) && !ec && cane::atomicReplace(temporary, file);
+#else
+        fs::create_hard_link(temporary, file, ec);
+        ok = !ec;
+#endif
+    }
+    else if (ok) ok = cane::atomicReplace(temporary, file);
+    fs::remove(temporary, ec);
+    fs::remove(stage, ec);
+    if (!ok) { error = "cannot commit save " + path; return false; }
+    std::printf("flow: save written %s\n", path.c_str());   // (tools/progression3.py)
+    return true;
 }
 
 std::string StrProgressKey(const std::vector<int16_t>& akey)

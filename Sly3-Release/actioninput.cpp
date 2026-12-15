@@ -28,6 +28,7 @@ namespace input = cane::sly2input;
 Profile profile = input::defaults();
 namespace {
 std::array<bool, input::kActionCount> s_keys{}, s_pad{}, s_held{};
+std::array<bool, input::kActionCount> s_captured{};
 std::array<float, input::kActionCount> s_pressed = [] { std::array<float, input::kActionCount> a; a.fill(-FLT_MAX); return a; }();
 bool s_usable = false, s_scripted = false;
 int s_frame = -1;
@@ -126,7 +127,7 @@ void Load(const std::filesystem::path& dir) {
     s_usable = false;
     s_pressed.fill(-FLT_MAX);
     s_pressFrame.fill(-1);
-    s_keys.fill(false); s_pad.fill(false); s_held.fill(false);
+    s_keys.fill(false); s_pad.fill(false); s_held.fill(false); s_captured.fill(false);
     s_stampedFrame = -1;
 }
 bool Save(const std::filesystem::path& dir) { return input::save(dir, profile); }
@@ -136,11 +137,12 @@ void Sample(const std::array<bool, input::kActionCount>& keys, const std::array<
     const bool recon = ReconActive(PloPoCurrent(g_psw));
     for (size_t i = 0; i < input::kActionCount; ++i) {
         const bool held = keys[i] || pad[i];
+        if (!held) s_captured[i] = false;
         if (profile.enabled && keys[i] && !s_keys[i] &&
             ((usable && (!input::isNoclipAction(Action(i)) || FDebugNoclipCamera())) ||
              (gadgetMenu && input::isGadgetSlot(Action(i)))))
             cane::input::tracker().noteKeyboard();
-        if (!usable || (recon && !ReconAction(Action(i)))) ClearPress(i);
+        if (!usable || s_captured[i] || (recon && !ReconAction(Action(i)))) ClearPress(i);
         else if ((!s_held[i] && held) || (keys[i] && WheelBinding(profile.keyboard[i])))
             s_pressFrame[i] = g_frameJoy;
         s_held[i] = held;
@@ -148,9 +150,17 @@ void Sample(const std::array<bool, input::kActionCount>& keys, const std::array<
     s_keys = keys; s_pad = pad; s_usable = usable;
 }
 void ScriptedFrame(bool scripted) { s_scripted = scripted; }
+void CaptureGameplayInput() {
+    if (!Active()) return;
+    for (size_t i = 0; i < input::kActionCount; ++i) {
+        if (Action(i) == Action::Pause) continue;
+        s_captured[i] = s_held[i];
+        ClearPress(i);
+    }
+}
 bool Active() { return profile.enabled && s_usable && !s_scripted && s_frame == g_frameJoy; }
 bool Held(Action action) {
-    if (!Active() || !(g_grfjoyt & 2) || !s_held[size_t(action)]) return false;
+    if (!Active() || !(g_grfjoyt & 2) || !s_held[size_t(action)] || s_captured[size_t(action)]) return false;
     if (input::isNoclipAction(action)) return FDebugNoclipCamera();
     return !ReconActive(PloPoCurrent(g_psw)) || ReconAction(action);
 }
@@ -159,7 +169,7 @@ int ZoomDirection()
     if (!Active() || !(g_grfjoyt & 2) || !PlayerZoomActive()) return 0;
     const auto down = [](Action action) {
         const size_t i = size_t(action);
-        return s_pad[i] || (s_keys[i] && !WheelBinding(profile.keyboard[i]));
+        return !s_captured[i] && (s_pad[i] || (s_keys[i] && !WheelBinding(profile.keyboard[i])));
     };
     return int(down(Action::ZoomIn)) - int(down(Action::ZoomOut));
 }
@@ -178,6 +188,13 @@ bool Pressed(Action action, float dt) {
     if (!Active() || !(g_grfjoyt & 2) || !Recent(action, dt, PloPoCurrent(g_psw))) return false;
     Consume(action);
     return true;
+}
+void ReplayButtonPress(int button, const LO* owner) {
+    if (!Active()) return;
+    const Action action = ForButton(owner, button);
+    if (action == Action::Count) return;
+    s_pressFrame[size_t(action)] = g_frameJoy;
+    s_stampedFrame = -1;
 }
 bool Applies(const PADCTL* pad) { return Active() && pad && pad->nControl == 1 && (g_grfjoyt & 2); }
 

@@ -12,6 +12,7 @@
 #include "climbsurf.h"
 #include "slyfeet.h"
 #include "gadget.h"
+#include "modgadget.h"
 #include "game/treasuremap3.h"
 #include "game/items3.h"
 #include "outfit3.h"
@@ -3012,7 +3013,10 @@ void UpdateSlyMotion(ALO* palo)
     {
     case Hang: UpdateSlyHangMotion(p); break;    // 0x1B1798
     case Climb: UpdateClimbMotion(p); break;     // 0x1BEF88 (+0x1010)
-    case Jump: UpdateJumpMotion(&p->jump); break;  // 0x1B88E0
+    case Jump:
+        UpdateJumpMotion(&p->jump);  // 0x1B88E0
+        sly3::ApplyGadgetMotion(p);
+        break;
     case Damage: UpdateDamageMotion(p); break;   // 0x1C2870
     case Interact: UpdateInteractMotion(p); break;  // 0x1B5910 (+0x500)
     case Dodge: UpdateSlyDodgeMotion(p); break;  // 0x140958

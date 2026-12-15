@@ -10,6 +10,11 @@
 #include "vr.h"
 #include "pcinput.h"
 #include "marker.h"
+#include "vehicle_host.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/behavior_bridge.h"
+#endif
+#include <algorithm>
 
 #include "cls.h"
 #include "xf.h"
@@ -773,6 +778,18 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
     CPDEFI3 c;   // sp
     int cpoint = 0;
     GetFocusCpdefi3(this, pso, g_cm.fCut != 0, &c, &cpoint);
+    const auto* vehicleCamera = sly3::FModVehicleDriverActive(g_psw, pso) ? sly3::SpawnSourceForVehicle(g_psw, pso) : nullptr;
+    float pitchDegrees = vehicleCamera ? vehicleCamera->cameraPitchOffsetDegrees : 0.f;
+    float distanceScale = vehicleCamera ? vehicleCamera->cameraDistanceScale : 1.f;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (vehicleCamera && vehicleCamera->addon)
+        if (const auto* m = slyforge::currentMotion(slyforge::behavior::Vehicle, vehicleCamera->id)) {
+            pitchDegrees = std::clamp(pitchDegrees + m->pitchDeltaDegrees, 0.f, 30.f);
+            distanceScale = std::clamp(distanceScale * m->distanceMultiplier, .8f, 1.7f);
+        }
+#endif
+    const float vehiclePitch = pitchDegrees * (PI / 180.0f);
+    if (vehicleCamera) c.dTilt += vehiclePitch;
     LO* pjt = FIsLoDerivedFromCm(pso, sly3::CID_PLAYER) ? pso : nullptr;   // fp (orig3 0x274AC0: the player base 0x33, every player)
     const CMFOCUS focus = pjt ? FocusOf(pjt) : CMFOCUS{};
     CheckFocus3(this, cpoint);
@@ -829,6 +846,7 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
             cpmode = 4;
             radPan = c.radHome;
             radTilt = pcme->lmTilt.gMin * 0.5f + pcme->lmTilt.gMax * 0.5f;
+            if (vehicleCamera) radTilt = GLimitLm(&s_lmTilt, radTilt + vehiclePitch);
         }
         else if (!(grf & 2)) cpmode = 1;
         else if (!(grf & 1)) cpmode = 2;
@@ -914,7 +932,11 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         const float g3 = Clamp3(Quadratic(s_aLeadTime, t - tManual), s_lmUnit);
         const float panPassive = RadNormalize(pan + g0 * uLead * g5 * g3 * dt);   // f29
         float uSample = 0.0f, panTurn = panPassive, tiltTarget;                  // f25 / f21 / f27
-        if (!(grf & 3)) tiltTarget = GLimitLm(&pcme->lmTilt, tilt) + c.dTilt;
+        if (!(grf & 3))
+        {
+            tiltTarget = GLimitLm(&pcme->lmTilt, tilt - vehiclePitch) + c.dTilt;
+            if (vehicleCamera) tiltTarget = GLimitLm(&s_lmTilt, tiltTarget);
+        }
         else
         {
             // Turning toward a sample: which one, and how much (f24 the pan, f27 the tilt, f22 the rate).
@@ -1078,6 +1100,7 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         }
     }
     if (g_ploPcCmDist && psoFocus == g_ploPcCmDist) aeye[2] *= g_uPcCmDist;   // (PC addition, debug menu only)
+    if (vehicleCamera) aeye[2] *= distanceScale;
 
     bool fFar = false;   // s0
     if (g_cm.fCut)

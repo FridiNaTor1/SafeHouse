@@ -92,6 +92,8 @@ enum PTX : int
     PTX_UltraQuality, PTX_Quality, PTX_Balanced, PTX_Performance,
     // (display.h hudPlacement) the display options' HUD Placement (4:3 / 16:9 / 16:10 / Match Screen)
     PTX_HudPlacement, PTX_MatchScreen,
+    PTX_VehicleEnter, PTX_VehicleExit, PTX_Vehicles, PTX_VehicleSpawn, PTX_VehicleMove, PTX_VehicleRemove,
+    PTX_VehicleChoose, PTX_VehicleBack, PTX_VehicleNoParking, PTX_VehicleReturnFirst,
     PTX_Max
 };
 

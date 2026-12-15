@@ -17,6 +17,10 @@
 // ids 0x759..0x75B, 0x173560) toggle them: gadget.cpp.
 
 #include "outfit3.h"
+#if SLY3_EDITOR
+#include "scenesw.h"
+#include "scene.h"
+#endif
 
 #include "actor.h"
 #include "activate.h"
@@ -44,6 +48,7 @@
 #include "game/sly3.h"
 #include "transition.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <cstring>
@@ -467,6 +472,56 @@ struct INITOUTFIT3
     }
 } s_initoutfit3;
 }  // namespace
+
+#if SLY3_EDITOR
+// Extract only the selected player's tags. Gameplay Wear() writes progression,
+// changes animation and removes objects, none of which belongs in an editor.
+bool FBuildOutfitPose3(ALO* actor, int id, SCENEGLOBSET& pose)
+{
+    if (!g_psw || !actor || !actor->pglobset || id <= 0) return false;
+    for (auto& [object, outfit] : s_mpoutfit)
+    {
+        if (outfit.psw != g_psw || outfit.serial != g_psw->serial || object->igrp != actor->igrp) continue;
+        const int idx = Irec(outfit, id);
+        if (idx < 0) continue;
+        // A tag may already be resident in the actor. Only a group that
+        // lists this ID needs a keyed stream. Never substitute another player.
+        struct Release {
+            LO* owner = nullptr;
+            ~Release() { if (owner) UnloadGroup97(owner); }
+        } release;
+        for (auto* owner : g_psw->mpcidaplo[0x97])
+        {
+            const auto* group = dynamic_cast<LO97*>(owner);
+            if (!group || owner->igrp != actor->igrp ||
+                std::none_of(group->aentry.begin(), group->aentry.end(),
+                             [id](const auto& entry) { return entry.a == id; })) continue;
+            if (!FStreamGroup97(id, owner)) return false;
+            release.owner = owner;
+            break;
+        }
+        pose.pglobset = std::make_shared<GLOBSET>(*actor->pglobset);
+        PlaceSceneEntry(actor, pose);
+        bool hasGeometry = false;
+        for (const ITEM& item : outfit.arec[size_t(idx)].aitem)
+        {
+            if ((item.kind != 2 && item.kind != 3) ||
+                (item.oid > 0 && item.oid != actor->oid)) continue;
+            for (size_t j = 0; j < pose.afVisible.size(); ++j)
+            {
+                const auto& g = pose.pglobset->aglob[j];
+                if (g.n0 != item.value) continue;
+                pose.afVisible[j] = item.kind == 2;
+                if (item.kind == 2 && !g.fNoMesh && !g.aindex.empty()) hasGeometry = true;
+            }
+        }
+        if (FPrint()) std::printf("outfit preview %d group %d stream %d visible mesh %d\n",
+            id, actor->igrp, int(release.owner != nullptr), int(hasGeometry));
+        if (hasGeometry) return true;
+    }
+    return false;
+}
+#endif
 
 void ResetOutfits3() { s_mpoutfit.clear(); s_mpstreamed.clear(); s_pswStreamed = nullptr; }
 

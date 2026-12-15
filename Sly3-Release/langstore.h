@@ -35,6 +35,7 @@ void InitLanguageStore();
 const std::vector<int>& AlangStoreOffered();
 // A store language's folder name (custom languages; nullptr: none).
 const char* SzLangStoreKey(int lang);
+const char* SzLangStoreCode(int lang);
 // The language of a folder name (-1: none).
 int LangStoreOfKey(const char* key);
 // A custom language's display name in the game's text encoding ("" for the game's 14: the disc's text names them).

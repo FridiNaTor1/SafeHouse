@@ -1,3 +1,9 @@
+# SlyForge API guides
+
+For C++ mods, use the [runtime reference](Runtime-API.md), [machine-readable catalog](API-CATALOG.json), [SDK headers](../samples/sdk/include/sly) and [complete examples](../samples/README.md).
+
+## Alpha desktop reference
+
 # API reference and hooks
 
 Open **Scripts → Game API…** to search supported Lua hooks, JSON fields and C++ definitions. Press **F1** for the in-app handbook. Try searching for `on_world_ready`, `GadgetDefinitionId`, `FShipHp3`, `player-model` or `scriptcheck`.

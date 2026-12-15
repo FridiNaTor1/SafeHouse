@@ -680,6 +680,36 @@ void ApplyAloWater(ALO* po)
     }
 }
 
+ALO* PaloQueryWaterContact3(ALO* palo, float& depth, glm::vec3* ppos)
+{
+    depth = 0.0f;
+    if (!palo || FAloOutOfSweep(palo)) return nullptr;
+
+    ALO* water = nullptr;
+    const auto measureDepth = [&](ALO* candidate)
+    {
+        if (!candidate || !FCidDerivedFrom(candidate->Cid(), S3CID(CID_WATER)) || FAloOutOfSweep(candidate))
+            return;
+        glm::vec3 contact;
+        const float fraction = GWaterDepth(candidate, palo, &contact, nullptr);
+        if (fraction > depth)
+        {
+            water = candidate;
+            depth = std::min(fraction, 1.0f);
+            if (ppos) *ppos = contact;
+        }
+    };
+
+    if (const auto it = s_mpObjNodes.find(palo); it != s_mpObjNodes.end())
+        for (const WNODE* node : it->second) measureDepth(node->pwater);
+
+    // Parked or non-buoyant bodies may have overlaps without a water membership node.
+    if (!water)
+        for (const OX* overlap = Poxa(palo)->pox; overlap; overlap = overlap->poxNext)
+            measureDepth(overlap->psoOther);
+    return water;
+}
+
 // orig: 0x00229710 / 0x00229738 for an owner other than a water (the Health Extractor's node +0x1B8 on its guard):
 // kept in the owner's list too, so either one leaving the world drops it (RemoveAloWater)
 void LinkAloHook(ALO* powner, ALO* po)

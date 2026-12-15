@@ -49,6 +49,44 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
                            "${CANE_ROOT}/platform/render"
                            "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(Sly3-Release PRIVATE _CRT_SECURE_NO_WARNINGS "CANE_TEXMOD_CACHE_GAME=\"sly3\"")
+option(SLY_RUNTIME "Build the experimental Sly 3 native service host" OFF)
+option(SLY_RUNTIME_WASM "Build the metered WAMR adapter for Sly 3" OFF)
+option(SLY_RUNTIME_BEHAVIOR "Enable scoped guest behavior and approved v3 libraries" OFF)
+# Classic builds have no WASM ability host. Avoid caching their compatibility
+# default so switching an existing build to behavior.2 excludes Alpha flight.
+if(SLY_RUNTIME_BEHAVIOR)
+  option(SLY_LEGACY_GADGETS "Also support Alpha data-only and behavior.1 gadgets" OFF)
+endif()
+if(DEFINED SLY_LEGACY_GADGETS)
+  set_property(SOURCE gadget.cpp modgadget.cpp shop.cpp APPEND PROPERTY
+               COMPILE_DEFINITIONS SLY_LEGACY_GADGETS=$<BOOL:${SLY_LEGACY_GADGETS}>)
+endif()
+if(SLY_RUNTIME_BEHAVIOR AND NOT SLY_RUNTIME_WASM)
+  message(FATAL_ERROR "SLY_RUNTIME_BEHAVIOR requires SLY_RUNTIME_WASM")
+endif()
+if(SLY_RUNTIME_WASM AND NOT SLY_RUNTIME)
+  message(FATAL_ERROR "SLY_RUNTIME_WASM requires SLY_RUNTIME")
+endif()
+if(SLY_RUNTIME)
+  if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(CTest)
+  endif()
+  add_subdirectory(runtime)
+  target_link_libraries(Sly3-Release PRIVATE sly3_runtime)
+  target_sources(Sly3-Release PRIVATE runtime/game_host.cpp)
+  # Scope the flags to the adapters so changing the host does not rebuild the whole game.
+  set_property(SOURCE game.cpp modlua.cpp modloader.cpp runtime/game_host.cpp APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME=1)
+  if(SLY_RUNTIME_WASM)
+    set_property(SOURCE main.cpp game.cpp modlua.cpp modloader.cpp runtime/game_host.cpp APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_WASM=1)
+  endif()
+  if(SLY_RUNTIME_BEHAVIOR)
+    set(sly3_behavior_sources modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp mod_vehicle_appearance.cpp
+        mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
+        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world_floor.cpp mod_test_water.cpp)
+    set_property(SOURCE main.cpp disc.cpp game.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
+                 APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
+  endif()
+endif()
 # Development data: the checkout's build/ folder (the reference's RAM maps, the test memory card), used only by the
 # developer options (--loadmaps, the development card's fallback save). A git worktree uses its main checkout's, so
 # every working copy reads the same data. SLY2N_DEV_ROOT overrides it.
@@ -257,6 +295,16 @@ else()
   set(sly3n_editor_default OFF)
 endif()
 option(SLY3_EDITOR "Sly 3's map editor (desktop)" ${sly3n_editor_default})
+if(SLY_RUNTIME_BEHAVIOR AND NOT SLY3_EDITOR)
+  # Only the model reader is needed for the opt-in vehicle, player and attachment adapters.
+  if(NOT TARGET cane_editor_model)
+    add_subdirectory("${CANE_ROOT}/editor" "${CMAKE_CURRENT_BINARY_DIR}/editor" EXCLUDE_FROM_ALL)
+  endif()
+  set_property(SOURCE ${sly3_behavior_sources} APPEND PROPERTY INCLUDE_DIRECTORIES "${CANE_ROOT}/editor")
+  # Avoid propagating the editor's public include directory to unrelated engine sources.
+  add_dependencies(Sly3-Release cane_editor_model)
+  target_link_libraries(Sly3-Release PRIVATE "$<TARGET_FILE:cane_editor_model>" m)
+endif()
 if(SLY3_EDITOR)
   if(NOT TARGET cane_editor_core)
     add_subdirectory("${CANE_ROOT}/editor" "${CMAKE_CURRENT_BINARY_DIR}/editor")

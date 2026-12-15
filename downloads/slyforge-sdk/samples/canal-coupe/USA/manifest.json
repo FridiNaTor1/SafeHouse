@@ -1,0 +1,16 @@
+{
+  "id": "canal-coupe",
+  "version": "1.1.1",
+  "runtime": {
+    "abi": "behavior.2",
+    "entrypoint": "binaries/main.wasm",
+    "behavior": "vehicle",
+    "key": "canal-coupe"
+  },
+  "permissions": [
+    "runtime.basic",
+    "behavior.vehicle",
+    "hud.panel",
+    "ui.menu"
+  ]
+}

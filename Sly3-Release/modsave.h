@@ -26,3 +26,7 @@ void ClearModSave();
 // the next game start's states (frontend.cpp's pending save): read from pathSlot ("" : none), applied by ApplyPendingModSave
 void PendModSave(const std::string& pathSlot);
 void ApplyPendingModSave();
+
+// The single-player Sly slots keep stable package-scoped gadget IDs beside the stock progress.
+std::string ModGadgetSlot(int slot);
+void SetModGadgetSlot(int slot, const std::string& key);

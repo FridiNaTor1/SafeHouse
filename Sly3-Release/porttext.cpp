@@ -538,6 +538,27 @@ constexpr ROW s_arow[] = {
     // P: the display options' HUD Placement (display.h hudPlacement) and its Match Screen (the picture's own shape)
     {PTX_HudPlacement, {"HUD Placement", "Position du HUD", "Posizione HUD", "HUD-Position", "Posición del HUD", "HUD-positie", "Posição do HUD", "HUD-placering", "HUD:n sijoittelu", "HUD-plassering", "HUD-placering", "HUDのいち"}},
     {PTX_MatchScreen, {"Match Screen", "Selon l'écran", "Come lo schermo", "Wie Bildschirm", "Igual que la pantalla", "Zoals scherm", "Igual ao ecrã", "Som skærmen", "Näytön mukaan", "Som skjermen", "Som skärmen", "画面に合わせる"}},
+    {PTX_VehicleEnter, {"Get in", "Monter", "Sali", "Einsteigen", "Subir", "Instappen", "Entrar",
+        "Stig ind", "Nouse kyytiin", "Stig inn", "Kliv in", "のる"}},
+    {PTX_VehicleExit, {"Get out", "Descendre", "Scendi", "Aussteigen", "Bajar", "Uitstappen", "Sair",
+        "Stig ud", "Nouse kyydistä", "Stig ut", "Kliv ur", "おりる"}},
+    {PTX_Vehicles, {"Vehicles", "Véhicules", "Veicoli", "Fahrzeuge", "Vehículos", "Voertuigen", "Veículos",
+        "Køretøjer", "Ajoneuvot", "Kjøretøy", "Fordon", "くるま"}},
+    {PTX_VehicleSpawn, {"Spawn in front", "Placer devant", "Posiziona davanti", "Vorn abstellen", "Colocar delante", "Plaats voor je", "Colocar à frente",
+        "Placér foran", "Sijoita eteen", "Plasser foran", "Placera framför", "まえにおく"}},
+    {PTX_VehicleMove, {"Move in front", "Déplacer devant", "Sposta davanti", "Nach vorn bewegen", "Mover delante", "Verplaats voor je", "Mover para a frente",
+        "Flyt frem", "Siirrä eteen", "Flytt frem", "Flytta fram", "まえにうごかす"}},
+    {PTX_VehicleRemove, {"Remove vehicle", "Retirer le véhicule", "Rimuovi veicolo", "Fahrzeug entfernen", "Retirar vehículo", "Verwijder auto", "Remover veículo",
+        "Fjern køretøj", "Poista ajoneuvo", "Fjern kjøretøy", "Ta bort fordon", "くるまをけす"}},
+    {PTX_VehicleChoose, {"Choose", "Choisir", "Scegli", "Wählen", "Elegir", "Kies", "Escolher",
+        "Vælg", "Valitse", "Velg", "Välj", "えらぶ"}},
+    {PTX_VehicleBack, {"Back", "Retour", "Indietro", "Zurück", "Volver", "Terug", "Voltar",
+        "Tilbage", "Takaisin", "Tilbake", "Tillbaka", "もどる"}},
+    {PTX_VehicleNoParking, {"No room for the vehicle", "Pas de place pour le véhicule", "Non c'è spazio per il veicolo",
+        "Kein Platz für das Fahrzeug", "No hay espacio para el vehículo", "Geen plek voor de auto", "Sem espaço para o veículo",
+        "Ingen plads til køretøjet", "Ei tilaa ajoneuvolle", "Ingen plass til kjøretøyet", "Ingen plats för fordonet", "くるまをおくばしょがない"}},
+    {PTX_VehicleReturnFirst, {"Return this vehicle first", "Rentrez ce véhicule d'abord", "Prima ritira il veicolo", "Erst dieses Fahrzeug zurückgeben", "Devuelve primero este vehículo", "Breng eerst dit voertuig terug", "Devolve este veículo primeiro",
+        "Aflever først dette køretøj", "Palauta tämä ajoneuvo ensin", "Lever dette kjøretøyet først", "Lämna tillbaka fordonet först", "さきにくるまをもどす"}},
 };
 // clang-format on
 static_assert(std::size(s_arow) == PTX_Max, "one row per PTX");

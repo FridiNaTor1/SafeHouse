@@ -8,6 +8,11 @@ struct GAIT;
 struct ASEG;
 
 void ResetOutfits3();
+#if SLY3_EDITOR
+struct SCENEGLOBSET;
+struct ALO;
+bool FBuildOutfitPose3(ALO* actor, int id, SCENEGLOBSET& pose);
+#endif
 bool FTakeOutfitSceneRebuild3();             // an outfit's meshes were streamed: the scene to rebuild (game.cpp)
 int IdOutfitWorn3(LO* ploPlayer);             // the worn outfit's id (0x759..0x75B the disguises), -1 none
 bool FWearOutfit3(LO* ploPlayer, int id);     // wear the outfit (id -1: none); false when the player has no outfits / no such one

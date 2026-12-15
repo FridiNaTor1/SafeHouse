@@ -1,28 +1,52 @@
 # Install Sly 3 mods on Windows
 
-Download [the Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261213). Run the setup file or extract the entire portable ZIP and open `SafeHouse.exe`. The two builds keep separate profiles. Use the same one each time to see your existing saves and mods. Install Sly 3 from your own disc image.
+Get the [Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215). Run Setup or extract the entire portable ZIP. Open **SafeHouse.exe** and install Sly 3 from your own disc image. Setup and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
 
-## Try the Canal Coupe and the Survey Jetpack
+## Choose a package
 
-1. Download [Canal Coupe Garage for PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261213/Canal-Coupe-Garage-PAL.sly3mod). Leave the file packed. This sample includes one car.
-2. Select **Sly 3 → Mods → Import mod…**, then choose the file.
-3. In the SlyForge window check the name, region and requested permissions. Select **Install**. The car stays disabled until you choose **Grant and enable**. Only grant access to mods you trust. Close the window to refresh the list.
-4. To use the jetpack alongside the car, import [Survey Jetpack for PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261213/Survey-Jetpack-PAL.sly3mod). The [USA Jetpack](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261213/Survey-Jetpack-USA.sly3mod) is for the USA disc instead. Install only one Jetpack edition.
-5. Check both boxes in the mod list. Start a level and wait until you can walk freely. Restart the game after changing enabled mods.
+| Mod | PAL disc | USA disc |
+| --- | --- | --- |
+| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-USA.sly3mod) |
+| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-USA.sly3mod) |
+| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-USA.sly3mod) |
 
-**Car.** Stand on flat ground facing open space. Press both stick buttons together (L3 + R3) and release them. With default PC controls, hold Tab and click the right mouse button. Choose **Spawn in front** with Cross or Space. Walk to the driver's door and use the on-screen prompt. The dashboard shows speed and health. This preview uses the compact garage menu.
+Install one region per mod. The first two packages work independently. The Taxi is an optional gold variant with different handling that adds a second car to the picker.
 
-**Jetpack.** As Sly, press Select, choose Survey Jetpack and assign L1, L2 or R2. Close the gadget menu with Triangle. Hold the assigned button to fly.
+1. Choose **Sly 3 → Mods → Import mod…** and select the downloaded `.sly3mod`. Leave it packed.
+2. Check the name, edition and requested permissions. Select **Install**. When upgrading an unmodified Alpha sample, review the backup location and choose **Back up and replace**. Keep the backup until you have tested the replacement.
+3. Choose **Grant and enable** for each mod you trust. Close the reviewer to refresh the launcher. Check the boxes beside the mods you want. The launcher cover and the in-game icon are separate.
+4. Restart Sly 3. Wait until you can walk freely. The garage stays closed during dialogue and cutscenes.
 
-## Manage permissions and upgrades
+## Use the garage
 
-- Uncheck a mod in **Mods** to disable it. For a WebAssembly mod this revokes its permission in all regions. Check it again to review access. **SlyForge** on the row opens the same controls.
-- A replacement with changed runtime content requires fresh permission. Updating just the cover keeps the previous permission. The optional PNG is stored separately from executable content.
-- If the package region differs from your disc, choose a matching package. A mod with the same ID from an older format must be removed or moved outside the Mods folder before installing the new format. Keep a backup.
-- If you see `unsupported SafeHouse manifest format 3`, check that you opened the new launcher. Keep the whole installation together, including `bin/SlyForge`. A separate SlyForge editor installation is optional.
+Stand on level ground with space in front of you. Press both stick buttons together (**L3 + R3**) and release them. With default PC controls, hold **Tab** and click the **right mouse button**. If you have remapped the controls, use your bindings for the two stick buttons.
 
-## For developers
+Use **Left / Right** to choose among installed cars. **L1 / R1** changes category when another category is available. Use **Up / Down** to pick an action, **Cross / Space** to confirm and **Circle** to close. With only one car installed there is only one card. Return your parked vehicle to the garage before placing a different one.
 
-The Windows release bundles the SlyForge package reviewer, CLI, validator and the same mod-enabled Sly 3 runtime as the previous Windows preview. The launcher source in this repository routes Sly 3 format 3 to the reviewer. The standalone SDK and the preview's runtime extension have their own build. Compiling just the launcher does not add WebAssembly support to an older game executable.
+Walk up to the driver's door and use the prompt to enter. Accelerate with **Cross**. Use **Triangle** again to step out. While moving, the car keeps rolling. An obstructed exit can require a clearer spot.
 
-For a local launcher build, keep the matching Windows preview's `bin/SlyForge` folder next to `bin/safehouse.exe`. The launcher passes the archive, the selected profile's Mods directory and the disc region to the reviewer. It never unpacks a format 3 archive itself. Only approved content can run. Test changes with a new portable copy before using your everyday profile.
+A direct collision above 16 km/h knocks back an ordinary patrol guard. A gentle nudge leaves the guard on their feet. The car can take damage either way. Mod authors can adjust the limit in `files/vehicles.json` and change `GuardImpact` in `src/main.cpp`.
+
+## Use the Jetpack
+
+As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or **R2**. Close with **Triangle**. Hold the assigned button for thrust. Release it to cool down and land to refill. Clear the assignment in the gadget menu to unequip it.
+
+## Troubleshooting
+
+- **Unsupported SafeHouse manifest format 3** means the older importer handled the file. Check the installation you actually launched. Keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` from the same preview.
+- **No checkbox or permission request** can indicate an old launcher. Open the mod details with the new launcher. Review any new runtime permissions before enabling.
+- When a package with the same ID has local edits, save the original project and move the conflicting folder outside Mods. Automatic Alpha replacement accepts only unchanged, recognized samples for the same region.
+- A content update needs new permission. Cover-only changes preserve permission. A disabled or rejected module cannot provide its behavior.
+
+## Build your own
+
+Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk/samples). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
+
+This preview uses format 3 and `behavior.2`. A local host build needs Windows x64, the matching [WAMR 2.4.6 source](https://github.com/bytecodealliance/wasm-micro-runtime/tree/WAMR-2.4.6), the standard MinGW build prerequisites, and the following CMake options.
+
+```text
+-DSLY_RUNTIME=ON -DSLY_RUNTIME_WASM=ON -DSLY_RUNTIME_BEHAVIOR=ON
+-DSLY_LEGACY_GADGETS=OFF -DSLY_WAMR_ROOT=<clean-WAMR-checkout>
+```
+
+Use the matching Windows preview's `bin/SlyForge` folder for the package reviewer. The launcher passes it the package, profile and disc region. The classic data-only Jetpack requires a compatibility build. This preview uses the new WASM version.

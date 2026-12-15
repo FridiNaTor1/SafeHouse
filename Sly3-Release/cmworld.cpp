@@ -28,7 +28,10 @@ bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with t
 #include "disc.h"
 #include "joy.h"
 #include "lo.h"
+#include "vehicle_host.h"
+#include "skipcut.h"
 #include "sw.h"
+#include "transition.h"
 #include "update.h"
 #include "task.h"
 #include "worldaccess.h"
@@ -52,6 +55,35 @@ SW* s_psw = nullptr;
 float TNative() { return g_clock.t; }
 float DtNative() { return g_clock.dt; }
 float DtRealNative() { return g_clock.dtReal; }
+
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+void UpdateModVehicleChasePolicy(SW* world)
+{
+    static CPFOLLOW chase;
+    LO* focus = sly3::PloModVehicleSpawned(world);
+    if (!sly3::FModVehicleDriverActive(world, focus) || !(g_grfjoyt & 2) || g_transition.fPending ||
+        g_transition.wipes != WIPES_Idle || FCutsceneActive())
+        focus = nullptr;
+
+    const auto end = g_cm.acpr.begin() + g_cm.ccpr;
+    const auto existing = std::find_if(g_cm.acpr.begin(), end, [](const CPR& item) { return item.pcplcy == &chase; });
+    if (existing != end)
+    {
+        if (existing->psoFocus == focus) return;
+        RevokeCmPolicy(&g_cm, 2, 0, &chase, nullptr, nullptr);
+        // The on-foot follow policy blends from the last chase view on
+        // activation. Preserve explicit cuts for scripted cameras and resets.
+        if (!g_cm.ccpr || g_cm.acpr[0].pcplcy != &g_cmpolicies.cpfollow) CutCm(&g_cm);
+    }
+    if (!focus || g_cm.ccpr >= int(g_cm.acpr.size())) return;
+
+    // Keep the level's camera policies on the stack. The driver uses the native follow camera with a free preset.
+    constexpr int priorityAboveLevelCameras = 11;
+    chase = CPFOLLOW{};
+    SetCmPolicy(&g_cm, priorityAboveLevelCameras, &chase, focus, nullptr);
+    CutCm(&g_cm);
+}
+#endif
 
 // 0x1A6318 (vt slot 31): an ALO's first transform record's world matrix; a LOX's (0x231440 +0xA0: its matrix in
 // its reference record's frame).
@@ -810,9 +842,15 @@ void CmOnWorldLoad(SW* psw)
         StartupCm();
         s_fStarted = true;
         // orig 0x226550's camera call: when the real clock runs
-        RegisterSwPass(0x14D478, [](SW*) {
+        RegisterSwPass(0x14D478, []([[maybe_unused]] SW* world) {
             EvaluateZones();
-            if (0.0f < g_clock.dtReal) UpdateCm(&g_cm);
+            if (0.0f < g_clock.dtReal)
+            {
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+                UpdateModVehicleChasePolicy(world);
+#endif
+                UpdateCm(&g_cm);
+            }
             split3::UpdateCameras(s_psw);   // (PC, splitscreen3.h: the other players' cameras; none in single player)
             TraceCmFrame();
             static const bool s_fPrint = std::getenv("SLY2_CMPRINT") != nullptr;

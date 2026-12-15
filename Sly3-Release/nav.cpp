@@ -59,6 +59,9 @@ struct NAVWORLD
 NAVWORLD s_nav;
 WORLD_TABLE(s_nav);   // (PC: moved aside while a kept world loads, worldglobals.h)
 int s_nGenNav = 1;
+// Region links on live actors carry this generation. ResetNav also runs while
+// loading a donor world, so the restored nav mesh must keep its generation.
+WORLD_VALUE(s_nGenNav);
 
 void EnsureWorld()
 {

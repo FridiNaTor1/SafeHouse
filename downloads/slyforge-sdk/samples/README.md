@@ -1,0 +1,67 @@
+# Editable Sly 3 mods
+
+Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215) and use your own Sly 3 data.
+
+## Pick a project
+
+| Project | First edit | PAL source | USA source |
+| --- | --- | --- | --- |
+| [Canal Coupe](canal-coupe) | Adjust steering or the garage card | [main.cpp](canal-coupe/PAL/src/main.cpp) | [main.cpp](canal-coupe/USA/src/main.cpp) |
+| [Survey Jetpack](jetpack) | Adjust heat, thrust, icon or HUD | [main.cpp](jetpack/PAL/src/main.cpp) | [main.cpp](jetpack/USA/src/main.cpp) |
+| [Canal Taxi](canal-taxi) | Add a second car to the picker | [main.cpp](canal-taxi/PAL/src/main.cpp) | [main.cpp](canal-taxi/USA/src/main.cpp) |
+
+Choose one region per project. PAL maps to Europe. The game recognizes each mod by ID. The Taxi and Coupe have different IDs, so the two can appear together.
+
+## Edit, build and play
+
+1. Open the `Samples` folder in VS Code, choose a project and region or open `src/main.cpp` in Notepad. For the Coupe try changing `turnSeconds` from `0.20f` to `0.28f`. This makes steering take longer to reach full lock.
+2. Open a PowerShell terminal in the folder that contains both extracted folders. Run these commands.
+
+```powershell
+$cli = ".\GuestKit\SlyForge.Cli.exe"
+$project = ".\Samples\canal-coupe\PAL\Canal Coupe.slyn"
+& $cli doctor
+& $cli build $project
+```
+
+3. In SafeHouse open **Sly 3 → Mods → Import mod…**. Select `Samples/canal-coupe/PAL/dist/canal-coupe.sly3mod`. Review the changes, install and grant the requested permissions. Start Sly 3 again.
+4. In free play use **L3 + R3**. On a default keyboard hold **Tab** and click the **right mouse button**. Choose a car with **Left / Right**. Use **Cross** to place it. Walk to the driver's door and press **Triangle**.
+5. For a second card, repeat the build and import with `Samples/canal-taxi/PAL/Canal Taxi.slyn`. The two mods share the category `Cars`. To try another category, edit the Taxi's category string in the `GarageProfile` case, rebuild and reinstall. Switch categories with **L1 / R1**.
+
+## Keep your edits together
+
+Build reads the loose files. Use **sync** after editing them to update the embedded snapshot before sharing a single `.slyn`. **copy** creates a fresh project folder from the current files. **unpack** restores the embedded files from a standalone snapshot. Use a new destination folder each time.
+
+```powershell
+& $cli sync $project
+& $cli copy $project ".\Experiments\Coupe\Experiment.slyn"
+& $cli unpack $project ".\Restored\Coupe\Restored.slyn"
+```
+
+A copy keeps the mod ID. Installing it updates the same mod. Keep an original backup. To distribute a separate vehicle, start with the Taxi example and use a unique ID consistently in its project metadata, runtime key and vehicle definition. Install only packages you trust.
+
+## Find the right file
+
+| Path | Purpose |
+| --- | --- |
+| `src/main.cpp` | C++ callbacks compiled into `binaries/main.wasm` |
+| `include/behavior.h` | Project behavior types and frame layouts |
+| `files/` | Models, settings and other package data |
+| `manifest.json` | Runtime type, permissions, ID and version |
+| `slyforge.project.json` | Connects the editable folder with its snapshot |
+| `*.slyn` | Editor project with an embedded copy of its files |
+| `dist/*.sly3mod` | Ready to import in SafeHouse |
+| [sdk/include/sly](sdk/include/sly) | Browse the shared C++ headers and follow includes in VS Code |
+| [API reference](sdk/Runtime-API.md) | Function signatures, permissions, examples and limitations |
+
+The compiler uses the headers under `GuestKit/GuestSDK/include`. The sample folder contains a matching copy for browsing. Put custom helpers under the project's own `include`. Use `& $cli model-header $project` to list the project's GLB paths.
+
+## Try a package without compiling
+
+| Mod | PAL disc | USA disc |
+| --- | --- | --- |
+| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-USA.sly3mod) |
+| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-USA.sly3mod) |
+| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-USA.sly3mod) |
+
+Older Alpha files at the top level of the original project directories remain available in Git for earlier SDK versions. Use the regional subfolders above with the current runtime.

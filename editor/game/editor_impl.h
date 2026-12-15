@@ -521,6 +521,14 @@ private:
     bool FImportTexture(const std::string& png, LO* plo, int imat, int mode, std::string& error);
     bool FSetMaterial(LO* plo, int imat, int shdk, int grfshd, const uint32_t argba[3], int grftex, std::string& error);
     bool FExportGlb(LO* plo, int kind, const std::string& path, std::string& error);
+#if EDGAME_SLY3
+    bool FExportOutfit(LO* actor, int id, const std::string& path, std::string& error);
+    bool FCanEditSdkModel(LO* plo) const;
+#if defined(_WIN32)
+    void RequestSdkModelEdit(LO* plo);
+    void ApplySdkModelEdit();
+#endif
+#endif
     struct EXPORTRIG;               // (editor_model.cpp: a character's skeleton as the export builds it)
     void ExportAnimations(LO* plo, cane::editor::model::Scene& sc, const EXPORTRIG& rig);
     bool FPoseDump(LO* plo, int oidAseg, float t, bool fCycle, const std::string& path, std::string& error);

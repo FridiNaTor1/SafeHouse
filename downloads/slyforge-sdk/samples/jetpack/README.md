@@ -1,66 +1,48 @@
-# Survey Jetpack
+# Outback Survey Jetpack
 
-This SlyForge sample gives Sly a wearable jetpack in Sly 3. Assign it to a gadget button and hold it for short bursts. The HUD shows fuel and heat, and the pack plays its own sounds when it starts, stops or overheats.
+The shipped package uses `behavior.2` and runs inside SafeHouse with WAMR. The project is editable in SlyForge or any text editor. Keep the whole folder together, including the marker `slyforge.project.json`. Make a copy before experimenting.
 
-## Play the download
+| Edition | Editable project | C++ source | Local header | Play |
+| --- | --- | --- | --- |
+| PAL | [Survey Jetpack.slyn](PAL/Survey%20Jetpack.slyn) | [main.cpp](PAL/src/main.cpp) | [behavior.h](PAL/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-PAL.sly3mod) |
+| USA | [Survey Jetpack.slyn](USA/Survey%20Jetpack.slyn) | [main.cpp](USA/src/main.cpp) | [behavior.h](USA/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-USA.sly3mod) |
 
-Choose the [PAL modpack](Survey%20Jetpack%20-%20PAL.sly3mod?raw=1) or [USA modpack](Survey%20Jetpack%20-%20USA.sly3mod?raw=1) for your Sly 3 edition. You can [try the download in Test World](../../guide/Run-modpack.md) with the runtime included in Alpha.6 Setup. If your SafeHouse installation already supports custom gadgets and attachments, import the modpack in its mod manager and enable it for your edition.
+[Build, sync and restore a project](../README.md) · [SDK headers](../sdk/include/sly) · [API catalog](../sdk/Runtime-API.md)
 
-1. While playing as Sly, press **Select**, highlight **Survey Jetpack**, and press **L1**, **L2** or **R2** to assign it. On a keyboard, use the keys mapped to those controls.
-2. Press **Triangle** to close the gadget menu. Hold the assigned button to fly and release it to stop thrust. Try a short burst, then wait for fuel and heat to recover. A longer hold stops when the fuel runs out or the pack overheats.
-
-## Open the sample project in SlyForge
-
-1. On **Start**, connect your extracted Sly 3 PAL or USA game data.
-2. Download the [PAL project](Survey%20Jetpack%20-%20PAL.slyn?raw=1) or [USA project](Survey%20Jetpack%20-%20USA.slyn?raw=1) for your edition. In SlyForge, choose **Open project** and select the `.slyn`. The project contains the JSON settings, values form, jetpack model and three WAV sounds.
-3. Choose **Build → Test world** to try it on a flat floor, or press **F5** for a level playtest. Venice (`v_canal`) is the default level for this example. Equip and fly the jetpack using the steps above.
-
-You can also create the example from **Start → Mod Examples → Outback Survey Jetpack**. To start with default flight settings and add your own assets, choose **New project → Custom gadget · Jetpack**.
-
-## Make your own version
-
-Open **Project overview → Variants and HUD**, or choose **HUD and settings…** under **Jetpack variants** in Project Explorer.
-
-- Change **Fuel capacity** from `80` to `35`. Choose **Apply to project**, save with `Ctrl+S`, and repeat the same test. The bar should empty sooner on a continuous boost.
-- Toggle **Fuel percentage** and **Heat meter** to preview the HUD. Open **JSON and languages…** and choose **Add translation** to add a game-text language. Apply the JSON and then apply it to the project. SafeHouse uses the selected game-text language and falls back to the top-level name and description. The sample includes Dutch (`nl`) and French (`fr`).
-- Choose **Model attachment…** to adjust the included GLB or choose your own static GLB. The sample uses Sly’s chest joint `61`, with an editable offset, rotation and scale. **Show on Sly** uses a local character preview when available. Choose **Apply attachment**, then **Apply to project**.
-- Use **Choose WAV…** or drag a WAV onto the start, stop or overheat slot. Use 16-bit PCM WAV, mono or stereo, 8–48 kHz, up to 10 seconds and 4 MiB per file. SlyForge copies the sound into the project and includes it in the export.
-
-Open **Values form** on the project overview to edit values through the sample’s own form. Open **Tools → Design values form…** to change its labels, groups or controls. A field such as `/fuelCapacity` points to the corresponding setting in `jetpack.json`.
-
-## Read the source
-
-Open the shared [jetpack.json](jetpack.json) on GitHub to see the settings used in both the PAL and USA projects. To change them, open the `.slyn` and edit **Jetpack JSON** in SlyForge.
-
-| File in the editable project | What it does |
-| --- | --- |
-| `gadget-definitions/jetpack.json` | Selects the `jetpack` behavior and defines fuel, heat, thrust, translated text, sound files and the model attachment. |
-| `editor/forms/jetpack.json` | Defines the editable values form used by SlyForge. |
-| `assets/models/gadgets/jetpack.glb` | The wearable jetpack model. |
-| `assets/audio/gadgets/jetpack-*.wav` | The start, stop and overheat sounds. |
-
-The sample starts with these flight values. Edit the existing keys in **Jetpack JSON** and preserve the rest of the definition.
-
-```json
-{
-  "fuelCapacity": 80,
-  "fuelPerSecond": 30,
-  "fuelRecoveryPerSecond": 26,
-  "heatPerSecond": 52,
-  "heatRecoveryPerSecond": 45,
-  "liftAcceleration": 1200,
-  "maxRiseSpeed": 650
-}
+```powershell
+.\GuestKit\SlyForge.Cli.exe build ".\Samples\jetpack\PAL\Survey Jetpack.slyn"
 ```
 
-Flight runs in SafeHouse’s native C++ runtime. You can tune the sample entirely through its JSON. Read **Jetpack runtime (C++)** in SlyForge’s handbook to see `StartJetpack`, `StopJetpack` and `ApplyJetpackMotion` from the SDK’s runtime reference.
+For the USA disc substitute `USA` for `PAL`. Open the resulting `.sly3mod` through the SafeHouse launcher. The optional PNG cover is part of the project snapshot. The in-game icon is drawn by the mod.
 
-To edit those functions, open **Flight behavior · C++** in Project Explorer and connect a SafeHouse checkout that contains the matching gadget implementation in `Sly3-Release/gadget.cpp`. Use **Build runtime**, then **Test build**. Engine changes need the rebuilt runtime. [SafeHouse source repository](https://github.com/Mr-Shakos/SafeHouse)
 
-## Export and install
+Open the Jetpack project in SlyForge. Build it once and use **Test World**. The sample equips L1 there. In a normal save, open the gadget menu as Sly and assign a slot yourself. Hold the assigned button to fly and release it to cool down. Touch down to refill. Use the same menu to unassign the gadget.
 
-1. Save your `.slyn`, then select **Validate** and do one more playtest.
-2. Click **Export mod**, check the name, author, version and description, and choose a `.sly3mod` destination. You can also add a PNG cover.
-3. Import the exported package in SafeHouse, enable it for the matching Sly 3 edition, and launch the game. Equip the jetpack from the gadget menu as above.
+## What to edit
 
-The shipped `.sly3mod` contains `mod.json` and the gadget JSON, GLB and WAVs under `files/Gadgets/Definitions/outback-survey-jetpack/`. Keep your own `.slyn` for future edits and to reuse your values form.
+| File | Change |
+| --- | --- |
+| `src/main.cpp` | Start at `namespace flight` to change the restart temperature, airborne refueling, camera, trail and nozzle positions. |
+| `files/Gadgets/Definitions/<mod-id>/ability.json` | Change the capacity, burn and cooling rates, maximum rise speed, translations and attachment transform. |
+| `Models/attachment.glb` beside the definition | Edit the wearable model in Model Builder. Check the joint and offset on the player before exporting. |
+| `Audio/` beside the definition | Replace the start, stop and limit sounds using the existing file names and format. |
+
+Try setting `refuelInAir` to `true`. Build again, use a short burst and release the button in the air. Watch the meter refill before landing. The change only needs a new mod package.
+
+## How the code runs
+
+1. `Register` adds the ability to the menu. `Appearance` supplies the icon and particle style. `MotionProfile` supplies camera settings.
+2. `Eligibility` checks the current state. `Activate` requests a jump, camera tracking and start sound. The engine can veto a request while a script owns the player.
+3. `Reservoir` updates the two meters. `Propulsion` computes vertical velocity and requests the trail. The game applies collision and gravity.
+4. `Presentation` describes the HUD each frame while equipped. Without `hud.panel` the ability displays no meter. An ability without a style gets a neutral menu marker and emits no particles.
+5. `Deactivate` chooses the sound on release or overheating. A failed guest callback cannot start native flight.
+
+The generated archive contains `binaries/main.wasm` and the model, settings and audio. Keep the editable folder for development. Export a fresh `.sly3mod` after editing and review the new permissions in SafeHouse.
+
+## Upgrade the original Alpha sample
+
+Import the WASM package for the same region. If the launcher recognizes the original unmodified package, review the new permissions and select **Back up and replace**. SafeHouse keeps the original folder under `Mods/.slyforge/legacy-backups`. The new package starts disabled. Select **Grant and enable** to use it.
+
+If you edited the Alpha package, the automatic upgrade stops. Keep your changes by moving the old package folder outside `Mods` before importing the new one. The same upgrade steps apply to Canal Coupe.
+
+For the CLI, run `SlyForge.Cli library inspect <archive> <mods-root>` and check the package, backup path and permissions. When `ReplacesLegacy` is present, run `SlyForge.Cli library install <mods-root> <archive> <Digest> --replace-legacy <ReplacesLegacy.ReviewCode>` using the values from the review. Enabling still requires a separate `library enable <mods-root> <id> <Digest>` command.

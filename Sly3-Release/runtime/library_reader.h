@@ -1,0 +1,301 @@
+#pragma once
+#include "host.h"
+#include "level_parts.h"
+#include "../../platform/sha256.h"
+#include <algorithm>
+#include <cstdio>
+#include <string_view>
+
+namespace slyforge::library {
+
+inline bool validId(const std::string& id) {
+    constexpr std::string_view chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+    if (id.empty() || id.size() > 64 || chars.find(id.front()) == chars.npos ||
+        id.back() == '.' || id.ends_with(".disabled") ||
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.-") != id.npos) return false;
+    const auto base = id.substr(0, id.find('.'));
+    return !(base=="aux" || base=="con" || base=="prn" || base=="nul" ||
+        (base.size()==4 && (base.starts_with("com") || base.starts_with("lpt")) &&
+         base.back()>='0' && base.back()<='9'));
+}
+
+inline bool validVersion(std::string_view value) {
+    if (value.size()>64) return false;
+    for (int i=0; i<3; ++i) {
+        auto dot = value.find('.');
+        auto num = value.substr(0,dot);
+        if (num.empty() || num.find_first_not_of("0123456789") != num.npos ||
+            (num.size()>1 && num.front()=='0')) return false;
+        if (dot == value.npos) return i==2;
+        value.remove_prefix(dot+1);
+    }
+    return false;
+}
+
+// Strict decimal triples can be larger than any native integer. With no
+// leading zeroes, compare the number of digits first, then the digits.
+inline bool matches(std::string_view have, std::string_view spec) {
+    if (spec.empty()) return true;
+    if (!spec.starts_with(">=")) return have == (spec.starts_with('=') ? spec.substr(1) : spec);
+    spec.remove_prefix(2);
+    for (int i=0; i<3; ++i) {
+        auto a=have.substr(0,have.find('.'));
+        auto b=spec.substr(0,spec.find('.'));
+        if (a.size()!=b.size()) return a.size()>b.size();
+        if (a!=b) return a>b;
+        if (i==2) break;
+        have.remove_prefix(a.size()+1);
+        spec.remove_prefix(b.size()+1);
+    }
+    return true;
+}
+
+inline void parseRequirements(Package& pkg, const Json& list) {
+    auto check=preflight::Reader::require;
+    check(list.is_array() && list.size()<=16,"invalid dependency count");
+    std::set<std::string> seen;
+    for (const auto& entry : list) {
+        check(entry.is_object() && entry.contains("id") && entry.size()==(entry.contains("version")?2:1),
+              "invalid dependency fields");
+        auto id=entry.at("id").get<std::string>();
+        check(validId(id) && id!=pkg.id && seen.insert(id).second,"invalid or duplicate dependency id");
+        auto spec=entry.value("version",std::string{});
+        auto version=std::string_view(spec);
+        if (version.starts_with(">=")) version.remove_prefix(2);
+        else if (version.starts_with('=')) version.remove_prefix(1);
+        check(spec.empty() || validVersion(version),"invalid dependency version");
+        pkg.dependencies.push_back({id,spec});
+    }
+}
+
+// Input is verified, same-region and in ordinal ID order. Keep the tie-break
+// deterministic after every admission. A rejected node never satisfies an edge.
+inline std::vector<Package> resolve(std::vector<Package> candidates) {
+    std::vector<Package> ordered;
+    std::set<std::string> rejected, ready;
+    const auto find=[&](const std::string& id) {
+        return std::find_if(candidates.begin(),candidates.end(),[&](const Package& p){return p.id==id;});
+    };
+    std::vector<size_t> order;
+    while (ready.size()+rejected.size()<candidates.size()) {
+        bool progressed=false;
+        for (size_t i=0; i<candidates.size(); ++i) {
+            const auto& pkg=candidates[i];
+            if (ready.contains(pkg.id) || rejected.contains(pkg.id)) continue;
+            bool waiting=false;
+            for (const auto& dep : pkg.dependencies) {
+                auto provider=find(dep.id);
+                if (provider==candidates.end() || rejected.contains(dep.id) || !matches(provider->version,dep.version) ||
+                    (dep.calls && !provider->provides)) {
+                    std::fprintf(stderr,"sly-runtime: skipped %s: requires %s %s (available: %s)\n",
+                        pkg.id.c_str(),dep.id.c_str(),dep.version.c_str(),
+                        provider==candidates.end() || rejected.contains(dep.id) ? "none" : provider->version.c_str());
+                    rejected.insert(pkg.id);
+                    progressed=true;
+                    waiting=true;
+                    break;
+                }
+                if (!ready.contains(dep.id)) waiting=true;
+            }
+            if (waiting) continue;
+            order.push_back(i);
+            ready.insert(pkg.id);
+            progressed=true;
+            break;
+        }
+        if (!progressed) {
+            for (const auto& pkg : candidates)
+                if (!ready.contains(pkg.id) && !rejected.contains(pkg.id))
+                    std::fprintf(stderr,"sly-runtime: skipped %s: dependency cycle or blocked by cycle\n",pkg.id.c_str());
+            break;
+        }
+    }
+    for (auto i : order) ordered.push_back(std::move(candidates[i]));
+    return ordered;
+}
+
+inline void hashEntry(cane::Sha256& hash, const std::string& name, const std::vector<uint8_t>& data) {
+    hash.update(name.c_str(),name.size()+1);
+    const auto hex = cane::sha256Hex(data.data(), data.size());
+    const auto nibble = [](char c){ return c>='a' ? c-'a'+10 : c-'0'; };
+    uint8_t raw[32];
+    for (size_t i=0; i<32; ++i) raw[i] = uint8_t(nibble(hex[2*i])*16+nibble(hex[2*i+1]));
+    hash.update(raw,sizeof raw);
+}
+
+// Enumerate only directories implied by the manifest. Never descend into an
+// unlisted tree. Compare the on-disk spellings even on case-insensitive hosts.
+inline void checkLayout(const fs::path& dir, const std::set<std::string>& expected) {
+    auto check = preflight::Reader::require;
+    std::set<std::string> folders{""};
+    for (const auto& file : expected)
+        for (auto pos = file.find('/'); pos != file.npos; pos = file.find('/',pos+1))
+            folders.insert(file.substr(0,pos));
+    std::set<std::string> seen;
+    for (const auto& folder : folders) {
+        const auto parent = folder.empty() ? dir : dir / folder;
+        SafeGuestPath(parent);
+        for (const auto& entry : fs::directory_iterator(parent)) {
+            const auto name = entry.path().lexically_relative(dir).generic_string();
+            SafeGuestPath(entry.path());
+            check(seen.insert(name).second &&
+                  (entry.is_directory() ? folders.contains(name) : expected.contains(name)), "unexpected package entry");
+        }
+    }
+    check(seen.size() == folders.size()-1 + expected.size(), "missing guest file");
+}
+
+// The grant is a local decision outside the package. Verify the exact bytes
+// before exposing any overlay path, and retain the validated code in memory.
+inline Package load(const fs::path& root, const std::string& id, const char* region) {
+    auto check = preflight::Reader::require;
+    check(validId(id),"invalid grant id");
+    const auto dir = root/"Packages"/id;
+    const auto grant = GuestJson(ReadGuestFile(root/".slyforge"/"grants"/(id+".json"),4096));
+    Package pkg;
+    pkg.id=id;
+    pkg.kind="hud";
+    std::string error;
+    std::vector<uint8_t> manifest;
+    check(ReadStagedGuest(dir,pkg.module,error,&pkg.kind,&pkg.key,&pkg.worldRead,&manifest,
+                          &pkg.extended,&pkg.panel,&pkg.menu,&pkg.independentUi),"invalid v3 package or module");
+    auto doc=GuestJson(manifest);
+    if (doc.contains("dependencies")) parseRequirements(pkg,doc.at("dependencies"));
+    doc.erase("dependencies");
+    if (doc.contains("levelParts")) {
+        parseLevelParts(pkg,doc.at("levelParts"));
+        doc.erase("levelParts");
+    }
+    for (const auto& value : doc.at("permissions")) {
+        const auto& permission=value.get_ref<const std::string&>();
+        if (permission=="player.read") pkg.playerRead=true;
+        if (permission=="entity.read") pkg.entityRead=true;
+        if (permission=="gadget.read") pkg.gadgetRead=true;
+        if (permission=="camera.read") pkg.cameraRead=true;
+        if (permission=="camera.write") pkg.cameraWrite=true;
+        if (permission=="ui.draw") pkg.uiDraw=true;
+        if (permission=="ui.input") pkg.uiInput=true;
+        if (permission=="services.provide") pkg.provides=true;
+        constexpr std::string_view prefix="services.call.";
+        if (!permission.starts_with(prefix)) continue;
+        const auto target=permission.substr(prefix.size());
+        auto it=std::find_if(pkg.dependencies.begin(),pkg.dependencies.end(),
+            [&](const Requirement& dep) { return dep.id==target; });
+        check(it!=pkg.dependencies.end() && !it->calls,"invalid or duplicate service target");
+        it->calls=true;
+    }
+    pkg.version=doc.at("version").get<std::string>();
+    check(doc.size()==11 && doc.at("id")==id && doc.at("name").is_string() && !doc.at("name").get<std::string>().empty()
+          && doc.at("author").is_string() && doc.at("description").is_string()
+          && validVersion(pkg.version) && doc.at("permissions").at(0)=="runtime.basic",
+          "invalid installed manifest");
+    const auto control=[](unsigned char ch){ return ch<32 || ch==127; };
+    const auto& title=doc.at("name").get_ref<const std::string&>();
+    const auto& author=doc.at("author").get_ref<const std::string&>();
+    check(title.find_first_not_of(' ')!=title.npos && !std::any_of(title.begin(),title.end(),control)
+          && !std::any_of(author.begin(),author.end(),control)
+          && doc.at("description").get_ref<const std::string&>().find('\0')==std::string::npos,"invalid metadata");
+    const auto& regions=doc.at("regions");
+    check(regions.is_array() && regions.size()>=1 && regions.size()<=(pkg.levelParts.empty()?2u:1u) &&
+          (regions.size()==1 || regions[0]!=regions[1]), "invalid regions");
+    for (auto& r : regions) check(r=="Europe" || r=="USA","unknown region");
+    if (std::find(regions.begin(),regions.end(),region)==regions.end()) return {};
+
+    std::set<std::string> expected{"mod.json","binaries/main.wasm"};
+    if (pkg.kind=="ability") {
+        std::string prefix="files/Gadgets/Definitions/"+id+"/";
+        if (pkg.extended) {
+            for (auto* suffix : {"ability.json","Models/attachment.glb","Audio/start.wav","Audio/stop.wav","Audio/limit.wav"})
+                expected.insert(prefix+suffix);
+        } else for (auto* suffix : {"jetpack.json","Models/jetpack.glb","Audio/jetpack-start.wav",
+                             "Audio/jetpack-stop.wav","Audio/jetpack-overheat.wav"}) expected.insert(prefix+suffix);
+    } else if (pkg.kind=="vehicle") {
+        expected.insert("files/vehicles.json");
+        expected.insert(pkg.extended ? "files/assets/models/vehicles/body.glb" : "files/assets/models/vehicles/rc-custom.glb");
+    }
+    for (const auto& part : pkg.levelParts) expected.insert("files/" + part.path);
+    checkLayout(dir, expected);
+    size_t levelBytes = 0;
+    auto level = pkg.levelParts.begin();
+    cane::Sha256 hash, contract;
+    hashEntry(contract,"mod.json",manifest);
+    for (const auto& name : expected) {
+        if (name=="mod.json") hashEntry(hash,name,manifest);
+        else if (name=="binaries/main.wasm") hashEntry(hash,name,pkg.module);
+        else {
+            const auto path=dir/name;
+            SafeGuestPath(path);
+#ifdef _WIN32
+            // Legacy asset consumers re-open paths during streaming.
+            HANDLE lock=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+                                    FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+            check(lock!=INVALID_HANDLE_VALUE,"asset busy");
+            pkg.locks.emplace_back(lock,CloseHandle);
+#endif
+            const bool isLevel = name.starts_with("files/Worlds/");
+            auto bytes=ReadGuestFile(path,isLevel ? std::min(levelFileLimit, levelTotalLimit-levelBytes) : 1024*1024);
+            hashEntry(hash,name,bytes);
+            hashEntry(contract,name,bytes);
+            pkg.files.push_back(name.substr(6));
+            if (isLevel) {
+                check(level != pkg.levelParts.end() && level->path == pkg.files.back(), "unexpected level part");
+                checkLevelBytes(bytes);
+                levelBytes += bytes.size();
+                level->bytes = std::move(bytes);
+                ++level;
+            }
+        }
+    }
+    // Code reload and replay cannot introduce a text writer after discovery.
+    // The local approval digest still covers the exact package bytes only.
+    if (pkg.independentUi) hashEntry(contract,"ui.canvas-only",{1});
+    pkg.contractDigest=contract.hex();
+    auto digest=hash.hex();
+    for (auto& ch : digest) if (ch>='a' && ch<='f') ch=char(ch-'a'+'A');
+    check(grant==Json{{"id",id},{"digest",digest},{"permissions",doc.at("permissions")}},
+          "grant mismatch, review this package again");
+    pkg.digest=std::move(digest);
+    return pkg;
+}
+
+inline std::vector<Package> discover(const fs::path& root,const char* region,const LevelSource& source = {}) {
+    std::vector<Package> result;
+    try {
+        auto grants=root/".slyforge"/"grants";
+        if (!fs::exists(grants)) return {};
+        SafeGuestPath(grants);
+        std::set<std::string> ids;
+        size_t count=0;
+        for (const auto& entry : fs::directory_iterator(grants)) {
+            preflight::Reader::require(++count<=128,"too many grants");
+            if (entry.path().extension()==".json") ids.insert(entry.path().stem().string());
+        }
+        std::set<std::string> kinds;
+        for (const auto& id : ids) {
+            try {
+                if (result.size() >= Host::MaxOwners) {
+                    std::fprintf(stderr,"sly-runtime: skipped %s: guest limit of %zu reached\n",
+                                 validId(id) ? id.c_str() : "grant",Host::MaxOwners);
+                    continue;
+                }
+                auto pkg=load(root,id,region);
+                if (pkg.id.empty()) continue;
+                if (!pkg.levelParts.empty()) checkLevelSource(pkg,region,source);
+                // Vehicles and verified independent canvases have per-package
+                // state. Ability and the shared HUD message keep their slots.
+                preflight::Reader::require(pkg.kind == "vehicle" || pkg.independentUi ||
+                                           kinds.insert(pkg.kind).second,"guest kind already active");
+                result.push_back(std::move(pkg));
+            } catch (const char* reason) {
+                std::fprintf(stderr,"sly-runtime: rejected %s: %s\n",validId(id)?id.c_str():"grant",reason);
+            } catch (const std::exception&) {
+                std::fprintf(stderr,"sly-runtime: rejected unreadable guest or grant\n");
+            }
+        }
+    } catch (...) {
+        std::fprintf(stderr,"sly-runtime: invalid guest library\n");
+        return {};
+    }
+    return resolve(std::move(result));
+}
+}

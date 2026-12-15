@@ -546,7 +546,7 @@ void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks)
 }
 
 // orig 0x0020E890
-std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
+std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw, bool venicePlaytest)
 {
     TRANSITION& t = g_transition;
     if (!t.fPending) return psw;
@@ -626,6 +626,19 @@ std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw)
     // episode (0x210AE0) and best episode (0x210B28 < the episode: 0x1D8B20 "episodeBest")
     {
         auto setN = [](std::vector<std::string> apath, int n) { CRef r; r.SetS32(n); FSetProgress(apath, r); };
+        // The layout is now available, and no tasks have been restored yet.
+        // Mark only the Venice intro complete in the disposable mod profile.
+        // Its first animation would otherwise seize the camera before frame 0.
+        if (venicePlaytest)
+        {
+            CRef done;
+            done.SetS32(3);
+            if (iwrec != g_disc.IworldFromName("v_ext") || !FSetProgress({"t1_intro", "state"}, done))
+            {
+                std::fprintf(stderr, "mod free roam: unable to prepare Venice progress\n");
+                return nullptr;
+            }
+        }
         setN({"flags", "lang"}, g_nLang);
         setN({"widCurrent"}, psw->filter);
         const int iep = IepisodeCur();

@@ -15,6 +15,11 @@
 // Debug: SLY3_RCPRINT=1 (mode, drive, steering, position, shots).
 
 #include "vehicle.h"
+#include "mod_vehicle_feedback.h"
+#include "vehicle_host.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/behavior_bridge.h"
+#endif
 
 #include "activate.h"
 #include "brx.h"
@@ -287,6 +292,42 @@ void UpdateControl(VEHICLE& v)
     case 1:
     {
         const PADCTL* ppad = Ppad(v);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (const auto* mod = sly3::SpawnSourceForVehicle(g_psw, v.owner); mod && mod->addon)
+        {
+            namespace behavior = slyforge::behavior;
+            behavior::VehicleFrame input{};
+            input.header = {behavior::Vehicle, behavior::Control};
+            const uint32_t buttons = GrfHeld(v);
+            if (buttons & 0x40) input.flags |= behavior::Forward;
+            if (buttons & 0xA0) input.flags |= behavior::Reverse;
+            if (v.wheels.size() >= 2 && (v.wheels[0].contacts || v.wheels[1].contacts))
+                input.flags |= behavior::FrontContact;
+            input.axis = ppad && ppad->nControl == 1 ? ppad->x : 0.0f;
+            input.steerGoal = rc.steerGoal;
+            input.steerMax = rc.steerMax;
+            input.steerScale = Clamp(Poly(rc.steerSpeed, glm::length(VelAloPos(v.owner))),
+                                     rc.steerLimits.gMin, rc.steerLimits.gMax);
+            input.maxSpeed = v.maxSpeed;
+            input.reverseSpeed = rc.slipReverse;
+            if (behavior::Scope::extended(behavior::Vehicle, mod->id))
+            {
+                input.flags |= behavior::Driving;
+                input.velocityX = VecConvertXfs(nullptr, PxfRot(v.owner), VelAloPos(v.owner)).x;
+            }
+            behavior::VehicleResult result{};
+            if (behavior::run(mod->id, g_clock.dt, input, result))
+            {
+                rc.steerGoal = result.steerGoal;
+                v.drive = result.drive;
+                break;
+            }
+            if (behavior::Scope::owns(behavior::Vehicle, mod->id)) {
+                rc.steerGoal = v.drive = 0.0f;
+                break;
+            }
+        }
+#endif
         if (v.wheels.size() >= 2 && (v.wheels[0].contacts || v.wheels[1].contacts))
         {
             rc.steerGoal = -(ppad && ppad->nControl == 1 ? ppad->x : 0.0f) * rc.steerMax;
@@ -430,7 +471,14 @@ void RcCarForces(ALO* owner)
     budget -= std::fabs(0.2f * turnImpulse / acceleration);
     const glm::mat3 phase = cmm::BuildRotateMatrixAxis((localVelocity.z + turnImpulse * (dt * 0.5f)) * dt, glm::vec3(0, 0, 1));
     const glm::vec3 desired = phase * glm::vec3(v.drive, 0, 0);
-    const float fraction = velocity.x / v.maxSpeed;
+    float speedReference = v.maxSpeed;
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+    const auto* mod = sly3::SpawnSourceForVehicle(g_psw, owner);
+    // Evaluate the source traction curve against the selected direction's speed limit.
+    if (mod && v.drive < 0.0f && v.rc.slipReverse > 0.0f && (mod->drive.speedKmh || mod->drive.reverseKmh))
+        speedReference = v.rc.slipReverse;
+#endif
+    const float fraction = velocity.x / speedReference;
     float minimum, maximum;
     if (0.0f <= v.drive)
     {
@@ -444,6 +492,49 @@ void RcCarForces(ALO* owner)
     }
     glm::vec3 correction = (desired - velocity) / dt;
     correction.z = 0.0f;
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+    if (mod)
+    {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        namespace behavior = slyforge::behavior;
+        behavior::VehicleFrame input{};
+        input.header = {behavior::Vehicle, behavior::Traction};
+        input.correctionX = correction.x;
+        input.velocityX = velocity.x;
+        input.minimum = minimum;
+        input.maximum = maximum;
+        input.accelerationMps2 = mod->drive.accelerationMps2.value_or(0);
+        input.brakeMps2 = mod->drive.brakeMps2.value_or(0);
+        // Mode zero disconnects the pedals as soon as the door opens. The
+        // chassis still has momentum, even before the actor leaves the seat.
+        // Let the guest distinguish this from braking or reversing in gear.
+        if (mod->addon && behavior::Scope::extended(behavior::Vehicle, mod->id))
+        {
+            input.flags = v.rc.mode == 1 ? behavior::Driving : behavior::Parked;
+            if (v.drive > 0) input.flags |= behavior::Forward;
+            if (v.drive < 0) input.flags |= behavior::Reverse;
+            input.steerGoal = v.turn;
+            input.steerMax = v.rc.steerMax;
+            input.maxSpeed = v.maxSpeed;
+            input.reverseSpeed = v.rc.slipReverse;
+        }
+        behavior::VehicleResult result{};
+        if (mod->addon && behavior::run(mod->id, dt, input, result))
+            minimum = maximum = result.correctionX;
+        else if (mod->addon && behavior::Scope::owns(behavior::Vehicle, mod->id)) return;
+        else
+#endif
+        {
+            // A correction opposing the current motion is braking, including the first half of a reversal.
+            const auto& rate = correction.x * velocity.x < 0.0f ? mod->drive.brakeMps2 : mod->drive.accelerationMps2;
+            if (rate)
+            {
+                maximum = *rate * 100.0f;
+                minimum = -maximum;
+            }
+        }
+    }
+#endif
     correction.x = Clamp(correction.x, minimum, maximum);
     AccelAloPos(owner, VecConvertXfs(rotation, nullptr, cmm::LimitVectorLength(correction, budget)));   // 0x244828
     if (FPrint())
@@ -543,6 +634,9 @@ void RcCarXpNew(ALO* palo, XP* pxp, int i)
             pxp->gDist = lowest;
         }
     }
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+    sly3::ObserveModVehicleImpact(palo, *pxp, i);
+#endif
     const glm::vec3 n = i == 0 ? pxp->normal : -pxp->normal;
     ALO* paloOther = pxp->axpd[1 - i].palo;
     if (n.z < 0.7f || (paloOther && FIsLoDerivedFrom(paloOther, S3CID(0x55))))
