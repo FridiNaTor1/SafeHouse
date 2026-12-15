@@ -135,7 +135,7 @@ const char* SzEp(int iep) { return sly3::SzEpisode(iep); }
 bool FAllOpen()
 {
     static const bool s_fEnv = std::getenv("SLY3_EPMALLOPEN") != nullptr;
-    return s_fEnv || UElf(VA_ALL_OPEN);
+    return s_fEnv || FCheatAllEpisodes() || UElf(VA_ALL_OPEN);
 }
 
 // ------------------------------------------------------------ the lists (class 0x9D, game/loaders3.h LOLIST9D3)
@@ -266,7 +266,7 @@ bool FCurEntry(const EPMENU3& p, EPENT* pe)
 // orig3: 0x0017C1C0: the entry can be chosen
 bool FEntryOpen(const EPMENU3& p, const EPENT& e)
 {
-    if (FAllOpen() || FCheatAllEpisodes()) return true;   // (0x3448E0: the cheat code R1 U U R1 R1 D, cheat.h)
+    if (FAllOpen()) return true;
     switch (e.kind)
     {
     case 0:   // the Intro and the last episode cannot be started again once complete
@@ -317,6 +317,22 @@ int IdPartState(const EPMENU3& p)
 
 void Refused() { PsndStartSound(SND_REFUSED); }
 
+void ShowPageEntries(EPMENU3& p)
+{
+    const int c = CEntries(p.cur);
+    for (int i = 0; i < c; ++i)
+    {
+        const EPENT e = Ent(p.cur, i);
+        SelectScreenObjPart(p.plo, FEntryOpen(p, e) ? (p.isel == i ? e.idChosen : e.idNormal) : e.idClosed);
+    }
+}
+
+void ShowListArrows(EPMENU3& p)
+{
+    SelectScreenObjPart(p.plo, s_plistCur && FListPrev(s_plistCur) ? PART_LPREV_ON : PART_LPREV_OFF);
+    SelectScreenObjPart(p.plo, s_plistCur && FListNext(s_plistCur) ? PART_LNEXT_ON : PART_LNEXT_OFF);
+}
+
 // orig3: 0x0017C328
 void SetEpState(EPMENU3& p, int s, int pending)
 {
@@ -345,17 +361,7 @@ void SetEpState(EPMENU3& p, int s, int pending)
     case 1: case 2: SelectScreenObjPart(p.plo, PART_LIST_SHOW); break;
     case 3: SelectScreenObjPart(p.plo, PART_UP); break;
     case 4: SelectScreenObjPart(p.plo, PART_DOWN); break;
-    case 6: case 7: case 10:
-    {
-        // the page's entries: open (chosen or not) or closed
-        const int c = CEntries(p.cur);
-        for (int i = 0; i < c; ++i)
-        {
-            const EPENT e = Ent(p.cur, i);
-            SelectScreenObjPart(p.plo, FEntryOpen(p, e) ? (p.isel == i ? e.idChosen : e.idNormal) : e.idClosed);
-        }
-        break;
-    }
+    case 6: case 7: case 10: ShowPageEntries(p); break;
     case 8: NextEntry(p, -1); break;
     case 9: NextEntry(p, 1); break;
     case 11: case 16: case 21: case 27:
@@ -374,9 +380,7 @@ void SetEpState(EPMENU3& p, int s, int pending)
                     FStreamGroup97(s_plistCur->oid, powner);
         }
         else if (s_plistCur) ListStep(s_plistCur, s == 13 || s == 18 || s == 23 || s == 29 ? -1 : 1);
-        const bool fPrev = s_plistCur && FListPrev(s_plistCur), fNext = s_plistCur && FListNext(s_plistCur);
-        SelectScreenObjPart(p.plo, fPrev ? PART_LPREV_ON : PART_LPREV_OFF);
-        SelectScreenObjPart(p.plo, fNext ? PART_LNEXT_ON : PART_LNEXT_OFF);
+        ShowListArrows(p);
         break;
     }
     default: break;
@@ -652,6 +656,42 @@ int IdQuadShaderAlias3(int idTexture)
     return OidStreamedShader97(pl->oid, i);
 }
 
+// Rebuild the choices cached at world start without re-entering the chooser's autosave state.
+void RefreshEpMenuChoices3(SW* psw)
+{
+    if (!FEpMenu3Active() || s_pswEpm != psw) return;
+    EPMENU3& p = s_epm3;
+    for (LO* q : AploOfClass(psw, 0x9D))
+    {
+        auto* list = static_cast<LOLIST9D3*>(q);
+        const int old = list->isel;
+        RegisterList(psw, list);
+        if (p.state >= 0 && old >= 0 && old < int(list->arow.size()) && list->arow[size_t(old)].fAvail)
+            list->isel = old;
+    }
+    // The backdrop groups up to the last complete episode.
+    p.abag.clear();
+    p.bagGroups = BAG{};
+    int iepDone = 8;
+    while (iepDone >= 2 && !FAllOpen() && !FEpisodeComplete3(iepDone)) --iepDone;
+    const int cgroup = NElf(VA_BG_GROUP + 4 * uint32_t(iepDone));
+    for (int i = 0; i <= cgroup && i < 8; ++i)
+    {
+        BAG bag;
+        const int c = NElf(VA_BG_LISTS + 8 * uint32_t(i));
+        const uint32_t va = UElf(VA_BG_LISTS + 8 * uint32_t(i) + 4);
+        for (int k = 0; k < c; ++k) bag.a.push_back(NElf(va + 4 * uint32_t(k)));
+        bag.i = bag.a.size();
+        p.abag.push_back(std::move(bag));
+        p.bagGroups.a.push_back(i);
+    }
+    p.bagGroups.i = p.bagGroups.a.size();
+    p.max = 8;
+    while (p.max >= 2 && !FAllOpen() && DtEpisode3(p.max) == 0.0f && !FEpisodeComplete3(p.max - 1)) --p.max;
+    if (p.state == 7) ShowPageEntries(p);
+    if (s_plistCur) ShowListArrows(p);
+}
+
 void StartEpMenu3(SW* psw)
 {
     g_pfnQuadShaderAlias = IdQuadShaderAlias3;
@@ -713,25 +753,7 @@ void StartEpMenu3(SW* psw)
     // the lists registered (their post-load 0x17AB08, run when dvd_menu loads: the open rows read the progress then)
     s_aplist = {};
     s_plistCur = nullptr;
-    for (LO* q : AploOfClass(psw, 0x9D)) RegisterList(psw, static_cast<LOLIST9D3*>(q));
-    // the backdrop's groups: up to the one of the last complete episode
-    int iepDone = 8;
-    while (iepDone >= 2 && !FAllOpen() && !FCheatAllEpisodes() && !FEpisodeComplete3(iepDone)) --iepDone;
-    const int cgroup = NElf(VA_BG_GROUP + 4 * uint32_t(std::max(0, iepDone)));
-    for (int i = 0; i <= cgroup && i < 8; ++i)
-    {
-        BAG bag;
-        const int c = NElf(VA_BG_LISTS + 8 * uint32_t(i));
-        const uint32_t va = UElf(VA_BG_LISTS + 8 * uint32_t(i) + 4);
-        for (int k = 0; k < c; ++k) bag.a.push_back(NElf(va + 4 * uint32_t(k)));
-        bag.i = bag.a.size();
-        p.abag.push_back(std::move(bag));
-        p.bagGroups.a.push_back(i);
-    }
-    p.bagGroups.i = p.bagGroups.a.size();
-    // the last episode open: one played, or whose previous one is complete
-    p.max = 8;
-    while (p.max >= 2 && !FAllOpen() && !FCheatAllEpisodes() && DtEpisode3(p.max) == 0.0f && !FEpisodeComplete3(p.max - 1)) --p.max;
+    RefreshEpMenuChoices3(psw);
     switch (s_ret.state)
     {
     case 1: p.cur = s_ret.cur; SetEpState(p, 1, -1); break;

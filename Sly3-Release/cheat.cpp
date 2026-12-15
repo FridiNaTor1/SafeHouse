@@ -1,21 +1,25 @@
 // See cheat.h. Sly 3's cheat codes: the table (0x3440E0: 34 entries {buttons, count, effect, argument, index, removed,
 // the list link}), the matching (0x163F58), the run (0x164028) and the effects (0x164170 an episode, 0x1641A0 a flag,
-// 0x1641B0 the dogfight's plane, 0x164228 a job again).
+// 0x1641B0 the dogfight's plane, 0x164228 a previously completed task).
 #include "cheat.h"
 #include "audio.h"
+#include "brx.h"
+#include "challenge3.h"
 #include "clock.h"
 #include "epmenu3.h"
+#include "frontend.h"
+#include "menu.h"
+#include "po.h"
 #include "sound.h"
 #include "sw.h"
 #include "transition.h"
+#include "update.h"
 #include "game/cond3.h"
+#include "game/sly3.h"
 #include "game/task3.h"
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
-#include <string>
-
-void RequestTaskStartThere(SW* psw, int iwrec, OID oidTask);   // transition.cpp (a task of another world, by its load)
 
 namespace
 {
@@ -44,8 +48,8 @@ CHEAT s_acheat[] = {
     {"Episode 6 (Kaine Island)", {L, D, R1, L, R1, U}, CK_Episode, 8},
     {"USB headset dialog", {R, U, R1, R, U, D}, CK_Headset, 0},       // 0x1641A0 on 0x475000
     {"Every episode open", {R1, U, U, R1, R1, D}, CK_AllEpisodes, 0}, // 0x1641A0 on 0x3448E0
-    {"Dogfight: the plane's message 5", {R1, R1, R, D, D, R}, CK_Dogfight, 0},   // 0x1641B0
-    // 0x164228: a job done before, again (its task's world at its checkpoint)
+    {"Dogfight plane", {R1, R1, R, D, D, R}, CK_Dogfight, 0},   // 0x1641B0
+    // PAL 0x164220: 1825..1840 are briefing movies, 1841..1848 are Isle checkpoints.
     {"Job 1825", {L, R2, R, L1, R2, L1}, CK_Job, 0x721},
     {"Job 1826", {D, L2, U, L, R2, L2}, CK_Job, 0x722},
     {"Job 1827", {D, L2, R1, L2, R1, R}, CK_Job, 0x723},
@@ -86,46 +90,90 @@ void StartPlainSound(int sfxid)
     if (CSndPlain* ps = PsndNewPlain(sfxid)) ps->SetSource(nullptr);
 }
 
-void RunCheat(SW* psw, const CHEAT& c)
+struct RESULT
 {
+    const char* error = nullptr;
+    int sound = 0x34;
+};
+
+RESULT ReplayTask(SW* psw, int oid)
+{
+    // PAL 0x164220: lookup in the loaded episode, with separate refusal sounds.
+    if (FChallengeRunning3()) return {"Finish the current replay or challenge first", 0x69};
+    const TASK3* task = PtaskFind3(oid);
+    if (!task) return {"Pause in the matching episode first", 0x6A};
+    if (task->nState < 2) return {"Complete this part of the episode first", 0x7E};
+
+    // The retail code rewinds the campaign. Replay the authored content without
+    // resetting the completed tasks or writing the checkpoint into the save.
+    if (task->iworld == -1)
+    {
+        const auto* exit = dynamic_cast<const LOXSHAPE*>(task->ploExit);
+        if (!exit || exit->aabKey.size() < 2) return {"Briefing unavailable here", 0x6A};
+        // As in UpdateExit, the first key is the destination. The remaining keys
+        // are the episode's original movies (China's first briefing has two).
+        for (size_t i = 1; i < exit->aabKey.size(); ++i) QueueMovie(exit->aabKey[i].data());
+        if (!FMoviesQueued()) return {"Briefing movie unavailable", 0x6A};
+        SetEpMenuReturn3(IepisodeCur());
+        RequestWorldWarp(psw, 0, sly3::POINT_DEFAULT, -1);
+        return {};
+    }
+
+    // Several challenge nodes can use the same job. Only the matching mode-1
+    // replay starts this checkpoint without a challenge timer or score.
+    for (LO* node : psw->mpcidaplo[0xAA])
+    {
+        if (node->U32Field3(0, 0x50, 0) != 1 || int(node->U32Field3(0, 0x5C, -1)) != oid ||
+            int(node->U32Field3(0, 0x58, -1)) != task->iworld || !task->pjob ||
+            int(node->U32Field3(0, 0x48, -1)) != task->pjob->oid) continue;
+        StartChallengeIn3(psw, node, 0, 0, -1, true);
+        return {};
+    }
+    return {"No replay for this checkpoint here", 0x6A};
+}
+
+RESULT RunCheat(SW* psw, const CHEAT& c)
+{
+    if (!psw || g_transition.fPending || g_transition.fWipeReq || FMoviesQueued())
+        return {"Wait until the world has loaded", 0x6A};
     switch (c.ck)
     {
     case CK_Episode:
         // orig3 0x00164170: the episode menu's start of the episode (0x289198)
+        if (FCheatReplay3()) AbortChallenge3();
         StartEpisode3(psw, c.arg);
-        break;
+        if (!g_transition.fPending) return {"Episode unavailable", 0x6A};
+        return {};
     case CK_Headset:
     {
         // orig3 0x001641A0 on 0x475000: the dialog streams flagged for the USB headset (sound.cpp)
         std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
         g_sound.fEffect = 1;
-        break;
+        return {};
     }
-    case CK_AllEpisodes: s_fAllEpisodes = true; break;   // orig3 0x001641A0 on 0x3448E0
+    case CK_AllEpisodes:
+        s_fAllEpisodes = true;
+        RefreshEpMenuChoices3(psw);
+        return {};
     case CK_Dogfight:
-        // orig3 0x001641B0: in h_dogfight (world 21) the first pad's player, when it is of class 0x52, gets the message 5
-        // (its vt slot 3). TODO(sly3): the plane (class 0x52) is not ported yet: logged only.
-        if (g_nFilterCur3 == 21) std::printf("cheat: the dogfight's message 5 (class 0x52 not ported)\n");
-        break;
-    case CK_Job:
     {
-        // orig3 0x00164228: the job's task (found in the episode menu's world) must have been done (state >= 2), else
-        // the sound 0x7E (none found: 0x6A); then its checkpoint and world are set and the game goes there (0x289070)
-        TASK3* ptask = PtaskFind3(c.arg);
-        if (!ptask) { StartPlainSound(0x6A); break; }
-        if (ptask->nState < 2) { StartPlainSound(0x7E); break; }
-        RequestTaskStartThere(psw, ptask->iworld, c.arg);
-        break;
+        // PAL 0x1641A8: send event 5 to the first pad's biplane in h_dogfight.
+        LO* plane = g_nFilterCur3 == 21 ? PloPoCurrent(psw) : nullptr;
+        if (!plane || !FIsLoDerivedFrom(plane, 0x52)) return {"Pause while flying in Dogfight", 0x6A};
+        HandleLoSpliceEvent(plane, 5, false, 0, nullptr);
+        return {};
     }
+    case CK_Job: return ReplayTask(psw, c.arg);
     }
+    return {"Unknown code", 0x6A};
 }
 }  // namespace
 
-// orig3 0x00163F58 (the list 0x36BB88, the pad): only in the episode menu's world (0x25E150() == 0; 0x46F74C is never
-// set), each newly pressed set of buttons
+// PAL 0x163F50: 0x470DCC is MENU +0x1FC (USA 0x46F74C). A menu accepts
+// button edges in any world. In dvd_menu the episode wheel also accepts them.
 void MatchCheatCodes(uint32_t grfbtnOld, uint32_t grfbtn)
 {
-    if (g_nFilterCur3 != 0) return;
+    if (g_nFilterCur3 != 0 && NMenuState() == 0) return;
     const uint32_t btn = grfbtn & ~grfbtnOld & 0xFFFF;
     if (!btn) return;
     for (CHEAT& c : s_acheat)
@@ -151,13 +199,7 @@ void UpdateCheatCodes(SW* psw)
     for (CHEAT& c : s_acheat)
         if (c.i >= CBTN && !pbest)   // (the longest, the first of equals: all are six long)
             pbest = &c;
-    if (pbest)
-    {
-        s_icheatLast = int(pbest - s_acheat);
-        if (FLog()) std::printf("cheat: \"%s\" at %.3f\n", pbest->pchzName, g_clock.t3C);
-        StartPlainSound(0x34);
-        RunCheat(psw, *pbest);
-    }
+    if (pbest) RunCheatCode(psw, int(pbest - s_acheat));
     for (CHEAT& c : s_acheat) c.i = 0;   // (0x163F28)
     s_tRun = 0.0f;
 }
@@ -169,11 +211,15 @@ CHEATDESC CheatCodeDesc(int i)
     const CHEAT& c = s_acheat[i];
     return {c.pchzName, c.an, false};
 }
-void RunCheatCode(SW* psw, int i)
+const char* RunCheatCode(SW* psw, int i)
 {
-    if (i < 0 || i >= CCHEAT) return;
-    s_icheatLast = i;
-    StartPlainSound(0x34);
-    RunCheat(psw, s_acheat[i]);
+    if (i < 0 || i >= CCHEAT) return "Unknown code";
+    const CHEAT& c = s_acheat[i];
+    const RESULT result = RunCheat(psw, c);
+    if (!result.error) s_icheatLast = i;
+    if (FLog()) std::printf("cheat: \"%s\" at %.3f: %s (sound 0x%02X)\n", c.pchzName, g_clock.t3C,
+                            result.error ? result.error : "applied", result.sound);
+    StartPlainSound(result.sound);
+    return result.error;
 }
 int IcheatLast() { return s_icheatLast; }

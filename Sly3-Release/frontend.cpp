@@ -778,6 +778,8 @@ CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath)
 bool FWriteSaveSlot(int islot)
 {
     if (islot < 0 || islot >= kSlotMax) return false;
+    // Checkpoint cheat replays use scratch task state even during a job's autosave.
+    if (FCheatReplay3()) return false;
     SAVESLOT& s = g_aslot[islot];
     if (s.path.empty()) s.path = cane::utf8(cane::userDirectory() / "Saves" / ("save" + std::to_string(islot + 1)));   // (a run without the boot)
     std::error_code ec;
@@ -914,6 +916,7 @@ static void ResetOrRestoreRecord(int grfReq)
 
 void OnGameRecordBeforeLoad3(int grfReq)
 {
+    RestoreCheatReplayBeforeLoad3(g_transition.iwrecCur, grfReq);
     if (!FRecordAfterLoad3()) ResetOrRestoreRecord(grfReq);
 }
 
