@@ -957,8 +957,10 @@ void LoadProxyFromBrx(SW* psw, ALO* paloParent, CID cid, OID oid, int iframe, CB
         // (the gang's (cid 0x34..0x37) mask comes from its body read after: its own uMeta, as the reference's gang's
         // 0xFF; the guards' (0x38..) is the record's, as the reference's: the intro's 8438 0x10, 12712 0xFF, the
         // seven 11539s 0x60 / 0x30 / 0x30 / 0x60 / 0xE0 / 0xC0 / 0xC0)
+        // PAL 0x1FAF1C and 0x1FB110 skip the proxy mask for objects with their own channels
+        // (option 32, bit 54 at +0x28). The Kaine elevator crosses from the shaft to the exterior.
         for (LO* p : aploFirst)
-            if (!FIsLoDerivedFrom(p, S3CID(0x34))) SetLoMask(psw, p, grfLoad);  // orig 0x1A6D28 (TODO: not those with bit 58)  // orig: the instance's namespace node (0x1C99D8)
+            if (!p->fMaskOwn && !FIsLoDerivedFrom(p, S3CID(0x34))) SetLoMask(psw, p, grfLoad);
     }
     const int c = pbis->U8Read();
     for (int i = 0; i < c; ++i)
@@ -1016,7 +1018,7 @@ void LoadProxyFromBrx(SW* psw, ALO* paloParent, CID cid, OID oid, int iframe, CB
     for (LO* p : aploSecond)
     {
         SetLoMatrix(p, mat);  // slot 37 (TODO(M3): slot 25 key)
-        SetLoMask(psw, p, grfLoad);  // orig 0x1A6D28 (TODO: not those with bit 58)
+        if (!p->fMaskOwn) SetLoMask(psw, p, grfLoad);
     }
     if (psink)
     {
