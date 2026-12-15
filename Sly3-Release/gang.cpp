@@ -2260,6 +2260,7 @@ void UpdateMurrayTransitions(MURRAY* p)
         case 14: UpdateDamageTransitions(p); break;  // 0x1A12F0 (+0xDF0)
         case 13: UpdateInteractTransitions(p); break;  // 0x1911A8 (+0x4C0)
         case 15: UpdateJtThrow(p->jtthrow1910); break;  // 0x21F418 (+0x1910)
+        case 22:  // PAL 0x324D30[22] goes straight to the end. UpdateBall3 owns these transitions.
         case 16: case 18: case 19: case 23: break;
         default:
             WarnOnce("Murray's transitions of state " + std::to_string(p->state));
@@ -2960,8 +2961,9 @@ void ReleaseMurrayScaleControllers(SW* psw)
 {
     if (!psw) return;
     for (const auto& object : psw->aploAll)
-        if (MURRAY* p = PmurrayFromLo(object.get()); p && p->pscale1ACC)
+        if (MURRAY* p = PmurrayFromLo(object.get()))
         {
+            DeleteCtrl(&p->ball.pctrlBody);
             CTRL* controller = p->pscale1ACC;
             p->pscale1ACC = nullptr;
             DeleteCtrl(&controller);

@@ -11,9 +11,8 @@
 // the height the impact would have reached, scaled (cross within 0.4 s: 200 + 1.35 h; circle held: -100 + 0.2 h; else
 // -100 + 0.5 h), limited by the highest point reached so far. Square spins him toward the stick.
 //
-// Not ported: the body's squash matrix (the controller +0x1B10 made by 0x1DCD88 and the ring of the last 8 pushes),
-// the world's ceiling SW +0x4FF0
-// (EOPID 1008), the look record's +0x1C (ALO +0x10C) set to -1 while a ball.
+// PAL 0x1E41B0 drives the visual squash separately from the contact sphere.
+// The look record's +0x1C (ALO +0x10C) override while a ball remains unported.
 
 #include "game/ball3.h"
 
@@ -21,6 +20,7 @@
 #include "activate.h"
 #include "actor.h"
 #include "alo.h"
+#include "anim.h"
 #include "aseg.h"
 #include "asega.h"
 #include "carry.h"
@@ -140,6 +140,46 @@ void SetBallInertia(MURRAY* p, float gain)
     ps->momintInv = g != 0.0f ? glm::mat3(1.0f / g) : glm::mat3(0.0f);
 }
 
+// The ordinary position controller only stores a diagonal scale. A rotating
+// ball needs the full matrix so a landing always compresses along the contact.
+struct BALLBODY : CTRL
+{
+    struct PUSH { glm::vec3 axis; float time, strength; };
+    PUSH pushes[8]{};
+    int next = 0, count = 0;
+    glm::vec3 velocity{0.0f};
+    glm::mat4 local{1.0f};
+
+    void Start() override { CTRL::Start(); pxf->mat = local; }
+    void End() override { pxf->mat = glm::mat4(1.0f); }
+    void Set(const glm::mat4& m)
+    {
+        local = m;
+        if (FFirst() && pxf->mat != local)
+        {
+            pxf->mat = local;
+            MarkAloXfs(palo, 4);
+        }
+    }
+    void Reset()
+    {
+        count = next = 0;
+        velocity = glm::vec3(0.0f);
+        Set(glm::mat4(1.0f));
+    }
+};
+
+// PAL 0x1E3710 scales along one axis about a fixed point. The two
+// perpendicular axes compensate by 1/sqrt(scale), preserving volume.
+glm::mat4 ScaleAlong(const glm::vec3& axis, const glm::vec3& pivot, float scale)
+{
+    const float across = 1.0f / std::sqrt(scale);
+    const glm::mat3 linear = glm::mat3(across) + (scale - across) * glm::outerProduct(axis, axis);
+    glm::mat4 m(linear);
+    m[3] = glm::vec4(pivot - linear * pivot, 1.0f);
+    return m;
+}
+
 void StartSound(MURRAY* p, int id, float gVol, float gPitch, bool fPitch, bool fAtMurray)
 {
     CSnd* ps = PsndStartSound(id, gVol, 0, fAtMurray ? static_cast<void*>(p->palo) : nullptr);
@@ -147,10 +187,69 @@ void StartSound(MURRAY* p, int id, float gVol, float gPitch, bool fPitch, bool f
 }
 }  // namespace
 
+// PAL 0x1E30AC keeps the eight most recent significant contacts.
+void RecordBallImpact3(BALL3& b, const glm::vec3& impulse, float time)
+{
+    if (!b.pctrlBody) return;
+    auto& body = *static_cast<BALLBODY*>(b.pctrlBody);
+    const float speed = glm::length(impulse);
+    const float strength = std::clamp(-0.1f + 0.00055f * speed, 0.0f, 1.0f);
+    if (!(strength > 0.0f)) return;
+    body.pushes[body.next] = {impulse / speed, time, strength};
+    body.next = (body.next + 1) % 8;
+    body.count = std::min(body.count + 1, 8);
+}
+
+void UpdateBallBody3(BALL3& b, const glm::vec3& pos, const glm::vec3& vel, float time, float dt)
+{
+    if (!b.pctrlBody) return;
+    auto& body = *static_cast<BALLBODY*>(b.pctrlBody);
+    glm::mat4 world(1.0f);
+    for (int i = 0; i < body.count; ++i)
+    {
+        const auto& hit = body.pushes[(body.next + 7 - i) % 8];
+        const float age = time - hit.time;
+        const float decay = age >= 0.0f ? std::exp(-5.0f * age) : 0.0f;
+        if (decay < 0.05f)
+        {
+            body.count = i;
+            break;
+        }
+        const float scale = std::exp(-0.7f * hit.strength * decay * std::sin(15.0f * age));
+        world = ScaleAlong(hit.axis, pos - 75.0f * hit.axis, scale) * world;
+    }
+    // PAL 0x1E4308 limits acceleration before stretching along the flight path.
+    body.velocity += VecLimit(vel - body.velocity, 20000.0f * std::max(dt, 0.0f));
+    const float speed = glm::length(body.velocity);
+    const float u = speed / 1500.0f;
+    const float stretch = std::min(1.5f, 1.0f + 0.35f * u * u);
+    if (stretch > 1.0f) world *= ScaleAlong(body.velocity / speed, pos, stretch);
+    const XF* parent = body.pxf->pxfRef;
+    if (!parent || (!body.count && stretch == 1.0f) || std::fabs(glm::determinant(glm::mat3(parent->matWorld))) < 1e-8f)
+        body.Set(glm::mat4(1.0f));
+    else
+        body.Set(glm::inverse(parent->matWorld) * world * parent->matWorld);
+}
+
 void InitBall3(MURRAY* p)
 {
     BALL3& b = p->ball;
     ALO* palo = p->palo;
+    // PAL 0x1DD264 selects tag 35, separate from Murray's ordinary size record (26).
+    if (!b.pctrlBody)
+        for (const auto& xf : palo->axf)
+            if (xf->kind == 12 && xf->tag == 0x23)
+            {
+                auto* body = new BALLBODY();
+                body->kind = 11;
+                body->palo = palo;
+                body->pxf = xf.get();
+                body->prio = 1;
+                body->mode = XFM_Static;  // full local matrix supplied by UpdateBallBody3
+                b.pctrlBody = body;
+                AddXfCtrl(palo, xf.get(), body);
+                break;
+            }
     b.paseg = PPart<ASEG>(palo, FN3_TAG | 0x1AE4u);
     b.ploPartner = PPart<LO>(palo, FN3_TAG | 0x1AE8u);
     b.ploTarget = PPart<LO>(palo, FN3_TAG | 0x1AECu);
@@ -202,6 +301,7 @@ void SetBallMode3(MURRAY* p, int k)
     case -1:
     {
         b.posImpactBlast.reset();
+        if (b.pctrlBody) static_cast<BALLBODY*>(b.pctrlBody)->Reset();
         // out of the ball: the entry's flag and mesh back, its points pulled inside the radius and the mesh's velocities /
         // accelerations zeroed, the world geometry stale (+0xBC / +0xC0 = -1), the motion kind 0, the angular
         // constraint on, the fast target faded out, the partner removed, the inertia's gain 1, the heading his facing
@@ -322,7 +422,7 @@ void ApplyMurrayVelocityChanges3(ALO* palo)
             for (int k = 0; k < 2; ++k)
                 if (ent.pxp->axpd[k].paloRoot == palo) sum += dz.g * ent.advLin[k];
         }
-    // (the ring of pushes for the body's squash: -0.1 + 0.00055 l clamped to 0..1, D_00324A10 / D_00324A20: not kept)
+    RecordBallImpact3(b, sum, g_clock.t);
     switch (b.mode)
     {
     case 0:
@@ -493,7 +593,7 @@ void UpdateBall3(MURRAY* p)
         if (1250.0f < std::fabs(vel.z)) { if (!b.ploPartner->fInWorld) AddLo(g_psw, b.ploPartner); }       // (vt slot 8)
         else if (0.5f < g_clock.t - b.tMode && b.pxpHolder && b.ploPartner->fInWorld) RemoveLo(g_psw, b.ploPartner);  // (slot 9)
     }
-    // (the body's squash from the ring of pushes and the smoothed velocity +0x1B40: not ported)
+    UpdateBallBody3(b, pos, VelAloPos(palo), g_clock.t, g_clock.dt);
     if (b.pxpHolder)
     {
         // the rolling sound: every 70..100 of rolled distance (the spin x the base, flat, over 150)
