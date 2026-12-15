@@ -273,9 +273,6 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k)
     return v;
 }
 
-namespace
-{
-
 // orig: 0x00196AA8 (the velocity *pv kept off the contacts' walls (normals made horizontal, steeper than 0.7):
 // the least-squares push on the normals' Gram matrix; a large push turns state 0 into 1, 2 into 3)
 void PushJumpOffWalls(JUMP* pj, glm::vec3* pv)
@@ -318,7 +315,6 @@ void PushJumpOffWalls(JUMP* pj, glm::vec3* pv)
     }
     *pv = v;
 }
-}  // namespace
 
 // the owner's vt slot 88 (a jump kind's state: Sly's 0x18D568; 3 the damage's state 4)
 void NotifyActorJumpKind(ACTOR* pa, int n) { SetOwnerJumpState(pa, n); }

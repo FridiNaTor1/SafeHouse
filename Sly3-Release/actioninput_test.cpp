@@ -13,6 +13,7 @@
 #include "pcrc.h"
 #include "promptglyph.h"
 #include "step.h"
+#include "so.h"
 #include "sly.h"
 #include <cfloat>
 #include <fstream>
@@ -217,6 +218,32 @@ int sly2actions::SelfTest() {
         check(body.mat == glm::mat4(1), "the ball recovers after an impact");
         sly3::UpdateBallBody3(ball, center, {0, 0, 3000}, 4.2f, 0.2f);
         check(std::fabs(body.mat[0][0] - 1.5f) < 0.001f, "flight stretch is capped at the PAL limit");
+        // Use the real motion path and contact solver with full spin and no physical pad.
+        XF position;
+        position.mode = XFM_Moving;
+        position.aseg[3] = glm::vec4(0);
+        murrayObject.apxfRef[0] = &position;
+        murrayObject.psort = std::make_shared<SORT>();
+        OXA contacts{};
+        murrayObject.psort->poxa = &contacts;
+        XP contact{};
+        contact.axpd[0].paloRoot = &murrayObject;
+        murray->jump.pactor = murray;
+        ball.mode = 0;
+        ball.uBlend = 1.0f;
+        ball.pxpHolder = &contact;
+        sly3::UpdateBallMotion3(murray);
+        check(position.aseg[3].x == 0, "floor contact prevents extra air acceleration");
+        ball.pxpHolder = nullptr;
+        sly3::UpdateBallMotion3(murray);
+        check(std::fabs(position.aseg[3].x - 515.0f * 3.5f) < 0.1f, "airborne spin steers freely away from walls");
+        position.aseg[3] = glm::vec4(0);
+        contacts.pxpInternal = &contact;
+        contact.normal = {-1, 0, 0};
+        sly3::UpdateBallMotion3(murray);
+        check(std::fabs(position.aseg[3].x) < 0.1f, "a wall blocks acceleration into its surface");
+        murrayObject.psort->poxa = nullptr;
+        murrayObject.apxfRef[0] = nullptr;
         DeleteCtrl(&ball.pctrlBody);
         check(!body.pctrlFirst && body.mat == glm::mat4(1), "removing the ball controller restores the rig");
     }

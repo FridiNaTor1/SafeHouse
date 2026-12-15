@@ -636,7 +636,7 @@ void UpdateBallMotion3(MURRAY* p)
     case 0:
     {
         // rolling: the spin pulled toward the stick's (10, 14 after a spin, about the axis left of the heading) with
-        // the gain 0.5 + 10 s^2 (5 + 10 s^2 after a spin), and, not while carrying, the flat velocity toward 515 x the
+        // the gain 0.5 + 10 s^2 (5 + 10 s^2 after a spin), and, in the air, the flat velocity toward 515 x the
         // stick along the heading with the gain 1.5 + s (2.5 + s)
         const float u = b.uBlend;
         const float radHeading = pc ? pc->radJoy : s.radHeading;
@@ -645,14 +645,15 @@ void UpdateBallMotion3(MURRAY* p)
         static const float s_aW0[3] = {0.5f, 0.0f, 10.0f}, s_aW1[3] = {5.0f, 0.0f, 10.0f};   // D_00324AE0 / D_00324AF0
         const CLQ clqW{0.0f, (1.0f - u) * Eval(s_aW0, sJoy) + u * Eval(s_aW1, sJoy), 0.0f, 0.0f};
         AccelAloTowardRotation(palo, nullptr, nullptr, wTo, &clqW);   // 0x23EFA0(p, the identity, 0, w, {0, gain, 0})
-        if (p->plo13F0) break;   // (+0x1540: carrying)
+        // PAL 0x1E49B0 checks +0x1B00. On the floor only the rotation drives the ball.
+        if (b.pxpHolder) break;
         const glm::vec3 vel = VelAloPos(palo);
         const glm::vec3 flat(vel.x, vel.y, 0.0f);
         const glm::vec3 vTo = cmm::SetVectorCylind(radHeading, sJoy * 515.0f, 0.0f);
         static const float s_aV0[3] = {1.5f, 1.0f, 0.0f}, s_aV1[3] = {2.5f, 1.0f, 0.0f};   // D_00324B00 / D_00324B10
         glm::vec3 accel = (vTo - flat) * ((1.0f - u) * Eval(s_aV0, sJoy) + u * Eval(s_aV1, sJoy));
         // (above the world's level SW +0x4FF0 the original adds up x flat.z x -4.5: flat has no z, nothing)
-        // (0x1B8570(+0x320, &accel), the jump's push off walls: jump.cpp's is file-local, not applied)
+        if (p->jump.pactor) PushJumpOffWalls(&p->jump, &accel);  // PAL 0x1E4B34
         AccelAloPos(palo, accel);
         break;
     }

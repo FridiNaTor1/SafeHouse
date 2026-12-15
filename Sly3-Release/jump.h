@@ -28,6 +28,8 @@ void InitJump(JUMP* pj, ACTOR* pa);
 // orig: 0x001959C0 (the post-load: the paraglider's parts (actor +0x438.. bound by 0x2BC9F0) and its blend
 // 0x137A30 of the five BLs at +0x17C)
 void PostLoadJump(JUMP* pj);
+// PAL 0x1B8810 constrains both jump velocity and airborne ball acceleration.
+void PushJumpOffWalls(JUMP* pj, glm::vec3* pv);
 // orig: 0x00195A00
 void SetJumpKind(JUMP* pj, int n, int a2, LO* plo);
 // the owner's vt slot 88 (Sly's 0x18D568: the state of a jump kind n; 3 the damage's)
