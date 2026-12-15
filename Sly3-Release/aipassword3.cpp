@@ -268,8 +268,8 @@ void JOBPASSWORD3::Update()
 // orig3 0x18C1A8: the line playing stopped
 void JOBPASSWORD3::StopLine()
 {
-    if (idLine == -1) return;
-    StopDialog();
+    // Another script can replace this line before the guard's next update.
+    if (idLine != -1 && FDialogPlaying(idLine)) StopDialog();
     idLine = -1;
 }
 
@@ -278,7 +278,8 @@ void JOBPASSWORD3::PlayLine(int id, LO* ploSpeaker)
 {
     idLine = id;
     if (id == -1) return;
-    CSndVoice* p = PsndStartDialog(id, 0);
+    // SetSource alone positions the audio, after the facial animation has already been bound.
+    CSndVoice* p = PsndStartDialog(id, 0, ploSpeaker);
     if (p && ploSpeaker) p->SetSource(ploSpeaker);
     if (FPrint()) std::printf("password: guard %d line %d%s\n", pguard->palo->oid, id, p ? "" : " (none)");
 }
@@ -288,8 +289,9 @@ void JOBPASSWORD3::PlayGuardLine(int i)
 {
     int index = -1;
     const int id = IdWorldDialog3(i, GuardField3(pguard, 0x2F0, 0) != 0, &index);
-    if (id == -1) return;
+    // A silent entry still selects a button sequence from the shuffled row.
     if (i == 1) prow = ProwOf(index);
+    if (id == -1) return;
     PlayLine(id, pguard->palo);
 }
 
@@ -351,8 +353,13 @@ void JOBPASSWORD3::SetState(int n)
         break;
     case -1:
         LockJobDone();
-        if (s_pjobHold == this) s_pjobHold = nullptr;   // (the player's +0x1454 = 0)
-        if (SLY* psly = PslyRide(ploTarget); psly && psly->jts == jts::RideOn) SetSlyState(psly, jts::Stand, -1);
+        if (s_pjobHold == this)
+        {
+            s_pjobHold = nullptr;   // clear the owner before SetSlyState calls BreakOffPassword3
+            // The guard can leave during the short lead-in, before RideOn has taken the camera.
+            if (SLY* psly = PslyRide(ploTarget); psly && (psly->jts == jts::Ride || psly->jts == jts::RideOn))
+                SetSlyState(psly, jts::Stand, -1);
+        }
         switch (old)
         {
         case 8:

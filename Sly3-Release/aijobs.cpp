@@ -428,7 +428,7 @@ bool JOBREACT::FTargetReaction3(AIMSG* pm)
                 {
                     const int id = IdWorldDialog3(5, GuardField3(pg, 0x2F0, 0) != 0);
                     if (id != -1)
-                        if (CSndVoice* p = PsndStartDialog(id, 0)) p->SetSource(pg->palo);
+                        if (CSndVoice* p = PsndStartDialog(id, 0, pg->palo)) p->SetSource(pg->palo);
                     pg->tLine11C4 = g_clock.t;
                     break;
                 }
