@@ -1210,15 +1210,15 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     {
         // orig3: 0x10ADB8 (the world's EOPID 1001, option 1000 in USA and 1002 in PAL) -> 0x1A9478: whether the
         // selected players' pads are paused (selection 0 / 1 / -1 both: the player records' +0x1180 counts, raised by
-        // PauseGame 0x1A93C8 -> 0x1A9630); natively the one pause count (ai.cpp PauseGame, SW +0x3D78). E.g. v_canal's
-        // police boat (block 139806 module 0) fires and jumps only while it is false.
+        // PauseGame 0x1A93C8 -> 0x1A9630). SCPT 0x1F locks the selected pads independently of the global pause.
+        // The quarry truck checks this before draining tire health, as does the canal boat before firing.
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pbasic;
         pm->m_crefReq = 1;
         pm->m_pfnthunk = [](BASIC*, int c, CRef* a) {
             const int sel = c > 0 ? a[0].RefCoerceS32().m_n : -1;
             CRef rr;
-            rr.SetBool((sel != 1 && g_gamepause.c78 > 0) || hackgame3::FPadPaused(sel));
+            rr.SetBool(FPlayersPausedSel3(sel) || (sel != 1 && g_gamepause.c78 > 0) || hackgame3::FPadPaused(sel));
             return rr;
         };
         CRef r;

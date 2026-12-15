@@ -320,6 +320,19 @@ void UpdateGuruTransitions(GURU* p)
     }
 }
 
+// SetAloParent and TeleportAloMat normally clear the actor's safe places.
+// The native replacement for the ride controllers follows the link every
+// frame. Preserve the current history across those placement calls only,
+// so floors removed during a ride still drop out of the list.
+void PlaceGuruOnRide(GURU* p, ALO* parent, bool reparent)
+{
+    const int count = p->safe.c;
+    if (reparent) SetAloParent(p->palo, parent, nullptr, 0xF);
+    if (parent)
+        if (const XF* xf = PxfObj(parent)) TeleportAloMat(p->palo, xf->matWorld, nullptr);
+    p->safe.c = count;
+}
+
 // orig3 0x22C308 (vt slot 18)
 void UpdateGuru(LO* plo)
 {
@@ -368,15 +381,13 @@ void UpdateGuru(LO* plo)
     case 8: p->vecVel = VelAnimRoot(p); break;  // 0x156AB0 / 0x24F278
     case 6:
         // (the records' controllers 0x130078 (mode 5) hold the Guru on the link: natively placed on it every frame)
-        if (p->palo && p->palo->paloParent)
-            if (const XF* pxf = PxfObj(p->palo->paloParent)) TeleportAloMat(p->palo, pxf->matWorld, nullptr);
+        if (p->palo && p->palo->paloParent) PlaceGuruOnRide(p, p->palo->paloParent, false);
         break;
     default: break;
     }
-    // Damage recovery starts the flash timer on leaving state 5. Keep
-    // advancing it for Penelope, as for Sly, or guards still see her as
-    // recovering (status 1) long after the reaction has ended.
-    if (p->state != 5 && p->dmg.nFlash != -1 && FIsLoDerivedFrom(plo, CID_PENELOPE)) UpdateDamage(p);
+    // Both the Guru and Penelope start the protection timer on leaving
+    // state 5. Advance it after recovery so subsequent hits work normally.
+    if (p->state != 5 && p->dmg.nFlash != -1) UpdateDamage(p);
     // 0x22C570: the safe ground (states 0..2 / 7: the floor; 4: the interaction's)
     switch (p->state)
     {
@@ -1295,7 +1306,7 @@ void SetGuruState3(GURU* p, int n)
         if (ploGuard) ReleaseGuardRide3(ploGuard);
         LO* plink = ploGuard && PguardFromLo(ploGuard) ? PloRideLink3(PguardFromLo(ploGuard)) : nullptr;
         SetRideRider3(plink ? plink : p->ploRide, nullptr);
-        if (p->palo && p->palo->paloParent) SetAloParent(p->palo, nullptr, nullptr, 0xF);
+        if (p->palo && p->palo->paloParent) PlaceGuruOnRide(p, nullptr, true);
         p->ploRideLast = p->ploRide;
         p->ploRide = nullptr;
         p->tRideLast = g_clock.t;
@@ -1345,14 +1356,7 @@ void SetGuruState3(GURU* p, int n)
         SetRideRider3(plink ? plink : p->ploRide, p->palo);
         LO* ploParent = plink && FIsLoDerivedFrom(plink, CID_ALO) ? plink : ploGuard;
         if (p->palo && ploParent && FIsLoDerivedFrom(ploParent, CID_ALO))
-        {
-            SetAloParent(p->palo, static_cast<ALO*>(ploParent), nullptr, 0xF);
-            // (natively the records' controllers toward the link (0x130078(p, +0x48 / +0x4C, 5, 8, 2)) are a snap: the
-            // Guru stood on the link's place with its turn, his base off as a step's placement)
-            const ALO* paloLink = static_cast<const ALO*>(ploParent);
-            const XF* pxf = PxfObj(const_cast<ALO*>(paloLink));
-            TeleportAloMat(p->palo, pxf ? pxf->matWorld : glm::mat4(1.0f), nullptr);
-        }
+            PlaceGuruOnRide(p, static_cast<ALO*>(ploParent), true);
         if (std::getenv("SLY3_GURUPRINT"))
             std::printf("guru3: ride guard %d link %d parent %d\n", ploGuard ? ploGuard->oid : -1, plink ? plink->oid : -1, ploParent ? ploParent->oid : -1);
         psm = p->psmRide;

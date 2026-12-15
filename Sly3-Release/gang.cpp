@@ -352,9 +352,9 @@ bool FBentleyCanDo(BENTLEY* p, int n)
     {
     case BS3_Idle: case BS3_Walk: case BS3_Push: case BS3_Push6: case BS3_Push7: case BS3_Run: break;
     case BS3_Jump:
-        // orig: 0x00136870 -> 0x0019C8D0: all airborne actions use the
-        // jump controller's permission, including the Square swing (2).
-        if (!FJumpCanDo(&p->jump, n)) return false;
+        // The shared jump controller still keys Bentley's default bomb by
+        // its Sly 2 action (5). Keep the Sly 3 id (4) for the actual proxy.
+        if (!FJumpCanDo(&p->jump, n == 4 ? 5 : n)) return false;
         break;
     case BS3_Interact:
         if (n == 10 || n == 12) {
@@ -580,11 +580,23 @@ LO* PloBentleyBombPocket(BENTLEY* p)
     return PloPocket(p->plo10DC);
 }
 
+void SummonBentleyHeldObject(BENTLEY* p)
+{
+    if (!p->pabil16B4 || !p->pabil16B4->plo4 || p->ploCarried) return;
+    LO* po = PloAcquireProxyObject(g_psw, p->pabil16B4->plo4, false);  // 0x1CB250
+    if (std::getenv("SLY2N_GANGDEBUG")) std::printf("bentley: summoned %d\n", po ? po->oid : -1);
+    if (!po) return;
+    p->ploCarried = po;
+    LockProxyRowOf(g_psw, p->pabil16B4->plo4, po);  // 0x1CB488
+    if (CARRY* pc = PcarryFromLo(po)) pc->kind = p->pabil16B4->id;
+    SetCarryState(po, 0);
+}
+
 void DropBentleyHeldObject(BENTLEY* p, int state)
 {
     if (p->ploCarried) SetCarryState(p->ploCarried, state);
     ReleaseBentleyCarried(p);
-    SetJumpKind(&p->jump, 0xB, 0, 0);
+    if (p->state != BS3_Jump) SetJumpKind(&p->jump, 0xB, 0, 0);
 }
 
 // orig: 0x00136118 (state 6's transitions: the summon's end, the carried object's let go (the button released, or
@@ -759,7 +771,13 @@ void UpdateBentleyTransitions(BENTLEY* p)
             {
                 ForgetBtn(p, BTN_TRIANGLE);
                 p->pabil16B4 = PabilFind(p, p->n1870);  // 0x136A28
-                SetBentleyState(p, BS3_Hold);
+                if (p->state == BS3_Jump && p->n1870 == 4)
+                {
+                    // Release on the press without replacing the jump or its Square combo with the ground hold clip.
+                    SummonBentleyHeldObject(p);
+                    DropBentleyHeldObject(p, 1);
+                }
+                else SetBentleyState(p, BS3_Hold);
                 return true;
             }
             return false;
@@ -1663,14 +1681,7 @@ void OnBentleyMessage(LO* plo, int msgk, void* pv)
             std::printf("bentley: summon event t %.3f ability %p id %d proxy %d\n", g_clock.t, (void*)p->pabil16B4,
                         p->pabil16B4 ? p->pabil16B4->id : -1, p->pabil16B4 && p->pabil16B4->plo4 ? p->pabil16B4->plo4->oid : -1);
         // (s3-gadgets) orig3 0x13EE68: Sly 3's summon event is 0x264 (Sly 2's 0x216)
-        if ((pm->n != 0x216 && pm->n != 0x264) || !p->pabil16B4 || !p->pabil16B4->plo4) return;
-        LO* po = PloAcquireProxyObject(g_psw, p->pabil16B4->plo4, false);  // 0x1CB250
-        if (std::getenv("SLY2N_GANGDEBUG")) std::printf("bentley: summoned %d\n", po ? po->oid : -1);
-        p->ploCarried = po;
-        if (!po) return;
-        LockProxyRowOf(g_psw, p->pabil16B4->plo4, po);  // 0x1CB488
-        if (CARRY* pc = PcarryFromLo(po)) pc->kind = p->pabil16B4->id;  // +0x15C
-        SetCarryState(po, 0);  // vt slot 76 (0)
+        if (pm->n == 0x216 || pm->n == 0x264) SummonBentleyHeldObject(p);
     }
     else if (pm->pasega == p->pasega16CC)
     {

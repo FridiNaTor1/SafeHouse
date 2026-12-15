@@ -680,7 +680,7 @@ LO* PloFindInInstance(const WE& we, int irow, int32_t oid)
 }
 
 // orig 0x001CAA60: an instance leaves its proxy (removed, its placement undone, back to the world's root)
-void DetachProxy(SW* psw, LO* pproxy, int irow)
+void DetachProxy(SW* psw, LO* pproxy, int irow, bool reuse = false)
 {
     PROXYSTREAM& ps = psw->mpproxy[pproxy];
     WE& we = psw->awe[ps.iwe];
@@ -721,6 +721,13 @@ void DetachProxy(SW* psw, LO* pproxy, int irow)
             HandleLoSpliceEvent(pproxy, SPLICEEV3_RELEASE, false, 1, &refObj);
             CRef refProxy;
             refProxy.SetBasic(pproxy);
+            // Before reusing a removed instance, let its own state machines
+            // run their release handlers (Outback's SM 69639 resets here).
+            // World resets dispatch release separately to their own objects.
+            if (reuse && plo->fRemoved)
+                for (LO* child : plo->aploOwned)
+                    if (child && child->paloParent == plo && child->Cid() == sly3::CID_SM)
+                        HandleLoSpliceEvent(child, SPLICEEV3_RELEASE, false, 1, &refProxy);
             HandleLoSpliceEvent(plo, SPLICEEV3_RELEASE, false, 1, &refProxy);
         }
         RemoveLo(psw, plo);  // vt slot 9 (TODO: the physics pose 0x1CA930)
@@ -879,7 +886,7 @@ int AttachProxy(SW* psw, LO* pproxy, int nMin)
     if (std::getenv("SLY2N_ACTDEBUG"))
         std::fprintf(stderr, "attach proxy %d group %d row %d (owner %d) objects %d\n", pproxy->oid, ps.iwe, irow,
                      we.aploRowOwner[irow] ? we.aploRowOwner[irow]->oid : -1, we.cloLoaded);
-    if (LO* pOwner = we.aploRowOwner[irow]) DetachProxy(psw, pOwner, irow);
+    if (LO* pOwner = we.aploRowOwner[irow]) DetachProxy(psw, pOwner, irow, true);
     we.aploRowOwner[irow] = pproxy;
     ps.airow.insert(ps.airow.begin(), irow);
     const LOX* pproxyx = static_cast<const LOX*>(pproxy);

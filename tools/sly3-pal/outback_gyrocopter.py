@@ -1,4 +1,4 @@
-"""Verify that the Outback gyrocopter waits for the Guru's call, then drops repeatedly."""
+"""Verify the Guru's call and the Outback gyrocopter's first reuse of its four objects."""
 
 from pathlib import Path
 
@@ -19,17 +19,20 @@ EXPECTED = (
     "exec 133382 [21] 15 ",
     "optwatch: bif 111 option 866 of 29: #t",
     "binocucom close",
-    *DROP,
-    *DROP,
+    *(DROP * 5),
+    # Check every instance after the fifth effect, before the next spawn.
+    *(("cidlist 133386 cid 0x5D inworld 0 ",) * 4),
 )
 
 
 def check(lines, expected):
-    replay.verify(lines, expected, strict_events=("optwatch: bif 111 option 826 of 133384:",))
+    replay.verify(lines, expected, strict_events=("optwatch: bif 111 option 826 of 133384:",
+                                                  "petrigger 28242 ", "cidlist 133386 "))
 
 
 if __name__ == "__main__":
     flags = {"SLY2_LANGUAGE": "dutch", "SLY2N_OPTWATCH": "866,826", "SLY2N_TRACKOID": "133386:20",
-             "SLY2N_PADDEBUG": "1", "SLY3_PESND": "1"}
-    replay.run(Path(__file__).resolve().parent, {"outback-gyrocopter": ("8:2677", 2250, flags, EXPECTED)},
+             "SLY2N_PADDEBUG": "1", "SLY3_PESND": "1",
+             "SLY2N_CIDLIST": "0x5D@3550", "SLY2N_CIDLIST_OID": "133386"}
+    replay.run(Path(__file__).resolve().parent, {"outback-gyrocopter": ("8:2677", 3570, flags, EXPECTED)},
                check, __doc__, sizes={"outback-gyrocopter": "640x480"})
