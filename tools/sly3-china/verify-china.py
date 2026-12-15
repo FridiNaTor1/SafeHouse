@@ -387,12 +387,16 @@ TREETOPS = (
     TSAO[0],
     "task3: state 1809 -> 2 (state 1)",
     "task3: state 3603 -> 1 (state 0)",
-    *(f"hit3: guard 68943 hp {hp}/60 " for hp in (50, 40, 30, 20, 10, 5, 0)),
+    # Each nonlethal aerial hit must lead back into Tsao's flight script.
+    *(event for hp in (50, 40, 30, 20, 10)
+      for event in (f"hit3: guard 68943 hp {hp}/60 flags 0x8 -> hit",
+                    "exec 3609 [2] 62 guardcmd", "exec 3609 [3] 62 guardcmd")),
+    "hit3: guard 68943 hp 0/60 flags 0x18 -> knocked out",
     "task3: state 3603 -> 2 (state 1)",
     "task3: state 3614 -> 1 (state 0)",
     "task3: state 3614 -> 2 (state 1)",
     "task3: state 3617 -> 1 (state 0)",
-    *TSAO[1:3],
+    *TSAO[1:],
 )
 
 GRAPPLE = (
@@ -513,7 +517,7 @@ SCENARIOS = {
     "alarms": ("30:3721", 10700, ALARMS),
     "maze": ("30:3716", 8300, MAZE),
     "crypt": ("23:3667", 3900, CRYPT),
-    "treetops": ("26:1809", 14320, TREETOPS),
+    "treetops": ("26:1809", 21000, TREETOPS),
     "grapple": ("28:3562", 6000, GRAPPLE),
     "heist": ("23:3713", 4940, HEIST),
     "thiefnet": ("23:3585", 8000, THIEFNET),
