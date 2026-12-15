@@ -1140,9 +1140,39 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     return true;
 }
 
+// A missed water contact in o_ext leaves no further sensor to catch Sly.
+// The lowest terrain box ends at z -1604 and the deepest water at -1128.
+// Only intervene after he has fallen clear of both, with a recorded way back.
+static void CheckOutbackFall(ACTOR* pa)
+{
+    constexpr int iworldOutback = 8;
+    if (!g_psw || g_psw->filter != iworldOutback || pa->nSubDF4 != -1 || pa->pxpFloor ||
+        !pa->safe.c || pa->palo != PloPoCurrent(g_psw) || split3::FActive()) return;
+    const SLY* sly = dynamic_cast<SLY*>(pa);
+    if (!sly || !pa->dmg.pcount || *pa->dmg.pcount <= 0) return;
+    switch (sly->jts)
+    {
+    case jts::Jump: case jts::Interact: case jts::Hang: case jts::HangFollow: case jts::Climb: break;
+    default: return;
+    }
+    const glm::vec3 pos = PosAloCenter(pa->palo);
+    if (pos.z >= -2000.0f || VelAloPos(pa->palo).z >= 0.0f) return;
+    if (FScripts3Active() && FActorHitsPaused3(int(pa->palo->U32Field(0, 0x130, 0xFFFFFFFFu)))) return;
+
+    CTMSG fall;
+    fall.ploReceiver = pa->palo;
+    fall.grfFilter = 0x4000;  // fall reaction 5, followed by NextRecover
+    fall.nState = 10;         // same base damage as the Outback water
+    fall.pos = pos;
+    fall.vec = VelAloPos(pa->palo);
+    // A rail or hook can still own the actor and reject fall damage.
+    if (!FAcceptDamage(pa, &fall)) RecoverActor(pa);
+}
+
 // orig: 0x001A1358
 void UpdateDamage(ACTOR* pa)
 {
+    CheckOutbackFall(pa);
     DAMAGE& d = Dmg(pa);
     if (d.nFlash != -1)
     {
