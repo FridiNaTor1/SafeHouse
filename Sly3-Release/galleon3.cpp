@@ -371,7 +371,7 @@ void SetUp()
             LO* pship = r.ap[size_t(i)].pship ? r.ap[size_t(i)].pship : PloShipOfPlayer(psw, i);
             if (!pship || !pship->fSpareNs || we.cloLoaded <= 0) continue;
             const size_t j0 = size_t(pship->iclone) * size_t(we.cloLoaded);
-            CRef refNone;
+            CRef refNone(TAGK_Basic);
             int c = 0;
             std::vector<LO*> adone;
             for (size_t k = 0; k < size_t(we.cloLoaded) && j0 + k < we.aplo.size(); ++k)

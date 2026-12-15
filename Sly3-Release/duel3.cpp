@@ -431,7 +431,7 @@ void OnPlayersChosen(SW* psw)
             // (the plane's procedure s3453 also has a third body, 98236 (the original's cheat plane: handler s5 swaps
             // 1823 between 24 and 98236), but natively it shows only its propeller in h_dogfight: not used. Players 3 / 4
             // fly Sly's / Carmelita's planes and are told apart by their colours: the HUD's markers and kills)
-            CRef refNone;
+            CRef refNone(TAGK_Basic);
             HandleLoSpliceEvent(plo, SPLICEEV3_ATTACH, false, 1, &refNone);
             if (!plo->fInWorld) AddLo(psw, plo);
             RestorePlane3(plo);

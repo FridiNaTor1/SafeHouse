@@ -203,6 +203,9 @@ void ResetSwInPlace3(SW* psw)
     for (const auto& pl : psw->aploAll)
         if (pl && IPlayerCarm3(pl.get()) >= 0) SetCarmPlayer3(pl.get(), -1);
     SetPoCurrent(psw, nullptr);
+    // Option 846 can temporarily override the selected character. Clear it after the
+    // real player so the failed attempt cannot keep camera focus on a scripted object.
+    SetPoForced(psw, nullptr);
     ResetTasksInPlace3();                               // 0x187118 / 0x188620 / 0x186298 / 0x18A3E8 in mode 2
     StopJoyRumble();                                    // 0x210C90(pad, 3)
     // 0x25BBD0: the particle owners of SW +0x480C let go (0x203078: every registered PE instance dropped, pe.cpp;
@@ -253,7 +256,7 @@ void ResetSwInPlace3(SW* psw)
     // acquired row clears: the ones in the world get their reset and event 17 here, e.g. the turf war's playable
     // Carmelita 28 (a spare row's instance), whose knock-out (state 14) the retry must end)
     {
-        CRef refNone;
+        CRef refNone(TAGK_Basic);
         for (const auto& pl : psw->aploAll)
         {
             LO* plo = pl.get();

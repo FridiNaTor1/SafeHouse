@@ -1326,7 +1326,8 @@ void ResetGuardsAtStart(SW* psw)
         ResetGuard(plo.get(), nullptr);
         // (0x206170's splice message 0xE; Sly 3: the transition's 0x1FC458 -> 0x1FC868 per collected object: slot 31,
         // then the event 17 with one argument, the context (none at the start))
-        CRef refNone;
+        // PAL 0x1FCCC8 passes the context as an object, even when no proxy is attached.
+        CRef refNone(TAGK_Basic);
         HandleLoSpliceEvent(plo.get(), SPLICEEV3_ATTACH, false, 1, &refNone);
     }
 }
@@ -1357,7 +1358,7 @@ void SendStartEvents3(SW* psw)
                         plo->pframe != nullptr, plo->pframe && plo->pframe->PrefFindBinding(SPLICEEV3_ATTACH, 1) != nullptr);
         if (!plo->fSpareNs && !PguardFromLo(plo.get())) aplo.push_back(plo.get());
     }
-    CRef refNone;
+    CRef refNone(TAGK_Basic);
     void StartHackSo3(LO * plo);   // (hack3.cpp: the hack objects' slot 31 0x19B668)
     for (LO* plo : aplo)
     {
