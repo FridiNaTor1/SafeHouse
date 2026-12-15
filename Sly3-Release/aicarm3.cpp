@@ -12,6 +12,7 @@
 #include "asega.h"
 #include "clock.h"
 #include "guard.h"
+#include "jump.h"
 #include "lo.h"
 #include "marker.h"
 #include "objmethod.h"
@@ -29,6 +30,7 @@
 #include "vtnative.h"
 #include "xf.h"
 #include "cm.h"
+#include "cplcy.h"
 #include "disc.h"
 #include "detect.h"
 #include "damage.h"
@@ -44,6 +46,7 @@
 #include "cmworld.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -167,7 +170,7 @@ void RectBox(const LO* plo, float* px0, float* py0, float* px1, float* py1)
     *px0 = b.hole.x, *px1 = b.hole.z, *py0 = b.hole.y * ky, *py1 = b.hole.w * ky;
 }
 
-const CM& CmBox(const LO* plo) { return split3::CmView(std::max(0, IPlayerCarm3(plo))); }
+const CM& CmCarm(const LO* plo) { return split3::CmView(std::max(0, IPlayerCarm3(plo))); }
 
 // orig3: 0x162698: the box's state; the screen object's parts: 1 aiming (slot 53 on 0x3BE, placed in her camera's
 // rectangle (0x2643D0), part 0x3D8 started at fraction 0), 2 locked (0x3D5 / 0x3D6); leaving 1 / 2 resets them; -1 / 0:
@@ -217,7 +220,7 @@ bool FBoxTargetValid(const CARMBOX& b)
 // the camera by the world's solids (0x25CF18 / 0x165000)
 bool FBoxTargetSeen(const LO* plo, const CARMBOX& b, float r, float gMax)
 {
-    const CM& cm = CmBox(plo);
+    const CM& cm = CmCarm(plo);
     const glm::vec3 pos = PosLoWorld(b.ptarget);
     const glm::vec3 q = ConvertCmWorldToScreen(&cm, pos);
     if (q.z <= -r) return false;
@@ -281,7 +284,7 @@ void PlaceBox(LO* plo, const CARMBOX& b)
 {
     LO* pscr = PscreenBox(plo);
     if (!pscr || !b.ptarget || b.state < 1 || b.state > 2) return;
-    const CM& cm = CmBox(plo);
+    const CM& cm = CmCarm(plo);
     float x0, y0, x1, y1;
     RectBox(plo, &x0, &y0, &x1, &y1);
     auto toRect = [&](const glm::vec3& w) {
@@ -598,6 +601,20 @@ static bool FChildDoneCarm(const AIJOB* pc)
     return false;
 }
 
+// PAL 0x250958. A press just above a landing surface is left for the
+// grounded input buffer. A drop into empty space still allows a second jump.
+static bool FCarmFloorSoon(GUARD* pg)
+{
+    const SOST* ps = Psost(pg->palo);
+    if (!ps) return false;
+    constexpr float dt = 0.075f;
+    const float h = (St(pg).vecBase.z + dt * VelAloPos(pg->palo).z) + 0.5f * dt * dt * ps->dvGravity.z;
+    glm::vec3 pos = PosLoWorld(pg->palo);
+    return h <= 0.0f && FDropOnGround(&pos, 0.0f, h, false);
+}
+
+static bool FCarmJumpState(int st) { return (st >= 5 && st <= 10) || st == 19; }
+
 // orig3: 0x1612D0: her position (vt slot 36's) inside one of the world's sight-blocking shapes (the list SW +0x470C:
 // class 0x14, Sly 2's 0x17, added by its slot 25 0x27F490: e.g. the Smoke Bomb's cloud; 0x27F258 the point test)
 bool JOBCARM3::FInShape17() const
@@ -632,7 +649,7 @@ void JOBCARM3::UpdatePad()
         switch (old)
         {
         case 0: case 1: case 2: case 3: case 4:
-            // (0x2503C8: falling 0.1 s -> 10; 0x1612D0: in a water volume -> 16: not ported)
+            // PAL 0x250A30: an unsupported step becomes a fall after 0.1 s.
             if (g_clock.t - tFloorLast > 0.1f) { SetState(10); break; }
             if (FInShape17()) { SetState(16); break; }
             if (GrfPadctlTakePressed(ppc, BTN3_Cross, 0.15f)) { SetState(5); break; }
@@ -646,9 +663,11 @@ void JOBCARM3::UpdatePad()
             else SetState(stAim == 1 ? 0 : 2);
             break;
         case 5: case 6: case 7: case 8: case 9: case 10: case 19:
-            // (0x238AD0: the jump job ended: natively landed after its take-off)
-            if (g_clock.t - tSt > 0.2f && FGuardFloor(pg)) { SetState(stAim == 1 ? 0 : 2); break; }
-            if (old != 7 && old != 10 && GrfPadctlTakePressed(ppc, BTN3_Cross, 0.15f)) { SetState(7); break; }
+            // PAL 0x132AA0: ignore the lingering launch contact for 150 ms
+            // on a normal jump. The double jump and fall can land at once.
+            if ((old == 7 || old == 10 || g_clock.t - tSt > 0.15f) && FGuardFloor(pg)) { SetState(stAim == 1 ? 0 : 2); break; }
+            if (old != 7 && GrfPadctlPressedWithin(ppc, BTN3_Cross, 0.0f) && !FCarmFloorSoon(pg) &&
+                GrfPadctlTakePressed(ppc, BTN3_Cross, 0.0f)) { SetState(7); break; }
             if (GrfPadctlTakePressed(ppc, BTN3_Square, 0.15f)) { SetState(11); break; }
             break;
         case 11:
@@ -680,6 +699,11 @@ void JOBCARM3::UpdatePad()
     // the feet and the heading (applied after the move's steering: SteerCarm3)
     fSteer = fHeading = false;
     const glm::vec3 fwd = VecForward();
+    const CM& cm = CmCarm(pg->palo);
+    auto faceView = [&] {
+        fHeading = true;
+        radHeading = std::atan2(cm.mat[0].y, cm.mat[0].x);
+    };
     switch (st)
     {
     case 3:
@@ -695,44 +719,110 @@ void JOBCARM3::UpdatePad()
         vecVel = fwd * (-SRun(pguard->palo) * cops3::GSpeedScale(pguard->palo));
         break;
     case 1:
-    {
-        // aimed: facing the view, the feet toward the stick (slower backward: x 0.8; sideways between)
-        const float a = St(pg).radHeading;
-        const float g = RadStick(ppc);
-        float speed = SRun(pg->palo) * cops3::GSpeedScale(pg->palo);
-        float d = std::remainder(g - a, 2.0f * float(M_PI));
-        if (std::fabs(d) > float(M_PI) * 0.5f) speed *= 0.8f;
-        else speed *= std::cos(d) + (1.0f - std::cos(d)) * 0.8f;
-        // the world velocity in the heading's frame (0x1C94E8), as the moves': -speed x forward turned by d
-        const float c = std::cos(d), s = std::sin(d);
-        const glm::vec3 v(fwd.x * c - fwd.y * s, fwd.x * s + fwd.y * c, fwd.z);
-        fSteer = true;
-        vecVel = v * -speed;
-        break;
-    }
     case 11:
-        if (stAim == 0)
+    {
+        // PAL 0x160680 / 0x160794. Aimed movement faces the camera's forward
+        // vector even when strafing. The feet move in the stick's direction.
+        if (st == 11 && stAim == 0)
         {
             fHeading = z > 0.0f;
             radHeading = RadStick(ppc);
             fSteer = true;
             vecVel = fwd * (z * -800.0f);
+            break;
         }
+        faceView();
+        const float g = RadStick(ppc);
+        const float d = std::remainder(g - radHeading, 2.0f * float(M_PI));
+        const float c = std::cos(d), s = std::sin(d);
+        const float speed = st == 11 ? z * 800.0f :
+            SRun(pg->palo) * cops3::GSpeedScale(pg->palo) * (0.8f + 0.2f * std::max(c, 0.0f));
+        const glm::vec3 v(fwd.x * c - fwd.y * s, fwd.x * s + fwd.y * c, fwd.z);
+        fSteer = true;
+        vecVel = v * -speed;
+        // PAL 0x1608B0 feeds the same local direction to her gait player.
+        auto* move = dynamic_cast<JOBMOVE*>(pchild);
+        if (st == 1 && move && move->pkinde && move->pkinde->k == 3 && move->pkinde->pvState)
+            SelectK3(static_cast<K3PLAY*>(move->pkinde->pvState), -vecVel);
         break;
+    }
     case 18:
         if (!fCircleUp && !(ppc->grfbtn & BTN3_Circle)) fCircleUp = 1;
         break;
     case 5: case 6: case 7: case 8: case 9: case 10: case 19:
     {
-        // in the air: the feet push nothing (the jump's own velocity carries her); the stick turns her
-        fSteer = true;
-        vecVel = glm::vec3(0.0f);
-        if (z > 0.0f) { fHeading = true; radHeading = RadStick(ppc); }
-        break;
+        const glm::vec3 v = VelAloPos(pg->palo);
+        if (std::hypot(v.x, v.y) > 200.0f)
+        {
+            fHeading = true;
+            radHeading = std::atan2(v.y, v.x);
+        }
+        [[fallthrough]];
     }
+    case 0: case 12:
+        // PAL 0x160628 overrides the jump job's heading in the follow
+        // policy (camera +0x300, policy +8 == 2). Scripted views keep theirs.
+        if (stAim == 1 && cm.ccpr > 0 && dynamic_cast<const CPFOLLOW*>(cm.acpr[0].pcplcy)) faceView();
+        if (FCarmJumpState(st)) SteerJump(ppc);
+        break;
     default: break;
     }
 }
+
+// PAL 0x133388, 0x132438, 0x133568. The jump job steers the horizontal
+// velocity independently of the direction the character is facing.
+void JOBCARM3::SteerJump(const PADCTL* ppc)
+{
+    const float u = UStick(ppc);
+    if (stJumpStick == 0)
+    {
+        if (u > 0.9f) { stJumpStick = 1; tJumpStick = g_clock.t; }
+        else if (g_clock.t - tJumpStick > 0.07f) fBrakeJump = true;
+    }
+    else if (stJumpStick == 1 && u < 0.9f)
+    {
+        if (g_clock.t - tJumpStick < 0.3f) fBrakeJump = true;
+        stJumpStick = 2;
+    }
+    const float rad = RadStick(ppc);
+    glm::vec3 target = glm::vec3(std::cos(rad), std::sin(rad), 0.0f) * (sJumpSpeed * u);
+    const float facing = fHeading ? radHeading : St(pguard).radHeading;
+    fSteer = true;
+    vecVel = -glm::vec3(std::cos(rad - facing), std::sin(rad - facing), 0.0f) * (sJumpSpeed * u);
+
+    ALO* palo = pguard->palo;
+    const glm::vec3 v = VelAloPos(palo);
+    const float speed = std::hypot(v.x, v.y);
+    const glm::vec3 dir = speed > 0.0001f ? glm::vec3(v.x, v.y, 0.0f) / speed : glm::vec3(1, 0, 0);
+    const float forward = glm::dot(target, dir);
+    if (!fBrakeJump && st != 9 && forward < speed && forward > -0.25f * speed)
+        target = cmm::LimitVectorLength(target + dir * (speed - forward), sJumpSpeed);
+    vecJumpTarget = target;
+}
+
+// PAL 0x257BB0 (USA 0x257548) runs the STEP motion followed by the
+// active job's acceleration. The solver clears acceleration before this
+// slot, so a force applied directly in UpdatePad would be discarded.
+static void UpdateGuardMotion3(ALO* palo)
+{
+    UpdateStepPhysMotion(palo);
+    if (s_mpiplayer.empty() || IPlayerCarm3(palo) < 0 || g_clock.dt <= 0.0f) return;
+    GUARD* pg = PguardFromLo(palo);
+    auto* job = pg ? static_cast<JOBCARM3*>(PjobFind(pg, CID_JOBCARM3)) : nullptr;
+    if (!job || !FCarmJumpState(job->st)) return;
+    const glm::vec3 v = VelAloPos(palo);
+    const float speed = std::hypot(v.x, v.y);
+    const glm::vec3 dir = speed > 0.0001f ? glm::vec3(v.x, v.y, 0.0f) / speed : glm::vec3(1, 0, 0);
+    const glm::vec3& target = job->vecJumpTarget;
+    const float along = glm::dot(target, dir);
+    const bool starting = g_clock.t - job->tSt < 0.15f;
+    const float gain = starting ? 1.0f / g_clock.dt : 2.5f;
+    const float brake = !starting && along < speed ? 3.5f : gain;
+    glm::vec3 accel = dir * (brake * (along - speed)) + (target - dir * along) * gain;
+    if (v.z < -750.0f) accel.z = -2.0f * (v.z + 750.0f);
+    AccelAloPos(palo, accel);
+}
+NATIVEFN3(0x257548, UpdateGuardMotion3);
 
 // orig3: 0x160960: the old state left, the child job ended, the new one's move (JOBMOVE 0xC9 by state index)
 void JOBCARM3::SetState(int n)
@@ -748,42 +838,51 @@ void JOBCARM3::SetState(int n)
         o->nAnim = IstateGuard2FromIstate3(nAnim3);   // (the AI code's numbers: guard3.cpp)
         o->Enter();
     };
-    // the jumps (the strike job 0xCB's take-off speeds, its SO parameters x7C / x80: D_003457A8 215 / D_003457AC 315):
-    // natively the move of the state and the launch velocity
-    glm::vec3 vJump = pguard->palo ? VelAloPos(pguard->palo) : glm::vec3(0.0f);
-    auto jump = [&](float sHorz, float sVert) {
+    // PAL 0x160C68..0x160DA8. The override at +0x7C / +0x80 specifies
+    // height and horizontal distance. Job 0xCB supplies the velocity and
+    // gravity while the kind-2 player supplies the clip and contact state.
+    auto jump = [&](int nAnim3, float height, float distance, float gravity = -2275.0f) {
         ALO* palo = pguard->palo;
-        PADCTL* ppc = Ppad();
         glm::vec3 v = VelAloPos(palo);
-        if (ppc && ppc->uJoy > 0.0f) v = glm::vec3(std::cos(ppc->radJoy), std::sin(ppc->radJoy), 0.0f) * (sHorz * ppc->uJoy);
-        v.z = sVert;
-        vJump = v;
-        SetAloVelocityTo(palo, v);
-        tFloorLast = g_clock.t - 1.0f;
-    };
-    auto airmove = [&](int nAnim3) {
+        const float dz = PosGuardProbe(pguard).z - St(pguard).posFloor.z;
+        if (n == 7)
+        {
+            v.z = VzDoubleJump(v.z, gravity);   // PAL 0x1331C4
+            sJumpSpeed = 515.0f;
+        }
+        else if (height > 0.0f)
+        {
+            v.z = std::max(v.z, std::sqrt(std::max(0.0f, 2.0f * gravity * (dz - height))));
+            sJumpSpeed = distance / std::sqrt(-8.0f * height / gravity);   // PAL 0x133080
+        }
+        else sJumpSpeed = 800.0f;   // fall (mode 6) keeps job 0xCB's default at PAL 0x131DF0
+        stJumpStick = 0;
+        tJumpStick = g_clock.t;
+        fBrakeJump = false;
         // (debug: SLY3_CARMSTANDJUMP=1 the round-3 stand's move in the air)
         static const bool s_fStand = std::getenv("SLY3_CARMSTANDJUMP") != nullptr;
-        if (s_fStand) { move(1); return; }
+        if (s_fStand) { move(1); SetAloVelocityTo(palo, v); return; }
         auto* o = static_cast<JOBMOVE*>(PjobPush(pguard, 0x9D));
         o->nAnim = IstateGuard2FromIstate3(nAnim3);
         o->Enter();
         if (o->pkinde && o->pkinde->k == 2 && o->pkinde->pvState)
         {
-            // (the kind-2 flight to where the launch velocity carries her in the flight's time: natively 0xCB's steering)
             K2PLAY* pk = static_cast<K2PLAY*>(o->pkinde->pvState);
             pk->fBallistic = 0;
-            ALO* palo = pguard->palo;
-            const float dt = pk->ptuning ? std::max(pk->ptuning->dt14, 0.1f) : 0.6f;
-            glm::vec3 v = vJump;
-            v.z = 0.0f;
-            XF* pxf = PxfPos(palo);
-            glm::vec3 pos = (pxf ? glm::vec3(pxf->matWorld[3]) : PosAloCenter(palo)) + v * dt;   // (the record's: kind2.cpp)
-            // (the fall: no take-off, the drop the flight's gravity gives in its time)
-            if (nAnim3 == 0x16 && pk->ptuning) pos.z += 0.5f * pk->ptuning->g28 * dt * dt;
-            SetK2Target(pk, pos);
+            if (pk->st == 0 && pk->ptuning)
+            {
+                if (pk->pasega) SetAsegaTime(pk->pasega, 0, pk->ptuning->t22, 1.0f);
+                if (XF* pxf = PxfPos(palo)) SetK2Target(pk, glm::vec3(pxf->matWorld[3]));
+                SetK2State(pk, 1);
+            }
+            // PAL 0x1330AC. Keep the flight until a floor contact. Leaving
+            // this child restores the original gravity through StopK2.
+            pk->tArrive = pk->tEnd = FLT_MAX;
+            if (height > 0.0f) SetAloGravity(palo, glm::vec3(0.0f, 0.0f, gravity));
         }
-        if (FPrint()) std::printf("carm3: air move 0x%X -> %d kind %d st %d\n", nAnim3, o->nAnim, o->pkinde ? o->pkinde->k : -9, o->st);
+        SetAloVelocityTo(palo, v);
+        if (FPrint()) std::printf("carm3: air move 0x%X -> %d kind %d st %d speed %.2f vz %.2f dz %.2f\n", nAnim3, o->nAnim,
+                                 o->pkinde ? o->pkinde->k : -9, o->st, sJumpSpeed, v.z, dz);
     };
     switch (n)
     {
@@ -795,13 +894,11 @@ void JOBCARM3::SetState(int n)
     case 4: move(15); break;
     case 11: SetGun(-1); move(3); break;
     case 18: SetGun(-1); move(0x19); break;
-    // (the air states' Sly 3 moves 0x15..0x1A (her kinds {66, 21..26}) as JOBMOVEs walked her to the world's origin:
-    // natively the stand's move, the velocity the jump gives)
-    case 5: case 6: jump(215.0f, 450.0f); airmove(0x15); break;
-    case 7: jump(315.0f, 450.0f); airmove(0x17); break;
-    case 8: jump(1200.0f, 1000.0f); airmove(0x18); break;
-    case 19: jump(900.0f, 600.0f); airmove(0x1A); break;
-    case 9: case 10: airmove(0x16); break;   // (9: 0xCB mode 4 toward a hit's point: the fall's move)
+    case 5: case 6: jump(0x15, 215.0f, 450.0f); break;
+    case 7: jump(0x17, 315.0f, 450.0f); break;
+    case 8: jump(0x18, 1200.0f, 2000.0f, -2275.0f * 0.75f); break;
+    case 19: jump(0x1A, 900.0f, 1200.0f); break;
+    case 9: case 10: jump(0x16, 0.0f, 0.0f); break;   // fall without a launch
     case 12: case 13: SetGun(-1); move(7); break;
     case 14:
         SetGun(-1);

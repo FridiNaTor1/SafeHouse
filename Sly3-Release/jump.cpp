@@ -214,6 +214,28 @@ bool FJumpCanDo(const JUMP* pj, int k)
 }
 
 
+// PAL 0x250B18. The actor jump and the playable guard's movement job both
+// use the same second launch, including the late jump while descending.
+float VzDoubleJump(float vz, float g)
+{
+    constexpr float first = 215.0f, second = 315.0f;
+    const float launch = std::sqrt(g * (first * -2.0f));
+    const float apexTime = -launch / g;
+    const float speed = std::fmin(launch, vz);
+    const float elapsed = (speed - launch) / g;
+    const float rise = elapsed * (launch + g * (elapsed * 0.5f));
+    if (speed > 0.0f) return std::sqrt(g * ((second - rise) * -2.0f));
+
+    // On the way down preserve the arrival time of a jump at the apex.
+    const float apexBoost = std::sqrt(g * ((second - first) * -2.0f));
+    float ax[2] = {0.0f, 0.0f};
+    CSolveQuadratic(g * 0.5f, apexBoost, first, ax);
+    const float extraTime = ax[1] - apexTime;
+    const float height = speed < -launch ? 0.0f : rise;
+    const float t = ((apexTime + apexTime) + extraTime) - elapsed;
+    return -height / t - g * (t * 0.5f);
+}
+
 // orig: 0x0019A750 (the velocity with its vertical part raised for a jump of kind k)
 glm::vec3 VelJumpLaunch(JUMP* pj, int k)
 {
@@ -244,29 +266,7 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k)
         f0 = x < -FLT_MAX ? -FLT_MAX : (F32(0x442F0000) < x ? F32(0x442F0000) : x);
         break;
     }
-    case 6:
-    {
-        const float h215 = 215.0f, h315 = 315.0f;
-        const float f20a = std::sqrt(g * (h215 * -2.0f));
-        const float f27 = -f20a;
-        const float f24 = f27 / g;
-        const float f21 = std::fmin(f20a, vz);
-        const float f23 = (f21 - f20a) / g;
-        const float f1a = g * ((h315 - h215) * -2.0f);
-        const float f20 = f23 * (f20a + g * (f23 * 0.5f));
-        const float f13 = std::sqrt(f1a);
-        float ax[2] = {0.0f, 0.0f};
-        CSolveQuadratic(g * 0.5f, f13, h215, ax);
-        const float f1 = ax[1] - f24;
-        if (0.0f < f21) f0 = std::sqrt(g * ((h315 - f20) * -2.0f));
-        else
-        {
-            const float f20b = f21 < f27 ? 0.0f : f20;
-            const float t = ((f24 + f24) + f1) - f23;
-            f0 = (-f20b) / t - g * (t * 0.5f);
-        }
-        break;
-    }
+    case 6: f0 = VzDoubleJump(vz, g); break;
     default: f12 = f0 = vz; break;
     }
     v.z = std::fmax(f0, f12);

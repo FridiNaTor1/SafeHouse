@@ -19,6 +19,10 @@ constexpr int c_jkOutfit3 = 19;
 
 #include <glm/glm.hpp>
 
+// PAL 0x250B18. The launch velocity for a second jump depends on the
+// current vertical speed and the two authored jump heights (215 / 315).
+float VzDoubleJump(float vz, float g);
+
 // orig: 0x00195950
 void InitJump(JUMP* pj, ACTOR* pa);
 // orig: 0x001959C0 (the post-load: the paraglider's parts (actor +0x438.. bound by 0x2BC9F0) and its blend
