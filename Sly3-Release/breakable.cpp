@@ -386,7 +386,14 @@ struct INITBREAKABLE
     {
         RegisterObjectMethod(0x10C820, [](LO* plo, const std::vector<CRef>& a) {  // 0x1BB918: a trigger {class, on}
             BRK& b = Brk(plo);
-            if (b.atrig.size() < 8) b.atrig.emplace_back(NArg(a, 0), NArg(a, 1));
+            if (b.atrig.size() < 8)
+            {
+                const int on = NArg(a, 1);
+                b.atrig.emplace_back(NArg(a, 0), on);
+                // PAL 0x1E5F58..0x1E5F68: an enabled touch trigger owns its contacts.
+                // Grouped cobwebs must receive the overlap themselves to release it before the physics step.
+                if (on) SetAloPhysRootFlag(static_cast<ALO*>(plo), true);
+            }
             return CRef(TAGK_Void);
         });
         RegisterObjectMethod(0x10C8C8, [](LO* plo, const std::vector<CRef>& a) {  // 0x1BB950: a new event, current
