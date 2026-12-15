@@ -28,6 +28,7 @@
 #include "combo3.h"
 #include "game/scptgame3.h"
 #include "pe.h"
+#include "projectile.h"
 #include "update.h"   // (PC addition, debug menu only: Carmelita's moveset)
 #include <algorithm>
 #include <bit>
@@ -235,11 +236,7 @@ void OnAsegaEvent(ASEGA* pasega, ASEGEV* pev)
             else if (FCidDerivedFrom(plo->Cid(), S3CID(0x72)) && g_pfnStartScpt) g_pfnStartScpt(plo, 0);
             // (Sly 3's 0x138270 case 4 adds: a fade object (0x8A, StartFadeLo 0x17D7D0) and a projectile (0x59, 0x14CE20))
             else if (FCidDerivedFrom(plo->Cid(), S3CID(0x74))) StartFadeLo(plo);
-            else if (static bool s_fWarned = false; FCidDerivedFrom(plo->Cid(), S3CID(0x4F)) && !s_fWarned)
-            {
-                s_fWarned = true;
-                std::fprintf(stderr, "aseg: event 4 on a projectile (0x14CE20) not ported\n");
-            }
+            else if (FCidDerivedFrom(plo->Cid(), S3CID(0x4F))) EndProjectileNow(static_cast<ALO*>(plo));
         }
         break;
     case 13: case 14: case 15: case 16:

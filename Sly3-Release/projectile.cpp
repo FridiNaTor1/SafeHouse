@@ -21,6 +21,7 @@
 #include "lo.h"
 #include "lox.h"
 #include "objmethod.h"
+#include "pe.h"
 #include "po.h"
 #include "so.h"
 #include "spliceobj.h"
@@ -277,7 +278,14 @@ void EndProjectile(ALO* palo)
     SetAloRotation(palo, p.matHit);
     SetAloVelocityTo(palo, p.vHit);
     SetAloAngVelocityTo(palo, p.wHit);
-    if (LO* owner = ProjectileOwner(palo))
+    LO* owner = ProjectileOwner(palo);
+    if (owner && FCidDerivedFrom(owner->Cid(), sly3::CID_PE))
+    {
+        // PAL 0x14D020 -> 0x25DFB0 starts a PE on its own emission frame before removal.
+        // The timed throw in Turf War (144890) uses the one-shot effect 144891.
+        TriggerPeFromAnimation(owner);
+    }
+    else if (owner)
     {
         // orig: 0x0013B860. The first word is BURSTPARAMS flags (source | density), not a listener message.
         BURSTPARAMS burst;
