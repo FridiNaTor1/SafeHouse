@@ -529,6 +529,7 @@ void ReleaseCodePanel3(LO* plo) { SetPanelMode(plo, -1); }
 
 bool FCodePanelCharacter3(const LO* plo)
 {
+    if (!g_psw || s_serial != g_psw->serial) return false;
     const auto it = s_mppanel.find(const_cast<LO*>(plo));
     return it != s_mppanel.end() && it->second.fCharacter;
 }

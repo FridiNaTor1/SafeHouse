@@ -110,7 +110,8 @@ void TurnPadctlStick(float radCam, float* px, float* py, float* prad, float* pr,
 void StampPadctlState(PADCTL* ppc)
 {
     const float t = g_clock.t;
-    uint32_t grf = ppc->grfbtn & ~ppc->grfbtnPrev;
+    // Splice can supply a 32-bit mask, but PADCTL has timestamps for 16 buttons.
+    uint32_t grf = (ppc->grfbtn & ~ppc->grfbtnPrev) & 0xFFFFu;
     ppc->grfbtnPrev = ppc->grfbtn;
     for (int i = 0; grf; ++i, grf >>= 1)
         if (grf & 1) ppc->atPressed[i] = t;
@@ -394,17 +395,21 @@ void UpdatePadctl(PADCTL* ppc)
 void SetPadctlControl(PADCTL* ppc, int n)
 {
     ppc->nControl = n;
+    // A viewer or dial can take over after this frame's input sample. Clear the
+    // old actor now, without consuming the new owner's advanced input bindings.
+    if (n == 0) ClearPadctl(ppc);
     if (n == 1) ppc->grfbtnPrev = 0xFFFF;
 }
 
 // orig: 0x001C4660 (the buttons of grf pressed within dt)
 uint32_t GrfPadctlPressedWithin(const PADCTL* ppc, uint32_t grf, float dt)
 {
+    grf &= 0xFFFFu;
     if (sly2actions::Applies(ppc)) return sly2actions::PressedButtons(ppc, grf, dt);
     uint32_t grfRet = 0;
     const float t = g_clock.t;
     for (int i = 0; grf; ++i, grf >>= 1)
-        if ((grf & 1) && t - ppc->atPressed[i] <= dt) grfRet |= 1u << (i & 31);
+        if ((grf & 1) && ppc->atPressed[i] <= t && t - ppc->atPressed[i] <= dt) grfRet |= 1u << i;
     return grfRet;
 }
 
@@ -419,6 +424,7 @@ uint32_t GrfPadctlTakePressed(PADCTL* ppc, uint32_t grf, float dt)
 // orig: 0x001C4738
 void ForgetPadctlPresses(PADCTL* ppc, uint32_t grf)
 {
+    grf &= 0xFFFFu;
     if (sly2actions::Applies(ppc)) sly2actions::ForgetButtons(ppc, grf);
     for (int i = 0; grf; ++i, grf >>= 1)
         if (grf & 1) ppc->atPressed[i] = G_NEG_FLT_MAX;

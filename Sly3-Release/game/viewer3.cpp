@@ -72,15 +72,21 @@ struct CPVIEWER3 : CPLCY
     uint32_t VtOrig() const override { return 0x355D90; }
 };
 CPVIEWER3 s_cpviewer;
+uint32_t s_viewerWorld = 0;
 std::unordered_map<const LO*, VIEWER3> s_mpviewer;
 
 VIEWER3* Pviewer(LO* plo)
 {
     if (!plo || !g_psw || !plo->pcls || !FCidDerivedFrom(plo->Cid(), 0x47)) return nullptr;
-    auto it = s_mpviewer.find(plo);
-    if (it != s_mpviewer.end() && it->second.psw == g_psw) return &it->second;
-    VIEWER3& v = s_mpviewer[plo];
-    v = VIEWER3{};
+    // Loading the same map again can reuse both the world and object addresses.
+    if (s_viewerWorld != g_psw->serial)
+    {
+        s_mpviewer.clear();
+        s_viewerWorld = g_psw->serial;
+    }
+    auto [it, inserted] = s_mpviewer.try_emplace(plo);
+    VIEWER3& v = it->second;
+    if (!inserted) return &v;
     v.psw = g_psw;
     v.plo = plo;
     for (const OPT& o : plo->aopt)

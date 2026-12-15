@@ -111,6 +111,7 @@ struct DIAL3
     float tLog = -1.0f;
     int fMotors = 0;
 };
+uint32_t s_dialWorld = 0;
 std::unordered_map<const LO*, DIAL3> s_mpdial;
 
 // orig3 0x1CAF70: the combination (0..99 each)
@@ -190,10 +191,15 @@ bool FAllPassed(const DIAL3& d)
 DIAL3* Pdial(LO* plo)
 {
     if (!plo || !g_psw || !plo->pcls || !FCidDerivedFrom(plo->Cid(), 0x4F)) return nullptr;
-    auto it = s_mpdial.find(plo);
-    if (it != s_mpdial.end() && it->second.psw == g_psw) return &it->second;
-    DIAL3& d = s_mpdial[plo];
-    d = DIAL3{};
+    // Loading the same map again can reuse both the world and object addresses.
+    if (s_dialWorld != g_psw->serial)
+    {
+        s_mpdial.clear();
+        s_dialWorld = g_psw->serial;
+    }
+    auto [it, inserted] = s_mpdial.try_emplace(plo);
+    DIAL3& d = it->second;
+    if (!inserted) return &d;
     d.psw = g_psw;
     d.palo = static_cast<ALO*>(plo);
     // the init 0x1C9BF0: the defaults, 0x1CB008, the combination 85 / 20 / 75
@@ -330,7 +336,7 @@ void GivePadBack(DIAL3& d)
 {
     if (d.fCharacter && d.psw)
     {
-        if (PloPoCurrent(d.psw) == d.palo && d.ploActor) SetPoCurrent(d.psw, d.ploActor);
+        if (PloPoCurrent(d.psw) == d.palo && d.ploActor) SetPlayer0Character3(d.psw, d.ploActor);
         OnDialEnable(d, -1);
     }
 }
@@ -472,6 +478,8 @@ void UpdateDial(LO* plo)
     DIAL3* pd = Pdial(plo);
     if (!pd) return;
     DIAL3& d = *pd;
+    // A script can hand the pad to someone else before the leave script runs.
+    if (d.fCharacter && NPoEnabled(plo) == 0) OnDialEnable(d, -1);
     if (g_clock.dt == 0.0f)
     {
         if (!d.fPaused)
@@ -614,14 +622,15 @@ void UpdateDial(LO* plo)
 void ActivateDial(LO* plo, LO* ploActor)
 {
     DIAL3* pd = Pdial(plo);
-    if (!pd) return;
+    if (!pd || !ploActor || ploActor == plo || pd->fCharacter) return;
     if (FPrint()) std::printf("dial3: %d activated by %d (t %.2f)\n", plo->oid, ploActor ? ploActor->oid : -1, g_clock.t);
     pd->ploActor = ploActor;
     SetDialState(*pd, 1);
     // 0x1F4B00(SW, 0, dial): player 0's character
     if (pd->psw)
     {
-        SetPoCurrent(pd->psw, plo);
+        // Transfer the pad too, or rotating the lock still moves its activator.
+        SetPlayer0Character3(pd->psw, plo);
         pd->fCharacter = true;
     }
 }
@@ -632,6 +641,8 @@ void ResetDial(LO* plo, LO*)
     DIAL3* pd = Pdial(plo);
     if (!pd) return;
     SetDialState(*pd, -1);
+    pd->fCharacter = false;
+    pd->ploActor = nullptr;
     SetDialState(*pd, 0);
     pd->fActive = 1;
     pd->tSolved = 3.4028235e38f;
@@ -668,7 +679,7 @@ NATIVEFN3(0x1C9D10, ResetDial);
 
 const DIAL3* PdialControllingPlayer()
 {
-    if (!g_psw) return nullptr;
+    if (!g_psw || s_dialWorld != g_psw->serial) return nullptr;
     const auto it = s_mpdial.find(PloPoCurrent(g_psw));
     if (it == s_mpdial.end() || it->second.psw != g_psw || !it->second.fCharacter) return nullptr;
     return &it->second;
@@ -686,8 +697,6 @@ bool sly3::FSafeDialInputActive3()
     const DIAL3* d = PdialControllingPlayer();
     return d && d->state == 3;
 }
-
-void ResetDials3() { s_mpdial.clear(); }
 
 // (update.cpp, the objects' post-loads) the record made and the object updated (the SO base 0x1F3B50 sets +0x3C bit 2)
 void PostLoadDial3(LO* plo)
