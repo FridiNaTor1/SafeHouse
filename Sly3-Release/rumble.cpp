@@ -7,12 +7,22 @@
 #include "vr.h"
 
 #include "clock.h"
+#include "game/sly3.h"
 #include "joy.h"
 #include "ref.h"
 #include "savedata.h"
 
 #include <GLFW/glfw3.h>
 #include "pad_rumble.h"
+#ifdef CANE_SDL_RUMBLE
+#include "aipursuit.h"
+#include "controller_bt.h"
+#include "controller_family.h"
+#include "game/task3.h"
+#include "po.h"
+#include "sw.h"
+#include <mutex>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -52,9 +62,144 @@ std::vector<std::pair<int, std::pair<int, int>>>* s_pawrite = nullptr;
 // the platform side
 int s_jid = -1;
 bool s_fWindow = false;
+
+struct LightColor
+{
+    uint8_t r = 0, g = 0, b = 0;
+    bool operator==(const LightColor&) const = default;
+};
+
+struct Lightbar
+{
+    bool red = false;
+    double nextPhase = 0;
+
+    LightColor color(int cid, bool pursued, double now)
+    {
+        constexpr LightColor blue{0, 0, 255};
+        if (pursued)
+        {
+            if (now >= nextPhase)
+            {
+                red = !red;
+                nextPhase = now + 0.4;  // real seconds, no catch-up flashes after a stall
+            }
+            return red ? LightColor{255, 0, 0} : blue;
+        }
+        red = false;
+        nextPhase = 0;
+        switch (cid)
+        {
+        case sly3::CID_JT: return blue;
+        case sly3::CID_BENTLEY: return {0, 255, 0};
+        case sly3::CID_MURRAY: return {160, 0, 255};
+        default: return {};
+        }
+    }
+};
+
+#ifdef _WIN32
+// GLFW expects signed sticks and triggers resting at -1. Keep dead zones and bindings in pcinput.cpp.
+constexpr float GamepadAxis(int axis, int16_t value)
+{
+    const float scaled = axis < GLFW_GAMEPAD_AXIS_LEFT_TRIGGER ? value / 32767.f : value / 16383.5f - 1.f;
+    return std::clamp(scaled, -1.f, 1.f);
+}
+#endif
+
 #ifdef CANE_SDL_RUMBLE
 cane::rumble::SdlRumble s_sdl;
 bool s_fSdlTried = false;
+std::mutex s_pathMutex;
+std::string s_sonyPath;
+SDL_JoystickID s_sonyId = -1;
+Lightbar s_light;
+LightColor s_sent;
+double s_nextPoll = 0;
+
+SDL_GameController* SonyPadForJid(int jid, double now)
+{
+    const char* guid = glfwGetJoystickGUID(jid);
+    const auto ids = cane::input::parseGuid(guid ? guid : "");
+    const auto family = cane::input::familyFromIds(ids.vendor, ids.product);
+    if (family != cane::input::Family::PS4 && family != cane::input::Family::PS5) return nullptr;
+    return s_sdl.uniqueController(ids.vendor, ids.product, now);
+}
+
+#ifdef _WIN32
+// SDL 2's extended Bluetooth reports stop DirectInput from receiving normal data. Read that pad through
+// the same SDL handle, including on launch with extended reports already enabled. Leave USB on GLFW.
+int ReadGamepadState(int jid, GLFWgamepadstate* state)
+{
+    auto* pad = SonyPadForJid(jid, glfwGetTime());
+    if (!pad || !IsBluetoothPad(SDL_GameControllerPath(pad), SDL_GameControllerGetProduct(pad)))
+        return glfwGetGamepadState(jid, state);
+    SDL_GameControllerUpdate();
+    if (!SDL_GameControllerGetAttached(pad)) return GLFW_FALSE;
+    if (!SDL_GameControllerHasLED(pad)) return glfwGetGamepadState(jid, state);
+    constexpr SDL_GameControllerButton buttons[] = {
+        SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_BACK,
+        SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_GUIDE, SDL_CONTROLLER_BUTTON_LEFTSTICK,
+        SDL_CONTROLLER_BUTTON_RIGHTSTICK, SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
+        SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT};
+    static_assert(std::size(buttons) == GLFW_GAMEPAD_BUTTON_LAST + 1);
+    for (int i = 0; i <= GLFW_GAMEPAD_BUTTON_LAST; ++i)
+        state->buttons[i] = SDL_GameControllerGetButton(pad, buttons[i]);
+    for (int i = 0; i <= GLFW_GAMEPAD_AXIS_LAST; ++i)
+        state->axes[i] = GamepadAxis(i, SDL_GameControllerGetAxis(pad, SDL_GameControllerAxis(i)));
+    return GLFW_TRUE;
+}
+#endif
+
+void SelectSonyPad(SDL_GameController* pad)
+{
+    const SDL_JoystickID id = pad ? SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) : -1;
+    if (s_sonyId == id) return;
+    if (s_sonyId >= 0 && s_sent != LightColor{})
+        if (auto* old = SDL_GameControllerFromInstanceID(s_sonyId); old && SDL_GameControllerGetAttached(old))
+            SDL_GameControllerSetLED(old, 0, 0, 0);
+    s_sonyId = id;
+    s_light = {};
+    s_sent = {};
+    const char* path = pad ? SDL_GameControllerPath(pad) : nullptr;
+#ifdef _WIN32
+    // Enable extended mode only after we can also read this Bluetooth pad. SDL honours explicit overrides.
+    if (pad && IsBluetoothPad(path, SDL_GameControllerGetProduct(pad)) && !SDL_GameControllerHasLED(pad))
+    {
+        const bool ps5 = SDL_GameControllerGetType(pad) == SDL_CONTROLLER_TYPE_PS5;
+        const char* hint = ps5 ? SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE : SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE;
+        if (!ps5 || SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, SDL_TRUE))
+            SDL_SetHintWithPriority(hint, "1", SDL_HINT_DEFAULT);
+    }
+#endif
+    std::lock_guard lock(s_pathMutex);
+    s_sonyPath = path ? path : "";
+}
+
+void UpdateLightbar(int jid, double now)
+{
+    if (jid == s_jid && now < s_nextPoll) return;
+    auto* pad = SonyPadForJid(jid, now);
+    SelectSonyPad(pad);
+    s_nextPoll = now + (pad ? 0.05 : 0.5);
+    if (!pad || !SDL_GameControllerHasLED(pad)) return;
+#ifndef _WIN32
+    SDL_GameControllerUpdate();  // finish the DualSense's delayed Bluetooth LED initialisation
+#endif
+
+    LO* player = g_psw ? PloPoCurrent(g_psw) : nullptr;
+    // A dial or vehicle can temporarily own the pad while GAME retains the character.
+    LO* hero = player;
+    if (player && !FCidDerivedFrom(player->Cid(), sly3::CID_PLAYER))
+        hero = PloFindSwPlayerByOid3(g_psw, g_gametasks3.aoidPlayer[0]);
+    // Same active-pursuit test as UpdateSpawner. A record can outlive its final guard.
+    const TARGETREC* target = player ? PtargetrecFind(player) : nullptr;
+    const auto color = s_light.color(hero ? hero->Cid() : sly3::CID_NONE, target && !target->apguard.empty(), now);
+    if (color == s_sent) return;
+    if (SDL_GameControllerSetLED(pad, color.r, color.g, color.b) == 0) s_sent = color;
+    else s_nextPoll = now + 0.5;
+}
 #endif
 
 #ifdef __SWITCH__
@@ -284,22 +429,53 @@ void SetJoyMotorsDirect3(bool fSmall, uint8_t bBig)
     SetActDirect(&g_rumble, fSmall ? 1 : 0, bBig);
 }
 
-void SetRumblePad(int jid, bool fWindow)
+std::string ActiveSonyControllerPath()
+{
+#ifdef CANE_SDL_RUMBLE
+    std::lock_guard lock(s_pathMutex);
+    return s_sonyPath;
+#else
+    return {};
+#endif
+}
+
+void StartPadRumble()
 {
 #ifdef CANE_SDL_RUMBLE
     // SDL's controller subsystem at the first windowed frame (the boot), not at the first vibration: its start takes
     // about half a second (R21: the stutter the first time a vibration happened)
-    if (fWindow && !s_fSdlTried)
+    if (!s_fSdlTried)
     {
         s_fSdlTried = true;
+#ifdef _WIN32
+        if (s_sdl.startup())
+        {
+            // GLFW handles hotplug events. Poll state directly without accumulating a second event queue.
+            SDL_JoystickEventState(SDL_IGNORE);
+            SDL_GameControllerEventState(SDL_IGNORE);
+            cane::input::readGamepadState = ReadGamepadState;
+        }
+#else
+        // Bluetooth lightbars require extended reports. Honour SDL overrides supplied by the user.
+        SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1", SDL_HINT_DEFAULT);
+        SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1", SDL_HINT_DEFAULT);
         s_sdl.startup();
+#endif
     }
+#endif
+}
+
+void SetRumblePad(int jid, bool fWindow)
+{
+#ifdef CANE_SDL_RUMBLE
     // another pad (or none) in use: the old one's motors off; the new one opened (and warmed) now
     if (jid != s_jid && s_sdl.ready())
     {
         s_sdl.stopAll();
         if (jid >= 0 && fWindow) s_sdl.prepare(glfwGetJoystickGUID(jid), glfwGetTime());
     }
+    if (s_sdl.ready() && fWindow && jid >= 0) UpdateLightbar(jid, glfwGetTime());
+    else SelectSonyPad(nullptr);
 #endif
     s_jid = jid;
     s_fWindow = fWindow;
@@ -308,7 +484,12 @@ void SetRumblePad(int jid, bool fWindow)
 void ShutdownPadRumble()
 {
 #ifdef CANE_SDL_RUMBLE
+    SelectSonyPad(nullptr);
+#ifdef _WIN32
+    cane::input::readGamepadState = glfwGetGamepadState;
+#endif
     s_sdl.shutdown();
+    s_fSdlTried = false;
 #endif
 }
 
@@ -324,6 +505,27 @@ int RumbleSelfTestCommand()
             std::printf("FAIL %s\n", what.c_str());
         }
     };
+    // No SDL initialisation or physical output. Include switching characters during a pursuit.
+    Lightbar light;
+    constexpr LightColor blue{0, 0, 255}, green{0, 255, 0}, purple{160, 0, 255}, red{255, 0, 0};
+    check(light.color(sly3::CID_JT, false, 0) == blue, "Sly blue");
+    check(light.color(sly3::CID_BENTLEY, false, 1) == green, "Bentley green");
+    check(light.color(sly3::CID_MURRAY, false, 2) == purple, "Murray purple");
+    check(light.color(sly3::CID_JT, true, 3) == red, "pursuit starts red");
+    check(light.color(sly3::CID_JT, true, 3.39) == red, "pursuit holds red");
+    check(light.color(sly3::CID_JT, true, 3.41) == blue, "pursuit alternates blue");
+    check(light.color(sly3::CID_JT, true, 3.82) == red, "pursuit repeats red");
+    check(light.color(sly3::CID_MURRAY, false, 4) == purple, "pursuit ends on current character");
+    check(light.color(sly3::CID_BENTLEY, true, 5) == red, "fresh pursuit starts red");
+    check(light.color(sly3::CID_BENTLEY, false, 6) == green, "restore Bentley");
+    check(light.color(sly3::CID_NONE, false, 7) == LightColor{}, "clear light without a player");
+#ifdef _WIN32
+    check(GamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_X, -32768) == -1, "negative stick limit");
+    check(GamepadAxis(GLFW_GAMEPAD_AXIS_RIGHT_Y, 32767) == 1, "positive stick limit");
+    check(GamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_Y, 0) == 0, "centred stick");
+    check(GamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_TRIGGER, 0) == -1, "trigger rest");
+    check(GamepadAxis(GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767) == 1, "trigger full travel");
+#endif
     // the mapping (platform/pad_rumble.h): big motor -> SDL low frequency, small motor on -> high frequency full
     using cane::rumble::MotorsFromDualShock;
     check(MotorsFromDualShock(0, 0).low == 0 && MotorsFromDualShock(0, 0).high == 0, "motors off");

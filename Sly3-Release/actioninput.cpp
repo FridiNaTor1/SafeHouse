@@ -371,7 +371,7 @@ int CaptureController(GLFWwindow*, bool fRightStick) {
     int found = -1;
     for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
         GLFWgamepadstate gp{};
-        if (cane::input::ignoredSteamDuplicate(jid) || !glfwGetGamepadState(jid, &gp)) continue;
+        if (cane::input::ignoredSteamDuplicate(jid) || !cane::input::readGamepadState(jid, &gp)) continue;
         for (int b = 0; b <= GLFW_GAMEPAD_BUTTON_LAST; ++b)
             if (gp.buttons[b] == GLFW_PRESS && b != GLFW_GAMEPAD_BUTTON_GUIDE) { found = b; break; }
         if (gp.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] > 0) found = cane::settings::kGamepadLeftTrigger;

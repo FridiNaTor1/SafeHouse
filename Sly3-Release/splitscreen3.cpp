@@ -187,7 +187,7 @@ void ReadSeatDevice(const SEAT& seat, GLFWwindow* pwindow, uint16_t* pgrf, float
     if (seat.dev == DEV_Pad)
     {
         GLFWgamepadstate gp{};
-        if (!glfwGetGamepadState(seat.jid, &gp)) return;
+        if (!cane::input::readGamepadState(seat.jid, &gp)) return;
         for (int i = 0; i < PCA_Max; ++i)
         {
             const int b = g_pcinput.gamepad[size_t(i)];
@@ -619,7 +619,7 @@ void UpdateSelect(GLFWwindow* pwindow, const std::array<uint8_t, GLFW_JOYSTICK_L
         if (seat.dev == DEV_Pad && FPadPresent(seat.jid))
         {
             GLFWgamepadstate gp{};
-            if (glfwGetGamepadState(seat.jid, &gp))
+            if (cane::input::readGamepadState(seat.jid, &gp))
             {
                 const float x = gp.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
                 b = uint8_t((gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] == GLFW_PRESS || x < -0.6f ? 1 : 0) |
@@ -686,7 +686,7 @@ void UpdateSeats(GLFWwindow* pwindow, int frame)
     for (int jid = 0; jid <= GLFW_JOYSTICK_LAST; ++jid)
     {
         GLFWgamepadstate gp{};
-        if (!pwindow || !FPadPresent(jid) || !glfwGetGamepadState(jid, &gp)) continue;
+        if (!pwindow || !FPadPresent(jid) || !cane::input::readGamepadState(jid, &gp)) continue;
         abPad[size_t(jid)] = uint8_t((gp.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS ? 1 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] == GLFW_PRESS ? 2 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] == GLFW_PRESS ? 4 : 0) |

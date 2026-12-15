@@ -440,7 +440,9 @@ bool FStartStreams(TRACK& t, int itrack)
     }
     if (t.headset)
     {
-        if (std::getenv("SLY2N_SNDLOG")) std::printf("spiop: track %d id %u on the USB headset\n", itrack, t.id);
+        if (std::getenv("SLY2N_SNDLOG"))
+            std::printf("spiop: track %d id %u on the %s\n", itrack, t.id,
+                        FControllerSpeakerOutputReady() ? "controller speaker" : "USB headset");
         t.pos = 0;
         for (int i = 0; i < CPcmStream::kcBuffer - 1 && t.state == 3; ++i) Refill(t);
         t.groupPaused = snd_FGroupPaused(itrack);

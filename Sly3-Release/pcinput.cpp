@@ -564,6 +564,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         const int binding = g_pcinput.keyboard[size_t(action)];
         return gadgetWheelBound(binding) ? st::kKeyUnknown : binding;
     };
+    StartPadRumble();  // before the first read, including a Bluetooth pad already using extended reports
     GLFWgamepadstate gp{};
 
     // (splitscreen3.h) in split screen player 1 reads only the device it claimed (the last used device switching off):
@@ -573,7 +574,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // the gamepad: the most active mapped pad (Steam can park an idle virtual pad below the one in use)
     if (devSplit >= 0)
     {
-        s_jidPad = glfwGetGamepadState(devSplit, &gp) ? devSplit : -1;
+        s_jidPad = cane::input::readGamepadState(devSplit, &gp) ? devSplit : -1;
         if (s_jidPad >= 0)
         {
             *pfPad = true;

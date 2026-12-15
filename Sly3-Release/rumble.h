@@ -21,6 +21,7 @@
 // the ASEG rumble events as they load; SLY2N_VIBRATION=n starts the option at n (2: on, for runs that skip the title).
 
 #include <cstdint>
+#include <string>
 
 enum RUMS { RUMS_Nil = -1, RUMS_Dead = 0, RUMS_Idle = 1, RUMS_Rumble = 2, RUMS_Stop = 3, RUMS_Kill = 4 };
 enum RUMK
@@ -76,8 +77,11 @@ void SetJoyMotorsDirect3(bool fSmall, uint8_t bBig);
 // The platform: the launcher's Controller vibration (settings v15 controllerVibration), and the SDL motors (opened on
 // the first write with a window; never in headless runs). ShutdownPadRumble turns every motor off.
 extern bool g_fControllerVibration;
+void StartPadRumble();
 void ShutdownPadRumble();
 // The pad in use (pcinput.cpp, the GLFW joystick id; -1: the keyboard / none) and the window's presence, per frame
 void SetRumblePad(int jid, bool fWindow);
-// (tests) --rumble-selftest: the retail table, the mapping, the scheduler's timing
+// Cached on the input thread for speaker routing. Empty when no Sony pad can be identified unambiguously.
+std::string ActiveSonyControllerPath();
+// (tests) --rumble-selftest: the retail table, the mapping, the scheduler's timing and the lightbar
 int RumbleSelfTestCommand();
