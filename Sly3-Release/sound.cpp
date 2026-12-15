@@ -903,6 +903,24 @@ void StopSoundsForMovie()
     ResetSoundVolumes();
 }
 
+// Called with the sound lock held. A reset discards the line without firing its remaining gestures
+// on the next attempt. Release the mouth and eye targets while the speaker still belongs to this world.
+static void ReleaseDialogLine()
+{
+    SOUNDMGR& s = g_sound;
+    if (s.sndDialog)
+    {
+        if (g_sndhooks.pfnDialogUnbind) g_sndhooks.pfnDialogUnbind();
+        s.sndDialog->Stop(0.0f);
+        s.sndDialog = CSndRef();
+    }
+    s.tDialog = 0.0f;
+    s.ievent = 0;
+    s.tEvent = 0.0f;
+    s.aoidTarget = {};
+    s.oidDialogSpeaker = -1;
+}
+
 // orig3: 0x247588 (the in-place world reset 0x25BDD0; no world change): the microphone's noise let go, every active
 // sound stopped but the resident one (+0x260) and the top of the music stack, the alert / sneak modes and the mood
 // cleared, the state bits 3. The bank, the streams and the sounds' sources stay (the world's objects are kept).
@@ -914,7 +932,9 @@ void ResetSoundMgrInPlace3()
     s.pnoiseMic = nullptr;
     const CSnd* psndMusic = s.asndMusic.empty() ? nullptr : s.asndMusic.back().get();
     for (CSnd* p : std::vector<CSnd*>(s.apsndActive))
-        if (p && p != s.sndResident.get() && p != psndMusic) p->Stop(0.0f);
+        if (p && p != s.sndResident.get() && p != psndMusic && p != s.sndDialog.get()) p->Stop(0.0f);
+    ReleaseDialogLine();
+    ResetDialogSubtitle();
     s.fModeAlert = s.fModeSneak = 0;
     s.mood = 0;
     s.grfState = 3;
@@ -924,6 +944,7 @@ void ResetSoundMgrInPlace3()
 void ResetSoundMgr()
 {
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
+    ReleaseDialogLine();
     snd_StopAllSounds();
     SpiopStopAll();
     SOUNDMGR& s = g_sound;
@@ -942,10 +963,8 @@ void ResetSoundMgr()
     if (s_apresidentOld.size() > 2) s_apresidentOld.erase(s_apresidentOld.begin());
     s.aflagsSound.clear();
     s.agStem = {};
-    s.sndDialog = CSndRef();
     s.asndMusic.clear();
     s.sndResident = CSndRef();
-    s.aoidTarget = {};
     s.grfState = 3;
     ResetDialogSubtitle();
     // the old world's objects are about to be freed: no sound may keep one as its source (the original's pools
@@ -1180,14 +1199,7 @@ void StopDialog()
     if (!s.sndDialog) return;
     const SNDSTREAM* pe = static_cast<CSndVoice*>(s.sndDialog.get())->m_pstream;
     while (s.ievent < static_cast<int>(pe->aevent.size())) FireDialogEvent(pe->aevent[s.ievent++]);
-    if (g_sndhooks.pfnDialogUnbind) g_sndhooks.pfnDialogUnbind();  // (target 5 to 0x611, the targets released)
-    s.sndDialog->Stop(0.0f);
-    s.sndDialog = CSndRef();
-    s.tDialog = 0.0f;
-    s.ievent = 0;
-    s.tEvent = 0.0f;
-    s.aoidTarget = {};
-    s.oidDialogSpeaker = -1;
+    ReleaseDialogLine();
 }
 
 // orig: 0x1FE5F0 (starts dialog line k (its constructor starts it): the old one ends, the line announced unless

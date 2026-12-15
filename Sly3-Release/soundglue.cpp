@@ -472,15 +472,13 @@ void BindDialogTargets(int oidSpeaker, void* ploSpeaker)
     static const int s_aidEffect3[6] = {1757, 1758, 1759, -1, 1760, 1761};  // D_00349850 (its 7th, -1, has no target)
     const int* s_aidEffect = s_fOld ? s_aidEffect2 : s_aidEffect3;
     LO* plo = s_fOld ? nullptr : static_cast<LO*>(ploSpeaker);
-    // The line may name only the speaker's class. Prefer a placed actor over unused templates and copies.
+    // PAL 0x248CEC uses kind 0x105. The class search skips actors outside the world
+    // (0x17E3A8..0x17E3C8), and 0x248D00 leaves an off-screen line unbound if none qualify.
     if (!plo && oidSpeaker != -1)
     {
         const auto speakers = AploOfClass(g_psw, oidSpeaker);
-        if (!speakers.empty())
-        {
-            const auto placed = std::find_if(speakers.begin(), speakers.end(), [](const LO* p) { return p->fInWorld; });
-            plo = placed == speakers.end() ? speakers.front() : *placed;
-        }
+        const auto placed = std::find_if(speakers.begin(), speakers.end(), [](const LO* p) { return p->fInWorld; });
+        if (placed != speakers.end()) plo = *placed;
     }
     if (std::getenv("SLY2N_TALKPRINT"))
         std::printf("talk: speaker class 0x%X: %d\n", oidSpeaker, plo ? plo->oid : -1);
