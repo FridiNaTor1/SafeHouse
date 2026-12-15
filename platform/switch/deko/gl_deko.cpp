@@ -43,8 +43,11 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <map>
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -61,6 +64,7 @@ constexpr unsigned kSwapImages = 3;          // the swapchain (triple buffering:
 constexpr unsigned kImageDescriptors = 16384, kSamplerDescriptors = 1024;
 constexpr uint32_t kBufferBlockSize = 32u << 20, kImageBlockSize = 64u << 20, kRingChunkSize = 8u << 20;
 constexpr uint32_t kCmdChunkSize = 1u << 20;
+constexpr unsigned kMaxLanes = 7;            // threads recording a pass's runs (DrawRuns): the game's and its helpers
 constexpr unsigned kMaxAttribs = 16, kGenericSlot = 15, kMaxUnits = 32, kMaxBindings = 16;
 constexpr unsigned kSubmitDrawThreshold = 384;   // draws recorded before a part of the frame is submitted
 constexpr int kStageIndex[3] = {DkStage_Vertex, DkStage_Geometry, DkStage_Fragment};
@@ -219,6 +223,15 @@ struct Frame
     std::vector<Alloc> garbage;
     std::vector<uint32_t> garbageImageSlots;
     std::vector<GLuint> streamBuffers;
+    // (DrawRuns) a command buffer of its own for each thread that records, emptied at its first use in a frame
+    struct Lane
+    {
+        DkCmdBuf cmd = nullptr;
+        std::vector<DkMemBlock> mem;
+        size_t memNext = 0;
+        uint64_t serial = 0;
+    };
+    std::array<Lane, kMaxLanes> lanes;
 };
 std::array<Frame, kFrameSlots> g_frames;
 unsigned g_frameIndex = 0;
@@ -245,6 +258,7 @@ uint8_t* g_samplerDescriptorsCpu = nullptr;
 DkGpuAddr g_imageDescriptorsGpu = 0, g_samplerDescriptorsGpu = 0;
 DkMemBlock g_codeMemory = nullptr;
 bool g_descriptorsDirty = false;
+bool g_codeDirty = false;          // a program was made since the last draw: its code and constants are new to the GPU's caches
 DkMemBlock g_readback = nullptr;
 uint32_t g_readbackSize = 0;
 
@@ -269,6 +283,50 @@ void GrowCommands(void* user, DkCmdBuf cmd, size_t minimum)
         mem = NewMemBlock(size, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     }
     dkCmdBufAddMemory(cmd, mem, 0, dkMemBlockGetSize(mem));
+}
+
+// A lane's command memory. Called on the lane's thread: the blocks come from the kernel, one request at a time.
+void GrowLane(void* user, DkCmdBuf cmd, size_t minimum)
+{
+    static std::mutex s_mutex;
+    Frame::Lane& lane = *static_cast<Frame::Lane*>(user);
+    const uint32_t size = Align(uint32_t(std::max<size_t>(minimum, kCmdChunkSize / 2)), DK_MEMBLOCK_ALIGNMENT);
+    if (lane.memNext == lane.mem.size() || dkMemBlockGetSize(lane.mem[lane.memNext]) < size)
+    {
+        std::lock_guard lock(s_mutex);
+        const DkMemBlock block = NewMemBlock(size, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+        if (lane.memNext == lane.mem.size()) lane.mem.push_back(block);
+        else { dkMemBlockDestroy(lane.mem[lane.memNext]); lane.mem[lane.memNext] = block; }
+    }
+    const DkMemBlock mem = lane.mem[lane.memNext++];
+    dkCmdBufAddMemory(cmd, mem, 0, dkMemBlockGetSize(mem));
+}
+DkCmdBuf LaneCommands(Frame& f, unsigned index)
+{
+    Frame::Lane& lane = f.lanes[index];
+    if (!lane.cmd)
+    {
+        DkCmdBufMaker maker;
+        dkCmdBufMakerDefaults(&maker, g_device);
+        maker.userData = &lane;
+        maker.cbAddMem = GrowLane;
+        lane.cmd = dkCmdBufCreate(&maker);
+        if (!lane.cmd) Fatal("command buffer creation failed");
+    }
+    if (lane.serial != f.serial)
+    {
+        lane.serial = f.serial;
+        dkCmdBufClear(lane.cmd);
+        // (a cleared command buffer goes on in the last block it was given: back to the first, or that block would be
+        // handed out a second time within the frame)
+        lane.memNext = 0;
+        if (!lane.mem.empty())
+        {
+            dkCmdBufAddMemory(lane.cmd, lane.mem[0], 0, dkMemBlockGetSize(lane.mem[0]));
+            lane.memNext = 1;
+        }
+    }
+    return lane.cmd;
 }
 
 struct Upload { DkGpuAddr gpu; uint8_t* cpu; uint32_t size; };
@@ -358,7 +416,10 @@ private:
     std::vector<GLuint> m_free;
 };
 
-void Garbage(const Alloc& a) { if (a) Cur().garbage.push_back(a); }
+// The frame that may still read what is let go of now: the one being recorded, or between two frames the last one
+// submitted (the next slot's fence is an older frame's: its garbage goes as soon as it begins).
+Frame& LastUser() { return g_recording ? Cur() : g_frames[(g_frameIndex + kFrameSlots - 1) % kFrameSlots]; }
+void Garbage(const Alloc& a) { if (a) LastUser().garbage.push_back(a); }
 
 struct Buffer
 {
@@ -386,6 +447,10 @@ struct VertexArray
     std::array<Attrib, kMaxAttribs> attribs{};
     GLuint elements = 0;
     uint32_t version = 1;
+    // (ResolveLayout: what the attributes come to, as of a version)
+    struct Stream { GLuint buffer = 0; uint32_t offset = 0; };
+    std::array<Stream, kMaxAttribs> streams{};
+    uint32_t streamCount = 0, layout = 0, layoutVersion = 0;
 };
 struct SamplerParams
 {
@@ -443,7 +508,8 @@ struct Program
     std::array<uint8_t, kMaxBindings> samplerUnit{};
     std::array<uint8_t, kMaxBindings> samplerArray{};
     std::array<uint8_t, kMaxBindings> samplerStages{};
-    unsigned samplerCount = 0;
+    unsigned samplerCount = 0, samplerStageMask = 0;
+    bool hasUniformBlocks = false;
 };
 struct Query
 {
@@ -503,6 +569,9 @@ struct Bound
 {
     bool targetDirty = true, viewportDirty = true, rasterDirty = true, depthDirty = true, stencilDirty = true;
     bool blendDirty = true, colorWriteDirty = true, blendConstDirty = true, lineDirty = true, msDirty = true;
+    bool blendEnableDirty = true;
+    // (DrawRun) the packet state whose depth / stencil and blend groups the GL state holds; 0: changed by a GL call since
+    uint32_t depthKey = 0, blendKey = 0;
     // the target
     bool window = false, hasColor = false, hasDepth = false;
     uint32_t width = 0, height = 0, samples = 1;
@@ -513,13 +582,15 @@ struct Bound
     std::array<std::array<DkBufExtents, kMaxBindings>, 3> uniforms{};
     std::array<std::array<DkResHandle, kMaxBindings>, 3> textures{};
     // vertex input
-    const VertexArray* vao = nullptr;
-    uint32_t vaoVersion = 0;
+    uint32_t layout = 0;
     std::array<DkBufExtents, kMaxAttribs> vertexBuffers{};
     DkGpuAddr indexAddress = DK_GPU_ADDR_INVALID;
     DkIdxFormat indexFormat = DkIdxFormat_Uint32;
     bool genericDirty = true;
     // (what the storage and attribute buffers were last resolved at: ApplyProgram, ApplyVertexInput)
+    // The last program whose texture handles were resolved, invalidated on any change
+    // to the unit bindings, their images or sampler state, or the sampler uniforms.
+    GLuint textureProgram = ~0u;
     GLuint storageProgram = ~0u;
     uint64_t storageEpoch = 0, storageAddrEpoch = 0;
     const VertexArray* vertexVao = nullptr;
@@ -531,6 +602,8 @@ Bound b;
 // draws many runs with them): g_addrEpoch counts the buffers' storage moves and deletions, g_storageEpoch the storage
 // bindings' changes. (Bound is reset at each frame: its first draw resolves everything.)
 uint64_t g_addrEpoch = 1, g_storageEpoch = 1;
+// Counts the changes to what a texture and its sampler resolve to (an image replaced or deleted, sampling parameters).
+uint32_t g_textureEpoch = 1;
 
 void InvalidateBound()
 {
@@ -614,6 +687,7 @@ uint32_t AllocImageSlot()
 void WriteImageDescriptor(Image& image)
 {
     if (image.descriptor < 0) image.descriptor = int(AllocImageSlot());
+    ++g_textureEpoch;
     DkImageView view;
     dkImageViewDefaults(&view, &image.image);
     DkImageDescriptor descriptor;
@@ -629,7 +703,7 @@ void ReleaseImage(std::unique_ptr<Image>& image)
     if (!image) return;
     DropCopiesInto(image.get());
     Garbage(image->memory);
-    if (image->descriptor >= 0) Cur().garbageImageSlots.push_back(uint32_t(image->descriptor));
+    if (image->descriptor >= 0) LastUser().garbageImageSlots.push_back(uint32_t(image->descriptor));
     image.reset();
 }
 
@@ -959,6 +1033,24 @@ void APIENTRY BufferData(GLenum target, GLsizeiptr size, const void* data, GLenu
         if (data && size) std::memcpy(buf->shadow.data(), data, size_t(size));
     }
 }
+// Consecutive lit meshes often update neighboring ranges of one color buffer. Extend the
+// last copy only while its source ends exactly at the current ring cursor. No padding,
+// intervening command, chunk change or different destination allocation may be crossed.
+bool AppendBufferCopy(DkGpuAddr base, uint32_t offset, const void* data, uint32_t size)
+{
+    if (!g_recording || g_pendingCopies.empty() || (size & 3)) return false;
+    PendingCopy& last = g_pendingCopies.back();
+    if (last.image || last.dst < base || last.dst + last.size != base + offset) return false;
+    Frame& frame = Cur();
+    if (frame.ringIndex >= frame.ring.size()) return false;
+    RingChunk& chunk = frame.ring[frame.ringIndex];
+    if (last.src < chunk.gpu || last.src + last.size != chunk.gpu + chunk.cursor ||
+        size > chunk.size - chunk.cursor) return false;
+    std::memcpy(chunk.cpu + chunk.cursor, data, size);
+    chunk.cursor += size;
+    last.size += size;
+    return true;
+}
 void APIENTRY BufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data)
 {
     const GLuint name = BufferBinding(target);
@@ -1005,6 +1097,10 @@ void APIENTRY BufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, con
             return;
         }
     }
+    if (AppendBufferCopy(buf->gpu, uint32_t(offset), data, uint32_t(size)))
+    {
+        return;
+    }
     const Upload u = Ring(uint32_t(size), 16);
     std::memcpy(u.cpu, data, size_t(size));
     PendingCopy c;
@@ -1027,8 +1123,9 @@ void APIENTRY BindBufferRange(GLenum target, GLuint index, GLuint name, GLintptr
     if (target == GL_SHADER_STORAGE_BUFFER) ++g_storageEpoch;
     BufferBinding(target) = name;
     // a uniform buffer keeps a CPU copy: each draw gets its bound range as of the draw (ResolveUniform)
+    // (but a stream buffer's aligned range: the draws read the ring itself, and any later write goes to other memory)
     Buffer* buf = target == GL_UNIFORM_BUFFER && name ? g_buffers.Get(name) : nullptr;
-    if (buf && !buf->keepShadow)
+    if (buf && !buf->keepShadow && !(buf->stream && offset % DK_UNIFORM_BUF_ALIGNMENT == 0))
     {
         if (buf->stream && buf->serial != Cur().serial) Persist(*buf);
         buf->keepShadow = true;
@@ -1066,7 +1163,6 @@ void APIENTRY DeleteVertexArrays(GLsizei n, const GLuint* names)
         if (!names[i]) continue;
         if (auto vao = g_arrays.Take(names[i]))
         {
-            if (b.vao == vao.get()) b.vao = nullptr;
             if (b.vertexVao == vao.get()) b.vertexVao = nullptr;
         }
         if (s.vertexArray == names[i]) s.vertexArray = 0;
@@ -1143,8 +1239,11 @@ void APIENTRY ActiveTexture(GLenum unit)
 void APIENTRY BindTexture(GLenum target, GLuint name)
 {
     if (target != GL_TEXTURE_2D && target != GL_TEXTURE_2D_ARRAY) return;
+    GLuint& bound = s.units[s.activeUnit][target == GL_TEXTURE_2D_ARRAY ? 1 : 0];
+    if (bound == name) return;
     if (name) g_textures.Ensure(name);
-    s.units[s.activeUnit][target == GL_TEXTURE_2D_ARRAY ? 1 : 0] = name;
+    bound = name;
+    b.textureProgram = ~0u;
 }
 void DetachEverywhere(GLuint name, bool renderbuffer)
 {
@@ -1161,6 +1260,8 @@ void APIENTRY DeleteTextures(GLsizei n, const GLuint* names)
         const GLuint name = names[i];
         auto t = g_textures.Take(name);
         if (!t) continue;
+        b.textureProgram = ~0u;
+        ++g_textureEpoch;
         ReleaseImage(t->image);
         for (auto& unit : s.units) for (GLuint& bound : unit) if (bound == name) bound = 0;
         DetachEverywhere(name, false);
@@ -1180,6 +1281,8 @@ void SetParam(SamplerParams& p, int& slot, GLenum pname, GLint value)
     default: return;   // (GL_TEXTURE_WRAP_R, GL_TEXTURE_BASE_LEVEL and the rest are ignored)
     }
     slot = -1;
+    b.textureProgram = ~0u;
+    ++g_textureEpoch;
 }
 void APIENTRY TexParameteri(GLenum target, GLenum pname, GLint value)
 {
@@ -1189,7 +1292,7 @@ void APIENTRY TexParameterf(GLenum target, GLenum pname, GLfloat value)
 {
     Texture* t = BoundTexture(target);
     if (!t) return;
-    if (pname == kAnisotropyEnum) { t->params.anisotropy = value; t->samplerSlot = -1; }
+    if (pname == kAnisotropyEnum) { t->params.anisotropy = value; t->samplerSlot = -1; b.textureProgram = ~0u; ++g_textureEpoch; }
     else SetParam(t->params, t->samplerSlot, pname, GLint(value));
 }
 void APIENTRY PixelStorei(GLenum pname, GLint value)
@@ -1272,8 +1375,20 @@ void Replace(Texture& t, std::unique_ptr<Image> image)
         if (c.target == t.image.get()) { FlushCopies(); break; }
     ReleaseImage(t.image);
     t.image = std::move(image);
+    b.textureProgram = ~0u;
+    ++g_textureEpoch;
 }
-// (the uncompressed textures are RGBA8, whatever their internal format)
+// The depth formats GL names, all Z24S8 here (the PC's 32-bit float depth too: half the depth traffic).
+bool IsDepthFormat(GLenum internal)
+{
+    switch (internal)
+    {
+    case GL_DEPTH32F_STENCIL8: case GL_DEPTH_COMPONENT32F: case GL_DEPTH24_STENCIL8:
+    case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT16: case GL_DEPTH_COMPONENT: case GL_STENCIL_INDEX8: return true;
+    default: return false;
+    }
+}
+// (the other uncompressed textures are RGBA8, whatever their internal format)
 void APIENTRY TexImage2D(GLenum target, GLint level, GLint, GLsizei width, GLsizei height, GLint, GLenum format, GLenum type, const void* pixels)
 {
     Texture* t = BoundTexture(target);
@@ -1304,7 +1419,10 @@ void APIENTRY TexStorage2D(GLenum target, GLsizei levels, GLenum internal, GLsiz
         Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, compressed, false, false, true));
         return;
     }
-    Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, DkImageFormat_RGBA8_Unorm, false, false, true));
+    // (a depth texture: the target of the passes that read it after)
+    const bool depth = IsDepthFormat(internal);
+    Replace(*t, MakeImage(uint32_t(width), uint32_t(height), 1, l, 1, depth ? DkImageFormat_Z24S8 : DkImageFormat_RGBA8_Unorm, false, depth, true));
+    b.targetDirty = true;
 }
 // Compressed blocks into the ring as GL lays them out (rows of 4x4 blocks) and a queued copy: the copy engine takes
 // them as they are (deko3d converts the texel rectangle into blocks).
@@ -1442,14 +1560,18 @@ void APIENTRY GenSamplers(GLsizei n, GLuint* names) { for (GLsizei i = 0; i < n;
 void APIENTRY BindSampler(GLuint unit, GLuint name)
 {
     if (unit >= kMaxUnits) { SetError(GL_INVALID_VALUE); return; }
+    if (s.samplerUnits[unit] == name) return;
     if (name) g_samplers.Ensure(name);
     s.samplerUnits[unit] = name;
+    b.textureProgram = ~0u;
 }
 void APIENTRY DeleteSamplers(GLsizei n, const GLuint* names)
 {
     for (GLsizei i = 0; i < n; ++i)
     {
         if (!g_samplers.Take(names[i])) continue;
+        b.textureProgram = ~0u;
+        ++g_textureEpoch;
         for (GLuint& u : s.samplerUnits) if (u == names[i]) u = 0;
     }
 }
@@ -1461,7 +1583,7 @@ void APIENTRY SamplerParameterf(GLuint name, GLenum pname, GLfloat value)
 {
     Sampler* sm = g_samplers.Ensure(name);
     if (!sm) return;
-    if (pname == kAnisotropyEnum) { sm->params.anisotropy = value; sm->samplerSlot = -1; }
+    if (pname == kAnisotropyEnum) { sm->params.anisotropy = value; sm->samplerSlot = -1; b.textureProgram = ~0u; ++g_textureEpoch; }
     else SetParam(sm->params, sm->samplerSlot, pname, GLint(value));
 }
 
@@ -1530,16 +1652,7 @@ void APIENTRY RenderbufferStorageMultisample(GLenum, GLsizei samples, GLenum int
 {
     Renderbuffer* rb = g_renderbuffers.Get(s.renderbuffer);
     if (!rb || width <= 0 || height <= 0) { SetError(GL_INVALID_OPERATION); return; }
-    DkImageFormat format = DkImageFormat_RGBA8_Unorm;
-    switch (internal)
-    {
-    // (the PC's 32-bit float depth as Z24S8 too: half the depth traffic)
-    case GL_DEPTH32F_STENCIL8: case GL_DEPTH_COMPONENT32F:
-    case GL_DEPTH24_STENCIL8: case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT: case GL_STENCIL_INDEX8:
-        format = DkImageFormat_Z24S8;
-        break;
-    default: break;   // (colour: RGBA8)
-    }
+    const DkImageFormat format = IsDepthFormat(internal) ? DkImageFormat_Z24S8 : DkImageFormat_RGBA8_Unorm;
     const unsigned n = samples <= 1 ? 1 : samples <= 2 ? 2 : samples <= 4 ? 4 : 8;
     ReleaseImage(rb->image);
     rb->image = MakeImage(uint32_t(width), uint32_t(height), 1, 1, n, format, false, true, false);
@@ -1594,8 +1707,8 @@ void SetCapability(GLenum cap, bool enable)
     *p = enable;
     switch (cap)
     {
-    case GL_DEPTH_TEST: case GL_STENCIL_TEST: b.depthDirty = true; break;
-    case GL_BLEND: b.blendDirty = true; break;
+    case GL_DEPTH_TEST: case GL_STENCIL_TEST: b.depthDirty = true; b.depthKey = 0; break;
+    case GL_BLEND: b.blendEnableDirty = true; b.blendKey = 0; break;
     case GL_CULL_FACE: b.rasterDirty = true; break;
     case GL_SCISSOR_TEST: b.viewportDirty = true; break;
     default: break;
@@ -1604,8 +1717,8 @@ void SetCapability(GLenum cap, bool enable)
 void APIENTRY Enable(GLenum cap) { SetCapability(cap, true); }
 void APIENTRY Disable(GLenum cap) { SetCapability(cap, false); }
 GLboolean APIENTRY IsEnabled(GLenum cap) { const bool* p = Capability(cap); return p && *p ? GL_TRUE : GL_FALSE; }
-void APIENTRY DepthMask(GLboolean flag) { if (s.depthWrite != (flag != GL_FALSE)) { s.depthWrite = flag != GL_FALSE; b.depthDirty = true; } }
-void APIENTRY DepthFunc(GLenum func) { if (s.depthFunc != func) { s.depthFunc = func; b.depthDirty = true; } }
+void APIENTRY DepthMask(GLboolean flag) { if (s.depthWrite != (flag != GL_FALSE)) { s.depthWrite = flag != GL_FALSE; b.depthDirty = true; b.depthKey = 0; } }
+void APIENTRY DepthFunc(GLenum func) { if (s.depthFunc != func) { s.depthFunc = func; b.depthDirty = true; b.depthKey = 0; } }
 void APIENTRY DepthRange(GLdouble n, GLdouble f) { s.depthNear = float(std::clamp(n, 0.0, 1.0)); s.depthFar = float(std::clamp(f, 0.0, 1.0)); b.viewportDirty = true; }
 void APIENTRY DepthRangef(GLfloat n, GLfloat f) { DepthRange(n, f); }
 void APIENTRY FrontFace(GLenum mode) { if (s.frontFace != mode) { s.frontFace = mode; b.rasterDirty = true; } }
@@ -1620,6 +1733,7 @@ void APIENTRY BlendFuncSeparate(GLenum src, GLenum dst, GLenum srcA, GLenum dstA
     if (s.blendSrc == src && s.blendDst == dst && s.blendSrcAlpha == srcA && s.blendDstAlpha == dstA) return;
     s.blendSrc = src; s.blendDst = dst; s.blendSrcAlpha = srcA; s.blendDstAlpha = dstA;
     b.blendDirty = true;
+    b.blendKey = 0;
 }
 void APIENTRY BlendFunc(GLenum src, GLenum dst) { BlendFuncSeparate(src, dst, src, dst); }
 void APIENTRY BlendEquationSeparate(GLenum rgb, GLenum alpha)
@@ -1627,12 +1741,13 @@ void APIENTRY BlendEquationSeparate(GLenum rgb, GLenum alpha)
     if (s.blendEq == rgb && s.blendEqAlpha == alpha) return;
     s.blendEq = rgb; s.blendEqAlpha = alpha;
     b.blendDirty = true;
+    b.blendKey = 0;
 }
 void APIENTRY BlendEquation(GLenum mode) { BlendEquationSeparate(mode, mode); }
 void APIENTRY BlendColor(GLfloat r, GLfloat g, GLfloat bl, GLfloat a)
 {
     const std::array<float, 4> c{r, g, bl, a};
-    if (s.blendColor != c) { s.blendColor = c; b.blendConstDirty = true; }
+    if (s.blendColor != c) { s.blendColor = c; b.blendConstDirty = true; b.blendKey = 0; }
 }
 void APIENTRY ColorMask(GLboolean r, GLboolean g, GLboolean bl, GLboolean a)
 {
@@ -1644,9 +1759,10 @@ void APIENTRY StencilFuncSeparate(GLenum face, GLenum func, GLint ref, GLuint ma
     for (State::Face* f : {&s.front, &s.back})
     {
         if ((f == &s.front && face == GL_BACK) || (f == &s.back && face == GL_FRONT)) continue;
+        if (f->func != func) b.depthDirty = true, b.depthKey = 0;
+        if (f->ref != ref || f->mask != mask) b.stencilDirty = true, b.depthKey = 0;
         f->func = func; f->ref = ref; f->mask = mask;
     }
-    b.depthDirty = b.stencilDirty = true;
 }
 void APIENTRY StencilFunc(GLenum func, GLint ref, GLuint mask) { StencilFuncSeparate(GL_FRONT_AND_BACK, func, ref, mask); }
 void APIENTRY StencilOpSeparate(GLenum face, GLenum fail, GLenum zfail, GLenum zpass)
@@ -1654,16 +1770,17 @@ void APIENTRY StencilOpSeparate(GLenum face, GLenum fail, GLenum zfail, GLenum z
     for (State::Face* f : {&s.front, &s.back})
     {
         if ((f == &s.front && face == GL_BACK) || (f == &s.back && face == GL_FRONT)) continue;
+        if (f->fail == fail && f->zfail == zfail && f->zpass == zpass) continue;
         f->fail = fail; f->zfail = zfail; f->zpass = zpass;
+        b.depthDirty = true;
+        b.depthKey = 0;
     }
-    b.depthDirty = true;
 }
 void APIENTRY StencilOp(GLenum fail, GLenum zfail, GLenum zpass) { StencilOpSeparate(GL_FRONT_AND_BACK, fail, zfail, zpass); }
 void APIENTRY StencilMaskSeparate(GLenum face, GLuint mask)
 {
-    if (face != GL_BACK) s.front.writeMask = mask;
-    if (face != GL_FRONT) s.back.writeMask = mask;
-    b.stencilDirty = true;
+    if (face != GL_BACK && s.front.writeMask != mask) { s.front.writeMask = mask; b.stencilDirty = true; b.depthKey = 0; }
+    if (face != GL_FRONT && s.back.writeMask != mask) { s.back.writeMask = mask; b.stencilDirty = true; b.depthKey = 0; }
 }
 void APIENTRY StencilMask(GLuint mask) { StencilMaskSeparate(GL_FRONT_AND_BACK, mask); }
 void APIENTRY Viewport(GLint x, GLint y, GLsizei w, GLsizei h)
@@ -1813,6 +1930,50 @@ void ApplyViewport()
     b.viewportDirty = false;
 }
 
+DkDepthStencilState DepthStencilOf(bool hasDepth)
+{
+    DkDepthStencilState d;
+    dkDepthStencilStateDefaults(&d);
+    d.depthTestEnable = s.depthTest && hasDepth;
+    d.depthWriteEnable = s.depthTest && s.depthWrite && hasDepth;
+    d.depthCompareOp = Compare(s.depthFunc);
+    d.stencilTestEnable = s.stencilTest && hasDepth;
+    d.stencilFrontFailOp = StencilOpOf(s.front.fail);
+    d.stencilFrontDepthFailOp = StencilOpOf(s.front.zfail);
+    d.stencilFrontPassOp = StencilOpOf(s.front.zpass);
+    d.stencilFrontCompareOp = Compare(s.front.func);
+    d.stencilBackFailOp = StencilOpOf(s.back.fail);
+    d.stencilBackDepthFailOp = StencilOpOf(s.back.zfail);
+    d.stencilBackPassOp = StencilOpOf(s.back.zpass);
+    d.stencilBackCompareOp = Compare(s.back.func);
+    return d;
+}
+// Target 0's blend as raw Maxwell words, not dkCmdBufBindBlendState: deko3d 0.5.0 never enables separate alpha
+// blending and writes the colour's destination factor as the alpha's (also in sly1/deko/backend.cpp). Method
+// 0x780's seven registers: separate alpha, colour op / source / destination, alpha op / source / destination.
+std::array<uint32_t, 8> BlendWords()
+{
+    auto factor = [](GLenum f) {
+        const uint32_t v = uint32_t(Factor(f));
+        return (v & 0x1F) | ((v & 0x20) ? 0xC000u : 0u);
+    };
+    return {
+        (1u << 29) | (7u << 16) | (0u << 13) | 0x780u,   // (increasing, 7 words, 3D subchannel 0, method 0x780)
+        1u,
+        uint32_t(BlendOpOf(s.blendEq)), factor(s.blendSrc), factor(s.blendDst),
+        uint32_t(BlendOpOf(s.blendEqAlpha)), factor(s.blendSrcAlpha), factor(s.blendDstAlpha)};
+}
+DkRasterizerState RasterizerOf(bool cull, GLenum cullFace, GLenum frontFace)
+{
+    DkRasterizerState r;
+    dkRasterizerStateDefaults(&r);
+    r.cullMode = !cull ? DkFace_None : cullFace == GL_FRONT ? DkFace_Front : cullFace == GL_FRONT_AND_BACK ? DkFace_FrontAndBack : DkFace_Back;
+    // (the lower-left mode's front-face test is GL's: see "Coordinates")
+    r.frontFace = frontFace == GL_CW ? DkFrontFace_CW : DkFrontFace_CCW;
+    r.polygonModeFront = r.polygonModeBack = s.polygonMode;
+    return r;
+}
+
 void ApplyFixedFunction()
 {
     DkCmdBuf cmd = Cmd();
@@ -1827,31 +1988,13 @@ void ApplyFixedFunction()
     }
     if (b.rasterDirty)
     {
-        DkRasterizerState r;
-        dkRasterizerStateDefaults(&r);
-        r.cullMode = !s.cull ? DkFace_None : s.cullFace == GL_FRONT ? DkFace_Front : s.cullFace == GL_FRONT_AND_BACK ? DkFace_FrontAndBack : DkFace_Back;
-        // (the lower-left mode's front-face test is GL's: see "Coordinates")
-        r.frontFace = s.frontFace == GL_CW ? DkFrontFace_CW : DkFrontFace_CCW;
-        r.polygonModeFront = r.polygonModeBack = s.polygonMode;
+        const DkRasterizerState r = RasterizerOf(s.cull, s.cullFace, s.frontFace);
         dkCmdBufBindRasterizerState(cmd, &r);
         b.rasterDirty = false;
     }
     if (b.depthDirty)
     {
-        DkDepthStencilState d;
-        dkDepthStencilStateDefaults(&d);
-        d.depthTestEnable = s.depthTest && b.hasDepth;
-        d.depthWriteEnable = s.depthTest && s.depthWrite && b.hasDepth;
-        d.depthCompareOp = Compare(s.depthFunc);
-        d.stencilTestEnable = s.stencilTest && b.hasDepth;
-        d.stencilFrontFailOp = StencilOpOf(s.front.fail);
-        d.stencilFrontDepthFailOp = StencilOpOf(s.front.zfail);
-        d.stencilFrontPassOp = StencilOpOf(s.front.zpass);
-        d.stencilFrontCompareOp = Compare(s.front.func);
-        d.stencilBackFailOp = StencilOpOf(s.back.fail);
-        d.stencilBackDepthFailOp = StencilOpOf(s.back.zfail);
-        d.stencilBackPassOp = StencilOpOf(s.back.zpass);
-        d.stencilBackCompareOp = Compare(s.back.func);
+        const DkDepthStencilState d = DepthStencilOf(b.hasDepth);
         dkCmdBufBindDepthStencilState(cmd, &d);
         b.depthDirty = false;
     }
@@ -1861,25 +2004,18 @@ void ApplyFixedFunction()
         dkCmdBufSetStencil(cmd, DkFace_Back, uint8_t(s.back.writeMask), uint8_t(s.back.ref), uint8_t(s.back.mask));
         b.stencilDirty = false;
     }
-    if (b.blendDirty)
+    if (b.blendEnableDirty)
     {
         DkColorState c;
         dkColorStateDefaults(&c);
         c.blendEnableMask = s.blend ? 1 : 0;
         dkCmdBufBindColorState(cmd, &c);
-        // Target 0's blend as raw Maxwell words, not dkCmdBufBindBlendState: deko3d 0.5.0 never enables separate alpha
-        // blending and writes the colour's destination factor as the alpha's (also in sly1/deko/backend.cpp). Method
-        // 0x780's seven registers: separate alpha, colour op / source / destination, alpha op / source / destination.
-        auto factor = [](GLenum f) {
-            const uint32_t v = uint32_t(Factor(f));
-            return (v & 0x1F) | ((v & 0x20) ? 0xC000u : 0u);
-        };
-        const uint32_t words[8] = {
-            (1u << 29) | (7u << 16) | (0u << 13) | 0x780u,   // (increasing, 7 words, 3D subchannel 0, method 0x780)
-            1u,
-            uint32_t(BlendOpOf(s.blendEq)), factor(s.blendSrc), factor(s.blendDst),
-            uint32_t(BlendOpOf(s.blendEqAlpha)), factor(s.blendSrcAlpha), factor(s.blendDstAlpha)};
-        dkCmdBufReplayCmds(cmd, words, 8);
+        b.blendEnableDirty = false;
+    }
+    if (b.blendDirty)
+    {
+        const std::array<uint32_t, 8> words = BlendWords();
+        dkCmdBufReplayCmds(cmd, words.data(), words.size());
         b.blendDirty = false;
     }
     if (b.colorWriteDirty)
@@ -1906,7 +2042,14 @@ void ApplyFixedFunction()
 GLuint g_whiteTexture = 0, g_whiteArray = 0;
 DkResHandle TextureHandle(unsigned unit, bool array)
 {
-    Texture* t = g_textures.Get(s.units[unit][array ? 1 : 0]);
+    const GLuint name = s.units[unit][array ? 1 : 0];
+    // (a run's texture, image and sampler are scattered over the heap: the handle they last resolved to, by their names)
+    struct Entry { uint32_t texture = 0, sampler = 0, epoch = 0; DkResHandle handle = 0; };
+    static std::array<Entry, 2048> s_resolved;
+    const uint32_t samplerKey = s.samplerUnits[unit] << 1 | uint32_t(array);
+    Entry& e = s_resolved[(name ^ samplerKey * 0x9E5u) & (s_resolved.size() - 1)];
+    if (e.epoch == g_textureEpoch && e.texture == name && e.sampler == samplerKey) return e.handle;
+    Texture* t = g_textures.Get(name);
     if (!t || !t->image || t->image->descriptor < 0 || t->image->array != array) t = g_textures.Get(array ? g_whiteArray : g_whiteTexture);
     int slot;
     if (const GLuint sn = s.samplerUnits[unit])
@@ -1920,7 +2063,8 @@ DkResHandle TextureHandle(unsigned unit, bool array)
         if (t->samplerSlot < 0) t->samplerSlot = SamplerSlot(t->params);
         slot = t->samplerSlot;
     }
-    return dkMakeTextureHandle(uint32_t(t->image->descriptor), uint32_t(slot));
+    e = {name, samplerKey, g_textureEpoch, dkMakeTextureHandle(uint32_t(t->image->descriptor), uint32_t(slot))};
+    return e.handle;
 }
 
 DkBufExtents ResolveRange(const Range& r)
@@ -1943,6 +2087,8 @@ DkBufExtents ResolveUniform(unsigned slot)
     if (!buf || !buf->size || r.offset >= buf->size) return {g_nullUniform.Gpu(), 256};
     uint32_t size = r.whole || !r.size ? buf->size - r.offset : std::min(r.size, buf->size - r.offset);
     size = std::min<uint32_t>(size, 0x10000);
+    if (buf->stream && !buf->keepShadow && r.offset % DK_UNIFORM_BUF_ALIGNMENT == 0)
+        return {Use(*buf) + r.offset, Align(size, DK_UNIFORM_BUF_ALIGNMENT)};
     UniformUpload& u = g_uniformUploads[slot];
     const uint64_t serial = Cur().serial;
     if (u.buffer == r.buffer && u.version == buf->version && u.offset == r.offset && u.size == size && u.serial == serial)
@@ -1962,6 +2108,11 @@ bool ApplyProgram()
     if (!p) return false;
     DkCmdBuf cmd = Cmd();
     const Shaders::Program& info = *p->info;
+    if (g_codeDirty)
+    {
+        dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache);
+        g_codeDirty = false;
+    }
     if (b.program != s.program)
     {
         const DkShader* shaders[3];
@@ -1983,7 +2134,9 @@ bool ApplyProgram()
     }
     // (the storage buffers resolved again only when the program, a storage binding or a buffer's storage changed)
     const bool fStorage = b.storageProgram != s.program || b.storageEpoch != g_storageEpoch || b.storageAddrEpoch != g_addrEpoch;
-    for (unsigned i = 0; i < 3; ++i)
+    // The main world programs only use storage and push constants. Avoid the stage
+    // loop entirely on adjacent batches with the same resolved storage bindings.
+    for (unsigned i = 0; (fStorage || p->hasUniformBlocks) && i < 3; ++i)
     {
         unsigned mask = fStorage ? info.storageMask[i] : 0u;
         while (mask)
@@ -2020,18 +2173,13 @@ bool ApplyProgram()
         b.storageEpoch = g_storageEpoch;
         b.storageAddrEpoch = g_addrEpoch;
     }
-    if (p->samplerCount)
+    if (p->samplerCount && b.textureProgram != s.program)
     {
-        if (g_descriptorsDirty)
-        {
-            // (new descriptor slots written since the last draw: the GPU's descriptor cache forgets the old)
-            dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
-            g_descriptorsDirty = false;
-        }
-        std::array<DkResHandle, kMaxBindings> handles{};
+        std::array<DkResHandle, kMaxBindings> handles;
         for (unsigned k = 0; k < p->samplerCount; ++k) handles[k] = TextureHandle(p->samplerUnit[k], p->samplerArray[k]);
         for (unsigned i = 0; i < 3; ++i)
         {
+            if (!(p->samplerStageMask & (1u << i))) continue;
             unsigned first = kMaxBindings, last = 0;
             for (unsigned k = 0; k < p->samplerCount; ++k)
                 if ((p->samplerStages[k] & (1u << i)) && b.textures[i][k] != handles[k]) { first = std::min(first, k); last = k; }
@@ -2039,8 +2187,10 @@ bool ApplyProgram()
             dkCmdBufBindTextures(cmd, DkStage(kStageIndex[i]), first, handles.data() + first, last - first + 1);
             for (unsigned k = first; k <= last; ++k) b.textures[i][k] = handles[k];
         }
+        b.textureProgram = s.program;
     }
-    else if (g_descriptorsDirty)
+    // TextureHandle may have interned a new sampler. Flush even when no bindings changed.
+    if (g_descriptorsDirty)
     {
         dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
         g_descriptorsDirty = false;
@@ -2065,6 +2215,65 @@ DkVtxAttribType AttribType(const Attrib& a)
     return sign ? DkVtxAttribType_Sscaled : DkVtxAttribType_Uscaled;
 }
 
+void VertexLayout(const VertexArray& vao, std::array<DkVtxAttribState, kMaxAttribs>& attribs, std::array<DkVtxBufferState, kMaxAttribs>& buffers)
+{
+    for (unsigned i = 0; i < kMaxAttribs; ++i)
+    {
+        const Attrib& a = vao.attribs[i];
+        DkVtxAttribState& st = attribs[i];
+        if (i < kGenericSlot && a.enabled && a.buffer)
+        {
+            st.bufferId = i;
+            st.offset = 0;
+            st.size = AttribSize(a.components, ComponentBytes(a.type));
+            st.type = AttribType(a);
+            buffers[i] = {a.stride, a.divisor};
+        }
+        else
+        {
+            st.bufferId = kGenericSlot;
+            st.offset = i * 16;
+            st.size = DkVtxAttribSize_4x32;
+            st.type = DkVtxAttribType_Float;
+        }
+    }
+    buffers[kGenericSlot] = {0, 0};
+}
+
+// The attributes' formats and strides, kept once for all the vertex arrays that share them. The attributes interleaved in
+// one buffer read it as one stream.
+struct Layout
+{
+    std::array<DkVtxAttribState, kMaxAttribs> attribs{};
+    std::array<DkVtxBufferState, kMaxAttribs> buffers{};
+};
+std::vector<Layout> g_layouts(1);   // (0: none)
+void ResolveLayout(VertexArray& vao)
+{
+    Layout l;
+    VertexLayout(vao, l.attribs, l.buffers);
+    vao.streamCount = 0;
+    for (unsigned i = 0; i < kGenericSlot; ++i)
+    {
+        const Attrib& a = vao.attribs[i];
+        if (!a.enabled || !a.buffer) continue;
+        unsigned k = 0;
+        for (; k < vao.streamCount; ++k)
+        {
+            const VertexArray::Stream& st = vao.streams[k];
+            if (st.buffer == a.buffer && a.offset >= st.offset && a.offset - st.offset < a.stride && l.buffers[k].stride == a.stride && l.buffers[k].divisor == a.divisor) break;
+        }
+        if (k == vao.streamCount) vao.streams[vao.streamCount++] = {a.buffer, a.offset}, l.buffers[k] = {a.stride, a.divisor};
+        l.attribs[i].bufferId = k;
+        l.attribs[i].offset = a.offset - vao.streams[k].offset;
+    }
+    for (unsigned k = vao.streamCount; k < kGenericSlot; ++k) l.buffers[k] = {};
+    vao.layout = 1;
+    while (vao.layout < g_layouts.size() && std::memcmp(&g_layouts[vao.layout], &l, sizeof(l)) != 0) ++vao.layout;
+    if (vao.layout == g_layouts.size()) g_layouts.push_back(l);
+    vao.layoutVersion = vao.version;
+}
+
 void ApplyVertexInput()
 {
     DkCmdBuf cmd = Cmd();
@@ -2078,45 +2287,22 @@ void ApplyVertexInput()
         b.vertexBuffers[kGenericSlot] = e;
         b.genericDirty = false;
     }
-    if (b.vao != vao || b.vaoVersion != vao->version)
+    if (vao->layoutVersion != vao->version) ResolveLayout(*vao);
+    if (b.layout != vao->layout)
     {
-        std::array<DkVtxAttribState, kMaxAttribs> attribs{};
-        std::array<DkVtxBufferState, kMaxAttribs> buffers{};
-        for (unsigned i = 0; i < kMaxAttribs; ++i)
-        {
-            const Attrib& a = vao->attribs[i];
-            DkVtxAttribState& st = attribs[i];
-            if (i < kGenericSlot && a.enabled && a.buffer)
-            {
-                st.bufferId = i;
-                st.offset = 0;
-                st.size = AttribSize(a.components, ComponentBytes(a.type));
-                st.type = AttribType(a);
-                buffers[i] = {a.stride, a.divisor};
-            }
-            else
-            {
-                st.bufferId = kGenericSlot;
-                st.offset = i * 16;
-                st.size = DkVtxAttribSize_4x32;
-                st.type = DkVtxAttribType_Float;
-            }
-        }
-        buffers[kGenericSlot] = {0, 0};
-        dkCmdBufBindVtxAttribState(cmd, attribs.data(), kMaxAttribs);
-        dkCmdBufBindVtxBufferState(cmd, buffers.data(), kMaxAttribs);
-        b.vao = vao;
-        b.vaoVersion = vao->version;
+        const Layout& l = g_layouts[vao->layout];
+        dkCmdBufBindVtxAttribState(cmd, l.attribs.data(), kMaxAttribs);
+        dkCmdBufBindVtxBufferState(cmd, l.buffers.data(), kMaxAttribs);
+        b.layout = vao->layout;
     }
     // (the attributes' buffers resolved again only when the vertex array, its attributes or a buffer's storage changed)
     if (b.vertexVao == vao && b.vertexVaoVersion == vao->version && b.vertexAddrEpoch == g_addrEpoch) return;
-    for (unsigned i = 0; i < kGenericSlot; ++i)
+    for (unsigned i = 0; i < vao->streamCount; ++i)
     {
-        const Attrib& a = vao->attribs[i];
-        if (!a.enabled || !a.buffer) continue;
-        Buffer* buf = g_buffers.Get(a.buffer);
+        const VertexArray::Stream& st = vao->streams[i];
+        Buffer* buf = g_buffers.Get(st.buffer);
         DkBufExtents e{0, 0};
-        if (buf && buf->gpu && a.offset < buf->size) e = {Use(*buf) + a.offset, buf->size - a.offset};
+        if (buf && buf->gpu && st.offset < buf->size) e = {Use(*buf) + st.offset, buf->size - st.offset};
         DkBufExtents& bound = b.vertexBuffers[i];
         if (bound.addr != e.addr || bound.size != e.size)
         {
@@ -2235,6 +2421,342 @@ void APIENTRY MultiDrawArraysIndirect(GLenum mode, const void* indirect, GLsizei
         if (c.count && c.instances) dkCmdBufDraw(Cmd(), Primitive(mode), c.count, c.instances, c.first, c.baseInstance);
     }
     CountDraw();
+}
+
+// ------------------------------------------------------------------------------------------------ draw packets
+// Sly 2's and Sly 3's world runs (draw_packet.h): each distinct state decided once, then applied by comparing group
+// keys. The GL state afterwards is what the equivalent GL calls leave, so both kinds of draws mix freely.
+struct PacketState
+{
+    GLuint program = 0;
+    uint32_t depthKey = 0, blendKey = 0;   // (equal keys: equal fields)
+    bool blend = false, blendConst = false, cull = false, winding = false;
+    bool depthTest = false, depthWrite = false, stencilTest = false;
+    uint8_t colorMask = 0xF;
+    GLenum cullFace = GL_BACK, frontFace = GL_CCW, depthFunc = GL_ALWAYS;
+    GLenum src = GL_ONE, dst = GL_ZERO, srcAlpha = GL_ONE, dstAlpha = GL_ZERO, eq = GL_FUNC_ADD, eqAlpha = GL_FUNC_ADD;
+    std::array<float, 4> constant{};
+    GLenum stencilFunc = GL_ALWAYS, stencilFail = GL_KEEP, stencilDepthFail = GL_KEEP, stencilPass = GL_KEEP;
+    uint8_t stencilRef = 0, stencilMask = 0xFF, stencilWriteMask = 0xFF;
+    unsigned constantCount = 0;
+    struct { uint32_t offset, bits; } constants[10];
+};
+std::vector<PacketState> g_packets(1);   // (id 0: none)
+
+uint32_t CreatePacketState(const cane::draw::State& d)
+{
+    using namespace cane::draw;
+    static constexpr GLenum factors[] = {GL_ZERO, GL_ONE, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA,
+                                         GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA};
+    static constexpr GLenum compares[] = {GL_NEVER, GL_LESS, GL_EQUAL, GL_LEQUAL, GL_GREATER, GL_NOTEQUAL, GL_GEQUAL, GL_ALWAYS};
+    static constexpr GLenum ops[] = {GL_KEEP, GL_ZERO, GL_REPLACE, GL_INCR_WRAP, GL_DECR_WRAP};
+    // (what the world's runs ask for; anything else stays with the GL calls)
+    const Program* program = g_programs.Get(d.program);
+    if (!program || d.stencilBack || d.keep || d.cconst > std::size(PacketState{}.constants)) return 0;
+    for (uint8_t f : {d.srcColor, d.dstColor, d.srcAlpha, d.dstAlpha}) if (d.blend && f >= std::size(factors)) return 0;
+    PacketState p;
+    p.program = d.program;
+    p.blend = d.blend;
+    if (d.blend)
+    {
+        p.src = factors[d.srcColor]; p.dst = factors[d.dstColor]; p.srcAlpha = factors[d.srcAlpha]; p.dstAlpha = factors[d.dstAlpha];
+        p.eq = d.opColor == kBlendReverseSubtract ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD;
+        p.eqAlpha = d.opAlpha == kBlendReverseSubtract ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD;
+        p.blendConst = d.fBlendConstant;
+        if (p.blendConst) std::copy(std::begin(d.blendConstant), std::end(d.blendConstant), p.constant.begin());
+    }
+    p.colorMask = d.colorMask;
+    p.cull = d.cull != 0;
+    p.cullFace = d.cull == 2 ? GL_FRONT : GL_BACK;
+    p.winding = d.cull || d.winding;
+    p.frontFace = d.frontCCW ? GL_CCW : GL_CW;
+    p.depthTest = d.depthTest; p.depthWrite = d.depthWrite; p.depthFunc = compares[d.depthCompare];
+    p.stencilTest = d.stencilTest; p.stencilFunc = compares[d.stencilCompare];
+    p.stencilRef = d.stencilRef; p.stencilMask = d.stencilCompareMask; p.stencilWriteMask = d.stencilWriteMask;
+    p.stencilFail = ops[d.stencilFail]; p.stencilDepthFail = ops[d.stencilDepthFail]; p.stencilPass = ops[d.stencilPass];
+    for (unsigned i = 0; i < d.cconst; ++i)
+    {
+        const GLint location = d.aconst[i].location;
+        if (location < 0 || uint32_t(location) >= program->info->uniformCount) continue;
+        const Shaders::Uniform& u = program->info->uniforms[location];
+        if (u.type >= 32 || u.size != 4) return 0;
+        p.constants[p.constantCount++] = {u.offset, d.aconst[i].bits};
+    }
+    auto sameBlend = [&](const PacketState& o) {
+        return p.blend == o.blend && p.blendConst == o.blendConst && p.src == o.src && p.dst == o.dst && p.srcAlpha == o.srcAlpha &&
+               p.dstAlpha == o.dstAlpha && p.eq == o.eq && p.eqAlpha == o.eqAlpha && p.constant == o.constant;
+    };
+    auto sameDepth = [&](const PacketState& o) {
+        return p.depthTest == o.depthTest && p.depthWrite == o.depthWrite && p.depthFunc == o.depthFunc && p.stencilTest == o.stencilTest &&
+               p.stencilFunc == o.stencilFunc && p.stencilRef == o.stencilRef && p.stencilMask == o.stencilMask &&
+               p.stencilWriteMask == o.stencilWriteMask && p.stencilFail == o.stencilFail && p.stencilDepthFail == o.stencilDepthFail &&
+               p.stencilPass == o.stencilPass;
+    };
+    const uint32_t id = uint32_t(g_packets.size());
+    for (uint32_t i = 1; i < id && !(p.blendKey && p.depthKey); ++i)
+    {
+        if (!p.blendKey && sameBlend(g_packets[i])) p.blendKey = g_packets[i].blendKey;
+        if (!p.depthKey && sameDepth(g_packets[i])) p.depthKey = g_packets[i].depthKey;
+    }
+    if (!p.blendKey) p.blendKey = id;
+    if (!p.depthKey) p.depthKey = id;
+    g_packets.push_back(p);
+    return id;
+}
+void SelectUnit0(GLuint texture, GLuint sampler)
+{
+    if (s.units[0][0] != texture) { s.units[0][0] = texture; b.textureProgram = ~0u; }
+    if (s.samplerUnits[0] != sampler) { s.samplerUnits[0] = sampler; b.textureProgram = ~0u; }
+}
+
+void ApplyPacketState(const PacketState& p)
+{
+    if (b.depthKey != p.depthKey)
+    {
+        SetCapability(GL_DEPTH_TEST, p.depthTest);
+        DepthMask(p.depthWrite);
+        DepthFunc(p.depthFunc);
+        SetCapability(GL_STENCIL_TEST, p.stencilTest);
+        StencilFunc(p.stencilFunc, p.stencilRef, p.stencilMask);
+        StencilOp(p.stencilFail, p.stencilDepthFail, p.stencilPass);
+        StencilMask(p.stencilWriteMask);
+        b.depthKey = p.depthKey;
+    }
+    if (b.blendKey != p.blendKey)
+    {
+        SetCapability(GL_BLEND, p.blend);
+        if (p.blend)
+        {
+            BlendEquationSeparate(p.eq, p.eqAlpha);
+            BlendFuncSeparate(p.src, p.dst, p.srcAlpha, p.dstAlpha);
+            if (p.blendConst) BlendColor(p.constant[0], p.constant[1], p.constant[2], p.constant[3]);
+        }
+        b.blendKey = p.blendKey;
+    }
+    if (s.colorMask != p.colorMask) { s.colorMask = p.colorMask; b.colorWriteDirty = true; }
+    if (s.cull != p.cull) { s.cull = p.cull; b.rasterDirty = true; }
+    if (p.cull) CullFace(p.cullFace);
+    if (p.winding) FrontFace(p.frontFace);
+    s.program = p.program;
+    Program& program = *g_programs.Get(p.program);
+    uint8_t* const base = program.constants.data();
+    for (unsigned i = 0; i < p.constantCount; ++i)
+    {
+        const auto c = p.constants[i];
+        if (std::memcmp(base + c.offset, &c.bits, 4) == 0) continue;
+        std::memcpy(base + c.offset, &c.bits, 4);
+        program.dirtyLo = std::min(program.dirtyLo, c.offset);
+        program.dirtyHi = std::max(program.dirtyHi, c.offset + 4);
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ runs on several threads
+// DrawRuns: what the runs' programs, vertex arrays and states resolve to is decided here on the calling thread (the
+// tables, the GL state and the ring belong to it). Then each block of runs becomes a command list that states
+// everything the runs can change, so it depends on no other block, and the frame's list calls them in order.
+struct RunProgram
+{
+    GLuint name = 0;
+    Program* program = nullptr;
+    struct Storage { DkStage stage; uint32_t slot; DkBufExtents extents; };
+    std::vector<Storage> storage;
+    std::array<DkResHandle, kMaxBindings> handles{};
+    uint32_t worldTexture = 0;               // the bindings that read unit 0
+};
+struct RunVertices
+{
+    GLuint name = 0;
+    std::array<DkVtxAttribState, kMaxAttribs> attribs{};
+    std::array<DkVtxBufferState, kMaxAttribs> buffers{};
+    std::array<DkBufExtents, kGenericSlot> extents{};
+    uint32_t used = 0;
+    DkGpuAddr indices = 0;
+};
+struct ResolvedRun
+{
+    uint32_t state = 0;
+    DkResHandle texture = 0;
+    uint16_t vertices = 0;
+    uint8_t program = 0, clockwise = 0;
+    uint32_t count = 0;
+    const DrawCommand* commands = nullptr;
+};
+// A state's fixed-function part ready to bind.
+struct PacketCommands
+{
+    DkDepthStencilState depth;
+    std::array<uint32_t, 8> blend;
+};
+std::vector<PacketCommands> g_packetCommands;
+std::vector<RunProgram> g_runPrograms;
+std::vector<RunVertices> g_runVertices;
+std::vector<ResolvedRun> g_resolvedRuns;
+
+bool ResolveRunProgram(GLuint name)
+{
+    Program* p = g_programs.Get(name);
+    if (!p || p->hasUniformBlocks) return false;
+    RunProgram& r = g_runPrograms.emplace_back();
+    r.name = name;
+    r.program = p;
+    for (unsigned i = 0; i < 3; ++i)
+        for (unsigned mask = p->info->storageMask[i]; mask; mask &= mask - 1)
+        {
+            const unsigned slot = unsigned(std::countr_zero(mask));
+            r.storage.push_back({DkStage(kStageIndex[i]), slot, ResolveRange(s.storage[slot])});
+        }
+    for (unsigned k = 0; k < p->samplerCount; ++k)
+    {
+        if (p->samplerUnit[k] == 0 && !p->samplerArray[k]) r.worldTexture |= 1u << k;
+        else r.handles[k] = TextureHandle(p->samplerUnit[k], p->samplerArray[k]);
+    }
+    return true;
+}
+bool ResolveRunVertices(GLuint name)
+{
+    const VertexArray* vao = g_arrays.Get(name);
+    Buffer* elements = vao ? g_buffers.Get(vao->elements) : nullptr;
+    if (!elements || !elements->gpu) return false;
+    RunVertices& v = g_runVertices.emplace_back();
+    v.name = name;
+    VertexLayout(*vao, v.attribs, v.buffers);
+    for (unsigned i = 0; i < kGenericSlot; ++i)
+    {
+        const Attrib& a = vao->attribs[i];
+        if (!a.enabled || !a.buffer) continue;
+        Buffer* buf = g_buffers.Get(a.buffer);
+        if (buf && buf->gpu && a.offset < buf->size) v.extents[i] = {Use(*buf) + a.offset, buf->size - a.offset};
+        v.used |= 1u << i;
+    }
+    v.indices = Use(*elements);
+    return true;
+}
+
+void RecordRuns(DkCmdBuf cmd, const ResolvedRun* runs, size_t count)
+{
+    uint32_t depthKey = 0, blendKey = 0;
+    int colorMask = -1, raster = -1, blend = -1, vertices = -1, program = -1;
+    unsigned boundPrograms = 0;
+    DkResHandle texture = 0;
+    // (the programs' constants as of the current run; four world programs at most)
+    thread_local std::array<std::vector<uint8_t>, 4> t_constants;
+    for (size_t r = 0; r < count; ++r)
+    {
+        const ResolvedRun& run = runs[r];
+        const PacketState& p = g_packets[run.state];
+        const PacketCommands& pc = g_packetCommands[run.state];
+        if (p.depthKey != depthKey)
+        {
+            dkCmdBufBindDepthStencilState(cmd, &pc.depth);
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, p.stencilWriteMask, p.stencilRef, p.stencilMask);
+            depthKey = p.depthKey;
+        }
+        if (p.blendKey != blendKey)
+        {
+            if (blend != int(p.blend))
+            {
+                DkColorState c;
+                dkColorStateDefaults(&c);
+                c.blendEnableMask = p.blend ? 1 : 0;
+                dkCmdBufBindColorState(cmd, &c);
+                blend = p.blend;
+            }
+            if (p.blend)
+            {
+                dkCmdBufReplayCmds(cmd, pc.blend.data(), pc.blend.size());
+                if (p.blendConst) dkCmdBufSetBlendConst(cmd, p.constant[0], p.constant[1], p.constant[2], p.constant[3]);
+            }
+            blendKey = p.blendKey;
+        }
+        if (colorMask != int(p.colorMask))
+        {
+            DkColorWriteState w;
+            dkColorWriteStateDefaults(&w);
+            dkColorWriteStateSetMask(&w, 0, p.colorMask);
+            dkCmdBufBindColorWriteState(cmd, &w);
+            colorMask = p.colorMask;
+        }
+        const int rasterKey = (p.cull ? (p.cullFace == GL_FRONT ? 2 : 1) : 0) | run.clockwise << 2;
+        if (raster != rasterKey)
+        {
+            const DkRasterizerState st = RasterizerOf(p.cull, p.cullFace, run.clockwise ? GL_CW : GL_CCW);
+            dkCmdBufBindRasterizerState(cmd, &st);
+            raster = rasterKey;
+        }
+        const RunProgram& rp = g_runPrograms[run.program];
+        Program& prog = *rp.program;
+        std::vector<uint8_t>& constants = t_constants[run.program];
+        uint32_t lo = UINT32_MAX, hi = 0;
+        const bool programChanged = program != run.program;
+        if (programChanged)
+        {
+            const DkShader* shaders[3];
+            unsigned n = 0;
+            for (unsigned i = 0; i < 3; ++i) if (prog.hasStage[i]) shaders[n++] = &prog.shaders[i];
+            dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shaders, n);
+            for (unsigned i = 0; i < 3; ++i)
+                if (prog.ubo && (prog.info->constantStages & (1u << i)))
+                    dkCmdBufBindUniformBuffer(cmd, DkStage(kStageIndex[i]), Shaders::ConstantBinding, prog.ubo.Gpu(), prog.uboSize);
+            for (const RunProgram::Storage& st : rp.storage) dkCmdBufBindStorageBuffer(cmd, st.stage, st.slot, st.extents.addr, st.extents.size);
+            if (!(boundPrograms & (1u << run.program)))
+            {
+                constants = prog.constants;
+                lo = 0;
+                hi = uint32_t(constants.size());
+                boundPrograms |= 1u << run.program;
+            }
+            program = run.program;
+        }
+        for (unsigned i = 0; i < p.constantCount; ++i)
+        {
+            const auto c = p.constants[i];
+            if (std::memcmp(constants.data() + c.offset, &c.bits, 4) == 0) continue;
+            std::memcpy(constants.data() + c.offset, &c.bits, 4);
+            lo = std::min(lo, c.offset);
+            hi = std::max(hi, c.offset + 4);
+        }
+        if (lo < hi)
+        {
+            lo &= ~3u;
+            hi = Align(hi, 4);
+            dkCmdBufPushConstants(cmd, prog.ubo.Gpu(), prog.uboSize, lo, hi - lo, constants.data() + lo);
+        }
+        if (programChanged || texture != run.texture)
+        {
+            std::array<DkResHandle, kMaxBindings> handles = rp.handles;
+            for (uint32_t mask = rp.worldTexture; mask; mask &= mask - 1) handles[size_t(std::countr_zero(mask))] = run.texture;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                if (!(prog.samplerStageMask & (1u << i))) continue;
+                unsigned first = kMaxBindings, last = 0;
+                for (unsigned k = 0; k < prog.samplerCount; ++k)
+                    if ((prog.samplerStages[k] & (1u << i)) && (programChanged || (rp.worldTexture & (1u << k)))) { first = std::min(first, k); last = k; }
+                if (first <= last) dkCmdBufBindTextures(cmd, DkStage(kStageIndex[i]), first, handles.data() + first, last - first + 1);
+            }
+            texture = run.texture;
+        }
+        if (vertices != run.vertices)
+        {
+            const RunVertices& v = g_runVertices[run.vertices];
+            const RunVertices* old = vertices < 0 ? nullptr : &g_runVertices[size_t(vertices)];
+            if (!old || std::memcmp(old->attribs.data(), v.attribs.data(), sizeof(v.attribs)) != 0)
+                dkCmdBufBindVtxAttribState(cmd, v.attribs.data(), kMaxAttribs);
+            if (!old || std::memcmp(old->buffers.data(), v.buffers.data(), sizeof(v.buffers)) != 0)
+                dkCmdBufBindVtxBufferState(cmd, v.buffers.data(), kMaxAttribs);
+            for (uint32_t mask = v.used; mask; mask &= mask - 1)
+            {
+                const unsigned i = unsigned(std::countr_zero(mask));
+                dkCmdBufBindVtxBuffers(cmd, i, &v.extents[i], 1);
+            }
+            dkCmdBufBindIdxBuffer(cmd, DkIdxFormat_Uint32, v.indices);
+            vertices = run.vertices;
+        }
+        for (uint32_t i = 0; i < run.count; ++i)
+        {
+            const DrawCommand& c = run.commands[i];
+            if (c.count && c.instances) dkCmdBufDrawIndexed(cmd, DkPrimitive_Triangles, c.count, c.instances, c.first, c.baseVertex, c.baseInstance);
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ clears and blits
@@ -2388,6 +2910,7 @@ void APIENTRY DeleteProgram(GLuint program)
     Garbage(p->ubo);
     if (s.program == program) s.program = 0;
     if (b.program == program) b.program = ~0u;
+    if (b.textureProgram == program) b.textureProgram = ~0u;
 }
 // glUniform*: the value into the program's constant block (or a sampler's unit).
 void WriteUniform(GLint location, const void* data, unsigned components, GLsizei count, unsigned matrix = 0, bool transpose = false)
@@ -2400,11 +2923,25 @@ void WriteUniform(GLint location, const void* data, unsigned components, GLsizei
     if (u->type >= 32)
     {
         const GLint unit = *static_cast<const GLint*>(data);
-        if (unit >= 0 && unit < GLint(kMaxUnits) && u->binding < kMaxBindings) p->samplerUnit[u->binding] = uint8_t(unit);
+        if (unit >= 0 && unit < GLint(kMaxUnits) && u->binding < kMaxBindings && p->samplerUnit[u->binding] != unit)
+        {
+            p->samplerUnit[u->binding] = uint8_t(unit);
+            b.textureProgram = ~0u;
+        }
         return;
     }
     const unsigned n = std::min<unsigned>(unsigned(count), u->count);
     uint8_t* base = p->constants.data() + u->offset;
+    // The draw-state uniforms are single words. Keep the bitwise comparison (including
+    // signed zero) and the same dirty range without entering the array/matrix loop.
+    if (!matrix && n == 1 && components == 1)
+    {
+        if (std::memcmp(base, data, 4) == 0) return;
+        std::memcpy(base, data, 4);
+        p->dirtyLo = std::min(p->dirtyLo, uint32_t(u->offset));
+        p->dirtyHi = std::max(p->dirtyHi, uint32_t(u->offset + 4));
+        return;
+    }
     const auto* src = static_cast<const uint8_t*>(data);
     uint32_t lo = UINT32_MAX, hi = 0;
     auto put = [&](uint32_t at, const void* value, uint32_t bytes) {
@@ -2871,14 +3408,17 @@ bool Initialized() { return g_device != nullptr; }
 
 void ResizeOutput(unsigned width, unsigned height)
 {
-    if (!g_device || (width == g_outputWidth && height == g_outputHeight) || !width || !height) return;
+    if (!g_device || !width || !height) return;
     if (g_recording)
     {
-        // (a frame with the old image acquired: shown first)
-        if (g_swapSlot >= 0) Present();
-        else Submit();
+        // Drain uploads, but let swapchain destruction release any pre-sleep image.
+        FlushCopies();
+        Submit();
+        g_recording = false;
     }
     dkQueueWaitIdle(g_queue);
+    for (Frame& f : g_frames) f.submitted = false;
+    g_swapSlot = -1;
     dkSwapchainDestroy(g_swapchain);
     g_swapchain = nullptr;
     dkMemBlockDestroy(g_swapMemory);
@@ -2895,6 +3435,11 @@ void SetSwapInterval(int interval)
 {
     g_swapInterval = std::clamp(interval, 0, 2);
     if (g_swapchain && !CaneSwitch::ApplyHighRefresh()) dkSwapchainSetSwapInterval(g_swapchain, uint32_t(g_swapInterval));
+}
+
+void TextureBarrier()
+{
+    if (g_recording) dkCmdBufBarrier(Cmd(), DkBarrier_Fragments, DkInvalidateFlags_Image);
 }
 
 // (CreateProgram's game: the runtime's, set at each Startup)
@@ -2915,7 +3460,6 @@ void Present()
     saltynx_set_resolution(g_frameResolutionWidth ? g_frameResolutionWidth : g_outputWidth,
                            g_frameResolutionHeight ? g_frameResolutionHeight : g_outputHeight);
     saltynx_frame(1);
-    g_frameResolutionWidth = g_frameResolutionHeight = 0;
     if (!g_recording) BeginFrame();
     FlushCopies();
 #if defined(__SWITCH2__)
@@ -2941,6 +3485,7 @@ void Present()
     dkQueuePresentImage(g_queue, g_swapchain, g_swapSlot);
     f.submitted = true;
     if (dkQueueIsInErrorState(g_queue)) Fatal("the GPU queue is in an error state (a command faulted)");
+    g_frameResolutionWidth = g_frameResolutionHeight = 0;
     g_swapSlot = -1;
     g_recording = false;
     g_commandsPending = false;
@@ -3027,6 +3572,7 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
         if (!dkShaderIsValid(&p->shaders[k])) Fatal("shader %s stage %u is invalid", info->key, k);
     }
     s_codeCursor = Align(s_codeCursor + total, DK_SHADER_CODE_ALIGNMENT);
+    p->hasUniformBlocks = info->uniformMask[0] || info->uniformMask[1] || info->uniformMask[2];
     p->constants.assign(info->constantSize, 0);
     if (info->constantSize)
     {
@@ -3034,16 +3580,177 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
         p->ubo = g_bufferHeap->Allocate(p->uboSize, DK_UNIFORM_BUF_ALIGNMENT);
         std::memset(p->ubo.Cpu(), 0, p->uboSize);
     }
+    g_codeDirty = true;
     for (uint32_t i = 0; i < info->uniformCount; ++i)
     {
         const Shaders::Uniform& u = info->uniforms[i];
         if (u.type < 32 || u.binding >= kMaxBindings) continue;
         p->samplerArray[u.binding] = u.type == 33;
         p->samplerStages[u.binding] = u.stages;
+        p->samplerStageMask |= u.stages;
         p->samplerUnit[u.binding] = 0;
         p->samplerCount = std::max<unsigned>(p->samplerCount, u.binding + 1u);
     }
     return name;
+}
+
+const cane::draw::Packets* DrawPackets()
+{
+    static const cane::draw::Packets packets = [] { cane::draw::Packets p{}; p.createState = CreatePacketState; return p; }();
+    return &packets;
+}
+
+void DrawRun(uint32_t state, GLuint vertexArray, GLuint texture, GLuint sampler, const DrawCommand* commands, uint32_t count)
+{
+    if (!count) return;
+    ApplyPacketState(g_packets[state]);
+    if (texture) SelectUnit0(texture, sampler);
+    s.vertexArray = vertexArray;
+    if (!PrepareDraw() || !BindIndices(GL_UNSIGNED_INT)) return;
+    const DkCmdBuf cmd = Cmd();
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const DrawCommand& c = commands[i];
+        if (c.count && c.instances) dkCmdBufDrawIndexed(cmd, DkPrimitive_Triangles, c.count, c.instances, c.first, c.baseVertex, c.baseInstance);
+    }
+    CountDraw();
+}
+
+void DrawRuns(const Run* runs, size_t count, const std::function<void(const std::function<void(int)>&)>& parallel)
+{
+    // (blocks of 64 runs or more: each list called takes some of a command buffer's small control memory)
+    constexpr size_t kRunsMin = 80, kBlockRuns = 64, kBlocksMax = 16;
+    auto serially = [&] { for (size_t i = 0; i < count; ++i) DrawRun(runs[i].state, runs[i].vertexArray, runs[i].texture, runs[i].sampler, runs[i].commands, runs[i].count); };
+    if (count < kRunsMin) return serially();
+    // The first run's state through the GL path: the target, the viewport and the rest of what no run changes.
+    const GLuint texture0 = s.units[0][0], sampler0 = s.samplerUnits[0];
+    const bool clockwise0 = s.frontFace == GL_CW;
+    ApplyPacketState(g_packets[runs[0].state]);
+    if (runs[0].texture) SelectUnit0(runs[0].texture, runs[0].sampler);
+    s.vertexArray = runs[0].vertexArray;
+    if (!PrepareDraw() || !b.hasDepth) return serially();
+
+    g_runPrograms.clear();
+    g_runVertices.clear();
+    g_resolvedRuns.resize(count);
+    // (a state's ready-made commands: through the GL state, which the loop leaves as the last run's)
+    const size_t known = g_packetCommands.size();
+    g_packetCommands.resize(g_packets.size());
+    const State saved = s;
+    for (size_t i = known; i < g_packets.size(); ++i)
+    {
+        const PacketState& p = g_packets[i];
+        s.depthTest = p.depthTest; s.depthWrite = p.depthWrite; s.depthFunc = p.depthFunc; s.stencilTest = p.stencilTest;
+        for (State::Face* f : {&s.front, &s.back}) { f->func = p.stencilFunc; f->fail = p.stencilFail; f->zfail = p.stencilDepthFail; f->zpass = p.stencilPass; }
+        s.blendEq = p.eq; s.blendEqAlpha = p.eqAlpha; s.blendSrc = p.src; s.blendDst = p.dst; s.blendSrcAlpha = p.srcAlpha; s.blendDstAlpha = p.dstAlpha;
+        g_packetCommands[i] = {DepthStencilOf(true), BlendWords()};
+    }
+    if (known < g_packets.size()) s = saved;
+
+    s.units[0][0] = texture0;
+    s.samplerUnits[0] = sampler0;
+    DkResHandle texture = TextureHandle(0, false);
+    bool clockwise = clockwise0;
+    size_t lastBlend = SIZE_MAX, lastConstant = SIZE_MAX, lastWinding = SIZE_MAX;
+    std::array<size_t, 4> lastOfProgram{};
+    bool resolved = true;
+    for (size_t i = 0; i < count && resolved; ++i)
+    {
+        const Run& run = runs[i];
+        const PacketState& p = g_packets[run.state];
+        ResolvedRun& out = g_resolvedRuns[i];
+        if (run.texture && (run.texture != s.units[0][0] || run.sampler != s.samplerUnits[0]))
+        {
+            s.units[0][0] = run.texture;
+            s.samplerUnits[0] = run.sampler;
+            texture = TextureHandle(0, false);
+        }
+        if (p.winding) { clockwise = p.frontFace == GL_CW; lastWinding = i; }
+        if (p.blend) lastBlend = i;
+        if (p.blend && p.blendConst) lastConstant = i;
+        size_t ip = 0, iv = i ? g_resolvedRuns[i - 1].vertices : 0;
+        while (ip < g_runPrograms.size() && g_runPrograms[ip].name != p.program) ++ip;
+        if (ip == g_runPrograms.size()) resolved = ip < lastOfProgram.size() && ResolveRunProgram(p.program);
+        if (!resolved) break;
+        lastOfProgram[ip] = i;
+        if (iv >= g_runVertices.size() || g_runVertices[iv].name != run.vertexArray)
+        {
+            for (iv = 0; iv < g_runVertices.size() && g_runVertices[iv].name != run.vertexArray;) ++iv;
+            if (iv == g_runVertices.size()) resolved = iv < UINT16_MAX && ResolveRunVertices(run.vertexArray);
+        }
+        out = {run.state, texture, uint16_t(iv), uint8_t(ip), uint8_t(clockwise), run.count, run.commands};
+    }
+    b.textureProgram = ~0u;
+    if (!resolved)
+    {
+        s.units[0][0] = texture0;
+        s.samplerUnits[0] = sampler0;
+        return serially();
+    }
+    const DkCmdBuf cmd = Cmd();
+    if (g_descriptorsDirty)
+    {
+        dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
+        g_descriptorsDirty = false;
+    }
+
+    const size_t blocks = std::clamp<size_t>(count / kBlockRuns, 2, kBlocksMax);
+    std::array<DkCmdList, kBlocksMax> lists{};
+    std::atomic<size_t> next{0};
+    Frame& frame = Cur();
+    std::atomic<bool> failed{false};
+    std::exception_ptr failure;   // (out of memory on any thread: thrown again here, once no thread uses this frame's locals)
+    for (unsigned i = 0; i < kMaxLanes; ++i) if (frame.lanes[i].serial != frame.serial && frame.lanes[i].cmd) LaneCommands(frame, i);
+    parallel([&](int part) {
+        if (part < 0 || part >= int(kMaxLanes)) return;
+        try
+        {
+            DkCmdBuf lane = nullptr;
+            for (size_t k; (k = next.fetch_add(1, std::memory_order_relaxed)) < blocks;)
+            {
+                if (!lane) lane = LaneCommands(frame, unsigned(part));
+                const size_t first = count * k / blocks, last = count * (k + 1) / blocks;
+                RecordRuns(lane, g_resolvedRuns.data() + first, last - first);
+                lists[k] = dkCmdBufFinishList(lane);
+            }
+        }
+        catch (...) { if (!failed.exchange(true)) failure = std::current_exception(); }
+    });
+    if (failed) std::rethrow_exception(failure);
+    for (size_t k = 0; k < blocks; ++k) dkCmdBufCallList(cmd, lists[k]);
+
+    // The GL state as the runs' calls leave it: their last values, applied in the runs' order ...
+    std::array<size_t, 8> last{count - 1, lastBlend, lastConstant, lastWinding, SIZE_MAX, SIZE_MAX, SIZE_MAX, SIZE_MAX};
+    for (size_t i = 0; i < g_runPrograms.size(); ++i) last[4 + i] = lastOfProgram[i];
+    std::sort(last.begin(), last.end());
+    for (size_t i = 0; i < last.size() && last[i] != SIZE_MAX; ++i)
+        if (!i || last[i] != last[i - 1]) ApplyPacketState(g_packets[runs[last[i]].state]);
+    s.vertexArray = runs[count - 1].vertexArray;
+    // ... and nothing the lists bound is known to this command buffer.
+    b.rasterDirty = b.depthDirty = b.stencilDirty = b.blendDirty = b.blendEnableDirty = b.blendConstDirty = b.colorWriteDirty = true;
+    b.program = b.textureProgram = b.storageProgram = ~0u;
+    for (auto& stage : b.storage) stage.fill({DK_GPU_ADDR_INVALID, 0});
+    for (auto& stage : b.textures) stage.fill(~DkResHandle(0));
+    b.layout = 0;
+    b.vertexVao = nullptr;
+    std::fill(b.vertexBuffers.begin(), b.vertexBuffers.begin() + kGenericSlot, DkBufExtents{DK_GPU_ADDR_INVALID, 0});
+    b.indexAddress = DK_GPU_ADDR_INVALID;
+    for (const RunProgram& r : g_runPrograms)
+    {
+        r.program->dirtyLo = 0;
+        r.program->dirtyHi = uint32_t(r.program->constants.size());
+    }
+    g_drawsSinceSubmit += unsigned(count);
+    if (g_drawsSinceSubmit >= kSubmitDrawThreshold) Submit();
+}
+
+void* MapStream(GLuint buffer, uint32_t size)
+{
+    Buffer* buf = g_buffers.Get(buffer);
+    if (!buf || buf->keepShadow || !size) return nullptr;
+    Respecify(buffer, *buf, size, GL_STREAM_DRAW);
+    ++buf->version;
+    return buf->cpu;
 }
 
 void ResetState()
@@ -3068,7 +3775,9 @@ void* ProcAddress(const char* name)
 void Shutdown()
 {
     if (!g_device) return;
-    if (g_recording) { Submit(); g_recording = false; }
+    // (a queue the GPU stopped takes no more work, and has nothing left to wait for)
+    if (g_recording && !dkQueueIsInErrorState(g_queue)) Submit();
+    g_recording = false;
     dkQueueWaitIdle(g_queue);
     g_pendingCopies.clear();
     for (Frame& f : g_frames)
@@ -3079,6 +3788,12 @@ void Shutdown()
         f.ring.clear();
         if (f.cmd) dkCmdBufDestroy(f.cmd);
         f.cmd = nullptr;
+        for (Frame::Lane& lane : f.lanes)
+        {
+            if (lane.cmd) dkCmdBufDestroy(lane.cmd);
+            for (DkMemBlock m : lane.mem) dkMemBlockDestroy(m);
+            lane = {};
+        }
         for (DkMemBlock m : f.cmdMem) dkMemBlockDestroy(m);
         f.cmdMem.clear();
     }

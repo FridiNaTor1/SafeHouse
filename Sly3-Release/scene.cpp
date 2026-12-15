@@ -8,7 +8,9 @@
 
 #include <glm/gtc/type_ptr.hpp>
 
+#include "passhelpers.h"
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cstdio>
 #include <cstring>
@@ -347,9 +349,16 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
     if (fUpload)
     {
         // (entries are only added: count the GLOBSETs' entries when one has not been looked at yet)
-        bool fUnchecked = false;
-        for (const SCENEGLOBSET& sgs : scene.aglobset)
-            if (sgs.fTransform && sgs.apglInst.size() != sgs.pglobset->aglob.size()) { fUnchecked = true; break; }
+        std::atomic<bool> fUnchecked{false};
+        PassHelpers().ForBlocks(scene.aglobset.size(), 128, [&](size_t iFirst, size_t iLim) {
+            for (size_t i = iFirst; i < iLim; ++i)
+            {
+                const SCENEGLOBSET& sgs = scene.aglobset[i];
+                if (!sgs.fTransform || sgs.apglInst.size() == sgs.pglobset->aglob.size()) continue;
+                fUnchecked.store(true, std::memory_order_relaxed);
+                return;
+            }
+        });
         bool fNew = false;
         if (fUnchecked)
         {
@@ -365,7 +374,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
                 {
                     const GLOB& glob = gs.aglob[i];
                     if (glob.meshk != MESHK_Strips || !glob.pgl || glob.avtx.empty()) continue;
-                    if (!std::any_of(glob.avtx.begin(), glob.avtx.end(), [](const VTXGLOB& v) { return v.fUnbaked != 0; })) continue;
+                    if (!FGlobLit(glob)) continue;
                     sgs.apglInst[i] = PglInstanceCopyGpu(glob);
                     fNew = true;
                     static const bool s_fDbg = std::getenv("SLY2N_INSTDBG") != nullptr;   // debugging
@@ -380,6 +389,18 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
         }
         if (fNew) FlushInstanceGlobsGpu();
     }
+    // Most static groups share a light version. Ask once per version whether
+    // any bake could have changed, then fall back to the sphere test as needed.
+    uint32_t lastVersion = 0;
+    bool unchanged = false;
+    auto unchangedForAll = [&](uint32_t version) {
+        if (version != lastVersion)
+        {
+            lastVersion = version;
+            unchanged = FBakeLightsUnchangedForAll(version, lightsFrame);
+        }
+        return unchanged;
+    };
     for (SCENEGLOBSET& sgs : scene.aglobset)
     {
         if (!sgs.fTransform) continue;
@@ -391,10 +412,18 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
         bool fAlSel = false;
         glm::vec3 posAlSel(0.0f);
         GLOBSET& gs = *sgs.pglobset;
-        for (size_t i = 0; i < gs.aglob.size(); ++i)
+        // Keep the original group order, including for shared instances.
+        if (sgs.pglobLitKey != gs.aglob.data() || sgs.cglobLitKey != gs.aglob.size())
+        {
+            sgs.aiglobLit.clear();
+            for (size_t i = 0; i < gs.aglob.size(); ++i)
+                if (gs.aglob[i].meshk == MESHK_Strips && FGlobLit(gs.aglob[i])) sgs.aiglobLit.push_back(uint32_t(i));
+            sgs.pglobLitKey = gs.aglob.data();
+            sgs.cglobLitKey = gs.aglob.size();
+        }
+        for (size_t i : sgs.aiglobLit)
         {
             GLOB& glob = gs.aglob[i];
-            if (glob.meshk != MESHK_Strips || glob.avtx.empty()) continue;
             const GLGLOB* pglInst = i < sgs.apglInst.size() ? sgs.apglInst[i] : nullptr;
             if (!(glob.grfMesh & 1))
             {
@@ -409,13 +438,16 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
                 // (the same matrix bytes as at the last key: the key from then, unless a light it takes changed)
                 const bool fSameMat = std::memcmp(&sgs.amatLit[i], &m, sizeof(glm::mat4)) == 0;
                 sgs.amatLit[i] = m;
-                glm::vec3 posLocal;
-                float sRadiusLocal;
-                LightSphereOfGlob(glob, posLocal, sRadiusLocal);
-                const glm::vec3 posSphere = glm::vec3(MulMat4Vec4(m, glm::vec4(posLocal, 1.0f)));
-                const float sRadius = sRadiusLocal * std::sqrt(std::max({glm::dot(glm::vec3(m[0]), glm::vec3(m[0])),
-                                                                         glm::dot(glm::vec3(m[1]), glm::vec3(m[1])),
-                                                                         glm::dot(glm::vec3(m[2]), glm::vec3(m[2]))}));
+                glm::vec3 posLocal(0.0f), posSphere(0.0f);
+                float sRadius = 0;
+                auto sphere = [&] {
+                    float sRadiusLocal;
+                    LightSphereOfGlob(glob, posLocal, sRadiusLocal);
+                    posSphere = glm::vec3(MulMat4Vec4(m, glm::vec4(posLocal, 1.0f)));
+                    sRadius = sRadiusLocal * std::sqrt(std::max({glm::dot(glm::vec3(m[0]), glm::vec3(m[0])),
+                                                               glm::dot(glm::vec3(m[1]), glm::vec3(m[1])),
+                                                               glm::dot(glm::vec3(m[2]), glm::vec3(m[2]))}));
+                };
                 if (sgs.akeyBake.size() != gs.aglob.size()) sgs.akeyBake.assign(gs.aglob.size(), 0);
                 if (sgs.aversionKey.size() != gs.aglob.size())
                 {
@@ -424,20 +456,22 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
                 }
                 static const bool s_fKeyAlways = std::getenv("SLY2N_BAKEKEYALWAYS") != nullptr;   // (debug: the old way, every key hashed)
                 const uint32_t version = WorldLightsVersion();
-                if (s_fKeyAlways || !fSameMat || sgs.aversionKey[i] == 0 ||
-                    !FBakeLightsUnchangedSince(sgs.aversionKey[i], posSphere, sRadius, lights))
-                    sgs.akeyBakeLights[i] = BakeKey(m, posSphere, sRadius, lights);
-                else if (static const bool s_fKeyCheck = std::getenv("SLY2N_BAKEKEYCHECK") != nullptr;   // (debug: the kept key checked)
-                         s_fKeyCheck && BakeKey(m, posSphere, sRadius, lights) != sgs.akeyBakeLights[i])
-                    std::printf("bakekey: kept key differs: oid %d glob %zu, kept at version %u, now %u\n", sgs.oid, i, sgs.aversionKey[i], version);
+                static const bool s_fKeyCheck = std::getenv("SLY2N_BAKEKEYCHECK") != nullptr;
+                const bool reuse = !s_fKeyAlways && !s_fKeyCheck && fSameMat && sgs.aversionKey[i] != 0 &&
+                                   unchangedForAll(sgs.aversionKey[i]);
+                if (!reuse)
+                {
+                    sphere();
+                    if (s_fKeyAlways || !fSameMat || sgs.aversionKey[i] == 0 ||
+                        !FBakeLightsUnchangedSince(sgs.aversionKey[i], posSphere, sRadius, lights))
+                        sgs.akeyBakeLights[i] = BakeKey(m, posSphere, sRadius, lights);
+                    else if (s_fKeyCheck && BakeKey(m, posSphere, sRadius, lights) != sgs.akeyBakeLights[i])
+                        std::printf("bakekey: kept key differs: oid %d glob %zu, kept at version %u, now %u\n", sgs.oid, i, sgs.aversionKey[i], version);
+                }
                 sgs.aversionKey[i] = version;
                 const uint64_t key = sgs.akeyBakeLights[i] ^ uint64_t(uintptr_t(pglInst));
                 if (key == sgs.akeyBake[i]) continue;
-                if (!std::any_of(glob.avtx.begin(), glob.avtx.end(), [](const VTXGLOB& v) { return v.fUnbaked != 0; }))
-                {
-                    sgs.akeyBake[i] = key;
-                    continue;
-                }
+                if (reuse) sphere();   // the instance buffer changed, so the bake still needs its bounds
                 // (a shared glob without an own copy is lit by the last entry: only the entries with copies differ)
                 sgs.akeyBake[i] = key;
                 static const bool s_fBakeDiff = std::getenv("SLY2N_BAKEDIFF") != nullptr;   // debugging: vs a bake at the origin
@@ -476,7 +510,6 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
             const bool fSamePlace = !glob.fHistoryWorld && sgs.amatLit[i] == m && fSameBones && !sgs.fPosLightMoved && !fNewSet;
             if (fSamePlace && sgs.versionLit == WorldLightsVersion() && irtgt < 0) continue;   // not moved, same lights
             sgs.amatLit[i] = m;
-            if (!std::any_of(glob.avtx.begin(), glob.avtx.end(), [](const VTXGLOB& v) { return v.fUnbaked != 0; })) continue;
             glm::vec3 posLocal;
             float sRadiusLocal;
             LightSphereOfGlob(glob, posLocal, sRadiusLocal);
@@ -553,14 +586,13 @@ void ApplyLighting(SCENE& scene, const LIGHTSET& lights)
             if (glob.avtx.empty() && glob.iglobTemplate >= 0)
             {
                 const GLOB& tmpl = gs.aglob[size_t(glob.iglobTemplate)];
-                const bool fLit = std::any_of(tmpl.avtx.begin(), tmpl.avtx.end(), [](const VTXGLOB& v) { return v.fUnbaked != 0; });
-                if (!fLit) continue;
+                if (!FGlobLit(tmpl)) continue;
                 glob.avtx = tmpl.avtx;
                 glob.aindex = tmpl.aindex;
                 glob.asubglob = tmpl.asubglob;
                 glob.grfMesh = tmpl.grfMesh;
             }
-            if (!std::any_of(glob.avtx.begin(), glob.avtx.end(), [](const VTXGLOB& v) { return v.fUnbaked != 0; })) continue;
+            if (!FGlobLit(glob)) continue;
             const glm::mat4& m = sgs.amatGlob[i];
             glm::vec3 posLocal;
             float sRadiusLocal;
@@ -586,4 +618,6 @@ void ApplyLighting(SCENE& scene, const LIGHTSET& lights)
             }
         }
     }
+    // Template copies can populate formerly empty groups shared by several entries.
+    for (SCENEGLOBSET& sgs : scene.aglobset) sgs.pglobLitKey = nullptr;
 }

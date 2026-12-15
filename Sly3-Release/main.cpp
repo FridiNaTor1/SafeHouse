@@ -776,11 +776,11 @@ int main(int argc, char** argv)
         // languagesDir, where the PS3 import writes French / Spanish)
         else if (std::error_code ec3; std::filesystem::is_regular_file(cane::path(DiscPath(disc)), ec3) &&
                                        cane::path(DiscPath(disc)).filename() == "disc.iso")
-            languagesDir = cane::utf8(std::filesystem::absolute(cane::path(DiscPath(disc))).parent_path().parent_path() / "sly3-languages");
+            languagesDir = cane::utf8(cane::absolutePath(cane::path(DiscPath(disc))).parent_path().parent_path() / "sly3-languages");
         else if (std::error_code ec; std::filesystem::is_directory(cane::path(DiscPath(disc)), ec))
         {
             // (the folder the installation's languages went to, installation.json "languages_dir"; else beside it)
-            const auto dir = std::filesystem::absolute(cane::path(DiscPath(disc)));
+            const auto dir = cane::absolutePath(cane::path(DiscPath(disc)));
             languagesDir = cane::utf8(dir.parent_path() / "sly2-languages");
             try
             {

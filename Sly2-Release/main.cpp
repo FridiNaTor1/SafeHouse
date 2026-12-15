@@ -796,7 +796,7 @@ int main(int argc, char** argv)
         else if (std::error_code ec; std::filesystem::is_directory(cane::path(DiscPath(disc)), ec))
         {
             // (the folder the installation's languages went to, installation.json "languages_dir"; else beside it)
-            const auto dir = std::filesystem::absolute(cane::path(DiscPath(disc)));
+            const auto dir = cane::absolutePath(cane::path(DiscPath(disc)));
             languagesDir = cane::utf8(dir.parent_path() / "sly2-languages");
             try
             {
@@ -1092,31 +1092,38 @@ bool FInstalled(const std::string& data)
     struct stat st{};
     return stat((data + "/extraction_manifest.json").c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
-// The installer's job (platform/switch/installer.h): the disc converted as --convert --ps2-formats does (convert.cpp:
+// The installer's job (platform/switch/installer.h): --convert --ps2-formats --whole-worlds (convert.cpp:
 // the audio and movies as on the disc, no texture dump) with the languages chosen, from the image as it is (a CHD or a
 // split .iso too: the European disc's 4.6 GB fit no FAT32 file). Reading the worlds is the first fifth of the bar.
 const CaneSwitch::InstallJob s_install = {
     int(cane::GameId::Sly2),
-    "Select a Sly 2: Band of Thieves ISO or CHD (USA, Europe or Japan).",
+    "Select a Sly 2: Band of Thieves ISO or CHD (USA, Europe, Japan or Korea).",
     [](const std::string& iso, const std::string& out, const std::vector<std::string>& languages, const CaneSwitch::InstallProgress& progress) {
         return CaneConvertDisc(iso, out, languages, [&progress](std::size_t done, std::size_t total, const char* stage, const char* file) {
             const std::string s = stage ? stage : "";
             float fraction = total ? float(done) / float(total) : 0.0f;
             if (s == "Reading the worlds") fraction *= 0.2f;
-            else if (s == "Converting the files") fraction = 0.2f + 0.8f * fraction;
+            else if (s == "Indexing files") fraction = 0.2f;
+            else if (s == "Checking duplicate files") fraction = 0.2f + 0.08f * fraction;
+            else if (s == "Converting the files") fraction = 0.28f + 0.71f * fraction;
+            else if (s == "Writing the manifest") fraction = 0.99f;
             else fraction = 0.0f;
+            if (s == "Checking duplicate files" || s == "Converting the files")
+            {
+                const std::string bytes = std::to_string(done >> 20) + " / " + std::to_string(total >> 20) + " MiB";
+                return progress(fraction, s, file && *file ? bytes + "  " + file : bytes);
+            }
             return progress(fraction, s, file ? file : "");
         });
     },
     nullptr, nullptr,
     true,   // (the conversion loaded every world: the game starts in a fresh process)
     true,
-    // The free space: the European discs' 2.1 GB and their languages' dialog and movie sound, about 187 MB each (v1.00:
-    // 2,296,449,756 bytes with English, 2,492,397,738 with French too, 4,250,899,778 with all 11); the other discs
-    // about their image's size.
+    // Whole worlds and one language use about 2.33 GB on 32 KiB clusters (Europe v2.01).
+    // Allow headroom for SD allocation and the extra dialogue files per language.
     [](const std::string& bootFile, std::size_t languages) -> uint64_t {
         if (bootFile != "SCES_525.29") return 0;
-        return 2100500000ull + uint64_t(languages ? languages : 11) * (200ull << 20) + (256ull << 20);
+        return (2240ull + uint64_t(languages ? languages : 11) * 224ull) << 20;
     },
     // The European discs' 11 languages, the console's first
     [](const std::string& iso, std::size_t* preferred) {

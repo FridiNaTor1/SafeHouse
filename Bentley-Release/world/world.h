@@ -362,6 +362,7 @@ private:
     std::map<uint32_t, AnimSet> m_animSets;
     std::map<uint32_t, int> m_instanceByHash;      // agl instance index by name hash (the level's own)
     std::vector<std::unique_ptr<Entity>> m_entities;
+    bool m_entitiesInOrder = true;   // of their ids (one spawned while another was being made may come before it): Get
     // the level's ambient sound triggers (h_e65ddb0f, C8dd910: Bank, sound, objPrefix) and sound zone triggers
     // (h_184a4683, FUN_001ca4d0: SoundZone, objPrefix): the HVK bodies named after the prefix, boxes in their own space
     struct AmbTrigger {

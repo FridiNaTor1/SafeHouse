@@ -106,9 +106,9 @@ add_custom_command(OUTPUT "${gen}/launcher_assets.h"
           cane_cover_sly1 "${root}/launcher/assets/steam/sly1/grid.png"
           cane_cover_sly2 "${root}/launcher/assets/steam/sly2/grid.png"
           cane_cover_sly3 "${root}/launcher/assets/steam/sly3/grid.jpg"
-          cane_cover_hackpack "${root}/launcher/assets/games/hackpack-logo.png"
+          cane_cover_hackpack "${root}/platform/switch/launcher/hackpack.png"
   DEPENDS "${root}/launcher/assets/steam/sly1/grid.png" "${root}/launcher/assets/steam/sly2/grid.png"
-          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/launcher/assets/games/hackpack-logo.png" "${root}/cmake/switch_embed.py" VERBATIM)
+          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/platform/switch/launcher/hackpack.png" "${root}/cmake/switch_embed.py" VERBATIM)
 # the shaders, compiled offline for deko3d by uam (uam2 on the Switch 2): the shared GL layer's (launcher, Sly 2, Sly 3)
 # and Sly 1's backend's
 file(GLOB deko_shader_sources CONFIGURE_DEPENDS "${root}/platform/switch/deko/shaders/*"
@@ -138,6 +138,7 @@ add_library(cane_switch STATIC
   "${root}/platform/switch/runtime.cpp"
   "${root}/platform/switch/glfw_switch.cpp"
   "${root}/platform/switch/audio_switch.cpp"
+  "${root}/platform/switch/audio_audren.cpp"
   "${root}/platform/switch/installer.cpp"
   "${root}/platform/switch/image_install.cpp"
   "${root}/platform/switch/switch_ui.cpp"
@@ -278,7 +279,7 @@ target_sources(sly3_game PRIVATE "${gen}/sly3/embedded_shaders.h" "${gen}/sly3/s
 # the vcxproj's list, SafeHouse's files in Sly1-Release/safehouse, <safehouse/...> headers, CANE_SAFEHOUSE), with the
 # Switch's parts: the deko3d backend and its ImGui renderer, the game's descriptor (platform/switch/sly1/game.cpp), and
 # platform/switch/sly1/include (SDL.h: upstream's controller code over the Switch layer's pads). The audio is the Switch
-# mixer (platform/switch/audio_switch.h, through the fork's platform/audio_linux.h). The installer (the disc's
+# layer's (platform/switch/audio_switch.h, through the fork's platform/audio_linux.h). The installer (the disc's
 # extraction, sly1_pcbrx: the submodule's level tools) is linked into SafeHouse.nro beside the launcher, outside the
 # game object: the level tools' class names are the game's own.
 set(sly1_switch_installer OFF)
@@ -355,7 +356,8 @@ endif()
 set_property(TARGET safehouse PROPERTY CXX_LINKER_LAUNCHER "${link_launcher}")
 # every pthread starts on cores 1-2 and getenv is cached (platform/switch/runtime.cpp)
 target_link_options(safehouse PRIVATE
-  -Wl,--wrap=__syscall_thread_create -Wl,--wrap=getenv -Wl,--wrap=setenv -Wl,--wrap=unsetenv -Wl,--wrap=putenv)
+  -Wl,--wrap=__syscall_thread_create -Wl,--wrap=getenv -Wl,--wrap=setenv -Wl,--wrap=unsetenv -Wl,--wrap=putenv
+  -Wl,--wrap=avformat_open_input)
 target_link_libraries(safehouse PRIVATE
   -Wl,--start-group ${cane_deko_library} ${ffmpeg_libraries} z nx m stdc++ -Wl,--end-group)
 if(CANE_SWITCH_LTO)

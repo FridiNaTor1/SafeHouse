@@ -34,45 +34,34 @@ from pathlib import Path
 NATIVE = 'platform/switch/deko/shaders'
 SLY2 = 'Sly2-Release'
 SLY3 = 'Sly3-Release'
+BENTLEY = 'Bentley-Release/shaders'
 
+# Sly 2 and Sly 3 request the same variants, each from its own sources except the shared FSR passes.
 # key, vertex, geometry, fragment, defines, directory
-GAMES = {
-    # (Sly 1 runs on Project Cane's deko3d backend, its shaders compiled by cmake/switch_shaders_sly1.py)
-    'sly2': [
-        ('glob', 'glob.vert', None, 'glob.frag', {}, SLY2),
-        ('glob_geom', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1'}, SLY2),
+def game_programs(directory):
+    return [
+        ('glob', 'glob.vert', None, 'glob.frag', {}, directory),
+        ('glob_geom', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1'}, directory),
         # (the variants without the fragment discards: render.cpp draws every run that needs neither the alpha test
         # nor DATE with them, so the GPU tests depth and stencil before the fragments)
-        ('glob_nokill', 'glob.vert', None, 'glob.frag', {'NOKILL': '1'}, SLY2),
-        ('glob_geom_nokill', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1', 'NOKILL': '1'}, SLY2),
-        ('celborder', 'celborder.vert', None, 'celborder.frag', {}, SLY2),
-        ('hud', 'hud.vert', None, 'hud.frag', {}, SLY2),
-        ('overlay', 'overlay.vert', None, 'overlay.frag', {}, SLY2),
-        ('particle', 'particle.vert', None, 'particle.frag', {}, SLY2),
-        ('screen', 'screen.vert', None, 'screen.frag', {}, SLY2),
-        ('shadowcombine', 'shadowcombine.vert', None, 'shadowcombine.frag', {}, SLY2),
-        ('shadowdate', 'shadowcombine.vert', None, 'shadowdate.frag', {}, SLY2),
-        ('shadowvol', 'shadowvol.vert', None, 'shadowvol.frag', {}, SLY2),
-        ('shadowvol_nokill', 'shadowvol.vert', None, 'shadowvol.frag', {'NOKILL': '1'}, SLY2),
+        ('glob_nokill', 'glob.vert', None, 'glob.frag', {'NOKILL': '1'}, directory),
+        ('glob_geom_nokill', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1', 'NOKILL': '1'}, directory),
+        ('celborder', 'celborder.vert', None, 'celborder.frag', {}, directory),
+        ('hud', 'hud.vert', None, 'hud.frag', {}, directory),
+        ('overlay', 'overlay.vert', None, 'overlay.frag', {}, directory),
+        ('particle', 'particle.vert', None, 'particle.frag', {}, directory),
+        ('screen', 'screen.vert', None, 'screen.frag', {}, directory),
+        ('shadowcombine', 'shadowcombine.vert', None, 'shadowcombine.frag', {}, directory),
+        ('shadowdate', 'shadowcombine.vert', None, 'shadowdate.frag', {}, directory),
+        ('shadowvol', 'shadowvol.vert', None, 'shadowvol.frag', {}, directory),
+        ('shadowvol_nokill', 'shadowvol.vert', None, 'shadowvol.frag', {'NOKILL': '1'}, directory),
         # (upscaling, fsr.h: FSR 1's two passes)
         ('fsreasu', 'vrfull.vert', None, 'fsreasu.frag', {}, SLY2),
         ('fsrrcas', 'vrfull.vert', None, 'fsrrcas.frag', {}, SLY2),
-    ],
-    'sly3': [
-        ('glob', 'glob.vert', None, 'glob.frag', {}, SLY3),
-        ('glob_geom', 'glob.vert', 'glob.geom', 'glob.frag', {'GEOM': '1'}, SLY3),
-        ('celborder', 'celborder.vert', None, 'celborder.frag', {}, SLY3),
-        ('hud', 'hud.vert', None, 'hud.frag', {}, SLY3),
-        ('overlay', 'overlay.vert', None, 'overlay.frag', {}, SLY3),
-        ('particle', 'particle.vert', None, 'particle.frag', {}, SLY3),
-        ('screen', 'screen.vert', None, 'screen.frag', {}, SLY3),
-        ('shadowcombine', 'shadowcombine.vert', None, 'shadowcombine.frag', {}, SLY3),
-        ('shadowvol', 'shadowvol.vert', None, 'shadowvol.frag', {}, SLY3),
-        # (upscaling, platform/render/fsr.h: Sly 2's FSR 1 programs, shared)
-        ('fsreasu', 'vrfull.vert', None, 'fsreasu.frag', {}, SLY2),
-        ('fsrrcas', 'vrfull.vert', None, 'fsrrcas.frag', {}, SLY2),
-    ],
-}
+    ]
+
+
+GAMES = {'sly2': game_programs(SLY2), 'sly3': game_programs(SLY3)}
 # (every game's: game '' in the table)
 COMMON = [('imgui', 'imgui.vert', None, 'imgui.frag', {}, NATIVE)]
 
@@ -261,7 +250,22 @@ def array_count(array):
     return int(token) if token.isdigit() else 1
 
 
-def build_program(root, key, files, defines, directory, out_dir, uam):
+def draw_block(src, name):
+    """The Hackpack's draws read their constants from a storage buffer, draws[uDraw]. Here they are a uniform block, and
+    the game binds the draw's range of the buffer (agl_frame.cpp BindDraw)."""
+    buffer = 'layout(std430, binding = 0) readonly buffer AglDraws { AglDraw draws[]; };'
+    if 'AglDraws' not in src:
+        return src
+    if src.count(buffer) != 1 or len(re.findall(r'\buniform int uDraw;', src)) != 1:
+        fail(f'{name}: the draws\' buffer is not declared as expected')
+    src = src.replace(buffer, 'layout(std140, binding = 0) uniform AglDraws { AglDraw aglDraw; };')
+    src = src.replace('uniform int uDraw;', '').replace('draws[uDraw]', 'aglDraw')
+    if re.search(r'\b(uDraw|draws)\b', src):
+        fail(f'{name}: a use of the draws\' buffer that is not draws[uDraw]')
+    return src
+
+
+def build_program(root, key, files, defines, directory, out_dir, uam, gpu):
     sources = {}
     stage_defines = dict(defines, DEKO3D='1')
     for stage, name in zip(STAGES, files):
@@ -269,6 +273,8 @@ def build_program(root, key, files, defines, directory, out_dir, uam):
             continue
         text = (root / directory / name).read_text(encoding='utf-8-sig')
         sources[stage] = preprocess(strip_comments(text), stage_defines)
+        if directory == BENTLEY:
+            sources[stage] = draw_block(sources[stage], f'{key}.{stage}')
     structs = {}
     for src in sources.values():
         structs.update(parse_structs(src))
@@ -402,12 +408,49 @@ def build_program(root, key, files, defines, directory, out_dir, uam):
         scratch = struct.unpack_from('<I', data, program_offset + 20)[0]
         if scratch > 64 * 1024:
             fail(f'{binary}: scratch memory {scratch} above the queue limit')
+        if gpu == 'maxwell':
+            data = fix_waits(data)
+            binary.write_bytes(data)
         result[stage] = {'data': data, 'storage': storage, 'uniforms': uniform_blocks,
                          'constants': bool(members and stage_has_constants.get(stage))}
 
     sampler_list = sorted(samplers.items(), key=lambda kv: kv[1]['binding'])
     return {'key': key, 'files': files, 'defines': defines, 'rows': rows, 'constant_size': constant_size,
             'samplers': sampler_list, 'stages': result, 'blocks': sorted(blocks.items(), key=lambda kv: kv[1])}
+
+
+def fix_waits(data):
+    """Maxwell only: adds the cycles uam leaves out before an instruction that waits for an earlier one.
+
+    Each instruction's 21 control bits hold the cycles until the next one (0: both issue together), the two barriers
+    it sets (7: none) and the barriers it waits for. A barrier takes 2 cycles to show, and the second instruction of a
+    pair does not wait at all; uam counts neither, so a register can be overwritten while it is still to be read.
+    (cmake/switch_shaders_sly1.py: no_dual_issue, the same for Sly 1.)
+    """
+    data = bytearray(data)
+    _, _, control_size, code_size, program_offset, _ = struct.unpack_from('<6I', data)
+    entry, _, constants, constants_size = struct.unpack_from('<4I', data, program_offset + 4)
+    start = control_size + entry + 0x50
+    end = control_size + (constants if constants_size else code_size)   # (uam's constants follow the code)
+    controls = [list(struct.unpack_from('<4Q', data, at)) for at in range(start, end - 31, 32)]
+    slots = []   # [cycles, barriers set, barriers waited for]
+    for group in controls:
+        for k in range(3):
+            bits = group[0] >> (21 * k)
+            raised = {m for m in ((bits >> 5) & 7, (bits >> 8) & 7) if m != 7} if group[k + 1] else set()
+            slots.append([bits & 15, raised, {m for m in range(6) if (bits >> (11 + m)) & 1}])
+    for i, (_, _, waits) in enumerate(slots):
+        if i == 0 or not waits:
+            continue
+        before = slots[i - 1]
+        before[0] = max(before[0], 1)
+        if before[0] == 1 and (before[1] & waits or (i > 1 and slots[i - 2][0] == 0 and slots[i - 2][1] & waits)):
+            before[0] = 2
+    for g, group in enumerate(controls):
+        for k in range(3):
+            group[0] = (group[0] & ~(15 << (21 * k))) | (slots[g * 3 + k][0] << (21 * k))
+        struct.pack_into('<Q', data, start + g * 32, group[0])
+    return bytes(data)
 
 
 def c_bytes(name, data):
@@ -432,14 +475,25 @@ def main():
 
     if args.bentley:
         from vulkan_shaders import BENTLEY_PROGRAMS
-        GAMES['hackpack'] = [(*entry[:-1], 'Bentley-Release/shaders') for entry in BENTLEY_PROGRAMS]
+        table = [(*entry[:-1], BENTLEY) for entry in BENTLEY_PROGRAMS]
+        # the variants without the discard (agl_frame.cpp GetProgram)
+        table += [(key + '_nokill', vert, geom, frag, dict(defines, NOKILL='1'), directory) for key, vert, geom, frag, defines, directory in table
+                  if 'NOKILL' in (args.source / directory / frag).read_text(encoding='utf-8')]
+        # the merged passes (agl_frame.cpp kMergedPasses)
+        table += [(f'bentley_post_aa_pass{n}', 'post.vert', None, 'post_aa.frag', {'PASS': str(n)}, BENTLEY) for n in (1, 2)]
+        table += [(f'bentley_post_fx_{n}_wide', 'post.vert', None, 'post_fx.frag', {'FX': str(n), 'WIDE': '1'}, BENTLEY) for n in (2, 3)]
+        table += [('bentley_post_fx_8_dof' + ('_desat' if desat else '') + '_comp_topfx', 'post.vert', None, 'post_fx.frag',
+                   {'FX': '8', 'DOF': '1', 'COMP': '1', 'TOPFX': '1', **({'DESAT': '1'} if desat else {})}, BENTLEY) for desat in (0, 1)]
+        table += [('bentley_post_godrays_4', 'post.vert', None, 'post_godrays.frag', {'GR': '4'}, BENTLEY)]
+        table += [(f'bentley_shadow_direct_{n}', 'post.vert', None, 'shadow_mask.frag', {'DIRECT': str(n)}, BENTLEY) for n in (1, 2)]
+        GAMES['hackpack'] = table
 
     # (game, program): the games' own, then the shared ones
     programs = []
     for game, table in [(g, GAMES[g]) for g in sorted(GAMES)] + [('', COMMON)]:
         work = args.output / 'deko_shaders' / (game or 'common')
         work.mkdir(parents=True, exist_ok=True)
-        programs += [(game, build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.uam))
+        programs += [(game, build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.uam, args.gpu))
                      for key, vert, geom, frag, defines, directory in table]
 
     c = ['// Generated by cmake/switch_shaders.py from the GLSL sources: do not edit.',

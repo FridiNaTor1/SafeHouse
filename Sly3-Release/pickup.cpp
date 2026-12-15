@@ -1,5 +1,6 @@
 // pickup.cpp: the pickups (pickup.h). Ported from the decomp's src/hand func_001C4E50 / 001C6508 / 001C60B8 /
 // 001C65F8 / 001C5E48 / 001C6588 / 001C5D18 / 001C6BD0 and the asm (0x1C5148, 0x1C55E0).
+#include "../platform/switch/xf_links.h"
 #include "pickup.h"
 #include "worldaccess.h"
 #include "game/sly3.h"
@@ -297,7 +298,7 @@ void SetLoParentNone(LO* plo)
     pxf->vel = pxf->pxfRef->matWorld * glm::vec4(glm::vec3(pxf->vel), 0.0f);
     pxf->mat = glm::mat4(1.0f);  // (the reference's coins: their root record unrotated and unscaled at the root)
     pxf->mat[3] = pxf->matWorld[3];
-    pxf->pxfRef = nullptr;
+    CaneXf::SetRef(pxf->pxfRef, nullptr);
     pxf->nStamp = ++g_cXfStamp;
 }
 

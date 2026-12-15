@@ -5,14 +5,35 @@
 // sequential impulses, tau penetration recovery, restitution for new impacts above contactRestingVelocity, friction
 // limited by mu times the last step's normal impulse. Our own code (behaviour and measurements: notes/PHYSICS.md).
 #include <cstdio>
+#include <cstring>
 #include <algorithm>
 #include <array>
 #include <cstdlib>
-#include <set>
+#include <limits>
+
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #include "bphys.h"
 
 namespace bphys {
+
+template <class F> void World::overlapping(const Aabb& q, F&& f) const {
+    const size_t n = boxes_.size();
+#if defined(__ARM_NEON)
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    const float lo[4] = {q.lo.x, q.lo.y, q.lo.z, -inf}, hi[4] = {q.hi.x, q.hi.y, q.hi.z, inf};
+    const float32x4_t qlo = vld1q_f32(lo), qhi = vld1q_f32(hi);
+    for (size_t k = 0; k < n; ++k)
+        if (vminvq_u32(vandq_u32(vcleq_f32(vld1q_f32(boxes_[k].lo), qhi), vcgeq_f32(vld1q_f32(boxes_[k].hi), qlo)))) f(uint32_t(k));
+#else
+    for (size_t k = 0; k < n; ++k) {
+        const Box& b = boxes_[k];
+        if (b.lo[0] <= q.hi.x && b.hi[0] >= q.lo.x && b.lo[1] <= q.hi.y && b.hi[1] >= q.lo.y && b.lo[2] <= q.hi.z && b.hi[2] >= q.lo.z) f(uint32_t(k));
+    }
+#endif
+}
 
 bool GroupFilter::isCollisionEnabled(uint32_t a, uint32_t b) const {
     // hkpGroupFilter: same non-zero system group -> only if neither sub system ignores the other
@@ -52,6 +73,10 @@ BodyId World::addBody(const BodyCinfo& c) {
     b->trigger = c.trigger;
     b->active = !b->isFixed();
     b->deactRefPos = b->com, b->deactRefRot = b->xf.r;
+    b->slot = uint32_t(live_.size());
+    live_.push_back(b.get());
+    fixed_.push_back(b->isFixed());
+    boxes_.emplace_back();
     updateAabb(*b);
     const BodyId id = b->id;
     bodies_.push_back(std::move(b));
@@ -64,21 +89,27 @@ void World::removeBody(BodyId id) {
     std::erase_if(pairFilterResults_, [id](const auto& result) {
         return result.first.first == id || result.first.second == id;
     });
+    const uint32_t slot = bodies_[id]->slot;
+    live_.erase(live_.begin() + long(slot));
+    fixed_.erase(fixed_.begin() + long(slot));
+    boxes_.erase(boxes_.begin() + long(slot));
+    for (uint32_t k = slot; k < live_.size(); ++k) live_[k]->slot = k;
     bodies_[id].reset();
 }
 
 BodyId World::findBody(const std::string& name) const {
-    for (const auto& b : bodies_)
-        if (b && b->name == name) return b->id;
+    for (const Body* b : live_)
+        if (b->name == name) return b->id;
     return kNoBody;
 }
-size_t World::bodyCount() const {
-    size_t n = 0;
-    for (const auto& b : bodies_) n += b ? 1 : 0;
-    return n;
-}
+size_t World::bodyCount() const { return live_.size(); }
 
-void World::updateAabb(Body& b) const { b.aabb = b.shape ? b.shape->aabb(b.xf, ci_.collisionTolerance) : Aabb{}; }
+void World::updateAabb(Body& b) const {
+    if (b.shape && b.aabbShape == b.shape.get() && !std::memcmp(&b.aabbXf, &b.xf, sizeof b.xf)) return;
+    b.aabbShape = b.shape.get(), b.aabbXf = b.xf;
+    b.aabb = b.shape ? b.shape->aabb(b.xf, ci_.collisionTolerance) : Aabb{};
+    boxes_[b.slot] = {{b.aabb.lo.x, b.aabb.lo.y, b.aabb.lo.z, 0}, {b.aabb.hi.x, b.aabb.hi.y, b.aabb.hi.z, 0}};
+}
 
 // ---- setters ----------------------------------------------------------------------------------------------------
 void World::setPosition(BodyId id, const Vec3& p) {
@@ -120,6 +151,7 @@ void World::setMotionType(BodyId id, MotionType m) {
     if (Body* b = body(id)) {
         const bool wasDyn = b->isDynamic();
         b->motion = m;
+        fixed_[b->slot] = b->isFixed();
         if (!b->isDynamic()) {
             // like Havok's stored dynamic motion: switching back to dynamic restores the mass properties
             if (wasDyn) b->savedInvMass = b->invMass, b->savedInvInertia = b->invInertiaLocal, b->invMass = 0, b->invInertiaLocal = {};
@@ -248,16 +280,22 @@ struct ManifoldRows {
 }  // namespace
 
 void World::integrate(float dt) {
-    for (auto& bp : bodies_)
-        if (bp) bp->com0 = bp->com, bp->rot0 = bp->xf.r;
+    static thread_local std::vector<Body*> moving;   // the bodies that are not fixed
+    moving.clear();
+    for (size_t k = 0; k < live_.size(); ++k)
+        if (!fixed_[k]) moving.push_back(live_[k]);
+    for (Body* bp : moving) bp->com0 = bp->com, bp->rot0 = bp->xf.r;
     // the contact points this step solves: the next collide's points not among them are new (restitution)
     usedKeys_.clear();
     for (const auto& m : manifolds_)
-        for (size_t i = 0; i < m.points.size(); ++i) usedKeys_.insert(pointKey(m, i));
+        for (size_t i = 0; i < m.points.size(); ++i) usedKeys_.push_back(pointKey(m, i));
+    std::sort(usedKeys_.begin(), usedKeys_.end());
     // constraints from the last collide
-    std::vector<Row> rows;
-    std::vector<size_t> rowPoint;  // the manifold point of each normal row
-    std::vector<ManifoldRows> mrows;
+    static thread_local std::vector<Row> rows;
+    static thread_local std::vector<size_t> rowPoint;  // the manifold point of each normal row
+    static thread_local std::vector<ManifoldRows> mrows;
+    static thread_local std::vector<std::vector<size_t>> groups;
+    rows.clear(), rowPoint.clear(), mrows.clear();
     for (size_t mi = 0; mi < manifolds_.size(); ++mi) {
         const Manifold& m = manifolds_[mi];
         Body* a = body(m.a);
@@ -269,14 +307,18 @@ void World::integrate(float dt) {
         const Mat3 ia = a->invInertiaWorld(), ib = b->invInertiaWorld();
         // points with (nearly) the same normal share one friction constraint at their centre; a body touching
         // several differently oriented surfaces (mesh triangles at an angle) gets one per surface
-        std::vector<std::vector<size_t>> groups;
+        size_t groupCount = 0;
         for (size_t i = 0; i < m.points.size(); ++i) {
             bool placed = false;
-            for (auto& g : groups)
-                if (dot(m.points[g[0]].normal, m.points[i].normal) > 0.9995f) g.push_back(i), placed = true;
-            if (!placed) groups.push_back({i});
+            for (size_t k = 0; k < groupCount; ++k)
+                if (auto& g = groups[k]; dot(m.points[g[0]].normal, m.points[i].normal) > 0.9995f) g.push_back(i), placed = true;
+            if (placed) continue;
+            if (groups.size() == groupCount) groups.emplace_back();
+            groups[groupCount].clear();
+            groups[groupCount++].push_back(i);
         }
-        for (const auto& g : groups) {
+        for (size_t group = 0; group < groupCount; ++group) {
+            const auto& g = groups[group];
             ManifoldRows mr;
             mr.first = rows.size(), mr.count = g.size(), mr.mu = m.friction, mr.manifold = mi;
             float dmin = 1e30f;
@@ -292,7 +334,9 @@ void World::integrate(float dt) {
                 // free drop onto the floor under 191 m/s^2 bounces higher in the game, 5.18 m/s for e x 6.38 = 2.55)
                 if (cp.fresh && -r.vn0 > ci_.contactRestingVelocity) r.rest = -m.restitution * r.vn0;
                 // Havok's friction limit: mu times the normal impulse this point took at the last step
-                if (auto it = lastImpulse_.find(r.key); it != lastImpulse_.end()) mr.prevN += it->second;
+                if (auto it = std::lower_bound(lastImpulse_.begin(), lastImpulse_.end(), r.key, [](const auto& e, const PointKey& k) { return e.first < k; });
+                    it != lastImpulse_.end() && it->first == r.key)
+                    mr.prevN += it->second;
                 rows.push_back(r);
                 rowPoint.push_back(i);
                 dmin = std::min(dmin, cp.distance);
@@ -331,16 +375,17 @@ void World::integrate(float dt) {
     // mid-step moves it along a path between the old and new velocities).
     const int S = std::max(1, ci_.solverIterations);
     const float h = dt / float(S), invH = 1 / h;
-    std::vector<uint8_t> inSolver(bodies_.size(), 0);
-    for (const auto& r : rows) {
-        inSolver[r.a->id] = 1;
-        if (r.b) inSolver[r.b->id] = 1;
-    }
-    for (auto& bp : bodies_) {
-        if (!bp) continue;
+    // (by the bodies' slots)
+    static thread_local std::vector<uint8_t> inSolver;
+    static thread_local std::vector<Body*> solved;   // the bodies of the rows, each once
+    inSolver.assign(live_.size(), 0), solved.clear();
+    for (const auto& r : rows)
+        for (Body* b : {r.a, r.b})
+            if (b && !inSolver[b->slot]) inSolver[b->slot] = 1, solved.push_back(b);
+    for (Body* bp : moving) {
         Body& b = *bp;
         if (!b.isDynamic() || !b.active) continue;
-        if (!inSolver[b.id]) b.linVel += ci_.gravity * (b.gravityFactor * dt);
+        if (!inSolver[b.slot]) b.linVel += ci_.gravity * (b.gravityFactor * dt);
         b.linVel *= std::max(0.0f, 1 - b.linearDamping * dt);
         b.angVel *= std::max(0.0f, 1 - b.angularDamping * dt);
     }
@@ -351,10 +396,11 @@ void World::integrate(float dt) {
     };
     const float damp = ci_.solverDamp;
     const int micro = std::max(1, ci_.solverMicrosteps);
-    std::vector<Vec3> sumLin(bodies_.size()), sumAng(bodies_.size());
+    static thread_local std::vector<Vec3> sumLin, sumAng;   // of the solved bodies
+    sumLin.assign(live_.size(), Vec3{}), sumAng.assign(live_.size(), Vec3{});
     for (int sub = 0; sub < S; ++sub) {
-        for (size_t i = 0; i < bodies_.size(); ++i)
-            if (inSolver[i] && bodies_[i]->isDynamic() && bodies_[i]->active) bodies_[i]->linVel += ci_.gravity * (bodies_[i]->gravityFactor * h);
+        for (Body* b : solved)
+            if (b->isDynamic() && b->active) b->linVel += ci_.gravity * (b->gravityFactor * h);
         for (auto& r : rows) {
             // penetration recovery: tau of the depth per step, at most kMaxRecoverySpeed (measured: a ball
             // placed 2.1 m deep in the floor moves out at 1.0 m/s, not tau * depth / dt = 38 m/s)
@@ -398,23 +444,28 @@ void World::integrate(float dt) {
                 }
             }
         }
-        for (size_t i = 0; i < bodies_.size(); ++i)
-            if (bodies_[i]) sumLin[i] += bodies_[i]->linVel, sumAng[i] += bodies_[i]->angVel;
+        for (Body* b : solved) sumLin[b->slot] += b->linVel, sumAng[b->slot] += b->angVel;
         for (auto& r : rows) r.dist += relVel(r) * h;
     }
     lastImpulse_.clear();
-    for (auto& r : rows) lastImpulse_[r.key] += r.total + r.acc;
+    for (auto& r : rows) lastImpulse_.emplace_back(r.key, r.total + r.acc);
+    std::stable_sort(lastImpulse_.begin(), lastImpulse_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    size_t kept = 0;   // the same point from several rows is added up, in the rows' order
+    for (size_t i = 0; i < lastImpulse_.size(); ++i) {
+        if (kept && lastImpulse_[kept - 1].first == lastImpulse_[i].first) lastImpulse_[kept - 1].second += lastImpulse_[i].second;
+        else lastImpulse_[kept++] = {lastImpulse_[i].first, 0.0f + lastImpulse_[i].second};
+    }
+    lastImpulse_.resize(kept);
     // clamp and integrate
-    for (auto& bp : bodies_) {
-        if (!bp) continue;
+    for (Body* bp : moving) {
         Body& b = *bp;
-        if (b.isFixed() || !b.active) continue;
+        if (!b.active) continue;
         const float lv = len(b.linVel), av = len(b.angVel);
         if (lv > b.maxLinVel) b.linVel *= b.maxLinVel / lv;
         if (av > b.maxAngVel) b.angVel *= b.maxAngVel / av;
-        const bool avg = inSolver[b.id];
-        b.com += (avg ? sumLin[b.id] * (1.0f / float(S)) : b.linVel) * dt;
-        Vec3 wm = avg ? sumAng[b.id] * (1.0f / float(S)) : b.angVel;
+        const bool avg = inSolver[b.slot];
+        b.com += (avg ? sumLin[b.slot] * (1.0f / float(S)) : b.linVel) * dt;
+        Vec3 wm = avg ? sumAng[b.slot] * (1.0f / float(S)) : b.angVel;
         if (const float am = len(wm); am > b.maxAngVel) wm *= am > 0 ? b.maxAngVel / am : 0.0f;  // (max 0: never turns)
         const Vec3 w = wm * (0.5f * dt);
         const Quat dq = Quat{w.x, w.y, w.z, 0} * b.xf.r;
@@ -446,43 +497,60 @@ bool World::canCollide(const Body& a, const Body& b) {
 }
 
 void World::collide() {
-    for (auto& b : bodies_)
-        if (b && !b->isFixed()) updateAabb(*b);
+    for (size_t k = 0; k < live_.size(); ++k)
+        if (!fixed_[k]) updateAabb(*live_[k]);
     std::erase_if(pairFilterResults_, [this](const auto& result) {
         const auto [a, b] = result.first;
         return !body(a)->aabb.overlaps(body(b)->aabb);
     });
+    for (auto& m : manifolds_) spare_.push_back(std::move(m.points));
     manifolds_.clear();
     newTriggerOverlaps_.clear();
-    for (size_t i = 0; i < bodies_.size(); ++i) {
-        Body* a = bodies_[i].get();
-        if (!a) continue;
-        for (size_t j = i + 1; j < bodies_.size(); ++j) {
-            Body* b = bodies_[j].get();
-            if (!b || !a->aabb.overlaps(b->aabb) || !canCollide(*a, *b)) continue;
-            // A = the dynamic (or the moving) one
-            if (b->isDynamic() && !a->isDynamic()) collidePair(*b, *a);
-            else if (!a->shape->convex() && b->shape->convex()) collidePair(*b, *a);
-            else collidePair(*a, *b);
-        }
+    // The pairs whose boxes overlap, in the order of the ids. One of a pair that can collide is dynamic or a trigger
+    // (canCollide), so only those are tested against all.
+    pairs_.clear();
+    auto seeks = [](const Body& b) { return b.isDynamic() || b.trigger; };
+    for (uint32_t i = 0; i < live_.size(); ++i) {
+        if (!seeks(*live_[i])) continue;
+        overlapping(live_[i]->aabb, [&](uint32_t j) {
+            if (j == i || (fixed_[i] && fixed_[j])) return;
+            if (j < i && seeks(*live_[j])) return;   // once, at the lower
+            pairs_.emplace_back(std::min(i, j), std::max(i, j));
+        });
+    }
+    std::sort(pairs_.begin(), pairs_.end());
+    for (const auto& [i, j] : pairs_) {
+        Body *a = live_[i], *b = live_[j];
+        if (!canCollide(*a, *b)) continue;
+        // A = the dynamic (or the moving) one
+        if (b->isDynamic() && !a->isDynamic()) collidePair(*b, *a);
+        else if (!a->shape->convex() && b->shape->convex()) collidePair(*b, *a);
+        else collidePair(*a, *b);
     }
     for (auto& m : manifolds_)
         for (size_t i = 0; i < m.points.size(); ++i)
-            m.points[i].fresh = !usedKeys_.count(pointKey(m, i));
+            m.points[i].fresh = !std::binary_search(usedKeys_.begin(), usedKeys_.end(), pointKey(m, i));
 }
 
 void World::collidePair(Body& a, Body& b) {
+    if (!a.shape->convex()) return;  // mesh vs mesh does not collide (both are fixed in the game's data)
     Manifold m;
+    // (reuses the last collide's memory)
+    if (!spare_.empty()) m.points = std::move(spare_.back()), m.points.clear(), spare_.pop_back();
+    struct Return {
+        World& w;
+        Manifold& m;
+        ~Return() { if (m.points.capacity()) w.spare_.push_back(std::move(m.points)); }
+    } giveBack{*this, m};
     m.a = a.id, m.b = b.id;
     m.friction = std::sqrt(a.material.friction * b.material.friction);
     m.restitution = std::sqrt(a.material.restitution * b.material.restitution);
     const float tol = ci_.collisionTolerance;
-    if (!a.shape->convex()) return;  // mesh vs mesh does not collide (both are fixed in the game's data)
     const auto& ca = static_cast<const ConvexShape&>(*a.shape);
-    std::vector<ContactPoint> pts;
+    std::vector<ContactPoint>& pts = points_;
     if (b.shape->convex()) {
         convexManifold(ca, a.xf, static_cast<const ConvexShape&>(*b.shape), b.xf, tol, pts);
-        m.points = pts;
+        m.points.assign(pts.begin(), pts.end());
         m.friction = ufloat8Round(m.friction);  // a contact point's friction is an hkUFloat8 (bphys.h)
         m.restitution = restitutionRound(m.restitution);
     } else {
@@ -578,9 +646,9 @@ void World::continuousToi(float dt) {
     constexpr int kMaxToiPasses = 32;  // (RPCS3: the ship takes up to ~30 TOIs in one step in a corner)
     constexpr float kToiSeparatingVelocity = 0.1f;  // the TOI response's extra separating velocity (traced: 0.1)
     bool any = false;
-    for (auto& bp : bodies_) {
-        if (!bp) continue;
-        Body& a = *bp;
+    for (size_t slot = 0; slot < live_.size(); ++slot) {
+        if (fixed_[slot]) continue;
+        Body& a = *live_[slot];
         if (!a.isDynamic() || !a.active || !a.shape || !a.shape->convex()) continue;
         // (CHARACTER: the System Cracker ship and its enemies, continuous against fixed bodies like MOVING)
         if (a.quality != Quality::Moving && a.quality != Quality::Critical && a.quality != Quality::Bullet && a.quality != Quality::Character) continue;
@@ -596,10 +664,10 @@ void World::continuousToi(float dt) {
             BodyId hitId = kNoBody;
             Aabb sweep = ca.aabb(from, 0);
             sweep.add(ca.aabb(a.xf, 0));
-            for (auto& op : bodies_) {
-                if (!op || op.get() == &a || !op->isFixed() || op->trigger || !op->shape || !sweep.overlaps(op->aabb)) continue;
-                if (!canCollide(a, *op)) continue;
-                const Body& b = *op;
+            overlapping(sweep, [&](uint32_t other) {
+                if (!fixed_[other]) return;
+                const Body& b = *live_[other];
+                if (b.trigger || !b.shape || !canCollide(a, b)) return;
                 auto castTo = [&](const ConvexShape& s, const Transform& xs, uint32_t key) {
                     // a TOI only when the end of the step is deeper than the allowed penetration, or when the body
                     // passed through the shape (no contact at the start or the end of a step longer than that depth)
@@ -639,7 +707,7 @@ void World::continuousToi(float dt) {
                         castTo(wt, Transform{}, t);
                     });
                 }
-            }
+            });
             if (hitId == kNoBody) break;
             any = true;
             if (onToiContact) onToiContact(a.id, hitId);
@@ -724,9 +792,9 @@ void World::updateDeactivation(float dt) {
     static const float linThr[6] = {0, 0, 1 / 10.204082f, 1 / 6.0024f, 1 / 5.102041f, 1 / 4.081633f};
     static const float angThr[6] = {0, 0, 1 / 10.412328f, 1 / 6.124898f, 1 / 5.206164f, 1 / 4.164931f};
     constexpr float maxDist = 0.02f, maxRot = 0.04f;
-    for (auto& bp : bodies_) {
-        if (!bp) continue;
-        Body& b = *bp;
+    for (size_t slot = 0; slot < live_.size(); ++slot) {
+        if (fixed_[slot]) continue;
+        Body& b = *live_[slot];
         if (!b.isDynamic() || !b.active || b.deactivationClass <= 1) continue;
         const int c = std::min<int>(b.deactivationClass, 5);
         const float lin = len(b.com - b.deactRefPos);
@@ -757,17 +825,18 @@ bool World::castRay(const Vec3& from, const Vec3& to, RayHit& hit, uint32_t filt
     hit = RayHit{};
     Aabb ray;
     ray.add(from), ray.add(to);
-    for (const auto& bp : bodies_) {
-        if (!bp || bp->id == ignore || !bp->shape || bp->trigger || !bp->aabb.overlaps(ray)) continue;
-        if (!(layers & (1u << (bp->filterInfo & 31)))) continue;
-        if (!filter_.isCollisionEnabled(filterInfo, bp->filterInfo)) continue;
-        if (accept && !accept(*bp)) continue;
+    overlapping(ray, [&](uint32_t slot) {
+        const Body* bp = live_[slot];
+        if (bp->id == ignore || !bp->shape || bp->trigger) return;
+        if (!(layers & (1u << (bp->filterInfo & 31)))) return;
+        if (!filter_.isCollisionEnabled(filterInfo, bp->filterInfo)) return;
+        if (accept && !accept(*bp)) return;
         float f = hit.fraction;
         Vec3 n;
         uint32_t key = 0xFFFFFFFFu;
         if (rayShape(*bp->shape, bp->xf.applyInv(from), bp->xf.applyInv(to), f, n, key) && f < hit.fraction)
             hit.fraction = f, hit.normal = rotate(bp->xf.r, n), hit.body = bp->id, hit.shapeKey = key;
-    }
+    });
     return hit.body != kNoBody;
 }
 
@@ -779,9 +848,10 @@ bool World::linearCast(const ConvexShape& shape, const Transform& from, const Ve
     end.t = to;
     Aabb sweep = shape.aabb(from, tolerance);
     sweep.add(shape.aabb(end, tolerance));
-    for (const auto& bp : bodies_) {
-        if (!bp || bp->id == ignore || !bp->shape || bp->trigger || !bp->aabb.overlaps(sweep)) continue;
-        if (!filter_.isCollisionEnabled(filterInfo, bp->filterInfo)) continue;
+    overlapping(sweep, [&](uint32_t slot) {
+        const Body* bp = live_[slot];
+        if (bp->id == ignore || !bp->shape || bp->trigger) return;
+        if (!filter_.isCollisionEnabled(filterInfo, bp->filterInfo)) return;
         auto test = [&](const ConvexShape& s, const Transform& xs, uint32_t key, bool backface = false) {
             float f;
             ContactPoint cp;
@@ -798,7 +868,7 @@ bool World::linearCast(const ConvexShape& shape, const Transform& from, const Ve
                 test(wt, Transform{}, t, backface);
             });
         }
-    }
+    });
     return hit.body != kNoBody;
 }
 
@@ -808,9 +878,10 @@ void World::getClosestPoints(BodyId id, float tolerance, std::vector<std::pair<B
     if (!a || !a->shape || !a->shape->convex()) return;
     const auto& ca = static_cast<const ConvexShape&>(*a->shape);
     Aabb q = ca.aabb(a->xf, tolerance);
-    for (const auto& bp : bodies_) {
-        if (!bp || bp.get() == a || !bp->shape || !bp->aabb.overlaps(q)) continue;
-        if (!filter_.isCollisionEnabled(a->filterInfo, bp->filterInfo)) continue;
+    overlapping(q, [&](uint32_t slot) {
+        const Body* bp = live_[slot];
+        if (bp == a || !bp->shape) return;
+        if (!filter_.isCollisionEnabled(a->filterInfo, bp->filterInfo)) return;
         if (bp->shape->convex()) {
             ContactPoint cp;
             if (closestPoint(ca, a->xf, static_cast<const ConvexShape&>(*bp->shape), bp->xf, tolerance, cp)) out.push_back({bp->id, cp});
@@ -825,7 +896,7 @@ void World::getClosestPoints(BodyId id, float tolerance, std::vector<std::pair<B
                 }
             });
         }
-    }
+    });
 }
 
 void World::getPenetrations(BodyId id, std::vector<BodyId>& out) const {
@@ -838,8 +909,7 @@ void World::getPenetrations(BodyId id, std::vector<BodyId>& out) const {
 
 void World::queryAabb(const Aabb& box, std::vector<BodyId>& out) const {
     out.clear();
-    for (const auto& bp : bodies_)
-        if (bp && bp->aabb.overlaps(box)) out.push_back(bp->id);
+    overlapping(box, [&](uint32_t slot) { out.push_back(live_[slot]->id); });
 }
 
 }  // namespace bphys

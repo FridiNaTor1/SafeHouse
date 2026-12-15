@@ -224,6 +224,7 @@ inline constexpr KnownDisc kKnownDiscs[] = {
     { "SCPS_150.90", GameId::Sly2, "Japan", true },
     { "SCKA_200.44", GameId::Sly2, "Korea", true },
     { "SCUS_974.64", GameId::Sly3, "USA" },
+    { "SCES_534.09", GameId::Sly3, "Europe" },  // recognized, but the port needs the USA executable
 };
 // "BOOT2 = cdrom0:\SCUS_973.16;1" -> "SCUS_973.16".
 inline std::string bootFileFromSystemCnf(std::string_view text) {

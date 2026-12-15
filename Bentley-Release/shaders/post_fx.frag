@@ -13,8 +13,16 @@
 //     1/near and 1/far - 1/near from PostProc_DofApply); then with DESAT 1 FX 5's desaturation (uP2 = FX 5's uP0) and with
 //     COMP 1 System Cracker's TopLayer (uTex3) laid over the result (ONE, ONE_MINUS_SRC_ALPHA): the passes that follow
 //     the depth of field, folded into its pass on the tile GPUs' path (agl_frame.cpp EndFrame)
+//   The Switch (agl_frame.cpp kMergedPasses): WIDE 1: several passes of FX 2 / 3 in one, uTaps the kernel. TOPFX 1: FX 8
+//     first adds the TopLayer's additive particles (uTex4) and their bloom (uTex5 x uP0.w) to it
 #ifndef FX
 #define FX 1
+#endif
+#ifndef WIDE
+#define WIDE 0
+#endif
+#ifndef TOPFX
+#define TOPFX 0
 #endif
 #ifndef DOF
 #define DOF 0
@@ -37,6 +45,13 @@ uniform vec4 uP2;
 #if COMP
 uniform sampler2D uTex3;
 #endif
+#if TOPFX
+uniform sampler2D uTex4;
+uniform sampler2D uTex5;
+#endif
+#if WIDE
+uniform vec4 uTaps[4];   // two (distance in texels, weight) each, for both sides of the middle
+#endif
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 fragColor;
 void main()
@@ -53,8 +68,29 @@ void main()
 #else
     vec2 d = vec2(0.0, uTexel.y);
 #endif
+#if WIDE
+    vec3 c = vec3(0.0);
+    for (int i = 0; i < int(uP0.x); ++i)
+    {
+        vec4 t = uTaps[i];
+        c += (textureLod(uSource, vUv + d * t.x, 0.0).rgb + textureLod(uSource, vUv - d * t.x, 0.0).rgb) * t.y
+           + (textureLod(uSource, vUv + d * t.z, 0.0).rgb + textureLod(uSource, vUv - d * t.z, 0.0).rgb) * t.w;
+    }
+#else
     vec3 c = texture(uSource, vUv).rgb * w[0];
+#ifdef DEKO3D
+    // (two taps a read, between the texels, through the bilinear filter)
+    for (int i = 1; i < 5; i += 2)
+    {
+        float both = w[i] + w[i + 1];
+        vec2 at = d * (float(i) + w[i + 1] / both);
+        c += (texture(uSource, vUv + at).rgb + texture(uSource, vUv - at).rgb) * both;
+    }
+    c += (texture(uSource, vUv + d * 5.0).rgb + texture(uSource, vUv - d * 5.0).rgb) * w[5];
+#else
     for (int i = 1; i < 6; ++i) c += (texture(uSource, vUv + d * float(i)).rgb + texture(uSource, vUv - d * float(i)).rgb) * w[i];
+#endif
+#endif
     fragColor = vec4(c, 1.0);
 #elif FX == 4
     fragColor = vec4(texture(uSource, vUv).rgb + texture(uBloom, vUv).rgb * 4.0 * uP0.x, 1.0);
@@ -92,6 +128,9 @@ void main()
 #endif
 #if COMP
     vec4 top = texture(uTex3, vUv);
+#if TOPFX
+    top.rgb = min(top.rgb + texture(uTex4, vUv).rgb + texture(uTex5, vUv).rgb * uP0.w, vec3(1.0));
+#endif
     o = top.rgb + o * (1.0 - top.a);
 #endif
     fragColor = vec4(o, 1.0);
