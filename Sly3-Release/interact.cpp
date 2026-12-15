@@ -1546,6 +1546,7 @@ bool FInteractCanDo(const ACTOR* pa, int k)
     switch (pa->n4C8)
     {
     case 1: case 8: case 11: case 12: return false;
+    case 2: return k != 2;  // PAL 0x1B6034 excludes attacks for this interaction only.
     case 3: case 4: return k == 1 || k == 2 || k == 0x1F;
     default: return true;
     }

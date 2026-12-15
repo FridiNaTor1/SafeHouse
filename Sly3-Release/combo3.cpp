@@ -24,6 +24,7 @@
 #include "game/sly3.h"
 #include "game/guru3.h"
 #include "game/task3.h"
+#include "interact.h"
 #include "jump.h"
 #include "jt.h"
 
@@ -344,7 +345,7 @@ uint32_t GrfComboConditions(CMBR3& c)
     return grf | (c.state != -1 && c.pdef && (c.pdef->grfMask & 0x3) == 0x2 ? 1u : 2u);
 }
 
-// orig3 0x1AF308(actor, 2) (vt +0x38C): may Sly attack now (states 0, 1, 2, 6, 10, 23; the jump's 0x1BD830)
+// orig3 0x1AF308(actor, 2) (vt +0x38C): may Sly attack now
 bool FCanAttack3(const CMBR3& c)
 {
     if (dynamic_cast<BENTLEY*>(c.p)) return FBentleyAbilityOk(c.p, 2);
@@ -356,6 +357,9 @@ bool FCanAttack3(const CMBR3& c)
     switch (State3OfSly(c.psly))
     {
     case jts::Jump: return FJumpCanDo(&c.psly->jump, 2);
+    // PAL 0x1AF6F0 delegates state 8 to 0x1B5FA8. Rails and spires allow
+    // action 2, with the combo masks still deciding which attack can start.
+    case jts::Interact: return FInteractCanDo(c.psly, 2);
     case 0: case 1: case 2: case 6: case 10: return true;
     default: return false;
     }
