@@ -1693,27 +1693,24 @@ void UpdateSlyTransitions(SLY* p)
     }
 }
 
+// PAL 0x139E80 uses the current pose, including when a swing was interrupted.
+// +0x1AA4 maps to part 0x19A4. +0x1AC8 is the hand's tag 0x24 rotation record.
+int SlyCaneSide3(const SLY* p)
+{
+    if (!p || !p->palo || !p->plo19A4 || !p->pxfHandRot) return 0;
+    auto* cane = dynamic_cast<ALO*>(p->plo19A4);
+    if (!cane || !PxfObj(cane)) return 0;
+    const auto* actor = PxfObj(p->palo);
+    const glm::mat4 local = glm::inverse(actor ? actor->matWorld : MatWorldOfAlo(p->palo));
+    const glm::vec4 tip = local * glm::vec4(PosAloCenter(cane), 1.0f);
+    const glm::vec4 hand = local * glm::vec4(glm::vec3(p->pxfHandRot->matWorld[3]), 1.0f);
+    const float y = (tip.y + hand.y) * 0.5f;
+    if (!std::isfinite(y)) return 0;
+    return y < 0.0f ? 2 : 1;
+}
+
 namespace
 {
-// orig: 0x0018ED98 (the average of the followed object +0x19A4 and the record +0x19C0 (0x1F4C58(p, 0xC, 6): its
-// world position) in the actor's frame: ahead (y > 0))
-bool FSlyAnchorsAhead(SLY* p)
-{
-    const XF* pxfC0 = nullptr;
-    for (const auto& pxf : p->palo->axf)
-        if (pxf->tag == 0xC && pxf->kind == 6) { pxfC0 = pxf.get(); break; }
-    if (!p->plo19A4 || !FCidDerivedFrom(p->plo19A4->Cid(), S3CID(0x30)) || !pxfC0)
-    {
-        WarnOnce("0x18ED98 without its objects");
-        return false;
-    }
-    const XF* pxfObj = PxfObj(p->palo);
-    const glm::mat4 m = pxfObj ? pxfObj->matWorld : MatWorldOfAlo(p->palo);
-    const glm::mat4 mi = glm::inverse(m);  // 0x1A6F00(null, p, pos): into the actor's frame
-    const glm::vec3 a = glm::vec3(mi * glm::vec4(PosAloCenter(static_cast<ALO*>(p->plo19A4)), 1.0f));
-    const glm::vec3 b = glm::vec3(mi * glm::vec4(glm::vec3(pxfC0->matWorld[3]), 1.0f));
-    return 0.0f < (a.y + b.y) * 0.5f;
-}
 
 // orig: 0x0018EE38 (the contextual B1 strike, then the directional swing and its left / right side)
 int NSlyNextSwing(SLY* p)
@@ -1748,7 +1745,7 @@ int NSlyNextSwing(SLY* p)
     {
         if (!(prev & 1)) ++n;
     }
-    else if (FSlyAnchorsAhead(p)) ++n;
+    else if (SlyCaneSide3(p) == 1) ++n;
     return n;
 }
 
@@ -1757,7 +1754,7 @@ int NSlyNextTriangle(SLY* p)
 {
     if (p->mode == 22) return 23;
     if (p->mode == 23) return 22;
-    return FSlyAnchorsAhead(p) ? 23 : 22;
+    return SlyCaneSide3(p) == 1 ? 23 : 22;
 }
 
 // (Sly 2's 0x18F0A8, the buttons' effects by state (the cane's swing modes, square letting go of a hook): Sly 3's input

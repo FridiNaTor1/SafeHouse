@@ -114,6 +114,7 @@ void UpdateSlyDodgeTransitions(SLY* psly);
 void UpdateSlyDodgeInput(SLY* psly);
 void UpdateSlyDodgeMotion(SLY* psly);
 int SelectSlyDodgeSide(SLY* psly);
+int SlyCaneSide3(const SLY* p);  // PAL 0x139E80, combo mask 1 or 2, 0 if the rig has no anchors
 void SetSlyDodgeState(SLY* psly, int state);
 // Stealth Slide (state 24): the original state/input/motion branches.
 void UpdateSlyTransitions(SLY* psly);

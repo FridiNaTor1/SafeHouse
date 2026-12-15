@@ -278,7 +278,7 @@ void SetGeneric3(CMBR3& c, int g)
 }
 
 // orig3 0x2503C8(actor, 0.1): off the floor for more than 0.1 s
-bool FAirborne3(const ACTOR* p) { return !p->pxpFloor; }  // TODO(player): the 0.1 s (+0x21C the floor's last time)
+bool FAirborne3(const ACTOR* p) { return !p->pxpFloor && 0.1f < g_clock.t - p->tFloor; }
 
 // orig3 0x139BB0 / 0x139E80 (vt +0x34C): the conditions met now
 uint32_t GrfComboConditions(CMBR3& c)
@@ -325,12 +325,12 @@ uint32_t GrfComboConditions(CMBR3& c)
         }
     }
     else grf |= 0x10;
-    // the generic state: in the air 0x10000, on the ground 0x20000; 0x200000 for state 6, else 0x100000
+    // PAL 0x139E00 calls 0x250A30 with 0.1 s. Explicit jumps are airborne immediately.
     const int g = NGeneric3(c);
     if (g == 1) grf |= 0x10000;
     else if (g == 0 || g == 9) grf |= FAirborne3(p) ? 0x10000 : 0x20000;
-    else if (g == 2) grf |= 0x20000;
-    else grf |= 0x20000;
+    // Interaction kinds 3 and 4 (actor +0x508) set neither flag at 0x139E2C.
+    else if (g != 2 || (p->n4C8 != 3 && p->n4C8 != 4)) grf |= 0x20000;
     grf |= g == 10 ? 0x100000 : 0x200000;   // (0x139BB0: 0x100000 in the target stance; the native had them swapped)
     // Bentley's PAL condition method 0x139F40 tests the actor's +0x974 point (part 752).
     if (dynamic_cast<BENTLEY*>(p))
@@ -339,14 +339,9 @@ uint32_t GrfComboConditions(CMBR3& c)
         const float side = end ? PosJtConvert(end, p->palo, glm::vec3(0.0f)).y : 0.0f;
         return grf | (side < 0.0f ? 0x2u : 0x1u);
     }
-    // the cane's side (0x139E80: the middle of the cane +0x1AA4 and the hand (bone 0x24) in Sly's frame, y >= 0 1,
-    // else 2). Natively: the idle pose holds it at 2 (the reference's first swing is 7581 / clip 316: its time runs to
-    // 0.82 at the clip's speed 1.2, past 317's 0.667); a swing ends on the other side of the one it started from.
-    // TODO(player): the two records' world positions
-    int side = 2;
-    if (c.state != -1 && c.pdef) side = (c.pdef->grfMask & 0x3) == 0x2 ? 1 : 2;
-    grf |= side == 1 ? 0x1 : 0x2;
-    return grf;
+    if (const int side = SlyCaneSide3(c.psly)) return grf | uint32_t(side);
+    // Keep alternating on characters or custom rigs without Sly's two anchors.
+    return grf | (c.state != -1 && c.pdef && (c.pdef->grfMask & 0x3) == 0x2 ? 1u : 2u);
 }
 
 // orig3 0x1AF308(actor, 2) (vt +0x38C): may Sly attack now (states 0, 1, 2, 6, 10, 23; the jump's 0x1BD830)
@@ -628,7 +623,7 @@ bool FLeaveCombo3Attack(SLY* p)
 // none) at up to 2000 / s^2 (0x1205F0), its height kept; with the runner's +0x34 (event 0x2A2) gravity cancelled
 void UpdateCombo3Motion(ACTOR* p)
 {
-    if (!p || !p->palo || p->pxpFloor || !(0.1f < g_clock.t - p->tFloor)) return;
+    if (!p || !p->palo || !FAirborne3(p)) return;
     CMBR3* pc = PcmbrOf(p, false);
     const glm::vec3 v = VelAloPos(p->palo);
     glm::vec3 c = -VecJtConvert(p->palo, nullptr, p->vecVel);   // (+0x1A0 is the feet's velocity reversed)
@@ -755,8 +750,10 @@ void UpdateCombo3(ACTOR* p)
                 if (ASEGD* pd = PasegdOf(c.pasega->paseg))
                     for (const auto& aev : pd->aaev)
                         for (const ASEGEV& ev : aev)
+                        {
                             if (ev.kind == 0xB && ev.an[0] == 0x2A0) t0 = ev.t;
                             else if (ev.kind == 0xB && ev.an[0] == 0x2A2) t1 = ev.t;
+                        }
                 const float t = t1 != t0 ? (c.pasega->t - t0) / (t1 - t0) : 1.0f;
                 g = glm::clamp(0.5f + t * 0.5f, 0.0f, 1.0f);
             }
