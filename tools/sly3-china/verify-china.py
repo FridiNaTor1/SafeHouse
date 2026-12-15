@@ -162,7 +162,7 @@ DRAGON_RECOVERY = (
     *dragon_hits(7581, 7579, 7581, 7579),
 )
 
-DRAGON = (
+DRAGON_APPROACH = (
     "flow: world 23 c_ext loaded ",
     "task3: state 3788 -> 1 (state -1)",
     "exec 3789 [463] 1E chkptasks",
@@ -186,6 +186,20 @@ DRAGON = (
     "task3: broadcast 0x1E object 90793 ",
     "task3: broadcast 0x1D object 70118 ",
     "task3: broadcast 0x1E object 70118 ",
+)
+
+# The moving rail catches Sly before he can swing. Check the dismount, the
+# first four ground strikes, the follow-up and the next grip independently.
+DRAGON_BOARD = (
+    *DRAGON_APPROACH,
+    "task3: broadcast 0x1D object 9735 ",
+    "task3: broadcast 0x1E object 9735 ",
+    *dragon_hits(7581, 7579, 7581, 7579, 7573),
+    "task3: broadcast 0x1D object 9735 ",
+)
+
+DRAGON = (
+    *DRAGON_APPROACH,
     "task3: broadcast 0x59 object 7565 ",
     "task3: broadcast 0x4E object 9735 ",
     *dragon_hits(7581, 7579, 7581, 7579),
@@ -510,6 +524,7 @@ SCENARIOS = {
     "balcony": ("28:3573", 2600, BALCONY),
     "jump": ("28:3573", 184, JUMP),
     "boost": ("28:3573", 184, BOOST),
+    "dragon-board": ("23:3788", 9830, DRAGON_BOARD),
     "dragon": ("23:3788", 17090, DRAGON),
     "battery": ("23:3697", 8450, BATTERY),
     "race": ("23:3680", 11400, RACE),
@@ -542,7 +557,7 @@ def verify(lines, expected):
     entered = False
     first_jump = True
     for line in lines:
-        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid|bad line", line):
             raise ValueError(line.strip())
         # Only the expected post-commit transition may reset the world in place.
         if ("reset in place" in line or re.match(r"jobend3: job \d+ state [5-9] ", line)) and not (
@@ -606,7 +621,7 @@ def main():
             env.update(SLY2N_DRIVECOAST="1.25", SLY3_RACERPRINT="1", SLY3_RCPRINT="1")
         elif args.scenario == "battery":
             env.update(SLY3_BCASTPRINT="1", SLY2N_BOOTYPRINT="1")
-        elif args.scenario == "dragon":
+        elif args.scenario in ("dragon", "dragon-board"):
             env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2299,1154")
         elif args.scenario in ("webcam", "thiefnet"):
             env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2311,2312,2313")
