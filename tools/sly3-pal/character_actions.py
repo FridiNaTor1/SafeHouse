@@ -92,12 +92,27 @@ def main():
             "Magnet did not hook, retrieve and release")
     print("Passed Bentley gadget menu and pickpocket", flush=True)
 
-    buttons = "input 305 L1@30+5,SQUARE@90+8,TRIANGLE@120+8,CROSS@150+6,SQUARE@156+5,L1@220+5,SQUARE@275+5"
+    buttons = ("input 305 L1@30+5,CROSS@36+2,SQUARE@90+8,TRIANGLE@120+8,"
+               "CROSS@150+6,SQUARE@156+5,L1@220+5,CROSS@229+2,SQUARE@275+5")
     log, rows, _ = run(args, 24, 310, buttons, SLY3_GADGETSLOTS="38", SLY3_OUTFITPRINT="1", SLY2N_ASEGEVOWNER="24")
-    require(re.search(r"wears 1881 \(player 24\).*?clip 7939 owner 24 .*?wears -1 \(player 24\).*?start def 7581",
-                      log, re.S) and log.count("start def ") == 1, "Disguised attack or missing outfit clip")
+    # The change jump affects which side Sly's cane is on when Square is pressed.
+    require(re.search(r"wears 1881 \(player 24\).*?clip 7939 owner 24 .*?wears -1 \(player 24\)", log, re.S),
+            "Missing disguise, outfit jump or removal")
+    require(log.count("start def ") == 1 and rows[274]["state"] == "23" and rows[274]["cdef"] in ("7579", "7581"),
+            "Disguised attack or missing ground swing after removal")
+    # The costume must swap on the clip's event in mid-air, even with a second
+    # jump input. A zero-height change used to pass by applying the timed fallback.
+    events = re.findall(r"^asegevfire t (\S+) clip 1878 owner 24 kind 11 n 1879 ", log, re.M)
+    require(len(events) == 2 and log.count("the change's event 0x757") == 2, "Missing costume change event")
+    for start, event in zip((29, 219), events):
+        arc = rows[start:start + 50]
+        height = max(float(row["z"]) for row in arc) - float(rows[start - 1]["z"])
+        swap = min(arc, key=lambda row: abs(float(row["t"]) - float(event)))
+        elapsed = float(event) - float(arc[0]["t"])
+        require(0.20 < elapsed < 0.30 and 125 < height < 160 and swap["state"] == "3" and arc[-1]["state"] == "0",
+                f"Bad costume change at frame {start} (height {height:.1f}, event {event})")
     require(rows[167]["state"] == "3" and rows[205]["state"] == "0", "Disguise jump failed to land")
-    print("Passed disguise, jump, landing and attack after removal", flush=True)
+    print("Passed both costume changes, disguised jump, landing and attack after removal", flush=True)
 
     if args.venice_save:
         route = ("wait 90\ninput 273 CROSS@2,CROSS@65,CROSS@142,CROSS@228\nwait 240\n"

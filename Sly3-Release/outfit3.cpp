@@ -2,7 +2,7 @@
 //
 // A class-0x96 object holds up to 32 outfit records (0xF0 bytes each), built by its load-time options:
 //   526 (thunk 0x106F00 -> 0x172710) a record with its id (0x759 / 0x75A / 0x75B the disguises, 0x75C / 0x75D others),
-//   527 (0x106F88 -> 0x1727C8) its animation slot index -> an ASEG / SM (the 30 pairs; not applied natively),
+//   525 the default change animation and 527 (0x106F88 -> 0x1727C8) the animation slots per record,
 //   528 / 530 (0x107030 / 0x107160 -> 0x1727F8 kinds 0 / 1) an object taken out of the world while it is worn,
 //   529 / 531 (0x1070B8 / 0x1071E8 -> kinds 2 / 3) an object's glob tag shown (2) / hidden (3) while it is worn.
 // The post-load (0x1728F0) finds the player it dresses (the nearest class-0x33 object) and the items' objects (oid 0 /
@@ -10,10 +10,9 @@
 // one done (RemoveLo / shown / hidden); the game's player entry takes its id (the guards' disguise test: not natively).
 // The meshes the tags show are streamed first (0x172C30 -> 0x16F2B0): the linked class-0x97 object's group of the record's
 // id (a keyed file: "SLD.", its shaders, then the linked objects' keyed globs, glob.cpp LoadGlobsetKeyedFromBrx); the
-// scene is rebuilt for them (game.cpp). Not natively: the outfit's gait / animation pairs (0x258A10, 0x1727C8), the
-// change's animation (0x173280), the group's unload (0x16F120: a group stays loaded, hidden by the tags).
+// scene is rebuilt for them (game.cpp).
 // The scripts: 534 (0x107290 -> 0x172D10) wear at once, 535 (0x107318 -> 0x172AE8) wear (with the change animation
-// when Sly is free: natively at once), 532 / 533 the worn id. Sly's disguise gadgets (0x1AF6C0 cases 0x26..0x28: the
+// when Sly is free), 532 / 533 the streamed and worn ids. Sly's disguise gadgets (0x1AF6C0 cases 0x26..0x28: the
 // ids 0x759..0x75B, 0x173560) toggle them: gadget.cpp.
 
 #include "outfit3.h"
@@ -77,6 +76,7 @@ struct OUTFIT
     uint32_t serial = 0;   // (the world's serial: a reloaded world can reuse the old SW's address)
     std::vector<REC> arec;
     LO* ploPlayer = nullptr;
+    ASEG* pasegChange = nullptr;  // chosen on takeoff, kept through the mid-air outfit swap
     int icur = -1;
     bool fApplied = false;   // (native) the worn record's items applied
     bool fResolved = false;
@@ -394,8 +394,7 @@ void Wear(LO* plo, OUTFIT& o, int id)
 
 // orig3 0x172AE8 (the script's 535 and the gadgets): with the change's animation when the player is free (0x1C8610):
 // mode 0 = Sly's jump of kind 0x10 (0x173280), the record pending until its event 0x757 (0x173308 message 10 -> mode 1:
-// applied) and the mode off at the animation's end (message 4). Natively the jump is the copied kind 16 and the
-// record is also applied when the jump is over or after 0.6 s (the native clip of that kind may lack the event).
+// applied) and the mode off at the animation's end (message 4). Keep the timed fallback for clips without the event.
 void WearChange(LO* plo, OUTFIT& o, int id)
 {
     Resolve(plo, o);
@@ -412,7 +411,18 @@ void WearChange(LO* plo, OUTFIT& o, int id)
     o.idPending = id;
     o.mode = 0;
     o.tMode = g_clock.t;
-    SetJumpKind(&p->jump, 16, 0, 0);
+    // PAL 0x1733B8 selects the incoming record's slot 4 or the outgoing
+    // record's slot 5. Option 525 (+0x44) supplies the shared clip when unset.
+    const int record = i >= 0 ? i : o.icur;
+    o.pasegChange = record < 0 ? nullptr : o.arec[size_t(record)].apair[i >= 0 ? 4 : 5].paseg;
+    if (!o.pasegChange)
+        for (const OPT& opt : plo->aopt)
+            if (opt.eopid == 525 && !opt.aval.empty())
+            {
+                o.pasegChange = dynamic_cast<ASEG*>(PloFindSwNearest(plo, opt.aval[0].n));
+                break;
+            }
+    SetJumpKind(&p->jump, c_jkOutfitChange3, 0, nullptr);
     if (FPrint()) std::printf("outfit %d: the change to %d starts (t %.3f)\n", plo->oid, id, g_clock.t);
 }
 
@@ -437,7 +447,7 @@ struct INITOUTFIT3
             }
             return CRef(TAGK_Void);
         });
-        // orig3 0x1727C8: the record's animation slot (not applied natively)
+        // orig3 0x1727C8: the record's animation slot
         RegisterObjectMethod3(0x106F88, [](LO* plo, const std::vector<CRef>& a) {
             const int i = NArg(a, 0, -1);
             if (REC* pr = Plast(plo); pr && i >= 0 && i < 30) pr->apair[size_t(i)].oid = NArg(a, 1, -1);
@@ -560,9 +570,10 @@ static LO* PloOutfitWith(LO* ploPlayer, int id)
     LO* ploWorn = nullptr;
     for (auto& [plo, o] : s_mpoutfit)
     {
-        if (o.psw != g_psw) continue;
+        if (o.psw != g_psw || (g_psw && o.serial != g_psw->serial)) continue;
         Resolve(plo, o);
         if (o.ploPlayer != ploPlayer) continue;
+        if (id == -1 && o.mode != -1) return plo;
         if (id != -1 && Irec(o, id) >= 0) return plo;
         if (!ploWorn && (o.icur >= 0 || o.mode != -1)) ploWorn = plo;   // (worn or changing)
     }
@@ -755,6 +766,12 @@ SM* PsmOutfitIdle3(LO* ploPlayer)
     }
     if (o.cHold && !FOldOutfitHold()) return nullptr;
     return PsmAppliedOutfitIdle(o);
+}
+
+ASEG* PasegOutfitChange3(LO* ploPlayer)
+{
+    LO* plo = PloOutfitWith(ploPlayer, -1);
+    return plo && s_mpoutfit[plo].mode != -1 ? s_mpoutfit[plo].pasegChange : nullptr;
 }
 
 ASEG* PasegOutfitJump3(LO* ploPlayer)

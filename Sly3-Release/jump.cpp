@@ -249,13 +249,13 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k)
     case 2: f0 = F32(0x442F0000); break;   // 700
     case 18: f0 = F32(0x44610000); break;  // 900
     case 3: f0 = F32(0x44480000); break;   // 800
-    case 1: case 7: case 9: case 13: case 14: case 15: case c_jkOutfit3:
+    case 1: case 7: case 9: case 13: case 14: case 15: case c_jkOutfitChange3: case c_jkOutfit3:
     {
         float h = 215.0f;                   // 0x2BF738
         if (k == 13) h = 500.0f;
         else if (k == 9) h = 1200.0f;
         else if (k == 14) h = 250.0f;
-        else if (k == c_jkOutfit3) h = 150.0f;   // (orig3 0x1BB4E8 kinds 16 / 17)
+        else if (k == c_jkOutfitChange3 || k == c_jkOutfit3) h = 150.0f;   // (orig3 0x1BB4E8 kinds 16 / 17)
         const float d = (PosProbe0(pa).z - pa->posFloor.z) - h;
         f0 = std::sqrt(std::fmax(0.0f, (g + g) * d));
         break;
@@ -477,9 +477,10 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         // parts before the generic jump fallback (owner +0x1518 / +0x1514).
         else if (k == 15) paseg = PPartAseg(palo, 0x1518);
         else if (k == 16) paseg = PPartAseg(palo, 0x1514);
-        else if (k == c_jkOutfit3)
+        else if (k == c_jkOutfitChange3 || k == c_jkOutfit3)
         {
-            paseg = PasegOutfitJump3(palo);
+            // PAL 0x1B7EC0 and 0x1B7ED4 select different clips for the same arc.
+            paseg = k == c_jkOutfitChange3 ? PasegOutfitChange3(palo) : PasegOutfitJump3(palo);
             fOutfitClip = paseg != nullptr;
         }
         if (paseg) break;
@@ -681,9 +682,9 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
     if (n != 6) pj->t18 = g_clock.t;
     // (Sly 3, orig3 0x1B7268's kinds: +0x28 0 for 0..3, 7..9, 12, 13, 16, 18; +1 for the double jump 6; +0x190 for the
     // others (kept here). The copied code keeps Sly 2's kinds: Sly 3's 13 (Feral Pounce) is Sly 2's 14 (s3-decomp's
-    // notes); 16 / 18 have no checked pairing and are left as Sly 3's)
+    // notes), and Sly 3's 16 uses c_jkOutfitChange3. Keep the existing resets for native 16 and 18.
     if (n == 6) ++pj->n28Sly3;
-    else if (n <= 3 || (n >= 7 && n <= 9) || n == 12 || n == 14 || n == 16 || n == 18) pj->n28Sly3 = 0;
+    else if (n <= 3 || (n >= 7 && n <= 9) || n == 12 || n == 14 || n == 16 || n == 18 || n == c_jkOutfitChange3) pj->n28Sly3 = 0;
     float g34 = 1.0f;
     bool fSetG34 = false;
     auto jumpDir = [&](int kAnim) { SetJumpAnimState(pj, kAnim, plo); };
@@ -769,7 +770,8 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
     case 12: jumpDir(1); pj->n40 = 3; pj->f28 = 1; pj->g38 = 1.0f; pj->f24 = 0; fSetG34 = true; break;
     case 16: jumpDir(4); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;
     case 15: jumpDir(0); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;
-    case c_jkOutfit3: jumpDir(0); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;   // (orig3 0x1B7268 case 17)
+    case c_jkOutfitChange3: // PAL 0x1B77A0 starts the change in jump state 0, not the falling pose.
+    case c_jkOutfit3: jumpDir(0); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;
     case 17:
         // orig: 0x00195A00 (Hover Pack). Ground takeoff is vertical at 400;
         // the original's incidental planar carrier is zero in the compared

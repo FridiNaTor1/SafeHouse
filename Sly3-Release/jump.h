@@ -16,6 +16,8 @@ constexpr int c_jsRideLink = 24;
 // 150 above (Sly 3's 16 / 17), no double jump (+0x28 = +0x190). The native kinds keep Sly 2's numbers (17 its Hover
 // Pack), so it is 19 natively (AUDIT5 PLAYER5-08)
 constexpr int c_jkOutfit3 = 19;
+// Retail kind 16 changes clothes. Native 16 is already Murray's carried fall.
+constexpr int c_jkOutfitChange3 = 20;
 
 #include <glm/glm.hpp>
 

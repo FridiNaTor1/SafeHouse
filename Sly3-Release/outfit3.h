@@ -29,6 +29,7 @@ int IdOutfitEntry3(LO* ploPlayer);             // the game's player entry's outf
 SM* PsmOutfitIdle3(LO* ploPlayer);             // the worn outfit's idle SM (0x1733F8), null: the player's own
 GAIT* PgaitOutfit3(LO* ploPlayer, int sfx);
 ASEG* PasegOutfitJump3(LO* ploPlayer);
+ASEG* PasegOutfitChange3(LO* ploPlayer);
 // orig3 0x156D48: the player wears an outfit (+0x1108: a record worn, 0x173428) that is a disguise in this episode (the
 // record's episode, 0x172CF8, from the table 0x321138: 0x759 Venice, 0x75A China, 0x75B the pirates; -1 any)
 bool FPlayerDisguised3(LO* ploPlayer);    // its gait (0x173408), null: the player's own
