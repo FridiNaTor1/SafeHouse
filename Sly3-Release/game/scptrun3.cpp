@@ -1700,8 +1700,11 @@ void StopScpt3(SCPT3* ps)
     while (!ps->arun.empty()) RetireRun(ps->arun.front().get());
     // 0x2263B0(scpt, 1.0): the clock factor 6 back to 1 (and the real-clock flag off): a script that stopped the game
     // gives it back when it ends, e.g. the hold-up's card script 7333 whose last ramp of Sly's copy leaves 0 (s3-ui
-    // round 4: natively the game stayed stopped after the card); (not ported: 0x2262B0(scpt): +0x64 = 0)
+    // round 4: natively the game stayed stopped after the card)
     SetScptClockFactor(ps, 1.0f);
+    // 0x2262B0 (PAL 0x22675C -> 0x226918): clear this run's alarms before notifying listeners.
+    // Otherwise an in-place retry of the Venice chase starts 2217's dialogue at the previous attempt's cues.
+    ps->aalarm.clear();
     if (ps->fF2)
     {
         // 0x1C9118(scpt, 2)
