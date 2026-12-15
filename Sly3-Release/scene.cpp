@@ -5,6 +5,7 @@
 
 #include "render.h"
 #include "simdmat.h"
+#include "sw.h"
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -342,6 +343,12 @@ static void LightSphereOfGlob(GLOB& glob, glm::vec3& posCenter, float& sRadius)
 int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, const LIGHTSET* alightsRtgt)
 {
     int c = 0;
+    // PAL 0x1906A8..0x1906B8: mesh bit 2 sets packet 0x800. In Cave B
+    // the VU evaluates the context lights at each world vertex.
+    // The Moon Stone's light 8683 follows Sly and is excluded from static bakes.
+    const bool fCaveB = g_psw && g_psw->filter == 12;
+    LIGHTSET vertexLights;
+    vertexLights.worldShader = lightsFrame.worldShader;
     // The instances of a shared GLOBSET with lit (unbaked) groups get their own vertex copies: each is lit at its
     // own place (the original bakes / lights every object with its own model matrix, 0x1CD9E0 / 0x1681F8 / 0x1A4478).
     if (fUpload)
@@ -384,7 +391,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
     {
         if (!sgs.fTransform) continue;
         const int irtgt = alightsRtgt && sgs.irtgt >= 0 && !alightsRtgt[sgs.irtgt].actx.empty() ? sgs.irtgt : -1;
-        const LIGHTSET& lights = irtgt >= 0 ? alightsRtgt[irtgt] : lightsFrame;
+        const LIGHTSET& frameLights = irtgt >= 0 ? alightsRtgt[irtgt] : lightsFrame;
         const bool fNewSet = sgs.irtgtLit != irtgt;
         sgs.irtgtLit = int8_t(irtgt);
         std::array<LIGHTREC, 4> alSel;
@@ -416,6 +423,13 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
                 const float sRadius = sRadiusLocal * std::sqrt(std::max({glm::dot(glm::vec3(m[0]), glm::vec3(m[0])),
                                                                          glm::dot(glm::vec3(m[1]), glm::vec3(m[1])),
                                                                          glm::dot(glm::vec3(m[2]), glm::vec3(m[2]))}));
+                const bool fVertexContext = fCaveB && (glob.grfMesh3 & 2);
+                if (fVertexContext)
+                {
+                    vertexLights.alight.resize(4);
+                    SelectLights(frameLights, posSphere, vertexLights.alight.data(), sRadius);
+                }
+                const LIGHTSET& lights = fVertexContext ? vertexLights : frameLights;
                 if (sgs.akeyBake.size() != gs.aglob.size()) sgs.akeyBake.assign(gs.aglob.size(), 0);
                 if (sgs.aversionKey.size() != gs.aglob.size())
                 {
@@ -424,7 +438,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
                 }
                 static const bool s_fKeyAlways = std::getenv("SLY2N_BAKEKEYALWAYS") != nullptr;   // (debug: the old way, every key hashed)
                 const uint32_t version = WorldLightsVersion();
-                if (s_fKeyAlways || !fSameMat || sgs.aversionKey[i] == 0 ||
+                if (fVertexContext || s_fKeyAlways || !fSameMat || sgs.aversionKey[i] == 0 ||
                     !FBakeLightsUnchangedSince(sgs.aversionKey[i], posSphere, sRadius, lights))
                     sgs.akeyBakeLights[i] = BakeKey(m, posSphere, sRadius, lights);
                 else if (static const bool s_fKeyCheck = std::getenv("SLY2N_BAKEKEYCHECK") != nullptr;   // (debug: the kept key checked)
@@ -466,6 +480,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
                 ++c;
                 continue;
             }
+            const LIGHTSET& lights = frameLights;
             const glm::mat4& m = sgs.amatGlob[i];
             if (sgs.amatLit.size() != gs.aglob.size()) sgs.amatLit.assign(gs.aglob.size(), glm::mat4(0.0f));
             // a skinned group is lit with its skinned normals (P_G 808 then 522): the same place needs the same bones too
