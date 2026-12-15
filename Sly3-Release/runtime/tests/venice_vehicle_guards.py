@@ -5,6 +5,7 @@ Run with --control to keep the same packages loaded without opening the garage.
 Pass a temporary *approved* PAL Mods folder. This script never changes approvals.
 Only the player or occupied vehicle moves via the test harness. Guard spawning,
 visibility, pursuit and damage run normally. Use --drive to check entry and exit.
+Use --drive-reuse for a rendered return trip while Sly stays in the car.
 """
 
 import argparse
@@ -199,12 +200,48 @@ def audit_driver(trace, stderr, *, render=False):
             "car_after_exit": parked, "driver_after_exit": again, "car_hits": damage}
 
 
+def audit_drive_reuse(trace, stderr):
+    """Match the actor that disappears to the one drawn and attacking after reuse."""
+    before, entered, driving = trace.partition("vehicle spawn: entered oid=38546, driver=24")
+    trip, near, encounter = driving.partition("setpos: frame 970 oid 38546/0 at ")
+    lifecycle = re.findall(r"^guard life: t \S+ oid 19900 clone 1 (register|unregister) ", trace, re.M)
+
+    def bodies(log):
+        return set(re.findall(r"^sceneoid 19900 (\w+) clone 1 in 1 .* fade 1\.000000 .*"
+                              r"144907\+s\(20 bones[^\n]*144977\+", log, re.M))
+
+    attackers = set(re.findall(r"^stack: t \S+ guard 19900 (\w+) 9C A5 A4\b", encounter, re.M))
+    returned = bodies(before) & bodies(encounter) & attackers
+    # Sample the half-second fade on the new patrol, before the car comes near.
+    fade = [float(value) for actor, value in re.findall(
+        r"^sceneoid 19900 (\w+) clone 1 in 1 .* fade (\S+) rate 2\.000000:", trip, re.M)
+        if actor in returned]
+    hits = re.findall(r"^rc3: 38546 hit by 19900 .*hp (\d+) / (\d+)", encounter, re.M)
+    checks = {
+        "one PAL Venice session": "disc: Europe v1.00 (SCES-53409)" in trace and "save: none" in trace
+            and trace.count("flow: world ") == 1 and "world 3 v_ext loaded" in trace and "reset in place" not in trace,
+        "Canal Coupe occupied throughout": bool(entered and near) and "vehicle spawn: exited" not in driving,
+        "guard slot released during drive": bool(re.search(r"^spawner: slot released .*guard 19900 ", stderr, re.M))
+            and "oid 19900 clone 1 unregister " in trip,
+        "guard registered once per patrol": lifecycle == ["register", "unregister", "register"],
+        "opacity rose on the new patrol": len(fade) >= 2 and 0.01 < fade[0] < fade[-1] < 1.0,
+        "same body returned and attacked": bool(returned),
+        "opaque street guard in view": bool(re.search(
+            r"^fadegroup oid 19900 group 3 center .* skinned 1 visible 1 .* alpha 1 alpha2 1$", encounter, re.M)),
+        "guard detected and damaged the car": bool(re.search(
+            r"^detstate t \S+ det \d+ owner 19900 target 38546 0 -> 1", encounter, re.M))
+            and any(0 < int(hp) < int(cap) for hp, cap in hits),
+    }
+    return {"checks": checks, "lifecycle": lifecycle, "fade": fade, "returned": sorted(returned), "car_hits": hits}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "data", "mods", "out"):
         parser.add_argument(key, type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--drive", action="store_true", help="Drive, then exit near the street guard")
+    mode.add_argument("--drive-reuse", action="store_true", help="Render a recycled street guard while driving")
     mode.add_argument("--control", action="store_true", help="Same mods, no garage request")
     parser.add_argument("--render", action="store_true", help="Capture Vulkan shots and check the visible body")
     parser.add_argument("--survey", action="store_true", help="Frame the guard and driver side by side during --drive --render")
@@ -212,7 +249,19 @@ def main():
     args = parser.parse_args()
     if args.survey and not (args.drive and args.render):
         parser.error("--survey requires --drive --render")
-    if args.drive:
+    if args.drive_reuse:
+        # Stage a trip out of sight for over eight seconds, then return to the
+        # next patrol. Only the occupied car is repositioned after frame 205.
+        trace, stderr = isolated_capture(
+            args.exe, args.data, args.mods, args.out,
+            moves=("205:24=8092 1681 167;310:38546=10023 6350 230;"
+                   "760:38546=8120 1600 180;970:38546=9960 3500 175"),
+            frames=1160, press=args.press + ",TRIANGLE@212+2,CROSS@345+54",
+            render=True, shots="188,396,678,790,801,840,990,1015,1070,1120",
+            extra_env={"SLY3_VEHICLE_SPAWN_TRACE": "1", "SLY3_RCPRINT": "1",
+                       "SLY2N_GUARDLIFETRACE": "19900", "SLY2_FADEOID": "19900"})
+        report = audit_drive_reuse(trace, stderr)
+    elif args.drive:
         extra = {"SLY3_VEHICLE_SPAWN_TRACE": "1", "SLY3_RCPRINT": "1",
                  "SLY3_VEHICLE_FEEDBACK_TRACE": "1", "SLY2N_ACTDEBUG": "1", "SLY3_POSOF": "38546"}
         if args.survey:
