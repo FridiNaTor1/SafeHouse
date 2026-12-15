@@ -3227,10 +3227,12 @@ NATIVEFN(0x140D70, FindActorFloor);
 // orig3: 0x0024E9E0 (Sly 3's FindStepFloor, every step's vt slot 61: the pair's contacts pruned first, PruneActorPairXps3)
 NATIVEFN3(0x24E9E0, FindActorFloor);
 NATIVEFN(0x140D00, RegisterActorContacts);
-// orig3: 0x001B0178 (Sly's vt slot 62, Sly 3 only): the actors' 0x153498 (RegisterActorContacts), then in Sly 3's
-// state 17 (+0x19E0 == 0x11) a line contact of his custom entry (+0x2E8 slot) along 0x1AFE60's direction.
-// TODO(player): the state-17 line contact (Sly 3's state 17 is not mapped from a Sly 2 state yet).
-void RegisterSlyContacts3(ALO* palo) { RegisterActorContacts(palo); }
+// Sly's slot 62 (PAL 0x1B0418) adds the wall hook contact in state 17.
+void RegisterSlyContacts3(ALO* palo)
+{
+    RegisterActorContacts(palo);
+    if (SLY* p = PslyFromLo(palo); p && p->jts == jts::HangFollow) AddSlyHangFollowContacts(p);
+}
 NATIVEFN3(0x1B0178, RegisterSlyContacts3);
 NATIVEFN(0x140DB0, FillActorDzResponse);
 NATIVEFN(0x18A2E0, UpdateSlyBounds);

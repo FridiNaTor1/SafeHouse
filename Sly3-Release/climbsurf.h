@@ -39,6 +39,7 @@ void BindSlyHangBlend(SLY* p);  // (sly.cpp)
 void EnterSlyHangFollow(SLY* p);
 void LeaveSlyHangFollow(SLY* p);
 void UpdateSlyHangFollow(SLY* p);
+void AddSlyHangFollowContacts(SLY* p);
 bool FSlyHangFollowJump(SLY* p);
 // State 3 (the swing on a hook of kind 0 / 1 / 2, +0x18C4): slyhang.cpp
 void BindSlySwingBlend(SLY* p);      // (sly.cpp: 0x18F908 and the SM +0x1950)

@@ -15,6 +15,7 @@
 #include "animfind.h"
 #include "asega.h"
 #include "blend.h"
+#include "climb.h"
 #include "clock.h"
 #include "cm.h"
 #include "dzg.h"
@@ -44,6 +45,8 @@
 
 using cmm::F32;
 
+void PairActorWith(ACTOR* pa, LO* plo, bool f);  // climb.cpp
+glm::mat3 NormalizeRotateMatrix3(const glm::mat3& m);                         // xfmath.h (0x11B3D0)
 glm::mat3 InverseMatrix3(const glm::mat3& mat);                             // mat.h (0x11B340)
 glm::mat3 BuildLookAtMatrix(const glm::vec3& vecX, const glm::vec3& vecY);  // mat.h (0x11B830)
 glm::vec3 VelBallisticLaunch(float gPitch, const glm::vec3& posStart, const glm::vec3& pos,
@@ -375,62 +378,82 @@ void UpdateSlyClimbSurf(SLY* p)
                     g_cm.mat[2].y, g_cm.mat[2].z, p->rb1E10.pbl ? p->rb1E10.pbl->svt : -1.0f, p->pasega ? p->pasega->svt : -1.0f);
 }
 
-// ---- Sly's state 22 on a hook of kind 3 (+0x124): the hang-follow (the Ep7 wall-climb hooks) ----
+// Sly 3 state 17 on a type-3 wall hook, including the moving Venice sign.
 
 namespace
 {
 const cmm::SMP c_smpHangRot{25.0f, 0.0f, 0.25f};   // D_002BF3F8
-const cmm::SMP c_smpHangPos{1000.0f, 0.0f, 0.25f}; // D_002BF408
+const cmm::SMP c_smpHangOffset{1500.0f, 0.0f, 0.5f};  // PAL 0x320EC8
+
+// PAL 0x1B0100 removes inherited scale before applying the hand offset.
+glm::vec3 PosWallHook(SLY* p)
+{
+    const glm::mat4 m = MatJtLo(p->ploOther);
+    return glm::vec3(m[3]) - NormalizeRotateMatrix3(glm::mat3(m)) * p->vecHangOffset;
+}
 }
 
-// orig: 0x0018C250 (entering state 22): the blend, no mode, the linear constraint on (0x1F5720(1)), still, the hook's
-// splice event 5, its camera zone
+// PAL 0x1AEDAC pairs Sly with the hook's physical parent. The initial
+// separation decays while contacts carry him along with the moving sign.
 void EnterSlyHangFollow(SLY* p)
 {
-    SetAloCnstrLin(p->palo, 1);  // 0x1F5720
-    SetAloVelocityTo(p->palo, glm::vec3(0.0f));
-    SetAloAngVelocityTo(p->palo, glm::vec3(0.0f));
-    p->vecVel = glm::vec3(0.0f);
     if (p->ploOther)
     {
+        PairActorWith(p, p->ploOther, true);
+        p->vecDrawOffset = PosWallHook(p) - PosLoWorld(p->palo);
         HandleLoSpliceEvent(p->ploOther, 5, false, 0, nullptr);
         SetActorZone(p, PloJtDescZone(p->ploOther, JTL_Point));  // (the hook's +0x100: SetPlayerTn)
     }
 }
 
-// orig: 0x0018C250 (leaving state 22)
+// PAL 0x1AE468
 void LeaveSlyHangFollow(SLY* p)
 {
-    SetAloCnstrLin(p->palo, 0);
     if (p->ploOther) HandleLoSpliceEvent(p->ploOther, 6, false, 0, nullptr);
+    PairActorWith(p, p->ploOther, false);
     p->ploOther = nullptr;
     SetActorZone(p, nullptr);
 }
 
-// orig: 0x0018DF60 (state 22 each frame): turned to the hook's frame and pulled to the hook's point less +0x1FA0 (both
-// smoothed over half the frame); the stick in the hook's frame (y across): the blend's weights left / middle / right by
-// its side, base by its size; +0x1F94 the side, +0x1F98 the size
+// PAL 0x1B0418 -> 0x153430. Constrain all three axes relative to the hook
+// and drop the actor if the mission removes the hook during the interaction.
+void AddSlyHangFollowContacts(SLY* p)
+{
+    LO* hook = p->ploOther;
+    if (!hook || !hook->fInWorld)
+    {
+        SetJumpKind(&p->jump, 0, 0, nullptr);
+        return;
+    }
+    AddStepLineXps(p, 7, PosWallHook(p) - p->vecDrawOffset, glm::vec3(0, 0, 1), PosLoWorld(p->palo), hook);
+}
+
+// PAL 0x1AFE88 controls the rotation and blend. The contact solver
+// controls translation, so the stick never drives Sly through the sign.
 void UpdateSlyHangFollow(SLY* p)
 {
     LO* phook = p->ploOther;
     if (!phook) return;
     ALO* palo = p->palo;
-    const glm::mat4 m = MatJtLo(phook);  // vt slot 31
-    p->matHeading = glm::mat3(m);
-    glm::vec3 angular(0.0f), linear(0.0f);
+    if (g_clock.t > p->tState)
+        p->vecDrawOffset = cmm::PosSmooth(p->vecDrawOffset, glm::vec3(0.0f), g_clock.dt, &c_smpHangOffset, nullptr);
+    p->matHeading = NormalizeRotateMatrix3(glm::mat3(MatJtLo(phook)));
+    glm::vec3 angular(0.0f);
     SmoothMatrix(glm::mat3(MatJtLo(palo)), p->matHeading, &c_smpHangRot, g_clock.dt * 0.5f, nullptr, &angular);  // 0x11C950
     SetAloAngVelocityTo(palo, angular);  // vt slot 36
-    const glm::vec3 target = glm::vec3(m * glm::vec4(-p->vecHangOffset, 1.0f));
-    cmm::PosSmooth(PosAloCenter(palo), target, g_clock.dt * 0.5f, &c_smpHangPos, &linear);  // 0x11F088
-    SetAloVelocityTo(palo, linear);  // vt slot 35
     PODATA* ppd = PpodataFromLo(palo);
     PADCTL* pc = ppd ? ppd->ppadctl : nullptr;
     const glm::vec3 local(0.0f, pc ? -pc->x : 0.0f, pc ? pc->y : 0.0f);
     const glm::vec3 world = g_cm.mat * local;                        // (D_002DDFA0's rows)
-    const glm::vec3 rel = glm::transpose(glm::mat3(m)) * world;      // 0x1A6FC0 (into the hook's frame)
+    const glm::vec3 rel = VecJtConvert(nullptr, phook, world);
     const float l = std::sqrt(Dot3(rel, rel));
     const glm::vec3 n = l < F32(0x38D1B717) ? glm::vec3(0.0f, 0.0f, -1.0f) : rel * (1.0f / l);
-    const float amount = n.y;
+    // PAL 0x1B003C. The hook's response curve also sets the release aim.
+    // Venice hook 18695 has {0, 0, 0}, keeping its release on the locator.
+    const float a = F32(phook->U32Field3(0, 0x130));
+    const float b = F32(phook->U32Field3(0, 0x134, 0x3F800000));
+    const float c = F32(phook->U32Field3(0, 0x138));
+    const float amount = std::clamp(a + n.y * (b + n.y * c), -1.0f, 1.0f);
     const float right = std::max(amount, 0.0f);
     const float left = std::max(-amount, 0.0f);
     const float middle = 1.0f - right - left;
