@@ -51,9 +51,8 @@ ISLAND = (
 
 BATTLE = (
     *DECK,
-    "ship3: 44989/3 hit by 24957 (44092/0) side 1 damage 10: 40 / 30 ",
-    *DECK[4:],
-    "ship3: 44989/3 hit by 24957 (44092/0) side 1 damage 10: 20 / 0 ",
+    *(f"ship3: 44989/3 hit by 24957 (44092/0) side 2 damage 10: {hp} / {hp} " for hp in (70, 40, 10)),
+    "ship3: 44989/3 hit by 24957 (44092/0) side 1 damage 10: 10 / 0 ",
     "ship3: 44989 mode 4 -> 5 (phase 2, ",
     "exec 56585 [9] 0E blockE",
     "ship3: 44989 mode 5 -> 6 (phase 2, ",
@@ -77,10 +76,7 @@ BATTLE = (
     "task3: state 4131 -> 1 (state 0)",
 )
 
-DIVE = (
-    "flow: world 33 p_dive loaded ",
-    "task3: state 4116 -> 1 (state 0)",
-    *(f"dive3: creature 54519 state {state} -> 4 (hp -10," for state in (1, 3, 1, 2, 2)),
+DIVE_RETURN = (
     "task3: state 4116 -> 2 (state 1)",
     "task3: state 4118 -> 1 (state 0)",
     "exec 4119 [5] 1E chkptasks",
@@ -90,6 +86,13 @@ DIVE = (
     "flow: transition to world 32 requested (point 51411,",
     "flow: world 32 p_at_sea loaded ",
     "task3: state 4118 -> 3 (state -1)",
+)
+
+DIVE = (
+    "flow: world 33 p_dive loaded ",
+    "task3: state 4116 -> 1 (state 0)",
+    *(f"dive3: creature 54519 state {state} -> 4 (hp -10," for state in (1, 3, 1, 2, 2)),
+    *DIVE_RETURN,
 )
 
 EXT_SAIL = (
@@ -162,6 +165,26 @@ RINGS = (
     "task3: state 4116 -> 1 (state 0)",
     "task3: activate 4116 -> 4 ",
     "exec 4117 [14] 60 hint",
+)
+
+# Start at Search. Require exactly one natural retry at the shark fight,
+# then check the restored objectives, all five sharks and the return to sea.
+DIVE_RETRY = (
+    *RINGS,
+    "jobend3: job 4101 state 9 ",
+    "flow: transition to world 33 requested (point 424,",
+    "jobend3: job 4101 state 8 ",
+    "dive3: 27666 hit by 54519 (10): hp 0 ",
+    "flow: world 33 p_dive reset in place ",
+    "jobend3: job 4101 state 0 ",
+    *("dive3: creature 54519 state -2 -> 0 (hp 40," for _ in range(5)),
+    *(f"task3: state {task} -> 2 (state -1)" for task in (4107, 4109, 4112)),
+    "task3: state 4116 -> 1 (state -1)",
+    "exec 4117 [14] 60 hint",
+    *(f"dive3: creature 54519 state {state} -> 4 (hp -10," for state in (1, 3, 1, 2)),
+    "dive3: 27666 hit by 54519 (10): hp 20 ",
+    "dive3: creature 54519 state 3 -> 4 (hp -10,",
+    *DIVE_RETURN,
 )
 
 # The final dialogue starts after the encounter. Do not count this as a combat replay.
@@ -541,6 +564,8 @@ SCENARIOS = {
     "sword": ("31:4186", 5210, dict(SLY3_COMBODBG="1", SLY2N_SELDEBUG="1"), SWORD),
     "squid-ending": ("32:4096", 4100, {}, SQUID_ENDING),
     "rings": ("33:4107", 16550, dict(SLY2N_RANDSEED=None, SLY2N_EVENTPRINT="2", SLY2_LANGUAGE="dutch"), RINGS),
+    "dive-retry": ("33:4107", 24320, dict(SLY2N_RANDSEED=None, SLY2N_EVENTPRINT="2",
+                                           SLY3_DIVEPRINT="1", SLY2_LANGUAGE="dutch"), DIVE_RETRY),
     "water-recovery": ("31:4062", 1650, dict(SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), WATER_RECOVERY),
     "dive-intro": ("32:4102", 4230, {}, DIVE_INTRO),
     "ext-sail": ("31:4005", 6000, dict(SLY2_LANGUAGE="dutch"), EXT_SAIL),
@@ -553,11 +578,14 @@ def verify(lines, expected):
     if expected is ESCORT:
         lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
-    strict_events = pickups if expected is RINGS else ()
+    strict_events = pickups if expected is RINGS or expected is DIVE_RETRY else ()
+    if expected is BATTLE:
+        strict_events = ("ship3: 44092/0 broadside ", "ship3: 44092/0 fires side ",
+                         "ship3: 44989/3 hit by 24957 (44092/0) ", "ship3: 44989 mode 5 -> 7 ")
     if expected is HEIST_SQUID:
         strict_events = HEIST_SQUID_KO
     replay["verify"](lines, expected, strict_events)
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450"})
+    replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"})
