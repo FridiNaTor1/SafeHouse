@@ -631,12 +631,16 @@ void InitSlyFields(SLY* p)
     s_psly = p;
 }
 
-// orig: 0x00188608's 0x137A30(p, 0xC, 4, +0x1F60, .., +0x1F90): state 22's blend of four (the clips at +0x1F64 + 12 i)
+// Sly 3 state 17. PAL +0x1E20 has four 12-byte blend records (clips 339..342).
+// The neutral clip has no Sly 2 slot, and the directional clips map to unrelated slots.
 void BindSlyHangBlend(SLY* p)
 {
     std::vector<BLENDBL> abl(4);
-    for (int i = 0; i < 4; ++i) abl[i].paseg = PPart<ASEG>(p->palo, 0x1F64 + 12 * i);
-    if (!abl[0].paseg) return;
+    for (int i = 0; i < 4; ++i)
+    {
+        abl[i].paseg = PPart<ASEG>(p->palo, FN3_TAG | (0x1E24u + 12 * i));
+        if (!abl[i].paseg) return;
+    }
     p->pblHang = NewBlend(p->palo, std::move(abl), {});
 }
 
@@ -743,7 +747,7 @@ void PostLoadSly(SLY* p)
     BindReach(&p->reach, p, &p->pasegaMode, 0x17DC, 0x17F0, p->plo19A4);  // 0x1CC5E8 (+0x17D0)
     AttachActorLook(p, 0x2F);  // 0x1426E8 (Sly 3: the record of tag 0x2F, orig3 0x1AA2B0 -> 0x155190; Sly 2 0x17)
     LoadPickpocket(p, PPart<ASEG>(palo, 0x1BC8));  // 0x18B348 (0x188810)
-    BindSlyHangBlend(p);      // 0x137A30(+0x1F60, 4, +0x1F90)
+    BindSlyHangBlend(p);
     BindSlySwingBlend(p);     // 0x18F908(+0x1970, +0x1994)
     PostLoadActorMass(p);     // 0x1400B8's end
     SetSlyState(p, 0, -1);
@@ -1333,6 +1337,9 @@ void SetSlyState(SLY* p, int n, int m)
             sly3::ActorSlot102Sly3(p);
             SetSlyMode(p, -1);
             EnterSlyHangFollow(p);
+            if (std::getenv("SLY2N_HANGPRINT"))
+                std::printf("hangfollow: grip blend %d offset %.1f %.1f %.1f\n", p->pblHang != nullptr,
+                            p->vecHangOffset.x, p->vecHangOffset.y, p->vecHangOffset.z);
             break;
         case Map:
             // orig3 0x1ADDD0 case 0x18: the map held up by Sly (0x279120, game/treasuremap3.cpp), still

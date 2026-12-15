@@ -63,6 +63,26 @@ const JTLDEF c_ajtldef[JTL_Max] = {
 };
 constexpr int c_slotAdd3 = 19;  // (Sly 2's slot 23)
 
+// BRX translates options with a Sly 2 counterpart to the storage keys in
+// eopid2.inc. These keys are not executable addresses in the Sly 3 ELF.
+uint32_t DescGetter2(JTL jtl)
+{
+    switch (jtl)
+    {
+    case JTL_Ledge: return 0x2599F8;
+    case JTL_Wall:  return 0x259A08;
+    case JTL_Swing: return 0x259A18;
+    case JTL_Jump:  return 0x259A28;
+    case JTL_Use:   return 0x259A38;
+    case JTL_Hook:  return 0x259A48;
+    case JTL_Jump2: return 0x259A78;
+    case JTL_Pipe:  return 0x259B00;
+    case JTL_Rail:  return 0x259B10;
+    case JTL_Spire: return 0x259C10;
+    default:        return 0;
+    }
+}
+
 // the description getters of the load's options (grf 0x2000): each returns the object plus its part's offset. Sly 3's
 // are one-instruction getters `jr ra; addiu v0, a0, ib` (0x2BE3D8 ...): any such getter whose offset is a description
 // part's counts
@@ -212,6 +232,9 @@ JTDESC JtDescOf(LO* plo, JTL jtl)
         const uint32_t pfn = static_cast<uint32_t>(key >> 32), off = static_cast<uint32_t>(key);
         uint32_t sub;
         if (pfn == 0 && off >= ib && off < ib + 0x28) sub = off - ib;
+        // A missing height leaves FLT_MAX, letting Circle select an old grip
+        // far below Sly. Only accept this list's translated description.
+        else if (pfn && pfn == DescGetter2(jtl) && off <= 0x1C) sub = off == 0x1C ? 0x20 : off;
         else if (FDescGetter(pfn) && off < 0x28) sub = off;
         else continue;
         float g;
@@ -546,7 +569,8 @@ glm::vec3 PosJt(LO* plo, JTL jtl, ACTOR* pa, float g)
     const CRV* pcrv = FIsLoDerivedFrom(plo, S3CID(0x0A)) ? PcrvFromLo(plo) : nullptr;
     switch (jtl)
     {
-    case JTL_Point: return PosJtLo(plo) + glm::vec3(0.0f, 0.0f, -150.0f);  // 0x184F98, D_002BE910
+    case JTL_Jump2:  // PAL 0x1A37F8 rates the point 150 below the hook. Sparkles use the anchor itself.
+    case JTL_Point: return PosJtLo(plo) + glm::vec3(0.0f, 0.0f, -150.0f);
     case JTL_Pipe:
     {
         // 0x1C3A08: the pipe's point, 50 out of its frame's x row
@@ -995,9 +1019,9 @@ void UpdateJtCandidates(ACTOR* pa, uint32_t grf)
     if (grf & 0x400) scan(JTL_Spire);
     if (grf & 0x200) scan(JTL_Rail);
     if (grf & 2) scan(JTL_Pipe);
-    if (grf & 1)
-        for (LO* plo : AploJtList(g_psw, JTL_Point))
-            if (FIsLoDerivedFrom(plo, S3CID(0x13)) && (plo->U32Field(0, 0xE8, 0) & 1)) RateJt(pa, pos, plo, JTL_Point, aent, 4);
+    // PAL 0x1B67AC uses the same list and +0xEC descriptions as Circle targeting
+    // (0x1BC42C). The old point list is empty in Sly 3.
+    if (grf & 1) scan(JTL_Jump2);
     if (grf & 0x20) scan(JTL_Swing);
     int n = 4;
     if (!aent[3].plo)
