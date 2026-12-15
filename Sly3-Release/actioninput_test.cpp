@@ -9,6 +9,7 @@
 #include "pcrc.h"
 #include "promptglyph.h"
 #include "step.h"
+#include "sly.h"
 #include <cfloat>
 #include <fstream>
 #include "../platform/controller_family.h"
@@ -134,6 +135,24 @@ int sly2actions::SelfTest() {
     profile.enabled = false;
     pad.atPressed[3] = g_clock.t;
     check(Take(&pad, Action::BentleyDart, 8, 0), "basic mode uses original button presses");
+    {
+        PADCTL actor;
+        actor.nControl = 1;
+        ClearPadctl(&actor);
+        actor.grfbtn = 0x10080u; // scripted high bit and Square
+        StampPadctl(&actor);
+        check(GrfPadctlTakePressed(&actor, ~0u, 0.0f) == 0x80 &&
+              GrfPadctlTakePressed(&actor, ~0u, 0.0f) == 0,
+              "an all-buttons query consumes only real button presses");
+        actor.atPressed[4] = g_clock.t + 1.0f;
+        check(!GrfPadctlPressedWithin(&actor, 0x10, 0.15f), "future presses cannot survive a clock reset");
+        actor.x = actor.uJoy = actor.uJoy2 = 1.0f;
+        actor.atPressed[4] = g_clock.t;
+        SetPadctlControl(&actor, 0);
+        check(actor.x == 0 && actor.uJoy == 0 && actor.uJoy2 == 0 && !actor.grfbtn &&
+              !GrfPadctlPressedWithin(&actor, 0x10, 0.15f),
+              "transferring control mid-frame clears the previous actor's sticks and buttons");
+    }
     profile.enabled = true;
     g_grfjoyt = 0;
     check(!Applies(&pad) && !Held(Action::BentleyDart), "locked controls cannot trigger advanced actions");
@@ -141,6 +160,28 @@ int sly2actions::SelfTest() {
 
     // Minimal native actors let us check context selection without loading a level.
     for (int cid : {S3CID(0x35), S3CID(0x36), S3CID(0x37)}) { g_acls[cid].cid = cid; g_acls[cid].cidLast = cid + 1; }   // (Sly 3's numbers)
+    ALO slyObject, caneObject;
+    XF rootPose, tipPose, handPose;
+    slyObject.pcls = &g_acls[S3CID(0x35)];
+    auto* sly = dynamic_cast<SLY*>(PstepNew(&slyObject));
+    check(sly && SlyCaneSide3(sly) == 0, "an incomplete rig keeps the combo fallback");
+    if (sly) {
+        slyObject.apxfRef[2] = &rootPose;
+        caneObject.apxfRef[2] = &tipPose;
+        sly->plo19A4 = &caneObject;
+        sly->pxfHandRot = &handPose;
+        // Face world +Y, so local +Y points along world -X.
+        rootPose.matWorld[0] = {0, 1, 0, 0};
+        rootPose.matWorld[1] = {-1, 0, 0, 0};
+        rootPose.matWorld[3] = {100, 50, 0, 1};
+        handPose.matWorld[3] = {102, 50, 0, 1};
+        tipPose.matWorld[3] = {98, 50, 0, 1};
+        check(SlyCaneSide3(sly) == 1, "the centered cane uses the nonnegative side");
+        tipPose.matWorld[3].x = 99;
+        check(SlyCaneSide3(sly) == 2, "the hand and cane midpoint selects the swing in local space");
+        tipPose.matWorld[3].x = 95;
+        check(SlyCaneSide3(sly) == 1, "an interrupted swing follows the current pose");
+    }
     ALO bentleyObject;
     bentleyObject.pcls = &g_acls[S3CID(0x37)];
     auto* bentley = dynamic_cast<BENTLEY*>(PstepNew(&bentleyObject));
