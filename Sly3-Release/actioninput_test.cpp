@@ -1,4 +1,8 @@
 #include "actioninput.h"
+#include "asega.h"
+#include "game/scptrun3.h"
+#include "xf.h"
+#include <cmath>
 #include "game/sly3.h"
 #include "clock.h"
 #include "gang.h"
@@ -182,11 +186,94 @@ int sly2actions::SelfTest() {
         tipPose.matWorld[3].x = 95;
         check(SlyCaneSide3(sly) == 1, "an interrupted swing follows the current pose");
     }
+    ALO murrayObject;
+    murrayObject.pcls = &g_acls[S3CID(0x36)];
+    auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
+    check(murray != nullptr, "native Murray created for ball checks");
+    if (murray) {
+        XF root;
+        const glm::vec3 center(300, -550, 170);
+        root.matWorld[3] = glm::vec4(center, 1);
+        root.matWorld[0] = glm::vec4(0, 0, 1, 0);
+        root.matWorld[2] = glm::vec4(-1, 0, 0, 0);
+        auto& body = *murrayObject.axf.emplace_back(std::make_unique<XF>());
+        body.kind = 12;
+        body.tag = 0x23;
+        body.pxfRef = &root;
+        sly3::InitBall3(murray);
+        auto& ball = murray->ball;
+        check(ball.pctrlBody && body.pctrlFirst == ball.pctrlBody, "the ball owns the dedicated body scale record");
+        const glm::vec3 rest(0);
+        sly3::RecordBallImpact3(ball, {0, 0, 100}, 2.0f);
+        sly3::UpdateBallBody3(ball, center, rest, 2.1f, 0.1f);
+        check(body.mat == glm::mat4(1), "minor floor contacts do not squash Murray");
+        sly3::RecordBallImpact3(ball, {0, 0, 1500}, 3.0f);
+        sly3::UpdateBallBody3(ball, center, rest, 3.1f, 0.1f);
+        const glm::vec4 foot(-75, 0, 0, 1);
+        check(body.mat[0][0] < 0.8f && body.mat[1][1] > 1 && std::fabs(glm::determinant(body.mat) - 1) < 0.001f,
+              "an impact compresses along the world normal and preserves volume");
+        check(glm::length(body.mat * foot - foot) < 0.001f, "the rolling body's contact point stays fixed");
+        sly3::UpdateBallBody3(ball, center, rest, 4.0f, 0.1f);
+        check(body.mat == glm::mat4(1), "the ball recovers after an impact");
+        sly3::UpdateBallBody3(ball, center, {0, 0, 3000}, 4.2f, 0.2f);
+        check(std::fabs(body.mat[0][0] - 1.5f) < 0.001f, "flight stretch is capped at the PAL limit");
+        DeleteCtrl(&ball.pctrlBody);
+        check(!body.pctrlFirst && body.mat == glm::mat4(1), "removing the ball controller restores the rig");
+    }
     ALO bentleyObject;
     bentleyObject.pcls = &g_acls[S3CID(0x37)];
     auto* bentley = dynamic_cast<BENTLEY*>(PstepNew(&bentleyObject));
     check(bentley != nullptr, "native Bentley created for context checks");
     if (bentley) {
+        LO vanishedGuard;
+        vanishedGuard.fInWorld = false;
+        bentley->plo10DC = &vanishedGuard;
+        bentley->n10E4 = 3;
+        bentley->grf10E0 |= 2;
+        bentley->fish.state = 3;
+        bentley->fish.stLure = 2;
+        ASEGMSG9 pickup{};
+        pickup.n = 0x185;
+        sly3::OnFishEvent3(bentley, &pickup);
+        check(!(bentley->grf10E0 & 2) && bentley->fish.stLure == 0, "a late fishing event releases a vanished target");
+        bentley->plo10DC = nullptr;
+        bentley->n10E4 = -1;
+        bentley->fish.state = -1;
+        // Feed a real wait command to the script runner, with a controllable clock.
+        struct CameraHost : SCPTHOST3 {
+            float now = 5.0f;
+            int launches = 0, option = -1;
+            bool deployed = false;
+            float T(bool) override { return now; }
+            bool FDerivedFrom(void*, int cid) override { return cid == 0x36; }
+            void* PloFind(int, int oid, void*) override { return oid == 42 ? this : nullptr; }
+            void ActorCmd(int id, void*, void* target, void*, int, int, const float*) override {
+                if (id == 0x74 && target == this) ++launches;
+            }
+            bool FActorCmdDone(int, void*, int n) override { option = n; return deployed; }
+        } host;
+        SCPT3 camera;
+        camera.acmd = {{0, -1, false, 1, 0, {}}, {0x74, -1, true, 0, 0, {42, 1}}};
+        auto* savedHost = &ScptHost3();
+        SetScptHost3(&host);
+        StartScpt3(&camera, &bentleyObject);
+        check(camera.fRunning && host.launches == 1 && host.option == 1, "a scripted camera aims once and waits for deployment");
+        host.now += 10.1f;
+        UpdateScpt3(&camera, 10.1f);
+        check(!camera.fRunning && host.launches == 1, "a failed camera placement times out without a second throw");
+        camera.acmd[1].an[1] = 0;
+        StartScpt3(&camera, &bentleyObject);
+        check(camera.fRunning && host.option == 0, "a camera retry can omit the takeover");
+        host.deployed = true;
+        UpdateScpt3(&camera, 0.016f);
+        check(!camera.fRunning && host.launches == 2, "the mission continues as soon as the camera is ready");
+        SetScptHost3(savedHost);
+        bentley->jtthrow.state = 4;
+        bentley->jtthrow.transitioning = true;
+        check(!FScriptedGrappleDone3(bentley, true) && bentley->jtthrow.state == 4, "moving the aim does not release the camera");
+        bentley->jtthrow.state = -1;
+        bentley->jtthrow.transitioning = false;
+        check(!FScriptedGrappleDone3(bentley, false), "a camera in flight is not deployed");
         bentley->nF04 = -1;
         check(ForButton(&bentleyObject, 11) == Action::Sprint && ForButton(&bentleyObject, 4) == Action::BentleySwing,
               "Bentley ground actions resolve independently");
