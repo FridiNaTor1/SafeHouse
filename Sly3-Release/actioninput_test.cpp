@@ -1,4 +1,6 @@
 #include "actioninput.h"
+#include "activate.h"
+#include "update.h"
 #include "aihit.h"
 #include "vtnative.h"
 #include "asega.h"
@@ -164,6 +166,19 @@ int sly2actions::SelfTest() {
     g_grfjoyt = 0;
     check(!Applies(&pad) && !Held(Action::BentleyDart), "locked controls cannot trigger advanced actions");
     g_grfjoyt = 3;
+
+    {
+        ALO pooled;
+        pooled.gFade = 0.0f;
+        pooled.dgFade = -1.0f;
+        const auto flags = pooled.grfUpd & ~GRFUPD_Update;
+        pooled.grfUpd = flags;
+        FadeInSpawnedAlo3(&pooled);
+        check(pooled.gFade == 0.01f && pooled.dgFade == 2.0f,
+              "reusing a hidden guard restarts its half-second fade-in");
+        check(pooled.grfUpd == (flags | GRFUPD_Update),
+              "a dormant guard resumes updates without losing its other flags");
+    }
 
     // PAL Venice guard 56253 has distinct knockout entries for fire and lasers.
     // Drive the actual contact receiver and job stack without loading animation assets.

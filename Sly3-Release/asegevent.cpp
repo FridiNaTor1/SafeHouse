@@ -105,6 +105,15 @@ void FadeAloIn(ALO* palo, float dt)
     }
 }
 
+// PAL 0x19977C..0x19979C sets the starting opacity, adds the instance, then
+// starts the fade. A reused instance can have its update disabled. FadeAloIn
+// re-enables it in the active table or in the flags pending registration.
+void FadeInSpawnedAlo3(ALO* palo)
+{
+    SetFade(palo, 0.01f, true, 0.0f);
+    FadeAloIn(palo, 0.5f);
+}
+
 // orig 0x00210338's part after the find (also the SCPT commands 0x2C / 0x2D)
 void SwitchLoFaded(LO* plo, bool fOn, float g)
 {
