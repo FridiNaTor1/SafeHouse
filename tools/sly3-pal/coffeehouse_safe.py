@@ -70,25 +70,25 @@ LAMPS = FIRST_ROOM + (
 # Check the playback clock while each script is still waiting for its answer.
 NICKNAME = (
     "flow: world 3 v_ext loaded ",
-    "password: guard 144817 state 5 -> 6 ",
+    "password accepted",
     "sound: dialog 1203",
-    "talk: speaker class 0xFFFFFFFF: 144817",
+    "password guard speaking",
     "exec 2387 [22] 5F ",
     "dialog 1203: pause 0 t 1.",
     "sound: dialog 1204",
     "sound: dialog 1205",
-    "talk: speaker class 0xFFFFFFFF: 144817",
+    "password guard speaking",
     "exec 2387 [25] 5F ",
     "dialog 1205: pause 0 t 7.",
     "exec 2387 [31] 15 ",
-    "password: guard 144817 state 5 -> 6 ",
+    "password accepted",
     "sound: dialog 1206",
-    "talk: speaker class 0xFFFFFFFF: 144817",
+    "password guard speaking",
     "exec 2387 [8] 5F ",
     "dialog 1206: pause 0 t 3.",
     "sound: dialog 1207",
     "sound: dialog 1208",
-    "talk: speaker class 0xFFFFFFFF: 144817",
+    "password guard speaking",
     "exec 2387 [11] 5F ",
     "dialog 1208: pause 0 t 6.",
     "sound: dialog 1209",
@@ -98,7 +98,20 @@ NICKNAME = (
 
 def check(lines, expected):
     if expected is NICKNAME:
-        return replay.verify(lines, expected)
+        def nickname_events():
+            # Either patrol can reach Sly first. The reply must come from the guard who accepted the password.
+            guard = None
+            for line in lines:
+                match = re.match(r"^password: guard (\d+) state 5 -> 6 ", line)
+                if match:
+                    guard = match[1]
+                    yield "password accepted"
+                elif guard and line.strip() == f"talk: speaker class 0xFFFFFFFF: {guard}":
+                    yield "password guard speaking"
+                else:
+                    yield line
+
+        return replay.verify(nickname_events(), expected)
     if expected is LAMPS:
         def lamp_events():
             for line in lines:
