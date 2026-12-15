@@ -13,7 +13,7 @@ def verify(lines, expected, *, save_loaded=False):
     # Returning the item to its outer stand must never complete the delivery.
     reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
     if expected is TUNNEL:
-        reject = ("dive3: 27666 hit by 28009 ",)
+        reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
     replay["verify"](lines, expected, reject, save_loaded=save_loaded)
 
 
@@ -25,7 +25,9 @@ TUNNEL = (
     "task3: state 4398 -> 1 (state -1)",
     "task3: state 4398 -> 2 (state 1)",
     "task3: state 4403 -> 1 (state 0)",
-    *(f"dive3: 27666 hit by 28009 (50): hp {hp} " for hp in (150, 100, 50)),
+    "dive3: 27666 hit by 28012 (50): hp 150 ",
+    "dive3: 27666 hit by 28013 (50): hp 100 ",
+    "dive3: 27666 hit by 28013 (50): hp 50 ",
     "task3: state 4403 -> 2 (state 1)",
     "task3: state 4405 -> 1 (state 0)",
     "task3: state 4405 -> 2 (state 1)",
