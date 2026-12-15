@@ -397,19 +397,19 @@ glm::vec3 PosWallHook(SLY* p)
 // separation decays while contacts carry him along with the moving sign.
 void EnterSlyHangFollow(SLY* p)
 {
-    if (p->ploOther)
+    if (FBasicLive(p->ploOther) && p->ploOther->fInWorld)
     {
         PairActorWith(p, p->ploOther, true);
         p->vecDrawOffset = PosWallHook(p) - PosLoWorld(p->palo);
         HandleLoSpliceEvent(p->ploOther, 5, false, 0, nullptr);
-        SetActorZone(p, PloJtDescZone(p->ploOther, JTL_Point));  // (the hook's +0x100: SetPlayerTn)
+        if (FBasicLive(p->ploOther)) SetActorZone(p, PloJtDescZone(p->ploOther, JTL_Point));
     }
 }
 
 // PAL 0x1AE468
 void LeaveSlyHangFollow(SLY* p)
 {
-    if (p->ploOther) HandleLoSpliceEvent(p->ploOther, 6, false, 0, nullptr);
+    if (FBasicLive(p->ploOther)) HandleLoSpliceEvent(p->ploOther, 6, false, 0, nullptr);
     PairActorWith(p, p->ploOther, false);
     p->ploOther = nullptr;
     SetActorZone(p, nullptr);
@@ -420,12 +420,12 @@ void LeaveSlyHangFollow(SLY* p)
 void AddSlyHangFollowContacts(SLY* p)
 {
     LO* hook = p->ploOther;
-    if (!hook || !hook->fInWorld)
+    if (!FBasicLive(hook) || !hook->fInWorld)
     {
         SetJumpKind(&p->jump, 0, 0, nullptr);
         return;
     }
-    AddStepLineXps(p, 7, PosWallHook(p) - p->vecDrawOffset, glm::vec3(0, 0, 1), PosLoWorld(p->palo), hook);
+    AddActorLineXps(p, 7, PosWallHook(p) - p->vecDrawOffset, glm::vec3(0, 0, 1), PosLoWorld(p->palo));
 }
 
 // PAL 0x1AFE88 controls the rotation and blend. The contact solver
@@ -433,7 +433,7 @@ void AddSlyHangFollowContacts(SLY* p)
 void UpdateSlyHangFollow(SLY* p)
 {
     LO* phook = p->ploOther;
-    if (!phook) return;
+    if (!FBasicLive(phook) || !phook->fInWorld) return;
     ALO* palo = p->palo;
     if (g_clock.t > p->tState)
         p->vecDrawOffset = cmm::PosSmooth(p->vecDrawOffset, glm::vec3(0.0f), g_clock.dt, &c_smpHangOffset, nullptr);
@@ -471,7 +471,7 @@ void UpdateSlyHangFollow(SLY* p)
 bool FSlyHangFollowJump(SLY* p)
 {
     LO* phook = p->ploOther;
-    if (!phook) return false;
+    if (!FBasicLive(phook) || !phook->fInWorld) return false;
     const OID target = static_cast<OID>(phook->U32Field3(0, 0x15C, 0));
     LO* ptarget = target ? PloFindRelative(phook, target, 4) : nullptr;
     glm::vec3 vTarget(0.0f);

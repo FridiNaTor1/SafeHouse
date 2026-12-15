@@ -3105,7 +3105,7 @@ void PruneActorPairXps3(ACTOR* pa)
 {
     ALO* pso = pa->psoPair3;
     OXA* poxa = Poxa(pa->palo);
-    if (!pso || !poxa) return;
+    if (!poxa || !FBasicLive(pso) || !Poxa(pso)) return;
     const bool fStill = FAloStill(pso);
     XP* pxpFreed = nullptr;
     for (OX* ox = poxa->pox; ox; ox = ox->poxNext)
