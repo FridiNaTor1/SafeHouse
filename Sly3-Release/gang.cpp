@@ -4,6 +4,7 @@
 // 0x1B4728, 0x1B50B0, 0x1B6078, checked against the disassembly) and the reference's m_134648_p3.cpp /
 // m_1B4438_p3.cpp.
 #include "gang.h"
+#include "combo3.h"
 #include "game/guru3.h"
 #include "game/items3.h"
 #include "game/scptgame3.h"
@@ -278,24 +279,6 @@ void InitBentley(BENTLEY* p)
     // (D_002DD5BC = p: the players' globals are found by class here)
 }
 
-// orig: 0x00136D28 (the sub-object's init: its six blends of two, 0x137A30)
-void InitBentleySub(BENTLEY* p)
-{
-    BENTLEYSUB& s = p->sub;
-    s.v20 = glm::vec4(175.0f, 0.0f, 0.0f, 0.0f);  // D_002BC920
-    s.g30 = -50.0f;
-    s.g34 = 50.0f;
-    s.state = -1;
-    ALO* palo = p->palo;
-    for (int i = 0; i < 6; ++i)  // (NewBlend 0x137A30 of the parts +0x174C / +0x1758 + 0x1C i)
-    {
-        ASEG* a = PPart<ASEG>(palo, 0x174C + 0x1C * i);
-        ASEG* b = PPart<ASEG>(palo, 0x1758 + 0x1C * i);
-        s.apbl[i] = (a || b) ? PblNewPlain(palo, {a, b}) : nullptr;
-    }
-    s.ploE4 = PloPart(palo, 0x17F4);
-}
-
 // orig: 0x001347A8 (the post-load)
 void PostLoadBentley(BENTLEY* p)
 {
@@ -318,7 +301,6 @@ void PostLoadBentley(BENTLEY* p)
     BindRootBlendParts(&p->rb14F0, palo, 0x14F0);
     BindGaitParts(&p->gaitWalk, palo, 0x1320);     // 0x20B868
     BindGaitParts(&p->gaitRun, palo, 0x1600);
-    InitBentleySub(p);                             // 0x136D28
     {
         // (s3-gadgets) orig3 0x13D2D0: the entries' kinds +0x1950 + 0xC i = 4, 6, 10, 16, 13, 15, 8 (Sly 3's items), here
         // by their Sly 2-side ids; each one's proxy is the part at +4 (table 0x342890 rows 71..77, under FN3_TAG). The
@@ -342,70 +324,9 @@ void SetBentleyState2(BENTLEY* p, int n)
     if (n == p->n16BC) return;
     p->n16BC = n;
     p->t16C0 = g_clock.t;
-    if (n == 0 && p->sub.state != -1) WarnOnce("0x136F48 (Bentley's sub-object mode -1)");
 }
 
 bool FBentleyCanDo(BENTLEY* p, int n);
-
-// orig: 0x00136F48 (the sub-object's mode: the square's swing, its two clips blended by the target's height and
-// chosen by the side of +0xE4; -1 none)
-void SetBentleySubMode(BENTLEY* p, int n)
-{
-    BENTLEYSUB& s = p->sub;
-    if (n == s.state) return;
-    if (s.state == -1)
-    {
-        s.t18 = g_clock.t;
-        s.nC = s.n10 = s.n14 = 0;
-        // 0x18F2B0: the target points of mask 2 near the point 175 ahead in 0.15 s, within 1.5 (mode 0: 3.15) of the
-        // heading; its height in the range +0x30..+0x34 weights the pair
-        glm::vec3 v(0.0f);
-        LO* ploTarget = ChooseAttackTarget(p, p->radHeading, 2, glm::vec3(s.v20), 0.15f, n == 0 ? 3.15f : 1.5f, &v);
-        s.g1C = ploTarget ? std::clamp((v.z - s.g30) / (s.g34 - s.g30), 0.0f, 1.0f) : 0.5f;
-        // orig: 0x00136F48 -> 0x001A6F00: use both objects' slot-31
-        // frames, including Bentley's animated object frame.
-        const glm::vec3 r = PosJtConvert(s.ploE4, p->palo, glm::vec3(0.0f));
-        s.n8 = 0.0f < r.y ? 1 : 0;
-        if (n == 0 && ploTarget)
-        {
-            SetStepPhysHeadingToward(p->palo, v);  // 0x2046B0
-            TurnActorNow(p);                       // 0x204CA8
-        }
-        if (std::getenv("SLY2N_GANGDEBUG"))
-            std::printf("bentley: swing target %d (parent %d) v (%.1f %.1f %.1f) g1C %.3f heading %.3f\n", ploTarget ? ploTarget->oid : -1,
-                        ploTarget && ploTarget->paloParent ? ploTarget->paloParent->oid : -1, v.x, v.y, v.z, s.g1C, p->radHeading);
-    }
-    s.state = n;
-    if (std::getenv("SLY2N_GANGDEBUG")) std::printf("bentley: swing mode %d t %.3f side %d\n", n, g_clock.t, s.n8);
-    float dt = 0.0f;
-    ASEGBL* pbl = nullptr;
-    if (n >= 0 && n <= 2)
-    {
-        pbl = s.apbl[n * 2 + s.n8];
-        if (pbl) SetBlendWeights(pbl, {1.0f - s.g1C, s.g1C});  // (+0 / +0xC, 0x1384C0)
-        dt = 0.06666667f;
-    }
-    ApplyAsegCur(pbl, p->palo, g_clock.t - s.t18, 1.0f, 1, &s.pasega);  // 0x1305B8
-    if (!s.pasega) return;
-    if (s.n10 && p->pxf10B8) DemoteAsegaOnXf(s.pasega, p->palo, p->pxf10B8);  // 0x131B10
-    if (dt != 0.0f) SetAsegaSeekTime(s.pasega, g_clock.t + dt);  // 0x131A90
-}
-
-// orig: 0x00136DC0 (the sub-object's mode by the state)
-void UpdateBentleySub(BENTLEY* p, int n)
-{
-    BENTLEYSUB& s = p->sub;
-    if (s.pasega && FAsegaRetracted(s.pasega)) SetBentleySubMode(p, -1);  // 0x131968
-    if (n != s.state && s.state != -1) SetBentleySubMode(p, n);
-    if (n != -1 && (s.state == -1 || s.nC))
-        if (!FPcCarm(p->palo) && FBtnWithin(p, BTN_SQUARE, 0.1f) && FBentleyCanDo(p, 2))  // 0x1C4660, slot 99 (PC: not as Carmelita)
-        {
-            ForgetBtn(p, BTN_SQUARE);  // 0x1C4738
-            SetBentleySubMode(p, -1);
-            SetBentleySubMode(p, n);
-        }
-    if (!(GrfbtnHeld(p) & BTN_SQUARE)) s.n14 = 1;
-}
 
 // orig: 0x00136870 (slot 99: may the action n start)
 ABILITY* PabilFind(BENTLEY* p, int k)  // orig 0x00136A28
@@ -621,18 +542,11 @@ void UpdateBentleyState2(BENTLEY* p)
         {
             if (static_cast<unsigned>(p->nF04) < 3 && p->nF20 != 2)
                 SetBentleyState2(p, 2.0f < g_clock.t - p->t1700 ? 0 : 1);
-            switch (p->state)
-            {
-            case BS3_Idle:
-                UpdateBentleySub(p, 0);
-                // (orig3 0x13F990: the SM state 0x199; Sly 2 0x17B)
-                if (p->f181C && p->sub.state != -1 && p->psma && p->psmIdle && IsmsFindSm(p->psmIdle, 0x199) >= 0)
-                    SetSmaState(p->psma, 0x199);  // 0x1F09D8
-                break;
-            case BS3_Walk: case BS3_Jump: case BS3_Interact: case BS3_Run: UpdateBentleySub(p, 1); break;
-            case BS3_Push: UpdateBentleySub(p, 2); break;
-            default: UpdateBentleySub(p, -1); break;
-            }
+            // PAL 0x13FAB0 reads the combo state (+0x10D4). Square belongs to
+            // the actor's runner, which plays Bentley's upper-body clips while moving.
+            if (p->state == BS3_Idle && p->f181C && sly3::NCombo3State(p) != -1 &&
+                p->psma && p->psmIdle && IsmsFindSm(p->psmIdle, 0x199) >= 0)
+                SetSmaState(p->psma, 0x199);
         }
         else if (s >= 0 && s < 2)
         {
@@ -1757,17 +1671,6 @@ void OnBentleyMessage(LO* plo, int msgk, void* pv)
         // (+0x16CC: no code sets it (an ELF scan finds only this read; 0 in every reference RAM), so this is never
         // reached in the original either)
         if (pm->n == 0x243) FireBentleyDart(p, 0x80000);  // 0x1357C0
-    }
-    else if (pm->pasega == p->sub.pasega)  // 0x136ED0 checks its own ASEGA
-    {
-        // orig: 0x00136ED0 (the sub-object's events): 0x16E the swing's controller on the hand record demoted
-        // (0x131B10) and remembered (+0x10), 0x242 the swing may chain (+0xC)
-        if (pm->n == 0x16E)
-        {
-            if (p->pxf10B8) DemoteAsegaOnXf(pm->pasega, p->palo, p->pxf10B8);
-            p->sub.n10 = 1;
-        }
-        else if (pm->n == 0x242) p->sub.nC = 1;
     }
 }
 

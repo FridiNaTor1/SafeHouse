@@ -563,8 +563,11 @@ GADGETENT* PgeFind(int key)
 int IslotAssigned(int key)
 {
     if (s_gm.ichar < 0) return -1;
+    // Menu keys use the native action IDs. The progress slots store Sly 3 IDs.
+    const int id3 = sly3::Item3FromItem2(key);
+    if (id3 < 0) return -1;
     for (int j = 0; j < 3; ++j)
-        if (NRef(RefGetProgress({s_aszChar[s_gm.ichar], "apukCur", std::to_string(j)})) == key) return j;
+        if (NRef(RefGetProgress({s_aszChar[s_gm.ichar], "apukCur", std::to_string(j)})) == id3) return j;
     return -1;
 }
 

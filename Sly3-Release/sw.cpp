@@ -4,11 +4,13 @@
 // The world loader (orig3 0x14F440; Sly 2 0x13DA18) and the global blocks of a world file.
 
 #include "sw.h"
+#include "challenge3.h"
 #include "copsmap3.h"
 #include "gauge3.h"
 #include "duel3.h"
 #include "galleon3.h"
 #include "game/task3.h"
+#include "game/items3.h"
 #include "worldparts.h"
 
 #include "game/cond3.h"
@@ -552,8 +554,21 @@ void LoadSwFromBrx(SW* psw, CBinaryInputStream* pbis)
     }
     MarkWorldPart(WPK_Progress, -1, pbis->m_ib);
     LoadProgressFromBrx(psw, pbis);
-    // TODO(sly3): 0x25B1B8 (no reads: progress names resolved into SW +0x406C..), 0x1CF640 (no reads: the save slot,
-    // the game settings)
+    // PAL 0x25BC48..0x25BCCC initializes nine power-up keys through SW +0x4088.
+    // Only the ownership bits change. Existing purchases and button assignments stay intact.
+    // Two-player challenges clear these keys when they take over the profile.
+    if (NChallengeMode3() != 2 && psw->nScreenMode3 != 2 && !cops3::FRoundLoading(psw->filter))
+    {
+        CRef owned;
+        owned.SetBool(true);
+        for (uint32_t i = 0; i < 9; ++i)
+        {
+            const uint32_t item = g_disc.U32Elf(0x349938 + i * 4);
+            if (item > 0 && item < sly3::C_ITEM)
+                FSetProgress({"powerUps", "mppukfAcquired", std::to_string(item)}, owned);
+        }
+    }
+    // TODO(sly3): 0x1CF640 (no reads: the save slot and game settings)
     MarkWorldPart(WPK_Sound, -1, pbis->m_ib);
     LoadMusicFromBrx(pbis);  // orig3 0x246F58 (Sly 2's reads)
     MarkWorldPart(WPK_Text, -1, pbis->m_ib);

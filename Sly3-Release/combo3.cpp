@@ -35,9 +35,11 @@
 #include "disc.h"
 #include "lo.h"
 #include "objmethod.h"
+#include "outfit3.h"
 #include "brx.h"
 #include "clock.h"
 #include "detect.h"
+#include "gang.h"
 #include "guard.h"
 #include "po.h"
 #include "savedata.h"
@@ -59,6 +61,8 @@
 #include <memory>
 #include <unordered_map>
 #include <vector>
+
+bool FBentleyAbilityOk(ACTOR* pa, int k);  // gang.cpp, PAL 0x13FE50
 
 namespace sly3
 {
@@ -328,6 +332,13 @@ uint32_t GrfComboConditions(CMBR3& c)
     else if (g == 2) grf |= 0x20000;
     else grf |= 0x20000;
     grf |= g == 10 ? 0x100000 : 0x200000;   // (0x139BB0: 0x100000 in the target stance; the native had them swapped)
+    // Bentley's PAL condition method 0x139F40 tests the actor's +0x974 point (part 752).
+    if (dynamic_cast<BENTLEY*>(p))
+    {
+        LO* end = p->inter.reach.ploEnd;
+        const float side = end ? PosJtConvert(end, p->palo, glm::vec3(0.0f)).y : 0.0f;
+        return grf | (side < 0.0f ? 0x2u : 0x1u);
+    }
     // the cane's side (0x139E80: the middle of the cane +0x1AA4 and the hand (bone 0x24) in Sly's frame, y >= 0 1,
     // else 2). Natively: the idle pose holds it at 2 (the reference's first swing is 7581 / clip 316: its time runs to
     // 0.82 at the clip's speed 1.2, past 317's 0.667); a swing ends on the other side of the one it started from.
@@ -341,11 +352,16 @@ uint32_t GrfComboConditions(CMBR3& c)
 // orig3 0x1AF308(actor, 2) (vt +0x38C): may Sly attack now (states 0, 1, 2, 6, 10, 23; the jump's 0x1BD830)
 bool FCanAttack3(const CMBR3& c)
 {
+    if (dynamic_cast<BENTLEY*>(c.p)) return FBentleyAbilityOk(c.p, 2);
     if (!c.psly) return FGuruCanDo3(c.p->palo, 2);   // (the Guru's vt +0x38C = slot 113, 0x22D1F8)
+    // PAL 0x1AF5A8 calls 0x154510 for action 2 before checking Sly's state.
+    // 0x173418 counts a disguise as active only outside script holds.
+    if (static_cast<unsigned>(c.psly->nF04) < 3 || FOutfitWorn3(c.psly->palo)) return false;
     if (c.fAttack) return true;
     switch (State3OfSly(c.psly))
     {
-    case 0: case 1: case 2: case 3: case 6: case 10: return true;
+    case jts::Jump: return FJumpCanDo(&c.psly->jump, 2);
+    case 0: case 1: case 2: case 6: case 10: return true;
     default: return false;
     }
 }
