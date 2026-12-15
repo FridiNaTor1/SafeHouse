@@ -1143,7 +1143,10 @@ struct GAMESCPTHOST3 : SCPTHOST3
         static std::set<int> s_setid;   // (noted once per command: the actor's side is s3-player's)
         if (s_setid.insert(id).second) std::fprintf(stderr, "scpt3: actor command 0x%02X: no actor hook yet (pfnActorCmd)\n", id);
     }
-    bool FActorCmdDone(int id, void* pa) override { return !g_scpthooks3.pfnFActorCmdDone || g_scpthooks3.pfnFActorCmdDone(id, Plo(pa)); }
+    bool FActorCmdDone(int id, void* pa, int option) override
+    {
+        return !g_scpthooks3.pfnFActorCmdDone || g_scpthooks3.pfnFActorCmdDone(id, Plo(pa), option);
+    }
     // 0x69 (orig3 0x1528E0 for an actor: outside m_ext's prologue the coin counter (0x1853D8), the sound 0x2A and the
     // camera's marker reveal 0x168670(cm, 0): SW +0x4F48 = t, the markers shown for 12 s (0x282750) as L3 shows them;
     // e.g. v_ext's 2084 [6] as Sly leaves the safe house: the yellow arrow (marker 51011, kind -1) and the coins)

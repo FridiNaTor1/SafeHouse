@@ -103,10 +103,10 @@ struct SCPTHOOKS3
     //   0x35 (pending only): done when the actor's interact (+0x508 == 8) has ended
     //   0x37 (0x153F68(actor, the position of a, g = F(n), limit = F(n2))): a launch toward a point
     //   0x6A (0x172C30 / 0x172AE8 on the actor's +0x1108 object with n; done: its +0x48 == -1)
-    //   0x74 (Bentley 0x36: his item 0xD dropped; a: the object aimed at (0x273030 on +0x1290), null: put away)
+    //   0x74 (Bentley 0x36: his item 0xD dropped; a: the object aimed at (0x273030 on +0x1290), null: throw immediately; b: enter when ready)
     // pos: the position of the object the command names (0x2A: of b; 0x37: of a)
     void (*pfnActorCmd)(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const float pos[3]) = nullptr;
-    bool (*pfnFActorCmdDone)(int id, LO* ploActor) = nullptr;   // (0x154ED0 / 0x154EE0 / 0x154DA0 / 0x154F40 / 0x35's)
+    bool (*pfnFActorCmdDone)(int id, LO* ploActor, int option) = nullptr;   // (0x154ED0 / 0x154EE0 / 0x154DA0 / 0x154F40 / 0x35's)
     void (*pfnCaught)(LO* plo) = nullptr;
     // s3-ui: 0x1C's notice (D_0046FD00, 0x222FF0: shown with n and the screen object (cid 0x9E); null: nothing) and its
     // busy test (0x21DD30; null: not busy)

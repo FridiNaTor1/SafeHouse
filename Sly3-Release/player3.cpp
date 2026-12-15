@@ -362,11 +362,7 @@ void FaceObject3(LO* ploActor, LO* plo)
 //   0x37 0x153F68 = 0x141968 (the actor launched to a point);                         done: its jump's state -1 (+0x33C)
 //   0x6A 0x172C30 + 0x172AE8 on the actor's +0x1108 object (the outfits, outfit3.cpp): the outfit n worn with the
 //        change's animation; done when the change is over (+0x48 == -1)
-// TODO(s3-gadgets): 0x74 (orig3 0x226D00 case 116, Bentley only): his item 0xD (0x1400C0) lets go of its object
-// (0x1FC0E0, 0x1AF2A8), the landed object +0x19B8 returned to its proxy, vt slot 114 (0xD), then the controller +0x1290
-// aimed at the object (0x273030: in its states 4..6 the flight from +0xF0 to the object's position at speed +0x28);
-// the done test (case 116: 10 s at most; states 4 / 5 / 6 until +0x13C8 is 0, else +0x19B8's SM in 0x92 / 0xA8).
-// These are the Grapple-Cam's states (claimed by s3-gadgets).
+//   0x74 PAL 0x229798 / 0x22A938: Bentley's scripted Grapple-Cam throw and optional takeover.
 void ActorCmd3(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const float pos[3])
 {
     ACTOR* pa = PactorFromLo(ploActor);
@@ -394,6 +390,7 @@ void ActorCmd3(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const fl
         break;
     case 0x2E: StartPrizeInteract(pa, dynamic_cast<ASEG*>(ploA), ploB, n); break;
     case 0x6A: FWearOutfit3(ploActor, n); break;
+    case 0x74: StartScriptedGrapple3(dynamic_cast<BENTLEY*>(pa), ploA); break;
     case 0x6D: sly3::GuruJumpOff3(ploActor); break;   // (the Guru: game/guru3.cpp)
     case 0x37:
     {
@@ -407,7 +404,7 @@ void ActorCmd3(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const fl
     }
 }
 
-bool FActorCmdDone3(int id, LO* ploActor)
+bool FActorCmdDone3(int id, LO* ploActor, int option)
 {
     ACTOR* pa = PactorFromLo(ploActor);
     if (!pa) return true;
@@ -419,6 +416,7 @@ bool FActorCmdDone3(int id, LO* ploActor)
     case 0x2E: return pa->n4C8 != 12;
     case 0x35: return pa->n4C8 != 8;
     case 0x6A: return !FOutfitChanging3(ploActor);
+    case 0x74: return FScriptedGrappleDone3(dynamic_cast<BENTLEY*>(pa), option != 0);
     case 0x37: return pa->jump.state == -1;   // (orig3 0x229438 case 55: +0x33C)
     default: return true;
     }

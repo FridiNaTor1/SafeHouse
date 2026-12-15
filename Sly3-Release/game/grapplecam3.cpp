@@ -38,6 +38,7 @@
 // Debug: SLY3_GRAPPLEPRINT=1 (states, placements, hits), SLY3_GRAPPLEWEAPON=1 (the weapon owned). Check: tools/grapple3.sh.
 
 #include "../activate.h"
+#include "../pickup.h"
 #include "../alo.h"
 #include "../animfind.h"
 #include "../brx.h"
@@ -1334,6 +1335,26 @@ LO* PloPlaceGrapple3(LO* pbentley, LO* ploCarry, LO* ploTouched)
     g.pbentley = pbentley;
     if (FPrint()) std::printf("grapple3: %d placed at %.0f %.0f %.0f by %d\n", pcam->oid, place.x, place.y, place.z, pbentley->oid);
     return pcam;
+}
+
+// A placed camera and its throwable use different proxy pools. Placement
+// can also borrow the world's standalone camera when there is no proxy.
+void ReturnGrapple3(LO* pcam)
+{
+    if (!g_psw || !FBasicLive(pcam)) return;
+    if (LO* proxy = PproxyOfInstance(pcam)) ReleaseProxyObject(g_psw, proxy, pcam);
+    else ReleaseGrapple(pcam);
+}
+
+// PAL 0x22A9AC checks the current animation label, not the requested goal.
+bool FGrappleDeployed3(LO* pcam)
+{
+    if (!FBasicLive(pcam) || !pcam->fInWorld) return false;
+    GRAPPLE3* g = Pgrapple(pcam);
+    if (!g) return false;
+    if (!g->psma) return true;
+    const OID label = OidSmaCur(g->psma);
+    return label == 0x92 || label == 0xA8;
 }
 
 // orig3 0x286D70 (0x286360(camera, 1)): Bentley's press with the camera at rest (its states +0x190 / +0x198 / +0x1A0 0)

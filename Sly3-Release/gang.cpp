@@ -96,6 +96,8 @@ void FaceActorToward(ACTOR* pa, LO* plo);         // interact.cpp: 0x2046F0
 int NGrappleState3(LO* pcam);
 void LeaveGrapple3(LO* pcam);
 bool FEnterGrapple3(LO* pcam);
+void ReturnGrapple3(LO* pcam);
+bool FGrappleDeployed3(LO* pcam);
 
 namespace
 {
@@ -3235,6 +3237,45 @@ bool StartBentleyAbility(ACTOR* pa, int k)
         // (0x141D38's default does nothing, e.g. 27)
         return false;
     }
+}
+
+// PAL 0x229798. A retry may find the previous camera still in Bentley's
+// hand, in flight, or mounted. Return it before asking the item for another.
+void StartScriptedGrapple3(BENTLEY* p, LO* target)
+{
+    constexpr int item = sly3::ITEM2_SLY3 + 13;
+    if (!p || !g_psw) return;
+    ABILITY* entry = PabilFind(p, item);
+    if (!entry) return;
+    if (LO* held = entry->plo8)
+    {
+        if (p->jtthrow.selected == held && p->jtthrow.state != -1) SetJtThrowState(p, -1);
+        SetAbilityCarried(p, entry, nullptr);
+        ReleaseProxyObject(g_psw, entry->plo4, held);
+    }
+    if (p->ploGrappleCam)
+    {
+        ReturnGrapple3(p->ploGrappleCam);
+        p->ploGrappleCam = nullptr;
+    }
+    StartBentleyAbility(p, item);
+    if (!entry->plo8) return;
+    if (target) SetJtThrowTarget(p->jtthrow, target);
+    else StartBentleyAbility(p, item);
+}
+
+// PAL 0x22A938. Polling while the aim moves must not press the item again.
+bool FScriptedGrappleDone3(BENTLEY* p, bool enter)
+{
+    if (!p) return true;
+    if (p->jtthrow.state >= 4 && p->jtthrow.state <= 6)
+    {
+        if (!p->jtthrow.transitioning) StartBentleyAbility(p, sly3::ITEM2_SLY3 + 13);
+        return false;
+    }
+    if (!FGrappleDeployed3(p->ploGrappleCam)) return false;
+    if (enter) FEnterGrapple3(p->ploGrappleCam);
+    return true;
 }
 
 // (debug) see MurrayTeleportDebug

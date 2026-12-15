@@ -179,6 +179,10 @@ bool FStartMurrayCarrySlam(MURRAY* p);
 // orig: 0x00136530 (Bentley's carried controller +0x1800: -1 none, 0 held by Murray's +0x1910, 1 thrown)
 void SetBentleyCarried(BENTLEY* p, int k);
 
+// SCPT 0x74 uses the same item and throw controller as a player-initiated throw.
+void StartScriptedGrapple3(BENTLEY* p, LO* target);
+bool FScriptedGrappleDone3(BENTLEY* p, bool enter);
+
 // orig: 0x001358A8 / 0x001B6728 (slot 50)
 void GetBentleyCpdefi(BENTLEY& a, const ACTORPOSE& pose, const ACTORCMCTX& ctx, CPDEFI* pc);
 void GetMurrayCpdefi(MURRAY& a, const ACTORPOSE& pose, const ACTORCMCTX& ctx, CPDEFI* pc);

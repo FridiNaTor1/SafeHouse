@@ -276,7 +276,7 @@ struct SCPTHOST3
     // the actor's own commands (0x2A..0x2E, 0x35, 0x37: the game's hook; scptgame3.h pfnActorCmd)
     virtual void ActorCmd(int id, void* ploActor, void* ploA, void* ploB, int n, int n2, const float pos[3])
     { (void)id; (void)ploActor; (void)ploA; (void)ploB; (void)n; (void)n2; (void)pos; }
-    virtual bool FActorCmdDone(int id, void* ploActor) { (void)id; (void)ploActor; return true; }
+    virtual bool FActorCmdDone(int id, void* ploActor, int option = 0) { (void)id; (void)ploActor; (void)option; return true; }
     virtual void* PloContextObject(RUN3& run) { (void)run; return nullptr; }
     // 0x3E (orig3: 0x17E208(0x505, cid): every object of the class (and its descendants) in the world: vt slot 9 RemoveLo)
     virtual void RemoveByClass(int cid) { (void)cid; }

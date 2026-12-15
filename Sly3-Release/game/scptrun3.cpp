@@ -1242,7 +1242,7 @@ void ExecCmd(RUN3* p)
             }
             return;
         case 0x74:  // orig3 case 116: the run's actor (cid 0x36, Bentley): his held item (0xD) dropped, the object (oid) aimed
-                    // at (0x273030 on +0x1290) or put away: the actor's side (the game's hook)
+                    // at (0x273030 on +0x1290) or thrown immediately without a target
             if (!p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x36)) return;
             {
                 const float pos0[3] = {0, 0, 0};
@@ -1290,6 +1290,9 @@ bool FCmdDone(RUN3* p, int icmd)
     {
     case 0x2A: case 0x2B: case 0x2D: case 0x2E: case 0x35:  // orig3 FCmdDone 42 / 43 / 45 / 46 / 53: the actor's own test
         return !p->ploPending || s_phost->FActorCmdDone(c.id, p->ploPending);
+    case 0x74:  // PAL 0x22A938: wait for aim, throw and deployment. The second operand requests camera control.
+        if (!p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x36) || TScpt(ps) - p->tStart > 10.0f) return true;
+        return s_phost->FActorCmdDone(c.id, p->plo28, A(c, 1));
     case 0x6A: return !p->plo28 || s_phost->FActorCmdDone(0x6A, p->plo28);   // orig3 FCmdDone 106
     case 0x37:  // orig3 FCmdDone 55: the run's actor (cid 0x33) has landed: its jump's state (+0x320 +0x1C) is -1
     {
