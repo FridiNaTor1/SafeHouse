@@ -334,6 +334,7 @@ struct PAD3 : TRIGGERSTATE
     float dtRearm = 1.0f;     // +0x138
     int fStay = 0;            // +0x13C
     int fNoScan = 0;          // +0x220
+    int sfxEnter = -1;        // +0x224 (PAL 0x15C6EC)
     std::vector<int> acid;    // +0x18C
     std::vector<int> excludedSoeTags;  // +0x228/+0x22C, EOPID 467
     // Sly 3's launch pad (cid 0x5E, vt 0x3546C8, size 0x270, derived from 0x5D): the pad its toucher stands on throws
@@ -389,6 +390,7 @@ PAD3& Pad3(LO* plo)
             switch (o.eopid)
             {
             case 459: p.fNoScan = n; break;
+            case 460: p.sfxEnter = n; break;
             case 468: p.dtRearm = v.k == 1 || v.k == 10 ? v.ag[0] : static_cast<float>(v.n); break;
             case 464: if (p.acid.size() < 0x26) p.acid.push_back(n); break;
             case 467: if (p.excludedSoeTags.size() < 4) p.excludedSoeTags.push_back(n); break;
@@ -452,15 +454,15 @@ glm::mat4 MatAloObjectWorld3(ALO* palo)
     const XF* pxf = palo ? PxfObj(palo) : nullptr;
     return pxf ? pxf->matWorld : MatWorldOfAlo(palo);
 }
-// orig3: 0x0015C958 (the pad's enter, the record's vt entry 2: 0x15BF28: event 5, the sound, the enter lists, the
-// owner's message 6; TODO(sly3): the effect +0x224 (EOPID 460) 0x2459F8 / 0x244F08)
+// PAL 0x15C950 calls the base enter first. A pad with no assigned sound
+// leaves audio to the actor's bounce effects (for example Venice 30844).
 void EnterPad3(LO* plo, PAD3& p)
 {
     HandleLoSpliceEvent(plo, 5, false, 0, nullptr);
-    CSnd* ps = PsndNewPlain(2);
-    ps->SetSource(plo);
     RunEmbeddedTriggerList(plo, 0, p.ploFound);
     NotifyLo(plo, 6, static_cast<TRIGGERSTATE*>(&p));
+    if (p.sfxEnter != -1)
+        if (CSnd* ps = PsndNewPlain(p.sfxEnter)) ps->SetSource(plo);
 }
 // orig3: 0x0015D908 (the launch pad's throw): the pad's enter, then the toucher thrown at the target (its matrix'
 // position; none: 300 above the pad in its frame, 0x1C9428): an actor not carried / scripted (0x156700) by
@@ -621,6 +623,9 @@ struct INITPAD
         RegisterLoUpdate(FN3_TAG | 0x15C790, UpdatePad3);
         RegisterLoUpdate(FN3_TAG | 0x15D810, UpdateLaunchPad3);
         // the launch pad's options set by a splice (seto!): 496 the target (+0x258), 498 / 499 the air control / arc
+        RegisterObjectSetter3(460, [](LO* plo, const CRef& r) {
+            if (plo && (plo->Cid() == 0x5D || plo->Cid() == 0x5E)) Pad3(plo).sfxEnter = r.RefCoerceS32().m_n;
+        });
         RegisterObjectSetter3(496, [](LO* plo, const CRef& r) {
             if (std::getenv("SLY2N_PADDEBUG")) std::printf("pad3 %d: target set to %d\n", plo ? plo->oid : -1, r.m_tagk == TAGK_Basic && dynamic_cast<LO*>(r.m_pbasic) ? dynamic_cast<LO*>(r.m_pbasic)->oid : -1);
             if (plo && plo->Cid() == 0x5E) Pad3(plo).ploTarget = r.m_tagk == TAGK_Basic ? dynamic_cast<LO*>(r.m_pbasic) : nullptr;

@@ -213,6 +213,14 @@ void GetLoCpdefiRaw3(LO* plo, CPDEFIRAW3* pr)
     if (SLY* ps = dynamic_cast<SLY*>(pa)) return GetSlyCpdefiRaw3(plo, *ps, pr);
     if (sly3::FPkMovedNow3(plo)) s_mptMove[plo] = g_clock.t;   // (the Panda King's slot 85 0x1EA298, before the base)
     GetActorCpdefiRaw3(plo, *pa, pr);
+    if (const auto* pm = dynamic_cast<MURRAY*>(pa); pm && pm->state == 22)
+    {
+        // Be the Ball (PAL 0x1DF34C, USA 0x1DEED4). Track the floor below
+        // the bounce, without leading the rolling sphere or chasing its apex.
+        pr->pos.z = pm->posFloor.z + pm->sHeight;
+        pr->sAhead = 0.0f;
+        pr->grf &= ~4u;
+    }
     sly3::GuruCpdefi3(plo, &pr->dTilt, &pr->dDist, false);   // (and after it: +0x30 0.22, +0x34 100)
     if (dynamic_cast<BENTLEY*>(pa))
     {

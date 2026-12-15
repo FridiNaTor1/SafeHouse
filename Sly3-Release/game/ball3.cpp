@@ -27,7 +27,7 @@
 #include "clock.h"
 #include "cls.h"
 #include "dzg.h"
-#include "emitter.h"
+#include "pe.h"
 #include "gadget.h"
 #include "game/items3.h"
 #include "game/sly3.h"
@@ -116,9 +116,9 @@ void BurstAt(MURRAY* p, LO* plo)
         SetAloPos(palo, PosAloCenter(p->palo) + glm::vec3(StepPhysOf(p->palo).vecBase));
         SetAloRotation(palo, glm::mat3(1.0f));
     }
-    AddLo(g_psw, plo);
-    ExplodeLo(plo, nullptr);
-    RemoveLo(g_psw, plo);
+    // PAL 0x1E2F1C invokes the one-shot PE. Its streams also carry the
+    // impact and jump sounds, which the legacy explosion emitter never reads.
+    TriggerPe(plo);
 }
 
 // orig3 0x1E33E0: a random spin added (a horizontal axis, 1.5..2.5: D_00324A30)
