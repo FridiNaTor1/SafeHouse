@@ -67,6 +67,7 @@ void AccelAloPos(ALO* p, const glm::vec3& v);  // solve.cpp: orig 0x1FAC30
 glm::vec3 PosActorProbe0(ACTOR* pa);  // jump.cpp (the actor's +0x218 point)
 bool FJumpPathEntry(OXA* poxaOwn, SOE* psoe);  // jumptgt.cpp (0x20F948)
 const glm::mat3* g_pmatDamageSender = nullptr;  // (damage.h's harness hook: the sender's world matrix)
+extern int g_iframeMain;
 
 namespace
 {
@@ -254,6 +255,9 @@ bool FImmuneVt(ACTOR* pa, int kind)
 void RecordSafeGround(ACTOR* pa, SOE* psoe, const glm::vec3& posLocal)
 {
     SAFEGROUND& sg = pa->safe;
+    // The actor and the contact pass can observe the floor one frame apart.
+    // Preserve the last ledge or grip until we are clear of the fall sensor.
+    if (sg.lastPitContactFrame >= g_iframeMain - 1) return;
     const bool changed = sg.c == 0 || sg.ae[0].jtl != JTL_Max || sg.ae[0].psoe != psoe;
     int i = 1;
     for (; i < sg.c; ++i)
@@ -983,6 +987,9 @@ void SetDamageState(ACTOR* pa, int n)
 bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
 {
     DAMAGE& d = Dmg(pa);
+    // Dark Caves has a solid bottom inside the pit. Even a rejected contact
+    // must keep it out of the recovery history during temporary immunity.
+    if (pctm->grfFilter == 0x4000) pa->safe.lastPitContactFrame = g_iframeMain;
     if (std::getenv("SLY2N_HITDEBUG"))  // (the AI code's debug: who damaged whom)
         std::printf("damage: t %.3f %d from %d (filter 0x%X state %d) vec %.1f %.1f %.1f count %d\n", g_clock.t, pa->palo ? pa->palo->oid : -1, pctm->ploSender ? pctm->ploSender->oid : -1, pctm->grfFilter, pctm->nState,
                     pctm->vec.x, pctm->vec.y, pctm->vec.z, d.pcount ? *d.pcount : -1);
@@ -1140,14 +1147,19 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     return true;
 }
 
-// A missed water contact in o_ext leaves no further sensor to catch Sly.
-// The lowest terrain box ends at z -1604 and the deepest water at -1128.
-// Only intervene after he has fallen clear of both, with a recorded way back.
+// Below the last contact layer a missed hit leaves no further sensor to catch
+// Sly. The hub terrain ends at -1604. Cave B has a much deeper pit at -3787.
 static void CheckOutbackFall(ACTOR* pa)
 {
-    constexpr int iworldOutback = 8;
-    if (!g_psw || g_psw->filter != iworldOutback || pa->nSubDF4 != -1 || pa->pxpFloor ||
+    if (!g_psw || pa->nSubDF4 != -1 || pa->pxpFloor ||
         !pa->safe.c || pa->palo != PloPoCurrent(g_psw) || split3::FActive()) return;
+    float below;
+    switch (g_psw->filter)
+    {
+    case 8: below = -2000.0f; break; // o_ext
+    case 12: below = -4500.0f; break; // o_cave_b
+    default: return;
+    }
     const SLY* sly = dynamic_cast<SLY*>(pa);
     if (!sly || !pa->dmg.pcount || *pa->dmg.pcount <= 0) return;
     switch (sly->jts)
@@ -1156,7 +1168,7 @@ static void CheckOutbackFall(ACTOR* pa)
     default: return;
     }
     const glm::vec3 pos = PosAloCenter(pa->palo);
-    if (pos.z >= -2000.0f || VelAloPos(pa->palo).z >= 0.0f) return;
+    if (pos.z >= below || VelAloPos(pa->palo).z >= 0.0f) return;
     if (FScripts3Active() && FActorHitsPaused3(int(pa->palo->U32Field(0, 0x130, 0xFFFFFFFFu)))) return;
 
     CTMSG fall;
@@ -1421,7 +1433,6 @@ void UpdateActorWater(ACTOR* pa)
     if (!FAloContainsPoint(pw, pos)) return;  // vt slot 73
     extern LO* g_ploStartPlaced3;
     extern int g_iframeStartPlaced3;
-    extern int g_iframeMain;
     if (pa->palo == g_ploStartPlaced3 && g_iframeMain - g_iframeStartPlaced3 <= 2) return;   // (player3.cpp's dev harness)
     const int nState = static_cast<int>(pw->U32Field(0, 0x184, static_cast<uint32_t>(-10)));
     if (nState)

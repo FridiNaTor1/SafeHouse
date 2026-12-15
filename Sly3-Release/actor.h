@@ -125,6 +125,7 @@ struct SAFEGROUND
     };
     int c = 0;                     // +0x4 (+0x9E4)
     ENTRY ae[32];                  // +0x10
+    int lastPitContactFrame = -2;  // A solid floor inside a fall sensor is unsafe even while hits are paused.
 };
 
 // The binocucom (orig ACTOR +0xF00, module 0x19CBF8..0x19DE10; its state is ACTOR::nF04, its view ACTOR::nF20):

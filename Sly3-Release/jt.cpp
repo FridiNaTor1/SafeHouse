@@ -144,6 +144,9 @@ JTL JtlDescFromLo(LO* plo)
 bool FSafeTargetReattach(LO* plo)
 {
     if (!plo) return false;
+    // Sly 3's cane hooks are RESPONSE targets. Without the same active
+    // list as ChooseJumpTarget the recovery jump ends in free fall.
+    if (FJtInList(plo, JTL_Jump2)) return true;
     for (CID cid : {S3CID(0x13), S3CID(0xB), S3CID(0xD), S3CID(0x27), S3CID(0xC), S3CID(0x22), S3CID(0x26)})
         if (cid >= 0 && FIsLoDerivedFrom(plo, cid)) return true;
     return false;
