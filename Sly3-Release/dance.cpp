@@ -631,7 +631,10 @@ void DrawPromptsOf(DANCE& d, float t, const FONTBRX* pfont, const FONTBRX* picon
                     ch = k.ch;
                     scale = sBig;
                 }
-                if (sly2actions::profile.enabled) {
+                // DIRECTOR reads the normal face buttons (PAL 0x20AD90). Let
+                // PromptGlyphFor use those bindings, as PC input does. Only
+                // the legacy dancer consumes the separate dance actions.
+                if (sly2actions::profile.enabled && &d != &s_dance3) {
                     using sly2actions::Action;
                     const Action action = k.id == 0x80 ? Action::DanceSquare : k.id == 0x20 ? Action::DanceCircle :
                                           k.id == 0x40 ? Action::DanceCross : Action::DanceTriangle;

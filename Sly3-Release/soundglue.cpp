@@ -77,12 +77,12 @@ void FindCharacters(SW* psw)
     s_apchar = {apOther[0], apOther[1], pSly};
 }
 
-// orig 0x1FB778: the forced/current player's object centre, otherwise CM +0x90;
-// the camera rows still supply the pan direction (x forward, y left, z up).
+// PAL 0x245C58 calls 0x165B20 for the first camera (SW +0x3EBC), then reads
+// its world position and transforms the source direction into camera space.
+// The controlled object can be a director at the origin during the opera.
 bool FListener(glm::vec3* ppos, glm::mat3* pmat)
 {
-    LO* player = g_psw ? PloPoCurrent(g_psw) : nullptr;
-    *ppos = player ? PosAloCenter(static_cast<ALO*>(player)) : g_cm.pos;
+    *ppos = g_cm.pos;
     *pmat = glm::transpose(g_cm.mat);  // (mat * d = (forward . d, left . d, up . d))
     return true;
 }
