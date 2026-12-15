@@ -921,6 +921,7 @@ int CposNavPath(const NAVREGION* preg, const glm::vec3& qa, const glm::vec3& qb,
         }
         std::vector<int> ai;
         AstarNav(preg, apos, aaedge, istart, igoal, &ai);
+        if (ai.empty()) return 0;  // Disconnected islands have no first point to merge.
         if (ai.size() >= 3) SmoothNav(preg, apos, &ai);
         const int c = static_cast<int>(ai.size());
         n = cMax < c ? cMax : c;

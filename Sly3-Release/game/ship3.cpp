@@ -17,8 +17,7 @@
 //  - the battle manager (class 0x9B, the object 1943: 0x219768 / 0x219A18 / 0x21A068 / 0x21A1C8 / 0x21A300 / 0x21A450):
 //    the participants, the end, the tally screen 1945 (strings 1952..1966).
 //  - the hull's wind-driven heel (0x2179A0) through the rotation controller on the authored hull transform.
-// Not ported: the engine sound 0x217040 and the path planner 0x1ED1B0
-//  (the native route uses the original's straight-line fallback).
+// Not ported: the engine sound 0x217040.
 // Debug: SLY3_SHIPPRINT=1 (options, modes, hits, shots), =2 (each ship every second).
 
 #include "ship3.h"
@@ -172,6 +171,7 @@ struct SHIP3
     SHIP3* ptarget = nullptr;                 // +0x254
     std::vector<glm::vec3> route;             // +0x258
     float routeS = 0.0f;                      // +0x25C
+    glm::vec3 routeTarget{0.0f};              // requested destination before projection onto the water
     int sideFire = -1;                        // +0x260
     float tSideFire = 0.0f;                   // +0x264
     LO* patrol = nullptr;                     // +0x268 (2007)
@@ -934,6 +934,7 @@ void SetSubmode(SHIP3& s, int sub)
     if (s.submode == sub) return;
     s.submode = sub;
     s.tSubmode = g_clock.t;
+    if (sub == 2 || sub == 4) s.route.clear();
     if (sub == 0)
     {
         if (const CRV* pcrv = s.patrol ? PcrvFromLo(s.patrol) : nullptr)
@@ -957,11 +958,26 @@ void SetSubmode(SHIP3& s, int sub)
     }
 }
 
-// orig3 0x217328: the route between two points (the path planner 0x1ED1B0 not ported: the straight route, its
-// fallback), dropped to the ship's height
+const NAVREGION* PregNav(SHIP3& s);
+
+// PAL 0x217788 checks the full segment against the ship's water mesh first.
+// Only a crossing of its boundary needs the 16-point search (0x1ECB00).
 void PlanRoute(SHIP3& s, const glm::vec3& from, const glm::vec3& to)
 {
-    s.route = {from, to};
+    const NAVREGION* preg = PregNav(s);
+    s.routeTarget = to;
+    s.route.clear();
+    if (preg && FNavBlocked(preg, from, to, 0))
+    {
+        glm::vec4 points[16];
+        const int count = CposNavPath(preg, from, to, 16, points);
+        if (count >= 2)
+            for (int i = 0; i < count; ++i) s.route.emplace_back(points[i]);
+        if (NPrint() >= 2)
+            std::printf("ship3: %d water route %d points from %.0f %.0f to %.0f %.0f\n",
+                        s.palo->oid, count, from.x, from.y, to.x, to.y);
+    }
+    if (s.route.empty()) s.route = {from, to};
     const float z = PosOf(s.palo).z;
     for (glm::vec3& p : s.route) p.z = z;
     s.routeS = 0.0f;
@@ -1187,7 +1203,9 @@ void SailByComputer(SHIP3& s)
     case 1: angle = SteerAlongPoints(s, s.route, 1); break;
     case 2: case 4:
     {
-        const bool fReplan = s.route.size() < 2 || s.length < LenXY(s.route.back() - tpos);
+        // A target beyond the mesh can stay several hull lengths from its
+        // projected endpoint. Compare to the last request to avoid a search every frame.
+        const bool fReplan = s.route.size() < 2 || s.length < LenXY(s.routeTarget - tpos);
         if (fReplan) PlanRoute(s, pos, tpos);
         angle = SteerAlongPoints(s, s.route, 1);
         break;
@@ -1890,6 +1908,8 @@ void ResetShipRecord(SHIP3& s)
         for (int j = 0; j < s.ccannon[size_t(i)]; ++j) SetCannonState(s.acannon[size_t(i)][size_t(j)], 0, 3.4028235e38f);
     if (s.mode == 3 && s.mapScreen) HideScreenObj(s.mapScreen);
     s.mode = -1;
+    s.submode = -1;
+    s.route.clear();
     SetMode(s, 0);
     if (s.phase == 2) SetSubmode(s, s.patrol ? 1 : 2);
     else SetSubmode(s, -1);
