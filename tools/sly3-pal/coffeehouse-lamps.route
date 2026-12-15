@@ -1,0 +1,55 @@
+after-warp 0
+waittask 2357 1 6600 -
+wait 80
+input 220 SELECT@10,L1@82,TRIANGLE@105,L1@155
+wait 81
+aim 220 -3585 5128 walk - strength=0.82
+input 320 CROSS@180+2,CROSS@188+2,CROSS@196,TRIANGLE@197
+waittask 2364 1 6600 -
+aim 420 -1090 -5000 walk -
+aim 160 -1850 -5000 walk CROSS@4+14,CROSS@31+8
+aim 65 -1920 -5000 walk CIRCLE@50+3 strength=0.25
+input 875 CIRCLE@140+3,UP@420+3,UP@455+3,UP@490+3,UP@525+3,RIGHT@560+3,DOWN@595+3,DOWN@630+3,DOWN@665+3,RIGHT@700+3,DOWN@735+3,CIRCLE@805+3
+waittask 2364 2 600 -
+waittask 2365 2 450 -
+aim 150 -1135 -4710 walk -
+aim 250 880 -4710 walk CROSS@30+14,CROSS@55+9,CROSS@133+12,CROSS@158+8
+aim 130 1165 -4877 walk CROSS@8+9,CROSS@35+8
+aim 65 1240 -5000 walk CIRCLE@50+3 strength=0.45
+waittask 2371 1 2700 -
+wait 100
+aim 160 -3100 3800 run CROSS@20+6,CROSS@44+6,CROSS@80+6,CROSS@106+6
+aim 180 -2600 3000 run CROSS@30+6,CROSS@55+6
+aim 85 -3285 3480 walk -
+aim 145 -3300 2875 run CROSS@20+6,CROSS@45+6
+aim 150 -2730 2350 run CROSS@35+6,CROSS@58+6
+aim 200 -1830 1100 run CROSS@42+6,CROSS@66+6,CROSS@110+6
+aim 250 -850 -2350 run CROSS@25+6,CROSS@49+6,CROSS@90+6,CROSS@114+6
+wait 200
+aim 95 -2340 1230 walk -
+aim 105 -2820 1170 walk -
+aim 110 -3240 920 walk -
+aim 100 -3330 590 walk -
+aim 100 -3120 260 walk -
+aim 115 -2920 -300 walk -
+aim 100 -2680 -710 walk -
+aim 100 -2190 -1280 walk -
+aim 100 -1740 -1660 walk -
+aim 100 -1350 -1850 walk -
+aim 100 -1120 -2170 walk -
+wait 200
+aim 120 -820 -2620 walk -
+aim 105 -350 -2730 walk -
+aim 125 -250 -3130 walk -
+aim 145 -120 -3690 walk -
+aim 115 205 -3960 walk -
+aim 160 810 -4170 walk -
+aim 175 1750 -4129 walk -
+aim 130 2455 -4055 walk -
+wait 1
+aim 160 2640 -4218 walk - strength=0.45
+input 65 TRIANGLE@32,CIRCLE@33,CIRCLE@40,TRIANGLE@41
+waittask 2375 1 9000 -
+waittask 2378 1 1800 -
+aim 220 181 0 walk -
+wait 300

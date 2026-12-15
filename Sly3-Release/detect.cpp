@@ -456,7 +456,7 @@ void RemoveDetectorTarget(DETECTOR* detector, LO* target)
         }
 }
 
-// orig: 0x00153DB0: standalone detectors also run their base splice update. (orig3: 0x1414D0, the same C in the Sly 3 decomp)
+// PAL 0x16FC88 (USA 0x16FC98): standalone detectors run the base splice update before checking their targets.
 void UpdateDetectorObject(LO* object)
 {
     if (static const bool s_f = std::getenv("SLY3_DETUPD") != nullptr; s_f)  // (debug: the detectors updated)
@@ -474,7 +474,8 @@ struct INITDETECTOR
 {
     INITDETECTOR()
     {
-        RegisterLoUpdate(0x153DB0, UpdateDetectorObject);
+        // The generated Sly 2 twin points at the biplane reset. Bind the detector's actual slot 18.
+        RegisterLoUpdate(FN3_TAG | 0x16FC98, UpdateDetectorObject);
         // Sly 3 guard option 479 (0x1049F0 -> 0x1704F0). A sighting broadcasts
         // 0x12 for the guard. Scripts such as Holland's search for Carmelita
         // then ask which target was seen before advancing the task.
