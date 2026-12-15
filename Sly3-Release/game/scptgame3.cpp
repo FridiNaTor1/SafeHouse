@@ -36,6 +36,7 @@
 #include "../frame.h"
 #include "../sidebag.h"
 #include "../cm.h"
+#include "../cplcy.h"
 #include "../emitter.h"
 #include "../smrun.h"
 #include "../sm.h"
@@ -346,15 +347,35 @@ struct GAMESCPTHOST3 : SCPTHOST3
     bool FCmDone(void* a, int id) override { return g_scpthooks3.pfnFCmDone ? g_scpthooks3.pfnFCmDone(Plo(a), id) : true; }
     void CutCm() override { ::CutCm(&g_cm); }
 
-    // the run's camera keys (0x45): StartRunCamera 0x22BB78 / the key policy 0x16B670 / EndRunCamera 0x22BEE8 on the
-    // world camera; the camera follows the newest run's keys
-    std::map<const RUN3*, CPKEY3> mprunkey;
-    const RUN3* prunCamera = nullptr;
-    // (the key policy's activation saves the camera's fov target, its deactivation restores it: orig 0x14FCC8 /
-    // 0x14FCE8, CPLCY::Activate / Deactivate; the keys set the fov itself (SetCmFov: the target too), so without it a
-    // script camera's last fov stayed: e.g. the hacks' intro cameras (ThiefNet's SCPT 3590 ends at 0.71) left the play
-    // at 0.71 rad, the reference's at the camera's 1.0 (its picture wider))
-    float radFovTargetSave = 0.0f;
+    // PAL 0x22C4F8: one policy per run, at priority 13. While a key owns the
+    // camera, the follow policy must not keep tracking the actor behind the shot.
+    // On release, RevokeCmPolicy reactivates it from the last visible pose.
+    struct RUNCP : CPLCY
+    {
+        CPKEY3 key;
+        int oid = -1;
+
+        void Update(CPDEFI*, const CMJOY*) override
+        {
+            CMPOSE3 c = PoseOfCm();
+            UpdateCpkey3(key, &c, key.fRealTime ? g_clock.tReal : g_clock.t);
+            g_cm.pos = c.pos;
+            g_cm.mat = c.mat;
+            SetCmFov(&g_cm, c.radFov);
+            if (static const bool s_f = std::getenv("SLY3_CAMPRINT") != nullptr; s_f)
+                std::printf("scpt3: frame %d camera key of %d: %.1f %.1f %.1f dir %.3f %.3f %.3f fov %.3f\n",
+                            s_cframe, oid, c.pos.x, c.pos.y, c.pos.z, c.mat[0].x, c.mat[0].y, c.mat[0].z, c.radFov);
+        }
+
+        void Deactivate(LO* focus, void* pv) override
+        {
+            CPLCY::Deactivate(focus, pv);
+            // PAL 0x16B63C: an explicit cut on the terminating key.
+            if (key.akey[2].grf & 0x20) ::CutCm(&g_cm);
+        }
+    };
+    std::map<const RUN3*, RUNCP> mprunkey;
+
     // (s3-player: a camera key's frame / look-at object: the in-world instance before its PROXY of the same oid
     // (v_interpol: Carmelita 28 has a proxy 28; the key in the proxy's frame missed her height and facing))
     static LO* PloFindOid(int oid)
@@ -392,37 +413,23 @@ struct GAMESCPTHOST3 : SCPTHOST3
                         s_cframe, run.pscpt ? run.pscpt->oid : -1, k.pos.x, k.pos.y, k.pos.z, k.eul.x, k.eul.y, k.eul.z, k.fov, k.dtDelay, k.dtMove, k.grf,
                         key.an.size() > 10 ? key.an[10] : -1, k.ploPos ? k.ploPos->oid : -1, key.an.size() > 11 ? key.an[11] : -1, k.ploLook ? k.ploLook->oid : -1,
                         k.posLook.x, k.posLook.y, k.posLook.z);
-        StartCpkey3(mprunkey[&run], k, kn, kn2, PoseOfCm(), T(fReal), fReal);
-        if (!prunCamera) radFovTargetSave = g_cm.radFOVTarget;
-        prunCamera = &run;
-        SetScptCameraActive3(true);   // (PC, skipcut.h: a script holding the camera is a skippable cinematic)
+        auto [it, inserted] = mprunkey.try_emplace(&run);
+        RUNCP& cp = it->second;
+        if (inserted)
+        {
+            cp.oid = run.pscpt ? run.pscpt->oid : -1;
+            SetCmPolicy(&g_cm, 13, &cp, nullptr, nullptr);
+            SetScptCameraActive3(true);
+        }
+        StartCpkey3(cp.key, k, kn, kn2, PoseOfCm(), T(fReal), fReal);
     }
     void EndRunCamera(RUN3& run) override
     {
-        mprunkey.erase(&run);
-        if (prunCamera == &run)
-        {
-            prunCamera = nullptr;
-            if (radFovTargetSave > 0.0f) g_cm.radFOVTarget = radFovTargetSave;   // (0x14FCE8: then smoothed back, cm.cpp)
-            radFovTargetSave = 0.0f;
-        }
-        if (!prunCamera) SetScptCameraActive3(false);   // (PC, skipcut.h)
-    }
-    // (after the camera's pass: the active key's pose on the world camera)
-    void UpdateCamera()
-    {
-        if (!prunCamera) return;
-        const auto it = mprunkey.find(prunCamera);
+        const auto it = mprunkey.find(&run);
         if (it == mprunkey.end()) return;
-        CMPOSE3 c = PoseOfCm();
-        UpdateCpkey3(it->second, &c, T(it->second.fRealTime));
-        g_cm.pos = c.pos;
-        g_cm.mat = c.mat;
-        SetCmFov(&g_cm, c.radFov);
-        if (static const bool s_f = std::getenv("SLY3_CAMPRINT") != nullptr; s_f)
-            std::printf("scpt3: frame %d camera key of %d: %.1f %.1f %.1f dir %.3f %.3f %.3f fov %.3f\n", s_cframe,
-                        prunCamera->pscpt ? prunCamera->pscpt->oid : -1, c.pos.x, c.pos.y, c.pos.z, c.mat[0].x, c.mat[0].y,
-                        c.mat[0].z, c.radFov);
+        RevokeCmPolicy(&g_cm, 2, 0, &it->second, nullptr, nullptr);
+        mprunkey.erase(it);
+        if (mprunkey.empty()) SetScptCameraActive3(false);
     }
 
     // the tasks (0x1E: ApplyCheckpointTasks 0x185908, task3.cpp)
@@ -1574,7 +1581,6 @@ struct INITSCPT3
         }, __FILE__);
         // the active triggers (vt slot 55 0x15D510 each, after the objects' updates: trigger3.h)
         RegisterSwPass(0x19F120, [](SW* psw) { if (s_fActive && psw == s_psw) sly3::UpdateTriggers3(psw); }, __FILE__);
-        RegisterSwPass(0x20F7E0, [](SW* psw) { if (s_fActive && psw == s_psw) s_host.UpdateCamera(); }, __FILE__);
     }
     static void UpdateScripts3Frame();
 } s_initscpt3;
@@ -1776,11 +1782,11 @@ void ResetScripts3()
     s_host.mpploscpt.clear();
     s_host.asndRun.clear();
     s_mpwdialog.clear();
+    for (auto& entry : s_host.mprunkey)
+        RevokeCmPolicy(&g_cm, 2, 0, &entry.second, nullptr, nullptr);
     s_host.mprunkey.clear();
     s_host.s_mplatch.clear();
     s_host.mpactorrun.clear();
-    s_host.prunCamera = nullptr;
-    s_host.radFovTargetSave = 0.0f;
     s_host.fChoiceWidget = false;
     s_host.idChoiceAuto = -1;
     s_host.cframeChoice = 0;
@@ -1803,7 +1809,7 @@ void StartScptOfLo3(LO* pscpt, LO* ploStarter)
 
 bool FTitleShowing3() { return g_scpthooks3.pfnFTitleShowing ? g_scpthooks3.pfnFTitleShowing() : s_title.fShown; }
 
-bool FScriptCameraActive3() { return s_host.prunCamera != nullptr; }
+bool FScriptCameraActive3() { return !s_host.mprunkey.empty(); }
 
 void RequestTaskState3(int oidTask, int n)
 {
