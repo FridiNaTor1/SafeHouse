@@ -6,6 +6,7 @@
 #include "aicarm3.h"
 #include "airide3.h"
 #include "guard.h"
+#include "gang.h"
 #include "projectile.h"
 #include "game/sly3.h"
 #include "aihit.h"
@@ -253,6 +254,18 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     // reference's +0x16C (build/ref/turf21 run g: 40 36 32 after the restart))
     if (!fFatal && amount > 0) amount = NScaleDamagePlayer3(palo, amount);
     if (pg->f29C) amount = 0;  // (+0x29C: invulnerable)
+    // Murray's juggling punch shares the ordinary fist contact. Finish only
+    // the guard he launched, and only if the follow-up physically connects
+    // before landing. Ordinary punches and scripted allies keep their damage.
+    if (kind == 2 && amount > 0 && g_psw && pctm->ploSender && pctm->ploSender == PloPoCurrent(g_psw) &&
+        pg->ploFEC && !FCidDerivedFrom(palo->Cid(), S3CID(0x3B)))
+    {
+        const MURRAY* murray = PmurrayFromLo(pctm->ploSender);
+        const auto* launch = murray && murray->state == 11 && murray->n1810 == 4
+            ? dynamic_cast<JOBB1*>(PjobFind(pg, 0xB1)) : nullptr;
+        if (launch && launch->ploOwner == pctm->ploSender && launch->stLaunch >= 0 && launch->stLaunch < 3)
+            amount = pg->n33C;
+    }
     auto react = [&](int k) {
         if (auto* pr = dynamic_cast<JOBREACT*>(PjobFind(pg, 0x9C)))
         {

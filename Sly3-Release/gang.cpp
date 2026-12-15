@@ -1810,12 +1810,24 @@ bool FMurrayGrab(MURRAY* p)
     if (!ploGuard) return false;
     GUARD* pg = PguardFromLo(ploGuard);
     if (!pg) return false;
-    if (!(pg->grfState & (uint64_t(1) << 0x17)) || !FBtnWithin(p, BTN_CIRCLE | BTN_SQUARE, F32(0x3E19999A))) return false;
+    if (!FBtnWithin(p, BTN_CIRCLE | BTN_SQUARE, F32(0x3E19999A))) return false;
     auto* pj = dynamic_cast<JOBB1*>(PjobFind(pg, 0xB1));
-    if (!pj || pj->stLaunch >= 3) return false;
+    if (!pj || pj->stLaunch < 0 || pj->stLaunch > 3) return false;
     if (pj->ploOwner != p->palo) return false;
     const glm::vec3 d = PosAloCenter(static_cast<ALO*>(ploGuard)) - PosAloCenter(p->palo);
     const float sxy = std::sqrt(d.x * d.x + d.y * d.y);
+    // The launched guard's landing phase has no active CARRYUSE in the
+    // interaction list. Use its own grip while it is still down in reach.
+    if (pj->stLaunch == 3)
+    {
+        if (sxy >= 250.0f || std::abs(d.z) > 100.0f || !pg->ploFEC || !p->plo13EC ||
+            !p->paseg1440 || pg->n33C <= 0 || !ploGuard->fInWorld || ploGuard->fRemoved ||
+            PloInteractOidField(pg->ploFEC, 0x180) != ploGuard ||
+            !FBtnTake(p, BTN_CIRCLE, F32(0x3E19999A))) return false;
+        MurrayTakeObject(p, pg->ploFEC);
+        return true;
+    }
+    if (!(pg->grfState & (uint64_t(1) << 0x17))) return false;
     if (sxy < 300.0f && 100.0f <= d.z && d.z <= 500.0f && pg->ploFEC && FBtnTake(p, BTN_CIRCLE, F32(0x3E19999A)))
     {
         if (std::getenv("SLY2N_MURRAYPRINT"))

@@ -819,7 +819,9 @@ void JOBB1::SetState(int n)
         if (pguard->n334 && g_psw && ploOwner && ploOwner == PloPoCurrent(g_psw)) TriggerJoyRumbleRumk(3, 0.15f, "guard launched");
         break;
     }
-    case 3: SeekLaunchMarker(this, 0x3C); break;
+    // PAL 0x16E4C0 / USA 0x16E4C8: skip the airborne loop on landing.
+    // Without the 0x59 marker the clip never finishes and JOBREACT stays locked.
+    case 3: SeekLaunchMarker(this, 0x59); break;
     case 4: SeekLaunchMarker(this, 0x173); break;
     default: break;
     }
