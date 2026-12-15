@@ -26,6 +26,10 @@ struct Package {
     bool extended{}, panel{}, menu{}, worldRead{}, provides{}, playerRead{}, entityRead{}, gadgetRead{};
     bool cameraRead{}, cameraWrite{};
     bool uiDraw{}, uiInput{}, independentUi{};
+    uint32_t commandRights{};
+    std::filesystem::path userStorage;
+    std::vector<std::pair<std::string,double>> settings;
+    std::vector<std::pair<std::string,std::vector<uint8_t>>> assetFiles;
 };
 inline std::filesystem::path testRoot;
 inline std::string testProject;

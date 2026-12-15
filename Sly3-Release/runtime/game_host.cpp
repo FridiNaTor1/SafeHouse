@@ -23,6 +23,7 @@
 #include "mod_test_world.h"
 #include "player3.h"
 #include "sw.h"
+#include "command_session_impl.h"
 #endif
 #ifdef SLY_RUNTIME_WASM
 #include "../guest_package.h"
@@ -141,6 +142,24 @@ bool GameHost::start(std::vector<uint8_t> module, const std::string& kind, const
     slot->canvas = (grants & UiDraw) != 0;
     slot->interactive = (grants & UiInput) != 0;
     slot->kind = kind;
+    Guest::Services verified;
+    if (services) {
+        const auto package = std::find_if(library::enabled.begin(), library::enabled.end(),
+            [&](const auto& pkg) { return pkg.id == services->modId; });
+        if (package == library::enabled.end()) return false;
+        auto& session = slot->commands;
+        session.host = &host;
+        session.base = grants;
+        session.rights = package->commandRights;
+        session.storage = package->userStorage;
+        session.settings = package->settings;
+        if (!session.assets.bind(package->assetFiles)) return false;
+        if (kind == "vehicle" && !requestedObjectMode) session.vehicle = key;
+        verified = *services;
+        verified.commandOwner = &session;
+        verified.command = commands::Session::run;
+        services = &verified;
+    }
 #else
     (void)kind; (void)key; (void)testWorld; (void)content; (void)extended; (void)panelGranted; (void)menuGranted;
 #endif
@@ -148,6 +167,10 @@ bool GameHost::start(std::vector<uint8_t> module, const std::string& kind, const
     slot->active = slot->guest.load(std::move(module), grants, grants, services);
 #ifdef SLY_RUNTIME_BEHAVIOR
     unsigned registration{};
+    if (slot->active && slot->commands.topics && !slot->guest.listens()) {
+        std::fprintf(stderr, "sly-runtime: event subscription requires a sly_mod_event export\n");
+        slot->active = false;
+    }
     if (slot->active && extended) {
         registration = slot->guest.registration(testWorld, requestedObjectMode);
         if (!registration) {
@@ -175,9 +198,11 @@ bool GameHost::start(std::vector<uint8_t> module, const std::string& kind, const
         const int id = sly3::RegisterGuestGadget(content, key, slot->guest.layout());
         if (id < 0) return false;
         slot->gadgetId = id;
+        slot->commands.gadget = id;
+        RefreshGuestGadgets();
         // Old preview packages had no registration callback.
         if (!extended) registration = testWorld ? behavior::EquipL1 : behavior::AddToMenu;
-        if (testWorld && registration >= behavior::EquipL1) {
+        if (testWorld && registration >= behavior::EquipL1 && GuestGadgetAllowed(id)) {
             const int index = int(registration - behavior::EquipL1);
             SetActorAbilitySlot(actor, index, id);
             if (IdActorAbilitySlot(actor, index) != id) {
@@ -497,6 +522,7 @@ void GameHost::acceptedGadget(uint32_t item)
 void GameHost::sampleUi(const ui::Input& input)
 {
     if (!current) return;
+    if (!input.available || (input.pressed & ui::Toggle) || uiModal()) sly3::CancelGuestDrive();
     if (!input.available)
     {
         current->pendingUi = {};
@@ -679,9 +705,16 @@ dev::ReloadStatus GameHost::reload(std::vector<uint8_t> code, int frame)
     auto& guest = (*target)->guest;
     bool restart{};
     const bool ok = guest.replaceCode(std::move(code), &restart);
-    if (ok && (*target)->panel) (*target)->panel->count = 0;
-    if (ok && (*target)->pose) (*target)->pose->count = 0;
-    if (ok && modal == (*target)->index) releaseUi();
+    if (ok) {
+        auto& slot = **target;
+        // A pending drive instruction belongs to the old module, even when
+        // the replacement handles the same vehicle on the next step.
+        if (slot.kind == "vehicle") sly3::CancelGuestDrive(slot.key);
+        slot.commands.resetInstance();
+        if (slot.panel) slot.panel->count = 0;
+        if (slot.pose) slot.pose->count = 0;
+        if (modal == slot.index) releaseUi();
+    }
     std::printf("sly-runtime: reload %s %s at %d, HUD %zu bytes%s%s\n",
                 library::testProject.c_str(), ok ? "applied" : "rejected", frame, host.message().size(),
                 guest.error().empty() ? "" : " - ", guest.error().c_str());
@@ -721,6 +754,8 @@ void GameHost::reap()
 
 void GameHost::Slot::detach()
 {
+    commands.host = nullptr;
+    commands.assets.clear();
     if (!scope) return;
     if (object) {
         object.reset();
@@ -847,6 +882,31 @@ void GameHost::update(float seconds)
         }
     }
     if (simulation) {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (seconds > 0.f) {
+            for (auto& slot : slots) {
+                if (!slot->commands.topics || !slot->guest.listens() || !slot->usable()) continue;
+                for (uint32_t topic=3;topic<=5;++topic) {
+                    if (!(slot->commands.topics & (1u<<topic))) continue;
+                    const auto result=budget.run(slot->index,[&] {
+                        uint32_t value=uint32_t(currentFrame), detail=uint32_t(std::min(seconds,1.f)*1000000.f);
+                        return !slot->commands.event(topic,value,detail) || slot->guest.signal(topic,value,detail);
+                    });
+                    if (result==WorkBudget::Result::Failed) {
+                        slot->active=false;
+                        std::fprintf(stderr,"sly-runtime: quarantined guest event: %s\n",slot->guest.error().c_str());
+                        break;
+                    }
+                }
+            }
+            // Commit after all callbacks. A trapped mod cannot leave work
+            // behind or mutate an inventory midway through a native traversal.
+            const bool allowDrive=previous==Host::MaxOwners && modal==Host::MaxOwners && !(input.pressed & ui::Toggle);
+            for (auto& slot : slots) if (slot->usable()) slot->commands.flush(allowDrive);
+        } else {
+            for (auto& slot : slots) slot->commands.cancelDrive();
+        }
+#endif
         // Keep HUD, ability, vehicle, panel and provider imports in a single
         // host generation. No slot receives a fresh budget halfway through.
         host.endFrame();

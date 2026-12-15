@@ -10,16 +10,21 @@ import tempfile
 runtime, cli, data, out = (Path(s).resolve(strict=True) for s in sys.argv[1:5])
 root = Path(tempfile.mkdtemp(prefix="camera-", dir=out))
 print(root, flush=True)
-guest = r'''#include <sly/sdk.h>
+guest = r'''#include <sly/commands.h>
 static int tick;
 static sly_handle_t lease;
+static sly::command::Ticket ticket;
 int sly_mod_init() { return SLY_OK; }
 void sly_mod_update(float) {
     using namespace sly::camera;
     View v{};
     if (state(v) != SLY_OK) return;
     if (++tick == 30) {
+#if QUEUE
+        if (acquire(Follow,lease) || !lease || setFov(lease,81.f)) __builtin_trap();
+#else
         if (acquire(lease) || !lease || setFov(lease, 81.f)) __builtin_trap();
+#endif
         if (state(v) || v.fovY != 81.f || setFov(lease, 130.f) != SLY_E_INVALID_ARGUMENT) __builtin_trap();
     }
     if (tick == 60) {
@@ -27,9 +32,25 @@ void sly_mod_update(float) {
         v.forward = {0,2,0};
         v.up = {0,1,1};
         v.fovY = 62;
+#if QUEUE
+        int status=77;
+        if (acquire(Free,lease) || setView(lease,v,ticket) ||
+            sly::command::getResult(ticket,status)!=SLY_E_NOT_READY || status!=77) __builtin_trap();
+    }
+    if (tick == 61) {
+        int status=77;
+        if (sly::command::getResult(ticket,status) || status!=SLY_OK) __builtin_trap();
+        v.forward=v.up;
+        if (setView(lease,v,ticket)) __builtin_trap();
+    }
+    if (tick == 62) {
+        int status=77;
+        if (sly::command::getResult(ticket,status) || status!=SLY_E_INVALID_ARGUMENT) __builtin_trap();
+#else
         if (setView(lease,v)) __builtin_trap();
         v.forward = v.up;
         if (setView(lease,v) != SLY_E_INVALID_ARGUMENT) __builtin_trap();
+#endif
         if (state(v) || v.up.y != 0 || v.forward.y != 1 || v.fovY != 62) __builtin_trap();
     }
     if (tick == 90) {
@@ -57,12 +78,14 @@ def run(label):
     extra = []
     if label != "baseline":
         path = folder / "source" / "camera.slyn"
-        invoke("new",cli,"new",path)
+        region=json.loads((data/"extraction_manifest.json").read_bytes())["region"]
+        invoke("new",cli,"new",path,"--region",region)
         manifest = path.parent / "manifest.json"
         doc = json.loads(manifest.read_bytes())
         doc["permissions"] += ["camera.read","camera.write"]
         manifest.write_text(json.dumps(doc,indent=2),encoding="utf-8")
-        (path.parent / "src/main.cpp").write_text("#define FAULT "+str(int(label=="trap"))+"\n"+guest,encoding="utf-8")
+        flags = f'#define FAULT {int(label=="trap")}\n#define QUEUE {int(label=="queued")}\n'
+        (path.parent / "src/main.cpp").write_text(flags+guest,encoding="utf-8")
         invoke("build",cli,"build",path)
         package, = (path.parent/"dist").glob("*.sly3mod")
         info = json.loads(invoke("inspect",cli,"library","inspect",package))
@@ -78,7 +101,7 @@ def run(label):
     return rows
 
 base = run("baseline")
-for case in ("release","trap"):
+for case in ("release","trap","queued"):
     trace = run(case)
     assert trace[:25] == base[:25] and trace[95:] == base[95:],case
     assert all(t[:-1]==b[:-1] and t[-1]==81 and b[-1]!=81 for t,b in zip(trace[33:57],base[33:57]))

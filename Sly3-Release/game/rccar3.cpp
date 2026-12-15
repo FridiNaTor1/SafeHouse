@@ -264,7 +264,10 @@ void UpdateTrail(VEHICLE& v)
     }
     if (fStalled)
     {
-        if (0.15f < g_clock.t - rc.trailStamp) FResetToTrail(v, false);
+        // A road car can unload a wheel for several frames while climbing a
+        // kerb. Give it time to pull away before starting the RC rescue jump.
+        const bool onKerb = FUpright(v) && sly3::SpawnSourceForVehicle(g_psw, v.owner);
+        if ((onKerb ? 0.75f : 0.15f) < g_clock.t - rc.trailStamp) FResetToTrail(v, false);
         return;
     }
     rc.trailStamp = g_clock.t;
@@ -298,12 +301,17 @@ void UpdateControl(VEHICLE& v)
             namespace behavior = slyforge::behavior;
             behavior::VehicleFrame input{};
             input.header = {behavior::Vehicle, behavior::Control};
-            const uint32_t buttons = GrfHeld(v);
+            // Supply only this vehicle's two axes. Keep all other players,
+            // buttons, the garage chord and the driver's exit input intact.
+            const auto controls = sly3::GuestDriveForVehicle(g_psw, v.owner);
+            const uint32_t buttons = controls
+                ? (controls->brake > 0 ? 0u : controls->throttle > 0 ? 0x40u : controls->throttle < 0 ? 0x80u : 0u)
+                : GrfHeld(v);
             if (buttons & 0x40) input.flags |= behavior::Forward;
             if (buttons & 0xA0) input.flags |= behavior::Reverse;
             if (v.wheels.size() >= 2 && (v.wheels[0].contacts || v.wheels[1].contacts))
                 input.flags |= behavior::FrontContact;
-            input.axis = ppad && ppad->nControl == 1 ? ppad->x : 0.0f;
+            input.axis = controls ? controls->steer : ppad && ppad->nControl == 1 ? ppad->x : 0.0f;
             input.steerGoal = rc.steerGoal;
             input.steerMax = rc.steerMax;
             input.steerScale = Clamp(Poly(rc.steerSpeed, glm::length(VelAloPos(v.owner))),
@@ -320,6 +328,13 @@ void UpdateControl(VEHICLE& v)
             {
                 rc.steerGoal = result.steerGoal;
                 v.drive = result.drive;
+                if (controls)
+                {
+                    // Retain the owner's steering curve and gear veto. The
+                    // signed pedal scales its speed target within that gear.
+                    v.drive = controls->brake > 0 || controls->throttle * v.drive <= 0
+                        ? 0.0f : v.drive * std::fabs(controls->throttle);
+                }
                 break;
             }
             if (behavior::Scope::owns(behavior::Vehicle, mod->id)) {
@@ -442,7 +457,12 @@ void RcCarForces(ALO* owner)
         const CLQ clq{v.rc.realignCurve.x, v.rc.realignCurve.y, v.rc.realignCurve.z, 0};
         AccelAloTowardRotation(owner, &level, &clq, glm::vec3(0.0f), nullptr);   // 0x23EDE8
     }
+    const auto* mod = sly3::SpawnSourceForVehicle(g_psw, owner);
+    // Keep the original suspension travel and static ride height. Damping
+    // only acts on relative motion between the tyre and the road.
+    const float damping = mod ? 20.0f : 15.0f;
     float total = 0.0f;
+    int loadedWheels = 0;
     for (const VEHICLEWHEEL& wheel : v.wheels)
         if (XP* hit = BestVehicleContact(wheel))
         {
@@ -451,14 +471,19 @@ void RcCarForces(ALO* owner)
             const glm::vec3 other = VelXfPoint(hit->axpd[1].pxf, nullptr, point);
             const float fraction = Clamp(hit->gDist / (wheel.top - wheel.bottom), 0.0f, 1.0f);
             const float velocityCurve = Poly({0, 0.25f, 0.75f}, fraction), depthCurve = Poly({0, 0, 1}, fraction);   // D_00325790 / D_003257A0
-            float response = glm::dot(other - previous, normal) * velocityCurve * 15.0f + hit->gDist * depthCurve * 90.0f;
+            float response = glm::dot(other - previous, normal) * velocityCurve * damping + hit->gDist * depthCurve * 90.0f;
             if (response <= 0.0f) continue;
             if (3600.0f < response) response = 3600.0f;
             const glm::vec3 force = normal * (response * physics->m);
             VehicleForceAt(owner, point, force);
             total += glm::dot(force, normal);
+            ++loadedWheels;
         }
-    float budget = std::min(11250.0f, v.contactScale * total / physics->m);
+    // More tyre grip under load. A single wheel cannot pull the whole car
+    // round a corner and an airborne chassis receives no drive or braking.
+    const bool supported = mod && loadedWheels >= 2 && space->matWorld[2].z > 0.5f;
+    const float grip = supported ? std::max(2.1f, v.contactScale) : v.contactScale;
+    float budget = std::min(11250.0f, grip * total / physics->m);
     const float dt = g_clock.dt;
     const glm::vec3 velocity = VecConvertXfs(position->pxfRef, rotation, glm::vec3(position->vel) + glm::vec3(position->aseg[3]) * dt);
     const glm::vec3 localVelocity = glm::transpose(glm::mat3(rotation->mat)) * glm::vec3(rotation->vel);
@@ -467,13 +492,19 @@ void RcCarForces(ALO* owner)
     const float turn = std::min(velocity.x, 1000.0f) * v.turn / width;
     const float acceleration = 2.0f * physics->m * width / physics->momint[2][2];
     const float turnImpulse = cmm::GLimitAbs((turn - localVelocity.z) / dt, acceleration * budget);
-    VehicleAccelRotation(owner, glm::mat3(rotation->matWorld) * glm::vec3(0, 0, turnImpulse));
+    // Damp roll and pitch, without forcing a level pose on slopes. This is
+    // an angular acceleration, bounded to avoid overshooting on a long tick.
+    const float settle = supported ? std::min(5.5f, 1.0f / dt) : 0.0f;
+    VehicleAccelRotation(owner, glm::mat3(rotation->matWorld) *
+        glm::vec3(-localVelocity.x * settle, -localVelocity.y * settle, turnImpulse));
     budget -= std::fabs(0.2f * turnImpulse / acceleration);
     const glm::mat3 phase = cmm::BuildRotateMatrixAxis((localVelocity.z + turnImpulse * (dt * 0.5f)) * dt, glm::vec3(0, 0, 1));
-    const glm::vec3 desired = phase * glm::vec3(v.drive, 0, 0);
+    glm::vec3 desired = phase * glm::vec3(v.drive, 0, 0);
+    // Follow the current direction of travel while braking. Using the full
+    // reverse speed here would kick the car sideways before it even stopped.
+    if (mod) desired.y = phase[0].y * velocity.x;
     float speedReference = v.maxSpeed;
 #if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
-    const auto* mod = sly3::SpawnSourceForVehicle(g_psw, owner);
     // Evaluate the source traction curve against the selected direction's speed limit.
     if (mod && v.drive < 0.0f && v.rc.slipReverse > 0.0f && (mod->drive.speedKmh || mod->drive.reverseKmh))
         speedReference = v.rc.slipReverse;
@@ -520,7 +551,17 @@ void RcCarForces(ALO* owner)
         }
         behavior::VehicleResult result{};
         if (mod->addon && behavior::run(mod->id, dt, input, result))
+        {
+            if (const auto controls = sly3::GuestDriveForVehicle(g_psw, owner); controls && controls->brake > 0)
+            {
+                // A brake is not a request for reverse. Decelerate only to
+                // zero, using the authored brake and the normal grip budget.
+                const float limit = input.brakeMps2 > 0 ? 100.f * input.brakeMps2 : v.reverseLimit;
+                const float rate = controls->brake * Clamp(limit, 0.f, 6000.f);
+                result.correctionX = Clamp(-velocity.x / dt, -rate, rate);
+            }
             minimum = maximum = result.correctionX;
+        }
         else if (mod->addon && behavior::Scope::owns(behavior::Vehicle, mod->id)) return;
         else
 #endif
@@ -536,6 +577,15 @@ void RcCarForces(ALO* owner)
     }
 #endif
     correction.x = Clamp(correction.x, minimum, maximum);
+    // Let a supported road car use its service brakes beyond the ordinary
+    // cornering limit. Only grant the requested deceleration, still scaled by
+    // load. Lift-off, throttle and an unloaded axle get no extra traction.
+    if (supported && loadedWheels >= 3 && v.rc.mode == 1 && correction.x * velocity.x < 0.0f
+        && std::fabs(correction.x) > budget)
+    {
+        const float reserve = std::max(0.0f, 3.35f - grip) * total / physics->m;
+        budget = std::min({11250.0f, std::fabs(correction.x), budget + reserve});
+    }
     AccelAloPos(owner, VecConvertXfs(rotation, nullptr, cmm::LimitVectorLength(correction, budget)));   // 0x244828
     if (FPrint())
     {
@@ -639,16 +689,15 @@ void RcCarXpNew(ALO* palo, XP* pxp, int i)
 #endif
     const glm::vec3 n = i == 0 ? pxp->normal : -pxp->normal;
     ALO* paloOther = pxp->axpd[1 - i].palo;
+    pxp->elas = sly3::SpawnSourceForVehicle(g_psw, palo) ? 0.02f : 0.1f;
     if (n.z < 0.7f || (paloOther && FIsLoDerivedFrom(paloOther, S3CID(0x55))))
     {
         pxp->mu = 0.0f;
-        pxp->elas = 0.1f;
         return;
     }
     const XF* pxf = PxfObj(palo);
     const glm::vec3 up = pxf ? glm::vec3(pxf->matWorld[2]) : glm::vec3(0.0f, 0.0f, 1.0f);
     pxp->mu = 0.7f < glm::dot(up, n) ? 0.1f : 0.5f;
-    pxp->elas = 0.1f;
 }
 NATIVEFN3(0x206D40, RcCarXpNew);
 // orig3 0x207D68 (vt slot 80, a hit kind ignored): while hurt / dead (slot 81) or jumping back to the trail (mode 4);

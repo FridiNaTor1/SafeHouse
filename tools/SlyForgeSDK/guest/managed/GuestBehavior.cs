@@ -120,7 +120,7 @@ internal static class GuestBehavior
     internal static void Stage(ZipArchive zip,string root,byte[] meta)
     {
         var info=GuestLibrary.Parse(meta);
-        if(info.Dependencies.Length!=0 || info.HasServices || info.ReadsEntities || info.GadgetRead || info.UsesCamera)
+        if(info.Dependencies.Length!=0 || info.HasServices || info.ReadsEntities || info.GadgetRead || info.UsesCamera || info.UsesCommands)
             throw new InvalidDataException("Use library stage-test for dependencies, services or player, entity, gadget and camera access.");
         var doc=JsonNode.Parse(meta)!.AsObject();
         var kind=doc["runtime"]?["behavior"]?.GetValue<string>();

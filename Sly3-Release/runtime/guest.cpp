@@ -31,6 +31,7 @@ struct Binding {
     unsigned serviceCalls{};
     uint64_t logWindow{};
     unsigned logCount{};
+    bool staging{};
     Guest::Services services{};
 #ifdef SLY_RUNTIME_BEHAVIOR
     // Guest memory may change immediately after an import. Only the validated
@@ -315,15 +316,41 @@ int32_t callService(wasm_exec_env_t env, uint32_t offset, uint32_t length, uint3
     return int32_t(Status::Denied);
 }
 
+int32_t runCommand(wasm_exec_env_t env, uint32_t opcode, uint32_t input, uint32_t inputSize,
+                   uint32_t output, uint32_t outputSize)
+{
+    auto mod = wasm_runtime_get_module_inst(env);
+    auto* b = acquire(mod);
+    if (!b || !b->host.canInvoke(b->who) || b->staging) return int32_t(Status::Denied);
+    if (!b->services.command) return int32_t(Status::Unsupported);
+    constexpr uint32_t cap = 1024;
+    auto valid = [mod](uint32_t p, uint32_t n) {
+        return !n || (p && n <= cap && wasm_runtime_validate_app_addr(mod, p, n));
+    };
+    if (!valid(input, inputSize) || !valid(output, outputSize)) return int32_t(Status::Invalid);
+    auto* src = inputSize ? wasm_runtime_addr_app_to_native(mod, input) : nullptr;
+    auto* dst = outputSize ? wasm_runtime_addr_app_to_native(mod, output) : nullptr;
+    if ((inputSize && !src) || (outputSize && !dst)) return int32_t(Status::Invalid);
+    alignas(8) unsigned char in[cap]{}, out[cap]{};
+    if (inputSize) std::memcpy(in, src, inputSize);
+    int32_t code;
+    try {
+        code = b->services.command(b->services.commandOwner, b->who, opcode, in, inputSize, out, outputSize);
+    } catch (...) { return int32_t(Status::Internal); }
+    if (code == int32_t(Status::Ok) && outputSize) std::memcpy(dst, out, outputSize);
+    return code;
+}
+
 struct Library {
     const std::thread::id thread = std::this_thread::get_id();
     // WAMR keeps and sorts this array in place.
 #ifdef SLY_RUNTIME_BEHAVIOR
-    static constexpr unsigned Count = 18;
+    static constexpr unsigned Count = 19;
 #else
-    static constexpr unsigned Count = 13;
+    static constexpr unsigned Count = 14;
 #endif
     NativeSymbol symbols[Count]{
+        {"sly_mod_command", reinterpret_cast<void*>(runCommand), "(iiiii)i", nullptr},
 #ifdef SLY_RUNTIME_BEHAVIOR
         {"sly_mod_read_frame", reinterpret_cast<void*>(readFrame), "(ii)i", nullptr},
         {"sly_mod_submit_frame", reinterpret_cast<void*>(submitFrame), "(ii)i", nullptr},
@@ -433,6 +460,7 @@ bool Guest::instantiate(std::vector<uint8_t> module, uint32_t requested, uint32_
     staged->binding.control = control;
 #endif
     staged->binding.permissions = requested;
+    staged->binding.staging = replacing != nullptr;
     const auto grant = replacing ? host.stageReplacement(*replacing, staged->binding.who)
                                  : host.grant(requested, approved, staged->binding.who);
     if (grant != Status::Ok) {
@@ -531,6 +559,7 @@ bool Guest::replaceCode(std::vector<uint8_t> module, bool* restartRequired)
         return false;
     }
     instance.swap(candidate.instance);
+    instance->binding.staging = false;
     // Retirement cannot undo a committed swap. Block old callbacks from
     // touching the new HUD, even if the old guest has no event export.
     if (candidate.listens() && !candidate.notify(WorldEvent::Unloading)) {
@@ -543,6 +572,16 @@ bool Guest::replaceCode(std::vector<uint8_t> module, bool* restartRequired)
 }
 
 bool Guest::listens() const { return instance && instance->event; }
+
+bool Guest::signal(uint32_t topic, uint32_t value, uint32_t detail)
+{
+    if (topic < 3 || !listens() || instance->running || instance->binding.unloading || !instance->notified)
+        return false;
+    uint32_t args[]{topic, value, detail};
+    if (instance->call(instance->event, 3, args, UpdateBudget, diagnostic, &traffic)) return true;
+    abandon();
+    return false;
+}
 
 bool Guest::notify(WorldEvent type)
 {

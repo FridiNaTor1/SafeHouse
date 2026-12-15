@@ -31,6 +31,8 @@ public:
         std::vector<std::pair<std::string,Guest*>> targets;
         // Set by the loader after the package id has been verified.
         std::string modId{};
+        void* commandOwner{};
+        int32_t (*command)(void*, Context, uint32_t, const void*, uint32_t, void*, uint32_t){};
     };
     bool load(std::vector<uint8_t> module, uint32_t requested, uint32_t approved, const Services* services=nullptr);
     // After the caller validates the replacement package and exact grants.
@@ -59,6 +61,7 @@ public:
     enum class WorldEvent : uint32_t { Loaded = 1, Unloading = 2 };
     bool listens() const;
     bool notify(WorldEvent type);
+    bool signal(uint32_t topic, uint32_t value, uint32_t detail);
     bool update(float dt);
     bool shutdown();
     // Drop a quarantined guest without invoking untrusted shutdown code.

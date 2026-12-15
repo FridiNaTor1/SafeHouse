@@ -34,16 +34,28 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def copy_approved_mods(mods, target):
+    def skip_locks(parent, names):
+        for name in names:
+            src = Path(parent) / name
+            attrs = getattr(src.lstat(), "st_file_attributes", 0)
+            if src.is_symlink() or attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValueError(f"Refusing a linked item in QA input: {src}")
+        return {"library.lock"}
+    shutil.copytree(mods, target, ignore=skip_locks)
+
+
 def isolated_capture(exe, data, mods, out, *, moves=MOVES, frames=1480, press=PRESS,
-                     render=False, shots=SHOTS, extra_env=None):
+                     render=False, shots=SHOTS, extra_env=None, vehicle="canal-coupe", edition="PAL"):
     """Use a fresh user-data tree for each run, never the active installation."""
     exe, data, out = exe.resolve(), data.resolve(), out.resolve()
-    if not exe.is_file() or not (data / "SCES_534.09").is_file():
-        raise ValueError("Expected the Sly 3 executable and extracted PAL data")
+    disc = {"PAL": "SCES_534.09", "USA": "SCUS_974.64"}[edition]
+    if not exe.is_file() or not (data / disc).is_file():
+        raise ValueError(f"Expected the Sly 3 executable and extracted {edition} data")
     if mods is not None:
         mods = mods.resolve()
-        if not (mods / "Packages" / "canal-coupe" / "mod.json").is_file():
-            raise ValueError("Expected QA Mods containing Packages/canal-coupe/mod.json")
+        if not (mods / "Packages" / vehicle / "mod.json").is_file():
+            raise ValueError(f"Expected QA Mods containing Packages/{vehicle}/mod.json")
         if mods == out or mods in out.parents:
             raise ValueError("Output must be outside the supplied Mods folder")
     out.mkdir(parents=True, exist_ok=False)
@@ -63,14 +75,7 @@ def isolated_capture(exe, data, mods, out, *, moves=MOVES, frames=1480, press=PR
     if mods is None:
         cmd += ["--no-mod-packages"]
     else:
-        def skip_locks(parent, names):
-            for name in names:
-                src = Path(parent) / name
-                attrs = getattr(src.lstat(), "st_file_attributes", 0)
-                if src.is_symlink() or attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                    raise ValueError(f"Refusing a linked item in QA input: {src}")
-            return {"library.lock"}
-        shutil.copytree(mods, out / "Mods", ignore=skip_locks)
+        copy_approved_mods(mods, out / "Mods")
         cmd += ["--mods", str(out / "Mods")]
     if press:
         cmd += ["--press", press]

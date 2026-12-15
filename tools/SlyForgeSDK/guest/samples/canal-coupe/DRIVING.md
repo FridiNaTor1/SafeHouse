@@ -2,6 +2,12 @@
 
 Open the editable project in SlyForge. Start in `src/main.cpp`, build the mod and export its `.sly3mod`. Import the package in SafeHouse and approve the updated mod. Restart Sly 3 after replacing a running mod.
 
+## Drive and brake
+
+Cross accelerates to 40 km/h. Square or Circle brakes first, then reverses up to 18 km/h if held. Hold Cross and either brake button together to stop without changing gear. Release both to coast.
+
+Set `drive.brakeMps2` in `files/vehicles.json` to change the requested braking rate (28 m/s² by default). The road surface and tyre contact determine the actual stopping distance. In the updated game build, road cars have firmer damping, more grip under load and less bounce on impact.
+
 ## Try a moving exit
 
 1. Spawn the car on a long, clear street. Enter through the driver's door.
@@ -15,10 +21,10 @@ The `handling` namespace at the start of `src/main.cpp` is part of the mod. Chan
 
 | Setting | Default | Effect of increasing the value |
 | --- | --- | --- |
-| `engineBrake` | 1.15 m/s² | Slows the car faster as you release the accelerator. |
+| `engineBrake` | 2.30 m/s² | Slows the car faster as you release the accelerator. |
 | `rollingBrake` | 1.70 m/s² | Shortens the distance travelled during and after a moving exit. |
 | `highSpeedDrag` | 1.10 m/s² | Adds extra resistance near the top speed when coasting. |
-| `turnSeconds` | 0.20 s | Gives a softer steering response. Keep it above zero. |
+| `turnSeconds` | 0.16 s | Gives a softer steering response. Keep it above zero. |
 | `boardingSpeed` | 110 cm/s | Permits boarding at a faster forward or reverse speed. |
 | `parkingSpeed` | 15 cm/s | Applies the parking brake sooner as the car rolls to a stop. |
 
@@ -31,6 +37,10 @@ The `Control` frame supplies pedal input, the steering axis and the current sign
 Newly placed cars have their parking brake on. If you exit above `parkingSpeed`, the car keeps rolling. The parking brake engages again when the car slows below that speed or when you place it again.
 
 Earlier runtimes send neither `Driving` nor `Parked` for traction. In that case the sample keeps its original braking curve. Use the matching updated SafeHouse build for moving exits.
+
+## Breakable objects
+
+Drive directly into a breakable object above `health.impactThresholdKmh` (12 km/h by default). The game measures closing speed along the surface normal. A parked car, a glancing pass or a landing on top of a prop does not count as a ram. Each prop's scripted rules decide whether it breaks, needs another hit or drops items.
 
 ## Guard collisions
 

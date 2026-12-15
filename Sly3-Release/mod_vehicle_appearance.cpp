@@ -26,6 +26,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
+#include "../platform/mod_config.h"
 
 #include <algorithm>
 #include <array>
@@ -551,10 +552,11 @@ bool RegisterGuestVehicle(const fs::path& home, const std::string& id, bool scri
         const auto path = home / "vehicles.json";
         if (fs::file_size(path) > 32768) throw std::runtime_error("oversized vehicle definition");
         std::ifstream input(path);
-        const auto payload = json::parse(input);
+        auto payload = json::parse(input);
         const auto& defs = payload.at("vehicles");
         if (payload.at("schemaVersion") != 1 || !defs.is_array() || defs.size() != 1)
             throw std::runtime_error("expected a single vehicle");
+        if (scripted) cane::mods::config::apply(payload.at("vehicles").at(0), home, true);
         const auto& entry = defs.front();
         const auto world = entry.at("world").get<std::string>();
         const auto oid = entry.at("oid").get<int>();

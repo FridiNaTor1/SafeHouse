@@ -24,6 +24,10 @@ extern "C" {
 // Values are guest offsets in the module's private linear memory.
 __attribute__((import_module("sly"), import_name("sly_runtime_get_api_version")))
 int sly_runtime_get_api_version(unsigned *out_version);
+// Bounded typed operations, available in the command-enabled host. Permissions
+// are checked for each request. Failed calls leave the caller's output intact.
+__attribute__((import_module("sly"), import_name("sly_mod_command")))
+int sly_mod_command(unsigned opcode, const void *input, unsigned inputSize, void *output, unsigned outputSize);
 // runtime.basic, all mod roles. Send 1..160 printable ASCII bytes without a
 // terminator. Four lines per 60 host frames per module. No guest file access.
 #define SLY_LOG_INFO 0u

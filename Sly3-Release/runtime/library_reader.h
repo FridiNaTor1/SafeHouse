@@ -1,7 +1,9 @@
 #pragma once
 #include "host.h"
+#include "command_rights.h"
 #include "level_parts.h"
 #include "../../platform/sha256.h"
+#include "../../platform/mod_config.h"
 #include <algorithm>
 #include <cstdio>
 #include <string_view>
@@ -160,6 +162,28 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     check(ReadStagedGuest(dir,pkg.module,error,&pkg.kind,&pkg.key,&pkg.worldRead,&manifest,
                           &pkg.extended,&pkg.panel,&pkg.menu,&pkg.independentUi),"invalid v3 package or module");
     auto doc=GuestJson(manifest);
+    // Local IDs are never guest-supplied paths. Keep these out of the game
+    // overlay so two mods can declare the same private filename.
+    std::set<std::string> privateAssets;
+    if (doc.contains("assets")) {
+        const auto& assets=doc.at("assets");
+        check(assets.is_object() && !assets.empty() && assets.size()<=3,"invalid asset declarations");
+        for (const auto& [key,ext] : assets.items()) {
+            const bool device=key=="con" || key=="nul" || key=="prn" || key=="aux" ||
+                (key.size()==4 && (key.starts_with("lpt") || key.starts_with("com")) &&
+                 key.back()>='0' && key.back()<='9');
+            check(!device && !key.empty() && key.size()<=48 && key!="body" && key!="attachment" &&
+                key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos &&
+                (ext=="glb" || ext=="png"), "invalid asset id or type");
+            privateAssets.insert("files/assets/mod/"+key+"."+ext.get<std::string>());
+        }
+        doc.erase("assets");
+    }
+    cane::mods::config::Config declared;
+    if (doc.contains("settings")) {
+        cane::mods::config::customFields(declared,doc.at("settings"));
+        doc.erase("settings");
+    }
     if (doc.contains("dependencies")) parseRequirements(pkg,doc.at("dependencies"));
     doc.erase("dependencies");
     if (doc.contains("levelParts")) {
@@ -169,6 +193,7 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     for (const auto& value : doc.at("permissions")) {
         const auto& permission=value.get_ref<const std::string&>();
         if (permission=="player.read") pkg.playerRead=true;
+        pkg.commandRights |= commands::right(permission);
         if (permission=="entity.read") pkg.entityRead=true;
         if (permission=="gadget.read") pkg.gadgetRead=true;
         if (permission=="camera.read") pkg.cameraRead=true;
@@ -202,6 +227,7 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     if (std::find(regions.begin(),regions.end(),region)==regions.end()) return {};
 
     std::set<std::string> expected{"mod.json","binaries/main.wasm"};
+    expected.insert(privateAssets.begin(),privateAssets.end());
     if (pkg.kind=="ability") {
         std::string prefix="files/Gadgets/Definitions/"+id+"/";
         if (pkg.extended) {
@@ -236,6 +262,12 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
             auto bytes=ReadGuestFile(path,isLevel ? std::min(levelFileLimit, levelTotalLimit-levelBytes) : 1024*1024);
             hashEntry(hash,name,bytes);
             hashEntry(contract,name,bytes);
+            if (privateAssets.contains(name)) {
+                pkg.assetFiles.emplace_back(name.substr(sizeof("files/assets/mod/")-1),std::move(bytes));
+                continue;
+            }
+            if ((pkg.commandRights & commands::AssetsRead) && pkg.extended && name.ends_with(".glb"))
+                pkg.assetFiles.emplace_back(pkg.kind=="vehicle"?"body":"attachment",std::move(bytes));
             pkg.files.push_back(name.substr(6));
             if (isLevel) {
                 check(level != pkg.levelParts.end() && level->path == pkg.files.back(), "unexpected level part");
@@ -255,6 +287,21 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     check(grant==Json{{"id",id},{"digest",digest},{"permissions",doc.at("permissions")}},
           "grant mismatch, review this package again");
     pkg.digest=std::move(digest);
+    if (!declared.fields.empty()) {
+        cane::mods::config::Config local;
+        std::string issue;
+        // A broken profile must not prevent a verified mod from starting.
+        const bool ok=cane::mods::config::load(root,dir,id,local,issue);
+        for (const auto& field:declared.fields) {
+            double value=field.defaultValue;
+            if(ok) for (const auto& setting:local.fields)
+                if (setting.custom && setting.key==field.key && setting.kind==field.kind &&
+                    cane::mods::config::validValue(field,setting.value)) value=setting.value;
+            pkg.settings.emplace_back(field.key,value);
+        }
+    }
+    if (pkg.commandRights & (commands::SaveRead | commands::SaveWrite))
+        pkg.userStorage = root/".slyforge"/"progress"/id;
     return pkg;
 }
 
@@ -281,9 +328,10 @@ inline std::vector<Package> discover(const fs::path& root,const char* region,con
                 auto pkg=load(root,id,region);
                 if (pkg.id.empty()) continue;
                 if (!pkg.levelParts.empty()) checkLevelSource(pkg,region,source);
-                // Vehicles and verified independent canvases have per-package
-                // state. Ability and the shared HUD message keep their slots.
+                // Explicit per-character abilities have their own native definition
+                // and scope. Preserve the shared slot for old unscoped packages.
                 preflight::Reader::require(pkg.kind == "vehicle" || pkg.independentUi ||
+                                           (pkg.kind == "ability" && (pkg.commandRights & commands::EquipmentWrite)) ||
                                            kinds.insert(pkg.kind).second,"guest kind already active");
                 result.push_back(std::move(pkg));
             } catch (const char* reason) {

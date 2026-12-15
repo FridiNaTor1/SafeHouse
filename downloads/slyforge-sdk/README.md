@@ -1,6 +1,6 @@
 # SlyForge SDK
 
-Start with the [C++ WASM projects](samples) for the current [SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215). Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-WASM-Samples.zip). Each project includes its C++ source, model, settings, `.slyn` snapshot and playable `.sly3mod`. See the [API catalog](guide/Runtime-API.md) and [launcher instructions](../../docs/SLY3-MODS.md).
+Start with the [C++ WASM projects](samples) for the current [SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-wasm-config-20261215). Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-WASM-Samples.zip). Each project includes its C++ source, model, settings, `.slyn` snapshot and playable `.sly3mod`. See the [API catalog](guide/Runtime-API.md) and [launcher instructions](../../docs/SLY3-MODS.md).
 
 ## Earlier desktop editor
 

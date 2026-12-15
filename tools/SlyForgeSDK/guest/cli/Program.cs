@@ -122,29 +122,44 @@ try {
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(runtime, System.Text.Json.JsonSerializerOptions.Web));
         return 0;
     }
-    if(args is ["library",..]) {
-        object? response=args switch {
-            [_, "inspect", var file] => GuestLibrary.Inspect(Path.GetFullPath(file)),
-            [_, "inspect", var file, var root] => GuestLibrary.AssessForInstall(GuestLibrary.Inspect(Path.GetFullPath(file)),root),
-            [_, "list", var root] => GuestLibrary.List(root),
-            [_, "install", var root, var file, var digest] => GuestLibrary.Install(root,Path.GetFullPath(file),digest),
-            [_, "install", var root, var file, var digest, "--replace-legacy", var review] =>
+    if(args is ["library",..] || args is [var method,..] && method.StartsWith("package.",StringComparison.Ordinal)) {
+        var command=args[0]=="library" ? args[1..] : args;
+        object? response=command switch {
+            ["inspect", var file] => GuestLibrary.Inspect(Path.GetFullPath(file)),
+            ["inspect", var file, var root] => GuestLibrary.Validate(root,Path.GetFullPath(file)),
+            ["package.validate", var root, var file] => GuestLibrary.Validate(root,Path.GetFullPath(file)),
+            ["list", var root] => GuestLibrary.List(root),
+            ["install" or "package.install", var root, var file, var digest] => GuestLibrary.Install(root,Path.GetFullPath(file),digest),
+            ["install" or "package.install", var root, var file, var digest, "--replace-legacy", var review] =>
                 GuestLibrary.Install(root,Path.GetFullPath(file),digest,review),
-            [_, "enable", var root, var id, var digest] => GuestLibrary.Enable(root,id,digest),
-            [_, "rollback", var root, var id, var digest] => GuestLibrary.Rollback(root,id,digest),
-            [_, "stage-enabled", var root, var edition, var destination] => GuestLibrary.StageEnabled(root,edition,destination),
+            ["enable" or "package.enable", var root, var id, var digest] => GuestLibrary.Enable(root,id,digest),
+            ["rollback" or "package.rollback", var root, var id, var digest] => GuestLibrary.Rollback(root,id,digest),
+            ["remove" or "package.remove", var root, var id, var digest] => GuestLibrary.Remove(root,id,digest),
+            ["stage-enabled", var root, var edition, var destination] => GuestLibrary.StageEnabled(root,edition,destination),
             _ => null
         };
-        if(args is [_, "disable",var folder,var mod]) {
+        if(command is ["disable" or "package.disable",var folder,var mod]) {
             GuestLibrary.Disable(folder,mod);
             response=new { Id=mod, Enabled=false };
         }
-        if(args is [_, "stage-test",var library,var package,var stamp,var region,var output]) {
+        if(command is ["stage-test",var library,var package,var stamp,var region,var output]) {
             GuestLibrary.StageTest(library,Path.GetFullPath(package),stamp,region,output);
             response=new { Folder=output, Region=region };
         }
         if(response==null) {
-            Console.Error.WriteLine("SlyForge.Cli library inspect <archive> [root] | list <absolute-mods-root> | install <root> <archive> <digest> [--replace-legacy <ReplacesLegacy.ReviewCode>] | enable <root> <id> <digest> | disable <root> <id> | rollback <root> <id> <current-digest> | stage-test <root> <archive> <digest> <Europe|USA> <new-absolute-mods-root> | stage-enabled <root> <Europe|USA> <new-absolute-mods-root>");
+            Console.Error.WriteLine("""
+                SlyForge.Cli package.validate <absolute-mods-root> <archive>
+                SlyForge.Cli package.install <root> <archive> <digest> [--replace-legacy <ReplacesLegacy.ReviewCode>]
+                SlyForge.Cli package.enable <root> <id> <digest>
+                SlyForge.Cli package.disable <root> <id>
+                SlyForge.Cli package.rollback <root> <id> <current-digest>
+                SlyForge.Cli package.remove <root> <id> <current-digest>
+                Review the digest and permissions before enabling. Use library list to review installed packages.
+                SlyForge.Cli library inspect <archive> [root] | list <absolute-mods-root>
+                SlyForge.Cli library install|enable|disable|rollback|remove <same arguments as package.*>
+                SlyForge.Cli library stage-test <root> <archive> <digest> <Europe|USA> <new-absolute-mods-root>
+                SlyForge.Cli library stage-enabled <root> <Europe|USA> <new-absolute-mods-root>
+                """);
             return 2;
         }
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(response));

@@ -19,6 +19,7 @@
 #include "ai.h"
 #include "murraycarry.h"
 #include "gadget.h"
+#include "modgadget.h"
 #include "outfit3.h"
 #include "pocket.h"
 void SpawnPickups(int cid, const glm::vec3& pos, LO* psrc, int n);  // pickup.cpp (0x1C6FD8)
@@ -1543,7 +1544,10 @@ void UpdateBentleyMotion(ALO* palo)
     else UpdateStepPhysMotion(palo);            // 0x204108
     switch (p->state)
     {
-    case BS3_Jump: UpdateJumpMotion(&p->jump); break;  // 0x196DF8
+    case BS3_Jump:
+        UpdateJumpMotion(&p->jump);  // 0x196DF8
+        sly3::ApplyGadgetMotion(p);
+        break;
     case BS3_Damage: UpdateDamageMotion(p); break;  // 0x1A1148
     case BS3_Interact: UpdateInteractMotion(p); break;  // 0x194170 (+0x4C0)
     case BS3_Climb: WarnOnce("Bentley's motion of state " + std::to_string(p->state)); break;
@@ -2742,7 +2746,10 @@ void UpdateMurrayMotion(ALO* palo)
     else UpdateStepPhysMotion(palo);            // 0x204108
     switch (p->state)
     {
-    case 2: UpdateJumpMotion(&p->jump); break;  // 0x196DF8
+    case 2:
+        UpdateJumpMotion(&p->jump);  // 0x196DF8
+        sly3::ApplyGadgetMotion(p);
+        break;
     case 14: UpdateDamageMotion(p); break;  // 0x1A1148
     case 13: UpdateInteractMotion(p); break;  // 0x194170 (+0x4C0)
     case 3: UpdateMurrayFlopMotion(p); break;

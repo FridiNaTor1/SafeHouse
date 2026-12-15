@@ -343,6 +343,17 @@ int main()
     CHECK(cameras.acquireCamera(one, lease) == Status::NotReady && lease == 7);
     cameras.sampleCamera(view);
     CHECK(cameras.acquireCamera(watch, lease) == Status::Denied);
+    CHECK(cameras.acquireCameraMode(watch,true,lease) == Status::Denied && lease == 7);
+    CHECK(cameras.acquireCameraMode(one,true,lease) == Status::Ok);
+    CameraView moved{{12,0,20},{1,0,0},{0,0,1},75};
+    cameras.sampleCamera(moved);
+    CameraView held=moved;
+    CHECK(cameras.applyCamera(held) && held.position.x == 0 && held.fovY == 50);
+    CHECK(cameras.acquireCameraMode(two,false,spare) == Status::Conflict);
+    CHECK(cameras.acquireCameraMode(one,false,spare) == Status::Ok && spare == lease);
+    CHECK(!cameras.applyCamera(held));
+    CHECK(cameras.releaseCamera(one,lease) == Status::Ok);
+    cameras.sampleCamera(view);
     CHECK(cameras.getCamera(two, view) == Status::Denied);
     CHECK(!cameras.previewFov(111) && cameras.previewFov(65));
     CHECK(cameras.acquireCamera(one, lease) == Status::Conflict);

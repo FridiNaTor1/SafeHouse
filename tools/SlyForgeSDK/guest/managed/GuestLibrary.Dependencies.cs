@@ -100,7 +100,8 @@ internal static partial class GuestLibrary
         private Issue? Reserve(Info item)
         {
             if(count>=MaxGuests) return Block(item,"8 guest limit");
-            if(item.Kind!="coupe" && !item.IndependentUi && !roles.TryAdd(item.Kind,item.Id)) return Block(item,roles[item.Kind]);
+            bool scopedAbility=item.Abi=="behavior.2" && item.Permissions.Contains("equipment.write");
+            if(item.Kind!="coupe" && !item.IndependentUi && !scopedAbility && !roles.TryAdd(item.Kind,item.Id)) return Block(item,roles[item.Kind]);
             ++count;
             return null;
         }
