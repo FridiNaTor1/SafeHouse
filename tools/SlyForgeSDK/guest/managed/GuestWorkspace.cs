@@ -46,7 +46,7 @@ internal sealed partial class GuestWorkspace
         Regex.IsMatch(name, @"\A(?:src/[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:cpp|c)|include/[A-Za-z0-9_][A-Za-z0-9_.-]*\.h(?:pp)?)\z");
     private static bool Editable(string name) => name == Manifest || Source(name);
     private string[] assets=[];
-    private bool Tracked(string name) => Editable(name) || assets.Contains(name,StringComparer.Ordinal);
+    private bool Tracked(string name) => Editable(name) || assets.Contains(name,StringComparer.Ordinal) || GuestLibrary.AssetName(name);
     internal static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     private GuestWorkspace(string file)
@@ -298,6 +298,14 @@ internal sealed partial class GuestWorkspace
                 throw new InvalidDataException("Expected up to 127 flat C/C++ source files and headers: " + name);
         }
         names.UnionWith(assets);
+        const string modAssets="files/assets/mod";
+        if(Directory.Exists(Safe(modAssets))) {
+            foreach (var file in Directory.EnumerateFileSystemEntries(Safe(modAssets))) {
+                var name=modAssets+"/"+Path.GetFileName(file);
+                if(!GuestLibrary.AssetName(name) || !names.Add(name) || names.Count>128 || !File.Exists(Safe(name)))
+                    throw new InvalidDataException("Expected a flat folder of private GLB and PNG assets: "+name);
+            }
+        }
         if(EntrySource(names) == null) throw new InvalidDataException("Missing src/main.cpp or src/main.c.");
         return names;
     }

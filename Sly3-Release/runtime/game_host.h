@@ -8,6 +8,7 @@
 #endif
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "behavior_bridge.h"
+#include "command_session.h"
 #include "../../tools/SlyForgeSDK/guest/include/sly/ui.h"
 #include "dev_history.h"
 #include <optional>
@@ -58,6 +59,7 @@ private:
         const size_t index;
         bool active{};
 #ifdef SLY_RUNTIME_BEHAVIOR
+        commands::Session commands;
         std::optional<behavior::Scope> scope;
         bool simulation{}, failureReported{}, canvas{}, interactive{};
         std::optional<behavior::PanelResult> panel;

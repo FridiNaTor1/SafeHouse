@@ -1,6 +1,7 @@
 #include "mod_vehicle_feedback.h"
 
 #if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+#include "breakable.h"
 #include "brx.h"
 #include "clock.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -49,7 +50,7 @@ struct VehicleFeedback
     ModVehicleFeedbackSettings options;
     VehicleImpact impact;
     float nextImpact = 0;
-    struct GuardContact
+    struct ActorContact
     {
         ALO* actor;
         int oid;
@@ -57,7 +58,7 @@ struct VehicleFeedback
         uint32_t kind;
         glm::vec3 point, direction;
     };
-    std::vector<GuardContact> guardContacts;
+    std::vector<ActorContact> guardContacts, propContacts;
 };
 
 VehicleFeedback feedback;
@@ -80,11 +81,49 @@ bool TraceVehicleFeedback()
     return trace;
 }
 
-GUARD* FindContactGuard(SW* world, const VehicleFeedback::GuardContact& contact)
+void RecordContact(std::vector<VehicleFeedback::ActorContact>& contacts, const VehicleFeedback::ActorContact& hit)
+{
+    // A convex hull can contribute several contact points for one object.
+    const auto tracked = std::find_if(contacts.begin(), contacts.end(),
+        [&](const auto& previous) { return previous.actor == hit.actor; });
+    if (tracked == contacts.end()) contacts.push_back(hit);
+    else if (tracked->speedKmh < hit.speedKmh) *tracked = hit;
+}
+
+ALO* FindContactActor(SW* world, const VehicleFeedback::ActorContact& contact)
 {
     const auto& objects = AploOfOid(world, contact.oid);
     if (std::find(objects.begin(), objects.end(), contact.actor) == objects.end() || !contact.actor->fInWorld) return nullptr;
-    return PguardFromLo(contact.actor);
+    return contact.actor;
+}
+
+bool DeliverContact(ALO* car, const VehicleFeedback::ActorContact& contact, int damage)
+{
+    CTMSG hit{};
+    hit.ploSender = car;
+    hit.ploReceiver = contact.actor;
+    hit.grfFilter = contact.kind;
+    hit.nState = damage;
+    hit.pos = contact.point;
+    hit.vec = contact.direction;
+    return PaloAcceptContact(&hit) == contact.actor;
+}
+
+void ApplyPropContacts(SW* world, ALO* car)
+{
+    // Never run an object's script while the physics solver is walking its
+    // contacts. The native breakable receiver owns trigger classes, hit count,
+    // debris, task events and drops, including refusal of a scripted hit.
+    auto contacts = std::exchange(feedback.propContacts, {});
+    for (const auto& contact : contacts)
+    {
+        if (!SameWorld(world) || feedback.car != car || PloPoCurrent(world) != car) break;
+        auto* prop = FindContactActor(world, contact);
+        if (!prop || !FBreakableIntact(prop) || !(GrfAloXpBytes(prop, contact.kind) & 2)) continue;
+        if (DeliverContact(car, contact, 1) && TraceVehicleFeedback())
+            std::printf("vehicle breakable hit: t %.3f prop %d contact %.2f km/h\n",
+                        g_clock.t, contact.oid, contact.speedKmh);
+    }
 }
 
 void ApplyGuardContacts(SW* world, ALO* car)
@@ -108,7 +147,7 @@ void ApplyGuardContacts(SW* world, ALO* car)
     for (const auto& contact : contacts)
     {
         if (!SameWorld(world) || feedback.car != car || PloPoCurrent(world) != car) break;
-        auto* guard = FindContactGuard(world, contact);
+        auto* guard = PguardFromLo(FindContactActor(world, contact));
         if (!guard || guard->n33C <= 0) continue;
         const int before = guard->n33C;
         int damage;
@@ -136,15 +175,8 @@ void ApplyGuardContacts(SW* world, ALO* car)
                 (contact.speedKmh - feedback.options.guardImpactThresholdKmh) * feedback.options.guardImpactDamagePerKmh)));
         if (damage <= 0) continue;
 
-        CTMSG hit{};
-        hit.ploSender = car;
-        hit.ploReceiver = contact.actor;
-        hit.grfFilter = contact.kind;
-        hit.nState = damage;
-        hit.pos = contact.point;
-        hit.vec = contact.direction;
-        if (PaloAcceptContact(&hit) != contact.actor || !SameWorld(world) || feedback.car != car) continue;
-        const auto* current = FindContactGuard(world, contact);
+        if (!DeliverContact(car, contact, damage) || !SameWorld(world) || feedback.car != car) continue;
+        const auto* current = PguardFromLo(FindContactActor(world, contact));
         if (!current || current->n33C >= before) continue;
         // Only a successful game hit can launch a guard. Keep task events,
         // animation, drops and despawn in the normal knockout job.
@@ -179,6 +211,7 @@ void BeginModVehicleFeedback(const SW* world, ALO* car, const ModVehicleFeedback
     {
         feedback.impact = {};
         feedback.guardContacts.clear();
+        feedback.propContacts.clear();
         return;
     }
     feedback = {world, world->serial, car, settings};
@@ -197,7 +230,6 @@ void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
     if (feedback.car != car || carSide < 0 || carSide > 1) return;
     const bool bodyDamage = g_clock.t >= feedback.nextImpact && feedback.options.impactDamagePerKmh > 0;
     const bool guardDamage = feedback.options.guardImpactDamagePerKmh > 0;
-    if (!bodyDamage && !guardDamage) return;
     const auto& own = contact.axpd[carSide];
     const auto& other = contact.axpd[1 - carSide];
     if (!own.psoe || !other.psoe || own.psoe->f48 || other.psoe->f48 || !other.paloRoot || other.paloRoot == car) return;
@@ -212,11 +244,29 @@ void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
     if (bodyDamage && impactKmh > std::max(feedback.options.impactThresholdKmh, feedback.impact.speedKmh))
         feedback.impact = {impactKmh, other.paloRoot->oid};
 
-    if (!guardDamage || !other.palo) return;
+    // Ram only a contacted breakable, never a nearby object, floor landing
+    // or a stationary car pushed by another actor. Use the chassis threshold
+    // independently of the car's own health loss and recovery cooldown.
+    const float carClosingKmh = -glm::dot(carVelocity, normal) * kUnitsPerSecondToKmh;
+    const float closingKmh = std::min(impactKmh, carClosingKmh);
+    if (closingKmh > feedback.options.impactThresholdKmh && std::fabs(normal.z) < 0.7f &&
+        PloPoCurrent(g_psw) == car)
+    {
+        auto* prop = FBreakableIntact(other.paloRoot) ? other.paloRoot : other.palo;
+        if (prop && FBreakableIntact(prop))
+        {
+            const auto travel = VelAloPos(car);
+            const float approach = -(travel.x * normal.x + travel.y * normal.y) * kUnitsPerSecondToKmh;
+            if (approach > feedback.options.impactThresholdKmh)
+                RecordContact(feedback.propContacts, {prop, prop->oid, std::min(closingKmh, approach),
+                              kTruckRamContact, other.pos, carVelocity});
+            return;
+        }
+    }
+    if (!guardDamage) return;
     auto* guard = other.paloRoot;
     if (!PguardFromLo(guard)) guard = other.palo;
     if (!PguardFromLo(guard)) return;
-    const float carClosingKmh = -glm::dot(carVelocity, normal) * kUnitsPerSecondToKmh;
     uint32_t kind = kTruckRamContact;
     // Patrol guards in Venice flag the truck sensor as flinch-only. Resolve a
     // real chassis collision through their authored body-strike row instead.
@@ -227,13 +277,9 @@ void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
         std::printf("vehicle guard contact: t %.3f guard %d actor %p driving %d closing %.2f relative %.2f threshold %.2f flags 0x%X\n",
                     g_clock.t, guard->oid, static_cast<void*>(guard), PloPoCurrent(g_psw) == car, carClosingKmh, impactKmh,
                     feedback.options.guardImpactThresholdKmh, flags);
-    if (impactKmh <= feedback.options.guardImpactThresholdKmh || carClosingKmh <= feedback.options.guardImpactThresholdKmh
-        || !(flags & kDamagingGuardContact)) return;
-    const auto tracked = std::find_if(feedback.guardContacts.begin(), feedback.guardContacts.end(),
-        [guard](const auto& previous) { return previous.actor == guard; });
-    const VehicleFeedback::GuardContact hit{guard, guard->oid, std::min(impactKmh, carClosingKmh), kind, other.pos, carVelocity};
-    if (tracked == feedback.guardContacts.end()) feedback.guardContacts.push_back(hit);
-    else if (tracked->speedKmh < hit.speedKmh) *tracked = hit;
+    if (closingKmh <= feedback.options.guardImpactThresholdKmh || !(flags & kDamagingGuardContact)
+        || PloPoCurrent(g_psw) != car) return;
+    RecordContact(feedback.guardContacts, {guard, guard->oid, closingKmh, kind, other.pos, carVelocity});
 }
 
 bool UpdateModVehicleFeedback(SW* world)
@@ -250,14 +296,18 @@ bool UpdateModVehicleFeedback(SW* world)
     if (NSoHealth3(car) <= 0)
     {
         feedback.guardContacts.clear();
+        feedback.propContacts.clear();
         return true;
     }
     // Keep ordinary contact while parked without charging driving damage for boarding bumps or the following bounce.
     if (PloPoCurrent(world) != car)
     {
         feedback.guardContacts.clear();
+        feedback.propContacts.clear();
         return false;
     }
+    if (!feedback.propContacts.empty()) ApplyPropContacts(world, car);
+    if (!SameWorld(world) || feedback.car != car || !car->fInWorld) return false;
     if (!feedback.guardContacts.empty()) ApplyGuardContacts(world, car);
     if (!SameWorld(world) || feedback.car != car || !car->fInWorld) return false;
     const int health = NSoHealth3(car);

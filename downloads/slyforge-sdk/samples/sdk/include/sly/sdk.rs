@@ -9,6 +9,7 @@ unsafe extern "C" {
     fn sly_player_get_entity(out_entity: *mut u64) -> i32;
     fn sly_entity_get_position(entity: u64, out_position: *mut Vec3) -> i32;
     fn sly_gadget_get_state(item: u32, out_state: *mut GadgetState) -> i32;
+    fn sly_mod_command(opcode: u32, input: *const core::ffi::c_void, input_size: u32, output: *mut core::ffi::c_void, output_size: u32) -> i32;
     fn sly_camera_get_state(out_view: *mut CameraView) -> i32;
     fn sly_camera_acquire(out_lease: *mut u64) -> i32;
     fn sly_camera_set_view(lease: u64, view: *const CameraView) -> i32;
@@ -18,6 +19,11 @@ unsafe extern "C" {
 }
 
 pub const ABI_VERSION: u32 = 1;
+pub fn command(opcode: u32, input: &[u8], output: &mut [u8]) -> i32 {
+    if input.len() > 1024 || output.len() > 1024 { return INVALID_ARGUMENT; }
+    unsafe { sly_mod_command(opcode, input.as_ptr().cast(), input.len() as u32,
+        output.as_mut_ptr().cast(), output.len() as u32) }
+}
 pub const OK: i32 = 0;
 pub const UNSUPPORTED: i32 = -1;
 pub const DENIED: i32 = -2;

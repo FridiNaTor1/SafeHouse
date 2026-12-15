@@ -6,6 +6,7 @@
 #include "mod_vehicle_drive.h"
 #include "mod_vehicle_feedback.h"
 #include <glm/vec3.hpp>
+#include <optional>
 #include <string>
 
 struct LO;
@@ -38,6 +39,16 @@ void ResetModVehicleBeforeTransition(SW* world);
 #ifdef SLY_RUNTIME_BEHAVIOR
 bool StartGuestVehicle(SW* world, const std::string& id, bool testWorld, std::string& error);
 void StopGuestVehicle(SW* world, const std::string& id);
+struct GuestVehicleSnapshot { unsigned flags; float speedKmh; };
+GuestVehicleSnapshot GuestVehicleState(SW* world, const std::string& id);
+bool RequestGuestVehicle(SW* world, const std::string& id, unsigned op);
+// A successful request supplies one simulation step of the owned vehicle.
+// Negative throttle selects reverse. Brake has priority. Positive steer is right.
+struct GuestDriveControls { float throttle, brake, steer; };
+bool RequestGuestDrive(SW* world, const std::string& id, float throttle, float brake, float steer);
+void CancelGuestDrive();
+void CancelGuestDrive(const std::string& owner);
+std::optional<GuestDriveControls> GuestDriveForVehicle(SW* world, const LO* vehicle);
 #endif
 void UpdateModVehicleSpawnPlaytest(SW* world);
 void DrawModVehicleSpawnHint(SW* world);

@@ -29,7 +29,7 @@ LANG = ROOT / "launcher" / "lang"
 SOURCES = [p for d in ("launcher", "launcher/ui", "launcher/collection") for p in sorted((ROOT / d).glob("*.h"))] + [
     ROOT / "launcher" / "main.cpp"]
 EDITOR_LANG = ROOT / "launcher" / "editor" / "lang"
-EDITOR_SOURCES = sorted((ROOT / "launcher" / "editor").glob("*.h"))
+EDITOR_SOURCES = sorted((ROOT / "launcher" / "editor").glob("*.h")) + [ROOT / "platform" / "mod_config.h"]
 FORMAT = re.compile(r"%(?:%|[-+ #0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|j|t|L)?[diouxXeEfFgGaAcspn])")
 
 

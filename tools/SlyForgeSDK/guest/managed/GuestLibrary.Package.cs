@@ -28,6 +28,9 @@ internal static partial class GuestLibrary
         public bool UsesMenu => Permissions.Contains(MenuPermission);
         public bool ReadsEntities => Permissions.Contains("player.read") || Permissions.Contains("entity.read");
         public bool GadgetRead => Permissions.Contains(GadgetReadPermission);
+        public bool HasSettings { get; init; }
+        public string[] Assets { get; init; }=[];
+        public bool UsesCommands => HasSettings || Permissions.Any(CommandPermissions.Contains);
         public bool CameraRead => Permissions.Contains(CameraReadPermission);
         public bool CameraWrite => Permissions.Contains(CameraWritePermission);
         public bool UiDraw => Permissions.Contains(UiDrawPermission);
@@ -99,6 +102,54 @@ internal static partial class GuestLibrary
         return regions;
     }
 
+    // Keep in sync with platform/mod_config.h. Only numeric and boolean scalars
+    // declared by the author can cross the settings boundary into a module.
+    private static void ValidateSettings(JsonNode? settings)
+    {
+        if(settings is not JsonObject fields || fields.Count is <1 or >32)
+            throw new InvalidDataException("Expected 1–32 settings.");
+        foreach(var (key,node) in fields) {
+            if(key.Length is <1 or >48 || !key.All(c=>char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ||
+               node is not JsonObject field) throw new InvalidDataException("Invalid setting key or definition.");
+            string Text(string name,string fallback) => !field.ContainsKey(name) ? fallback :
+                field[name]?.GetValue<string>() ?? throw new InvalidDataException("Expected text in "+key+"."+name);
+            var type=Text("type","");
+            var label=Text("label",key);
+            var description=Text("description","");
+            Check(type is "integer" or "number" or "boolean" &&
+                Encoding.UTF8.GetByteCount(label) is >=1 and <=80 && !label.Contains("##") &&
+                Encoding.UTF8.GetByteCount(description)<=240 && !label.Contains('\0') && !description.Contains('\0') &&
+                field.All(p=>p.Key is "type" or "label" or "description" or "default" ||
+                    (type!="boolean" && p.Key is "min" or "max" or "step")),"Invalid setting definition for "+key);
+            if(type=="boolean") {
+                Check(field["default"] is JsonValue b && b.TryGetValue<bool>(out _),"Expected a boolean default for "+key);
+                continue;
+            }
+            double Number(string name) {
+                if(field[name] is JsonValue n && n.TryGetValue<double>(out var value) && double.IsFinite(value) &&
+                   (type!="integer" || Math.Truncate(value)==value)) return value;
+                throw new InvalidDataException("Invalid number in "+key+"."+name);
+            }
+            double min=Number("min"), max=Number("max"), initial=Number("default");
+            double step=field.ContainsKey("step")?Number("step"):(type=="integer"?1:.1);
+            Check(min>=-1e7 && max<=1e7 && min<max && initial>=min && initial<=max && step is >=.000001 and <=1e7,
+                "Invalid range, step or default for "+key);
+        }
+    }
+
+    internal static bool AssetName(string name) =>
+        Regex.IsMatch(name,@"\Afiles/assets/mod/(?!(?:body|attachment|con|aux|nul|prn|com[0-9]|lpt[0-9])\.)[a-z0-9_-]{1,48}\.(?:png|glb)\z");
+
+    internal static void CheckAsset(string name,byte[] bytes)
+    {
+        Check(AssetName(name) && bytes.Length<=MiB && (name.EndsWith(".png",StringComparison.Ordinal)
+            ? IsCover(bytes)
+            : bytes.Length>=20 && bytes.AsSpan().StartsWith("glTF"u8) &&
+              BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4))==2 &&
+              BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8))==bytes.Length),
+            "Invalid private asset, expected a PNG or GLB of at most 1 MiB: "+name);
+    }
+
     internal static Info Parse(byte[] bytes)
     {
         JsonObject doc=Object(bytes);
@@ -107,6 +158,23 @@ internal static partial class GuestLibrary
               Field("game")=="sly3","Expected a Sly 3 v3 guest package.");
         var dependencies=ReadDependencies(doc);
         doc.Remove("dependencies");
+        var assets=new List<string>();
+        if(doc.ContainsKey("assets")) {
+            var map=doc["assets"] as JsonObject ?? throw new InvalidDataException("Expected an assets object.");
+            Check(map.Count is >=1 and <=3,"Declare one to three assets.");
+            foreach(var (key,value) in map) {
+                string? type=value?.GetValue<string>();
+                var assetPath="files/assets/mod/"+key+"."+type;
+                Check(type is "glb" or "png" && AssetName(assetPath),"Invalid asset name or type.");
+                assets.Add(assetPath);
+            }
+            doc.Remove("assets");
+        }
+        bool hasSettings=doc.ContainsKey("settings");
+        if(hasSettings) {
+            ValidateSettings(doc["settings"]);
+            doc.Remove("settings");
+        }
         string id=Field("id"),version=Field("version"),name=Field("name");
         CheckId(id);
         Check(!string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl) &&
@@ -121,9 +189,10 @@ internal static partial class GuestLibrary
             "Unsupported guest runtime or behavior key.");
         var levels=GuestLevelParts.Parse(doc,regions);
         var permissions=ReadPermissions(doc,kind,dependencies,levels.Length!=0);
+        Check(assets.Count==0 || permissions.Contains("assets.read"),"Declaring assets requires assets.read.");
         Check(doc.Count==(levels.Length==0?11:12),"Unexpected manifest fields.");
         return new Info(id,name,version,"",runtime["abi"]!.GetValue<string>(),permissions,regions,false,false,projectKind??"hud",Field("author"))
-            { Dependencies=dependencies,LevelParts=levels };
+            { Dependencies=dependencies,LevelParts=levels,HasSettings=hasSettings,Assets=assets.ToArray() };
     }
 
     internal const string PanelPermission = "hud.panel";
@@ -137,6 +206,10 @@ internal static partial class GuestLibrary
         doc["runtime"]?["behavior"]?.GetValue<string>() == "vehicle";
 
     internal const string GadgetReadPermission = "gadget.read";
+    internal static readonly string[] CommandPermissions = [
+        "equipment.write", "physics.read", "navigation.read", "input.read", "localization.read",
+        "events.subscribe", "save.read", "save.write", "vehicle.read", "vehicle.write", "assets.read", "assets.write"
+    ];
     internal const string CameraReadPermission = "camera.read";
     internal const string CameraWritePermission = "camera.write";
     internal const string UiDrawPermission = "ui.draw";
@@ -169,6 +242,16 @@ internal static partial class GuestLibrary
             ++index;
             if(permissions.ElementAtOrDefault(index)==UiInputPermission) ++index;
         }
+        var commands=new HashSet<string>(StringComparer.Ordinal);
+        while(index<permissions.Length && CommandPermissions.Contains(permissions[index])) {
+            var name=permissions[index++];
+            Check(commands.Add(name),"Duplicate permission "+name);
+            if(name=="equipment.write")
+                Check(SupportsPanel(doc) && kind=="ability","equipment.write requires a behavior.2 ability.");
+            if(name is "vehicle.read" or "vehicle.write")
+                Check(SupportsMenu(doc),"Vehicle access requires a behavior.2 vehicle.");
+        }
+        Check(!commands.Contains("assets.write") || commands.Contains("assets.read"),"assets.write requires assets.read.");
         if(permissions.ElementAtOrDefault(index)=="services.provide") ++index;
         var targets=dependencies.Select(x=>ServicePrefix+x.Id).ToHashSet(StringComparer.Ordinal);
         for(;index<permissions.Length-(hasLevels?1:0);index++) {
@@ -195,7 +278,7 @@ internal static partial class GuestLibrary
 
     private static string[] Names(Info info) =>
         ["mod.json",GuestBuild.Module,..GuestBehavior.Assets(info.Kind=="hud"?null:info.Kind,info.Id,info.Abi=="behavior.2"),
-            ..info.LevelParts.Select(part=>"files/"+part.Path)];
+            ..info.Assets,..info.LevelParts.Select(part=>"files/"+part.Path)];
 
     private static string ContentDigest(Dictionary<string,byte[]> files)
     {
@@ -212,7 +295,8 @@ internal static partial class GuestLibrary
         foreach(var name in Names(info).Order(StringComparer.Ordinal)) {
             var bytes=files[name];
             if(name.StartsWith("files/",StringComparison.Ordinal)) {
-                if(GuestLevelParts.IsObjectFile(name)) GuestLevelParts.CheckObjects(name,bytes);
+                if(info.Assets.Contains(name)) CheckAsset(name,bytes);
+                else if(GuestLevelParts.IsObjectFile(name)) GuestLevelParts.CheckObjects(name,bytes);
                 else if(name.EndsWith(".json",StringComparison.Ordinal)) {
                     var data=Object(bytes,32);
                     if (info.Kind=="coupe" && data.ContainsKey("object"))
@@ -274,7 +358,7 @@ internal static partial class GuestLibrary
         int end=data.Length-22;
         Check(end>=0 && U32(end)==0x06054b50 && U32(end+4)==0 && U16(end+20)==0,invalid);
         int count=U16(end+10),central=checked((int)U32(end+16)),local=0;
-        Check(count>=2 && count<=8+GuestLevelParts.MaxCount && count==U16(end+8) && central<=end && U32(end+12)==end-central,invalid);
+        Check(count>=2 && count<=11+GuestLevelParts.MaxCount && count==U16(end+8) && central<=end && U32(end+12)==end-central,invalid);
         int offset=central;
         for(int i=0;i<count;i++) {
             Check(offset<=end-46 && U32(offset)==0x02014b50 && local<=central-30 && U32(local)==0x04034b50,invalid);

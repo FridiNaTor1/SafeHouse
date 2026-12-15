@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 #include <system_error>
 
 namespace {
@@ -20,6 +21,30 @@ namespace fs = std::filesystem;
 nlohmann::json s_jCur = nlohmann::json::object();       // {package id: {world: {"oid": state}}}
 nlohmann::json s_jPending = nlohmann::json::object();
 constexpr const char* kGadgetSlots = "$sly3-gadget-slots";
+constexpr std::string_view kCharacterSlots = "$sly3-gadget-slots:";
+
+// Keep the original three-element array at its original key for existing saves.
+std::string SlotRow(const std::string& character)
+{
+    return character == "sly" ? kGadgetSlots : std::string(kCharacterSlots) + character;
+}
+
+bool IsGadgetRow(std::string_view row)
+{
+    if (row == kGadgetSlots) return true;
+    if (!row.starts_with(kCharacterSlots)) return false;
+    row.remove_prefix(kCharacterSlots.size());
+    if (row == "bentley" || row == "murray") return true;
+    if (!row.starts_with("custom:")) return false;
+    row.remove_prefix(7);
+    return !row.empty() && row.size() <= 64 && row != "stock" &&
+        row.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == row.npos;
+}
+
+bool EmptyGadgetRow(const nlohmann::json& slots)
+{
+    return std::all_of(slots.begin(), slots.end(), [](const auto& value) { return value == ""; });
+}
 
 fs::path PathSide(const std::string& pathSlot) { return cane::path(pathSlot + ".mods.json"); }
 
@@ -39,12 +64,18 @@ nlohmann::json JRead(const std::string& pathSlot)
         nlohmann::json out = nlohmann::json::object();
         for (auto ip = j.begin(); ip != j.end(); ++ip)
         {
-            if (ip.key() == kGadgetSlots)
+            if (IsGadgetRow(ip.key()))
             {
                 if (ip->is_array() && ip->size() == 3 && std::all_of(ip->begin(), ip->end(), [](const auto& entry) {
                     return entry.is_string() && entry.template get_ref<const std::string&>().size() <= 113;
                 }))
-                    out[kGadgetSlots] = *ip;
+                {
+                    // A hand-edited save must not bind two buttons to one held action.
+                    auto& row = out[ip.key()] = *ip;
+                    for (int i = 1; i < 3; ++i)
+                        for (int j = 0; j < i; ++j)
+                            if (row[i] == row[j]) row[i] = "";
+                }
                 continue;
             }
             if (!ip->is_object()) continue;
@@ -131,23 +162,41 @@ void PendModSave(const std::string& pathSlot) { s_jPending = JRead(pathSlot); }
 
 void ApplyPendingModSave() { s_jCur = s_jPending; }
 
-std::string ModGadgetSlot(int slot)
+std::string ModGadgetSlot(const std::string& character, int slot)
 {
-    if (slot < 0 || slot >= 3) return {};
-    const auto slots = s_jCur.find(kGadgetSlots);
+    if (slot < 0 || slot >= 3 || character.empty()) return {};
+    const auto slots = s_jCur.find(SlotRow(character));
     return slots != s_jCur.end() ? (*slots)[slot].get<std::string>() : std::string();
 }
 
-void SetModGadgetSlot(int slot, const std::string& key)
+void SetModGadgetSlot(const std::string& character, int slot, const std::string& key)
 {
-    if (slot < 0 || slot >= 3) return;
-    if (!s_jCur.contains(kGadgetSlots))
+    const auto row = SlotRow(character);
+    if (slot < 0 || slot >= 3 || !IsGadgetRow(row) || key.size() > 113) return;
+    if (!s_jCur.contains(row))
     {
         if (key.empty()) return;
-        s_jCur[kGadgetSlots] = nlohmann::json::array({"", "", ""});
+        s_jCur[row] = nlohmann::json::array({"", "", ""});
     }
-    auto& slots = s_jCur[kGadgetSlots];
+    auto& slots = s_jCur[row];
+    if (!key.empty())
+        for (auto& old : slots)
+            if (old == key) old = "";
     slots[slot] = key;
-    if (std::all_of(slots.begin(), slots.end(), [](const auto& value) { return value == ""; }))
-        s_jCur.erase(kGadgetSlots);
+    if (EmptyGadgetRow(slots)) s_jCur.erase(row);
+}
+
+void ForgetModGadget(const std::string& key)
+{
+    if (key.empty()) return;
+    for (auto it = s_jCur.begin(); it != s_jCur.end();)
+    {
+        if (IsGadgetRow(it.key()))
+        {
+            for (auto& value : *it)
+                if (value == key) value = "";
+            if (EmptyGadgetRow(*it)) { it = s_jCur.erase(it); continue; }
+        }
+        ++it;
+    }
 }

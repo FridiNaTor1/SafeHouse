@@ -1,6 +1,8 @@
 # Editable Sly 3 mods
 
-Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-windows-mods-20261215) and use your own Sly 3 data.
+Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-wasm-config-20261215) and use your own Sly 3 data.
+
+Use [player settings](sdk/Mod-settings.md), [HUD documents](sdk/Hud-documents.md) and [private GLB and PNG assets](sdk/Mod-assets.md) in your own projects.
 
 ## Pick a project
 
@@ -14,7 +16,7 @@ Choose one region per project. PAL maps to Europe. The game recognizes each mod 
 
 ## Edit, build and play
 
-1. Open the `Samples` folder in VS Code, choose a project and region or open `src/main.cpp` in Notepad. For the Coupe try changing `turnSeconds` from `0.20f` to `0.28f`. This makes steering take longer to reach full lock.
+1. Open the `Samples` folder in VS Code, choose a project and region or open `src/main.cpp` in Notepad. For the Coupe try changing `turnSeconds` from `.16f` to `.28f`. This makes steering take longer to reach full lock.
 2. Open a PowerShell terminal in the folder that contains both extracted folders. Run these commands.
 
 ```powershell
@@ -60,9 +62,9 @@ The compiler uses the headers under `GuestKit/GuestSDK/include`. The sample fold
 
 | Mod | PAL disc | USA disc |
 | --- | --- | --- |
-| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Coupe-Garage-USA.sly3mod) |
-| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Survey-Jetpack-USA.sly3mod) |
-| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-windows-mods-20261215/Canal-Taxi-USA.sly3mod) |
+| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Coupe-Garage-USA.sly3mod) |
+| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-USA.sly3mod) |
+| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Taxi-USA.sly3mod) |
 
 Older Alpha files at the top level of the original project directories remain available in Git for earlier SDK versions. Use the regional subfolders above with the current runtime.
 

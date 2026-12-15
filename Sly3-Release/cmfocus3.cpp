@@ -145,6 +145,14 @@ void GetActorCpdefiRaw3(LO* plo, ACTOR& a, CPDEFIRAW3* pr)
     if (a.nSub4CC != -1) GetInteractCpdefiRaw3(a, pose, pr);
     if (a.nSubDF4 != -1) GetReactCpdefiRaw3(a.nSubDF4, pr);
     if (a.nSubF54 != -1) GetClimbCpdefiRaw3(a, pr);
+    sly3::GadgetFollow follow;
+    if (sly3::FGadgetCamera(a, follow))
+    {
+        // Keep the active player's sustained flight and descent in the native follow camera.
+        pr->grf &= ~(4u | 0x10u);
+        pr->lmZ2 = cmm::LM{follow.lowerCm, follow.upperCm};
+        pr->smpZ = cmm::SMP{5000.0f, 0.0f, follow.seconds};
+    }
 }
 
 // orig3: 0x001ABA80 (Sly's)
@@ -154,15 +162,6 @@ void GetSlyCpdefiRaw3(LO* plo, SLY& s, CPDEFIRAW3* pr)
     // the climb's state (Sly 2's +0x4CC / +0xF54); as Sly 2's 0x18A428)
     if (s.jts != jts::Stand && s.jts != jts::ScriptSm && s.nSub4CC != 0 && s.nSubF54 != 1) s.tActive = g_clock.t;
     GetActorCpdefiRaw3(plo, s, pr);
-    sly3::GadgetFollow follow;
-    if (sly3::FGadgetCamera(s, follow))
-    {
-        // A normal jump holds camera height, which frames a short hop well. Follow the actual height of a
-        // sustained flight through its descent, using the existing collision-aware follow camera.
-        pr->grf &= ~(4u | 0x10u);
-        pr->lmZ2 = cmm::LM{follow.lowerCm, follow.upperCm};
-        pr->smpZ = cmm::SMP{5000.0f, 0.0f, follow.seconds};
-    }
     // Sly 3's state 4 (Sly 2's 3: the hook / bar of +0x19F4, Sly 2's +0x18C4): the record 175 below the object; 0x11
     // (100 below it) and 0x13 (the samples' distance 75 less) have no Sly 2 state
     if (s.jts == jts::Hang && s.ploOther)

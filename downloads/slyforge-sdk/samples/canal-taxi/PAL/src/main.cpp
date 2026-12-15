@@ -25,13 +25,14 @@ constexpr Kind Vehicle = Coupe;
 // Tuning lives in the mod. Rebuild the .sly3mod after changing these values.
 // The vehicle settings file supplies the engine, brake and steering limits.
 namespace handling {
-constexpr float engineBrake = 1.15f;    // m/s² when the driver lifts off
-constexpr float rollingBrake = 1.7f;    // m/s² while stepping out and coasting
-constexpr float highSpeedDrag = 1.1f;   // m/s² at the speed limit
-constexpr float turnSeconds = .20f;     // steering from centre to full lock
+constexpr float engineBrake = 2.0f;   // m/s² when the driver lifts off
+constexpr float rollingBrake = 1.7f;  // m/s² while stepping out and coasting
+constexpr float highSpeedDrag = 1.1f; // m/s² at the speed limit
+constexpr float turnSeconds = .18f;   // steering from centre to full lock
 constexpr float boardingSpeed = 110.f; // cm/s, safe to approach on foot
 constexpr float parkingSpeed = 15.f;   // cm/s, apply the parking brake near rest
 bool coastOnRelease = false;
+bool holdBrake = false;
 
 float magnitude(float v) { return v < 0.f ? -v : v; }
 float clamp(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
@@ -44,11 +45,13 @@ float steer(const VehicleFrame& in, float dt) {
     // Rescale past the stick dead zone, then limit how fast the wheels
     // can turn. Ease off the steering lock at speed on keyboard or pad.
     const float amount = clamp((magnitude(in.axis) - .055f) / .945f, 0.f, 1.f);
-    const float axis = in.axis < 0.f ? -amount : amount;
+    // Fine corrections near centre, full steering range at the stops.
+    const float axis = (in.axis < 0.f ? -amount : amount) * (.72f + .28f * amount);
     const float speed = speedFraction(in);
     const float lock = clamp(in.steerScale, 0.f, 1.f) * (1.f - .34f * speed * speed);
     const float target = -axis * in.steerMax * lock;
-    const float step = in.steerMax * dt / turnSeconds * (amount == 0.f ? 1.4f : 1.f);
+    const bool unwinding = magnitude(target) < magnitude(in.steerGoal) || target * in.steerGoal < 0.f;
+    const float step = in.steerMax * dt / turnSeconds * (unwinding ? 1.6f : 1.f);
     return clamp(target, in.steerGoal - step, in.steerGoal + step);
 }
 
@@ -62,7 +65,7 @@ float traction(const VehicleFrame& in, float dt, float rate) {
     // character bumps into it. Only a moving driver can release it to roll.
     if (magnitude(in.velocityX) <= parkingSpeed) coastOnRelease = false;
     else if (!parked) coastOnRelease = true;
-    if (parked && !coastOnRelease) {
+    if (parked ? !coastOnRelease : holdBrake) {
         rate = in.brakeMps2;
     } else if (parked || !(in.flags & (Forward | Reverse))) {
         // A released pedal is not a full brake request. Use rolling resistance
@@ -157,6 +160,12 @@ void sly_mod_update(float dt) {
 #ifdef SLY_BEHAVIOR_V2
         if ((in.flags & Driving) && (in.flags & FrontContact)) out.steerGoal = handling::steer(in, dt);
 #endif
+#ifdef SLY_BEHAVIOR_V2
+        // Both pedals together request a full stop. Remember the request
+        // for Traction, where a zero drive target usually means coasting.
+        handling::holdBrake = (in.flags & (Driving | Forward | Reverse)) == (Driving | Forward | Reverse);
+        if (handling::holdBrake) break;
+#endif
         if (in.flags & Forward) out.drive = in.maxSpeed;
         else if (in.flags & Reverse) out.drive = -in.reverseSpeed;
         break;
@@ -185,6 +194,7 @@ void sly_mod_update(float dt) {
         break;
     case Placement:
         handling::coastOnRelease = false;
+        handling::holdBrake = false;
         // Try in front first. Only the enabled alternatives may be tried.
         out.clearanceCm = 115.f;
 #ifdef CANAL_TAXI_VEHICLE
@@ -227,6 +237,7 @@ void sly_mod_update(float dt) {
         break;
     // Both contact types carry the target's current HP and separate tuning.
     case GuardImpact:
+        if (in.flags & Parked) break;
 #ifdef SLY_VEHICLE_GUARD_CONTACT
         // Ordinary patrol guards take a full hit above the configured speed.
         // Pass a third argument in km/h to require a faster hit for a knockout.

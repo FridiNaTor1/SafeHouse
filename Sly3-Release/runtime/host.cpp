@@ -413,6 +413,17 @@ Status Host::acquireCamera(Context who, uint64_t& lease)
     return Status::Ok;
 }
 
+Status Host::acquireCameraMode(Context who, bool freeView, uint64_t& lease)
+{
+    if (auto s = acquireCamera(who, lease); s != Status::Ok) return s;
+    Principal* owner;
+    if (auto s = resolve(who, owner); s != Status::Ok) return s;
+    // Choosing follow again releases any held pose and FOV. A free camera
+    // starts from the actual game view, without moving the player.
+    owner->lease = {lease, freeView ? baseCamera : CameraView{}, freeView};
+    return Status::Ok;
+}
+
 Status Host::checkLease(Context who, uint64_t lease, Principal*& owner)
 {
     if (auto s = authorize(who, CameraWrite, owner); s != Status::Ok) return s;

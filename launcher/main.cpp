@@ -594,7 +594,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         faceSwap.begin(family);
         nav.beforeBackendNewFrame();
         ImGui_ImplGlfw_NewFrame();
-        auto pad = nav.afterBackendNewFrame(focused && !iconified && !settings.capturingPad());
+        // A hidden screenshot replays only the requested inputs. A connected
+        // controller must not change its category, selection or scroll position.
+        auto pad = nav.afterBackendNewFrame(!fixture && focused && !iconified && !settings.capturingPad());
         if (fixture) {
             io.DisplaySize = {static_cast<float>(fixture->width), static_cast<float>(fixture->height)};
             io.DisplayFramebufferScale = {1, 1};
@@ -1064,7 +1066,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
         faceSwap.begin(family);
         nav.beforeBackendNewFrame();
         ImGui_ImplGlfw_NewFrame();
-        auto pad = nav.afterBackendNewFrame(focused && !glfwGetWindowAttrib(window, GLFW_ICONIFIED));
+        auto pad = nav.afterBackendNewFrame(!fixture && focused && !glfwGetWindowAttrib(window, GLFW_ICONIFIED));
         if (fixture) {
             io.DisplaySize = {static_cast<float>(fixture->width), static_cast<float>(fixture->height)};
             io.DisplayFramebufferScale = {1, 1};

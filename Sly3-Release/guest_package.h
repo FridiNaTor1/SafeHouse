@@ -1,6 +1,7 @@
 #pragma once
 
 #include "guest_preflight.h"
+#include "runtime/command_rights.h"
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -89,8 +90,7 @@ inline bool ReadStagedGuest(const std::filesystem::path& stagedDir, std::vector<
                   "level parts require an approved library and a final level.patch grant");
             requested.erase(requested.end()-1);
         }
-        // Two base grants, four reads, two camera grants, two UI grants, a provider and up to 16 calls.
-        check(requested.size()<=27,"invalid guest permissions");
+        check(requested.size()<=39,"invalid guest permissions");
         bool provide=false, call=false;
         if (installedManifest) {
             // Service permissions must follow the base grants. The resolver also
@@ -104,6 +104,26 @@ inline bool ReadStagedGuest(const std::filesystem::path& stagedDir, std::vector<
                 provide=true;
             }
         }
+        uint32_t extra{};
+#ifdef SLY_RUNTIME_BEHAVIOR
+        while (installedManifest && !requested.empty()) {
+            const auto bit = commands::right(requested.back().get_ref<const std::string&>());
+            if (!bit) break;
+            check(!(extra & bit), "duplicate command permission");
+            extra |= bit;
+            requested.erase(requested.end()-1);
+        }
+#endif
+        if (extra & commands::EquipmentWrite)
+            check(behavior && runtime.at("abi")=="behavior.2" && runtime.at("behavior")=="ability",
+                  "equipment.write requires an ability");
+        if (extra & (commands::VehicleRead | commands::VehicleWrite))
+            check(behavior && runtime.at("abi")=="behavior.2" && runtime.at("behavior")=="vehicle",
+                  "vehicle commands require a vehicle");
+        if (extra & commands::AssetsWrite)
+            check(extra & commands::AssetsRead,"assets.write requires assets.read");
+        if (m.contains("assets"))
+            check(extra & commands::AssetsRead,"declared assets require an approved library and assets.read");
         // These grants need an approved library record. Strip in reverse
         // canonical order so duplicates and reordered grants still fail.
         const bool uiInput = installedManifest && !behavior && !requested.empty() && requested.back()=="ui.input";

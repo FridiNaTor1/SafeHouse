@@ -3,6 +3,7 @@
 #if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
 #include "actor.h"
 #include "bone.h"
+#include "gadget.h"
 #include "game/sly3.h"
 #include "glob.h"
 #include "lo.h"
@@ -522,6 +523,8 @@ bool SlyPlayerVariant::Update(SW* world)
     player->pglobset = std::move(replacement);
     m_data->applied = player->pglobset;
     SetAloBoneBindings(player, bindings);
+    // Bind only after the actual player rig was accepted. An invalid replacement keeps Sly's inventory.
+    SetActorGadgetVariant(PactorFromLo(player), m_data->id);
     m_data->idleStart = -1;
     if (!m_data->model.idleTracks.empty())
     {

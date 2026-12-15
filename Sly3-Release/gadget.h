@@ -7,17 +7,27 @@
 // press, 1 held, -1 never on a button; +0xC the power it costs).
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 struct ACTOR;
 
 void UpdateActorAbilities(ACTOR* pa);              // orig 0x00141A50 (from the actor's update, after 0x203FC0)
 bool UnbindCustomAbility(ACTOR* actor, int slot, int selected);
+std::string_view ActorGadgetCharacter(ACTOR* actor);
+void SetActorGadgetVariant(ACTOR* actor, const std::string& variant);
 #ifdef SLY_RUNTIME_BEHAVIOR
 namespace slyforge { struct StockGadget; }
 bool ReadStockGadget(uint32_t item, slyforge::StockGadget& out);
+bool GuestGadgetAllowed(int id);
+int GuestGadgetSlot(int id);  // current character's live slot, -1 if unavailable or unequipped
+bool SetGuestGadgetEquipped(int id, int slot);  // 0..2 equips, -1 unequips
+void RefreshGuestGadgets();
+void ForgetGuestGadget(int id);  // explicit unregister, including the saved choice
 void DetachGuestGadget(int id);
 #endif
 void SetActorAbilitySlot(ACTOR* pa, int i, int id);  // orig 0x00141FC8 (the gadget menu's assignment)
+void RevalidateActorAbilitySlots(ACTOR* actor);  // check stock ownership beneath temporary overrides
 uint32_t GrfAbilityButton(ACTOR* pa, int id);
 int IdActorAbilitySlot(ACTOR* pa, int i);           // (the slot's item, Sly 2's id; -1 none)       // orig 0x00141EA8: the button mask of the slot holding id (0 none)
 int NActorPower(ACTOR* pa);                         // orig 0x001441A0

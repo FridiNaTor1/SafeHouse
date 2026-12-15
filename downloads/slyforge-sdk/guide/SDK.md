@@ -2,6 +2,8 @@
 
 Start with the [installation guide](../README.md). PAL and USA mods use the original game data from the edition selected on **Start**. Press **F1** for the in-app handbook. You can search its chapters and use **Copy first example** on a chapter that includes code.
 
+For C++ mods, see the [runtime reference](Runtime-API.md), [editable mod settings](Mod-settings.md), [HUD documents](Hud-documents.md) and [package assets](Mod-assets.md).
+
 ## Your first project
 
 1. On **Start**, open **Mod Examples** and choose **Harbor Workshop**. This creates a working scene in the SDK. Use **New project** to choose a blank project or a template for a particular kind of mod.

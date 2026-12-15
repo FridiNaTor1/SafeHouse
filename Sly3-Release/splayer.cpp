@@ -1077,7 +1077,9 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             // Retain the native horizontal box and the disc's font and highlight.
             const bool sandboxWheel = scriptText && el.n3 >= 815 && el.n3 <= 824 && sly3::FModTestWorld(psw);
             const float top = sandboxWheel ? .72f * yText - 14.f : yText;
-            const float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            if (scriptText && (el.n3 == 1114 || el.n3 == 1115) && FitGuestGadgetCaption(*pfont, pfontIcons, text, wBox, size))
+                fWrap = false;
             g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, top, size, sxText, sy, wBox, el.ag3[2], el.ab3[0],
                               0, off, sc, offIcon, st.depth, fWrap);
             break;

@@ -27,6 +27,7 @@ void ClearModSave();
 void PendModSave(const std::string& pathSlot);
 void ApplyPendingModSave();
 
-// The single-player Sly slots keep stable package-scoped gadget IDs beside the stock progress.
-std::string ModGadgetSlot(int slot);
-void SetModGadgetSlot(int slot, const std::string& key);
+// Single-player overrides use stable package keys and a separate row for each character.
+std::string ModGadgetSlot(const std::string& character, int slot);
+void SetModGadgetSlot(const std::string& character, int slot, const std::string& key);
+void ForgetModGadget(const std::string& key);

@@ -215,7 +215,7 @@
         "reverseKmh": 18,
         "steerDegrees": 20,
         "accelerationMps2": 12,
-        "brakeMps2": 18
+        "brakeMps2": 28
       },
       "spawn": {
         "enabled": true

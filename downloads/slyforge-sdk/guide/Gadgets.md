@@ -2,6 +2,19 @@
 
 Create a **Custom gadget · Jetpack** project, or follow the Survey Jetpack guide to play the PAL or USA sample package and create an editable project from SlyForge's built-in example. [Survey Jetpack sample](../samples/jetpack/README.md)
 
+## Choose the character for a WASM ability
+
+In the ability definition, set the character field to one of the values below. The game places the approved ability in the original gadget grid for that character. Assign L1, L2 or R2 in the grid. Unbinding a slot stops activation through that button. Each character keeps separate assignments.
+
+| Character | Value |
+| --- | --- |
+| Sly | sly |
+| Bentley | bentley |
+| Murray | murray |
+| Custom character using the Sly rig | custom: followed by the character ID |
+
+Each behavior.2 package supplies one definition. Include the equipment.write permission to let the mod manage its own entry with the gadget helpers in [commands.h](../samples/sdk/include/sly/commands.h). The gadget.read permission inspects stock items. See [Mod settings](Mod-settings.md) to expose fuel, cooling and custom parameters to players.
+
 ## Set up the jetpack
 
 1. Choose **Variants and HUD** in **Project Overview**, or choose **Tools → Custom gadgets…**. Toggle **Fuel percentage** and **Heat meter** to preview the gauge. In the game, the gauge shows the assigned control and follows keyboard remapping.

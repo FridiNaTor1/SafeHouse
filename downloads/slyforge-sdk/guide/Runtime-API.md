@@ -2,6 +2,8 @@
 
 Use the status and ABI together. **Tested** means the SDK catalog records validation for that operation. **Planned** entries describe future work and cannot be called yet. Standalone mods use ABI `0.1`. Vehicles and abilities use `behavior.2` with typed frames. A header can expose helpers that use the same host import. Permissions and available phases still apply.
 
+See [Mod settings](Mod-settings.md) for per-player overrides and [Mod assets](Mod-assets.md) for approved model and image handles. [HUD documents](Hud-documents.md) covers localization and input. The camera.release operation uses the existing camera::release helper.
+
 ## Guard collisions in vehicle.h
 
 Use `bool slyforge::behavior::vehicle::knockOutGuard(const VehicleFrame& in, VehicleResult& out, float minKmh = 0.f)` during `GuardImpact`. This guest helper uses `behavior.vehicle` and the existing frame exchange. It requests damage equal to the remaining HP on an eligible patrol guard. It returns false without modifying the reply if the car is parked, the guard is ineligible, the impact is too slow or damage is disabled. Choose a fallback such as proportional damage when it returns false.
@@ -34,9 +36,9 @@ On hosts with vehicle coin pickup, the driver can collect the normal coins scatt
 
 The new `sly::log` and `sly::entity::state` calls require an updated host and reviewer built from this tree. Earlier preview executables reject imports they do not recognize. Request `player.read` and `entity.read` for the state query. Reacquire the private handle whenever the controlled object changes.
 
-The catalog separates 18 game imports, five guest callbacks, 54 C++ helpers and 17 development operations. Helpers run inside the mod. Development operations are for the SDK and its test connection. Entries marked Planned are unavailable.
+The catalog covers 19 game imports, 5 guest callbacks, 93 C++ helpers, 17 development operations and 6 desktop package commands. Helpers run inside the mod. Development operations are for the SDK and its test connection. Entries marked Planned are unavailable.
 
-## Tested (94)
+## Tested (140)
 
 ### `behavior::readFrame`
 
@@ -2086,18 +2088,877 @@ Windows Live test only. Same manifest, assets and registration. No dependencies 
 SlyForge.Cli.exe reload <pid> <test-library> <package.sly3mod> <approved-digest> Europe
 ```
 
-## Planned (124)
+### `sly_mod_command`
 
-### `world.getZone`
+Exchange a typed request and reply with the host. Prefer the C++ helpers below. This import requires an installed, approved library session.
 
-Find the resident zone at a position.
+```cpp
+int sly_mod_command(unsigned opcode, const void *input, unsigned inputSize, void *output, unsigned outputSize)
+```
 
-```text
-world.getZone(world, position) → zone
+- **Permission** `runtime.basic plus the requested operation`
+- **Source** `guest/include/sly/sdk.h`
+- **Validation** `Test-Commands.py`
+
+At most 1024 bytes each way. A failed operation leaves output untouched. Rights are checked per request.
+
+```cpp
+double grip=1;
+int status=sly_mod_command(23,"grip",4,&grip,sizeof grip);
+```
+
+### `settings.get`
+
+Read a declared scalar from the active package. A fresh profile uses the default from manifest.json.
+
+```cpp
+int sly::settings::get(const char (&key)[N], double& value)
+```
+
+- **Permission** `runtime.basic`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Up to 32 entries. Keys use 1–48 letters, digits, underscores or hyphens. Boolean values become 0 or 1. Unknown names return SLY_E_STALE_HANDLE.
+
+```cpp
+double grip=1;
+if (sly::settings::get("grip",grip)!=SLY_OK) return;
+```
+
+### `command.getResult`
+
+Resolve a request accepted in a previous simulation step. Check both the return code and the operation status.
+
+```cpp
+int sly::command::getResult(Ticket ticket, int& status)
+```
+
+- **Permission** `runtime.basic`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+One pending write per mod. Last eight results in this world only. Pending returns SLY_E_NOT_READY.
+
+```cpp
+int status{};
+if (sly::command::getResult(ticket,status)==SLY_OK && status==SLY_OK) done=true;
+```
+
+### `guest.onEvent`
+
+Subscribe a SLY_EVENT handler to Tick, GadgetChanged or VehicleChanged. Pass false to unsubscribe.
+
+```cpp
+int sly::guest::onEvent(Topic topic, bool subscribe = true)
+```
+
+- **Permission** `events.subscribe`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Tick reports frame and microseconds. The two change events require equipment.write or vehicle.read and only describe this package. The normal world lifetime events remain automatic.
+
+```cpp
+SLY_EVENT(unsigned topic,unsigned value,unsigned detail) { /* handle scalar values */ }
+int sly_mod_init() { return sly::guest::onEvent(sly::guest::Tick); }
+```
+
+### `input.getAction`
+
+Read a mapped logical button or stick axis and its current value.
+
+```cpp
+int sly::input::getAction(Action action, Value& out)
+```
+
+- **Permission** `input.read`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Actions Select through Square expose pressed and released edges. Axes LeftX through RightY return -1 to 1 without edges.
+
+```cpp
+sly::input::Value v{};
+int rc=sly::input::getAction(sly::input::Cross,v);
+```
+
+### `input.getGlyph`
+
+Resolve the current prompt family and a compact text label for a mapped action.
+
+```cpp
+int sly::input::getGlyph(Action action, Glyph& out)
+```
+
+- **Permission** `input.read`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+60-byte buffer including terminator. Directional controls return English direction names. A glyph without a text name returns SLY_E_UNSUPPORTED.
+
+```cpp
+sly::input::Glyph g{};
+int rc=sly::input::getGlyph(sly::input::Cross,g);
+```
+
+### `language.getCurrent`
+
+Read the active text language, including the language store when available.
+
+```cpp
+int sly::language::getCurrent(Locale& locale)
+```
+
+- **Permission** `localization.read`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+The language code is a terminated string of up to 31 bytes. Wait for SLY_OK.
+
+```cpp
+sly::language::Locale lang{};
+int rc=sly::language::getCurrent(lang);
+```
+
+### `save.read`
+
+Read a saved blob of exactly the supplied size. Missing keys return SLY_E_STALE_HANDLE.
+
+```cpp
+int sly::save::read(Key key, void* data, unsigned size)
+```
+
+- **Permission** `save.read`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+16 keys per package, 1–512 bytes per value, 1–31 lowercase letters, digits, underscores or hyphens per key. Write or remove once per 30 host frames.
+
+```cpp
+auto key=sly::save::key("score");
+unsigned score=0;
+sly::command::Ticket ticket{};
+int rc=sly::save::read(key,&score,sizeof score);
+```
+
+### `save.write`
+
+Copy the data into a pending save request. Poll the ticket after the step.
+
+```cpp
+int sly::save::write(Key key, const void* data, unsigned size, Ticket& ticket)
+```
+
+- **Permission** `save.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+16 keys per package, 1–512 bytes per value, 1–31 lowercase letters, digits, underscores or hyphens per key. Write or remove once per 30 host frames.
+
+```cpp
+auto key=sly::save::key("score");
+unsigned score=0;
+sly::command::Ticket ticket{};
+int rc=sly::save::write(key,&score,sizeof score,ticket);
+```
+
+### `save.remove`
+
+Remove one saved value from this package only. Poll the ticket after the step.
+
+```cpp
+int sly::save::remove(Key key, Ticket& ticket)
+```
+
+- **Permission** `save.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+16 keys per package, 1–512 bytes per value, 1–31 lowercase letters, digits, underscores or hyphens per key. Write or remove once per 30 host frames.
+
+```cpp
+auto key=sly::save::key("score");
+unsigned score=0;
+sly::command::Ticket ticket{};
+int rc=sly::save::remove(key,ticket);
+```
+
+### `physics.raycast`
+
+Find the first solid collision on a ray. Direction must be nonzero.
+
+```cpp
+int sly::physics::raycast(sly_vec3_t origin, sly_vec3_t direction, float distance, Hit& out)
+```
+
+- **Permission** `physics.read`
+- **Source** `guest/include/sly/spatial.h`
+- **Validation** `Test-SpatialApi.py`
+
+Centimetres, Z up. Maximum radius 1000 and distance 100000. Up to 24 overlaps. Shared budget of eight queries per step.
+
+```cpp
+sly::physics::Hit hit{};
+int rc=sly::physics::raycast({0,0,500},{0,0,-1},800,hit);
+```
+
+### `physics.overlap`
+
+Find solid contacts of a sphere. Check count and truncated.
+
+```cpp
+int sly::physics::overlap(float radius, sly_vec3_t center, Contacts& out)
+```
+
+- **Permission** `physics.read`
+- **Source** `guest/include/sly/spatial.h`
+- **Validation** `Test-SpatialApi.py`
+
+Centimetres, Z up. Maximum radius 1000 and distance 100000. Up to 24 overlaps. Shared budget of eight queries per step.
+
+```cpp
+sly::physics::Contacts contacts{};
+int rc=sly::physics::overlap(25,{0,0,10},contacts);
+```
+
+### `physics.sweep`
+
+Move a sphere along a segment and find the first contact. The hit point is its center.
+
+```cpp
+int sly::physics::sweep(float radius, sly_vec3_t from, sly_vec3_t to, Hit& out)
+```
+
+- **Permission** `physics.read`
+- **Source** `guest/include/sly/spatial.h`
+- **Validation** `Test-SpatialApi.py`
+
+Centimetres, Z up. Maximum radius 1000 and distance 100000. Up to 24 overlaps. Shared budget of eight queries per step.
+
+```cpp
+sly::physics::Hit hit{};
+int rc=sly::physics::sweep(25,{0,0,500},{0,0,-50},hit);
+```
+
+### `navigation.findPath`
+
+Request a route on a resident navigation mesh. A verified route lists its waypoints. No route returns zero points.
+
+```cpp
+int sly::navigation::findPath(sly_vec3_t start, sly_vec3_t goal, unsigned agent, Path& out)
+```
+
+- **Permission** `navigation.read`
+- **Source** `guest/include/sly/spatial.h`
+- **Validation** `Test-SpatialApi.py`
+
+PointAgent only. At most 64 points. Costs four of eight spatial queries. The empty test floor has no navigation mesh.
+
+```cpp
+sly::navigation::Path path{};
+int rc=sly::navigation::findPath(start,goal,sly::navigation::PointAgent,path);
+```
+
+### `water.getDepth`
+
+Read submersion and vertical depth in centimetres.
+
+```cpp
+int sly::water::getDepth(sly_vec3_t position, Depth& out)
 ```
 
 - **Permission** `world.read`
-- **Source** `03/05/14`
+- **Source** `guest/include/sly/spatial.h`
+- **Validation** `Test-SpatialApi.py`
+
+Dry positions return zero. Uses one of eight spatial queries per step.
+
+```cpp
+sly::water::Depth d{};
+int rc=sly::water::getDepth({0,0,0},d);
+```
+
+### `world.getZone`
+
+Find the first loaded zone containing a point in the current world.
+
+```cpp
+int sly::world::getZone(sly_handle_t world, sly_vec3_t position, Zone& out)
+```
+
+- **Permission** `world.read`
+- **Source** `guest/include/sly/spatial.h`
+- **Validation** `Test-SpatialApi.py`
+
+Obtain the world handle from currentWorld. Check found before using oid and cid. Uses one of eight spatial queries.
+
+```cpp
+sly::world::Zone z{};
+int rc=sly::world::getZone(world,{0,0,0},z);
+```
+
+### `gadget.inventory`
+
+Read registration, enablement, eligibility and the native button assignment of this ability.
+
+```cpp
+int sly::gadget::inventory(Inventory& out)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Only the current character is inspected. Slot -1 means unavailable or unbound.
+
+```cpp
+sly::gadget::Inventory item{};
+int rc=sly::gadget::inventory(item);
+```
+
+### `gadget::registerItem`
+
+Register the approved definition in the native character menu again. Its icon and text come from the package.
+
+```cpp
+int sly::gadget::registerItem(Ticket& ticket)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+One owned behavior.2 ability per package. Use the character selector in ability.json. Poll the ticket after the simulation step.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::gadget::registerItem(ticket);
+```
+
+### `gadget.equip`
+
+Bind the ability to L1, L2 or R2. Unbound removes the binding.
+
+```cpp
+int sly::gadget::equip(Slot slot, Ticket& ticket)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+One owned behavior.2 ability per package. Use the character selector in ability.json. Poll the ticket after the simulation step.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::gadget::equip(sly::gadget::R2,ticket);
+```
+
+### `gadget.setEnabled`
+
+Temporarily enable or disable this ability.
+
+```cpp
+int sly::gadget::setEnabled(bool enabled, Ticket& ticket)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+One owned behavior.2 ability per package. Use the character selector in ability.json. Poll the ticket after the simulation step.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::gadget::setEnabled(false,ticket);
+```
+
+### `gadget.unregister`
+
+Remove this ability and its saved binding from the menu for this session.
+
+```cpp
+int sly::gadget::unregisterItem(Ticket& ticket)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+One owned behavior.2 ability per package. Use the character selector in ability.json. Poll the ticket after the simulation step.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::gadget::unregisterItem(ticket);
+```
+
+### `vehicle.getState`
+
+Read the registered vehicle flags and planar speed in km/h.
+
+```cpp
+int sly::vehicle::getState(State& out)
+```
+
+- **Permission** `vehicle.read`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+For the current package only. Flags include Registered, Pending, InWorld, Driving and Transition.
+
+```cpp
+sly::vehicle::State state{};
+int rc=sly::vehicle::getState(state);
+```
+
+### `vehicle::enter`
+
+Ask the controlled player to board the owned vehicle. The player must be beside the driver door.
+
+```cpp
+int sly::vehicle::enter(Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Acceptance queues the normal native operation. Poll getState for actual presence. A busy garage or occupied vehicle can refuse the request.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vehicle::enter(ticket);
+```
+
+### `vehicle::exit`
+
+Request the normal driver exit from the owned vehicle. Wait until the transition finishes.
+
+```cpp
+int sly::vehicle::exit(Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Acceptance queues the normal native operation. Poll getState for actual presence. A busy garage or occupied vehicle can refuse the request.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vehicle::exit(ticket);
+```
+
+### `vehicle::spawn`
+
+Request the owned garage entry at the next safe parking site.
+
+```cpp
+int sly::vehicle::spawn(Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Acceptance queues the normal native operation. Poll getState for actual presence. A busy garage or occupied vehicle can refuse the request.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vehicle::spawn(ticket);
+```
+
+### `vehicle.despawn`
+
+Remove the owned parked vehicle when it is unoccupied.
+
+```cpp
+int sly::vehicle::despawn(Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Commands.py`
+
+Acceptance queues the normal native operation. Poll getState for actual presence. A busy garage or occupied vehicle can refuse the request.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vehicle::despawn(ticket);
+```
+
+### `camera.acquire`
+
+Reserve the current view for this mod. Follow clears any prior override. Free holds the current game pose until the next change or release.
+
+```cpp
+int sly::camera::acquire(Mode mode, sly_handle_t& lease)
+```
+
+- **Permission** `camera.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-CameraApi.py`
+
+Requires an active camera. One owner at a time. Use camera::release(lease) to return control, also documented under camera::release.
+
+```cpp
+sly_handle_t lease{};
+int rc=sly::camera::acquire(sly::camera::Free,lease);
+```
+
+### `camera.setView`
+
+Queue a camera pose and vertical FOV. Poll the ticket after the simulation step.
+
+```cpp
+int sly::camera::setView(sly_handle_t lease, const View& view, Ticket& ticket)
+```
+
+- **Permission** `camera.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-CameraApi.py`
+
+Use finite positions within ±1000000 cm, independent forward and up vectors, and a 20–110 degree FOV. The request fails if the lease has expired.
+
+```cpp
+sly::camera::View view{{35,-500,160},{0,1,0},{0,0,1},62};
+sly::command::Ticket ticket{};
+int rc=sly::camera::setView(lease,view,ticket);
+```
+
+### `vehicle.drive`
+
+Set controls for one simulation step on this package’s occupied vehicle. The normal WASM driving model remains in use.
+
+```cpp
+int sly::vehicle::drive(float throttle, float brake, float steer, Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/commands.h`
+- **Validation** `Test-Drive.py`
+
+Throttle and steering range from -1 to 1. Negative throttle reverses. Positive steering turns right. Brake (0–1) takes priority. Menus, pauses and driver transitions can cancel a request.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vehicle::drive(0.75f,0.f,0.2f,ticket);
+```
+
+### `assets.resolve`
+
+Find this mod’s approved asset by name and role. Repeated lookups share a handle until release.
+
+```cpp
+int sly::assets::resolve(const char* id, Role role, Handle& out)
+```
+
+- **Permission** `assets.read`
+- **Source** `guest/include/sly/assets.h`
+- **Validation** `Test-Assets.py`
+
+Up to three private GLB or PNG files and one behavior model. 1 MiB per file. Loading does not place or render the model. Use assets.read with assets.write for loading and release.
+
+```cpp
+sly::assets::Handle handle{};
+int rc=sly::assets::resolve("body",sly::assets::Model,handle);
+```
+
+### `assets.getInfo`
+
+Read the role and byte count. Once ready, inspect image dimensions or model geometry counts and bounds.
+
+```cpp
+int sly::assets::getInfo(Handle handle, Info& out)
+```
+
+- **Permission** `assets.read`
+- **Source** `guest/include/sly/assets.h`
+- **Validation** `Test-Assets.py`
+
+Up to three private GLB or PNG files and one behavior model. 1 MiB per file. Loading does not place or render the model. Use assets.read with assets.write for loading and release.
+
+```cpp
+sly::assets::Info info{};
+int rc=sly::assets::getInfo(handle,info);
+```
+
+### `assets.request`
+
+Decode an approved resource into host memory at the simulation boundary. Check the ticket before using the metadata.
+
+```cpp
+int sly::assets::request(Handle handle, Ticket& ticket)
+```
+
+- **Permission** `assets.write`
+- **Source** `guest/include/sly/assets.h`
+- **Validation** `Test-Assets.py`
+
+Up to three private GLB or PNG files and one behavior model. 1 MiB per file. Loading does not place or render the model. Use assets.read with assets.write for loading and release.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::assets::request(handle,ticket);
+```
+
+### `assets.release`
+
+Drop decoded data for this resource. The handle expires even if the package still owns the original bytes.
+
+```cpp
+int sly::assets::release(Handle handle)
+```
+
+- **Permission** `assets.write`
+- **Source** `guest/include/sly/assets.h`
+- **Validation** `Test-Assets.py`
+
+Up to three private GLB or PNG files and one behavior model. 1 MiB per file. Loading does not place or render the model. Use assets.read with assets.write for loading and release.
+
+```cpp
+int rc=sly::assets::release(handle);
+```
+
+### `ui.show`
+
+Validate and mount a HUD document. A successful replacement retires the previous view.
+
+```cpp
+int slyforge::ui::show(Document document, View& out)
+```
+
+- **Permission** `ui.draw`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_documents.py`
+
+One view per standalone mod, up to 32 widgets. Submit only once per update.
+
+```cpp
+slyforge::ui::View view{};
+int rc=slyforge::ui::show(panel,view);
+```
+
+### `ui::setText`
+
+Resolve a localized label and update the draft.
+
+```cpp
+int slyforge::ui::setText(View view, unsigned widget, const sly::language::Catalog& catalog, const char* key, const sly::language::Args& args = {})
+```
+
+- **Permission** `ui.draw, localization.read`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_documents.py`
+
+Synchronous guest helper. Call present or focus to submit.
+
+```cpp
+int rc=slyforge::ui::setText(view,2,words,"fuel",{{"80"}});
+```
+
+### `ui::setValue`
+
+Update the draft bar or numeric counter.
+
+```cpp
+int slyforge::ui::setValue(View view, unsigned widget, int value)
+```
+
+- **Permission** `ui.draw`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_documents.py`
+
+Synchronous guest helper. Bars accept 0–100. Call present or focus to submit.
+
+```cpp
+int rc=slyforge::ui::setValue(view,3,80);
+```
+
+### `ui::focus`
+
+Request the current input sample and highlight an interactive label.
+
+```cpp
+int slyforge::ui::focus(View view, unsigned widget, Input& out)
+```
+
+- **Permission** `ui.draw, ui.input`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_documents.py`
+
+One update only. A host toggle is required. Handle SLY_E_NOT_READY by presenting a passive document.
+
+```cpp
+slyforge::ui::Input input{};
+int rc=slyforge::ui::focus(view,5,input);
+```
+
+### `ui.present`
+
+Publish the edited canvas as a passive HUD.
+
+```cpp
+int slyforge::ui::present(View view)
+```
+
+- **Permission** `ui.draw`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_documents.py`
+
+One successful submission per update.
+
+```cpp
+int rc=slyforge::ui::present(view);
+```
+
+### `ui.hide`
+
+Unmount the current document and release focus.
+
+```cpp
+int slyforge::ui::hide(View view)
+```
+
+- **Permission** `ui.draw`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_documents.py`
+
+Use forget during unload if the host no longer accepts calls.
+
+```cpp
+int rc=slyforge::ui::hide(view);
+```
+
+### `language.resolve`
+
+Look up a label in the active locale, then its primary language and the declared fallback. Substitute up to four arguments.
+
+```cpp
+int sly::language::resolve(const Catalog& catalog, const char* key, Text& out, const Args& args = {})
+```
+
+- **Permission** `localization.read`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_documents.py`
+
+Use up to 32 entries. Keys and locales up to 31 bytes. Labels up to 47 printable ASCII characters without game markup.
+
+```cpp
+sly::language::Text text{};
+int rc=sly::language::resolve(words,"fuel",text,{{"80"}});
+```
+
+### `package.validate`
+
+Review identity, declared permissions, interactions and digest without installing.
+
+```text
+SlyForge.Cli package.validate <absolute-mods-root> <archive>
+```
+
+- **Permission** `local user`
+- **Source** `guest/cli/Program.cs`
+- **Validation** `package_deploy.py`
+
+Desktop CLI only. Never callable from guest WASM. Use an isolated profile for tests.
+
+```text
+SlyForge.Cli package.validate <absolute-mods-root> <archive>
+```
+
+### `package.install`
+
+Install the reviewed package. Enabling is a separate choice.
+
+```text
+SlyForge.Cli package.install <absolute-mods-root> <archive> <digest>
+```
+
+- **Permission** `local user`
+- **Source** `guest/cli/Program.cs`
+- **Validation** `package_deploy.py`
+
+Desktop CLI only. Never callable from guest WASM. Use an isolated profile for tests.
+
+```text
+SlyForge.Cli package.install <absolute-mods-root> <archive> <digest>
+```
+
+### `package.enable`
+
+Enable this approved digest after checking its dependencies.
+
+```text
+SlyForge.Cli package.enable <absolute-mods-root> <id> <digest>
+```
+
+- **Permission** `local user`
+- **Source** `guest/cli/Program.cs`
+- **Validation** `package_deploy.py`
+
+Desktop CLI only. Never callable from guest WASM. Use an isolated profile for tests.
+
+```text
+SlyForge.Cli package.enable <absolute-mods-root> <id> <digest>
+```
+
+### `package.disable`
+
+Revoke this package and its dependent grants.
+
+```text
+SlyForge.Cli package.disable <absolute-mods-root> <id>
+```
+
+- **Permission** `local user`
+- **Source** `guest/cli/Program.cs`
+- **Validation** `package_deploy.py`
+
+Desktop CLI only. Never callable from guest WASM. Use an isolated profile for tests.
+
+```text
+SlyForge.Cli package.disable <absolute-mods-root> <id>
+```
+
+### `package.rollback`
+
+Restore the previous revision, requiring a new review.
+
+```text
+SlyForge.Cli package.rollback <absolute-mods-root> <id> <current-digest>
+```
+
+- **Permission** `local user`
+- **Source** `guest/cli/Program.cs`
+- **Validation** `package_deploy.py`
+
+Desktop CLI only. Never callable from guest WASM. Use an isolated profile for tests.
+
+```text
+SlyForge.Cli package.rollback <absolute-mods-root> <id> <current-digest>
+```
+
+### `package.remove`
+
+Remove the reviewed version. Checks for dependent packages and preserves mod saves.
+
+```text
+SlyForge.Cli package.remove <absolute-mods-root> <id> <current-digest>
+```
+
+- **Permission** `local user`
+- **Source** `guest/cli/Program.cs`
+- **Validation** `package_deploy.py`
+
+Desktop CLI only. Never callable from guest WASM. Use an isolated profile for tests.
+
+```text
+SlyForge.Cli package.remove <absolute-mods-root> <id> <current-digest>
+```
+
+## Planned (88)
 
 ### `level.register`
 
@@ -2253,105 +3114,6 @@ player.teleport(spawn) → ticket
 - **Permission** `player.write`
 - **Source** `03/19`
 
-### `camera.acquire`
-
-Request temporary control for a free or follow camera.
-
-```text
-camera.acquire(mode) → lease
-```
-
-- **Permission** `camera.write`
-- **Source** `03/19`
-
-### `camera.setView`
-
-Apply a validated leased camera pose.
-
-```text
-camera.setView(lease, pose, fovDegrees) → ticket
-```
-
-- **Permission** `camera.write`
-- **Source** `03/19`
-
-### `camera.release`
-
-Return camera control to the game.
-
-```text
-camera.release(lease) → status
-```
-
-- **Permission** `camera.write`
-- **Source** `03/19`
-
-### `input.getAction`
-
-Read mapped button or normalized axis state.
-
-```text
-input.getAction(action) → value
-```
-
-- **Permission** `input.read`
-- **Source** `03/19`
-
-### `input.getGlyph`
-
-Find the device-specific prompt for the active mapping.
-
-```text
-input.getGlyph(action) → glyph
-```
-
-- **Permission** `input.read`
-- **Source** `03/19`
-
-### `assets.resolve`
-
-Find an authorized content ID with the expected type.
-
-```text
-assets.resolve(id, role) → asset
-```
-
-- **Permission** `assets.read`
-- **Source** `03/15`
-
-### `assets.getInfo`
-
-Read dimensions, bounds and resource readiness.
-
-```text
-assets.getInfo(asset) → metadata
-```
-
-- **Permission** `assets.read`
-- **Source** `03/15`
-
-### `assets.request`
-
-Queue a mod resource for validated loading.
-
-```text
-assets.request(asset) → ticket
-```
-
-- **Permission** `assets.write`
-- **Source** `03/15`
-
-### `assets.release`
-
-Drop an owned resource reference.
-
-```text
-assets.release(asset) → status
-```
-
-- **Permission** `assets.write`
-- **Source** `03/15`
-
 ### `mesh.bind`
 
 Attach a cooked static mesh to a permitted instance.
@@ -2418,39 +3180,6 @@ terrain.applyPatch(tile, heights, layers) → ticket
 - **Permission** `terrain.write`
 - **Source** `14`
 
-### `physics.raycast`
-
-Find the first eligible collision along a finite ray.
-
-```text
-physics.raycast(origin, direction, distance) → hit
-```
-
-- **Permission** `physics.read`
-- **Source** `14/19`
-
-### `physics.overlap`
-
-Find nearby contacts with bounded result count.
-
-```text
-physics.overlap(shape, pose) → page
-```
-
-- **Permission** `physics.read`
-- **Source** `14/19`
-
-### `physics.sweep`
-
-Check a swept shape for blocked movement.
-
-```text
-physics.sweep(shape, from, to) → hit
-```
-
-- **Permission** `physics.read`
-- **Source** `14/19`
-
 ### `physics.bindCollider`
 
 Register a cooked collision shape for an owned object.
@@ -2472,17 +3201,6 @@ physics.applyImpulse(entity, vector) → ticket
 
 - **Permission** `physics.write`
 - **Source** `14/19`
-
-### `navigation.findPath`
-
-Resolve a route over authorized traversable areas.
-
-```text
-navigation.findPath(start, goal, agent) → path
-```
-
-- **Permission** `navigation.read`
-- **Source** `14`
 
 ### `animation.listClips`
 
@@ -2792,17 +3510,6 @@ water.setParameters(surface, settings) → ticket
 - **Permission** `render.write`
 - **Source** `07/18`
 
-### `water.getDepth`
-
-Sample the active water volume at a location.
-
-```text
-water.getDepth(position) → depth
-```
-
-- **Permission** `world.read`
-- **Source** `18`
-
 ### `vfx.spawn`
 
 Start a declared particle effect within its quota.
@@ -2847,39 +3554,6 @@ gadget.register(id, icon, textKey) → gadget
 - **Permission** `equipment.write`
 - **Source** `19`
 
-### `gadget.equip`
-
-Assign a compatible input slot.
-
-```text
-gadget.equip(gadget, slot) → ticket
-```
-
-- **Permission** `equipment.write`
-- **Source** `19`
-
-### `gadget.setEnabled`
-
-Change availability while retaining the original binding.
-
-```text
-gadget.setEnabled(gadget, enabled) → ticket
-```
-
-- **Permission** `equipment.write`
-- **Source** `19`
-
-### `gadget.unregister`
-
-Release the item and restore prior slot state.
-
-```text
-gadget.unregister(gadget) → status
-```
-
-- **Permission** `equipment.write`
-- **Source** `19`
-
 ### `vehicle.spawn`
 
 Place a full-size vehicle on a validated surface.
@@ -2902,17 +3576,6 @@ vehicle.enter(vehicle, actor, seat) → ticket
 - **Permission** `vehicle.write`
 - **Source** `19`
 
-### `vehicle.drive`
-
-Submit normalized controls for the leased vehicle.
-
-```text
-vehicle.drive(vehicle, throttle, brake, steer) → ticket
-```
-
-- **Permission** `vehicle.write`
-- **Source** `19`
-
 ### `vehicle.exit`
 
 Find a safe door position and release driving control.
@@ -2922,28 +3585,6 @@ vehicle.exit(vehicle, actor) → ticket
 ```
 
 - **Permission** `vehicle.write`
-- **Source** `19`
-
-### `vehicle.despawn`
-
-Detach occupants and retire a vehicle.
-
-```text
-vehicle.despawn(vehicle) → ticket
-```
-
-- **Permission** `vehicle.write`
-- **Source** `19`
-
-### `vehicle.getState`
-
-Read speed, contacts, occupancy and remaining durability.
-
-```text
-vehicle.getState(vehicle) → snapshot
-```
-
-- **Permission** `vehicle.read`
 - **Source** `19`
 
 ### `interaction.register`
@@ -3045,39 +3686,6 @@ mission.abort(mission) → ticket
 - **Permission** `mission.write`
 - **Source** `19`
 
-### `save.read`
-
-Read a bounded value from this mod's private storage.
-
-```text
-save.read(key, capacity) → bytes
-```
-
-- **Permission** `save.read`
-- **Source** `19`
-
-### `save.write`
-
-Commit validated state outside the original save slot.
-
-```text
-save.write(key, data) → ticket
-```
-
-- **Permission** `save.write`
-- **Source** `19`
-
-### `save.remove`
-
-Clear a mod-owned key.
-
-```text
-save.remove(key) → ticket
-```
-
-- **Permission** `save.write`
-- **Source** `19`
-
 ### `audio.play`
 
 Start a declared clip on an authorized bus.
@@ -3120,28 +3728,6 @@ audio.stop(voice, seconds) → ticket
 ```
 
 - **Permission** `audio.write`
-- **Source** `20`
-
-### `language.getCurrent`
-
-Read the active SafeHouse language.
-
-```text
-language.getCurrent() → locale
-```
-
-- **Permission** `localization.read`
-- **Source** `20`
-
-### `language.resolve`
-
-Look up translated text using declared fallbacks.
-
-```text
-language.resolve(key, args) → text
-```
-
-- **Permission** `localization.read`
 - **Source** `20`
 
 ### `dialogue.start`
@@ -3221,17 +3807,6 @@ timeline.stop(sequence) → ticket
 - **Permission** `cinematic.write`
 - **Source** `20`
 
-### `ui.show`
-
-Mount a validated HUD or menu document.
-
-```text
-ui.show(document) → view
-```
-
-- **Permission** `hud.write`
-- **Source** `20`
-
 ### `ui.setText`
 
 Change a label using a translation key.
@@ -3260,17 +3835,6 @@ Request input focus for an interactive control.
 
 ```text
 ui.focus(view, widget) → lease
-```
-
-- **Permission** `hud.write`
-- **Source** `20`
-
-### `ui.hide`
-
-Unmount a view and release focus.
-
-```text
-ui.hide(view) → status
 ```
 
 - **Permission** `hud.write`
@@ -3363,91 +3927,3 @@ profile.capture(frames) → report
 
 - **Permission** `developer.profile`
 - **Source** `21`
-
-### `package.validate`
-
-Check manifest, binary, dependencies and declared assets.
-
-```text
-package.validate(package) → diagnostics
-```
-
-- **Permission** `developer.deploy`
-- **Source** `04/21`
-
-### `package.install`
-
-Install an approved immutable package transactionally.
-
-```text
-package.install(package, grants) → ticket
-```
-
-- **Permission** `developer.deploy`
-- **Source** `04/21`
-
-### `package.enable`
-
-Activate a compatible installed mod.
-
-```text
-package.enable(id) → ticket
-```
-
-- **Permission** `developer.deploy`
-- **Source** `04/21`
-
-### `package.disable`
-
-Revoke grants and release resources.
-
-```text
-package.disable(id) → ticket
-```
-
-- **Permission** `developer.deploy`
-- **Source** `04/21`
-
-### `package.rollback`
-
-Restore a previous compatible package.
-
-```text
-package.rollback(id) → ticket
-```
-
-- **Permission** `developer.deploy`
-- **Source** `04/21`
-
-### `package.remove`
-
-Uninstall a mod while preserving its private saves.
-
-```text
-package.remove(id) → ticket
-```
-
-- **Permission** `developer.deploy`
-- **Source** `04/21`
-
-### `command.getResult`
-
-Read the final status of a queued action.
-
-```text
-command.getResult(ticket) → result
-```
-
-- **Permission** `runtime.basic`
-- **Source** `03/05`
-
-### `guest.onEvent`
-
-Proposed subscriptions for bounded gameplay events beyond the two world lifetime signals.
-
-```text
-guest.onEvent(topic, data) → status
-```
-
-- **Permission** `events.subscribe`
-- **Source** `02/03`

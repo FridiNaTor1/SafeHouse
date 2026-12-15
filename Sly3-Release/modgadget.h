@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct ACTOR;
@@ -39,6 +40,16 @@ struct MODGADGET : MODGADGETTEXT
     bool isGuest() const { return binding != GadgetBinding::LegacyData; }
     bool usesGuestActions() const { return binding == GadgetBinding::GuestV2; }
     std::string key;
+    // Omitted on older Sly packages. A custom skin then inherits Sly's inventory.
+    std::string characterKey;
+    bool registered = true, enabled = true;
+    bool matchesCharacter(std::string_view character) const {
+        return characterKey.empty() ? character == "sly" || character.starts_with("custom:")
+                                    : characterKey == character;
+    }
+    bool allowsCharacter(std::string_view character) const {
+        return registered && enabled && matchesCharacter(character);
+    }
     float fuelCapacity = 100.0f;
     float fuelPerSecond = 30.0f;
     float fuelRecoveryPerSecond = 26.0f;
@@ -62,6 +73,7 @@ inline constexpr int MODGADGET_MAX = 12;
 int RegisterGuestGadget(const std::filesystem::path& files, const std::string& key,
                         const slyforge::behavior::PartLayout* layout = nullptr);
 void RemoveGuestGadget(int id);
+bool SetGuestAvailability(int id, bool registered, bool enabled);
 #endif
 void ClearGadgetDefinitions();
 void LoadGadgetDefinitions(const std::filesystem::path& packageFiles, const std::string& packageId);
@@ -76,7 +88,7 @@ struct GadgetMeter
     bool firing, overheated, showFuelPercent, showHeatMeter;
 };
 bool FGadgetHud(ACTOR* actor, GadgetMeter& hud);
-void ApplyGadgetMotion(SLY* sly);
+void ApplyGadgetMotion(ACTOR* actor);
 struct GadgetFollow { float lowerCm = -45, upperCm = 130, seconds = .12f; };
-bool FGadgetCamera(SLY& sly, GadgetFollow& follow);
+bool FGadgetCamera(ACTOR& actor, GadgetFollow& follow);
 }

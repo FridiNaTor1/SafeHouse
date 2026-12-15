@@ -20,9 +20,9 @@ internal static class GuestBuild
 
     internal sealed record Result(string Package,string Sha256,string Wasm,string Abi,GuestModuleReport Inspection,bool WorldRead=false,
         bool HasDependencies=false,bool HasServices=false,bool ReadsEntities=false,bool UsesPanel=false,bool UsesMenu=false,
-        bool UsesCamera=false,bool HasLevelParts=false,bool UiDraw=false,bool UiInput=false,bool GadgetRead=false)
+        bool UsesCamera=false,bool HasLevelParts=false,bool UiDraw=false,bool UiInput=false,bool GadgetRead=false,bool UsesCommands=false)
     {
-        internal bool RequiresLibrary => HasDependencies || HasServices || ReadsEntities || UsesCamera || HasLevelParts || UiDraw || UiInput || GadgetRead;
+        internal bool RequiresLibrary => HasDependencies || HasServices || ReadsEntities || UsesCamera || HasLevelParts || UiDraw || UiInput || GadgetRead || UsesCommands;
     }
 
     // Both compiled and imported packages must match their declared permissions.
@@ -81,7 +81,8 @@ internal static class GuestBuild
         if(config.Length>16384) throw new InvalidDataException("Oversized guest manifest.");
         var doc=JsonNode.Parse(config,documentOptions:new JsonDocumentOptions{MaxDepth=6})?.AsObject()
             ?? throw new InvalidDataException("Missing manifest.json.");
-        if(doc.Count!=(doc.ContainsKey("dependencies")?5:4) || doc["id"]?.ToString()!=p.Manifest["id"]?.ToString() ||
+        if(doc.Count!=4+(doc.ContainsKey("dependencies")?1:0)+(doc.ContainsKey("settings")?1:0)+(doc.ContainsKey("assets")?1:0) ||
+           doc["id"]?.ToString()!=p.Manifest["id"]?.ToString() ||
            doc["version"]?.ToString()!=p.Version ||
            !JsonNode.DeepEquals(doc["runtime"],GuestBehavior.Runtime(kind,p.Manifest["id"]!.ToString(),GuestBehavior.Extended(p))) ||
            doc["permissions"] is not JsonArray)
@@ -165,6 +166,11 @@ internal static class GuestBuild
             var assets=new Dictionary<string,byte[]>(StringComparer.Ordinal);
             foreach(string name in GuestBehavior.Assets(GuestBehavior.Kind(project),info.Id,GuestBehavior.Extended(project)))
                 assets[name]=name==GuestVehicleLink.Body ? GuestVehicleLink.ForPackage(project,project.Entries[name]) : project.Entries[name];
+            foreach (var name in info.Assets) {
+                if(!project.Entries.TryGetValue(name,out var bytes)) throw new InvalidDataException("Missing asset: "+name);
+                GuestLibrary.CheckAsset(name,bytes);
+                assets.Add(name,bytes);
+            }
             if (project.Entries.ContainsKey(GuestVehicleLink.EditKey) && !assets.ContainsKey(GuestVehicleLink.Body))
                 throw new InvalidDataException("This linked model requires a vehicle project.");
             project.Entries.TryGetValue(project.Cover,out var cover);
@@ -196,7 +202,7 @@ internal static class GuestBuild
             Publish(ws,cancel,[(module,binary),(ws.Safe("build/build-report.json"),report),(path,package)]);
             return new(path,hash,module,abi,inspection,info.Permissions.Contains("world.read"),info.Dependencies.Length!=0,
                 info.HasServices,info.ReadsEntities,info.UsesPanel,info.UsesMenu,info.UsesCamera,info.LevelParts.Length!=0,
-                info.UiDraw,info.UiInput,info.GadgetRead);
+                info.UiDraw,info.UiInput,info.GadgetRead,info.UsesCommands);
         } finally { stage.Delete(true); }
     }
 

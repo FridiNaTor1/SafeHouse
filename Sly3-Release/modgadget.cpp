@@ -19,6 +19,7 @@
 #include <string_view>
 
 #include <nlohmann/json.hpp>
+#include "../platform/mod_config.h"
 
 namespace sly3
 {
@@ -155,7 +156,9 @@ MODGADGET ReadDefinition(const std::filesystem::path& path, const std::string& k
             throw std::runtime_error("duplicate field");
         return true;
     };
-    const Json json = Json::parse(bytes.data(), bytes.data() + in.gcount(), checkKeys);
+    Json json = Json::parse(bytes.data(), bytes.data() + in.gcount(), checkKeys);
+    if (scripted)
+        cane::mods::config::apply(json, path.parent_path().parent_path().parent_path().parent_path(), false);
     if (!json.is_object() || !json.contains("schema") || !json["schema"].is_number_integer() || json["schema"] != 1)
         throw std::runtime_error("expected integer gadget definition schema 1");
     const char* role = "ability";
@@ -168,6 +171,16 @@ MODGADGET ReadDefinition(const std::filesystem::path& path, const std::string& k
     def.name = TextField(json, "name", 48);
     def.description = TextField(json, "description", 180);
     std::size_t known = 4;
+    if (scripted && json.contains("character")) {
+        def.characterKey = TextField(json, "character", 71);
+        const std::string_view character = def.characterKey;
+        if (character != "sly" && character != "bentley" && character != "murray" &&
+            !(character.starts_with("custom:") && character.size() > 7 && character.size() <= 71 &&
+              character.substr(7) != "stock" &&
+              character.substr(7).find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == character.npos))
+            throw std::runtime_error("invalid ability character");
+        ++known;
+    }
     for (const NumericField& field : s_numbers)
     {
         const auto it = json.find(field.name);
@@ -271,10 +284,20 @@ int RegisterGuestGadget(const std::filesystem::path& files, const std::string& k
         return -1;
     }
 }
+bool SetGuestAvailability(int id, bool registered, bool enabled)
+{
+    const auto* def = FindGadgetDefinition(id);
+    if (!def || !def->usesGuestActions()) return false;
+    auto& gadget = s_definitions[size_t(id - MODGADGET_FIRST)];
+    gadget.registered = registered;
+    gadget.enabled = registered && enabled;
+    return true;
+}
 void RemoveGuestGadget(int id)
 {
     if (!s_definitions.empty() && id == MODGADGET_FIRST + int(s_definitions.size()) - 1)
         s_definitions.pop_back();
+    else SetGuestAvailability(id, false, false); // Never renumber live slots.
 }
 #endif
 

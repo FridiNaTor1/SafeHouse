@@ -10,6 +10,7 @@
 #include "../native_dialog.h"
 #include "../ui/widgets.h"
 #include "mod_archive.h"
+#include "mod_config_editor.h"
 #include "mod_covers.h"
 #include "mod_sdk.h"
 
@@ -232,6 +233,7 @@ private:
                 caption(trf("%s overrides %s for %s", conflict.winner.c_str(), conflict.previous.c_str(), conflict.path.c_str()).c_str(), color::warning);
         }
         endCard();
+        if (sly3()) m_configEditor.draw(m_status);
         if (!sly3() && !m_status.empty()) {
             gap(6);
             caption(m_status.c_str(), color::text2);
@@ -307,6 +309,7 @@ private:
         std::string name, id, version, author, description, warning;
         bool enabled = true;
         bool managedBySdk = false;
+        bool configurable = false;
         std::optional<bool> sdkEnabled;
     };
 
@@ -314,13 +317,15 @@ private:
         if (m_packages.empty()) return;
         gap(5);
         const auto flags = ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX;
-        if (!ImGui::BeginTable("ed-package-cards", 3, flags)) return;
-        ImGui::TableSetupColumn("package art", ImGuiTableColumnFlags_WidthFixed, px(120));
-        ImGui::TableSetupColumn("package information", ImGuiTableColumnFlags_WidthStretch);
         const auto toggleWidth = std::max(measure(fonts().body, tr("Enabled")).x, measure(fonts().body, tr("Disabled")).x);
         const auto stateWidth = sly3() ? std::max(toggleWidth + px(42), measure(fonts().body, "SlyForge").x + px(28))
                                        : toggleWidth + px(42);
-        ImGui::TableSetupColumn("package state", ImGuiTableColumnFlags_WidthFixed, stateWidth);
+        // At high UI scales keep the controls below the description instead of squeezing the text column.
+        const bool compact = sly3() && ImGui::GetContentRegionAvail().x < stateWidth + px(420);
+        if (!ImGui::BeginTable("ed-package-cards", compact ? 2 : 3, flags)) return;
+        ImGui::TableSetupColumn("package art", ImGuiTableColumnFlags_WidthFixed, px(120));
+        ImGui::TableSetupColumn("package information", ImGuiTableColumnFlags_WidthStretch);
+        if (!compact) ImGui::TableSetupColumn("package state", ImGuiTableColumnFlags_WidthFixed, stateWidth);
         Pkg* change = nullptr;
         bool newState = false;
         for (auto& package : m_packages) {
@@ -338,12 +343,27 @@ private:
             }
             if (!subtitle.empty()) caption(subtitle.c_str());
             if (!package.warning.empty()) caption(package.warning.c_str(), color::warning);
+            const float available = ImGui::GetContentRegionAvail().x;
             if (button(tr("Mod details"), Tone::Quiet, {0, px(28)}, Icon::Info) || openFromCover)
                 ImGui::OpenPopup(tr("Mod details"));
+            if (sly3()) {
+                const auto* edit = tr("Edit config");
+                const float editWidth = measure(fonts().body, edit).x + px(18) + px(10) + 2 * px(12);
+                if (ImGui::GetItemRectSize().x + px(6) + editWidth <= available) ImGui::SameLine(0, px(6));
+                else tighten(6);
+                ImGui::BeginDisabled(!package.configurable || modBusy());
+                if (button(edit, Tone::Quiet, {std::min(editWidth, available), px(28)}, Icon::Cog))
+                    m_configEditor.open(modsDir(), package.dir, package.id, package.name);
+                if (!package.configurable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("%s", tr("This mod has no editable settings."));
+                ImGui::EndDisabled();
+            }
             drawPackageDetails(package);
 
-            ImGui::TableSetColumnIndex(2);
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(package.sdkEnabled ? 7 : 17));
+            if (!compact) {
+                ImGui::TableSetColumnIndex(2);
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(package.sdkEnabled ? 7 : 17));
+            }
             if (package.managedBySdk) {
                 ImGui::BeginDisabled(modBusy() || package.id.empty());
                 if (package.sdkEnabled) {
@@ -597,6 +617,7 @@ private:
         const auto id = field("id");
         if (!modsdk::validId(id) || k.dir.filename() != id || !modsdk::plainPath(k.dir, true)) return;
         k.id = id;
+        k.configurable = cane::mods::config::hasConfig(k.dir);
         k.name = field("name");
         if (k.name.empty()) k.name = k.id;
         k.author = field("author");
@@ -720,6 +741,7 @@ private:
     std::vector<Pkg> m_packages;
     std::vector<cane::mods::PackageConflict> m_conflicts;
     ModCoverCache m_modCovers;
+    ModConfigEditor m_configEditor;
     filedialog::Async m_modPicker;
     bool m_modPickerOpen = false;
     std::future<cane::mods::Manifest> m_modImport;

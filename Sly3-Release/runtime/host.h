@@ -93,6 +93,7 @@ public:
     void sampleCamera(CameraView view);
     Status getCamera(Context, CameraView&);
     Status acquireCamera(Context, uint64_t& lease);
+    Status acquireCameraMode(Context, bool freeView, uint64_t& lease);
     Status setCamera(Context, uint64_t lease, CameraView);
     Status setCameraFov(Context, uint64_t lease, float degrees);
     Status releaseCamera(Context, uint64_t lease);

@@ -1,6 +1,6 @@
 {
   "id": "canal-taxi",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "runtime": {
     "abi": "behavior.2",
     "entrypoint": "binaries/main.wasm",

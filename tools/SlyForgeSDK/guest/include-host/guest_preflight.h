@@ -105,7 +105,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
         case 2:
             // Read UI and gadget names even without grants so a missing permission
             // gives a useful diagnostic. Each import still needs its own unique bit.
-            imported = s.number((behavior ? 3 : 7) + unsigned(call) + unsigned(cameraRead) + 4u*unsigned(cameraWrite) + 3u);
+            imported = s.number((behavior ? 3 : 7) + unsigned(call) + unsigned(cameraRead) + 4u*unsigned(cameraWrite) + 4u);
             for (auto n = imported; n; --n) {
                 require(s.name() == "sly", "foreign guest import");
                 auto name = s.name();
@@ -117,6 +117,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
                 if (name == "sly_ui_input") require(uiInput, "sly_ui_input requires ui.input and ui.draw");
                 if (name == "sly_gadget_get_state") require(gadgetRead, "sly_gadget_get_state requires gadget.read");
                 const unsigned flag =
+                    name == "sly_mod_command" ? 65536 :
                     name == "sly_runtime_log" ? logImport :
                     name == "sly_gadget_get_state" ? gadgetImport :
                     name == "sly_ui_submit" ? drawImport :
@@ -132,7 +133,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
                        name == "sly_player_get_entity" ? 16 : name == "sly_entity_get_position" ? 32 :
                        name == "sly_entity_get_state" ? entityStateImport : 0);
                 require(flag && !(imports & flag), "unrecognized or repeated guest import");
-                const auto sig = flag == logImport ? "iii:i" :
+                const auto sig = flag == 65536 ? "iiiii:i" : flag == logImport ? "iii:i" :
                     flag == drawImport || flag == inputImport || flag == gadgetImport ? "ii:i" :
                     flag == 1024 ? "l:i" : flag == 512 ? "lf:i" :
                     flag == 256 || flag == 32 || flag == entityStateImport ? "li:i" : flag == 8 ? "iiiii:i" :

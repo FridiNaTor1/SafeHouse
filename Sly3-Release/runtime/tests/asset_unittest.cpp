@@ -1,0 +1,89 @@
+// Link with cane_editor_model and miniz. Pass the built-in attachment and body
+// GLBs from the two format 3 sample projects as arguments.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "../asset_api_impl.h"
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+
+namespace api = slyforge::commands::assetApi;
+using namespace sly::assets;
+using slyforge::Status;
+
+static Status resolve(api::Store& store, std::string_view id, Role role, Handle& h) {
+    Lookup key{role, {}};
+    assert(id.size() <= MaxId);
+    std::memcpy(key.id, id.data(), id.size());
+    return store.dispatch(Resolve, &key, sizeof key, &h, sizeof h);
+}
+static Status info(api::Store& store, Handle h, Info& out) {
+    return store.dispatch(GetInfo, &h, sizeof h, &out, sizeof out);
+}
+
+int main(int argc, char** argv) {
+    assert(argc == 3);
+    api::Store a, b;
+    for (int i = 1; i < argc; ++i) {
+        std::ifstream f(argv[i], std::ios::binary);
+        assert(f);
+        api::Bytes model(std::istreambuf_iterator<char>{f}, {});
+        const char* id = i == 1 ? "attachment" : "body";
+        assert(a.bind({{id, model}}) && b.bind({{id, model}}));
+        Handle first{}, other{};
+        Info reply{};
+        assert(resolve(a, id, Model, first) == Status::Ok);
+        assert(resolve(a, id, Model, other) == Status::Ok && first == other);
+        assert(resolve(b, id, Model, other) == Status::Ok && first != other);
+        assert(info(a, other, reply) == Status::Stale && info(b, first, reply) == Status::Stale);
+        api::Bytes request;
+        assert(a.prepare(&first, sizeof first, 8, request) == Status::Ok);
+        assert(b.load(request) == Status::Stale);
+        assert(a.load(request) == Status::Ok && a.load(request) == Status::Ok);
+        assert(info(a, first, reply) == Status::Ok && reply.ready && reply.bytes == model.size());
+        std::printf("%s bytes=%u parts=%u verts=%u triangles=%u min=(%f,%f,%f) max=(%f,%f,%f)\n", id,
+            reply.bytes, reply.parts, reply.vertices, reply.triangles, reply.min[0], reply.min[1], reply.min[2],
+            reply.max[0], reply.max[1], reply.max[2]);
+        assert(a.bind({{id, model}}));
+        assert(a.load(request) == Status::Stale && info(a, first, reply) == Status::Stale);
+        assert(resolve(a, id, Model, other) == Status::Ok && other != first);
+        assert(info(a, other, reply) == Status::Ok && !reply.ready && !reply.vertices);
+        a.clear();
+        assert(info(a, other, reply) == Status::Stale);
+        model.pop_back();
+        api::Decoded decoded;
+        assert(api::decodeModel(model, decoded, reply) == Status::Invalid);
+    }
+
+    cane::editor::model::Image pixels{"stripe", 2, 1, {12, 34, 56, 78, 90, 12, 34, 56}};
+    auto encoded = cane::editor::model::pngBytes(pixels);
+    api::Decoded decoded;
+    Info image{};
+    assert(api::decodeImage(encoded, decoded, image) == Status::Ok);
+    assert(image.width == 2 && image.height == 1 && decoded.rgba == pixels.rgba);
+    assert(!a.bind({{"badge.png", encoded}, {"badge.glb", encoded}}));
+    assert(!a.bind({{"body.png", encoded}}));
+    assert(!a.bind({{"../badge.png", encoded}}));
+    assert(!a.bind({{"large.glb", api::Bytes(1024 * 1024 + 1)}}));
+    assert(!a.bind({{"a.png", encoded}, {"b.png", encoded}, {"c.png", encoded}, {"d.png", encoded}}));
+    const std::string full(MaxId, 'a');
+    assert(a.bind({{full + ".png", encoded}}));
+    Handle h = 21;
+    assert(resolve(a, full, Model, h) == Status::Invalid && h == 21);
+    assert(resolve(a, full, Image, h) == Status::Ok && h != 21);
+    assert(resolve(a, std::string_view("a\0b", 3), Image, h) == Status::Invalid);
+    assert(a.dispatch(Release, &h, sizeof h, &image, 1) == Status::Invalid);
+    api::Bytes request;
+    assert(a.prepare(&h, 8, 8, request) == Status::Ok);
+    assert(a.dispatch(Release, &h, 8, nullptr, 0) == Status::Ok);
+    assert(resolve(a, full, Image, h) == Status::Ok && a.load(request) == Status::Stale);
+    auto old = h;
+    a.resetHandles();
+    assert(info(a, old, image) == Status::Stale);
+    assert(resolve(a, full, Image, h) == Status::Ok && h!=old);
+    assert(info(a, h, image) == Status::Ok && !image.ready && image.bytes==encoded.size());
+    encoded.back() ^= 1;
+    assert(api::decodeImage(encoded, decoded, image) == Status::Invalid);
+    std::puts("PASS private stores, reload, quotas, revoked requests, RGBA and GLB");
+}

@@ -62,7 +62,7 @@ def wire(types):
 
 
 def rust_type(t):
-    scalars = {"unsigned": "u32", "int": "i32", "char": "u8", "float": "f32",
+    scalars = {"unsigned": "u32", "int": "i32", "char": "u8", "float": "f32", "void": "core::ffi::c_void",
                "sly_handle_t": "u64", "sly_vec3_t": "Vec3", "sly_gadget_state_t": "GadgetState",
                "sly_camera_view_t": "CameraView", "sly_entity_state_t": "EntityState"}
     if t.endswith("*"):
@@ -133,7 +133,7 @@ class Bindings(unittest.TestCase):
         rows = re.findall(declarations, "\n".join(blocks))
         self.assertEqual(len(rows), sum(len(re.findall(r"\bfn\s+", b)) for b in blocks))
         def rust_types(params):
-            return tuple(re.sub(r"\s+", "", arg.split(":")[1]) for arg in params.split(",") if arg.strip())
+            return tuple(re.sub(r"\s+", "", arg.split(":",1)[1]) for arg in params.split(",") if arg.strip())
 
         self.assertEqual(expected, unique((alias or name, rust_types(args)) for alias, name, args in rows))
 
