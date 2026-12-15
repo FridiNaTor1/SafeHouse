@@ -356,8 +356,10 @@ int NScreenModeFromPrefix3(const SW* psw, int32_t keyJob, int32_t keyTask)
     if (mode == -1) pick(psw->aprefixB, keyTask);
     if (mode != 2)   // (0x14FA38's end)
     {
-        if (g_n3dChoice3 == 0) mode = 0;
-        else if (g_n3dChoice3 == 1) mode = 1;
+        // A job close clears the answer to -1. A checkpoint can then load
+        // a 3-D prefix (e.g. job 2283 in v_gauntlet) without the notice.
+        if (g_n3dChoice3 == 1) mode = 1;
+        else if (g_n3dChoice3 == 0 || !FAsk3d3()) mode = 0;
     }
     if (mode == 1) std::printf("3d: world %d in 3-D (anaglyph)\n", psw->filter);
     return mode == 1 || mode == 2 ? mode : 0;
