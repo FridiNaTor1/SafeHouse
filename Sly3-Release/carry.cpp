@@ -642,6 +642,14 @@ struct INITCARRY
                 SetAloXpBytes(static_cast<ALO*>(plo), static_cast<uint32_t>(NArg(a, 0)), static_cast<uint8_t>(NArg(a, 1)));
             return CRef(TAGK_Void);
         });
+        // PAL 0x1010D0 -> 0x241478 (EOPID 54): combine the selected contact bytes.
+        // Octavio's phase change saves his punch response here and restores it with EOPID 53.
+        RegisterObjectMethod3(0x1010D0, [](LO* plo, const std::vector<CRef>& a) {
+            CRef r;
+            if (FCidDerivedFrom(plo->Cid(), S3CID(0x30)))
+                r.SetS32(GrfAloXpBytes(static_cast<ALO*>(plo), static_cast<uint32_t>(NArg(a, 0))));
+            return r;
+        });
         // EOPID 1105 (0x224610: a dart-like kind 7 / 11) and 1106 (0x224638: it lands on what it touches)
         RegisterObjectGetter(1105, [](LO* plo) {
             CRef r;
