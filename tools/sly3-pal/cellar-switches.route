@@ -1,0 +1,12 @@
+after-warp 0
+waittask 2318 1 800 -
+aim 140 -680 -96 run CROSS@20,CROSS@63,CROSS@103,SQUARE@21,SQUARE@50,SQUARE@80
+move -800 -282 55 230 5 400 walk strength=0.65
+aim 29 -921 -289 walk - strength=0.30
+waitcmd 2291 12 1600
+wait 48
+input 100 CIRCLE@0+4
+waitcmd 2291 12 1600
+input 100 CIRCLE@0+4
+waittask 2318 2 1200 -
+wait 180
