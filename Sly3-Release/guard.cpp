@@ -532,6 +532,8 @@ void ResolveKinde(KINDE* pe, GUARD* pg)
     {
         pe->pk2 = Pk2Resolve(pg, po);
         pe->k = pe->pk2 ? 2 : -1;
+        // Keep the resolved class-0x95 object for its navigation jump limits (PAL 0x259850).
+        pe->plo = pe->pk2 ? po : nullptr;
         if (pe->grf == -1) pe->grf = 0;
     }
     else pe->k = -1;

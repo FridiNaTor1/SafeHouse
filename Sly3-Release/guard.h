@@ -126,7 +126,7 @@ struct KINDE
 {
     int k = -1;                   // +0x0: -1 none, 0 an ASEG, 1 an SM, 2 a KIND2, 3 a KIND3
     OID oid = -1;                 // +0x4 before the resolve (0x209130)
-    LO* plo = nullptr;            // +0x4 k 0 / 1: the ASEG / SM
+    LO* plo = nullptr;            // +0x4 k 0 / 1 / 2: ASEG, SM or optional descriptor of the move
     KIND2* pk2 = nullptr;         // +0x4 k 2
     KIND3* pk3 = nullptr;         // +0x4 k 3
     ASEGA* pasega = nullptr;      // +0x8 k 0: the playing ASEGA
