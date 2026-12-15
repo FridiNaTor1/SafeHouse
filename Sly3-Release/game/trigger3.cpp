@@ -153,7 +153,9 @@ void FireTrigger(TRIG3& t, bool fEnter)
     // it when the two are the same, else sets the second (m_ext's 16375: SCPT 4273's alarm 15176, the reminder's wait)
     for (const auto& e : t.aalarm)
     {
-        LO* plo = PloFind(e[0]);   // (0x17E1B8 kind 4 from the trigger)
+        // PAL 0x15C078 calls 0x17E1A8 with kind 4 and the trigger as context.
+        // Venice's chase barriers each have a separate copy of the same script.
+        LO* plo = PloFindRelative(t.plo, e[0]);
         SCPT3* ps = plo ? PscptOfLo3(plo) : nullptr;
         if (!ps) continue;
         if (fEnter)
