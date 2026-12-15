@@ -817,6 +817,11 @@ struct SNDMETHODS
     {
         using A = const std::vector<CRef>&;
         RegisterObjectMethod(0x102038, [](LO*, A a) { return RefRetainSound(PsndStartDialog(NArg(a, 0, -1), NArg(a, 1))); });  // 0x1FE5F0
+        // Sly 3 EOPID 144 (PAL option 282, USA 281) passes the speaker as a third argument.
+        // Guard Duty's SCPT 2387 waits for these replies with command 0x5F.
+        RegisterObjectMethod3(0x102450, [](LO*, A a) {
+            return RefRetainSound(PsndStartDialog(NArg(a, 0, -1), NArg(a, 1), PloArg(a, 2)));
+        });
         RegisterObjectMethod(0x1020D8, [](LO*, A) { StopDialog(); return CRef(TAGK_Void); });                          // 0x1FE738
         RegisterObjectMethod(0x102150, [](LO*, A a) { CRef r; r.SetBool(FDialogPlaying(NArg(a, 0, -1))); return r; });   // 0x1FE848
         RegisterObjectMethod(0x1021D0, [](LO*, A a) {  // 0x1FCFD0: the dialog line's length

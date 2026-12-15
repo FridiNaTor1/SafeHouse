@@ -1,4 +1,4 @@
-"""Test the first PAL Guard Duty safe and the overhead lights in the second coffeehouse."""
+"""Test the PAL Guard Duty safe, overhead lights and Tony B. conversations."""
 
 import math
 from pathlib import Path
@@ -66,7 +66,39 @@ LAMPS = FIRST_ROOM + (
 )
 
 
+# Each guard speaks through a script callback and an explicit speaker, unlike Sly.
+# Check the playback clock while each script is still waiting for its answer.
+NICKNAME = (
+    "flow: world 3 v_ext loaded ",
+    "password: guard 144817 state 5 -> 6 ",
+    "sound: dialog 1203",
+    "talk: speaker class 0xFFFFFFFF: 144817",
+    "exec 2387 [22] 5F ",
+    "dialog 1203: pause 0 t 1.",
+    "sound: dialog 1204",
+    "sound: dialog 1205",
+    "talk: speaker class 0xFFFFFFFF: 144817",
+    "exec 2387 [25] 5F ",
+    "dialog 1205: pause 0 t 7.",
+    "exec 2387 [31] 15 ",
+    "password: guard 144817 state 5 -> 6 ",
+    "sound: dialog 1206",
+    "talk: speaker class 0xFFFFFFFF: 144817",
+    "exec 2387 [8] 5F ",
+    "dialog 1206: pause 0 t 3.",
+    "sound: dialog 1207",
+    "sound: dialog 1208",
+    "talk: speaker class 0xFFFFFFFF: 144817",
+    "exec 2387 [11] 5F ",
+    "dialog 1208: pause 0 t 6.",
+    "sound: dialog 1209",
+    "exec 2387 [31] 15 ",
+)
+
+
 def check(lines, expected):
+    if expected is NICKNAME:
+        return replay.verify(lines, expected)
     if expected is LAMPS:
         def lamp_events():
             for line in lines:
@@ -109,7 +141,11 @@ if __name__ == "__main__":
              "SLY3_VIEWERPRINT": "1", "SLY3_PANELPRINT": "1", "SLY3_PASSWORDPRINT": "1",
              "SLY2N_RANDSEED": None, "SLY2_LANGUAGE": "dutch"}
     lamps = {**flags, "SLY2N_DETSTATE": "1", "SLY2N_PROJEND": "1"}
+    nickname = {**flags, "SLY3_START": "-8565,6150,180,-1.2", "SLY3_START_SCRIPTS": "1",
+                "SLY3_WEAROUTFIT": "23.85:1881", "SLY2N_SNDLOG": "1",
+                "SLY2N_TALKPRINT": "1", "SLY2N_DLGSTATE": "1"}
     scenarios = {"coffeehouse-safe": ("3:2353", 8600, flags, SAFE),
-                 "coffeehouse-lamps": ("3:2353", 16800, lamps, LAMPS)}
+                 "coffeehouse-lamps": ("3:2353", 16800, lamps, LAMPS),
+                 "coffeehouse-nickname": ("3:2385", 5900, nickname, NICKNAME)}
     replay.run(Path(__file__).resolve().parent, scenarios, check, __doc__,
                sizes={name: "640x480" for name in scenarios})
