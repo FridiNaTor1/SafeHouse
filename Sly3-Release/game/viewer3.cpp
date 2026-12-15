@@ -29,6 +29,7 @@
 #include "../update.h"
 #include "../vecmat.h"
 #include "../vtnative.h"
+#include "scptgame3.h"
 #include "sly3.h"
 
 #include <algorithm>
@@ -129,7 +130,7 @@ void SetViewerState(VIEWER3& v, int st)
     {
         // the pad back to the actor (0x1F4B00(SW, +0x130, +0x190)); the screen object's vt slot 54
         if (v.fCam) { RevokeCmPolicy(&g_cm, 0xF, 7, &s_cpviewer, v.plo, nullptr); v.fCam = false; }
-        if (v.fCharacter && v.psw && v.ploActor && PloPoCurrent(v.psw) == v.plo) SetPoCurrent(v.psw, v.ploActor);
+        if (v.fCharacter && v.psw && v.ploActor && PloPoCurrent(v.psw) == v.plo) SetPlayer0Character3(v.psw, v.ploActor);
         v.fCharacter = false;
         if (v.pscreen) HideScreenObj(v.pscreen);
     }
@@ -142,7 +143,8 @@ void SetViewerState(VIEWER3& v, int st)
         // 0x1F4B00(SW, the actor's +0x130, viewer): its player's pad; the pan / zoom reset; the screen object's slot 56
         if (v.psw)
         {
-            SetPoCurrent(v.psw, v.plo);
+            // 0x1F4B38 also releases the actor's pad. Otherwise panning the picture drives the actor.
+            SetPlayer0Character3(v.psw, v.plo);
             v.fCharacter = true;
             if (!v.fCam) { SetCmPolicy(&g_cm, 7, &s_cpviewer, v.plo, nullptr); v.fCam = true; }
         }
