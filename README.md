@@ -124,10 +124,13 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
   options for the camera, the binocucom and the turrets, for the controller and the mouse.
 - **Controller button icons** for Xbox, Steam Controller, Steam Deck, Nintendo Switch, PS5, PS4 and PS3, or the
   original PS2 icons if you prefer them.
-- **Sly 3 controller speaker on Windows:** connect a DualShock 4 v2 or DualSense by USB. In **Options → Audio Devices**,
-  choose **DS4 speaker** or **PS5 speaker** as the **Headset Output Device** for in-game dialogue, and select your main
-  speakers under **Output Device** for music and effects. The DualShock 4 v2 was tested on hardware. The DualSense USB
-  reports were tested in software and still need a listening test on a physical controller.
+- **Sly 3 controller speaker on Windows.** Connect a DualShock 4 v2 or DualSense over USB or Bluetooth and turn on
+  **Controller speaker** in **Settings → Audio** for Sly 3. Keep your preferred speakers under **Output device** for
+  music and effects. In-game dialogue returns to that output if the wireless connection drops. Bluetooth playback uses
+  the controller's speaker mode and can interrupt a separate DualSense Bluetooth microphone stream. Dialogue was heard
+  on a physical DualShock 4 v2 over both connections. DualSense audio has only been checked in software.
+- **Sly 3 light bar.** On supported PlayStation pads the light is blue for Sly, green for Bentley and purple for Murray.
+  During a pursuit it alternates between red and blue, then returns to the current character's color.
 - **Dynamic input icons** that switch instantly to whatever you're playing with.
 - **Windows, Linux, SteamOS, macOS, Android, the Meta Quest, the Nintendo Switch and Switch 2.**
 - **VR (Sly 2)** on PC headsets and the Meta Quest.

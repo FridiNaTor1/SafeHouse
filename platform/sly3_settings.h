@@ -36,7 +36,7 @@ inline const std::vector<Sly2Key>& sly3Schema() {
             if (sly3HasKey(key.section, key.key)) k.push_back(key);
 #ifdef _WIN32
         k.push_back(detail::gameBoolKey("Audio", "Controller Speaker",
-                                        "Play in-game dialogue through a compatible USB PlayStation controller speaker",
+                                        "Play dialogue through a compatible PlayStation controller speaker over USB or Bluetooth",
                                         &Sly2GameOptions::controllerSpeaker));
 #endif
         static std::vector<std::string> names;   // (the keys' storage: Sly2Key holds pointers)

@@ -1243,7 +1243,7 @@ private:
 #ifdef _WIN32
         if (m_game == GameId::Sly3)
             toggle(tr("Controller speaker"), m_sly2.game.controllerSpeaker,
-                   tr("Play in-game dialogue through a compatible USB PlayStation controller speaker when connected."));
+                   tr("Play dialogue through a compatible PlayStation controller speaker over USB or Bluetooth."));
 #endif
         toggle(tr("USB Headset"), m_sly2.game.usbHeadset,
                tr("The PS2's USB headset option. On: a loud shout into the microphone makes a noise nearby guards come to check, and "
