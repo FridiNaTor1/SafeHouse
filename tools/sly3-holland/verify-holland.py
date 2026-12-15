@@ -644,14 +644,17 @@ def main():
         run(exe, data, "15:3261", 19000 if args.airships else 4800, route, airships=len(decks))
         return
     if args.hotel or args.muggshot:
-        # Jump down to street level, leave the aiming view and fire in
-        # 41-frame cycles. Keep the shot timing relative to each input step.
-        shots = ",".join(f"R1@{6 + 41 * i}+9" for i in range(50))
-        last = ",".join(f"R1@{2 + 41 * i}+9" for i in range(10))
+        # Aiming lets Carmelita strafe. Keep steering as she exits that view
+        # so she faces Muggshot before firing. The earlier hotel encounter
+        # changes his counterattack timing compared with the checkpoint.
+        cycle = 39 if args.hotel else 41
+        shots = ",".join(f"R1@{6 + cycle * i}+9" for i in range(2040 // cycle))
+        last = ",".join(f"R1@{2 + cycle * i}+9" for i in range(470 // cycle))
         approach = (HERE / "hotel.route").read_text(encoding="ascii") if args.hotel else "after-warp 0\n"
         route = (approach + "waittask 3247 1 4370\nwait 45\n"
                  "chase 0x40 93689 1200 240 -1300 2700 walk follow jump=55\n"
-                 f"input 2050 TRIANGLE@0+5,{shots}\ninput 480 {last}\nwait 1100\n")
+                 "chase 0x40 93689 -1 24 -1300 2700 walk follow strength=0.55 press=TRIANGLE@1+5\n"
+                 f"input 2050 {shots}\ninput 480 {last}\nwait 1100\n")
         run(exe, data, "16:3228" if args.hotel else "15:1808", 18600 if args.hotel else 8100, route)
         return
     if args.windmills:
