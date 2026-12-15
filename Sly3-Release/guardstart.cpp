@@ -829,6 +829,12 @@ struct INITKINDMETHODS
             pg->avolreact3.push_back(std::move(r));
             return CRef(TAGK_Void);
         });
+        // PAL 0x104C18 -> 0x257E00 (EOPID 373): reset the count at +0x11E8.
+        // Octavio replaces his dodge reactions as he enters or leaves the tar.
+        RegisterObjectMethod3(0x104C18, [](LO* plo, const std::vector<CRef>&) {
+            if (GUARD* pg = PguardFromLo(plo)) pg->avolreact3.clear();
+            return CRef(TAGK_Void);
+        });
         // orig3: 0x104A70 -> 0x163D30 (STEPGUARD option 485, EOPID 358; arguments a CMDLIST (0x2086) and an object
         // (0x2002)): the prox job's list +0x1164 and the object it measures +0x1190, the list's place +0x1168 reset; the
         // reaction picks it up when idle (0x19AF20: kind 18 = native 15, JOBPROX). Sly 2's class-0x3C method 970

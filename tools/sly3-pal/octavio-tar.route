@@ -1,0 +1,7 @@
+after-warp 0
+waittask 2500 1 8000 -
+waitpo 26 900
+waitcmd 2501 19 900
+aim 180 5858 8155 run -
+waitcmd 2501 20 1000
+chase 0x3E 139542 75 880 50 850 run within=4100 follow press=SQUARE@0,SQUARE@10,SQUARE@20,SQUARE@30,SQUARE@40,SQUARE@50
