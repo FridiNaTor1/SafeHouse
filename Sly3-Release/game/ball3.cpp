@@ -465,14 +465,15 @@ void UpdateBall3(MURRAY* p)
             break;
         case 2:
         {
-            // the end: after 1 s, or slow (|vz| < 600, flat < 600, spin < 8) and upright (the up row's z > 0.9): the
-            // jump kind 0 from a floor, 8 in the air (0x1B7268; natively the fall, kind 0)
+            // End after 1 s or when slow and upright.
+            // PAL 0x1E403C..0x1E4058 tests the ball contact (+0x1B00). In
+            // midair use the launched state, retaining the ball's heading and speed.
             const glm::mat4 m = PxfObj(palo) ? PxfObj(palo)->matWorld : glm::mat4(1.0f);
             const bool fSlow = std::fabs(vel.z) < 600.0f && std::sqrt(vel.x * vel.x + vel.y * vel.y) < 600.0f &&
                                glm::length(AngVelAlo(palo)) < 8.0f && 0.9f < m[2][2];
             if (1.0f < g_clock.t - b.tMode || fSlow)
             {
-                SetJumpKind(&p->jump, 0, 0, nullptr);
+                SetJumpKind(&p->jump, b.pxpHolder ? 0 : 8, 0, nullptr);
                 if (p->state == 22) SetMurrayState(p, 0);   // (natively, should the jump not take him)
                 return;
             }
