@@ -230,9 +230,20 @@ public partial class GuestLibraryWindow : Window
         "coupe" when info.Abi=="behavior.2" => T("Voertuig", "Vehicle"),
         "jetpack" => "Jetpack",
         "coupe" => "Coupe",
+        _ when info.LevelParts.Length != 0 || info.Permissions.Contains("level.write") => "C++ · Level",
+        _ when info.Permissions.Contains("mission.write") => T("Missie", "Mission"),
+        _ when info.Permissions.Contains("cinematic.write") => T("Filmsequentie", "Cinematic"),
+        _ when info.Permissions.Contains("dialogue.write") => T("Dialoog", "Dialogue"),
+        _ when info.Permissions.Contains("mesh.write") => T("3D-scène", "3D scene"),
+        _ when info.Permissions.Contains("ai.write") || info.Permissions.Contains("gameplay.write") ||
+               info.Permissions.Contains("interaction.write") => "Gameplay",
         _ when info.UiInput => T("Interactief menu", "Interactive menu"),
         _ when info.UiDraw => T("Eigen interface", "Custom UI"),
-        _ when info.LevelParts.Length != 0 => "C++ · Level",
+        _ when info.Permissions.Contains("effects.write") || info.Permissions.Contains("render.write")
+            => T("Beeldeffecten", "Visual effects"),
+        _ when info.Permissions.Contains("audio.write") => T("Geluid", "Audio"),
+        _ when info.Permissions.Contains("entity.write") || info.Permissions.Contains("player.write") ||
+               info.Permissions.Contains("physics.write") => T("Beweging", "Movement"),
         _ => "HUD"
     };
 
