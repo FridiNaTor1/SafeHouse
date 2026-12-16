@@ -1,0 +1,17 @@
+# SafeHouse and SlyForge for Windows x64
+
+Extract this entire folder. Keep the subfolders together.
+
+## Play
+
+1. Open **SafeHouse-Launcher-Windows-x86_64-Portable** and start **SafeHouse.exe**. Use your own Sly 3 disc image to install the game. The portable launcher keeps its own profile.
+2. Open **Sly 3 → Mods → Import mod…**. In the **Packages** folder choose **PAL** for Europe or **USA** for the US edition. Import the .sly3mod files you want, one at a time. Review each package before granting permissions. Use one edition per mod.
+3. In free play, press **L3 + R3** for the garage. Use **Left / Right** to choose an installed vehicle. To use Survey Jetpack, open **Select** as Sly, assign a gadget button and hold it after jumping.
+
+The launcher folder contains **SLY3-MODS.md** with controls, configuration and troubleshooting. An installed copy of SafeHouse uses a separate profile.
+
+## Make a mod
+
+Open **Samples/README.md** to choose a project. **Samples/sdk/Headers.md** maps common tasks to C++ headers. Build with **GuestKit/SlyForge.Cli.exe** from this download. The Guest Kit contains the compiler, validator and SDK. The desktop editor is a separate application.
+
+**SlyForge-124-API.csv** tracks the original set of requested operations. The full reference is in **Samples/sdk/Runtime-API.md**. Planned entries do not run yet.

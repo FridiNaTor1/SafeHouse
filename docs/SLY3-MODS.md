@@ -2,6 +2,8 @@
 
 Get the [Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216). Run Setup or extract the entire portable ZIP into a new folder. Both include the same mod loader and reviewer. Open **SafeHouse.exe** and install Sly 3 from your own disc image. The installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
 
+The [combined Windows ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-SlyForge-Windows-x86_64.zip) also contains the matching development tools and examples. Open the portable SafeHouse folder to play. Choose packages in **Packages → PAL** or **Packages → USA**. Use **GuestKit** and **Samples** to edit and rebuild mods. Your own game disc image is required in either case.
+
 ## Choose a package
 
 | Mod | PAL disc | USA disc |

@@ -1,13 +1,15 @@
 """Keep the Sly 3 Windows, SDK and sample downloads on one release.
 
 Run with --set-tag sly3-... for a new preview, then without options in CI.
-Before publishing run with --artifacts DIR --commit SHA on the release folder.
+Before publishing run with --artifacts DIR --commit SHA --assemble to build
+the all-in-one ZIP and SHA256SUMS. Omit --assemble for read-only validation.
 """
 import argparse
 import hashlib
 import re
+import shutil
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
 SDK = ROOT / "downloads/slyforge-sdk"
@@ -18,6 +20,7 @@ GUIDES += [SAMPLES / slug / "README.md" for slug in MODS]
 URL = re.compile(r"https://github\.com/Mr-Shakos/SafeHouse/releases/(tag|download)/(sly3-[\w.-]+)(?:/([\w.-]+))?")
 PORTABLE = "SafeHouse-Launcher-Windows-x86_64-Portable"
 INSTALLER = "SafeHouse-Launcher-Windows-x86_64-Setup.exe"
+COMBINED = "SafeHouse-SlyForge-Windows-x86_64.zip"
 KIT = "SlyForge-GuestKit-Windows-x86_64.zip"
 EXAMPLES = "SlyForge-WASM-Samples.zip"
 
@@ -46,16 +49,52 @@ def links(new_tag):
         if text != original:
             path.write_bytes(text.encode("utf-8"))
     require(len(tags) == 1, f"Mixed Sly 3 release tags: {sorted(tags)}")
-    expected = {INSTALLER, PORTABLE + ".zip", KIT, EXAMPLES}
+    expected = {INSTALLER, PORTABLE + ".zip", KIT, EXAMPLES, COMBINED}
     expected.update(f"{name}-{edition}.sly3mod" for name in MODS.values() for edition in ("PAL", "USA"))
     require(assets == expected, f"Unexpected or missing download links: {sorted(expected ^ assets)}")
     print(f"{tags.pop()} — {len(GUIDES)} guides, {len(assets)} downloads")
     return assets
 
 
-def check_bundle(folder, commit, names):
+def package_path(name):
+    region = name.removesuffix(".sly3mod").rsplit("-", 1)[1]
+    return f"Packages/{region}/{name}"
+
+
+def assemble(folder, names):
+    # Source archives keep distinct root folders, so extraction produces a
+    # runnable app plus the same GuestKit and Samples layout as the small ZIPs.
+    top = "SafeHouse-SlyForge/"
+    seen = set()
+    target = folder / COMBINED
+    temp = target.with_suffix(".partial")
+    with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as bundle:
+        for name in (PORTABLE + ".zip", KIT, EXAMPLES):
+            with zipfile.ZipFile(folder / name) as source:
+                for entry in source.infolist():
+                    if entry.is_dir():
+                        continue
+                    path = PurePosixPath(entry.filename)
+                    require(not path.is_absolute() and ".." not in path.parts and ":" not in entry.filename
+                            and chr(92) not in entry.filename and str(path).casefold() not in seen,
+                            f"Unsafe or duplicate path: {entry.filename}")
+                    seen.add(str(path).casefold())
+                    with source.open(entry) as src, bundle.open(top + str(path), "w") as dst:
+                        shutil.copyfileobj(src, dst, 1024 * 1024)
+        for name in sorted(names):
+            if name.endswith(".sly3mod"):
+                bundle.write(folder / name, top + package_path(name))
+        bundle.write(folder / "SlyForge-124-API.csv", top + "SlyForge-124-API.csv")
+        bundle.write(ROOT / "scripts/windows/START-HERE.md", top + "START-HERE.md")
+    temp.replace(target)
+
+
+def check_bundle(folder, commit, names, write=False):
+    if write:
+        assemble(folder, names)
     files = {p.name: p for p in folder.iterdir() if p.is_file() and p.name != "SHA256SUMS.txt"}
-    require(names <= files.keys(), f"Missing packages: {sorted(names - files.keys())}")
+    names = names | {"SlyForge-124-API.csv"}
+    require(names == files.keys(), f"Missing or unexpected packages: {sorted(names ^ files.keys())}")
     expected = []
     for name, path in sorted(files.items()):
         digest = hashlib.sha256()
@@ -63,6 +102,8 @@ def check_bundle(folder, commit, names):
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         expected.append(f"{digest.hexdigest()}  {name}")
+    if write:
+        (folder / "SHA256SUMS.txt").write_bytes(("\n".join(expected) + "\n").encode())
     sums = (folder / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
     require(sorted(sums) == expected, "Missing, duplicate or stale SHA256SUMS entry")
     with zipfile.ZipFile(files[PORTABLE + ".zip"]) as z:
@@ -86,6 +127,25 @@ def check_bundle(folder, commit, names):
                 name = f"{title}-{edition}.sly3mod"
                 require(files[name].read_bytes() == package.read_bytes() ==
                         samples.read("Samples/" + package.relative_to(SAMPLES).as_posix()), f"Mismatch: {name}")
+    with zipfile.ZipFile(files[COMBINED]) as full:
+        top = "SafeHouse-SlyForge/"
+        members = {top + "START-HERE.md": (ROOT / "scripts/windows/START-HERE.md").read_bytes(),
+                   top + "SlyForge-124-API.csv": files["SlyForge-124-API.csv"].read_bytes()}
+        for name in names:
+            if name.endswith(".sly3mod"):
+                members[top + package_path(name)] = files[name].read_bytes()
+        for path, data in members.items():
+            require(full.read(path) == data, f"Stale combined file: {path}")
+        expected_paths = set(members)
+        for name in (PORTABLE + ".zip", KIT, EXAMPLES):
+            with zipfile.ZipFile(files[name]) as part:
+                for entry in part.infolist():
+                    if not entry.is_dir():
+                        path = top + entry.filename
+                        expected_paths.add(path)
+                        require(full.read(path) == part.read(entry), f"Combined archive differs at {path}")
+        require(len(expected_paths) == len(full.namelist()) and expected_paths == set(full.namelist()),
+                "Unexpected files in combined archive")
     print(f"Verified {len(files)} artifacts at {commit}")
 
 
@@ -94,9 +154,12 @@ if __name__ == "__main__":
     parser.add_argument("--set-tag")
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--commit")
+    parser.add_argument("--assemble", action="store_true")
     args = parser.parse_args()
     if bool(args.artifacts) != bool(args.commit) or (args.commit and not re.fullmatch("[0-9a-f]{40}", args.commit)):
         parser.error("Provide both --artifacts and --commit (full SHA) for release validation")
+    if args.assemble and not args.artifacts:
+        parser.error("--assemble needs --artifacts and --commit")
     downloads = links(args.set_tag)
     if args.artifacts:
-        check_bundle(args.artifacts, args.commit, downloads)
+        check_bundle(args.artifacts, args.commit, downloads, args.assemble)
