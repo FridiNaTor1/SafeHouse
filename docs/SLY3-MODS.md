@@ -54,6 +54,33 @@ As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or
 
 Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk/samples). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
 
+### Show the player's button
+
+A build from this source tree can display input prompts inside the existing HUD message and canvas label APIs. Older builds can display the token literally. Check the game build when sharing a package.
+
+```cpp
+// Display a control without reading the player's input.
+sly::hud::message("Press %{input:Cross} to continue");
+// Or add a label to a slyforge::ui::Canvas before submitting it.
+frame.label(80, 146, 340, 16, "Hold %{input:L1} and press %{input:Cross}");
+```
+
+For an editable example, [open the 16-button reference panel](../tools/SlyForgeSDK/samples/runtime/InputPrompts.cpp). Create a standalone C++ HUD project, replace `src/main.cpp` with the example and request `runtime.basic`, `hud.write` and `ui.draw` in the manifest. Build it and open the Test World. Try a different prompt style or change a binding. Each label pairs the current input symbol with the name used in the code.
+
+The renderer chooses the icon or key name on every draw using SafeHouse's prompt settings, current device and bindings. The original PlayStation style respects the player's preference. The mod only needs `hud.write` for a message or `ui.draw` for a label. Request `input.read` separately to read a press. Keep log messages in plain text.
+
+Use `Cross`, `Circle`, `Square`, `Triangle`, `L1`, `L2`, `L3`, `R1`, `R2`, `R3`, `Up`, `Down`, `Left`, `Right`, `Start` or `Select`. Names are case sensitive. The entire token counts toward the 48-byte message or 47-byte label limit. Unknown names remain text. Write `%%{input:Cross}` to display the token itself.
+
+### Update a running Test World
+
+Windows hosts with `Sly3-Release.exe --sly-runtime-asset-reload-version` returning `sly3-runtime-asset-reload:1` support reviewed private asset updates. An isolated Test World with inspection and `--dev-reload` still defaults to code only. Studio may add `--dev-reload-assets` for one independent WASM mod with `assets.read`, declared private files and no services, dependencies or level patches. A mod that requests asset loading also needs `assets.write`.
+
+1. Save a replacement PNG, GLB or WAV under the existing `files/assets/mod/` name and rebuild. Review the new digest and the changed files.
+2. Submit the approved revision via `package.reload`. Keep the manifest, registration, filenames, types and other resources identical. Changes to a registered vehicle body, gadget attachment or level require a fresh session.
+3. Check for `applied` and a frame number. The new instance has fresh variables and must resolve its assets again. Validation or initialization failure keeps the last accepted version. Restart if confirmation is lost.
+
+The loader verifies the package digest and stages private resources before the simulation changes the active module. Normal gameplay, replay and the player's installed library keep their existing validation rules.
+
 ## Compile a mod-enabled SafeHouse
 
 The public release above predates the new diagnostic and controlled-entity calls. For these imports, build the matching host, validator and SDK from the same commit. Existing packages keep their original ABI.

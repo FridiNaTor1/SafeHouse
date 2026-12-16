@@ -34,6 +34,17 @@ $project = ".\Samples\canal-coupe\PAL\Canal Coupe.slyn"
 4. In free play use **L3 + R3**. On a keyboard, hold the key assigned to **L3** and tap the button assigned to **R3**. Check your mappings if you changed them. Choose a car with **Left / Right**. Use **Cross** to place it. Walk to the driver's door and press **Triangle**.
 5. For a second card, repeat the build and import with `Samples/canal-taxi/PAL/Canal Taxi.slyn`. The two mods share the category `Cars`. To try another category, edit the Taxi's category string in the `GarageProfile` case, rebuild and reinstall. Switch categories with **L1 / R1**.
 
+## Start a new mod from a sample package
+
+The CLI built from this source tree accepts the original Jetpack and Canal Coupe sample packages in formats 1 and 3. Use a new folder for each command.
+
+```powershell
+& $cli new vehicle ".\Samples\canal-coupe\PAL\dist\canal-coupe.sly3mod" ".\Harbor Car\Harbor Car.slyn"
+& $cli new ability ".\Samples\jetpack\PAL\dist\outback-survey-jetpack.sly3mod" ".\Harbor Pack\Harbor Pack.slyn"
+```
+
+This combines the sample assets and target region with editable C++ from the matching Guest Kit. It does not recover source from an arbitrary compiled mod. Open an existing project to keep its own custom C++. Older CLI builds can still open the six editable examples with `unpack`.
+
 ## Keep your edits together
 
 Build reads the loose files. Use **sync** after editing them to update the embedded snapshot before sharing a single `.slyn`. **copy** creates a fresh project folder from the current files. **unpack** restores the embedded files from a standalone snapshot. Use a new destination folder each time.

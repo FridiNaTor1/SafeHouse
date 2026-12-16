@@ -510,6 +510,10 @@ int main(int argc, char** argv)
         std::puts("slyforge-guest-level/1");
         return 0;
     }
+    if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-asset-reload-version")) {
+        std::puts("sly3-runtime-asset-reload:1");
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--sly-runtime-reload-version")) {
         std::puts("sly3-runtime-reload:1");
         return 0;

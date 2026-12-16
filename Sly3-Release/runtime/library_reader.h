@@ -248,6 +248,10 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     auto level = pkg.levelParts.begin();
     cane::Sha256 hash, contract;
     hashEntry(contract,"mod.json",manifest);
+    const bool privateReload = !privateAssets.empty() && pkg.levelParts.empty() &&
+        !pkg.provides && pkg.dependencies.empty() && (pkg.commandRights & commands::AssetsRead);
+    cane::Sha256 privateContract;
+    if (privateReload) hashEntry(privateContract, "mod.json", manifest);
     for (const auto& name : expected) {
         if (name=="mod.json") hashEntry(hash,name,manifest);
         else if (name=="binaries/main.wasm") hashEntry(hash,name,pkg.module);
@@ -265,7 +269,14 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
             auto bytes=ReadGuestFile(path,isLevel ? std::min(levelFileLimit, levelTotalLimit-levelBytes) : 1024*1024);
             hashEntry(hash,name,bytes);
             hashEntry(contract,name,bytes);
-            if (privateAssets.contains(name)) {
+            const bool local = privateAssets.contains(name);
+            if (privateReload) {
+                // Manifest locks each private name and type. Everything else,
+                // including a vehicle body and attachment, keeps its exact hash.
+                if (local) hashEntry(privateContract, name, {});
+                else hashEntry(privateContract, name, bytes);
+            }
+            if (local) {
                 pkg.assetFiles.emplace_back(name.substr(sizeof("files/assets/mod/")-1),std::move(bytes));
                 continue;
             }
@@ -285,6 +296,10 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     // The local approval digest still covers the exact package bytes only.
     if (pkg.independentUi) hashEntry(contract,"ui.canvas-only",{1});
     pkg.contractDigest=contract.hex();
+    if (privateReload) {
+        if (pkg.independentUi) hashEntry(privateContract, "ui.canvas-only", {1});
+        pkg.privateReloadContract = privateContract.hex();
+    }
     auto digest=hash.hex();
     for (auto& ch : digest) if (ch>='a' && ch<='f') ch=char(ch-'a'+'A');
     check(grant==Json{{"id",id},{"digest",digest},{"permissions",doc.at("permissions")}},

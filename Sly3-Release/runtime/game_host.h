@@ -31,7 +31,9 @@ public:
 #ifdef SLY_RUNTIME_BEHAVIOR
     friend TestObject* currentTestObject(SW* world);
     bool previewFov(float degrees) { return host.previewFov(degrees); }
-    dev::ReloadStatus reload(std::vector<uint8_t> code, int frame);
+    static std::shared_ptr<commands::assetApi::Store> stageReloadAssets(const commands::assetApi::Files&);
+    dev::ReloadStatus reload(std::vector<uint8_t> code, int frame,
+                             std::shared_ptr<commands::assetApi::Store> assets = {});
     void applyCamera(CAMERA&) const;
     static void acceptedGadget(uint32_t item);
     static bool uiEnabled();

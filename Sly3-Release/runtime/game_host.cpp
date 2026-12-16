@@ -708,7 +708,13 @@ void GameHost::Slot::preparePanel()
     }
 }
 
-dev::ReloadStatus GameHost::reload(std::vector<uint8_t> code, int frame)
+std::shared_ptr<commands::assetApi::Store> GameHost::stageReloadAssets(const commands::assetApi::Files& files)
+{
+    return commands::assetApi::Store::stageReload(files);
+}
+
+dev::ReloadStatus GameHost::reload(std::vector<uint8_t> code, int frame,
+                                   std::shared_ptr<commands::assetApi::Store> assets)
 {
     const auto target = std::find_if(slots.begin(), slots.end(), [](const auto& s) {
         return s->id == library::testProject && s->usable();
@@ -723,6 +729,9 @@ dev::ReloadStatus GameHost::reload(std::vector<uint8_t> code, int frame)
         // the replacement handles the same vehicle on the next step.
         if (slot.kind == "vehicle") sly3::CancelGuestDrive(slot.key);
         slot.commands.resetInstance();
+        // Candidate initialization cannot invoke commands. Install the new
+        // store only after commit and retirement, before the next update.
+        if (assets) slot.commands.assets.swap(*assets);
         if (slot.gadgetId >= 0) sly3::ResetGuestRegistration(slot.gadgetId);
         if (slot.panel) slot.panel->count = 0;
         if (slot.pose) slot.pose->count = 0;

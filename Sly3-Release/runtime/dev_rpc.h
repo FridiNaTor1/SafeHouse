@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -10,6 +11,7 @@
 #include "dev_capture.h"
 #include "dev_debug.h"
 
+namespace slyforge::commands::assetApi { class Store; }
 namespace slyforge::dev {
 class ShaderQueue;
 inline constexpr unsigned MaxSessionRequests = 32;
@@ -46,6 +48,7 @@ public:
     struct Candidate {
         Bytes code;
         ReloadStatus failure = ReloadStatus::Rejected; // empty code only
+        std::shared_ptr<commands::assetApi::Store> assets{};
     };
     struct Reply {
         ReloadStatus status = ReloadStatus::Rejected;
@@ -53,7 +56,7 @@ public:
         int error{};
     };
     using Loader = std::function<Candidate(const std::string&, const std::string&, const std::string&)>;
-    using Apply = std::function<ReloadStatus(Bytes)>;
+    using Apply = std::function<ReloadStatus(Candidate)>;
     explicit ReloadQueue(Loader loader, std::function<bool()> probe = {})
         : load(std::move(loader)), connected(std::move(probe)) {}
     Reply submit(const Snapshot&, const std::string& id, const std::string& digest,
@@ -65,8 +68,7 @@ private:
     std::atomic<Phase> phase{Phase::Idle};
     Loader load;
     std::function<bool()> connected;
-    Bytes code;
-    ReloadStatus refused{};
+    Candidate staged;
     Clock::time_point deadline{};
     uint64_t epoch{};
     unsigned serial{};

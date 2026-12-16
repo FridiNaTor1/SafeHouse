@@ -99,6 +99,27 @@ inline Status Store::prepare(const void* in, uint32_t n, uint32_t m, Bytes& requ
 inline Status decodeModel(const Bytes&, Decoded&, sdk::Info&);
 inline Status decodeImage(const Bytes&, Decoded&, sdk::Info&);
 
+inline Status decodeAsset(const Bytes& bytes, Decoded& data, sdk::Info& info) {
+    if (info.role == sdk::Audio) return storyApi::validateWave(bytes);
+    return info.role == sdk::Model ? decodeModel(bytes, data, info) : decodeImage(bytes, data, info);
+}
+
+inline std::shared_ptr<Store> Store::stageReload(const Files& files) {
+    auto next = std::make_shared<Store>();
+    if (!next->bind(files)) return {};
+    bool hasPrivate = false;
+    for (const auto& entry : next->entries) {
+        if (entry.id == "body" || entry.id == "attachment") continue;
+        // Decoding one at a time bounds peak memory. A new guest still has
+        // to resolve and request its own resources after the swap.
+        Decoded scratch;
+        auto info = entry.info;
+        if (decodeAsset(entry.source, scratch, info) != Status::Ok) return {};
+        hasPrivate = true;
+    }
+    return hasPrivate ? next : nullptr;
+}
+
 inline Status Store::load(const Bytes& request) {
     if (request.size() != sizeof(sdk::Handle)) return Status::Invalid;
     auto* entry = lookup(request.data());
@@ -106,8 +127,7 @@ inline Status Store::load(const Bytes& request) {
     if (entry->info.ready) return Status::Ok;
     Decoded data;
     auto info = entry->info;
-    auto decode = info.role == sdk::Model ? decodeModel : decodeImage;
-    auto status = info.role == sdk::Audio ? storyApi::validateWave(entry->source) : decode(entry->source, data, info);
+    auto status = decodeAsset(entry->source, data, info);
     if (status != Status::Ok) return status;
     info.ready = 1;
     entry->data = std::move(data);

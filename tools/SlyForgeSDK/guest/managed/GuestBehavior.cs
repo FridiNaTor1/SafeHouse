@@ -98,13 +98,30 @@ internal static class GuestBehavior
         if(new FileInfo(original).Length>16*1024*1024) throw new InvalidDataException("Oversized sample.");
         using var zip=ZipFile.OpenRead(original);
         string id=kind=="jetpack"?"outback-survey-jetpack":"canal-coupe";
-        var files=Assets(kind,id);
-        var allowed=files.Concat(["mod.json","cover.png"]).ToHashSet(StringComparer.Ordinal);
-        if(zip.Entries.Any(e=>!allowed.Remove(e.FullName))) throw new InvalidDataException("Unexpected file in sample.");
         var metadata=JsonNode.Parse(Read(zip,"mod.json",65536))!.AsObject();
-        if(metadata["format"]?.ToString()!="safehouse-mod" || metadata["format_version"]?.GetValue<int>()!=1 ||
-           metadata["id"]?.ToString()!=id || metadata["game"]?.ToString()!="sly3")
-            throw new InvalidDataException("Choose the matching original SlyForge v1 asset package.");
+        byte[][] assets;
+        byte[]? cover = null;
+        string? sampleVersion = null;
+        JsonNode regions;
+        if (metadata["format_version"]?.GetValue<int>() == 3)
+        {
+            var sample = GuestLibrary.ReadBehaviorSample(original, kind, id);
+            regions = JsonSerializer.SerializeToNode(sample.Details.Regions)!;
+            sampleVersion = sample.Details.Version;
+            assets = sample.Assets;
+            cover = sample.Cover;
+        }
+        else
+        {
+            var files=Assets(kind,id);
+            var allowed=files.Concat(["mod.json","cover.png"]).ToHashSet(StringComparer.Ordinal);
+            if(zip.Entries.Any(e=>!allowed.Remove(e.FullName))) throw new InvalidDataException("Unexpected file in sample.");
+            if(metadata["format"]?.ToString()!="safehouse-mod" || metadata["format_version"]?.GetValue<int>()!=1 ||
+               metadata["id"]?.ToString()!=id || metadata["game"]?.ToString()!="sly3")
+                throw new InvalidDataException("Choose the matching original SlyForge v1 or v3 sample.");
+            regions = metadata["regions"]!.DeepClone();
+            assets = files.Select(file => Read(zip, file, 1024*1024)).ToArray();
+        }
         var project=ProjectArchive.Create(customName ?? (kind=="jetpack"?"Outback Survey Jetpack":"Canal Coupe"),
             customName == null ? "SlyForge" : Environment.UserName,"");
         if(customName != null) {
@@ -114,7 +131,12 @@ internal static class GuestBehavior
             if(!GuestLibrary.ValidId(id)) throw new InvalidDataException("Choose another mod name.");
         }
         project.Manifest["id"]=id;
-        project.Manifest["regions"]=metadata["regions"]!.DeepClone();
+        project.Manifest["regions"]=regions;
+        if (customName == null && sampleVersion != null)
+        {
+            project.Manifest["version"] = sampleVersion;
+            if (cover != null) project.SetCover($"assets/project/cover-{GuestWorkspace.Hash(cover).ToLowerInvariant()}.png", cover);
+        }
         project.Manifest["guestBehavior"]=Role(kind,true);
         project.Manifest["policyVersion"]=2;
         var samples=Path.Combine(GuestWorkspace.Kit,"samples");
@@ -124,8 +146,8 @@ internal static class GuestBehavior
         project.SetText("src/main.cpp",source);
         project.SetText("include/behavior.h",File.ReadAllText(Path.Combine(GuestWorkspace.Kit,"include","sly","behavior.h")));
         var destinations=Assets(kind,id,true);
-        for(int i=0;i<files.Length;i++) {
-            var bytes=Read(zip,files[i],1024*1024);
+        for(int i=0;i<assets.Length;i++) {
+            var bytes=assets[i];
             if(i==0) {
                 var data=JsonNode.Parse(bytes)!.AsObject();
                 if(kind=="jetpack") {

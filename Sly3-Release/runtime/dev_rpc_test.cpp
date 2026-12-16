@@ -312,9 +312,9 @@ int main() {
     };
     ReloadQueue reload(loader);
     Session client(9000,nullptr,&reload);
-    auto applyCode = [&](ReloadQueue::Bytes code) {
+    auto applyCode = [&](ReloadQueue::Candidate batch) {
         ++swaps;
-        return code==ReloadQueue::Bytes{1,2,3} ? ReloadStatus::Applied : ReloadStatus::Rejected;
+        return !batch.assets && batch.code==ReloadQueue::Bytes{1,2,3} ? ReloadStatus::Applied : ReloadStatus::Rejected;
     };
     live = state;
     live.frame = 1342;

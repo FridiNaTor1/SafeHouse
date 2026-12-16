@@ -341,7 +341,7 @@ template<unsigned N> int sly::hud::message(const char (&value)[N])
 - **Permission** `hud.write`
 - **Source** `guest/include/sly/sdk.h`
 
-Up to 48 printable ASCII bytes, excluding the terminator. Invalid text returns SLY_E_INVALID_ARGUMENT. Another owner returns SLY_E_CONFLICT.
+Up to 48 printable ASCII bytes, excluding the terminator. Invalid text returns SLY_E_INVALID_ARGUMENT. Another owner returns SLY_E_CONFLICT. This host resolves %{input:Cross} and the other 15 digital buttons at draw time. The raw token counts toward the byte limit.
 
 ```cpp
 if (sly::hud::message("Harbor ready") != SLY_OK) return;
@@ -1071,7 +1071,7 @@ bool slyforge::ui::Canvas::label(int x, int y, int width, int size, const char* 
 - **Permission** `ui.draw`
 - **Source** `guest/include/sly/ui.h`
 
-Use 1–47 printable ASCII characters without & markup. Size 8–32. Keep all items inside 640 × 448. Use 0xRRGGBBAA with nonzero alpha. A failed addition leaves the canvas unchanged.
+Use 1–47 printable ASCII characters without & markup. Size 8–32. Keep all items inside 640 × 448. Use 0xRRGGBBAA with nonzero alpha. A failed addition leaves the canvas unchanged. This host resolves %{input:Cross} and the other 15 digital buttons at draw time. The raw token counts toward the byte limit.
 
 ```cpp
 namespace ui = slyforge::ui;
@@ -1116,7 +1116,7 @@ int sly_hud_set_message(const char *text, unsigned length)
 - **Permission** `hud.write`
 - **Source** `guest/include/sly/sdk.h`
 
-Up to 48 printable ASCII bytes without a terminator. Invalid text returns -3 and excess length returns -6.
+Up to 48 printable ASCII bytes without a terminator. Invalid text returns -3 and excess length returns -6. This host resolves %{input:Cross} and the other 15 digital buttons at draw time. The raw token counts toward the byte limit.
 
 ```cpp
 sly::hud::message("Hello from SlyForge");
@@ -2088,7 +2088,7 @@ package.reload({world, modId, digest, stage}) → {applied, digest, frame, statu
 - **Permission** `developer.deploy`
 - **Source** `Sly3-Release/runtime/dev_rpc.cpp`
 
-Windows Live test only. Same manifest, assets and registration. No dependencies or services. A timeout requires a fresh test.
+Windows Live test only. Keep the same manifest and registration. No dependencies or services. By default all assets stay fixed. With --dev-reload-assets and assets.read the bytes of declared private PNG, WAV and GLB files may change. A timeout requires a fresh test.
 
 ```text
 SlyForge.Cli.exe reload <pid> <test-library> <package.sly3mod> <approved-digest> Europe

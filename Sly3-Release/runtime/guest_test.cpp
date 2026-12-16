@@ -1,4 +1,5 @@
 #include "guest.h"
+#include "input_prompt.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "behavior_bridge.h"
 #endif
@@ -226,6 +227,24 @@ int main(int argc, char** argv)
 {
     Host host;
     Guest guest(host);
+    // Prompt tokens must work in the printable, bounded guest text channels.
+    auto renderPrompts = [](std::string_view text) {
+        std::string out;
+        if (!prompts::parse(text, [&](std::string_view run, std::size_t action) {
+            if (action == prompts::literal) out.append(run);
+            else { out += '['; out += prompts::glyphs[action]; out += ']'; }
+        })) return std::string(text);
+        return out;
+    };
+    CHECK(renderPrompts("Cross pressed 100%") == "Cross pressed 100%");
+    CHECK(renderPrompts("%%{input:Cross} %{input:Cross}") == "%{input:Cross} [X]");
+    CHECK(renderPrompts("A&2 %{input:L1}%{input:R1}!") == "A&2 [L][R]!");
+    CHECK(renderPrompts("%{input:} %{input:Jump} %{input:cross}") == "%{input:} %{input:Jump} %{input:cross}");
+    CHECK(renderPrompts("%{input:Circle} %{input:Square") == "[O] %{input:Square");
+    CHECK(renderPrompts("%{input:Up} %{input:Right} %{input:Down} %{input:Left}") == "[^] [>] [v] [<]");
+    for (std::size_t i = 0; i < prompts::buttons.size(); ++i)
+        CHECK(renderPrompts("%{input:" + std::string(prompts::buttons[i]) + "}") ==
+              std::string("[") + prompts::glyphs[i] + "]");
     constexpr auto grants = Basic | HudWrite;
     CHECK(host.start() == Status::Ok && host.loadWorld(4) == Status::Ok);
     CHECK(host.beginFrame() == Status::Ok);

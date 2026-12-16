@@ -17,6 +17,7 @@ namespace slyforge {
 #ifdef SLY_RUNTIME_BEHAVIOR
 namespace {
 bool developerEdit = false, developerReload = false, developerDebug = false, developerShader = false;
+bool developerReloadAssets = false;
 std::string libraryRegion;
 
 dev::ReloadQueue::Loader reloadSource() {
@@ -26,12 +27,21 @@ dev::ReloadQueue::Loader reloadSource() {
     const auto& pkg = library::enabled.front();
     if (pkg.id != library::testProject || pkg.provides || !pkg.dependencies.empty()) return {};
     return [root = library::testRoot / ".slyforge" / "reload", id = pkg.id,
-            region = libraryRegion, contract = pkg.contractDigest]
+            region = libraryRegion, contract = pkg.contractDigest,
+            assetContract = developerReloadAssets ? pkg.privateReloadContract : std::string{}]
         (const std::string& target, const std::string& digest, const std::string& stage)
         -> dev::ReloadQueue::Candidate {
         if (target != id || stage.size()!=32 || stage.find_first_not_of("0123456789abcdef")!=stage.npos) return {};
         auto candidate = library::load(root / stage, id, region.c_str());
         if (candidate.id != id || candidate.digest != digest) return {};
+        if (!assetContract.empty()) {
+            if (candidate.privateReloadContract != assetContract) return {{}, dev::ReloadStatus::RestartRequired};
+            // Every accepted request installs the exact package bytes, even
+            // when reverting to a previous file or sending a code-only edit.
+            auto assets = GameHost::stageReloadAssets(candidate.assetFiles);
+            if (!assets) return {};
+            return {std::move(candidate.module), dev::ReloadStatus::Rejected, std::move(assets)};
+        }
         if (candidate.contractDigest != contract) return {{}, dev::ReloadStatus::RestartRequired};
         return {std::move(candidate.module)};
     };
@@ -91,8 +101,8 @@ void ModLoader::beginSimulation(int frame, unsigned int serial, bool paused)
         state->host.track(state->inspector.history(), snapshot);
         snapshot.editable = (developerEdit || developerReload || developerDebug || developerShader)
             && state->isolatedWorld && snapshot.inWorld;
-        if (developerReload) state->inspector.pumpReload(snapshot, [this, frame](dev::ReloadQueue::Bytes code) {
-            return state->host.reload(std::move(code), frame);
+        if (developerReload) state->inspector.pumpReload(snapshot, [this, frame](dev::ReloadQueue::Candidate batch) {
+            return state->host.reload(std::move(batch.code), frame, std::move(batch.assets));
         }, library::testProject);
         state->inspector.pump(snapshot, [this](float degrees) { return state->host.previewFov(degrees); });
         state->inspector.publish(std::move(snapshot));
@@ -138,6 +148,7 @@ ModLoader::Argument ModLoader::parseArgument(int& i, int argc, char** argv)
     }
     else if (!std::strcmp(argv[i], "--dev-edit")) developerEdit = true;
     else if (!std::strcmp(argv[i], "--dev-reload")) developerReload = true;
+    else if (!std::strcmp(argv[i], "--dev-reload-assets")) developerReloadAssets = true;
     else if (!std::strcmp(argv[i], "--dev-debug")) developerDebug = true;
     else if (!std::strcmp(argv[i], "--guest-reload-at")) {
         auto& replay = slyforge::library::replay;
@@ -214,6 +225,10 @@ bool ModLoader::configure(bool testWorld, bool isolated, const std::vector<std::
         || library::testRoot.empty() || !library::requestedOverlay.empty() || developerReload || developerEdit
         || !library::replay.empty() || requestedObjectPreview != (cane::userOverride / "object-preview.glb").lexically_normal())) {
         std::fprintf(stderr, "sly-runtime: --guest-object-preview requires object-preview.glb in the private profile of one required object\n");
+        return false;
+    }
+    if (developerReloadAssets && !developerReload) {
+        std::fprintf(stderr, "sly-runtime: --dev-reload-assets requires --dev-reload in an isolated Test World\n");
         return false;
     }
     if (developerReload && (!dev::requested || developerEdit || !library::replay.empty() ||

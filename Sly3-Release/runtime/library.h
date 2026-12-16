@@ -17,6 +17,9 @@ struct LevelPart {
 };
 struct Package {
     std::string id, kind, key, version, contractDigest, digest;
+    // Optional Test World binding for byte replacements at existing private IDs.
+    // Never used for grants, replay, normal play or code-only reload.
+    std::string privateReloadContract;
     std::vector<Requirement> dependencies;
     std::vector<uint8_t> module;
     std::vector<std::string> files;

@@ -83,6 +83,22 @@ int main(int argc, char** argv) {
     assert(info(a, old, image) == Status::Stale);
     assert(resolve(a, full, Image, h) == Status::Ok && h!=old);
     assert(info(a, h, image) == Status::Ok && !image.ready && image.bytes==encoded.size());
+    // A failed decode must leave active requests, handles and bytes intact.
+    auto invalid = encoded;
+    invalid.back() ^= 1;
+    assert(!api::Store::stageReload({{"tile.png", encoded}, {"tail.png", invalid}}));
+    assert(!api::Store::stageReload({{"sound.wav", encoded}}));
+    assert(!api::Store::stageReload({{"actor.glb", encoded}}));
+    assert(!api::Store::stageReload({{"body", encoded}}));
+    assert(info(a, h, image) == Status::Ok && !image.ready);
+    auto replacement = api::Store::stageReload({{"tile.png", encoded}});
+    assert(replacement && a.prepare(&h, 8, 8, request) == Status::Ok);
+    a.resetHandles();
+    a.swap(*replacement);
+    assert(a.load(request) == Status::Stale && info(a, h, image) == Status::Stale);
+    assert(resolve(a, "tile", Image, h) == Status::Ok && info(a, h, image) == Status::Ok && !image.ready);
+    assert(a.prepare(&h, 8, 8, request) == Status::Ok && a.load(request) == Status::Ok);
+    assert(info(a, h, image) == Status::Ok && image.ready && image.width == 2 && image.height == 1);
     encoded.back() ^= 1;
     assert(api::decodeImage(encoded, decoded, image) == Status::Invalid);
     std::puts("PASS private stores, reload, quotas, revoked requests, RGBA and GLB");

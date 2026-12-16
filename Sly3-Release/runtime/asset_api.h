@@ -26,6 +26,10 @@ public:
     Store(const Store&) = delete;
     Store& operator=(const Store&) = delete;
     bool bind(const Files& files);
+    // Construct an isolated replacement on the loader thread. No live handles
+    // are touched, even when the last file fails validation.
+    static std::shared_ptr<Store> stageReload(const Files& files);
+    void swap(Store& other) noexcept { entries.swap(other.entries); }
     void clear() { entries.clear(); }
     void resetHandles() { for (auto& entry : entries) entry.release(); }
     Status dispatch(uint32_t op, const void* in, uint32_t n, void* out, uint32_t m);

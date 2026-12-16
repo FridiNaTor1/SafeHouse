@@ -261,16 +261,15 @@ ReloadQueue::Reply ReloadQueue::submit(const Snapshot& state, const std::string&
     catch (...) { candidate = {}; }
     // Even refusals are sequenced by the simulation thread. A queued refusal
     // carries no code, cannot trigger apply, and observes the same epoch.
-    refused = candidate.failure;
     if (Clock::now() >= deadline || (connected && !connected())) return {{}, 0, -32009};
     epoch = state.worldEpoch;
     serial = state.worldSerial;
-    code = std::move(candidate.code);
+    staged = std::move(candidate);
     phase.store(Phase::Pending);
     while (phase.load() != Phase::Done) {
         if (Clock::now() >= deadline || (connected && !connected())) {
             auto pending = Phase::Pending;
-            if (phase.compare_exchange_strong(pending, Phase::Idle)) code.clear();
+            if (phase.compare_exchange_strong(pending, Phase::Idle)) staged = {};
             return {{}, 0, -32009};
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -286,10 +285,10 @@ void ReloadQueue::pump(const Snapshot& state, const Apply& apply, History* histo
     else if (!state.inWorld || epoch != state.worldEpoch || serial != state.worldSerial) reply.error = -32004;
     else if (!state.editable || state.paused) reply.error = -32008;
     else {
-        reply.status = code.empty() ? refused : apply(std::move(code));
+        reply.status = staged.code.empty() ? staged.failure : apply(std::move(staged));
         if (history) history->reloaded(project, reply.status);
     }
-    code.clear();
+    staged = {};
     phase.store(Phase::Done);
 }
 

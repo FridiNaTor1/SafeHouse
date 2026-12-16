@@ -4,6 +4,9 @@
 #endif
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/ui_game.h"
+#include "runtime/input_prompt.h"
+#include "pcinput.h"
+#include "../platform/system_settings.h"
 #include "porttext.h"
 #include "promptglyph.h"
 #include "region.h"
@@ -408,6 +411,12 @@ void WorldReady(int record, const std::string& code, const char* region)
     }
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+namespace {
+bool GuestPromptLine(const FONTBRX&, std::string_view, float, float, float, float, glm::vec4, float, bool);
+}
+#endif
+
 static void DrawMessageRows()
 {
 #ifdef SLY_RUNTIME
@@ -426,6 +435,13 @@ static void DrawMessageRows()
             glm::vec4(18, 19, 32, 180), depth / 16777216.0f);
     for (std::size_t i = 0; i < count; ++i) {
         const std::string_view text = i < luaRows ? std::string_view(messages[messages.size() - luaRows + i]) : guest;
+        const bool guestRow = i == luaRows;
+        // Leave the stock portrait and all legacy Lua rows unobscured.
+        const float row = guestRow ? std::max(104.f, y + float(luaRows) * line + 10.f) : y + float(i) * line;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (GuestPromptLine(*font, text, guestRow ? 320.f : x, row, right - x - 8.f, size,
+                            glm::vec4(231, 217, 255, 128), depth + 100.f, guestRow)) continue;
+#endif
         std::string literal;
         literal.reserve(text.size());
         float advance = 0;
@@ -434,9 +450,6 @@ static void DrawMessageRows()
             literal.push_back(static_cast<char>(ch));
             advance += font->DxFromCh(ch);
         }
-        const bool guestRow = i == luaRows;
-        // Leave the stock portrait and all legacy Lua rows unobscured.
-        const float row = guestRow ? std::max(104.f, y + float(luaRows) * line + 10.f) : y + float(i) * line;
         const float width = advance * (size / 51.2f);
         const float sx = std::min(1.0f, (right - x - 8.0f) / std::max(width, 1.0f));
         const float left = guestRow ? 320.f - width * sx * 0.5f : x;
@@ -463,9 +476,124 @@ void GuestText(const FONTBRX& font, const std::string& text, float x, float y, f
         glm::vec4(0), depth, false);
 }
 
+// Lay out the prompt and surrounding text together, using the current
+// bindings every frame. This does not read button state into the guest.
+bool GuestPromptLine(const FONTBRX& font, std::string_view text, float x, float y, float width,
+                     float size, glm::vec4 color, float depth, bool notice)
+{
+    using namespace slyforge::prompts;
+    if (text.find("%{input:") == text.npos) return false;
+    struct Part {
+        std::string text;
+        PROMPTGLYPH picture;
+        char glyph = 0;
+        bool keycap = false;
+        float width = 0;
+    };
+    std::vector<Part> parts;
+    const auto* icons = PfontHudIcons();
+    const auto family = PromptFamily();
+    const bool keyboard = family == cane::input::Family::Keyboard;
+    const auto measure = [&](std::string_view run, float height) {
+        float total = 0;
+        for (const unsigned char ch : run) total += font.DxFromCh(ch);
+        return total * height / 51.2f;
+    };
+    if (!parse(text, [&](std::string_view run, std::size_t action) {
+        auto& part = parts.emplace_back();
+        if (action == literal) {
+            part.width = measure(run, size);
+            for (const char ch : run) {
+                if (ch == '&') part.text += '&';
+                part.text += ch;
+            }
+            return;
+        }
+        const char ch = glyphs[action];
+        if (action >= 4 && action <= 7) {
+            // The stock '+' prompt denotes the entire pad. A digital input
+            // message identifies exactly one of its four directions.
+            constexpr int directions[] = { PCA_Up, PCA_Right, PCA_Down, PCA_Left };
+            const auto idx = directions[action - 4];
+            const int binding = keyboard ? g_pcinput.keyboard[idx] : g_pcinput.fAlwaysOriginalPs
+                ? cane::settings::kDefaultGamepadBindings[idx] : g_pcinput.gamepad[idx];
+            // The original font only contains a generic d-pad. The host's
+            // PlayStation atlas also contains individual directions.
+            part.picture = PromptGlyphForBinding(binding, family == cane::input::Family::PlayStation
+                ? cane::input::Family::PS4 : family);
+            part.glyph = part.picture.kind == PROMPTGLYPH::Glyph ? part.picture.ch : ch;
+            if (keyboard) part.text = PchzKeyName(binding);
+            else if (g_pcinput.fAlwaysOriginalPs) part.text = buttons[action];
+            else part.text = cane::input::buttonLabel(cane::input::fromGlfwBinding(binding), family);
+        } else {
+            part.picture = PromptGlyphFor(ch);
+            part.glyph = ch;
+            part.text = PromptLabelFor(ch);
+        }
+        // Long keyboard legends in a square atlas cell are difficult to
+        // read. Use the same key name in a wider, text-sized keycap.
+        if (keyboard && (part.text == "Space" || part.text == "Backspace" ||
+                         part.text == "Escape" || part.text == "Enter" ||
+                         part.text == "Left Shift" || part.text == "Right Shift")) {
+            part.picture = {};
+            if (part.text.starts_with("Left ")) part.text.replace(0, 5, "L ");
+            if (part.text.starts_with("Right ")) part.text.replace(0, 6, "R ");
+        }
+        if (part.picture.kind == PROMPTGLYPH::Icon) {
+            part.width = size * 1.48f;
+        } else if (icons && (part.picture.kind == PROMPTGLYPH::Glyph || g_pcinput.fAlwaysOriginalPs) &&
+                   icons->PglyphFromCh(uint8_t(part.glyph))) {
+            // The icon font substitutes the resolved glyph at draw time.
+            part.width = std::max(size * 1.5f, size * icons->DxFromCh(part.glyph) / 51.2f + 4.f);
+        } else {
+            part.keycap = true;
+            if (part.text.empty() || part.text == "Unbound") part.text = StrPort(PTX_KeyUnbound);
+            part.text = StrToGameText(part.text);
+            part.width = std::clamp(measure(part.text, size * .72f) + 10.f, size * 1.55f, size * 7.f);
+        }
+    })) return false;
+
+    float natural = 0;
+    for (const auto& part : parts) natural += part.width;
+    const float sx = std::min(1.f, width / std::max(1.f, natural));
+    if (notice) {
+        x -= .5f * natural * sx;
+        g_hud.FillScreenRect(x - 9, y - 5, x + natural * sx + 9, y + 20,
+            glm::vec4(18, 19, 32, 180), (depth - 100.f) / 16777216.f);
+    }
+    const float cy = y + .5f * size;
+    for (const auto& part : parts) {
+        const float span = part.width * sx, cx = x + .5f * span;
+        const auto& pg = part.picture;
+        if (pg.kind == PROMPTGLYPH::Icon) {
+            const float half = .60f * size;
+            const float dx = half * (480.f / 448.f) * sx;
+            g_hud.DrawTexQuad(pg.tex, cx - dx, cy - half, cx + dx, cy + half,
+                pg.u0, pg.v0, pg.u1, pg.v1, glm::vec4(128, 128, 128, color.a), depth / 16777216.f);
+        } else if (part.keycap) {
+            const float cap = .72f * size, inset = std::min(1.f, .1f * span);
+            const float top = y - .06f * size, bottom = y + 1.06f * size;
+            g_hud.FillScreenRect(x + inset, top, x + span - inset, bottom, color, depth / 16777216.f);
+            const float advance = measure(part.text, cap);
+            const float scale = std::min(sx, (span - inset * 6) / std::max(1.f, advance));
+            GuestText(font, part.text, cx - .5f * scale * advance, cy - .5f * cap, cap, scale, 1,
+                      glm::vec4(20, 23, 41, color.a), depth + 8);
+        } else if (part.glyph) {
+            g_hud.DrawTextBox(font, icons, std::string("&2") + part.glyph + "&.", cx - 320.f,
+                (y - 224.f) * (480.f / 448.f), size, sx, 1, 0, 0, 1, 0, glm::vec4(0),
+                glm::vec4(1, 1, 1, color.a / 128.f), glm::vec4(0), depth, false);
+        } else {
+            GuestText(font, part.text, x, y, size, sx, 1, color, depth);
+        }
+        x += span;
+    }
+    return true;
+}
+
 void GuestLabel(const FONTBRX& font, const std::string& text, float x, float y, float width,
                 float size, glm::vec4 color, float depth)
 {
+    if (GuestPromptLine(font, text, x, y, width, size, color, depth, false)) return;
     float advance = 0;
     for (size_t i = 0, bytes = 1; i < text.size(); i += bytes)
         advance += font.DxFromCh(ChDecode(text, i, &bytes));

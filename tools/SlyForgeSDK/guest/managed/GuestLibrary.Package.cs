@@ -464,6 +464,20 @@ internal static partial class GuestLibrary
             throw new InvalidDataException("Missing local model reference.");
     }
 
+    // A playable package contains compiled code. Editing a known example
+    // starts from the SDK sources, never from a binary or arbitrary ZIP paths.
+    internal static (Info Details, byte[][] Assets, byte[]? Cover) ReadBehaviorSample(string package, string kind, string id)
+    {
+        var image = Archive(package);
+        var info = image.Details;
+        Check(info.Id == id && info.Kind == kind && info.Abi is "behavior.1" or "behavior.2" &&
+            info.ObjectMode == null && !info.HasServices && info.Dependencies.Length == 0 &&
+            info.LevelParts.Length == 0 && !info.HasSettings && info.Assets.Length == 0,
+            "Select the matching standalone Jetpack or Canal Coupe sample. Use the mod library to install other packages.");
+        var paths = GuestBehavior.Assets(kind, id, info.Abi == "behavior.2");
+        return (info, paths.Select(path => image.Files[path]).ToArray(), image.Cover);
+    }
+
     internal static Info Inspect(string package) => Archive(package).Details;
     internal static Info InspectBuild(GuestBuild.Result result) => Archive(result.Package,result.Sha256).Details;
 }
