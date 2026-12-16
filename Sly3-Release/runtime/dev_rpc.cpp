@@ -1,4 +1,5 @@
 #include "dev_rpc.h"
+#include "shader_api.h"
 #include "guest.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -68,7 +69,139 @@ std::string success(const Json& id, Json result) {
 bool editableCamera(const Snapshot& state) {
     return state.inWorld && state.editable && !state.paused && state.camera.valid;
 }
+
+constexpr std::array debugMethods{"debug.attach", "debug.setBreakpoint", "debug.pause", "debug.step",
+                                  "debug.inspect", "debug.resume", "debug.detach"};
+
+Json location(const sly::debug::Location& site) {
+    return {{"source", site.source}, {"line", site.line}, {"function", site.function}, {"depth", site.depth}};
 }
+
+std::string debugRequest(const Json& id, const std::string& method, const Json& args, Session& client,
+                         const Snapshot& state, std::chrono::milliseconds timeout) {
+    using Action = DebugControl::Action;
+    using Reason = DebugControl::Reason;
+    const auto bad = [&] { return error(id, -32602, "Invalid params"); };
+    const auto stale = [&] { return error(id, -32004, "Stale debug session"); };
+    DebugControl::Command command;
+    if (method == "debug.attach") {
+        if (args.size() != 1 || !args.contains("instance") || !args.at("instance").is_string()) return bad();
+        if (args.at("instance") != client.debugger->project) return error(id, -32007, "Instance not granted");
+        if (client.debugId) return error(id, -32008, "Already attached");
+        command.action = Action::Attach;
+    } else {
+        if (!args.contains("session") || !decode(args.at("session"))) return bad();
+        if (decode(args.at("session")) != client.debugId) return stale();
+        command.session = client.debugId;
+        if (method == "debug.setBreakpoint") {
+            if (args.size() != 3 || !args.contains("source") || !args.at("source").is_string() ||
+                !args.contains("line") || !args.at("line").is_number_unsigned() ||
+                args.at("line") == 0 || args.at("line") > 10000000) return bad();
+            const auto& file = args.at("source").get_ref<const std::string&>();
+            if (file.empty() || file.size() > 63 || file[0] == '.' ||
+                file.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.") != file.npos)
+                return bad();
+            command.action = Action::Breakpoint;
+            command.source = file;
+            command.line = args.at("line").get<unsigned>();
+        } else if (method == "debug.inspect") {
+            if (args.size() != 2 || !args.contains("frame") ||
+                !args.at("frame").is_number_unsigned() || args.at("frame") != 0) return bad();
+            command.action = Action::Inspect;
+        } else if (method == "debug.step") {
+            if (args.size() != 2 || !args.contains("mode")) return bad();
+            if (args.at("mode") == "into") command.action = Action::Into;
+            else if (args.at("mode") == "over") command.action = Action::Over;
+            else if (args.at("mode") == "out") command.action = Action::Out;
+            else return bad();
+        } else {
+            if (args.size() != 1) return bad();
+            if (method == "debug.pause") command.action = Action::Pause;
+            else if (method == "debug.resume") command.action = Action::Resume;
+            else if (method == "debug.detach") command.action = Action::Detach;
+            else return error(id, -32601, "Method not found");
+        }
+    }
+    const auto action = command.action;
+    uint64_t key{};
+    if (action == Action::Attach || action == Action::Pause || action == Action::Breakpoint) {
+        if (!client.next || client.next == UINT64_MAX) return error(id, -32006, "Debug handle limit reached");
+        key = client.next++;
+        if (action == Action::Attach) command.session = key;
+    }
+    const auto reply = client.debugger->submit(state, std::move(command), timeout);
+    if (reply.error) {
+        if (reply.error == -32004 || reply.error == -32009) client.debugId = 0;
+        if (reply.error == -32004) return stale();
+        if (reply.error == -32009) return error(id, -32009, "Debug timeout, session revoked");
+        if (reply.error == -32011) return error(id, -32011, "Source checkpoint not observed");
+        return error(id, -32008, "Checkpoint or debug action unavailable");
+    }
+    if (action == Action::Attach) {
+        client.debugId = key;
+        auto sites = Json::array();
+        for (unsigned i = 0; i < reply.count; ++i) sites.push_back(location(reply.sites[i]));
+        return success(id, {{"session", handle(key)}, {"sites", std::move(sites)}});
+    }
+    if (action == Action::Breakpoint)
+        return success(id, {{"breakpoint", handle(key)}, {"location", location(reply.sample.location)}});
+    if (action == Action::Detach) {
+        client.debugId = 0;
+        return success(id, {{"status", "detached"}});
+    }
+    if (action == Action::Resume) return success(id, {{"status", "running"}});
+    Json result{{"location", location(reply.sample.location)}, {"simulationFrame", reply.frame},
+                {"reason", reply.reason == Reason::Breakpoint ? "breakpoint" :
+                           reply.reason == Reason::Step ? "step" : "pause"}};
+    if (action == Action::Pause) result["ticket"] = handle(key);
+    if (action == Action::Inspect) {
+        auto variables = Json::array();
+        for (unsigned i = 0; i < reply.sample.count; ++i) {
+            const auto& item = reply.sample.watches[i];
+            Json value;
+            switch (item.type) {
+            case sly::debug::I32: value = std::bit_cast<int32_t>(item.bits); break;
+            case sly::debug::U32: value = item.bits; break;
+            case sly::debug::F32: value = std::bit_cast<float>(item.bits); break;
+            case sly::debug::Flag: value = bool(item.bits); break;
+            }
+            constexpr const char* names[] = {"", "int", "unsigned", "float", "bool"};
+            variables.push_back({{"name", item.name}, {"type", names[item.type]}, {"value", std::move(value)}});
+        }
+        result["variables"] = std::move(variables);
+    }
+    return success(id, std::move(result));
+}
+
+std::string capture(const Json& id, const FrameHistory& history, const Snapshot& snapshot, unsigned frames) {
+    auto samples = history.read(snapshot, frames);
+    if (samples.empty()) return error(id, -32005, "Not enough consecutive simulation samples");
+    auto rows = Json::array();
+    for (unsigned i = 1; i <= frames; ++i) {
+        const auto& a = *samples[i - 1];
+        const auto& b = *samples[i];
+        Json cpu = nullptr;
+        if (a.threadCpuNs && b.threadCpuNs && *b.threadCpuNs >= *a.threadCpuNs)
+            cpu = *b.threadCpuNs - *a.threadCpuNs;
+        rows.push_back({{"tick", b.total.ticks}, {"frame", b.total.frame}, {"wallNs", b.wallNs - a.wallNs},
+            {"threadCpuNs", cpu}, {"guestNs", b.total.elapsedNs - a.total.elapsedNs},
+            {"callbacks", b.callbacks - a.callbacks}, {"hostCalls", b.calls - a.calls},
+            {"serviceCalls", b.services - a.services}, {"skipped", b.skipped - a.skipped},
+            {"overruns", b.total.overruns - a.total.overruns}});
+    }
+    return success(id, {{"worldSerial", snapshot.worldSerial}, {"frames", std::move(rows)},
+                        {"gpuNs", nullptr}, {"budgetNs", WorkBudget::TargetNs}});
+}
+}
+
+void Session::revoke() {
+    if (edits) edits->revoke();
+    if (debugger) debugger->revoke();
+    if (shaders) shaders->revoke();
+    debugId = 0;
+}
+
+Session::~Session() { revoke(); }
 
 int CameraQueue::submit(const Snapshot& state, float fov, std::chrono::milliseconds timeout) {
     // Done may belong to a timed-out request. Never overwrite a running slot.
@@ -185,22 +318,33 @@ std::string respond(std::string_view request, std::string_view token,
     const auto& id = *idIt;
     const auto& method = methodIt->get_ref<const std::string&>();
     if (method == "session.hello") {
-        if (session.edits) session.edits->revoke();
+        session.revoke();
         session.release();
         authenticated = session.monitor = session.profiling = false;
+        session.debugging = session.capturing = session.shaderEditing = false;
         session.subscription = 0;
         const bool events = hasParams && params->contains("events");
         const bool profiling = hasParams && params->contains("profile");
-        if (!hasParams || params->size() != (events || profiling ? 2u : 1u) || !params->contains("token") ||
+        const bool debugging = hasParams && params->contains("debug");
+        const bool capturing = hasParams && params->contains("capture");
+        const bool shader = hasParams && params->contains("shader");
+        if (!hasParams || params->size() != (events || profiling || debugging || capturing || shader ? 2u : 1u) ||
+            !params->contains("token") || (debugging && params->at("debug") != true) ||
+            (capturing && params->at("capture") != true) || (shader && params->at("shader") != true) ||
             (profiling && params->at("profile") != true) ||
             !params->at("token").is_string() || (events && (params->at("events") != true ||
             !session.history || !session.stream)))
             return error(id, -32602, "Invalid params");
         if (!matchesToken(params->at("token").get_ref<const std::string&>(), token))
             return error(id, -32001, "Authentication required");
+        if ((debugging && !session.debugger) || (shader && !session.shaders) || (capturing && !session.frames))
+            return error(id, -32007, "Developer feature unavailable");
         authenticated = true;
         session.monitor = events;
         session.profiling = profiling;
+        session.debugging = debugging;
+        session.capturing = capturing;
+        session.shaderEditing = shader;
         return success(id, {{"authenticated", true}});
     }
     if (!authenticated) return error(id, -32001, "Authentication required");
@@ -208,6 +352,23 @@ std::string respond(std::string_view request, std::string_view token,
                           session.pinned.worldSerial != state.worldSerial)) session.release();
     const auto bad = [&] { return error(id, -32602, "Invalid params"); };
     const auto stale = [&] { return error(id, -32004, "Stale snapshot handle"); };
+    if (std::find(debugMethods.begin(), debugMethods.end(), method) != debugMethods.end()) {
+        if (!session.debugging || !session.debugger) return error(id, -32007, "Debugging not granted");
+        if (!hasParams || !params->is_object()) return bad();
+        return debugRequest(id, method, *params, session, state, timeout);
+    }
+    if (method == "profile.capture") {
+        if (!session.capturing || !session.frames) return error(id, -32007, "Capture not negotiated");
+        if (!hasParams || params->size() != 1 || !params->contains("frames") ||
+            !params->at("frames").is_number_unsigned() || params->at("frames") == 0 ||
+            params->at("frames") > FrameHistory::Capacity) return bad();
+        return capture(id, *session.frames, state, params->at("frames").get<unsigned>());
+    }
+    if (method == "shader.validate" || method == "shader.installPass" || method == "shader.releasePass") {
+        if (!session.shaderEditing || !session.shaders) return error(id, -32007, "Shader editing not granted");
+        if (!hasParams || !params->is_object()) return bad();
+        return session.shaders->respond(id, method, *params, session.next, session.world, session.pinned, state, timeout);
+    }
     if (method == "events.subscribe") {
         if (!session.monitor) return error(id, -32007, "Event monitoring not negotiated");
         if (!hasParams || params->size() != 1 || !params->contains("topic") || params->at("topic") != "lifecycle")
@@ -407,13 +568,21 @@ std::string respond(std::string_view request, std::string_view token,
             methods.push_back("camera.reset");
         }
         if (session.reloads) methods.push_back("package.reload");
+        if (session.debugging) for (auto methodName : debugMethods) methods.push_back(methodName);
+        if (session.capturing) methods.push_back("profile.capture");
+        if (session.shaderEditing) {
+            methods.push_back("shader.validate");
+            methods.push_back("shader.installPass");
+            methods.push_back("shader.releasePass");
+        }
         if (session.profiling) methods.push_back("runtime.getProfile");
         if (session.monitor) {
             methods.push_back("events.subscribe");
             methods.push_back("events.poll");
             methods.push_back("events.unsubscribe");
         }
-        return success(id, {{"read", true}, {"write", session.edits != nullptr || session.reloads != nullptr},
+        return success(id, {{"read", true}, {"write", session.edits != nullptr || session.reloads != nullptr ||
+                                                      session.debugging || session.shaderEditing},
                             {"maxFrame", MaxFrame}, {"methods", std::move(methods)}});
     }
     if (method == "engine.getState")

@@ -5,11 +5,15 @@
 
 Pick a header to read its source or a function to jump to its signature and requirements. Use the signature when writing C++. Names such as `light.create` are catalog labels.
 
-[Helpers](#sdk-helpers) · [Callbacks](#callbacks) · [Game imports](#game-imports) · [Developer tools](#developer-tools) · [Planned](#planned)
+[Helpers](#sdk-helpers) · [Callbacks](#callbacks) · [Game imports](#game-imports) · [Developer tools](#developer-tools)
 
 ## SDK helpers
 
 These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly/sdk.h) and include the headers you need. [Harbor Light](Harbor-Light.md) shows a complete example.
+
+### [`animation.h`](../samples/sdk/include/sly/animation.h)
+
+[`animation.listClips`](Runtime-API.md#animationlistclips) · [`animation.getJoint`](Runtime-API.md#animationgetjoint) · [`animation.getPose`](Runtime-API.md#animationgetpose) · [`animation.bindRig`](Runtime-API.md#animationbindrig) · [`animation.play`](Runtime-API.md#animationplay) · [`animation.setState`](Runtime-API.md#animationsetstate) · [`animation.stop`](Runtime-API.md#animationstop)
 
 ### [`assets.h`](../samples/sdk/include/sly/assets.h)
 
@@ -27,6 +31,10 @@ These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly
 
 [`ui.show`](Runtime-API.md#uishow) · [`ui::setText`](Runtime-API.md#uisettext) · [`ui::setValue`](Runtime-API.md#uisetvalue) · [`ui::focus`](Runtime-API.md#uifocus) · [`ui.present`](Runtime-API.md#uipresent) · [`ui.hide`](Runtime-API.md#uihide) · [`language.resolve`](Runtime-API.md#languageresolve) · [`ui.setText`](Runtime-API.md#uisettext-1) · [`ui.setValue`](Runtime-API.md#uisetvalue-1) · [`ui.focus`](Runtime-API.md#uifocus-1) · [`ui::getResult`](Runtime-API.md#uigetresult) · [`ui::renew`](Runtime-API.md#uirenew) · [`ui::release`](Runtime-API.md#uirelease)
 
+### [`environment.h`](../samples/sdk/include/sly/environment.h)
+
+[`render.setEffect`](Runtime-API.md#renderseteffect) · [`render.setWeather`](Runtime-API.md#rendersetweather) · [`render.setEnvironment`](Runtime-API.md#rendersetenvironment) · [`render.setTime`](Runtime-API.md#rendersettime) · [`render.setFog`](Runtime-API.md#rendersetfog) · [`render.setSky`](Runtime-API.md#rendersetsky) · [`water.setParameters`](Runtime-API.md#watersetparameters) · [`vfx.spawn`](Runtime-API.md#vfxspawn) · [`vfx.update`](Runtime-API.md#vfxupdate) · [`vfx.stop`](Runtime-API.md#vfxstop)
+
 ### [`equipment.h`](../samples/sdk/include/sly/equipment.h)
 
 [`gadget.register`](Runtime-API.md#gadgetregister) · [`gadget::result`](Runtime-API.md#gadgetresult) · [`gadget::inventory`](Runtime-API.md#gadgetinventory-1)
@@ -34,6 +42,10 @@ These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly
 ### [`frames.h`](../samples/sdk/include/sly/frames.h)
 
 [`behavior::readFrame`](Runtime-API.md#behaviorreadframe) · [`behavior::submitFrame`](Runtime-API.md#behaviorsubmitframe)
+
+### [`gameplay.h`](../samples/sdk/include/sly/gameplay.h)
+
+[`interaction.register`](Runtime-API.md#interactionregister) · [`interaction.remove`](Runtime-API.md#interactionremove) · [`damage.apply`](Runtime-API.md#damageapply) · [`ai.setGoal`](Runtime-API.md#aisetgoal) · [`ai.followPath`](Runtime-API.md#aifollowpath) · [`mission.start`](Runtime-API.md#missionstart) · [`mission.setTask`](Runtime-API.md#missionsettask) · [`mission.complete`](Runtime-API.md#missioncomplete) · [`mission.abort`](Runtime-API.md#missionabort)
 
 ### [`garage.h`](../samples/sdk/include/sly/garage.h)
 
@@ -43,9 +55,17 @@ These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly
 
 [`vehicle.getGarage`](Runtime-API.md#vehiclegetgarage) · [`vehicle.spawn`](Runtime-API.md#vehiclespawn-1) · [`vehicle.enter`](Runtime-API.md#vehicleenter-1) · [`vehicle.exit`](Runtime-API.md#vehicleexit-1)
 
+### [`level.h`](../samples/sdk/include/sly/level.h)
+
+[`level.register`](Runtime-API.md#levelregister) · [`level.enter`](Runtime-API.md#levelenter) · [`level.loadZone`](Runtime-API.md#levelloadzone) · [`level.unloadZone`](Runtime-API.md#levelunloadzone) · [`level.usePortal`](Runtime-API.md#leveluseportal) · [`level.setCheckpoint`](Runtime-API.md#levelsetcheckpoint) · [`level.exit`](Runtime-API.md#levelexit) · [`terrain.applyPatch`](Runtime-API.md#terrainapplypatch)
+
 ### [`lighting.h`](../samples/sdk/include/sly/lighting.h)
 
 [`render.getCapabilities`](Runtime-API.md#rendergetcapabilities) · [`light.create`](Runtime-API.md#lightcreate) · [`light.update`](Runtime-API.md#lightupdate) · [`light.release`](Runtime-API.md#lightrelease)
+
+### [`material.h`](../samples/sdk/include/sly/material.h)
+
+[`texture.override`](Runtime-API.md#textureoverride) · [`texture.release`](Runtime-API.md#texturerelease) · [`material.get`](Runtime-API.md#materialget) · [`material.create`](Runtime-API.md#materialcreate) · [`material.setFactors`](Runtime-API.md#materialsetfactors) · [`material.setRoughness`](Runtime-API.md#materialsetroughness) · [`material.setTexture`](Runtime-API.md#materialsettexture) · [`material.bindToMesh`](Runtime-API.md#materialbindtomesh) · [`material.release`](Runtime-API.md#materialrelease)
 
 ### [`menu.h`](../samples/sdk/include/sly/menu.h)
 
@@ -71,6 +91,10 @@ These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly
 
 [`supportsParts`](Runtime-API.md#supportsparts) · [`PartLayout::add`](Runtime-API.md#partlayoutadd) · [`PoseResult::add`](Runtime-API.md#poseresultadd) · [`PoseResult::hinge`](Runtime-API.md#poseresulthinge) · [`PoseResult::move`](Runtime-API.md#poseresultmove)
 
+### [`scene.h`](../samples/sdk/include/sly/scene.h)
+
+[`entity.spawn`](Runtime-API.md#entityspawn) · [`entity.despawn`](Runtime-API.md#entitydespawn) · [`entity.attach`](Runtime-API.md#entityattach) · [`entity.detach`](Runtime-API.md#entitydetach) · [`mesh.bind`](Runtime-API.md#meshbind) · [`mesh.setLod`](Runtime-API.md#meshsetlod) · [`mesh.setPartPose`](Runtime-API.md#meshsetpartpose) · [`physics.bindCollider`](Runtime-API.md#physicsbindcollider)
+
 ### [`sdk.h`](../samples/sdk/include/sly/sdk.h)
 
 [`log`](Runtime-API.md#log) · [`version`](Runtime-API.md#version) · [`currentWorld`](Runtime-API.md#currentworld) · [`player::entity`](Runtime-API.md#playerentity) · [`entity::state`](Runtime-API.md#entitystate) · [`entity::position`](Runtime-API.md#entityposition) · [`camera::state`](Runtime-API.md#camerastate) · [`camera::acquire`](Runtime-API.md#cameraacquire) · [`camera::setView`](Runtime-API.md#camerasetview) · [`camera::setFov`](Runtime-API.md#camerasetfov) · [`camera::release`](Runtime-API.md#camerarelease) · [`call`](Runtime-API.md#call) · [`hud::message`](Runtime-API.md#hudmessage) · [`hud::clear`](Runtime-API.md#hudclear) · [`gadget::state`](Runtime-API.md#gadgetstate)
@@ -78,6 +102,10 @@ These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly
 ### [`spatial.h`](../samples/sdk/include/sly/spatial.h)
 
 [`physics.raycast`](Runtime-API.md#physicsraycast) · [`physics.overlap`](Runtime-API.md#physicsoverlap) · [`physics.sweep`](Runtime-API.md#physicssweep) · [`navigation.findPath`](Runtime-API.md#navigationfindpath) · [`water.getDepth`](Runtime-API.md#watergetdepth) · [`world.getZone`](Runtime-API.md#worldgetzone)
+
+### [`story.h`](../samples/sdk/include/sly/story.h)
+
+[`audio.play`](Runtime-API.md#audioplay) · [`audio.setEmitter`](Runtime-API.md#audiosetemitter) · [`audio.setGain`](Runtime-API.md#audiosetgain) · [`audio.stop`](Runtime-API.md#audiostop) · [`dialogue.start`](Runtime-API.md#dialoguestart) · [`dialogue.choose`](Runtime-API.md#dialoguechoose) · [`dialogue.close`](Runtime-API.md#dialogueclose) · [`timeline.play`](Runtime-API.md#timelineplay) · [`timeline.seek`](Runtime-API.md#timelineseek) · [`timeline.skip`](Runtime-API.md#timelineskip) · [`timeline.stop`](Runtime-API.md#timelinestop)
 
 ### [`style.h`](../samples/sdk/include/sly/style.h)
 
@@ -121,98 +149,14 @@ The SDK uses these operations over its test connection.
 
 ### [`dev_rpc.cpp`](../../../Sly3-Release/runtime/dev_rpc.cpp)
 
-[`camera.preview`](Runtime-API.md#camerapreview) · [`camera.reset`](Runtime-API.md#camerareset) · [`session.hello`](Runtime-API.md#sessionhello) · [`runtime.getProfile`](Runtime-API.md#runtimegetprofile) · [`runtime.ping`](Runtime-API.md#runtimeping) · [`runtime.getVersion`](Runtime-API.md#runtimegetversion) · [`runtime.getCapabilities`](Runtime-API.md#runtimegetcapabilities) · [`engine.getState`](Runtime-API.md#enginegetstate) · [`world.getCurrent`](Runtime-API.md#worldgetcurrent) · [`world.listEntities`](Runtime-API.md#worldlistentities) · [`entity.getTransform`](Runtime-API.md#entitygettransform) · [`player.getState`](Runtime-API.md#playergetstate) · [`camera.getState`](Runtime-API.md#cameragetstate) · [`events.subscribe`](Runtime-API.md#eventssubscribe) · [`events.unsubscribe`](Runtime-API.md#eventsunsubscribe) · [`events.poll`](Runtime-API.md#eventspoll) · [`package.reload`](Runtime-API.md#packagereload)
+[`camera.preview`](Runtime-API.md#camerapreview) · [`camera.reset`](Runtime-API.md#camerareset) · [`session.hello`](Runtime-API.md#sessionhello) · [`runtime.getProfile`](Runtime-API.md#runtimegetprofile) · [`runtime.ping`](Runtime-API.md#runtimeping) · [`runtime.getVersion`](Runtime-API.md#runtimegetversion) · [`runtime.getCapabilities`](Runtime-API.md#runtimegetcapabilities) · [`engine.getState`](Runtime-API.md#enginegetstate) · [`world.getCurrent`](Runtime-API.md#worldgetcurrent) · [`world.listEntities`](Runtime-API.md#worldlistentities) · [`entity.getTransform`](Runtime-API.md#entitygettransform) · [`player.getState`](Runtime-API.md#playergetstate) · [`camera.getState`](Runtime-API.md#cameragetstate) · [`events.subscribe`](Runtime-API.md#eventssubscribe) · [`events.unsubscribe`](Runtime-API.md#eventsunsubscribe) · [`events.poll`](Runtime-API.md#eventspoll) · [`package.reload`](Runtime-API.md#packagereload) · [`debug.attach`](Runtime-API.md#debugattach) · [`debug.setBreakpoint`](Runtime-API.md#debugsetbreakpoint) · [`debug.pause`](Runtime-API.md#debugpause) · [`debug.step`](Runtime-API.md#debugstep) · [`debug.inspect`](Runtime-API.md#debuginspect) · [`debug.resume`](Runtime-API.md#debugresume) · [`debug.detach`](Runtime-API.md#debugdetach) · [`profile.capture`](Runtime-API.md#profilecapture)
+
+### [`shader_api.cpp`](../../../Sly3-Release/runtime/shader_api.cpp)
+
+[`shader.validate`](Runtime-API.md#shadervalidate) · [`shader.installPass`](Runtime-API.md#shaderinstallpass) · [`shader.releasePass`](Runtime-API.md#shaderreleasepass)
 
 Use the following package commands through the desktop CLI.
 
 ### [`Program.cs`](../../../tools/SlyForgeSDK/guest/cli/Program.cs)
 
 [`package.validate`](Runtime-API.md#packagevalidate) · [`package.install`](Runtime-API.md#packageinstall) · [`package.enable`](Runtime-API.md#packageenable) · [`package.disable`](Runtime-API.md#packagedisable) · [`package.rollback`](Runtime-API.md#packagerollback) · [`package.remove`](Runtime-API.md#packageremove)
-
-## Planned
-
-**Unavailable in the current runtime.** These links describe proposed calls by area.
-
-### `ai`
-
-[`ai.setGoal`](Runtime-API.md#aisetgoal) · [`ai.followPath`](Runtime-API.md#aifollowpath)
-
-### `animation`
-
-[`animation.listClips`](Runtime-API.md#animationlistclips) · [`animation.getJoint`](Runtime-API.md#animationgetjoint) · [`animation.getPose`](Runtime-API.md#animationgetpose) · [`animation.bindRig`](Runtime-API.md#animationbindrig) · [`animation.play`](Runtime-API.md#animationplay) · [`animation.setState`](Runtime-API.md#animationsetstate) · [`animation.stop`](Runtime-API.md#animationstop)
-
-### `audio`
-
-[`audio.play`](Runtime-API.md#audioplay) · [`audio.setEmitter`](Runtime-API.md#audiosetemitter) · [`audio.setGain`](Runtime-API.md#audiosetgain) · [`audio.stop`](Runtime-API.md#audiostop)
-
-### `damage`
-
-[`damage.apply`](Runtime-API.md#damageapply)
-
-### `debug`
-
-[`debug.attach`](Runtime-API.md#debugattach) · [`debug.setBreakpoint`](Runtime-API.md#debugsetbreakpoint) · [`debug.pause`](Runtime-API.md#debugpause) · [`debug.step`](Runtime-API.md#debugstep) · [`debug.inspect`](Runtime-API.md#debuginspect) · [`debug.resume`](Runtime-API.md#debugresume) · [`debug.detach`](Runtime-API.md#debugdetach)
-
-### `dialogue`
-
-[`dialogue.start`](Runtime-API.md#dialoguestart) · [`dialogue.choose`](Runtime-API.md#dialoguechoose) · [`dialogue.close`](Runtime-API.md#dialogueclose)
-
-### `entity`
-
-[`entity.spawn`](Runtime-API.md#entityspawn) · [`entity.despawn`](Runtime-API.md#entitydespawn) · [`entity.attach`](Runtime-API.md#entityattach) · [`entity.detach`](Runtime-API.md#entitydetach)
-
-### `interaction`
-
-[`interaction.register`](Runtime-API.md#interactionregister) · [`interaction.remove`](Runtime-API.md#interactionremove)
-
-### `level`
-
-[`level.register`](Runtime-API.md#levelregister) · [`level.enter`](Runtime-API.md#levelenter) · [`level.loadZone`](Runtime-API.md#levelloadzone) · [`level.unloadZone`](Runtime-API.md#levelunloadzone) · [`level.usePortal`](Runtime-API.md#leveluseportal) · [`level.setCheckpoint`](Runtime-API.md#levelsetcheckpoint) · [`level.exit`](Runtime-API.md#levelexit)
-
-### `material`
-
-[`material.get`](Runtime-API.md#materialget) · [`material.create`](Runtime-API.md#materialcreate) · [`material.setFactors`](Runtime-API.md#materialsetfactors) · [`material.setRoughness`](Runtime-API.md#materialsetroughness) · [`material.setTexture`](Runtime-API.md#materialsettexture) · [`material.bindToMesh`](Runtime-API.md#materialbindtomesh) · [`material.release`](Runtime-API.md#materialrelease)
-
-### `mesh`
-
-[`mesh.bind`](Runtime-API.md#meshbind) · [`mesh.setLod`](Runtime-API.md#meshsetlod) · [`mesh.setPartPose`](Runtime-API.md#meshsetpartpose)
-
-### `mission`
-
-[`mission.start`](Runtime-API.md#missionstart) · [`mission.setTask`](Runtime-API.md#missionsettask) · [`mission.complete`](Runtime-API.md#missioncomplete) · [`mission.abort`](Runtime-API.md#missionabort)
-
-### `physics`
-
-[`physics.bindCollider`](Runtime-API.md#physicsbindcollider)
-
-### `profile`
-
-[`profile.capture`](Runtime-API.md#profilecapture)
-
-### `render`
-
-[`render.setEffect`](Runtime-API.md#renderseteffect) · [`render.setWeather`](Runtime-API.md#rendersetweather) · [`render.setEnvironment`](Runtime-API.md#rendersetenvironment) · [`render.setTime`](Runtime-API.md#rendersettime) · [`render.setFog`](Runtime-API.md#rendersetfog) · [`render.setSky`](Runtime-API.md#rendersetsky)
-
-### `shader`
-
-[`shader.validate`](Runtime-API.md#shadervalidate) · [`shader.installPass`](Runtime-API.md#shaderinstallpass) · [`shader.releasePass`](Runtime-API.md#shaderreleasepass)
-
-### `terrain`
-
-[`terrain.applyPatch`](Runtime-API.md#terrainapplypatch)
-
-### `texture`
-
-[`texture.override`](Runtime-API.md#textureoverride) · [`texture.release`](Runtime-API.md#texturerelease)
-
-### `timeline`
-
-[`timeline.play`](Runtime-API.md#timelineplay) · [`timeline.seek`](Runtime-API.md#timelineseek) · [`timeline.skip`](Runtime-API.md#timelineskip) · [`timeline.stop`](Runtime-API.md#timelinestop)
-
-### `vfx`
-
-[`vfx.spawn`](Runtime-API.md#vfxspawn) · [`vfx.update`](Runtime-API.md#vfxupdate) · [`vfx.stop`](Runtime-API.md#vfxstop)
-
-### `water`
-
-[`water.setParameters`](Runtime-API.md#watersetparameters)

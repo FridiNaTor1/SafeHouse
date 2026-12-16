@@ -1,6 +1,8 @@
 #pragma once
 #include "asset_api.h"
 #include "../../Libraries/cgltf/cgltf.h"
+#include "animation_cook.h"
+#include "story_wave.h"
 #include "../../Libraries/miniz/miniz.h"
 #include "../../editor/core/model.h"
 #include <nlohmann/json.hpp>
@@ -33,6 +35,7 @@ inline bool Store::bind(const Files& files) {
         } else {
             if (++custom > 3) return false;
             if (id.ends_with(".png")) role = sdk::Image;
+            else if (id.ends_with(".wav")) role = sdk::Audio;
             else if (!id.ends_with(".glb")) return false;
             id.remove_suffix(4);
             if (!validName(id) || id == "attachment" || id == "body") return false;
@@ -61,7 +64,7 @@ inline Status Store::dispatch(uint32_t op, const void* in, uint32_t n, void* out
         if (n != sizeof(sdk::Lookup) || m != sizeof(sdk::Handle)) return Status::Invalid;
         sdk::Lookup key;
         std::memcpy(&key, in, n);
-        if (key.role != sdk::Model && key.role != sdk::Image) return Status::Invalid;
+        if (key.role != sdk::Model && key.role != sdk::Image && key.role != sdk::Audio) return Status::Invalid;
         const std::string_view name(key.id, sizeof key.id);
         const auto end = name.find('\0');
         const auto id = name.substr(0, end);
@@ -104,7 +107,7 @@ inline Status Store::load(const Bytes& request) {
     Decoded data;
     auto info = entry->info;
     auto decode = info.role == sdk::Model ? decodeModel : decodeImage;
-    auto status = decode(entry->source, data, info);
+    auto status = info.role == sdk::Audio ? storyApi::validateWave(entry->source) : decode(entry->source, data, info);
     if (status != Status::Ok) return status;
     info.ready = 1;
     entry->data = std::move(data);
@@ -237,7 +240,7 @@ inline Status decodeModel(const Bytes& bytes, Decoded& data, sdk::Info& info) {
     if (!d.asset.version || std::strcmp(d.asset.version, "2.0") || !d.bin || !d.bin_size ||
         d.buffers_count != 1 || d.buffers[0].uri || d.buffers[0].size > d.bin_size ||
         d.bin_size - d.buffers[0].size > 3) return Status::Invalid;
-    if (d.extensions_required_count || d.skins_count) return Status::Unsupported;
+    if (d.extensions_required_count) return Status::Unsupported;
     if (d.nodes_count > 512 || d.meshes_count > 256 || d.accessors_count > 2048) return Status::Limit;
     for (size_t i = 0; i < d.images_count; ++i) {
         const auto& image = d.images[i];
@@ -283,7 +286,7 @@ inline Status decodeModel(const Bytes& bytes, Decoded& data, sdk::Info& info) {
             if (status != Status::Ok) return status;
         }
     }
-    return info.triangles ? Status::Ok : Status::Invalid;
+    return info.triangles ? animationApi::cook(d, data.rig) : Status::Invalid;
 }
 
 } // namespace slyforge::commands::assetApi

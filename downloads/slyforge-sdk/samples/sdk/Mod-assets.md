@@ -1,6 +1,6 @@
-# Load a model or image from your mod
+# Load a model, image or sound from your mod
 
-Include `<sly/assets.h>` in a format 3 guest. The game reads the bytes approved for this installed package. The guest uses a short ID and receives an opaque handle. It can inspect the decoded geometry or image dimensions. Loading alone has no visible effect on the scene or HUD.
+Include `<sly/assets.h>` in a format 3 guest. The game reads the bytes approved for this installed package. The guest uses a short ID and receives an opaque handle. It can inspect the decoded geometry or image dimensions. Loading a model or sound leaves it ready for a separate spawn or playback request.
 
 ## Declare the files
 
@@ -10,12 +10,13 @@ Add `assets.read` and `assets.write` to the existing `permissions` array in `man
 {
   "assets": {
     "buoy": "glb",
-    "badge": "png"
+    "badge": "png",
+    "chime": "wav"
   }
 }
 ```
 
-Place the files in `files/assets/mod/buoy.glb` and `files/assets/mod/badge.png` in your project. Rebuild and install the new package. A changed file changes the package digest and requires approval again.
+Place `buoy.glb`, `badge.png` and `chime.wav` in your project's `files/assets/mod/` directory. Rebuild and install the new package. A changed file changes the package digest and requires approval again.
 
 Use up to three extra files, each at most 1 MiB. Choose unique IDs of 1–48 lowercase ASCII letters, digits, underscores or hyphens. Windows device names are reserved. Two further IDs are available automatically with the corresponding `behavior.2` project.
 
@@ -25,6 +26,7 @@ Use up to three extra files, each at most 1 MiB. Choose unique IDs of 1–48 low
 | `body` | Vehicle model in `files/assets/models/vehicles/body.glb` | `sly::assets::Model` |
 | `buoy` | Extra GLB declared above | `sly::assets::Model` |
 | `badge` | Extra PNG declared above | `sly::assets::Image` |
+| `chime` | Extra WAV declared above | `sly::assets::Audio` |
 
 IDs apply only to the current mod. The package cover, stock game files and files belonging to other mods are outside this API.
 
@@ -77,7 +79,8 @@ static void inspectBadge() {
 
 ## Supported data
 
-- **GLB** uses a single embedded binary buffer and glTF 2.0 triangle geometry. The host reads positions and indices for the active scene at rest, including node transforms. `parts`, `vertices` and `triangles` count instantiated primitives and geometry. `min[3]` and `max[3]` give measured bounds in metres, Y up. Materials, animation playback and texture decoding are outside this operation. Use uncompressed meshes without skinning, morph targets, sparse accessors, GPU instancing, required extensions or external resources.
+- **GLB** uses a single embedded binary buffer and glTF 2.0 triangle geometry. The host reads positions and indices for the active scene at rest, including node transforms. `parts`, `vertices` and `triangles` count instantiated primitives and geometry. `min[3]` and `max[3]` give measured bounds in metres, Y up. The loader also validates [authored animations and skins](Animation.md). Use uncompressed meshes without morph targets, sparse accessors, GPU instancing, required extensions or external resources.
+- **WAV** accepts 16-bit PCM, mono or stereo, at 8,000–48,000 Hz. Check `ready` after the request commits. Use `<sly/story.h>` and the separate `audio.write` grant for playback through `sly::audio::play`.
 - **Model limits** are 256 KiB for JSON, 8 MiB for parser allocations, 512 nodes, 256 meshes, 2,048 accessors, 256 active parts, 65,536 vertices and 32,768 triangles.
 - **PNG** supports non-interlaced RGB8 and RGBA8 images up to 1,024 pixels on each side and 1,024 chunks. The host verifies chunk checksums and the decompressed byte count before decoding RGBA pixels. `width` and `height` are in pixels.
 

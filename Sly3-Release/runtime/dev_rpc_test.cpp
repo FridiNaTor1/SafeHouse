@@ -446,5 +446,101 @@ int main() {
     writer.get();
     const auto finalPage=history.read(10076,16);
     CHECK(finalPage && finalPage->size==1 && finalPage->next==10077);
+
+    // Extension negotiation is explicit. Legacy hello and profiling retain
+    // their previous method sets even on a developer-enabled runtime.
+    Session ordinary(92);
+    auto call = [&](Session& client, const char* method, Json args) {
+        return Json::parse(respond(query(method,args),token,client,live));
+    };
+    CHECK(call(ordinary,"session.hello",{{"token",token}}).contains("result"));
+    for (auto method: {"debug.attach","debug.step","profile.capture","shader.validate","shader.installPass","shader.releasePass"})
+        CHECK(call(ordinary,method,{})["error"]["code"]==-32007);
+    for (auto key: {"debug","capture","shader"})
+        CHECK(call(ordinary,"session.hello",{{"token",token},{key,true}})["error"]["code"]==-32007);
+    CHECK(call(ordinary,"session.hello",{{"token",token},{"debug",true},{"profile",true}})["error"]["code"]==-32602);
+
+    FrameHistory timing;
+    Session timed(10,nullptr,nullptr,nullptr,0,nullptr,&timing);
+    CHECK(call(timed,"session.hello",{{"token",token},{"capture",true}}).contains("result"));
+    live.inWorld=live.editable=true;
+    live.paused=false;
+    live.worldEpoch=8;
+    live.worldSerial=7;
+    auto sampledProfile = std::make_shared<Profile>();
+    sampledProfile->mods.push_back({"probe","hud",true});
+    live.profile=sampledProfile;
+    for (auto bad: {Json(-1), Json(0), Json(121), Json(12.0), Json("10"), Json(UINT64_MAX)})
+        CHECK(call(timed,"profile.capture",{{"frames",bad}})["error"]["code"]==-32602);
+    CHECK(call(timed,"profile.capture",{{"frames",1}})["error"]["code"]==-32005);
+    for (unsigned i=1;i<=200;++i) {
+        sampledProfile->total={i+200,i,i*12u,12,i/20};
+        sampledProfile->mods[0].work={i,i*3u,i,0,i*12u,12};
+        timing.publish(live,i*40u,i*20u);
+        timing.publish(live,i*40u+1,{}); // interpolation-only duplicate
+    }
+    auto captured=call(timed,"profile.capture",{{"frames",120}});
+    CHECK(captured.dump().size()<=MaxFrame);
+    auto& rows=captured["result"]["frames"];
+    CHECK(rows.size()==120 && rows.front()["tick"]==81 && rows.back()["frame"]==400);
+    CHECK(rows.back()["guestNs"]==12 && rows.back()["threadCpuNs"]==20 && rows.back()["wallNs"]==40);
+    CHECK(rows.back()["hostCalls"]==3 && rows.back()["callbacks"]==1 && rows.back()["overruns"]==1);
+    CHECK(captured["result"]["gpuNs"].is_null());
+    sampledProfile->total.ticks+=2;
+    timing.publish(live,9999,{});
+    CHECK(timing.read(live,1).empty());
+    ++sampledProfile->total.ticks;
+    timing.publish(live,10000,{});
+    CHECK(call(timed,"profile.capture",{{"frames",1}})["result"]["frames"][0]["threadCpuNs"].is_null());
+    ++live.worldEpoch;
+    CHECK(timing.read(live,1).empty());
+
+    // No interpreter or transport waits in an import. Attach only to an
+    // observed symbol, reject malformed watches, expire on world changes.
+    DebugControl debug("probe");
+    debug.pump(live);
+    CHECK(debug.accepts("probe",{1,1,live.worldEpoch}) && !debug.accepts("foreign",{1,2,live.worldEpoch}));
+    sly::debug::Sample point{{"main.cpp","sly_mod_update",12,0},1,{{"score",sly::debug::I32,17}}};
+    unsigned suspend{};
+    auto hit=[&] { return debug.checkpoint(&point,sizeof point,&suspend,sizeof suspend,1); };
+    point.location.source[0]='/';
+    CHECK(hit()==slyforge::Status::Invalid);
+    point.location.source[0]='m';
+    point.location.source[48]='X';
+    CHECK(hit()==slyforge::Status::Invalid);
+    point.location.source[48]=0;
+    point.count=9;
+    CHECK(hit()==slyforge::Status::Invalid);
+    point.count=1;
+    point.watches[0].type=sly::debug::F32;
+    point.watches[0].bits=0x7f800000u;
+    CHECK(hit()==slyforge::Status::Invalid);
+    point.watches[0].bits=0;
+    CHECK(hit()==slyforge::Status::Ok && !suspend);
+    Session controlledSession(160,nullptr,nullptr,nullptr,0,&debug);
+    auto exchangeDebug = [&](const char* method,Json params) {
+        auto worker=std::async(std::launch::async,[&] { return call(controlledSession,method,params); });
+        while (worker.wait_for(1ms)!=std::future_status::ready) {
+            debug.pump(live);
+            if (!debug.paused()) {
+                hit();
+                debug.returned(true,1);
+            }
+        }
+        return worker.get();
+    };
+    CHECK(exchangeDebug("session.hello",{{"token",token},{"debug",true}}).contains("result"));
+    auto sessionKey=exchangeDebug("debug.attach",{{"instance","probe"}})["result"]["session"];
+    CHECK(sessionKey.is_string());
+    CHECK(exchangeDebug("debug.pause",{{"session",sessionKey}})["result"]["reason"]=="pause");
+    CHECK(debug.paused());
+    ++live.worldEpoch;
+    debug.pump(live);
+    CHECK(!debug.paused());
+    CHECK(exchangeDebug("debug.inspect",{{"session",sessionKey},{"frame",0}})["error"]["code"]==-32004);
+    CHECK(debug.submit(live,{DebugControl::Action::Attach,42},0ms).error==-32009);
+    debug.pump(live);
+    CHECK(!debug.paused());
+    std::puts("Cooperative debug grants, malformed watches, world expiry, timeout and 120-tick capture passed");
     return 0;
 }

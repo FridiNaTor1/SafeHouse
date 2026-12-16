@@ -17,11 +17,19 @@ Start with `#include <sly/sdk.h>` in a C++ mod. Include a task-specific header a
 | Change garage art or driving behaviour | `sly/garage.h`, `sly/vehicle.h`, `sly/motion.h` | Garage cards and the vehicle frame responses |
 | Pose model parts or a free object | `sly/pose.h`, `sly/object.h` | `PartLayout`, `PoseResult`, `ObjectResult` |
 | Design a behaviour panel, menu or icon | `sly/panel.h`, `sly/menu.h`, `sly/style.h` | `PanelResult`, `MenuResult`, `StyleResult` |
+| Stream terrain, enter a portal or save a checkpoint | `sly/level.h` | [Custom levels](Levels.md) |
+| Spawn a model, attach it or make it solid | `sly/scene.h` | [Models and collision](Scene-objects.md) |
+| Inspect joints and play animation clips | `sly/animation.h` | [Animation and rigging](Animation.md) |
+| Apply a material or replace a texture | `sly/material.h` | [Instance materials](Materials.md) |
+| Change fog, sky, water and particles | `sly/environment.h` | [Environment and effects](Environment.md) |
+| Add prompts, paths and mission objectives | `sly/gameplay.h` | [Interactive objects](Gameplay.md) |
+| Play a sound, dialogue or camera sequence | `sly/story.h` | [Audio and sequences](Story.md) |
+| Step through a guest and watch values | `sly/debug.h` | [Developer tools](Debugging.md) |
 
 ## What a header does
 
 The header provides types, signatures, comments and small functions that compile into your WASM module. For an operation such as applying an impulse, the helper sends a typed request to SafeHouse. The installed runtime checks the permissions that the player approved, the current game state and the request arguments. A command ticket lets the mod check the actual outcome. The engine can decline a request even when the code compiled.
 
-The [API reference](Runtime-API.md) identifies which operations are tested and which remain planned. Check the permission and ABI beside each signature. For a reusable example, open the matching sample's `src/main.cpp` and `manifest.json` together. The same mod source works with your chosen region when built against the matching project data.
+The [API reference](Runtime-API.md) describes each tested operation and its limits. Check the permission and ABI beside each signature. For a reusable example, open the matching sample's `src/main.cpp` and `manifest.json` together. The same mod source works with your chosen region when built against the matching project data.
 
-Treat `detail/garage_icons.h` as an implementation file. Include `sly/garage.h` so its drawing macros are defined. See [settings](Mod-settings.md) to expose values to players without changing the source.
+The kit contains 28 public headers and two implementation headers. Use `sly/debug.h` for the types in `detail/debug_sample.h`. Treat `detail/garage_icons.h` as an implementation file. Include `sly/garage.h` so its drawing macros are defined. See [settings](Mod-settings.md) to expose values to players without changing the source.

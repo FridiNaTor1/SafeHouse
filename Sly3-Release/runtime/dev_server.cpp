@@ -6,6 +6,7 @@
 #include <shlobj.h>
 
 #include "dev_server.h"
+#include "shader_api.h"
 
 #include <algorithm>
 #include <array>
@@ -62,6 +63,13 @@ bool sameUser(HANDLE pipe, const std::wstring& sid)
     Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     return process && user(process.value) == sid;
 }
+
+std::optional<uint64_t> threadCpuTime() {
+    FILETIME created{}, exited{}, kernel{}, userTime{};
+    if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &userTime)) return {};
+    const auto ticks = [](FILETIME t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    return (ticks(kernel) + ticks(userTime)) * 100;
+}
 }
 
 struct Server::Impl {
@@ -78,23 +86,32 @@ struct Server::Impl {
     std::atomic<bool> published{false};
     std::unique_ptr<CameraQueue> edits;
     std::unique_ptr<ReloadQueue> reloads;
+    std::unique_ptr<DebugControl> debugger;
+    std::unique_ptr<ShaderQueue> shaders;
+    FrameHistory frames;
     std::thread worker;
 
     ~Impl() {
+        if (debugger && activeDebug == debugger.get()) activeDebug = nullptr;
         if (worker.joinable()) {
             SetEvent(stop.value);
             worker.join();
         }
     }
 
-    bool open(bool edit, ReloadQueue::Loader reload) {
+    bool open(bool edit, ReloadQueue::Loader reload, std::string debugProject, bool shader) {
         if (!stop || !done) return false;
         auto probe = [this] {
             DWORD available{};
             return WaitForSingleObject(stop.value, 0) == WAIT_TIMEOUT &&
                    PeekNamedPipe(pipe.value, nullptr, 0, nullptr, &available, nullptr);
         };
-        if (edit && reload) return false;
+        if (int(edit) + int(bool(reload)) + int(!debugProject.empty()) + int(shader) > 1) return false;
+        if (!debugProject.empty()) {
+            if (activeDebug) return false;
+            debugger = std::make_unique<DebugControl>(std::move(debugProject), probe);
+        }
+        if (shader) shaders = std::make_unique<ShaderQueue>(probe);
         if (edit) edits = std::make_unique<CameraQueue>(probe);
         if (reload) reloads = std::make_unique<ReloadQueue>(std::move(reload), probe);
         sid = user(GetCurrentProcess());
@@ -137,6 +154,7 @@ struct Server::Impl {
         if (!WriteFile(discovery.value, record.data(), DWORD(record.size()), &wrote, nullptr)
                 || wrote != record.size()) return false;
         worker = std::thread([this] { serve(); });
+        if (debugger) activeDebug = debugger.get();
         return true;
     }
 
@@ -176,7 +194,7 @@ struct Server::Impl {
         if (nonce.empty()) return;
         uint64_t seed{};
         if (std::from_chars(nonce.data(), nonce.data()+16, seed, 16).ec != std::errc{} || !seed) return;
-        Session client(seed, edits.get(), reloads.get(), &history, stream);
+        Session client(seed, edits.get(), reloads.get(), &history, stream, debugger.get(), &frames, shaders.get());
         const auto end = GetTickCount64() + 15000;
         for (unsigned i=0; i<MaxSessionRequests; ++i) {
             const auto until = std::min(end, GetTickCount64() + 3000);
@@ -224,10 +242,10 @@ struct Server::Impl {
 
 Server::Server() = default;
 Server::~Server() = default;
-bool Server::start(bool edit, ReloadQueue::Loader reload) {
+bool Server::start(bool edit, ReloadQueue::Loader reload, std::string debugProject, bool shader) {
     try {
         auto instance = std::make_unique<Impl>(events);
-        if (!instance->open(edit, std::move(reload))) return false;
+        if (!instance->open(edit, std::move(reload), std::move(debugProject), shader)) return false;
         impl = std::move(instance);
         return true;
     } catch (...) { return false; }
@@ -237,9 +255,14 @@ void Server::pumpReload(const Snapshot& state, const ReloadQueue::Apply& apply, 
 }
 void Server::pump(const Snapshot& state, const std::function<bool(float)>& apply) {
     if (impl && impl->edits) impl->edits->pump(state, apply);
+    if (impl && impl->shaders) impl->shaders->pump(state);
 }
 void Server::publish(Snapshot next) {
     if (impl) {
+        if (impl->shaders && !next.inWorld) impl->shaders->revoke();
+        if (impl->debugger) impl->debugger->pump(next);
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        impl->frames.publish(next, std::chrono::duration_cast<std::chrono::nanoseconds>(now).count(), threadCpuTime());
         // Never lose a one-shot unload notification to a concurrent reader.
         if (!next.inWorld) impl->published.store(false);
         std::unique_lock lock(impl->guard, std::try_to_lock);

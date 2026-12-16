@@ -96,6 +96,8 @@ public:
     void sampleCamera(CameraView view);
     Status getCamera(Context, CameraView&);
     Status acquireCamera(Context, uint64_t& lease);
+    Status acquireTimelineCamera(Context, uint64_t& lease);
+    void releaseTimelineCamera(Context, uint64_t lease);
     Status acquireCameraMode(Context, bool freeView, uint64_t& lease);
     Status setCamera(Context, uint64_t lease, CameraView);
     Status setCameraFov(Context, uint64_t lease, float degrees);
@@ -110,7 +112,7 @@ private:
     struct Lease {
         uint64_t id{};
         CameraView view{};
-        bool fixed{};
+        bool fixed{}, timeline{};
     };
     struct Principal {
         uint64_t owner{}, world{};

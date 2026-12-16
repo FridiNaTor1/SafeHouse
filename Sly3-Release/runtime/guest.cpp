@@ -2,6 +2,7 @@
 #include "../guest_preflight.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "behavior_bridge.h"
+#include "dev_debug.h"
 #endif
 
 #include <bit>
@@ -40,6 +41,7 @@ struct Binding {
     ui::Input uiInput{};
     uint64_t uiSampleFrame{}, uiReadFrame{}, uiSubmitFrame{};
     bool updating{};
+    bool debugUpdate{};
     uint32_t control{}, registration{};
     bool testWorld{};
     unsigned objectMode{};
@@ -335,7 +337,13 @@ int32_t runCommand(wasm_exec_env_t env, uint32_t opcode, uint32_t input, uint32_
     if (inputSize) std::memcpy(in, src, inputSize);
     int32_t code;
     try {
-        code = b->services.command(b->services.commandOwner, b->who, opcode, in, inputSize, out, outputSize);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (opcode == sly::debug::Probe) {
+            if (!b->debugUpdate || !dev::activeDebug) return int32_t(Status::Denied);
+            code = int32_t(dev::activeDebug->checkpoint(in, inputSize, out, outputSize, b->calls));
+        } else
+#endif
+            code = b->services.command(b->services.commandOwner, b->who, opcode, in, inputSize, out, outputSize);
     } catch (...) { return int32_t(Status::Internal); }
     if (code == int32_t(Status::Ok) && outputSize) std::memcpy(dst, out, outputSize);
     return code;
@@ -603,6 +611,14 @@ bool Guest::notify(WorldEvent type)
     return true;
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+bool Guest::debugPaused() const
+{
+    return dev::activeDebug && instance && dev::activeDebug->paused() &&
+        dev::activeDebug->accepts(instance->binding.services.modId, instance->binding.who);
+}
+#endif
+
 bool Guest::update(float dt)
 {
     if (!instance || instance->binding.unloading) return false;
@@ -614,10 +630,16 @@ bool Guest::update(float dt)
     }
     uint32_t word = std::bit_cast<uint32_t>(dt);
 #ifdef SLY_RUNTIME_BEHAVIOR
+    if (debugPaused()) return true;
     instance->binding.updating = !instance->binding.control;
+    auto& b = instance->binding;
+    b.debugUpdate = dev::activeDebug && b.updating && !instance->event && !instance->service &&
+        b.services.targets.empty() && dev::activeDebug->accepts(b.services.modId, b.who);
 #endif
     const bool ok = instance->call(instance->update, 1, &word, UpdateBudget, diagnostic, &traffic);
 #ifdef SLY_RUNTIME_BEHAVIOR
+    if (b.debugUpdate) dev::activeDebug->returned(ok, b.calls);
+    b.debugUpdate = false;
     instance->binding.updating = false;
 #endif
     if (ok) return true;

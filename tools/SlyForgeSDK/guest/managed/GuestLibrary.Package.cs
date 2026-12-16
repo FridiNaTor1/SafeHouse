@@ -139,16 +139,50 @@ internal static partial class GuestLibrary
     }
 
     internal static bool AssetName(string name) =>
-        Regex.IsMatch(name,@"\Afiles/assets/mod/(?!(?:body|attachment|con|aux|nul|prn|com[0-9]|lpt[0-9])\.)[a-z0-9_-]{1,48}\.(?:png|glb)\z");
+        Regex.IsMatch(name,@"\Afiles/assets/mod/(?!(?:body|attachment|con|aux|nul|prn|com[0-9]|lpt[0-9])\.)[a-z0-9_-]{1,48}\.(?:png|glb|wav)\z");
+
+    // Check chunk lengths before slicing. Only uncompressed, frame-aligned PCM
+    // feeds the native mixer. The runtime validates these same approved bytes.
+    private static bool ValidWave(ReadOnlySpan<byte> wave)
+    {
+        if(wave.Length < 44 || !wave.StartsWith("RIFF"u8) || !wave[8..].StartsWith("WAVE"u8)
+            || BinaryPrimitives.ReadUInt32LittleEndian(wave[4..]) != wave.Length - 8) return false;
+        int offset=12, align=0, chunks=0;
+        bool data=false;
+        while(offset < wave.Length) {
+            if (++chunks>64 || wave.Length-offset<8) return false;
+            var header=wave[offset..];
+            uint size=BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
+            if (size>header.Length-8) return false;
+            var chunk=header.Slice(8,(int)size);
+            if(header.StartsWith("fmt "u8)) {
+                if(align!=0 || size is not (16 or 18) || BinaryPrimitives.ReadUInt16LittleEndian(chunk)!=1 ||
+                   (size==18 && BinaryPrimitives.ReadUInt16LittleEndian(chunk[16..])!=0)) return false;
+                int channels=BinaryPrimitives.ReadUInt16LittleEndian(chunk[2..]);
+                uint hz=BinaryPrimitives.ReadUInt32LittleEndian(chunk[4..]);
+                align=channels*2;
+                if(channels is not (1 or 2) || hz is <8000 or >48000 ||
+                   BinaryPrimitives.ReadUInt32LittleEndian(chunk[8..]) != hz*align ||
+                   BinaryPrimitives.ReadUInt16LittleEndian(chunk[12..]) != align ||
+                   BinaryPrimitives.ReadUInt16LittleEndian(chunk[14..]) != 16) return false;
+            } else if(header.StartsWith("data"u8)) {
+                if(data || align==0 || size==0 || size%align!=0) return false;
+                data=true;
+            }
+            offset+=8+(int)size+(int)(size&1);
+        }
+        return data && offset==wave.Length;
+    }
 
     internal static void CheckAsset(string name,byte[] bytes)
     {
         Check(AssetName(name) && bytes.Length<=MiB && (name.EndsWith(".png",StringComparison.Ordinal)
             ? IsCover(bytes)
+            : name.EndsWith(".wav",StringComparison.Ordinal) ? ValidWave(bytes)
             : bytes.Length>=20 && bytes.AsSpan().StartsWith("glTF"u8) &&
               BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4))==2 &&
               BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8))==bytes.Length),
-            "Invalid private asset, expected a PNG or GLB of at most 1 MiB: "+name);
+            "Invalid private asset, expected a PNG, GLB or PCM WAV of at most 1 MiB: "+name);
     }
 
     internal static Info Parse(byte[] bytes)
@@ -166,7 +200,7 @@ internal static partial class GuestLibrary
             foreach(var (key,value) in map) {
                 string? type=value?.GetValue<string>();
                 var assetPath="files/assets/mod/"+key+"."+type;
-                Check(type is "glb" or "png" && AssetName(assetPath),"Invalid asset name or type.");
+                Check(type is "glb" or "png" or "wav" && AssetName(assetPath),"Invalid asset name or type.");
                 assets.Add(assetPath);
             }
             doc.Remove("assets");
@@ -210,7 +244,11 @@ internal static partial class GuestLibrary
     internal static readonly string[] CommandPermissions = [
         "equipment.write", "physics.read", "navigation.read", "input.read", "localization.read",
         "events.subscribe", "save.read", "save.write", "vehicle.read", "vehicle.write", "assets.read", "assets.write",
-        "entity.write", "player.write", "physics.write", "render.read", "render.write"
+        "entity.write", "player.write", "physics.write", "render.read", "render.write",
+        "level.write", "mesh.write", "terrain.write", "animation.read",
+        "animation.write", "render.material.read", "render.material.write", "effects.write",
+        "interaction.write", "gameplay.write", "ai.write", "mission.write",
+        "audio.write", "dialogue.write", "cinematic.write"
     ];
     internal const string CameraReadPermission = "camera.read";
     internal const string CameraWritePermission = "camera.write";

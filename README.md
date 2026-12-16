@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216"><b>Download</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-runtime-20261216"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -75,13 +75,13 @@ xychart-beta horizontal
 
 ## Download and play
 
-1. **[Download SafeHouse for Windows x64 and SlyForge](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216)**. The [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-Launcher-Windows-x86_64-Setup.exe) and [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-Launcher-Windows-x86_64-Portable.zip) include the same Sly 3 game runtime, PAL fixes, mod reviewer and WASM support. Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile.
+1. **[Download SafeHouse for Windows x64 and SlyForge](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-runtime-20261216)**. The [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-Launcher-Windows-x86_64-Setup.exe) and [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-Launcher-Windows-x86_64-Portable.zip) include the same Sly 3 game runtime, PAL fixes, mod reviewer and WASM support. Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile.
 
-   **One download for modders.** [Get SafeHouse + SlyForge for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-SlyForge-Windows-x86_64.zip). Extract the full ZIP. It contains the portable game launcher, Guest Kit, six editable projects, SDK headers and the PAL and USA mod packages. Supply your own game data.
+   **One download for modders.** [Get SafeHouse + SlyForge for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-SlyForge-Windows-x86_64.zip). Extract the full ZIP. It contains the portable game launcher, Guest Kit, six editable projects, SDK headers and the PAL and USA mod packages. Supply your own game data.
 
    **Play with mods.** Pick [Canal Coupe, Canal Taxi or Survey Jetpack for your disc region](docs/SLY3-MODS.md#choose-a-package). Choose **Sly 3 → Mods → Import mod…**, review permissions, then **Install → Grant and enable**. Press **L3 + R3** during free play for the garage. For the Jetpack, press **Select** as Sly and assign **L1**, **L2** or **R2**. [Controls and troubleshooting](docs/SLY3-MODS.md) · [PAL campaign progress](progress.md#pirates).
 
-   **Make a mod.** Use the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip) with the matching [C++ projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip). [Build your first package](downloads/slyforge-sdk/samples) · [Runtime API reference](downloads/slyforge-sdk/guide/Runtime-API.md).
+   **Make a mod.** Use the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-GuestKit-Windows-x86_64.zip) with the matching [C++ projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-WASM-Samples.zip). [Build your first package](downloads/slyforge-sdk/samples) · [Runtime API reference](downloads/slyforge-sdk/guide/Runtime-API.md).
 
    The **[upstream releases](https://github.com/FridiNaTor1/SafeHouse/releases)** offer these packages:
 

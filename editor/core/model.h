@@ -96,6 +96,15 @@ bool load(const fs::path& path, Scene& scene, std::string& error);
 bool loadStaticGlb(const fs::path& path, std::size_t maxTriangles, Scene& scene, std::string& error);
 // Same bounded scene import, retaining opaque surfaces and limiting drawable primitives in the active scene.
 bool loadOpaqueStaticGlb(const fs::path& path, std::size_t maxTriangles, std::size_t maxParts, Scene& scene, std::string& error);
+// Runtime only. The package asset reader already validated all accessors
+// and the rig. The renderer needs rest geometry and named attachment points.
+struct RestNode {
+    std::string name;
+    std::size_t index;
+    glm::mat4 world;
+};
+bool loadPackageRestGlb(const std::vector<uint8_t>& bytes, Scene& scene,
+                        std::vector<RestNode>& nodes, std::string& error);
 // Private Test World previews can have many small textures. Limit their combined decoded size.
 bool loadOpaquePreviewGlb(const fs::path& path, Scene& scene, std::string& error);
 // Accepts only paired open/close rigid rotations on typed vehicle hinges, in addition to the opaque geometry.

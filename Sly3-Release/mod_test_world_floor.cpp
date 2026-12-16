@@ -1,6 +1,7 @@
 #include "mod_test_world.h"
 #include "mod_test_object.h"
 #include "mod_test_water.h"
+#include "runtime/scene_api_box.h"
 
 #include "activate.h"
 #include "brx.h"
@@ -22,58 +23,6 @@ namespace
 constexpr int kHalfSize = 24000;
 constexpr int kTileSize = 800;
 constexpr float kDepth = 80.0f;
-
-void BuildFloorCollision(SOE& entry)
-{
-    constexpr float side = kHalfSize;
-    GEOM& geom = entry.geomLocal;
-    geom.apos = {{-side, -side, 0}, {side, -side, 0}, {side, side, 0}, {-side, side, 0},
-                 {-side, -side, -kDepth}, {side, -side, -kDepth}, {side, side, -kDepth}, {-side, side, -kDepth}};
-    constexpr std::array<std::array<uint16_t, 4>, 6> faces{{
-        {0, 1, 2, 3}, {7, 6, 5, 4}, {4, 5, 1, 0}, {5, 6, 2, 1}, {6, 7, 3, 2}, {7, 4, 0, 3}
-    }};
-
-    geom.asurf.resize(faces.size());
-    geom.aedge.reserve(faces.size() * faces.front().size());
-    for (int face = 0; face < int(faces.size()); ++face)
-    {
-        const auto& corners = faces[face];
-        const glm::vec3& origin = geom.apos[corners[0]];
-        SURF& surf = geom.asurf[face];
-        surf.normal = glm::normalize(glm::cross(geom.apos[corners[1]] - origin, geom.apos[corners[2]] - origin));
-        surf.gDot = glm::dot(surf.normal, origin);
-        surf.ipos0 = corners[0];
-        surf.iedgeFirst = int(geom.aedge.size());
-        for (int i = 0; i < int(corners.size()); ++i)
-        {
-            EDGE edge;
-            edge.ipos0 = corners[i];
-            edge.ipos1 = corners[(i + 1) % corners.size()];
-            edge.isurf = uint16_t(face);
-            if (i + 1 < int(corners.size())) edge.iedgeNextInSurf = int(geom.aedge.size()) + 1;
-            geom.aedge.push_back(edge);
-        }
-        // A convex box is the intersection of its planes' inside half spaces.
-        const int next = face + 1 < int(faces.size()) ? face + 1 : IBSP_NONE;
-        entry.bsp.abspn.push_back({face, next, IBSP_NONE});
-    }
-    for (int i = 0; i < int(geom.aedge.size()); ++i)
-    {
-        EDGE& edge = geom.aedge[i];
-        const auto neighbor = std::find_if(geom.aedge.begin(), geom.aedge.end(), [&](const EDGE& candidate) {
-            return candidate.ipos0 == edge.ipos1 && candidate.ipos1 == edge.ipos0;
-        });
-        edge.isurfOther = neighbor->isurf;
-        SURF& other = geom.asurf[neighbor->isurf];
-        edge.iedgeNextOfOther = other.iedgeOfOthers;
-        other.iedgeOfOthers = i;
-    }
-    entry.bsp.c = uint32_t(entry.bsp.abspn.size());
-    entry.bsp.x4 = entry.bsp.c; // The narrow phase uses this capacity for nodes retained when it prunes the BSP.
-    entry.bsp.x8 = entry.bsp.c; // The camera uses this node limit for its separate collision queries.
-    entry.sRadius = glm::length(glm::vec3(side, side, kDepth));
-    entry.geomWorld = geom;
-}
 
 std::shared_ptr<GLOBSET> BuildFloorModel(ALO* floor)
 {
@@ -141,7 +90,7 @@ ALO* CreateModTestWorldFloor(SW* world)
     auto* floor = static_cast<ALO*>(PloNew(S3CID(0x30), world, nullptr, oid, -1));
     InitAloPhys(floor);
     SOE& entry = floor->asoe.emplace_back();
-    BuildFloorCollision(entry);
+    slyforge::commands::sceneApi::buildBox(entry, {-kHalfSize, -kHalfSize, -kDepth}, {kHalfSize, kHalfSize, 0});
     LoadAloPhysEntries(floor);
     floor->pglobset = BuildFloorModel(floor);
     SetLoVisible(world, floor, true);

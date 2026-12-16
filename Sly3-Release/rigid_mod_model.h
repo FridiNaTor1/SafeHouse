@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <glm/gtc/quaternion.hpp>
 
+namespace cane::editor::model { struct Scene; }
+
 namespace sly3
 {
 // GLB metres with forward +Z and up +Y, to the native +X / +Z basis.
@@ -35,6 +37,7 @@ struct MODRIGIDMODEL
 
 std::shared_ptr<MODRIGIDMODEL> ReadVehicleModModel(const std::filesystem::path&, std::string&);
 #ifdef SLY_RUNTIME_BEHAVIOR
+std::shared_ptr<MODRIGIDMODEL> BuildPackageModel(cane::editor::model::Scene&);
 std::shared_ptr<MODRIGIDMODEL> ReadTestObjectModel(const std::filesystem::path&);
 std::shared_ptr<MODRIGIDMODEL> ReadTestObjectPreview(const std::filesystem::path&, bool ground);
 #endif

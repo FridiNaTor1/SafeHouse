@@ -2,6 +2,9 @@
 // sources, compile errors).
 
 #include "rumble.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/material_api.h"
+#endif
 #include "gl.h"
 #include "gl_backend.h"
 
@@ -22,6 +25,9 @@
 #include "renderer.h"
 #include "fsr.h"
 #include "nearclipcheck.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/shader_api_render.h"
+#endif
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
@@ -512,6 +518,10 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         g_fGlobBindless = g_fGlobArrays = false;
         auto initGlob = [&](const char* szPrefix) {
             globPrefix = szPrefix + pullDef;
+#ifdef SLY_RUNTIME_BEHAVIOR
+            // Vulkan builds its programs offline with VULKAN defined.
+            if (!FRendererVulkan()) globPrefix += "#define SLY_MATERIAL 1\n";
+#endif
             fGlobGeom = fNearClip && glGlobShader.FInit("glob.vert", "glob.geom", "glob.frag", (globPrefix + "#define GEOM 1\n").c_str());
             return fGlobGeom || glGlobShader.FInit("glob.vert", "glob.frag", globPrefix.c_str());
         };
@@ -530,6 +540,10 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
             globPrefix.clear();
             fGlobGeom = false;
         }
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::commands::materialApi::rendererReady = glGlobShader.ID &&
+            (FRendererVulkan() || globPrefix.find("SLY_MATERIAL") != std::string::npos);
+#endif
         std::printf("OpenGL: textures %s\n", g_fGlobBindless ? "bindless (ARB_bindless_texture)" : g_fGlobArrays ? "bound, as array layers" : "bound");
         // The glob program without its fragment discards (NOKILL: no alpha test, no DATE), for the runs that need neither
         // (render.cpp): the GPU then tests depth and stencil before the fragments. ID 0 if it does not build: glGlobShader.
@@ -628,6 +642,11 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     glCelBorderShader.Init("celborder.vert", "celborder.frag");
     glHudShader.Init("hud.vert", "hud.frag");
     glOverlayShader.Init("overlay.vert", "overlay.frag");
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!vr::FRequested() && !vr::FActive())
+        slyforge::dev::setShaderRenderer(FRendererVulkan() ? slyforge::dev::ShaderBackend::Vulkan :
+                                        slyforge::dev::ShaderBackend::OpenGL, slyforge::dev::shaderRender::prepare);
+#endif
     return true;
 }
 
@@ -1063,7 +1082,10 @@ void GL::Present()
         pk->clear(c);
         const DISPLAY& d = g_display;
         const int32_t dst[4] = {d.presentX, d.presentY, d.presentWidth, d.presentHeight};
-        pk->blit(fbo, 0, full, dst, fNativeUi ? 0 : 1, 0);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (!slyforge::dev::shaderRender::draw(fbc, dst[0], dst[1], dst[2], dst[3]))
+#endif
+            pk->blit(fbo, 0, full, dst, fNativeUi ? 0 : 1, 0);
         EndNativeUi();
         return;
     }
@@ -1098,8 +1120,11 @@ void GL::Present()
     glClear(GL_COLOR_BUFFER_BIT);
     const DISPLAY& d = g_display;
     // (upscaling: the native target is the picture's size, so this copies it one to one)
-    glBlitFramebuffer(0, 0, renderWidth, renderHeight, d.presentX, d.presentY, d.presentX + d.presentWidth,
-                      d.presentY + d.presentHeight, GL_COLOR_BUFFER_BIT, fNativeUi ? GL_NEAREST : GL_LINEAR);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!slyforge::dev::shaderRender::draw(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))
+#endif
+        glBlitFramebuffer(0, 0, renderWidth, renderHeight, d.presentX, d.presentY, d.presentX + d.presentWidth,
+                          d.presentY + d.presentHeight, GL_COLOR_BUFFER_BIT, fNativeUi ? GL_NEAREST : GL_LINEAR);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     EndNativeUi();
 }
@@ -1114,16 +1139,27 @@ bool GL::FWriteScreenshot(const std::string& path)
     {
         const int32_t rect[4] = {0, 0, renderWidth, renderHeight};
         if (fboMsaa) pk->copy(fboMsaa, fbo, rect, 0, 0, fbo);
+    }
+    else if (fboMsaa)
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fboMsaa);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glBlitFramebuffer(0, 0, renderWidth, renderHeight, 0, 0, renderWidth, renderHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::dev::activeShaderPass())
+    {
+        if (!slyforge::dev::shaderRender::capture(fbc, renderWidth, renderHeight, ab.data())) return false;
+    }
+    else
+#endif
+    if (pk && pk->copy && pk->readPixels)
+    {
+        const int32_t rect[4] = {0, 0, renderWidth, renderHeight};
         pk->readPixels(fbo, rect, ab.data(), 0);
     }
     else
     {
-        if (fboMsaa)
-        {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, fboMsaa);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
-            glBlitFramebuffer(0, 0, renderWidth, renderHeight, 0, 0, renderWidth, renderHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, renderWidth, renderHeight, GL_RGBA, GL_UNSIGNED_BYTE, ab.data());
@@ -1142,6 +1178,9 @@ void GL::Terminate()
 {
     ShutdownPadRumble();   // (rumble.h: every motor off before the window goes)
     if (window) {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::dev::shaderRender::release();
+#endif
         EndNativeUi();
         ReleaseNativeUi();
         fsr::Release();

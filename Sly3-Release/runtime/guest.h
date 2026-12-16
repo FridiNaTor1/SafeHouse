@@ -41,6 +41,7 @@ public:
     bool alive() const { return bool(instance); }
     Status invoke(uint32_t method, uint32_t input, uint32_t& result);
 #ifdef SLY_RUNTIME_BEHAVIOR
+    bool debugPaused() const;
     // Sample after beginFrame, before update. Modal canvases expire next frame.
     void setUiInput(const ui::Input& input);
     // Borrow the owner snapshot only until the next update, clear or teardown.

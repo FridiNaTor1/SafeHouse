@@ -303,7 +303,7 @@ internal sealed partial class GuestWorkspace
             foreach (var file in Directory.EnumerateFileSystemEntries(Safe(modAssets))) {
                 var name=modAssets+"/"+Path.GetFileName(file);
                 if(!GuestLibrary.AssetName(name) || !names.Add(name) || names.Count>128 || !File.Exists(Safe(name)))
-                    throw new InvalidDataException("Expected a flat folder of private GLB and PNG assets: "+name);
+                    throw new InvalidDataException("Expected a flat folder of private GLB, PNG and PCM WAV assets: "+name);
             }
         }
         if(EntrySource(names) == null) throw new InvalidDataException("Missing src/main.cpp or src/main.c.");

@@ -23,6 +23,21 @@ enum Right : uint32_t {
     PhysicsWrite = 1u << 14,
     RenderRead = 1u << 15,
     RenderWrite = 1u << 16,
+    LevelWrite = 1u << 17,
+    MeshWrite = 1u << 18,
+    TerrainWrite = 1u << 19,
+    AnimationRead = 1u << 20,
+    AnimationWrite = 1u << 21,
+    MaterialRead = 1u << 22,
+    MaterialWrite = 1u << 23,
+    EffectsWrite = 1u << 24,
+    InteractionWrite = 1u << 25,
+    GameplayWrite = 1u << 26,
+    AiWrite = 1u << 27,
+    MissionWrite = 1u << 28,
+    AudioWrite = 1u << 29,
+    DialogueWrite = 1u << 30,
+    CinematicWrite = 1u << 31,
 };
 inline constexpr uint32_t right(std::string_view name) {
     if (name == "equipment.write") return EquipmentWrite;
@@ -42,6 +57,21 @@ inline constexpr uint32_t right(std::string_view name) {
     if (name == "physics.write") return PhysicsWrite;
     if (name == "render.read") return RenderRead;
     if (name == "render.write") return RenderWrite;
+    if (name == "level.write") return LevelWrite;
+    if (name == "mesh.write") return MeshWrite;
+    if (name == "terrain.write") return TerrainWrite;
+    if (name == "animation.read") return AnimationRead;
+    if (name == "animation.write") return AnimationWrite;
+    if (name == "render.material.read") return MaterialRead;
+    if (name == "render.material.write") return MaterialWrite;
+    if (name == "effects.write") return EffectsWrite;
+    if (name == "interaction.write") return InteractionWrite;
+    if (name == "gameplay.write") return GameplayWrite;
+    if (name == "ai.write") return AiWrite;
+    if (name == "mission.write") return MissionWrite;
+    if (name == "audio.write") return AudioWrite;
+    if (name == "dialogue.write") return DialogueWrite;
+    if (name == "cinematic.write") return CinematicWrite;
     return 0;
 }
 }

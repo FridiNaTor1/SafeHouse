@@ -52,7 +52,7 @@ def make_index():
         "Use the signature when writing C++. Names such as `light.create` are catalog labels.",
         "",
         "[Helpers](#sdk-helpers) · [Callbacks](#callbacks) · [Game imports](#game-imports) · "
-        "[Developer tools](#developer-tools) · [Planned](#planned)",
+        "[Developer tools](#developer-tools)" + (" · [Planned](#planned)" if "planned" in groups else ""),
         "",
         "## SDK helpers",
         "",
@@ -85,9 +85,10 @@ def make_index():
     section("ipc")
     lines.extend(["", "Use the following package commands through the desktop CLI."])
     section("cli")
-    lines.extend(["", "## Planned", "",
-                  "**Unavailable in the current runtime.** These links describe proposed calls by area."])
-    section("planned")
+    if "planned" in groups:
+        lines.extend(["", "## Planned", "",
+                      "**Unavailable in the current runtime.** These links describe proposed calls by area."])
+        section("planned")
     if groups:
         raise ValueError(f"Unmapped API categories {list(groups)}")
     return "\n".join(lines) + "\n"

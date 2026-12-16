@@ -13,7 +13,7 @@ class Server {
 public:
     Server();
     ~Server();
-    bool start(bool edit = false, ReloadQueue::Loader reload = {});
+    bool start(bool edit = false, ReloadQueue::Loader reload = {}, std::string debugProject = {}, bool shader = false);
     History& history() { return events; }
     void pumpReload(const Snapshot&, const ReloadQueue::Apply&, const std::string& project);
     void pump(const Snapshot&, const std::function<bool(float)>& apply);

@@ -64,6 +64,22 @@ try {
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { pids = DevClient.Discover() }));
         return 0;
     }
+    if (args is ["debug" or "capture" or "profile.capture", ..]) {
+        if (args.Length < 3 || !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int targetPid) ||
+            targetPid <= 0 || (args[0] != "debug" && args.Length != 3)) {
+            Console.Error.WriteLine("SlyForge.Cli debug <pid> <mod-id> [pause|inspect|into|over|out|resume|break=main.cpp:25 ...]");
+            Console.Error.WriteLine("SlyForge.Cli capture <pid> <frames 1-120>");
+            return 2;
+        }
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        object report = args[0] == "debug"
+            ? await DevClient.DebugAsync(targetPid, args[2], args[3..], cts.Token)
+            : await DevClient.CaptureAsync(targetPid, int.TryParse(args[2], NumberStyles.None,
+                CultureInfo.InvariantCulture, out int frames) ? frames : 0, cts.Token);
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(report, System.Text.Json.JsonSerializerOptions.Web));
+        return 0;
+    }
     if (args is ["events", ..]) {
         ulong cursor = 0;
         if (args.Length is not (2 or 4) ||
@@ -227,7 +243,7 @@ try {
         if(args.Length==4) GuestBuild.Stage(result,Path.GetFullPath(args[3]));
         return 0;
     }
-    Console.Error.WriteLine("SlyForge.Cli doctor | --version | unpack <snapshot.slyn> <new-folder>/Mod.slyn | sync <project.slyn> | copy <source.slyn> <new-folder>/Mod.slyn | model-header <file.slyn> [<project.glb> <name> [--include]] | new <new-folder>/Mod.slyn [--region Europe|USA] | new c <new-folder>/Mod.slyn | new ability|vehicle <v1-sample> <new-folder>/MyMod.slyn (vehicle options [--icon car|ship|bike|plane|helicopter|rocket] [--category <label>]) | build <file.slyn> [--stage-test <new-folder>] | discover | inspect <pid> | profile <pid> | events <pid> [<stream> <cursor>] | camera-preview <pid> <fovY> [seconds] | reload <pid> <initial-test-library> <package.sly3mod> <approved-digest> <Europe|USA> | sample camera <new-folder>/SpeedCamera.slyn | sample ui-workshop <new-folder>/Workshop.slyn | sample dashboard <v1-jetpack> <new-folder> | library");
+    Console.Error.WriteLine("SlyForge.Cli doctor | --version | unpack <snapshot.slyn> <new-folder>/Mod.slyn | sync <project.slyn> | copy <source.slyn> <new-folder>/Mod.slyn | model-header <file.slyn> [<project.glb> <name> [--include]] | new <new-folder>/Mod.slyn [--region Europe|USA] | new c <new-folder>/Mod.slyn | new ability|vehicle <v1-sample> <new-folder>/MyMod.slyn (vehicle options [--icon car|ship|bike|plane|helicopter|rocket] [--category <label>]) | build <file.slyn> [--stage-test <new-folder>] | discover | inspect <pid> | profile <pid> | capture <pid> <frames> | debug <pid> <mod-id> [actions...] | events <pid> [<stream> <cursor>] | camera-preview <pid> <fovY> [seconds] | reload <pid> <initial-test-library> <package.sly3mod> <approved-digest> <Europe|USA> | sample camera <new-folder>/SpeedCamera.slyn | sample ui-workshop <new-folder>/Workshop.slyn | sample dashboard <v1-jetpack> <new-folder> | library");
     return 2;
 } catch(Exception e) {
     Console.Error.WriteLine(e.Message);

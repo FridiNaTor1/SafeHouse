@@ -46,6 +46,14 @@ inline ItemState inventory(int id) {
 
 inline Status Session::commit(bool& moved) {
     const auto op=pending.op;
+    if (op>=200 && op<340) {
+        who=pending.who;
+        const bool teleport=op==321 || op==324 || op==326;
+        if (teleport && moved) return Status::Conflict;
+        const auto result=route(op,[&](auto& store) {return store.commit(*this,op,pending.bytes,pending.ticket);});
+        if (teleport && result==Status::Ok) moved=true;
+        return result;
+    }
     if (op>=121 && op<=123) return lights.commit(op,pending.bytes,pending.ticket);
     if ((op>=60 && op<=63) || (op>=71 && op<=73)) {
         if (moved) return Status::Conflict;
@@ -92,7 +100,7 @@ inline Status Session::commit(bool& moved) {
 
 inline void Session::cancelDrive() {
     const auto op=pending.op;
-    if (pending.ticket && (op==45 || (op>=60 && op<=63) || (op>=71 && op<=73))) {
+    if (pending.ticket && (op==45 || op==321 || op==324 || op==326 || (op>=60 && op<=63) || (op>=71 && op<=73))) {
         replies[cursor++ % replies.size()]={pending.ticket,Status::Conflict};
         pending={};
     }
@@ -229,7 +237,19 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
 
     Request req;
     req.op=op;
-    if (op>=120 && op<=123) {
+    if (op>=200 && op<340) {
+        this->who=who;
+        if (op%20>=15) {
+            if (++queries>8) return Status::Limit;
+            return route(op,[&](auto& store) {return store.query(*this,op,in,n,out,m);});
+        }
+        if (m!=sizeof(uint64_t)) return Status::Invalid;
+        if (op==325 && now<nextDiskWrite) return Status::Limit;
+        if (pending.ticket) return Status::Busy;
+        req.who=who;
+        auto checked=route(op,[&](auto& store) {return store.prepare(*this,op,in,n,m,req.bytes);});
+        if (checked!=Status::Ok) return checked;
+    } else if (op>=120 && op<=123) {
         if (!(rights & (op==120 ? RenderRead : RenderWrite))) return Status::Denied;
         if (op==120) return lights.dispatch(op,in,n,out,m);
         if (auto s=lights.prepare(op,in,n,m,req.bytes); s!=Status::Ok) return s;
@@ -311,7 +331,7 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
     if (m!=8) return Status::Invalid;
     if (pending.ticket) return Status::Busy;
     static thread_local uint64_t ticket{};
-    if (op==31 || op==32) nextDiskWrite=now+30;
+    if (op==31 || op==32 || op==325) nextDiskWrite=now+30;
     req.ticket=++ticket;
     pending=std::move(req);
     return send(pending.ticket);

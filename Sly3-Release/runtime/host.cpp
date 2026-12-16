@@ -424,11 +424,31 @@ Status Host::acquireCamera(Context who, uint64_t& lease)
     if (auto s = authorize(who, CameraWrite, owner); s != Status::Ok) return s;
     if (!baseCamera.fovY) return Status::NotReady;
     const auto* active = cameraOwner();
-    if (preview || (active && active != owner && active->owner != owner->replacing)) return Status::Conflict;
+    if (owner->lease.timeline || preview || (active && active != owner && active->owner != owner->replacing)) return Status::Conflict;
     if (!owner->lease.id) owner->lease.id = nextId();
     if (!owner->lease.id) return Status::Limit;
     lease = owner->lease.id;
     return Status::Ok;
+}
+
+Status Host::acquireTimelineCamera(Context who, uint64_t& lease)
+{
+    Principal* owner;
+    if (auto s = authorize(who, CameraWrite, owner); s != Status::Ok) return s;
+    if (preview || cameraOwner() || owner->lease.id) return Status::Conflict;
+    if (!baseCamera.fovY) return Status::NotReady;
+    const auto id = nextId();
+    if (!id) return Status::Limit;
+    owner->lease = {id, baseCamera, true, true};
+    lease = id;
+    return Status::Ok;
+}
+
+void Host::releaseTimelineCamera(Context who, uint64_t lease)
+{
+    Principal* owner;
+    if (resolve(who, owner) == Status::Ok && owner->lease.timeline && owner->lease.id == lease)
+        owner->lease = {};
 }
 
 Status Host::acquireCameraMode(Context who, bool freeView, uint64_t& lease)
@@ -455,7 +475,7 @@ Status Host::setCamera(Context who, uint64_t lease, CameraView v)
     const auto p = v.position;
     if (!(std::abs(p.x) <= 1e6f && std::abs(p.y) <= 1e6f && std::abs(p.z) <= 1e6f)
             || !validFov(v.fovY) || !cameraBasis(v)) return Status::Invalid;
-    owner->lease = {lease, v, true};
+    owner->lease = {lease, v, true, owner->lease.timeline};
     return Status::Ok;
 }
 

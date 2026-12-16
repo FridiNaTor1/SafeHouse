@@ -18,7 +18,9 @@ MODS = {"canal-coupe": "Canal-Coupe-Garage", "canal-taxi": "Canal-Taxi", "jetpac
 GUIDES = [ROOT / "README.md", ROOT / "docs/SLY3-MODS.md", SDK / "README.md", SAMPLES / "README.md"]
 GUIDES += [SAMPLES / slug / "README.md" for slug in MODS]
 SDK_DOCS = ("Runtime-API.md", "API-CATALOG.json", "Headers.md", "Movement.md", "Lighting.md",
-            "Garage-control.md", "Gadget-registration.md", "Hud-documents.md", "Mod-assets.md", "Mod-settings.md")
+            "Garage-control.md", "Gadget-registration.md", "Hud-documents.md", "Mod-assets.md", "Mod-settings.md",
+            "Levels.md", "Scene-objects.md", "Animation.md", "Materials.md", "Environment.md",
+            "Gameplay.md", "Story.md", "Debugging.md", "Shaders.md", "Shader-preview.py")
 URL = re.compile(r"https://github\.com/Mr-Shakos/SafeHouse/releases/(tag|download)/(sly3-[\w.-]+)(?:/([\w.-]+))?")
 PORTABLE = "SafeHouse-Launcher-Windows-x86_64-Portable"
 INSTALLER = "SafeHouse-Launcher-Windows-x86_64-Setup.exe"

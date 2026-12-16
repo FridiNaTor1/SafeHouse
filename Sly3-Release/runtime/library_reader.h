@@ -177,7 +177,7 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
                  key.back()>='0' && key.back()<='9');
             check(!device && !key.empty() && key.size()<=48 && key!="body" && key!="attachment" &&
                 key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos &&
-                (ext=="glb" || ext=="png"), "invalid asset id or type");
+                (ext=="glb" || ext=="png" || ext=="wav"), "invalid asset id or type");
             privateAssets.insert("files/assets/mod/"+key+"."+ext.get<std::string>());
         }
         doc.erase("assets");

@@ -16,7 +16,7 @@
 namespace slyforge {
 #ifdef SLY_RUNTIME_BEHAVIOR
 namespace {
-bool developerEdit = false, developerReload = false;
+bool developerEdit = false, developerReload = false, developerDebug = false, developerShader = false;
 std::string libraryRegion;
 
 dev::ReloadQueue::Loader reloadSource() {
@@ -51,6 +51,16 @@ ModLoader::~ModLoader() = default;
 
 bool ModLoader::worldReady(int record, bool testWorld)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (developerDebug) {
+        const auto& mods = library::enabled;
+        if (!testWorld || mods.size() != 1 || mods.front().id != library::testProject ||
+            mods.front().kind != "hud" || mods.front().provides || !mods.front().dependencies.empty()) {
+            std::fprintf(stderr, "sly-runtime: --dev-debug requires one independent HUD project\n");
+            return false;
+        }
+    }
+#endif
     if (!state->host.worldReady(record, testWorld)) return false;
 #ifdef SLY_RUNTIME_BEHAVIOR
     state->isolatedWorld = testWorld;
@@ -58,13 +68,15 @@ bool ModLoader::worldReady(int record, bool testWorld)
     // connection alive across its level changes, invalidating each old snapshot.
     if (dev::requested && !state->inspecting) {
         auto reload = reloadSource();
-        if (!testWorld || (developerReload && !reload) || !state->inspector.start(developerEdit, std::move(reload))) {
+        if (!testWorld || (developerReload && !reload) || !state->inspector.start(developerEdit, std::move(reload),
+                developerDebug ? library::testProject : std::string{}, developerShader)) {
             std::fprintf(stderr, "sly-runtime: local inspector unavailable\n");
             state->host.unload();
             return false;
         }
         state->inspecting = true;
-        std::printf("sly-runtime: local inspector ready (%s)\n", developerReload ? "code reload" : developerEdit ? "camera preview" : "read only");
+        std::printf("sly-runtime: local inspector ready (%s)\n", developerDebug ? "guest debug" :
+            developerShader ? "shader preview" : developerReload ? "code reload" : developerEdit ? "camera preview" : "read only");
     }
 #endif
     return true;
@@ -77,7 +89,8 @@ void ModLoader::beginSimulation(int frame, unsigned int serial, bool paused)
     if (state->inspecting) {
         auto snapshot = state->host.inspect(frame, serial, paused);
         state->host.track(state->inspector.history(), snapshot);
-        snapshot.editable = (developerEdit || developerReload) && state->isolatedWorld && snapshot.inWorld;
+        snapshot.editable = (developerEdit || developerReload || developerDebug || developerShader)
+            && state->isolatedWorld && snapshot.inWorld;
         if (developerReload) state->inspector.pumpReload(snapshot, [this, frame](dev::ReloadQueue::Bytes code) {
             return state->host.reload(std::move(code), frame);
         }, library::testProject);
@@ -125,6 +138,7 @@ ModLoader::Argument ModLoader::parseArgument(int& i, int argc, char** argv)
     }
     else if (!std::strcmp(argv[i], "--dev-edit")) developerEdit = true;
     else if (!std::strcmp(argv[i], "--dev-reload")) developerReload = true;
+    else if (!std::strcmp(argv[i], "--dev-debug")) developerDebug = true;
     else if (!std::strcmp(argv[i], "--guest-reload-at")) {
         auto& replay = slyforge::library::replay;
         if (i+2>=argc || replay.size()>=4) return Argument::Invalid;
@@ -169,6 +183,14 @@ ModLoader::Argument ModLoader::parseArgument(int& i, int argc, char** argv)
 
 bool ModLoader::configure(bool testWorld, bool isolated, const std::vector<std::string>& packages)
 {
+    const auto* shader = _wgetenv(L"SLYFORGE_DEV_SHADER");
+    developerShader = dev::requested && shader && std::wstring_view(shader) == L"1" &&
+        !developerEdit && !developerReload && !developerDebug;
+    if (developerDebug && (!dev::requested || developerEdit || developerReload || privateObjectRequested() ||
+        !library::replay.empty() || library::testProject.empty() || library::testRoot.empty())) {
+        std::fprintf(stderr, "sly-runtime: --dev-debug needs --dev-inspect, --guest-library and --guest-required without other edits or replay\n");
+        return false;
+    }
     if (const auto* stage = _wgetenv(L"SLY3_RUNTIME_TEST_BEHAVIOR"); testWorld && stage && *stage) {
         std::error_code ec;
         const auto expected = std::filesystem::path(stage) / "Overlay";

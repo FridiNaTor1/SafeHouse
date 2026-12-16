@@ -5,6 +5,9 @@
 #include "texmod.h"
 #include "render.h"
 #include "simdmat.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/material_api.h"
+#endif
 #include "drawdist.h"
 
 #include "display.h"
@@ -24,6 +27,9 @@ void CollectHackSwarmDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra); 
 #include "passhelpers.h"
 #include "gl_backend.h"
 #include "hudwidget.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/environment_api_draw.h"
+#endif
 
 #include <stb/stb_image_write.h>
 
@@ -247,9 +253,52 @@ void ForgetTexHandles(const std::vector<GLuint>& atex)
     ++s_genHandle;
 }
 
-GLuint TexFromSel(const TEXSEL& sel)
+#ifdef SLY_RUNTIME_BEHAVIOR
+} // namespace
+namespace slyforge::commands::materialApi {
+uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
 {
-    InitCommonOnce();
+    if (!rendererReady || !g_gl.window || !rgba) return 0;
+    // Keep atlases out of the stock BMP cache and texture replacement system.
+    // The array renderer falls back to the bound texture for these private names.
+    if (const cane::draw::Packets* pk = PpacketsTex())
+    {
+        cane::draw::TextureDesc desc{};
+        desc.width = width;
+        desc.height = height;
+        desc.pixels = rgba;
+        return pk->createTexture(desc);
+    }
+    GLint previous = 0, alignment = 0, unpack = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+    GLuint tex{};
+    glGenTextures(1, &tex);
+    if (!tex) return 0;
+    glBindTexture(GL_TEXTURE_2D, tex);
+    if (unpack) glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    if (unpack) glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack);
+    glBindTexture(GL_TEXTURE_2D, previous);
+    if (glGetError() == GL_NO_ERROR) return tex;
+    glDeleteTextures(1, &tex);
+    return 0;
+}
+
+void retire(uint32_t texture)
+{
+    s_mptexlayer.erase(texture);
+    s_atexRetired.push_back(texture);
+}
+} // namespace slyforge::commands::materialApi
+namespace {
+#endif
+
+void DeleteRetiredTextures()
+{
     if (!s_atexFreed.empty())
     {
         ForgetTexHandles(s_atexFreed);
@@ -257,6 +306,12 @@ GLuint TexFromSel(const TEXSEL& sel)
         else glDeleteTextures(GLsizei(s_atexFreed.size()), s_atexFreed.data());
         s_atexFreed.clear();
     }
+}
+
+GLuint TexFromSel(const TEXSEL& sel)
+{
+    InitCommonOnce();
+    DeleteRetiredTextures();
     if (!sel.pbmp) return s_texWhite;
     const std::pair<const BMP*, const CLUT*> key(sel.pbmp, sel.pclut);
     auto it = s_mptex.find(key);
@@ -3023,9 +3078,13 @@ void ClearFbaBits()
 // (s3-lightning) the sky's fades (FADE mode 0, orig3 0x17D270 at phase 5 + view, sub 0: the sky's handler, after the sky,
 // before the world; hudwidget.h FADEPH_Sky): each a full-frame quad of its colour, blended as the GS's (Cs - Cd) As / 128
 // + Cd, no depth / stencil, the frame's alpha kept; drawn with the HUD's program (hud.vert: canvas 0..640 x 0..448)
-void DrawSkyFades(const glm::vec4* argba, int c)
+void DrawSkyFades(const glm::vec4* argba, int c, [[maybe_unused]] const glm::mat4* sky = nullptr)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    using VTXF = slyforge::commands::environmentApi::ScreenVertex;
+#else
     struct VTXF { glm::vec2 pos; glm::vec4 rgba; float z; glm::vec2 uv; };
+#endif
     static GLuint s_vbo = 0, s_vao = 0;
     if (!s_vao)
     {
@@ -3056,6 +3115,12 @@ void DrawSkyFades(const glm::vec4* argba, int c)
         }
     }
     std::vector<VTXF> av;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Draw the environment under native sky flashes. The post pass runs
+    // once after world geometry, before the game draws menus or HUD.
+    if (sky) slyforge::commands::environmentApi::sky(*sky, av);
+    if (!argba) slyforge::commands::environmentApi::post(av);
+#endif
     for (int i = 0; i < c; ++i)
     {
         const VTXF a{{0, 0}, argba[i], 0, {}}, b{{640, 0}, argba[i], 0, {}}, cc{{0, 448}, argba[i], 0, {}}, d{{640, 448}, argba[i], 0, {}};
@@ -3419,6 +3484,10 @@ constexpr double kMsTexModLoadWait = 1500.0;
 constexpr int kCframeTexModLoadWait = 4;
 void TakeStreamedTextureMods()
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Drains private atlases even when all remaining stock textures are cached.
+    DeleteRetiredTextures();
+#endif
     if (!s_atexRetired.empty())
     {
         s_atexFreed.insert(s_atexFreed.end(), s_atexRetired.begin(), s_atexRetired.end());
@@ -3915,8 +3984,14 @@ void AlphaStatEnd()
     ++a.n;
 }
 
-void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
+void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& nativeOptions)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    RENDEROPTS opts = nativeOptions;
+    if (pv.irtgt < 0 && !pv.fForeground) slyforge::commands::environmentApi::applyFog(opts);
+#else
+    const RENDEROPTS& opts = nativeOptions;
+#endif
     s_fGpuMarks = FGpuMarks();
     if (s_fGpuMarks) GpuMark(s_szGpuMarkLast = "pass setup");
     // (vkalpha) Multisampled targets: a pixel whose centre lies outside a triangle that covers some of its samples gets
@@ -4715,6 +4790,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         g_fFadeSkyPass = true;
         s_cFadeSky = CFadesSky3(s_argbaFadeSky, 8);
         fFadeSkyOpen = s_cFadeSky > 0;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        fFadeSkyOpen |= slyforge::commands::environmentApi::hasSky();
+#endif
     }
     auto addFadeSky = [&]() {
         fFadeSkyOpen = false;
@@ -4908,6 +4986,27 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                 r.spec1 = glm::vec4(geom.agClamp[0], geom.agClamp[1], 1.0f, (geom.grfMesh & 1) ? 1.0f : 0.0f);
                 r.specPos = glm::vec4(geom.posSpec, 0.0f);
             }
+#ifdef SLY_RUNTIME_BEHAVIOR
+            // Only a private rigid model can own this draw. The stock vertex
+            // and texture data stay untouched, even during a temporary lease.
+            const auto* material = slyforge::commands::materialApi::bindingCount && rec.psgs
+                ? slyforge::commands::materialApi::lookup(rec.psgs->pglobset.get(), rec.iglob) : nullptr;
+            if (material)
+            {
+                RECGPU& r = s_arecgpu.back();
+                const auto& f = material->factors;
+                const SHD* shader = geom.asubglob.empty() ? nullptr : geom.asubglob.front().pshd;
+                const bool textured = shader && !shader->apass.empty() && shader->apass.front().fTextured;
+                // Rigid models never use the native view-angle coefficients.
+                // bone.w discriminates this layout, spec1.z disables that path.
+                r.bone.w = 1u;
+                r.spec0 = {f.red, f.green, f.blue, f.alpha};
+                r.spec1 = {f.metallic, f.roughness, 0.f, f.emission};
+                r.specPos = {material->width ? .5f / material->width : 0.f,
+                             material->height ? .5f / material->height : 0.f,
+                             f.normalScale, textured ? 1.f / 128.f : 1.f / 255.f};
+            }
+#endif
             CMD base;
             base.vao = pglDraw->vao;
             // (perf-4) every vertex in front of the near plane with a wide margin for the GPU's rounding (in each eye's
@@ -5014,6 +5113,16 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                 for (const PASSCMD& pc : SubgpuOf(sub, pglDraw->vao, fCull).apasscmd)
                 {
                     uint32_t istate = pc.istate;
+#ifdef SLY_RUNTIME_BEHAVIOR
+                    if (material && material->atlas)
+                    {
+                        DSTATE state = s_astate[istate];
+                        state.tex = material->atlas;
+                        state.fTextured = 1;
+                        state.sampler = 3; // bilinear clamp, one level
+                        istate = IstateOf(state);
+                    }
+#endif
                     if (s_astate[istate].ate)
                     {
                         const ALLPASS ap = AllPassOf(istate);
@@ -5950,7 +6059,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             sc.Invalidate();
             break;
         case CMDK_FadeSky:
-            DrawSkyFades(s_argbaFadeSky, s_cFadeSky);
+            DrawSkyFades(s_argbaFadeSky, s_cFadeSky, &matWorldToClip);
             otherProgram();
             sc.Invalidate();
             ++g_renderstats.cbatch;
@@ -6080,6 +6189,13 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         std::printf("\nlrzaudit: specials / ALWAYS+zwrite in order:%s\n", strLrzSeq.c_str());
     }
     FlushProgramPending();   // (the pass ends with the GL calls' program bound)
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (pv.irtgt < 0 && !pv.fForeground && !g_fMultiviewPass && slyforge::commands::environmentApi::hasPost())
+    {
+        DrawSkyFades(nullptr, 0);
+        ++g_renderstats.cbatch;
+    }
+#endif
     // (VR) an eye's depth and stencil are not read after its pass (the foreground pass clears them first): a tile GPU
     // need not write them out when the next eye's target is bound
     if (psv && glInvalidateFramebuffer && ppackets && ppackets->invalidate && PpacketsFbo())

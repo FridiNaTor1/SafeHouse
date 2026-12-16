@@ -501,6 +501,7 @@ void GameHost::beginSimulation(int frame)
 // cycles to the next enabled input owner in library order.
 bool GameHost::uiEnabled()
 {
+    if (current && commands::storyApi::modal()) return true;
     if (!current) return false;
     for (const auto& owner : current->slots)
         if (owner->interactive && owner->active && owner->guest.alive()) return true;
@@ -509,6 +510,7 @@ bool GameHost::uiEnabled()
 
 bool GameHost::uiModal()
 {
+    if (current && commands::storyApi::modal()) return true;
     if (!current || current->modal >= current->slots.size()) return false;
     auto& owner = current->slots[current->modal];
     return owner->active && owner->guest.alive();
@@ -522,6 +524,13 @@ void GameHost::acceptedGadget(uint32_t item)
 void GameHost::sampleUi(const ui::Input& input)
 {
     if (!current) return;
+    if (commands::storyApi::modal()) {
+        sly3::CancelGuestDrive();
+        current->pendingUi = {};
+        current->releaseUi();
+        commands::storyApi::sample(input);
+        return;
+    }
     if (!input.available || (input.pressed & ui::Toggle) || uiModal()) sly3::CancelGuestDrive();
     if (!input.available)
     {
@@ -541,7 +550,7 @@ void GameHost::releaseUi()
 
 size_t GameHost::uiRecipient()
 {
-    if (!pendingUi.available) return NoRecipient;
+    if (!pendingUi.available || commands::storyApi::modal()) return NoRecipient;
     if (uiModal()) return modal;
     if (!(pendingUi.pressed & ui::Toggle)) return NoRecipient;
     for (size_t j=0; j<slots.size(); ++j)
@@ -561,6 +570,8 @@ void GameHost::drawUi(void (*draw)(const ui::Canvas&))
     if (!current || !draw) return;
     // The draw path sees only validated host-owned data. Keep the active
     // menu above any passive HUDs without re-entering the interpreter.
+    for (const auto& slot : current->slots)
+        if (slot->active && slot->guest.alive()) slot->commands.gameplay.draw(draw);
     for (bool foreground : {false,true})
         for (const auto& slot : current->slots)
         {
@@ -569,6 +580,7 @@ void GameHost::drawUi(void (*draw)(const ui::Canvas&))
             if (data && data->count && bool(data->modal)==foreground &&
                 (!foreground || slot->index==current->modal)) draw(*data);
         }
+    if (const auto* c = commands::storyApi::canvas()) draw(*c);
 }
 
 std::vector<VehicleCard> GameHost::vehicles()
@@ -755,10 +767,9 @@ void GameHost::reap()
 
 void GameHost::Slot::detach()
 {
+    commands.resetInstance();
     commands.host = nullptr;
     commands.assets.clear();
-    commands.lights.clear();
-    commands.garage.reset();
     if (!scope) return;
     if (object) {
         object.reset();
@@ -878,6 +889,9 @@ void GameHost::update(float seconds)
             slot->guest.setUiInput(slot->index == recipient ? input : ui::Input{});
 #endif
         if (!simulation || !slot->active || seconds <= 0.f) continue;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (slot->guest.debugPaused()) continue;
+#endif
         const auto result = budget.run(slot->index, [&] { return slot->guest.update(seconds); });
 #ifdef SLY_RUNTIME_BEHAVIOR
         if (slot->index == recipient) {
@@ -897,7 +911,7 @@ void GameHost::update(float seconds)
 #ifdef SLY_RUNTIME_BEHAVIOR
         if (seconds > 0.f) {
             for (auto& slot : slots) {
-                if (!slot->commands.topics || !slot->guest.listens() || !slot->usable()) continue;
+                if (!slot->commands.topics || !slot->guest.listens() || !slot->usable() || slot->guest.debugPaused()) continue;
                 for (uint32_t topic=3;topic<=5;++topic) {
                     if (!(slot->commands.topics & (1u<<topic))) continue;
                     const auto result=budget.run(slot->index,[&] {
@@ -913,13 +927,34 @@ void GameHost::update(float seconds)
             }
             // Commit after all callbacks. A trapped mod cannot leave work
             // behind or mutate an inventory midway through a native traversal.
-            const bool allowDrive=previous==NoRecipient && modal==NoRecipient && !(input.pressed & ui::Toggle);
+            const bool allowDrive=previous==NoRecipient && modal==NoRecipient && !(input.pressed & ui::Toggle) && !commands::storyApi::modal();
             // The first successful motion wins. Later mods receive a conflict
             // instead of silently overriding the result observed by the first.
             bool moved=false;
-            for (auto& slot : slots) if (slot->usable()) slot->commands.flush(allowDrive,moved);
+            commands::gameplayApi::beginFrame(allowDrive);
+            for (auto& slot : slots) if (slot->usable()) {
+                auto& cmd=slot->commands;
+                const float dt=slot->guest.debugPaused() ? 0.f : seconds;
+                try {
+                    cmd.story.tick(cmd,dt);
+                    if (dt<=0.f) continue;
+                    cmd.flush(allowDrive,moved);
+                    cmd.levels.tick(cmd,dt);
+                    cmd.animation.tick(cmd,dt);
+                    cmd.scene.tick(cmd,dt);
+                    cmd.materials.tick(cmd,dt);
+                    cmd.environment.tick(cmd,dt);
+                    cmd.gameplay.tick(cmd,dt);
+                } catch (...) {
+                    slot->active=false;
+                    std::fprintf(stderr,"sly-runtime: guest simulation failed in slot %zu\n",size_t(slot->index));
+                }
+            }
         } else {
-            for (auto& slot : slots) slot->commands.cancelDrive();
+            for (auto& slot : slots) {
+                slot->commands.cancelDrive();
+                if (slot->usable()) slot->commands.story.tick(slot->commands,0.f);
+            }
         }
 #endif
         // Keep HUD, ability, vehicle, panel and provider imports in a single

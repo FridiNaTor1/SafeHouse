@@ -1,4 +1,7 @@
 #version 430 core
+#ifdef VULKAN
+#define SLY_MATERIAL 1
+#endif
 // Sly 2 glob triangles clipped against the near plane the way the original's VU1 program does it, before the GS draws
 // them (R51). The GS interpolates RGBA and F affinely in screen space (glob.vert: noperspective), but only between the
 // vertices it is sent: P_G clips a triangle that crosses the near plane in 3D, so a new vertex on the plane carries the
@@ -35,6 +38,20 @@ flat out uint vLayer;
 noperspective out vec4 vColor;
 out vec2 vUv;
 noperspective out float vFog;
+#ifdef SLY_MATERIAL
+flat in vec4 gsSfLayout[];
+flat in vec4 gsSfColor[];
+flat in vec4 gsSfParams[];
+in vec3 gsSfNormal[];
+in vec3 gsSfEye[];
+flat out vec4 vSfLayout;
+flat out vec4 vSfColor;
+flat out vec4 vSfParams;
+out vec3 vSfNormal;
+out vec3 vSfEye;
+vec3 SfNormalOf(int i) { return i == 0 ? gsSfNormal[0] : (i == 1 ? gsSfNormal[1] : gsSfNormal[2]); }
+vec3 SfEyeOf(int i) { return i == 0 ? gsSfEye[0] : (i == 1 ? gsSfEye[1] : gsSfEye[2]); }
+#endif
 
 // (no dynamically indexed arrays: the inputs are read with constant indices and the clipped polygon is kept in named
 // variables picked by selects. The polygon used to be a local array written at a dynamic index in the clipping branch:
@@ -69,6 +86,16 @@ void EmitAt(int i, int j, float t)
     vColor = mix(ColorOf(i), ColorOf(j), t);
     vUv = mix(UvOf(i), UvOf(j), t);
     vFog = mix(FogOf(i), FogOf(j), t);
+#ifdef SLY_MATERIAL
+    vSfLayout = gsSfLayout[0];
+    if (vSfLayout.w != 0.0)
+    {
+        vSfColor = gsSfColor[0];
+        vSfParams = gsSfParams[0];
+        vSfNormal = mix(SfNormalOf(i), SfNormalOf(j), t);
+        vSfEye = mix(SfEyeOf(i), SfEyeOf(j), t);
+    }
+#endif
 #ifdef BINDLESS
     vTexh = gsTexh[0];
 #endif

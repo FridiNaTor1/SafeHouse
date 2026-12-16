@@ -103,6 +103,9 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/ui_game.h"
 #include "runtime/lighting_api.h"
+#include "runtime/scene_api.h"
+#include "runtime/level_api.h"
+#include "runtime/environment_api.h"
 #include "mod_test_object.h"
 #endif
 #include "mod_test_world.h"
@@ -2680,6 +2683,8 @@ int RunGame(const GAMEOPTS& go)
             const sly3::ModVehicleAppearanceDrawScope drawVehicleAppearances(scene, apalo, psw.get());
 #ifdef SLY_RUNTIME_BEHAVIOR
             const slyforge::TestObjectDrawScope drawTestObject(scene, psw.get(), apalo);
+            const slyforge::commands::levelApi::DrawScope drawGuestZones(scene, psw.get());
+            const slyforge::commands::sceneApi::DrawScope drawGuestScene(scene, psw.get(), cam.pos);
 #endif
             const sly3::ModVehicleHeadlightDrawScope drawVehicleHeadlights(scene, psw.get());
             // the lights move with their objects; the forward-lit groups take their light context again (0x1A4478)
@@ -2689,6 +2694,7 @@ int RunGame(const GAMEOPTS& go)
                 sly3::UpdateModVehicleHeadlightDraw(psw.get());
 #ifdef SLY_RUNTIME_BEHAVIOR
                 slyforge::commands::lightingApi::publish();
+                slyforge::commands::environmentApi::publish();
 #endif
             }
             if (!fRelight) {}

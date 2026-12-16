@@ -1,6 +1,6 @@
 # SlyForge runtime reference
 
-Use the status and ABI together. **Tested** means the SDK catalog records validation for that operation. **Planned** entries describe future work and cannot be called yet. Standalone mods use ABI `0.1`. Vehicles and abilities use `behavior.2` with typed frames. A header can expose helpers that use the same host import. Permissions and available phases still apply.
+Use the status and ABI together. **Tested** means the SDK catalog records validation for that operation. Standalone mods use ABI `0.1`. Vehicles and abilities use `behavior.2` with typed frames. A header can expose helpers that use the same host import. Permissions and available phases still apply.
 
 For an overview start with [SDK headers](Headers.md), [character movement](Movement.md) and [point lights](Lighting.md). See [Mod settings](Mod-settings.md) for per-player overrides and [Mod assets](Mod-assets.md) for approved model and image handles. [HUD documents](Hud-documents.md) covers localization and input. The camera.release operation uses the existing camera::release helper.
 
@@ -36,9 +36,15 @@ On hosts with vehicle coin pickup, the driver can collect the normal coins scatt
 
 The new `sly::log` and `sly::entity::state` calls require an updated host and reviewer built from this tree. Earlier preview executables reject imports they do not recognize. Request `player.read` and `entity.read` for the state query. Reacquire the private handle whenever the controlled object changes.
 
-The catalog covers 19 game imports, 5 guest callbacks, 114 C++ helpers, 17 development operations and 6 desktop package commands. Helpers run inside the mod. Development operations are for the SDK and its test connection. Entries marked Planned are unavailable.
+The catalog covers 19 game imports, 5 guest callbacks, 176 C++ helpers, 28 development operations and 6 desktop package commands. Helpers run inside the mod. Development operations are for the SDK and its test connection.
 
-## Tested (161)
+## Using the new commands
+
+Calls in the [level](Levels.md), [scene](Scene-objects.md), [animation](Animation.md), [material](Materials.md), [environment](Environment.md), [gameplay](Gameplay.md) and [story](Story.md) guides use the command interface. A queued write returns a ticket. In a later update call `sly::command::getResult(ticket, status)`. Check the return code before reading `status`. Poll promptly because only the most recent eight results are retained. The next command can be submitted after the previous commit. Read-only queries are immediate. Use one mutation per module per update and at most eight queries through the command blocks in these guides.
+
+[Debugging](Debugging.md) and [shader preview](Shaders.md) require a separate, explicitly enabled development session. The source and test fields describe the Windows build. The catalog counts documented operations. Overloads, record types and convenience functions in a header can share an entry.
+
+## Tested (234)
 
 ### `behavior::readFrame`
 
@@ -3362,807 +3368,1454 @@ sly::gadget::Inventory inventory{};
 int rc=sly::gadget::inventory(item,inventory);
 ```
 
-## Planned (73)
-
 ### `level.register`
 
-Validate and register a cooked custom map.
+Register a version 1 map of cooked terrain, spawn points and portals. After a successful commit use the ticket itself as the level handle.
 
-```text
-level.register(descriptor) → level
+```cpp
+int sly::level::registerLevel(const Descriptor& map, command::Ticket& ticket)
 ```
 
 - **Permission** `level.write`
-- **Source** `14`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+One descriptor per module per world. Up to four non-overlapping zones, eight spawns and eight directed portals. Use save.read for persisted checkpoints. The map shares the active world.
+
+```cpp
+sly::level::Descriptor map{1,43,1,1,0};
+map.zone[0]={2200,-1500,440,500,0x21b187};
+map.spawn[0]={0,1250,1250,0};
+int rc=sly::level::registerLevel(map,ticket);
+```
 
 ### `level.enter`
 
-Request a transition to a named spawn.
+Record the current supported position and travel to a spawn. Load the destination zone automatically.
 
-```text
-level.enter(level, spawn) → ticket
+```cpp
+int sly::level::enter(Handle level, unsigned spawn, command::Ticket& ticket)
 ```
 
-- **Permission** `level.write`
-- **Source** `14`
+- **Permission** `level.write, physics.write, player.write, player.read, entity.read`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+Use a free on-foot player with valid support outside these zones. Landing checks apply. The first successful move in a frame wins.
+
+```cpp
+int rc=sly::level::enter(level,0,ticket);
+```
 
 ### `level.loadZone`
 
-Request streaming for a declared zone.
+Stream a zone into the current world, including visible geometry and native collision planes.
 
-```text
-level.loadZone(level, zone) → ticket
+```cpp
+int sly::level::loadZone(Handle level, unsigned zone, command::Ticket& ticket)
 ```
 
-- **Permission** `level.write`
-- **Source** `14`
+- **Permission** `level.write, physics.write, player.read, entity.read`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+The zone index starts at zero. One map can have active terrain at a time. Loading an active zone is idempotent. Placement around the player is blocked.
+
+```cpp
+int rc=sly::level::loadZone(level,1,ticket);
+```
 
 ### `level.unloadZone`
 
-Retire an unused zone after dependent objects detach.
+Remove a zone and its collision planes. Keep the patch for the next load in the same world.
 
-```text
-level.unloadZone(zone) → ticket
+```cpp
+int sly::level::unloadZone(Handle level, unsigned zone, command::Ticket& ticket)
 ```
 
-- **Permission** `level.write`
-- **Source** `14`
+- **Permission** `level.write, physics.write, player.read, entity.read`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+Unload after using a portal to leave the zone. Attempts to remove the current zone or ground beneath the player fail. Scene objects are managed separately.
+
+```cpp
+int rc=sly::level::unloadZone(level,0,ticket);
+```
 
 ### `level.usePortal`
 
-Resolve the target and transition through an authorized portal.
+Check the player against the origin radius and transfer to the declared destination. Load missing terrain on demand.
 
-```text
-level.usePortal(portal) → ticket
+```cpp
+int sly::level::usePortal(Handle level, unsigned portal, command::Ticket& ticket)
 ```
 
-- **Permission** `level.write`
-- **Source** `14`
+- **Permission** `level.write, physics.write, player.write, player.read, entity.read`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+A directed portal requires two different spawns. Its entry radius ranges from 40 to 800 cm. A failed transfer rolls back the destination load.
+
+```cpp
+int rc=sly::level::usePortal(level,0,ticket);
+```
 
 ### `level.setCheckpoint`
 
-Record mod progress at a valid spawn.
+Save a spawn and an unsigned progress value in the package’s private profile. Read them with level::inspect after registering the same map.
 
-```text
-level.setCheckpoint(spawn, state) → ticket
+```cpp
+int sly::level::setCheckpoint(Handle level, unsigned spawn, unsigned value, command::Ticket& ticket)
 ```
 
-- **Permission** `level.write`
-- **Source** `14`
+- **Permission** `level.write, save.write`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+Requires being in the map with the target zone loaded. One saved checkpoint per mod. Shares the 30-frame write interval. Add save.read for future sessions.
+
+```cpp
+int rc=sly::level::setCheckpoint(level,1,37,ticket);
+```
 
 ### `level.exit`
 
-Leave the custom level and release owned resources.
+Return the same player to the stored position and retire every active terrain zone in the map.
 
-```text
-level.exit(level, target) → ticket
+```cpp
+int sly::level::exit(Handle level, command::Ticket& ticket)
 ```
 
-- **Permission** `level.write`
-- **Source** `14`
+- **Permission** `level.write, physics.write, player.write, player.read, entity.read`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+If the destination has become unsafe, the operation fails and the current zones remain active. The registered descriptor and patches remain valid until world unload or module replacement.
+
+```cpp
+int rc=sly::level::exit(level,ticket);
+```
 
 ### `entity.spawn`
 
-Instantiate a declared prefab at a permitted location.
+Create a mod-owned scene object at a rigid world pose. Use a loaded package GLB as a visible prefab or zero for an empty parent. The successful ticket is the entity.
 
-```text
-entity.spawn(prefab, transform) → ticket
+```cpp
+int sly::entity::spawn(assets::Handle prefab, scene::Pose world, command::Ticket& ticket)
 ```
 
 - **Permission** `entity.write`
-- **Source** `03/14`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+16 objects per mod and 64 per world. Positions in cm up to ±1,000,000 with Z up. XYZ angles in degrees from −360 to 360. A nonzero prefab also requires mesh.write and a successful assets.request.
+
+```cpp
+sly::command::Ticket entity{};
+int rc=sly::entity::spawn(0,{{1400,0,180},{}},entity);
+```
 
 ### `entity.despawn`
 
-Remove an owned instance and invalidate its attachments.
+Remove an owned entity, both mesh levels and its native collision box. Child objects keep their last world pose.
 
-```text
-entity.despawn(entity) → ticket
+```cpp
+int sly::entity::despawn(scene::Handle entity, command::Ticket& ticket)
 ```
 
 - **Permission** `entity.write`
-- **Source** `03/14`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+Only a successful spawn ticket from this session is accepted. Despawning a parent invalidates its direct attachment bindings. Old entity, mesh and binding handles become stale.
+
+```cpp
+sly::command::Ticket removal{};
+int rc=sly::entity::despawn(entity,removal);
+```
 
 ### `entity.attach`
 
-Align an object to a named joint or socket.
+Attach a child to the target root or a unique active GLB node. The completed ticket is a binding. The child follows changes to the parent, including an animated rigid socket.
 
-```text
-entity.attach(entity, target, socket, localPose) → binding
+```cpp
+int sly::entity::attach(scene::Handle entity, scene::Handle target, const char* socket, scene::Pose local, command::Ticket& ticket)
 ```
 
 - **Permission** `entity.write`
-- **Source** `03/14`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+Both objects must belong to this session. An empty name selects the root. Node names match exactly up to 48 bytes. Rejects cycles and duplicate parents. Local positions up to ±10,000 cm.
+
+```cpp
+sly::command::Ticket binding{};
+int rc=sly::entity::attach(child,parent,"top",{{0,0,10},{}},binding);
+```
 
 ### `entity.detach`
 
-Release the attachment while preserving its world pose.
+Remove an owned attachment and keep the child at its current world position and rotation.
 
-```text
-entity.detach(binding) → ticket
+```cpp
+int sly::entity::detach(scene::Handle binding, command::Ticket& ticket)
 ```
 
 - **Permission** `entity.write`
-- **Source** `03/14`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+Pass the completed attach ticket. Once removed the binding is stale. An attached child cannot be moved independently before detach completes.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::entity::detach(binding,edit);
+```
 
 ### `mesh.bind`
 
-Attach a cooked static mesh to a permitted instance.
+Bind a loaded GLB to one owned object. Each instance has its own drawable geometry and materials. The completed ticket is the new mesh lease.
 
-```text
-mesh.bind(entity, mesh) → lease
+```cpp
+int sly::mesh::bind(scene::Handle entity, assets::Handle model, command::Ticket& ticket)
 ```
 
 - **Permission** `mesh.write`
-- **Source** `15`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+Opaque package GLBs only. Keep vertices within 10 metres of the model origin. Release named child bindings before replacement. Rebinding clears the old detail policy and part poses.
+
+```cpp
+sly::command::Ticket mesh{};
+int rc=sly::mesh::bind(entity,model,mesh);
+```
 
 ### `mesh.setLod`
 
-Select validated detail thresholds.
+Switch to a second loaded GLB at the chosen camera distance and optionally hide the object farther away.
 
-```text
-mesh.setLod(mesh, policy) → ticket
+```cpp
+int sly::mesh::setLod(scene::Handle mesh, assets::Handle distantAsset, float switchCm, float hideCm, command::Ticket& ticket)
 ```
 
 - **Permission** `mesh.write`
-- **Source** `15`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+Distances from 10 to 100,000 cm. Pass zero for both distantAsset and switchCm to disable the second model. A nonzero hideCm must exceed switchCm. The distant model uses its rest pose. Collision stays active.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::mesh::setLod(mesh,distant,1800,6000,edit);
+```
 
 ### `mesh.setPartPose`
 
-Rotate a wheel or hinge around its authored pivot.
+Rotate a drawable GLB node around its authored origin and offset it in model space. Apply the absolute delta to every primitive on that node.
 
-```text
-mesh.setPartPose(mesh, node, pose) → ticket
+```cpp
+int sly::mesh::setPartPose(scene::Handle mesh, unsigned node, scene::Pose delta, command::Ticket& ticket)
 ```
 
 - **Permission** `mesh.write`
-- **Source** `15`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+Use the current mesh lease and the original GLB node index. Offset up to ±2,000 cm in native axes. Angles in degrees. An empty pose restores the part. Collision remains rigid.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::mesh::setPartPose(mesh,0,{{0,0,0},{45,0,0}},edit);
+```
 
 ### `texture.override`
 
-Replace an authorized image with a cooked texture of the requested role.
+Temporarily replace one texture role of an owned material with a loaded package image. The successful ticket is the lease.
 
-```text
-texture.override(target, image, role) → lease
+```cpp
+int sly::texture::override(material::Handle target, material::Handle image, material::Role role, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `15`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+One override per role. Supply a nonzero, loaded PNG with matching dimensions. Keep both image handles alive until restoration.
+
+```cpp
+sly::command::Ticket lease{};
+int rc=sly::texture::override(surface,image,sly::material::BaseColor,lease);
+```
 
 ### `texture.release`
 
-Restore the prior image binding.
+Restore the previous image for one temporary texture override while leaving other roles in place.
 
-```text
-texture.release(lease) → status
+```cpp
+int sly::texture::release(material::Handle lease, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `15`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+Use a successful override ticket from this session. Releasing the temporary image or the material expires the lease.
+
+```cpp
+sly::command::Ticket restore{};
+int rc=sly::texture::release(lease,restore);
+```
 
 ### `terrain.applyPatch`
 
-Apply cooked terrain data and rebuild dependent resources.
+Replace a zone’s height and RGB layers. Rebuild loaded geometry and physics together or defer both until the zone loads.
 
-```text
-terrain.applyPatch(tile, heights, layers) → ticket
+```cpp
+int sly::terrain::applyPatch(const Patch& patch, command::Ticket& ticket)
 ```
 
-- **Permission** `terrain.write`
-- **Source** `14`
+- **Permission** `level.write, physics.write, player.read, entity.read, terrain.write`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/level.h`
+- **Validation** `Test-Levels.py`
+
+36 columns, X fastest. Height offset −200 to 600 cm. RGB zero inherits the zone color. Supply the revision from level::inspect. Occupied zones are protected. Limit of 256 distinct rendered zone meshes per process.
+
+```cpp
+sly::level::State s{};
+int rc=sly::level::inspect(level,s);
+if (rc==SLY_OK) {
+    sly::terrain::Patch p{level,1,s.revision[1]};
+    p.heights[14]=60; p.rgb[14]=0x2868db;
+    rc=sly::terrain::applyPatch(p,ticket);
+}
+```
 
 ### `physics.bindCollider`
 
-Register a cooked collision shape for an owned object.
+Create or replace a solid oriented box in the native collision world. It follows the entity transform and can be found with a physics raycast.
 
-```text
-physics.bindCollider(entity, shape) → ticket
+```cpp
+int sly::physics::bindCollider(scene::Handle entity, scene::Box box, command::Ticket& ticket)
 ```
 
 - **Permission** `physics.write`
-- **Source** `14/19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/scene.h`
+- **Validation** `Test-SceneApi.py`
+
+One box per owned entity. Local center up to ±2,000 cm. Each half extent must be between 1 and 2,000 cm. Pass an all-zero box to unbind. This shape has no dynamic mass or simulation controls.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::physics::bindCollider(entity,{{0,0,35},{55,40,35}},edit);
+```
 
 ### `animation.listClips`
 
-Read compatible animation names and categories.
+List authored GLB clip handles, names, categories, durations and loop flags on a loaded model or binding. Test with Sly3-Release/runtime/tests/Test-Animation.py.
 
-```text
-animation.listClips(rig, cursor) → page
+```cpp
+int sly::animation::listClips(Handle rig, unsigned cursor, Page& out)
 ```
 
 - **Permission** `animation.read`
-- **Source** `16`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/animation.h`
+- **Validation** `Test-AnimationWorld.py`
+
+Start at zero. Each page contains up to 10 clips. A zero next cursor ends the list. Releasing the model invalidates the handles.
+
+```cpp
+sly::animation::Page page{};
+if (sly::animation::listClips(model, 0, page) != SLY_OK || !page.count) return;
+```
 
 ### `animation.getJoint`
 
-Resolve a joint by authored name.
+Resolve one active GLB node by its case-sensitive authored name on a committed binding. Test with Sly3-Release/runtime/tests/Test-Animation.py.
 
-```text
-animation.getJoint(rig, name) → joint
+```cpp
+int sly::animation::getJoint(Handle binding, const char* name, Handle& out)
 ```
 
 - **Permission** `animation.read`
-- **Source** `16`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/animation.h`
+- **Validation** `Test-AnimationWorld.py`
+
+Use 1 to 47 printable ASCII bytes. Duplicate names return SLY_E_CONFLICT. Replacing the mesh invalidates the old joints.
+
+```cpp
+sly::animation::Handle joint{};
+if (sly::animation::getJoint(binding, "tip", joint) != SLY_OK) return;
+```
 
 ### `animation.getPose`
 
-Read the current evaluated joint pose.
+Read the evaluated column-major world matrix, active clip and instance, playhead and blend progress. Test with Sly3-Release/runtime/tests/Test-Animation.py.
 
-```text
-animation.getPose(joint) → transform
+```cpp
+int sly::animation::getPose(Handle joint, Pose& out)
 ```
 
 - **Permission** `animation.read`
-- **Source** `16`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/animation.h`
+- **Validation** `Test-AnimationWorld.py`
+
+Native centimetres, +Z up. A stale joint leaves the destination unchanged. The pose describes the simulation step before visual part offsets.
+
+```cpp
+sly::animation::Pose pose{};
+if (sly::animation::getPose(joint, pose) != SLY_OK) return;
+float heightCm = pose.world[14];
+```
 
 ### `animation.bindRig`
 
-Bind a compatible skeleton and skin.
+Bind the active GLB hierarchy and validated skin to a spawned scene entity that uses that model. Test with Sly3-Release/runtime/tests/Test-Animation.py.
 
-```text
-animation.bindRig(entity, rig) → binding
+```cpp
+int sly::animation::bindRig(Handle entity, Handle model, command::Ticket& binding)
 ```
 
 - **Permission** `animation.write`
-- **Source** `16`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/animation.h`
+- **Validation** `Test-AnimationWorld.py`
+
+The committed ticket identifies the binding. One binding per entity, up to 8 per module, 64 joints per skin and 4 influences per vertex. Engine-owned actors are excluded.
+
+```cpp
+sly::command::Ticket binding{};
+if (sly::animation::bindRig(entity, model, binding) != SLY_OK) return;
+```
 
 ### `animation.play`
 
-Blend into a validated animation.
+Blend from the evaluated pose to a compatible clip on the entity. Test with Sly3-Release/runtime/tests/Test-Animation.py.
 
-```text
-animation.play(entity, clip, blendSeconds) → instance
+```cpp
+int sly::animation::play(Handle entity, Handle clip, float blendSeconds, command::Ticket& instance)
 ```
 
 - **Permission** `animation.write`
-- **Source** `16`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/animation.h`
+- **Validation** `Test-AnimationWorld.py`
+
+Supply 0 to 5 seconds and a clip from the bound model. Poll command::getResult before using the instance. One-shot clips hold their last pose.
+
+```cpp
+sly::command::Ticket instance{};
+if (page.count && sly::animation::play(entity, page.clips[0].handle, 0.25f, instance) != SLY_OK) return;
+```
 
 ### `animation.setState`
 
-Request a transition in the actor animation graph.
+Enter a named clip state through the authored transition graph, using the destination blend time. Test with Sly3-Release/runtime/tests/Test-Animation.py.
 
-```text
-animation.setState(entity, state) → ticket
+```cpp
+int sly::animation::setState(Handle entity, const char* state, command::Ticket& ticket)
 ```
 
 - **Permission** `animation.write`
-- **Source** `16`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/animation.h`
+- **Validation** `Test-AnimationWorld.py`
+
+The source clip's extras.slyforge.next list limits allowed transitions. Unknown states are invalid. The committed ticket identifies the new instance.
+
+```cpp
+sly::command::Ticket ticket{};
+if (sly::animation::setState(entity, "drop", ticket) != SLY_OK) return;
+```
 
 ### `animation.stop`
 
-Release the animation with a bounded fade.
+Release an active instance and fade from its current pose to the bound rest pose. Test with Sly3-Release/runtime/tests/Test-Animation.py.
 
-```text
-animation.stop(instance, blendSeconds) → ticket
+```cpp
+int sly::animation::stop(Handle instance, float blendSeconds, command::Ticket& ticket)
 ```
 
 - **Permission** `animation.write`
-- **Source** `16`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/animation.h`
+- **Validation** `Test-AnimationWorld.py`
+
+Use 0 to 5 seconds. The retired instance becomes stale when the stop commits. The entity and its rig stay bound.
+
+```cpp
+sly::command::Ticket ticket{};
+if (sly::animation::stop(instance, 0.2f, ticket) != SLY_OK) return;
+```
 
 ### `material.get`
 
-Read current texture roles and linear material factors.
+Read effective texture handles, override mask, binding count and linear factors for one owned material.
 
-```text
-material.get(material) → parameters
+```cpp
+int sly::material::get(Handle material, Parameters& out)
 ```
 
 - **Permission** `render.material.read`
-- **Source** `03/07/17`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+Current instance only. A released handle returns SLY_E_STALE_HANDLE and leaves the output unchanged.
+
+```cpp
+sly::material::Parameters params{};
+int rc=sly::material::get(surface,params);
+```
 
 ### `material.create`
 
-Allocate a validated material under the GPU budget.
+Queue an owned material. After command::getResult confirms success, keep the creation ticket as its handle.
 
-```text
-material.create(descriptor) → ticket
+```cpp
+int sly::material::create(const Factors& factors, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `03/07/17`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+Eight materials per mod and 64 per world. Every factor must be finite and in [0,1].
+
+```cpp
+sly::material::Factors factors{};
+sly::command::Ticket surface{};
+int rc=sly::material::create(factors,surface);
+```
 
 ### `material.setFactors`
 
-Update finite metallic, roughness and color factors.
+Change linear RGBA, metallic, roughness, emission gain and normal strength on all parts using the material.
 
-```text
-material.setFactors(material, linearFactors) → ticket
+```cpp
+int sly::material::setFactors(Handle material, const Factors& factors, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `03/07/17`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+Each factor is in [0,1]. Opaque mesh parts use a 0.5 alpha cutout. The highlight uses a fixed sky direction.
+
+```cpp
+sly::material::Factors f{};
+f.blue=0.25f;
+f.metallic=0.7f;
+sly::command::Ticket edit{};
+int rc=sly::material::setFactors(surface,f,edit);
+```
 
 ### `material.setRoughness`
 
-Set normalized roughness from 0 to 1. Proposed C name sly_material_set_roughness.
+Change only the roughness factor of an owned material. The green ORM channel multiplies this factor.
 
-```text
-material.setRoughness(material, factor) → ticket
+```cpp
+int sly::material::setRoughness(Handle material, float factor, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `03/07/17`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+Finite range [0,1]. The shader clamps the final roughness to at least 0.07 for numerical stability.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::material::setRoughness(surface,0.35f,edit);
+```
 
 ### `material.setTexture`
 
-Bind a compatible texture for a declared role.
+Bind a loaded PNG to BaseColor, Normal, ORM or Emissive. Pass zero to remove a permanent map.
 
-```text
-material.setTexture(material, role, texture) → ticket
+```cpp
+int sly::material::setTexture(Handle material, Role role, Handle image, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `03/07/17`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+All active maps share dimensions up to 1024 × 1024. Atlas storage is 16 bytes per input pixel, up to 32 MiB per mod and 128 MiB globally. Release an override before editing its role.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::material::setTexture(surface,sly::material::BaseColor,image,edit);
+```
 
 ### `material.bindToMesh`
 
-Apply a reversible material override to a mesh part.
+Apply a material to the primary model of an owned scene entity or current mesh lease. The successful ticket is the binding lease.
 
-```text
-material.bindToMesh(material, mesh, part) → lease
+```cpp
+int sly::material::bindToMesh(Handle material, Handle mesh, unsigned part, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `03/07/17`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+Zero-based GLB mesh part. One active binding per part, 16 per mod and 128 globally. Replacement or despawn invalidates the binding.
+
+```cpp
+sly::command::Ticket binding{};
+int rc=sly::material::bindToMesh(surface,entity,0,binding);
+```
 
 ### `material.release`
 
-Release a material after pending draws retire.
+Restore a single part by releasing its binding lease, or remove a material with all associated bindings and overrides.
 
-```text
-material.release(material) → status
+```cpp
+int sly::material::release(Handle materialOrLease, command::Ticket& ticket)
 ```
 
 - **Permission** `render.material.write`
-- **Source** `03/07/17`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/material.h`
+- **Validation** `Test-Materials.py`
+
+Pass a current creation handle or binding lease. The renderer retires private texture storage after pending draws.
+
+```cpp
+sly::command::Ticket removal{};
+int rc=sly::material::release(surface,removal);
+```
 
 ### `render.setEffect`
 
-Change a vetted post-processing effect.
+Apply Tint or Vignette to the main scene before the HUD. A successful ticket owns the effect layer.
 
-```text
-render.setEffect(effect, parameters) → ticket
+```cpp
+int sly::render::setEffect(Effect effect, const EffectSettings& settings, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `render.write`
-- **Source** `07/18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Normalized RGB, strength 0–0.8. Another owner returns SLY_E_CONFLICT. Use releaseLayer with the latest successful ticket.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::render::setEffect(sly::render::Vignette,{{0,0,0},.5f},ticket);
+```
 
 ### `render.setWeather`
 
-Transition to an authorized weather profile.
+Blend from the current weather into Clear, Rain, Mist or Storm. Rain streaks, atmospheric color and distance fog update together.
 
-```text
-render.setWeather(profile, seconds) → ticket
+```cpp
+int sly::render::setWeather(Weather profile, float seconds, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `render.write`
-- **Source** `07/18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Transition 0–60 seconds. A successful result starts the transition. Explicit fog takes priority over weather fog. Storm adds no flashing lights.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::render::setWeather(sly::render::Rain,3.f,ticket);
+```
 
 ### `render.setEnvironment`
 
-Bind sky lighting, reflection and atmosphere settings.
+Set the sky gradient, sun color, ambient and directional light contribution, exposure and sky reflection strength for guest water.
 
-```text
-render.setEnvironment(profile) → lease
+```cpp
+int sly::render::setEnvironment(const Environment& profile, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `render.write`
-- **Source** `07/18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+RGB, opacity, ambient, sunlight and reflection use 0–1. Rotation ±360 degrees, exposure 0–2. The native forward pass may select the unshadowed light. Static geometry retains its baked lighting.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::render::setEnvironment({},ticket);
+```
 
 ### `render.setTime`
 
-Set a mod-owned day cycle time in hours.
+Set the hour for the visual day cycle. It moves the sun and changes sky color, forward lighting and guest water reflections.
 
-```text
-render.setTime(hours) → ticket
+```cpp
+int sly::render::setTime(float hours, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `render.write`
-- **Source** `07/18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Use 0 ≤ hours < 24. This is a fixed visual override. To advance time, submit another hour after the last result. Game clocks and mission timers are unchanged.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::render::setTime(18.5f,ticket);
+```
 
 ### `render.setFog`
 
-Apply validated atmospheric density and color.
+Apply a distance fog override to the main scene. Density zero disables fog until this lease ends.
 
-```text
-render.setFog(profile) → ticket
+```cpp
+int sly::render::setFog(const Fog& profile, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `render.write`
-- **Source** `07/18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Normalized RGB and density 0–1. Distances in cm, 1 ≤ near < far ≤ 1,000,000. Individual native surfaces retain their fog factors.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::render::setFog({{.7f,.8f,.9f},300,5000,.7f},ticket);
+```
 
 ### `render.setSky`
 
-Select a declared sky resource.
+Project a loaded, declared equirectangular PNG behind world geometry. The renderer keeps an independent copy after a successful result.
 
-```text
-render.setSky(asset) → ticket
+```cpp
+int sly::render::setSky(sly_handle_t image, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `render.write`
-- **Source** `07/18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Use assets.read and assets.write to resolve and request a 2:1 image up to 1024 × 512. Wait for the load result. Keep the handle live through the sky result. The host samples the RGB panorama on a 96 × 54 grid.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::render::setSky(image,ticket);
+```
 
 ### `shader.validate`
 
-Check a typed graph against the allowed shader family.
+Compile a postColor graph to three RGB transform rows for the active desktop renderer. Failed validation identifies the offending node. The current preview stays intact.
 
 ```text
-shader.validate(graph, backend) → diagnostics
+shader.validate({backend, graph}) → {valid, backend, diagnostics, rows?}
 ```
 
 - **Permission** `developer.trusted`
-- **Source** `17`
+- **ABI** `JSON-RPC 2.0 / 2`
+- **Source** `Sly3-Release/runtime/shader_api.cpp`
+- **Validation** `Test-ShaderPass.py`
+
+Requires SLYFORGE_DEV_SHADER=1, --dev-inspect and session.hello with shader true in an unpaused isolated Test World. Use opengl or vulkan. One scene input, 1–12 nodes, bounded coefficients. No source or bytecode.
+
+```text
+python .\guide\Shader-preview.py <pid> --backend opengl --graph .\gray.json
+```
 
 ### `shader.installPass`
 
-Install a vetted developer pass with explicit trust.
+Install the validated color transform at a simulation boundary for subsequent game pictures and screenshots. The completed ticket is also the pass handle.
 
 ```text
-shader.installPass(descriptor) → ticket
+shader.installPass({world, backend, graph}) → {active, frame, backend, ticket, pass, status}
 ```
 
 - **Permission** `developer.trusted`
-- **Source** `17`
+- **ABI** `JSON-RPC 2.0 / 2`
+- **Source** `Sly3-Release/runtime/shader_api.cpp`
+- **Validation** `Test-ShaderPass.py`
+
+One active pass in an authenticated developer shader session. Requires a fresh world handle and the active backend. A rejected replacement preserves the previous pass. Close the session after a timeout.
+
+```text
+python .\guide\Shader-preview.py <pid> --backend vulkan --seconds 1.5
+```
 
 ### `shader.releasePass`
 
-Restore the previous pipeline.
+Release this connection’s active pass. The original presentation path resumes on subsequent draws.
 
 ```text
-shader.releasePass(pass) → status
+shader.releasePass({world, pass}) → {active, frame}
 ```
 
 - **Permission** `developer.trusted`
-- **Source** `17`
+- **ABI** `JSON-RPC 2.0 / 2`
+- **Source** `Sly3-Release/runtime/shader_api.cpp`
+- **Validation** `Test-ShaderPass.py`
+
+Use the latest successful pass and a current world handle. Pausing, world changes, disconnect and reauthentication revoke the preview. A repeated release returns a stale handle error.
+
+```text
+python .\guide\Shader-preview.py <pid> --backend opengl --seconds 1
+```
 
 ### `water.setParameters`
 
-Update wave, reflection and foam controls on an owned surface.
+Create or update a visual water patch centered on an owned scene entity. Waves and crest foam animate in world space with sky reflections.
 
-```text
-water.setParameters(surface, settings) → ticket
+```cpp
+int sly::water::setParameters(sly_handle_t surface, const Parameters& settings, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `render.write`
-- **Source** `07/18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Use entity.write to spawn the anchor. Two patches per guest, four total. Extents 10–5,000 cm. See Environment.md for wavelength, height, speed and color limits. Collision, swimming and getDepth are unchanged.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::water::setParameters(surface,{},ticket);
+```
 
 ### `vfx.spawn`
 
-Start a declared particle effect within its quota.
+Start a deterministic Sparks, Smoke or Fireflies emitter at a world position. The successful ticket is the emitter handle.
 
-```text
-vfx.spawn(effect, pose) → emitter
+```cpp
+int sly::vfx::spawn(Effect effect, const Parameters& pose, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `effects.write`
-- **Source** `18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Four emitters per guest, 16 per world, 1–48 particles each. Positions in cm, Z up. See Environment.md for lifetime, speed and size limits.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vfx::spawn(sly::vfx::Fireflies,{{0,0,180}},ticket);
+```
 
 ### `vfx.update`
 
-Apply validated emitter settings.
+Replace the position, color and motion parameters of an owned emitter. Its original spawn handle stays valid.
 
-```text
-vfx.update(emitter, parameters) → ticket
+```cpp
+int sly::vfx::update(Handle emitter, const Parameters& settings, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `effects.write`
-- **Source** `18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+The same bounds as spawn apply. Keep the update ticket separate from the emitter handle. Foreign and stopped emitters return SLY_E_STALE_HANDLE.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vfx::update(emitter,{{0,0,240},{.1f,.4f,1}},ticket);
+```
 
 ### `vfx.stop`
 
-Stop emissions and release transient resources.
+Stop an owned emitter, remove its visible particles and release its slot when the ticket succeeds.
 
-```text
-vfx.stop(emitter) → status
+```cpp
+int sly::vfx::stop(Handle emitter, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `effects.write`
-- **Source** `18`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/environment.h`
+- **Validation** `Test-Environment.py`
+
+Use the successful spawn handle once. A second stop returns SLY_E_STALE_HANDLE. Code replacement and unload clear all owned emitters.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::vfx::stop(emitter,ticket);
+```
 
 ### `interaction.register`
 
-Create an interaction with a mapped button glyph.
+Display the mapped button glyph and label of the nearest owned anchor. Read focus and the edge count with interaction::getState.
 
-```text
-interaction.register(entity, anchor, action) → prompt
+```cpp
+int sly::interaction::registerPrompt(Handle entity, Anchor anchor, Action action, command::Ticket& prompt)
 ```
 
 - **Permission** `interaction.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+Eight prompts per module. Local offset up to 500 cm, radius above zero through 600 cm. Use 1–31 printable ASCII characters without &. Confirm, Back, Previous and Next observe input without capturing it. See Test-Gameplay.py.
+
+```cpp
+sly::interaction::Anchor anchor{{0,0,45},180,"Inspect"};
+int rc=sly::interaction::registerPrompt(actor,anchor,slyforge::ui::Next,prompt);
+```
 
 ### `interaction.remove`
 
-Remove an owned prompt and release focus.
+Remove the owned prompt and release its focus so another nearby prompt may appear.
 
-```text
-interaction.remove(prompt) → status
+```cpp
+int sly::interaction::remove(Handle prompt, command::Ticket& ticket)
 ```
 
 - **Permission** `interaction.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+Use the successful registration ticket. Removing the underlying scene entity invalidates the prompt. Active interaction objectives fail on target loss. See Test-Gameplay.py.
+
+```cpp
+int rc=sly::interaction::remove(prompt,ticket);
+```
 
 ### `damage.apply`
 
-Request gameplay damage subject to target and mission rules.
+Subtract health from an owned scene entity. A lethal hit removes its model, collider and prompts and can satisfy a Defeat task.
 
-```text
-damage.apply(target, amount, category) → ticket
+```cpp
+int sly::damage::apply(Handle target, unsigned amount, Category category, command::Ticket& ticket)
 ```
 
 - **Permission** `gameplay.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+Targets start with 100 health. Send 1–100 points of Impact or Hazard. getHealth reports the latest category. A destroyed entity returns stale. Campaign characters are excluded. See Test-Gameplay.py.
+
+```cpp
+int rc=sly::damage::apply(actor,35,sly::damage::Impact,ticket);
+```
 
 ### `ai.setGoal`
 
-Set an authorized actor objective.
+Compute a route on the resident native navigation mesh and move an owned scene actor. Poll ai::getProgress for arrival or blockage.
 
-```text
-ai.setGoal(actor, goal) → ticket
+```cpp
+int sly::ai::setGoal(Handle actor, Point destination, float speed, command::Ticket& ticket)
 ```
 
 - **Permission** `ai.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+Unattached scene actor. Speed 1–900 cm/s, up to 64 mesh points. Requires a loaded walkable region. The flat Test World has no navigation mesh. Reissue an order after a blockage. See Test-Gameplay.py.
+
+```cpp
+int rc=sly::ai::setGoal(actor,{8120,1600,180},120,ticket);
+```
 
 ### `ai.followPath`
 
-Follow a compatible route through navigation data.
+Check every segment against the native walkable mesh and blocking polygons. Move an owned scene actor along accepted points.
 
-```text
-ai.followPath(actor, path) → ticket
+```cpp
+int sly::ai::followPath(Handle actor, const spatial::Path& path, float speed, command::Ticket& ticket)
 ```
 
 - **Permission** `ai.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+Supply 2–64 points starting under the actor. Speed 1–900 cm/s. The actor can sit up to 300 cm above or below the path. Generating a route with navigation::findPath separately requires navigation.read. See Test-Gameplay.py.
+
+```cpp
+int rc=sly::ai::followPath(actor,path,120,ticket);
+```
 
 ### `mission.start`
 
-Start an eligible authored mission.
+Start one authored mission per module with a title, task labels, dependencies and optional restored completion mask. Read progress through mission::getState.
 
-```text
-mission.start(id) → mission
+```cpp
+int sly::mission::start(const Definition& definition, command::Ticket& mission)
 ```
 
 - **Permission** `mission.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+One to eight tasks. Nonzero id and required mask, earlier dependencies only. Interact, Defeat and Arrive use owned subjects and their corresponding grants. Store only progress with separate save permissions. See Test-Gameplay.py.
+
+```cpp
+sly::mission::Definition job{73,1,1,0,"Harbour",{{prompt,sly::mission::Interact,0,"Inspect"}}};
+int rc=sly::mission::start(job,mission);
+```
 
 ### `mission.setTask`
 
-Apply an allowed transition in the task graph.
+Activate the selected objective after prerequisites, update the HUD, retry a failed objective or resolve a custom predicate.
 
-```text
-mission.setTask(mission, task, state) → ticket
+```cpp
+int sly::mission::setTask(Handle mission, unsigned task, TaskState state, command::Ticket& ticket)
 ```
 
 - **Permission** `mission.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+Zero-based task index. One active task. Active, Failed and Succeeded transitions are checked. Only Custom tasks accept manual success. Other tasks require the bound gameplay event. See Test-Gameplay.py.
+
+```cpp
+int rc=sly::mission::setTask(mission,0,sly::mission::Active,ticket);
+```
 
 ### `mission.complete`
 
-Finalize an outcome and persistence policy.
+Finalize a successful or failed mission, dismiss its HUD and retain the result until the next start or unload.
 
-```text
-mission.complete(mission, outcome) → ticket
+```cpp
+int sly::mission::complete(Handle mission, Outcome outcome, command::Ticket& ticket)
 ```
 
 - **Permission** `mission.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+No active task. Success requires all required tasks complete. Failure requires a failed task. Saving is explicit with save::write and save.write permission. Campaign progress stays separate. See Test-Gameplay.py.
+
+```cpp
+int rc=sly::mission::complete(mission,sly::mission::Success,ticket);
+```
 
 ### `mission.abort`
 
-Unwind mission state and restore prior controls.
+Cancel an active mod mission and dismiss its objective HUD. The result remains readable for retry or cleanup.
 
-```text
-mission.abort(mission) → ticket
+```cpp
+int sly::mission::abort(Handle mission, command::Ticket& ticket)
 ```
 
 - **Permission** `mission.write`
-- **Source** `19`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/gameplay.h`
+- **Validation** `Test-Gameplay.py`
+
+Only running missions. No controls are captured. Independently issued prompts and scene actors remain owned until removed or unloaded. See Test-Gameplay.py.
+
+```cpp
+int rc=sly::mission::abort(mission,ticket);
+```
 
 ### `audio.play`
 
-Start a declared clip on an authorized bus.
+Queue a loaded PCM WAV on the game mixer. A successful ticket identifies the new voice.
 
-```text
-audio.play(clip, bus, loop) → voice
+```cpp
+int sly::audio::play(sly_handle_t clip, Bus bus, bool loop, Voice& voice)
 ```
 
 - **Permission** `audio.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Resolve a WAV with assets.read and load it with assets.write first. Four direct voices per guest and 16 concurrent voices in the world.
+
+```cpp
+sly::audio::Voice voice{};
+int rc=sly::audio::play(clip,sly::audio::Effects,true,voice);
+```
 
 ### `audio.setEmitter`
 
-Place a spatial sound and set falloff.
+Place an owned voice in world space with linear distance falloff and camera-relative stereo panning.
 
-```text
-audio.setEmitter(voice, position, radius) → ticket
+```cpp
+int sly::audio::setEmitter(Voice voice, Position position, float radius, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `audio.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Also requires camera.read. Coordinates are in centimetres, Z up, within ±1,000,000. Radius is 1 through 1,000,000 cm.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::audio::setEmitter(voice,{100,0,40},750,edit);
+```
 
 ### `audio.setGain`
 
-Set bounded gain for a mod submix.
+Change the gain of one bus in this module, including its current and future voices.
 
-```text
-audio.setGain(bus, gain) → ticket
+```cpp
+int sly::audio::setGain(Bus bus, float gain, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `audio.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Effects, Music and Speech each accept gain 0 through 1. The game master volume and mute still apply.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::audio::setGain(sly::audio::Music,0.6f,edit);
+```
 
 ### `audio.stop`
 
-Fade out and release the voice.
+Stop an owned voice immediately or start a linear fade and release the voice when it reaches silence.
 
-```text
-audio.stop(voice, seconds) → ticket
+```cpp
+int sly::audio::stop(Voice voice, float seconds, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `audio.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Seconds must be 0 through 10. A second nonzero fade conflicts. Zero stops an active fade immediately.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::audio::stop(voice,0.25f,edit);
+```
 
 ### `dialogue.start`
 
-Begin a localized authored conversation.
+Show a guest-authored conversation using the mapped game controls and HUD. The successful ticket is the session handle.
 
-```text
-dialogue.start(id, speaker) → session
+```cpp
+int sly::dialogue::start(const Script& script, Session& session)
 ```
 
 - **Permission** `dialogue.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+One active conversation or cinematic across guests. Choose localized copy before submission. Up to five reachable nodes, two choices per node, ASCII without ampersands. Optional speech needs audio.write and a loaded WAV.
+
+```cpp
+sly::dialogue::Script scene{1,1,{{0,"Guide","Welcome.","",0,{}}}};
+sly::dialogue::Session conversation{};
+int rc=sly::dialogue::start(scene,conversation);
+```
 
 ### `dialogue.choose`
 
-Select an available branch.
+Follow an offered branch or end the conversation. The controller can also select a branch.
 
-```text
-dialogue.choose(session, option) → ticket
+```cpp
+int sly::dialogue::choose(Session session, unsigned option, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `dialogue.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Zero-based options. Choices must refer to a later node or dialogue::End. A queued choice expires if controller input moves past its node.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::dialogue::choose(conversation,0,edit);
+```
 
 ### `dialogue.close`
 
-Restore input and camera state.
+Dismiss this conversation and release its controller focus and speech voice.
 
-```text
-dialogue.close(session) → ticket
+```cpp
+int sly::dialogue::close(Session session, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `dialogue.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+The host leaves the underlying camera alone. Closing an inactive session returns SLY_E_STALE_HANDLE.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::dialogue::close(conversation,edit);
+```
 
 ### `timeline.play`
 
-Start synchronized animation, camera and audio tracks.
+Start an authored camera sequence with subtitles, optional animation and music. The successful ticket identifies the sequence.
 
-```text
-timeline.play(asset, bindings) → sequence
+```cpp
+int sly::timeline::play(const Track& track, Sequence& sequence)
 ```
 
 - **Permission** `cinematic.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Requires camera.write and a free camera. Up to ten keys in 300 seconds. Optional bindings need animation.write or audio.write.
+
+```cpp
+sly::timeline::Track track{};
+track.id=1; track.count=1; track.duration=3;
+track.keys[0]={0,{0,0,180},90,0,60,sly::timeline::Cut,"Arrival",1};
+sly::timeline::Sequence sequence{};
+int rc=sly::timeline::play(track,sequence);
+```
 
 ### `timeline.seek`
 
-Rebuild the timeline pose at a bounded time.
+Rebuild the camera, bound animation pose, music offset and subtitle at a time in this sequence.
 
-```text
-timeline.seek(sequence, seconds) → ticket
+```cpp
+int sly::timeline::seek(Sequence sequence, float seconds, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `cinematic.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Use 0 through the authored duration. Event bits stay set on rewind. Keep the loaded music handle valid until the sequence ends.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::timeline::seek(sequence,1.5f,edit);
+```
 
 ### `timeline.skip`
 
-Resolve skip events and unwind owned leases.
+Resolve the onSkip event mask and release the camera, input, animation and soundtrack.
 
-```text
-timeline.skip(sequence) → ticket
+```cpp
+int sly::timeline::skip(Sequence sequence, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `cinematic.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Only authored event bits may be in the mask. Read timeline::getState and compare its event mask with the previously observed mask.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::timeline::skip(sequence,edit);
+```
 
 ### `timeline.stop`
 
-Abort and restore the prior scene.
+Abort playback and restore camera control and the previous bound animation time without adding skip events.
 
-```text
-timeline.stop(sequence) → ticket
+```cpp
+int sly::timeline::stop(Sequence sequence, sly::command::Ticket& ticket)
 ```
 
 - **Permission** `cinematic.write`
-- **Source** `20`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/story.h`
+- **Validation** `Test-StoryLive.py`
+
+Already reported events stay set. The latest sequence outcome remains readable until replacement or module teardown.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::timeline::stop(sequence,edit);
+```
 
 ### `debug.attach`
 
-Attach to an explicitly enabled guest debug session.
+Attach to the required guest and list its observed source checkpoints.
 
 ```text
-debug.attach(instance) → session
+debug.attach({instance}) → {session, sites}
 ```
 
 - **Permission** `developer.debug`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2 + debug`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+Windows Test World with --dev-inspect --dev-debug and one independent C++ HUD project using <sly/debug.h>. Use token and debug=true on the same connection. No service or event exports.
+
+```text
+SlyForge.Cli.exe debug <pid> debugsample
+```
 
 ### `debug.setBreakpoint`
 
-Bind a source line through verified debug metadata.
+Stop on the next visit to a checkpoint observed in this guest. Use debug.inspect to read the stop.
 
 ```text
-debug.setBreakpoint(session, source, line) → breakpoint
+debug.setBreakpoint({session, source, line}) → {breakpoint, location}
 ```
 
 - **Permission** `developer.debug`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2 + debug`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+One active checkpoint per session. Use a basename and compiled line from debug.attach. Setting another replaces the previous breakpoint. Uninstrumented lines are rejected.
+
+```text
+SlyForge.Cli.exe debug <pid> debugsample break=main.cpp:10 inspect
+```
 
 ### `debug.pause`
 
-Suspend at a safe guest boundary.
+Pause the selected update task at its next cooperative checkpoint. The simulation continues.
 
 ```text
-debug.pause(session) → ticket
+debug.pause({session}) → {ticket, location, simulationFrame, reason}
 ```
 
 - **Permission** `developer.debug`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2 + debug`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+The request waits up to one second for a completed yield. On a timeout the runtime releases the session. A paused task returns the existing stop.
+
+```text
+SlyForge.Cli.exe debug <pid> debugsample pause inspect
+```
 
 ### `debug.step`
 
-Advance a single source step.
+Run from a suspended checkpoint to the next one using into, over or out.
 
 ```text
-debug.step(session, mode) → location
+debug.step({session, mode}) → {location, simulationFrame, reason}
 ```
 
 - **Permission** `developer.debug`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2 + debug`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+Step depth follows SLY_DEBUG_CALL. Step out needs a parent task. An active breakpoint can stop a step earlier. Intermediate native code and ordinary lines cannot be stepped.
+
+```text
+SlyForge.Cli.exe debug <pid> debugsample pause into inspect over inspect out inspect
+```
 
 ### `debug.inspect`
 
-Read bounded visible variables for a suspended frame.
+Read the suspended source location and the scalar watches supplied at that checkpoint.
 
 ```text
-debug.inspect(session, frame) → variables
+debug.inspect({session, frame}) → {location, simulationFrame, reason, variables}
 ```
 
 - **Permission** `developer.debug`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2 + debug`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+Use frame 0 only. Up to eight named int, unsigned, finite float or bool watches. With a breakpoint armed, the request can wait up to one second for a hit. No raw memory access.
+
+```text
+SlyForge.Cli.exe debug <pid> debugsample pause inspect
+```
 
 ### `debug.resume`
 
-Continue execution of a paused guest.
+Continue the guest update task from the suspended line.
 
 ```text
-debug.resume(session) → status
+debug.resume({session}) → {status}
 ```
 
 - **Permission** `developer.debug`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2 + debug`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+Resume keeps the current breakpoint armed until detach. The task runs on its next scheduled update. World and input state may have changed.
+
+```text
+SlyForge.Cli.exe debug <pid> debugsample pause inspect resume
+```
 
 ### `debug.detach`
 
-Restore execution and clear breakpoints.
+Clear the breakpoint, release a paused task and invalidate the debug handle.
 
 ```text
-debug.detach(session) → status
+debug.detach({session}) → {status}
 ```
 
 - **Permission** `developer.debug`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2 + debug`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+The CLI detaches at the end of each run. Disconnect, a new handshake, world expiry or timeout also release the task.
+
+```text
+SlyForge.Cli.exe debug <pid> debugsample pause inspect
+```
 
 ### `profile.capture`
 
-Collect CPU, guest and available GPU timings.
+Read recent simulation intervals, simulation-thread CPU time, scheduled guest time, callback counts and import traffic.
 
 ```text
-profile.capture(frames) → report
+profile.capture({frames}) → {worldSerial, frames, budgetNs, gpuNs}
 ```
 
 - **Permission** `developer.profile`
-- **Source** `21`
+- **ABI** `JSON-RPC 2.0 / 2–4 + capture`
+- **Source** `Sly3-Release/runtime/dev_rpc.cpp`
+- **Validation** `Test-DevDebug.py`
+
+Use capture=true in session.hello. Request 1–120 consecutive completed ticks in the current world. CPU samples use the Windows thread clock, which can read zero or be unavailable. GPU timestamps are unavailable and return null.
+
+```text
+SlyForge.Cli.exe capture <pid> 12
+```

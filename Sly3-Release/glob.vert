@@ -1,4 +1,7 @@
 #version 430 core
+#ifdef VULKAN
+#define SLY_MATERIAL 1
+#endif
 // Sly 2 glob program (type-0 meshes), adapted from Sly1-Release glob.vert: what the VU1 program P_G computes for
 // a vertex (transform, the pass's vertex colour) done the GL way. Colours stay in GS units (0..255, 0x80 = 1.0).
 
@@ -23,6 +26,11 @@ precise gl_Position;
 #define vTexh gsTexh
 #define vLayer gsLayer
 #define vDrawState gsDrawState
+#define vSfLayout gsSfLayout
+#define vSfColor gsSfColor
+#define vSfParams gsSfParams
+#define vSfNormal gsSfNormal
+#define vSfEye gsSfEye
 #endif
 
 #ifdef CANE_PULL
@@ -192,6 +200,13 @@ uniform vec3 dirCamera;     // the camera's view direction (VU const 6)
 noperspective out vec4 vColor;   // (the GS interpolates RGBA and F affinely in screen space; only STQ is perspective)
 out vec2 vUv;
 noperspective out float vFog;
+#ifdef SLY_MATERIAL
+flat out vec4 vSfLayout;
+flat out vec4 vSfColor;
+flat out vec4 vSfParams;
+out vec3 vSfNormal;
+out vec3 vSfEye;
+#endif
 
 void main()
 {
@@ -249,6 +264,20 @@ void main()
         if ((recWarp.w & 0x200u) == 0u) duv = vec2(0.0);
     }
     gl_Position = matWorldToClip * posWorld;
+#ifdef SLY_MATERIAL
+    // The extra fields are live only for a guest-owned rigid part. Keep
+    // skinned and legacy material records on their native path.
+    vSfLayout = vec4(0.0);
+    if (recBone.w == 1u)
+    {
+        vSfLayout = REC_SPECPOS(irec);
+        vSfColor = REC_SPEC0(irec);
+        vSfParams = REC_SPEC1(irec);
+        vSfParams.z = float(icolor);
+        vSfNormal = mat3(REC_MODEL(irec)) * aNormal;
+        vSfEye = posCamera - posWorld.xyz;
+    }
+#endif
     vec4 c = icolor == 0 ? aRgbaA : (icolor == 1 ? aRgbaB : rgbaConst);
     float aA = aRgbaA.a;
     if ((icolor == 0 || icolor == 1 || icolor == 3) && REC_SPEC1(irec).z != 0.0)

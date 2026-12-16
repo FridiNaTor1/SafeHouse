@@ -7,8 +7,11 @@
 #include <string_view>
 #include <utility>
 #include "dev_history.h"
+#include "dev_capture.h"
+#include "dev_debug.h"
 
 namespace slyforge::dev {
+class ShaderQueue;
 inline constexpr unsigned MaxSessionRequests = 32;
 inline constexpr unsigned ProfilePage = 128;
 inline constexpr unsigned MaxFrame = 65536; // UTF-8 bytes, excluding the length prefix.
@@ -74,17 +77,24 @@ private:
 // snapshot. Re-authentication and refresh invalidate the previous handle range.
 struct Session {
     explicit Session(uint64_t seed, CameraQueue* queue = nullptr, ReloadQueue* reload = nullptr,
-                     const History* source = nullptr, uint64_t streamId = 0)
-        : next(seed), edits(queue), reloads(reload), history(source), stream(streamId) {}
+                     const History* source = nullptr, uint64_t streamId = 0,
+                     DebugControl* control = nullptr, const FrameHistory* timing = nullptr, ShaderQueue* shader = nullptr)
+        : next(seed), edits(queue), reloads(reload), history(source), stream(streamId),
+          debugger(control), frames(timing), shaders(shader) {}
     Session(const Session&) = delete;
-    ~Session() { if (edits) edits->revoke(); }
+    ~Session();
+    void revoke();
     uint64_t next{}, world{};
     CameraQueue* const edits;
     ReloadQueue* const reloads;
     const History* const history;
     const uint64_t stream;
+    DebugControl* const debugger;
+    const FrameHistory* const frames;
+    ShaderQueue* const shaders;
     uint64_t subscription{};
-    bool authenticated{}, monitor{}, profiling{};
+    uint64_t debugId{};
+    bool authenticated{}, monitor{}, profiling{}, debugging{}, capturing{}, shaderEditing{};
     Snapshot pinned{};
     void release() { world = 0; pinned = {}; }
 };

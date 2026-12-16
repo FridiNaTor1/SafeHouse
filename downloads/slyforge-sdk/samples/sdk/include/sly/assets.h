@@ -7,7 +7,7 @@
 // never a filesystem location. Geometry is in glTF coordinates (metres, Y up).
 namespace sly::assets {
 using Handle = unsigned long long;
-enum Role : unsigned { Model = 1, Image = 2 };
+enum Role : unsigned { Model = 1, Image = 2, Audio = 3 };
 enum Command : unsigned { Resolve = 110, GetInfo = 111, Request = 112, Release = 113 };
 inline constexpr unsigned MaxId = 48;
 struct Lookup { unsigned role; char id[MaxId]; };

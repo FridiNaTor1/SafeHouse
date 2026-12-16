@@ -16,4 +16,4 @@ Open **Samples/README.md** to choose a project. **Samples/sdk/Headers.md** maps 
 
 The two files named **Survey Jetpack - PAL.sly3mod** and **Survey Jetpack - USA.sly3mod** in **Samples/jetpack** are inputs for the CLI's `new ability` command. To play, choose the current WASM builds under **Packages**.
 
-**SlyForge-124-API.csv** tracks the original set of requested operations. The full reference is in **Samples/sdk/Runtime-API.md**. Planned entries do not run yet.
+**SlyForge-124-API.csv** tracks the original set of requested operations. The full reference is in **Samples/sdk/Runtime-API.md**. Look at the permissions and limits for each entry. The debugger and shader preview use a separate development session.

@@ -268,14 +268,19 @@ std::shared_ptr<const MODGADGETATTACHMENT> ReadGadgetAttachment(const std::files
 }
 
 #ifdef SLY_RUNTIME_BEHAVIOR
+std::shared_ptr<MODRIGIDMODEL> BuildPackageModel(model::Scene& glb)
+{
+    auto result = std::make_shared<MODRIGIDMODEL>();
+    BuildRigidModel(*result, glb);
+    return result;
+}
+
 std::shared_ptr<MODRIGIDMODEL> ReadTestObjectModel(const std::filesystem::path& path)
 {
     model::Scene glb;
     std::string error;
     if (!model::loadOpaqueStaticGlb(path, 32768, 256, glb, error)) throw std::runtime_error(error);
-    auto result = std::make_shared<MODRIGIDMODEL>();
-    BuildRigidModel(*result, glb);
-    return result;
+    return BuildPackageModel(glb);
 }
 
 std::shared_ptr<MODRIGIDMODEL> ReadTestObjectPreview(const std::filesystem::path& path, bool ground)

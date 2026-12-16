@@ -5,6 +5,13 @@
 #include "actor_motion.h"
 #include "lighting_api.h"
 #include "vehicle_api.h"
+#include "scene_api.h"
+#include "material_api.h"
+#include "animation_api.h"
+#include "environment_api.h"
+#include "gameplay_api.h"
+#include "story_api.h"
+#include "level_api.h"
 #include <filesystem>
 #include <map>
 #include <string>
@@ -23,6 +30,14 @@ struct Session {
     assetApi::Store assets;
     lightingApi::Store lights;
     vehicleApi::Store garage;
+    Context who{};
+    sceneApi::Store scene;
+    materialApi::Store materials;
+    animationApi::Store animation;
+    environmentApi::Store environment;
+    gameplayApi::Store gameplay;
+    storyApi::Store story;
+    levelApi::Store levels;
 
     static int32_t run(void*, Context, uint32_t, const void*, uint32_t, void*, uint32_t);
     bool event(uint32_t topic, uint32_t& value, uint32_t& detail);
@@ -32,6 +47,14 @@ struct Session {
     // Code reload keeps the approved inputs and disk limits. Handles,
     // subscriptions and pending work belong to the retired module.
     void resetInstance() {
+        levels.clear();
+        story.clear();
+        gameplay.clear();
+        environment.clear();
+        animation.clear();
+        materials.clear();
+        scene.clear();
+        who={};
         assets.resetHandles();
         lights.clear();
         garage.reset();
@@ -63,6 +86,20 @@ private:
     std::map<std::string,std::vector<uint8_t>> values;
     bool loaded{}, inCommit{};
     void loadValues();
+    // A module owns its own stores. Each block contains 15 queued commands
+    // followed by 5 read-only requests. Never expose a pointer to a guest.
+    template<class Action> Status route(uint32_t op, Action action) {
+        switch (op/20) {
+        case 10: return action(scene);
+        case 11: return action(materials);
+        case 12: return action(animation);
+        case 13: return action(environment);
+        case 14: return action(gameplay);
+        case 15: return action(story);
+        case 16: return action(levels);
+        default: return Status::Unsupported;
+        }
+    }
     Status commit(bool& moved);
     Status dispatch(Context, uint32_t, const void*, uint32_t, void*, uint32_t);
 };

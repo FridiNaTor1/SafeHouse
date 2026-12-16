@@ -8,11 +8,11 @@ SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the
 
 | I want to… | Get this for Windows x64 |
 | --- | --- |
-| Play with mods | [SafeHouse Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-Launcher-Windows-x86_64-Portable.zip), then [choose a mod for my disc](../../docs/SLY3-MODS.md#choose-a-package) |
-| Play and make mods | [Combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-SlyForge-Windows-x86_64.zip) with portable SafeHouse, the compiler, SDK headers, editable examples and playable packages |
-| Add the tools to this preview | [Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip) and [C++ samples](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip). Extract both into the same folder. |
+| Play with mods | [SafeHouse Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-Launcher-Windows-x86_64-Portable.zip), then [choose a mod for my disc](../../docs/SLY3-MODS.md#choose-a-package) |
+| Play and make mods | [Combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-SlyForge-Windows-x86_64.zip) with portable SafeHouse, the compiler, SDK headers, editable examples and playable packages |
+| Add the tools to this preview | [Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-GuestKit-Windows-x86_64.zip) and [C++ samples](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-WASM-Samples.zip). Extract both into the same folder. |
 
-Use your own Sly 3 disc image. Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Keep the launcher, game and tools from [one preview release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216) together. The [Alpha 6 desktop editor](Desktop-Alpha-6.md) has a separate installer and an earlier Playtest runtime.
+Use your own Sly 3 disc image. Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Keep the launcher, game and tools from [one preview release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-runtime-20261216) together. The [Alpha 6 desktop editor](Desktop-Alpha-6.md) has a separate installer and an earlier Playtest runtime.
 
 ## Install a mod
 
@@ -69,9 +69,28 @@ These source links open the PAL examples. [Browse all six PAL and USA projects](
 
 ### What the runtime supports
 
-The catalog lists [161 tested entries](guide/Runtime-API.md#tested-161) across 19 game imports, 5 mod callbacks, 114 C++ helpers, 17 development operations and 6 desktop commands. Several helpers share one engine call. Each tested entry lists its role, ABI and permissions.
+The [234 tested catalog entries](guide/Runtime-API.md#tested-234) cover 19 game imports, 5 mod callbacks, 176 C++ helpers, 28 developer operations and 6 desktop commands. Several helpers share the same engine call. Read each entry’s permissions, phase and limits. Use the Guest Kit and game from the same Windows release.
 
-Check the [73 planned entries](guide/Runtime-API.md#planned-73) before designing a new feature. For example, a mod can load its own GLB and inspect its geometry. Placing an arbitrary new entity in a level with `entity.spawn` and giving it a collider with `physics.bindCollider` are still planned. Point lights work on dynamically lit models. Custom shader passes are also planned.
+| What would you like to build? | Start here |
+| --- | --- |
+| An area with terrain, portals and checkpoints | [Custom levels](guide/Levels.md) |
+| An interactive model with a collision box and moving parts | [Scene objects](guide/Scene-objects.md) · [Animation](guide/Animation.md) · [Materials](guide/Materials.md) |
+| Fog, sky, rain or water | [Environment and effects](guide/Environment.md) |
+| A mission with conversations and a camera sequence | [Interactions, paths and tasks](guide/Gameplay.md) · [Audio and sequences](guide/Story.md) |
+| A local test session | [Breakpoints, watches and timing](guide/Debugging.md) · [Color pass preview](guide/Shaders.md) |
+
+Use these tools on objects and resources your module owns. For example, `entity.spawn` creates a mod object and `physics.bindCollider` adds a box. A mission can direct the object along a path. Built-in campaign actors remain under game control. Shader preview and source debugging require an explicit development session.
+
+### Reproduce the runtime tests
+
+From a source checkout, use [the extension test runner](../../Sly3-Release/runtime/tests/run_extensions.py) with matching Windows game and CLI builds, your extracted PAL or USA data folder and an existing scratch folder. It needs Python 3.10 or later, NumPy and Pillow. It creates private profiles and writes one report with the executable hashes, test results and corresponding catalog names.
+
+```powershell
+python -B Sly3-Release/runtime/tests/run_extensions.py --catalog-only
+python -B Sly3-Release/runtime/tests/run_extensions.py $game $cli $data $scratch --renderer vulkan
+```
+
+Choose `opengl` or `vulkan` for the comparisons that support a renderer option. The debugger and other tests with a fixed renderer use their own settings. These automated runs check the Test World and selected gameplay paths. They do not measure campaign completion, third-party mods or hardware audio output.
 
 ## Troubleshooting
 

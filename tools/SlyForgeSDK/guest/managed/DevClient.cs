@@ -31,7 +31,7 @@ internal sealed record DevModProfile(string ModId, string Kind, bool Active, ulo
 internal sealed class DevStreamChangedException() : InvalidOperationException(
     "The SafeHouse event stream changed. Read the history again without a stream or cursor.");
 
-internal static class DevClient
+internal static partial class DevClient
 {
     private const int MaxFrame = 65536;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -54,7 +54,8 @@ internal static class DevClient
     private sealed record ProfileRequest : ReadRequest;
     private sealed record SelectionRequest(Func<DevInspection, CancellationToken, Task<DevEntity?>> Choose) : ReadRequest;
     private sealed record SessionResult(DevInspection? Inspection = null, GuestReload.Result? Reload = null,
-        DevEventPage? Events = null, DevProfile? Profile = null, DevSelection? Selection = null);
+        DevEventPage? Events = null, DevProfile? Profile = null, DevSelection? Selection = null,
+        DebugReport? Debug = null, FrameCapture? Capture = null);
     internal const int SelectionSeconds = 10;
     internal const int PreviewSeconds = 8;
     private sealed record CameraRequest(float FovY, int Seconds, uint? WorldSerial, IProgress<int>? Remaining);
@@ -186,7 +187,7 @@ internal static class DevClient
     {
         if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Developer sessions require Windows.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(read is SelectionRequest ? 14 : 5));
+        deadline.CancelAfter(TimeSpan.FromSeconds(read is SelectionRequest or DebugRequest ? 14 : 5));
         bool writeStarted = false;
         try {
             deadline.Token.ThrowIfCancellationRequested();
@@ -201,6 +202,8 @@ internal static class DevClient
             object credentials = read switch {
                 EventRequest => new { token = session.Token, events = true },
                 ProfileRequest => new { token = session.Token, profile = true },
+                DebugRequest => new { token = session.Token, debug = true },
+                CaptureRequest => new { token = session.Token, capture = true },
                 _ => new { token = session.Token }
             };
             var hello = await Call(pipe, 1, "session.hello", credentials, deadline.Token).ConfigureAwait(false);
@@ -221,18 +224,27 @@ internal static class DevClient
             if (read != null && protocol == 1) throw new InvalidDataException();
             if (read is EventRequest) expected = [.. expected, .. EventMethods];
             if (read is ProfileRequest) expected = [.. expected, ProfileMethod];
+            if (read is CaptureRequest) expected = [.. expected, "profile.capture"];
+            if (read is DebugRequest) {
+                if (protocol != 2) throw new InvalidDataException();
+                expected = [.. expected, .. DebugMethods];
+            }
 
             var caps = await Call(pipe, 4, Methods[2], null, deadline.Token).ConfigureAwait(false);
             RequireFields(caps, "read", "write", "maxFrame", "methods");
             var methods = caps.GetProperty("methods");
             bool write = caps.GetProperty("write").GetBoolean();
-            if (!caps.GetProperty("read").GetBoolean() || write != (protocol is 3 or 4) ||
+            if (!caps.GetProperty("read").GetBoolean() || write != (protocol is 3 or 4 || read is DebugRequest) ||
                 caps.GetProperty("maxFrame").GetInt32() != MaxFrame || methods.GetArrayLength() != expected.Length ||
                 !methods.EnumerateArray().Select(m => m.GetString()).ToHashSet().SetEquals(expected))
                 throw new InvalidDataException();
 
             if (read is EventRequest events)
                 return new(Events: await ReadEvents(pipe, events, session.Token, deadline.Token).ConfigureAwait(false));
+            if (read is DebugRequest debug)
+                return new(Debug: await ReadDebug(pipe, debug, deadline.Token).ConfigureAwait(false));
+            if (read is CaptureRequest capture)
+                return new(Capture: await ReadCapture(pipe, capture, deadline.Token).ConfigureAwait(false));
 
             var state = await Call(pipe, 5, Methods[3], null, deadline.Token).ConfigureAwait(false);
             RequireFields(state, "inWorld", "frame", "worldSerial");
@@ -278,6 +290,8 @@ internal static class DevClient
                 : new(inspection);
         } catch (DevStreamChangedException) {
             throw;
+        } catch (DebugRequestException) {
+            throw;
         } catch (ProfileUnavailableException) {
             throw new InvalidOperationException("Load a Test World with --dev-inspect to read guest profiling data.");
         } catch (ProfileTooLargeException) {
@@ -291,6 +305,10 @@ internal static class DevClient
             throw new InvalidOperationException("Camera preview or reset unconfirmed. The session was closed without retrying.");
         } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             throw;
+        } catch (Exception) when (read is DebugRequest) {
+            throw new InvalidOperationException("Debug session closed. Check --dev-inspect --dev-debug and the isolated instrumented project.");
+        } catch (Exception) when (read is CaptureRequest) {
+            throw new InvalidOperationException("Frame capture unavailable. Check --dev-inspect and wait for enough simulation steps.");
         } catch (Exception e) when (e is TimeoutException or OperationCanceledException) {
             if (read is SelectionRequest) throw new TimeoutException("Live selection expired. Start a new selection.");
             throw new InvalidOperationException("SafeHouse did not respond in time.");
@@ -633,6 +651,11 @@ internal static class DevClient
         var envelope = json.RootElement;
         if (envelope.GetProperty("jsonrpc").GetString() != "2.0" || envelope.GetProperty("id").GetInt32() != id)
             throw new InvalidDataException();
+        if (DebugMethods.Contains(method) && envelope.TryGetProperty("error", out var debugError)) {
+            RequireFields(envelope, "jsonrpc", "id", "error");
+            RequireFields(debugError, "code", "message");
+            throw new DebugRequestException(debugError.GetProperty("code").GetInt32());
+        }
         if (method == ProfileMethod && envelope.TryGetProperty("error", out var profileError)) {
             RequireFields(envelope, "jsonrpc", "id", "error");
             RequireFields(profileError, "code", "message");
