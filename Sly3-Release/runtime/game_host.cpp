@@ -711,6 +711,7 @@ dev::ReloadStatus GameHost::reload(std::vector<uint8_t> code, int frame)
         // the replacement handles the same vehicle on the next step.
         if (slot.kind == "vehicle") sly3::CancelGuestDrive(slot.key);
         slot.commands.resetInstance();
+        if (slot.gadgetId >= 0) sly3::ResetGuestRegistration(slot.gadgetId);
         if (slot.panel) slot.panel->count = 0;
         if (slot.pose) slot.pose->count = 0;
         if (modal == slot.index) releaseUi();
@@ -756,6 +757,8 @@ void GameHost::Slot::detach()
 {
     commands.host = nullptr;
     commands.assets.clear();
+    commands.lights.clear();
+    commands.garage.reset();
     if (!scope) return;
     if (object) {
         object.reset();
@@ -807,7 +810,16 @@ bool GameHost::Slot::usable()
 bool GameHost::dispatch(void* context, float dt, const void* input, unsigned bytes, void* output, unsigned outputBytes)
 {
     auto& owner = *static_cast<Slot*>(context);
-    if (!owner.simulation || !owner.usable()) return false;
+    // A placed model still needs its own placement policy after simulation.
+    // Permit only that zero-time callback while its own spawn ticket is being
+    // committed. The pending command remains occupied throughout the call.
+    if (!owner.simulation) {
+        behavior::VehicleFrame request{};
+        if (!owner.commands.committingPlacement() || dt!=0.f || !input || bytes!=sizeof request) return false;
+        std::memcpy(&request,input,sizeof request);
+        if (request.header.kind!=behavior::Vehicle || request.header.phase!=behavior::Placement) return false;
+    }
+    if (!owner.usable()) return false;
     const auto result = owner.budget.run(owner.index, [&] {
         return Guest::dispatch(&owner.guest, dt, input, bytes, output, outputBytes);
     });
@@ -902,7 +914,10 @@ void GameHost::update(float seconds)
             // Commit after all callbacks. A trapped mod cannot leave work
             // behind or mutate an inventory midway through a native traversal.
             const bool allowDrive=previous==Host::MaxOwners && modal==Host::MaxOwners && !(input.pressed & ui::Toggle);
-            for (auto& slot : slots) if (slot->usable()) slot->commands.flush(allowDrive);
+            // The first successful motion wins. Later mods receive a conflict
+            // instead of silently overriding the result observed by the first.
+            bool moved=false;
+            for (auto& slot : slots) if (slot->usable()) slot->commands.flush(allowDrive,moved);
         } else {
             for (auto& slot : slots) slot->commands.cancelDrive();
         }

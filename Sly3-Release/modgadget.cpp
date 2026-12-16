@@ -3,7 +3,14 @@
 #include "gadget_audio.h"
 #include "gadget_attachment.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
+#include "actor.h"
+#include "gadget.h"
+#include "po.h"
 #include "rigid_pose.h"
+#include "runtime/behavior_bridge.h"
+#include "runtime/gadget_api.h"
+#include "sw.h"
+#include "../tools/SlyForgeSDK/guest/include/sly/equipment.h"
 #endif
 #include "langstore.h"
 #include "region.h"
@@ -11,8 +18,10 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -23,6 +32,22 @@
 
 namespace sly3
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+// All alternatives are decoded from approved ability metadata at load time.
+// The maps stay immutable while native menu cells refer to the current choice.
+struct MODGADGETMENU
+{
+    using Style = slyforge::behavior::StyleResult;
+    std::map<std::string, Style, std::less<>> icons;
+    std::map<std::string, MODGADGETCAPTION, std::less<>> texts;
+    const Style* icon{};
+    const MODGADGETCAPTION* caption{};
+    uint64_t handle{};
+
+    void reset() { icon = nullptr; caption = nullptr; handle = 0; }
+};
+#endif
+
 namespace
 {
 using Json = nlohmann::json;
@@ -70,6 +95,89 @@ std::string TextField(const Json& json, const char* field, std::size_t limit)
         throw std::runtime_error(std::string("invalid plain text field ") + field);
     return text;
 }
+
+void ReadCaption(const Json& json, MODGADGETCAPTION& caption)
+{
+    caption.name = TextField(json, "name", 48);
+    caption.description = TextField(json, "description", 180);
+    if (const auto it = json.find("localized"); it != json.end())
+    {
+        if (!it->is_object() || it->size() > 20) throw std::runtime_error("expected up to 20 gadget localizations");
+        for (const auto& [locale, text] : it->items())
+        {
+            if (!FLocale(locale) || !text.is_object() || text.size() != 2)
+                throw std::runtime_error("invalid gadget localization: " + locale);
+            caption.localized.emplace(locale, MODGADGETTEXT{TextField(text, "name", 48), TextField(text, "description", 180)});
+        }
+    }
+}
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+bool MenuKey(std::string_view key)
+{
+    return !key.empty() && key.size() <= 31 &&
+           key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == key.npos;
+}
+
+MODGADGETMENU::Style ReadIcon(const Json& data)
+{
+    if (!data.is_array() || data.empty() || data.size() > 20)
+        throw std::runtime_error("expected 1 to 20 icon layers");
+    MODGADGETMENU::Style icon{};
+    for (const auto& polygon : data)
+    {
+        if (!polygon.is_object() || polygon.size() != 2) throw std::runtime_error("invalid icon layer");
+        const auto color = TextField(polygon, "rgba", 8);
+        const auto& points = polygon.at("points");
+        if (color.size() != 8 || !points.is_array() || points.size() < 3 || points.size() > 7)
+            throw std::runtime_error("expected RRGGBBAA and 3 to 7 icon points");
+        auto& layer = icon.layers[icon.count++];
+        const auto end = color.data() + color.size();
+        const auto parsed = std::from_chars(color.data(), end, layer.rgba, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != end) throw std::runtime_error("invalid icon color");
+        bool visible = false;
+        for (const auto& point : points)
+        {
+            if (!point.is_array() || point.size() != 2 || !point[0].is_number_integer() ||
+                !point[1].is_number_integer() || std::abs(point[0].get<double>()) > 36 ||
+                std::abs(point[1].get<double>()) > 34) throw std::runtime_error("invalid icon point");
+            auto& p = layer.corners[layer.count++];
+            p.x = point[0].get<signed char>();
+            p.y = point[1].get<signed char>();
+            if (layer.count >= 3)
+            {
+                const auto a = layer.corners[0], b = layer.corners[layer.count - 2];
+                visible |= (b.x - a.x) * (p.y - a.y) != (b.y - a.y) * (p.x - a.x);
+            }
+        }
+        if (!visible) throw std::runtime_error("empty icon layer");
+    }
+    if (!slyforge::behavior::validIcon(icon.layers, icon.count)) throw std::runtime_error("invalid icon");
+    return icon;
+}
+
+std::shared_ptr<MODGADGETMENU> ReadMenu(const Json& data)
+{
+    const auto& icons = data.at("icons");
+    const auto& texts = data.at("texts");
+    if (data.size() != 2 || !icons.is_object() || icons.empty() || icons.size() > 8 ||
+        !texts.is_object() || texts.empty() || texts.size() > 8)
+        throw std::runtime_error("expected 1 to 8 menu icons and text keys");
+    auto menu = std::make_shared<MODGADGETMENU>();
+    for (const auto& [key, layers] : icons.items())
+    {
+        if (!MenuKey(key)) throw std::runtime_error("invalid menu icon key");
+        menu->icons.emplace(key, ReadIcon(layers));
+    }
+    for (const auto& [key, text] : texts.items())
+    {
+        if (!MenuKey(key) || !text.is_object() || text.size() != (text.contains("localized") ? 3u : 2u))
+            throw std::runtime_error("invalid menu text entry");
+        ReadCaption(text, menu->texts[key]);
+    }
+    return menu;
+}
+#endif
 
 struct NumericField
 {
@@ -168,9 +276,8 @@ MODGADGET ReadDefinition(const std::filesystem::path& path, const std::string& k
     if (json.at("behavior") != role) throw std::runtime_error("unsupported gadget behavior");
     MODGADGET def;
     def.key = key;
-    def.name = TextField(json, "name", 48);
-    def.description = TextField(json, "description", 180);
-    std::size_t known = 4;
+    ReadCaption(json, def);
+    std::size_t known = 4 + json.count("localized");
     if (scripted && json.contains("character")) {
         def.characterKey = TextField(json, "character", 71);
         const std::string_view character = def.characterKey;
@@ -222,17 +329,15 @@ MODGADGET ReadDefinition(const std::filesystem::path& path, const std::string& k
         if (!it->is_boolean()) throw std::runtime_error(std::string("expected boolean for ") + field);
         def.*member = it->get<bool>();
     }
-    if (const auto it = json.find("localized"); it != json.end())
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (scripted && json.contains("menu"))
     {
+        if (def.characterKey.empty()) throw std::runtime_error("menu registration requires a character");
+        def.menu = ReadMenu(json.at("menu"));
+        def.registered = def.enabled = false;
         ++known;
-        if (!it->is_object() || it->size() > 20) throw std::runtime_error("expected up to 20 gadget localizations");
-        for (const auto& [locale, text] : it->items())
-        {
-            if (!FLocale(locale) || !text.is_object() || text.size() != 2)
-                throw std::runtime_error("invalid gadget localization: " + locale);
-            def.localized.emplace(locale, MODGADGETTEXT{TextField(text, "name", 48), TextField(text, "description", 180)});
-        }
     }
+#endif
     const auto attachment = json.find("attachment");
     if (attachment != json.end()) ++known;
     if (known != json.size()) throw std::runtime_error("unexpected gadget definition field");
@@ -289,9 +394,24 @@ bool SetGuestAvailability(int id, bool registered, bool enabled)
     const auto* def = FindGadgetDefinition(id);
     if (!def || !def->usesGuestActions()) return false;
     auto& gadget = s_definitions[size_t(id - MODGADGET_FIRST)];
+    if (gadget.menu)
+    {
+        // A generic registerItem cannot invent or revive a private selection.
+        if (registered && !gadget.menu->handle) return false;
+        if (!registered) gadget.menu->reset();
+    }
     gadget.registered = registered;
     gadget.enabled = registered && enabled;
     return true;
+}
+void ResetGuestRegistration(int id)
+{
+    const auto* def = FindGadgetDefinition(id);
+    if (def && def->menu && SetGuestAvailability(id, false, false)) RefreshGuestGadgets();
+}
+const slyforge::behavior::StyleResult* GuestMenuStyle(const MODGADGET& gadget)
+{
+    return gadget.menu ? gadget.menu->icon : nullptr;
 }
 void RemoveGuestGadget(int id)
 {
@@ -350,8 +470,14 @@ int GadgetDefinitionId(const std::string& key)
     return pos == s_definitions.end() ? -1 : MODGADGET_FIRST + int(pos - s_definitions.begin());
 }
 
-const MODGADGETTEXT& GadgetText(const MODGADGET& gadget)
+const MODGADGETTEXT& GadgetText(const MODGADGET& definition)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    const MODGADGETCAPTION& gadget = definition.menu && definition.menu->caption
+        ? *definition.menu->caption : static_cast<const MODGADGETCAPTION&>(definition);
+#else
+    const auto& gadget = definition;
+#endif
     if (g_nLang >= LANG_Max && FStoreTextShown())
     {
         if (const char* code = SzLangStoreCode(g_nLang))
@@ -374,3 +500,81 @@ const MODGADGETTEXT& GadgetText(const MODGADGET& gadget)
     return gadget;
 }
 }
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+namespace slyforge::commands::gadgetApi {
+namespace {
+using sly::gadget::Registration;
+
+template<size_t N> std::string_view selector(const char (&value)[N])
+{
+    const std::string_view bytes(value, N);
+    const auto end = bytes.find('\0');
+    if (end == bytes.npos || bytes.find_first_not_of('\0', end) != bytes.npos) return {};
+    return bytes.substr(0, end);
+}
+
+// Check the authenticated definition and the actual player at both boundaries.
+// No guest-controlled path, native item number or actor address is accepted.
+Status select(int id, const Registration& request, uint64_t ticket)
+{
+    const auto key = selector(request.id), icon = selector(request.icon), text = selector(request.textKey);
+    if (key.empty() || !sly3::MenuKey(icon) || !sly3::MenuKey(text)) return Status::Invalid;
+    const auto* def = sly3::FindGadgetDefinition(id);
+    if (!def || !def->usesGuestActions()) return Status::Stale;
+    if (key != def->key) return Status::Denied;
+    if (!def->menu) return Status::Unsupported;
+    auto& menu = *def->menu;
+    const auto image = menu.icons.find(icon);
+    const auto caption = menu.texts.find(text);
+    if (image == menu.icons.end() || caption == menu.texts.end()) return Status::Invalid;
+
+    auto* player = g_psw ? PloPoCurrent(g_psw) : nullptr;
+    if (!player || !player->fInWorld) return Status::NotReady;
+    const auto character = ActorGadgetCharacter(PactorFromLo(player));
+    if (character.empty()) return Status::NotReady;
+    if (!def->matchesCharacter(character)) return Status::Conflict;
+    if (!ticket) return Status::Ok;
+
+    menu.icon = &image->second;
+    menu.caption = &caption->second;
+    menu.handle = ticket;
+    sly3::SetGuestAvailability(id, true, true);
+    RefreshGuestGadgets();
+    return Status::Ok;
+}
+}
+
+Status prepare(int gadget, const void* in, uint32_t n, uint32_t m, std::vector<uint8_t>& bytes)
+{
+    if (!in || n != sizeof(Registration) || m != sizeof(sly::gadget::Handle)) return Status::Invalid;
+    Registration request;
+    std::memcpy(&request, in, sizeof request);
+    if (const auto rc = select(gadget, request, 0); rc != Status::Ok) return rc;
+    const auto* first = static_cast<const uint8_t*>(in);
+    bytes.assign(first, first + n);
+    return Status::Ok;
+}
+
+Status commit(int gadget, const std::vector<uint8_t>& bytes, uint64_t ticket)
+{
+    if (!ticket || bytes.size() != sizeof(Registration)) return Status::Invalid;
+    Registration request;
+    std::memcpy(&request, bytes.data(), sizeof request);
+    return select(gadget, request, ticket);
+}
+
+Status inspect(int gadget, const void* in, uint32_t n, void* out, uint32_t m)
+{
+    struct State { int32_t registered, enabled, available, slot; };
+    if (!in || !out || n != sizeof(sly::gadget::Handle) || m != sizeof(State)) return Status::Invalid;
+    uint64_t handle{};
+    std::memcpy(&handle, in, sizeof handle);
+    const auto* def = sly3::FindGadgetDefinition(gadget);
+    if (!handle || !def || !def->registered || !def->menu || def->menu->handle != handle) return Status::Stale;
+    const State state{1, def->enabled, GuestGadgetAllowed(gadget), GuestGadgetSlot(gadget)};
+    std::memcpy(out, &state, sizeof state);
+    return Status::Ok;
+}
+}
+#endif

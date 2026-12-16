@@ -2,7 +2,7 @@
 
 Use the status and ABI together. **Tested** means the SDK catalog records validation for that operation. **Planned** entries describe future work and cannot be called yet. Standalone mods use ABI `0.1`. Vehicles and abilities use `behavior.2` with typed frames. A header can expose helpers that use the same host import. Permissions and available phases still apply.
 
-See [Mod settings](Mod-settings.md) for per-player overrides and [Mod assets](Mod-assets.md) for approved model and image handles. [HUD documents](Hud-documents.md) covers localization and input. The camera.release operation uses the existing camera::release helper.
+For an overview start with [SDK headers](Headers.md), [character movement](Movement.md) and [point lights](Lighting.md). See [Mod settings](Mod-settings.md) for per-player overrides and [Mod assets](Mod-assets.md) for approved model and image handles. [HUD documents](Hud-documents.md) covers localization and input. The camera.release operation uses the existing camera::release helper.
 
 ## Guard collisions in vehicle.h
 
@@ -36,9 +36,9 @@ On hosts with vehicle coin pickup, the driver can collect the normal coins scatt
 
 The new `sly::log` and `sly::entity::state` calls require an updated host and reviewer built from this tree. Earlier preview executables reject imports they do not recognize. Request `player.read` and `entity.read` for the state query. Reacquire the private handle whenever the controlled object changes.
 
-The catalog covers 19 game imports, 5 guest callbacks, 93 C++ helpers, 17 development operations and 6 desktop package commands. Helpers run inside the mod. Development operations are for the SDK and its test connection. Entries marked Planned are unavailable.
+The catalog covers 19 game imports, 5 guest callbacks, 114 C++ helpers, 17 development operations and 6 desktop package commands. Helpers run inside the mod. Development operations are for the SDK and its test connection. Entries marked Planned are unavailable.
 
-## Tested (140)
+## Tested (161)
 
 ### `behavior::readFrame`
 
@@ -2958,7 +2958,411 @@ Desktop CLI only. Never callable from guest WASM. Use an isolated profile for te
 SlyForge.Cli package.remove <absolute-mods-root> <id> <current-digest>
 ```
 
-## Planned (88)
+### `entity.setPosition`
+
+Move the controlled on-foot actor in world centimetres and preserve orientation. The engine sweeps the body for obstacles before applying the move.
+
+```cpp
+int sly::entity::setPosition(sly_handle_t actor, sly_vec3_t center, command::Ticket& ticket)
+```
+
+- **Permission** `player.read, entity.read, entity.write`
+- **Source** `guest/include/sly/movement.h`
+- **Validation** `Test-Movement.py`
+
+Maximum 2,000 cm per move. Poll the ticket after the update. A blocked path or a scripted scene returns a conflict. The actor must be current at commit.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::entity::setPosition(actor,{250,0,76},ticket);
+```
+
+### `entity.setTransform`
+
+Move and turn the current character in a single request. Position is the centre in cm. Yaw is an absolute rotation in radians around Z.
+
+```cpp
+int sly::entity::setTransform(sly_handle_t actor, Transform pose, command::Ticket& ticket)
+```
+
+- **Permission** `player.read, entity.read, entity.write`
+- **Source** `guest/include/sly/movement.h`
+- **Validation** `Test-Movement.py`
+
+Upright rigid pose only. No scaling, roll or pitch. Supply a finite yaw within one turn either way. The same 2,000 cm distance and collision checks apply as setPosition.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::entity::setTransform(actor,{{150,250,76},1.57f},ticket);
+```
+
+### `player.teleport`
+
+Move the on-foot player to a ground point in the current world. Check the floor and landing space before zeroing motion.
+
+```cpp
+int sly::player::teleport(Spawn spawn, command::Ticket& ticket)
+```
+
+- **Permission** `player.read, entity.read, player.write`
+- **Source** `guest/include/sly/movement.h`
+- **Validation** `Test-Movement.py`
+
+The supporting surface must be within 60 cm vertically, with normal Z at least 0.75. Submerged centres, blocked targets and changes of control are rejected. Check command::getResult after the update.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::player::teleport({{650,300,10},0},ticket);
+```
+
+### `physics.applyImpulse`
+
+Add a mass-normalized impulse to the velocity of the current on-foot actor. The normal controller and gravity keep running.
+
+```cpp
+int sly::physics::applyImpulse(sly_handle_t actor, sly_vec3_t deltaVelocity, command::Ticket& ticket)
+```
+
+- **Permission** `player.read, entity.read, physics.write`
+- **Source** `guest/include/sly/movement.h`
+- **Validation** `Test-Movement.py`
+
+Up to 900 cm/s per vector, resulting speed up to 3,000 cm/s. A mod cannot replace another mod’s successful movement command in the same step.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc=sly::physics::applyImpulse(actor,{0,0,650},ticket);
+```
+
+### `ui.setText`
+
+Resolve a translation key for a label and track its submission with a document ticket.
+
+```cpp
+int slyforge::ui::setText(View view, unsigned widget, const sly::language::Catalog& catalog, const char* key, Ticket& ticket, const sly::language::Args& args = {})
+```
+
+- **Permission** `ui.draw, localization.read`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_tickets.py`
+
+Call present or focus to send the draft. ui::getResult(ticket, status) reports the first canvas submission result. A new edit to this widget or retiring the view invalidates the ticket. Labels allow 1–47 printable ASCII bytes without &.
+
+```cpp
+slyforge::ui::Ticket ticket{};
+int rc=slyforge::ui::setText(view,2,words,"fuel",ticket,{{"80"}});
+```
+
+### `ui.setValue`
+
+Edit a bounded gauge or counter and track its submission with a document ticket.
+
+```cpp
+int slyforge::ui::setValue(View view, unsigned widget, int value, Ticket& ticket)
+```
+
+- **Permission** `ui.draw`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_tickets.py`
+
+Bars accept 0–100 and counters 0–999999999. Call present or focus, then ui::getResult(ticket, status) for the first canvas submission result. Editing this widget again or retiring the view invalidates the ticket.
+
+```cpp
+slyforge::ui::Ticket ticket{};
+int rc=slyforge::ui::setValue(view,3,80,ticket);
+```
+
+### `ui.focus`
+
+Request host input for an interactive label and return its highlighted selection and input sample in a renewable document lease.
+
+```cpp
+int slyforge::ui::focus(View view, unsigned widget, Lease& lease)
+```
+
+- **Permission** `ui.draw, ui.input`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_tickets.py`
+
+Requires the host-selected owner and Toggle to open. Read lease.sample only after success. Renew with ui::renew(lease) or send a passive canvas with ui::release(lease) on the next update. Back, Toggle or loss of input ends focus.
+
+```cpp
+slyforge::ui::Lease lease{};
+int rc=slyforge::ui::focus(view,5,lease);
+```
+
+### `render.getCapabilities`
+
+Read the active renderer, scene width and height in pixels, sample count, color mode, supported lighting pass and budgets.
+
+```cpp
+int sly::render::getCapabilities(Capabilities& out)
+```
+
+- **Permission** `render.read`
+- **Source** `guest/include/sly/lighting.h`
+- **Validation** `Test-Lighting.py`
+
+Requires an initialized graphics target. Reports the current OpenGL or Vulkan backend and the RGBA8 scene. The native forward pass selects up to four lights per object.
+
+```cpp
+sly::render::Capabilities caps{};
+int rc=sly::render::getCapabilities(caps);
+```
+
+### `light.create`
+
+Queue an unshadowed native point light for dynamically lit objects. After a successful getResult the ticket doubles as its handle.
+
+```cpp
+int sly::light::create(const Point& point, sly::command::Ticket& ticket)
+```
+
+- **Permission** `render.write`
+- **Source** `guest/include/sly/lighting.h`
+- **Validation** `Test-Lighting.py`
+
+Two lights per mod and eight across mods. Absolute coordinates up to 1,000,000 cm, Z up. Radius 10–1,200 cm. RGB channels 0–1 with at least one positive channel. Intensity above zero through 2. Baked surfaces stay unchanged.
+
+```cpp
+sly::light::Point point{{0,0,180},500,1,0.5f,0.2f,1};
+sly::command::Ticket ticket{};
+int rc=sly::light::create(point,ticket);
+```
+
+### `light.update`
+
+Queue a new position, radius, RGB color and intensity for a point light owned by this guest.
+
+```cpp
+int sly::light::update(Handle handle, const Point& point, sly::command::Ticket& ticket)
+```
+
+- **Permission** `render.write`
+- **Source** `guest/include/sly/lighting.h`
+- **Validation** `Test-Lighting.py`
+
+Keep the original creation handle. Poll the new ticket with command::getResult. The same parameter limits as create apply. One pending command per session.
+
+```cpp
+sly::command::Ticket edit{};
+int rc=sly::light::update(handle,point,edit);
+```
+
+### `light.release`
+
+Queue removal of an owned point light. After a successful result its handle expires and the next lighting pass drops the contribution.
+
+```cpp
+int sly::light::release(Handle handle, sly::command::Ticket& ticket)
+```
+
+- **Permission** `render.write`
+- **Source** `guest/include/sly/lighting.h`
+- **Validation** `Test-Lighting.py`
+
+A second release returns SLY_E_STALE_HANDLE. Code replacement and guest teardown also clear all lights owned by this session.
+
+```cpp
+sly::command::Ticket removal{};
+int rc=sly::light::release(handle,removal);
+```
+
+### `gadget.register`
+
+Add this package’s ability to the active character’s native Select menu with an approved icon and localized caption. Check gadget::result on a later update and use gadget::inventory(handle, entry) to read the binding.
+
+```cpp
+int sly::gadget::registerGadget(const char* id, const char* icon, const char* textKey, Handle& out)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/equipment.h`
+- **Validation** `Test-GadgetRegistration.py`
+
+One behavior.2 ability per package. Use the full runtime.key and declare character and menu in ability.json. Each icon or caption key must match a declared entry. Replacement, unregistration and code reload retire the handle. Tick callbacks also need events.subscribe.
+
+```cpp
+sly::gadget::Handle item{};
+int rc=sly::gadget::registerGadget("sky-lift:ability","bolt","lift",item);
+```
+
+### `vehicle.getGarage`
+
+Read this approved model, its current placement and the controlled actor or seated driver.
+
+```cpp
+int sly::vehicle::getGarage(Garage& out)
+```
+
+- **Permission** `vehicle.read`
+- **Source** `guest/include/sly/garage_control.h`
+- **Validation** `Test-GarageControl.py`
+
+Only this behavior.2 vehicle can use its handles. A missing placement or actor gives zero. Refresh after changing characters, placements, worlds or modules.
+
+```cpp
+sly::vehicle::Garage garage{};
+int rc=sly::vehicle::getGarage(garage);
+```
+
+### `vehicle.spawn`
+
+Park this package’s vehicle at an offset and yaw relative to the player.
+
+```cpp
+int sly::vehicle::spawn(Handle model, Pose pose, Setup setup, command::Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/garage_control.h`
+- **Validation** `Test-GarageControl.py`
+
+Use getGarage for the model. The forward half-disc extends 1,200 cm. Ground snap and unevenness limits are at most 125 cm and 35 cm. Requires an empty garage and an allowed and unobstructed site.
+
+```cpp
+sly::vehicle::Garage g{};
+sly::command::Ticket t{};
+if (sly::vehicle::getGarage(g)==SLY_OK)
+    sly::vehicle::spawn(g.model,{450,80,0,.45f},{110,35},t);
+```
+
+### `vehicle.enter`
+
+Start the driver's door interaction with the current on-foot character.
+
+```cpp
+int sly::vehicle::enter(Handle vehicle, Handle actor, Seat seat, command::Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/garage_control.h`
+- **Validation** `Test-GarageControl.py`
+
+Requires this mod’s parked car, the authored door and Seat::Driver. Check Driving after Transition clears.
+
+```cpp
+sly::vehicle::Garage g{};
+sly::command::Ticket t{};
+if (sly::vehicle::getGarage(g)==SLY_OK && g.vehicle && g.actor)
+    sly::vehicle::enter(g.vehicle,g.actor,sly::vehicle::Seat::Driver,t);
+```
+
+### `vehicle.exit`
+
+Start leaving this car with its seated driver and recheck the door landing at ground contact.
+
+```cpp
+int sly::vehicle::exit(Handle vehicle, Handle actor, command::Ticket& ticket)
+```
+
+- **Permission** `vehicle.write`
+- **Source** `guest/include/sly/garage_control.h`
+- **Validation** `Test-GarageControl.py`
+
+Only the current driver can exit. A blocked landing can cancel the interaction. Check Driving after Transition clears and refresh the actor handle.
+
+```cpp
+sly::vehicle::Garage g{};
+sly::command::Ticket t{};
+if (sly::vehicle::getGarage(g)==SLY_OK && g.vehicle && g.actor)
+    sly::vehicle::exit(g.vehicle,g.actor,t);
+```
+
+### `ui::getResult`
+
+Read the first canvas submission result for a document edit. The poll leaves status intact until a result is available.
+
+```cpp
+int slyforge::ui::getResult(const Ticket& ticket, int& status)
+```
+
+- **Permission** `ui.draw`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_tickets.py`
+
+Use a UI ticket from setText or setValue. Replacing the widget edit or retiring its view invalidates the ticket.
+
+```cpp
+int status{};
+int poll=slyforge::ui::getResult(ticket,status);
+```
+
+### `ui::renew`
+
+Request another frame of modal input for the selected control.
+
+```cpp
+int slyforge::ui::renew(Lease& lease)
+```
+
+- **Permission** `ui.draw, ui.input`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_tickets.py`
+
+Renew during the next update. Loss of input, Back or Toggle ends focus. Always check the return code before reading the sample.
+
+```cpp
+int rc=slyforge::ui::renew(lease);
+```
+
+### `ui::release`
+
+Present the current view without capturing input.
+
+```cpp
+int slyforge::ui::release(const Lease& lease)
+```
+
+- **Permission** `ui.draw, ui.input`
+- **Source** `guest/include/sly/document.h`
+- **Validation** `hud_tickets.py`
+
+Requires the latest live lease. Old views and superseded selections return a stale handle error.
+
+```cpp
+int rc=slyforge::ui::release(lease);
+```
+
+### `gadget::result`
+
+Check the outcome of an explicit native menu registration using its typed handle.
+
+```cpp
+int sly::gadget::result(Handle handle, int& status)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/equipment.h`
+- **Validation** `Test-GadgetRegistration.py`
+
+Poll during a later update. The first return value describes the poll. Read status only on SLY_OK. The host keeps the latest eight command results.
+
+```cpp
+int status{};
+int poll=sly::gadget::result(item,status);
+```
+
+### `gadget::inventory`
+
+Read the native assignment and availability of a specific registered gadget.
+
+```cpp
+int sly::gadget::inventory(Handle handle, Inventory& out)
+```
+
+- **Permission** `equipment.write`
+- **Source** `guest/include/sly/equipment.h`
+- **Validation** `Test-GadgetRegistration.py`
+
+The handle must belong to this package and its current registration. Replacing or unregistering it retires the handle.
+
+```cpp
+sly::gadget::Inventory inventory{};
+int rc=sly::gadget::inventory(item,inventory);
+```
+
+## Planned (73)
 
 ### `level.register`
 
@@ -3037,28 +3441,6 @@ level.exit(level, target) → ticket
 - **Permission** `level.write`
 - **Source** `14`
 
-### `entity.setPosition`
-
-Request a collision-aware move. Proposed C name sly_entity_set_position.
-
-```text
-entity.setPosition(entity, xyz) → ticket
-```
-
-- **Permission** `entity.write`
-- **Source** `03/14`
-
-### `entity.setTransform`
-
-Validate a new pose before publishing at the safe point.
-
-```text
-entity.setTransform(entity, transform) → ticket
-```
-
-- **Permission** `entity.write`
-- **Source** `03/14`
-
 ### `entity.spawn`
 
 Instantiate a declared prefab at a permitted location.
@@ -3102,17 +3484,6 @@ entity.detach(binding) → ticket
 
 - **Permission** `entity.write`
 - **Source** `03/14`
-
-### `player.teleport`
-
-Move to a safe spawn with gameplay checks.
-
-```text
-player.teleport(spawn) → ticket
-```
-
-- **Permission** `player.write`
-- **Source** `03/19`
 
 ### `mesh.bind`
 
@@ -3186,17 +3557,6 @@ Register a cooked collision shape for an owned object.
 
 ```text
 physics.bindCollider(entity, shape) → ticket
-```
-
-- **Permission** `physics.write`
-- **Source** `14/19`
-
-### `physics.applyImpulse`
-
-Apply a bounded impulse through simulation.
-
-```text
-physics.applyImpulse(entity, vector) → ticket
 ```
 
 - **Permission** `physics.write`
@@ -3356,17 +3716,6 @@ material.release(material) → status
 - **Permission** `render.material.write`
 - **Source** `03/07/17`
 
-### `render.getCapabilities`
-
-Read backend limits, supported passes and color modes.
-
-```text
-render.getCapabilities() → features
-```
-
-- **Permission** `render.read`
-- **Source** `07/17`
-
 ### `render.setEffect`
 
 Change a vetted post-processing effect.
@@ -3428,39 +3777,6 @@ Select a declared sky resource.
 
 ```text
 render.setSky(asset) → ticket
-```
-
-- **Permission** `render.write`
-- **Source** `07/18`
-
-### `light.create`
-
-Queue a budgeted light such as a vehicle spotlight.
-
-```text
-light.create(type, pose, parameters) → ticket
-```
-
-- **Permission** `render.write`
-- **Source** `07/18`
-
-### `light.update`
-
-Change a light within its validated range and shadow budget.
-
-```text
-light.update(light, parameters) → ticket
-```
-
-- **Permission** `render.write`
-- **Source** `07/18`
-
-### `light.release`
-
-Retire a mod-owned light.
-
-```text
-light.release(light) → status
 ```
 
 - **Permission** `render.write`
@@ -3542,50 +3858,6 @@ vfx.stop(emitter) → status
 
 - **Permission** `effects.write`
 - **Source** `18`
-
-### `gadget.register`
-
-Add a distinct gadget to the current character inventory.
-
-```text
-gadget.register(id, icon, textKey) → gadget
-```
-
-- **Permission** `equipment.write`
-- **Source** `19`
-
-### `vehicle.spawn`
-
-Place a full-size vehicle on a validated surface.
-
-```text
-vehicle.spawn(model, pose, setup) → ticket
-```
-
-- **Permission** `vehicle.write`
-- **Source** `19`
-
-### `vehicle.enter`
-
-Perform the authored entry interaction at a free seat.
-
-```text
-vehicle.enter(vehicle, actor, seat) → ticket
-```
-
-- **Permission** `vehicle.write`
-- **Source** `19`
-
-### `vehicle.exit`
-
-Find a safe door position and release driving control.
-
-```text
-vehicle.exit(vehicle, actor) → ticket
-```
-
-- **Permission** `vehicle.write`
-- **Source** `19`
 
 ### `interaction.register`
 
@@ -3805,39 +4077,6 @@ timeline.stop(sequence) → ticket
 ```
 
 - **Permission** `cinematic.write`
-- **Source** `20`
-
-### `ui.setText`
-
-Change a label using a translation key.
-
-```text
-ui.setText(view, widget, textKey) → ticket
-```
-
-- **Permission** `hud.write`
-- **Source** `20`
-
-### `ui.setValue`
-
-Update a bounded gauge or counter.
-
-```text
-ui.setValue(view, widget, value) → ticket
-```
-
-- **Permission** `hud.write`
-- **Source** `20`
-
-### `ui.focus`
-
-Request input focus for an interactive control.
-
-```text
-ui.focus(view, widget) → lease
-```
-
-- **Permission** `hud.write`
 - **Source** `20`
 
 ### `debug.attach`

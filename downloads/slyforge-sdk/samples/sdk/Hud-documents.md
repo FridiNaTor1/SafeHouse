@@ -34,24 +34,29 @@ static constexpr ui::Widget panel[] = {
     {5, {ui::Label,  242, 96, 184,  18, 0, 0xffffffff, "..."}, 0xffc442ff}
 };
 static ui::View view;
-static bool shown, heat;
+static ui::Lease selection;
+static bool shown, heat, interactive;
 extern "C" int sly_mod_init() { return SLY_OK; }
 extern "C" void sly_mod_update(float) {
     if (!shown) {
         shown = ui::show(panel, view) == SLY_OK;
         return;
     }
-    if (ui::setText(view, 2, words, heat ? "heat" : "fuel", {{heat ? "25" : "80"}}) ||
-        ui::setText(view, 5, words, "switch") || ui::setValue(view, 3, heat ? 25 : 80)) return;
-    ui::Input pad{};
-    const int rc = ui::focus(view, 5, pad);
-    if (rc == SLY_E_NOT_READY) ui::present(view);
-    else if (rc == SLY_OK && (pad.pressed & ui::Confirm)) heat = !heat;
+    ui::Ticket label{}, gauge{};
+    if (ui::setText(view, 2, words, heat ? "heat" : "fuel", label, {{heat ? "25" : "80"}}) ||
+        ui::setText(view, 5, words, "switch") || ui::setValue(view, 3, heat ? 25 : 80, gauge)) return;
+    int rc = interactive ? ui::renew(selection) : ui::focus(view, 5, selection);
+    interactive = rc == SLY_OK;
+    if (rc == SLY_E_NOT_READY) rc = ui::present(view);
+    if (rc != SLY_OK) return;
+    int status;
+    if (ui::getResult(label, status) || status || ui::getResult(gauge, status) || status) return;
+    if (interactive && (selection.sample.pressed & ui::Confirm)) heat = !heat;
 }
 SLY_EVENT(unsigned event, unsigned, unsigned) {
     if (event == SLY_WORLD_UNLOADING) {
         ui::forget();
-        shown = heat = false;
+        shown = heat = interactive = false;
     }
 }
 extern "C" void sly_mod_shutdown() { ui::forget(); }
@@ -66,7 +71,7 @@ For a second example, insert this block at the start of `sly_mod_update`. Confir
     if (delay) { --delay; return; }
     if (heat && shown) {
         if (ui::hide(view) == SLY_OK) {
-            shown = heat = false;
+            shown = heat = interactive = false;
             delay = 14;
         }
         return;
@@ -81,7 +86,21 @@ For a second example, insert this block at the start of `sly_mod_update`. Confir
 - `ui::present(view)` sends pending edits as a passive canvas. `ui::focus(view, id, pad)` reads one host sample and sends a modal canvas with the selected label highlighted. Only a successful submission writes `pad`. Renew focus every update and choose the next widget yourself from the received actions. On Back, another Toggle or unavailable input, the helper returns `SLY_E_NOT_READY` without submitting. Call `present` or `hide` then.
 - `ui::hide(view)` submits an empty, non-modal canvas, releasing input and retiring the view on success. Use `ui::forget()` only for local cleanup when the host tears down the world or module and imports are unavailable.
 
-Only call the drawing functions from `sly_mod_update`. One successful canvas submission and one successful input read are available per update across all helpers and raw calls. Choose **one** submission through `show`, `present`, successful `focus` or `hide`. Failed local edits preserve the previous field. Handle `SLY_E_STALE_HANDLE` by mounting a fresh document. Host errors such as `SLY_E_LIMIT` and `SLY_E_DENIED` pass through. The API has no asynchronous text or value ticket and no transferable focus token.
+Only call the drawing functions from `sly_mod_update`. One successful canvas submission and one successful input read are available per update across all helpers and raw calls. Choose **one** submission through `show`, `present`, `focus`, `renew`, `release` or `hide`. Host errors such as `SLY_E_LIMIT` and `SLY_E_DENIED` pass through.
+
+## Tracking edits and focus
+
+Pass a `ui::Ticket` after the text key or value to track an edit. A successful setter updates the draft and returns a ticket for that widget. A failed setter leaves the draft and output ticket unchanged. You can edit several widgets before sending a single canvas. The original overloads without a ticket still work.
+
+- `ui::getResult(ticket, status)` returns `SLY_E_NOT_READY` until the document submits its edited canvas. Reading input alone leaves the edit pending.
+- The first submission attempt completes every pending ticket. A successful poll returns `SLY_OK` and writes the actual result of `sly_ui_submit` into `status`, including a rejection. A rejected draft remains editable. Issue another edit to track a retry. The result confirms host acceptance of that canvas. Drawing to the screen happens later.
+- Each widget keeps its latest revision. Any successful edit to the same widget retires its previous ticket. Hiding, replacing or forgetting the view retires all its tickets. A retired or empty ticket returns `SLY_E_STALE_HANDLE`. A failed poll never writes `status`. Use `ui::getResult` for these module-local tickets and `sly::command::getResult` for host command tickets.
+
+Pass a `ui::Lease` to `ui::focus(view, id, lease)` for a renewable selection. The host chooses the input owner on Toggle. The helper highlights the selected label and writes `lease.sample` only after the host accepts the modal canvas. This sample belongs to that update. Read it only after successful focus or renewal.
+
+- On the next update, call `ui::renew(lease)` for the same label or `ui::focus` for a different interactive label. Each request reads fresh input and submits a fresh modal canvas. Successful renewal retires copies of the previous lease.
+- To close deliberately, call `ui::release(lease)` on the next update instead of renewing. This sends the passive draft. Back, Toggle or loss of input returns `SLY_E_NOT_READY` from renewal and retires the lease. Send a passive document or hide it then.
+- A successful passive submission, replacement, hide or `forget` also retires the lease. A stale renewal or release returns `SLY_E_STALE_HANDLE` before reading input or submitting a canvas. A saved lease cannot extend host ownership across skipped updates or transfer it to another mod.
 
 ## Translating a key
 
@@ -97,10 +116,13 @@ From a source checkout, run these checks with Python 3. Replace each uppercase a
 
 ```text
 python -B tools/SlyForgeSDK/guest/tests/hud_documents.py TOOLCHAIN_BIN --validator SLY_VALIDATE
+python -B tools/SlyForgeSDK/guest/tests/hud_tickets.py CLI SCRATCH
 python -B tools/SlyForgeSDK/guest/tests/hud_documents_host.py GAME CLI DATA SCRATCH
 python -B tools/SlyForgeSDK/guest/tests/hud_documents_host.py GAME CLI DATA SCRATCH --dismiss
 ```
 
 The first check needs Node.js, the SDK directory containing Clang and wasm-ld, and the optional validator executable. It compiles this example and two test modules to WebAssembly, then checks the submitted canvas, input handling, hidden and stale views, translations and error results with a recording host.
+
+The ticket check needs Node.js, the SDK CLI built with this header and an existing writable scratch directory. It builds a test mod and replays its WebAssembly against a recording host. It checks pending and failed submissions, rejected edits, expired tickets, focus renewal and loss of ownership.
 
 The game checks use Pillow, a matching game executable and CLI, a local PAL or USA game data directory and an existing writable scratch directory. Each check builds an example, validates the package and enables it in a fresh test profile. The native Test World replay selects Dutch for PAL and English for USA. It checks the input trace, gold and white action labels, and the gauge change from 80% to 25% at 1280 × 720. The `--dismiss` variant checks that the panel disappears, releases control and reappears with a new view. Each run keeps screenshots, logs and `report.json` in the printed directory.

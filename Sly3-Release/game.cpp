@@ -102,6 +102,7 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #endif
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/ui_game.h"
+#include "runtime/lighting_api.h"
 #include "mod_test_object.h"
 #endif
 #include "mod_test_world.h"
@@ -2686,6 +2687,9 @@ int RunGame(const GAMEOPTS& go)
             {
                 UpdateWorldLightsFromSw(psw.get());
                 sly3::UpdateModVehicleHeadlightDraw(psw.get());
+#ifdef SLY_RUNTIME_BEHAVIOR
+                slyforge::commands::lightingApi::publish();
+#endif
             }
             if (!fRelight) {}
             else if (static const char* const e = std::getenv("SLY2_RAMLIGHTS"); e)   // debugging: the lights of a RAM dump (a savestate's)

@@ -208,7 +208,8 @@ internal static partial class GuestLibrary
     internal const string GadgetReadPermission = "gadget.read";
     internal static readonly string[] CommandPermissions = [
         "equipment.write", "physics.read", "navigation.read", "input.read", "localization.read",
-        "events.subscribe", "save.read", "save.write", "vehicle.read", "vehicle.write", "assets.read", "assets.write"
+        "events.subscribe", "save.read", "save.write", "vehicle.read", "vehicle.write", "assets.read", "assets.write",
+        "entity.write", "player.write", "physics.write", "render.read", "render.write"
     ];
     internal const string CameraReadPermission = "camera.read";
     internal const string CameraWritePermission = "camera.write";
@@ -251,6 +252,9 @@ internal static partial class GuestLibrary
             if(name is "vehicle.read" or "vehicle.write")
                 Check(SupportsMenu(doc),"Vehicle access requires a behavior.2 vehicle.");
         }
+        if (commands.Overlaps(["entity.write", "player.write", "physics.write"]))
+            Check(kind == null && permissions.Contains("player.read") && permissions.Contains("entity.read"),
+                  "Moving an actor requires a standalone mod with player.read and entity.read.");
         Check(!commands.Contains("assets.write") || commands.Contains("assets.read"),"assets.write requires assets.read.");
         if(permissions.ElementAtOrDefault(index)=="services.provide") ++index;
         var targets=dependencies.Select(x=>ServicePrefix+x.Id).ToHashSet(StringComparer.Ordinal);
@@ -299,6 +303,8 @@ internal static partial class GuestLibrary
                 else if(GuestLevelParts.IsObjectFile(name)) GuestLevelParts.CheckObjects(name,bytes);
                 else if(name.EndsWith(".json",StringComparison.Ordinal)) {
                     var data=Object(bytes,32);
+                    if(info.Kind=="jetpack" && info.Abi=="behavior.2" && name.EndsWith("/ability.json",StringComparison.Ordinal))
+                        GuestBehavior.CheckMenuIcons(data);
                     if (info.Kind=="coupe" && data.ContainsKey("object"))
                     {
                         // Free Test World objects have no garage entry. Match the native

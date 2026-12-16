@@ -2,6 +2,7 @@
 
 #include "guest_preflight.h"
 #include "runtime/command_rights.h"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -114,6 +115,10 @@ inline bool ReadStagedGuest(const std::filesystem::path& stagedDir, std::vector<
             requested.erase(requested.end()-1);
         }
 #endif
+        if (extra & (commands::EntityWrite | commands::PlayerWrite | commands::PhysicsWrite))
+            check(!behavior && std::find(requested.begin(), requested.end(), "player.read") != requested.end()
+                  && std::find(requested.begin(), requested.end(), "entity.read") != requested.end(),
+                  "actor movement requires player.read and entity.read on a standalone mod");
         if (extra & commands::EquipmentWrite)
             check(behavior && runtime.at("abi")=="behavior.2" && runtime.at("behavior")=="ability",
                   "equipment.write requires an ability");

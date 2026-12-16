@@ -2,6 +2,8 @@
 
 Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216) and use your own Sly 3 data.
 
+Start with [the SDK header map](sdk/Headers.md). Try [moving a character](sdk/Movement.md) or [lighting an object](sdk/Lighting.md).
+
 Use [player settings](sdk/Mod-settings.md), [HUD documents](sdk/Hud-documents.md) and [private GLB and PNG assets](sdk/Mod-assets.md) in your own projects.
 
 ## Pick a project
@@ -70,7 +72,7 @@ Older Alpha files at the top level of the original project directories remain av
 
 ## Read the controlled object
 
-For this example, use the [updated SafeHouse host and matching tools](../../../docs/SLY3-MODS.md#compile-a-mod-enabled-safehouse) from this tree. Start a standalone C++ project with the new CLI. Choose Europe or USA at creation time.
+For this example, use the [updated SafeHouse host and matching tools](https://github.com/Mr-Shakos/SafeHouse/blob/main/docs/SLY3-MODS.md#compile-a-mod-enabled-safehouse) from this tree. Start a standalone C++ project with the new CLI. Choose Europe or USA at creation time.
 
 ~~~powershell
 & $cli new .\DriveInfo\DriveInfo.slyn --region Europe

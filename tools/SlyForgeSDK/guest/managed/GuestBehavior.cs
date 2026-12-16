@@ -9,6 +9,41 @@ namespace SlySdk.Native;
 // scripts, binaries, cover art or arbitrary paths from the old package.
 internal static class GuestBehavior
 {
+    // Keep the optional Select-menu icon format in sync with modgadget.cpp.
+    internal static void CheckMenuIcons(JsonObject ability)
+    {
+        if(!ability.TryGetPropertyValue("menu",out var menu)) return;
+        if(menu is not JsonObject fields || fields["icons"] is not JsonObject icons || icons.Count is <1 or >8)
+            throw new InvalidDataException("Expected 1 to 8 menu icons in ability.json.");
+        foreach(var (key,value) in icons) {
+            if(key.Length is <1 or >31 || !key.All(c=>c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-'))
+                throw new InvalidDataException("Invalid menu icon key in ability.json.");
+            if(value is not JsonArray layers || layers.Count is <1 or >20)
+                throw new InvalidDataException($"Menu icon '{key}' requires 1 to 20 layers.");
+            foreach(var node in layers) {
+                if(node is not JsonObject { Count:2 } layer ||
+                   layer["rgba"] is not JsonValue rgba || !rgba.TryGetValue<string>(out var color) ||
+                   color.Length!=8 || !color.All(char.IsAsciiHexDigit) || color.EndsWith("00",StringComparison.Ordinal))
+                    throw new InvalidDataException($"Menu icon '{key}' requires an RRGGBBAA color with nonzero alpha.");
+                if(layer["points"] is not JsonArray points || points.Count is <3 or >7)
+                    throw new InvalidDataException($"Menu icon '{key}' requires 3 to 7 points per layer.");
+                int ax=0,ay=0,bx=0,by=0;
+                bool visible=false;
+                for(int i=0;i<points.Count;++i) {
+                    if(points[i] is not JsonArray { Count:2 } point ||
+                       point[0] is not JsonValue px || !px.TryGetValue<int>(out int x) || x is < -36 or >36 ||
+                       point[1] is not JsonValue py || !py.TryGetValue<int>(out int y) || y is < -34 or >34)
+                        throw new InvalidDataException($"Invalid menu icon point in '{key}'. Use integer x from -36 to 36 and y from -34 to 34.");
+                    if(i==0) { ax=x; ay=y; }
+                    if(i>=2) visible |= (bx-ax)*(y-ay)!=(by-ay)*(x-ax);
+                    bx=x;
+                    by=y;
+                }
+                if(!visible) throw new InvalidDataException($"Menu icon '{key}' contains an empty layer.");
+            }
+        }
+    }
+
     internal static string? Kind(ProjectArchive p) => p.Manifest["guestBehavior"]?.GetValue<string>() switch {
         "ability" => "jetpack", "vehicle" => "coupe", var other => other
     };

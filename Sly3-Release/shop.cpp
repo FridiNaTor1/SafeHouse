@@ -656,7 +656,7 @@ void DrawGadgetCell(const GADGETENT& entry, const sly3::MODGADGET& definition)
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (definition.usesGuestActions())
     {
-        const auto* style = slyforge::currentStyle(definition.key);
+        const auto* style = definition.menu ? sly3::GuestMenuStyle(definition) : slyforge::currentStyle(definition.key);
         if (!style) {
             // Keep an unstyled item selectable without borrowing another
             // gadget's icon. An explicit empty style stays empty.

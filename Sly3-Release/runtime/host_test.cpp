@@ -306,6 +306,9 @@ int main()
     CHECK(another.samplePlayerState(20, {24,52,EntityState::HasVelocity,{6,7,8},{-1.25f,0,9}}) == Status::Ok);
     CHECK(another.getEntityState(first, a, entity) == Status::Ok);
     CHECK(entity.flags == 5 && entity.oid == 24 && entity.cid == 52);
+    CHECK(another.checkActivation(first, a, 20) == Status::Ok);
+    CHECK(another.checkActivation(first, a, 21) == Status::Stale);
+    CHECK(another.checkActivation(first, 0, 20) == Status::Stale);
     CHECK(entity.velocity.x == -1.25f && entity.velocity.y == 0 && entity.velocity.z == 9);
     CHECK(another.getPosition(first, a, p) == Status::Ok && p.x == 6 && p.y == 7 && p.z == 8);
     CHECK(entity.position.x == p.x && entity.position.y == p.y && entity.position.z == p.z);

@@ -2,6 +2,7 @@
 #include "command_session.h"
 #include "asset_api_impl.h"
 #include "spatial_api.h"
+#include "actor_motion_impl.h"
 #include "../../platform/mod_config.h"
 #include "../joy.h"
 #include "../promptglyph.h"
@@ -10,6 +11,7 @@
 #include "../vehicle_host.h"
 #include "../modgadget.h"
 #include "../gadget.h"
+#include "gadget_api.h"
 
 namespace slyforge::commands {
 namespace config = cane::mods::config;
@@ -42,8 +44,16 @@ inline ItemState inventory(int id) {
     return {def && def->registered, def && def->enabled, GuestGadgetAllowed(id), GuestGadgetSlot(id)};
 }
 
-inline Status Session::commit() {
+inline Status Session::commit(bool& moved) {
     const auto op=pending.op;
+    if (op>=121 && op<=123) return lights.commit(op,pending.bytes,pending.ticket);
+    if ((op>=60 && op<=63) || (op>=71 && op<=73)) {
+        if (moved) return Status::Conflict;
+        const auto status=op>=71 ? garage.commit(vehicle,op,pending.boarding) :
+                                   actorMotion::commit(*host,pending.who,pending.motion,op);
+        moved=status==Status::Ok;
+        return status;
+    }
     if (op==112) return assets.load(pending.bytes);
     if (op==51) return host->setCamera(pending.who,pending.lease,pending.view);
     if (op==45) {
@@ -70,6 +80,7 @@ inline Status Session::commit() {
         return sly3::RequestGuestVehicle(g_psw,vehicle,op) ? Status::Ok : Status::Conflict;
     const auto* def=sly3::FindGadgetDefinition(gadget);
     if (!def || !def->usesGuestActions()) return Status::Stale;
+    if (op==15) return gadgetApi::commit(gadget,pending.bytes,pending.ticket);
     if (op==12)
         return SetGuestGadgetEquipped(gadget,pending.argument) ? Status::Ok : Status::Conflict;
     if (op==13 && !def->registered) return Status::Conflict;
@@ -80,18 +91,21 @@ inline Status Session::commit() {
 }
 
 inline void Session::cancelDrive() {
-    if (pending.ticket && pending.op==45) {
+    const auto op=pending.op;
+    if (pending.ticket && (op==45 || (op>=60 && op<=63) || (op>=71 && op<=73))) {
         replies[cursor++ % replies.size()]={pending.ticket,Status::Conflict};
         pending={};
     }
 }
 
-inline void Session::flush(bool allowDrive) {
+inline void Session::flush(bool allowDrive, bool& moved) {
     if (!allowDrive) cancelDrive();
     if (!host || !pending.ticket) return;
     auto& reply=replies[cursor++ % replies.size()];
     reply={pending.ticket,Status::Internal};
-    try { reply.status=commit(); } catch (...) { /* local I/O failure */ }
+    inCommit=true;
+    try { reply.status=commit(moved); } catch (...) { /* local I/O failure */ }
+    inCommit=false;
     pending={};
 }
 
@@ -215,7 +229,26 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
 
     Request req;
     req.op=op;
-    if (op>=110 && op<=113) {
+    if (op>=120 && op<=123) {
+        if (!(rights & (op==120 ? RenderRead : RenderWrite))) return Status::Denied;
+        if (op==120) return lights.dispatch(op,in,n,out,m);
+        if (auto s=lights.prepare(op,in,n,m,req.bytes); s!=Status::Ok) return s;
+    } else if (op>=70 && op<=73) {
+        if (vehicle.empty() || !(rights & (op==70 ? VehicleRead : VehicleWrite))) return Status::Denied;
+        if (op==70) {
+            if (n || m!=sizeof(vehicleApi::Garage)) return Status::Invalid;
+            vehicleApi::Garage snapshot{};
+            if (auto s=garage.read(vehicle,snapshot); s!=Status::Ok) return s;
+            return send(snapshot);
+        }
+        if (m!=8) return Status::Invalid;
+        if (auto s=garage.decode(vehicle,op,in,n,req.boarding); s!=Status::Ok) return s;
+    } else if (op>=60 && op<=63) {
+        const auto grant = op==63 ? PhysicsWrite : op==62 ? PlayerWrite : EntityWrite;
+        if (!(rights & grant)) return Status::Denied;
+        req.who=who;
+        if (auto s=actorMotion::prepare(*host,who,op,in,n,m,req.motion); s!=Status::Ok) return s;
+    } else if (op>=110 && op<=113) {
         if (!(rights & (op<112?AssetsRead:AssetsWrite))) return Status::Denied;
         if (op!=112) return assets.dispatch(op,in,n,out,m);
         if (auto s=assets.prepare(in,n,m,req.bytes); s!=Status::Ok) return s;
@@ -233,6 +266,11 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
         req.who=who;
         std::memcpy(&req.lease,in,8);
         std::memcpy(&req.view,static_cast<const uint8_t*>(in)+8,sizeof req.view);
+    } else if (op==15 || op==16) {
+        if (!(rights&EquipmentWrite)) return Status::Denied;
+        if (gadget<0) return Status::NotReady;
+        if (op==16) return gadgetApi::inspect(gadget,in,n,out,m);
+        if (auto s=gadgetApi::prepare(gadget,in,n,m,req.bytes); s!=Status::Ok) return s;
     } else if (op>=10 && op<=14) {
         if (!(rights&EquipmentWrite)) return Status::Denied;
         if (gadget<0) return Status::NotReady;

@@ -83,6 +83,8 @@ public:
     Status getPlayer(Context who, uint64_t& result);
     Status getPosition(Context who, uint64_t handle, Position& result);
     Status getEntityState(Context who, uint64_t handle, EntityState& result);
+    // Check an opaque actor handle against the live add serial before a queued write.
+    Status checkActivation(Context who, uint64_t handle, uint64_t liveSerial);
     // The adapter runs on the game thread after permission and quota checks.
     // No script receives an actor pointer or a reference to progress data.
     using GadgetReader = bool (*)(uint32_t item, StockGadget& result);

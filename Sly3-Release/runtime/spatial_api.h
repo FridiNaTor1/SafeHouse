@@ -84,18 +84,23 @@ inline void nearest(Hit& out, const SOE& entry, glm::vec3 origin, glm::vec3 delt
     out = {1, distance, point(origin + delta * t), point(unit(normal)), entry.palo->oid, entry.palo->Cid()};
 }
 
-inline Status raycast(const Ray& req, Hit& out) {
+inline Status rayExcept(const Ray& req, Hit& out, const ALO* ignore) {
     if (!valid(req.origin) || !valid(req.direction) || !(req.distance > 0.f && req.distance <= MaxDistance))
         return Status::Invalid;
     const auto a = vec(req.origin), direction = unit(vec(req.direction));
     const auto b = a + direction * req.distance;
     if (a == b) return Status::Invalid;
     return entries(a, b, 0.f, false, [&](const SOE& entry) {
+        if (ignore && entry.palo == ignore) return Status::Ok;
         LSG clip;
         if (ClipSegmentEntry(&entry, a, b, 1, &clip))
             nearest(out, entry, a, b - a, clip.t0, glm::vec3(clip.plane0));
         return Status::Ok;
     });
+}
+
+inline Status raycast(const Ray& req, Hit& out) {
+    return rayExcept(req,out,nullptr);
 }
 
 inline bool contact(const SOE& entry, glm::vec3 p, float radius, Contact& out) {
@@ -142,7 +147,7 @@ inline double firstTime(glm::dvec3 offset, glm::dvec3 delta, double radius) {
     return c / (-b + std::sqrt(disc));
 }
 
-inline Status sweep(const SweepRequest& req, Hit& out) {
+inline Status sweepExcept(const SweepRequest& req, Hit& out, const ALO* ignore) {
     if (!valid(req.from) || !valid(req.to) || !(req.radius > 0.f && req.radius <= MaxRadius))
         return Status::Invalid;
     const auto a = vec(req.from), b = vec(req.to), d = b - a;
@@ -150,6 +155,7 @@ inline Status sweep(const SweepRequest& req, Hit& out) {
     const glm::dvec3 start(a), delta(d);
     size_t work = 1048576;
     return entries(a, b, req.radius, false, [&](const SOE& entry) {
+        if (ignore && entry.palo == ignore) return Status::Ok;
         Contact initial;
         if (contact(entry, a, req.radius, initial)) {
             nearest(out, entry, a, d, 0.f, vec(initial.normal));
@@ -192,6 +198,10 @@ inline Status sweep(const SweepRequest& req, Hit& out) {
         for (auto v : g.apos) ball(v, req.radius);
         return Status::Ok;
     });
+}
+
+inline Status sweep(const SweepRequest& req, Hit& out) {
+    return sweepExcept(req,out,nullptr);
 }
 
 inline Status depth(const Point& req, Depth& out) {

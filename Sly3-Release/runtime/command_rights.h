@@ -18,6 +18,11 @@ enum Right : uint32_t {
     VehicleWrite = 1u << 9,
     AssetsRead = 1u << 10,
     AssetsWrite = 1u << 11,
+    EntityWrite = 1u << 12,
+    PlayerWrite = 1u << 13,
+    PhysicsWrite = 1u << 14,
+    RenderRead = 1u << 15,
+    RenderWrite = 1u << 16,
 };
 inline constexpr uint32_t right(std::string_view name) {
     if (name == "equipment.write") return EquipmentWrite;
@@ -32,6 +37,11 @@ inline constexpr uint32_t right(std::string_view name) {
     if (name == "vehicle.write") return VehicleWrite;
     if (name == "assets.read") return AssetsRead;
     if (name == "assets.write") return AssetsWrite;
+    if (name == "entity.write") return EntityWrite;
+    if (name == "player.write") return PlayerWrite;
+    if (name == "physics.write") return PhysicsWrite;
+    if (name == "render.read") return RenderRead;
+    if (name == "render.write") return RenderWrite;
     return 0;
 }
 }

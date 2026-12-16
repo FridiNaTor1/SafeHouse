@@ -124,6 +124,8 @@ internal static class GuestBuild
     internal static async Task<Result> Build(GuestWorkspace ws,ProjectArchive project,CancellationToken token,Action<string> log)
     {
         byte[] meta=Metadata(project,out var info,out var levels);
+        if(info.Kind=="jetpack" && info.Abi=="behavior.2")
+            GuestBehavior.CheckMenuIcons(GuestLibrary.Object(project.Entries[$"files/Gadgets/Definitions/{info.Id}/ability.json"],32));
         ws.CheckDisk();
         var snapshot=project.Entries.Where(x=>GuestWorkspace.Source(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal).ToArray();
         if(snapshot.Length>127 || GuestWorkspace.EntrySource(snapshot.Select(x=>x.Key)) == null) throw new InvalidDataException("Invalid guest source list.");

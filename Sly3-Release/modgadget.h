@@ -17,24 +17,29 @@ struct SLY;
 #endif
 #endif
 #ifdef SLY_RUNTIME_BEHAVIOR
-namespace slyforge::behavior { struct PartLayout; }
+namespace slyforge::behavior { struct PartLayout; struct StyleResult; }
 #endif
 
 namespace sly3
 {
 struct MODGADGETSOUND;
 struct MODGADGETATTACHMENT;
+struct MODGADGETMENU;
 struct RigidPose;
 struct MODGADGETTEXT
 {
     std::string name, description;
+};
+struct MODGADGETCAPTION : MODGADGETTEXT
+{
+    std::map<std::string, MODGADGETTEXT, std::less<>> localized;
 };
 
 // The package selects its behavior once. Losing a guest callback must never
 // change a WASM gadget into a data-only gadget for the remainder of a tick.
 enum class GadgetBinding { LegacyData, GuestV1, GuestV2 };
 
-struct MODGADGET : MODGADGETTEXT
+struct MODGADGET : MODGADGETCAPTION
 {
     GadgetBinding binding = GadgetBinding::LegacyData;
     bool isGuest() const { return binding != GadgetBinding::LegacyData; }
@@ -62,7 +67,7 @@ struct MODGADGET : MODGADGETTEXT
     std::shared_ptr<const MODGADGETATTACHMENT> attachment;
     bool showFuelPercent = true;
     bool showHeatMeter = true;
-    std::map<std::string, MODGADGETTEXT, std::less<>> localized;
+    std::shared_ptr<MODGADGETMENU> menu;
     std::shared_ptr<const RigidPose> pose;
 };
 
@@ -74,6 +79,8 @@ int RegisterGuestGadget(const std::filesystem::path& files, const std::string& k
                         const slyforge::behavior::PartLayout* layout = nullptr);
 void RemoveGuestGadget(int id);
 bool SetGuestAvailability(int id, bool registered, bool enabled);
+void ResetGuestRegistration(int id);
+const slyforge::behavior::StyleResult* GuestMenuStyle(const MODGADGET& gadget);
 #endif
 void ClearGadgetDefinitions();
 void LoadGadgetDefinitions(const std::filesystem::path& packageFiles, const std::string& packageId);

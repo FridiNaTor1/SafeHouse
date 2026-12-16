@@ -320,6 +320,12 @@ Status Host::checkEntity(Context who, uint64_t handle)
     return handle && handle == owner->player && controlled ? Status::Ok : Status::Stale;
 }
 
+Status Host::checkActivation(Context who, uint64_t handle, uint64_t liveSerial)
+{
+    if (auto s = checkEntity(who, handle); s != Status::Ok) return s;
+    return liveSerial == controlled ? Status::Ok : Status::Stale;
+}
+
 Status Host::getPosition(Context who, uint64_t handle, Position& result)
 {
     if (auto s = checkEntity(who, handle); s != Status::Ok) return s;
