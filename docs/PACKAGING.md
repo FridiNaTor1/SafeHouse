@@ -3,6 +3,25 @@
 The release packages are built by `.github/workflows/build.yml` (see the comment at its top) with
 `scripts/package.py`. This page covers how the Windows packages are signed.
 
+## Windows setup screens
+
+SafeHouse and SlyForge Studio share the Dutch and English setup screens in [scripts/windows/wizard](../scripts/windows/wizard). The title, version, destination and options are native Windows controls. The skyline is a static background. Keyboard navigation, the folder picker, available disk space and the file log use NSIS. Selecting **Open after installation** only affects an interactive installation. Silent updates leave both applications closed.
+
+The build uses NSIS 3 and a Windows resource compiler. Use a Visual Studio Developer Prompt with the Windows SDK, or MinGW windres and a matching linker. The build reads the dialog resources from a temporary, resource-only library. Users do not install this library. SafeHouse falls back to the standard NSIS layout when a resource compiler is unavailable. Studio release builds require the layout tools.
+
+### Studio release packaging
+
+Start with the reviewed self-contained Windows publish tree, a ZIP whose only top-level folder is `Toolchain`, and the reviewed JSON inventory. The inventory maps every relative file path, using forward slashes, to its SHA-256 digest. Include the individual compiler files in the inventory. Keep local settings, private keys, debugging artifacts and previous uninstallers outside it.
+
+```powershell
+python scripts/windows/package_studio.py --stage .\publish --inventory .\payload-sha256.json --toolchain-zip .\toolchain.zip --version 1.0.0 --output .\dist\studio
+python -m unittest discover -s scripts/windows -p "test_*.py"
+```
+
+The packager verifies the published files and compiler archive against the inventory, creates the install and removal lists and writes an unsigned installer. Sign and verify the final installer before publishing its SHA-256 value. The release installer uses [studio.nsi](../scripts/windows/studio.nsi). The earlier desktop project in this repository has a separate build process.
+
+For an isolated test, pass `/S /PORTABLE /D=<absolute empty folder>` with the directory argument last. Check the editor, runtime support flags, sample project and compiler. Change a sample and create a separate project before running the test copy's uninstaller. Both files should survive. A normal installation should appear once in Windows Apps and use its registered location on updates. Check both languages, the optional desktop link, free-space text, progress and uninstall confirmation on a scaled display.
+
 ## Windows code signing
 
 For the December 2026 Windows release of this fork, see the [Mr-Shakos installer checks](../downloads/slyforge-sdk/Windows-signatures.md). The two setup files were signed separately from the programs they install. The workflow below describes the automated build options.
