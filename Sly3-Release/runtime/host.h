@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 
 namespace slyforge {
 enum class Status : int32_t {
@@ -44,7 +45,7 @@ struct World {
 class Host {
 public:
     static constexpr uint32_t Version = 1; // major << 16 | minor
-    static constexpr size_t MaxOwners = 8, MaxMessage = 48;
+    static constexpr size_t MaxMessage = 48;
     static constexpr uint32_t MaxCalls = 128;
     Host() = default;
     Host(const Host&) = delete;
@@ -118,7 +119,7 @@ private:
         std::array<char, MaxMessage> pendingHud{};
         size_t pendingLength{};
         Lease lease{};
-
+        uint64_t partner{}; // replacement during staging, retiring instance after commit
     };
     GadgetReader gadgetReader{};
     std::array<uint32_t, GadgetCount> gadgetSerial{};
@@ -127,7 +128,7 @@ private:
     const Principal* cameraOwner() const;
     Status checkLease(Context, uint64_t, Principal*&);
     bool onThread() const { return thread == std::this_thread::get_id(); }
-    Status issue(Principal& slot, uint32_t permissions, Context& result, uint64_t replacing = 0);
+    Status issue(uint32_t permissions, Context& result, uint64_t replacing = 0);
     Status resolve(Context who, Principal*& result);
     Status authorize(Context who, Permission permission, Principal*& result);
     Status checkEntity(Context who, uint64_t handle);
@@ -138,12 +139,10 @@ private:
     uint64_t controlled{};
     EntityState playerState{};
     bool inFrame{};
-    // Only the first MaxOwners entries are available to grant(). Each mod
-    // has one scratch slot for staging and retiring its replacement. All
-    // entries share epoch invalidation, handle resets and per-frame quotas.
-    static constexpr size_t InspectorSlot = MaxOwners;
-    static constexpr size_t StagingBase = InspectorSlot + 1;
-    std::array<Principal, StagingBase + MaxOwners> owners{};
+    // One entry per live grant. References remain valid when another mod is
+    // added during staging. The inspector has a separate, read-only identity.
+    std::unordered_map<uint64_t, Principal> owners;
+    uint64_t inspectorOwner{};
     std::array<char, MaxMessage> hud{};
     size_t length{};
 };

@@ -84,7 +84,8 @@ private:
                const std::filesystem::path& content = {}, bool extended = false, bool panelGranted = false, bool menuGranted = false);
 #ifdef SLY_RUNTIME_BEHAVIOR
     ui::Input pendingUi{};
-    size_t modal = Host::MaxOwners, nextUi{};
+    static constexpr size_t NoRecipient = SIZE_MAX;
+    size_t modal = NoRecipient, nextUi{};
     size_t uiRecipient();
     void releaseUi();
     Context inspector{};

@@ -556,6 +556,10 @@ struct GADGETMENU
     int ichar = -1;      // +0x40
     int key = -1;        // +0x48 the powerup selected
     float gridScale = 1.0f;
+    int page = 0, pages = 1;
+    std::vector<int> custom;   // eligible IDs in registration order, independent of the visible page
+    std::string character;
+    std::unordered_map<std::string, std::string> lastGadget;
     std::vector<GADGETENT> aent;   // +0x4C / +0x50 (0x2C2DE8 / 0x2C3028 / 0x2C3148)
 };
 GADGETMENU s_gm;
@@ -566,6 +570,9 @@ constexpr const char* s_slotLabels[] = {"L1", "L2", "R2"};
 constexpr int kRocketBootsDiscId = 35;   // the original hold-gadget prompt, localized by the installation
 constexpr float kGadgetCenterX = 37.5f;
 constexpr float kGadgetCenterY = 14.0f;
+constexpr int kGadgetRows = 3;
+constexpr int kStockCount[] = {15, 11, 8};
+int GadgetColumns() { return (kStockCount[s_gm.ichar] + kGadgetRows - 1) / kGadgetRows; }
 
 void SetGadgetCellMatrix(LO* screen, const GADGETENT& entry, const std::array<float, 6>& matrix)
 {
@@ -587,27 +594,34 @@ ACTOR* GadgetMenuActor()
     return player && player->fInWorld && GadgetMenuIndex(player) == s_gm.ichar ? PactorFromLo(player) : nullptr;
 }
 
-void AppendCustomGadgetCells(GADGETMENU& menu)
+void ClearGadgetPage()
 {
-    const auto& definitions = sly3::GadgetDefinitions();
-    if (definitions.empty() || menu.psw->nScreenMode3 == 2) return;
-    const auto character = ActorGadgetCharacter(GadgetMenuActor());
-    if (character.empty()) return;
-    std::vector<int> keys;
-    for (int i = 0; i < int(definitions.size()); ++i)
-        if (definitions[i].allowsCharacter(character)) keys.push_back(sly3::MODGADGET_FIRST + i);
-    if (keys.empty()) return;
+    for (const auto& entry : s_gm.aent)
+    {
+        if (entry.cur != -1) ResetScreenObjPart(s_gm.plo, entry.cur);
+        if (s_gm.gridScale != 1.0f) SetGadgetCellMatrix(s_gm.plo, entry, {1, 0, 0, 1, 0, 0});
+    }
+    s_gm.aent.clear();
+    s_gm.gridScale = 1.0f;
+}
+
+void LayoutGadgetPage(GADGETMENU& menu)
+{
+    if (menu.custom.empty()) return;
 
     // Retail tables are row-major (5/5/5, 4/4/3, 3/3/2). The shorter final rows are
-    // centered independently. Preserve their offsets and extend the two full rows' pitch.
-    constexpr int rows = 3;
-    const int stockColumns = (int(menu.aent.size()) + rows - 1) / rows;
-    const int customCount = int(keys.size());
-    const int columns = stockColumns + (customCount + rows - 1) / rows;
-    const float scale = menu.gridScale = float(stockColumns) / float(columns);
+    // centered independently. Keep one extra column next to the stock items.
+    // Subsequent pages use the same character's column pitch and three row centers.
+    const int stockColumns = GadgetColumns();
+    const int capacity = stockColumns * kGadgetRows;
+    const int first = menu.page ? kGadgetRows + (menu.page - 1) * capacity : 0;
+    const int count = std::min(int(menu.custom.size()) - first, menu.page ? capacity : kGadgetRows);
     const float firstX = menu.aent.front().x;
     const float pitch = menu.aent[1].x - firstX;
     const float left = firstX - 4.0f;
+    const float rowY[] = {menu.aent[0].y, menu.aent[stockColumns].y, menu.aent[2 * stockColumns].y};
+    if (menu.page) menu.aent.clear();
+    const float scale = menu.gridScale = menu.page ? 0.9f : float(stockColumns) / float(stockColumns + 1);
     for (GADGETENT& entry : menu.aent)
     {
         // Apply the same left-anchored affine to the retail icons, selection frames, and navigation cells.
@@ -616,11 +630,11 @@ void AppendCustomGadgetCells(GADGETMENU& menu)
         SetGadgetCellMatrix(menu.plo, entry, matrix);
         entry.x = left + scale * (entry.x - left);
     }
-    for (int i = 0; i < customCount; ++i)
+    for (int i = 0; i < count; ++i)
     {
-        const float x = left + scale * (firstX + pitch * float(stockColumns + i / rows) - left);
-        const float y = menu.aent[(i % rows) * stockColumns].y;
-        menu.aent.push_back({keys[i], -1, -1, -1, -1, x, y, 7u});
+        const float x = menu.page ? firstX + pitch * float(i / kGadgetRows) + (1 - scale) * kGadgetCenterX
+                                  : left + scale * (firstX + pitch * float(stockColumns) - left);
+        menu.aent.push_back({menu.custom[first + i], -1, -1, -1, -1, x, rowY[i % kGadgetRows], 7u});
     }
 }
 
@@ -752,6 +766,49 @@ void UpdateGadgetFlags()
     }
 }
 
+// Turn an existing screen in place. Never reopen the screen or unpause the game.
+void ShowGadgetPage(int page, int step = 0);
+
+void TurnGadgetPage(int step)
+{
+    const int page = (s_gm.page + step + s_gm.pages) % s_gm.pages;
+    ShowGadgetPage(page, step);
+    SetGmMsg(-1, -1);
+    PsndStartSound(0x35);
+}
+
+constexpr float kPagerX = 365, kPagerY = 80;
+float GadgetArrowX(int side)
+{
+    return kPagerX + side * (26.0f + 12.0f * float(std::to_string(s_gm.pages).size()));
+}
+
+int GadgetPageArrow()
+{
+    float x, y;
+    if (s_gm.pages > 1 && FMenuCursor(&x, &y) && std::fabs(y - kPagerY) < 12)
+        for (const int side : {-1, 1})
+            if (std::fabs(x - GadgetArrowX(side)) < 17) return side;
+    return 0;
+}
+
+void DrawGadgetPages(const FONTBRX& font)
+{
+    if (s_gm.pages <= 1) return;
+    const auto text = std::to_string(s_gm.page + 1) + " / " + std::to_string(s_gm.pages);
+    const float depth = g_zScreenBase + 512.0f;
+    g_hud.DrawTextBox(font, nullptr, text, kPagerX - 320, (kPagerY - 7 - 224) * 1.1f, 20, 1, 1, 0, 0, 1, 0,
+                      glm::vec4(230, 242, 255, 0), glm::vec4(1), glm::vec4(0), depth, false);
+    const int hover = GadgetPageArrow();
+    for (const int side : {-1, 1})
+    {
+        const float x = GadgetArrowX(side), w = side * (side == hover ? 7.0f : 5.5f);
+        const glm::vec2 points[] = {{x - w, kPagerY - 7}, {x + w, kPagerY}, {x - w, kPagerY + 7}};
+        const glm::vec4 color = side == hover ? glm::vec4(255, 242, 0, 128) : glm::vec4(255, 168, 0, 128);
+        g_hud.FillScreenTris(points, 3, color, depth / 16777216.0f);
+    }
+}
+
 // orig 0x001DB0C8 (vt slot 14): the stick's direction picks the nearest owned gadget along it
 void StepGadget(int dir, float x, float y)
 {
@@ -765,6 +822,9 @@ void StepGadget(int dir, float x, float y)
     glm::vec2 d(x, -y);
     if (glm::length(d) < 1e-6f) return;
     d = glm::normalize(d);
+    // At a page edge even a tiny vertical stick offset would let the retail
+    // fallback ray select a cell in the same column instead of turning.
+    if (p.pages > 1 && (dir == 0 || dir == 4)) d = glm::vec2(dir == 0 ? 1.f : -1.f, 0.f);
     float best = FLT_MAX;
     int keyBest = -1;
     for (const GADGETENT& e : p.aent)
@@ -783,6 +843,7 @@ void StepGadget(int dir, float x, float y)
         SelectGadget(keyBest);
         PsndStartSound(0x35);  // (0x1DB0C8)
     }
+    else if (p.pages > 1 && (dir == 0 || dir == 4)) TurnGadgetPage(dir == 0 ? 1 : -1);
 }
 }  // namespace
 
@@ -792,13 +853,20 @@ void SetGadgetMenu(int s)
     GADGETMENU& p = s_gm;
     if (s == p.ichar || s < -1 || s > 2) return;
     if (p.ichar == -1) SetClockFactor(&g_clock, 0, 0.0f);
-    SelectGadget(-1);
-    if (p.plo && p.gridScale != 1.0f)
-        for (const GADGETENT& entry : p.aent) SetGadgetCellMatrix(p.plo, entry, {1, 0, 0, 1, 0, 0});
+    if (p.pages > 1)
+    {
+        // A numeric slot may be recycled after a package reload.
+        if (const auto* def = sly3::FindGadgetDefinition(p.key)) p.lastGadget[p.character] = def->key;
+        else p.lastGadget.erase(p.character);
+    }
+    ClearGadgetPage();
     if (p.plo) HideScreenObj(p.plo);
-    p.aent.clear();
+    p.character.clear();
+    p.custom.clear();
+    p.page = 0;
+    p.pages = 1;
+    p.key = -1;
     p.dir = -1;
-    p.gridScale = 1.0f;
     p.ichar = s;
     switch (s)
     {
@@ -831,20 +899,40 @@ void SetGadgetMenu(int s)
 void RefreshGadgetMenu()
 {
     auto& p = s_gm;
-    const int s = p.ichar;
-    if (s < 0 || !p.plo) return;
-    const int previous = p.key;
-    // Rebuild in place. Do not replay the screen animation or release the menu's pause.
-    for (const auto& entry : p.aent)
+    if (p.ichar < 0 || !p.plo) return;
+    const auto character = ActorGadgetCharacter(GadgetMenuActor());
+    if (p.character != character) p.key = -1;
+    p.character = character;
+    p.custom.clear();
+    const auto& definitions = sly3::GadgetDefinitions();
+    if (!character.empty() && p.psw->nScreenMode3 != 2)
+        for (int i = 0; i < int(definitions.size()); ++i)
+            if (definitions[i].allowsCharacter(character)) p.custom.push_back(sly3::MODGADGET_FIRST + i);
+    const int capacity = GadgetColumns() * kGadgetRows;
+    const int extra = int(p.custom.size()) - kGadgetRows;
+    p.pages = extra > 0 ? 2 + (extra - 1) / capacity : 1;
+    if (p.pages > 1 && p.key == -1)
     {
-        if (entry.cur != -1) ResetScreenObjPart(p.plo, entry.cur);
-        if (p.gridScale != 1.0f) SetGadgetCellMatrix(p.plo, entry, {1, 0, 0, 1, 0, 0});
+        if (const auto it = p.lastGadget.find(p.character); it != p.lastGadget.end())
+            p.key = sly3::GadgetDefinitionId(it->second);
     }
-    p.gridScale = 1.0f;
+    const auto selected = std::lower_bound(p.custom.begin(), p.custom.end(), p.key);
+    const int index = selected != p.custom.end() && *selected == p.key ? int(selected - p.custom.begin()) : -1;
+    ShowGadgetPage(index < kGadgetRows ? 0 : 1 + (index - kGadgetRows) / capacity);
+}
+
+namespace
+{
+void ShowGadgetPage(int page, int step)
+{
+    auto& p = s_gm;
+    const int s = p.ichar;
+    const auto* previous = PgeFind(p.key);
+    const float row = previous ? previous->y : 0;
+    ClearGadgetPage();
+    p.page = page;
     static const uint32_t s_ava[3] = {0x348BE0, 0x348DC0, 0x348F20};
-    static const int s_ac[3] = {15, 11, 8};
-    p.aent.clear();
-    for (int i = 0; i < s_ac[s]; ++i)
+    for (int i = 0; i < kStockCount[s]; ++i)
     {
         const uint32_t v = s_ava[s] + 0x20 * uint32_t(i);
         GADGETENT e;
@@ -855,19 +943,31 @@ void RefreshGadgetMenu()
         e.grf = uint32_t(NElf(v + 0x1C));
         p.aent.push_back(e);
     }
-    AppendCustomGadgetCells(p);
+    LayoutGadgetPage(p);
     UpdateGadgetFlags();
-    if (std::getenv("SLY2N_GADGETPRINT"))
-        for (const GADGETENT& e : p.aent) std::printf("gadget: key %d at %.1f %.1f grf %u\n", e.key, e.x, e.y, e.grf);
-    // the owned one nearest the top left
+    // On a turn enter from the opposite edge, preserving the row when possible.
+    // A refresh while the menu is open follows the same key across page boundaries.
     float best = FLT_MAX;
     int key = -1;
     for (const GADGETENT& e : p.aent)
-        if ((e.grf & 4) && e.x + e.y < best) { best = e.x + e.y; key = e.key; }
-    if (int(p.aent.size()) > s_ac[s]) key = p.aent[s_ac[s]].key;
-    if (const auto* selected = PgeFind(previous); selected && (selected->grf & 4)) key = previous;
+    {
+        if (!(e.grf & 4)) continue;
+        const float score = step ? step * e.x + std::fabs(row - e.y) * 10 : e.x + e.y;
+        if (score < best) { best = score; key = e.key; }
+    }
+    if (!step)
+    {
+        if (const auto* selected = PgeFind(p.key); selected && (selected->grf & 4)) key = p.key;
+        else if (!page && !p.custom.empty()) key = p.custom.front();
+    }
     SelectGadget(key);
+    if (std::getenv("SLY2N_GADGETPRINT"))
+    {
+        if (p.pages > 1) std::printf("gadget: page %d/%d selected %d\n", page + 1, p.pages, p.key);
+        for (const GADGETENT& e : p.aent) std::printf("gadget: key %d at %.1f %.1f grf %u\n", e.key, e.x, e.y, e.grf);
+    }
 }
+}  // namespace
 
 bool FGadgetMenuShown() { return s_gm.ichar != -1; }
 
@@ -917,7 +1017,12 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
     // (PC menus) the mouse: an owned gadget under the cursor is selected when the cursor moves onto it or it is
     // clicked (a click on the selected one confirms, as Cross) (its cell: 80 x 80 grid units around (x + 26.5, y - 8), the grid's y in the HUD's 1.1 scale); the wheel
     // steps as the d-pad (pcinput.cpp)
-    if (float xc = 0, yc = 0; !fAssign && FMenuCursor(&xc, &yc))
+    if (const int turn = GadgetPageArrow(); !fAssign && turn)
+    {
+        SetMenuMouseTarget();
+        if (FMenuClick()) TurnGadgetPage(turn);
+    }
+    else if (float xc = 0, yc = 0; !fAssign && FMenuCursor(&xc, &yc))
         for (const GADGETENT& e : p.aent)
         {
             const float x = p.gridScale == 1.0f ? e.x + 26.5f : GadgetCellCenterX(e);
@@ -1177,6 +1282,7 @@ void DrawGadgetIcons(const FONTBRX* pfont, const FONTBRX* picons)
 #endif
         return;
     }
+    DrawGadgetPages(*pfont);
     const float size = 0.66f * 51.2f * s_gm.gridScale;
     for (const GADGETENT& e : s_gm.aent)
     {

@@ -126,6 +126,10 @@ def check_bundle(folder, commit, names, write=False):
         for name in SDK_DOCS:
             require(samples.read("Samples/sdk/" + name) == (SDK / "guide" / name).read_bytes(),
                     f"Stale API documentation: {name}")
+        for edition in ("PAL", "USA"):
+            starter = f"jetpack/Survey Jetpack - {edition}.sly3mod"
+            require(samples.read("Samples/" + starter) == (SAMPLES / starter).read_bytes(),
+                    f"Missing or outdated ability starter for {edition}")
         for slug, title in MODS.items():
             for edition in ("PAL", "USA"):
                 package, = (SAMPLES / slug / edition / "dist").glob("*.sly3mod")

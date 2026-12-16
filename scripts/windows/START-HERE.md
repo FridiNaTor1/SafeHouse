@@ -14,4 +14,6 @@ The launcher folder contains **SLY3-MODS.md** with controls, configuration and t
 
 Open **Samples/README.md** to choose a project. **Samples/sdk/Headers.md** maps common tasks to C++ headers. Build with **GuestKit/SlyForge.Cli.exe** from this download. The Guest Kit contains the compiler, validator and SDK. The desktop editor is a separate application.
 
+The two files named **Survey Jetpack - PAL.sly3mod** and **Survey Jetpack - USA.sly3mod** in **Samples/jetpack** are inputs for the CLI's `new ability` command. To play, choose the current WASM builds under **Packages**.
+
 **SlyForge-124-API.csv** tracks the original set of requested operations. The full reference is in **Samples/sdk/Runtime-API.md**. Planned entries do not run yet.

@@ -120,7 +120,7 @@ bool GameHost::start(std::vector<uint8_t> module, const std::string& kind, const
                      uint32_t readGrants, int record, bool testWorld, const Guest::Services* services,
                      const std::filesystem::path& content, bool extended, bool panelGranted, bool menuGranted)
 {
-    if (slots.size() >= Host::MaxOwners) return false;
+    budget.prepare(slots.size());
     auto slot = std::make_unique<Slot>(host, budget, slots.size());
     uint32_t grants = Basic | HudWrite | readGrants;
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -536,14 +536,14 @@ void GameHost::sampleUi(const ui::Input& input)
 void GameHost::releaseUi()
 {
     if (modal < slots.size()) slots[modal]->guest.clearUi();
-    modal = Host::MaxOwners;
+    modal = NoRecipient;
 }
 
 size_t GameHost::uiRecipient()
 {
-    if (!pendingUi.available) return Host::MaxOwners;
+    if (!pendingUi.available) return NoRecipient;
     if (uiModal()) return modal;
-    if (!(pendingUi.pressed & ui::Toggle)) return Host::MaxOwners;
+    if (!(pendingUi.pressed & ui::Toggle)) return NoRecipient;
     for (size_t j=0; j<slots.size(); ++j)
     {
         const auto i = (nextUi + j) % slots.size();
@@ -553,7 +553,7 @@ size_t GameHost::uiRecipient()
             return i;
         }
     }
-    return Host::MaxOwners;
+    return NoRecipient;
 }
 
 void GameHost::drawUi(void (*draw)(const ui::Canvas&))
@@ -862,11 +862,11 @@ void GameHost::update(float seconds)
         }
     }
     for (auto& slot : slots) slot->simulation = false;
-    const auto recipient = simulation && seconds > 0.f ? uiRecipient() : Host::MaxOwners;
+    const auto recipient = simulation && seconds > 0.f ? uiRecipient() : NoRecipient;
     const auto previous = modal;
-    modal = Host::MaxOwners;
+    modal = NoRecipient;
     auto input = std::exchange(pendingUi, ui::Input{});
-    if (previous == Host::MaxOwners) {
+    if (previous == NoRecipient) {
         input.pressed &= ui::Toggle;
         input.held &= ui::Toggle;
     }
@@ -913,7 +913,7 @@ void GameHost::update(float seconds)
             }
             // Commit after all callbacks. A trapped mod cannot leave work
             // behind or mutate an inventory midway through a native traversal.
-            const bool allowDrive=previous==Host::MaxOwners && modal==Host::MaxOwners && !(input.pressed & ui::Toggle);
+            const bool allowDrive=previous==NoRecipient && modal==NoRecipient && !(input.pressed & ui::Toggle);
             // The first successful motion wins. Later mods receive a conflict
             // instead of silently overriding the result observed by the first.
             bool moved=false;

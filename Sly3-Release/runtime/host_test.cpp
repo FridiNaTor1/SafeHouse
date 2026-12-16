@@ -79,6 +79,20 @@ int main()
     CHECK(!ability.keep(false, eligible) && !ability.deferred());
     CHECK(meter.cost(0).skipped == missed); // Release never waits for a callback.
     std::puts("held ability scheduling, retry, release and veto passed");
+    // A mod with the old sentinel index must get a real priority turn.
+    WorkBudget many;
+    for (unsigned frame = 0; frame < 65; ++frame) {
+        for (size_t i = 0; i < 65; ++i) {
+            const auto outcome = many.run<TestClock>(i, [] {
+                TestClock::ns += std::chrono::nanoseconds(WorkBudget::TargetNs);
+                return true;
+            });
+            CHECK(outcome == (frame == i ? Result::Ok : Result::Skipped));
+        }
+        many.finish(frame, true);
+    }
+    for (size_t i = 0; i < 65; ++i)
+        CHECK(many.cost(i).callbacks == 1 && many.cost(i).skipped == 64);
     Host host;
     Context first{}, second{}, denied{};
     constexpr auto all = Basic | HudWrite | WorldRead;
@@ -152,8 +166,8 @@ int main()
     CHECK(host.loadWorld(4) == Status::Ok);
     CHECK(host.version(second, version) == Status::Stale);
     Context next;
-    for (size_t i = 0; i < Host::MaxOwners; ++i) CHECK(host.grant(all, all, next) == Status::Ok);
-    CHECK(host.grant(Basic, Basic, denied) == Status::Limit);
+    for (size_t i = 0; i < 257; ++i) CHECK(host.grant(all, all, next) == Status::Ok);
+    CHECK(host.grant(Basic, Basic, denied) == Status::Ok && host.revoke(denied) == Status::Ok);
     CHECK(host.beginFrame() == Status::Ok && host.checkWorld(next, w.handle) == Status::Stale);
     CHECK(host.endFrame() == Status::Ok && host.stop() == Status::Ok);
     CHECK(host.phase() == Phase::Stopped);
@@ -201,22 +215,21 @@ int main()
         CHECK(h.endFrame() == Status::Ok && h.stop() == Status::Ok);
     }
 #endif
-    // Inspection and code replacement must not fight the eighth mod for
-    // a grant. All contexts keep separate read handles and call counters.
-    static_assert(Host::MaxOwners == 8);
+    // Cross both of the previous fixed limits and exercise rehashing while
+    // every live owner has an independent replacement, handles and quotas.
     {
         Host full;
         Context inspector{}, extra{};
-        std::array<Context, Host::MaxOwners> mods{}, candidates{};
+        std::array<Context, 257> mods{}, candidates{};
         constexpr auto rights = Basic | HudWrite | WorldRead | PlayerRead | EntityRead;
         CHECK(full.start() == Status::Ok && full.grantInspector(inspector) == Status::NotReady);
         CHECK(full.loadWorld(7) == Status::Ok);
         for (auto& owner : mods) CHECK(full.grant(rights, rights, owner) == Status::Ok);
-        CHECK(full.grant(Basic, Basic, extra) == Status::Limit && !extra.owner);
+        CHECK(full.grant(Basic, Basic, extra) == Status::Ok && full.revoke(extra) == Status::Ok);
         CHECK(full.grantInspector(inspector) == Status::Ok && inspector.owner);
         CHECK(full.grantInspector(extra) == Status::Busy && !extra.owner);
         CHECK(full.samplePlayer(33, {4,5,6}) == Status::Ok && full.beginFrame() == Status::Ok);
-        CHECK(!full.canInvoke(inspector) && full.canInvoke(mods[7]));
+        CHECK(!full.canInvoke(inspector) && full.canInvoke(mods.back()));
         CHECK(full.stageReplacement(inspector, extra) == Status::Denied && !extra.owner);
         CHECK(full.setMessage(inspector, "no") == Status::Denied && full.message().empty());
         uint64_t observer{}, player{}, lease{};
@@ -226,42 +239,43 @@ int main()
         CHECK(full.world(inspector, visible) == Status::Ok && visible.record == 7);
         CHECK(full.getPlayer(inspector, observer) == Status::Ok && observer);
         CHECK(full.getPosition(inspector, observer, pos) == Status::Ok && pos.z == 6);
-        CHECK(full.getPlayer(mods[7], player) == Status::Ok && player != observer);
+        CHECK(full.getPlayer(mods.back(), player) == Status::Ok && player != observer);
         CHECK(full.getPosition(inspector, player, pos) == Status::Stale);
-        CHECK(full.getPosition(mods[7], observer, pos) == Status::Stale);
-        CHECK(full.checkWorld(mods[7], visible.handle) == Status::Stale);
+        CHECK(full.getPosition(mods.back(), observer, pos) == Status::Stale);
+        CHECK(full.checkWorld(mods.back(), visible.handle) == Status::Stale);
         CHECK(full.endFrame() == Status::Ok && full.beginFrame() == Status::Ok);
         for (unsigned i = 0; i < Host::MaxCalls; ++i)
             CHECK(full.world(inspector, visible) == Status::Ok);
         CHECK(full.world(inspector, visible) == Status::Limit);
-        CHECK(full.setMessage(mods[7], "original") == Status::Ok);
+        CHECK(full.setMessage(mods.back(), "original") == Status::Ok);
 
         for (size_t i = 0; i < mods.size(); ++i)
             CHECK(full.stageReplacement(mods[i], candidates[i]) == Status::Ok);
-        CHECK(full.grant(Basic, Basic, extra) == Status::Limit);
-        CHECK(full.stageReplacement(mods[7], extra) == Status::Busy);
-        CHECK(full.stageReplacement(candidates[7], extra) == Status::Denied);
-        CHECK(full.commitReplacement(inspector, candidates[7]) == Status::Denied);
-        CHECK(full.setMessage(candidates[7], "trial") == Status::Ok && full.message() == "original");
-        CHECK(full.revoke(candidates[7]) == Status::Ok && full.message() == "original");
-        CHECK(full.stageReplacement(mods[7], candidates[7]) == Status::Ok);
-        CHECK(full.setMessage(candidates[7], "new") == Status::Ok);
-        CHECK(full.commitReplacement(mods[7], candidates[7]) == Status::Ok && full.message() == "new");
-        CHECK(full.stageReplacement(mods[7], extra) == Status::Denied);
-        CHECK(full.setMessage(mods[7], "retired") == Status::Denied);
-        CHECK(full.grant(Basic, Basic, extra) == Status::Limit);
-        CHECK(full.revoke(mods[7]) == Status::Ok && full.message() == "new");
-        CHECK(full.grant(Basic, Basic, extra) == Status::Limit);
+        CHECK(full.grant(Basic, Basic, extra) == Status::Ok && full.revoke(extra) == Status::Ok);
+        CHECK(full.stageReplacement(mods.back(), extra) == Status::Busy);
+        CHECK(full.stageReplacement(candidates.back(), extra) == Status::Denied);
+        CHECK(full.commitReplacement(inspector, candidates.back()) == Status::Denied);
+        CHECK(full.setMessage(candidates.back(), "trial") == Status::Ok && full.message() == "original");
+        CHECK(full.revoke(candidates.back()) == Status::Ok && full.message() == "original");
+        CHECK(full.stageReplacement(mods.back(), candidates.back()) == Status::Ok);
+        CHECK(full.setMessage(candidates.back(), "new") == Status::Ok);
+        CHECK(full.commitReplacement(mods.back(), candidates.back()) == Status::Ok && full.message() == "new");
+        CHECK(full.stageReplacement(mods.back(), extra) == Status::Denied);
+        CHECK(full.setMessage(mods.back(), "retired") == Status::Denied);
+        CHECK(full.grant(Basic, Basic, extra) == Status::Ok && full.revoke(extra) == Status::Ok);
+        CHECK(full.stageReplacement(candidates.back(), extra) == Status::Busy);
+        CHECK(full.revoke(mods.back()) == Status::Ok && full.message() == "new");
+        CHECK(full.grant(Basic, Basic, extra) == Status::Ok && full.revoke(extra) == Status::Ok);
         // Publishing a candidate does not refill its quota.
         for (unsigned i = 1; i < Host::MaxCalls; ++i)
-            CHECK(full.version(candidates[7], version) == Status::Ok);
-        CHECK(full.version(candidates[7], version) == Status::Limit);
+            CHECK(full.version(candidates.back(), version) == Status::Ok);
+        CHECK(full.version(candidates.back(), version) == Status::Limit);
         CHECK(full.version(mods[0], version) == Status::Ok);
         CHECK(full.endFrame() == Status::Ok && full.beginFrame() == Status::Ok);
         CHECK(full.world(inspector, visible) == Status::Ok);
-        CHECK(full.stageReplacement(candidates[7], extra) == Status::Ok);
-        CHECK(full.commitReplacement(candidates[7], extra) == Status::Ok);
-        CHECK(full.revoke(candidates[7]) == Status::Ok && full.message().empty());
+        CHECK(full.stageReplacement(candidates.back(), extra) == Status::Ok);
+        CHECK(full.commitReplacement(candidates.back(), extra) == Status::Ok);
+        CHECK(full.revoke(candidates.back()) == Status::Ok && full.message().empty());
         CHECK(full.endFrame() == Status::Ok && full.unloadWorld() == Status::Ok);
         CHECK(full.loadWorld(7) == Status::Ok && full.beginFrame() == Status::Ok);
         CHECK(full.world(inspector, visible) == Status::Stale);
@@ -269,12 +283,12 @@ int main()
         CHECK(full.version(candidates[0], version) == Status::Stale);
         CHECK(full.grantInspector(inspector) == Status::Ok);
         for (auto& owner : mods) CHECK(full.grant(rights, rights, owner) == Status::Ok);
-        CHECK(full.grant(Basic, Basic, extra) == Status::Limit);
+        CHECK(full.grant(Basic, Basic, extra) == Status::Ok && full.revoke(extra) == Status::Ok);
         CHECK(full.stageReplacement(mods[0], extra) == Status::Ok);
         CHECK(full.revoke(inspector) == Status::Ok && full.grantInspector(inspector) == Status::Ok);
         CHECK(full.checkWorld(inspector, visible.handle) == Status::Stale);
         CHECK(full.endFrame() == Status::Ok && full.stop() == Status::Ok);
-        std::puts("eight grants, dedicated inspector, staging, rollback and independent budgets passed");
+        std::puts("257 grants, dedicated inspector, staging, rollback and independent budgets passed");
     }
     Host another;
     CHECK(another.start() == Status::Ok && another.loadWorld(4) == Status::Ok);

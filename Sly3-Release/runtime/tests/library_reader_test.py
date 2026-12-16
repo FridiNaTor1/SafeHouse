@@ -167,10 +167,10 @@ def exercise(work):
             expect(winner, expected=expected)
 
     # Distinct vehicles keep identically named assets private. The manifest key
-    # must match its own ID and a ninth candidate may not overrun Host::MaxOwners.
+    # must match its own ID. Independent approvals beyond slot eight survive discovery.
     with ExitStack() as copies:
         expected = dict(enabled)
-        for n in range(6):
+        for n in range(14):
             identifier = f"zz-vehicle-{n}"
             target = packages / identifier
             shutil.copytree(packages / coupe, target)
@@ -190,10 +190,10 @@ def exercise(work):
                 with change(metadata, encoded(dict(original,id=identifier))):
                     with change(record, encoded(dict(approval,digest=recompute(target)))):
                         expect()
-        expect(sorted(expected)[-1], expected=expected)
+        expect(expected=expected)
         with change(grants / (coupe + ".json"), None):
             expect(coupe, expected=expected)
-    print("Private vehicle registrations, duplicate key rejection and eight-slot limit passed.")
+    print("Private vehicle registrations, duplicate key rejection and expanded library passed.")
 
     @contextmanager
     def configure(identifier, **fields):

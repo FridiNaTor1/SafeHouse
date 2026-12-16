@@ -183,6 +183,32 @@ int main() {
     ++state.worldEpoch;
     CHECK(fails(readProfile,-32004,3));
     CHECK(exchange(hello).contains("result") && fails(readProfile,-32007,3));
+    CHECK(exchange(query("session.hello",{{"token",token},{"profile",true}})).contains("result"));
+    auto multiple = std::make_shared<Profile>();
+    multiple->total.frame = 200;
+    for (unsigned i = 0; i < 257; ++i)
+        multiple->mods.push_back({"mod-"+std::to_string(i),"hud",true,{},0,""});
+    state.profile = multiple;
+    auto worldId = exchange(pin)["result"]["world"];
+    state.profile.reset();
+    auto requestPage = [&](unsigned cursor, unsigned count=ProfilePage) {
+        return query("runtime.getProfile",{{"world",worldId},{"cursor",cursor},{"count",count}});
+    };
+    const auto firstPage = exchange(query("runtime.getProfile",{{"world",worldId}}))["result"];
+    CHECK(firstPage["mods"].size()==128 && firstPage["total"]==257 && firstPage["next"]==128);
+    CHECK(fails(requestPage(1),-32602,3) && fails(requestPage(384),-32602,3));
+    CHECK(fails(requestPage(128,9999),-32602,3) && fails(requestPage(0),-32602,3));
+    const auto nextPage = exchange(requestPage(128))["result"];
+    CHECK(nextPage["mods"][0]["modId"]=="mod-128" && nextPage["next"]==256 && nextPage["frame"]==200);
+    const auto lastPage = exchange(requestPage(256))["result"];
+    CHECK(lastPage["mods"].size()==1 && lastPage["next"]==257 && lastPage["total"]==257);
+    auto over = std::make_shared<Profile>();
+    over->mods.resize((MaxSessionRequests-6)*ProfilePage + 1);
+    state.profile = std::move(over);
+    worldId = exchange(pin)["result"]["world"];
+    CHECK(fails(query("runtime.getProfile",{{"world",worldId}}),-32010,3));
+    state.profile.reset();
+    CHECK(exchange(hello).contains("result"));
     session.next=UINT64_MAX;
     CHECK(fails(pin,-32006,3));
     CHECK(fails(empty, -32001, 1));

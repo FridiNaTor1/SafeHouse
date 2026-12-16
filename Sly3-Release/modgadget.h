@@ -1,5 +1,6 @@
 #pragma once
 
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -72,7 +73,6 @@ struct MODGADGET : MODGADGETCAPTION
 };
 
 inline constexpr int MODGADGET_FIRST = 0x4000;
-inline constexpr int MODGADGET_MAX = 12;
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 int RegisterGuestGadget(const std::filesystem::path& files, const std::string& key,
@@ -84,7 +84,7 @@ const slyforge::behavior::StyleResult* GuestMenuStyle(const MODGADGET& gadget);
 #endif
 void ClearGadgetDefinitions();
 void LoadGadgetDefinitions(const std::filesystem::path& packageFiles, const std::string& packageId);
-const std::vector<MODGADGET>& GadgetDefinitions();
+const std::deque<MODGADGET>& GadgetDefinitions();
 const MODGADGET* FindGadgetDefinition(int id);
 int GadgetDefinitionId(const std::string& key);
 const MODGADGETTEXT& GadgetText(const MODGADGET& gadget);

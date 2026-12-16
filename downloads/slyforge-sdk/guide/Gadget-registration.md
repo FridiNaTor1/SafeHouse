@@ -80,6 +80,12 @@ SLY_EVENT(unsigned topic, unsigned, unsigned) {
 
 Open Select as the matching character. The menu shows the selected icon, localized name and description. Assign the entry with L1, L2 or R2. Press the assigned button again in the menu to remove that binding.
 
+### More gadgets than fit on one page
+
+The game keeps the original entries and up to three additional gadgets on the first page. Extra pages fit 15 entries for Sly, 12 for Bentley or 9 for Murray. Select a character to see only the entries available to that character. Move left or right at a page edge or click the arrows beside the page counter. Reopening the menu restores the last selected page for the character while the session is active.
+
+Register one entry per ability package. The game places it on the right page automatically. You do not need to draw a custom menu or reserve a page number. A page change leaves your existing button assignments intact.
+
 ## Limits and failure handling
 
 - The combined definition must fit 8192 bytes. Declare 1–8 icons and 1–8 text entries. Keys use 1–31 lowercase ASCII letters, digits, underscores or hyphens. The game reads these choices from the approved definition when it loads. The guest cannot supply a path or a stock item number.

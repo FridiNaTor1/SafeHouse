@@ -9,6 +9,8 @@
 #include "dev_history.h"
 
 namespace slyforge::dev {
+inline constexpr unsigned MaxSessionRequests = 32;
+inline constexpr unsigned ProfilePage = 128;
 inline constexpr unsigned MaxFrame = 65536; // UTF-8 bytes, excluding the length prefix.
 
 // One pipe worker produces at most one command. Only the simulation thread

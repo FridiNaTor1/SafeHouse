@@ -38,6 +38,7 @@ internal static partial class GuestLibrary
         public bool IndependentUi { get; init; }
         internal string? ObjectMode { get; init; }
         internal bool HasCover { get; init; }
+        internal int ManifestBytes { get; init; }
         internal string? LocalVehicleWorld { get; init; }
         internal bool UsesCamera => CameraRead || CameraWrite;
     }
@@ -192,7 +193,7 @@ internal static partial class GuestLibrary
         Check(assets.Count==0 || permissions.Contains("assets.read"),"Declaring assets requires assets.read.");
         Check(doc.Count==(levels.Length==0?11:12),"Unexpected manifest fields.");
         return new Info(id,name,version,"",runtime["abi"]!.GetValue<string>(),permissions,regions,false,false,projectKind??"hud",Field("author"))
-            { Dependencies=dependencies,LevelParts=levels,HasSettings=hasSettings,Assets=assets.ToArray() };
+            { Dependencies=dependencies,LevelParts=levels,HasSettings=hasSettings,Assets=assets.ToArray(),ManifestBytes=bytes.Length };
     }
 
     internal const string PanelPermission = "hud.panel";

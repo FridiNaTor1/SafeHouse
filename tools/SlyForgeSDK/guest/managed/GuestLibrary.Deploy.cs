@@ -20,7 +20,7 @@ internal static partial class GuestLibrary
         CheckId(id);
         var root=Root(modsRoot);
         using var guard=Lock(root);
-        var entries=Installed(root,out _,id);
+        var entries=Installed(root,out _,out _,id);
         var current=entries.SingleOrDefault(x=>x.Id==id) ?? throw new InvalidDataException("Guest package not installed.");
         Check(current.Digest==expectedDigest,"Installed package changed. Review it before removal.");
         var users=entries.Where(x=>x.Enabled && x.Dependencies.Any(d=>d.Id==id)).Select(x=>x.Id).ToArray();

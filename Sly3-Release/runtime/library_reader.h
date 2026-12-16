@@ -6,6 +6,8 @@
 #include "../../platform/mod_config.h"
 #include <algorithm>
 #include <cstdio>
+#include <map>
+#include <set>
 #include <string_view>
 
 namespace slyforge::library {
@@ -74,45 +76,44 @@ inline void parseRequirements(Package& pkg, const Json& list) {
 // deterministic after every admission. A rejected node never satisfies an edge.
 inline std::vector<Package> resolve(std::vector<Package> candidates) {
     std::vector<Package> ordered;
-    std::set<std::string> rejected, ready;
-    const auto find=[&](const std::string& id) {
-        return std::find_if(candidates.begin(),candidates.end(),[&](const Package& p){return p.id==id;});
-    };
-    std::vector<size_t> order;
-    while (ready.size()+rejected.size()<candidates.size()) {
-        bool progressed=false;
-        for (size_t i=0; i<candidates.size(); ++i) {
-            const auto& pkg=candidates[i];
-            if (ready.contains(pkg.id) || rejected.contains(pkg.id)) continue;
-            bool waiting=false;
-            for (const auto& dep : pkg.dependencies) {
-                auto provider=find(dep.id);
-                if (provider==candidates.end() || rejected.contains(dep.id) || !matches(provider->version,dep.version) ||
-                    (dep.calls && !provider->provides)) {
-                    std::fprintf(stderr,"sly-runtime: skipped %s: requires %s %s (available: %s)\n",
-                        pkg.id.c_str(),dep.id.c_str(),dep.version.c_str(),
-                        provider==candidates.end() || rejected.contains(dep.id) ? "none" : provider->version.c_str());
-                    rejected.insert(pkg.id);
-                    progressed=true;
-                    waiting=true;
-                    break;
-                }
-                if (!ready.contains(dep.id)) waiting=true;
+    // Keep an ordered ready queue. Re-scanning the full list after each
+    // grant makes the cost of a long chain grow with the square of its size.
+    const size_t count = candidates.size();
+    std::map<std::string_view, size_t> byId;
+    for (size_t i = 0; i < count; ++i) byId.emplace(candidates[i].id, i);
+    std::vector<std::vector<size_t>> waiting(count);
+    std::vector<size_t> needed(count);
+    std::vector<bool> rejected(count);
+    std::set<size_t> ready;
+    for (size_t i = 0; i < count; ++i) {
+        const auto& pkg = candidates[i];
+        for (const auto& dep : pkg.dependencies) {
+            auto it = byId.find(dep.id);
+            const auto* provider = it == byId.end() ? nullptr : &candidates[it->second];
+            if (!provider || !matches(provider->version, dep.version) || (dep.calls && !provider->provides)) {
+                std::fprintf(stderr,"sly-runtime: skipped %s: requires %s %s (available: %s)\n",
+                    pkg.id.c_str(), dep.id.c_str(), dep.version.c_str(),
+                    provider ? provider->version.c_str() : "none");
+                rejected[i] = true;
+                break;
             }
-            if (waiting) continue;
-            order.push_back(i);
-            ready.insert(pkg.id);
-            progressed=true;
-            break;
+            waiting[it->second].push_back(i);
+            ++needed[i];
         }
-        if (!progressed) {
-            for (const auto& pkg : candidates)
-                if (!ready.contains(pkg.id) && !rejected.contains(pkg.id))
-                    std::fprintf(stderr,"sly-runtime: skipped %s: dependency cycle or blocked by cycle\n",pkg.id.c_str());
-            break;
-        }
+        if (!rejected[i] && !needed[i]) ready.insert(i);
     }
-    for (auto i : order) ordered.push_back(std::move(candidates[i]));
+    byId.clear(); // IDs move into ordered below.
+    ordered.reserve(count);
+    while (!ready.empty()) {
+        const auto i = *ready.begin();
+        ready.erase(ready.begin());
+        ordered.push_back(std::move(candidates[i]));
+        for (size_t j : waiting[i])
+            if (!--needed[j] && !rejected[j]) ready.insert(j);
+    }
+    for (size_t i = 0; i < count; ++i)
+        if (needed[i] && !rejected[i])
+            std::fprintf(stderr,"sly-runtime: skipped %s: missing dependency or cycle\n", candidates[i].id.c_str());
     return ordered;
 }
 
@@ -149,11 +150,12 @@ inline void checkLayout(const fs::path& dir, const std::set<std::string>& expect
 
 // The grant is a local decision outside the package. Verify the exact bytes
 // before exposing any overlay path, and retain the validated code in memory.
-inline Package load(const fs::path& root, const std::string& id, const char* region) {
+inline Package load(const fs::path& root, const std::string& id, const char* region, size_t* metadataBytes = nullptr) {
     auto check = preflight::Reader::require;
     check(validId(id),"invalid grant id");
     const auto dir = root/"Packages"/id;
-    const auto grant = GuestJson(ReadGuestFile(root/".slyforge"/"grants"/(id+".json"),4096));
+    const auto grantBytes = ReadGuestFile(root/".slyforge"/"grants"/(id+".json"),4096);
+    const auto grant = GuestJson(grantBytes);
     Package pkg;
     pkg.id=id;
     pkg.kind="hud";
@@ -161,6 +163,7 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     std::vector<uint8_t> manifest;
     check(ReadStagedGuest(dir,pkg.module,error,&pkg.kind,&pkg.key,&pkg.worldRead,&manifest,
                           &pkg.extended,&pkg.panel,&pkg.menu,&pkg.independentUi),"invalid v3 package or module");
+    if (metadataBytes) *metadataBytes = grantBytes.size() + manifest.size();
     auto doc=GuestJson(manifest);
     // Local IDs are never guest-supplied paths. Keep these out of the game
     // overlay so two mods can declare the same private filename.
@@ -312,21 +315,30 @@ inline std::vector<Package> discover(const fs::path& root,const char* region,con
         if (!fs::exists(grants)) return {};
         SafeGuestPath(grants);
         std::set<std::string> ids;
-        size_t count=0;
+        // Bound memory by actual input bytes. A folder full of unrelated
+        // files cannot hide approved packages and does not create guest slots.
+        constexpr size_t metadataLimit = 16 * 1024 * 1024;
+        constexpr size_t payloadLimit = 512 * 1024 * 1024;
+        size_t idBytes = 0, metadata = 0, payload = 0;
         for (const auto& entry : fs::directory_iterator(grants)) {
-            preflight::Reader::require(++count<=128,"too many grants");
-            if (entry.path().extension()==".json") ids.insert(entry.path().stem().string());
+            if (entry.path().extension() != ".json") continue;
+            const auto id = entry.path().stem().string();
+            if (!validId(id)) continue;
+            idBytes += sizeof(std::string) + id.size();
+            preflight::Reader::require(idBytes <= metadataLimit, "guest directory metadata too large");
+            ids.insert(id);
         }
         std::set<std::string> kinds;
         for (const auto& id : ids) {
             try {
-                if (result.size() >= Host::MaxOwners) {
-                    std::fprintf(stderr,"sly-runtime: skipped %s: guest limit of %zu reached\n",
-                                 validId(id) ? id.c_str() : "grant",Host::MaxOwners);
-                    continue;
-                }
-                auto pkg=load(root,id,region);
+                size_t bytes = 0;
+                auto pkg = load(root, id, region, &bytes);
                 if (pkg.id.empty()) continue;
+                size_t retained = pkg.module.size();
+                for (const auto& part : pkg.levelParts) retained += part.bytes.size();
+                for (const auto& asset : pkg.assetFiles) retained += asset.second.size();
+                preflight::Reader::require(bytes <= metadataLimit - metadata, "guest metadata budget exceeded");
+                preflight::Reader::require(retained <= payloadLimit - payload, "guest data budget exceeded");
                 if (!pkg.levelParts.empty()) checkLevelSource(pkg,region,source);
                 // Explicit per-character abilities have their own native definition
                 // and scope. Preserve the shared slot for old unscoped packages.
@@ -334,6 +346,8 @@ inline std::vector<Package> discover(const fs::path& root,const char* region,con
                                            (pkg.kind == "ability" && (pkg.commandRights & commands::EquipmentWrite)) ||
                                            kinds.insert(pkg.kind).second,"guest kind already active");
                 result.push_back(std::move(pkg));
+                metadata += bytes;
+                payload += retained;
             } catch (const char* reason) {
                 std::fprintf(stderr,"sly-runtime: rejected %s: %s\n",validId(id)?id.c_str():"grant",reason);
             } catch (const std::exception&) {

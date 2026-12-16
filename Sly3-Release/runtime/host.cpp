@@ -40,7 +40,8 @@ Status Host::loadWorld(int32_t value)
     if (epoch == UINT64_MAX) return Status::Limit;
     ++epoch;
     record = value;
-    owners = {};
+    owners.clear();
+    inspectorOwner = 0;
     state = Phase::WorldReady;
     return Status::Ok;
 }
@@ -56,7 +57,8 @@ Status Host::unloadWorld()
     gadgetSerial = {};
     baseCamera = {};
     preview = 0;
-    owners = {};
+    owners.clear();
+    inspectorOwner = 0;
     hud = {};
     hudOwner = length = 0;
     record = -1;
@@ -69,7 +71,8 @@ Status Host::stop()
     if (!onThread() || inFrame) return Status::Busy;
     if (state == Phase::WorldReady) unloadWorld();
     state = Phase::Stopping;
-    owners = {};
+    owners.clear();
+    inspectorOwner = 0;
     session = 0;
     state = Phase::Stopped;
     return Status::Ok;
@@ -94,25 +97,33 @@ Status Host::grant(uint32_t requested, uint32_t approved, Context& result)
             return Status::Denied;
     }
     if (state != Phase::WorldReady && requested != Basic) return Status::NotReady;
-    for (size_t i = 0; i < MaxOwners; ++i)
-        if (!owners[i].owner) return issue(owners[i], requested, result);
-    return Status::Limit;
+    return issue(requested, result);
 }
 
 Status Host::grantInspector(Context& result)
 {
     result = {};
     if (!onThread() || state != Phase::WorldReady) return Status::NotReady;
-    return issue(owners[InspectorSlot], WorldRead | PlayerRead | EntityRead, result);
+    if (inspectorOwner) return Status::Busy;
+    const auto status = issue(WorldRead | PlayerRead | EntityRead, result);
+    if (status == Status::Ok) inspectorOwner = result.owner;
+    return status;
 }
 
-Status Host::issue(Principal& slot, uint32_t permissions, Context& result, uint64_t replacing)
+Status Host::issue(uint32_t permissions, Context& result, uint64_t replacing)
 {
-    if (slot.owner) return Status::Busy;
     const auto id = nextId();
     const auto world = permissions & WorldRead ? nextId() : 0;
     if (!id || ((permissions & WorldRead) && !world)) return Status::Limit;
-    slot = {id, world, permissions, 0, replacing};
+    try {
+        auto& slot = owners.try_emplace(id).first->second;
+        slot.owner = id;
+        slot.world = world;
+        slot.permissions = permissions;
+        slot.partner = slot.replacing = replacing;
+    } catch (const std::bad_alloc&) {
+        return Status::Limit;
+    }
     result = {session, id, epoch};
     return Status::Ok;
 }
@@ -122,18 +133,16 @@ Status Host::resolve(Context who, Principal*& result)
     if (!onThread()) return Status::Busy;
     if (state != Phase::WorldReady && state != Phase::Ready) return Status::NotReady;
     if (!who.owner || who.session != session || who.epoch != epoch) return Status::Stale;
-    for (auto& owner : owners) {
-        if (owner.owner != who.owner) continue;
-        result = &owner;
-        return Status::Ok;
-    }
-    return Status::Stale;
+    const auto it = owners.find(who.owner);
+    if (it == owners.end()) return Status::Stale;
+    result = &it->second;
+    return Status::Ok;
 }
 
 bool Host::canInvoke(Context who)
 {
     Principal* owner;
-    return resolve(who, owner) == Status::Ok && owner != &owners[InspectorSlot] &&
+    return resolve(who, owner) == Status::Ok && who.owner != inspectorOwner &&
            state == Phase::WorldReady && inFrame;
 }
 
@@ -158,9 +167,11 @@ Status Host::stageReplacement(Context current, Context& candidate)
     Principal* old;
     if (auto s = resolve(current, old); s != Status::Ok) return s;
     if (!inFrame || state != Phase::WorldReady) return Status::NotReady;
-    const size_t index = old - owners.data();
-    if (index >= MaxOwners) return Status::Denied;
-    return issue(owners[StagingBase + index], old->permissions, candidate, current.owner);
+    if (current.owner == inspectorOwner || old->replacing || !old->permissions) return Status::Denied;
+    if (old->partner) return Status::Busy;
+    const auto status = issue(old->permissions, candidate, current.owner);
+    if (status == Status::Ok) old->partner = candidate.owner;
+    return status;
 }
 
 Status Host::commitReplacement(Context current, Context candidate)
@@ -186,10 +197,8 @@ Status Host::commitReplacement(Context current, Context candidate)
     old->world = old->player = 0;
     next->replacing = 0;
     next->pendingLength = 0;
-    // Keep the new grant in the ordinary slot and the retired context in
-    // its staging slot until metered shutdown revokes it. Identity, handles
-    // and consumed calls follow the principals rather than their indices.
-    std::swap(*old, *next);
+    // Keep the pair until shutdown revokes the retired identity. The new
+    // grant retains its own handles and the quota already spent during init.
     return Status::Ok;
 }
 
@@ -201,7 +210,10 @@ Status Host::revoke(Context who)
         hudOwner = length = 0;
         hud = {};
     }
-    *owner = {};
+    if (who.owner == inspectorOwner) inspectorOwner = 0;
+    if (auto partner = owners.find(owner->partner); partner != owners.end())
+        partner->second.partner = 0;
+    owners.erase(who.owner);
     return Status::Ok;
 }
 
@@ -212,7 +224,7 @@ Status Host::beginFrame()
     if (frameId == UINT64_MAX) return Status::Limit;
     ++frameId;
     inFrame = true;
-    for (auto& owner : owners) owner.calls = 0;
+    for (auto& [id, owner] : owners) owner.calls = 0;
     return Status::Ok;
 }
 
@@ -266,7 +278,7 @@ Status Host::samplePlayerState(uint64_t activation, EntityState sample)
     const bool valid = finiteVector(sample.position);
     if (!valid) activation = 0;
     if (controlled != activation) {
-        for (auto& owner : owners) owner.player = 0;
+        for (auto& [id, owner] : owners) owner.player = 0;
         controlled = activation;
     }
     // Missing velocity never invalidates a usable position or reuses the last vector.
@@ -363,7 +375,7 @@ bool cameraBasis(CameraView& v)
 
 const Host::Principal* Host::cameraOwner() const
 {
-    for (const auto& owner : owners)
+    for (const auto& [id, owner] : owners)
         if (!owner.replacing && owner.lease.id) return &owner;
     return nullptr;
 }

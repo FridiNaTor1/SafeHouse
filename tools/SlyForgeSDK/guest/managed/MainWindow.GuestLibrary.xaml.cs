@@ -269,9 +269,7 @@ public partial class GuestLibraryWindow : Window
             "region" => T($"{id} ondersteunt deze regio niet.", $"{id} does not support this region."),
             "version" => T($"Vereist {DescribeRequirement(new(id, detail))}.", $"Requires {DescribeRequirement(new(id, detail))}."),
             "cycle" => T($"Cirkel in vereiste mods ({detail}).", $"Dependency cycle ({detail})."),
-            "conflict" when detail == "8 guest limit" => T(
-                "Er zijn al acht mods voor deze regio. Schakel eerst een mod uit.",
-                "This region already has eight mods. Disable one first."),
+            "dependencies" => T("Te veel onderliggende afhankelijkheden.", "Too many transitive dependencies."),
             "conflict" when detail == "loose mod files" => T(
                 "Een los bestand wijzigt dezelfde spelgegevens. Kies een aparte Mods-map.",
                 "A loose file changes the same game data. Choose a separate Mods folder."),

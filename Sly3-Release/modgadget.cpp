@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -51,7 +52,18 @@ struct MODGADGETMENU
 namespace
 {
 using Json = nlohmann::json;
-std::vector<MODGADGET> s_definitions;
+// New packages can arrive while a live slot still references its definition.
+// Append only, keeping both addresses and the indices used as native IDs stable.
+std::deque<MODGADGET> s_definitions;
+int AppendDefinition(MODGADGET&& gadget)
+{
+    if (s_definitions.size() > size_t(std::numeric_limits<int>::max() - MODGADGET_FIRST))
+        throw std::overflow_error("gadget ID space exhausted");
+    const int id = MODGADGET_FIRST + int(s_definitions.size());
+    s_definitions.push_back(std::move(gadget));
+    return id;
+}
+
 const char* const s_folder = "Gadgets/Definitions";
 constexpr std::array<std::string_view, LANG_Max> s_gameLocales =
     {"en", "fr", "it", "de", "es", "nl", "pt", "da", "fi", "no", "sv", "ja", "ko", "zh"};
@@ -371,7 +383,7 @@ int RegisterGuestGadget(const std::filesystem::path& files, const std::string& k
         return -1;
 #endif
     }
-    if (GadgetDefinitionId(key) >= 0 || s_definitions.size() >= MODGADGET_MAX) return -1;
+    if (GadgetDefinitionId(key) >= 0) return -1;
     const auto path = files / s_folder / cane::path(key.substr(0, key.find(':'))) / filename;
     try {
         auto gadget = ReadDefinition(path, key, scripted);
@@ -382,8 +394,7 @@ int RegisterGuestGadget(const std::filesystem::path& files, const std::string& k
             if (!scripted) throw std::runtime_error("part poses require an ability");
             gadget.pose = BindGadgetPose(*gadget.attachment, *layout);
         }
-        s_definitions.push_back(std::move(gadget));
-        return MODGADGET_FIRST + int(s_definitions.size()) - 1;
+        return AppendDefinition(std::move(gadget));
     } catch (const std::exception& e) {
         std::fprintf(stderr, "sly-runtime: gadget %s: %s\n", key.c_str(), e.what());
         return -1;
@@ -415,7 +426,7 @@ const slyforge::behavior::StyleResult* GuestMenuStyle(const MODGADGET& gadget)
 }
 void RemoveGuestGadget(int id)
 {
-    if (!s_definitions.empty() && id == MODGADGET_FIRST + int(s_definitions.size()) - 1)
+    if (!s_definitions.empty() && id == MODGADGET_FIRST + int(s_definitions.size() - 1))
         s_definitions.pop_back();
     else SetGuestAvailability(id, false, false); // Never renumber live slots.
 }
@@ -444,8 +455,7 @@ void LoadGadgetDefinitions(const std::filesystem::path& packageFiles, const std:
             MODGADGET gadget = ReadDefinition(path, key);
             const int existing = GadgetDefinitionId(key);
             if (existing >= 0) s_definitions[existing - MODGADGET_FIRST] = std::move(gadget);
-            else if (s_definitions.size() < MODGADGET_MAX) s_definitions.push_back(std::move(gadget));
-            else throw std::runtime_error("too many installed gadgets (maximum 12)");
+            else AppendDefinition(std::move(gadget));
             std::printf("mods: gadget %s\n", key.c_str());
         }
         catch (const std::exception& e) { std::fprintf(stderr, "mods: gadget %s: %s\n", key.c_str(), e.what()); }
@@ -456,7 +466,7 @@ void LoadGadgetDefinitions(const std::filesystem::path& packageFiles, const std:
 #endif
 }
 
-const std::vector<MODGADGET>& GadgetDefinitions() { return s_definitions; }
+const std::deque<MODGADGET>& GadgetDefinitions() { return s_definitions; }
 const MODGADGET* FindGadgetDefinition(int id)
 {
     if (id < MODGADGET_FIRST) return nullptr;

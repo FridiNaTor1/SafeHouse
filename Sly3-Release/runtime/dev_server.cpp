@@ -178,7 +178,7 @@ struct Server::Impl {
         if (std::from_chars(nonce.data(), nonce.data()+16, seed, 16).ec != std::errc{} || !seed) return;
         Session client(seed, edits.get(), reloads.get(), &history, stream);
         const auto end = GetTickCount64() + 15000;
-        for (int i=0; i<32; ++i) {
+        for (unsigned i=0; i<MaxSessionRequests; ++i) {
             const auto until = std::min(end, GetTickCount64() + 3000);
             DWORD size{}; // Windows x64 little-endian uint32
             if (!transfer(false, reinterpret_cast<char*>(&size), 4, until) || !size || size > MaxFrame) return;

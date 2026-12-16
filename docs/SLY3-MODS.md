@@ -19,6 +19,12 @@ Install one region per mod. All three packages work independently. The Taxi is a
 3. Choose **Grant and enable** for each mod you trust. Close the reviewer to refresh the launcher. Check the boxes beside the mods you want. The launcher cover and the in-game icon are separate.
 4. Restart Sly 3. Wait until you can walk freely. The garage stays closed during dialogue and cutscenes.
 
+## Run several mods together
+
+The launcher and game have no fixed count of active mods. They check permissions, dependencies and shared resources. If two packages need exclusive access to the same resource, disable the conflicting package before enabling the other. The runtime budgets 16 MiB for active manifests and grants and 512 MiB for retained package data. Complex scripts may miss updates if they use up the frame's processing time.
+
+Open **Select** to find your character's gadgets. The first page keeps the original game entries and up to three extra gadgets. At the edge of a page, press left or right to switch pages, or click a page arrow. The page number shows where you are. Assign a gadget on any page with **L1**, **L2** or **R2**.
+
 ## Adjust a mod
 
 On a launcher built with the configuration editor, choose **Edit config** next to **Mod details**. Tune the settings for the selected package, save and restart Sly 3. **Restore defaults** resets the draft. Save again to apply the reset. The original package stays intact. See [mod settings](../downloads/slyforge-sdk/guide/Mod-settings.md) for the authoring format.

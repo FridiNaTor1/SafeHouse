@@ -2,7 +2,7 @@
 
 #include "host.h"
 #include <algorithm>
-#include <array>
+#include <deque>
 #include <chrono>
 #include <cstdint>
 
@@ -24,8 +24,15 @@ public:
     static constexpr unsigned MaxDispatches = 16;
     enum class Result { Skipped, Failed, Ok };
 
+    // GameHost prepares each slot before module initialization. Keep references
+    // stable when a nested call dispatches to another registered module.
+    void prepare(size_t slot) {
+        if (slot >= mods.size()) mods.resize(slot + 1);
+    }
+
     template<class Clock = std::chrono::steady_clock, class Callback>
     Result run(size_t slot, Callback callback) {
+        prepare(slot);
         auto& m = mods[slot];
         if (m.entries >= MaxDispatches || spent >= TargetNs ||
             (priority != None && priority != slot)) {
@@ -84,8 +91,8 @@ private:
         unsigned entries{};
         bool missed{};
     };
-    static constexpr size_t None = Host::MaxOwners;
-    std::array<Slot, None> mods{};
+    static constexpr size_t None = SIZE_MAX;
+    std::deque<Slot> mods;
     size_t priority{None};
     uint64_t spent{};
     TickTotals total{};

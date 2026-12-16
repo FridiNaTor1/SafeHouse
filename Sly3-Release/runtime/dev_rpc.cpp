@@ -320,25 +320,48 @@ std::string respond(std::string_view request, std::string_view token,
     if (profiling && !session.profiling) return error(id, -32007, "Profiling not negotiated");
     if (profiling || method == "world.listEntities" || method == "player.getState" || method == "camera.getState") {
         const bool page = method == "world.listEntities";
-        if (!hasParams || params->size() != (page ? 3u : 1u) || !params->contains("world")) return bad();
+        const bool continuation = profiling && hasParams && params->contains("cursor");
+        if (!hasParams || params->size() != ((page || continuation) ? 3u : 1u) || !params->contains("world")) return bad();
         const auto world = decode(params->at("world"));
         if (!world) return bad();
         if (world != session.world) return stale();
         if (profiling) {
             if (!snap.profile) return error(id, -32005, "Profile unavailable");
             const auto& t = snap.profile->total;
+            // The six initial SDK requests include the snapshot pin. Read
+            // every continuation from that pin and keep small replies intact.
+            const size_t total = snap.profile->mods.size();
+            if (total > (MaxSessionRequests - 6) * ProfilePage)
+                return error(id, -32010, "Profile exceeds the inspection session budget");
+            size_t first = 0;
+            if (continuation) {
+                if (!params->at("cursor").is_number_unsigned() || !params->contains("count") ||
+                    !params->at("count").is_number_unsigned() || params->at("count") != ProfilePage) return bad();
+                const auto cursor = params->at("cursor").get<uint64_t>();
+                if (!cursor || cursor >= total || cursor % ProfilePage) return bad();
+                first = static_cast<size_t>(cursor);
+            }
+            const auto end = std::min(total, first + ProfilePage);
             auto mods = Json::array();
-            for (const auto& m : snap.profile->mods) {
+            for (size_t i = first; i < end; ++i) {
+                const auto& m = snap.profile->mods[i];
                 const auto& w = m.work;
                 mods.push_back({{"modId",m.modId}, {"kind",m.kind}, {"active",m.active},
                     {"callbacks",w.callbacks}, {"hostCalls",w.hostCalls}, {"serviceCalls",w.serviceCalls},
                     {"skipped",w.skipped}, {"elapsedNs",w.elapsedNs}, {"peakNs",w.peakNs},
                     {"memoryBytes",m.memoryBytes}, {"reason",m.reason}});
             }
-            return success(id, {{"frame",t.frame}, {"ticks",t.ticks}, {"elapsedNs",t.elapsedNs},
+            Json result = {{"frame",t.frame}, {"ticks",t.ticks}, {"elapsedNs",t.elapsedNs},
                 {"peakNs",t.peakNs}, {"overruns",t.overruns}, {"budgetNs",WorkBudget::TargetNs},
                 {"hostCallLimit",Host::MaxCalls}, {"serviceCallLimit",Guest::MaxServiceCalls},
-                {"updateInstructionLimit",Guest::UpdateBudget}, {"mods",std::move(mods)}});
+                {"updateInstructionLimit",Guest::UpdateBudget}, {"mods",std::move(mods)}};
+            if (total > ProfilePage) {
+                result["next"] = end;
+                result["total"] = total;
+            }
+            auto reply = success(id, std::move(result));
+            if (reply.size() > MaxFrame) return error(id, -32010, "Profile page exceeds the frame budget");
+            return reply;
         }
         const auto& items = *snap.entities;
         if (page) {

@@ -43,6 +43,11 @@ internal static class DevClient
     private static readonly string[] ReloadMethods = [.. WorldMethods, "package.reload"];
     private static readonly string[] EventMethods = ["events.subscribe", "events.poll", "events.unsubscribe"];
     private const string ProfileMethod = "runtime.getProfile";
+    private const int ProfilePageSize = 128;
+    // Six requests authenticate the client and pin a snapshot within a 32-call session.
+    private const int MaxProfilePages = 32 - 6;
+    private static readonly string[] ProfileCounters = ["frame", "ticks", "elapsedNs", "peakNs", "budgetNs",
+        "overruns", "hostCallLimit", "serviceCallLimit", "updateInstructionLimit"];
     private const int EventPageSize = 16;
     private abstract record ReadRequest;
     private sealed record EventRequest(string? Stream, ulong Cursor) : ReadRequest;
@@ -275,6 +280,8 @@ internal static class DevClient
             throw;
         } catch (ProfileUnavailableException) {
             throw new InvalidOperationException("Load a Test World with --dev-inspect to read guest profiling data.");
+        } catch (ProfileTooLargeException) {
+            throw new InvalidOperationException("The full mod profile exceeds the inspector's response budget. Active mods are unaffected.");
         } catch (ReloadUnavailableException) {
             throw new InvalidOperationException("Live reload unavailable. Use an unpaused Test World with --dev-inspect --dev-reload and an isolated guest library.");
         } catch (CameraUnavailableException) {
@@ -298,13 +305,15 @@ internal static class DevClient
     private sealed class CameraUnavailableException : Exception;
     private sealed class ReloadUnavailableException : Exception;
     private sealed class ProfileUnavailableException : Exception;
+    private sealed class ProfileTooLargeException : Exception;
 
     private static async Task<DevProfile> ReadProfile(Stream pipe, int pid, Snapshot snapshot, string sessionToken,
         CancellationToken token)
     {
         var result = await Call(pipe, 7, ProfileMethod, new { world = snapshot.World }, token).ConfigureAwait(false);
-        RequireFields(result, "frame", "ticks", "elapsedNs", "peakNs", "budgetNs", "overruns",
-            "hostCallLimit", "serviceCallLimit", "updateInstructionLimit", "mods");
+        bool paged = result.TryGetProperty("next", out _);
+        string[] fields = paged ? [.. ProfileCounters, "mods", "next", "total"] : [.. ProfileCounters, "mods"];
+        RequireFields(result, fields);
         // The profiler reports the last completed simulation tick, which can precede the pinned frame.
         ulong frame = result.GetProperty("frame").GetUInt64();
         ulong ticks = result.GetProperty("ticks").GetUInt64();
@@ -315,36 +324,59 @@ internal static class DevClient
         uint hostLimit = result.GetProperty("hostCallLimit").GetUInt32();
         uint serviceLimit = result.GetProperty("serviceCallLimit").GetUInt32();
         uint updateLimit = result.GetProperty("updateInstructionLimit").GetUInt32();
-        var rows = result.GetProperty("mods");
-        int count = rows.GetArrayLength();
-        if (count > 8 || budget != 2_000_000 || hostLimit != 128 || serviceLimit != 8 || updateLimit != 100_000 ||
+        // A legacy response is bounded by MaxFrame. Verify the advertised size
+        // of a paged profile before allocating any space for subsequent replies.
+        int count = paged ? result.GetProperty("total").GetInt32() : result.GetProperty("mods").GetArrayLength();
+        if (paged && (count <= ProfilePageSize || count > MaxProfilePages * ProfilePageSize))
+            throw new InvalidDataException();
+        if (budget != 2_000_000 || hostLimit != 128 || serviceLimit != 8 || updateLimit != 100_000 ||
             peak > elapsed || overruns > ticks) throw new InvalidDataException();
 
         var mods = new DevModProfile[count];
         HashSet<string> ids = new(StringComparer.Ordinal);
-        for (int i = 0; i < count; ++i) {
-            var row = rows[i];
-            RequireFields(row, "modId", "kind", "active", "callbacks", "hostCalls", "serviceCalls", "skipped",
-                "elapsedNs", "peakNs", "memoryBytes", "reason");
-            string? id = row.GetProperty("modId").GetString();
-            string? kind = row.GetProperty("kind").GetString();
-            bool active = row.GetProperty("active").GetBoolean();
-            ulong callbacks = row.GetProperty("callbacks").GetUInt64();
-            ulong calls = row.GetProperty("hostCalls").GetUInt64();
-            ulong services = row.GetProperty("serviceCalls").GetUInt64();
-            ulong skipped = row.GetProperty("skipped").GetUInt64();
-            ulong duration = row.GetProperty("elapsedNs").GetUInt64();
-            ulong worst = row.GetProperty("peakNs").GetUInt64();
-            ulong memory = row.GetProperty("memoryBytes").GetUInt64();
-            string? reason = row.GetProperty("reason").GetString();
-            if (id == null || id == sessionToken || id == snapshot.World || !ids.Add(id) ||
-                (id == "" ? count != 1 : !GuestLibrary.ValidId(id)) || kind is not ("hud" or "ability" or "vehicle") ||
-                services > calls || worst > duration || memory > 16 * 1024 * 1024 ||
-                (active ? reason != "" : memory != 0 || reason is not ("instructionLimit" or "hostCallLimit" or
-                    "invalidResponse" or "dependencyStopped" or "trap"))) throw new InvalidDataException();
-            mods[i] = new(id, kind, active, callbacks, calls, services, skipped, duration, worst, memory, reason);
+        var page = result;
+        int cursor = 0, request = 7;
+        while (true) {
+            var rows = page.GetProperty("mods");
+            int end = cursor + rows.GetArrayLength();
+            if (paged && (page.GetProperty("total").GetInt32() != count ||
+                page.GetProperty("next").GetInt32() != end || end != Math.Min(count, cursor + ProfilePageSize)))
+                throw new InvalidDataException();
+            foreach (var row in rows.EnumerateArray())
+                mods[cursor++] = ReadModProfile(row, ids, count, sessionToken, snapshot.World);
+            if (cursor == count) break;
+            page = await Call(pipe, ++request, ProfileMethod,
+                new { world = snapshot.World, cursor, count = ProfilePageSize }, token).ConfigureAwait(false);
+            RequireFields(page, fields);
+            foreach (string key in ProfileCounters)
+                if (page.GetProperty(key).GetUInt64() != result.GetProperty(key).GetUInt64())
+                    throw new InvalidDataException();
         }
         return new(pid, snapshot.Serial, frame, ticks, elapsed, peak, budget, overruns, hostLimit, serviceLimit, updateLimit, mods);
+    }
+
+    private static DevModProfile ReadModProfile(JsonElement row, HashSet<string> ids, int count,
+        string sessionToken, string world)
+    {
+        RequireFields(row, "modId", "kind", "active", "callbacks", "hostCalls", "serviceCalls", "skipped",
+            "elapsedNs", "peakNs", "memoryBytes", "reason");
+        string? id = row.GetProperty("modId").GetString();
+        string? kind = row.GetProperty("kind").GetString();
+        bool active = row.GetProperty("active").GetBoolean();
+        ulong callbacks = row.GetProperty("callbacks").GetUInt64();
+        ulong calls = row.GetProperty("hostCalls").GetUInt64();
+        ulong services = row.GetProperty("serviceCalls").GetUInt64();
+        ulong skipped = row.GetProperty("skipped").GetUInt64();
+        ulong duration = row.GetProperty("elapsedNs").GetUInt64();
+        ulong worst = row.GetProperty("peakNs").GetUInt64();
+        ulong memory = row.GetProperty("memoryBytes").GetUInt64();
+        string? reason = row.GetProperty("reason").GetString();
+        if (id == null || id == sessionToken || id == world || !ids.Add(id) ||
+            (id == "" ? count != 1 : !GuestLibrary.ValidId(id)) || kind is not ("hud" or "ability" or "vehicle") ||
+            services > calls || worst > duration || memory > 16 * 1024 * 1024 ||
+            (active ? reason != "" : memory != 0 || reason is not ("instructionLimit" or "hostCallLimit" or
+                "invalidResponse" or "dependencyStopped" or "trap"))) throw new InvalidDataException();
+        return new(id, kind, active, callbacks, calls, services, skipped, duration, worst, memory, reason);
     }
 
     // Each page owns one connection. On failure or cancellation, closing it releases the subscription.
@@ -601,6 +633,13 @@ internal static class DevClient
         var envelope = json.RootElement;
         if (envelope.GetProperty("jsonrpc").GetString() != "2.0" || envelope.GetProperty("id").GetInt32() != id)
             throw new InvalidDataException();
+        if (method == ProfileMethod && envelope.TryGetProperty("error", out var profileError)) {
+            RequireFields(envelope, "jsonrpc", "id", "error");
+            RequireFields(profileError, "code", "message");
+            if (profileError.GetProperty("message").ValueKind == JsonValueKind.String &&
+                profileError.GetProperty("code").GetInt32() == -32010) throw new ProfileTooLargeException();
+            throw new InvalidDataException();
+        }
         if (method == "package.reload" && envelope.TryGetProperty("error", out var error)) {
             RequireFields(envelope, "jsonrpc", "id", "error");
             RequireFields(error, "code", "message");

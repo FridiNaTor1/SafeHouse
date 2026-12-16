@@ -9,7 +9,8 @@ namespace SlySdk.Native;
 // Only validated files are published. Packages never contain grants, SDK state or staging trees.
 internal static partial class GuestLibrary
 {
-    private const int MaxPackages=64;
+    private const int MaxLibraryMetadata=16*MiB;
+    private const string MetadataExceeded="Installed package manifests and approvals exceed 16 MiB.";
     private static FileAttributes? Attributes(string path)
     {
         try {
@@ -105,12 +106,17 @@ internal static partial class GuestLibrary
     private static byte[] GrantBytes(Info info) => JsonSerializer.SerializeToUtf8Bytes(
         new { id=info.Id,digest=info.Digest,permissions=info.Permissions });
 
-    private static bool Granted(string root,Info info)
+    private static bool Granted(string root,Info info) => Granted(root,info,out _);
+
+    private static bool Granted(string root,Info info,out int length)
     {
+        length=0;
         string path=Grant(root,info.Id);
         if(!File.Exists(path)) return false;
         try {
-            return JsonNode.DeepEquals(Object(ReadFile(path,4096)),JsonNode.Parse(GrantBytes(info)));
+            var bytes=ReadFile(path,4096);
+            length=bytes.Length;
+            return JsonNode.DeepEquals(Object(bytes),JsonNode.Parse(GrantBytes(info)));
         } catch(Exception e) when(e is JsonException or InvalidDataException or ArgumentException or InvalidOperationException) {
             return false;
         }
@@ -122,9 +128,9 @@ internal static partial class GuestLibrary
         return new FileStream(Child(root,".slyforge","library.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
     }
 
-    private static Image Folder(string path,string id)
+    private static Image Folder(string path,string id,byte[]? manifest=null)
     {
-        byte[] manifest=ReadFile(Child(path,"mod.json"),Limit("mod.json"));
+        manifest??=ReadFile(Child(path,"mod.json"),Limit("mod.json"));
         Info info=Parse(manifest);
         Check(info.Id==id,"Package id does not match its directory.");
         return Validate(info,ReadFolderFiles(path,Names(info),manifest));
@@ -168,51 +174,73 @@ internal static partial class GuestLibrary
         return image;
     }
 
-    private static Info[] Installed(string root,out LegacyFiles legacy,string? incoming=null,Info? candidate=null)
+    // Bound the sort input even for directories full of unrelated or empty folders.
+    private static IEnumerable<string> PackagePaths(string packages)
+    {
+        int remaining=MaxLibraryMetadata;
+        foreach(var path in Directory.EnumerateFileSystemEntries(packages)) {
+            remaining-=path.Length*sizeof(char);
+            Check(remaining>=0,"Package directory names exceed 16 MiB.");
+            yield return path;
+        }
+    }
+
+    // Keep an exact allowance for replacing this package or its approval. A
+    // failed size check must leave the current installation and grant intact.
+    private static Info[] Installed(string root,out LegacyFiles legacy,out int available,string? incoming=null,Info? candidate=null)
     {
         legacy=new LegacyFiles(root);
+        available=MaxLibraryMetadata;
         string packages=Child(root,"Packages");
         if(!Directory.Exists(packages)) return [];
         var result=new List<Info>();
-        int count=0;
-        foreach(var folder in Directory.EnumerateFileSystemEntries(packages).Take(MaxPackages+1).Order(StringComparer.Ordinal)) {
-            Check(++count<=MaxPackages,"Too many installed packages.");
+        int replaced=0;
+        foreach(var folder in PackagePaths(packages).Order(StringComparer.Ordinal)) {
             if(Attributes(folder)?.HasFlag(FileAttributes.Directory)!=true) continue;
             var path=Child(folder,"mod.json");
             if(!File.Exists(path)) continue;
-            var manifest=Object(ReadFile(path,Limit("mod.json")));
+            var bytes=ReadFile(path,Limit("mod.json"));
+            available-=bytes.Length;
+            Check(available>=0,MetadataExceeded);
+            var manifest=Object(bytes);
             string id=Path.GetFileName(folder);
             if(manifest["format_version"]?.GetValue<int>()!=3) {
                 if(incoming!=null && incoming.Equals(manifest["id"]?.ToString(),StringComparison.OrdinalIgnoreCase)) {
                     if(candidate==null || legacy.Replacement!=null)
                         throw new InvalidDataException("This id belongs to a legacy package.");
                     legacy.Replacement=ReviewLegacySample(root,folder,candidate);
+                    replaced=bytes.Length;
                     continue;
                 }
                 legacy.Add(folder,manifest);
                 continue;
             }
             CheckId(id);
-            var info=Folder(folder,id).Details;
-            result.Add(info with { Enabled=Granted(root,info),CanRollback=Snapshot(root,"rollback",id)!=null });
+            var info=Folder(folder,id,bytes).Details;
+            bool enabled=Granted(root,info,out int grantBytes);
+            available-=grantBytes;
+            Check(available>=0,MetadataExceeded);
+            if(id==incoming) replaced=bytes.Length+grantBytes;
+            result.Add(info with { Enabled=enabled,CanRollback=Snapshot(root,"rollback",id)!=null });
         }
         if(legacy.Replacement!=null)
             Check(!result.Any(i=>i.Id==incoming),"Multiple packages have this id. Resolve the duplicate before replacing one.");
-        Check(count<MaxPackages || incoming==null || legacy.Replacement!=null || Directory.Exists(Child(packages,incoming)),"Package limit reached.");
+        available+=replaced;
         return result.ToArray();
     }
 
     internal static Info[] List(string modsRoot)
     {
-        var entries=Installed(Root(modsRoot),out var legacy);
-        return entries.Select(item=>Assess(item,entries,legacy)).ToArray();
+        var entries=Installed(Root(modsRoot),out var legacy,out _);
+        return entries.Select(new Assessment(entries,legacy).Review).ToArray();
     }
 
     internal static Info AssessForInstall(Info preview,string modsRoot)
     {
         CheckId(preview.Id);
         var root=Root(modsRoot);
-        var entries=Installed(root,out var legacy,preview.Id,preview);
+        var entries=Installed(root,out var legacy,out int available,preview.Id,preview);
+        Check(preview.ManifestBytes<=available,MetadataExceeded);
         Check(entries.Any(item=>item.Id==preview.Id) || legacy.Replacement?.Folder==preview.Id ||
             Attributes(Child(root,"Packages",preview.Id))==null,
             "A different package already uses this folder.");
@@ -224,14 +252,16 @@ internal static partial class GuestLibrary
         CheckId(id);
         var root=Root(modsRoot);
         using var guard=Lock(root);
-        var entries=Installed(root,out var legacy,id);
+        var entries=Installed(root,out var legacy,out int available,id);
         var info=entries.SingleOrDefault(x=>x.Id==id) ?? throw new InvalidDataException("Guest package not installed.");
         Check(info.Digest==expectedDigest,"Package changed. Review it again before granting permissions.");
         var preview=Assess(info,entries,legacy);
         Check(preview.Diagnostics.Length<info.Regions.Length && !preview.Diagnostics.Any(i=>i.Code=="conflict"),
             string.Join(Environment.NewLine,preview.Diagnostics.Select(Explain)));
+        var grant=GrantBytes(info);
+        Check(info.ManifestBytes+grant.Length<=available,MetadataExceeded);
         Directory.CreateDirectory(Child(root,".slyforge","grants"));
-        GuestWorkspace.Write(Grant(root,id),GrantBytes(info),true);
+        GuestWorkspace.Write(Grant(root,id),grant,true);
         return preview with { Enabled=true,
             ActiveRegions=info.Regions.Except(preview.Diagnostics.Select(i=>i.Region)).ToArray() };
     }
@@ -308,7 +338,7 @@ internal static partial class GuestLibrary
         var packages=Child(root,"Packages");
         var live=Child(packages,id);
         Recover(root,id,live);
-        var entries=Installed(root,out var legacy,id,candidate?.Details);
+        var entries=Installed(root,out var legacy,out int available,id,candidate?.Details);
         Check(legacy.Replacement?.ReviewCode==replaceLegacy,
             "Review the installed sample again. Replacing a legacy sample requires explicit confirmation.");
         var current=entries.SingleOrDefault(x=>x.Id==id);
@@ -317,6 +347,7 @@ internal static partial class GuestLibrary
             Check(current!=null && current.Digest==currentDigest,"Installed package changed. Review it before rollback.");
             candidate=Snapshot(root,"rollback",id) ?? throw new InvalidDataException("Missing rollback snapshot.");
         }
+        Check(candidate.Details.ManifestBytes<=available,MetadataExceeded);
         // The cover is presentation metadata. The exact same approved mod may
         // gain new artwork without replacing its files or changing its grant.
         string? artwork=null;
