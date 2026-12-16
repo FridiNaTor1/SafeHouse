@@ -66,4 +66,4 @@ Walk up to the authored driver entrance. The vehicle's `Interaction` callback mu
 
 A successful door ticket starts the interaction. Watch `sly::vehicle::getState(state)` until `Transition` clears. Require `Driving` before sending drive commands. After an exit, confirm `Driving` has cleared and refresh the actor handle. A newly blocked landing can cancel the exit and leave the driver in the car.
 
-The automated replay in `Sly3-Release/runtime/tests/Test-GarageControl.py` exercises both vehicles in the Test World using isolated copies of the SDK samples.
+The automated replay in `Sly3-Release/runtime/tests/Test-GarageControl.py` uses isolated copies of the SDK samples. It checks both vehicles and denied permissions in the Test World. A second route in Venice checks a blocked position, a fresh model load and a valid site beside the player.

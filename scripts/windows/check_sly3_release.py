@@ -17,6 +17,8 @@ SAMPLES = SDK / "samples"
 MODS = {"canal-coupe": "Canal-Coupe-Garage", "canal-taxi": "Canal-Taxi", "jetpack": "Survey-Jetpack"}
 GUIDES = [ROOT / "README.md", ROOT / "docs/SLY3-MODS.md", SDK / "README.md", SAMPLES / "README.md"]
 GUIDES += [SAMPLES / slug / "README.md" for slug in MODS]
+SDK_DOCS = ("Runtime-API.md", "API-CATALOG.json", "Headers.md", "Movement.md", "Lighting.md",
+            "Garage-control.md", "Gadget-registration.md", "Hud-documents.md", "Mod-assets.md", "Mod-settings.md")
 URL = re.compile(r"https://github\.com/Mr-Shakos/SafeHouse/releases/(tag|download)/(sly3-[\w.-]+)(?:/([\w.-]+))?")
 PORTABLE = "SafeHouse-Launcher-Windows-x86_64-Portable"
 INSTALLER = "SafeHouse-Launcher-Windows-x86_64-Setup.exe"
@@ -31,6 +33,9 @@ def require(ok, message):
 
 
 def links(new_tag):
+    for name in SDK_DOCS:
+        require((SDK / "guide" / name).read_bytes() == (SAMPLES / "sdk" / name).read_bytes(),
+                f"SDK docs differ in samples/sdk and guide: {name}")
     tags, assets = set(), set()
     if new_tag:
         require(re.fullmatch(r"sly3-[a-z0-9][a-z0-9.-]*", new_tag), "Invalid Sly 3 tag")
@@ -118,7 +123,7 @@ def check_bundle(folder, commit, names, write=False):
             name = header.relative_to(headers).as_posix()
             require(kit.read("GuestKit/GuestSDK/include/" + name) == header.read_bytes() ==
                     samples.read("Samples/sdk/include/" + name), f"Header mismatch: {name}")
-        for name in ("Runtime-API.md", "API-CATALOG.json"):
+        for name in SDK_DOCS:
             require(samples.read("Samples/sdk/" + name) == (SDK / "guide" / name).read_bytes(),
                     f"Stale API documentation: {name}")
         for slug, title in MODS.items():
