@@ -2,7 +2,7 @@
 
 # SlyForge desktop editor · Alpha 6
 
-For the current C++ tools, see the [Guest Kit and playable packages](README.md#downloads). The instructions below apply to the earlier standalone editor.
+This archived guide describes an earlier release. For the current installer, see [SlyForge Studio v1.0.0](Studio.md).
 
 SlyForge is a Windows x64 editor for Sly 3 mods. This guide covers the **0.2.5 Alpha 6 preview**. Use it to edit levels, create models, write Lua, and test changes with the included SafeHouse runtime.
 

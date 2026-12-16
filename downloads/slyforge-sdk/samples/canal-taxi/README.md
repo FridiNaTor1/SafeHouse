@@ -4,8 +4,8 @@ The shipped package uses `behavior.2` and runs inside SafeHouse with WAMR. The p
 
 | Edition | Editable project | C++ source | Local header | Play |
 | --- | --- | --- | --- |
-| PAL | [Canal Taxi.slyn](PAL/Canal%20Taxi.slyn) | [main.cpp](PAL/src/main.cpp) | [behavior.h](PAL/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Taxi-PAL.sly3mod) |
-| USA | [Canal Taxi.slyn](USA/Canal%20Taxi.slyn) | [main.cpp](USA/src/main.cpp) | [behavior.h](USA/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Taxi-USA.sly3mod) |
+| PAL | [Canal Taxi.slyn](PAL/Canal%20Taxi.slyn) | [main.cpp](PAL/src/main.cpp) | [behavior.h](PAL/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Taxi-PAL.sly3mod) |
+| USA | [Canal Taxi.slyn](USA/Canal%20Taxi.slyn) | [main.cpp](USA/src/main.cpp) | [behavior.h](USA/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Taxi-USA.sly3mod) |
 
 [Build, sync and restore a project](../README.md) · [SDK headers](../sdk/include/sly) · [API catalog](../sdk/Runtime-API.md)
 

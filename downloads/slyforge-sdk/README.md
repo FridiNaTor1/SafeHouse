@@ -1,6 +1,6 @@
 # SlyForge SDK for Sly 3
 
-[Install a mod](#install-a-mod) · [Drive or fly](#drive-or-fly) · [Write your first C++ mod](guide/Harbor-Light.md) · [Find a function](guide/Function-Index.md) · [Desktop editor](Desktop-Alpha-6.md)
+[Install a mod](#install-a-mod) · [Drive or fly](#drive-or-fly) · [Write your first C++ mod](guide/Harbor-Light.md) · [Find a function](guide/Function-Index.md) · [Studio v1.0.0](Studio.md)
 
 SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the Canal Coupe, changing the Jetpack's fuel capacity or writing a mod that lights up the player.
 
@@ -8,11 +8,12 @@ SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the
 
 | I want to… | Get this for Windows x64 |
 | --- | --- |
-| Play with mods | [SafeHouse Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-Launcher-Windows-x86_64-Portable.zip), then [choose a mod for my disc](../../docs/SLY3-MODS.md#choose-a-package) |
-| Play and make mods | [Combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SafeHouse-SlyForge-Windows-x86_64.zip) with portable SafeHouse, the compiler, SDK headers, editable examples and playable packages |
-| Add the tools to this preview | [Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-GuestKit-Windows-x86_64.zip) and [C++ samples](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/SlyForge-WASM-Samples.zip). Extract both into the same folder. |
+| Edit levels, models and code visually | [SlyForge Studio v1.0.0 Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-Studio-1.0.0-Setup.exe) includes the editor, compiler, examples and Playtest. [Start here](Studio.md). |
+| Play with mods | [SafeHouse Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-Launcher-Windows-x86_64-Portable.zip), then [choose a mod for my disc](../../docs/SLY3-MODS.md#choose-a-package) |
+| Play and build from the command line | [Combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-SlyForge-Windows-x86_64.zip) with portable SafeHouse, the compiler, SDK headers, editable examples and playable packages |
+| Download just the command-line tools | [Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-GuestKit-Windows-x86_64.zip) and [C++ samples](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-WASM-Samples.zip). Extract both into the same folder. |
 
-Use your own Sly 3 disc image. Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Keep the launcher, game and tools from [one preview release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-runtime-20261216) together. The [Alpha 6 desktop editor](Desktop-Alpha-6.md) has a separate installer and an earlier Playtest runtime.
+Use your own Sly 3 disc image. Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Keep the launcher, game and tools from [one preview release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows) together. Install Studio separately for the visual editor. The Studio version number applies to the authoring tools. SafeHouse maintains its own game version.
 
 ## Install a mod
 
@@ -103,4 +104,4 @@ Choose `opengl` or `vulkan` for the comparisons that support a renderer option. 
 | Only one garage card appears | Confirm that both vehicles are enabled for the same region and restart the game. A missing launcher cover does not affect the in-game icon. |
 | The Jetpack does nothing | Check the binding in the Gadget Grid. Jump first, then hold the assigned button. |
 
-[More installation and control help](../../docs/SLY3-MODS.md) · [Earlier desktop editor and level guides](Desktop-Alpha-6.md)
+[More installation and control help](../../docs/SLY3-MODS.md) · [Studio and level editing](Studio.md)

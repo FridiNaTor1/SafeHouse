@@ -14,15 +14,18 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[2]
 SDK = ROOT / "downloads/slyforge-sdk"
 SAMPLES = SDK / "samples"
-MODS = {"canal-coupe": "Canal-Coupe-Garage", "canal-taxi": "Canal-Taxi", "jetpack": "Survey-Jetpack"}
+MODS = {"canal-coupe": "Canal-Coupe-Garage", "canal-taxi": "Canal-Taxi",
+        "jetpack": "Survey-Jetpack", "npc-arena": "NPC-Arena"}
 GUIDES = [ROOT / "README.md", ROOT / "docs/SLY3-MODS.md", SDK / "README.md", SAMPLES / "README.md"]
 GUIDES += [SAMPLES / slug / "README.md" for slug in MODS]
-SDK_DOCS = ("Runtime-API.md", "API-CATALOG.json", "Headers.md", "Movement.md", "Lighting.md",
+GUIDES.append(SDK / "Studio.md")
+SDK_DOCS = ("NPCs.md", "Runtime-API.md", "API-CATALOG.json", "Headers.md", "Movement.md", "Lighting.md",
             "Garage-control.md", "Gadget-registration.md", "Hud-documents.md", "Mod-assets.md", "Mod-settings.md",
             "Levels.md", "Scene-objects.md", "Animation.md", "Materials.md", "Environment.md",
             "Gameplay.md", "Story.md", "Debugging.md", "Shaders.md", "Shader-preview.py")
 URL = re.compile(r"https://github\.com/Mr-Shakos/SafeHouse/releases/(tag|download)/(sly3-[\w.-]+)(?:/([\w.-]+))?")
 PORTABLE = "SafeHouse-Launcher-Windows-x86_64-Portable"
+STUDIO = "SlyForge-Studio-1.0.0-Setup.exe"
 INSTALLER = "SafeHouse-Launcher-Windows-x86_64-Setup.exe"
 COMBINED = "SafeHouse-SlyForge-Windows-x86_64.zip"
 KIT = "SlyForge-GuestKit-Windows-x86_64.zip"
@@ -56,7 +59,7 @@ def links(new_tag):
         if text != original:
             path.write_bytes(text.encode("utf-8"))
     require(len(tags) == 1, f"Mixed Sly 3 release tags: {sorted(tags)}")
-    expected = {INSTALLER, PORTABLE + ".zip", KIT, EXAMPLES, COMBINED}
+    expected = {INSTALLER, STUDIO, PORTABLE + ".zip", KIT, EXAMPLES, COMBINED}
     expected.update(f"{name}-{edition}.sly3mod" for name in MODS.values() for edition in ("PAL", "USA"))
     require(assets == expected, f"Unexpected or missing download links: {sorted(expected ^ assets)}")
     print(f"{tags.pop()} — {len(GUIDES)} guides, {len(assets)} downloads")
@@ -110,7 +113,12 @@ def verify_checksums(files, manifest, write=False):
     require(sorted(sums) == sorted(expected), "Missing, duplicate or stale SHA256SUMS entry")
 
 
-def check_bundle(folder, commit, names, write=False):
+def check_bundle(folder, commit, names, write=False, runtime_only=False):
+    if runtime_only:
+        names = names - {STUDIO}
+    else:
+        with (folder / STUDIO).open("rb") as setup:
+            require(setup.read(2) == b"MZ", "Missing Studio installer executable")
     if write:
         assemble(folder, names)
     files = {p.name: p for p in folder.iterdir() if p.is_file() and p.name != "SHA256SUMS.txt"}
@@ -170,6 +178,8 @@ if __name__ == "__main__":
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--commit")
     parser.add_argument("--assemble", action="store_true")
+    parser.add_argument("--runtime-only", action="store_true",
+                        help="Check the game and CLI staging directory before the Studio installer is added.")
     args = parser.parse_args()
     if bool(args.artifacts) != bool(args.commit) or (args.commit and not re.fullmatch("[0-9a-f]{40}", args.commit)):
         parser.error("Provide both --artifacts and --commit (full SHA) for release validation")
@@ -177,4 +187,4 @@ if __name__ == "__main__":
         parser.error("--assemble needs --artifacts and --commit")
     downloads = links(args.set_tag)
     if args.artifacts:
-        check_bundle(args.artifacts, args.commit, downloads, args.assemble)
+        check_bundle(args.artifacts, args.commit, downloads, args.assemble, args.runtime_only)

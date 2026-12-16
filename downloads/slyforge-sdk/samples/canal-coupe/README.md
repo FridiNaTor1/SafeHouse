@@ -4,8 +4,8 @@ The shipped package uses `behavior.2` and runs inside SafeHouse with WAMR. The p
 
 | Edition | Editable project | C++ source | Local header | Play |
 | --- | --- | --- | --- |
-| PAL | [Canal Coupe.slyn](PAL/Canal%20Coupe.slyn) | [main.cpp](PAL/src/main.cpp) | [behavior.h](PAL/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Coupe-Garage-PAL.sly3mod) |
-| USA | [Canal Coupe.slyn](USA/Canal%20Coupe.slyn) | [main.cpp](USA/src/main.cpp) | [behavior.h](USA/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Coupe-Garage-USA.sly3mod) |
+| PAL | [Canal Coupe.slyn](PAL/Canal%20Coupe.slyn) | [main.cpp](PAL/src/main.cpp) | [behavior.h](PAL/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Coupe-Garage-PAL.sly3mod) |
+| USA | [Canal Coupe.slyn](USA/Canal%20Coupe.slyn) | [main.cpp](USA/src/main.cpp) | [behavior.h](USA/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Coupe-Garage-USA.sly3mod) |
 
 [Build, sync and restore a project](../README.md) · [SDK headers](../sdk/include/sly) · [API catalog](../sdk/Runtime-API.md)
 

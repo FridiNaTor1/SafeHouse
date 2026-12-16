@@ -1,5 +1,7 @@
 # SlyForge SDK
 
+> **Looking for Studio v1.0.0?** [Download the Windows editor and follow the illustrated guide](../../downloads/slyforge-sdk/Studio.md). The current [Guest SDK, CLI and C++ headers](guest/) and [editable examples](../../downloads/slyforge-sdk/samples/) are available here. The desktop source and build instructions below describe an earlier editor. Studio v1.0.0 is distributed as a separate Windows installer.
+
 SlyForge SDK is a native Windows editor for Sly 3 mods. Open an extracted PAL or USA game folder, edit original levels, and save working changes in a `.slyn` project. Export a `.sly3mod` for the SafeHouse mod loader. The SDK includes the interactive C++ world editor and an isolated game Playtest runtime. You can extract the game on one PC and copy the complete folder to the SDK PC. [SafeHouse package format](../../docs/MODDING.md)
 
 ## Build on Windows x64
