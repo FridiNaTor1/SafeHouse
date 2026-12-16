@@ -58,9 +58,13 @@ Owned targets begin with 100 health. Send 1–100 points of `Impact` or `Hazard`
 
 ### Route movement
 
-Call `sly::ai::setGoal(actor, destination, speed, ticket)` to compute a route on a resident game navigation mesh. Alternatively pass a validated `sly::spatial::Path` with 2–64 points to `sly::ai::followPath(actor, path, speed, ticket)`. The host checks both supplied and computed segments against the navigation surface and its blocking polygons. The first point must be within 1 cm horizontally of the actor and within 300 cm vertically. The vertical offset is preserved. Choose 1–900 cm/s.
+Use an unattached actor spawned by your module. Call `sly::ai::setGoal(actor, destination, speed, ticket)` for a destination or pass a `sly::spatial::Path` with 2–64 points to `sly::ai::followPath(actor, path, speed, ticket)`. Choose 1–900 cm/s. The first waypoint must be within 1 cm horizontally of the actor. Check the command result on the next update. A rejected order leaves the previous route intact.
 
-Use an unattached actor in an authored area with navigation data. The flat Test World has no navigation mesh. The follower translates a point agent with its scene model and any attached children. It does not simulate character animation, crowd avoidance or full-body collision. Read `sly::ai::Progress p{}` with `sly::ai::getProgress(actor, p)`. States are `Idle`, `Moving`, `Arrived` and `Blocked`. A blocked route stops at the last accepted pose and reports the reason in `p.status`. Send a new goal or route to recover.
+In a level, both commands need a loaded navigation mesh. The host checks segments against its walkable surface and blocking polygons. It preserves the actor’s vertical offset of up to 300 cm above or below the path.
+
+On the flat Test World floor, `setGoal` travels in a straight line and `followPath` connects the supplied points in order. Keep the actor and every point within ±24000 cm on both X and Y. Spawn the actor at Z=0–300 cm. Use Z=0 for the route or use the actor’s height throughout (1 cm tolerance). The actor retains its height. Choose waypoints around obstacles yourself. Water and sea tests do not provide this floor. `sly::navigation::findPath` still requires a native mesh and `navigation.read`.
+
+The follower translates a point agent with its scene model and any attached children. It does not simulate character animation, crowd avoidance or full-body collision. Read `sly::ai::Progress p{}` with `sly::ai::getProgress(actor, p)`. States are `Idle`, `Moving`, `Arrived` and `Blocked`. A blocked route stops at the last accepted pose and reports the reason in `p.status`. Send a new goal or route to recover.
 
 ### Objective rules and checkpoints
 
@@ -79,4 +83,4 @@ For optional checkpoints store a schema version, mission ID and `State::complete
 
 ## Windows replay
 
-Run `python Sly3-Release/runtime/tests/Test-Gameplay.py GAME CLI DATA SCRATCH` with the matching game, SDK CLI, extracted data directory and an existing scratch directory. The script creates disposable profiles. It covers denied calls, prompt focus, mapped input, invalid transitions, damage, success, restore, abort and a native route in Venice. The HUD comparison uses frames from the Test World before, during and after the mission.
+Run `python Sly3-Release/runtime/tests/Test-Gameplay.py GAME CLI DATA SCRATCH` with the matching game, SDK CLI, extracted data directory and an existing scratch directory. The script creates disposable profiles. It covers denied calls, prompt focus, mapped input, invalid transitions, damage, success, restore, abort, a native route in Venice and flat Test World movement. Append `floor` to run only the flat floor checks for direct goals, multiple waypoints, rejected replacements and displacement beyond the edge. The HUD comparison uses frames from the Test World before, during and after the mission.

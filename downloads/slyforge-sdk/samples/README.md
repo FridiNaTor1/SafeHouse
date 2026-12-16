@@ -8,6 +8,8 @@ Start with [the SDK header map](sdk/Headers.md). Try [moving a character](sdk/Mo
 
 Use [player settings](sdk/Mod-settings.md), [HUD documents](sdk/Hud-documents.md) and [private GLB and PNG assets](sdk/Mod-assets.md) in your own projects.
 
+The NPC Arena files and new Test World controls are available on this branch. The linked release archives predate them. Use the [matching source](https://github.com/Mr-Shakos/SafeHouse/tree/main/Sly3-Release) with WebAssembly behaviour enabled, or the matching Studio Playtest build.
+
 ## Pick a project
 
 | Project | First edit | PAL source | USA source |
@@ -15,6 +17,7 @@ Use [player settings](sdk/Mod-settings.md), [HUD documents](sdk/Hud-documents.md
 | [Canal Coupe](canal-coupe) | Adjust steering or the garage card | [main.cpp](canal-coupe/PAL/src/main.cpp) | [main.cpp](canal-coupe/USA/src/main.cpp) |
 | [Survey Jetpack](jetpack) | Adjust heat, thrust, icon or HUD | [main.cpp](jetpack/PAL/src/main.cpp) | [main.cpp](jetpack/USA/src/main.cpp) |
 | [Canal Taxi](canal-taxi) | Add a second car to the picker | [main.cpp](canal-taxi/PAL/src/main.cpp) | [main.cpp](canal-taxi/USA/src/main.cpp) |
+| [NPC Arena](sdk/NPCs.md) | Change the companion’s attack or a boss phase in Test World | [main.cpp](npc-arena/PAL/src/main.cpp) | [main.cpp](npc-arena/USA/src/main.cpp) |
 
 Choose one region per project. PAL maps to Europe. The game recognizes each mod by ID. The Jetpack, Taxi and Coupe work independently. Each contains its own WebAssembly module. The two cars share the garage. Return the current vehicle before placing another one. See the [runtime reference](sdk/Runtime-API.md) for a speed change controlled from C++ and the available calls.
 
@@ -80,6 +83,8 @@ The compiler uses the headers under `GuestKit/GuestSDK/include`. The sample fold
 | Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Coupe-Garage-USA.sly3mod) |
 | Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Survey-Jetpack-USA.sly3mod) |
 | Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-runtime-20261216/Canal-Taxi-USA.sly3mod) |
+
+For the flat Test World, download NPC Arena for [PAL](npc-arena/PAL/dist/npc-arena.sly3mod) or [USA](npc-arena/USA/dist/npc-arena.sly3mod). Choose **View raw** on the package page to save the packed file. See [NPC Arena](sdk/NPCs.md) for the controls and API limits.
 
 Older Alpha files at the top level of the original project directories remain available in Git for earlier SDK versions. Use the regional subfolders above with the current runtime.
 

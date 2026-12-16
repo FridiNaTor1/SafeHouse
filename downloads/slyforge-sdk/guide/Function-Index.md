@@ -23,6 +23,10 @@ These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly
 
 [`setApproach`](Runtime-API.md#setapproach)
 
+### [`boss.h`](../samples/sdk/include/sly/boss.h)
+
+[`boss.update`](Runtime-API.md#bossupdate)
+
 ### [`commands.h`](../samples/sdk/include/sly/commands.h)
 
 [`settings.get`](Runtime-API.md#settingsget) · [`command.getResult`](Runtime-API.md#commandgetresult) · [`guest.onEvent`](Runtime-API.md#guestonevent) · [`input.getAction`](Runtime-API.md#inputgetaction) · [`input.getGlyph`](Runtime-API.md#inputgetglyph) · [`language.getCurrent`](Runtime-API.md#languagegetcurrent) · [`save.read`](Runtime-API.md#saveread) · [`save.write`](Runtime-API.md#savewrite) · [`save.remove`](Runtime-API.md#saveremove) · [`gadget.inventory`](Runtime-API.md#gadgetinventory) · [`gadget::registerItem`](Runtime-API.md#gadgetregisteritem) · [`gadget.equip`](Runtime-API.md#gadgetequip) · [`gadget.setEnabled`](Runtime-API.md#gadgetsetenabled) · [`gadget.unregister`](Runtime-API.md#gadgetunregister) · [`vehicle.getState`](Runtime-API.md#vehiclegetstate) · [`vehicle::enter`](Runtime-API.md#vehicleenter) · [`vehicle::exit`](Runtime-API.md#vehicleexit) · [`vehicle::spawn`](Runtime-API.md#vehiclespawn) · [`vehicle.despawn`](Runtime-API.md#vehicledespawn) · [`camera.acquire`](Runtime-API.md#cameraacquire-1) · [`camera.setView`](Runtime-API.md#camerasetview-1) · [`vehicle.drive`](Runtime-API.md#vehicledrive)
@@ -78,6 +82,10 @@ These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly
 ### [`movement.h`](../samples/sdk/include/sly/movement.h)
 
 [`entity.setPosition`](Runtime-API.md#entitysetposition) · [`entity.setTransform`](Runtime-API.md#entitysettransform) · [`player.teleport`](Runtime-API.md#playerteleport) · [`physics.applyImpulse`](Runtime-API.md#physicsapplyimpulse)
+
+### [`npc.h`](../samples/sdk/include/sly/npc.h)
+
+[`npc.update`](Runtime-API.md#npcupdate)
 
 ### [`object.h`](../samples/sdk/include/sly/object.h)
 

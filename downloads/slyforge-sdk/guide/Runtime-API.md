@@ -4331,7 +4331,7 @@ int rc=sly::damage::apply(actor,35,sly::damage::Impact,ticket);
 
 ### `ai.setGoal`
 
-Compute a route on the resident native navigation mesh and move an owned scene actor. Poll ai::getProgress for arrival or blockage.
+Move an owned, unattached actor along the native navigation mesh or straight to a goal on the flat Test World floor. Poll ai::getProgress for arrival or blockage.
 
 ```cpp
 int sly::ai::setGoal(Handle actor, Point destination, float speed, command::Ticket& ticket)
@@ -4342,7 +4342,7 @@ int sly::ai::setGoal(Handle actor, Point destination, float speed, command::Tick
 - **Source** `guest/include/sly/gameplay.h`
 - **Validation** `Test-Gameplay.py`
 
-Unattached scene actor. Speed 1–900 cm/s, up to 64 mesh points. Requires a loaded walkable region. The flat Test World has no navigation mesh. Reissue an order after a blockage. See Test-Gameplay.py.
+Speed 1–900 cm/s. Levels need a loaded walkable region (up to 64 points). On the Test World floor keep X and Y within ±24000 cm and actor Z at 0–300 cm. Aim at Z=0 or actor height (±1 cm). Reissue blocked orders. See Test-Gameplay.py.
 
 ```cpp
 int rc=sly::ai::setGoal(actor,{8120,1600,180},120,ticket);
@@ -4350,7 +4350,7 @@ int rc=sly::ai::setGoal(actor,{8120,1600,180},120,ticket);
 
 ### `ai.followPath`
 
-Check every segment against the native walkable mesh and blocking polygons. Move an owned scene actor along accepted points.
+Move an owned, unattached actor along checked segments. Levels use the native mesh and blocking polygons. The flat Test World floor uses straight segments without obstacle avoidance.
 
 ```cpp
 int sly::ai::followPath(Handle actor, const spatial::Path& path, float speed, command::Ticket& ticket)
@@ -4361,10 +4361,48 @@ int sly::ai::followPath(Handle actor, const spatial::Path& path, float speed, co
 - **Source** `guest/include/sly/gameplay.h`
 - **Validation** `Test-Gameplay.py`
 
-Supply 2–64 points starting under the actor. Speed 1–900 cm/s. The actor can sit up to 300 cm above or below the path. Generating a route with navigation::findPath separately requires navigation.read. See Test-Gameplay.py.
+Supply 2–64 points at 1–900 cm/s. Start within 1 cm horizontally and 300 cm vertically. On the Test World floor keep X and Y within ±24000 cm and actor Z at 0–300 cm. Use one plane for all points, ground or actor height (±1 cm). See Test-Gameplay.py.
 
 ```cpp
 int rc=sly::ai::followPath(actor,path,120,ticket);
+```
+
+### `npc.update`
+
+Follow a leader, patrol or guard an arena. Pursue an owned target, wind up and submit damage within reach. Read agent.hit after the host confirms a strike.
+
+```cpp
+int sly::npc::update(Agent& agent, const Behavior& behavior, const Orders& order, float seconds)
+```
+
+- **Permission** `entity.write / gameplay.write`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/npc.h`
+- **Validation** `npc_arena.py`
+
+Use completed spawn tickets from this guest. Pass elapsed seconds from 0 to 1. Direct XY poses keep Z fixed and cap each movement step at 0.1 seconds. Allow one command per guest update. See [NPC Arena](NPCs.md).
+
+```cpp
+int rc = sly::npc::update(helper, escort, {enemy, &playerPosition}, seconds);
+```
+
+### `boss.update`
+
+Drive an owned boss through health-based phases. Each row selects a movement profile, attack and optional transition pause. Read fight.phase and fight.changed after each turn.
+
+```cpp
+template<unsigned N> int sly::boss::update(Fight& fight, const Phase (&phases)[N], const npc::Orders& order, float seconds)
+```
+
+- **Permission** `entity.write / gameplay.write`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/boss.h`
+- **Validation** `npc_arena.py`
+
+Use 1–100 rows with descending HP thresholds starting at 100. Pause for 0–60 seconds. A new phase cancels an unsubmitted windup. The same movement and command limits as npc.update apply. See [NPC Arena](NPCs.md).
+
+```cpp
+int rc = sly::boss::update(rival, phases, {helper.actor}, seconds);
 ```
 
 ### `mission.start`

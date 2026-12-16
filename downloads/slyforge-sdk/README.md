@@ -47,6 +47,8 @@ Open **Edit config** beside the Jetpack. Try changing **Fuel capacity** from `80
 
 **[Start with Harbor Light](guide/Harbor-Light.md)** to write a complete C++ mod from a blank project. Make a light follow the player and let people change its color in the launcher. The tutorial includes the complete source, manifest, build commands and comparison screenshots.
 
+**[Try NPC Arena](guide/NPCs.md)** to change a companion's behaviour and a boss fight in the flat Test World. The [PAL](samples/npc-arena/PAL) and [USA](samples/npc-arena/USA) folders on this branch include the C++ source, headers, editable projects, two original models and built packages. Use the runtime built from this branch with WebAssembly behaviour support for the new Test World features. The earlier preview archives linked above predate these additions.
+
 The Guest Kit compiles `src/main.cpp` and your other C++ files into `binaries/main.wasm`. SafeHouse loads the module through WAMR and checks the requested permissions. You can change the mod and rebuild its package while keeping the same game executable.
 
 | Start from an example | What to edit |

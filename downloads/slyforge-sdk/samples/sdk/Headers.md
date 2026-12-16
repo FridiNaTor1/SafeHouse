@@ -23,6 +23,7 @@ Start with `#include <sly/sdk.h>` in a C++ mod. Include a task-specific header a
 | Apply a material or replace a texture | `sly/material.h` | [Instance materials](Materials.md) |
 | Change fog, sky, water and particles | `sly/environment.h` | [Environment and effects](Environment.md) |
 | Add prompts, paths and mission objectives | `sly/gameplay.h` | [Interactive objects](Gameplay.md) |
+| Create a companion, patrol or phased boss | `sly/npc.h`, `sly/boss.h` | [NPC Arena](NPCs.md) |
 | Play a sound, dialogue or camera sequence | `sly/story.h` | [Audio and sequences](Story.md) |
 | Step through a guest and watch values | `sly/debug.h` | [Developer tools](Debugging.md) |
 
@@ -32,4 +33,4 @@ The header provides types, signatures, comments and small functions that compile
 
 The [API reference](Runtime-API.md) describes each tested operation and its limits. Check the permission and ABI beside each signature. For a reusable example, open the matching sample's `src/main.cpp` and `manifest.json` together. The same mod source works with your chosen region when built against the matching project data.
 
-The kit contains 28 public headers and two implementation headers. Use `sly/debug.h` for the types in `detail/debug_sample.h`. Treat `detail/garage_icons.h` as an implementation file. Include `sly/garage.h` so its drawing macros are defined. See [settings](Mod-settings.md) to expose values to players without changing the source.
+The kit contains 30 public headers and two implementation headers. Use `sly/debug.h` for the types in `detail/debug_sample.h`. Treat `detail/garage_icons.h` as an implementation file. Include `sly/garage.h` so its drawing macros are defined. See [settings](Mod-settings.md) to expose values to players without changing the source.
