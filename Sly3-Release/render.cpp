@@ -192,36 +192,69 @@ std::unordered_map<GLuint, uint32_t> s_mptexlayer;              // texture -> pa
 std::unordered_map<GLuint, std::pair<int, int>> s_mptexsize;    // TexFromSel's own textures (not mods): their size
 uint32_t s_genArray = 1;
 constexpr uint32_t LAYERREF_NONE = UINT32_MAX;
+bool s_fArrayUploadsBlocked = false;
+
+// Only on first use of a stock texture. Report any error already pending separately so
+// an unrelated GL call cannot invalidate a successful copy. Bound the drain on a lost context.
+bool ArrayGlErrors(const char* operation)
+{
+    bool failed = false;
+    for (int i = 0; i < 16; ++i)
+    {
+        const GLenum err = glGetError();
+        if (err == GL_NO_ERROR) break;
+        std::fprintf(stderr, "OpenGL: error 0x%X %s\n", unsigned(err), operation);
+        failed = true;
+    }
+    return failed;
+}
+
 uint32_t LayerRefOfTex(GLuint tex)
 {
     if (const auto it = s_mptexlayer.find(tex); it != s_mptexlayer.end()) return it->second;
+    if (s_fArrayUploadsBlocked) return LAYERREF_NONE;
     const auto itSize = s_mptexsize.find(tex);
     if (itSize == s_mptexsize.end()) return s_mptexlayer[tex] = LAYERREF_NONE;
     const auto [dx, dy] = itSize->second;
+    if (dx <= 0 || dy <= 0) return s_mptexlayer[tex] = LAYERREF_NONE;
     size_t ipage = 0;
     while (ipage < s_atexpage.size() && !(s_atexpage[ipage].dx == dx && s_atexpage[ipage].dy == dy && s_atexpage[ipage].cused < s_atexpage[ipage].clayer))
         ++ipage;
-    if (ipage == s_atexpage.size())
+    if (ipage >= 0xFFFF) return s_mptexlayer[tex] = LAYERREF_NONE;
+    ArrayGlErrors("before texture array upload");
+    const bool newPage = ipage == s_atexpage.size();
+    TEXPAGE pending;
+    auto fallback = [&]() {
+        // Existing layers may already be referenced by this frame's draw commands.
+        // Keep them and use the original 2D textures for new draws until the next world.
+        if (pending.tex) glDeleteTextures(1, &pending.tex);
+        s_fArrayUploadsBlocked = true;
+        std::fprintf(stderr, "OpenGL: texture array upload failed (%dx%d), using bound textures for new entries\n", dx, dy);
+        return s_mptexlayer[tex] = LAYERREF_NONE;
+    };
+    TEXPAGE& page = newPage ? pending : s_atexpage[ipage];
+    if (newPage)
     {
-        if (ipage >= 0xFFFF) return s_mptexlayer[tex] = LAYERREF_NONE;
         static const GLint s_clayerMax = [] { GLint c = 256; glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &c); return std::max<GLint>(c, 1); }();
         // (about 4 MiB a page: small textures share a page by the dozens, a 512 x 512 one has 4 neighbours)
-        TEXPAGE page;
         page.dx = dx, page.dy = dy;
         page.clayer = int(std::clamp<size_t>((size_t(4) << 20) / (size_t(dx) * size_t(dy) * 4), 1, size_t(std::min(s_clayerMax, 256))));
         glGenTextures(1, &page.tex);
+        if (ArrayGlErrors("creating texture array") || !page.tex) return fallback();
         glBindTexture(GL_TEXTURE_2D_ARRAY, page.tex);
         glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, dx, dy, page.clayer);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
-        s_atexpage.push_back(page);
+        if (ArrayGlErrors("allocating texture array")) return fallback();
     }
-    TEXPAGE& page = s_atexpage[ipage];
-    const int layer = page.cused++;
+    const int layer = page.cused;
     // (a copy needs a complete source: its single level, whatever the texture's own filter says; the draws sample it
     // through sampler objects, which do not read these)
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glCopyImageSubData(tex, GL_TEXTURE_2D, 0, 0, 0, 0, page.tex, GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, dx, dy, 1);
+    if (ArrayGlErrors("copying texture array layer")) return fallback();
+    ++page.cused;
+    if (newPage) s_atexpage.push_back(page);
     return s_mptexlayer[tex] = uint32_t(ipage) << 16 | uint32_t(layer);
 }
 // (perf-3, g_fGlobBindless) the resident handles of (texture, sampler) pairs the pass draws use; a deleted texture's are
@@ -3462,6 +3495,7 @@ void ResetTextureCache()
     for (const TEXPAGE& page : s_atexpage) s_atexFreed.push_back(page.tex);
     s_atexpage.clear();
     s_mptexlayer.clear();
+    s_fArrayUploadsBlocked = false;
     for (auto it = s_mptexsize.begin(); it != s_mptexsize.end();) it = it->first == s_texWhite ? std::next(it) : s_mptexsize.erase(it);
     ++s_genArray;
     CancelTextureMods();
@@ -3601,7 +3635,9 @@ void BuildSceneGpu(SCENE& scene)
     for (int iprog = 0; iprog <= CPROGGLOB + 1; ++iprog)
     {
         const GLSHADER& sh = iprog < CPROGGLOB ? *s_apshGlob[iprog] : iprog == CPROGGLOB ? glGlobShaderVol : glGlobShaderVolNoGeom;   // (s_auVol)
-        if (iprog >= CPROGGLOB && !sh.ID) continue;
+        // Optional programs can be absent after the near-clip self-test falls back.
+        // Querying uniform locations on program zero raises GL_INVALID_VALUE.
+        if (!sh.ID) continue;
         UNIFORMS& u = iprog < CPROGGLOB ? s_au[iprog] : s_auVol[iprog - CPROGGLOB];
         u.matWorldToClip = sh.Loc("matWorldToClip");
         u.icolor = sh.Loc("icolor");

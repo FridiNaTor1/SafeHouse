@@ -36,6 +36,16 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <algorithm>
 
 GL g_gl;
@@ -531,8 +541,27 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         // so runs join across textures of one size; needs glCopyImageSubData and glTexStorage3D (GL 4.3 / GLES 3.2).
         // SLY2N_NOTEXARRAYS=1: each run binds its texture as before. Not on the Switch (its programs are built offline).
 #ifndef __SWITCH__
-        if (!g_fGlobBindless && glCopyImageSubData && glTexStorage3D && !(std::getenv("SLY2N_NOTEXARRAYS") && std::atoi(std::getenv("SLY2N_NOTEXARRAYS")) != 0))
-            g_fGlobArrays = initGlob("#define TEXARRAY 1\n");
+        if (!g_fGlobBindless && glCopyImageSubData && glTexStorage3D)
+        {
+            const char* const opt = std::getenv("SLY2N_NOTEXARRAYS");
+            bool arrays = !opt || !std::atoi(opt);
+#if defined(_WIN32)
+            // Array pages duplicate the original textures. On small Windows machines keep
+            // just the originals. A value of 0 explicitly requests the usual fast path.
+            if ((!opt || !*opt) && !FRendererVulkan())
+            {
+                MEMORYSTATUSEX memory{};
+                memory.dwLength = sizeof(memory);
+                if (GlobalMemoryStatusEx(&memory) && memory.ullTotalPhys && memory.ullTotalPhys <= (4ull << 30))
+                {
+                    arrays = false;
+                    std::printf("OpenGL: using original textures only (%llu MiB system memory)\n",
+                                static_cast<unsigned long long>(memory.ullTotalPhys >> 20));
+                }
+            }
+#endif
+            if (arrays) g_fGlobArrays = initGlob("#define TEXARRAY 1\n");
+        }
 #endif
         if (!g_fGlobBindless && !g_fGlobArrays && !initGlob(""))
         {
@@ -604,7 +633,9 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     const std::string driver = szRendererNow ? szRendererNow : "?";
     if (fGlobGeom && check != "0")
     {
-        const std::string variant = globPrefix + (g_fBlend1 ? "blend1;" : "") + (FRendererVulkan() ? "vulkan" : "opengl");
+        // The old OpenGL cache key covered both storage variants. Give each a fresh key.
+        const char* backend = FRendererVulkan() ? "vulkan" : (cane::gl::vtxstore::Active() ? "opengl-vtxtex" : "opengl-ssbo");
+        const std::string variant = globPrefix + (g_fBlend1 ? "blend1;" : "") + backend;
         const std::string key = NearClipKey(variant);
         int cached = check == "fail" ? 0 : check == "1" ? -1 : NearClipCached(key);
         std::string detail = check == "fail" ? "SLY2N_NEARCLIPCHECK=fail" : "the result remembered for this driver and build";
@@ -639,7 +670,13 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         std::printf("near clip: geometry stage (glob.geom), not checked (SLY2N_NEARCLIPCHECK=0)\n");
     else
         std::printf("near clip: the GPU's clipping (%s)\n", !s_fNearClip ? "no geometry stage on this platform or SLY2N_NEARCLIP=0" : "the geometry stage did not build");
-    glCelBorderShader.Init("celborder.vert", "celborder.frag");
+    // The borders read the same bone matrices as glob.vert. Use FInit so CANE_VTXTEX also
+    // reaches celborder.vert when the driver cannot bind the edge buffers at slots 8 and 9.
+    if (!glCelBorderShader.FInit("celborder.vert", "celborder.frag", ""))
+    {
+        error = "Could not build the cel border shader";
+        return false;
+    }
     glHudShader.Init("hud.vert", "hud.frag");
     glOverlayShader.Init("overlay.vert", "overlay.frag");
 #ifdef SLY_RUNTIME_BEHAVIOR
