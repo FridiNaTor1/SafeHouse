@@ -1,14 +1,14 @@
 # Install Sly 3 mods on Windows
 
-Get the [Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-wasm-config-20261215). Extract the entire portable ZIP into a new folder. Open **SafeHouse.exe** and install Sly 3 from your own disc image. The installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
+Get the [Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216). Run Setup or extract the entire portable ZIP into a new folder. Both include the same mod loader and reviewer. Open **SafeHouse.exe** and install Sly 3 from your own disc image. The installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
 
 ## Choose a package
 
 | Mod | PAL disc | USA disc |
 | --- | --- | --- |
-| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Coupe-Garage-USA.sly3mod) |
-| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-USA.sly3mod) |
-| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Taxi-USA.sly3mod) |
+| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Coupe-Garage-USA.sly3mod) |
+| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Survey-Jetpack-USA.sly3mod) |
+| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Taxi-USA.sly3mod) |
 
 Install one region per mod. All three packages work independently. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
 
@@ -44,7 +44,7 @@ As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or
 
 ## Build your own
 
-Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk/samples). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
+Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk/samples). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
 
 ## Compile a mod-enabled SafeHouse
 

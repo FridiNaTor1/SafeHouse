@@ -1,6 +1,6 @@
 # Editable Sly 3 mods
 
-Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-wasm-config-20261215) and use your own Sly 3 data.
+Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216) and use your own Sly 3 data.
 
 Use [player settings](sdk/Mod-settings.md), [HUD documents](sdk/Hud-documents.md) and [private GLB and PNG assets](sdk/Mod-assets.md) in your own projects.
 
@@ -62,9 +62,9 @@ The compiler uses the headers under `GuestKit/GuestSDK/include`. The sample fold
 
 | Mod | PAL disc | USA disc |
 | --- | --- | --- |
-| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Coupe-Garage-USA.sly3mod) |
-| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-USA.sly3mod) |
-| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Canal-Taxi-USA.sly3mod) |
+| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Coupe-Garage-USA.sly3mod) |
+| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Survey-Jetpack-USA.sly3mod) |
+| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Canal-Taxi-USA.sly3mod) |
 
 Older Alpha files at the top level of the original project directories remain available in Git for earlier SDK versions. Use the regional subfolders above with the current runtime.
 

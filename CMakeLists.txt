@@ -566,6 +566,7 @@ install(FILES launcher/assets/l10n/OFL.txt DESTINATION licenses/NotoSans)
 if(BUILD_TESTING)
  find_package(Python3 QUIET COMPONENTS Interpreter)
  if(Python3_FOUND)
+  add_test(NAME sly3-release-links COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/windows/check_sly3_release.py")
   add_test(NAME extractor-rejection COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-extractor.py" "$<TARGET_FILE:cane-extractor>")
   # The crash reports of the programs the launcher runs (platform/crash_report.h): the output before a crash kept, the
   # "crash:" line, its context and stack.

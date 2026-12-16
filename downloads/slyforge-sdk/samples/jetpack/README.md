@@ -4,8 +4,8 @@ The shipped package uses `behavior.2` and runs inside SafeHouse with WAMR. The p
 
 | Edition | Editable project | C++ source | Local header | Play |
 | --- | --- | --- | --- |
-| PAL | [Survey Jetpack.slyn](PAL/Survey%20Jetpack.slyn) | [main.cpp](PAL/src/main.cpp) | [behavior.h](PAL/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-PAL.sly3mod) |
-| USA | [Survey Jetpack.slyn](USA/Survey%20Jetpack.slyn) | [main.cpp](USA/src/main.cpp) | [behavior.h](USA/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-wasm-config-20261215/Survey-Jetpack-USA.sly3mod) |
+| PAL | [Survey Jetpack.slyn](PAL/Survey%20Jetpack.slyn) | [main.cpp](PAL/src/main.cpp) | [behavior.h](PAL/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Survey-Jetpack-PAL.sly3mod) |
+| USA | [Survey Jetpack.slyn](USA/Survey%20Jetpack.slyn) | [main.cpp](USA/src/main.cpp) | [behavior.h](USA/include/behavior.h) | [Download](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/Survey-Jetpack-USA.sly3mod) |
 
 [Build, sync and restore a project](../README.md) · [SDK headers](../sdk/include/sly) · [API catalog](../sdk/Runtime-API.md)
 
