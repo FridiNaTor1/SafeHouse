@@ -94,12 +94,7 @@ def assemble(folder, names):
     temp.replace(target)
 
 
-def check_bundle(folder, commit, names, write=False):
-    if write:
-        assemble(folder, names)
-    files = {p.name: p for p in folder.iterdir() if p.is_file() and p.name != "SHA256SUMS.txt"}
-    names = names | {"SlyForge-124-API.csv"}
-    require(names == files.keys(), f"Missing or unexpected packages: {sorted(names ^ files.keys())}")
+def verify_checksums(files, manifest, write=False):
     expected = []
     for name, path in sorted(files.items()):
         digest = hashlib.sha256()
@@ -108,9 +103,18 @@ def check_bundle(folder, commit, names, write=False):
                 digest.update(chunk)
         expected.append(f"{digest.hexdigest()}  {name}")
     if write:
-        (folder / "SHA256SUMS.txt").write_bytes(("\n".join(expected) + "\n").encode())
-    sums = (folder / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
-    require(sorted(sums) == expected, "Missing, duplicate or stale SHA256SUMS entry")
+        manifest.write_bytes(("\n".join(expected) + "\n").encode())
+    sums = manifest.read_text(encoding="utf-8").splitlines()
+    require(sorted(sums) == sorted(expected), "Missing, duplicate or stale SHA256SUMS entry")
+
+
+def check_bundle(folder, commit, names, write=False):
+    if write:
+        assemble(folder, names)
+    files = {p.name: p for p in folder.iterdir() if p.is_file() and p.name != "SHA256SUMS.txt"}
+    names = names | {"SlyForge-124-API.csv"}
+    require(names == files.keys(), f"Missing or unexpected packages: {sorted(names ^ files.keys())}")
+    verify_checksums(files, folder / "SHA256SUMS.txt", write)
     with zipfile.ZipFile(files[PORTABLE + ".zip"]) as z:
         require(commit in z.read(PORTABLE + "/BUILD.txt").decode(), "Wrong portable build")
         for path in ("bin/Sly3-Release.exe", "bin/safehouse.exe", "bin/SlyForge/SlyForge.Cli.dll"):
