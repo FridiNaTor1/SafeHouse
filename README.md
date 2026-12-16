@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows"><b>Download</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -75,15 +75,15 @@ xychart-beta horizontal
 
 ## Download and play
 
-1. **[Download SafeHouse for Windows x64 and SlyForge](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows)**. The [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-Launcher-Windows-x86_64-Setup.exe) and [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-Launcher-Windows-x86_64-Portable.zip) include the same Sly 3 game runtime, PAL fixes, mod reviewer and WASM support. Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile.
+1. **[Download SafeHouse for Windows x64 and SlyForge](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2)**. The [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-Launcher-Windows-x86_64-Setup.exe) and [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-Launcher-Windows-x86_64-Portable.zip) include the same Sly 3 game runtime, PAL fixes, mod reviewer and WASM support. Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile.
 
-   **Edit levels, models and C++ in Studio.** [Install SlyForge Studio v1.0.0](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-Studio-1.0.0-Setup.exe) · [Studio guide with screenshots](downloads/slyforge-sdk/Studio.md). Studio includes the compiler, SDK headers, editable examples and a separate Playtest runtime. Supply your own game data.
+   **Edit levels, models and C++ in Studio.** [Install SlyForge Studio v1.0.0](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) · [Studio guide with screenshots](downloads/slyforge-sdk/Studio.md). Studio includes the compiler, SDK headers, editable examples and a separate Playtest runtime. Supply your own game data.
 
    **Install a mod.** [Choose the Coupe, Taxi, Jetpack or NPC Arena for your disc region](docs/SLY3-MODS.md#choose-a-package). Choose **Sly 3 → Mods → Import mod…**, review permissions, then **Install → Grant and enable**. Press **L3 + R3** during free play for the garage. For the Jetpack, press **Select** as Sly and assign **L1**, **L2** or **R2**. [Controls and troubleshooting](docs/SLY3-MODS.md) · [PAL campaign progress](progress.md#pirates).
 
-   **Portable launcher and command-line tools.** [Get the combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-SlyForge-Windows-x86_64.zip). Extract the entire folder for the launcher, Guest Kit, eight editable projects across PAL and USA, SDK headers and eight packages. Use the separate Studio installer for the visual editor.
+   **Portable launcher and command-line tools.** [Get the combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-SlyForge-Windows-x86_64.zip). Extract the entire folder for the launcher, Guest Kit, eight editable projects across PAL and USA, SDK headers and eight packages. Use the separate Studio installer for the visual editor.
 
-   **Make a mod.** Use the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-GuestKit-Windows-x86_64.zip) with the matching [C++ projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-WASM-Samples.zip). [Build your first package](downloads/slyforge-sdk/samples) · [Runtime API reference](downloads/slyforge-sdk/guide/Runtime-API.md).
+   **Make a mod.** Use the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) with the matching [C++ projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). [Build your first package](downloads/slyforge-sdk/samples) · [Runtime API reference](downloads/slyforge-sdk/guide/Runtime-API.md).
 
    The **[upstream releases](https://github.com/FridiNaTor1/SafeHouse/releases)** offer these packages:
 

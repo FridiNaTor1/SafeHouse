@@ -2,13 +2,13 @@
 
 [Illustrated SlyForge guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk) · [Build Harbor Light from scratch](https://github.com/Mr-Shakos/SafeHouse/blob/main/downloads/slyforge-sdk/guide/Harbor-Light.md)
 
-Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows) and use your own Sly 3 data.
+Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2) and use your own Sly 3 data.
 
 Start with [the SDK header map](sdk/Headers.md). Try [moving a character](sdk/Movement.md) or [lighting an object](sdk/Lighting.md).
 
 Use [player settings](sdk/Mod-settings.md), [HUD documents](sdk/Hud-documents.md) and [private GLB and PNG assets](sdk/Mod-assets.md) in your own projects.
 
-For the visual editor, [install SlyForge Studio v1.0.0](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-Studio-1.0.0-Setup.exe). Copy the desired project folder to a writable location, open its `.slyn` file and press **F5**. NPC Arena runs in Test World. [Placed actor scripts and Test World controls](sdk/NPCs.md) cover the two different ways to test NPCs.
+For the visual editor, [install SlyForge Studio v1.0.0](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe). Copy the desired project folder to a writable location, open its `.slyn` file and press **F5**. NPC Arena runs in Test World. [Placed actor scripts and Test World controls](sdk/NPCs.md) cover the two different ways to test NPCs.
 
 ## Pick a project
 
@@ -80,9 +80,9 @@ The compiler uses the headers under `GuestKit/GuestSDK/include`. The sample fold
 
 | Mod | PAL disc | USA disc |
 | --- | --- | --- |
-| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Coupe-Garage-USA.sly3mod) |
-| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Survey-Jetpack-USA.sly3mod) |
-| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/Canal-Taxi-USA.sly3mod) |
+| Canal Coupe | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Coupe-Garage-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Coupe-Garage-USA.sly3mod) |
+| Outback Survey Jetpack | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Survey-Jetpack-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Survey-Jetpack-USA.sly3mod) |
+| Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Taxi-USA.sly3mod) |
 
 For the flat Test World, download NPC Arena for [PAL](npc-arena/PAL/dist/npc-arena.sly3mod) or [USA](npc-arena/USA/dist/npc-arena.sly3mod). Choose **View raw** on the package page to save the packed file. See [NPC Arena](sdk/NPCs.md) for the controls and API limits.
 

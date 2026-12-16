@@ -2,7 +2,9 @@
 
 # SlyForge Studio v1.0.0 for Windows x64
 
-[Download Studio Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-Studio-1.0.0-Setup.exe) · [Install SafeHouse](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Pick a mod for your edition](../../docs/SLY3-MODS.md#choose-a-package)
+**Windows setup R2** uses Dutch or English based on the Windows display language. If Studio is already registered, select **Update** to keep its folder. Choose whether to create a desktop shortcut and open Studio after setup. R2 updates the installer and uninstaller. You can keep using an existing Studio 1.0.0 installation.
+
+[Download Studio Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) · [Install SafeHouse](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Pick a mod for your edition](../../docs/SLY3-MODS.md#choose-a-package)
 
 **Windows publisher** · The two installers use a self-signed certificate named **Mr-Shakos**. Windows may show **Unknown publisher**. [Check your download and see what the warning means](Windows-signatures.md).
 
