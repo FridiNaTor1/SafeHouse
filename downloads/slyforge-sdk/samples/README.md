@@ -1,5 +1,7 @@
 # Editable Sly 3 mods
 
+[Illustrated SlyForge guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk) · [Build Harbor Light from scratch](https://github.com/Mr-Shakos/SafeHouse/blob/main/downloads/slyforge-sdk/guide/Harbor-Light.md)
+
 Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216) and use your own Sly 3 data.
 
 Start with [the SDK header map](sdk/Headers.md). Try [moving a character](sdk/Movement.md) or [lighting an object](sdk/Lighting.md).

@@ -1,5 +1,7 @@
 # Modding Sly 1 and Sly 2 in SafeHouse
 
+**Working with Sly 3?** [Install a mod or explore the SlyForge SDK](../downloads/slyforge-sdk/README.md) · [Build your first C++ mod](../downloads/slyforge-sdk/guide/Harbor-Light.md)
+
 SafeHouse installs each game from your own disc into a folder of ordinary files. This guide covers where those files
 are, how to replace textures, music, dialog, text, movies and levels, which tools come with SafeHouse, and what is
 safe to change.

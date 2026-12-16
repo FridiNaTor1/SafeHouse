@@ -1,70 +1,85 @@
-# SlyForge SDK
+# SlyForge SDK for Sly 3
 
-Start with the [C++ WASM projects](samples) for the current [SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216). Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip). Each project includes its C++ source, model, settings, `.slyn` snapshot and playable `.sly3mod`. See the [API catalog](guide/Runtime-API.md) and [launcher instructions](../../docs/SLY3-MODS.md).
+[Install a mod](#install-a-mod) · [Drive or fly](#drive-or-fly) · [Write your first C++ mod](guide/Harbor-Light.md) · [Find a function](guide/Function-Index.md) · [Desktop editor](Desktop-Alpha-6.md)
 
-## Earlier desktop editor
+SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the Canal Coupe, changing the Jetpack's fuel capacity or writing a mod that lights up the player.
 
-SlyForge is a Windows x64 editor for Sly 3 mods. This guide covers the **0.2.5 Alpha 6 preview**. Use it to edit levels, create models, write Lua, and test changes with the included SafeHouse runtime.
+## Downloads
 
-## Install
+| I want to… | Get this for Windows x64 |
+| --- | --- |
+| Play with mods | [SafeHouse Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-Launcher-Windows-x86_64-Portable.zip), then [choose a mod for my disc](../../docs/SLY3-MODS.md#choose-a-package) |
+| Play and make mods | [Combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SafeHouse-SlyForge-Windows-x86_64.zip) with portable SafeHouse, the compiler, SDK headers, editable examples and playable packages |
+| Add the tools to this preview | [Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-GuestKit-Windows-x86_64.zip) and [C++ samples](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-unified-20261216/SlyForge-WASM-Samples.zip). Extract both into the same folder. |
 
-1. Download and run the Windows x64 Setup from the [Alpha 6 preview release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-sdk-v0.2.5-alpha.6).
-2. Open **Sly SDK** from the Start menu.
-3. On **Start**, choose **Choose extracted game folder…** and select your Sly 3 PAL or USA folder. Pick the folder containing `extraction_manifest.json`. You can extract your own game with SafeHouse on another computer and copy the complete folder here.
+Use your own Sly 3 disc image. Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Keep the launcher, game and tools from [one preview release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-unified-20261216) together. The [Alpha 6 desktop editor](Desktop-Alpha-6.md) has a separate installer and an earlier Playtest runtime.
 
-Setup includes .NET, the level editor, the game runtime used by Playtest, and the C++ tools. Provide your own game data. For a regular installation, use **Settings → Apps** in Windows to uninstall SlyForge.
+## Install a mod
 
-### Update an existing installation
+1. Run Setup or extract the entire portable ZIP. Open **SafeHouse.exe** and install Sly 3. Use the same installation each time. Portable and installed copies have separate profiles.
+2. Choose **Sly 3 → Mods → Import mod…**. Select one `.sly3mod` for your region. In the combined ZIP, look under `Packages/PAL` or `Packages/USA`. Leave the file packed.
+3. Review the name, edition and permissions. If you trust the mod, choose **Install → Grant and enable**. Close the reviewer and check **Enabled** in the launcher.
+4. Restart Sly 3. Wait until you can walk freely. Each example works on its own. Enable both cars for the two choices shown below.
 
-1. Save your work and close SlyForge, any running playtest, and any active C++ build.
-2. Download the newer Setup from [SafeHouse releases](https://github.com/Mr-Shakos/SafeHouse/releases) and run it. Setup uses your registered SlyForge installation folder and replaces the SDK, Playtest runtime, C++ tools, and uninstaller in place. You can install the new version directly over the previous one.
-3. Open **Sly SDK** again and continue with your existing `.slyn` projects and preferences.
+![English SafeHouse launcher with Canal Coupe, Canal Taxi and Outback Survey Jetpack enabled. Each has an Edit config button.](media/installed-mods.png)
 
-For a portable copy, run the newer Setup with `/PORTABLE` and the same `/D=` folder you used before. Keep `/D=` last. SlyForge updates when you run a new Setup.
+## Drive or fly
 
-### Install a separate copy
+| Canal Coupe and Canal Taxi | Outback Survey Jetpack |
+| --- | --- |
+| [![Garage with the Coupe selected, the gold Taxi beside it and Spawn in front highlighted](media/garage.png)](media/garage.png) | [![Survey Jetpack selected in the native Gadget Grid with L1 assigned](media/gadget-grid.png)](media/gadget-grid.png) |
+| On foot, stand on level ground with space ahead. Press **L3 + R3** together. On a keyboard use the keys mapped to both stick buttons in Settings. | As Sly, press **Select**. Highlight **Survey Jetpack** in the Gadget Grid. Assign **L1**, **L2** or **R2** and close with **Triangle**. |
+| Pick a car with **Left / Right**. Use **L1 / R1** to change categories when more are available. Confirm **Spawn in front** with **Cross / Space**. | Jump, then hold your assigned button. Release it to cool down. Land to refill the fuel tank. |
+| Approach the driver's door and press **Triangle**. Accelerate with **Cross**. Press **Triangle** to exit. Return the car before placing another. | To unequip, open the grid, select the Jetpack and press its assigned button again. The package stays installed. |
 
-To keep a separate copy for testing, open PowerShell in the folder containing Setup.
+### Tune a mod in the launcher
 
-```powershell
-$folder = Join-Path $env:LOCALAPPDATA 'SlyForge SDK Test'
-Start-Process '.\Sly-SDK-0.2.5-alpha.6-Setup.exe' -ArgumentList "/PORTABLE /D=$folder" -Wait
-```
+Open **Edit config** beside the Jetpack. Try changing **Fuel capacity** from `80` to `120`. Click **Save** and relaunch the game. Choose **Restore defaults → Save** to undo the change. The same panel shows steering and braking for the cars. Your profile stores these choices separately from the package.
 
-Keep `/D=` last. Launch `SlySdk.exe` from that folder. Remove this copy with its own `Uninstall.exe`. The uninstaller preserves your project files.
+<details>
+<summary>See the Jetpack settings in English</summary>
 
-## Create, test, and share a mod
+![Edit config with Fuel capacity set to 80, consumption, recovery, heat and Save](media/jetpack-settings.png)
 
-1. Choose **New project** and pick a template for the mod you want to make. Choose **Open project** to continue an existing `.slyn` project.
-2. Edit the project and save it as `.slyn`. The project overview gives you access to the settings and tools for that template. Open **Scripts → Game API…** for Lua hooks, JSON examples, and links to C++ definitions.
-3. Choose **Build → Validate project**. Review the project result and fix any reported errors before testing.
-4. Press **F5** to test the current project in the selected original level. Check the target edition and level shown in the project overview. Choose **Build → Test world** to try supported gadgets, vehicles, and Lua on a flat floor. Use an original level to test mission, geometry, and Splice changes.
-5. Choose **Export mod**, enter the author, version, and description, and add a PNG preview if you want one. The resulting `.sly3mod` runs in a compatible SafeHouse runtime. Keep your `.slyn` to make future edits.
+</details>
 
-Playtest uses a separate game profile. Close the game window to start another test.
+## Build a mod
 
-## Lua, JSON, and C++
+**[Start with Harbor Light](guide/Harbor-Light.md)** to write a complete C++ mod from a blank project. Make a light follow the player and let people change its color in the launcher. The tutorial includes the complete source, manifest, build commands and comparison screenshots.
 
-Use **Scripts** to edit Lua and JSON. New projects include an editable `scripts/Runtime.lua` with a **Hello world** message by default. Change the message and test the project to see the hook run. Template settings such as gadget fuel and vehicle handling can also be edited in the project’s forms.
+The Guest Kit compiles `src/main.cpp` and your other C++ files into `binaries/main.wasm`. SafeHouse loads the module through WAMR and checks the requested permissions. You can change the mod and rebuild its package while keeping the same game executable.
 
-For engine changes, get a compatible SafeHouse source checkout separately. In SlyForge, choose **Build → Configure SafeHouse source…** and select that checkout. Edit the C++ file, choose **Build runtime**, and then choose **Test compiled runtime**. Setup includes CMake, Ninja, LLVM-MinGW, and clangd. The source checkout supplies the engine code. Distribute ordinary project changes as a `.sly3mod`. Engine C++ changes require the matching compiled runtime.
+| Start from an example | What to edit |
+| --- | --- |
+| [Canal Coupe](samples/canal-coupe/PAL/src/main.cpp) | Change steering response in the vehicle code. Inspect the [vehicle definition](samples/canal-coupe/PAL/files/vehicles.json) for model and handling settings. |
+| [Canal Taxi](samples/canal-taxi/PAL/src/main.cpp) | Compare a second garage entry with its [own manifest](samples/canal-taxi/PAL/manifest.json) and handling. |
+| [Survey Jetpack](samples/jetpack/PAL/src/main.cpp) | Follow the ability callbacks for thrust, heat and the fuel display. |
 
-## Sample mods
+These source links open the PAL examples. [Browse all six PAL and USA projects](samples/README.md) for build instructions. Share `dist/*.sly3mod` with players. Keep the project folder or a synced `.slyn` snapshot for editing.
 
-- [Survey Jetpack](samples/jetpack/README.md) shows how to equip a gadget and change its fuel, heat, HUD, and sounds.
-- [Canal Coupe](samples/canal-coupe/README.md) shows how to spawn and drive a car, and how to edit its model, attachment points, and driving settings.
+## Find a feature
 
-Each sample folder contains a `.slyn` project and a playable `.sly3mod` for PAL and USA. Download the `.slyn` for your edition and open it in SlyForge to edit the sample. The guides explain the files, controls, test steps, and export workflow.
+| Task | Start here |
+| --- | --- |
+| Follow an include or look up a type | [Header map](guide/Headers.md) · [C++ header files](samples/sdk/include/sly) |
+| Register a gadget or use a vehicle | [Native gadget menu](guide/Gadget-registration.md) · [Garage and driver controls](guide/Garage-control.md) |
+| Build a HUD or expose options to players | [HUD controls and input](guide/Hud-documents.md) · [Settings in JSON](guide/Mod-settings.md) |
+| Read an asset, move a character or light a scene | [GLB and PNG assets](guide/Mod-assets.md) · [Movement](guide/Movement.md) · [Point lights](guide/Lighting.md) |
+| Check a signature, permission or example | [Function index](guide/Function-Index.md) · [Runtime reference](guide/Runtime-API.md) · [Machine-readable catalog](guide/API-CATALOG.json) |
 
-## English guides
+### What the runtime supports
 
-- [Run an exported modpack with the included runtime](guide/Run-modpack.md)
-- [SDK handbook](guide/SDK.md)
-- [Worlds and native map patches](guide/Worlds.md)
-- [Models, characters and vehicles](guide/Models.md)
-- [Materials, shaders and texture packs](guide/Shaders.md)
-- [Scripts, mission data and Splice](guide/Scripts.md)
-- [API reference and hooks](guide/API.md)
-- [Custom value forms](guide/ValueForms.md)
-- [Jetpack HUD and translations](guide/Gadgets.md)
-- [Build an original campaign on the Sly 3 runtime](guide/Campaign.md)
+The catalog lists [161 tested entries](guide/Runtime-API.md#tested-161) across 19 game imports, 5 mod callbacks, 114 C++ helpers, 17 development operations and 6 desktop commands. Several helpers share one engine call. Each tested entry lists its role, ABI and permissions.
+
+Check the [73 planned entries](guide/Runtime-API.md#planned-73) before designing a new feature. For example, a mod can load its own GLB and inspect its geometry. Placing an arbitrary new entity in a level with `entity.spawn` and giving it a collider with `physics.bindCollider` are still planned. Point lights work on dynamically lit models. Custom shader passes are also planned.
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| `Unsupported SafeHouse manifest format 3` | Open the matching Windows preview from a complete installation. Keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` together. |
+| My mod is missing or disabled | Check the profile, disc region and permissions. Use the release's `.sly3mod` or your build in `dist`. A `.slyn` opens a project for editing. |
+| Only one garage card appears | Confirm that both vehicles are enabled for the same region and restart the game. A missing launcher cover does not affect the in-game icon. |
+| The Jetpack does nothing | Check the binding in the Gadget Grid. Jump first, then hold the assigned button. |
+
+[More installation and control help](../../docs/SLY3-MODS.md) · [Earlier desktop editor and level guides](Desktop-Alpha-6.md)
