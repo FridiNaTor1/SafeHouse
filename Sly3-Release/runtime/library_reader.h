@@ -266,7 +266,9 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
             pkg.locks.emplace_back(lock,CloseHandle);
 #endif
             const bool isLevel = name.starts_with("files/Worlds/");
-            auto bytes=ReadGuestFile(path,isLevel ? std::min(levelFileLimit, levelTotalLimit-levelBytes) : 1024*1024);
+            if (isLevel) check(level != pkg.levelParts.end() && level->path == name.substr(6), "unexpected level part");
+            const auto limit = isLevel ? levelReadLimit(pkg,*level) : size_t(1024*1024);
+            auto bytes=ReadGuestFile(path,isLevel ? std::min(limit,levelTotalLimit-levelBytes) : limit);
             hashEntry(hash,name,bytes);
             hashEntry(contract,name,bytes);
             const bool local = privateAssets.contains(name);
@@ -284,8 +286,8 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
                 pkg.assetFiles.emplace_back(pkg.kind=="vehicle"?"body":"attachment",std::move(bytes));
             pkg.files.push_back(name.substr(6));
             if (isLevel) {
-                check(level != pkg.levelParts.end() && level->path == pkg.files.back(), "unexpected level part");
-                checkLevelBytes(bytes);
+                if (level->group == -1) placement::tableOffset(bytes);
+                else checkLevelBytes(bytes,limit);
                 levelBytes += bytes.size();
                 level->bytes = std::move(bytes);
                 ++level;

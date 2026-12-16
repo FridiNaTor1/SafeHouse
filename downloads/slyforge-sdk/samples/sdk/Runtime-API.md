@@ -4367,6 +4367,46 @@ Supply 2–64 points at 1–900 cm/s. Start within 1 cm horizontally and 300 cm 
 int rc=sly::ai::followPath(actor,path,120,ticket);
 ```
 
+### `actor.inspect`
+
+Read the exact live placement in an edited level. Use the record, source OID and proxy instance printed by Studio.
+
+```cpp
+int sly::actor::inspect(Key key, State& state)
+```
+
+- **Permission** `world.read / entity.read`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/actor.h`
+- **Validation** `actor_binding_test.cpp`
+
+Use only an unambiguous active placement from this package’s level parts. Wait for SLY_OK before reading the output. Missing targets, players and stale keys are rejected.
+
+```cpp
+sly::actor::State state{};
+if (sly::actor::inspect(self, state) != SLY_OK || !state.active) return;
+```
+
+### `actor.alert`
+
+Ask a newly placed guard to notice the player using its native AI. The host checks both actors again before applying the request.
+
+```cpp
+int sly::actor::alert(Key key, float radiusCm, command::Ticket& ticket)
+```
+
+- **Permission** `world.read / entity.read / player.read / ai.write`
+- **ABI** `command.1`
+- **Source** `guest/include/sly/actor.h`
+- **Validation** `actor_binding_test.cpp`
+
+Use 1 to 5,000 cm on a new guard owned by this package. Requires a valid native detection entry. Poll the ticket on a later update. Existing actors remain read-only.
+
+```cpp
+sly::command::Ticket ticket{};
+int rc = sly::actor::alert(self, 400.f, ticket);
+```
+
 ### `npc.update`
 
 Follow a leader, patrol or guard an arena. Pursue an owned target, wind up and submit damage within reach. Read agent.hit after the host confirms a strike.

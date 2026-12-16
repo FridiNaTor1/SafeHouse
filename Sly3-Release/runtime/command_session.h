@@ -3,6 +3,7 @@
 #include "command_rights.h"
 #include "asset_api.h"
 #include "actor_motion.h"
+#include "actor_binding.h"
 #include "lighting_api.h"
 #include "vehicle_api.h"
 #include "scene_api.h"
@@ -38,6 +39,7 @@ struct Session {
     gameplayApi::Store gameplay;
     storyApi::Store story;
     levelApi::Store levels;
+    actorBinding::Store actors;
 
     static int32_t run(void*, Context, uint32_t, const void*, uint32_t, void*, uint32_t);
     bool event(uint32_t topic, uint32_t& value, uint32_t& detail);
@@ -97,6 +99,7 @@ private:
         case 14: return action(gameplay);
         case 15: return action(story);
         case 16: return action(levels);
+        case 17: return action(actors);
         default: return Status::Unsupported;
         }
     }

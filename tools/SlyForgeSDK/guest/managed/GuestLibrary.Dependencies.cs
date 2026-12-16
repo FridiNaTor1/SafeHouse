@@ -94,6 +94,7 @@ internal static partial class GuestLibrary
     {
         private readonly Dictionary<string,string> roles=new(StringComparer.Ordinal);
         private readonly Dictionary<string,string> parts=new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string,string> worlds=new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string,Issue> rejected=new(StringComparer.Ordinal);
 
         private Issue Block(Info item,string owner) => new(region,"conflict",item.Id,owner);
@@ -111,8 +112,16 @@ internal static partial class GuestLibrary
         {
             if(legacy?.Owner(item,region) is { } owner) return Block(item,owner);
             foreach(var part in item.LevelParts)
-                if(parts.TryGetValue(part.Path,out var other)) return Block(item,other);
-            if(!preview) foreach(var part in item.LevelParts) parts.Add(part.Path,item.Id);
+            {
+                string table=part.Index[..part.Index.LastIndexOf('/')]+"/World/Groups.bin";
+                if(parts.TryGetValue(part.Path,out var other) || parts.TryGetValue(table,out other) ||
+                   part.Path==table && worlds.TryGetValue(part.Index,out other)) return Block(item,other);
+            }
+            if(!preview) foreach(var part in item.LevelParts)
+            {
+                parts.Add(part.Path,item.Id);
+                worlds.TryAdd(part.Index,item.Id);
+            }
             return null;
         }
 

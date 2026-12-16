@@ -6,13 +6,15 @@ using System.Text.RegularExpressions;
 
 namespace SlySdk.Native;
 
-// Only saved, region-specific object parts can accompany a guest. Templates, thumbnails
+// Only saved, region-specific object edits and their paired proxy capacities can accompany a guest. Templates, thumbnails
 // and editor metadata stay in the .slyn. The game checks the hashes against its installation.
 internal static class GuestLevelParts
 {
     internal const string Permission = "level.patch";
     internal const int MaxCount = 16;
     internal const int MaxBytes = 8 * 1024 * 1024;
+    private const int PlacementBytes = 10 * 1024 * 1024;
+    private const int TableBytes = 256 * 1024;
     internal const int MaxTotalBytes = 12 * 1024 * 1024;
     private const string Root = "editor/native-worlds/";
     internal sealed record Part(int Record, string Index, string Fnv64, string Path, int Format);
@@ -20,13 +22,98 @@ internal static class GuestLevelParts
     internal static bool IsObjectFile(string name) => name.StartsWith("files/Worlds/", StringComparison.Ordinal)
         && name.EndsWith("/Objects.bin", StringComparison.Ordinal);
 
-    internal static void CheckObjects(string name, byte[] bytes)
+    private static bool IsTable(string name) =>
+        Regex.IsMatch(name, @"\Afiles/Worlds/[A-Za-z0-9_]+/World/Groups\.bin\z");
+
+    internal static bool IsLevelFile(string name) => IsObjectFile(name) || IsTable(name);
+
+    internal static int FileLimit(string name, IEnumerable<string>? names)
     {
-        if (bytes.Length is < 2 or > MaxBytes)
-            throw new InvalidDataException($"Level part must be 2 bytes to 8 MiB: {name}");
-        int count = BinaryPrimitives.ReadInt16LittleEndian(bytes);
-        if (count < 0 || count > (bytes.Length - 2) / 13)
-            throw new InvalidDataException($"Invalid Objects.bin record count: {name}");
+        if (IsTable(name)) return TableBytes;
+        int split = name.LastIndexOf("/World/", StringComparison.Ordinal);
+        return split >= 0 && names?.Contains(name[..split] + "/World/Groups.bin", StringComparer.Ordinal) == true
+            ? PlacementBytes : MaxBytes;
+    }
+
+    private static int I16(byte[] data, int index) => BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(index));
+    private static int I32(byte[] data, int index) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(index));
+    private static void Require(bool ok, string error)
+    {
+        if (!ok) throw new InvalidDataException(error);
+    }
+
+    // Only the game has an authoritative extraction. Before packaging/review, reject
+    // malformed local records and require the final record to be a placement proxy.
+    private static void CheckPlacement(byte[] groups, byte[] objects)
+    {
+        const string invalid = "The saved group table must accompany a valid, newly placed shared object.";
+        int table = 0;
+        for (int prefix = 0; prefix < 2; ++prefix)
+        {
+            Require(table < groups.Length, invalid);
+            int items = groups[table++];
+            for (int i = 0; i < items; ++i)
+            {
+                Require(table <= groups.Length - 6, invalid);
+                table += 6 + 4 * groups[table + 5];
+            }
+        }
+        Require(table <= groups.Length - 2, invalid);
+        int rows = I16(groups, table);
+        table += 2;
+        Require(rows > 0 && groups.Length == table + rows * 88, invalid);
+        int count = I16(objects, 0), offset = 2, record = 0;
+        var ids = new HashSet<int>();
+        for (int i = 0; i < count; ++i)
+        {
+            record = offset;
+            Require(offset <= objects.Length - 13, invalid);
+            if (objects[offset] == 1)
+                offset += 2 + 2 * objects[offset + 1] + 4 * objects[offset + 2];
+            Require(offset <= objects.Length - 13, invalid);
+            int size = I32(objects, offset + 9);
+            Require(size >= 0 && size <= objects.Length - offset - 13, invalid);
+            if (i < count - 1) ids.Add(I32(objects, offset + 3));
+            offset += 13 + size;
+        }
+        Require(count > 0 && objects.Length - offset < 16 && offset - record == 79 &&
+            objects[record] == 0 && I16(objects, record + 1) == 8 && I32(objects, record + 3) > 0 &&
+            !ids.Contains(I32(objects, record + 3)) && I16(objects, record + 7) == -1 &&
+            I32(objects, record + 9) == 66 && objects[record + 17] == 0 && I16(objects, record + 18) == -1 &&
+            I32(objects, record + 68) == 255 && objects[record + 72] == 0 &&
+            I32(objects, record + 73) == 2 && I16(objects, record + 77) == 0, invalid);
+        for (int i = 0; i < 12; ++i)
+            Require(float.IsFinite(BinaryPrimitives.ReadSingleLittleEndian(objects.AsSpan(record + 20 + i * 4))), invalid);
+        int id = I32(objects, record + 13), matches = 0;
+        for (int row = table; row < groups.Length; row += 88)
+        {
+            if (I32(groups, row + 72) != id) continue;
+            Require(id > 0 && I32(groups, row + 64) == 0 && I32(groups, row + 80) > 1, invalid);
+            ++matches;
+        }
+        Require(matches == 1, invalid);
+    }
+
+    internal static void CheckPayload(IEnumerable<Part> parts, IReadOnlyDictionary<string, byte[]> files)
+    {
+        int remaining = MaxTotalBytes;
+        foreach (var world in parts.GroupBy(part => part.Index))
+        {
+            var table = world.SingleOrDefault(p => IsTable("files/" + p.Path));
+            if (table != null)
+                Require(world.Count() == 2, "A shared placement requires exactly one Objects.bin and one Groups.bin per edited level.");
+            foreach (var part in world)
+            {
+                var bytes = files["files/" + part.Path];
+                int limit = part == table ? TableBytes : table == null ? MaxBytes : PlacementBytes;
+                Require(bytes.Length >= 2 && bytes.Length <= Math.Min(remaining, limit), $"Invalid level part size: {part.Path}");
+                remaining -= bytes.Length;
+                if (part != table)
+                    Require(I16(bytes, 0) >= 0 && I16(bytes, 0) <= (bytes.Length - 2) / 13, $"Invalid Objects.bin count: {part.Path}");
+            }
+            if (table != null)
+                CheckPlacement(files["files/" + table.Path], files["files/" + world.Single(p => p != table).Path]);
+        }
     }
 
     private static string Text(JsonObject obj, string name) =>
@@ -37,7 +124,7 @@ internal static class GuestLevelParts
     {
         if (!doc.TryGetPropertyValue("levelParts", out var value)) return [];
         if (regions.Length != 1 || value is not JsonArray { Count: >= 1 and <= MaxCount } array)
-            throw new InvalidDataException("Level edits require one region and 1 to 16 object parts.");
+            throw new InvalidDataException("Level edits require one region and 1 to 16 level parts.");
         var result = new List<Part>(array.Count);
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var node in array)
@@ -46,8 +133,9 @@ internal static class GuestLevelParts
                 || entry["format"]?.GetValue<int>() != 3)
                 throw new InvalidDataException("Expected a level record from 1 to 999 and extraction format 3.");
             var part = new Part(entry["record"]!.GetValue<int>(), Text(entry, "index"), Text(entry, "fnv64"), Text(entry, "path"), 3);
-            if (part.Path.Length > 240 || !Regex.IsMatch(part.Path, @"\AWorlds/[A-Za-z0-9_]+/World/[0-9]{3} [A-Za-z0-9_-]+/Objects\.bin\z"))
-                throw new InvalidDataException($"Unsupported level file '{part.Path}'. Only original group Objects.bin files are supported.");
+            if (part.Path.Length > 240 || !IsTable("files/" + part.Path) &&
+                !Regex.IsMatch(part.Path, @"\AWorlds/[A-Za-z0-9_]+/World/[0-9]{3} [A-Za-z0-9_-]+/Objects\.bin\z"))
+                throw new InvalidDataException($"Unsupported level file '{part.Path}'.");
             var code = ProjectArchive.ValidatePath(part.Path)[1];
             if (part.Index != $"Worlds/{code}/{code}.world.json" || !Regex.IsMatch(part.Fnv64, @"\A[0-9a-f]{16}\z"))
                 throw new InvalidDataException("Level index path or source hash does not match the level part.");
@@ -59,6 +147,9 @@ internal static class GuestLevelParts
                     throw new InvalidDataException("Conflicting level records, source indexes or hashes.");
             result.Add(part);
         }
+        foreach (var table in result.Where(p => IsTable("files/" + p.Path)))
+            Require(result.Count(p => p.Index == table.Index) == 2,
+                "A group capacity change requires its matching level Objects.bin file.");
         return result.ToArray();
     }
 
@@ -106,9 +197,8 @@ internal static class GuestLevelParts
             foreach (var (name, bytes) in entries)
             {
                 string relative = name[folder.Length..];
-                if (!IsObjectFile(relative) || !files.TryAdd(relative, bytes))
+                if (!IsLevelFile(relative) || !files.TryAdd(relative, bytes))
                     throw new InvalidDataException($"Unexpected or duplicate level file: {name}");
-                CheckObjects(relative, bytes);
                 if (files.Count > MaxCount || (total += bytes.Length) > MaxTotalBytes)
                     throw new InvalidDataException("A C++ mod supports at most 16 level parts and 12 MiB of level data.");
                 parts.Add(new(record, Text(source, "path"), Text(source, "fnv64").ToLowerInvariant(), relative["files/".Length..], 3));
@@ -120,6 +210,7 @@ internal static class GuestLevelParts
                 throw new InvalidDataException("The saved level belongs to a different edition than the C++ project.");
             package["regions"] = new JsonArray(region);
             package["levelParts"] = JsonSerializer.SerializeToNode(parts.OrderBy(p => p.Path, StringComparer.Ordinal), JsonSerializerOptions.Web);
+            CheckPayload(Parse(package, [region]), files);
             package["permissions"]!.AsArray().Add(Permission);
         }
         return files;

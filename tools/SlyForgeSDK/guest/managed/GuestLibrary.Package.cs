@@ -64,9 +64,9 @@ internal static partial class GuestLibrary
         }
         return false;
     }
-    private static int Limit(string path,int remaining=GuestLevelParts.MaxTotalBytes) => path switch {
+    private static int Limit(string path,int remaining=GuestLevelParts.MaxTotalBytes,IEnumerable<string>? names=null) => path switch {
         "mod.json" => 65536, GuestBuild.Module => 8*MiB, CoverEntry => 4*MiB,
-        _ when GuestLevelParts.IsObjectFile(path) => Math.Min(remaining,GuestLevelParts.MaxBytes),
+        _ when GuestLevelParts.IsLevelFile(path) => Math.Min(remaining,GuestLevelParts.FileLimit(path,names)),
         _ => MiB
     };
 
@@ -335,11 +335,12 @@ internal static partial class GuestLibrary
 
     private static Image Validate(Info info,Dictionary<string,byte[]> files)
     {
+        GuestLevelParts.CheckPayload(info.LevelParts,files);
         foreach(var name in Names(info).Order(StringComparer.Ordinal)) {
             var bytes=files[name];
             if(name.StartsWith("files/",StringComparison.Ordinal)) {
                 if(info.Assets.Contains(name)) CheckAsset(name,bytes);
-                else if(GuestLevelParts.IsObjectFile(name)) GuestLevelParts.CheckObjects(name,bytes);
+                else if(GuestLevelParts.IsLevelFile(name)) continue;
                 else if(name.EndsWith(".json",StringComparison.Ordinal)) {
                     var data=Object(bytes,32);
                     if(info.Kind=="jetpack" && info.Abi=="behavior.2" && name.EndsWith("/ability.json",StringComparison.Ordinal))
@@ -437,8 +438,8 @@ internal static partial class GuestLibrary
         var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);
         int remaining=GuestLevelParts.MaxTotalBytes;
         foreach(var entry in zip.Entries) {
-            var body=GuestBehavior.Read(zip,entry.FullName,Limit(entry.FullName,remaining));
-            if(GuestLevelParts.IsObjectFile(entry.FullName)) remaining-=body.Length;
+            var body=GuestBehavior.Read(zip,entry.FullName,Limit(entry.FullName,remaining,Names(info)));
+            if(GuestLevelParts.IsLevelFile(entry.FullName)) remaining-=body.Length;
             uint crc=uint.MaxValue;
             foreach(byte b in body) {
                 crc^=b;

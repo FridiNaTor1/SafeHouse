@@ -150,8 +150,8 @@ internal static partial class GuestLibrary
                     Walk(item,name+"/");
                 } else {
                     Check(required.Contains(name,StringComparer.Ordinal),"Unexpected guest file: "+name);
-                    var body=name=="mod.json" && manifest!=null?manifest:ReadFile(item,Limit(name,remaining));
-                    if(GuestLevelParts.IsObjectFile(name)) remaining-=body.Length;
+                    var body=name=="mod.json" && manifest!=null?manifest:ReadFile(item,Limit(name,remaining,required));
+                    if(GuestLevelParts.IsLevelFile(name)) remaining-=body.Length;
                     files.Add(name,body);
                 }
             }

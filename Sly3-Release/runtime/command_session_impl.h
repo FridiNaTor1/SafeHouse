@@ -3,6 +3,7 @@
 #include "asset_api_impl.h"
 #include "spatial_api.h"
 #include "actor_motion_impl.h"
+#include "actor_binding_impl.h"
 #include "../../platform/mod_config.h"
 #include "../joy.h"
 #include "../promptglyph.h"
@@ -46,7 +47,7 @@ inline ItemState inventory(int id) {
 
 inline Status Session::commit(bool& moved) {
     const auto op=pending.op;
-    if (op>=200 && op<340) {
+    if (op>=200 && op<=340) {
         who=pending.who;
         const bool teleport=op==321 || op==324 || op==326;
         if (teleport && moved) return Status::Conflict;
@@ -100,7 +101,7 @@ inline Status Session::commit(bool& moved) {
 
 inline void Session::cancelDrive() {
     const auto op=pending.op;
-    if (pending.ticket && (op==45 || op==321 || op==324 || op==326 || (op>=60 && op<=63) || (op>=71 && op<=73))) {
+    if (pending.ticket && (op==45 || op==321 || op==324 || op==326 || op==340 || (op>=60 && op<=63) || (op>=71 && op<=73))) {
         replies[cursor++ % replies.size()]={pending.ticket,Status::Conflict};
         pending={};
     }
@@ -237,10 +238,13 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
 
     Request req;
     req.op=op;
-    if (op>=200 && op<340) {
+    if ((op>=200 && op<=340) || op==355) {
         this->who=who;
         if (op%20>=15) {
-            if (++queries>8) return Status::Limit;
+            // Bound actor lookups use the pre-indexed project instance and
+            // the normal per-guest Host::MaxCalls budget. They do not consume
+            // the eight spatial query slots or starve later actor callbacks.
+            if (op!=355 && ++queries>8) return Status::Limit;
             return route(op,[&](auto& store) {return store.query(*this,op,in,n,out,m);});
         }
         if (m!=sizeof(uint64_t)) return Status::Invalid;

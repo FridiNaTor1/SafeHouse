@@ -153,6 +153,8 @@ bool GameHost::start(std::vector<uint8_t> module, const std::string& kind, const
         session.rights = package->commandRights;
         session.storage = package->userStorage;
         session.settings = package->settings;
+        if (package->worldRead && package->entityRead && !package->levelParts.empty())
+            session.actors.bind(*package, record);
         if (!session.assets.bind(package->assetFiles)) return false;
         if (kind == "vehicle" && !requestedObjectMode) session.vehicle = key;
         verified = *services;

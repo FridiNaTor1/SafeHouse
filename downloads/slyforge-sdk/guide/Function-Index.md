@@ -11,6 +11,10 @@ Pick a header to read its source or a function to jump to its signature and requ
 
 These compile into your mod. Start with [`sly/sdk.h`](../samples/sdk/include/sly/sdk.h) and include the headers you need. [Harbor Light](Harbor-Light.md) shows a complete example.
 
+### [`actor.h`](../samples/sdk/include/sly/actor.h)
+
+[`actor.inspect`](Runtime-API.md#actorinspect) · [`actor.alert`](Runtime-API.md#actoralert)
+
 ### [`animation.h`](../samples/sdk/include/sly/animation.h)
 
 [`animation.listClips`](Runtime-API.md#animationlistclips) · [`animation.getJoint`](Runtime-API.md#animationgetjoint) · [`animation.getPose`](Runtime-API.md#animationgetpose) · [`animation.bindRig`](Runtime-API.md#animationbindrig) · [`animation.play`](Runtime-API.md#animationplay) · [`animation.setState`](Runtime-API.md#animationsetstate) · [`animation.stop`](Runtime-API.md#animationstop)

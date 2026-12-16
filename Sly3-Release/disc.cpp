@@ -307,9 +307,15 @@ void PrepareLevelAlignment(nlohmann::json& index, const std::string& relDir,
         const auto rel = relDir + "/" + entry.at("file").get<std::string>();
         const auto it = patches.find(rel);
         if (it == patches.end()) continue;
-        if (entry.at("kind") != "objects" || entry.contains("hex") || entry.value("format","bin") != "bin" ||
-            !seen.insert(rel).second) throw std::runtime_error("level object binding changed");
+        if (entry.contains("hex") || entry.value("format","bin") != "bin" || !seen.insert(rel).second)
+            throw std::runtime_error("level file binding changed");
         const auto& bytes = *it->second;
+        // A verified placement pair also supplies an equal-size group table.
+        // Its only change is the capacity of the groups used by new proxies.
+        // Never reinterpret the table as variable-length object records.
+        if (entry.at("kind") == "groups" && entry.at("file") == "World/Groups.bin" &&
+            entry.at("size") == bytes.size()) continue;
+        if (entry.at("kind") != "objects") throw std::runtime_error("level object binding changed");
         std::vector<WORLDOBJREC> records;
         std::string error;
         if (!FParseObjects(bytes.data(),bytes.size(),entry.at("group").get<int>(),records,error))
