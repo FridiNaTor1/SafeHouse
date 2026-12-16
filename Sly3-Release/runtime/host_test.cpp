@@ -1,4 +1,5 @@
 #include "host.h"
+#include "held_ability.h"
 #include "work_budget.h"
 #include <cstdio>
 #include <limits>
@@ -52,6 +53,32 @@ int main()
     CHECK(meter.totals().overruns == 25 && meter.totals().ticks == 27);
     CHECK(meter.totals().peakNs == 2000001 && meter.totals().frame == 28);
     std::puts("aggregate dispatch limit, shedding, rotation and recovery passed");
+    // Let a reservoir callback use the budget before the held eligibility
+    // check. A missed check must neither fire the gadget nor lose its press.
+    HeldAbility ability;
+    auto eligible = [&] {
+        const auto result = run(0, 100);
+        if (result == Result::Skipped) DispatchStatus::skipped();
+        return result == Result::Ok;
+    };
+    CHECK(run(0, WorkBudget::TargetNs) == Result::Ok);
+    CHECK(ability.keep(true, eligible) && ability.deferred());
+    meter.finish(29, true);
+    CHECK(ability.keep(true, eligible) && !ability.deferred());
+    meter.finish(30, true);
+    CHECK(run(0, WorkBudget::TargetNs) == Result::Ok);
+    CHECK(ability.keep(true, eligible) && ability.deferred());
+    meter.finish(31, true);
+    CHECK(run(0, WorkBudget::TargetNs) == Result::Ok);
+    CHECK(!ability.keep(true, eligible) && !ability.deferred());
+    meter.finish(32, true);
+    CHECK(!ability.keep(true, [] { return false; })); // Guest veto or failure.
+    CHECK(run(0, WorkBudget::TargetNs) == Result::Ok);
+    CHECK(ability.keep(true, eligible));
+    const auto missed = meter.cost(0).skipped;
+    CHECK(!ability.keep(false, eligible) && !ability.deferred());
+    CHECK(meter.cost(0).skipped == missed); // Release never waits for a callback.
+    std::puts("held ability scheduling, retry, release and veto passed");
     Host host;
     Context first{}, second{}, denied{};
     constexpr auto all = Basic | HudWrite | WorldRead;

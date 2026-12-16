@@ -14,6 +14,7 @@
 #include "legacy_gadget.h"
 #endif
 #ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/held_ability.h"
 #include "runtime/panel_draw.h"
 #include "modloader.h"
 #include "runtime/host.h"
@@ -111,6 +112,9 @@ struct ABILITIES
     std::string character;
     float g1308 = 0;  // +0x1308 the drained power's fraction
     int activeGadget = -1;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    slyforge::HeldAbility heldAbility;
+#endif
     int lastGadget = -1;
     bool followAirborne = false;
     std::unordered_map<int, GadgetState> gadgetStates;
@@ -449,6 +453,9 @@ void StartGadget(ACTOR* actor, int id, const sly3::MODGADGET& def)
     }
 #endif
     ab.activeGadget = id;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    ab.heldAbility = {};
+#endif
     ab.lastGadget = id;
     ab.followAirborne = follow;
     if (jump) SetJumpKind(&actor->jump, 1, 0, nullptr);
@@ -1153,6 +1160,14 @@ void UpdateActorAbilities(ACTOR* pa)
         }
         else if (e.state == 1)
         {
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (ab.activeGadget >= 0 && e.id == ab.activeGadget)
+            {
+                if (!ab.heldAbility.keep((pc->grfbtn & grf) != 0, [&] { return FCanDo(pa, e.id); }))
+                    SetAbilityState(pa, e, 0);
+                continue;
+            }
+#endif
             if (!(pc->grfbtn & grf) || !FCanDo(pa, e.id)) SetAbilityState(pa, e, 0);
             else if (!sly3::FindGadgetDefinition(e.id))
             {
@@ -1538,6 +1553,9 @@ void sly3::ApplyGadgetMotion(ACTOR* actor)
     if (GadgetDefinitions().empty() || !actor || actor != GadgetPlayer()) return;
     const auto it = s_mpab.find(actor);
     if (it == s_mpab.end()) return;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (it->second.heldAbility.deferred()) return;
+#endif
     const int id = it->second.activeGadget;
     const auto* def = FindGadgetDefinition(id);
     if (!def || g_clock.dt <= 0.0f || !FCanGadget(actor, id)) return;
