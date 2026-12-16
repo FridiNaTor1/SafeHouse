@@ -20,7 +20,9 @@ namespace sly3
 {
 namespace
 {
-constexpr int kHalfSize = 24000;
+constexpr int kHalfSize = kModTestFloorHalfSize;
+const SW* s_floorWorld = nullptr;
+uint32_t s_floorSerial = 0;
 constexpr int kTileSize = 800;
 constexpr float kDepth = 80.0f;
 
@@ -83,6 +85,14 @@ std::shared_ptr<GLOBSET> BuildFloorModel(ALO* floor)
 }
 } // namespace
 
+bool FModTestFloor(const SW* world)
+{
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::requestedObjectMode == slyforge::behavior::ObjectWater) return false;
+#endif
+    return FModTestWorld(world) && world->serial == s_floorSerial && world == s_floorWorld;
+}
+
 ALO* CreateModTestWorldFloor(SW* world)
 {
     OID oid = 0x7fff0000;
@@ -97,6 +107,8 @@ ALO* CreateModTestWorldFloor(SW* world)
     if (FLoActive(floor)) OnAloEnterWorldPhys(floor);
     SetLoSt(world, floor, 1);
     CheckLoRootNow(world, floor);
+    s_floorWorld = world;
+    s_floorSerial = world->serial;
     return floor;
 }
 } // namespace sly3

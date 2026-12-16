@@ -1,4 +1,5 @@
 #include "gameplay_api.h"
+#include "gameplay_test_floor.inl"
 #include "command_session.h"
 #include "spatial_api.h"
 #include "ui_game.h"
@@ -223,21 +224,26 @@ Status Store::apply(Session& session, uint32_t op, const void* input, size_t n, 
             return Status::Ok;
         }
         if (!ticket) return Status::Ok;
-        if (!g_psw || !g_psw->fNavReady) return Status::NotReady;
+        const bool flat = sly3::FModTestFloor(g_psw);
+        if (!flat && (!g_psw || !g_psw->fNavReady)) return Status::NotReady;
         const glm::vec3 from(pose[3]);
         auto& path = route.path;
-        if (op == api::SetGoal) {
+        if (flat) {
+            if (!testFloor::prepare(geo::point(from), path, op == api::SetGoal ? &goal.destination : nullptr))
+                return Status::Conflict;
+        } else if (op == api::SetGoal) {
             const auto result = geo::path({geo::point(from), goal.destination, 0}, path);
             if (result != Status::Ok) return result;
             if (path.count < 2) return Status::Conflict;
         }
         const auto offset = from - geo::vec(path.points[0]);
         if (!(glm::length(glm::vec2(offset)) <= 1.f && std::abs(offset.z) <= 300.f)) return Status::Conflict;
-        // A guest may construct the path instead of using navigation.findPath.
-        // Every segment must still lie on one live, unobstructed native mesh.
-        for (unsigned i = 1; i < path.count; ++i) {
-            auto result = segment(geo::vec(path.points[i-1]), geo::vec(path.points[i]));
-            if (result != Status::Ok) return result;
+        if (!flat) {
+            // Even guest-authored routes must stay on the native mesh.
+            for (unsigned i = 1; i < path.count; ++i) {
+                auto result = segment(geo::vec(path.points[i-1]), geo::vec(path.points[i]));
+                if (result != Status::Ok) return result;
+            }
         }
         if (auto result = scene.setTransform(route.actor, pose); result != Status::Ok) return result;
         auto& actor = it == actors.end() ? actors.emplace_back(Actor{route.actor}) : *it;
@@ -358,14 +364,19 @@ void Store::advance(Session& session, Actor& actor, float dt) {
     const auto step = std::min(dt, .1f) * actor.speed;
     const bool reached = distance <= step;
     auto next = reached ? target : from + delta * (step / distance);
-    // Dynamic obstacles may have appeared since commit. Stay on the current
-    // surface even across a slope change and leave the last good pose intact.
-    if (!g_psw || !g_psw->fNavReady) return block(Status::NotReady);
-    const auto* region = PregionAt(from, false);
     glm::vec3 ground;
-    if (!region || !FNavPoint(region, next, &ground) || !geo::finite(ground) ||
-        !(glm::distance(glm::vec2(next), glm::vec2(ground)) <= 1.f)) return block(Status::Conflict);
-    if (auto result = segment(from, ground); result != Status::Ok) return block(result);
+    if (sly3::FModTestFloor(g_psw)) {
+        if (!testFloor::segment(geo::point(from), geo::point(next))) return block(Status::Conflict);
+        ground = {next.x, next.y, 0.f};
+    } else {
+        // Dynamic obstacles may have appeared since commit. Stay on the current
+        // surface even across a slope change and leave the last good pose intact.
+        if (!g_psw || !g_psw->fNavReady) return block(Status::NotReady);
+        const auto* region = PregionAt(from, false);
+        if (!region || !FNavPoint(region, next, &ground) || !geo::finite(ground) ||
+            !(glm::distance(glm::vec2(next), glm::vec2(ground)) <= 1.f)) return block(Status::Conflict);
+        if (auto result = segment(from, ground); result != Status::Ok) return block(result);
+    }
     pose[3] = glm::vec4(ground + lift, 1.f);
     if (auto result = session.scene.setTransform(actor.entity, pose); result != Status::Ok) return block(result);
     if (reached && ++p.next == p.count) {

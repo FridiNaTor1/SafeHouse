@@ -93,7 +93,8 @@ if(SLY_RUNTIME)
     target_sources(Sly3-Release PRIVATE ${sly3_command_sources})
     set(sly3_behavior_sources ${sly3_command_sources} render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp mod_vehicle_appearance.cpp
         mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
-        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world_floor.cpp mod_test_water.cpp)
+        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world_floor.cpp mod_test_water.cpp
+        mod_test_objects.cpp mod_test_inventory.cpp pcinput.cpp hudwidget.cpp)
     set_property(SOURCE main.cpp disc.cpp game.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
                  APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
   endif()

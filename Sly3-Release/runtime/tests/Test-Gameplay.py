@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+CASES = ("denied", "test", "Venice", "floor")
+
 GUEST = r'''
 #include <sly/gameplay.h>
 using namespace sly;
@@ -75,9 +77,83 @@ static void navigate() {
     }
 }
 
+static void navigateFloor() {
+    static unsigned phase;
+    static bool straight, firstLeg, secondLeg;
+    if (frame<39 || phase==7) return;
+    if (frame==39) {
+        sly_handle_t player{};
+        CHECK(sly::player::entity(player)==SLY_OK);
+        CHECK(ai::setGoal(player,{},180,ticket)==SLY_E_STALE_HANDLE);
+        CHECK(entity::spawn(0,{{650,250,42},{}},actor)==SLY_OK);
+        return;
+    }
+    if (frame==40) {
+        done(actor);
+        path={3,{{650,250,0},{650,24001,0},{695,250,0}}};
+        CHECK(ai::followPath(actor,path,180,ticket)==SLY_OK);
+        return;
+    }
+    ai::Progress p{};
+    scene::Pose actual{};
+    CHECK(ai::getProgress(actor,p)==SLY_OK && entity::getPose(actor,actual)==SLY_OK);
+    auto pos=actual.position;
+    CHECK(pos.z==42);
+    if (frame==41) {
+        done(ticket,SLY_E_CONFLICT);
+        CHECK(p.state==ai::Idle && pos.x==650 && pos.y==250);
+        CHECK(ai::setGoal(actor,{695,250,42},180,ticket)==SLY_OK);
+        return;
+    }
+    if (!phase) {
+        done(ticket);
+        // A rejected replacement must leave the accepted order running.
+        CHECK(ai::setGoal(actor,{-24001,250,42},180,ticket)==SLY_OK);
+        phase=1;
+    } else if (phase==1) {
+        done(ticket,SLY_E_CONFLICT);
+        phase=2;
+    } else if (phase==2) {
+        CHECK(p.count==2 && pos.y==250);
+        if (p.state==ai::Moving) {
+            if (pos.x>650 && pos.x<695) straight=true;
+            return;
+        }
+        CHECK(straight && p.state==ai::Arrived && p.next==2 && pos.x==695);
+        path={3,{{695,250,0},{695,295,0},{650,295,0}}};
+        CHECK(ai::followPath(actor,path,180,ticket)==SLY_OK);
+        phase=3;
+    } else if (phase==3) {
+        done(ticket);
+        phase=4;
+    } else if (phase==4) {
+        CHECK(p.count==3);
+        if (p.state==ai::Moving) {
+            if (p.next==1 && pos.x==695 && pos.y>250 && pos.y<295) firstLeg=true;
+            if (p.next==2 && pos.y==295 && pos.x<695 && pos.x>650) secondLeg=true;
+            return;
+        }
+        CHECK(firstLeg && secondLeg && p.state==ai::Arrived && p.next==3 && pos.x==650 && pos.y==295);
+        CHECK(ai::setGoal(actor,{650,450,0},180,ticket)==SLY_OK);
+        phase=5;
+    } else if (phase==5) {
+        done(ticket);
+        CHECK(entity::setPose(actor,{{24001,295,42},{}},ticket)==SLY_OK);
+        phase=6;
+    } else {
+        done(ticket);
+        CHECK(pos.x==24001 && pos.y==295);
+        if (p.state==ai::Moving) return;
+        CHECK(p.state==ai::Blocked && p.status==SLY_E_CONFLICT);
+        CHECK(sly::log(SLY_LOG_INFO,"Gameplay floor passed")==SLY_OK);
+        phase=7;
+    }
+}
+
 void sly_mod_update(float) {
     ++frame;
     if (mode==2) { navigate(); return; }
+    if (mode==3) { navigateFloor(); return; }
     interaction::Anchor anchor{{},300,"Inspect"};
     interaction::State info{};
     m::State status{};
@@ -207,7 +283,7 @@ void sly_mod_update(float) {
 
 
 def replay(game, cli, data, root, case):
-    mode = ("denied", "test", "Venice").index(case)
+    mode = CASES.index(case)
     folder = root / case
     mods = folder / "Mods"
     mods.mkdir(parents=True)
@@ -259,7 +335,7 @@ if __name__ == "__main__":
     game, cli, data, scratch = (Path(arg).resolve(strict=True) for arg in sys.argv[1:5])
     root = Path(tempfile.mkdtemp(prefix="gameplay-", dir=scratch))
     print(root, flush=True)
-    for case in sys.argv[5:] or ("denied", "test", "Venice"):
+    for case in sys.argv[5:] or CASES:
         replay(game, cli, data, root, case)
     if (root / "test").exists() and (root / "denied").exists():
         for num in (28, 68, 124):

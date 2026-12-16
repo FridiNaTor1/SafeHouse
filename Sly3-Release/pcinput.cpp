@@ -19,6 +19,9 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "joy.h"
 #include "menu.h"
 #include "mod_vehicle_menu.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "mod_test_inventory.h"
+#endif
 #include "shop.h"
 #include "debugmenu.h"
 
@@ -291,6 +294,11 @@ bool FBasicWheelBound()
 
 bool FWantCapture(GLFWwindow* window)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture())
+        return !sly3::FTestInventoryOpen() && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE &&
+               glfwGetWindowAttrib(window, GLFW_ICONIFIED) != GLFW_TRUE;
+#endif
     if (!g_pcinput.fMouseCamera) return false;
     if (glfwGetWindowAttrib(window, GLFW_FOCUSED) != GLFW_TRUE || glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE)
         return false;
@@ -421,7 +429,11 @@ void UpdateMouse(GLFWwindow* window)
     const bool fWantFree = !fWant && FWantFreeHidden(window);
     // (shown: a mouse menu, the mouse or keyboard used last (a controller hides it until the mouse moves); never
     // over a cutscene, a talk, a load or a movie; unfocused: the OS's)
-    const bool fShown = !fFocused || (FMouseMenuUp() && !cane::input::tracker().lastWasGamepad());
+    bool fShown = !fFocused || (FMouseMenuUp() && !cane::input::tracker().lastWasGamepad());
+#ifdef SLY_RUNTIME_BEHAVIOR
+    const bool inventory = sly3::FTestInventoryOpen();
+    fShown |= inventory;
+#endif
     if (fWant != s_fCaptured || fWantFree != s_fFreeHidden || fShown != s_fCursorShown) SetCapture(window, fWant, fWantFree, fShown);
     s_fMenuCursor = !s_fCaptured && !s_fFreeHidden && fShown && fFocused && g_pcinput.fMouseMenus && FMouseMenuUp();
     if (const TESTCURSOR* pc = PtestCursor())
@@ -432,6 +444,9 @@ void UpdateMouse(GLFWwindow* window)
         s_yT = pc->y;
         s_fMenuCursor = g_pcinput.fMouseMenus && FMouseMenuUp();
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (inventory) s_fMenuCursor = fFocused || PtestCursor();
+#endif
     s_fCursor = false;
     if (!s_fCaptured && !s_fFreeHidden) return;
     double x = 0.0, y = 0.0;
@@ -533,6 +548,16 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     s_fMenuTarget = false;
     s_fMenuClick = false;
     UpdateMouse(window);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    sly3::PollTestInventory(window);
+    if (sly3::FTestInventoryCapture())
+    {
+        sly2actions::Sample({}, {}, false);
+        *pgrf = 0;
+        *pxl = *pyl = *pxr = *pyr = 0;
+        return;
+    }
+#endif
     const bool fFocused = glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE;
     const bool fMenu = FPcMenuMode();
 #if defined(__ANDROID__) || defined(CANE_IOS)
@@ -865,10 +890,49 @@ bool FTestMouse(float* pdx, float* pdy)
     return true;
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+bool sly3::TestInventoryKey(GLFWwindow* window, int key)
+{
+    return (window && glfwGetKey(window, key) == GLFW_PRESS) || FTestKeyHeld(key);
+}
+
+sly3::TestInventoryMouse sly3::ReadTestInventoryMouse(GLFWwindow* window)
+{
+    TestInventoryMouse mouse;
+    if (window)
+    {
+        FMenuCursor(&mouse.x, &mouse.y);
+        mouse.moved = FMenuCursorMoved();
+        mouse.left = s_afButton[GLFW_MOUSE_BUTTON_LEFT];
+        mouse.right = s_afButton[GLFW_MOUSE_BUTTON_RIGHT];
+        mouse.dx = s_dxCounts;
+        mouse.dy = s_dyCounts;
+        mouse.wheel = s_wheel;
+    }
+    else
+    {
+        if (const auto* cursor = PtestCursor())
+        {
+            mouse.x = cursor->x;
+            mouse.y = cursor->y;
+        }
+        mouse.left = FTestKeyHeld(st::kMouseBindingBase + GLFW_MOUSE_BUTTON_LEFT);
+        mouse.right = FTestKeyHeld(st::kMouseBindingBase + GLFW_MOUSE_BUTTON_RIGHT);
+    }
+    FTestMouse(&mouse.dx, &mouse.dy);
+    if (FTestKeyHeld(st::kMouseWheelUp)) ++mouse.wheel;
+    if (FTestKeyHeld(st::kMouseWheelDown)) --mouse.wheel;
+    return mouse;
+}
+#endif
+
 // (the test mouse's counts go through the same inversion as the real mouse's, at 100% sensitivity)
 void MouseOrbitDelta(float* pdradPan, float* pdradTilt)
 {
     *pdradPan = *pdradTilt = 0.0f;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture()) return;
+#endif
     if (s_fSplitNoKeys) return;
     float dx = 0.0f, dy = 0.0f, k = RAD_PER_COUNT_ORBIT;
     if (!FTestMouse(&dx, &dy))
@@ -885,6 +949,9 @@ void MouseOrbitDelta(float* pdradPan, float* pdradTilt)
 void MouseAimDelta(MOUSEAIM aim, float* pdxRight, float* pdyUp)
 {
     *pdxRight = *pdyUp = 0.0f;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture()) return;
+#endif
     if (s_fSplitNoKeys) return;
     float dx = 0.0f, dy = 0.0f, k = RAD_PER_COUNT_AIM;
     if (!FTestMouse(&dx, &dy))
@@ -902,6 +969,9 @@ void MouseAimDelta(MOUSEAIM aim, float* pdxRight, float* pdyUp)
 
 float MouseWheelZoom()
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture()) return 0.f;
+#endif
     if (!sly2actions::profile.enabled)
         return s_fCaptured && g_pcinput.fMouseWheelZoom && !FBasicWheelBound() ? float(s_wheel) : 0.0f;
     if (FPcMenuMode()) return 0.0f;

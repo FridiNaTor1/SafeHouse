@@ -5,6 +5,7 @@
 #endif
 #include "../scene_api_box.h"
 #include "../scene_api_payload.h"
+#include "../gameplay_test_floor.inl"
 #include "../../../editor/core/model.h"
 #include <cassert>
 #include <cstdio>
@@ -53,7 +54,53 @@ static void checkGlb(const char* path) {
     assert(!model::loadPackageRestGlb(bytes,memory,nodes,error));
 }
 
+static void checkTestFloorRoutes() {
+    namespace floor = slyforge::commands::gameplayApi::testFloor;
+    constexpr float edge = sly3::kModTestFloorHalfSize;
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    constexpr floor::Point from{50,20,42};
+    floor::Path path{};
+    for (auto goal : {floor::Point{-edge,edge,0}, floor::Point{edge,-edge,42}}) {
+        assert(floor::prepare(from,path,&goal));
+        assert(path.count == 2 && path.points[0].x == from.x && path.points[0].y == from.y);
+        assert(path.points[1].x == goal.x && path.points[1].y == goal.y);
+        assert(path.points[0].z == 0 && path.points[1].z == 0);
+    }
+    for (auto bad : {floor::Point{-edge-1,0,42}, floor::Point{0,edge+1,0}, floor::Point{0,0,20},
+                     floor::Point{nan,0,0}, floor::Point{0,inf,0}, floor::Point{0,0,nan}})
+        assert(!floor::prepare(from,path,&bad));
+    assert(!floor::prepare({0,0,-1},path,&from));
+    assert(!floor::prepare({0,0,301},path,&from));
+    assert(!floor::prepare({edge+1,0,0},path,&from));
+    path = {sly::spatial::MaxWaypoints, {{50,20,0}}};
+    assert(floor::prepare(from,path,nullptr));
+    for (auto count : {0u,1u,sly::spatial::MaxWaypoints+1}) {
+        path.count = count;
+        assert(!floor::prepare(from,path,nullptr));
+    }
+    // Both planes fit the first point. Only actor height fits the second.
+    path = {2, {{0,0,.75f},{50,10,1.5f}}};
+    assert(floor::prepare({0,0,1.5f},path,nullptr));
+    path = {3, {from,{150,20,42},{150,120,42}}};
+    assert(floor::prepare(from,path,nullptr));
+    assert(path.points[1].z == 0 && floor::prepare(from,path,nullptr));
+    path.points[1].y = -edge-1;
+    assert(!floor::prepare(from,path,nullptr));
+    path.points[1] = {150,20,42};
+    assert(!floor::prepare(from,path,nullptr));
+    path.points[1].z = 0;
+    path.points[0].x += 2;
+    assert(!floor::prepare(from,path,nullptr));
+    assert(floor::segment({-edge,-edge,0},{edge,edge,0}));
+    assert(!floor::segment({edge+1,0,0},{edge,0,0}));
+    assert(!floor::segment({0,0,3},{0,0,0}));
+    assert(!floor::segment({},{0,0,nan}));
+    std::puts("PASS flat Test World goals, paths, boundaries and displacement");
+}
+
 int main(int argc, char** argv) {
+    checkTestFloorRoutes();
     for (int i = 1; i < argc; ++i) checkGlb(argv[i]);
     constexpr float nan = std::numeric_limits<float>::quiet_NaN();
     assert(!validPose({{nan,0,0},{}},1000000.f));

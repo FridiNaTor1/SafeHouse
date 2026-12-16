@@ -109,6 +109,13 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #include "mod_test_object.h"
 #endif
 #include "mod_test_world.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "mod_test_objects.h"
+#if defined(_WIN32)
+#include "mod_atmosphere.h"
+#include "mod_atmosphere_io.h"
+#endif
+#endif
 #include "mod_vehicle_appearance.h"
 #include "mod_vehicle_headlights.h"
 #include "mod_vehicle_driver.h"
@@ -1137,6 +1144,19 @@ int RunGame(const GAMEOPTS& go)
     const std::string ramPath = go.loadmaps + "/w" + go.world + "/final.ram";
     CAMERA cam = CameraFromRam(ramPath, opts);
     const bool fWindow = !go.fHeadless;
+#if defined(SLY_RUNTIME_BEHAVIOR) && defined(_WIN32)
+    // Only the child process launched by Studio inherits the reviewed scene profile.
+    // Bind it to one world so transitions and the front end retain their own settings.
+    slyforge::Atmosphere studioAtmosphere;
+    const int studioRecord = g_transition.iwrecCur;
+    if (const char* path = std::getenv("SLY3_STUDIO_ATMOSPHERE"); path && *path)
+    {
+        const wchar_t* wide = _wgetenv(L"SLY3_STUDIO_ATMOSPHERE");
+        if (wide && slyforge::atmosphere_file::load(std::filesystem::path(wide), studioRecord, studioAtmosphere))
+            std::printf("studio: atmosphere applied world=%d\n", studioRecord);
+        else std::fprintf(stderr, "studio: atmosphere unavailable for world=%d\n", studioRecord);
+    }
+#endif
     // SLY2N_SHOTEVERY=dir:N sets the directory and interval. SLY2N_SHOTAT=F,F adds specific frames.
     // Headless screenshot requests also need a scene and a graphics context.
     const char* shotEvery = std::getenv("SLY2N_SHOTEVERY");
@@ -2282,6 +2302,10 @@ int RunGame(const GAMEOPTS& go)
         PrepareSlyFrame(frame);
         PrepareGangFrame(frame);
         g_iframeHarness = frame;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (go.fModTestWorld && !g_transition.fPending && !FMenuShown() && sly3::FModTestWorld(psw.get()))
+            sly3::UpdateModTestObjects(psw.get(), g_clock.dt);
+#endif
         UpdateSw(psw.get());
         sly3::TracePlayer3(psw.get(), frame);   // (SLY3_PLAYERTRACE)
         // orig 0x1D9648 (the HUD's update, hudwidget.h; its wipe 0x22B198 here first)
@@ -2685,6 +2709,7 @@ int RunGame(const GAMEOPTS& go)
             const slyforge::TestObjectDrawScope drawTestObject(scene, psw.get(), apalo);
             const slyforge::commands::levelApi::DrawScope drawGuestZones(scene, psw.get());
             const slyforge::commands::sceneApi::DrawScope drawGuestScene(scene, psw.get(), cam.pos);
+            const sly3::ModTestObjectsDrawScope drawSandbox(scene, psw.get());
 #endif
             const sly3::ModVehicleHeadlightDrawScope drawVehicleHeadlights(scene, psw.get());
             // the lights move with their objects; the forward-lit groups take their light context again (0x1A4478)
@@ -2762,7 +2787,11 @@ int RunGame(const GAMEOPTS& go)
             const CAMERA nativeCamera = cam;
             if (!fFreeCam && !g_transition.fPending && !split3::FActive() && !(fWindow && vr::FActive())
                     && go.cameraRam.empty() && go.camera.empty())
+            {
                 runtime.applyCamera(cam);
+                if (go.fModTestWorld && sly3::FModTestWorld(psw.get()))
+                    sly3::ApplyModTestCamera(psw.get(), cam);
+            }
 #endif
             {
                 void PlaceSkiesAtCamera(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& posCam);   // sky.cpp
@@ -2983,6 +3012,10 @@ int RunGame(const GAMEOPTS& go)
                 else if (!fEyes)
                 {
                     RenderScene(scene, cam, opts);
+#if defined(SLY_RUNTIME_BEHAVIOR) && defined(_WIN32)
+                    if (studioAtmosphere.enabled() && !g_transition.fPending && g_transition.iwrecCur == studioRecord)
+                        slyforge::DrawAtmosphere(studioAtmosphere, cam, g_clock.t);
+#endif
                     CMINSET3 view;
                     if (!split3::FActive() && FGetCmInset3(&view))
                     {
@@ -3145,6 +3178,9 @@ int RunGame(const GAMEOPTS& go)
     UnloadWorld(psw, false);
     ShutdownSound();
     vr::Shutdown();
+#if defined(SLY_RUNTIME_BEHAVIOR) && defined(_WIN32)
+    if (fDraws && studioAtmosphere.enabled()) slyforge::ReleaseAtmosphere();
+#endif
     if (fDraws) g_gl.Terminate();
     return 0;
 }
