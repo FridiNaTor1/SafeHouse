@@ -4,6 +4,8 @@
 
 [Download Studio Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SlyForge-Studio-1.0.0-Setup.exe) · [Install SafeHouse](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Pick a mod for your edition](../../docs/SLY3-MODS.md#choose-a-package)
 
+**Windows publisher** · The two installers use a self-signed certificate named **Mr-Shakos**. Windows may show **Unknown publisher**. [Check your download and see what the warning means](Windows-signatures.md).
+
 ## First launch
 
 ![SlyForge Studio v1.0.0 in English](media/studio-start-v1.png)

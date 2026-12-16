@@ -5,9 +5,10 @@ The release packages are built by `.github/workflows/build.yml` (see the comment
 
 ## Windows code signing
 
+For the December 2026 Windows release of this fork, see the [Mr-Shakos installer checks](../downloads/slyforge-sdk/Windows-signatures.md). The two setup files were signed separately from the programs they install. The workflow below describes the automated build options.
+
 The Windows packages (`SafeHouse-Launcher-Windows-<arch>-Setup.exe` and `-Portable.zip`, x86_64 and arm64) can
-be Authenticode-signed in one of two ways. Without either, they are published unsigned, as before. Nothing has to be
-changed in the workflow to switch: it depends only on which secrets and variables the repository has.
+use SignPath or a PKCS#12 certificate in CI. On a Windows build machine you can also use a signing key in the current user's certificate store. The build remains unsigned when no signing method is selected.
 
 ### 1. SignPath (preferred when configured)
 
@@ -91,6 +92,23 @@ of the package, the uninstaller (`!uninstfinalize`) and the setup (`!finalize`).
 SAFEHOUSE_WINDOWS_SIGN_PFX=/path/to/cert.pfx SAFEHOUSE_WINDOWS_SIGN_PASSWORD=... \
   python3 scripts/package.py --build build/windows-cross --output dist --windows
 ```
+
+### 3. Local Windows certificate store
+
+With the Windows SDK on PATH, select a code-signing certificate in the current user's Personal store. Set only one key source per build. The Windows thumbprint selects the key by its SHA-1 identifier. SignTool uses SHA-256 for the file and RFC 3161 timestamp. The private key stays in the Windows key store.
+
+Run this example in a dedicated PowerShell session on a fresh copy of the installer. Signing changes the file, so prepare the public checksums afterwards.
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Select-Object Subject, Thumbprint, NotAfter
+$env:SAFEHOUSE_WINDOWS_SIGN_THUMBPRINT = Read-Host 'Certificate thumbprint'
+if ($env:SAFEHOUSE_WINDOWS_SIGN_THUMBPRINT -notmatch '^[0-9A-Fa-f]{40}$') { throw 'Check the certificate thumbprint.' }
+$env:SAFEHOUSE_WINDOWS_SIGN_NAME = 'SafeHouse Setup'
+python scripts/windows/sign.py .\SafeHouse-Launcher-Windows-x86_64-Setup.exe
+if ($LASTEXITCODE) { throw 'Signing failed.' }
+```
+
+For a full package build, omit the optional description override and set the thumbprint before invoking `scripts/package.py`. The packaging hooks sign the Windows programs and NSIS setup and uninstaller. A self-signed certificate identifies a particular key. Windows requires a trusted issuer to verify the publisher on other machines.
 
 ## scripts/package.py, Windows options
 

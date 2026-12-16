@@ -68,7 +68,7 @@ def build_setup(source, payload, build, output, compiler=None, arch='x86_64'):
     defines.update(VERSION=version[1], OUTPUT_EXE=nsis_string(temporary), ARCH=arch,
                    APP_ICON=nsis_string(source / 'launcher/assets/safehouse.ico'))
     # Authenticode for the uninstaller and the setup (scripts/windows/sign.py) when a certificate is configured
-    if os.environ.get('SAFEHOUSE_WINDOWS_SIGN_PFX'):
+    if os.environ.get('SAFEHOUSE_WINDOWS_SIGN_PFX') or os.environ.get('SAFEHOUSE_WINDOWS_SIGN_THUMBPRINT'):
         sign = source / 'scripts/windows/sign.py'
         if any(c in str(p) for p in (sys.executable, sign) for c in '"$\'\n'):
             raise RuntimeError('The Python or sign.py path cannot be passed to NSIS: ' + sys.executable)

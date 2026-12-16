@@ -25,6 +25,12 @@ Unicode true
 ;     before 2026-11-17, HKCU Software\SafeHouse\Launcher); AppData (games, saves, settings) is never touched
 ;   - Authenticode: scripts/windows/sign.py signs the uninstaller and the setup when a certificate is configured
 !define APP_NAME "SafeHouse"
+!ifndef SETUP_PUBLISHER
+  !define SETUP_PUBLISHER "Mr-Shakos"
+!endif
+!ifndef SETUP_WEBSITE
+  !define SETUP_WEBSITE "https://github.com/Mr-Shakos/SafeHouse"
+!endif
 !ifndef ARCH
   !define ARCH "x86_64"
 !endif
@@ -33,6 +39,7 @@ Unicode true
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse"
 
 Name "${APP_NAME}"
+BrandingText "${SETUP_PUBLISHER}"
 OutFile "${OUTPUT_EXE}"
 InstallDir "$LOCALAPPDATA\Programs\SafeHouse"
 RequestExecutionLevel user
@@ -44,7 +51,8 @@ ManifestDPIAware true
 ManifestSupportedOS Win10
 VIProductVersion "${VERSION}.0"
 VIFileVersion "${VERSION}.0"
-VIAddVersionKey /LANG=1033 "CompanyName" "SafeHouse contributors"
+VIAddVersionKey /LANG=1033 "CompanyName" "${SETUP_PUBLISHER}"
+VIAddVersionKey /LANG=1033 "Author" "${SETUP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "ProductName" "SafeHouse"
 VIAddVersionKey /LANG=1033 "FileDescription" "SafeHouse Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
@@ -100,7 +108,8 @@ Section "Launcher and Start Menu shortcut" LauncherFiles
   CreateShortcut "$SMPROGRAMS\SafeHouse\Uninstall SafeHouse.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "SafeHouse"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "SafeHouse contributors"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${SETUP_PUBLISHER}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "${SETUP_WEBSITE}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\bin\safehouse.exe,0"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
