@@ -56,7 +56,8 @@ def verify(lines, expected, strict_events=(), *, save_loaded=False, usa=False):
         raise ValueError(f"Missing event: {goal}")
 
 
-def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(), *, usa_scenarios=()):
+def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(), *,
+        usa_scenarios=(), usa_routes=()):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("exe", type=Path)
     parser.add_argument("data", type=Path)
@@ -80,7 +81,10 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
         parser.error("Expected extracted Sly 3 Europe data")
     region = "USA" if usa else "PAL"
     checkpoint, frames, flags, expected = scenarios[args.scenario]
-    route = here / f"{args.scenario}.route"
+    # Keep the same checkpoint and assertions when a different briefing length
+    # requires retiming the controls. A missing regional recording must fail.
+    suffix = "-usa" if usa and args.scenario in usa_routes else ""
+    route = here / f"{args.scenario}{suffix}.route"
     check_inputs(route.read_text(encoding="utf-8"))
     print(f"{region} {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
     with tempfile.TemporaryDirectory(prefix=here.name + "-") as directory:

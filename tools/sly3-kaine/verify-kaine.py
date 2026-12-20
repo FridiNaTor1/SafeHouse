@@ -374,5 +374,6 @@ SCENARIOS = {
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
-                  usa_scenarios={"gauntlet-seventh", "gauntlet-tenth", "gauntlet-exit",
-                                 "vault-first", "vault-return", "vault-exit", "boss"})
+                  usa_scenarios={"gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
+                                 "vault-delivery", "vault-first", "vault-return", "vault-exit", "boss"},
+                  usa_routes={"vault-delivery"})
