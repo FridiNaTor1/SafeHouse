@@ -191,16 +191,18 @@ void UPD::Target()
 {
     if (r->state == 5)
     {
-        // CTRLLOOKMOTION supplies a basis without a slope. Measure its turn once
-        // when applied, since contact queries may fetch the same target repeatedly.
-        // The skew part of Rnew * Rold^T gives axis * sin(angle) for this tick.
+        // A level deck needs the yaw of its turn to carry a standing rider.
+        // A look frame following a 3D path (dragon, spires) also pitches as
+        // its tangent changes. Treating that as a rotating floor gives Sly
+        // an extra impulse when he leaves the rail. Keep the native zero
+        // slope there. Measure once here, not on each contact query.
         const glm::mat3 target = Mat3FromSeg(r);
         r->vel = glm::vec4(0.0f);
-        if (!fSnap && dt > 0.0f)
+        const glm::vec4 up(0.0f, 0.0f, 1.0f, 0.0f);
+        if (!fSnap && dt > 0.0f && FNear3(r->mat[2], up) && FNear3(r->aseg[2], up))
         {
             const glm::mat3 turn = target * glm::transpose(Rows3(r->mat));
-            const glm::vec3 spin(turn[1].z - turn[2].y, turn[2].x - turn[0].z, turn[0].y - turn[1].x);
-            r->vel = glm::vec4(spin * (0.5f / dt), 0.0f);
+            r->vel.z = (turn[0].y - turn[1].x) * (0.5f / dt);
         }
         SetRows3(r->mat, target);
     }
