@@ -18,6 +18,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "hackmouse.h"
 #include "joy.h"
 #include "menu.h"
+#include "menuwheel.h"
 #include "mod_vehicle_menu.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_inventory.h"
@@ -261,7 +262,7 @@ float s_dxCounts = 0.0f, s_dyCounts = 0.0f;   // + = right / down
 double s_dyScrollUp = 0.0, s_dyScrollDown = 0.0;
 int s_wheelUp = 0, s_wheelDown = 0;              // notches in each direction this step
 int s_wheel = 0;                                // signed net scroll for the basic controls
-int s_cwheelMenu = 0;                           // menu steps still to give (one press every other step)
+sly3::MenuWheel s_menuWheel;
 bool s_afButton[MOUSE_BUTTONS] = {};
 bool s_afButtonPrev[MOUSE_BUTTONS] = {};
 bool s_afButtonBlocked[MOUSE_BUTTONS] = {};
@@ -274,7 +275,7 @@ void FocusCallback(GLFWwindow* window, int focused)
     // Ignore mouse buttons held across a focus change until they are released.
     std::fill(std::begin(s_afButtonBlocked), std::end(s_afButtonBlocked), true);
     s_dyScrollUp = s_dyScrollDown = 0.0;
-    s_cwheelMenu = 0;
+    s_menuWheel = {};
     s_fHaveLast = false;
     if (s_pfnFocusPrev) s_pfnFocusPrev(window, focused);
 }
@@ -374,7 +375,7 @@ const TESTCURSOR* PtestCursor()
     return nullptr;
 }
 
-void UpdateMouse(GLFWwindow* window)
+void UpdateMouse(GLFWwindow* window, double& dyUp, double& dyDown)
 {
     static GLFWwindow* s_pwindowHooked = nullptr;
     if (s_pwindowHooked != window)
@@ -389,9 +390,11 @@ void UpdateMouse(GLFWwindow* window)
         const int rounded = int(std::lround(dy));
         return rounded == 0 && dy != 0.0 ? (dy > 0.0 ? 1 : -1) : rounded;
     };
-    s_wheelUp = fFocused ? notches(s_dyScrollUp) : 0;
-    s_wheelDown = fFocused ? notches(s_dyScrollDown) : 0;
-    s_wheel = fFocused ? notches(s_dyScrollUp - s_dyScrollDown) : 0;
+    dyUp = fFocused ? s_dyScrollUp : 0.0;
+    dyDown = fFocused ? s_dyScrollDown : 0.0;
+    s_wheelUp = notches(dyUp);
+    s_wheelDown = notches(dyDown);
+    s_wheel = notches(dyUp - dyDown);
     s_dyScrollUp = s_dyScrollDown = 0.0;
     bool fClicked = false;
     for (int b = 0; b < MOUSE_BUTTONS; ++b)
@@ -547,11 +550,13 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     s_fMenuTargetUsed = s_fMenuTarget;   // (the last step's menus: SetMenuMouseTarget)
     s_fMenuTarget = false;
     s_fMenuClick = false;
-    UpdateMouse(window);
+    double dyUp, dyDown;
+    UpdateMouse(window, dyUp, dyDown);
 #ifdef SLY_RUNTIME_BEHAVIOR
     sly3::PollTestInventory(window);
     if (sly3::FTestInventoryCapture())
     {
+        s_menuWheel = {};
         sly2actions::Sample({}, {}, false);
         *pgrf = 0;
         *pxl = *pyl = *pxr = *pyr = 0;
@@ -789,28 +794,20 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
 
     // the mouse in menus: the wheel steps (one press every other step, so each notch is an edge), left confirms,
     // right goes back
-    static bool s_fWheelPulse = false;
     if (fMenuMouse)
     {
-        int menuWheel = 0;
+        double menuWheel = 0.0;
         if (sly2actions::profile.enabled) {
             const auto unbound = [&](int binding) {
                 for (int a = 0; a < PCA_Max; ++a)
                     if (bindingFor(a, false) == binding) return false;
                 return true;
             };
-            menuWheel = (unbound(st::kMouseWheelUp) ? s_wheelUp : 0) -
-                        (unbound(st::kMouseWheelDown) ? s_wheelDown : 0);
+            menuWheel = (unbound(st::kMouseWheelUp) ? dyUp : 0.0) -
+                        (unbound(st::kMouseWheelDown) ? dyDown : 0.0);
         }
-        else if (!FBasicWheelBound()) menuWheel = s_wheel;
-        if (menuWheel) s_cwheelMenu = std::clamp(s_cwheelMenu - menuWheel, -4, 4);   // (up: negative steps)
-        if (s_fWheelPulse) s_fWheelPulse = false;
-        else if (s_cwheelMenu)
-        {
-            grf |= s_cwheelMenu < 0 ? BTN_Up : BTN_Down;
-            s_cwheelMenu += s_cwheelMenu < 0 ? 1 : -1;
-            s_fWheelPulse = true;
-        }
+        else if (!FBasicWheelBound()) menuWheel = dyUp - dyDown;
+        if (const int step = s_menuWheel.step(menuWheel)) grf |= step > 0 ? BTN_Up : BTN_Down;
         // (PC menus) a press over a menu's own target (SetMenuMouseTarget, the last step's) goes to that menu
         // (FMenuClick), not to the confirm button, until released
         static bool s_fClickTaken = false;
@@ -820,7 +817,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         if (fLeft && !s_fClickTaken) grf |= btnConfirm;
         if (s_afButton[GLFW_MOUSE_BUTTON_RIGHT]) grf |= BtnMouseBack();
     }
-    else s_cwheelMenu = 0, s_fWheelPulse = false;
+    else s_menuWheel = {};
 
     if (!TestKeys().empty())
     {

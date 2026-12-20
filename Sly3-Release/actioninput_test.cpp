@@ -12,6 +12,7 @@
 #include "gang.h"
 #include "joy.h"
 #include "lo.h"
+#include "menuwheel.h"
 #include "po.h"
 #include "pcinput.h"
 #include "pcrc.h"
@@ -37,6 +38,26 @@ int sly2actions::SelfTest() {
         ++checks;
         if (!ok) { ++failures; std::printf("FAIL: %s\n", message); }
     };
+    {
+        sly3::MenuWheel wheel;
+        check(wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 &&
+              wheel.step(-0.25) == -1 && wheel.step(0) == 0 && wheel.step(0) == 0,
+              "four fractional wheel messages move a menu selection down exactly one row");
+        int up = 0;
+        for (int i = 0; i < 6; ++i) up += wheel.step(20.0 / 120.0);
+        check(up == 1, "six Windows wheel messages of 20 units equal one upward notch");
+        wheel = {};
+        check(wheel.step(0.75) == 0 && wheel.step(-0.75) == 0 && wheel.step(-0.25) == 0,
+              "reversing a partial turn cancels the unsent fraction");
+        wheel = {};
+        check(wheel.step(-2.75) == -1 && wheel.step(-0.25) == 0 && wheel.step(0) == -1 &&
+              wheel.step(0) == 0 && wheel.step(0) == -1 && wheel.step(0) == 0 && wheel.step(0) == 0,
+              "ThiefNet gets a release between notches and retains input during the release");
+        wheel.step(2.5);
+        wheel = {};
+        check(wheel.step(0.5) == 0 && wheel.step(0.5) == 1,
+              "resetting the menu wheel discards queued and partial notches");
+    }
     const auto dir = std::filesystem::temp_directory_path() /
         ("safehouse-action-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     auto p = input::load(dir);
