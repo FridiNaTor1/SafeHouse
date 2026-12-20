@@ -2,6 +2,34 @@
 
 ### Campaign checks
 
+The 2026-12-20 follow-up used isolated Windows x64 builds, extracted retail data and recorded controller input from the listed checkpoints. Build labels are SHA-256 prefixes of local executables. The downloads may predate these checks.
+
+| Follow-up | PAL | USA | Evidence |
+| --- | --- | --- | --- |
+| [Ninth shrine](../tools/sly3-kaine/gauntlet-ninth.route) | Pass | Pass | From 38:4497 the revised recording catches the hook before jumping, completes the shrine and activates 4499. |
+| [Vault fight](../tools/sly3-kaine/vault-delivery.route) | Pass | Pass | From 37:4519 Murray clears the three waves and Bentley delivers the first key. The [USA recording](../tools/sly3-kaine/vault-delivery-usa.route) adjusts input timing. Both tests require the same events through 4527. |
+| [Four keys](../tools/sly3-kaine/vault-keys.route) | Pass | Pass | On `EEB0D71D` both runs from 37:4523 deliver keys from stands 0, 2, 3 and 1 to socket 4. The boss arena loads at frame 12382 on PAL and 12241 on [USA](../tools/sly3-kaine/vault-keys-usa.route). The recordings use different controls for the guards and the last jump. |
+| [Return to the socket](../tools/sly3-kaine/vault-revisit.route) | Pass | Pass | On PAL, returning during the third delivery previously let Bentley retrieve the key at 143.277 s and complete 4536 with it. The same PAL controls and a [USA replay](../tools/sly3-kaine/vault-revisit-usa.route) on `EEB0D71D` confirm the socket holds the key until the script removes it. Objective 4536 stays open. |
+| [Penelope escort](../tools/sly3-pirates/verify-pirates.py) | Pass with one position jump | Pass with one position jump | From 3963 and 3979 both routes close job 3907. The long replay used `9549B0E0`, before the vault-only pickup fix. The short walk is continuous. On the long route one recovery remains below the gallery at frame 9020 on PAL and 8978 on USA. Both approach the exit continuously. The test rejects a second recovery, a jump in an earlier section or a repeated gate. |
+| [Lift conversation](../tools/sly3-pal/verify_presentation.py) | Pass on Vulkan | Pass on Vulkan | Both routes start at boot and reach task 1800 on `EEB0D71D`. The [USA route](../tools/sly3-pal/kaine-camera-usa.route) leaves the first piston earlier. The seven lines alternate between speakers. Both arms move and Dr. M's visible teeth span changes from 16 to 5 pixels on PAL line 822 and USA line 825. The trunk still blocks a direct mouth comparison for the elephant. |
+
+Build `EEB0D71D` passed 610 checks for input, settings, rendering, rumble, simulated audio and texture caching. The frame helper tests exercised 2,048 mixed passes per configuration with 0, 1, 4 and 6 helpers, both spin settings and both fast-path settings. Indexed passes wait for all assigned workers. Shared queues can finish once all claimed work completes.
+
+Eight canal runs on `DE1A62A4` used a hidden 1280×720 window with a 60 Hz timer, VSync off and 600 measured intervals per run. All three driver positions matched. Each renderer produced identical final images across runs and editions. The mean RGB difference between renderers was 0.061/255. Median host intervals ranged from 16.67 to 16.72 ms on Vulkan and 35.25 to 37.99 ms on OpenGL. Check visible-window presentation on an idle system before drawing conclusions about gameplay frame rates.
+
+```text
+python tools/sly3-kaine/verify-kaine.py EXE DATA gauntlet-ninth
+python tools/sly3-kaine/verify-kaine.py EXE DATA vault-delivery
+python tools/sly3-kaine/verify-kaine.py EXE DATA vault-keys
+python tools/sly3-kaine/verify-kaine.py EXE DATA vault-revisit
+python tools/sly3-pirates/verify-pirates.py EXE DATA escort
+python tools/sly3-pirates/verify-pirates.py EXE DATA escort-route
+python tools/sly3-pal/verify_presentation.py EXE DATA --renderer vulkan
+python tools/sly3-pal/compare_renderers.py EXE PAL_DATA USA_DATA --paced
+```
+
+### Earlier campaign checks
+
 The 2026-12-20 Windows x64 checks used runtime `3f25e93` (executable SHA-256 prefix `550867F7`). The controller replays use temporary profiles, fixed simulation steps and no mods. Run the commands below from the repository root with the native executable and an extracted retail installation.
 
 The owner confirmed physical controller and mouse wheel operation. In a separate shop simulation, accumulating fractional wheel movement raised the passing count from 12 to 18 out of 18. The executable passed 137 input, 310 rumble, 54 settings, 40 renderer and 37 audio checks. The audio checks used a simulated output device.
@@ -36,7 +64,7 @@ python tools/sly3-pal/verify_presentation.py EXE PAL_DATA --renderer vulkan
 python tools/sly3-pal/compare_renderers.py EXE PAL_DATA USA_DATA
 ```
 
-On this build the longer [four-item replay](../tools/sly3-kaine/vault-keys.route) from 37:4523 stopped during the second delivery on both editions. Bentley took damage and dropped the item from stand 2. Job 4505 failed at frame 9640 on PAL and 10346 on USA. The earlier PAL result below predates this run. Two exploratory USA runs using PAL input also failed at the ninth shrine (38:4497) and the wave leading to the first delivery (37:4519). These failures need investigation to distinguish timing differences from gameplay defects.
+On this build the longer [four-item replay](../tools/sly3-kaine/vault-keys.route) from 37:4523 stopped during the second delivery on both editions. Bentley took damage and dropped the item from stand 2. Job 4505 failed at frame 9640 on PAL and 10346 on USA. The earlier PAL result below predates this run. Two exploratory USA runs using PAL input also failed at the ninth shrine (38:4497) and the wave leading to the first delivery (37:4519). The follow-up above completes those routes with revised controller input.
 
 The image checks require Pillow. The [canal comparison](../tools/sly3-pal/compare_renderers.py) measures 600 offscreen frame intervals per run. On the packaged `7f4f99c` build, the three drivers' poses matched across eight runs. The mean RGB difference between the OpenGL and Vulkan final frames was 0.061 on a 0–255 scale. USA Vulkan p95 varied from 15.2 to 62.6 ms under concurrent load. Repeat on an idle system before attributing stalls to a backend. The offscreen comparison does not measure normal-speed presentation or speaker output.
 

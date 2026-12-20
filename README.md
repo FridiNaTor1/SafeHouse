@@ -47,7 +47,7 @@ It also identifies the Korean retail discs and the European and USA demos. Bentl
 
 **PAL and USA both load 38 of 38 playable maps.** The blue and green bars show the share of maps that load in each chapter. The orange bar tracks the [seven project milestones](progress.md#implementation-milestones).
 
-The [gameplay results](progress.md#recorded-gameplay-scores) track mission checks and playtest sign-offs. Both editions passed the [Doctor M fight and ending transition](Sly3-Release/STATUS.md#campaign-checks) from the original boss checkpoint.
+The [gameplay results](progress.md#recorded-gameplay-scores) track mission checks and playtest sign-offs. Both editions passed the [four-key vault delivery and the Doctor M ending](Sly3-Release/STATUS.md#campaign-checks) in separate checkpoint runs. The shared runtime uses each disc’s own scripts and object IDs.
 
 **Legend** · 🟧 Implementation · 🟦 PAL map coverage · 🟩 USA map coverage
 
