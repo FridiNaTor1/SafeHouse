@@ -297,7 +297,14 @@ void ResolveGrapple(GRAPPLE3& g)
     // the post-load 0x2855B8: no gravity, the SM 0x27D on the object (+0x2D8 / +0x2DC), the barrier +0x2E4 lets it
     // through (0x13BD00: natively the barriers' own list, barrier.cpp, by the object's oid)
     SetAloGravity(g.palo, glm::vec3(0.0f));
-    if (SM* psm = dynamic_cast<SM*>(PloFindSwNearest(plo, 0x27D))) ReplaceSmaHandle(psm, g.palo, -1, 0, &g.psma);
+    // Placement resolves the proxy again after ResetGrapple has already
+    // started its deployment. Replacing that live machine loses the goal
+    // (0x92 or 0xA8) and leaves script command 0x74 waiting for its timeout.
+    if (SM* psm = dynamic_cast<SM*>(PloFindSwNearest(plo, 0x27D)))
+    {
+        if (!g.psma || FSmaRetracted(g.psma) || g.psma->psm != psm)
+            ReplaceSmaHandle(psm, g.palo, -1, 0, &g.psma);
+    }
     // (orig3 0x2855B8's 0x13BD00(barrier, camera): the camera listens to its barrier; its slot 5 0x285980 hands a contact
     // the barrier accepted (message 12, native 0xB, whose receiver is the barrier) to the camera's hit slot 78 0x286E38)
     if (g.barrier && !std::getenv("SLY3_GRAPPLENOBARRIERHIT"))

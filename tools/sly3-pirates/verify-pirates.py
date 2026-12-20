@@ -261,16 +261,13 @@ SQUID_REDUX = (
     "task3: state 4092 -> 1 (state 0)",
 )
 
-ESCORT = (
-    "flow: world 31 p_ext loaded ",
-    "task3: state 3979 -> 1 (state -1)",
-    "trigger3: 51533 fires ",
-    "exec 3967 [7] 30 anim30",
-    "player3: 0x30 walk of 31 toward ",
-    "walk30 frame ",
-    "exec 3967 [7] 30 anim30",
-    "player3: 0x30 walk of 31 toward ",
-    "walk30 frame ",
+ESCORT_CAMERA = (
+    "exec 3965 [7] 74 x74",
+    "route: step 1's player 6623 current ",
+    "exec 3965 [9] 1F x1F",
+)
+
+ESCORT_FINISH = (
     "trigger3: 50342 enter: SCPT 3968 alarm 50604",
     "exec 3968 [23] 1E chkptasks",
     *(f"task3: state {task} -> 2 (state 1)" for task in range(3969, 3980, 2)),
@@ -281,18 +278,33 @@ ESCORT = (
     "jobend3: job 3907 state 0 ",
 )
 
+ESCORT = (
+    "flow: world 31 p_ext loaded ",
+    "task3: state 3979 -> 1 (state -1)",
+    *ESCORT_CAMERA,
+    "trigger3: 51533 fires ",
+    "exec 3967 [7] 30 anim30",
+    "player3: 0x30 walk of 31 toward ",
+    "walk30 frame ",
+    "exec 3967 [7] 30 anim30",
+    "player3: 0x30 walk of 31 toward ",
+    "walk30 frame ",
+    *ESCORT_FINISH,
+)
+
 
 # This longer route proves job progression. It still uses the runtime's
 # placement fallback on several deck obstacles. ESCORT checks the final walk.
 ESCORT_ROUTE = (
     "flow: world 31 p_ext loaded ",
     "task3: state 3963 -> 1 (state 0)",
+    *ESCORT_CAMERA,
     "task3: state 3963 -> 2 (state 1)",
     *(f"task3: state {task} -> 1 (state 0)" for task in range(3969, 3980, 2)),
     "trigger3: 51528 fires ",
     "trigger3: 51529 fires ",
     "trigger3: 51530 fires ",
-    *ESCORT[9:],
+    *ESCORT_FINISH,
 )
 
 
@@ -306,8 +318,14 @@ def verify_escort_walk(lines):
                 raise ValueError("Penelope never started the first walk")
             walk += 1
             moved = False
+            start_distance = None
         elif walk and line.startswith("walk30 frame ") and " actor 31 " in line and " vel " in line:
-            moved |= float(line.split(" vel ")[1]) > 100
+            # The velocity can stay at 510 against a wall. Require real progress on the floor.
+            distance = float(line.split(" d ")[1].split()[0])
+            if start_distance is None:
+                start_distance = distance
+            moved |= (" floor 1 " in line and float(line.split(" vel ")[1]) > 100
+                      and distance < start_distance - 50)
         elif walk == 2 and line.startswith("player3: 0x30 walk of 31 ") and "placed" in line:
             raise ValueError("Penelope was placed at the exit")
         elif line.startswith("trigger3: 50342 enter:"):
@@ -545,10 +563,8 @@ SCENARIOS = {
     "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
     "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2121"), SQUID_INTRO),
     "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2119,2121,2122"), SQUID_CLEAR),
-    "escort-route": ("31:3963", 11000, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13",
-                                           SLY3_TRIGPRINT="1"), ESCORT_ROUTE),
-    "escort": ("31:3979", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13",
-                                    SLY3_TRIGPRINT="1", SLY3_WALKPRINT="1"), ESCORT),
+    "escort-route": ("31:3963", 13550, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1"), ESCORT_ROUTE),
+    "escort": ("31:3979", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1", SLY3_WALKPRINT="1"), ESCORT),
     "squid-redux": ("32:4088", 4030, dict(SLY2N_OPTWATCH="2116,2117,2121"), SQUID_REDUX),
     "squid-tar": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2116,2117"), SQUID_TAR),
     "jolly": ("31:4062", 4550, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1",
