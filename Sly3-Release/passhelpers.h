@@ -35,18 +35,7 @@ public:
     static constexpr int kcHelperMax = 6;
     void Run(int cpart, const std::function<void(int)>& fn)
     {
-#if SLY2_FASTPATHS
-        if (!m_fStarted) Start();
-        cpart = std::min(cpart, m_chelper + 1);
-        if (cpart > 1)
-        {
-            RunShared(cpart, fn);
-            return;
-        }
-#else
-        (void)cpart;
-#endif
-        fn(0);
+        Dispatch(cpart, fn, false);
     }
     // fnBlock(begin, end) over [0, c) in blocks of cblock, on every thread there is
     void ForBlocks(size_t c, size_t cblock, const std::function<void(size_t, size_t)>& fnBlock)
@@ -59,38 +48,77 @@ public:
             for (size_t ib; (ib = iNext.fetch_add(1, std::memory_order_relaxed)) < cblocks;)
                 fnBlock(ib * cblock, std::min(c, (ib + 1) * cblock));
         };
-        Run(int(std::min<size_t>(cblocks, size_t(kcHelperMax) + 1)), work);
+        Dispatch(int(std::min<size_t>(cblocks, size_t(kcHelperMax) + 1)), work, true);
+    }
+
+private:
+    void Dispatch(int cpart, const std::function<void(int)>& fn, bool sharedBlocks)
+    {
+#if SLY2_FASTPATHS
+        if (!m_fStarted) Start();
+        cpart = std::min(cpart, m_chelper + 1);
+        if (cpart > 1)
+        {
+            RunShared(cpart, fn, sharedBlocks);
+            return;
+        }
+#else
+        (void)cpart;
+        (void)sharedBlocks;
+#endif
+        fn(0);
     }
 
 #if SLY2_FASTPATHS
-private:
+    // Both words carry the same generation. In m_sectionSpin the low byte describes
+    // the work. In m_workers it counts participating helpers and closes admission.
+    static constexpr uint64_t kGenerationMask = ~uint64_t(0xff);
+    static constexpr uint64_t kSharedBlocks = 0x80;
+    static constexpr uint64_t kClosed = 0x80;
+    static_assert(kcHelperMax + 1 < kSharedBlocks);
+
+    bool TryJoin(uint64_t generation)
+    {
+        uint64_t state = m_workers.load(std::memory_order_relaxed);
+        while ((state & (kGenerationMask | kClosed)) == generation)
+            if (m_workers.compare_exchange_weak(state, state + 1, std::memory_order_acq_rel))
+                return true;
+        return false;
+    }
+
     // The helpers and the caller spin a while before they sleep: the frame's sections are mostly a fraction of a
     // millisecond apart, and a wake-up from the condition variable costs tens of microseconds.
-    void RunShared(int cpart, const std::function<void(int)>& fn)
+    void RunShared(int cpart, const std::function<void(int)>& fn, bool sharedBlocks)
     {
+        const uint64_t generation = (m_sectionSpin.load(std::memory_order_relaxed) & kGenerationMask) + 0x100;
         m_pfn = &fn;
-        m_cdoneSpin.store(0, std::memory_order_relaxed);
+        // Run needs every assigned part. ForBlocks lets the caller drain the queue
+        // without waiting for a sleeping worker that has yet to take any work.
+        m_workers.store(generation | (sharedBlocks ? 0 : kClosed | uint64_t(cpart - 1)), std::memory_order_relaxed);
         bool fNotify;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_sectionSpin.store(((m_sectionSpin.load(std::memory_order_relaxed) >> 8) + 1) << 8 | uint64_t(cpart),
-                                std::memory_order_release);
+            m_sectionSpin.store(generation | (sharedBlocks ? kSharedBlocks : 0) | uint64_t(cpart), std::memory_order_release);
             fNotify = m_csleeping > 0;
         }
         if (fNotify) m_cvWork.notify_all();
         fn(0);
-        const int cwait = cpart - 1;
+        // The last block has been claimed. Close before checking for outstanding
+        // workers so a late wakeup cannot access a callback after its return.
+        if (sharedBlocks) m_workers.fetch_or(kClosed, std::memory_order_acq_rel);
+        const auto done = [&] { return m_workers.load(std::memory_order_acquire) == (generation | kClosed); };
+        if (done()) { m_pfn = nullptr; return; }
         const auto tSpinEnd = std::chrono::steady_clock::now() + Spin();
-        for (unsigned n = 1; m_cdoneSpin.load(std::memory_order_acquire) != cwait; ++n)
+        for (unsigned n = 1; !done(); ++n)
         {
             CpuRelax();
             if (n % kcSpinClock == 0 && std::chrono::steady_clock::now() >= tSpinEnd) break;
         }
-        if (m_cdoneSpin.load(std::memory_order_acquire) != cwait)
+        if (!done())
         {
             std::unique_lock<std::mutex> lock(m_mutex);
             m_fWaiting = true;
-            m_cvDone.wait(lock, [&] { return m_cdoneSpin.load(std::memory_order_acquire) == cwait; });
+            m_cvDone.wait(lock, done);
             m_fWaiting = false;
         }
         m_pfn = nullptr;
@@ -151,10 +179,12 @@ private:
             genSeen = section;
             // (the part count comes with the section's number: a helper left out of a section never reads the caller's
             // other fields, which the next section may be rewriting; one taking part holds the caller until it is done)
-            const int cpart = int(section & 0xFF);
+            const int cpart = int(section & (kSharedBlocks - 1));
             if (ipart >= cpart) continue;
+            const uint64_t generation = section & kGenerationMask;
+            if ((section & kSharedBlocks) && !TryJoin(generation)) continue;
             (*m_pfn)(ipart);
-            if (m_cdoneSpin.fetch_add(1, std::memory_order_acq_rel) + 1 == cpart - 1)
+            if (m_workers.fetch_sub(1, std::memory_order_acq_rel) == (generation | kClosed | 1))
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 if (m_fWaiting) m_cvDone.notify_one();
@@ -196,7 +226,7 @@ private:
 #endif
     }
     std::atomic<uint64_t> m_sectionSpin{0};
-    std::atomic<int> m_cdoneSpin{0};
+    std::atomic<uint64_t> m_workers{0};
     int m_csleeping = 0;
     bool m_fWaiting = false;
 #endif

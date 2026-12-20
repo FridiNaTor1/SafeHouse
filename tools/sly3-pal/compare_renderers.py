@@ -1,8 +1,8 @@
-"""Compare PAL and USA canal chase timings with every frame rendered off screen.
+"""Compare PAL and USA canal chase timings with every frame rendered.
 
-Requires Pillow. Fixed timestep, no presentation or limiter. The CSV measures
-host frame intervals, including driver stalls. GPU duration and display FPS
-are outside this test.
+Requires Pillow. Use --paced for a hidden window with native presentation
+and a 60 Hz timer. Both modes use a deterministic simulation step. The CSV
+measures host intervals, including driver stalls. It cannot measure display FPS.
 """
 
 import argparse
@@ -27,7 +27,7 @@ EDITIONS = {"PAL": ("SCES-53409", 56253, 150060), "USA": ("SCUS-97464", 56250, 1
 ORDER = (("PAL", "opengl"), ("PAL", "vulkan"), ("USA", "vulkan"), ("USA", "opengl"))
 
 
-def run(exe, data, renderer, root):
+def run(exe, data, renderer, root, paced=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SLY", "SAFEHOUSE_", "CANE_"))}
     env.update(LOCALAPPDATA=str(root), APPDATA=str(root), SDL_AUDIODRIVER="dummy", SLY2_LANGUAGE="english",
                SLY2N_ROUTE=f"{ROUTE}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1", SLY2N_TRANSLOG="1",
@@ -35,8 +35,14 @@ def run(exe, data, renderer, root):
                SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"),
                SLY2N_HIDDENWINDOW="1", SLY2N_RENDERALL="1", SLY2N_FRAMETIMES=str(root / "perf.csv"))
     command = [exe, "--data-dir", data, "--user-dir", root, "--frames", "850", "--no-mod-packages",
-               "--fixed-dt", "--world", "4:1804", "--size", "1280x720", "--headless", "--renderer",
+               "--fixed-dt", "--world", "4:1804", "--size", "1280x720", "--renderer",
                renderer, "--screenshot", root / "last.png"]
+    if paced:
+        (root / "Settings.ini").write_text(
+            "[Display]\nWindow Mode = Windowed\nFrame Rate Limit = 60\nVSync = Off\n"
+            "Internal Resolution = Native\n", encoding="utf-8")
+    else:
+        command.append("--headless")
     result = subprocess.run(command, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=120,
                             text=True, errors="replace")
@@ -68,7 +74,7 @@ def check_route(log, region, renderer):
     return " / ".join(device[0]), sorted(poses)
 
 
-def timing(path):
+def timing(path, paced=False):
     # game.cpp logs the previous frame at the next start. Frame 849,
     # including the synchronizing screenshot, has no row and is excluded.
     with path.open(newline="") as stream:
@@ -86,6 +92,10 @@ def timing(path):
             row[key] = value
         if row["draw_ms"] == 0 or row["frame_ms"] == 0:
             raise ValueError(f"Missing rendering at frame {index}")
+        if paced and (row["cap"], row["vsync"]) != ("60", "0"):
+            raise ValueError(f"Unexpected frame limiter at frame {index}")
+    if paced and not any(row["wait_ms"] > 0.1 for row in rows):
+        raise ValueError("No measured frame limiter wait")
     return rows
 
 
@@ -115,6 +125,7 @@ def main():
     parser.add_argument("pal", type=Path)
     parser.add_argument("usa", type=Path)
     parser.add_argument("--out", type=Path, help="New folder to keep CSVs and final images")
+    parser.add_argument("--paced", action="store_true", help="Use a hidden window and the 60 Hz limiter")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     data = {"PAL": args.pal.resolve(), "USA": args.usa.resolve()}
@@ -125,8 +136,9 @@ def main():
             parser.error(f"Expected extracted {region} Sly 3 data")
     replay.check_inputs(ROUTE.read_text(encoding="utf-8"))
     print(f"SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}")
-    print("v_canal 4:1804, 1280x720 offscreen, fixed dt, host intervals 150-749 (600 per run) in ms.")
-    print("No presentation, no limiter. Repeat in reverse order. No guaranteed cold driver cache.", flush=True)
+    mode = "hidden window at 60 Hz, VSync off" if args.paced else "offscreen, no limiter"
+    print(f"v_canal 4:1804, 1280x720 {mode}, fixed dt, host intervals 150-749 (600 per run) in ms.")
+    print("Repeat in reverse order. No guaranteed cold driver cache.", flush=True)
     if args.out:
         args.out.mkdir()
     devices = {}
@@ -134,14 +146,14 @@ def main():
     for i, (region, renderer) in enumerate((*ORDER, *reversed(ORDER)), 1):
         with tempfile.TemporaryDirectory(prefix="sly3-canal-") as temp:
             root = Path(temp)
-            log = run(exe, data[region], renderer, root)
+            log = run(exe, data[region], renderer, root, args.paced)
             device, poses = check_route(log, region, renderer)
             if renderer not in devices:
                 devices[renderer] = device
                 print(f"{renderer}: {device}")
             elif devices[renderer] != device:
                 raise ValueError(f"Device changed: {devices[renderer]} -> {device}")
-            rows = timing(root / "perf.csv")
+            rows = timing(root / "perf.csv", args.paced)
             image = picture(root / "last.png")
             if args.out:
                 stem = f"{i}-{region}-{renderer}"

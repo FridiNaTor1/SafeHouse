@@ -404,6 +404,13 @@ if(CANE_BUILD_SLY3)
   add_test(NAME sly3-texcache COMMAND Sly3-Release --texcache-selftest "${CMAKE_BINARY_DIR}/texcache-selftest-sly3")
   # the advanced input mapping on Sly 3's classes (actioninput_test.cpp)
   add_test(NAME sly3-action-input COMMAND Sly3-Release --action-input-selftest)
+  add_executable(sly3-pass-helpers-tests Sly3-Release/tests/passhelpers_test.cpp)
+  target_link_libraries(sly3-pass-helpers-tests PRIVATE Threads::Threads)
+  foreach(helpers IN ITEMS 0 1 4)
+   add_test(NAME sly3-pass-helpers-${helpers} COMMAND sly3-pass-helpers-tests)
+   set_tests_properties(sly3-pass-helpers-${helpers} PROPERTIES TIMEOUT 30
+       ENVIRONMENT "SLY2N_HELPERS=${helpers};SLY2N_HELPERSPIN=0")
+  endforeach()
   add_test(NAME sly3-rumble COMMAND Sly3-Release --rumble-selftest)
   if(WIN32)
    # The Windows speaker-routing tests switch outputs with the original stream still open.
