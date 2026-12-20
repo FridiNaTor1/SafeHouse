@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>Venetië bij nacht · Shader Studio · SlyForge</title>
+<style>
+:root {
+  --bg:#08121f; --surface:#101f31; --edge:#2b3c50; --gold:#ffd183;
+  --text:#f7f6f0; --muted:#b3c3d6; --dim:#91a9c2;
+  color-scheme:dark; font:16px/1.5 "Segoe UI",system-ui,sans-serif;
+  color:var(--text); background:var(--bg);
+}
+* { box-sizing:border-box }
+body { margin:0; min-height:100vh; background:radial-gradient(ellipse at 68% -22%,#17354b 0,transparent 58%) }
+svg { flex:none; width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round }
+button,a,select { color:inherit; font:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation }
+button,select { background:none; border:none; padding:0 }
+a { text-decoration:none }
+button,a,.select { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:42px; border-radius:10px; font-size:.9rem; font-weight:600 }
+button:hover:not(:disabled),a:hover,.select:hover { background:#21354b; color:#fff }
+:is(button,a,select):focus-visible,summary:focus-visible { outline:3px solid #fff; outline-offset:3px }
+h1,h2,p,figure,fieldset,legend { margin:0; padding:0 }
+h1 { font:normal clamp(2.35rem,4vw,3.8rem)/1.2 Georgia,"Times New Roman",serif; letter-spacing:-.043em; padding-right:.08em }
+h2 { font-size:1.12rem; font-weight:600; letter-spacing:-.02em }
+.wrap { width:min(94%,1352px); margin:auto }
+.bar { border-bottom:1px solid #ffffff1c }
+.bar>div,.brand,.intro,.controls,.segment,.tools,.rail-head,.files,.compare,.help-head { display:flex; align-items:center }
+.bar>div,.intro,.tools,.rail-head,.help-head { justify-content:space-between; gap:16px }
+.bar>div { min-height:74px }
+.brand { font-weight:750; font-size:1.32rem; letter-spacing:-.035em; gap:12px }
+.brand svg { width:40px; height:40px; color:var(--gold); stroke-width:1.65 }
+.brand span { display:flex; align-items:center; gap:12px }
+.brand small { font-size:.94rem; font-weight:500; color:var(--muted); letter-spacing:0; padding-left:14px; border-left:1px solid #8a9eb655 }
+#instructions { padding:0 12px; color:var(--muted) }
+.intro { align-items:flex-end; padding:clamp(22px,4vh,44px) 0 24px }
+.eyebrow,legend,.file-title { color:var(--gold); text-transform:uppercase; font-size:.7rem; font-weight:700; letter-spacing:.14em }
+.eyebrow { margin-bottom:8px; display:flex; gap:10px; align-items:center }
+.eyebrow::before { content:""; width:25px; height:1px; background:currentColor }
+.controls { gap:22px; flex:none }
+fieldset { border:none; min-width:0 }
+legend { color:var(--muted); margin:0 0 5px 4px; letter-spacing:.085em }
+.segment { padding:3px; border-radius:13px; border:1px solid var(--edge); background:#07111d99; gap:3px }
+.segment button { flex:1 0 auto; padding:0 17px; min-height:36px; color:var(--muted) }
+.segment button[aria-pressed=true] { color:#fff1d6; background:#344051; box-shadow:inset 0 0 0 1px #ffcf7838 }
+.work { display:grid; grid-template-columns:minmax(0,1fr) clamp(294px,25vw,356px); gap:clamp(16px,1.65vw,26px); align-items:start }
+#pane,.rail,dialog { background:var(--surface); color:var(--text); border-radius:20px; border:1px solid var(--edge); box-shadow:0 14px 40px #0002 }
+#pane { overflow:hidden }
+#stage { --point:50%; position:relative; isolation:isolate; background:#050b13; aspect-ratio:16/9; overflow:hidden; user-select:none; -webkit-user-select:none }
+#stage img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; display:block }
+#left-image { clip-path:inset(0 calc(100% - var(--point)) 0 0) }
+.layer { visibility:hidden }
+.ready .layer { visibility:visible }
+.line { position:absolute; left:var(--point); top:0; bottom:0; width:2px; transform:translateX(-1px); box-shadow:0 0 5px #000a; background:#ffe5ac }
+.handle { position:absolute; left:clamp(24px,var(--point),100% - 24px); top:50%; width:44px; height:44px; background:var(--gold); border-radius:50%; display:grid; place-items:center; transform:translate(-50%,-50%); color:#172130; box-shadow:0 0 0 3px #0f172b8f,0 5px 18px #0005 }
+.handle svg { width:26px; height:26px; stroke-width:2.1 }
+#divider { position:absolute; z-index:2; left:0; top:0; display:block; appearance:none; -webkit-appearance:none; width:100%; height:100%; opacity:0; margin:0; cursor:ew-resize; touch-action:pan-y pinch-zoom }
+#divider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; height:44px; width:1px }
+#divider::-moz-range-thumb { border:0; height:44px; width:1px }
+#divider:focus-visible~.handle { outline:3px solid #fff; outline-offset:5px }
+#divider:hover~.handle,#divider:active~.handle { background:#ffe2ae }
+.label { position:absolute; bottom:16px; background:#06111fe6; border:1px solid #ffffff40; border-radius:8px; padding:6px 12px; font-weight:600; font-size:.83rem; color:white; box-shadow:0 1px 5px #0003 }
+#left-label { left:16px }
+#right-label { right:16px; color:var(--gold) }
+#message { position:absolute; inset:0; display:grid; place-content:center; font-size:.95rem; padding:20px; text-align:center; color:var(--muted) }
+.ready #message,[hidden] { display:none !important }
+.tools { min-height:72px; gap:8px; padding:10px 16px; flex-wrap:wrap }
+.tools button,#middle { color:var(--muted); padding:0 10px }
+.tools button svg { width:18px }
+.compare { gap:10px; font-size:.9rem; color:var(--muted) }
+.select { position:relative; border:1px solid #3b5068; background:#0c1a2a; color:var(--text) }
+.select svg { position:absolute; pointer-events:none; right:10px; height:16px; width:16px }
+select { padding:0 34px 0 12px; appearance:none; -webkit-appearance:none; height:40px; border-radius:inherit }
+option { color:white; background:#0c1a2a }
+#middle { font-variant-numeric:tabular-nums }
+.caption { display:flex; gap:8px; padding:13px 3px 0; color:var(--muted); font-size:.88rem; align-items:flex-start }
+.caption svg { margin-top:1px; color:var(--gold) }
+.rail { padding:19px; display:flex; flex-direction:column; gap:16px; align-self:stretch }
+.rail-head { gap:8px }
+.rail-head span { font-size:.78rem; color:var(--muted) }
+.profiles { flex:1; display:grid; gap:8px; grid-template-rows:repeat(4,1fr) }
+.profile { padding:7px; background:#0b1828aa; border:1px solid transparent; border-radius:12px; min-width:0; display:grid; grid-template-columns:clamp(68px,6.1vw,96px) 1fr; gap:12px; text-align:left; position:relative }
+.profile[aria-pressed=true] { border-color:var(--gold); background:#ffd1830e }
+.profile[aria-pressed=true] strong { color:var(--gold) }
+.profile .preview { display:block; aspect-ratio:1.42; background:#182b40; overflow:hidden; border-radius:7px; position:relative }
+.preview img { display:block; width:100%; height:100%; object-fit:cover; object-position:42% 34% }
+.profile strong,.profile small { display:block }
+.profile strong { font-size:.97rem; line-height:1.28; font-weight:650; letter-spacing:-.012em }
+.profile small { font-size:.81rem; font-weight:400; line-height:1.35; color:var(--muted); margin-top:4px }
+.profile .tick { display:none; position:absolute; width:21px; height:21px; color:#172130; border-radius:50%; background:var(--gold); inset:3px auto auto 3px; place-items:center; box-shadow:0 1px 4px #0007 }
+.tick svg { width:14px; height:14px; stroke-width:2.7 }
+.profile[aria-pressed=true] .tick { display:grid }
+.profile.missing .preview { display:grid; place-items:center }
+.profile.missing .preview::before { content:"—"; color:var(--muted) }
+.profile.missing .preview img { display:none }
+.resources { border-top:1px solid var(--edge); padding-top:14px }
+.file-title { letter-spacing:.06em; font-weight:650; color:var(--muted); margin-bottom:9px; font-size:.7rem }
+.files { gap:8px }
+.files a { flex:1; flex-direction:column; gap:0; padding:8px 10px; background:#152a40; border:1px solid #3f5269; font-weight:650; min-height:58px }
+.files span { display:inline-flex; align-items:center; gap:6px }
+.files svg { width:17px; height:17px }
+.files small { font-size:.78rem; font-weight:500; color:var(--muted) }
+.files a:first-child { background:var(--gold); color:#132034; border-color:transparent }
+.files a:first-child small { color:#514022 }
+.files a:first-child:hover { background:#ffe2ad }
+.files a:last-child:hover { border-color:var(--gold) }
+aside { padding:19px 0 27px; color:var(--dim); font-size:.86rem }
+dialog { width:min(520px,94%); max-width:none; padding:22px; max-height:94dvh }
+dialog::backdrop { background:#030914df; backdrop-filter:blur(5px) }
+dialog[open] { margin:auto }
+body:has(dialog[open]) { overflow:hidden }
+.help-head button { width:42px; background:#0b1725 }
+dialog h2 { font-size:1.28rem }
+dialog p,dialog li { color:var(--muted); line-height:1.55; margin:1em 0; font-size:.94rem }
+dialog strong { color:var(--text) }
+dialog p:last-child { margin-bottom:4px }
+dialog ol { padding-left:1.3rem }
+dialog li { padding-left:3px }
+li::marker { color:var(--gold); font-weight:700 }
+#zoom { width:min(96vw,calc((100dvh - 110px) * 16 / 9)); padding:0; border:none; overflow:auto }
+#zoom #pane { border-radius:14px }
+.sr { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; padding:0; border:none }
+@media(min-width:1000px) and (max-height:800px){
+ .wrap { max-width:1220px }
+ .bar>div { min-height:56px }
+ .intro { padding:13px 0 }
+ h1 { font-size:2.45rem }
+ .eyebrow { margin-bottom:3px }
+ .rail { gap:12px; padding:14px }
+ .tools { min-height:58px; padding:7px 12px }
+ aside { padding:12px 0 }
+}
+@media(max-width:1050px){
+ .profile { gap:9px }
+ .rail { padding:14px; gap:12px }
+ .tools { padding:8px 10px }
+ .controls { gap:12px }
+ .segment button { padding:0 12px }
+}
+@media(max-width:930px){
+ .wrap { width:min(94%,810px) }
+ .work { grid-template-columns:minmax(0,1fr) }
+ .profiles { grid-template-rows:auto; grid-template-columns:repeat(4,minmax(0,1fr)) }
+ .profile { display:block; padding:7px; align-self:stretch; height:100% }
+ .profile .preview { aspect-ratio:1.85; margin-bottom:8px }
+ .profile small { display:none }
+ .resources { display:flex; align-items:center; gap:16px; justify-content:space-between }
+ .files { flex-basis:54% }
+ .file-title { margin:0 }
+ .intro { padding:22px 0 17px }
+ .bar>div { min-height:62px }
+ .controls { gap:10px }
+}
+@media(max-width:760px){
+ .intro { flex-direction:column; align-items:flex-start; gap:18px }
+ .controls { width:100%; gap:14px }
+ fieldset { flex:1 }
+ .segment button { flex:1 0 0; min-height:39px }
+ .bar>div { gap:4px }
+ .brand small { border:none; padding:0; font-size:.78rem }
+ .brand span { display:grid; gap:0; line-height:1.25 }
+ .profile strong { font-size:.86rem }
+}
+@media(max-width:590px){
+ #guide { padding:15px }
+ #guide p,#guide li { font-size:.9rem; margin:.7em 0; line-height:1.45 }
+ #guide ol { margin:8px 0 }
+ .wrap { width:calc(100% - 28px) }
+ .bar>div { min-height:64px }
+ .brand { font-size:1.16rem; gap:7px }
+ .brand svg { width:34px; height:34px }
+ #instructions { padding:0 6px; font-size:.82rem }
+ .intro { gap:15px; padding:18px 0 14px }
+ .eyebrow { font-size:.66rem; margin-bottom:4px }
+ h1 { font-size:clamp(1.95rem,8vw,2.4rem) }
+ .controls { gap:8px }
+ fieldset:first-child { flex:.95 }
+ .segment button { padding:0 5px; font-size:.79rem; min-height:38px }
+ legend { font-size:.64rem }
+ #pane,.rail { border-radius:14px }
+ .tools { gap:4px; padding:8px; min-height:60px }
+ .compare { gap:7px; font-size:.82rem }
+ .tools button,#middle { gap:4px; padding:0 7px; font-size:.82rem }
+ .tools .wide { display:none }
+ #expand { min-width:42px }
+ select { font-size:.84rem; padding:0 24px 0 8px }
+ .select svg { right:6px; width:14px }
+ .label { font-size:.73rem; padding:4px 8px; bottom:8px }
+ #left-label { left:8px }
+ #right-label { right:8px }
+ .handle { width:36px; height:36px }
+ .handle svg { width:22px; height:22px }
+ .caption { font-size:.8rem; padding:10px 0 0; gap:6px }
+ .caption svg { width:16px; height:16px }
+ .rail { padding:12px }
+ .profiles { grid-template-columns:repeat(2,minmax(0,1fr)) }
+ .profile .preview { aspect-ratio:2.3; margin-bottom:6px }
+ .profile strong { font-size:.88rem }
+ .resources { display:block; padding-top:11px }
+ .file-title { margin-bottom:8px; font-size:.68rem }
+ .files a { min-height:52px; padding:7px }
+ aside { padding:13px 1px 20px; font-size:.79rem }
+}
+@media(max-width:385px) {
+ .controls { gap:5px }
+ .segment { gap:1px; padding:2px }
+ .segment button { padding:0 1px; font-size:.74rem; min-height:40px }
+ .compare { gap:3px }
+ .compare>span:first-child { position:absolute; clip-path:inset(50%) }
+ .profile { padding:5px }
+ .profile strong { font-size:.8rem }
+ .rail-head h2 { font-size:1rem }
+ .rail-head span { font-size:.74rem }
+}
+@media(max-height:500px) and (orientation:landscape) {
+ #zoom { width:min(96vw,calc((100dvh - 74px) * 16 / 9)) }
+ #zoom .tools { min-height:52px; padding:4px 7px }
+ #zoom .wide { display:none }
+ #zoom #expand { min-width:42px }
+}
+@media(forced-colors:active) {
+ .segment button[aria-pressed=true],.profile[aria-pressed=true] { outline:2px solid Highlight; outline-offset:-3px }
+ .handle,.line { forced-color-adjust:none }
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+  <symbol id="i-compare" viewBox="0 0 24 24"><path d="M8.5 8 4 12l4.5 4M15.5 8l4.5 4-4.5 4M12 4v16"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></symbol>
+</svg>
+<header class="bar">
+  <div class="wrap">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m20 3 14 11H6L20 3ZM9 14l3 16h16l3-16M17 18l1 8m5-8-1 8M6 34q4-2 7 0t7 0 7 0 7 0"/><path d="M20 3V1M5 8l4 2m26-2-4 2"/></svg>
+      <span>SlyForge <small>Shader Studio</small></span>
+    </div>
+    <button id="instructions" type="button" aria-haspopup="dialog">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.8 2.1Q12 12 12 13.6m0 3h.01"/></svg>
+      Zo werkt het
+    </button>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div>
+      <p class="eyebrow">Sly 3 · Shadergalerij</p>
+      <h1>Venetië bij nacht</h1>
+    </div>
+    <div class="controls">
+      <fieldset>
+        <legend>Camerastand</legend>
+        <div class="segment" id="angles">
+          <button type="button" data-value="122" aria-pressed="false">Steeg</button>
+          <button type="button" data-value="192" aria-pressed="true">Brug</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Renderer</legend>
+        <div class="segment" id="engines">
+          <button type="button" data-value="opengl" aria-pressed="true">OpenGL</button>
+          <button type="button" data-value="vulkan" aria-pressed="false">Vulkan</button>
+        </div>
+      </fieldset>
+    </div>
+  </div>
+  <div class="work">
+    <div>
+      <div id="dock">
+        <section id="pane" aria-label="Beeldvergelijking">
+          <div id="stage">
+            <img class="layer" id="right-image" alt="" draggable="false">
+            <img class="layer" id="left-image" alt="" draggable="false">
+            <input id="divider" class="layer" type="range" min="0" max="100" step="1" value="50" aria-label="Positie van de scheidingslijn" aria-describedby="hint">
+            <div class="layer line" aria-hidden="true"></div>
+            <div class="layer handle" aria-hidden="true"><svg><use href="#i-compare"/></svg></div>
+            <span class="layer label" id="left-label" aria-hidden="true"></span>
+            <span class="layer label" id="right-label" aria-hidden="true"></span>
+            <p id="message" role="status">Opnamen laden…</p>
+          </div>
+          <div class="tools">
+            <label class="compare">
+              <span>Links</span>
+              <span class="select">
+                <select id="baseline" aria-label="Profiel links"></select>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+              </span>
+            </label>
+            <button type="button" id="middle" aria-label="Zet de schuif in het midden" title="Zet de schuif in het midden">
+              <svg aria-hidden="true"><use href="#i-compare"/></svg>50 / 50
+            </button>
+            <button type="button" id="expand" aria-label="Vergroot vergelijking" title="Vergroot vergelijking" aria-haspopup="dialog">
+              <svg aria-hidden="true"><use href="#i-expand"/></svg><span class="wide">Vergroot</span>
+            </button>
+          </div>
+        </section>
+      </div>
+      <p class="caption" id="hint">
+        <svg aria-hidden="true"><use href="#i-compare"/></svg>
+        <span>Sleep de lijn of gebruik de pijltjestoetsen. Kies links een ander profiel om twee stijlen te vergelijken.</span>
+      </p>
+    </div>
+    <section class="rail" aria-labelledby="gallery-title">
+      <div class="rail-head">
+        <h2 id="gallery-title">Shaderprofielen</h2>
+        <span>Rechts in beeld</span>
+      </div>
+      <div id="profiles" class="profiles" role="group" aria-label="Profiel rechts"></div>
+      <div class="resources">
+        <p id="selected" class="file-title"></p>
+        <div class="files">
+          <a id="package" download><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Pakket</span><small>.sly3mod</small></a>
+          <a id="project" download><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M7 17l1-5L18 2l4 4-10 10-5 1Z"/></svg>Project</span><small>.slyn</small></a>
+        </div>
+      </div>
+    </section>
+  </div>
+  <aside>Importeer het pakket in SafeHouse of open het project in SlyForge Studio. Activeer één profiel tegelijk in het spel.</aside>
+  <p id="status" class="sr" role="status" aria-atomic="true"></p>
+  <noscript>Schakel JavaScript in om de lokale beelden te vergelijken.</noscript>
+</main>
+<dialog id="zoom" aria-label="Vergrote beeldvergelijking"></dialog>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="help-head">
+    <h2 id="guide-title">Zo werkt het</h2>
+    <button id="close" type="button" aria-label="Sluit uitleg"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <ol>
+    <li>Kies de <strong>camerastand</strong> en <strong>renderer</strong> voor beide helften van het beeld.</li>
+    <li>Kies een profiel voor rechts. Vergelijk het links met het origineel of een tweede profiel.</li>
+    <li>Sleep of tik in het beeld. Ga met <strong>Tab</strong> naar de schuif en gebruik de pijltjestoetsen, <strong>Home</strong> of <strong>End</strong>. Met <strong>50 / 50</strong> zet je de lijn in het midden.</li>
+  </ol>
+  <p>Kies <strong>Pakket</strong> om het profiel rechts op te slaan voor de modbibliotheek van SafeHouse. Kies <strong>Project</strong> voor de bewerkbare versie in SlyForge Studio.</p>
+  <p>Deze galerij gebruikt lokale schermafbeeldingen. Je keuzes hier veranderen niets in het spel.</p>
+</dialog>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const profiles = [
+  { id: 'Standard', name: 'Origineel' },
+  { id: 'LanternSkies', name: 'Lantern Skies', note: 'Wolken en blauwgroen water' },
+  { id: 'AmberHour', name: 'Amber Hour', note: 'Warme avondgloed' },
+  { id: 'BlueHour', name: 'Blue Hour', note: 'Koel licht en diepere schaduw' },
+  { id: 'SilverPrint', name: 'Silver Print', note: 'Zilverdruk met een vleugje kleur' }
+];
+const original = profiles[0], stage = byId('stage'), divider = byId('divider');
+const leftLabel = byId('left-label'), rightLabel = byId('right-label');
+const baseline = byId('baseline'), modal = byId('zoom'), guide = byId('guide');
+let left = original, right = profiles[1], engine = 'opengl', angle = '192', generation = 0;
+const shot = profile => 'Shots/' + engine + '-' + profile.id + '-' + angle + '.png';
+
+function updateDivider() {
+  const pos = Number(divider.value);
+  stage.style.setProperty('--point', pos + '%');
+  divider.setAttribute('aria-valuetext', left.name + ' links ' + pos + ' procent, ' +
+    right.name + ' rechts ' + (100 - pos) + ' procent');
+  const width = stage.clientWidth;
+  leftLabel.hidden = width * pos / 100 < left.labelWidth + 26;
+  rightLabel.hidden = width * (100 - pos) / 100 < right.labelWidth + 26;
+}
+function measureLabels() {
+  leftLabel.hidden = rightLabel.hidden = false;
+  left.labelWidth = leftLabel.offsetWidth;
+  right.labelWidth = rightLabel.offsetWidth;
+  updateDivider();
+}
+divider.addEventListener('input', updateDivider);
+byId('middle').onclick = () => { divider.value = 50; updateDivider(); };
+new ResizeObserver(measureLabels).observe(stage);
+
+function loadShot(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(url);
+    img.src = url;
+  });
+}
+async function render() {
+  const version = ++generation;
+  const scene = angle === '122' ? 'vanuit de steeg' : 'bij de brug';
+  const api = engine === 'opengl' ? 'OpenGL' : 'Vulkan';
+  for (const [id, value] of [['angles', angle], ['engines', engine]]) {
+    byId(id).querySelectorAll('button').forEach(button => {
+      button.setAttribute('aria-pressed', button.dataset.value === value);
+    });
+  }
+  baseline.value = left.id;
+  for (const p of profiles) {
+    p.option.disabled = p === right;
+    if (!p.card) continue;
+    p.card.setAttribute('aria-pressed', p === right);
+    const url = shot(p);
+    if (p.thumb.getAttribute('src') !== url) {
+      p.card.classList.remove('missing');
+      p.thumb.src = url;
+    }
+  }
+  byId('selected').textContent = 'Bestanden van ' + right.name;
+  const mod = byId('package'), project = byId('project');
+  mod.href = right.id + '/dist/' + right.id.toLowerCase() + '.sly3mod';
+  project.href = right.id + '/' + right.id + '.slyn';
+  mod.setAttribute('aria-label','Pakket van ' + right.name + ' voor SafeHouse opslaan (.sly3mod)');
+  project.setAttribute('aria-label','Project van ' + right.name + ' voor SlyForge Studio opslaan (.slyn)');
+  leftLabel.textContent = left.name;
+  rightLabel.textContent = right.name;
+  measureLabels();
+  stage.setAttribute('aria-busy','true');
+  stage.classList.remove('ready');
+  byId('message').textContent = 'Opnamen laden…';
+  try {
+    const urls = [shot(left),shot(right)];
+    const images = await Promise.all(urls.map(loadShot));
+    if (version !== generation) return;
+    if (images.some(img => img.naturalWidth * 9 !== img.naturalHeight * 16)) {
+      throw 'verkeerde beeldverhouding';
+    }
+    for (const [i, id] of ['left-image','right-image'].entries()) {
+      const img = images[i];
+      img.id = id;
+      img.className = 'layer';
+      img.draggable = false;
+      img.alt = 'Venetië ' + scene + ' met ' + api + ' · ' + (i ? right : left).name;
+      byId(id).replaceWith(img);
+    }
+    stage.classList.add('ready');
+    byId('status').textContent = api + ', ' + scene + '. Links ' + left.name + ', rechts ' + right.name + '.';
+  } catch (reason) {
+    if (version !== generation) return;
+    byId('message').textContent = 'Deze vergelijking is niet beschikbaar. Kies een ander profiel of een andere opname.';
+    byId('status').textContent = 'De opname kon niet worden getoond. ' + reason;
+  } finally {
+    if (version === generation) stage.setAttribute('aria-busy','false');
+  }
+}
+
+for (const p of profiles) {
+  p.option = new Option(p.name, p.id);
+  baseline.add(p.option);
+  if (p === original) continue;
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'profile';
+  card.innerHTML = '<span class="preview"><img alt="" draggable="false">' +
+    '<span class="tick" aria-hidden="true"><svg><use href="#i-done"/></svg></span></span>' +
+    '<span><strong></strong><small></small></span>';
+  p.card = card;
+  p.thumb = card.querySelector('img');
+  p.thumb.onerror = () => card.classList.add('missing');
+  p.thumb.onload = () => card.classList.remove('missing');
+  card.querySelector('strong').textContent = p.name;
+  card.querySelector('small').textContent = p.note;
+  card.onclick = () => {
+    if (p === right) return;
+    if (left === p) left = right;
+    right = p;
+    render();
+  };
+  byId('profiles').append(card);
+}
+baseline.onchange = () => {
+  left = profiles.find(p => p.id === baseline.value);
+  render();
+};
+for (const id of ['angles','engines']) {
+  for (const btn of byId(id).querySelectorAll('button')) {
+    btn.onclick = () => {
+      if (btn.getAttribute('aria-pressed') === 'true') return;
+      if (id === 'engines') engine = btn.dataset.value;
+      else angle = btn.dataset.value;
+      render();
+    };
+  }
+}
+function zoomState(open) {
+  const btn = byId('expand');
+  btn.querySelector('span').textContent = open ? 'Sluit' : 'Vergroot';
+  btn.querySelector('use').setAttribute('href', open ? '#i-close' : '#i-expand');
+  btn.title = open ? 'Sluit vergroting' : 'Vergroot vergelijking';
+  btn.setAttribute('aria-label',btn.title);
+  if (open) {
+    byId('dock').style.minHeight = byId('pane').offsetHeight + 'px';
+    modal.append(byId('pane'));
+    modal.showModal();
+    divider.focus({preventScroll:true});
+  } else {
+    byId('dock').append(byId('pane'));
+    byId('dock').style.minHeight = '';
+    btn.focus({preventScroll:true});
+  }
+  measureLabels();
+}
+byId('expand').onclick = () => modal.open ? modal.close() : zoomState(true);
+modal.onclose = () => zoomState(false);
+byId('instructions').onclick = () => guide.showModal();
+byId('close').onclick = () => guide.close();
+for (const dialog of [modal,guide]) {
+  dialog.onclick = e => {
+    if (e.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+      dialog.close();
+  };
+}
+render();
+</script>
+</body>
+</html>

@@ -4,6 +4,8 @@
 
 SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the Canal Coupe, changing the Jetpack's fuel capacity or writing a mod that lights up the player.
 
+[Compare four shader profiles in Shader Studio](https://mr-shakos.github.io/SafeHouse/shader-studio/) · [Download the editable examples and check compatibility](shader-studio/README.md)
+
 ## Downloads
 
 | I want to… | Get this for Windows x64 |

@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-e4bd6bc"><b>Download SafeHouse for Windows (PAL + USA)</b></a> ·
   <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>SlyForge Studio and tools (R2)</b></a> ·
+  <a href="https://mr-shakos.github.io/SafeHouse/shader-studio/"><b>Shader Studio comparison</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
