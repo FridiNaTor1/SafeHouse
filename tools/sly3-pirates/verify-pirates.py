@@ -1,4 +1,4 @@
-"""Run a PAL Pirates controller replay in a clean temporary profile."""
+"""Run a Pirates controller replay on PAL or a supported USA checkpoint."""
 
 from collections import deque
 import math
@@ -280,11 +280,19 @@ ESCORT_FINISH = (
     "jobend3: job 3907 state 0 ",
 )
 
+# The short USA route uses 51530, which belongs to a different gate on PAL.
+# Keep the edition's trigger order explicit, including in the position checks.
+def escort_triggers(usa):
+    ids = (51525, 51526, 51527, 51530) if usa else (51528, 51529, 51530, 51533)
+    return tuple(f"trigger3: {oid} fires " for oid in ids)
+
+
+ESCORT_TRIGGERS = escort_triggers(False)
 ESCORT = (
     "flow: world 31 p_ext loaded ",
     "task3: state 3979 -> 1 (state -1)",
     *ESCORT_CAMERA,
-    "trigger3: 51533 fires ",
+    ESCORT_TRIGGERS[-1],
     "exec 3967 [7] 30 anim30",
     "player3: 0x30 walk of 31 toward ",
     "walk30 frame ",
@@ -297,26 +305,25 @@ ESCORT = (
 
 # The long route still needs corrections. Report them and cap them per
 # section so that a new obstruction cannot replace one fixed elsewhere.
-ESCORT_TRIGGERS = tuple(f"trigger3: {oid} fires " for oid in (51528, 51529, 51530))
 ESCORT_ROUTE = (
     "flow: world 31 p_ext loaded ",
     "task3: state 3963 -> 1 (state 0)",
     *ESCORT_CAMERA,
     "task3: state 3963 -> 2 (state 1)",
     *(f"task3: state {task} -> 1 (state 0)" for task in range(3969, 3980, 2)),
-    *ESCORT_TRIGGERS,
+    *ESCORT_TRIGGERS[:3],
     *ESCORT_FINISH,
 )
 
 
-def verify_escort_positions(lines):
+def verify_escort_positions(lines, triggers=ESCORT_TRIGGERS[:3]):
     # walk30 can run twice in one frame and report a placement undone by
     # physics. Compare the actor's actual world position once per frame.
     recent = deque(maxlen=61)
     previous_frame = None
     walking = False
     entering_exit = False
-    jumps_left = 1  # One recovery before 51528 or on the short route's first walk.
+    jumps_left = 0
     last_jump = None
     for line in lines:
         if line.startswith("track 31 f "):
@@ -350,10 +357,9 @@ def verify_escort_positions(lines):
             if previous_frame != int(line.split()[2]) - 1:
                 raise ValueError("Missing position at the start of Penelope's walk")
             walking = True
-        elif line.startswith(ESCORT_TRIGGERS):
-            # One five-second timeout on the ramp after 51529 and three
-            # known stalls on the last decks after 51530.
-            jumps_left = {51528: 0, 51529: 1, 51530: 3}[int(line.split()[1])]
+        elif line.startswith(triggers):
+            # One remaining recovery below the upper gallery on the long route.
+            jumps_left = 1 if line.startswith(triggers[-1]) else 0
         elif line.startswith("trigger3: 50342 enter:"):
             if not walking:
                 raise ValueError("Missing Penelope walk before the exit")
@@ -364,7 +370,7 @@ def verify_escort_positions(lines):
 
 
 def verify_escort_walk(lines):
-    # Both calls must actually move Penelope. The first path can still hit scenery.
+    # Both calls must actually move Penelope without a forced placement.
     walk = 0
     moved = False
     for line in lines:
@@ -381,8 +387,8 @@ def verify_escort_walk(lines):
                 start_distance = distance
             moved |= (" floor 1 " in line and float(line.split(" vel ")[1]) > 100
                       and distance < start_distance - 50)
-        elif walk == 2 and line.startswith("player3: 0x30 walk of 31 ") and "placed" in line:
-            raise ValueError("Penelope was placed at the exit")
+        elif walk and line.startswith("player3: 0x30 walk of 31 ") and "placed" in line:
+            raise ValueError(f"Penelope was placed during walk {walk}")
         elif line.startswith("trigger3: 50342 enter:"):
             if walk != 2 or not moved:
                 raise ValueError("Penelope did not walk into the exit")
@@ -647,22 +653,29 @@ SCENARIOS = {
 }
 
 
-def verify(lines, expected):
+def verify(lines, expected, *, usa=False):
+    triggers = escort_triggers(usa)
     if expected is ESCORT or expected is ESCORT_ROUTE:
-        lines = verify_escort_positions(lines)
+        lines = verify_escort_positions(lines, triggers[:3] if expected is ESCORT_ROUTE else ())
     if expected is ESCORT:
         lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
     strict_events = pickups if expected is RINGS or expected is DIVE_RETRY else ()
     if expected is ESCORT_ROUTE:
-        strict_events = ESCORT_TRIGGERS
+        strict_events = triggers[:3]
+    if expected is ESCORT:
+        strict_events = triggers[-1:]
+    if usa and (expected is ESCORT or expected is ESCORT_ROUTE):
+        names = dict(zip(ESCORT_TRIGGERS, triggers))
+        expected = tuple(names.get(event, event) for event in expected)
     if expected is BATTLE:
         strict_events = ("ship3: 44092/0 broadside ", "ship3: 44092/0 fires side ",
                          "ship3: 44989/3 hit by 24957 (44092/0) ", "ship3: 44989 mode 5 -> 7 ")
     if expected is HEIST_SQUID:
         strict_events = HEIST_SQUID_KO
-    replay["verify"](lines, expected, strict_events)
+    replay["verify"](lines, expected, strict_events, usa=usa)
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"})
+    replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
+                  usa_scenarios={"escort", "escort-route"})

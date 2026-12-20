@@ -54,7 +54,11 @@ extern int g_iframeMain;
 #include "worldaccess.h"
 #include "xf.h"
 
+#include <cfloat>
 #include <cmath>
+#include <functional>
+#include <queue>
+#include <vector>
 #include <unordered_map>
 #include <cstdio>
 #include <cstdlib>
@@ -499,6 +503,99 @@ struct WALKSTAMP
         return g_iframeMain - frame > 60 * seconds && g_clock.t - t >= float(seconds);
     }
 };
+
+// Penelope follows the noise in 3967. The two sides of the harbour bridge
+// use different navigation regions, one of which projects onto the seabed.
+// Sample the static floor only when she gets a new call. The native stick,
+// gait and collision response still move her, including on the stairs.
+void PlanEscortTurns(glm::vec3 from, glm::vec3 to, std::vector<glm::vec2>& turns)
+{
+    if (!FDropOnGround(&from, 30, -100, false) || !FDropOnGround(&to, 80, -300, false)) return;
+
+    // On the uphill approach, keep enough shoulder room to round the foot
+    // of the stairs instead of cutting through the raised side of a step.
+    const bool uphill = to.z > from.z + 125.0f;
+    constexpr float margin = 80.0f;
+    const auto clearance = [](glm::vec3 pos) {
+        constexpr float dz = margin * 0.72f + 10.0f;
+        return FDropOnGround(&pos, dz, -dz, false);
+    };
+    const auto clear = [&](glm::vec3 a, glm::vec3 b) {
+        const glm::vec2 delta(b - a);
+        const int steps = int(std::ceil(glm::length(delta) / 55.0f));
+        if (!steps) return std::abs(a.z - b.z) < 80.0f;
+        const glm::vec3 offset = margin * glm::normalize(glm::vec3(-delta.y, delta.x, 0));
+        glm::vec3 p = a;
+        for (int i = 1; i <= steps; ++i)
+        {
+            p = glm::vec3(glm::mix(glm::vec2(a), glm::vec2(b), float(i) / steps), p.z);
+            if (!FDropOnGround(&p, 46, -60, false)) return false;
+            if (uphill && (!clearance(p + offset) || !clearance(p - offset))) return false;
+        }
+        return std::abs(p.z - b.z) < 80.0f;
+    };
+    if (clear(from, to)) return;
+
+    // Bound the local A* search even when the camera is on an unreachable
+    // wall. Keep the original heading if there is no supported detour.
+    constexpr int radius = 43, side = 2 * radius + 1, start = radius * side + radius;
+    constexpr float spacing = 90.0f;
+    struct Node
+    {
+        glm::vec3 pos{};
+        float distance = FLT_MAX;
+        int previous = -1;
+        bool visited = false;
+    };
+    std::vector<Node> nodes(side * side);
+    using Entry = std::pair<float, int>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+    nodes[start] = {from, 0};
+    open.emplace(0, start);
+    for (int count = 0; !open.empty() && count < 384;)
+    {
+        const int id = open.top().second;
+        open.pop();
+        Node& node = nodes[id];
+        if (node.visited) continue;
+        node.visited = true;
+        ++count;
+        if (glm::distance(node.pos, to) < 140.0f && clear(node.pos, to))
+        {
+            // Trace back from the goal, dropping intermediate samples that
+            // can be crossed in a straight line. The first turn is last.
+            glm::vec3 next = to;
+            for (int j = id; nodes[j].previous >= 0; j = nodes[j].previous)
+                if (!clear(nodes[nodes[j].previous].pos, next))
+                {
+                    next = nodes[j].pos;
+                    turns.emplace_back(next);
+                }
+            return;
+        }
+        const int x = id % side, y = id / side;
+        if (!x || x == side - 1 || !y || y == side - 1) continue;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+            {
+                const int j = id + side * dy + dx;
+                Node& neighbor = nodes[j];
+                if (neighbor.visited) continue;
+                glm::vec3 p = node.pos + spacing * glm::vec3(dx, dy, 0);
+                const float step = glm::distance(node.pos, p);
+                if (node.distance + step >= neighbor.distance) continue;
+                if (!FDropOnGround(&p, step * 0.73f + 10, -step * 0.8f - 15, false)) continue;
+                float distance = node.distance + glm::distance(node.pos, p);
+                if (uphill)
+                    for (const auto offset : {glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, -1, 0)})
+                        if (!clearance(p + margin * offset)) distance += 2 * spacing;
+                if (distance >= neighbor.distance) continue;
+                neighbor = {p, distance, id};
+                open.emplace(distance + glm::distance(p, to), j);
+            }
+    }
+}
+
 struct WALK30
 {
     glm::vec3 pos{0.0f};
@@ -508,6 +605,14 @@ struct WALK30
     float gSpeed = 1.0f;
     bool fR1 = false;
     bool interruptedIdle = false;
+    bool escort = false;
+    std::vector<glm::vec2> turns;
+
+    glm::vec2 Aim() const { return turns.empty() ? glm::vec2(pos) : turns.back(); }
+    float Remaining(const glm::vec3& q, float direct) const
+    {
+        return turns.empty() ? direct : glm::distance(glm::vec2(q), turns.back());
+    }
 };
 std::unordered_map<const ACTOR*, WALK30>& MpWalk30() { static std::unordered_map<const ACTOR*, WALK30> s_mp; return s_mp; }
 }  // namespace
@@ -548,25 +653,35 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
     {
         // A new 0x30 walk owns Penelope's gait. A looping 0x16 idle can
         // otherwise keep her in root motion with zero velocity despite full stick.
-        w.interruptedIdle = ploActor->Cid() == CID_PENELOPE && ploActor != PloPoCurrent(g_psw) && ActorJumpKind(pa) == 5;
-        if (w.interruptedIdle)
+        const bool penelope = ploActor->Cid() == CID_PENELOPE && ploActor != PloPoCurrent(g_psw);
+        const bool interruptIdle = penelope && ActorJumpKind(pa) == 5;
+        // A second Grapple-Cam call can retarget the same continuous walk.
+        // Keep 3960 waiting for the new destination too, or its idle clip
+        // takes over the gait two frames after 3967 restarts.
+        w.interruptedIdle = interruptIdle || (penelope && w.interruptedIdle && w.frame >= g_iframeMain - 1);
+        w.escort = penelope && FGrappleCam3(PloPoCurrent(g_psw));
+        w.turns.clear();
+        if (w.escort && pa->pxpFloor) PlanEscortTurns(q, goal, w.turns);
+        if (interruptIdle)
             ::EndActorScriptAnim(pa);
         w.floor = w.start = w.best = WALKSTAMP{};
         if (std::getenv("SLY3_SCPTPRINT")) std::printf("player3: 0x30 walk of %d toward %.0f %.0f %.0f\n", ploActor->oid, pos[0], pos[1], pos[2]);
-        w.dBest = d;
+        w.dBest = w.Remaining(q, d);
     }
-    else if (w.start.Expired(5))
+    // Penelope can be called from 3000 units away at 510 units/s. Allow
+    // for acceleration and corners, retaining the one-second stall check.
+    else if (w.start.Expired(w.escort ? 8 : 5))
     {
-        // (a walk still going after 5 s (the reference's walk-ins take 60..70 vblanks): an actor that creeps (c_intro's
+        // (a walk still going after the time limit (the reference's walk-ins take 60..70 vblanks): an actor that creeps (c_intro's
         // Penelope, round 21: her states run now, but she moves at ~20 units a second): the interim placement, so the scene
         // does not wait on it)
         if (std::getenv("SLY3_SCPTPRINT")) std::printf("player3: 0x30 walk of %d too slow at %.0f: placed\n", ploActor->oid, d);
         w.frame = -10;
         return false;
     }
-    else if (d < w.dBest - 10.0f)
+    else if (w.Remaining(q, d) < w.dBest - 10.0f)
     {
-        w.dBest = d;
+        w.dBest = w.Remaining(q, d);
         w.best = WALKSTAMP{};
     }
     else if (w.best.Expired(1))
@@ -606,7 +721,15 @@ bool FDriveActorWalk30(ACTOR* pa, PADCTL* pc)
     auto it = MpWalk30().find(pa);
     if (it == MpWalk30().end() || it->second.frame < g_iframeMain - 1 || !pc) return false;
     const glm::vec3 q = PosAloCenter(pa->palo);
-    const float dx = it->second.pos.x - q.x, dy = it->second.pos.y - q.y;
+    WALK30& walk = it->second;
+    while (!walk.turns.empty() && glm::distance(walk.turns.back(), glm::vec2(q)) < 65.0f)
+    {
+        walk.turns.pop_back();
+        walk.best = WALKSTAMP{};
+        walk.dBest = glm::distance(glm::vec2(q), walk.Aim());
+    }
+    const glm::vec2 aim = walk.Aim();
+    const float dx = aim.x - q.x, dy = aim.y - q.y;
     const float d = std::sqrt(dx * dx + dy * dy);
     pc->radJoy = std::atan2(dy, dx);
     // (0x22A7F8 case 48: the deflection the command's |speed|; on a rail (the interaction's kind 3) along it at that speed,
