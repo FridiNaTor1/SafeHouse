@@ -25,7 +25,6 @@ namespace sly3ui
 constexpr int PART_SHOW = 886;   // 0x376
 constexpr int PART_IDLE = 887;   // 0x377
 constexpr int OID_MARKER_PING = 0x775;
-constexpr int OID_COFFEEHOUSE_PAINTING_3 = 148703;  // v_apt, viewer 140057
 constexpr int PART_HIDE = 888;   // 0x378
 constexpr int PART_HELD = 891;   // 0x37B (the root's idle when it has no 887; a nested group's start)
 // script strings (orig3 0x47A4B8)

@@ -3,6 +3,7 @@
 
 #include "splayer.h"
 #include "screen3.h"
+#include "game/campaignids3.h"
 #include "screenrt.h"
 #include "shop.h"
 #include "region.h"
@@ -1118,7 +1119,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
     float z = 16.0f + g_zScreenBase;
     // The third coffeehouse painting uses polygon layers up to 24 (100 depth units each).
     // Its window at 1600 otherwise hides the next slot's magnified clue at 1024 + 300.
-    const bool painting = pso && pso->oid == sly3ui::OID_COFFEEHOUSE_PAINTING_3;
+    const bool painting = pso && pso->oid == sly3::CampaignObjects().coffeehousePainting;
     const float slotStep = painting ? 4096.0f : 1024.0f;
     const SSLOT* pmask = nullptr;
     SSLOT ymask;
