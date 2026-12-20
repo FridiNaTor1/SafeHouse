@@ -8,8 +8,9 @@ import replay
 
 EXPECTED = (
     "flow: world 8 o_ext loaded ",
-    "ride3: guard 46470 ridden by 29 ",
-    "ride3: guard 46470 released by 29",
+    "ride3: link 24818 rider 29",
+    "ride3: guard 119113 ridden by 29 (mode 0,",
+    "ride3: guard 119113 released by 29",
 )
 
 

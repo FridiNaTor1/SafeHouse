@@ -32,5 +32,5 @@ def check(lines, expected):
 if __name__ == "__main__":
     flags = {"SLY3_TRIGPRINT": "1", "SLY2N_HITDEBUG": "1", "SLY2N_HPTRACE": "1",
              "SLY2N_TALKPRINT": "1", "SLY2N_SNDLOG": "1"}
-    replay.run(Path(__file__).resolve().parent, {"octavio-chase": ("3:2214", 3800, flags, EXPECTED)},
+    replay.run(Path(__file__).resolve().parent, {"octavio-chase": ("3:2214", 4120, flags, EXPECTED)},
                check, __doc__)

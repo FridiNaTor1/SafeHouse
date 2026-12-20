@@ -663,7 +663,7 @@ def main():
         # Aiming lets Carmelita strafe. Keep steering as she exits that view
         # so she faces Muggshot before firing. The earlier hotel encounter
         # changes his counterattack timing compared with the checkpoint.
-        cycle = 39 if args.hotel else 41
+        cycle = 39 if args.hotel else 38
         shots = ",".join(f"R1@{6 + cycle * i}+9" for i in range(2040 // cycle))
         last = ",".join(f"R1@{2 + cycle * i}+9" for i in range(470 // cycle))
         approach = (HERE / "hotel.route").read_text(encoding="ascii") if args.hotel else "after-warp 0\n"
