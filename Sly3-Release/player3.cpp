@@ -409,6 +409,11 @@ void ActorCmd3(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const fl
     }
 }
 
+namespace
+{
+bool FEscortWalkActive(const ACTOR* pa);
+}
+
 bool FActorCmdDone3(int id, LO* ploActor, int option)
 {
     ACTOR* pa = PactorFromLo(ploActor);
@@ -420,7 +425,12 @@ bool FActorCmdDone3(int id, LO* ploActor, int option)
     case 0x29: case 0x2D: return FActorPoseDone(pa);   // PAL 0x154D98
     case 0x2E: return pa->n4C8 != 12;
     case 0x35: return pa->n4C8 != 8;
-    case 0x4F: return ActorJumpKind(pa) == option;
+    case 0x4F:
+        // A hit can end during a Grapple-Cam call. Penelope briefly reports
+        // kind 0 before taking her first step. Keep the parallel idle (3960)
+        // from starting its stationary clip over the active walk (3967).
+        if (option == 0 && ploActor->Cid() == CID_PENELOPE && FEscortWalkActive(pa)) return false;
+        return ActorJumpKind(pa) == option;
     case 0x6A: return !FOutfitChanging3(ploActor);
     case 0x74: return FScriptedGrappleDone3(dynamic_cast<BENTLEY*>(pa), option != 0);
     case 0x37: return pa->jump.state == -1;   // (orig3 0x229438 case 55: +0x33C)
@@ -616,6 +626,13 @@ struct WALK30
     }
 };
 std::unordered_map<const ACTOR*, WALK30>& MpWalk30() { static std::unordered_map<const ACTOR*, WALK30> s_mp; return s_mp; }
+
+bool FEscortWalkActive(const ACTOR* pa)
+{
+    const auto& walks = MpWalk30();
+    const auto it = walks.find(pa);
+    return it != walks.end() && it->second.escort && it->second.frame >= g_iframeMain - 1;
+}
 }  // namespace
 
 bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
