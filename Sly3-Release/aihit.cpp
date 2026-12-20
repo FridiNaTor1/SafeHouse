@@ -845,6 +845,9 @@ void JOBB0::Enter()
 {
     AIJOB::Enter();
     SetState(0);
+    // PAL 0x16D694: signal pickup with the actual guard, paired with the release in Exit.
+    // The feeding job arms the crocodile and its mouth trigger only for the marked guard.
+    if (FScripts3Active()) Broadcast3(0x18, pguard->palo);
     DetachGuardMove(pguard);     // 0x20B210: its kind's mover reset
     SetGuardResponse(pguard, nullptr, nullptr, glm::vec3(0.0f)); // orig: 0x20AB68
     DetachAloContactsAll(pguard->palo);  // 0x1F4E28
