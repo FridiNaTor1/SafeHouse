@@ -1013,10 +1013,17 @@ struct GAMESCPTHOST3 : SCPTHOST3
             if (pl->oid == oid) { plo = pl.get(); ++c; }
         if (c != 1)
             if (LO* ploCtx = Plo(ploContext)) { plo = PloFindSwNearest(ploCtx, oid); c = plo ? 1 : 0; }
-        if (c != 1 || !plo || !FCidDerivedFrom(plo->Cid(), sly3::CID_ALO)) return nullptr;
+        if (c != 1 || !plo) return nullptr;
+        // PAL 0x25DB48..0x25DB80: a proxy names its current actor. In o_bar the three guards
+        // share the drinking SM's id, but each proxy must drive its own actor's instance.
+        if (FCidDerivedFrom(plo->Cid(), sly3::CID_PROXY)) plo = PloProxyInstanceOf(plo);
+        if (!plo || !FCidDerivedFrom(plo->Cid(), sly3::CID_ALO)) return nullptr;
         SMA* psma = nullptr;  // PsmaFindAloSm 0x23FB68
         for (SMA* pa : g_apsma)
             if (pa->palo == plo && (oidSm == -1 || (pa->psm && pa->psm->oid == oidSm))) { psma = pa; break; }
+        if (static const bool trace = std::getenv("SLY3_SMALATCHPRINT") != nullptr; trace)
+            std::printf("smgoal: frame %d target %d actor %d sm %d goal %d %s\n", s_cframe, oid, plo->oid, oidSm, oidGoal,
+                        !psma ? "missing" : fSnap ? "snap" : "set");
         if (!psma || oidGoal == -1) return nullptr;
         if (fSnap) SnapSmaGoal(psma, oidGoal);
         else SetSmaGoal(psma, oidGoal);
@@ -1376,9 +1383,11 @@ CRef RefScptStart(LO* plo, const std::vector<CRef>& a)  // 0x108918 (747): Start
     StartScptOfLo3(plo, ploStarter);
     return CRef(TAGK_Void);
 }
-CRef RefScptStartJob(LO* plo, const std::vector<CRef>&)  // 0x1089A0 (748): 0x226010 StartScpt(scpt, PjobFind(GAME, 0))
+CRef RefScptStartJob(LO* plo, const std::vector<CRef>&)  // 0x1089A0 (748)
 {
-    StartScptOfLo3(plo, nullptr);  // (TODO(sly3): PjobFind 0x1F4AD0's job 0 as the starter)
+    // PAL 0x226678 / USA 0x226010 pass player 0's character as the default actor,
+    // just as for task starts. The anchor scene's prize command (3862:18) needs it.
+    StartScptOfLo3(plo, s_psw ? PloPoCurrent(s_psw) : nullptr);
     return CRef(TAGK_Void);
 }
 CRef RefScptStop(LO* plo, const std::vector<CRef>&)  // 0x108A18 (749): StopScpt 0x226050
@@ -1496,6 +1505,12 @@ void RegisterTaskMethods3()
         constexpr OID oidBossAScript = 2870;
         // The Outback dart proxy reads the boss script's running state to set Bentley's dart speed.
         const bool fOutbackBoss = plo && s_psw && s_psw->filter == iworldOutback && plo->oid == oidBossAScript;
+        // In the bar, the guard hit handler records credit only while the brawl runs.
+        // It also checks whether the knockout dialogue is already running before starting it.
+        constexpr int iworldBar = 13;
+        constexpr OID oidBarBrawl = 2761, oidBarKnockout = 2762;
+        const bool fBarBrawl = plo && s_psw && s_psw->filter == iworldBar &&
+                               (plo->oid == oidBarBrawl || plo->oid == oidBarKnockout);
         constexpr int iworldDogfight = 21;
         constexpr OID oidSemifinalFlight = 3147;
         // PAL ACES Semifinals calls handler 2431 after reading this flag through option 735.
@@ -1503,7 +1518,7 @@ void RegisterTaskMethods3()
         const bool fPalSemifinal = plo && plo->psidebag && s_psw && s_psw->filter == iworldDogfight &&
                                    plo->oid == oidSemifinalFlight && g_disc.Region() == DISCREGION::Europe &&
                                    plo->psidebag->FFindBinding(2431, nullptr);
-        const bool fHandler = s_fAll || fOutbackBoss || fPalSemifinal || hackgame3::FActive(s_psw) ||
+        const bool fHandler = s_fAll || fOutbackBoss || fBarBrawl || fPalSemifinal || hackgame3::FActive(s_psw) ||
                               (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
         return RefBool(fHandler && p && FScptRunning3(p));
     });

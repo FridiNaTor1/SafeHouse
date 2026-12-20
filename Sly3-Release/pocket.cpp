@@ -570,7 +570,11 @@ LO* PloTakePocket(LO* plo, const glm::vec3& posTarget, bool fCoinDelay)
     {
         p.fTakeCancel = 0;
         BroadcastTaskEvent(g_psw, 0x19, plo);  // 0x1854C8 (0x11)
-        if (p.fTakeCancel) return nullptr;
+        if (p.fTakeCancel)
+        {
+            if (FPrint()) std::printf("pocket %d: take %d refused by script\n", plo->oid, p.i);
+            return nullptr;
+        }
     }
     const int c = p.fPlanted ? 1 : p.ae[p.i].c;
     LO* r = PloLaunchReward(PloPocket(plo), c, posTarget, fCoinDelay);  // 0x1F2C00
@@ -706,6 +710,10 @@ struct INITPOCKETMETHODS
         RegisterObjectGetter3(816, [](LO* plo) {  // Sly 3's pickpocketed prize, actor +0x1458
             CRef r;
             if (SLY* p = PslyFromLo(plo)) r.SetBasic(p->plo1BCC);
+            // Bentley's magnet and Murray's shake start the same prize interaction. Their
+            // title cards read the prize before enabling its foreground draw and collecting it.
+            else if (ACTOR* actor = PactorFromLo(plo))
+                r.SetBasic(actor->n4C8 == 12 ? actor->inter.ploTarget : nullptr);
             return r;
         });
         // EOPID 740 (an actor's option 726, field +0x9A0 = the interaction's reach +0x440 +0xA0): the object held in
@@ -716,6 +724,11 @@ struct INITPOCKETMETHODS
             CRef r;
             if (ACTOR* pa = FCidDerivedFrom(plo->Cid(), S3CID(0x34)) ? PactorFromLo(plo) : nullptr) r.SetBasic(pa->inter.reach.ploHeld);
             return r;
+        });
+        // The giver's +0x4A8 flag vetoes only the current take. The pirate's peg leg
+        // stays in his pocket during the first three attempts (task 3867).
+        RegisterObjectSetter3(327, [](LO* plo, const CRef& value) {
+            PocketOf(plo).fTakeCancel = value.FTrue();
         });
         RegisterObjectMethod(0x103C18, [](LO* plo, const std::vector<CRef>& a) {
             AddPocketCoins(plo, NArg(a, 0));

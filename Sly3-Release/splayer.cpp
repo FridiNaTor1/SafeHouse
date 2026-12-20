@@ -12,6 +12,8 @@
 #include "hudwidget.h"
 #include "menu.h"
 #include "mod_test_world.h"
+#include "game/sly3.h"
+#include "po.h"
 #include "controlspage.h"
 #include "transition.h"
 
@@ -1076,8 +1078,26 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             // Keep the five animated Test World wheel entries above the logo.
             // Retain the native horizontal box and the disc's font and highlight.
             const bool sandboxWheel = scriptText && el.n3 >= 815 && el.n3 <= 824 && sly3::FModTestWorld(psw);
-            const float top = sandboxWheel ? .72f * yText - 14.f : yText;
+            float top = sandboxWheel ? .72f * yText - 14.f : yText;
             float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            // Loot card 7331 is behind the actor and prize. Keep translated
+            // names above the rule and the value clear of Murray's raised hand.
+            if (scriptText && el.n3 == 849 && wBox > 0.f)
+            {
+                const float width = DxTextUi(*pfont, pfontIcons, text, size / 51.2f);
+                if (width > wBox)
+                {
+                    sxText *= wBox / width;
+                    wBox = width;
+                    fWrap = false;
+                }
+            }
+            if (scriptText && el.n3 == 850 && psw)
+                if (auto* player = PloPoCurrent(const_cast<SW*>(psw)); player && player->Cid() == sly3::CID_MURRAY)
+                {
+                    top -= .8f * size * sy;
+                    size *= .6f;
+                }
             if (scriptText && (el.n3 == 1114 || el.n3 == 1115) && FitGuestGadgetCaption(*pfont, pfontIcons, text, wBox, size))
                 fWrap = false;
             g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, top, size, sxText, sy, wBox, el.ag3[2], el.ab3[0],
@@ -1096,6 +1116,10 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
     // (the screen object's priority +0xA4 << 18 above its slots' depths: 0x212C50 queues each object at its depth,
     // so a higher-priority object draws over a lower one whatever their slots' counts)
     float z = 16.0f + g_zScreenBase;
+    // The third coffeehouse painting uses polygon layers up to 24 (100 depth units each).
+    // Its window at 1600 otherwise hides the next slot's magnified clue at 1024 + 300.
+    const bool painting = pso && pso->oid == sly3ui::OID_COFFEEHOUSE_PAINTING_3;
+    const float slotStep = painting ? 4096.0f : 1024.0f;
     const SSLOT* pmask = nullptr;
     SSLOT ymask;
     for (const LEAF& leaf : aleaf)
@@ -1113,6 +1137,8 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         const SSLOT& y = *pslot;
         if (y.mask == 1 && y.pelem)
         {
+            // Cover the painting's unfinished sides, leaving the movable lens above the bars.
+            if (painting) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), z / 16777216.0f);
             ymask = y;
             pmask = &ymask;
             g_hud.SetMode(1);
@@ -1128,7 +1154,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 g_hud.SetMode(4);
                 pmask = nullptr;
             }
-            if (y.pelem) { z += 1024.0f; drawPiece(y, StateOfSlot(y.m, y.c0, y.c1, z, false, OriginOfScreen(pso))); }
+            if (y.pelem) { z += slotStep; drawPiece(y, StateOfSlot(y.m, y.c0, y.c1, z, false, OriginOfScreen(pso))); }
         }
         else if (y.pelem)
         {
@@ -1144,7 +1170,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             }
             if (!fCtlPage || !FControlsPageSkip(piece)) drawPiece(y, st);
         }
-        z += 1024.0f;
+        z += slotStep;
     }
     if (fCtlPage) ControlsPageEnd(pfont, pfontIcons);
     g_hud.SetMode(0);

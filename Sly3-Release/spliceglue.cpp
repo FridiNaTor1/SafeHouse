@@ -74,7 +74,17 @@ LO* PloFindIn(LO* plo, OID oid)
     if (!plo) return nullptr;
     for (LO* pc : plo->aploOwned)
     {
-        if (pc->oid == oid || pc->oidInstance == oid) return pc;
+        if (pc->oidInstance == oid) return pc;
+        if (pc->oid == oid)
+        {
+            // Match the animation lookup when a sibling explicitly owns
+            // this name (e.g. the table and hand mugs in the bar).
+            if (pc->oidInstance != -1)
+                for (LO* sibling : plo->aploOwned)
+                    if (sibling->oidInstance == oid && sibling->paloParent == pc->paloParent)
+                        return sibling;
+            return pc;
+        }
         if (LO* p = PloFindIn(pc, oid)) return p;
     }
     return nullptr;

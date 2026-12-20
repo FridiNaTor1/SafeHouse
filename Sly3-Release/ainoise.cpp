@@ -123,6 +123,18 @@ struct INITNOISE
     {
         RegisterSwPass(0x156728, [](SW*) { ExpireNoises(); });
         RegisterLoUpdate(0x156EB8, UpdateNoiseListener);
+        // NOISE option 1137 (PAL EOPID 1192, vector +0x30) is the
+        // investigation point. A palm hit in p_ext emits at the lieutenant
+        // so only he hears it, then directs him to the palm itself.
+        RegisterObjectSetter3(1192, [](LO* plo, const CRef& value) {
+            if (auto* pn = dynamic_cast<NOISE*>(plo); pn && value.m_tagk == TAGK_Vector)
+                pn->pos30 = value.GetVector();
+        });
+        RegisterObjectGetter3(1192, [](LO* plo) {
+            CRef result;
+            if (auto* pn = dynamic_cast<NOISE*>(plo)) result.SetVector(pn->pos30);
+            return result;
+        });
         // orig: 0x0010D840 (NOISETMPL option 214): vector and LO arguments,
         // then 0x00156698 creates and returns the noise. The owner may be null;
         // the object argument is used directly, without an OID lookup.
@@ -201,6 +213,9 @@ NOISE* PnoiseNew(NOISETMPL* ptmpl, const glm::vec3& pos, LO* ploOwner)
         AnoiseOwned().push_back(std::make_unique<NOISE>());
         p = AnoiseOwned().back().get();
     }
+    // Pooled noises do not go through the world loader. Give every new
+    // lifetime its own class so Splice can resolve the instance options.
+    p->pcls = PclsFromCid(S3CID(0x93));
     p->ptmpl = ptmpl;
     p->pos20 = pos;
     p->pos30 = pos;

@@ -1,0 +1,10 @@
+after-warp 0
+wait 310
+input 10 CIRCLE@1+3
+waitpo 140057 500
+input 180 CROSS@1+180,LX=255@91+48,LY=0@145+6
+input 25 CIRCLE@12+3
+waitpo 15342 600
+input 375 UP@40+3,RIGHT@75+3,UP@110+3,RIGHT@145+3,UP@180+3,UP@215+3,UP@250+3,CIRCLE@320+3
+waittask 2396 2 600 -
+wait 15

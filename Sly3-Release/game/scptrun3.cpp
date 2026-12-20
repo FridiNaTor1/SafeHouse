@@ -1588,6 +1588,7 @@ void RunRun(RUN3* p)
 {
     DEPTH depth;
     int cstep = 0;
+    int consumedButtons = 0;
     if (p->icmdCur < 0 && p->tWake == c_tNever)
     {
         p->icmdCur = p->icmdRoot;
@@ -1607,12 +1608,18 @@ void RunRun(RUN3* p)
                              p->icmdCur, Pcmd(p->pscpt, p->icmdCur)->id);
             return;
         }
-        if (Pcmd(p->pscpt, p->icmdCur)->fFlag)
+        if (const auto* cmd = Pcmd(p->pscpt, p->icmdCur); cmd->fFlag)
         {
+            // A held face-button edge lasts the whole update. The lemonade loop
+            // (2753:21) immediately re-arms its prompt after each tap. Don't let
+            // it count the same tap again or consume input from another runner.
+            const int buttons = cmd->id == 0x4E ? A(*cmd, 0) : 0;
+            if (buttons & consumedButtons) break;
             s_phost->Testing(*p, p->icmdCur);
             const bool fDone = FCmdDone(p, p->icmdCur);
             s_phost->DoneTested(*p, p->icmdCur, fDone);
             if (!fDone) break;
+            consumedButtons |= buttons;
         }
         FinishRunPending(p);
     exec:

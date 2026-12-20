@@ -88,6 +88,12 @@ float GReachDist(REACH* p, const std::vector<glm::vec3>* apos, const glm::vec3& 
     return GNearestSegment(posTarget, a, b, pw);
 }
 
+// PAL 0x208F00 tests the GRIP's actor mask (option 1613, +0xD0) against the actor's +0x164.
+bool FGripForActor(const LO* grip, const ACTOR* pa)
+{
+    return (grip->U32Field3(0, 0xD0) & static_cast<uint32_t>(pa->n1000)) != 0;
+}
+
 // orig: 0x001CCA40: up to four class-0x14 descendants, in class-list order;
 // use the first grip whose mask includes this actor.
 LO* PloReachGrip(ACTOR* pa, LO* plo)
@@ -99,7 +105,7 @@ LO* PloReachGrip(ACTOR* pa, LO* plo)
             const LO* a = q;
             while (a && a != plo) a = a->paloParent;
             if (!a) continue;
-            if (q->U32Field(0, 0xE0) & static_cast<uint32_t>(pa->n1000)) return q;
+            if (FGripForActor(q, pa)) return q;
             if (++c == 4) return nullptr;
         }
     return nullptr;
@@ -387,7 +393,7 @@ void SetReachState(REACH* p, int n)
         p->nMode = 0;
     }
     else if (p->ploTarget && FIsLoDerivedFrom(p->ploTarget, S3CID(0x14)) &&
-             (p->ploTarget->U32Field(0, 0xE0) & static_cast<uint32_t>(p->pa->n1000)))
+             FGripForActor(p->ploTarget, p->pa))
         p->nMode = 2;  // a grip for this actor: its frame
     else if (p->ploTarget && FIsLoDerivedFrom(p->ploTarget, S3CID(0x30)))
     {

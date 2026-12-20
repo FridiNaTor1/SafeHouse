@@ -1241,6 +1241,17 @@ struct INITSCREENMETHODS
         });
         RegisterObjectMethod(0x10DBF8, [](LO* plo, const std::vector<CRef>& a) { SelectScreenObjPart(plo, NArg(a, 0, -1)); return RefVoid(); });  // 0x213B00
         RegisterObjectMethod(0x10DC80, [](LO* plo, const std::vector<CRef>& a) { ResetScreenObjPart(plo, NArg(a, 0, -1)); return RefVoid(); });   // 0x213928
+        // Sly 3 EOPID 1219 (PAL 0x261B98): the two lemonade meters pass current, maximum and part.
+        RegisterObjectMethod3(0x10CA10, [](LO* plo, const std::vector<CRef>& a) {
+            const float current = GArg(a, 0, 0.0f);
+            const float maximum = GArg(a, 1, 0.0f);
+            const int part = NArg(a, 2, -1);
+            const float fraction = maximum != 0.0f ? std::clamp(current / maximum, 0.0f, 1.0f) : 0.0f;
+            SetScreenObjFraction(plo, part, fraction);
+            if (static const bool trace = std::getenv("SLY3_SCREENHOOKPRINT") != nullptr; trace)
+                std::printf("screenrt: %d part %d ratio %g/%g = %g\n", plo ? plo->oid : -1, part, current, maximum, fraction);
+            return RefVoid();
+        });
         RegisterObjectMethod(0x10DD08, [](LO* plo, const std::vector<CRef>& a) {   // 0x212E40 (the fraction, the part)
             SetScreenObjFraction(plo, NArg(a, 1, -1), GArg(a, 0, 0.0f));
             return RefVoid();
