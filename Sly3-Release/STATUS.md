@@ -1,5 +1,22 @@
 ## PAL and USA campaign verification
 
+### Regional object references
+
+Windows x64 `7f4f99c` includes the mission changes from `928e2ae`. The packaged PAL build at `928e2ae` passed the dragon, long escort and dive retry replays described below. The combined build was compiled and checked against both extracted retail installations. Its installer and ZIP contain the same 481 shared files. The portable ZIP adds `portable.txt`. There was no additional USA gameplay run.
+
+Run `python tools/sly3-pal/compare_editions.py PAL_DATA USA_DATA` from the repository root. Each argument points to an installation containing `installation.json` and `Worlds`. The tool reads local data only. It compares all 39 progression tables byte for byte and checks the four fields in [campaignids3.h](game/campaignids3.h) against the object records.
+
+| Object | Map and group | PAL SCES-53409 | USA SCUS-97464 |
+| --- | --- | ---: | ---: |
+| Painting screen used by the viewer | `v_apt` / `v_apt_disguise` | 148703 | 148695 |
+| Murray's boarding path | `h_ext` / `h_ext_heist_rowboat` | 94185 | 94179 |
+| RC hook | `h_ext` / `rc_chopper` | 88865 | 88859 |
+| Tank turret | `h_ext` / `npc_tank` | 92377 | 92371 |
+
+The lookup uses the disc region. Matching both numbers at once can select an unrelated object on the other disc. Equal progression data does not establish identical script timing or mission outcomes.
+
+### PAL mission replays
+
 Windows x64 PAL `09FF7FF3` (Europe v1.00, SCES-53409). These are headless controller replays in separate empty profiles, with mods disabled. They check mission events and movement. They do not measure visual quality.
 
 - Run `python tools/sly3-pirates/verify-pirates.py EXE PAL_DATA SCENARIO` for the following checks.

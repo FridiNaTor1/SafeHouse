@@ -4,6 +4,23 @@ Windows x64 verification for the European v1.00 (`SCES-53409`) and USA (`SCUS-97
 
 The first per-map baseline was recorded on **2026-12-03** at `ff8c3bf`. The unmodified `v0.3.157` release is the build reference. It built on Windows x64 and its extractor accepted the tested USA disc. Comparable map-by-map results start with the ledger below. [Detailed runtime evidence](Sly3-Release/STATUS.md#pal-and-usa-campaign-verification)
 
+## Windows downloads
+
+[Sly 3 PAL and USA installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-7f4f99c/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-7f4f99c/SafeHouse-Launcher-Windows-x86_64-Portable.zip) · [Release notes and checksums](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-7f4f99c)
+
+The Windows x64 preview at `7f4f99c` includes the campaign fixes for both retail editions. Use your own game disc. Windows may show a publisher warning for the project's self-signed installer. The launcher, other games and SlyForge components match the R2 bundle.
+
+## Shared campaign map coverage
+
+| Retail edition | Maps loaded by the native runtime | Matching progression tables |
+| --- | ---: | ---: |
+| Europe v1.00 (PAL) | 38/38 (100%) | 38/38 |
+| USA | 38/38 (100%) | 38/38 |
+
+Both editions use the same campaign code. The comparison covers the Hazard Room, Venice, Outback, Holland, China, Pirates and Kaine. The Prelude and finale share one map, `m_ext`. The additional `dvd_menu` table also matches. The runtime selects four edition-specific object numbers for the third Venice painting, Murray's boarding path, the RC hook and the tank turret in Holland.
+
+The map counts use existing load results and a comparison of both installations. They do not measure mission completion. No new USA playthrough was performed for this build. The gameplay chart below retains the recorded scores for each edition. [Reproduce the comparison](Sly3-Release/STATUS.md#regional-object-references)
+
 ## Implementation and gameplay progress
 
 Implementation is a project-wide checklist score. Episode gameplay percentages are the rounded averages of their map scores. The PAL and USA totals average the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
@@ -55,7 +72,7 @@ xychart-beta horizontal
 
 **Goal.** A player can install either retail edition from their ISO, start it natively from SafeHouse, play every required mission through the credits, and resume game-created saves. Builds and pull requests contain code and documentation. Extracted game files stay local.
 
-Finish the PAL campaign first. The later USA pass can reuse the runtime fixes and check its regional missions and transitions.
+Keep fixes in the shared runtime. Use edition-specific object lookups when the retail data differs. Track mission outcomes and transitions separately for each disc.
 
 1. **Fix progression and state first.** Work in campaign order and tackle shared defects once in the common runtime. Start with character health and mission retries, then required interactions, objectives, cutscene handoffs and save or resume failures. Use the affected task or checkpoint to reproduce each defect and verify its fix on PAL.
 2. **Finish control and presentation reports.** Prioritize anything that hides an objective, blocks a controller or keyboard action, or makes a required encounter hard to read. The open reports below track input prompts, camera, HUD, dialogue, visual effects and audio. Compare shared fixes with an adjacent scene, and keep the existing Sly 2 behavior covered where code is shared.

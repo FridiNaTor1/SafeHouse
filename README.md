@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>Download</b></a> ·
+  <a href="progress.md#windows-downloads"><b>Sly 3 Windows preview</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>Download SafeHouse + SlyForge</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -35,7 +36,7 @@ Bentley's Hackpack for PlayStation 3.
 | **Sly Cooper and the Thievius Raccoonus** | Playable. Built on [ProjectCane](https://github.com/theclub654/ProjectCane) by **theclub654**, the native PC port of Sly 1 that made SafeHouse possible. |
 | **Sly 2: Band of Thieves** | A native port, fully playable from start to finish. |
 | **Bentley's Hackpack** | Includes Alter Ego, System Cracker and Spark Runner. The mobile HUD is a work in progress. |
-| **Sly 3: Honor Among Thieves** | **Early in development, not fully playable.** Rebuilt on the finished Sly 2 port's engine and being ported episode by episode. Expect missing features, visual and audio problems, and crashes; progress may stop at points the port cannot handle yet. |
+| **Sly 3: Honor Among Thieves** | [Windows campaign preview for PAL and USA](progress.md#windows-downloads). All 38 playable maps load on both editions. Some missions may still block progress. See [gameplay results by episode](progress.md#implementation-and-gameplay-progress). |
 
 Sly 1 supports retail discs from the USA, Europe, Japan and Korea. Sly 2 supports the USA, Europe (v1.00 and v2.01),
 Japan and Korea. For Sly 3, SafeHouse installs the USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs.
