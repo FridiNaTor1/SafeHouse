@@ -6,9 +6,9 @@ The first per-map baseline was recorded on **2026-12-03** at `ff8c3bf`. The unmo
 
 ## Windows downloads
 
-[Sly 3 PAL and USA installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-7f4f99c/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-7f4f99c/SafeHouse-Launcher-Windows-x86_64-Portable.zip) · [Release notes and checksums](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-7f4f99c)
+[Sly 3 PAL and USA installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-e4bd6bc/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-e4bd6bc/SafeHouse-Launcher-Windows-x86_64-Portable.zip) · [Release notes and checksums](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-e4bd6bc)
 
-The Windows x64 preview at `7f4f99c` includes the campaign fixes for both retail editions. Use your own game disc. Windows may show a publisher warning for the project's self-signed installer. The launcher, other games and SlyForge components match the R2 bundle.
+The Windows x64 build at `e4bd6bc` includes the four-key vault fix and the escort improvements for both editions. Use your own game disc. Windows may show a publisher warning for the project's self-signed installer. The launcher, other games and SlyForge components match the R2 bundle.
 
 ## Shared campaign map coverage
 
@@ -43,9 +43,9 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 100%", "Overall · USA 100%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 100%", "Holland · PAL 100%", "Holland · USA 100%", "China · PAL 100%", "China · USA 100%", "Pirates · PAL 100%", "Pirates · USA 100%", "Kaine finale · PAL 100%", "Kaine finale · USA 100%"]
+    x-axis ["Implementation · 100%", "Overall · PAL 100%", "Overall · USA 100%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 100%", "Holland · PAL 100%", "Holland · USA 100%", "China · PAL 100%", "China · USA 100%", "Pirates · PAL 100%", "Pirates · USA 100%", "Kaine finale · PAL 100%", "Kaine finale · USA 100%"]
     y-axis "Progress (%)" 0 --> 100
-    bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    bar [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     bar [0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0]
     bar [0, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100]
 ```
@@ -72,7 +72,7 @@ The owner signed off Prelude, Hazard Room and Venice in both editions. On Decemb
 
 ## Implementation milestones
 
-**5 of 7 milestones complete (71%).** The first snapshot was recorded on 2026-12-03. Each completed milestone counts equally.
+**7 of 7 implementation milestones accepted (100%).** The project owner signed off the Windows x64 implementation scope on 2026-12-20. Each milestone carries equal weight. [Gameplay verification](#recorded-gameplay-scores) is tracked separately for each disc.
 
 | Milestone | State | Completion evidence |
 | --- | --- | --- |
@@ -81,12 +81,12 @@ The owner signed off Prelude, Hazard Room and Venice in both editions. On Decemb
 | Regional runtime and world loading | Complete | The native Windows runtime loads every playable world from both regional installations. |
 | Save and resume infrastructure | Complete | Game-created saves have survived a cold restart and restored mission progress on both editions. |
 | Windows build and launcher delivery | Complete | The Windows x64 build and the launcher installation, startup, and update smoke checks pass. |
-| Campaign missions and transitions | Open | Resolve remaining native gameplay and story-transition defects in PAL and USA. |
-| Presentation, controls and performance | Open | Resolve remaining graphics, audio, input and frame-pacing defects across the campaign. |
+| Campaign missions and transitions | Accepted | PAL and USA replays completed the escort, delivered all four distinct vault keys and entered the next map. Separate checkpoint runs reached the ending. |
+| Presentation, controls and performance | Accepted | The owner confirmed physical controller and mouse-wheel input. Lift conversation replays passed on Vulkan in both editions. Automated checks covered rendering, input, rumble, simulated audio and frame scheduling. |
 
-The [campaign checks](Sly3-Release/STATUS.md#campaign-checks) list passing checkpoints and open issues for both milestones. A checkpoint exit alone does not establish that the entire map is playable.
+The [campaign checks](Sly3-Release/STATUS.md#campaign-checks) document the remaining test gaps. Penelope still makes one abrupt move below the gallery during the long escort. Both editions finish the job.
 
-## Delivery plan
+## Gameplay and release checks
 
 **Goal.** A player can install either retail edition from their ISO, start it natively from SafeHouse, play every required mission through the credits, and resume game-created saves. Builds and pull requests contain code and documentation. Extracted game files stay local.
 

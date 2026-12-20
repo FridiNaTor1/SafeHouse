@@ -4,7 +4,21 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check_sly3_release import verify_checksums
+from check_sly3_release import INSTALLER, PORTABLE, campaign_tag, verify_checksums
+
+
+class CampaignDownloads(unittest.TestCase):
+    def test_require_the_same_game_downloads_on_both_pages(self):
+        prefix = "https://github.com/Mr-Shakos/SafeHouse/releases/"
+        tag = "sly3-pal-usa-1234567"
+        links = [prefix + "tag/" + tag, prefix + "download/" + tag + "/" + INSTALLER,
+                 prefix + "download/" + tag + "/" + PORTABLE + ".zip"]
+        page = "\n".join(links)
+        studio = prefix + "tag/sly3-slyforge-v1.0.0-windows-r2"
+        self.assertEqual(campaign_tag(page + "\n" + studio, page), tag)
+        for bad in (links[:2], [links[0], links[2]], [links[0], links[1], links[2].replace(tag, tag + "a")]):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                campaign_tag(page, "\n".join(bad))
 
 
 class ReleaseChecksums(unittest.TestCase):

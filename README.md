@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="progress.md#windows-downloads"><b>Sly 3 Windows preview</b></a> ·
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>Download SafeHouse + SlyForge</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-e4bd6bc"><b>Download SafeHouse for Windows (PAL + USA)</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>SlyForge Studio and tools (R2)</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -45,7 +45,7 @@ It also identifies the Korean retail discs and the European and USA demos. Bentl
 
 ## Sly 3 campaign progress
 
-**PAL and USA both load 38 of 38 playable maps.** The blue and green bars show the share of maps that load in each chapter. The orange bar tracks the [seven project milestones](progress.md#implementation-milestones).
+**PAL and USA both load 38 of 38 playable maps.** The blue and green bars show the share of maps that load in each chapter. The orange bar shows [all seven implementation milestones](progress.md#implementation-milestones) accepted for Windows x64.
 
 The [gameplay results](progress.md#recorded-gameplay-scores) track mission checks and playtest sign-offs. Both editions passed the [four-key vault delivery and the Doctor M ending](Sly3-Release/STATUS.md#campaign-checks) in separate checkpoint runs. The shared runtime uses each disc’s own scripts and object IDs.
 
@@ -69,22 +69,22 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 100%", "Overall · USA 100%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 100%", "Holland · PAL 100%", "Holland · USA 100%", "China · PAL 100%", "China · USA 100%", "Pirates · PAL 100%", "Pirates · USA 100%", "Kaine finale · PAL 100%", "Kaine finale · USA 100%"]
+    x-axis ["Implementation · 100%", "Overall · PAL 100%", "Overall · USA 100%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 100%", "Holland · PAL 100%", "Holland · USA 100%", "China · PAL 100%", "China · USA 100%", "Pirates · PAL 100%", "Pirates · USA 100%", "Kaine finale · PAL 100%", "Kaine finale · USA 100%"]
     y-axis "Progress (%)" 0 --> 100
-    bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    bar [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     bar [0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0]
     bar [0, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100]
 ```
 
 ## Download and play
 
-1. **[Download SafeHouse for Windows x64 and SlyForge](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2)**. The [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-Launcher-Windows-x86_64-Setup.exe) and [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-Launcher-Windows-x86_64-Portable.zip) include the same Sly 3 game runtime, PAL fixes, mod reviewer and WASM support. Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile.
+1. **[Download SafeHouse for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-e4bd6bc)** for Sly 3 PAL and USA. Choose the [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-e4bd6bc/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-e4bd6bc/SafeHouse-Launcher-Windows-x86_64-Portable.zip). Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile. Windows may show a publisher warning for the self-signed Mr-Shakos installer.
 
    **Edit levels, models and C++ in Studio.** [Install SlyForge Studio v1.0.0](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) · [Studio guide with screenshots](downloads/slyforge-sdk/Studio.md). Studio includes the compiler, SDK headers, editable examples and a separate Playtest runtime. Supply your own game data.
 
    **Install a mod.** [Choose the Coupe, Taxi, Jetpack or NPC Arena for your disc region](docs/SLY3-MODS.md#choose-a-package). Choose **Sly 3 → Mods → Import mod…**, review permissions, then **Install → Grant and enable**. Press **L3 + R3** during free play for the garage. For the Jetpack, press **Select** as Sly and assign **L1**, **L2** or **R2**. [Controls and troubleshooting](docs/SLY3-MODS.md) · [PAL campaign progress](progress.md#pirates).
 
-   **Portable launcher and command-line tools.** [Get the combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-SlyForge-Windows-x86_64.zip). Extract the entire folder for the launcher, Guest Kit, eight editable projects across PAL and USA, SDK headers and eight packages. Use the separate Studio installer for the visual editor.
+   **R2 launcher and command-line tools.** This bundle contains an older game build. [Get the combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-SlyForge-Windows-x86_64.zip). Extract the entire folder for the launcher, Guest Kit, eight editable projects across PAL and USA, SDK headers and eight packages. Use the separate Studio installer for the visual editor.
 
    **Make a mod.** Use the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) with the matching [C++ projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). [Build your first package](downloads/slyforge-sdk/samples) · [Runtime API reference](downloads/slyforge-sdk/guide/Runtime-API.md).
 

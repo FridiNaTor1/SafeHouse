@@ -1,6 +1,6 @@
-"""Keep the Sly 3 Windows, SDK and sample downloads on one release.
+"""Check the game-only Windows release separately from the Studio bundle.
 
-Run with --set-tag sly3-... for a new preview, then without options in CI.
+Run with --set-tag sly3-... for a new Studio bundle, then without options in CI.
 Before publishing run with --artifacts DIR --commit SHA --assemble to build
 the all-in-one ZIP and SHA256SUMS. Omit --assemble for read-only validation.
 """
@@ -37,19 +37,41 @@ def require(ok, message):
         raise SystemExit(message)
 
 
+def campaign_tag(readme, progress):
+    """Keep the game buttons and progress page on the same pair of binaries."""
+    tags = set()
+    for text in (readme, progress):
+        downloads = set()
+        for kind, tag, asset in URL.findall(text):
+            if not tag.startswith("sly3-pal-usa-"):
+                continue
+            require(re.fullmatch(r"sly3-pal-usa-[0-9a-f]{7,40}", tag), f"Invalid campaign tag: {tag}")
+            tags.add(tag)
+            downloads.add((kind, asset))
+        require(downloads == {("tag", ""), ("download", INSTALLER), ("download", PORTABLE + ".zip")},
+                "Expected campaign release notes, installer and portable ZIP in README.md and progress.md")
+    require(len(tags) == 1, f"Mixed campaign tags: {sorted(tags)}")
+    return tags.pop()
+
+
 def links(new_tag):
+    campaign = campaign_tag((ROOT / "README.md").read_text(encoding="utf-8"),
+                            (ROOT / "progress.md").read_text(encoding="utf-8"))
     for name in SDK_DOCS:
-        require((SDK / "guide" / name).read_bytes() == (SAMPLES / "sdk" / name).read_bytes(),
+        # Git can check out the guide with CRLF while samples pin JSON to LF.
+        require((SDK / "guide" / name).read_text(encoding="utf-8") ==
+                (SAMPLES / "sdk" / name).read_text(encoding="utf-8"),
                 f"SDK docs differ in samples/sdk and guide: {name}")
     tags, assets = set(), set()
     if new_tag:
-        require(re.fullmatch(r"sly3-[a-z0-9][a-z0-9.-]*", new_tag), "Invalid Sly 3 tag")
+        require(re.fullmatch(r"sly3-[a-z0-9][a-z0-9.-]*", new_tag) and
+                not new_tag.startswith("sly3-pal-usa-"), "Invalid Sly 3 bundle tag")
     for path in GUIDES:
         original = path.read_bytes().decode("utf-8")
         text = original
         if new_tag:
-            text = URL.sub(lambda m: m[0].replace(m[2], new_tag, 1), original)
-        matches = list(URL.finditer(text))
+            text = URL.sub(lambda m: m[0] if m[2] == campaign else m[0].replace(m[2], new_tag, 1), original)
+        matches = [m for m in URL.finditer(text) if m[2] != campaign]
         require(matches, f"No Sly 3 download in {path}")
         for m in matches:
             tags.add(m[2])
@@ -138,7 +160,7 @@ def check_bundle(folder, commit, names, write=False, runtime_only=False):
             require(kit.read("GuestKit/GuestSDK/include/" + name) == header.read_bytes() ==
                     samples.read("Samples/sdk/include/" + name), f"Header mismatch: {name}")
         for name in SDK_DOCS:
-            require(samples.read("Samples/sdk/" + name) == (SDK / "guide" / name).read_bytes(),
+            require(samples.read("Samples/sdk/" + name) == (SAMPLES / "sdk" / name).read_bytes(),
                     f"Stale API documentation: {name}")
         for edition in ("PAL", "USA"):
             starter = f"jetpack/Survey Jetpack - {edition}.sly3mod"
