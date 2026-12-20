@@ -1,8 +1,48 @@
 ## PAL and USA campaign verification
 
+### Campaign checks
+
+The 2026-12-20 Windows x64 checks used runtime `3f25e93` (executable SHA-256 prefix `550867F7`). The controller replays use temporary profiles, fixed simulation steps and no mods. Run the commands below from the repository root with the native executable and an extracted retail installation.
+
+The owner confirmed physical controller and mouse wheel operation. In a separate shop simulation, accumulating fractional wheel movement raised the passing count from 12 to 18 out of 18. The executable passed 137 input, 310 rumble, 54 settings, 40 renderer and 37 audio checks. The audio checks used a simulated output device.
+
+| Replay with build `550867F7` | PAL | USA | Evidence |
+| --- | --- | --- | --- |
+| [Third coffeehouse](../tools/sly3-pal/coffeehouse_painting.py) | Pass | Pass | On both OpenGL and Vulkan at 1280×720 and 3840×2160 the three digits and lens edge were visible. Controller input opened panel 15342 with code 113. |
+| [Holland rowboat](../tools/sly3-holland/verify-holland.py) | Pass | Pass | Murray boarded, rowed through nine gates and entered the dogfight briefing. |
+| [RC helicopter](../tools/sly3-holland/verify-holland.py) | Pass | Pass | The USA briefing requires a different approach. Both routes used the hook, triggered two turret alarms and reached script 3132 command 85. The check stops before the remaining waves. |
+| [Gauntlet](../tools/sly3-kaine/verify-kaine.py) | Pass | Pass | Separate replays completed the seventh shrine from 38:4493 and the tenth through to the vault from 38:4499. |
+| [First vault delivery](../tools/sly3-kaine/vault-first.route) | Pass | Pass | From 37:4523 Bentley delivered the first item to stand 4 and started task 4527. In a separate replay, returning the item to an outer stand left 4526 open. |
+| [Kaine exits](../tools/sly3-kaine/verify-kaine.py) | Pass | Pass | Separate replays from 38:4501 and 37:4538 reached the vault and boss worlds respectively. These cover the exits only. |
+| [Doctor M](../tools/sly3-kaine/boss.route) | Pass | Pass | The same route from 39:1848 caught all three grips, landed 20 Sly hits and six Carmelita hits, reduced Doctor M to 0/200 HP and returned to the menu without a retry. The headless check requires both movie requests in order, 373 and 343 on PAL or 333 and 303 on USA. It skips playback. |
+| [Penelope escort](../tools/sly3-pirates/verify-pirates.py) | Progression passed | Untested | Both PAL routes reached the doorway continuously. Five abrupt position changes remain earlier on the long route. The test reports them and rejects additional jumps in each section, repeated triggers and jumps at the exit. |
+| [Lift conversation](../tools/sly3-pal/verify_presentation.py) | Pass on Vulkan | Untested | The speakers alternated through lines 820–826. The elephant moved both arms. Dr. M's visible teeth spanned 16 and 5 pixels in two frames of line 822. The trunk obscures the elephant's mouth. |
+
+```text
+python tools/sly3-pal/coffeehouse_painting.py EXE DATA --renderer opengl
+python tools/sly3-pal/coffeehouse_painting.py EXE DATA --renderer vulkan
+python tools/sly3-holland/verify-holland.py EXE DATA --rowboat
+python tools/sly3-holland/verify-holland.py EXE DATA --rc-only
+python tools/sly3-kaine/verify-kaine.py EXE DATA gauntlet-seventh
+python tools/sly3-kaine/verify-kaine.py EXE DATA gauntlet-tenth
+python tools/sly3-kaine/verify-kaine.py EXE DATA gauntlet-exit
+python tools/sly3-kaine/verify-kaine.py EXE DATA vault-first
+python tools/sly3-kaine/verify-kaine.py EXE DATA vault-return
+python tools/sly3-kaine/verify-kaine.py EXE DATA vault-exit
+python tools/sly3-kaine/verify-kaine.py EXE DATA boss
+python tools/sly3-pirates/verify-pirates.py EXE PAL_DATA escort
+python tools/sly3-pirates/verify-pirates.py EXE PAL_DATA escort-route
+python tools/sly3-pal/verify_presentation.py EXE PAL_DATA --renderer vulkan
+python tools/sly3-pal/compare_renderers.py EXE PAL_DATA USA_DATA
+```
+
+On this build the longer [four-item replay](../tools/sly3-kaine/vault-keys.route) from 37:4523 stopped during the second delivery on both editions. Bentley took damage and dropped the item from stand 2. Job 4505 failed at frame 9640 on PAL and 10346 on USA. The earlier PAL result below predates this run. Two exploratory USA runs using PAL input also failed at the ninth shrine (38:4497) and the wave leading to the first delivery (37:4519). These failures need investigation to distinguish timing differences from gameplay defects.
+
+The image checks require Pillow. The [canal comparison](../tools/sly3-pal/compare_renderers.py) measures 600 offscreen frame intervals per run. On the packaged `7f4f99c` build, the three drivers' poses matched across eight runs. The mean RGB difference between the OpenGL and Vulkan final frames was 0.061 on a 0–255 scale. USA Vulkan p95 varied from 15.2 to 62.6 ms under concurrent load. Repeat on an idle system before attributing stalls to a backend. The offscreen comparison does not measure normal-speed presentation or speaker output.
+
 ### Regional object references
 
-Windows x64 `7f4f99c` includes the mission changes from `928e2ae`. The packaged PAL build at `928e2ae` passed the dragon, long escort and dive retry replays described below. The combined build was compiled and checked against both extracted retail installations. Its installer and ZIP contain the same 481 shared files. The portable ZIP adds `portable.txt`. There was no additional USA gameplay run.
+Windows x64 `7f4f99c` includes the mission changes from `928e2ae`. The packaged PAL build at `928e2ae` passed the dragon, long escort and dive retry replays described below. The combined build was compiled and checked against both extracted retail installations. Its installer and ZIP contain the same 481 shared files. The portable ZIP adds `portable.txt`. Packaging that build did not include a new USA gameplay run.
 
 Run `python tools/sly3-pal/compare_editions.py PAL_DATA USA_DATA` from the repository root. Each argument points to an installation containing `installation.json` and `Worlds`. The tool reads local data only. It compares all 39 progression tables byte for byte and checks the four fields in [campaignids3.h](game/campaignids3.h) against the object records.
 
@@ -46,7 +86,7 @@ Windows x64 PAL `09FF7FF3` (Europe v1.00, SCES-53409). These are headless contro
   - Run `python tools/sly3-pirates/verify-pirates.py EXE PAL_DATA SCENARIO`. At 31:4062 `rowboat` takes the original water retry. The same 82 strokes previously produced zero shots and now produce 20. The separate `rowboat-hit` check confirms damage to 64178. Neither test requires all six hits.
   - At 32:4092 `squid` clears the last three rounds and closes job 4071. At 32:4012 `island` wins the sea encounter and reaches world 34 at point 46948 with task 4024 active.
   - Run `python tools/sly3-kaine/verify-kaine.py EXE PAL_DATA SCENARIO`. Use `gauntlet-seventh`, `gauntlet-eighth`, `gauntlet-ninth` and `gauntlet-tenth` at 38:4493, 4495, 4497 and 4499. The first six shrines also pass in one run with `gauntlet-sixth` at 38:4480. The sixth and eighth tests need `--save PATH_TO_SAVE1` with the Paraglider purchased in ThiefNet. The runner copies the save into its temporary profile. The tenth continues through job 4479 into world 37 at point 16367.
-  - At 37:4523 `vault-return` checks that returning item 10069 to the outer stand leaves 4526 open. The empty centre stand now returns the typed null expected by the script. In `vault-keys`, Bentley takes the four items from stands 0, 2, 3 and 1 to stand 4. The runner binds Grapple-Cam to L1. Job 4505 closes and loads 39:9836 with task 1848 active.
+  - At 37:4523 `vault-return` checks that returning item 10069 to the outer stand leaves 4526 open. The empty centre stand now returns the typed null expected by the script. On the earlier PAL build, in `vault-keys`, Bentley takes the four items from stands 0, 2, 3 and 1 to stand 4. The runner binds Grapple-Cam to L1. Job 4505 closes and loads 39:9836 with task 1848 active.
   - At 39:1848 `boss` passes the three laser sections with damage enabled. After Sly lands 20 hits, Carmelita lands six and reduces the boss to 0/200 HP. Task 4560 completes and 4568 starts. Headless mode skips movies 373 and 343 and returns to the DVD menu. This check covers the transition. Movie playback was tested separately.
 - Kaine finale PAL, Windows x64 `7C0517BD` with local SlyForge changes. Run `python tools/sly3-kaine/verify-kaine.py EXE PAL_DATA SCENARIO` with extracted Europe v1.00 data and a scenario below.
   - `gauntlet-exit` at 38:4501 checks eight grips before the dialogue and eight more after it. Job 4479 closes and loads the vault at point 16367 with task 1847 active.
