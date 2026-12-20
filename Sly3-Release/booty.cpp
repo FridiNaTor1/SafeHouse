@@ -784,6 +784,14 @@ void UpdateBootyStand3(LO* plo)
         if (!fInRange || (s_pfnDamage && s_pfnDamage(pp) != 0)) continue;
         // The source stand is still marked as held by this player when the pickup finishes in its radius.
         if (standRecord && *standRecord == pp->oid) continue;
+        // The vault's centre socket consumes each key a few seconds after
+        // crediting it. Crossing back into its radius during that animation
+        // must not give Bentley the same key for the next objective.
+        if (ps->pbooty && g_transition.iwrecCur == 37 && plo->oid == 24740 && IdBooty(ps->pbooty) == 10069)
+        {
+            if (FPrint()) std::printf("booty: vault key awaiting removal on stand %d t %.3f\n", ps->id, g_clock.t);
+            return;
+        }
         if (FPrint()) std::printf("booty: player %d (%d) at stand %d t %.3f\n", i, pp->oid, plo->oid, g_clock.t);
         FUseBootyStand(plo, pa);   // (vt slot 55: 0x14EB40)
         return;

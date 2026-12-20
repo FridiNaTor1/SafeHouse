@@ -3,20 +3,46 @@ waittask 4526 1 5400
 aim 445 -80 -2 run CROSS@20+12,CROSS@47+35,CROSS@90+20,CROSS@159+8,CROSS@181+32,CROSS@232+8,CROSS@265+25,CROSS@316+7,CROSS@348+12,CIRCLE@408+4
 input 335 L1@215+6,L1@287+6
 aim 318 2139 2138 run CROSS@160+8,CROSS@188+7,CROSS@212+8,CROSS@236+8,CROSS@261+8,CROSS@282+8
-wait 455
-input 449 L1@8+6,CIRCLE@42+5,CIRCLE@129+6,CIRCLE@207+6,CIRCLE@268+6,CIRCLE@335+6,CIRCLE@397+6,L1@413+6,R3@441+4
-point 177 109 1410 166 R1@78+4,R1@146+4
-point 145 -36 1573 179 R1@47+4,R1@119+5
-input 52 R3@20+4
-aim 479 -80 -2 run CROSS@61+8,CROSS@89+8,CROSS@116+8,CROSS@153+8,CROSS@178+8,CROSS@203+9,CROSS@250+10,CROSS@277+8,CROSS@302+8,CROSS@334+8,CROSS@363+8,CROSS@392+9,CIRCLE@453+4
-input 207 L1@31+6,SQUARE@43+97
-aim 305 -2194 -2182 run CROSS@157+8,CROSS@185+7,CROSS@209+8,CROSS@233+8,CROSS@258+8
-aim 152 -80 -2 run CROSS@47+8,CROSS@75+8,CROSS@101+8,CROSS@127+8
-aim 65 -1140 -507 run -
-aim 138 -80 -2 run -
-aim 322 2126 -2133 run CROSS@161+8,CROSS@189+8,CROSS@213+8,CROSS@237+8,CROSS@262+8,CROSS@284+8,CROSS@298+8
-aim 118 -80 -2 run CROSS@56+8,CROSS@84+8,CROSS@110+8
-aim 111 330 -1200 run CROSS@18+8
-aim 189 -80 -2 run -
+# Wait for the briefing, then peek out to dart each guard twice from beside the stand.
+waitcmd 4528 20 1000 ever
+wait 183
+aim 26 2030 2540 run -
+input 3 R3@1+3
+point 75 137 1532 162 R1@71+4
+input 3 R3@1+3
+aim 49 2320 2250 run -
+aim 32 2030 2540 run -
+input 3 R3@1+3
+point 52 45 1407 158 R1@49+3
+input 3 R3@1+3
+aim 50 2320 2250 run -
+aim 29 2030 2540 run -
+input 3 R3@1+3
+point 45 -84 1570 171 R1@43+2
+input 3 R3@1+3
+aim 55 2320 2250 run -
+aim 35 2030 2540 run -
+input 3 R3@1+3
+point 56 -84 1570 171 R1@53+3
+input 3 R3@1+3
+aim 55 2320 2250 run -
+# Cross while both guards sleep. Strike them before returning to the center.
+aim 280 -80 -2 run CROSS@61+8,CROSS@89+8,CROSS@116+8,CROSS@153+8,CROSS@178+8,CROSS@203+9
+aim 170 0 1515 run SQUARE@65+5,SQUARE@81+5,SQUARE@98+5,SQUARE@118+5,SQUARE@136+5,SQUARE@151+5
+aim 188 -80 -2 run CROSS@20+8,CROSS@45+8,CROSS@72+8,CIRCLE@152+5
+# Turn back from the third stand while still high enough to jump from it.
+aim 25 -405 168 run -
+aim 62 -650 -1100 run -
+aim 228 -2194 -2182 run CROSS@78+8,CROSS@106+7,CROSS@130+8,CROSS@154+8,CROSS@201+8
+aim 161 -80 -2 run CROSS@12+8,CROSS@40+8,CROSS@64+8,CROSS@88+8,CROSS@128+8
+aim 60 -1140 -507 run -
+aim 84 -80 -2 run -
+# On the last crossing, line up with the outer ledge after the first volley.
+aim 189 2310 -1960 run CROSS@20+8,CROSS@48+8
+aim 177 2010 -2150 run CROSS@15+8,CROSS@44+8,CROSS@66+8,CROSS@87+8,CROSS@135+8
+aim 112 -80 -2 run CROSS@15+8,CROSS@45+8,CROSS@71+8,CROSS@97+8
+# Veer right on the way back and strike the nearest gunner as Bentley lands.
+aim 48 1090 -800 run SQUARE@35+8
+aim 206 -80 -2 run SQUARE@4+6,CROSS@14+8,CROSS@42+8,CROSS@66+8
 waittask 4538 2 4550
 wait 600

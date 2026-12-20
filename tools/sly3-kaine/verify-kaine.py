@@ -12,6 +12,10 @@ check_inputs = replay["check_inputs"]
 def verify(lines, expected, *, save_loaded=False, usa=False):
     # Returning the item to its outer stand must never complete the delivery.
     reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
+    if expected is VAULT_REVISIT or expected is VAULT_KEYS:
+        reject = ("booty: 25 uses stand 24740 (id 4): carried -1, on it 10069 ",)
+        if expected is VAULT_REVISIT:
+            reject += ("task3: state 4536 -> 2 ", "task3: state 4538 -> 1 ")
     if expected is TUNNEL:
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
     if expected is BOSS:
@@ -319,15 +323,30 @@ BOSS = (
 )
 
 
-VAULT_KEYS = (
+THREE_KEYS = (
     "flow: world 37 m_vault loaded ",
     *FIRST_DELIVERY,
-    *(event for task, stand in ((4527, 2), (4534, 3), (4536, 1)) for event in (
+    *(event for task, stand in ((4527, 2), (4534, 3)) for event in (
         f"task3: state {task} -> 1 (state 0)",
         f"booty: 25 uses stand 16255 (id {stand}): carried -1, on it 10069 ",
         "booty: 25 uses stand 24740 (id 4): carried 10069, on it -1 ",
         f"task3: state {task} -> 2 (state 1)",
     )),
+    "task3: state 4536 -> 1 (state 0)",
+)
+
+VAULT_REVISIT = (
+    *THREE_KEYS,
+    "booty: vault key awaiting removal on stand 4 ",
+    "booty: stand 24740 set to -1 ",
+    "route: completed at frame ",
+)
+
+VAULT_KEYS = (
+    *THREE_KEYS,
+    "booty: 25 uses stand 16255 (id 1): carried -1, on it 10069 ",
+    "booty: 25 uses stand 24740 (id 4): carried 10069, on it -1 ",
+    "task3: state 4536 -> 2 (state 1)",
     *VAULT_EXIT[1:],
 )
 
@@ -360,6 +379,7 @@ SCENARIOS = {
     "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
     "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
+    "vault-revisit": ("37:4523", 9110, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_REVISIT),
     "vault-return": ("37:4523", 5400, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), OUTER_RETURN),
     "vault-first": ("37:4523", 5700, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), VAULT_FIRST),
     "gauntlet-ninth": ("38:4497", 3960, dict(SLY3_BCASTPRINT="1"), NINTH),
