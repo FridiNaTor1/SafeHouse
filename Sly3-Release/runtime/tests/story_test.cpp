@@ -11,6 +11,7 @@
 
 // No Bluetooth controller in the isolated mixer test.
 std::string ActiveSonyControllerPath() { return {}; }
+unsigned SonyControllerGeneration() { return 0; }
 
 using namespace slyforge;
 using namespace slyforge::commands;

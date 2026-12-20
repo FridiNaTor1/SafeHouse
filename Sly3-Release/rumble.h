@@ -83,5 +83,7 @@ void ShutdownPadRumble();
 void SetRumblePad(int jid, bool fWindow);
 // Cached on the input thread for speaker routing. Empty when no Sony pad can be identified unambiguously.
 std::string ActiveSonyControllerPath();
+// Windows can reuse the same HID path after a controller has disconnected.
+unsigned SonyControllerGeneration();
 // (tests) --rumble-selftest: the retail table, the mapping, the scheduler's timing and the lightbar
 int RumbleSelfTestCommand();

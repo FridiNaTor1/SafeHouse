@@ -53,6 +53,7 @@ bool s_fControllerSpeakerWanted = false;
 SDL_hid_device_* s_controllerSpeaker = nullptr;
 IXAudio2SubmixVoice* s_bluetoothBus = nullptr;
 std::string s_controllerSpeakerPath;
+unsigned s_controllerSpeakerGeneration = 0;
 unsigned short s_controllerSpeakerProduct = 0;
 unsigned char s_controllerPreviousRoute = 0;
 std::string s_lastMainOutput;
@@ -236,6 +237,7 @@ void CloseHeadsetOutput()
     CloseControllerSpeaker(s_controllerSpeaker, s_controllerSpeakerProduct, s_controllerPreviousRoute);
     s_controllerSpeaker = nullptr;
     s_controllerSpeakerPath.clear();
+    s_controllerSpeakerGeneration = 0;
     s_controllerSpeakerProduct = 0;
 #endif
     s_devHeadset.open.clear();
@@ -404,6 +406,12 @@ struct HeadsetRoute
 #ifdef _WIN32
     std::string path;
     unsigned short product = 0;
+    unsigned generation = 0;
+
+    bool sameConnection(const std::string& openPath, unsigned openGeneration) const
+    {
+        return path == openPath && (path.empty() || generation == openGeneration);
+    }
 #endif
 };
 
@@ -524,7 +532,8 @@ void FollowHeadsetOutput(const HeadsetRoute& target)
     const std::string& want = target.output;
 #ifdef _WIN32
     const bool bluetooth = want.empty() && !target.path.empty();
-    if (bluetooth && s_bluetoothBus && s_controllerSpeakerPath == target.path && BluetoothSpeakerReady())
+    const bool sameController = target.sameConnection(s_controllerSpeakerPath, s_controllerSpeakerGeneration);
+    if (bluetooth && s_bluetoothBus && sameController && BluetoothSpeakerReady())
     {
         s_fHeadsetRouteReady = true;
         return;
@@ -532,7 +541,7 @@ void FollowHeadsetOutput(const HeadsetRoute& target)
 #endif
     if (s_pxaudio2Headset && s_devHeadset.open == want
 #ifdef _WIN32
-        && s_controllerSpeakerPath == target.path
+        && sameController
 #endif
        )
     {
@@ -557,6 +566,7 @@ void FollowHeadsetOutput(const HeadsetRoute& target)
         }
         s_controllerSpeakerPath = target.path;
         s_controllerSpeakerProduct = target.product;
+        s_controllerSpeakerGeneration = target.generation;
         s_fHeadsetRouteReady = true;
         std::printf("audio: Bluetooth controller dialogue ready (Sony %04x)\n", target.product);
         return;
@@ -585,6 +595,7 @@ void FollowHeadsetOutput(const HeadsetRoute& target)
         }
         s_controllerSpeakerPath = target.path;
         s_controllerSpeakerProduct = target.product;
+        s_controllerSpeakerGeneration = target.generation;
     }
 #endif
     s_pmasterHeadset->SetVolume(kOutputGain);
@@ -652,6 +663,13 @@ void PollAudioDevices(bool fNow)
                        )) return;
     static auto s_tNext = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
+#ifdef _WIN32
+    // A disconnected idle HID speaker can still report ready. Reopen it for
+    // the new controller even if Windows gives it exactly the same path.
+    static unsigned lastGeneration = 0;
+    const unsigned generation = SonyControllerGeneration();
+    if (s_fControllerSpeakerWanted && generation != lastGeneration) fNow = true;
+#endif
     if (!fNow && now < s_tNext) return;
     s_tNext = now + std::chrono::seconds(2);
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
@@ -659,7 +677,11 @@ void PollAudioDevices(bool fNow)
     // the game's output: the chosen device while it is present, else the default; taken again when it is back
     cane::audio::DeviceFollower f = s_devOut;
     f.step(outputs);
-    const HeadsetRoute headset = ResolveHeadsetRoute(outputs, f.open);
+    HeadsetRoute headset = ResolveHeadsetRoute(outputs, f.open);
+#ifdef _WIN32
+    lastGeneration = generation;
+    headset.generation = generation;
+#endif
     if (f.open != s_devOut.open) ReopenOutput(f.open);
     // the microphone (only while USB Headset is on)
     if (s_fMicWanted)
@@ -903,6 +925,11 @@ int AudioSelfTest(const char* szDir)
     fs::create_directories(dir);
 #ifdef _WIN32
     check(BluetoothSpeakerSelfTest(), "Bluetooth speaker SBC, Opus and HID packet framing (offline)");
+    const HeadsetRoute reconnected{"", "same-hid-path", kDualShock4V2, 3};
+    check(!reconnected.sameConnection("same-hid-path", 1), "replace stale controller after reconnect");
+    check(reconnected.sameConnection("same-hid-path", 3), "preserve live controller connection");
+    check(!reconnected.sameConnection("other-hid-path", 3), "do not reuse a different controller");
+    check(HeadsetRoute{}.sameConnection("", 1), "leave ordinary headset routing independent of controller");
     const std::string controller = "Wireless Controller";
     const std::string speakers = "Laptop Speakers";
     const std::string hdmi = "HDMI";

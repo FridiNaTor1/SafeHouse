@@ -22,6 +22,7 @@
 #include "game/task3.h"
 #include "po.h"
 #include "sw.h"
+#include <atomic>
 #include <mutex>
 #endif
 
@@ -140,10 +141,12 @@ cane::rumble::SdlRumble s_sdl;
 bool s_fSdlTried = false;
 std::mutex s_pathMutex;
 std::string s_sonyPath;
+std::atomic<unsigned> s_sonyGeneration{0};
 SDL_JoystickID s_sonyId = -1;
 Lightbar s_light;
 LightColor s_sent;
 double s_nextPoll = 0;
+double s_refreshColor = 0;
 
 SDL_GameController* SonyPadForJid(int jid, double now)
 {
@@ -190,6 +193,7 @@ void SelectSonyPad(SDL_GameController* pad)
     s_sonyId = id;
     s_light = {};
     s_sent = {};
+    s_refreshColor = 0;
     const char* path = pad ? SDL_GameControllerPath(pad) : nullptr;
 #ifdef _WIN32
     // Enable extended mode only after we can also read this Bluetooth pad. SDL honours explicit overrides.
@@ -203,6 +207,7 @@ void SelectSonyPad(SDL_GameController* pad)
 #endif
     std::lock_guard lock(s_pathMutex);
     s_sonyPath = path ? path : "";
+    ++s_sonyGeneration;
 }
 
 void UpdateLightbar(int jid, double now)
@@ -227,8 +232,13 @@ void UpdateLightbar(int jid, double now)
     // Same active-pursuit test as UpdateSpawner. A record can outlive its final guard.
     const TARGETREC* target = player ? PtargetrecFind(player) : nullptr;
     const auto color = s_light.color(hero, target && !target->apguard.empty(), now);
-    if (color == s_sent) return;
-    if (SDL_GameControllerSetLED(pad, color.r, color.g, color.b) == 0) s_sent = color;
+    // A brief wireless dropout can reset the light without changing the device id.
+    if (color == s_sent && (color == LightColor{} || now < s_refreshColor)) return;
+    if (SDL_GameControllerSetLED(pad, color.r, color.g, color.b) == 0)
+    {
+        s_sent = color;
+        s_refreshColor = now + 2.0;
+    }
     else s_nextPoll = now + 0.5;
 }
 #endif
@@ -460,6 +470,15 @@ void SetJoyMotorsDirect3(bool fSmall, uint8_t bBig)
     SetActDirect(&g_rumble, fSmall ? 1 : 0, bBig);
 }
 
+unsigned SonyControllerGeneration()
+{
+#ifdef CANE_SDL_RUMBLE
+    return s_sonyGeneration.load();
+#else
+    return 0;
+#endif
+}
+
 std::string ActiveSonyControllerPath()
 {
 #ifdef CANE_SDL_RUMBLE
@@ -503,7 +522,8 @@ void SetRumblePad(int jid, bool fWindow)
     if (jid != s_jid && s_sdl.ready())
     {
         s_sdl.stopAll();
-        if (jid >= 0 && fWindow) s_sdl.prepare(glfwGetJoystickGUID(jid), glfwGetTime());
+        // Drop stale SDL handles even if GLFW reuses its slot and GUID on reconnect.
+        if (fWindow) s_sdl.prepare(nullptr, glfwGetTime());
     }
     if (s_sdl.ready() && fWindow && jid >= 0) UpdateLightbar(jid, glfwGetTime());
     else SelectSonyPad(nullptr);
