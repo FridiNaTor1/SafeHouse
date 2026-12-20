@@ -45,9 +45,11 @@ It also identifies the Korean retail discs and the European and USA demos. Bentl
 
 ## Sly 3 campaign progress
 
-The implementation score tracks project milestones. PAL and USA gameplay scores track native Windows verification, including the owner's playtest sign-off for Prelude and Venice. The PAL total includes owner-assigned 100% scores for China, Pirates and the Kaine finale after each map reached the 80% checkpoint milestone. The [Pirates results](progress.md#pirates) and [finale results](progress.md#kaine-finale) distinguish these separate tests from full campaign play. Continuous play and normal-speed presentation checks remain open. The existing save and resume results apply to every map. See the [implementation checklist and map-by-map baseline](progress.md).
+**PAL and USA both load 38 of 38 playable maps.** The blue and green bars show the share of maps that load in each chapter. The orange bar tracks the [seven project milestones](progress.md#implementation-milestones).
 
-**Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
+The [gameplay results](progress.md#recorded-gameplay-scores) cover mission checks and playtest sign-offs. No new USA playthrough was performed for this update.
+
+**Legend** · 🟧 Implementation · 🟦 PAL map coverage · 🟩 USA map coverage
 
 ```mermaid
 ---
@@ -67,11 +69,11 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 100%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 100%", "China · USA 40%", "Pirates · PAL 100%", "Pirates · USA 45%", "Kaine finale · PAL 100%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 100%", "Overall · USA 100%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 100%", "Holland · PAL 100%", "Holland · USA 100%", "China · PAL 100%", "China · USA 100%", "Pirates · PAL 100%", "Pirates · USA 100%", "Kaine finale · PAL 100%", "Kaine finale · USA 100%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     bar [0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0]
-    bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
+    bar [0, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100]
 ```
 
 ## Download and play

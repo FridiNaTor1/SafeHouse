@@ -19,15 +19,11 @@ The Windows x64 preview at `7f4f99c` includes the campaign fixes for both retail
 
 Both editions use the same campaign code. The comparison covers the Hazard Room, Venice, Outback, Holland, China, Pirates and Kaine. The Prelude and finale share one map, `m_ext`. The additional `dvd_menu` table also matches. The runtime selects four edition-specific object numbers for the third Venice painting, Murray's boarding path, the RC hook and the tank turret in Holland.
 
-The map counts use existing load results and a comparison of both installations. They do not measure mission completion. No new USA playthrough was performed for this build. The gameplay chart below retains the recorded scores for each edition. [Reproduce the comparison](Sly3-Release/STATUS.md#regional-object-references)
+The counts use existing map loads and a [comparison of both installations](Sly3-Release/STATUS.md#regional-object-references). The blue and green bars show the share of playable maps that load in each chapter. The orange bar tracks the project checklist.
 
 ## Implementation and gameplay progress
 
-Implementation is a project-wide checklist score. Episode gameplay percentages are the rounded averages of their map scores. The PAL and USA totals average the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
-
-The owner signed off Prelude, Hazard Room and Venice in both editions. On December 13 the owner also confirmed 100% for Outback and Holland on PAL. Native replay notes below describe their own test coverage separately.
-
-**Legend** · 🟧 Implementation · 🟦 PAL gameplay verification · 🟩 USA gameplay verification
+**Legend** · 🟧 Implementation · 🟦 PAL map coverage · 🟩 USA map coverage
 
 ```mermaid
 ---
@@ -47,12 +43,32 @@ config:
     .bar-plot-2 rect:nth-of-type(even) { display: none; }
 ---
 xychart-beta horizontal
-    x-axis ["Implementation · 71%", "Overall · PAL 100%", "Overall · USA 62%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 71%", "Holland · PAL 100%", "Holland · USA 63%", "China · PAL 100%", "China · USA 40%", "Pirates · PAL 100%", "Pirates · USA 45%", "Kaine finale · PAL 100%", "Kaine finale · USA 44%"]
+    x-axis ["Implementation · 71%", "Overall · PAL 100%", "Overall · USA 100%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 100%", "Holland · PAL 100%", "Holland · USA 100%", "China · PAL 100%", "China · USA 100%", "Pirates · PAL 100%", "Pirates · USA 100%", "Kaine finale · PAL 100%", "Kaine finale · USA 100%"]
     y-axis "Progress (%)" 0 --> 100
     bar [71, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     bar [0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0]
-    bar [0, 0, 62, 0, 100, 0, 100, 0, 100, 0, 71, 0, 63, 0, 40, 0, 45, 0, 44]
+    bar [0, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100]
 ```
+
+## Recorded gameplay scores
+
+These scores track mission checks and playtest sign-offs separately from the map coverage above. No new USA playthrough was performed for this update.
+
+| Chapter | PAL | USA |
+| --- | ---: | ---: |
+| **Overall** | **100%** | **62%** |
+| Prelude | 100% | 100% |
+| Hazard Room | 100% | 100% |
+| Venice | 100% | 100% |
+| Outback | 100% | 71% |
+| Holland | 100% | 63% |
+| China | 100% | 40% |
+| Pirates | 100% | 45% |
+| Kaine finale | 100% | 44% |
+
+Episode gameplay percentages are the rounded averages of their map scores. The PAL and USA totals average the individual map entries, with separate entries for the Prelude and finale uses of `m_ext`. Menu records sit outside the totals.
+
+The owner signed off Prelude, Hazard Room and Venice in both editions. On December 13 the owner also confirmed 100% for Outback and Holland on PAL. Native replay notes below describe their own test coverage separately.
 
 ## Implementation milestones
 
