@@ -533,7 +533,7 @@ SCENARIOS = {
     "maze": ("30:3716", 8300, MAZE),
     "crypt": ("23:3667", 3900, CRYPT),
     "treetops": ("26:1809", 21000, TREETOPS),
-    "grapple": ("28:3562", 6000, GRAPPLE),
+    "grapple": ("28:3562", 6900, GRAPPLE),
     "heist": ("23:3713", 4940, HEIST),
     "thiefnet": ("23:3585", 8000, THIEFNET),
     "webcam": ("28:3578", 7500, WEBCAM),
@@ -553,6 +553,10 @@ def verify(lines, expected):
     trailer = () if complete in expected else (complete,)
     pending = iter(("disc: Europe v1.00 (SCES-53409)", "save: none", *expected, *trailer))
     goal = next(pending)
+    # The HUD initializes once. Each accepted strike then needs its own
+    # update, with no doubled damage or extra hits hidden between milestones.
+    hits = 40 if expected is DRAGON else 9 if expected is DRAGON_BOARD else 0
+    health = iter((DRAGON_HIT[1],) + DRAGON_HIT * hits) if hits else None
     unlocked = set()
     entered = False
     first_jump = True
@@ -564,6 +568,10 @@ def verify(lines, expected):
                 goal and line.startswith(goal)):
             raise ValueError(line.strip())
         event = re.sub(r"^scpt3: frame \d+ ", "", line)
+        if health is not None and event.startswith(DRAGON_HIT):
+            callback = next(health, None)
+            if not callback or not event.startswith(callback):
+                raise ValueError(f"Unexpected dragon health event: {event.strip()}")
         event = re.sub(r"^interact t [0-9.]+: ", "interact ", event)
         event = re.sub(r"^photo 24: frame \d+ t [0-9.]+ ", "", event)
         event = re.sub(r"^(pathstep: actor 31 )t [0-9.]+ ", r"\1", event)
@@ -585,6 +593,8 @@ def verify(lines, expected):
             raise ValueError(f"Unexpected world change: {line.strip()}")
     if goal:
         raise ValueError(f"Missing event: {goal}")
+    if health is not None and next(health, None):
+        raise ValueError(f"Expected the initial health display and {hits} dragon hit/update pairs")
 
 
 def main():
