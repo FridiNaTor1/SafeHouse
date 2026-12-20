@@ -1,0 +1,6 @@
+after-warp 0
+aim 76 3360 9470 walk CROSS@4
+aim 115 3410 9870 walk -
+aim 108 3530 10190 walk CROSS@40
+aim 90 3480 10310 walk -
+wait 415

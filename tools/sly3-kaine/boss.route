@@ -26,11 +26,12 @@ aim 70 815 -568 walk CIRCLE@6+4,CIRCLE@14+4,CIRCLE@25+3,CIRCLE@36+4,CIRCLE@48+4,
 waitcmd 4551 33 2450 ever
 wait 19
 aim 76 110 -65 run CROSS@41+5,SQUARE@68+5
-chase 0x43 9137 -1 616 -3000 3500 run follow jump=100 press=SQUARE@13+4,SQUARE@31+4,SQUARE@46+4
+chase 0x43 9137 -1 411 -3000 3500 run follow jump=100 press=SQUARE@13+4,SQUARE@31+4,SQUARE@46+4
 waitcmd 4553 10 1850
-# Land before the third jump. Holding forward here runs off the rim.
-wait 34
-aim 76 869 -1812 walk CROSS@2+6,CROSS@18+4,CIRCLE@23+3,CIRCLE@29+3,CIRCLE@35+3,CIRCLE@41+3,CIRCLE@47+3,CIRCLE@53+3,CIRCLE@57+2,CIRCLE@61+2,CIRCLE@65+3,CIRCLE@71+3
+# Dr. M can retreat along a different radius. Approach his current position,
+# then steer the double jump toward his swing as he moves along the rim.
+chase 0x43 9137 620 225 -3000 3500 run
+chase 0x43 9137 -1 76 -3000 3500 walk follow press=CROSS@2+6,CROSS@18+4,CIRCLE@23+3,CIRCLE@29+3,CIRCLE@35+3,CIRCLE@41+3,CIRCLE@47+3,CIRCLE@53+3,CIRCLE@57+2,CIRCLE@61+2,CIRCLE@65+3,CIRCLE@71+3
 wait 143
 move -795 68 65 235 -130 280 run
 move -1351 -262 65 160 -130 280 run

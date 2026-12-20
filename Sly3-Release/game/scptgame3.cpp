@@ -53,6 +53,7 @@
 #include "../sly.h"
 #include "../binoc.h"
 #include "../carry.h"
+#include "items3.h"
 #include "../interact.h"
 #include "../shd.h"
 #include "../frontend.h"
@@ -899,7 +900,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         case 0x8A: StartFadeLo(plo); return;                 // 0x17D7D0
         case 0x4D: ActivateHackDock(plo); return;            // 0x19E1F8: the dock's entries on, its message 5
         case 0x71:  // 0x2775B8: the carried gadget's vt slot 80 with 5 for its kind 10 (Sly 3's +0x13C), else 3
-            if (const CARRY* pc = PcarryFromLo(plo)) SetCarryState(plo, pc->kind == 10 ? 5 : 3);
+            if (const CARRY* pc = PcarryFromLo(plo)) SetCarryState(plo, sly3::Item3FromItem2(pc->kind) == 10 ? 5 : 3);
             return;
         case 0x21:  // the use's vt slot 55 (0x1A20F8) with the run's actor as the user (Sly 2's UseObjectBase)
             if (ACTOR* pa = PactorFromLo(Plo(ploActor))) UseObjectBy(plo, pa);

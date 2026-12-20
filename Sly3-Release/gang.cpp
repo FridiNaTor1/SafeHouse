@@ -3022,6 +3022,13 @@ struct INITGANG
         RegisterObjectSetter(776, [](LO* plo, const CRef& ref) {
             if (BENTLEY* p = PbentleyFromLo(plo)) p->f181C = ref.m_tagk == TAGK_F32 ? static_cast<int>(ref.m_g) : ref.m_tagk == TAGK_Bool ? ref.m_bool : ref.m_n;
         });
+        // The script keeps the held bomb across the release animation, then transfers it to a trap.
+        RegisterObjectGetter3(828, [](LO* plo) {
+            CRef r;
+            const BENTLEY* p = PbentleyFromLo(plo);
+            r.SetBasic(p ? p->ploCarried : nullptr);
+            return r;
+        });
         RegisterObjectGetter(776, [](LO* plo) {
             CRef r;
             const BENTLEY* p = PbentleyFromLo(plo);

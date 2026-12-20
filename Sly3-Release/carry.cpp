@@ -89,7 +89,9 @@ CARRYRT* Pcarry(LO* plo)
         const uint32_t u = plo->U32Field(0, 0x15C, 0xFFFFFFFFu);
         if (u != 0xFFFFFFFFu)
         {
-            if (c.kind == 0) c.kind = static_cast<int>(u);
+            // Disc objects use Sly 3 IDs. The carrier and ability slots use the
+            // shared IDs (notably Trigger Bomb is 6 on disc and 7 internally).
+            if (c.kind == 0) c.kind = sly3::Item2FromItem3(static_cast<int>(u));
             c.fKindLoaded = true;
         }
     }
@@ -122,17 +124,24 @@ const SMA* PsmaCarryFind(const LO* plo)
     return found == s_mpcarry.end() ? nullptr : found->second.psma;
 }
 
+// The machine belongs to the carryable even when a script retracts its running instance.
+static SM* PsmCarry(LO* plo)
+{
+    const OID oidSm = static_cast<OID>(plo->U32Field(0, 0x164, static_cast<uint32_t>(-1)));
+    for (LO* child : plo->aploOwned)
+        if (child->oid == oidSm)
+            if (SM* sm = dynamic_cast<SM*>(child)) return sm;
+    return nullptr;
+}
+
 // orig: 0x00224028 OnCarryAdd (called after the base ALO activation callback).
 void OnCarryAdd(LO* plo)
 {
     CARRYRT* pc = Pcarry(plo);
     if (!pc || pc->fSma) return;
     pc->fSma = true;
-    const OID oidSm = static_cast<OID>(plo->U32Field(0, 0x164, static_cast<uint32_t>(-1)));
-    for (LO* child : plo->aploOwned)
-        if (child->oid == oidSm)
-            if (SM* sm = dynamic_cast<SM*>(child))
-                ReplaceSmaHandle(sm, static_cast<ALO*>(plo), -1, 0, &pc->psma);
+    if (SM* sm = PsmCarry(plo))
+        ReplaceSmaHandle(sm, static_cast<ALO*>(plo), -1, 0, &pc->psma);
 }
 
 // orig: 0x00224EC8 (vt slot 76)
@@ -480,7 +489,9 @@ int NCarryField(LO* plo, int eopid, uint32_t ib, int nDefault)
 {
     for (const OPT& o : plo->aopt)
         if (o.eopid == eopid && !o.aval.empty()) return o.aval[0].n;
-    return static_cast<int>(plo->U32Field(0, ib, static_cast<uint32_t>(nDefault)));
+    // The Sly 3 fatal flag at +0x15C shares its numeric offset with the
+    // translated item ID. An absent flag must not turn every blast into a KO.
+    return static_cast<int>(plo->U32Field3(0, ib, static_cast<uint32_t>(nDefault)));
 }
 
 // orig: 0x00224820 (one ray of the blast: the nearest entry it hits; its owner with the filter's bytes recorded once
@@ -650,11 +661,25 @@ struct INITCARRY
                 r.SetS32(GrfAloXpBytes(static_cast<ALO*>(plo), static_cast<uint32_t>(NArg(a, 0))));
             return r;
         });
-        // EOPID 1105 (0x224610: a dart-like kind 7 / 11) and 1106 (0x224638: it lands on what it touches)
+        // PAL 536 / 1139. A scripted trap retracts the default timer and starts
+        // the same machine at its armed state, waiting for the target to enter.
+        RegisterObjectGetter3(1197, [](LO* plo) {
+            CRef r;
+            r.SetBasic(plo ? PsmCarry(plo) : nullptr);
+            return r;
+        });
+        RegisterObjectGetter3(1198, [](LO* plo) {
+            CRef r;
+            const CARRYRT* pc = Pcarry(plo);
+            r.SetBasic(pc ? pc->psma : nullptr);
+            return r;
+        });
+        // PAL 0x277CB0: these devices wait for activation instead of running a timed fuse.
         RegisterObjectGetter(1105, [](LO* plo) {
             CRef r;
             const CARRYRT* pc = Pcarry(plo);
-            r.SetBool(pc && (pc->kind == 7 || pc->kind == 11));
+            const int item = pc ? sly3::Item3FromItem2(pc->kind) : -1;
+            r.SetBool(item == 6 || item == 10 || item == 13);
             return r;
         });
         RegisterObjectGetter(1106, [](LO* plo) {
@@ -666,7 +691,7 @@ struct INITCARRY
         // EOPID 1104 (+0x15C the kind) / 1111 (+0x16C the carrier) as the getters read them
         RegisterObjectGetter(1104, [](LO* plo) {
             CRef r;
-            if (const CARRYRT* pc = Pcarry(plo)) r.SetS32(pc->kind);
+            if (const CARRYRT* pc = Pcarry(plo)) r.SetS32(sly3::Item3FromItem2(pc->kind));
             return r;
         });
         // EOPID 1110 (thunk 0x10D9E0): 0x224E70 (the blast: its activation parent none (0x1A58D0(p, 0, 1)), at its place)

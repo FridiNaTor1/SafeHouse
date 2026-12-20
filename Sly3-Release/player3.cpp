@@ -420,6 +420,7 @@ bool FActorCmdDone3(int id, LO* ploActor, int option)
     case 0x29: case 0x2D: return FActorPoseDone(pa);   // PAL 0x154D98
     case 0x2E: return pa->n4C8 != 12;
     case 0x35: return pa->n4C8 != 8;
+    case 0x4F: return ActorJumpKind(pa) == option;
     case 0x6A: return !FOutfitChanging3(ploActor);
     case 0x74: return FScriptedGrappleDone3(dynamic_cast<BENTLEY*>(pa), option != 0);
     case 0x37: return pa->jump.state == -1;   // (orig3 0x229438 case 55: +0x33C)

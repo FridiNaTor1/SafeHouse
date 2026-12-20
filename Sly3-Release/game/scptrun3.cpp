@@ -1301,6 +1301,9 @@ bool FCmdDone(RUN3* p, int icmd)
     case 0x74:  // PAL 0x22A938: wait for aim, throw and deployment. The second operand requests camera control.
         if (!p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x36) || TScpt(ps) - p->tStart > 10.0f) return true;
         return s_phost->FActorCmdDone(c.id, p->plo28, A(c, 1));
+    case 0x4F:  // PAL 0x22A478: wait for the actor's requested kind before dispatching its next job.
+        return !p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x33) ||
+               s_phost->FActorCmdDone(c.id, p->plo28, A(c, 0));
     case 0x6A: return !p->plo28 || s_phost->FActorCmdDone(0x6A, p->plo28);   // orig3 FCmdDone 106
     case 0x37:  // orig3 FCmdDone 55: the run's actor (cid 0x33) has landed: its jump's state (+0x320 +0x1C) is -1
     {

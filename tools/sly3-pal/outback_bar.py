@@ -1,4 +1,4 @@
-"""Exercise the PAL lemonade relay, brawl, boss and exit with controller inputs."""
+"""Exercise the PAL lemonade relay and the PAL/USA boss assists with controller inputs."""
 
 from pathlib import Path
 import re
@@ -16,16 +16,52 @@ def route():
     # and walks toward a live opponent. Hits still need a button press.
     tap = presses("CROSS", 144, 6, 2)
     punch = presses("SQUARE", 60, 8, 2)
-    boss = presses("SQUARE", 60, 12, 4)
+    boss = presses("SQUARE", 60, 6, 2)
     steps = ["after-warp 0"] + [f"input 144 {tap}"] * 19
     steps += ["waittask 2756 1 2700 -", "wait 60"]
     steps += [f"chase 0x3A -1 70 260 -1000 5000 run follow press={punch}", f"input 50 {punch}"] * 31
     steps += ["waitcmd 2772 200 6200 ever", "wait 1"]
-    steps += [f"chase 0x3A 46470 65 600 -200 1500 run follow press={boss}", "wait 6"] * 10
+    steps += [f"chase 0x3A 46470 65 480 -200 1500 run follow press={boss}"]
+    # Draw him away from the bar before re-engaging at close range.
+    steps += ["aim 145 300 1050 run CROSS@15+4,CROSS@85+4", "aim 120 -250 -10 run CROSS@22+4,CROSS@82+4"]
+    steps += [f"chase 0x3A 46470 50 600 -200 1500 run follow press={boss}", "wait 2"] * 10
     return "\n".join(steps) + "\n"
 
 
-def check(lines, expected):
+def assist_route():
+    # Lure the boss through Bentley's trap, then back toward Murray. Sly never attacks.
+    circle = ("input 480 R1@0+480,LX=255@0+120,LY=255@120+120,LX=0@240+120,LY=0@360+120,"
+              "CROSS@60+3,CROSS@169+3,CROSS@295+3,CROSS@401+3")
+    return "\n".join([
+        "after-warp 0",
+        "waitcmd 2772 200 4000 ever",
+        "waitcmd 2772 296 1600 ever",
+        "aim 240 270 -470 run CROSS@15+4,CROSS@77+4,CROSS@149+4,CROSS@220+4",
+        "aim 220 0 1010 run CROSS@20+4,CROSS@92+4,CROSS@171+4",
+        circle, circle, "",
+    ])
+
+
+def check_assists(lines, *, usa):
+    bomb, crate = (120909, 120893) if usa else (120915, 120899)
+    replay.verify(lines, (
+        "flow: world 13 o_bar loaded ",
+        "exec 2772 [296] ",
+        "exec 2772 [303] ",
+        f"trigger3: {bomb} fires ",
+        "exec 2772 [322] ",
+        "hit3: guard 46470 hp 200/300 ",
+        "carry-owner: use 17119 ",
+        f"trigger3: {crate} fires ",
+        "exec 2772 [276] ",
+        "carry-release: frame ",
+        "hit3: guard 46470 hp 190/300 ",
+    ), strict_events=("hit3: guard 46470 hp ", "carry-release: "), usa=usa)
+
+
+def check(lines, expected, *, usa=False):
+    if expected is None:
+        return check_assists(lines, usa=usa)
     placements = set()
     drinkers = {}
     meters = set()
@@ -87,5 +123,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="pal-bar-") as directory:
         root = Path(directory)
         (root / "outback-bar.route").write_text(route(), encoding="ascii")
-        replay.run(root, {"outback-bar": ("13:1805", 19500, flags, expected)}, check,
-                   __doc__, sizes={"outback-bar": "640x480"})
+        (root / "bar-assists.route").write_text(assist_route(), encoding="ascii")
+        assist_flags = dict(SLY2_LANGUAGE="dutch", SLY2N_HITDEBUG="1", SLY3_TRIGPRINT="1",
+                            SLY2N_MURRAYPRINT="1", SLY2N_CARRYPRINT="1")
+        scenarios = {"outback-bar": ("13:1805", 19500, flags, expected),
+                     "bar-assists": ("13:2763", 5750, assist_flags, None)}
+        replay.run(root, scenarios, check, __doc__, sizes={s: "640x480" for s in scenarios},
+                   usa_scenarios=("bar-assists",))
