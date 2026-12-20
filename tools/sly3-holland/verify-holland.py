@@ -1,5 +1,7 @@
 """Replay Holland scenarios against a local Sly 3 PAL v1.00 installation.
 
+The --rowboat and --rc-only checkpoints also accept the USA retail installation.
+
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
 Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
@@ -34,6 +36,22 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 PAL_SHA1 = "f0a74251b4c13f9fa040565db7bef0439ff3cb7e"
+USA_SHA1 = "5941b7877e6bf5dfb8acb2d04a3c5059367f385b"
+
+# Hull, runway entry point, then the first trigger and three alarms per task.
+# These IDs belong to the extracted world. The task IDs are shared.
+ROWBOAT = {
+    "PAL": (93595, 93856, (
+        (3281, 94599, (94196, 94199, 94201)),
+        (3285, 94602, (94215, 94217, 94219)),
+        (3287, 94606, (94227, 94229, 94231)),
+    )),
+    "USA": (93589, 93850, (
+        (3281, 94593, (94190, 94193, 94195)),
+        (3285, 94596, (94209, 94211, 94213)),
+        (3287, 94600, (94221, 94223, 94225)),
+    )),
+}
 
 
 def practice():
@@ -147,22 +165,19 @@ def replay_inputs():
     return "\n".join(route) + "\n", ",".join(pad), ";".join(pilot)
 
 
-def rowboat_events(first_step):
+def rowboat_events(first_step, region="PAL"):
     # A checkpoint can mark old tasks complete while it restores them. Require
     # the live boarding sequence and a stroke through each set of three gates.
+    boat, runway, gates = ROWBOAT[region]
     expected = [
         "task3: state 3281 -> 1 (state 0)",
-        "exec 3282 [28] 33 job33", "row3: 93595 state 1 -> 2 ",
-        f"route: step {first_step}'s player 93595 current ",
-        "row3: rower 26 in world 1 parent 93595 ",
+        "exec 3282 [28] 33 job33", f"row3: {boat} state 1 -> 2 ",
+        f"route: step {first_step}'s player {boat} current ",
+        f"row3: rower 26 in world 1 parent {boat} ",
         "exec 3282 [49] ", "exec 3282 [50] ", "exec 3282 [61] ",
     ]
-    for step, (task, first, alarms) in enumerate((
-        (3281, 94599, (94196, 94199, 94201)),
-        (3285, 94602, (94215, 94217, 94219)),
-        (3287, 94606, (94227, 94229, 94231)),
-    ), start=first_step + 1):
-        expected.append("row3: 93595 stroke ")
+    for step, (task, first, alarms) in enumerate(gates, start=first_step + 1):
+        expected.append(f"row3: {boat} stroke ")
         for index, alarm in enumerate(alarms):
             expected.append(f"trigger3: {first + index} enter: SCPT {task + 1} alarm {alarm}")
         expected.append(f"task3: state {task} -> 2 (state 1)")
@@ -171,17 +186,14 @@ def rowboat_events(first_step):
         f"route: step {first_step + 4}'s task 3289 state 1 ", "route: completed at frame ",
         "exec 3290 [65] ", "task3: state 3289 -> 2 (state 1)",
         "task3: state 3292 -> 1 (state 0)", "task3: state 3292 -> 2 (state 1)",
-        "task3: state 3295 -> 1 (state 0)", "flow: transition to world 21 requested (point 93856,",
+        "task3: state 3295 -> 1 (state 0)", f"flow: transition to world 21 requested (point {runway},",
         "flow: world 21 h_dogfight loaded ", "exec 3297 [7] ",
     ))
     return expected
 
 
-def check_rowboat(lines):
-    check_heist(lines, rowboat_events(1))
-
-
-def check_heist(lines, expected):
+def check_heist(lines, expected, region="PAL"):
+    boat = ROWBOAT[region][0]
     pending = iter(expected)
     goal = next(pending)
     entered = False
@@ -199,7 +211,7 @@ def check_heist(lines, expected):
             raise ValueError(line.strip())
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
             raise ValueError(line.strip())
-        if line.startswith("row3: 93595 state 2 -> 3 ") or "reset in place" in line:
+        if line.startswith(f"row3: {boat} state 2 -> 3 ") or "reset in place" in line:
             raise ValueError(line.strip())
         if goal is None:
             continue
@@ -208,7 +220,7 @@ def check_heist(lines, expected):
                 continue
         elif not line.startswith(goal):
             continue
-        if goal == "row3: 93595 stroke " and "(row 1 " not in line:
+        if goal == f"row3: {boat} stroke " and "(row 1 " not in line:
             continue
         goal = next(pending, None)
     if not entered:
@@ -496,7 +508,7 @@ def check_final(lines, report=False, replay=False):
 
 
 def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False,
-        airships=0, muted=False):
+        airships=0, muted=False, region="PAL"):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -558,7 +570,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                            SLY3_HACKGAMEKILL="3@900;4@910", SLY3_HACKGAMEPOWER="3:3@1320",
                            SLY3_SPLITPRESS2=sweep(5755, 2), SLY3_SPLITPRESS3=sweep(5755, 2),
                            SLY3_SPLITPRESS4=sweep(5755, 2))
-        print(f"Running PAL {checkpoint}", flush=True)
+        print(f"Running {region} {checkpoint}", flush=True)
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
                               text=True, errors="replace") as game:
             try:
@@ -579,7 +591,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                     check_muggshot(game.stdout, hotel=checkpoint == "16:3228")
                     print("Muggshot defeated and job 3225 complete", flush=True)
                 elif checkpoint == "15:3281":
-                    check_rowboat(game.stdout)
+                    check_heist(game.stdout, rowboat_events(1, region), region)
                     print("Murray boarded, crossed nine gates and reached the dogfight briefing", flush=True)
                 elif checkpoint in WINDMILLS:
                     check_windmill(game.stdout, checkpoint)
@@ -597,7 +609,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                 raise
             if game.wait():
                 raise RuntimeError(f"Game exited with code {game.returncode}")
-        print(f"Passed PAL {checkpoint}", flush=True)
+        print(f"Passed {region} {checkpoint}", flush=True)
 
 
 def main():
@@ -623,19 +635,23 @@ def main():
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     data = args.data.resolve(strict=True)
-    boot = data / "SCES_534.09"
-    if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != PAL_SHA1:
-        parser.error("Expected an extracted Sly 3 PAL v1.00 installation.")
+    region = "PAL"
+    boot, digest = data / "SCES_534.09", PAL_SHA1
+    if (args.rowboat or args.rc_only) and not boot.exists():
+        region = "USA"
+        boot, digest = data / "SCUS_974.64", USA_SHA1
+    if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != digest:
+        parser.error(f"Expected a supported Sly 3 {region} installation for this scenario.")
     print("Sly3-Release SHA256", hashlib.sha256(exe.read_bytes()).hexdigest())
     if args.ceiling:
         for muted in (False, True):
             run(exe, data, "21:1807", 620, "after-warp 0\ninput 610 LY=255@60+220,LY=0@410+190\n", muted=muted)
         return
     if args.rowboat or args.airships or args.first_airship:
-        rowing = ("waitpo 93595 3900\nrow 3281 2700\nrow 3285 2200\n"
+        rowing = (f"waitpo {ROWBOAT[region][0]} 3900\nrow 3281 2700\nrow 3285 2200\n"
                   "row 3287 2600\nwaittask 3289 1 800\nwait 120\n")
         if args.rowboat:
-            run(exe, data, "15:3281", 8000, "after-warp 0\n" + rowing)
+            run(exe, data, "15:3281", 8000, "after-warp 0\n" + rowing, region=region)
             return
         decks = ["first"] if args.first_airship else ["first", "second", "third", "fourth"]
         route = "".join((HERE / f"{deck}-airship.route").read_text(encoding="ascii") for deck in decks)
@@ -686,10 +702,12 @@ def main():
         return
     # Require two separate tank responses. Both must release the mission's
     # wait after the grapple. A hook launch or a guard hit alone cannot pass.
-    tank = ("exec 113930 [1]", "exec 113930 [7]", "alarm 93804 set")
-    run(exe, data, "15:3129", 8250, (HERE / "rc-chopper.route").read_text(),
+    script, alarm, tape = ((113924, 93798, "rc-chopper-usa.route") if region == "USA"
+                           else (113930, 93804, "rc-chopper.route"))
+    tank = (f"exec {script} [1]", f"exec {script} [7]", f"alarm {alarm} set")
+    run(exe, data, "15:3129", 8250, (HERE / tape).read_text(encoding="ascii"),
         ("exec 3132 [21]", "exec 3132 [28]", *tank, "exec 3132 [66]", "exec 3132 [67]",
-         "exec 3132 [82]", *tank, "exec 3132 [85]"))
+         "exec 3132 [82]", *tank, "exec 3132 [85]"), region=region)
     if args.rc_only:
         return
     run(exe, data, "15:3102", 10300, (HERE / "hangar-c-brawl.route").read_text(),

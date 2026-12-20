@@ -1,4 +1,4 @@
-"""Run a PAL Kaine finale controller replay in a clean temporary profile."""
+"""Run a Kaine finale controller replay with PAL or a supported USA checkpoint."""
 
 from pathlib import Path
 import runpy
@@ -9,12 +9,18 @@ replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
 check_inputs = replay["check_inputs"]
 
 
-def verify(lines, expected, *, save_loaded=False):
+def verify(lines, expected, *, save_loaded=False, usa=False):
     # Returning the item to its outer stand must never complete the delivery.
     reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
     if expected is TUNNEL:
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
-    replay["verify"](lines, expected, reject, save_loaded=save_loaded)
+    if expected is BOSS:
+        # The USA movie table has different indices for the ending and credits.
+        movies = (333, 303) if usa else (373, 343)
+        expected = (*BOSS, *(f"flow: movie {movie} skipped (headless," for movie in movies),
+                    "flow: world 0 dvd_menu loaded ")
+        reject = ("flow: movie ", "exec 4553 [11] ", "hit3: guard 9137 hp ")
+    replay["verify"](lines, expected, reject, save_loaded=save_loaded, usa=usa)
 
 
 TUNNEL = (
@@ -157,6 +163,22 @@ VAULT_EXIT = (
     "task3: state 1848 -> 1 (state -1)",
 )
 
+FIRST_DELIVERY = (
+    "task3: state 4523 -> 1 (state 0)",
+    "booty: 25 uses stand 16255 (id 0): carried -1, on it 10069 ",
+    "task3: state 4523 -> 2 (state 1)",
+    "task3: state 4526 -> 1 (state 0)",
+    "booty: 25 uses stand 24740 (id 4): carried 10069, on it -1 ",
+    "task3: state 4526 -> 2 (state 1)",
+)
+
+VAULT_FIRST = (
+    "flow: world 37 m_vault loaded ",
+    *FIRST_DELIVERY,
+    "task3: state 4527 -> 1 (state 0)",
+    "exec 4528 [2] 15 vcall15",
+)
+
 VAULT_DELIVERY = (
     "flow: world 37 m_vault loaded ",
     "task3: state 4519 -> 1 (state 0)",
@@ -166,14 +188,7 @@ VAULT_DELIVERY = (
     "exec 4522 [7] 52 dialog",
     "exec 4522 [11] 52 dialog",
     "task3: state 4521 -> 2 (state 1)",
-    "task3: state 4523 -> 1 (state 0)",
-    "booty: 25 uses stand 16255 (id 0): carried -1, on it 10069 ",
-    "task3: state 4523 -> 2 (state 1)",
-    "task3: state 4526 -> 1 (state 0)",
-    "booty: 25 uses stand 24740 (id 4): carried 10069, on it -1 ",
-    "task3: state 4526 -> 2 (state 1)",
-    "task3: state 4527 -> 1 (state 0)",
-    "exec 4528 [2] 15 vcall15",
+    *VAULT_FIRST[1:],
 )
 
 def grip(oid, code="1D"):
@@ -279,39 +294,34 @@ BOSS = (
     "task3: state 1848 -> 2 (state 1)",
     "task3: state 4550 -> 1 (state 0)",
     "route: step 1's script 4553 command 10 ran ",
+    "exec 4553 [11] 1F x1F",
     "exec 4551 [10] 15 vcall15",
     *sly_hits(190, 180, 170, 160, 150, 140, 130),
     "exec 4551 [22] 0B retire",
-    "route: step 16's script 4553 command 10 ran ",
+    "route: step 14's script 4553 command 10 ran ",
+    "exec 4553 [11] 1F x1F",
     "exec 4551 [33] 62 guardcmd",
     *sly_hits(120, 110, 100, 90, 80, 70, 60),
     "exec 4551 [45] 0B retire",
-    "route: step 30's script 4553 command 10 ran ",
+    "route: step 28's script 4553 command 10 ran ",
+    "exec 4553 [11] 1F x1F",
     "exec 4551 [56] 62 guardcmd",
     *sly_hits(50, 40, 30, 20, 10, 10),
     "exec 4551 [68] 0B retire",
     "task3: state 4550 -> 2 (state 1)",
     "task3: state 4560 -> 1 (state 0)",
-    "route: step 44's player 28 current ",
+    "route: step 41's player 28 current ",
     *(f"hit3: guard 9137 hp {hp}/200 flags 0x8 -> hit" for hp in (20, 16, 12, 8, 4)),
     "hit3: guard 9137 hp 0/200 flags 0x18 -> knocked out",
     "task3: state 4560 -> 2 (state 1)",
     "task3: state 4568 -> 1 (state 0)",
     "flow: transition to world 0 requested (point 424,",
-    "flow: movie 373 skipped (headless,",
-    "flow: movie 343 skipped (headless,",
-    "flow: world 0 dvd_menu loaded ",
 )
 
 
 VAULT_KEYS = (
     "flow: world 37 m_vault loaded ",
-    "task3: state 4523 -> 1 (state 0)",
-    "booty: 25 uses stand 16255 (id 0): carried -1, on it 10069 ",
-    "task3: state 4523 -> 2 (state 1)",
-    "task3: state 4526 -> 1 (state 0)",
-    "booty: 25 uses stand 24740 (id 4): carried 10069, on it -1 ",
-    "task3: state 4526 -> 2 (state 1)",
+    *FIRST_DELIVERY,
     *(event for task, stand in ((4527, 2), (4534, 3), (4536, 1)) for event in (
         f"task3: state {task} -> 1 (state 0)",
         f"booty: 25 uses stand 16255 (id {stand}): carried -1, on it 10069 ",
@@ -351,6 +361,7 @@ SCENARIOS = {
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
     "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
     "vault-return": ("37:4523", 5400, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), OUTER_RETURN),
+    "vault-first": ("37:4523", 5700, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), VAULT_FIRST),
     "gauntlet-ninth": ("38:4497", 3960, dict(SLY3_BCASTPRINT="1"), NINTH),
     "gauntlet-seventh": ("38:4493", 4230, dict(SLY3_BCASTPRINT="1"), SEVENTH),
     "gauntlet-eighth": ("38:4495", 4730, dict(SLY3_BCASTPRINT="1"), EIGHTH),
@@ -362,4 +373,6 @@ SCENARIOS = {
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"})
+    replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
+                  usa_scenarios={"gauntlet-seventh", "gauntlet-tenth", "gauntlet-exit",
+                                 "vault-first", "vault-return", "vault-exit", "boss"})

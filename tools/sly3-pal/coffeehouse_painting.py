@@ -1,6 +1,7 @@
-"""Verify the third PAL coffeehouse clue under the lens and unlock its safe. Requires Pillow."""
+"""Verify the third PAL or USA coffeehouse clue under the lens and unlock its safe. Requires Pillow."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -17,9 +18,9 @@ EXPECTED = (
     "panel3: 15342: 3 dials, code 113,",
     "task3: state 2396 -> 1 ",
     "po current: 25",
-    "viewer3: 140057 state -1 -> 0 (actor 25,",
-    "po current: 140057",
-    "viewer3: 140057 state 0 -> 1 (actor 25, triangle 0,",
+    "viewer3: {viewer} state -1 -> 0 (actor 25,",
+    "po current: {viewer}",
+    "viewer3: {viewer} state 0 -> 1 (actor 25, triangle 0,",
     "panel3: 15342 mode 0 -> 2 ",
     "po current: 15342",
     "panel3: 15342 mode 2 -> 0 ",
@@ -55,18 +56,24 @@ def check_picture(path, scale, under_lens):
             raise ValueError("Right edge of the magnifying glass is clipped")
 
 
-def run(args, scale):
-    route = Path(__file__).with_name("coffeehouse-painting.route").resolve()
-    replay.check_inputs(route.read_text(encoding="ascii"))
+def run(args, scale, region):
+    usa = region == "USA"
+    viewer, screen = (140051, 148695) if usa else (140057, 148703)
+    steps = Path(__file__).with_name("coffeehouse-painting.route").read_text(encoding="ascii")
+    steps = steps.replace("waitpo 140057 ", f"waitpo {viewer} ")
+    replay.check_inputs(steps)
+    expected = tuple(event.format(viewer=viewer) for event in EXPECTED)
     size = f"{1280 * scale}x{720 * scale}"
     with tempfile.TemporaryDirectory(prefix="sly3-coffeehouse-") as directory:
         root = Path(directory)
+        route = root / "painting.route"
+        route.write_text(steps, encoding="ascii")
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SLY", "SAFEHOUSE_"))}
         # Start Bentley at the painting. Interaction, lens movement and dials use pad input only.
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"),
                    SLY3_START="-3380,4995,100,-1.57", SLY3_STARTOID="25", SLY3_START_SCRIPTS="1",
-                   SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2_LANGUAGE="dutch",
+                   SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2_LANGUAGE="english" if usa else "dutch",
                    SLY2N_SHOTEVERY=directory, SLY2N_SHOTAT="510,590", SLY2N_FASTDIALOG="1",
                    SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_JOBENDPRINT="1",
                    SLY2N_POPRINT="1", SLY3_PANELPRINT="1", SLY3_VIEWERPRINT="1")
@@ -81,18 +88,23 @@ def run(args, scale):
         # A requested renderer can fall back to OpenGL after device creation
         # or when the executable was built without a shader compiler.
         # The Vulkan backend also prints "OpenGL:" for the emulated GL API.
+        if "OpenGL: " not in result.stdout:
+            raise ValueError("Missing rendering device information")
         used_vulkan = "Renderer: Vulkan (" in result.stdout
         actual = "vulkan" if used_vulkan else "opengl"
         if args.renderer != "auto" and actual != args.renderer:
             raise ValueError(f"Requested {args.renderer}, ran on {actual}")
-        replay.verify(result.stdout.splitlines(), EXPECTED)
+        lines = result.stdout.splitlines()
+        if not any(line.startswith(f"viewer3: {viewer}: ") and line.endswith(f" screen {screen}") for line in lines):
+            raise ValueError(f"Missing {region} viewer {viewer} binding to screen {screen}")
+        replay.verify(lines, expected, usa=usa)
         for frame, detail in ((590, "clue"), (510, "windows")):
             picture, = root.glob(f"frame_{frame:06}_*.png")
             if args.evidence:
                 args.evidence.mkdir(exist_ok=True, parents=True)
-                shutil.copyfile(picture, args.evidence / f"painting-{actual}-{size}-{detail}.png")
+                shutil.copyfile(picture, args.evidence / f"painting-{region}-{actual}-{size}-{detail}.png")
             check_picture(picture, scale, under_lens=detail == "clue")
-        print(f"Passed PAL coffeehouse clue and safe at {size} ({actual})")
+        print(f"Passed {region} coffeehouse clue and safe at {size} ({actual})", flush=True)
 
 
 if __name__ == "__main__":
@@ -102,5 +114,9 @@ if __name__ == "__main__":
     parser.add_argument("--renderer", choices=("auto", "vulkan", "opengl"), default="auto")
     parser.add_argument("--evidence", type=Path, help="Keep a copy of each full-resolution capture")
     args = parser.parse_args()
+    serial = json.loads((args.data / "installation.json").read_bytes())["serial"]
+    region = {"SCES-53409": "PAL", "SCUS-97464": "USA"}.get(serial)
+    if not region:
+        parser.error("Expected Sly 3 Europe v1.00 or USA")
     for scale in (1, 3):
-        run(args, scale)
+        run(args, scale, region)

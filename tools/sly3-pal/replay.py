@@ -1,4 +1,4 @@
-"""Verify a native Sly 3 Europe replay in a fresh temporary profile."""
+"""Verify a native Sly 3 replay in a fresh temporary profile."""
 
 import argparse
 import hashlib
@@ -20,16 +20,21 @@ def check_inputs(route):
             raise ValueError(f"Unexpected route command {step[0]}")
 
 
-def verify(lines, expected, strict_events=(), *, save_loaded=False):
+def verify(lines, expected, strict_events=(), *, save_loaded=False, usa=False):
     # A menu transition can finish after the last controller input.
     complete = "route: completed at frame "
     if complete not in expected:
         expected = (*expected, complete)
     save = "flow: save loaded " if save_loaded else "save: none"
-    pending = iter(("disc: Europe v1.00 (SCES-53409)", save, *expected))
+    # CDisc only logs non-USA discs. USA callers must validate the installation
+    # and use region-specific events, e.g. the viewer OID in the coffeehouse.
+    disc = () if usa else ("disc: Europe v1.00 (SCES-53409)",)
+    pending = iter((*disc, save, *expected))
     goal = next(pending)
     loaded = False
     for line in lines:
+        if usa and line.startswith("disc: ") and not line.startswith("disc: USA (SCUS-97464)"):
+            raise ValueError(f"Unexpected disc: {line.strip()}")
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid|broadside", line):
             raise ValueError(line.strip())
         if ("reset in place" in line or re.match(r"jobend3: job \d+ state [5-9] ", line)) and not (
@@ -51,7 +56,7 @@ def verify(lines, expected, strict_events=(), *, save_loaded=False):
         raise ValueError(f"Missing event: {goal}")
 
 
-def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=()):
+def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(), *, usa_scenarios=()):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("exe", type=Path)
     parser.add_argument("data", type=Path)
@@ -65,12 +70,19 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
     if not needs_save and getattr(args, "save", None):
         parser.error("This scenario requires a fresh profile")
     exe, data = args.exe.resolve(), args.data.resolve()
-    if not (data / "SCES_534.09").is_file():
+    usa = (data / "SCUS_974.64").is_file()
+    if usa:
+        if needs_save or args.scenario not in usa_scenarios or (data / "SCES_534.09").exists():
+            parser.error("This scenario requires a separate Sly 3 Europe installation")
+        if hashlib.sha1((data / "SCUS_974.64").read_bytes()).hexdigest() != "5941b7877e6bf5dfb8acb2d04a3c5059367f385b":
+            parser.error("Expected the retail Sly 3 USA boot file")
+    elif not (data / "SCES_534.09").is_file():
         parser.error("Expected extracted Sly 3 Europe data")
+    region = "USA" if usa else "PAL"
     checkpoint, frames, flags, expected = scenarios[args.scenario]
     route = here / f"{args.scenario}.route"
     check_inputs(route.read_text(encoding="utf-8"))
-    print(f"PAL {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
+    print(f"{region} {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
     with tempfile.TemporaryDirectory(prefix=here.name + "-") as directory:
         root = Path(directory)
         if needs_save:
@@ -88,6 +100,8 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
                 env.pop(key, None)
             else:
                 env[key] = value
+        if usa:
+            env["SLY2_LANGUAGE"] = "english"
         cmd = [exe, "--data-dir", data, "--user-dir", root, "--frames", str(frames),
                "--headless", "--fixed-dt", "--no-mod-packages", "--world", checkpoint]
         if sizes and args.scenario in sizes:
@@ -97,6 +111,8 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
             try:
                 if needs_save:
                     verify_trace(game.stdout, expected, save_loaded=True)
+                elif usa:
+                    verify_trace(game.stdout, expected, usa=True)
                 else:
                     verify_trace(game.stdout, expected)
             except BaseException:
@@ -104,4 +120,4 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
                 raise
             if game.wait():
                 raise SystemExit(f"Game exited with code {game.returncode}")
-    print(f"Passed PAL {args.scenario} from {checkpoint}")
+    print(f"Passed {region} {args.scenario} from {checkpoint}")
