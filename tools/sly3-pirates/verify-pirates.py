@@ -263,6 +263,57 @@ SQUID_REDUX = (
     "task3: state 4092 -> 1 (state 0)",
 )
 
+# The high-angle attack can land several fireworks in the same frame.
+# Count both callbacks while the damage objective is active, even when
+# two 2116 events arrive before either 2117.
+def verify_tar_damage(lines, task, hits):
+    damage = f"optwatch: bif 111 option 2116 of {task}: "
+    reply = f"optwatch: bif 111 option 2117 of {task}: "
+    active = False
+    started = finished = 0
+    for line in lines:
+        if line.startswith(f"task3: state {task} -> 1 (state 0)"):
+            active = True
+        elif line.startswith((damage, reply)):
+            if not active:
+                raise ValueError(f"Damage outside task {task}")
+            if line.startswith(damage):
+                started += 1
+            else:
+                finished += 1
+            if finished > started or started > hits:
+                raise ValueError(f"Unexpected damage update on {task}: {started}/{finished}")
+        elif line.startswith(f"task3: state {task} -> 2 (state 1)"):
+            if not active or started != hits or finished != hits:
+                raise ValueError(f"Expected {hits} damage updates on {task}, got {started}/{finished}")
+            active = False
+        yield line
+
+
+# Same starts and checkpoint transitions as the low-angle recordings.
+SQUID_TAR_HIGH = (
+    *SQUID_TAR[:5],
+    "exec 4083 [1] 19 dock",
+    "exec 4083 [11] 1E chkptasks",
+    "task3: state 4082 -> 2 (state 1)",
+    "task3: state 4084 -> 1 (state 0)",
+    "route: step 17's script 4083 command 11 ran ",
+    "route: completed at frame ",
+    "exec 4085 [21] 1E chkptasks",
+    "task3: state 4084 -> 2 (state 1)",
+    "task3: state 4086 -> 1 (state 0)",
+)
+
+SQUID_REDUX_HIGH = (
+    *SQUID_REDUX[:5],
+    "exec 4091 [1] 19 dock",
+    "exec 4091 [7] 1E chkptasks",
+    "task3: state 4090 -> 2 (state 1)",
+    "task3: state 4092 -> 1 (state 0)",
+    "route: step 21's script 4091 command 7 ran ",
+)
+
+
 ESCORT_CAMERA = (
     "exec 3965 [7] 74 x74",
     "route: step 1's player 6623 current ",
@@ -629,6 +680,8 @@ SCENARIOS = {
     "escort": ("31:3979", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1",
                                       SLY2N_TRACKOID="31:1", SLY3_WALKPRINT="1"), ESCORT),
     "squid-redux": ("32:4088", 4030, dict(SLY2N_OPTWATCH="2116,2117,2121"), SQUID_REDUX),
+    "squid-tar-high": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2116,2117"), SQUID_TAR_HIGH),
+    "squid-redux-high": ("32:4088", 6950, dict(SLY2N_OPTWATCH="2116,2117,2121"), SQUID_REDUX_HIGH),
     "squid-tar": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2116,2117"), SQUID_TAR),
     "jolly": ("31:4062", 4550, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1",
                                    SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), JOLLY),
@@ -668,6 +721,10 @@ def verify(lines, expected, *, usa=False):
     if usa and (expected is ESCORT or expected is ESCORT_ROUTE):
         names = dict(zip(ESCORT_TRIGGERS, triggers))
         expected = tuple(names.get(event, event) for event in expected)
+    if expected is SQUID_TAR_HIGH:
+        lines = verify_tar_damage(lines, 4082, 29)
+    if expected is SQUID_REDUX_HIGH:
+        lines = verify_tar_damage(lines, 4090, 50)
     if expected is BATTLE:
         strict_events = ("ship3: 44092/0 broadside ", "ship3: 44092/0 fires side ",
                          "ship3: 44989/3 hit by 24957 (44092/0) ", "ship3: 44989 mode 5 -> 7 ")

@@ -11,7 +11,7 @@ aim 130 990 640 run CROSS@15+6,CROSS@38+6,CROSS@59+6,CROSS@78+6
 wait 40
 aim 107 1195 1600 run -
 aim 293 -2170 1530 run -
-aim 268 -2150 -1620 run -
+aim 358 -2110 -1820 run -
 aim 290 1200 -1510 run -
 aim 80 1304 -1475 walk CIRCLE@20+6,CIRCLE@42+6,CIRCLE@62+6
 waittask 3578 1 800

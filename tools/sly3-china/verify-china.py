@@ -482,7 +482,7 @@ BALCONY = (
 )
 
 SCENARIOS = {
-    "balcony": ("28:3573", 2600, BALCONY),
+    "balcony": ("28:3573", 2700, BALCONY),
     "jump": ("28:3573", 184, JUMP),
     "boost": ("28:3573", 184, BOOST),
     "dragon-board": ("23:3788", 9990, DRAGON_BOARD),
