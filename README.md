@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-e4bd6bc"><b>Download SafeHouse for Windows (PAL + USA)</b></a> ·
+  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-6606feb"><b>Download SafeHouse for Windows (PAL + USA)</b></a> ·
   <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>SlyForge Studio and tools (R2)</b></a> ·
   <a href="https://mr-shakos.github.io/SafeHouse/shader-studio/"><b>Shader Studio comparison</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
@@ -79,7 +79,7 @@ xychart-beta horizontal
 
 ## Download and play
 
-1. **[Download SafeHouse for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-e4bd6bc)** for Sly 3 PAL and USA. Choose the [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-e4bd6bc/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-e4bd6bc/SafeHouse-Launcher-Windows-x86_64-Portable.zip). Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile. Windows may show a publisher warning for the self-signed Mr-Shakos installer.
+1. **[Download SafeHouse for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-6606feb)** for Sly 3 PAL and USA. Choose the [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-6606feb/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-6606feb/SafeHouse-Launcher-Windows-x86_64-Portable.zip). Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile. Windows may show a publisher warning for the self-signed Mr-Shakos installer.
 
    **Edit levels, models and C++ in Studio.** [Install SlyForge Studio v1.0.0](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) · [Studio guide with screenshots](downloads/slyforge-sdk/Studio.md). Studio includes the compiler, SDK headers, editable examples and a separate Playtest runtime. Supply your own game data.
 

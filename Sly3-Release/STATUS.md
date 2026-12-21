@@ -1,8 +1,16 @@
 ## PAL and USA campaign verification
 
+### Windows campaign build 6606feb
+
+Both regional checkpoint tests on `76B18C84` completed the last Feed the Croc objective,
+registered Bentley's blast and Murray's throw against the Lemonade Bar boss, and
+completed Penelope's escort from task 3963. Penelope still makes one sudden move
+below the gallery. The longer PAL bar replay covered the drinking round, fighter
+changes, boss and exit. These tests do not establish a continuous campaign clear.
+
 ### Campaign checks
 
-The 2026-12-20 follow-up used isolated Windows x64 builds, extracted retail data and recorded controller input from the listed checkpoints. Build labels are SHA-256 prefixes of local executables. The [Windows x64 campaign download](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-e4bd6bc) contains `EEB0D71D` for both editions.
+The 2026-12-20 follow-up used isolated Windows x64 builds, extracted retail data and recorded controller input from the listed checkpoints. Build labels are SHA-256 prefixes of local executables. The [Windows x64 campaign download](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-6606feb) contains `76B18C84` for both editions.
 
 | Follow-up | PAL | USA | Evidence |
 | --- | --- | --- | --- |
