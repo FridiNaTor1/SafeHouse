@@ -1,6 +1,7 @@
 // step.cpp: the stepping objects' heading and motion (step.h). Ported from the reference's m_203948_p3.cpp and
 // m_2040F8.cpp (oracle-checked ports of the original's 0x203948..0x205E70).
 #include "step.h"
+#include "combo3.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
 #include "activate.h"
@@ -54,7 +55,11 @@ STEP* PstepNew(ALO* palo)
     return p.get();
 }
 
-void ResetSteps() { s_mpstep.clear(); }
+void ResetSteps()
+{
+    sly3::ResetCombos3();
+    s_mpstep.clear();
+}
 
 void CopyStep(ALO* palo, const STEP* psrc)
 {

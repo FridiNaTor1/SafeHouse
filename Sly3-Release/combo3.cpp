@@ -20,6 +20,7 @@
 //   handler 0x153738 passes them all on), the actor's condition mask 0x139E80 / 0x139BB0 (vt +0x34C).
 #include <algorithm>
 #include "combo3.h"
+#include "worldglobals.h"
 
 #include "game/sly3.h"
 #include "game/guru3.h"
@@ -205,6 +206,7 @@ struct CMBR3
 };
 
 std::unordered_map<ACTOR*, std::unique_ptr<CMBR3>> s_mpcmbr;
+WORLD_TABLE(s_mpcmbr);  // Keep the runners with s_mpstep during a temporary world load.
 
 bool FComboDbg()
 {
@@ -582,6 +584,13 @@ bool FDefAbilities(const CMBDEF3* pd)
     return false;
 }
 }  // namespace
+
+void ResetCombos3()
+{
+    // Actors, clips and targets belong to the outgoing world. The next load can
+    // reuse both SW and ACTOR addresses, even for a different playable character.
+    s_mpcmbr.clear();
+}
 
 // orig3 0x155CE0 (vt slot 102 of the actors, Sly 2's 91): the combo off (0x13ABC8(+0x10D0, -1)); Sly's 0x1AF120 adds
 // the reach off (0x208B20(+0x18F0, -1)), the Panda King's 0x1EA178 his fireworks (game/guru3.cpp ActorSlot102Sly3)
