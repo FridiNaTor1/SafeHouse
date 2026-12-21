@@ -1,4 +1,4 @@
-"""Replay a PAL New Game from boot through the return from Interpol."""
+"""Replay a PAL New Game from boot through Interpol or the canal chase."""
 
 from pathlib import Path
 
@@ -37,12 +37,23 @@ INTERPOL = (
 )
 
 
+CANAL = (
+    *INTERPOL, *tasks(2331), *travel(4, "v_canal"), *tasks(2345, 2343, 2341, 2347),
+    *travel(3, "v_ext", 51595), *tasks(2350), *finish(2329, 2350, 2),
+)
+
+
 def verify(lines, expected):
     replay.verify(lines, expected, ("flow: save loaded ", "flow: save failed ", "title: shown ",
                                     "flow: transition to world ", "flow: world "))
 
 
 if __name__ == "__main__":
-    replay.run(Path(__file__).resolve().parent,
-               {"new-game-interpol": ("boot", 91500, {"SLY2_LANGUAGE": "dutch"}, INTERPOL)},
-               verify, __doc__, sizes={"new-game-interpol": "640x480"})
+    scenarios = {
+        "new-game-interpol": ("boot", 91500, {"SLY2_LANGUAGE": "dutch"}, INTERPOL),
+        "new-game-canal": ("boot", 103000, {"SLY2_LANGUAGE": "dutch"}, CANAL),
+    }
+    replay.run(Path(__file__).resolve().parent, scenarios, verify, __doc__,
+               sizes={name: "640x480" for name in scenarios},
+               route_aliases={"new-game-canal": "new-game-interpol"},
+               route_extensions={"new-game-canal": "interpol-to-canal.inc"})

@@ -57,7 +57,7 @@ def verify(lines, expected, strict_events=(), *, save_loaded=False, usa=False):
 
 
 def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(), *,
-        usa_scenarios=(), usa_routes=(), route_aliases=None):
+        usa_scenarios=(), usa_routes=(), route_aliases=None, route_extensions=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("exe", type=Path)
     parser.add_argument("data", type=Path)
@@ -90,6 +90,13 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
     print(f"{region} {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
     with tempfile.TemporaryDirectory(prefix=here.name + "-") as directory:
         root = Path(directory)
+        extension = (route_extensions or {}).get(args.scenario)
+        if extension:
+            # Keep one simulation and one input clock across the world transition.
+            combined = route.read_text(encoding="utf-8").rstrip() + "\n" + (here / extension).read_text(encoding="utf-8")
+            check_inputs(combined)
+            route = root / "combined.route"
+            route.write_text(combined, encoding="utf-8")
         if needs_save:
             data_save = args.save.read_bytes()
             print(f"Save SHA256 {hashlib.sha256(data_save).hexdigest()}", flush=True)

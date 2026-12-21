@@ -1,5 +1,22 @@
 ## PAL and USA campaign verification
 
+### Windows campaign build abfac6f
+
+The [Windows download](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-abfac6f)
+clears attack state on world changes. Previously, a reused actor address could give
+Bentley Sly's attack state and crash the game in Venice.
+
+On PAL, the [New Game replay](../tools/sly3-pal/Campaign.md) on `6394C880`
+passed 93 ordered checks from a fresh profile through the prologue, both training
+jobs, Interpol and the Venice canal chase. Two separate reloads completed the chase
+and saved the result. From the resulting autosave the game accepted two Octavio
+photos after a retry. The next pursuit segment is still under investigation.
+
+Separate PAL checkpoint checks passed for Feed the Croc, both Lemonade Bar
+assists and Penelope's escort. The movement jump below the gallery remains.
+The final boss check from `39:1848` played both ending movies and returned to
+the menu. An uninterrupted PAL clear and the subsequent USA run remain open.
+
 ### Windows campaign build 6606feb
 
 Both regional checkpoint tests on `76B18C84` completed the last Feed the Croc objective,

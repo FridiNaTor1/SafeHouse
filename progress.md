@@ -6,9 +6,9 @@ The first per-map baseline was recorded on **2026-12-03** at `ff8c3bf`. The unmo
 
 ## Windows downloads
 
-[Sly 3 PAL and USA installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-6606feb/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-6606feb/SafeHouse-Launcher-Windows-x86_64-Portable.zip) · [Release notes and checksums](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-6606feb)
+[Sly 3 PAL and USA installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-abfac6f/SafeHouse-Launcher-Windows-x86_64-Setup.exe) · [Portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-abfac6f/SafeHouse-Launcher-Windows-x86_64-Portable.zip) · [Release notes and checksums](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-abfac6f)
 
-The Windows x64 build at `6606feb` includes the crocodile feeding trigger, both Lemonade Bar assists and the Grapple-Cam recovery fix for both editions. Use your own game disc. Windows may show a publisher warning for the project's self-signed installer. The launcher, other games and SlyForge components match the R2 bundle.
+The Windows x64 build at `abfac6f` fixes a crash when switching playable characters. It includes the crocodile feeding trigger, both Lemonade Bar assists and the Grapple-Cam recovery fix for both editions. Use your own game disc. Windows may show a publisher warning for the project's self-signed installer. The launcher, other games and SlyForge components match the R2 bundle.
 
 ## Shared campaign map coverage
 
