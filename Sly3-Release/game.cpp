@@ -1004,13 +1004,15 @@ int RunGame(const GAMEOPTS& go)
     else RequestWorldWarp(nullptr, std::atoi(go.world.c_str()), sly3::POINT_DEFAULT, -1);
     // Sly 3: the boot's logos play, then the world after them (m_ext and its title), as the launcher's Play does since
     // 2026-11-12; SLY3_WORLD=0 stops after the logos as the early development builds did (a test of the logos alone)
+    // Movie playback needs a graphics context even for a replay with no screenshots.
+    const bool presentMovies = !go.fHeadless || std::getenv("SLY2N_MOVIESHEADLESS") != nullptr;
     if (go.world == "boot" && std::getenv("SLY3_WORLD") && std::atoi(std::getenv("SLY3_WORLD")) == 0)
     {
         // (the logos are drawn into the window, which otherwise opens only with the world below: without it the movie
         // drew with no OpenGL context, a crash for every windowed start on the PC)
-        if (!go.fHeadless)
+        if (presentMovies)
         {
-            if (!g_gl.FInit(go.width, go.height, !std::getenv("SLY2N_HIDDENWINDOW"), "Sly 3: Honor Among Thieves", error))
+            if (!g_gl.FInit(go.width, go.height, !go.fHeadless && !std::getenv("SLY2N_HIDDENWINDOW"), "Sly 3: Honor Among Thieves", error))
             {
                 std::fprintf(stderr, "%s\n", error.c_str());
                 return 1;
@@ -1018,7 +1020,7 @@ int RunGame(const GAMEOPTS& go)
             InstallDisplayCallbacks(g_gl.window);
             ApplyDisplaySettings(g_gl.window);
         }
-        PlayQueuedMovies(!go.fHeadless);
+        PlayQueuedMovies(presentMovies);
         std::printf("Sly 3: the logos played; stopped there (SLY3_WORLD=0)\n");
         return 0;
     }
@@ -1176,7 +1178,7 @@ int RunGame(const GAMEOPTS& go)
         frame = std::strchr(frame, ',');
         if (frame) ++frame;
     }
-    const bool fDraws = fWindow || !go.screenshot.empty() || shotEvery || !shotFrames.empty() ||
+    const bool fDraws = presentMovies || !go.screenshot.empty() || shotEvery || !shotFrames.empty() ||
                         std::getenv("SLY2N_RENDERALL") != nullptr;
     if (fDraws)
     {
@@ -1294,7 +1296,7 @@ int RunGame(const GAMEOPTS& go)
                 std::fprintf(stderr, "movieaudit frame %d: queued movies, transition pending %d, live tracks %d\n", frame,
                              int(g_transition.fPending), CSpiopLiveTracks());
             if (g_transition.fPending && fWindow) StopSoundsForMovie();   // (the menu's music must not play over it)
-            PlayQueuedMovies(fWindow);
+            PlayQueuedMovies(presentMovies);
         }   // orig 0x1B3A48's movies, before the world they lead to
         if (g_transition.fPending)
         {

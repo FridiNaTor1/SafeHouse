@@ -853,8 +853,6 @@ void PlayQueuedMovies(bool fWindow)
     const auto aab = std::move(s_aabMovie);
     s_aabMovie.clear();
     if (!aab.empty()) g_fMovieSinceLoad3 = true;
-    // (test: SLY2N_MOVIESHEADLESS: played headless too, into the hidden window)
-    if (!fWindow && std::getenv("SLY2N_MOVIESHEADLESS")) fWindow = true;
     if (!fWindow)   // (headless: skipped; SLY2N_TRANSLOG names them)
     {
         for (const auto& ab : aab)   // (the flow log: tools/progression3.py's movie milestones)

@@ -1,0 +1,37 @@
+# Campaign regression checks
+
+Run these commands from the repository root with a local Windows build and
+an extracted Europe v1.00 installation. Each invocation uses a fresh temporary
+profile. The examples below assume the portable directory layout.
+
+```powershell
+$root = 'E:\SafeHouse'
+$game = Join-Path $root 'bin\Sly3-Release.exe'
+$pal = Join-Path $root 'data\installations\sly3-pal'
+python -B tools/sly3-pal/verify_campaign.py $game $pal new-game-interpol
+python -B tools/sly3-kaine/verify-kaine.py $game $pal credits
+```
+
+## New Game through Interpol
+
+The first command starts at boot, selects New Game in slot zero, finishes
+the prologue and both training jobs, enters Venice, completes job 2085 and
+waits for the return to the safe house. It uses Dutch dialogue timing,
+fixed simulation steps and recorded controls. It skips movies. No existing
+save, character placement or mission selection is supplied.
+
+The check requires live task transitions in order. A timeout, unexpected
+world change, retry or save load fails the run. The scripted return after
+2085 is accepted only after job completion and the final task transition.
+
+## Final boss through the credits
+
+The second command starts separately at checkpoint 39:1848. It verifies
+Sly's attacks, the change to Carmelita, the last hit, the ending movie,
+the credits and the return to the menu. It needs a working graphics driver
+even though the window stays hidden. Allow several minutes for playback.
+Use a build with the headless movie context fix. The shorter `boss`
+scenario explicitly expects both movies to be skipped.
+
+These are separate checks. Passing both leaves the route from Venice to
+the final confrontation unverified as a continuous playthrough.

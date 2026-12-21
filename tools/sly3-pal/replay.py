@@ -57,7 +57,7 @@ def verify(lines, expected, strict_events=(), *, save_loaded=False, usa=False):
 
 
 def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(), *,
-        usa_scenarios=(), usa_routes=()):
+        usa_scenarios=(), usa_routes=(), route_aliases=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("exe", type=Path)
     parser.add_argument("data", type=Path)
@@ -84,7 +84,8 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
     # Keep the same checkpoint and assertions when a different briefing length
     # requires retiming the controls. A missing regional recording must fail.
     suffix = "-usa" if usa and args.scenario in usa_routes else ""
-    route = here / f"{args.scenario}{suffix}.route"
+    recording = (route_aliases or {}).get(args.scenario, args.scenario)
+    route = here / f"{recording}{suffix}.route"
     check_inputs(route.read_text(encoding="utf-8"))
     print(f"{region} {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
     with tempfile.TemporaryDirectory(prefix=here.name + "-") as directory:

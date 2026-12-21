@@ -18,10 +18,11 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
             reject += ("task3: state 4536 -> 2 ", "task3: state 4538 -> 1 ")
     if expected is TUNNEL:
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
-    if expected is BOSS:
+    if expected is BOSS or expected is CREDITS:
         # The USA movie table has different indices for the ending and credits.
         movies = (333, 303) if usa else (373, 343)
-        expected = (*BOSS, *(f"flow: movie {movie} skipped (headless," for movie in movies),
+        status = "played (frame " if expected is CREDITS else "skipped (headless,"
+        expected = (*BOSS, *(f"flow: movie {movie} {status}" for movie in movies),
                     "flow: world 0 dvd_menu loaded ")
         reject = ("flow: movie ", "exec 4553 [11] ", "hit3: guard 9137 hp ")
     replay["verify"](lines, expected, reject, save_loaded=save_loaded, usa=usa)
@@ -323,6 +324,10 @@ BOSS = (
 )
 
 
+# Reuse the fight inputs, but require playback through both movies before the menu.
+CREDITS = object()
+
+
 THREE_KEYS = (
     "flow: world 37 m_vault loaded ",
     *FIRST_DELIVERY,
@@ -386,6 +391,8 @@ SCENARIOS = {
     "gauntlet-seventh": ("38:4493", 4230, dict(SLY3_BCASTPRINT="1"), SEVENTH),
     "gauntlet-eighth": ("38:4495", 4730, dict(SLY3_BCASTPRINT="1"), EIGHTH),
     "boss": ("39:1848", 18600, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY2N_HITDEBUG="1"), BOSS),
+    "credits": ("39:1848", 18600, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY2N_HITDEBUG="1",
+                                      SLY2N_MOVIESHEADLESS="1"), CREDITS),
     "gauntlet-exit": ("38:4501", 3900, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), GAUNTLET_EXIT),
     "vault-delivery": ("37:4519", 9300, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), VAULT_DELIVERY),
     "vault-exit": ("37:4538", 3250, dict(SLY2_LANGUAGE="dutch"), VAULT_EXIT),
@@ -396,5 +403,6 @@ if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
                   usa_scenarios={"gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
                                  "vault-delivery", "vault-first", "vault-return", "vault-revisit", "vault-keys",
-                                 "vault-exit", "boss"},
+                                 "vault-exit", "boss", "credits"},
+                  route_aliases={"credits": "boss"},
                   usa_routes={"vault-delivery", "vault-revisit", "vault-keys"})

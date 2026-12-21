@@ -31,8 +31,9 @@ def check(lines, expected):
 
 
 if __name__ == "__main__":
+    # With the fixed replay seed, drop five explodes at 3268 and drop six starts at 3530.
     flags = {"SLY2_LANGUAGE": "dutch", "SLY2N_OPTWATCH": "866,826", "SLY2N_TRACKOID": "133386:20",
              "SLY2N_PADDEBUG": "1", "SLY3_PESND": "1",
-             "SLY2N_CIDLIST": "0x5D@3550", "SLY2N_CIDLIST_OID": "133386"}
-    replay.run(Path(__file__).resolve().parent, {"outback-gyrocopter": ("8:2677", 3570, flags, EXPECTED)},
+             "SLY2N_CIDLIST": "0x5D@3400", "SLY2N_CIDLIST_OID": "133386"}
+    replay.run(Path(__file__).resolve().parent, {"outback-gyrocopter": ("8:2677", 3420, flags, EXPECTED)},
                check, __doc__, sizes={"outback-gyrocopter": "640x480"})

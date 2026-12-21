@@ -7,6 +7,7 @@ import replay
 
 
 REACTION = "trigreact3: guard 139542 "
+PUNCH = "hit: guard 139542 from 26 filter 0x2 amount 20 "
 EXPECTED = (
     "flow: world 3 v_ext loaded ",
     "task3: activate 2488 ",
@@ -15,19 +16,22 @@ EXPECTED = (
     "trigger3: 140529 state 0 -> 1 ",
     REACTION + "record kind 0 mask 0x3FFFFFF weights 1.00/0.00 1.00/0.00",
     REACTION + "record kind 1 mask 0x3FFFFFF weights 1.00/0.00 1.00/0.00",
+    # The first punch connects one tick before the trigger checks the dodge response.
+    # Require the next punch after that check as well.
+    PUNCH, "hit3: guard 139542 hp 960/1000 ",
     REACTION + "entered trigger 6312 kind 0 ",
     REACTION + "draw 0",
-    "hit: guard 139542 from 26 ",
-    "hit3: guard 139542 hp 960/1000 ",
+    PUNCH, "hit3: guard 139542 hp 940/1000 ",
+    REACTION + "draw 0",
     "trigger3: 140529 state 1 -> 0 ",
     REACTION + "record kind 0 mask 0x3FFFFFF weights 0.00/1.00 0.00/1.00",
     REACTION + "record kind 1 mask 0x3FFFFFF weights 0.00/1.00 0.00/1.00",
-    REACTION + "draw 1",
+    # Each contact outside the tar must use the restored dodge reaction.
+    *((REACTION + "draw 1",) * 5),
     "task3: activate 2503 ",
 )
 # Script 2504 temporarily changes the contact response during the crossing.
 # Octavio's own projectiles can also hurt him, so require hits from Murray.
-PUNCH = "hit: guard 139542 from 26 filter 0x2 amount 20 "
 SECOND_PIT = EXPECTED + (
     "exec 2504 [4] 15 vcall15",
     "exec 2504 [39] 61 hintclear",
@@ -37,6 +41,7 @@ SECOND_PIT = EXPECTED + (
     REACTION + "draw 0",
     PUNCH, "hit3: guard 139542 hp 439/1000 ",
     PUNCH, "hit3: guard 139542 hp 419/1000 ",
+    REACTION + "draw 1",
     PUNCH + "flags 0x4 hp 19/1000",
     "hit3: guard 139542 hp 0/1000 flags 0x14 -> knocked out",
     "task3: state 2505 -> 2 ",
@@ -58,8 +63,7 @@ def events(lines):
 
 
 def check(lines, expected):
-    strict = (REACTION + "draw ",) if expected == EXPECTED else ()
-    replay.verify(events(lines), expected, strict_events=strict)
+    replay.verify(events(lines), expected, strict_events=(REACTION + "draw ",))
 
 
 if __name__ == "__main__":
