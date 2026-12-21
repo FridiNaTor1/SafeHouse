@@ -97,15 +97,15 @@ waitcmd 3132 109 1150 ever
 move 5410 -5300 700 650 2500 3650 walk strength=1.0
 aim 65 0 -1510 walk CROSS@1+4 strength=1.0
 aim 317 0 5500 walk R1@7+3,R1@15+3,R1@23+3,R1@31+3,R1@39+3,R1@47+3,R1@55+3,R1@63+3,R1@71+3,R1@79+3,R1@87+3,R1@95+3,R1@103+3,R1@111+3,R1@119+3,R1@127+3,R1@135+3,R1@143+3,R1@151+3,R1@159+3,R1@167+3,R1@175+3,R1@183+3,R1@191+3,R1@199+3,R1@207+3,R1@215+3,R1@223+3,R1@231+3,R1@239+3,R1@247+3,R1@255+3,R1@263+3,R1@271+3,R1@279+3,R1@287+3,R1@295+3,R1@303+3,R1@311+3 strength=1.0
-aim 154 300 -3240 walk - strength=1.0
-move 300 -6150 830 330 2500 3650 walk strength=1.0
-aim 65 650 -13300 walk CROSS@1+4 strength=1.0
-aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
-aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+aim 45 300 -5070 walk - strength=1.0
+move 807 -6304 1040 440 2500 3650 walk strength=1.0
+aim 65 960 -13300 walk CROSS@1+4 strength=1.0
+aim 123 650 -13300 walk R1@48+6,R1@85+6,R1@118+4 strength=1.0
+aim 38 650 -5400 walk R1@21+6 strength=1.0
 waitcmd 3132 112 570 ever
 waitcmd 3132 113 200 ever
-aim 152 540 -4250 walk - strength=1.0
-move -549 -6002 765 375 2500 3650 walk strength=1.0
+aim 30 540 -4250 walk - strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
 aim 65 650 -13300 walk CROSS@1+4 strength=1.0
 aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
 skipif 3131 2 5

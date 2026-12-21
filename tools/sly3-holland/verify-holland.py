@@ -662,13 +662,14 @@ def main():
     if args.hotel or args.muggshot:
         # Aiming lets Carmelita strafe. Keep steering as she exits that view
         # so she faces Muggshot before firing. The earlier hotel encounter
-        # changes his counterattack timing compared with the checkpoint.
-        cycle = 39 if args.hotel else 38
+        # needs a closer approach and a faster R1 cadence to survive his counterattacks.
+        cycle = 37 if args.hotel else 38
         shots = ",".join(f"R1@{6 + cycle * i}+9" for i in range(2040 // cycle))
         last = ",".join(f"R1@{2 + cycle * i}+9" for i in range(470 // cycle))
+        distance = 950 if args.hotel else 1200
         approach = (HERE / "hotel.route").read_text(encoding="ascii") if args.hotel else "after-warp 0\n"
         route = (approach + "waittask 3247 1 4370\nwait 45\n"
-                 "chase 0x40 93689 1200 240 -1300 2700 walk follow jump=55\n"
+                 f"chase 0x40 93689 {distance} 240 -1300 2700 walk follow jump=55\n"
                  "chase 0x40 93689 -1 24 -1300 2700 walk follow strength=0.55 press=TRIANGLE@1+5\n"
                  f"input 2050 {shots}\ninput 480 {last}\nwait 1100\n")
         run(exe, data, "16:3228" if args.hotel else "15:1808", 18600 if args.hotel else 8100, route)

@@ -31,102 +31,128 @@ wait 33
 chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
 wait 33
 chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
-wait 33
-chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
-wait 33
-chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
-wait 33
-chase 0x3A -1 85 330 -800 815 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
-aim 134 -470 -3930 walk CROSS@9+5,CROSS@78+5
-chase 0x3A 113486 85 236 -950 2500 walk follow within=4350 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
-# Turn as soon as the southern ram scores. The high west patrol would take us through the blast at -5053,-6819.
-chase 0x3A 96500 58 365 -950 1050 walk follow within=4700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
-chase 0x3A 101536 58 285 -950 1050 walk follow within=3400 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+# Leave the high patrol on the ledge. Cross toward the southern road to pick up the next two pilots.
 skipif 3218 2 2
-aim 104 1350 -5290 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 1450 5600 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 3170 -4800 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -900 5040 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 4375 -3390 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -3030 4030 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 5450 -1450 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -5110 3630 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 5420 1400 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -5220 2000 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 4810 3810 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -3870 -150 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 3430 5470 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -3050 -2760 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 1310 5980 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -1500 -4700 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 295 -950 785 walk follow within=4250 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 -900 5040 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 440 -5350 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+# Follow the low patrol around the western and northern roads before crossing the square.
 skipif 3218 2 2
-aim 104 -3030 4030 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 135 -3020 -3950 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 -5110 3630 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -4300 -1900 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 -5220 2000 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -4850 950 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 -3870 -150 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -4900 2870 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 -3050 -2760 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -4690 3970 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 -1500 -4700 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -3250 4210 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 104 440 -5350 walk CROSS@4+5,SQUARE@64+5,SQUARE@84+5
-chase 0x3A -1 58 325 -950 2150 walk follow within=3500 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
-# Jump across the southwestern shelf before following the low guard.
-aim 91 -2560 -4020 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
-chase 0x3A 113486 54 495 -950 1500 walk follow within=3850 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
-chase 0x3A 96500 54 390 -950 1700 walk follow within=3600 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 -850 4580 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 115 -1160 -4750 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 650 5660 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 115 1420 -4900 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 1870 6050 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 115 2480 -4190 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 3760 5450 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 115 2000 -1900 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 4450 3600 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A 113486 58 275 -950 1200 walk follow within=3150 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+# Return south via the lower roads. Leave each pursuit after four seconds to clear the canal walls.
 skipif 3218 2 2
-aim 115 -900 840 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 4180 -1270 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 115 -1810 4410 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 3530 -3510 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 115 -4190 3450 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 2600 -4850 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 skipif 3218 2 2
-aim 115 -5280 2050 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
-chase 0x3A -1 54 345 -950 2200 walk follow within=3200 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
-# After contact 14 stay below the high western patrol. Cross the flat northern road to the next ram.
-skipif 3218 2 1
-aim 153 -3590 3340 walk CROSS@3+5,CROSS@18+5,CROSS@36+5,CROSS@56+5,CROSS@76+5
-skipif 3218 2 1
-chase 0x3A 113486 54 527 -950 1550 walk follow within=5360 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
-skipif 3218 2 1
-aim 130 -1150 4050 walk SQUARE@3+5,SQUARE@18+5,SQUARE@36+5,SQUARE@56+5,SQUARE@76+5
-skipif 3218 2 1
-chase 0x3A 113486 54 282 -950 1600 walk follow within=4300 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 112 590 -4600 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 -1070 -4010 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 135 -3020 -3950 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 -4300 -1900 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 -4850 950 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 -4900 2870 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 -4690 3970 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 -3250 4210 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 -850 4580 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 650 5660 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 1870 6050 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 3760 5450 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 4450 3600 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 5020 1550 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 4180 -1270 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 3530 -3510 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+skipif 3218 2 2
+aim 112 2600 -4850 walk CROSS@4+5,SQUARE@30+5,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 58 240 -950 795 walk follow within=3700 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
 # Wait for the original ride, completion script, exit query and live Hover Pack task.
 waittask 3218 2 210
 waittask 3221 1 270
