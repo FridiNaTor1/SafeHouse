@@ -242,6 +242,37 @@ std::string StrToDisc(const std::string& utf8, bool fWidePack)
     return StrFoldLatin(utf8, LangStoreTextLanguage());
 }
 
+}  // namespace
+
+// The menus' button lines (USA ids). The Korean build confirms with Circle, goes back with Cross and erases a slot with
+// Square; the other builds with Cross, Triangle and Circle (region.h BtnMenuConfirm). A language taken from a disc of the
+// other convention names the buttons of the disc that is played. (Found by comparing the button glyphs of every European
+// and Korean string: these are the ones that differ by the convention. Not the title's 0x66, screen3.cpp: TRIANGLE opens
+// the language menu in every build.)
+constexpr int s_aidMenuButtons[] = {0x32, 0x33, 0x34, 0x35, 0x36, 0x3A, 0x40, 0x43, 0x85, 0x12F, 0x130, 0x137, 0x293,
+                                    0x14E1, 0x14E2, 0x14E3, 0x14E4, 0x14E5, 0x14E6, 0x14E7};
+void MenuButtonGlyphs(int idUsa, std::string& str, bool fToCircle)
+{
+    if (std::find(std::begin(s_aidMenuButtons), std::end(s_aidMenuButtons), idUsa) == std::end(s_aidMenuButtons)) return;
+    bool fIcons = false;
+    for (std::size_t i = 0; i < str.size(); ++i)
+    {
+        if (str[i] == '&' && i + 1 < str.size())
+        {
+            if (str[i + 1] != '&') fIcons = str[i + 1] != '.';
+            ++i;
+            continue;
+        }
+        if (!fIcons) continue;
+        char& ch = str[i];
+        // (0x35, the overwrite page: every build erases with Square there)
+        if (fToCircle) ch = ch == 'X' ? 'O' : ch == 'T' ? 'X' : ch == 'O' ? 'S' : ch;
+        else ch = ch == 'O' ? 'X' : ch == 'X' ? 'T' : ch == 'S' && idUsa != 0x35 ? 'O' : ch;
+    }
+}
+
+namespace
+{
 void LoadPackText(LANGPACK& p)
 {
     if (p.fTextLoaded) return;
@@ -542,11 +573,19 @@ void ApplyLanguageStoreText(std::vector<std::pair<int, std::string>>& atext, boo
     if (!p) return;
     LoadPackText(*p);
     const bool fWide = p->FWide();
+    // (the menus' button lines of a language from a disc of the other button convention)
+    const std::string familyPack = RegionFamily(p->source);
+    const bool fCirclePack = familyPack == "Korea" || familyPack == "Japan";
+    const bool fButtons = !familyPack.empty() && fCirclePack != FCircleConfirms();
     for (auto& [id, str] : atext)
     {
         const int idUsa = IdTextUsa(id);
         if (idUsa < 0) continue;
-        if (const auto it = p->mptext.find(idUsa); it != p->mptext.end()) str = StrToDisc(it->second, fWide);
+        if (const auto it = p->mptext.find(idUsa); it != p->mptext.end())
+        {
+            str = StrToDisc(it->second, fWide);
+            if (fButtons) MenuButtonGlyphs(idUsa, str, FCircleConfirms());
+        }
     }
 }
 

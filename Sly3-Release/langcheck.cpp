@@ -162,6 +162,21 @@ int LanguageSelftestCommand(const std::string& dirTmp)
     UpgradeLanguageFolders(root);
     check("an interrupted renumbering goes on");
     fs::remove_all(root, ec);
+    // the menus' button lines between the two conventions
+    std::string sz = "&2X&.: cancel\n&2+&. : move\n&2O&. : accept";
+    MenuButtonGlyphs(0x3A, sz, false);
+    Check(sz == "&2T&.: cancel\n&2+&. : move\n&2X&. : accept", "Circle / Cross lines as Cross / Triangle");
+    MenuButtonGlyphs(0x3A, sz, true);
+    Check(sz == "&2X&.: cancel\n&2+&. : move\n&2O&. : accept", "and back");
+    sz = "&2O&. : overwrite\n&2S&. : erase";
+    MenuButtonGlyphs(0x35, sz, false);
+    Check(sz == "&2X&. : overwrite\n&2S&. : erase", "Square stays on the overwrite page");
+    sz = "&2S&. : erase";
+    MenuButtonGlyphs(0x32, sz, false);
+    Check(sz == "&2O&. : erase", "the Korean build's erase button");
+    sz = "Jump: &2X&.";
+    MenuButtonGlyphs(0x200, sz, true);
+    Check(sz == "Jump: &2X&.", "a game control's button stays");
     std::printf("language selftest: %d checks, %d failed\n", s_ccheck, s_cfail);
     return s_cfail ? 1 : 0;
 }

@@ -208,8 +208,8 @@ constexpr PALTABLE s_palTables[] = {
     {0x347FF0, 0x348A70, 3 * 12},  // rowboat seat and oar points
     {0x348BE0, 0x349660, (15 + 11 + 8) * 0x20},  // Sly, Bentley and Murray gadget menus
     {0x349070, 0x349AF0, 64 * 12},  // loot values and localized text IDs
-    {0x3493A8, 0x349E28, 0x40 + 9 * 4},  // the title's language menu: the languages' names and the page's animations
     {0x349370, 0x349DF0, 0x30},  // ThiefNet row IDs, spacing and row count
+    {0x3493A8, 0x349E28, 0x40 + 9 * 4},  // the title's language menu: the languages' names and the page's animations
     {0x349460, 0x349EE0, 43 * 12},  // Guru parts and clips
     {0x3496B8, 0x34A138, 6 * 12},  // the diver level's attacker clips
     {0x349938, 0x34A3B8, 9 * 4},  // power-ups owned at world load
