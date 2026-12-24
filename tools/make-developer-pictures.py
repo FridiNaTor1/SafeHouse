@@ -3,18 +3,18 @@
 
     tools/make-developer-pictures.py NAME=PICTURE ... [--out launcher/assets/developers]
 
-For each developer (fridinator, theclub654, menaman123, thematuu, nagaa95, cooperbooperscooper, fyrnas, maxigasparini,
-razziedazzel)
+For each developer (fridinator, mrshakos, theclub654, menaman123, thematuu, nagaa95, cooperbooperscooper, fyrnas,
+maxigasparini, razziedazzel)
 and the picture its owner supplied:
   <name>.png             the picture, square, 512 x 512
   <name>-silhouette.png  its subject as a black shape with alpha (cut out of the picture itself, so it lines up with
                          the picture when the page cross-fades between the two), with a few plain prop shapes around it
-                         that hint at what the person did (drawn here: a gear and a spanner, stars, a laptop, a puzzle
+                         that hint at what the person did (drawn here: gears and a spanner, stars, a laptop, a puzzle
                          piece and a branch line, a handheld and a chip, a VR headset, a chip and a spanner, a folder
                          and a disc, music notes)
 
 How each subject is told from its background is written per picture below (a plain wall, a flat grey, the picture's
-own alpha, a starry sky, a pale square). Needs Pillow and NumPy.
+own alpha, a starry sky, a pale square, a dark red wall). Needs Pillow and NumPy.
 """
 import argparse
 import math
@@ -82,6 +82,19 @@ def subject(name, picture):
         # a photograph in front of a pale wall: the wall is bright and colourless, the people are not
         wall = (top > 170) & (spread < 26)
         return largest(~wall)
+    if name == "mrshakos":
+        # a drawn figure with thick black outlines on a dark red to black wall: what is neither, joined across the
+        # outlines (they go with the figure). The goggles and a line under the moustache are left open, so the face reads
+        def grown(mask, by):
+            return np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(2 * by + 1))) > 128
+
+        rows = np.arange(SIZE)[:, None] / SIZE
+        wall = (g < 14) & (b < 14) & (r < 90)
+        figure = largest(~grown(~grown(~wall, 7), 4))
+        goggles = largest(~grown(~grown((b > r + 12) & (b > 60) & (rows < 0.3), 6), 5))
+        moustache = largest((spread < 26) & (top > 28) & (rows > 0.2) & (rows < 0.6))
+        line = grown(moustache, 9) & ~grown(moustache, 3) & (rows > 0.42)
+        return figure & ~goggles & ~line
     if name == "theclub654":
         # a drawn portrait on flat grey (with a faint copy of it at the left, a shade off the grey): what is far
         # enough from the grey
@@ -227,6 +240,9 @@ def props(name):
     if name == "fridinator":  # the maintainer: a gear and a spanner
         gear(d, 15 * u, 15 * u, 12 * u)
         spanner(d, 78 * u, 6 * u, 95 * u, 26 * u, 3.0 * u)
+    elif name == "mrshakos":  # the co-developer who finished Sly 3: a gear and a star
+        gear(d, 13 * u, 15 * u, 11 * u)
+        star(d, 88 * u, 14 * u, 11 * u)
     elif name == "theclub654":  # special thanks: stars
         star(d, 85 * u, 14 * u, 12 * u)
         star(d, 96 * u, 36 * u, 5.5 * u, 0.3)
