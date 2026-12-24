@@ -508,6 +508,7 @@ struct EXITDOCK { LO* porig; LO* pcopy; LO* ptrigger; bool fOpen; };   // (ptrig
 std::vector<EXITDOCK> s_aexit;
 std::unordered_map<const BASIC*, CRef> s_mpExitOpen, s_mpExitDock, s_mpExitRelease;
 int s_cExitOpen = 0;                              // (original docks opened and not yet released)
+bool s_fExitAlarmsDue = false;                    // (docks opened and not every player docked since)
 constexpr float kDxExitCopy = 260.0f;   // (a copy beside its original, along the section's x)
 
 struct HACKDOCKOPTIONS
@@ -549,6 +550,7 @@ CRef ThunkOpenExitDock(BASIC* pbasic, int, CRef*)
     if (LO* pcopy = PloCopyOfDock(p))
     {
         ++s_cExitOpen;
+        s_fExitAlarmsDue = true;
         CallOpt(pcopy, HackDockOptions().optOpen);
         // (the open clip adds its dock's trigger by the original's oid: the copy's own trigger added here)
         for (EXITDOCK& e : s_aexit)
@@ -729,6 +731,7 @@ void MakeExitDocks(SW* psw)
     s_mpExitRelease.clear();
     s_anAlarmHeld.clear();
     s_cExitOpen = 0;
+    s_fExitAlarmsDue = false;
     // (three / four players only, by default since s3mp-hack (2026-11-18: every round's end docks by play with 3 and 4
     // players); SLY3_HACKGAME4DOCKS=0: the old way (players 3 / 4 carried with players 1 / 2), for an A/B)
     if (s_g.cship < 3) return;
@@ -980,7 +983,20 @@ void SyncBossKill()
 void SyncExitAlarms()
 {
     WrapExitDocks();
-    if (s_anAlarmHeld.empty() || !FEveryoneDocked()) return;
+    if (s_aexit.empty() || !FEveryoneDocked()) return;
+    // The script waits for the alarm of each original dock, which its own trigger raises. Three ships can sit in one dock
+    // and both copies, so both alarms are raised once every ship is in a dock, whichever it is.
+    bool fAllHeld = true;
+    for (int i = 0; i < s_g.cship; ++i)
+        if (LO* p = s_g.aship[size_t(i)]; !p || HackShip3State(p) != 4) fAllHeld = false;
+    if (s_fExitAlarmsDue && s_cExitOpen > 0 && fAllHeld)
+    {
+        s_fExitAlarmsDue = false;
+        const int firstExitAlarm = HackDockOptions().firstExitAlarm;
+        for (int n : {firstExitAlarm, firstExitAlarm + 1})
+            if (std::find(s_anAlarmHeld.begin(), s_anAlarmHeld.end(), n) == s_anAlarmHeld.end()) s_anAlarmHeld.push_back(n);
+    }
+    if (s_anAlarmHeld.empty()) return;
     if (SCPT3* ps = PscptOfLo3(PloFindRelative(nullptr, 3338, 5)))
     {
         s_fAlarmRelease = true;
