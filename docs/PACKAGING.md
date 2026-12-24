@@ -3,31 +3,40 @@
 The release packages are built by `.github/workflows/build.yml` (see the comment at its top) with
 `scripts/package.py`. This page covers how the Windows packages are signed.
 
-## Windows setup screens
+## Windows setup
 
-SafeHouse and SlyForge Studio share the Dutch and English setup screens in [scripts/windows/wizard](../scripts/windows/wizard). The title, version, destination and options are native Windows controls. The skyline is a static background. Keyboard navigation, the folder picker, available disk space and the file log use NSIS. Selecting **Open after installation** only affects an interactive installation. Silent updates leave both applications closed.
+`scripts/windows/setup.nsi` is SafeHouse's setup, built by `scripts/package.py` on every platform with NSIS 3. The
+releases use its standard NSIS pages.
 
-The build uses NSIS 3 and a Windows resource compiler. Use a Visual Studio Developer Prompt with the Windows SDK, or MinGW windres and a matching linker. The build reads the dialog resources from a temporary, resource-only library. Users do not install this library. SafeHouse falls back to the standard NSIS layout when a resource compiler is unavailable. Studio release builds require the layout tools.
+`SAFEHOUSE_SETUP_WIZARD=1` builds it with the custom pages in [scripts/windows/wizard](../scripts/windows/wizard)
+instead (English and Dutch, native controls on a skyline background). They need a Windows resource compiler: MinGW's
+`windres` with a linker, or a Visual Studio Developer Prompt. The templates are read while the setup is built; no
+helper DLL is installed. What is installed, `/S`, `/DESKTOP` and updating in place are the same with both.
 
-### Studio release packaging
+### SlyForge Studio's setup
 
-Start with the reviewed self-contained Windows publish tree, a ZIP whose only top-level folder is `Toolchain`, and the reviewed JSON inventory. The inventory maps every relative file path, using forward slashes, to its SHA-256 digest. Include the individual compiler files in the inventory. Keep local settings, private keys, debugging artifacts and previous uninstallers outside it.
+SlyForge Studio, the Sly 3 mod editor by [Mr Shakos](https://github.com/Mr-Shakos/SafeHouse), is built and published by
+its author, not by this repository's releases. Its setup is
+[studio.nsi](../scripts/windows/studio.nsi), which always uses the custom pages.
+
+Start with the reviewed self-contained Windows publish tree, a ZIP whose only top-level folder is `Toolchain`, and a JSON
+inventory that maps every relative file path (forward slashes) to its SHA-256 digest, the compiler's files included. Keep
+local settings, private keys, debugging files and previous uninstallers out of it.
 
 ```powershell
 python scripts/windows/package_studio.py --stage .\publish --inventory .\payload-sha256.json --toolchain-zip .\toolchain.zip --version 1.0.0 --output .\dist\studio
 python -m unittest discover -s scripts/windows -p "test_*.py"
 ```
 
-The packager verifies the published files and compiler archive against the inventory, creates the install and removal lists and writes an unsigned installer. Sign and verify the final installer before publishing its SHA-256 value. The release installer uses [studio.nsi](../scripts/windows/studio.nsi). The earlier desktop project in this repository has a separate build process.
-
-For an isolated test, pass `/S /PORTABLE /D=<absolute empty folder>` with the directory argument last. Check the editor, runtime support flags, sample project and compiler. Change a sample and create a separate project before running the test copy's uninstaller. Both files should survive. A normal installation should appear once in Windows Apps and use its registered location on updates. Check both languages, the optional desktop link, free-space text, progress and uninstall confirmation on a scaled display.
+The packager checks the files and the archive against the inventory, writes the install and removal lists and an unsigned
+installer. For an isolated test, pass `/S /PORTABLE /D=<absolute empty folder>` with the directory last.
 
 ## Windows code signing
 
-For the December 2026 Windows release of this fork, see the [Mr-Shakos installer checks](../downloads/slyforge-sdk/Windows-signatures.md). The two setup files were signed separately from the programs they install. The workflow below describes the automated build options.
-
 The Windows packages (`SafeHouse-Launcher-Windows-<arch>-Setup.exe` and `-Portable.zip`, x86_64 and arm64) can
-use SignPath or a PKCS#12 certificate in CI. On a Windows build machine you can also use a signing key in the current user's certificate store. The build remains unsigned when no signing method is selected.
+be Authenticode-signed in one of two ways in the workflow, or with a key from the Windows certificate store on a
+developer's own machine. Without any, they are published unsigned. Nothing has to be changed in the workflow to switch:
+it depends only on which secrets and variables the repository has.
 
 ### 1. SignPath (preferred when configured)
 
@@ -150,10 +159,8 @@ Sly 3 (`Sly3-Release`) is built and packaged wherever Sly 2 is (`CANE_BUILD_SLY3
 | iOS / iPadOS | `Sly3Release.framework` and its tools copy `Sly3Tools.framework` in SafeHouse.app (Metal) | ios.yml (`scripts/ios/package.py`) |
 | Switch / Switch 2 | linked into SafeHouse.nro / SafeHouse-NX2.nro (`cane_game_sly3`, `cmake/Switch.cmake`) | build.yml |
 
-The launcher verifies the user's USA (`SCUS-97464`) or Europe v1.00 (`SCES-53409`) retail disc. On Windows the
-extractor installs indexed game files, and the launcher runs `Sly3-Release --convert-worlds` to unpack the moddable
-world parts. Once installed, the game reads the extracted files directly. The Switch installation keeps a local
-disc image, split when required for FAT32. On Windows and Linux, builds with `glslang` (or `glslangValidator`) and
-Python 3 include Vulkan and fall back to OpenGL. SafeHouse also supports OpenGL ES on Android, Metal on Apple and
-deko3d on Switch.
-
+The install is the same everywhere but on the Switch: the launcher's extractor checks the user's USA (`SCUS-97464`) or
+Europe v1.00 (`SCES-53409`) disc and runs `Sly3-Release --convert` (Android: the tool service; iOS: `Sly3Tools`), which
+writes the worlds, music, dialog and movies as files; no disc image is kept. The Switch keeps the disc image, split when
+the card is FAT32. Installations made before 0.5 have a `disc.iso` and stay playable. Sly 3 renders with Vulkan or OpenGL
+on Windows and Linux, OpenGL ES or Vulkan on Android, Metal on Apple and deko3d on the Switch.

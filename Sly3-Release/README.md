@@ -5,8 +5,10 @@ USA retail disc image. On desktop it extracts the worlds, audio and movies into
 the installation folder. After installation, Play reads those files directly.
 Existing Sly 3 installations that contain a local `disc.iso` can also be played
 or re-extracted from the launcher.
-The [campaign progress ledger](../progress.md) tracks PAL and USA verification by
-map. The [runtime status](STATUS.md) records detailed mission and regression evidence.
+
+Development notes: the [campaign progress ledger](notes/PROGRESS.md) tracks PAL and USA
+verification by map, the [runtime status](notes/STATUS.md) records detailed mission and
+regression evidence.
 
 ## Credits
 
