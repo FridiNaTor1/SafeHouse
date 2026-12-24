@@ -70,12 +70,11 @@ extern bool g_fPs3World;
 // std::string text as the UTF-8 encoding of c (Utf8Encode / ChDecode), so the text code stays byte based.
 bool FWideText();
 void AppendCh16(std::string& str, uint32_t ch);
-// Text ids. The Japanese build's text has a few strings more and other memory card messages, so its ids from 0x12 on
-// are the USA ids moved by 2..4 (found from the world files' texts and the executables' calls of the text lookup
-// 0x13E368). The European builds' text has the Ratchet & Clank demo's string at 0x6D: their ids from there on are the
-// USA ids + 1 (v2.01: "WE'LL BE RIGHT BACK!" moved to 0x27F, the job texts between in place). The port's own constants are USA ids: IdText gives the disc's id for one; ids that come from the disc's
-// data (world files, the executable's tables, the scripts) are the disc's already. IdTextUsa is the inverse (-1: the
-// disc's string has no USA id).
+// Text ids. The European build's text lacks a few of the USA build's strings, so its ids are the USA ids moved by 2..5
+// (textids.h: the ranges, found and checked from both discs' world files); the dialog lines' ids are their subtitles'.
+// The port's own constants are USA ids: IdText gives the disc's id for one (-1: the disc has no such string); ids that
+// come from the disc's data (world files, the executable's tables, the scripts) are the disc's already. IdTextUsa is
+// the inverse (-1: the disc's string has no USA id).
 int IdText(int idUsa);
 int IdTextUsa(int id);
 

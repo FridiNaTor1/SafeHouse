@@ -92,3 +92,6 @@ struct LANGIMPORT
 int ImportLanguagesCommand(const LANGIMPORT& opts);
 // --list-languages: the available languages as JSON lines (the launcher's languages list).
 int ListLanguagesCommand();
+// --dump-world-ids FILE: every world's strings and dialog lines as the chosen language shows and plays them, by the disc's
+// id and the USA id, one JSON line per world (tools/sly3-lang/text-ids.py makes and checks the id ranges from it).
+int DumpWorldIdsCommand(const std::string& pathOut);

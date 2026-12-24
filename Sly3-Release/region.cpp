@@ -4,6 +4,7 @@
 
 #include "disc.h"
 #include "langstore.h"
+#include "textids.h"
 #include "textmod.h"
 
 #include <algorithm>
@@ -206,36 +207,8 @@ bool FWideText() { return true; }   // orig3 0x119868: Sly 3's text is UTF-16 (S
 
 namespace
 {
-// USA id ranges -> the Japanese id (each runs to the next one's start)
-struct TEXTIDRANGE { int idUsa, did; };
-constexpr TEXTIDRANGE s_aidrJapan[] = {
-    {0x000, 0},   // the title's lines; (0..4 are unused debug strings)
-    {0x012, 2},   // the memory card messages (the Japanese build has two more before them: 0x12, 0x13)
-    {0x019, 3},   // the menus
-    {0x06D, 4},   // ("。" 0x70 added) the episode names, the gadgets, ...
-    {0x135, 0x282 - 0x135},   // "WE'LL BE RIGHT BACK!" (the Japanese build's 0x282)
-    {0x136, 3},   // the jobs' names and goals
-    {0x27F, 4},   // (0x282 added) the rest
-};
-// IDs compared between the retail startup and front-end worlds. Other ranges have different offsets.
-int PalTextOffset(int idUsa)
-{
-    // Both editions store the shop messages in the same order, at different IDs.
-    if (idUsa >= 0x12E && idUsa <= 0x137) return -5;
-    if ((idUsa >= 3 && idUsa <= 25) || (idUsa >= 0x40 && idUsa <= 0x44) || idUsa == 86) return -2;
-    return 0;
-}
+static_assert(sly3ids::FTextIdsOneToOne(), "textids.inc: a text id without a partner");
 
-// the disc's text id ranges (none: the USA ids)
-const TEXTIDRANGE* PidrDisc(size_t& c)
-{
-    c = 0;
-    switch (g_disc.Region())
-    {
-    case DISCREGION::Japan: c = std::size(s_aidrJapan); return s_aidrJapan;
-    default: return nullptr;
-    }
-}
 }
 
 // The Japanese and Korean builds' menu buttons (KR: the menus' 0x20 / 0x40 / 0x80 for the European 0x40 / 0x10 / 0x20)
@@ -253,38 +226,9 @@ uint32_t BtnMenuErase() { return FCircleConfirms() ? 0x80 : 0x20; }
 const char* SzMenuBackGlyph() { return FCircleConfirms() ? "&2X&." : "&2T&."; }
 const char* SzMenuConfirmGlyph() { return FCircleConfirms() ? "&2O&." : "&2X&."; }
 
-int IdText(int idUsa)
-{
-    if (g_disc.FEuropeanBuild())
-        return idUsa + PalTextOffset(idUsa);
-    size_t c = 0;
-    const TEXTIDRANGE* aidr = PidrDisc(c);
-    if (!aidr || idUsa < 0) return idUsa;
-    int did = 0;
-    for (size_t i = 0; i < c; ++i)
-        if (idUsa >= aidr[i].idUsa) did = aidr[i].did;
-    return idUsa + did;
-}
+int IdText(int idUsa) { return g_disc.FEuropeanBuild() ? sly3ids::IdEuropeOfUsa(idUsa) : idUsa; }
 
-int IdTextUsa(int id)
-{
-    if (g_disc.FEuropeanBuild())
-    {
-        if (id >= 0x129 && id <= 0x132) return id + 5;
-        return id >= 0 && id <= 84 && PalTextOffset(id + 2) == -2 ? id + 2 : id;
-    }
-    size_t c = 0;
-    const TEXTIDRANGE* aidr = PidrDisc(c);
-    if (!aidr || id < 0) return id;
-    for (int i = int(c) - 1; i >= 0; --i)
-    {
-        const TEXTIDRANGE& r = aidr[i];
-        const int idUsa = id - r.did;
-        const int idUsaEnd = i + 1 < int(c) ? aidr[i + 1].idUsa : 0x7FFFFFFF;
-        if (idUsa >= r.idUsa && idUsa < idUsaEnd) return idUsa;
-    }
-    return -1;
-}
+int IdTextUsa(int id) { return g_disc.FEuropeanBuild() ? sly3ids::IdUsaOfEurope(id) : id; }
 
 void AppendCh16(std::string& str, uint32_t ch)
 {
