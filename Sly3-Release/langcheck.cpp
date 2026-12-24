@@ -120,6 +120,17 @@ int LanguageSelftestCommand(const std::string& dirTmp)
               "the glyphs a font lacks come from Font.bin, its own stay");
         Check(!PsetWithLanguageGlyphs(Font({'A', 0xE9, 0x1112}, 3.0f), 0, *pfont), "a font that has them all stays");
     }
+    {
+        FONTCAPTURE jamo;
+        SELEM korean = Font({'A', 0x1100, 0x2009}, 9.5f);
+        jamo.Add(korean);
+        if (const auto pjamo = PlangfontFromBytes(AbLanguageFont(jamo)))
+        {
+            const auto pset = PsetWithLanguageGlyphs(Font({'A', 0x2009, 0x201C}, 3.0f), 0, *pjamo);
+            Check(pset && pset->aul == std::vector<uint32_t>({'A', 0x1100, 0x2009, 0x201C}) && pset->ag == std::vector<float>({3.0f, 9.5f, 9.5f, 3.0f}),
+                  "a Hangul font's jamo come with their widths");
+        }
+    }
     ab.pop_back();
     Check(!PlangfontFromBytes(ab), "a cut Font.bin is refused");
     // a folder of an older version

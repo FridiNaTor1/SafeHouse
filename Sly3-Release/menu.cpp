@@ -1696,15 +1696,17 @@ void OpenDataAccessMenu(SW* psw)
 void HudAutoSaveFrontEnd() { HudAutoSave(true); }
 
 // PAL 0x222468: rotate the disc list to start with the current language. The list has the shared languages folder's too
-// (langstore.h), so the USA and the Korean disc offer the menu as soon as there are two languages; their executables have
-// its names and animations, unreachable with one.
+// (langstore.h), so the USA and the Korean disc offer the menu as soon as there are two languages. Their executables have
+// its names and animations, unreachable with one, but their page 1703 is still Sly 2's ("Sly 2: Band of Thieves"): there
+// the rows are on the menu's own page, as the title's options.
 void OpenLanguageMenu(SW* psw)
 {
     if (!psw || s_menu.fShown) return;
     const int count = CLanguages();
-    LO* screen = PloScreen3(psw, m3::OID_LANGUAGE);
     if (count < 2) return;
-    if (!screen) { std::printf("language: the title's language menu object %d is missing\n", m3::OID_LANGUAGE); return; }
+    const bool fOwnPage = CLanguagesDisc() >= 2;
+    LO* screen = fOwnPage ? PloScreen3(psw, m3::OID_LANGUAGE) : s_menu.ploDefault;
+    if (!screen) { std::printf("language: the title's language menu object %d is missing\n", fOwnPage ? m3::OID_LANGUAGE : m3::OID_PAGE); return; }
     int current = 0;
     for (int i = 0; i < count; ++i)
         if (LanguageOfIndex(i) == g_nLang) current = i;
@@ -1713,9 +1715,10 @@ void OpenLanguageMenu(SW* psw)
     {
         const int lang = LanguageOfIndex((current + i) % count);
         if (lang < 0) continue;
-        // The languages' own names, PAL table 0x349E28: strings 0x68.. in the port's LANGUAGE order (not disc ID order).
+        // The languages' own names, as the European disc's texts of its table 0x349E28 are in every language. (The other
+        // discs' same texts are not: the Korean ones are Korean words, the USA ones have "Korean" and "Svensk".)
         MENUENT entry;
-        entry.id = lang < LANG_Max ? 0x68 + lang : NID_LanguageFirst + lang;
+        entry.id = NID_LanguageFirst + lang;
         entry.pfnSelect = PFN_NativeLanguage;
         entry.n = lang;
         rows.push_back(entry);
@@ -1723,7 +1726,7 @@ void OpenLanguageMenu(SW* psw)
     if (rows.size() < 2) return;
     s_psw = psw;
     ShowMenuWidget();
-    PushPage(std::move(rows), 0, screen, m3::VA_ANIM_LANGUAGE);
+    PushPage(std::move(rows), 0, screen, fOwnPage ? m3::VA_ANIM_LANGUAGE : m3::VA_ANIM);
     std::printf("language: title menu opened (%d languages, %s selected)\n", count, SzLanguage(g_nLang));
 }
 

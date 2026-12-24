@@ -16,6 +16,8 @@
 #include "wavfile.h"
 
 #include "../platform/platform.h"
+#include "../platform/safe_paths.h"
+#include "../platform/sha256.h"
 
 #include <nlohmann/json.hpp>
 
@@ -490,8 +492,9 @@ int LangOfSetting(const std::string& key)
 
 std::string StrLangStoreDisplayName(int lang)
 {
+    if (lang >= 0 && lang < LANG_Max) return StrToDisc(s_aszNative[lang], FScriptShown(ScriptOfLang(lang)));
     const LANGPACK* p = PpackOfLang(lang);
-    if (!p || lang < LANG_Max) return "";
+    if (!p) return "";
     return StrToDisc(p->name, p->FWide() && FScriptShown(p->script));
 }
 
@@ -969,7 +972,7 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
             if (f.kind != "dialog" || f.lang != d.lang) continue;
             const int idUsa = IdTextUsa(f.id);
             if (idUsa < 0) continue;
-            if (++idone % 50 == 0) { std::printf("%s %zu %zu %s\n", o.szProgress, idone, cwork, d.key.c_str()); std::fflush(stdout); }
+            if (++idone % 50 == 0) { std::printf("%s %zu %zu %s\n", o.szProgress, std::min(idone, cwork), cwork, d.key.c_str()); std::fflush(stdout); }
             // (22 English lines of the European disc are other recordings than the USA disc's: the variant's own)
             const bool fOtherTake = d.keyText != d.key && sly3ids::FLineRecordedAgain(idUsa);
             const fs::path base = (fOtherTake ? dirText : dirLang) / "Dialog" / cane::path(worldFolder(f)) / std::to_string(idUsa);
@@ -1139,7 +1142,7 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
                 asetMoved.insert(ppart->value("path", ""));
                 (*ppart)["path"] = "@languages/" + RelOf(have, out);
             }
-            if (++idone % 10 == 0) { std::printf("%s %zu %zu %s\n", o.szProgress, idone, cwork, d.key.c_str()); std::fflush(stdout); }
+            if (++idone % 10 == 0) { std::printf("%s %zu %zu %s\n", o.szProgress, std::min(idone, cwork), cwork, d.key.c_str()); std::fflush(stdout); }
         }
     }
     // the installation's manifests: the moved files' new paths (extraction_manifest.json), and the inventory without
@@ -1154,6 +1157,15 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
             json files = json::array();
             for (const auto& f : inv["files"])
                 if (!asetMoved.count(f.value("path", ""))) files.push_back(f);
+            // (the manifest itself is one of the inventory's files)
+            std::ifstream in(cane::paths::ioPath(install / "extraction_manifest.json"), std::ios::binary);
+            const std::string abManifest((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            for (auto& f : files)
+                if (f.value("path", "") == "extraction_manifest.json")
+                {
+                    f["size"] = abManifest.size();
+                    f["sha256"] = cane::sha256Hex(abManifest.data(), abManifest.size());
+                }
             inv["files"] = files;
             inv["languages_dir"] = cane::utf8(out);
             FWriteJson(install / "installation.json", inv);
