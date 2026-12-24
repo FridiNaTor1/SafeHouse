@@ -70,6 +70,7 @@ struct GAME
     uint32_t serial = 0;
     std::array<LO*, kMaxShips> aship{};
     std::array<int, kMaxShips> padLocks{};
+    std::array<const LO*, kMaxShips> padLockDock{};   // (three / four players: the exit dock (the original of its pair) that locked the pad)
     bool bossDefeated = false;
     int cship = 0;
     float tLast = -1.0f;
@@ -579,6 +580,25 @@ CRef ThunkOpenExitDock(BASIC* pbasic, int, CRef*)
     }
     return CRef(TAGK_Void);
 }
+// The dock's take method keeps the seat it locked in one variable of its module, which a dock shares with its copy: the
+// second ship of the pair overwrites the first's, whose lock the release method would then never undo. The lock is noted
+// with its dock here and undone when the pair releases its ships.
+const LO* s_pdockTaking = nullptr;
+const LO* PloOriginalOfDock(const LO* p)
+{
+    for (const EXITDOCK& e : s_aexit)
+        if (e.porig == p || e.pcopy == p) return e.porig;
+    return nullptr;
+}
+void ReleaseDockPadLocks(const LO* porig)
+{
+    for (int i = 0; i < s_g.cship; ++i)
+        if (porig && s_g.padLockDock[size_t(i)] == porig)
+        {
+            s_g.padLockDock[size_t(i)] = nullptr;
+            ChangePadPause(i, false);
+        }
+}
 CRef ThunkReleaseExitDock(BASIC* pbasic, int, CRef*)
 {
     auto it = s_mpExitRelease.find(pbasic);
@@ -595,6 +615,7 @@ CRef ThunkReleaseExitDock(BASIC* pbasic, int, CRef*)
                 RemoveLo(g_psw, e.ptrigger);
             }
     }
+    ReleaseDockPadLocks(PloOriginalOfDock(dynamic_cast<LO*>(pbasic)));
     return CRef(TAGK_Void);
 }
 void FoldShots(int iplayer);
@@ -611,6 +632,7 @@ CRef ThunkTakeExitDock(BASIC* pbasic, int c, CRef* a)
         if (s_g.aship[size_t(i)] == pship) iplayer = i;
     const int optSeat = HackDockOptions().optSeat;
     const int iSeat = NOptRef(pship, optSeat, -1);
+    s_pdockTaking = PloOriginalOfDock(pdock);
     if (iplayer >= 2 && iSeat != -1)
     {
         // The dock's retail pad lock applies to the two original controller seats.
@@ -626,6 +648,7 @@ CRef ThunkTakeExitDock(BASIC* pbasic, int c, CRef* a)
         if (FPrint()) std::printf("hackgame3: player %d docked\n", iplayer + 1);
         FoldShots(iplayer);
     }
+    s_pdockTaking = nullptr;
     return CRef(TAGK_Void);
 }
 // (a method bound again by its module's start (an object's s0 runs when it enters the world: the exit docks at their
@@ -1434,6 +1457,7 @@ void ChangePadPause(int player, bool pause)
         if (player != -1 && player != i) continue;
         int& depth = s_g.padLocks[size_t(i)];
         depth = pause ? depth + 1 : std::max(0, depth - 1);
+        if (const LO*& pdock = s_g.padLockDock[size_t(i)]; pause ? s_pdockTaking != nullptr : depth == 0) pdock = pause ? s_pdockTaking : nullptr;
         if (FPrint()) std::printf("hackgame3: player %d pad locks %d\n", i + 1, depth);
     }
 }
