@@ -9,13 +9,12 @@ namespace sly3 {
 struct CampaignObjectIds
 {
     int coffeehousePainting;  // v_apt_disguise, viewed through 140051 / 140057
-    int boardingPath;         // h_ext_heist_rowboat, script 3282 [28]
     int rcHook;               // rc_chopper, sym4492
     int tankTurret;           // npc_tank, hook collision target
 };
 
-inline constexpr CampaignObjectIds usaCampaignObjects{148695, 94179, 88859, 92371};
-inline constexpr CampaignObjectIds palCampaignObjects{148703, 94185, 88865, 92377};
+inline constexpr CampaignObjectIds usaCampaignObjects{148695, 88859, 92371};
+inline constexpr CampaignObjectIds palCampaignObjects{148703, 88865, 92377};
 
 inline const CampaignObjectIds& CampaignObjects()
 {
