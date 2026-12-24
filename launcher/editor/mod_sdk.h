@@ -3,6 +3,7 @@
 #include "mod_archive.h"
 #include "mod_guest.h"
 #include "core/spawn.h"
+#include <atomic>
 #include <future>
 #include <map>
 #include <thread>
@@ -150,7 +151,7 @@ struct CliOutput {
     }
 };
 
-inline Result run(const Request& request, std::stop_token stop) {
+inline Result run(const Request& request, const std::atomic<bool>& stop) {
     const auto action = request.action;
     const bool cli = action == Action::List || action == Action::Disable;
     if (request.region != "Europe" && request.region != "USA") return {};
@@ -176,14 +177,14 @@ inline Result run(const Request& request, std::stop_token stop) {
     if (cli && !pipe.prepare(start)) return {};
     PROCESS_INFORMATION process{};
     const DWORD flags = cli ? CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT : 0;
-    if (stop.stop_requested() || !CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, cli, flags, nullptr,
+    if (stop || !CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, cli, flags, nullptr,
                                                   program.parent_path().c_str(), &start.StartupInfo, &process)) return {};
     CloseHandle(process.hThread);
     CliOutput::Handle child(process.hProcess, CloseHandle);
     pipe.output.reset();
     std::string data;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while (!stop.stop_requested()) {
+    while (!stop) {
         const auto state = WaitForSingleObject(child.get(), 15);
         if (cli && !pipe.drain(data)) return {};
         if (state == WAIT_TIMEOUT) {
@@ -235,21 +236,26 @@ inline Result runNative(const Request& request) {
 // the wait without terminating a review dialog or an installation in progress.
 class Job {
 public:
+    Job() = default;
+    ~Job() { finish(); }
+    Job(const Job&) = delete;
+    Job& operator=(const Job&) = delete;
     bool busy() const { return m_result.valid(); }
     Action action() const { return m_action; }
     void start(Request request) {
         m_action = request.action;
-        std::packaged_task<Result(std::stop_token)> task([request = std::move(request)](std::stop_token stop) -> Result {
+        finish();
+        m_stop = false;
+        std::packaged_task<Result()> task([this, request = std::move(request)]() -> Result {
 #ifdef _WIN32
             // (the SlyForge programs know the European and USA editions)
             if (request.action != Action::Approve && (request.region == "Europe" || request.region == "USA") && !findSdk().empty())
-                return run(request, stop);
+                return run(request, m_stop);
 #endif
-            (void)stop;
             return runNative(request);
         });
         m_result = task.get_future();
-        m_worker = std::jthread(std::move(task));
+        m_worker = std::thread(std::move(task));
     }
     bool poll(Result& result) {
         if (!busy() || m_result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
@@ -258,8 +264,13 @@ public:
         return true;
     }
 private:
+    void finish() {
+        m_stop = true;
+        if (m_worker.joinable()) m_worker.join();
+    }
     Action m_action = Action::List;
     std::future<Result> m_result;
-    std::jthread m_worker;
+    std::atomic<bool> m_stop{false};
+    std::thread m_worker;  // (std::jthread is missing from Apple's standard library)
 };
 }  // namespace cane::ui::modsdk

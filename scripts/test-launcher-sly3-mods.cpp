@@ -42,7 +42,7 @@ int main(int argc, char** argv) try {
           !sdk::validId("bad/name") && !sdk::validId("NUL"), "Invalid package name");
 #ifdef _WIN32
     if (argc == 5) {
-        const auto result = sdk::run({sdk::Action::List, fs::absolute(argv[3]), "Europe", {}, {}}, {});
+        const auto result = sdk::run({sdk::Action::List, fs::absolute(argv[3]), "Europe", {}, {}}, std::atomic<bool>{false});
         check(result.status == sdk::Status::Done && result.enabled.at(argv[4]), "Bundled CLI status mismatch");
     }
 #endif
