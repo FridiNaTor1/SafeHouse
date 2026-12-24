@@ -1083,8 +1083,7 @@ int main(int argc, char** argv)
             fWorldGiven = true;
             g_fDevCard = false;
         }
-        try { cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408); }
-        catch (const std::exception& e) { std::fprintf(stderr, "Sly 3 save folder: %s\n", e.what()); return 2; }
+        cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408);
     }
     if (command && !std::strcmp(command, "gl-selftest"))   // (no disc; --renderer as for play)
     {
