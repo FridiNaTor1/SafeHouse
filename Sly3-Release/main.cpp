@@ -4,6 +4,7 @@
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
 #include "modloader.h"
+#include "runtime/env_path.h"
 #endif
 #include "activate.h"
 #include "glob.h"
@@ -1058,7 +1059,7 @@ int main(int argc, char** argv)
         if (go.fModTestWorld)
         {
 #ifdef SLY_RUNTIME_WASM
-            if (const auto* behavior = _wgetenv(L"SLY3_RUNTIME_TEST_BEHAVIOR"); behavior && *behavior)
+            if (const auto behavior = slyforge::envPath("SLY3_RUNTIME_TEST_BEHAVIOR"); behavior && !behavior->empty())
             {
 #ifdef SLY_RUNTIME_BEHAVIOR
                 if (cane::userOverride.empty() || adirModPackage.size() != 1)
@@ -1071,7 +1072,7 @@ int main(int argc, char** argv)
                 return 2;
 #endif
             }
-            if (const auto* module = _wgetenv(L"SLY3_RUNTIME_TEST_MODULE"); module && *module && cane::userOverride.empty())
+            if (const auto module = slyforge::envPath("SLY3_RUNTIME_TEST_MODULE"); module && !module->empty() && cane::userOverride.empty())
             {
                 std::fprintf(stderr, "sly-runtime: --mod-test-world with a staged module requires --user-dir\n");
                 return 2;
