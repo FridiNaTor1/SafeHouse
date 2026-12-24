@@ -588,6 +588,13 @@ if(BUILD_TESTING)
    add_test(NAME sly2-language-japanese COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-sly2-languages.py" "$<TARGET_FILE:Sly2-Release>")
    set_tests_properties(sly2-language-japanese PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
   endif()
+  if(CANE_BUILD_SLY3 AND TARGET Sly3-Release)
+   # French of the European disc on the USA one and the USA disc's English on the European one, text by text (the user's
+   # own data: SLY3_TEST_USA and SLY3_TEST_OTHER; skipped without them)
+   add_test(NAME sly3-language-french COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-sly3-languages.py" "$<TARGET_FILE:Sly3-Release>")
+   add_test(NAME sly3-language-usa COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-sly3-languages.py" "$<TARGET_FILE:Sly3-Release>" --reverse)
+   set_tests_properties(sly3-language-french sly3-language-usa PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+  endif()
   if(CANE_BUILD_GAME)
    # The PS3 HD import's disc reader (platform/ps3disc.h): folder / ISO / zip sources and their error sentences.
    add_test(NAME ps3-import-sources COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-ps3-import.py" "$<TARGET_FILE:Sly1-Release>")

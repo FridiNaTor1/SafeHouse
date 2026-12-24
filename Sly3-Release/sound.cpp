@@ -1072,8 +1072,8 @@ void LoadMusicFromBrx(CBinaryInputStream* pbis)
         }
         // (PC) the chosen language's line from the languages folder when the disc lacks the language (langstore.h)
         {
-            FK fk;
-            float tLength = 0.0f;
+            FK fk = e.fk;
+            float tLength = e.tLength;
             if (FLanguageStoreDialog(e.id, fk, tLength)) { e.fk = fk; e.tLength = tLength; ++cStore; }
         }
         const int c = pbis->S32Read();

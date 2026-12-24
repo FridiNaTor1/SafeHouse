@@ -383,7 +383,10 @@ disc. The folder always has the USA numbers (`"ids": "USA"` in `language.json`),
 it plays on every disc; a folder an older version filled from a European disc is renumbered once, when the game next
 starts. `Sly3-Release --disc "<installation>" --dump-world-ids ids.jsonl` lists every level's texts and lines with both
 numbers. The USA disc's fonts have few accents: an import writes its disc's fonts to `Font.bin`, and the letters the
-played disc lacks are drawn from the first `Font.bin` in the languages folder. Without one those letters lose their accent.
+played disc lacks are drawn from the `Font.bin` files in the languages folder. Without one those letters lose their accent.
+The European disc has 1,012 of its English lines and the sound of 16 cutscenes at a lower quality than the USA disc: with
+both discs installed or imported, both play the better recording. The 22 English lines that are other recordings on the
+European disc stay apart, in `English (UK)/Dialog`.
 
 ### Translating (the launcher's Translate page)
 

@@ -1510,9 +1510,10 @@ struct LauncherBackend {
             }
         }
         if (game == GameId::Sly3) {
-            // (Sly3-Release/langstore.cpp LoadStoreFonts: one font per script, whichever folder has it)
+            // (Sly3-Release/langstore.cpp LoadStoreFonts: a font serves every language of its script; the USA disc's has
+            // no accents)
             for (const auto& [key, info] : std::map<std::string, LanguageInfo>(folder))
-                if (info.font)
+                if (info.font && regionFamily(info.source) != "USA")
                     for (auto& [k, other] : folder) other.font = other.font || other.script == info.script;
             // (the same disc language in another disc's wording: "English (USA)" on the European disc, its text only)
             if (const auto it = folder.find("English"); it != folder.end() && all.count("English") && it->second.text && !it->second.source.empty() &&

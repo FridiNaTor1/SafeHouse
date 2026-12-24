@@ -6,7 +6,7 @@
 #include "region.h"
 #include "textids.h"
 
-#include "../platform/safe_paths.h"
+#include "../platform/platform.h"
 
 #include <nlohmann/json.hpp>
 
@@ -79,6 +79,12 @@ void MakeOldFolder(const fs::path& root)
     Write(root / "French/Dialog/Venice/2059.flac", "line 2059");
     Write(root / "French/Dialog/lengths.json", "{\"2057\": 1.5}");
     Write(root / "French/Movies/Movie 343.flac", "movie 343");
+    // (its English text and its English lines, the USA disc's recordings and its own)
+    Write(root / "English (UK)/Text.json", nlohmann::json{{"language", "English (UK)"}, {"source", source}, {"strings", {{"200", "disc 200"}}}}.dump());
+    Write(root / "English (UK)/language.json", nlohmann::json{{"voice", "English"}, {"source", source}}.dump());
+    Write(root / "English/Dialog/Shared/2057.wav", "line 2057");
+    Write(root / "English/Dialog/Shared" / (std::to_string(sly3ids::IdEuropeOfUsa(sly3ids::c_aidLineRecordedAgain[0])) + ".wav"), "own take");
+    Write(root / "English/Dialog/lengths.json", "{\"2057\": 1.5}");
     Write(root / "Klingon/Text.json", "{\"strings\": {\"10\": \"own\"}}");
     Write(root / "Klingon/Dialog/2057.wav", "own");
 }
@@ -127,9 +133,14 @@ int LanguageSelftestCommand(const std::string& dirTmp)
         Check(j.is_object() && j.value("ids", "") == "USA" && j["strings"].size() == 3 && j["strings"].value(usa(8), "") == "disc 8" &&
               j["strings"].value(usa(200), "") == "disc 200" && j["strings"].value(usa(5000), "") == "disc 5000", sz);
         Check(str("French/Dialog/Venice/" + usa(2057) + ".flac") == "line 2057" && str("French/Dialog/Venice/" + usa(2059) + ".flac") == "line 2059" &&
-              str("French/Movies/Movie 303.flac") == "movie 343" && mp.size() == 7, sz);
+              str("French/Movies/Movie 303.flac") == "movie 343" && mp.size() == 15, sz);
         const auto jl = nlohmann::json::parse(str("French/Dialog/lengths.json"), nullptr, false);
         Check(jl.is_object() && jl.size() == 1 && jl.value(usa(2057), 0.0) == 1.5, sz);
+        const std::string own = std::to_string(sly3ids::c_aidLineRecordedAgain[0]) + ".wav";
+        Check(str("English/Dialog/Shared/" + usa(2057) + ".wav") == "line 2057" && str("English (UK)/Dialog/Shared/" + own) == "own take" &&
+              str("English/Dialog/lengths.json") == str("English (UK)/Dialog/lengths.json"), sz);
+        Check(RelOfOldManifest("@languages/English/Dialog/Shared/" + std::to_string(sly3ids::IdEuropeOfUsa(sly3ids::c_aidLineRecordedAgain[0])) + ".wav", root) ==
+              "@languages/English (UK)/Dialog/Shared/" + own, "an old installation's path to its own recording");
         Check(str("Klingon/Text.json") == "{\"strings\": {\"10\": \"own\"}}" && str("Klingon/Dialog/2057.wav") == "own", "a player's own folder stays");
         Check(RelOfOldManifest("@languages/French/Dialog/Venice/2057.flac", root) == "@languages/French/Dialog/Venice/" + usa(2057) + ".flac",
               "an old installation's path");

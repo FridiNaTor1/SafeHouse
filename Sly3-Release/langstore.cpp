@@ -11,6 +11,7 @@
 #include "flacfile.h"
 #include "region.h"
 #include "sound.h"
+#include "textids.h"
 #include "textmod.h"
 #include "wavfile.h"
 
@@ -20,11 +21,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -189,7 +192,8 @@ std::string StrFoldLatin(const std::string& utf8, int lang = -1, bool fFontGlyph
         for (int k = 0; k < n && i < utf8.size(); ++k, ++i) cp = (cp << 6) | (static_cast<unsigned char>(utf8[i]) & 0x3F);
         if (cp < 0x80) { out += char(cp); continue; }
         // (a glyph there is: the UTF-8 sequence kept, ChDecode reads it back)
-        if (fFontGlyphs && (FDiscFontHas(cp) || FStoreFontHas(cp))) { AppendCh16(out, cp); continue; }
+        // (a no-break space has none on any disc: it draws and breaks here as on the text's own)
+        if (fFontGlyphs && (cp == 0xA0 || FDiscFontHas(cp) || FStoreFontHas(cp))) { AppendCh16(out, cp); continue; }
         const char* szLang = nullptr;
         if (lang == LANG_German)
             switch (cp)
@@ -273,29 +277,29 @@ std::string RegionFamily(const std::string& disc)
     return disc.substr(0, disc.find(' '));
 }
 
-// The fonts of the languages folder (langfont.h): the mods' languages' own, then the
-// first Font.bin of each script. Every language's text and the port's own use the glyphs the disc's font lacks.
+// The fonts of the languages folder (langfont.h): the mods' languages' own, then every folder's by its script (one disc's
+// languages have the same file: once). Every language's text and the port's own use the glyphs the disc's font lacks,
+// each from the first font that has it.
 void LoadStoreFonts()
 {
     s_afont.clear();
-    std::set<int> ascript;
-    auto add = [](const fs::path& dir) {
-        const std::size_t c = s_afont.size();
+    std::set<std::vector<uint8_t>> setab;
+    auto add = [&](const fs::path& dir) {
         std::error_code ec;
-        if (!fs::is_regular_file(dir / "Font.bin", ec)) return false;
+        if (!fs::is_regular_file(dir / "Font.bin", ec)) return;
         std::ifstream in(dir / "Font.bin", std::ios::binary);
-        const std::vector<uint8_t> ab((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<uint8_t> ab((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (setab.count(ab)) return;
         auto pfont = PlangfontFromBytes(ab);
         if (!pfont) std::printf("languages: %s is not a font file (ignored)\n", cane::utf8(dir / "Font.bin").c_str());
         else s_afont.push_back(std::move(pfont));
-        return s_afont.size() > c;
+        setab.insert(std::move(ab));
     };
     for (const LANGPACK& p : s_apack)
-        for (const fs::path& dir : p.adir)
-            if (std::find(p.adirMod.begin(), p.adirMod.end(), dir) != p.adirMod.end()) add(dir);
+        for (const fs::path& dir : p.adirMod) add(dir);
     for (const int script : {SCRIPT_Latin, SCRIPT_Korean, SCRIPT_Japanese})
         for (const LANGPACK& p : s_apack)
-            if (p.script == script && !p.adir.empty() && !ascript.count(script) && add(p.adir.front())) ascript.insert(script);
+            if (p.script == script && !p.adir.empty()) add(p.adir.front());
 }
 }  // namespace
 
@@ -552,6 +556,7 @@ bool FLanguageStoreDialog(int idLineDisc, FK& fk, float& tLength)
     const int idUsa = IdTextUsa(idLineDisc);
     if (idUsa < 0) return false;
     LANGPACK* p = PpackOfLang(g_nLang);
+    float tOwn = 0.0f;   // (a length of the language's own for a line it has in the fallback voice)
     for (int i = 0; p && i < 8; ++i)
     {
         // (the disc's own lines; only a mod's Mods/Languages/<key>/Dialog line over one)
@@ -567,13 +572,16 @@ bool FLanguageStoreDialog(int idLineDisc, FK& fk, float& tLength)
             fk.cb = uint32_t(std::min<uint64_t>(fs::file_size(cane::path(path), ec), 0x7FFFFFFF));
             if (ec || fk.cb == 0) return false;
             const auto itl = p->mplength.find(idUsa);
-            tLength = itl != p->mplength.end() ? itl->second : TAudioFile(path);
+            tLength = tOwn > 0.0f ? tOwn : itl != p->mplength.end() ? itl->second : TAudioFile(path);
             return tLength > 0.0f;
         }
-        if (fDisc) return false;
+        if (fDisc) break;
+        if (const auto itl = p->mplength.find(idUsa); tOwn <= 0.0f && itl != p->mplength.end()) tOwn = itl->second;
         p = PpackOfKey(p->voiceFrom.empty() ? std::string("English") : p->voiceFrom);
     }
-    return false;
+    if (tOwn <= 0.0f) return false;
+    tLength = tOwn;   // (the disc's line, this long)
+    return true;
 }
 
 std::string PathLanguageStoreMovieAudio(uint32_t isector)
@@ -695,6 +703,82 @@ bool FCopyFile(const fs::path& src, const fs::path& dst)
     return !ec;
 }
 
+// A line's rate and length from its file's header (WAV, FLAC, VAG). cb: the whole file's bytes, for a head of it.
+struct LINESOUND { int rate = 0; double dt = 0.0; };
+LINESOUND LineSound(const PFNWAVREAD& pfnRead, uint64_t cb)
+{
+    uint8_t h[0x30] = {};
+    if (cb < sizeof(h) || !pfnRead(0, h, sizeof(h))) return {};
+    auto be32 = [&](int ib) { return uint32_t(h[ib]) << 24 | uint32_t(h[ib + 1]) << 16 | uint32_t(h[ib + 2]) << 8 | h[ib + 3]; };
+    LINESOUND ls;
+    double cframe = 0.0;
+    if (WAVINFO wi; FIsWav(h, sizeof(h)) && FParseWav(pfnRead, cb, wi)) { ls.rate = wi.rate; cframe = double(wi.cframe); }
+    else if (FIsFlac(h, sizeof(h)))   // (STREAMINFO: 20 bits of rate at byte 18, 36 bits of frames at 21.5)
+    {
+        ls.rate = int(be32(18) >> 12);
+        cframe = double(uint64_t(h[21] & 0xF) << 32 | be32(22));
+    }
+    else if (!std::memcmp(h, "VAGp", 4)) { ls.rate = int(be32(0x10)); cframe = double(be32(0xC) / 16) * 28.0; }
+    if (ls.rate > 0) ls.dt = cframe / ls.rate;
+    return ls;
+}
+
+LINESOUND LineSound(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::error_code ec;
+    const auto cb = fs::file_size(path, ec);
+    if (!in || ec) return {};
+    return LineSound([&](uint64_t ib, void* pv, std::size_t c) {
+        in.clear();
+        in.seekg(std::streamoff(ib));
+        return bool(in.read(static_cast<char*>(pv), std::streamsize(c)));
+    }, cb);
+}
+
+// The same recording at a higher rate: the European disc has 1,012 English lines at 8 kHz and 16 movies' sound at 16 kHz
+// that the USA disc has at 22 kHz (the ends differ by a few frames).
+bool FBetterLine(const LINESOUND& lsNew, const LINESOUND& lsHave)
+{
+    return lsHave.rate > 0 && lsNew.rate > lsHave.rate && std::abs(lsNew.dt - lsHave.dt) < 0.1;
+}
+
+// A WAV or FLAC file's samples
+bool FDecodeSound(const std::vector<uint8_t>& ab, int& rate, int& cch, std::vector<int16_t>& as)
+{
+    if (FIsFlac(ab.data(), ab.size())) return FDecodeFlac(ab, rate, cch, as) && cch > 0;
+    const PFNWAVREAD pfn = [&](uint64_t ib, void* pv, std::size_t c) {
+        if (ib + c > ab.size()) return false;
+        std::memcpy(pv, ab.data() + ib, c);
+        return true;
+    };
+    WAVINFO wi;
+    if (!FIsWav(ab.data(), ab.size()) || !FParseWav(pfn, ab.size(), wi) || wi.cch <= 0) return false;
+    rate = wi.rate, cch = wi.cch;
+    as.resize(std::size_t(wi.cframe) * std::size_t(wi.cch));
+    return FReadWavFrames(pfn, wi, 0, std::size_t(wi.cframe), as.data());
+}
+
+std::vector<uint8_t> AbReadFile(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), {});
+}
+
+// path's sound replaced by ab's (a WAV or FLAC file), in path's own format: other installations' manifests name it
+bool FReplaceSound(const fs::path& path, const std::vector<uint8_t>& ab)
+{
+    const std::string ext = cane::utf8(path.extension());
+    if (ext != ".flac" && ext != ".wav") return false;
+    if (FIsFlac(ab.data(), ab.size()) == (ext == ".flac")) return FWriteBytes(path, ab);
+    int rate = 0, cch = 0;
+    std::vector<int16_t> as;
+    if (!FDecodeSound(ab, rate, cch, as)) return false;
+    const std::size_t cframe = as.size() / std::size_t(cch);
+    const std::vector<uint8_t> abOut = ext == ".flac" ? AbFlac(rate, cch, as.data(), cframe) : AbWav(rate, cch, as.data(), cframe);
+    return !abOut.empty() && FWriteBytes(path, abOut);
+}
+
 // p is inside root
 bool FUnder(const fs::path& p, const fs::path& root)
 {
@@ -794,7 +878,7 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
     size_t cwork = 0, idone = 0;
     for (const CONVLANGFILE& f : afile) cwork += f.kind == "dialog" ? 1 : 0;
     cwork += afile.size() - cwork;
-    int cwritten = 0, ckept = 0;
+    int cwritten = 0, ckept = 0, cbetter = 0;
     for (const DEST& d : adest)
     {
         const fs::path dirLang = out / cane::path(d.key);
@@ -841,15 +925,15 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
                 return 1;
             }
         // the dialog lines (by USA id) and their lengths
-        json lengths = JsonRead(dirLang / "Dialog" / "lengths.json");
-        if (!lengths.is_object()) lengths = json::object();
         for (const CONVLANGFILE& f : afile)
         {
             if (f.kind != "dialog" || f.lang != d.lang) continue;
             const int idUsa = IdTextUsa(f.id);
             if (idUsa < 0) continue;
             if (++idone % 50 == 0) { std::printf("%s %zu %zu %s\n", o.szProgress, idone, cwork, d.key.c_str()); std::fflush(stdout); }
-            const fs::path base = dirLang / "Dialog" / cane::path(worldFolder(f)) / std::to_string(idUsa);
+            // (22 English lines of the European disc are other recordings than the USA disc's: the variant's own)
+            const bool fOtherTake = d.keyText != d.key && sly3ids::FLineRecordedAgain(idUsa);
+            const fs::path base = (fOtherTake ? dirText : dirLang) / "Dialog" / cane::path(worldFolder(f)) / std::to_string(idUsa);
             fs::path have = o.fReplace ? fs::path() : PathExistingAudio(base);
             const std::string pathInstalled = g_disc.FConverted() ? g_disc.PathInstalled(f.isector) : std::string();
             if (have.empty())
@@ -883,8 +967,25 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
             }
             else
             {
-                ++ckept;
-                // the store has it (the same line from another region's installation): this installation's copy goes
+                // the store has it (the same line from another region's disc), but this disc's may sound better
+                const LINESOUND lsNew = pathInstalled.empty()
+                    ? LineSound([&](uint64_t ib, void* pv, std::size_t c) { return g_disc.FReadFileBytes(f.isector, ib, pv, c); }, f.cb)
+                    : LineSound(cane::path(pathInstalled));
+                const bool fReplace = (pathInstalled.empty() || cane::path(pathInstalled) != have) && FBetterLine(lsNew, LineSound(have));
+                if (fReplace)
+                {
+                    std::vector<uint8_t> ab;
+                    if (!pathInstalled.empty()) ab = AbReadFile(cane::path(pathInstalled));
+                    else
+                    {
+                        std::vector<uint8_t> abVag(f.cb);
+                        if (g_disc.FReadFileBytes(f.isector, 0, abVag.data(), abVag.size())) ab = AbConvertDialogVag(abVag, fFlac, nullptr, error);
+                    }
+                    if (!FReplaceSound(have, ab)) { std::fprintf(stderr, "import-languages: cannot replace %s\n", cane::utf8(have).c_str()); return 1; }
+                    ++cbetter;
+                }
+                else ++ckept;
+                // this installation's copy goes
                 if (fMove && !pathInstalled.empty() && FUnder(cane::path(pathInstalled), install) && cane::path(pathInstalled) != have)
                     fs::remove(cane::path(pathInstalled), ec);
             }
@@ -894,11 +995,20 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
                     asetMoved.insert((*it->second)["path"].get<std::string>());
                     (*it->second)["path"] = "@languages/" + RelOf(have, out);
                 }
-            if (const auto itl = cap.mplength.find(d.lang); itl != cap.mplength.end())
-                if (const auto itf = itl->second.find(f.id); itf != itl->second.end())
-                    lengths[std::to_string(idUsa)] = std::round(double(itf->second) * 1000.0) / 1000.0;
         }
-        if (!lengths.empty()) FWriteJson(dirLang / "Dialog" / "lengths.json", lengths);
+        // the lines' lengths as this disc's worlds have them, also of the lines that are the same file in every language
+        // (they play the fallback voice's); a text variant has its own
+        auto writeLengths = [&](const fs::path& dir, bool fOver) {
+            json lengths = JsonRead(dir / "Dialog" / "lengths.json");
+            if (!lengths.is_object()) lengths = json::object();
+            if (const auto itl = cap.mplength.find(d.lang); itl != cap.mplength.end())
+                for (const auto& [id, dt] : itl->second)
+                    if (const int idUsa = IdTextUsa(id); idUsa >= 0)
+                        if (const std::string k = std::to_string(idUsa); fOver || !lengths.contains(k)) lengths[k] = std::round(double(dt) * 1000.0) / 1000.0;
+            if (!lengths.empty()) FWriteJson(dir / "Dialog" / "lengths.json", lengths);
+        };
+        writeLengths(dirText, true);
+        if (dirText != dirLang) writeLengths(dirLang, false);
         // the movies' sound in this language, by the movie's name (not the logos, credits and extras: no speech, or
         // other edits on other discs)
         for (const CONVLANGFILE& f : afile)
@@ -907,7 +1017,8 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
             if (f.name.rfind("Logo", 0) == 0 || f.name.rfind("Extra", 0) == 0 || f.name == "Credits") continue;
             const std::string name = StrMovieUsa(f.name);
             if (name.empty()) continue;   // (a movie the USA disc does not have)
-            const int track = CLanguagesDisc() > 1 ? MovieAudioStream(d.lang) : 0;
+            // (a movie without speech has only the stream 0: every disc plays its own)
+            const int track = CLanguagesDisc() > 1 || g_disc.Region() == DISCREGION::Korea ? MovieAudioStream(d.lang) : 0;
             const fs::path base = dirLang / "Movies" / cane::path(name);
             fs::path have = o.fReplace ? fs::path() : PathExistingAudio(base);
             const std::string part = g_disc.FConverted() ? g_disc.PathPart(f.isector, "audio" + std::to_string(track)) : std::string();
@@ -958,8 +1069,32 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
                 else continue;
                 ++cwritten;
             }
-            else if (ppart && !partInstalled.empty() && cane::path(partInstalled) != have)
-                fs::remove(cane::path(partInstalled), ec);
+            else
+            {
+                std::vector<uint8_t> ab;
+                if (!part.empty())
+                {
+                    if (cane::path(part) != have && FBetterLine(LineSound(cane::path(part)), LineSound(have))) ab = AbReadFile(cane::path(part));
+                }
+                else if (!g_disc.FConverted() && LineSound(have).rate < 32000)   // (the discs' lower rates: 16 and 22 kHz)
+                {
+                    std::vector<uint8_t> abVideo;
+                    std::map<int, MOVIEAUDIOTRACK> mpaudio;
+                    FK fk;
+                    fk.isector = f.isector;
+                    fk.cb = f.cb;
+                    if (FDemuxMovie(fk, abVideo, mpaudio))
+                        if (const auto it = mpaudio.find(track); it != mpaudio.end() && it->second.rate > 0 &&
+                            FBetterLine({it->second.rate, double(it->second.asample.size() / 2) / it->second.rate}, LineSound(have)))
+                            ab = AbFlac(it->second.rate, 2, it->second.asample.data(), it->second.asample.size() / 2, &error);
+                }
+                if (!ab.empty())
+                {
+                    if (!FReplaceSound(have, ab)) { std::fprintf(stderr, "import-languages: cannot replace %s\n", cane::utf8(have).c_str()); return 1; }
+                    ++cbetter;
+                }
+                if (ppart && !partInstalled.empty() && cane::path(partInstalled) != have) fs::remove(cane::path(partInstalled), ec);
+            }
             if (ppart)
             {
                 asetMoved.insert(ppart->value("path", ""));
@@ -998,8 +1133,8 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
         }
     }
     std::printf("%s %zu %zu done\n", o.szProgress, cwork, cwork);
-    std::printf("import-languages: %s: %zu languages, %d files written, %d already there%s\n", disc.c_str(), adest.size(),
-                cwritten, ckept, fMove ? " (the installation's own moved into the folder)" : "");
+    std::printf("import-languages: %s: %zu languages, %d files written, %d already there, %d replaced by the better recording%s\n", disc.c_str(), adest.size(),
+                cwritten, ckept, cbetter, fMove ? " (the installation's own moved into the folder)" : "");
     return 0;
 }
 
@@ -1061,7 +1196,7 @@ int DumpWorldIdsCommand(const std::string& pathOut)
         for (const SNDSTREAM& e : g_sound.adialog)
         {
             const std::string file = e.fk.isector >= CDisc::ISECTOR_EXTERNAL ? g_disc.PathOf(e.fk.isector) : std::string();
-            lines.push_back({e.id, IdTextUsa(e.id), e.oidSpeaker, std::round(double(e.tLength) * 1000.0) / 1000.0, file});
+            lines.push_back({e.id, IdTextUsa(e.id), e.oidSpeaker, std::round(double(e.tLength) * 1000.0) / 1000.0, file, e.fk.isector, e.fk.cb});
         }
         out << json{{"disc", g_disc.SzDisc()}, {"language", szKey ? szKey : "?"}, {"world", iworld}, {"text", text}, {"lines", lines}}.dump() << '\n';
         ++cworld;

@@ -21,6 +21,7 @@ using ojson = nlohmann::ordered_json;
 namespace
 {
 constexpr const char* SZ_STAGING = "Dialog.renumbered";
+constexpr const char* SZ_ENGLISH_UK = "English (UK)";
 
 ojson JsonOf(const fs::path& path)
 {
@@ -69,6 +70,13 @@ std::string NameRenumbered(const std::string& name, bool fMovie)
     return idUsa < 0 ? name : (fMovie ? "Movie " : "") + std::to_string(idUsa) + name.substr(dot);
 }
 
+// "3273.wav": a line the European disc has another recording of
+bool FOwnTake(const std::string& name)
+{
+    int id = 0;
+    return FNumber(name.substr(0, name.rfind('.')), id) && sly3ids::FLineRecordedAgain(id);
+}
+
 // {"<old number>": value} with USA ids; an id without a string on the USA disc is left out
 ojson Renumbered(const ojson& old)
 {
@@ -91,10 +99,13 @@ bool FHasFiles(const fs::path& dir)
 
 // Dialog/'s files under their new numbers in the staging folder beside it: every rename is final, so an interrupted
 // run goes on with what is left.
+// The European import kept its English lines in "English": the ones it has other recordings of than the USA disc go to
+// "English (UK)" (langstore.h).
 bool FStageDialog(const fs::path& dir)
 {
     std::error_code ec;
     const fs::path from = dir / "Dialog", to = dir / SZ_STAGING;
+    const fs::path dirOwn = dir.filename() == "English" ? dir.parent_path() / SZ_ENGLISH_UK / "Dialog" : fs::path();
     if (!fs::is_directory(from, ec)) return true;
     fs::create_directories(to, ec);
     if (ec) return false;
@@ -107,12 +118,19 @@ bool FStageDialog(const fs::path& dir)
         const fs::path rel = path.lexically_relative(from);
         if (rel == "lengths.json")
         {
-            if (!FWriteAtomic(to / rel, Renumbered(JsonOf(path)))) return false;
+            const ojson lengths = Renumbered(JsonOf(path));
+            if (!FWriteAtomic(to / rel, lengths)) return false;
+            if (!dirOwn.empty())
+            {
+                fs::create_directories(dirOwn, ec);
+                if (!FWriteAtomic(dirOwn / rel, lengths)) return false;
+            }
             fs::remove(path, ec);
             if (ec) return false;
             continue;
         }
-        const fs::path dst = to / rel.parent_path() / NameRenumbered(cane::utf8(rel.filename()), false);
+        const std::string name = NameRenumbered(cane::utf8(rel.filename()), false);
+        const fs::path dst = (!dirOwn.empty() && FOwnTake(name) ? dirOwn : to) / rel.parent_path() / name;
         fs::create_directories(dst.parent_path(), ec);
         if (!ec) fs::rename(path, dst, ec);
         if (ec) return false;
@@ -216,7 +234,7 @@ void UpgradeLanguageFolders(const fs::path& root)
             awork.push_back({dir, false, true});
         }
         else if (fText || FFromEurope(lj) || (fImported && lj.is_object() && lj.contains("source")))
-            awork.push_back({dir, fText, true});
+            awork.push_back({dir, fText, key != SZ_ENGLISH_UK});   // (it had no lines of its own)
     }
     if (awork.empty() && afinish.empty()) return;
     try
@@ -252,7 +270,11 @@ std::string RelOfOldManifest(const std::string& rel, const fs::path& root)
     if (it == s_mpUsaIds.end()) it = s_mpUsaIds.emplace(key, FUsaIds(JsonOf(cane::path(key) / "language.json"))).first;
     if (!it->second) return rel;
     const auto last = rel.rfind('/');
-    return rel.substr(0, last + 1) + NameRenumbered(rel.substr(last + 1), rel.compare(slash + 1, 7, "Movies/") == 0);
+    const bool fMovie = rel.compare(slash + 1, 7, "Movies/") == 0;
+    const std::string name = NameRenumbered(rel.substr(last + 1), fMovie);
+    if (!fMovie && rel.compare(0, slash, "@languages/English") == 0 && FOwnTake(name))
+        return std::string(prefix) + SZ_ENGLISH_UK + rel.substr(slash, last + 1 - slash) + name;
+    return rel.substr(0, last + 1) + name;
 }
 
 void TranslateOldManifest(nlohmann::json& manifest, const fs::path& root)

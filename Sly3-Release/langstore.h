@@ -14,7 +14,10 @@
 //     Text.json                 the strings by USA text id (the Mods/Text format: textmod.h)
 //     Font.bin                  the source disc's text fonts (langfont.h): the letters the played disc's fonts lack
 //     Dialog/**/<line>.flac|wav|vag   dialog lines by USA line id (= the subtitle's text id); any subfolders
-//     Dialog/lengths.json       optional: {"<line>": seconds} (the world files' line lengths; default: the audio's)
+//     Dialog/lengths.json       optional: {"<line>": seconds} (the world files' line lengths; default: the audio's); also
+//                               for a line without a file here: how long the fallback voice's line lasts
+// "English (UK)" has only the lines the European disc recorded again (lineids.inc); the others are "English"'s, in the
+// better of both discs' sound.
 //     Movies/<Name>.flac|wav    a movie's sound by its name on the USA disc ("Movie 303", ...: region.h StrMovieUsa)
 //
 // Every number is a USA id (region.h IdText / IdTextUsa; folders made before the whole mapping existed: langids.h). The
@@ -69,7 +72,8 @@ bool FStoreTextWide();
 // language the disc lacks (fDiscMods false), or the mods folder's Mods/Languages/<key>/Text.json over a disc language
 // (fDiscMods true: counted as a text mod).
 void ApplyLanguageStoreText(std::vector<std::pair<int, std::string>>& atext, bool fDiscMods);
-// (LoadMusicFromBrx) g_nLang's store dialog line for the disc's line id: its key (an external sector) and length.
+// (LoadMusicFromBrx) g_nLang's store dialog line for the disc's line id: its key (an external sector) and length; or only
+// its length, for a line the language has in the fallback voice (fk and tLength come in as the disc's).
 bool FLanguageStoreDialog(int idLineDisc, FK& fk, float& tLength);
 // (the movie player) g_nLang's store sound for the movie at isector ("": none: the disc's own track).
 std::string PathLanguageStoreMovieAudio(uint32_t isector);
