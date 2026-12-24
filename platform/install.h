@@ -127,11 +127,12 @@ inline constexpr DiscVariant sly2Variants[] = {
     {"SCKA_200.44", "SCKA-20044", "Korea", "1966d60483d3e5ab514018697104228da7194539", 1382480, sly2KoreaSystemFiles,
      std::size(sly2KoreaSystemFiles), 4773726250ull},
 };
-// WAV and M2V conversions take about 5.5 GiB (USA) and 10.7 GiB (PAL), before filesystem overhead.
+// The Sly 3 conversions' sizes (asset version 3, without the texture dump): USA 35,915 files; Europe 71,509 files, whose
+// dialog and movie sound in 11 languages are FLAC as Sly 2's.
 #ifdef __SWITCH__
 inline constexpr uint64_t sly3UsaInstalledBytes = 0, sly3PalInstalledBytes = 0;
 #else
-inline constexpr uint64_t sly3UsaInstalledBytes = 5632ull << 20, sly3PalInstalledBytes = 11264ull << 20;
+inline constexpr uint64_t sly3UsaInstalledBytes = 5764717070ull, sly3PalInstalledBytes = 8232036906ull;
 #endif
 inline constexpr DiscVariant sly3Variants[] = {
     {"SCUS_974.64", "SCUS-97464", "USA", sly3ExecutableSha1, sly3VolumeBlocks,
