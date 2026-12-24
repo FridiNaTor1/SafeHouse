@@ -117,22 +117,8 @@ endif()
 target_compile_definitions(Sly3-Release PRIVATE "SLY2N_DEV_ROOT=\"${SLY2N_DEV_ROOT}\"")
 
 # Statically link the interpreter used by opt-in Sly 3 script packages.
-include(FetchContent)
-if(POLICY CMP0135)
-  cmake_policy(SET CMP0135 NEW)
-endif()
-FetchContent_Declare(cane_lua
-  URL https://www.lua.org/ftp/lua-5.4.9.tar.gz
-  URL_HASH SHA256=2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6)
-FetchContent_MakeAvailable(cane_lua)
-file(GLOB cane_lua_sources "${cane_lua_SOURCE_DIR}/src/*.c")
-list(FILTER cane_lua_sources EXCLUDE REGEX "/lua(c)?\\.c$")
-add_library(cane_sly3_lua STATIC ${cane_lua_sources})
-set_target_properties(cane_sly3_lua PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(cane_sly3_lua PRIVATE "${cane_lua_SOURCE_DIR}/src")
-set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/modlua.cpp" APPEND PROPERTY INCLUDE_DIRECTORIES "${cane_lua_SOURCE_DIR}/src")
+include("${CANE_ROOT}/cmake/sly3-lua.cmake")
 target_link_libraries(Sly3-Release PRIVATE cane_sly3_lua)
-install(FILES "${cane_lua_SOURCE_DIR}/doc/readme.html" DESTINATION licenses/lua)
 # The debug menu's title line (debugmenu.cpp): the release version (SAFEHOUSE_VERSION, the one the launcher shows; CI
 # passes it) and the checkout's short git hash, regenerated at every build (cmake/sly2-version.cmake).
 file(STRINGS "${CANE_ROOT}/CMakeLists.txt" sly2n_project_line REGEX "^project\\(ProjectCane VERSION")
