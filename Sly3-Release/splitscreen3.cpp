@@ -28,6 +28,7 @@
 #include "promptglyph.h"
 #include "screenrt.h"
 #include "screen3.h"
+#include "region.h"
 #include "sound.h"
 #include "sly.h"
 #include "so.h"
@@ -65,6 +66,10 @@ namespace
 {
 namespace st = cane::settings;
 using cane::input::Family;
+
+// the pad's confirm / back face buttons, as the disc's menus have them (region.h)
+int ButtonConfirm() { return FCircleConfirms() ? GLFW_GAMEPAD_BUTTON_B : GLFW_GAMEPAD_BUTTON_A; }
+int ButtonBack() { return FCircleConfirms() ? GLFW_GAMEPAD_BUTTON_A : GLFW_GAMEPAD_BUTTON_B; }
 
 enum DEV : int { DEV_None, DEV_Keyboard, DEV_Pad, DEV_Scripted };
 struct SEAT
@@ -473,7 +478,7 @@ void DrawSelect(float xLeft, float xRight, float yTop, float yBottom)
         Text(*pfont, picons, fReady ? StrPort(PTX_HackReady) : "&2+&. " + StrPort(PTX_HackChoose), xc, l.yModel1 + 44.0f, 15.0f,
              fReady ? Rgb(60, 120, 60) : Rgb(80, 80, 80));
     }
-    Text(*pfont, picons, StrPort(PTX_HackSelectHint), 320.0f, 392.0f, 16.0f, Rgb(70, 80, 100));
+    Text(*pfont, picons, StrConfirmGlyphs(StrPort(PTX_HackSelectHint)), 320.0f, 392.0f, 16.0f, Rgb(70, 80, 100));
 }
 }  // namespace
 
@@ -624,7 +629,7 @@ void UpdateSelect(GLFWwindow* pwindow, const std::array<uint8_t, GLFW_JOYSTICK_L
                 const float x = gp.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
                 b = uint8_t((gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] == GLFW_PRESS || x < -0.6f ? 1 : 0) |
                             (gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] == GLFW_PRESS || x > 0.6f ? 2 : 0) |
-                            (gp.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS ? 4 : 0) | (gp.buttons[GLFW_GAMEPAD_BUTTON_B] == GLFW_PRESS ? 8 : 0));
+                            (gp.buttons[ButtonConfirm()] == GLFW_PRESS ? 4 : 0) | (gp.buttons[ButtonBack()] == GLFW_PRESS ? 8 : 0));
             }
         }
         else if (seat.dev == DEV_Keyboard && fFocused)
@@ -687,7 +692,7 @@ void UpdateSeats(GLFWwindow* pwindow, int frame)
     {
         GLFWgamepadstate gp{};
         if (!pwindow || !FPadPresent(jid) || !cane::input::readGamepadState(jid, &gp)) continue;
-        abPad[size_t(jid)] = uint8_t((gp.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS ? 1 : 0) |
+        abPad[size_t(jid)] = uint8_t((gp.buttons[ButtonConfirm()] == GLFW_PRESS ? 1 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] == GLFW_PRESS ? 2 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] == GLFW_PRESS ? 4 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_BACK] == GLFW_PRESS ? 8 : 0));
@@ -1251,8 +1256,9 @@ void DrawOverlay(int width, int height)
             char ach[160];
             if (i == iseat)
             {
-                // "Player 2, press (X) / Space": the Cross drawn as the PlayStation icon (the bottom face button of any pad)
-                std::snprintf(ach, sizeof ach, StrPort(seat.fLost ? PTX_SplitReconnect : PTX_SplitPress).c_str(), i + 1,
+                // "Player 2, press (X) / Space": the confirm button drawn as the PlayStation icon (Cross, the bottom face button of any pad;
+                // Circle, the right one, on the Korean disc: region.h FCircleConfirms)
+                std::snprintf(ach, sizeof ach, StrConfirmGlyphs(StrPort(seat.fLost ? PTX_SplitReconnect : PTX_SplitPress)).c_str(), i + 1,
                               StrPort(PTX_KeySpace).c_str());
                 line = ach;
                 ForceFamily(Family::PlayStation);

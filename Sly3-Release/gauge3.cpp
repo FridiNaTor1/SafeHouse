@@ -28,6 +28,7 @@
 #include "game/scptgame3.h"
 #include "guard.h"
 #include "splitscreen3.h"
+#include "region.h"
 #include "game/sly3.h"
 #include "game/biplane3.h"
 #include "game/ship3.h"
@@ -753,7 +754,7 @@ static std::string StrNoticeText3(bool fButtons)
     case 1: return "&2S&. : " + t(0x99) + "\n&2T&. : " + t(0x98);
     case 2: return "&2S&. : " + t(0x9C) + "\n&2T&. : " + t(0x9D);
     case 3: return "&2S&. : " + t(0x9C) + "\n&2T&. : " + t(0x9E);
-    case 4: case 5: case 6: case 7: return "&2X&. : " + t(0x47);
+    case 4: case 5: case 6: case 7: return SzMenuConfirmGlyph() + (" : " + t(0x47));
     default: return {};
     }
 }
@@ -792,7 +793,7 @@ void UpdateNotice3()
         else if (!GrfbtnTakePressed(0x10)) return;
         break;
     default:
-        if (!GrfbtnTakePressed(0x40)) return;
+        if (!GrfbtnTakePressed(BtnMenuConfirm())) return;   // (KR: Circle)
         break;
     }
     CloseNotice3();
