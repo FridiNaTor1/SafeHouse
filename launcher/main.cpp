@@ -1671,6 +1671,7 @@ int main(int argc, char** argv) {
                          "           --build-source CHECKOUT |\n"
 #endif
                          "           --pick-file [FOLDER] | --pick-folder [FOLDER] |\n"
+                         "           --languages sly2|sly3 [--import DISC_IMAGE | --share REGION | --remove NAME] |\n"
                          "           --import-ps3-hd GAME SOURCE [png] | --ps3-hd GAME [on|off|remove] | --version | --check-update | --update |\n"
                          "           --collection | --collection-import SOURCE | --collection-remove | --collection-status]\n"
                          "GAME: sly1 (default), sly2 or sly3 (--add-to-steam / --add-desktop-shortcut: also collection). R: usa, europe, japan, korea (default: the region selected in the launcher)\n";

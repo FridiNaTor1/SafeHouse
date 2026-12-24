@@ -143,6 +143,10 @@ std::shared_ptr<const SELEM> PsetWithLanguageGlyphs(const SELEM& set, int ielem,
     if (it == font.mpfont.end()) return nullptr;
     const SELEM& other = it->second;
     if (std::includes(set.aul.begin(), set.aul.end(), other.aul.begin(), other.aul.end())) return nullptr;
+    // (the Hangul syllables' widths are the jamo font's own U+1100 and U+2009, screenobj.cpp FONTBRX::DxFromCh: its thin
+    // space comes with its jamo)
+    auto has = [](const SELEM& e, uint32_t ch) { return std::binary_search(e.aul.begin(), e.aul.end(), ch); };
+    const bool fThinSpace = !has(set, 0x1100) && has(other, 0x1100) && has(other, 0x2009);
     auto pset = std::make_shared<SELEM>();
     pset->kind = SELEMK_Set;
     pset->idx = set.idx;
@@ -150,6 +154,7 @@ std::shared_ptr<const SELEM> PsetWithLanguageGlyphs(const SELEM& set, int ielem,
     std::size_t i = 0, j = 0;
     while (i < set.aul.size() || j < other.aul.size())
     {
+        if (fThinSpace && i < set.aul.size() && set.aul[i] == 0x2009) ++i;
         const bool fOwn = j >= other.aul.size() || (i < set.aul.size() && set.aul[i] <= other.aul[j]);
         const SELEM& from = fOwn ? set : other;
         const std::size_t k = fOwn ? i : j;

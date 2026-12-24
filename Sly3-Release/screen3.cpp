@@ -273,7 +273,9 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         {
             if (FMenuActive()) return {};
             // (the USA and Korean discs have no labels per language, but the text "Triangle: Language")
-            const std::string label = g_disc.VaLanguageLabels() ? StrTitleLanguageHelp3() : StrText3(psw, IdText(0x66));
+            // (TRIANGLE opens the menu in every build, KR 0x222810 too; the Korean text names Cross)
+            std::string label = g_disc.VaLanguageLabels() ? StrTitleLanguageHelp3() : StrText3(psw, IdText(0x66));
+            if (const std::size_t i = label.find("&2X&."); i != std::string::npos) label[i + 2] = 'T';
             if (!label.empty()) text += "\n" + label;
         }
         return text;

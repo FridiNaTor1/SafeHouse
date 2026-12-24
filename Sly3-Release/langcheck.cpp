@@ -120,6 +120,17 @@ int LanguageSelftestCommand(const std::string& dirTmp)
               "the glyphs a font lacks come from Font.bin, its own stay");
         Check(!PsetWithLanguageGlyphs(Font({'A', 0xE9, 0x1112}, 3.0f), 0, *pfont), "a font that has them all stays");
     }
+    {
+        FONTCAPTURE jamo;
+        SELEM korean = Font({'A', 0x1100, 0x2009}, 9.5f);
+        jamo.Add(korean);
+        if (const auto pjamo = PlangfontFromBytes(AbLanguageFont(jamo)))
+        {
+            const auto pset = PsetWithLanguageGlyphs(Font({'A', 0x2009, 0x201C}, 3.0f), 0, *pjamo);
+            Check(pset && pset->aul == std::vector<uint32_t>({'A', 0x1100, 0x2009, 0x201C}) && pset->ag == std::vector<float>({3.0f, 9.5f, 9.5f, 3.0f}),
+                  "a Hangul font's jamo come with their widths");
+        }
+    }
     ab.pop_back();
     Check(!PlangfontFromBytes(ab), "a cut Font.bin is refused");
     // a folder of an older version
@@ -162,6 +173,21 @@ int LanguageSelftestCommand(const std::string& dirTmp)
     UpgradeLanguageFolders(root);
     check("an interrupted renumbering goes on");
     fs::remove_all(root, ec);
+    // the menus' button lines between the two conventions
+    std::string sz = "&2X&.: cancel\n&2+&. : move\n&2O&. : accept";
+    MenuButtonGlyphs(0x3A, sz, false);
+    Check(sz == "&2T&.: cancel\n&2+&. : move\n&2X&. : accept", "Circle / Cross lines as Cross / Triangle");
+    MenuButtonGlyphs(0x3A, sz, true);
+    Check(sz == "&2X&.: cancel\n&2+&. : move\n&2O&. : accept", "and back");
+    sz = "&2O&. : overwrite\n&2S&. : erase";
+    MenuButtonGlyphs(0x35, sz, false);
+    Check(sz == "&2X&. : overwrite\n&2S&. : erase", "Square stays on the overwrite page");
+    sz = "&2S&. : erase";
+    MenuButtonGlyphs(0x32, sz, false);
+    Check(sz == "&2O&. : erase", "the Korean build's erase button");
+    sz = "Jump: &2X&.";
+    MenuButtonGlyphs(0x200, sz, true);
+    Check(sz == "Jump: &2X&.", "a game control's button stays");
     std::printf("language selftest: %d checks, %d failed\n", s_ccheck, s_cfail);
     return s_cfail ? 1 : 0;
 }
