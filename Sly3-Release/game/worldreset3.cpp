@@ -221,15 +221,14 @@ void ResetSwInPlace3(SW* psw)
     // the start tail's 0x1FC458 (natively StartSw's order: the guards' slot 26 + 17, then 17 to the others, then the
     // tasks' restore 0x184AA0 / 0x184B60): the class resets first (slot 31)
     RestoreResetPoses3(psw);
-    // Slot 31 restores diver health and restarts the path animations released by swimming creatures.
-    // The optional native reset for other classes still runs on the tree's roots.
-    static const bool s_fSlot31 = [] { const char* sz = std::getenv("SLY3_INPLACESLOT31"); return sz && sz[0] == '1'; }();
+    // 0x1FC868 gives every object its class's slot 31, a child as well as a root: a plane or ship that went down flies or
+    // floats again with its hit points, the diver's and the RC car's health, the creatures' path clips, the rowboat, the
+    // dials, the lasers. (Without it a retry after the player's plane was shot down kept the dead plane: no way on.)
+    // The guards have theirs in ResetGuardsAtStart, the hack objects (0x49) theirs with their start event.
     using PFN26 = void (*)(LO*, LO*);
     for (LO* plo : [&] { std::vector<LO*> a; for (const auto& pl : psw->aploAll) a.push_back(pl.get()); return a; }())
     {
-        if (!plo || plo->fSpareNs) continue;
-        const bool fSwimmer = FCidDerivedFrom(plo->Cid(), 0x57) || FCidDerivedFrom(plo->Cid(), 0x7E);
-        if (!fSwimmer && (!s_fSlot31 || plo->paloParent || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49))) continue;
+        if (!plo || plo->fSpareNs || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49)) continue;
         if (PFN26 pfn = reinterpret_cast<PFN26>(PvNativeVt(plo, 26)))
         {
             if (FPrint()) std::printf("inplace: slot 31 of %d (cid 0x%X)\n", plo->oid, plo->Cid());
