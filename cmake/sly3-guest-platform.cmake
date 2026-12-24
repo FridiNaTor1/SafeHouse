@@ -1,0 +1,16 @@
+# Where Sly 3 can run the program code of a mod (WebAssembly): SLY3_GUEST_PLATFORM is WAMR's platform folder and
+# SLY3_GUEST_TARGET its processor, both empty elsewhere.
+set(SLY3_GUEST_PLATFORM "")
+set(SLY3_GUEST_TARGET "")
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+    set(SLY3_GUEST_TARGET X86_64)
+  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+    set(SLY3_GUEST_TARGET AARCH64)
+  endif()
+  if(WIN32 AND MINGW AND SLY3_GUEST_TARGET STREQUAL "X86_64")
+    set(SLY3_GUEST_PLATFORM windows)
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SLY3_GUEST_TARGET)
+    set(SLY3_GUEST_PLATFORM linux)
+  endif()
+endif()

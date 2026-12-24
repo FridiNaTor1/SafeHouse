@@ -1,3 +1,23 @@
+#ifndef _WIN32
+#include "dev_server.h"
+
+#include <cstdio>
+
+// The editor and its inspector are Windows programs. Elsewhere there is nothing to connect, so nothing listens.
+namespace slyforge::dev {
+struct Server::Impl {};
+Server::Server() = default;
+Server::~Server() = default;
+bool Server::start(bool, ReloadQueue::Loader, std::string, bool)
+{
+    std::fprintf(stderr, "sly-runtime: --dev-inspect is only available on Windows\n");
+    return false;
+}
+void Server::pumpReload(const Snapshot&, const ReloadQueue::Apply&, const std::string&) {}
+void Server::pump(const Snapshot&, const std::function<bool(float)>&) {}
+void Server::publish(Snapshot) {}
+} // namespace slyforge::dev
+#else
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -273,3 +293,4 @@ void Server::publish(Snapshot next) {
     }
 }
 }
+#endif

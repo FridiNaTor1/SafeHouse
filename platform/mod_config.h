@@ -51,6 +51,17 @@ inline void safePath(const fs::path& path) {
         if (p==p.root_path()) break;
     }
 }
+// Links inside the mod library are refused. One above it (a home folder or a data folder on another drive) is normal
+// outside Windows, so the library is looked up at its real place there.
+inline fs::path realFolder(const fs::path& folder) {
+#ifdef _WIN32
+    return folder;
+#else
+    std::error_code ec;
+    const auto real=fs::weakly_canonical(folder,ec);
+    return ec ? folder : real;
+#endif
+}
 inline Json read(const fs::path& path) {
     safePath(path);
     require(fs::is_regular_file(path) && fs::hard_link_count(path)==1 && fs::file_size(path)<=65536,
@@ -70,8 +81,9 @@ inline void validateId(const std::string& id) {
     require(!id.empty() && id.size()<=64 && id.front()!='.' && id.back()!='.' &&
         id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")==std::string::npos,"Invalid package name.");
 }
-inline bool hasConfig(const fs::path& packageDir) {
+inline bool hasConfig(const fs::path& folder) {
     try {
+        const auto packageDir=realFolder(folder.parent_path())/folder.filename();
         auto m=read(packageDir/"mod.json");
         if (m.at("format_version")!=3) return false;
         if (m.contains("settings")) return true;
@@ -180,12 +192,13 @@ inline void builtins(Config& config,const Json& data,bool vehicle) {
 inline fs::path settingsPath(const fs::path& root,const std::string& id) {
     return root/".slyforge"/"settings"/(id+".json");
 }
-inline bool load(const fs::path& root,const fs::path& package,const std::string& id,Config& config,std::string& error) {
+inline bool load(const fs::path& mods,const fs::path& folder,const std::string& id,Config& config,std::string& error) {
     config={};
     error.clear();
     try {
         validateId(id);
-        require(package.lexically_normal()==(root/"Packages"/id).lexically_normal(),"Package outside the current profile.");
+        require(folder.lexically_normal()==(mods/"Packages"/id).lexically_normal(),"Package outside the current profile.");
+        const auto root=realFolder(mods), package=root/"Packages"/id;
         auto manifest=read(package/"mod.json");
         require(manifest.at("id")==id && manifest.at("format_version")==3,"Package identity changed.");
         Config next;
@@ -257,10 +270,11 @@ inline void ensureDirectory(const fs::path& dir) {
     safePath(dir);
     require(fs::is_directory(dir),"Invalid settings directory.");
 }
-inline bool save(const fs::path& root,const fs::path& package,const std::string& id,const Config& config,std::string& error) {
+inline bool save(const fs::path& mods,const fs::path& package,const std::string& id,const Config& config,std::string& error) {
     try {
         Config fresh;
-        if(!load(root,package,id,fresh,error)) return false;
+        if(!load(mods,package,id,fresh,error)) return false;
+        const auto root=realFolder(mods);
         require(fresh.version==config.version && fresh.original==config.original &&
             fresh.fields.size()==config.fields.size(),"Settings changed. Reopen this editor.");
         Json values=Json::object();
