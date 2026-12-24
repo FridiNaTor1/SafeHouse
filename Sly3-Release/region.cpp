@@ -202,7 +202,9 @@ bool FLaterWorldBlockOrder() { return g_fPs3World || g_disc.Region() != DISCREGI
 
 bool FWideText() { return true; }   // orig3 0x119868: Sly 3's text is UTF-16 (Sly 2: the Japanese build's)
 
+#if defined(__GNUC__) && !defined(__clang__)   // (more steps than Clang allows by default; the Linux builds check it)
 static_assert(sly3ids::FTextIdsOneToOne(), "textids.inc: a text id without a partner");
+#endif
 
 // The Japanese and Korean builds' menu buttons (KR: the menus' 0x20 / 0x40 / 0x80 for the European 0x40 / 0x10 / 0x20)
 bool FCircleConfirms() { return g_disc.Region() == DISCREGION::Japan || g_disc.Region() == DISCREGION::Korea; }
