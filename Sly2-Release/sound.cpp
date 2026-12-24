@@ -872,6 +872,9 @@ void StopSoundsForMovie()
 void ResetSoundMgr()
 {
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
+    // (a line still playing: its mouth and eye targets are let go while the speaker still exists; kept, the next
+    // line's start in the new world set the goal of a freed SMA)
+    if (g_sound.sndDialog && g_sndhooks.pfnDialogUnbind) g_sndhooks.pfnDialogUnbind();
     snd_StopAllSounds();
     SpiopStopAll();
     SOUNDMGR& s = g_sound;
@@ -891,6 +894,10 @@ void ResetSoundMgr()
     s.aflagsSound.clear();
     s.agStem = {};
     s.sndDialog = CSndRef();
+    s.tDialog = 0.0f;
+    s.ievent = 0;
+    s.tEvent = 0.0f;
+    s.oidDialogSpeaker = -1;
     s.asndMusic.clear();
     s.sndResident = CSndRef();
     s.aoidTarget = {};

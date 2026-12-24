@@ -2,6 +2,9 @@
 #ifdef VULKAN
 #define SLY_MATERIAL 1
 #endif
+#ifdef NOKILL
+#undef SLY_MATERIAL  // (a material's cutout discards: its runs draw with the program that may)
+#endif
 // Sly 2 glob fragments: the GS's texture function (MODULATE, TCC 1) and alpha test, for one pass of a shader.
 // The pass's ALPHA blend and depth test are GL state (render.cpp).
 // NOKILL: the variant without the alpha test and DATE (no discard), for the draws that use neither, so the GPU tests

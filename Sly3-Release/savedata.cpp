@@ -444,8 +444,9 @@ bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::strin
 #else
         fs::create_hard_link(temporary, file, ec);
         ok = !ec;
-        // (no hard links on Android and on FAT / exFAT / some network drives: a rename there)
-        if (!ok && !fs::exists(file, ec) && !ec) ok = cane::atomicReplace(temporary, file);
+        // Android's shared storage and exFAT/FAT cards have no hard links: check for the slot, then rename.
+        if (!ok && ec != std::errc::file_exists)
+            ok = !fs::exists(file, ec) && !ec && cane::atomicReplace(temporary, file);
 #endif
     }
     else if (ok) ok = cane::atomicReplace(temporary, file);

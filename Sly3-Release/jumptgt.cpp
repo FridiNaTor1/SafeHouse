@@ -489,7 +489,9 @@ void ChooseJumpTarget(JUMP* pj, LO* ploPrev)
                 if (!(g < 2500.0f)) continue;
                 g = GTargetScore(pj, phook, g, 0.0f);
                 if (gBest <= g) continue;
-                if (FJumpPathBlocked(pa, t, pos, vLaunch, posHit, vHit, &posHook)) continue;
+                // USA 0x1BC18C: the path starts at the actor's own velocity, and its end is the hook where it will be at t.
+                const glm::vec3 posAt = glm::vec3(MatObjectAt(phook, t)[3]);
+                if (FJumpPathBlocked(pa, t, pos, vel, posHit, vHit, &posAt)) continue;
             }
             stBest = 14;
             ploBest = phook;

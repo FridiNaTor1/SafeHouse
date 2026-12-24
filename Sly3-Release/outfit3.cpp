@@ -60,7 +60,6 @@
 
 namespace
 {
-constexpr int kVeniceDisguiseId = 0x759;
 constexpr int kSilhouetteOutfitId = 0x75D;
 struct ITEM { int kind = 0; int oid = -1; int value = -1; LO* plo = nullptr; };
 struct PAIR { int oid = -1; ASEG* paseg = nullptr; SM* psm = nullptr; };
@@ -341,10 +340,7 @@ void RestartPlayerAnim(LO* ploPlayer)
 SM* PsmAppliedOutfitIdle(const OUTFIT& o)
 {
     if (o.icur < 0 || !o.fApplied) return nullptr;
-    const REC& r = o.arec[size_t(o.icur)];
-    // The Venice disguise streams its own idle graph and clips with the costume meshes.
-    static const bool s_fAllOutfits = std::getenv("SLY3_OUTFITSM") != nullptr;
-    return r.id == kVeniceDisguiseId || s_fAllOutfits ? r.apair[0].psm : nullptr;
+    return o.arec[size_t(o.icur)].apair[0].psm;   // (0x1733F8: whichever the record brings, no test of its id)
 }
 
 // The game's player entries (GAME 0x36C700 +0x18 + i x 0x10, i the player's bit in its +0x164 (0x185720)): +0xC the
@@ -626,7 +622,7 @@ void HoldOutfit3(LO* ploPlayer, bool fHold)
         o.cHold = std::max(0, o.cHold + (fHold ? 1 : -1));
         const bool fAfter = o.icur >= 0 && o.fApplied && o.cHold == 0;
         if (FPrint()) std::printf("outfit %d: hold %d (player %d)\n", plo->oid, o.cHold, ploPlayer->oid);
-        if (fBefore != fAfter && (PsmAppliedOutfitIdle(o) || std::getenv("SLY3_OUTFITGAIT"))) RestartPlayerAnim(ploPlayer);
+        if (fBefore != fAfter && (PsmAppliedOutfitIdle(o) || o.arec[size_t(o.icur)].apair[1].paseg)) RestartPlayerAnim(ploPlayer);
     }
 }
 
@@ -790,10 +786,7 @@ GAIT* PgaitOutfit3(LO* ploPlayer, int sfx)
     OUTFIT& o = s_mpoutfit[plo];
     if (o.icur < 0 || !o.fApplied || (o.cHold && !FOldOutfitHold())) return nullptr;
     REC& r = o.arec[size_t(o.icur)];
-    // The Venice disguise has two authored locomotion clips with horizontal root motion.
-    static const bool s_fAllOutfits = std::getenv("SLY3_OUTFITGAIT") != nullptr;
-    if (r.id != kVeniceDisguiseId && !s_fAllOutfits) return nullptr;
-    if (!r.apair[1].paseg) return nullptr;
+    if (!r.apair[1].paseg) return nullptr;   // (0x173408: any record with the clips, no test of its id)
     if (!r.pgait && FCidDerivedFrom(ploPlayer->Cid(), S3CID(0x30)))
     {
         // (0x1728F0: 0x258930(the record +0x30, the player, his footstep sound +0x1114), the clips +0x44 / +0x84 from the

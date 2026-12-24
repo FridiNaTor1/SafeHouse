@@ -554,13 +554,6 @@ void TimeRamp(RUN3* p, const SCPTCMD3& c, float t)
     float g = F(A(c, 0)) + u * (F(A(c, 1)) + u * F(A(c, 2)));
     if (g < F(A(c, 3))) g = F(A(c, 3));
     else if (F(A(c, 4)) < g) g = F(A(c, 4));
-    // The opening credit waits for a fade and then 5 ms of game time before
-    // releasing alarm 15116. At 0.001 speed the wait alone takes over five
-    // seconds on PC. Keep the pose for half a second and let the normal
-    // script release both Sly and the camera. Leave full stops and other ramps alone.
-    if (p->pscpt->oid == 4262 && (p->icmdCur == 122 || p->icmdCur == 124) &&
-        F(A(c, 3)) == 0.001f && F(A(c, 4)) == 1.0f)
-        g = std::max(g, 0.01f);
     if (static const bool s_f = std::getenv("SLY3_CLOCKPRINT") != nullptr; s_f) std::printf("scpt3: clock ramp %d: %.3f (t %.3f)\n", p->pscpt->oid, g, t);
     SetScptClockFactor(p->pscpt, g);
 }  // orig3: 0x2293DC (the waits; the done test does the work)
