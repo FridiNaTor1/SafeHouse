@@ -45,7 +45,7 @@ def play(name, options, expect, reject=(), code=0):
     assert proc.returncode==code, (name,proc.returncode,log[-600:])
     for text in expect:
         assert text in log, (name,text,log[-900:])
-    for text in ('quarantined','guest shutdown failed','unsupported SafeHouse manifest format 3',*reject):
+    for text in ('quarantined','guest shutdown failed','mods with program code (format 3) do not run',*reject):
         assert text not in log, (name,text)
     print('PASS', name, flush=True)
 
