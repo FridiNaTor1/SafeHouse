@@ -190,24 +190,8 @@ struct MENUENT
     uint32_t grf = 0;        // +0x1C (1 the page goes back after it, 2 handled)
 };
 
-int MenuTextId(int id)
-{
-    if (g_disc.Region() != DISCREGION::Europe) return id;
-    if ((id >= 0x48 && id <= 0x60) || (id >= 0x77 && id <= 0x7E) ||
-        (id >= 0x32 && id <= 0x36) || id == 0x25 || id == 0x2A || id == 0x2B)
-        return id - 2;
-    if ((id >= 0x88 && id <= 0x96) || (id >= 0xA3 && id <= 0xAB)) return id - 3;
-    return IdText(id);
-}
-
-int ReadMenuTextId(uint32_t va)
-{
-    const int id = NElf(va);
-    if (g_disc.Region() != DISCREGION::Europe || id < 0 || id > 0xAB) return id;
-    if (MenuTextId(id + 2) == id) return id + 2;
-    if (MenuTextId(id + 3) == id) return id + 3;
-    return id;
-}
+// the executable's tables hold the disc's text ids; the menu's entries USA ids
+int ReadMenuTextId(uint32_t va) { return IdTextUsa(NElf(va)); }
 
 uint32_t ReadMenuCallback(uint32_t va)
 {
@@ -1745,9 +1729,9 @@ void OpenLanguageMenu(SW* psw)
     {
         const int lang = LanguageOfIndex((current + i) % count);
         if (lang < 0) continue;
-        // PAL table 0x349E28 in the port's LANGUAGE order (not disc ID order).
+        // The languages' own names, PAL table 0x349E28: strings 0x68.. in the port's LANGUAGE order (not disc ID order).
         MENUENT entry;
-        entry.id = lang < LANG_Max ? 0x66 + lang : NID_LanguageFirst + lang;
+        entry.id = lang < LANG_Max ? 0x68 + lang : NID_LanguageFirst + lang;
         entry.pfnSelect = PFN_NativeLanguage;
         entry.n = lang;
         rows.push_back(entry);
@@ -1943,7 +1927,7 @@ std::string StrMenuScript(int id)
 bool FStrMenuScript3(int id, std::string* pstr)
 {
     char ach[128];
-    auto text = [&](int idText) { return StrText3(s_psw, MenuTextId(idText)); };
+    auto text = [&](int idText) { return StrText3(s_psw, IdText(idText)); };
     auto strEntry = [&](int idText) -> std::string {
         if (idText >= NID_Base) return StrNative(idText);
         return text(idText);

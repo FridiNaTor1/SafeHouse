@@ -8,6 +8,7 @@
 #include "fmv.h"
 #include "flacfile.h"
 #include "region.h"
+#include "sound.h"
 #include "textmod.h"
 #include "wavfile.h"
 
@@ -926,4 +927,39 @@ bool FConvertLanguageTexts(std::map<int, std::map<int, std::string>>& mptext, st
     g_nLang = langSave;
     mptext = std::move(cap.mptext);
     return f;
+}
+
+int DumpWorldIdsCommand(const std::string& pathOut)
+{
+    InitClasses();
+    std::ofstream out(cane::path(pathOut), std::ios::trunc | std::ios::binary);
+    const char* szKey = g_nLang < LANG_Max ? s_aszGameName[g_nLang] : SzLangStoreKey(g_nLang);
+    int cworld = 0;
+    for (int iworld = 0; iworld < sly3::CWORLD; ++iworld)
+    {
+        const FK fk = g_disc.FkWorld(iworld);
+        if (fk.cb == 0) continue;
+        auto psw = std::make_unique<SW>();
+        psw->filter = iworld;
+        g_sound.adialog.clear();
+        std::size_t cbRead = 0, cbFile = 0;
+        if (!FLoadWorldBytes(psw.get(), fk, g_disc.ReadWorld(fk), "", &cbRead, &cbFile))
+        {
+            std::fprintf(stderr, "dump-world-ids: world %d did not load\n", iworld);
+            return 1;
+        }
+        json text = json::array(), lines = json::array();
+        for (const auto& [id, str] : psw->atext) text.push_back({id, IdTextUsa(id), Utf8OfGameText(str)});
+        for (const SNDSTREAM& e : g_sound.adialog)
+        {
+            const std::string file = g_disc.FExternal(e.fk.isector) ? g_disc.PathOf(e.fk.isector) : std::string();
+            lines.push_back({e.id, IdTextUsa(e.id), e.oidSpeaker, std::round(double(e.tLength) * 1000.0) / 1000.0, file});
+        }
+        out << json{{"disc", g_disc.SzDisc()}, {"language", szKey ? szKey : "?"}, {"world", iworld}, {"text", text}, {"lines", lines}}.dump() << '\n';
+        ++cworld;
+    }
+    out.flush();
+    if (!out) { std::fprintf(stderr, "dump-world-ids: cannot write %s\n", pathOut.c_str()); return 1; }
+    std::printf("dump-world-ids: %s: %d worlds in %s\n", pathOut.c_str(), cworld, szKey ? szKey : "?");
+    return 0;
 }

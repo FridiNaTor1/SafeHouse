@@ -166,6 +166,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x31ED98, 0x31F718, 0x31EF87 - 0x31ED98},  // world names
     {0x3210E0, 0x321A60, 0x50},  // code panel digits
     {0x3213C0, 0x321D40, 0x101},  // episode page task paths
+    {0x325E00, 0x326750, 10 * 4},  // the ship battle's ranks (text ids)
     {0x326ED0, 0x327830, 0x10C},  // sound moods and their steps
     {0x327740, 0x3280A0, 0x6BE},  // job and challenge paths
     {sly3::VA_EOPIDS, sly3::pal::VA_EOPIDS, sly3::CB_EOPID * sly3::CEOPID},

@@ -1,6 +1,7 @@
 // See gauge3.h. Ported from the Sly 3 asm (orig3 addresses on each function).
 
 #include "gauge3.h"
+#include "region.h"
 
 #include "card3.h"
 #include "game/items3.h"
@@ -736,12 +737,7 @@ bool F3dChoosable3() { return FChallenge3d3() || FJob3d3(); }
 static std::string StrNoticeText3(bool fButtons)
 {
     const SW* psw = g_psw;
-    const bool fPal = g_disc.Region() == DISCREGION::Europe;
-    auto t = [&](int id) {
-        // The PAL notice callbacks use their own text IDs (0x223538 / 0x223608).
-        if (fPal) id -= id == 0x47 ? 2 : 3;
-        return StrText3(psw, id);
-    };
+    auto t = [&](int idUsa) { return StrText3(psw, IdText(idUsa)); };
     const int n = s_notice.n;
     if (!fButtons)
     {
