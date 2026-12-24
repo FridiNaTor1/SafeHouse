@@ -1109,14 +1109,9 @@ std::string StrScreenScript(int id)
         std::snprintf(ach, sizeof(ach), "%d:%02d", q, n - q * 60);
         return ach;
     }
-    // orig: 0x0021AA60's last generator: 0x5C1 = 0x210EB0 on D_002C40A0's string 0x2A8AE0 (the episode menu's
-    // "view the movie" hint: the SQUARE button icon)
-    if (id == 0x5C1)
-    {
-        const uint32_t va = g_disc.U32Elf(S3VA(0x2C40A0));
-        if (const uint8_t* pb = g_disc.PbElf(va, 1)) return reinterpret_cast<const char*>(pb);
-        return "";
-    }
+    // orig3: 0x0026A310's last generator (Sly 2's 0x5C1): 0x5CB = 0x25EFF8 on D_00349CC8's string, the SQUARE button icon
+    // (the episode menu's "view the movie" hint)
+    if (id == 0x5CB) return "&2S&.";
     // orig: 0x00210ED8 (0x2CF): the coins (the progress "loot ccoin", SW +0x3B20)
     if (id == 0x2CF)
     {
