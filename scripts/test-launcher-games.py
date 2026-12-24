@@ -551,15 +551,21 @@ def main():
                 listed = {f["path"] for f in manifest["files"]}
                 for name in ("SYSTEM.CNF", boot, "IOPRP300.IMG", "extraction_manifest.json"):
                     assert name in listed and (installed / name).is_file(), name
+                # (the languages' files are shared beside the installations: "@languages/French/...", launcher/backend.h)
+                shared = data / "installations/sly3-languages"
+
+                def present(path):
+                    return (shared / path[len("@languages/"):]).is_file() if path.startswith("@languages/") else path in listed
+
                 for kind, suffix in (("music", ".wav"), ("dialog", sound), ("movie", ".m2v")):
                     for entry in (entry for entry in export["files"] if entry["kind"] == kind):
-                        assert entry["path"].endswith(suffix) and entry["path"] in listed, entry
+                        assert entry["path"].endswith(suffix) and present(entry["path"]), entry
                         for audio in entry.get("audio", []):
-                            assert audio["path"].endswith(sound) and audio["path"] in listed, audio
+                            assert audio["path"].endswith(sound) and present(audio["path"]), audio
                             if audio["track"] > 0 and boot == "SCES_534.09":
                                 language = pal_tracks[audio["track"] - 1]
                                 assert audio["language"] == language, audio
-                                assert pathlib.PurePosixPath(audio["path"]).parent.name == language, audio
+                                assert language in pathlib.PurePosixPath(audio["path"]).parts, audio
                 region = {"SCES_534.09": "europe", "SCKA_200.63": "korea"}.get(boot, "usa")
                 result = run([copied, "--verify", "sly3", "--region", region], env=env, timeout=3600)
                 assert result.returncode == 0 and b"Installation verified" in result.stdout, result
