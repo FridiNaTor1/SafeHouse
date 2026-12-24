@@ -141,7 +141,7 @@ struct LauncherBackend {
                 for (auto key : {"sly2_iso_path", "sly3_iso_path", "last_game", "sly2_runtime", "browse_dir", "skipped_update", "install_dir", "iso_library_dir", "user_dir"})
                     if (config.contains(key) && !config.at(key).is_string()) config.erase(key);
                 // "sly2_wide_backgrounds" (Sly 2's "Widescreen backgrounds", removed 2026-11-05) is ignored and kept as it is.
-                for (auto key : {"show_logs", "start_fullscreen", "sly2_native_preview", "sly3_notice_hidden", "check_updates", "keep_imported_iso"})
+                for (auto key : {"show_logs", "start_fullscreen", "sly2_native_preview", "check_updates", "keep_imported_iso"})
                     if (config.contains(key) && !config.at(key).is_boolean()) config.erase(key);
                 for (auto key : {"ui_scale", "prompt_style"})
                     if (config.contains(key) && !config.at(key).is_number()) config.erase(key);
@@ -214,12 +214,6 @@ struct LauncherBackend {
         try { saveConfig(); }
         catch (...) { config = oldConfig; throw; }
     }
-    // "Don't show again" on the Sly 3 early-development notice before Play (launcher.json "sly3_notice_hidden").
-    bool sly3NoticeHidden() const { return config.value("sly3_notice_hidden", false); }
-    void hideSly3Notice() {
-        config["sly3_notice_hidden"] = true;
-        saveConfig();
-    }
     // The Translate page's layout and recording preferences (launcher.json "loc_layout": {"list": the list's share of the
     // width, "detail": the line's share of the detail panel's height, "ref_volume": the reference's volume while
     // recording, 0..1}). Each value falls back to the page's default on its own.
@@ -274,8 +268,8 @@ struct LauncherBackend {
         std::error_code ec;
         for (GameId g : {GameId::Sly1, GameId::Sly2, GameId::Sly3})
             if (fs::is_regular_file(c / cane::game(g).key / "installation.json", ec)) return c;
-        if (fs::is_regular_file(c / "sly3-pal" / "installation.json", ec) ||
-            fs::is_regular_file(c / "sly3-usa" / "installation.json", ec)) return c;
+        for (const char* name : {"sly3-pal", "sly3-usa"})   // (the folders of the Sly 3 preview builds)
+            if (fs::is_regular_file(c / name / "installation.json", ec)) return c;
         return c / brand::userFolder;
     }
     bool customInstallRoot() const {
@@ -575,7 +569,7 @@ struct LauncherBackend {
             if (out.empty() || std::none_of(out.begin(), out.end(), [&](const Installation& o) { return o.region == in.region; }))
                 out.push_back(in);
         };
-        if (game == GameId::Sly3) consider(base.parent_path() / "sly3-pal", "europe");
+        if (game == GameId::Sly3) consider(base.parent_path() / "sly3-pal", "europe");   // (the preview builds' name)
         for (const auto& r : knownRegions(game)) consider(base.parent_path() / (prefix + r.key), r.key);
         if (customInstallRoot()) {
             const fs::path root = installRoot();
@@ -624,10 +618,6 @@ struct LauncherBackend {
         return newRegionDir(game, region, installRoot());
     }
     fs::path newRegionDir(GameId game, const std::string& region, const fs::path& root) const {
-        if (game == GameId::Sly3) {
-            if (region == "europe") return root / "sly3-pal";
-            if (region == "usa") return root / "sly3-usa";
-        }
         std::error_code ec;
         const fs::path base = root / cane::game(game).key;
         if (folders::detail::comparable(root) == folders::detail::comparable(defaultInstallRoot())) {

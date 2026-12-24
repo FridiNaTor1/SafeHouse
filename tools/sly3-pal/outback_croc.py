@@ -58,6 +58,7 @@ def run(exe, data):
         route = root / "pickup.route"
         route.write_text(ROUTE, encoding="ascii")
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SLY", "SAFEHOUSE_"))}
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"),
                    SLY2_LANGUAGE="english" if usa else "dutch", SLY2N_RANDSEED="100",

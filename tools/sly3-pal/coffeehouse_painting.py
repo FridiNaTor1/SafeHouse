@@ -70,6 +70,7 @@ def run(args, scale, region):
         route.write_text(steps, encoding="ascii")
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SLY", "SAFEHOUSE_"))}
         # Start Bentley at the painting. Interaction, lens movement and dials use pad input only.
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"),
                    SLY3_START="-3380,4995,100,-1.57", SLY3_STARTOID="25", SLY3_START_SCRIPTS="1",

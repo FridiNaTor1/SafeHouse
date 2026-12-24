@@ -40,7 +40,7 @@ inline const std::array<GameInfo, kGameCount>& games() {
           "The gang reunites to steal the scattered parts of Clockwerk.", "Sly2-Release", "SCUS_973.16", "SCUS-97316",
           "Sly 2: Band of Thieves (USA)", 0x3FA06A },
         // Sly 3: the disc installs like Sly 2's; Play needs Sly3-Release beside the launcher (a build with
-        // CANE_BUILD_SLY3=ON), else the launcher says the port is still in development.
+        // CANE_BUILD_SLY3=ON), else the launcher says this build has no Sly 3.
         { GameId::Sly3, "sly3", "Sly 3", "Sly 3: Honor Among Thieves",
           "Sly assembles a crew to crack the Cooper family vault.", "Sly3-Release", "SCUS_974.64", "SCUS-97464",
           "Sly 3: Honor Among Thieves (USA)", 0xC8792C },

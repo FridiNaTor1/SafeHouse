@@ -18,11 +18,6 @@
 #include "l10n.h"
 
 namespace cane {
-// Both launcher views use the selected installation's canonical region key.
-inline bool needsSly3Notice(GameId game, const std::string& region) {
-    return game == GameId::Sly3 && region == "usa";
-}
-
 struct RegionInfo {
     GameId game = GameId::Sly1;
     std::string key;      // "usa", "europe", "japan", "korea": the folder suffix and the launcher.json value

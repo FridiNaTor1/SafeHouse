@@ -609,7 +609,8 @@ private:
         const ImFont* caption = fonts().caption;
         const float hintHeight = caption->CalcTextSizeA(caption->FontSize, FLT_MAX, hintW, hint).y;
         const float actionHeight = std::max(largeHeight(), hintHeight);
-        const float footer = actionHeight + px(14) + textHeight(mismatch, px(40)) + (canRoute ? controlHeight() : 0.0f) +
+        // The list takes what the rows below it leave: their height as drawn last frame, or this estimate for the first one.
+        const float footer = m_footerHeight > 0.0f ? m_footerHeight : actionHeight + px(14) + textHeight(mismatch, px(40)) + (canRoute ? controlHeight() : 0.0f) +
                              textHeight(info, px(34)) + (showDestination ? controlHeight() + px(8) : 0.0f);
         const float rowHeight = px(compact ? 50 : 60);
         const float listHeight = std::max(rowHeight + px(12), ImGui::GetContentRegionAvail().y - footer);
@@ -684,6 +685,7 @@ private:
         }
         padScrollHere();
         ImGui::EndChild();
+        const float footerTop = ImGui::GetCursorPosY();
         // A disc image of another game: say what it is, and offer to install
         // it as that game when SafeHouse supports it.
         if (!mismatch.empty()) {
@@ -764,6 +766,7 @@ private:
         if (button(ctaLabel.c_str(), ctaQuiet ? Tone::Secondary : Tone::Cta, { ctaW, largeHeight() }, Icon::Disc)) install();
         if (m_iso.empty()) takeFocus(!input::tracker().lastWasMouse());
         ImGui::EndDisabled();
+        m_footerHeight = std::ceil(ImGui::GetCursorPosY() - footerTop);
         endCard();
     }
     bool matches(const IsoCandidate& c) const {
@@ -857,6 +860,7 @@ private:
     fs::path m_destination;
     std::string m_destinationRegion = "-";
     uint64_t m_destinationFree = 0;
+    float m_footerHeight = 0;  // the disc card's rows below its list, as drawn last
     double m_nextDestination = 0;
 };
 } // namespace cane::ui

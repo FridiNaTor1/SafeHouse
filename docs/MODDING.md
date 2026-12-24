@@ -850,7 +850,7 @@ text (`files/Text/<Language>.json`, as `Mods/Text/`) and languages (`files/Langu
 `Mods/Languages/`). Every package is read, in load order: a later package's texture or string wins, and the loose
 Mods folder's win over all.
 
-**Sly 3** (in development) reads packages the same way, with `"game": "sly3"`. Its worlds are installed as parts
+**Sly 3** reads packages the same way, with `"game": "sly3"`. Its worlds are installed as parts
 (`Worlds/<world>/World/...`), so a package's
 `files/Worlds/m_ext/World/Text.json` replaces that part, and `files/Textures/`, `files/Text/` and `files/Languages/`
 work as for Sly 2. `Sly3-Release --mod-package DIR` and `--no-mod-packages` as above; `--world-check` checks the
@@ -862,9 +862,10 @@ jobs (a new job from an existing one), scripts, dialogue and text, and **buttons
 button, a switch, a gang member's ability spot) can set a task's state, start a script or run an object's state
 machine (the Inspector's Links). Model import and textures are Sly 2's only for now.
 
-New Sly 3 installations play WAV music and dialogue from `Music/` and `Dialog/`. Movies play their M2V video and
-separate WAV tracks from `Movies/`, including the selected language on PAL. Music WAVs keep their original loops and
-stem metadata. Older installations with VPK, VAG and PSS files remain playable.
+Sly 3's music, dialogue and movies are ordinary files too: `Music/` (WAV, with the original loops and stems),
+`Dialog/` and `Movies/` (an M2V and its sound). As for Sly 2, the voice lines and the movies' sound are WAV on the USA
+disc and FLAC, one per language, on the European one. A Sly 3 installed with SafeHouse 0.4 or older has the disc image
+(`disc.iso`) instead and stays playable; use **Re-extract** on its game page to get the files.
 
 **New jobs keep their progress.** A job made in the map editor has tasks the game's save has no place for (adding one
 would change the save's layout and clear every save). The editor lists them in `mod.json`:

@@ -13,17 +13,21 @@ you own. The launcher installs the game from it.
 | --- | --- |
 | Sly Cooper and the Thievius Raccoonus | USA (`SCUS-97198`), Europe, Japan and Korea |
 | Sly 2: Band of Thieves | USA (`SCUS-97316`), Europe v1.00 and v2.01 (`SCES-52529`), Japan (`SCPS-15090`), Korea (`SCKA-20044`) |
-| Sly 3: Honor Among Thieves | USA (`SCUS-97464`), Europe v1.00 (`SCES-53409`) and Korea (`SCKA-20063`) retail discs install. The second Korean release (`SCKA-20111`) and the European (`SCED-53802`) and USA (`SCUS-97484`, `SCUS-97527`) demos are identified as unsupported. |
+| Sly 3: Honor Among Thieves | USA (`SCUS-97464`), Europe v1.00 (`SCES-53409`) and Korea (`SCKA-20063`). Not supported: the second Korean release (`SCKA-20111`) and the demos (`SCED-53802`, `SCUS-97484`, `SCUS-97527`) |
 
-Use an uncompressed `.iso` of the whole disc. SafeHouse reads the disc's boot information, so renaming the file
-does not affect recognition. It checks the boot file and disc layout before installing an accepted retail revision.
-If the installation cannot proceed, the launcher reports the reason, including damaged images or low disk space.
+Use an `.iso` of the whole disc, or a `.chd` made from one. The file's name does not matter: SafeHouse reads the disc
+itself. When an image is refused, the launcher says why: another game, an unsupported region, an incomplete image or not
+enough free space.
 
 ## Is Sly 3 playable?
 
-The native Sly 3 port uses Sly 2's engine and can play portions of the campaign. See the [Sly 3 verification
-status](../Sly3-Release/STATUS.md) for completed objectives and the remaining campaign checks.
-Follow progress on [Discord](https://discord.com/invite/SfvzvMg7Mk).
+Yes, from the USA and European discs. It is the newest of the three ports, so it has had less testing than Sly 1 and
+Sly 2: if something looks wrong or a job does not continue, please report it.
+
+If you installed Sly 3 with SafeHouse 0.4 or older, it keeps working as it is. To get the game as separate music, dialog
+and movie files (what [mods](MODDING.md) replace), use **Re-extract** on its game page with your disc image; your saves
+stay.
+Ask questions and follow progress on [Discord](https://discord.com/invite/SfvzvMg7Mk).
 
 ## Where are my files?
 

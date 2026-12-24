@@ -1,5 +1,5 @@
 #include "savedata.h"
-#include "../platform/platform.h"
+#include "../platform/save_profile.h"
 #include "region.h"
 #include "worldglobals.h"
 
@@ -414,6 +414,7 @@ bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::strin
     if (!folder.empty()) fs::create_directories(folder, ec);
     if (ec) { error = "cannot create save folder for " + path; return false; }
 
+    if (!createOnly) cane::setAsideOtherGameSave(file, 0x5408, cane::GameId::Sly2);
     // Never open the destination for truncation. An unreadable slot is not an empty slot.
     const auto status = fs::symlink_status(file, ec);
     const bool fresh = status.type() == fs::file_type::not_found;
@@ -443,6 +444,8 @@ bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::strin
 #else
         fs::create_hard_link(temporary, file, ec);
         ok = !ec;
+        // (no hard links on Android and on FAT / exFAT / some network drives: a rename there)
+        if (!ok && !fs::exists(file, ec) && !ec) ok = cane::atomicReplace(temporary, file);
 #endif
     }
     else if (ok) ok = cane::atomicReplace(temporary, file);

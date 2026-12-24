@@ -24,7 +24,7 @@ import sys
 import tempfile
 
 NAME = 'SafeHouse'
-URL = 'https://github.com/Mr-Shakos/SafeHouse'
+URL = 'https://github.com/FridiNaTor1/SafeHouse'
 
 
 def configured():

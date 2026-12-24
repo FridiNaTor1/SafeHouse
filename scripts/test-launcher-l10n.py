@@ -101,7 +101,7 @@ def extract(sources=None):
             keys.setdefault(m.group(1), table)
             keys.setdefault(m.group(2), table)
     brand = (ROOT / "platform" / "brand.h").read_text(encoding="utf-8")
-    for m in re.finditer(r'\b(?:credit|discordLabel|patreonLabel|sly3Notice) =\s*((?:"(?:[^"\\]|\\.)*"\s*)+);', brand):
+    for m in re.finditer(r'\b(?:credit|discordLabel|patreonLabel) =\s*((?:"(?:[^"\\]|\\.)*"\s*)+);', brand):
         keys.setdefault(literals(m.group(1), 0)[0], "brand.h")
     keys.pop("", None)
     return keys
