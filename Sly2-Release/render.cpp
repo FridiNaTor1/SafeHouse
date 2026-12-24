@@ -1049,9 +1049,9 @@ struct CMD
     uint32_t idraw = 0;
     CMDK cmdk = CMDK_Pass;
     uint8_t fNoClip = 0;        // (perf-4) its record's vertices all in front of the near plane: no glob.geom needed
-    uint32_t irect = UINT32_MAX;   // (the sorted kinds' pass draws) its screen rectangles (SortJoinSegment); none: the frame
     uint8_t fAlphaKept = 0;     // (CMDK_ShadowBegin) nothing in the phase writes the frame's alpha (ShadowFetchMode)
     uint8_t fClipFixed = 0;     // (SLY2N_SORTJOIN) fNoClip is its run's in the order as recorded: runs join only draws of one choice
+    uint32_t irect = UINT32_MAX;   // (the sorted kinds' pass draws) its screen rectangles (SortJoinSegment); none: the frame
     const DRAWREC* prec = nullptr;
     const SUBGLOB* psub = nullptr;
 };
@@ -1583,10 +1583,59 @@ const SUBGLOBGPU& SubgpuOf(const SUBGLOB& sub, GLuint vao, uint8_t fCull)
 // along the axis), with the faces toward the centre as the near cap and their projections as the far cap: a
 // shadow volume. The pixels inside are darkened like the type-3 hulls (z-fail stencil, the shader's alpha).
 std::vector<glm::vec3> s_avtxShadow2;
-#if SLY2_FASTPATHS
+// DrawShadow2 also reads these in serial builds, where they stay empty.
 std::vector<uint32_t> s_acvtxShadow2Caster;   // (the Switch: the vertex count of each of the pass's casters, in order)
 std::vector<uint8_t> s_afClosedShadow2Caster; // (and whether each is a closed, consistently oriented surface: FClosedOriented)
-#endif
+
+// (the Switch) What the pass that draws the type-2 casters' volumes asks of each, worked out on the thread that built it:
+// the volume where it was built (no joined copy), whether it is wholly in front of the drawn near plane (DrawShadow2) and
+// its screen box (shadowPhaseRect). For the view of s_matShBounds and the near plane s_planeShadow2.
+struct SHBOX { float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; bool fFull = false; };
+struct SH2VOL { const glm::vec3* pvtx; uint32_t cvtx; bool fFront; SHBOX box; };
+std::vector<SH2VOL> s_avolShadow2;
+glm::vec4 s_planeShadow2{0.0f};
+
+// The drawn near plane (its corners) moved toward the scene by a margin: DrawShadow2's plane for its z-pass casters.
+glm::vec4 PlaneShadowNear(const std::array<glm::vec3, 4>& aposNear, const glm::vec3& posCamera, const glm::vec3& dirCamera)
+{
+    glm::vec3 n = glm::cross(aposNear[1] - aposNear[0], aposNear[3] - aposNear[0]);
+    const float len = glm::length(n);
+    n = len > 0.0f ? n / len : glm::normalize(dirCamera);
+    if (glm::dot(n, aposNear[0] - posCamera) < 0.0f) n = -n;
+    const float dNear = glm::dot(n, aposNear[0] - posCamera);
+    return glm::vec4(n, -(glm::dot(n, aposNear[0]) + 1.0f + 0.01f * std::max(dNear, 0.0f)));
+}
+
+// The screen box of a volume's triangles in pixels, each clipped at half the near plane's distance (shadowPhaseRect).
+struct SHVIEW
+{
+    glm::mat4 matWorldToClip;
+    glm::vec3 nClip, posCamera;
+    float dClip, dx, dy;
+    float SClip(const glm::vec3& p) const { return glm::dot(nClip, p - posCamera) - dClip; }
+    void Add(SHBOX& b, const glm::vec3& p) const
+    {
+        const glm::vec4 c = matWorldToClip * glm::vec4(p, 1.0f);
+        if (!(c.w > 0.0f)) { b.fFull = true; return; }
+        const float x = (c.x / c.w * 0.5f + 0.5f) * dx, y = (c.y / c.w * 0.5f + 0.5f) * dy;
+        b.x0 = std::min(b.x0, x); b.y0 = std::min(b.y0, y); b.x1 = std::max(b.x1, x); b.y1 = std::max(b.y1, y);
+    }
+    void AddTriangles(SHBOX& b, const glm::vec3* pvtx, uint32_t cvtx) const
+    {
+        for (uint32_t k = 0; k + 2 < cvtx && !b.fFull; k += 3)
+        {
+            const glm::vec3* pt = pvtx + k;
+            const float as[3] = {SClip(pt[0]), SClip(pt[1]), SClip(pt[2])};
+            for (int e = 0; e < 3; ++e)
+            {
+                const int e1 = (e + 1) % 3;
+                if (as[e] > 0.0f) Add(b, pt[e]);
+                if ((as[e] > 0.0f) != (as[e1] > 0.0f)) Add(b, pt[e] + (pt[e1] - pt[e]) * (as[e] / (as[e] - as[e1])));
+            }
+        }
+    }
+};
+
 GLSHADER s_shShadowVol, s_shShadowVolNoKill;
 GLuint s_vaoShadowVol = 0, s_vboShadowVol = 0;
 
@@ -1602,7 +1651,7 @@ struct SH2INFO { bool fIds = true, fClosed = true; std::vector<glm::vec3> avDist
 
 // (the volume's vertices appended to avtxOut, cmd's range in it; any thread: the scratch is the thread's own)
 bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, const glm::vec3& posCamera, float sNear,
-                   std::vector<glm::vec3>& avtxOut, CMD& cmd, SH2INFO* pinfo = nullptr)
+                   std::vector<glm::vec3>& avtxOut, CMD& cmd, SH2INFO* pinfo = nullptr, bool fRange = true)
 {
     if (pinfo) pinfo->fIds = pinfo->fClosed = true, pinfo->avDistinct.clear();
     static const bool s_fDbg = std::getenv("SLY2_SH2DBG") != nullptr;
@@ -1646,9 +1695,15 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
         }
     }
     const glm::vec3 posCtx = sgs.fPosLight ? sgs.posLight : (lo + hi) * 0.5f;
-    float sRadius = 0;   // (pl +0x1C: the shadow-casting hierarchy's radius about the context's position)
+    // The maximum distance only needs one square root per caster.
+    float radiusSquared = 0;
     for (size_t k = 0; k < glob.asubfx.size(); ++k)
-        for (const glm::vec3& v : s_aav[k]) sRadius = std::max(sRadius, glm::length(v - posCtx));
+        for (const glm::vec3& v : s_aav[k])
+        {
+            const glm::vec3 d = v - posCtx;
+            radiusSquared = std::max(radiusSquared, glm::dot(d, d));
+        }
+    const float sRadius = std::sqrt(radiusSquared);
     const SHADOWCTX sh = ShadowOfLightContext(WorldLights(), posCtx, sRadius, 400.0f, posCamera, sNear);   // (+0x13C 0x2C3B90)
     if (!sh.fValid) return false;
     if (s_fDbg)
@@ -1692,11 +1747,19 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
     static thread_local std::array<uint64_t, 4> s_abId;
     static thread_local std::vector<int16_t> s_adEdge(size_t(1) << 16, 0);
     static thread_local std::vector<uint16_t> s_akEdge;
-    auto noteVtx = [&](uint8_t id, const glm::vec3& v) {
-        uint64_t& b = s_abId[id >> 6];
-        const uint64_t m = uint64_t(1) << (id & 63);
-        if (!(b & m)) { b |= m; s_aposId[id] = v; }
-        else if (std::memcmp(&s_aposId[id], &v, sizeof(glm::vec3))) pinfo->fIds = false;
+    // Each id pair addresses a single skinned vertex and its projection. Reuse
+    // both across incident faces, so equal ids always have equal positions.
+    auto projected = [&](uint8_t u, const glm::vec3& v) {
+        const unsigned id = u & 0xFE;
+        uint64_t& bits = s_abId[id >> 6];
+        const uint64_t mask = uint64_t(3) << (id & 63);
+        if (!(bits & mask))
+        {
+            bits |= mask;
+            s_aposId[id] = v;
+            s_aposId[id + 1] = project(v);
+        }
+        return s_aposId[id + 1];
     };
     auto noteEdge = [&](uint8_t p, uint8_t q) {
         if (p == q) return;   // (a degenerate edge is its own reverse)
@@ -1713,7 +1776,6 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
         pout += 3;
         if (pinfo)
         {
-            noteVtx(ia, a), noteVtx(ib, b), noteVtx(ic, c);
             noteEdge(ia, ib), noteEdge(ib, ic), noteEdge(ic, ia);
         }
     };
@@ -1722,7 +1784,8 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
         const SUBFX& fx = glob.asubfx[k];
         const auto& av = s_aav[k];
         auto P = [&](uint8_t u) { const size_t i = u / 2; return i < av.size() ? av[i] : glm::vec3(0.0f); };
-        if (pinfo) s_abId.fill(0), s_akEdge.clear();
+        s_abId.fill(0);
+        if (pinfo) s_akEdge.clear();
         auto lit = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c) {
             return glm::dot(glm::cross(b - a, c - a), dir) < 0.0f;
         };
@@ -1749,9 +1812,15 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
         // Only a hairline along the wall's diagonal, which each prism split its own way, can count differently.)
         struct PRISM { glm::vec3 av[6]; glm::vec3 m; uint8_t grfWall; uint8_t aid[6]; };
         static thread_local std::vector<PRISM> s_aprism;
-        static thread_local std::vector<uint64_t> s_awall;   // (edge << 32 | prism << 3 | wall << 1 | facing)
+        // Seven-bit vertex indices give a bounded edge table. Keep the two
+        // candidate walls per edge and reset only touched slots each piece.
+        // A third wall disqualifies the whole edge, as in the sorted scan.
+        constexpr uint32_t empty = UINT32_MAX, many = UINT32_MAX - 1;
+        struct WALLPAIR { uint32_t first = empty, second = empty; };
+        static thread_local std::vector<WALLPAIR> s_awall(128 * 128);
+        static thread_local std::vector<uint16_t> s_aedge;
         s_aprism.clear();
-        s_awall.clear();
+        s_aedge.clear();
         auto prism = [&](uint8_t ia, uint8_t ib, uint8_t ic) {
             std::array<uint8_t, 3> key{ia, ib, ic};
             if (key[1] < key[0]) std::swap(key[0], key[1]);
@@ -1764,7 +1833,7 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
             s_akDone.push_back(k);
             const glm::vec3 a = P(ia), b = P(ib), c = P(ic);
             if (!lit(a, b, c) && !lit(a, c, b)) return;   // (edge-on)
-            PRISM p{{a, b, c, project(a), project(b), project(c)}, glm::vec3(0.0f), 7,
+            PRISM p{{a, b, c, projected(ia, a), projected(ib, b), projected(ic, c)}, glm::vec3(0.0f), 7,
                     {uint8_t(ia & 0xFE), uint8_t(ib & 0xFE), uint8_t(ic & 0xFE), uint8_t(ia | 1), uint8_t(ib | 1), uint8_t(ic | 1)}};
             p.m = (a + b + c + p.av[3] + p.av[4] + p.av[5]) / 6.0f;
             const uint32_t iprism = uint32_t(s_aprism.size());
@@ -1781,8 +1850,15 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
                 const glm::vec3 out = (wa + wb + waf + wbf) * 0.25f - p.m;
                 const float d = glm::dot(n, out);
                 if (!(std::fabs(d) > 1e-4f * ln * glm::length(out))) continue;
-                const uint32_t edge = uint32_t(ai[i0]) << 8 | ai[i1];
-                s_awall.push_back(uint64_t(edge) << 32 | uint64_t(iprism) << 3 | uint64_t(w) << 1 | (d > 0.0f ? 1u : 0u));
+                const uint16_t edge = uint16_t(ai[i0] << 7 | ai[i1]);
+                WALLPAIR& pair = s_awall[edge];
+                const uint32_t wall = iprism << 3 | w << 1 | (d > 0.0f ? 1u : 0u);
+                if (pair.first == empty)
+                {
+                    pair.first = wall;
+                    s_aedge.push_back(edge);
+                }
+                else pair.second = pair.second == empty ? wall : many;
             }
             s_aprism.push_back(p);
         };
@@ -1793,14 +1869,13 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
             prism(e1, e0, ob);
         }
         // the walls left out: an edge's exactly two, of opposite facings
-        std::sort(s_awall.begin(), s_awall.end());
-        for (size_t i = 0; i < s_awall.size();)
+        for (uint16_t edge : s_aedge)
         {
-            size_t j = i + 1;
-            while (j < s_awall.size() && (s_awall[j] >> 32) == (s_awall[i] >> 32)) ++j;
-            if (j - i == 2 && ((s_awall[i] ^ s_awall[i + 1]) & 1))
-                for (size_t q = i; q < j; ++q) s_aprism[size_t((s_awall[q] >> 3) & 0x1FFFFFFF)].grfWall &= uint8_t(~(1u << ((s_awall[q] >> 1) & 3)));
-            i = j;
+            WALLPAIR& pair = s_awall[edge];
+            if (pair.second < many && ((pair.first ^ pair.second) & 1))
+                for (uint32_t wall : {pair.first, pair.second})
+                    s_aprism[wall >> 3].grfWall &= uint8_t(~(1u << ((wall >> 1) & 3)));
+            pair = {};
         }
         size_t cvtxPiece = 0;
         for (const PRISM& p : s_aprism) cvtxPiece += 6 + 6 * size_t(std::popcount(unsigned(p.grfWall)));
@@ -1836,7 +1911,7 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
             s_akDone.push_back(k);
             const glm::vec3 a = P(ia), b = P(ib), c = P(ic);
             if (!lit(a, b, c) && !lit(a, c, b)) return;   // (edge-on)
-            const glm::vec3 af = project(a), bf = project(b), cf = project(c);
+            const glm::vec3 af = projected(ia, a), bf = projected(ib, b), cf = projected(ic, c);
             const glm::vec3 m = (a + b + c + af + bf + cf) / 6.0f;
             const size_t ivtx = avtxOut.size();
             avtxOut.resize(ivtx + 24);
@@ -1865,9 +1940,10 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
                 if (s_adEdge[k]) pinfo->fClosed = false;
                 s_adEdge[k] = 0;
             }
-            for (uint32_t w = 0; w < 4; ++w)
-                for (uint64_t b = s_abId[w]; b; b &= b - 1)
-                    pinfo->avDistinct.push_back(s_aposId[w * 64 + uint32_t(std::countr_zero(b))]);
+            if (fRange)
+                for (uint32_t w = 0; w < 4; ++w)
+                    for (uint64_t b = s_abId[w]; b; b &= b - 1)
+                        pinfo->avDistinct.push_back(s_aposId[w * 64 + uint32_t(std::countr_zero(b))]);
         }
     }
     cmd.firstIndex = ivtxFirst;
@@ -2094,7 +2170,33 @@ void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMark
             i += d.count;
         }
     }
-    if (fFastShadows && pplaneNear && cvtxCasters == cmd.count)
+#ifdef __SWITCH__
+    // (the volumes from where the helpers built them straight into the vertex buffer, the z-pass casters first, the
+    // others from the end: as the split below lays them out)
+    if (pplaneNear && !fBounds && cmd.count && cvtxCasters == cmd.count && s_avolShadow2.size() == s_acvtxShadow2Caster.size() && *pplaneNear == s_planeShadow2)
+        if (glm::vec3* const pdst = static_cast<glm::vec3*>(CaneDeko::MapStream(s_vboShadowVol, uint32_t(size_t(cmd.count) * sizeof(glm::vec3)))))
+        {
+            static std::vector<uint32_t> s_aivtxFirst;
+            s_aivtxFirst.resize(s_avolShadow2.size());
+            uint32_t cfail = cmd.count;
+            for (size_t ic = 0; ic < s_avolShadow2.size(); ++ic)
+            {
+                const SH2VOL& v = s_avolShadow2[ic];
+                if (v.fFront && s_afClosedShadow2Caster[ic]) s_aivtxFirst[ic] = cpass, cpass += v.cvtx;
+                else cfail -= v.cvtx, s_aivtxFirst[ic] = cfail;
+            }
+            PassHelpers().ForBlocks(s_avolShadow2.size(), 1, [&](size_t ic, size_t) {
+                std::memcpy(pdst + s_aivtxFirst[ic], s_avolShadow2[ic].pvtx, size_t(s_avolShadow2[ic].cvtx) * sizeof(glm::vec3));
+            });
+            fMapped = true;
+        }
+    if (!fMapped && s_avtxShadow2.empty())   // (as the other platforms: joined, then split)
+    {
+        for (const SH2VOL& v : s_avolShadow2) s_avtxShadow2.insert(s_avtxShadow2.end(), v.pvtx, v.pvtx + v.cvtx);
+        pvtx = s_avtxShadow2.data() + cmd.firstIndex;
+    }
+#endif
+    if (!fMapped && fFastShadows && pplaneNear && cvtxCasters == cmd.count)
     {
         glm::vec3* pvtxSplit = nullptr;
         if (ppk && ppk->mapStream && cmd.count)
@@ -3696,8 +3798,8 @@ void SortKeysUnique(std::vector<uint64_t>& akey)
         std::sort(akey.begin(), akey.end());
         return;
     }
-    static std::vector<uint64_t> s_atmp;
-    static uint32_t s_ac[4096];
+    static thread_local std::vector<uint64_t> s_atmp;   // (segments sort on several threads)
+    static thread_local uint32_t s_ac[4096];
     s_atmp.resize(akey.size());
     std::vector<uint64_t>* psrc = &akey;
     std::vector<uint64_t>* pdst = &s_atmp;
@@ -3805,17 +3907,24 @@ PIXRECT PixelRectOfSphere(const glm::mat4& matClip, const glm::mat4& model, cons
 // the end. Any two draws that can meet keep their order (a draw only moves back past runs it cannot meet). arect: by
 // draw (CMD::irect; none: srFull).
 template <class FJOIN>
-void SortJoinSegment(std::vector<CMD>& acmd, size_t first, size_t lim, const std::vector<SORTRECT>& arect, const SORTRECT& srFull, FJOIN fJoin)
+// (the order goes into aiorder[first, lim): the commands' places; any thread)
+void SortJoinSegment(const std::vector<CMD>& acmd, size_t first, size_t lim, const std::vector<SORTRECT>& arect, const SORTRECT& srFull, FJOIN fJoin,
+                     std::vector<uint32_t>& aiorder)
 {
     constexpr size_t CRUN_BACK = 64;     // (the runs looked back over: a bound on the work)
     constexpr int CMEMBER_CHECK = 48;    // (a run's draws tested one by one when its union meets; more: taken as meeting)
     struct SJRUN { uint32_t istate, ifirst, ilast; int c; SORTRECT rcUnion; uint8_t fNoClip; };
-    static std::vector<SJRUN> s_arun;
-    static std::vector<uint32_t> s_anext;
-    static std::vector<CMD> s_acmdOut;
+    static thread_local std::vector<SJRUN> s_arun;
+    static thread_local std::vector<uint32_t> s_anext;
     const size_t c = lim - first;
     s_arun.clear();
     s_anext.assign(c, UINT32_MAX);
+    // Bound textures with native clipping can join only an identical state. Find the
+    // most recent candidate first, then test just the intervening runs for overlap.
+    // Other backends can join distinct states through texture handles or array layers.
+    static thread_local std::vector<uint32_t> s_lastRun;
+    const bool direct = !g_fGlobNoGeom && !g_fGlobBindless && !g_fGlobArrays && !FDrawStateOn();
+    if (direct && s_lastRun.size() < s_astate.size()) s_lastRun.resize(s_astate.size());
     auto rectOf = [&](size_t i) -> const SORTRECT& {
         const uint32_t ir = acmd[first + i].irect;
         return ir < arect.size() ? arect[ir] : srFull;
@@ -3832,10 +3941,27 @@ void SortJoinSegment(std::vector<CMD>& acmd, size_t first, size_t lim, const std
         const CMD& cmd = acmd[first + i];
         const SORTRECT& rc = rectOf(i);
         size_t irunJoin = SIZE_MAX;
-        for (size_t k = s_arun.size(); k-- > 0 && s_arun.size() - k <= CRUN_BACK;)
+        if (direct)
         {
-            if (fJoin(s_arun[k].istate, cmd.istate) && s_arun[k].fNoClip == cmd.fNoClip) { irunJoin = k; break; }
-            if (runMeets(s_arun[k], rc)) break;
+            // Validate both the index and state. Entries from previous segments are
+            // harmless: inserting a run in this segment always updates its own slot.
+            const size_t candidate = s_lastRun[cmd.istate];
+            if (candidate < s_arun.size() && s_arun.size() - candidate <= CRUN_BACK &&
+                s_arun[candidate].istate == cmd.istate)
+            {
+                size_t k = s_arun.size() - 1;
+                while (k > candidate && !runMeets(s_arun[k], rc)) --k;
+                if (k == candidate) irunJoin = k;
+            }
+            if (irunJoin == SIZE_MAX) s_lastRun[cmd.istate] = uint32_t(s_arun.size());
+        }
+        else
+        {
+            for (size_t k = s_arun.size(); k-- > 0 && s_arun.size() - k <= CRUN_BACK;)
+            {
+                if (fJoin(s_arun[k].istate, cmd.istate) && s_arun[k].fNoClip == cmd.fNoClip) { irunJoin = k; break; }
+                if (runMeets(s_arun[k], rc)) break;
+            }
         }
         if (irunJoin == SIZE_MAX)
         {
@@ -3850,15 +3976,15 @@ void SortJoinSegment(std::vector<CMD>& acmd, size_t first, size_t lim, const std
         run.rcUnion.a[1] = RectUnion(run.rcUnion.a[1], rc.a[1]);
     }
     if (s_arun.size() == c) return;   // (nothing joined: the order as it was)
-    s_acmdOut.clear();
     // (debug: SLY2N_SORTCHECK=1: every two draws whose rectangles meet checked to keep their order; a failure printed)
     static const bool s_fCheck = std::getenv("SLY2N_SORTCHECK") != nullptr;
-    static std::vector<uint32_t> s_aiOut;
+    static thread_local std::vector<uint32_t> s_aiOut;
     s_aiOut.clear();
+    size_t iout = first;
     for (const SJRUN& run : s_arun)
         for (uint32_t k = run.ifirst; k != UINT32_MAX; k = s_anext[k])
         {
-            s_acmdOut.push_back(acmd[first + k]);
+            aiorder[iout++] = uint32_t(first + k);
             if (s_fCheck) s_aiOut.push_back(k);
         }
     if (s_fCheck)
@@ -3871,7 +3997,6 @@ void SortJoinSegment(std::vector<CMD>& acmd, size_t first, size_t lim, const std
                     std::printf("sortcheck: draws %u / %u swapped though they meet (%ld bad)\n", s_aiOut[b], s_aiOut[a], ++s_cbad);
         if (s_cseg % 500 == 0) std::printf("sortcheck: %ld segments, %ld bad\n", s_cseg, s_cbad);
     }
-    std::copy(s_acmdOut.begin(), s_acmdOut.end(), acmd.begin() + std::ptrdiff_t(first));
 }
 
 // (measurement, OpenGL renderer only: SLY2N_ALPHASTAT=dir:N, notes/VKALPHA_2026-11-11.md) every N-th main pass, the
@@ -4214,6 +4339,17 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     auto preOfSgs = [&](const SCENEGLOBSET& sgs, std::vector<float>& s_agVisTree, int& cmrd, int& cculled) {
         SGSPRE pre;
         if (!sgs.fTransform || sgs.irtgt != pv.irtgt) return pre;
+#if SLY2_FASTPATHS
+        // (the foreground pass keeps the records of the kinds 22..25 only: the entries in the foreground, whose kinds
+        // become those, and the groups of those kinds; every other entry's would be made and dropped)
+        if (pv.fForeground && pv.irtgt < 0 && !sgs.fForeground && !sgs.pglobset->fForegroundRp &&
+            sgs.pglobset->afCelBorder.size() == sgs.pglobset->aglob.size()) return pre;
+#endif
+#if defined(__SWITCH__) && SLY2_FASTPATHS
+        // ApplyDrawPass cleared every group's visibility bit. The per-group loop
+        // would reject them all, including entries with a visibility tree.
+        if (sgs.fVisibleCleared && sgs.afVisible.size() == sgs.pglobset->aglob.size()) return pre;
+#endif
         static const char* s_range = std::getenv("SLY2_IBRANGE");   // debugging: only globsets in [lo, hi)
         if (s_range)
         {
@@ -4320,6 +4456,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             // and shown by a script draws; the AI code's fix for Paris' guards)
             if (i < sgs.afVisible.size() ? !sgs.afVisible[i] : glob.fHidden) continue;
             int kind = glob.rp & 0x1F;
+            if (pv.fForeground && pv.irtgt < 0 && !sgs.fForeground && (kind < 22 || kind > 25)) continue;   // (dropped below)
             if (pv.irtgt >= 0)
             {
                 kind = kind < 26 ? s_amapkindRtgt[pv.irtgt][kind] : -1;
@@ -4756,7 +4893,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     static const bool s_fSortJoin = !(std::getenv("SLY2N_SORTJOIN") && std::atoi(std::getenv("SLY2N_SORTJOIN")) == 0);
     const bool fSortJoin = s_fSortJoin && !s_fNoRegroup;
     struct SEGMENT { size_t icmdFirst, icmdLim; bool fRegroup; };
-    std::vector<SEGMENT> aseg;
+    static std::vector<SEGMENT> aseg;
+    aseg.clear();
     size_t icmdSeg = 0;
     int kindSeg = -1;
     auto endSegment = [&](bool fRegroup) {
@@ -4798,6 +4936,96 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     };
     // The type-2 shadows (render kind 7: the characters' cast shadows) mark with the kind-7 hulls; the frame's alpha
     // keeps the characters' own pixels out (DATE), as on the PS2.
+    auto fCaster = [](const DRAWREC& rec) {
+        const GLOB& geom = *rec.pglobGeom;
+        return geom.meshk == MESHK_Effect && rec.psgs && !geom.asubfx.empty() && geom.asubfx[0].pshd;
+    };
+#if SLY2_FASTPATHS
+    // (the Switch: the volumes built on the frame's helpers, each caster's into its own vertices, joined in order)
+    struct CASTER { const DRAWREC* prec = nullptr; std::vector<glm::vec3> avtx; CMD cmd; bool f = false, fClosed = false; std::array<float, 2> zrange{}; SH2INFO info; SHBOX box; bool fFront = false; };
+    static std::vector<CASTER> s_acaster;
+    size_t ccaster = 0;
+    bool fShBoundsPass = false;
+    bool fPrepared = false;
+    auto prepareShadow2 = [&](auto emitLeading) {
+        fPrepared = true;
+        for (const DRAWREC& rec : arec)
+            if (fCaster(rec))
+            {
+                if (ccaster == s_acaster.size()) s_acaster.emplace_back();
+                s_acaster[ccaster++].prec = &rec;
+            }
+        fShBoundsPass = !g_fMultiviewPass && FShadowDepthBounds();   // (asked here: it may query GL)
+        static const bool s_fShInfoOff = [] { const char* sz = std::getenv("SLY2N_SHINFO"); return sz && sz[0] == '0'; }();   // (debug: the old tests)
+        static const bool s_fShInfoCheck = [] { const char* sz = std::getenv("SLY2N_SHINFO"); return sz && sz[0] == '2'; }();   // (debug: both, compared)
+        if (ccaster) (void)WorldLights();   // Resolve the lazy light set before the helpers read it.
+#ifdef __SWITCH__
+        const glm::vec4 planeNear = PlaneShadowNear(aposNearPass, cam.pos, cam.Dir());
+        const SHVIEW shview{pv.matWorldToClip, glm::vec3(planeNear), cam.pos, 0.5f * glm::dot(glm::vec3(planeNear), aposNearPass[0] - cam.pos), float(pv.dx), float(pv.dy)};
+        s_planeShadow2 = planeNear;
+#endif
+        auto buildCaster = [&](size_t i) {
+            CASTER& c = s_acaster[i];
+            c.avtx.clear();
+            c.cmd = CMD{};
+            // (Fast shadows: each caster's closed-surface test here, on the helpers and once for every eye, not
+            // on the main thread at each draw: it was a sixth of the Quest's main thread in VR)
+            // (and for the depth bounds test's near side: DrawShadow2)
+            // (both from the volume's vertex numbers (SH2INFO): the closed test over positions only when the
+            // numbers alone do not show it, the range over the distinct vertices, the same answers)
+            const bool fClosedNeeded = FFastShadowsNow() || fShBoundsPass;
+#ifdef __SWITCH__
+            constexpr bool fDistinct = true;   // (the volume's box and near plane test below)
+#else
+            const bool fDistinct = fShBoundsPass;
+#endif
+            c.f = FBuildShadow2(*c.prec->psgs, c.prec->iglob, *c.prec->pglobGeom, cam.pos, 52.0f, c.avtx, c.cmd, fClosedNeeded ? &c.info : nullptr, fDistinct);
+            const bool fIds = fClosedNeeded && c.info.fIds && !s_fShInfoOff;
+            c.fClosed = c.f && fClosedNeeded && ((fIds && c.info.fClosed) || FClosedOriented(c.avtx.data(), uint32_t(c.avtx.size())));
+            if (c.f && fShBoundsPass)
+                c.zrange = fIds ? ZRangeOfCaster(pv.matWorldToClip, c.info.avDistinct.data(), uint32_t(c.info.avDistinct.size()))
+                                : ZRangeOfCaster(pv.matWorldToClip, c.avtx.data(), uint32_t(c.avtx.size()));
+            if (s_fShInfoCheck && c.f && fClosedNeeded) ShInfoCheck(c.info, c.fClosed, fShBoundsPass, c.zrange, pv.matWorldToClip, c.avtx);
+#ifdef __SWITCH__
+            c.box = SHBOX{};
+            c.fFront = c.f;
+            if (c.f)
+            {
+                // (the distinct vertices where they are known: the same points as the triangles' while none is clipped)
+                const std::vector<glm::vec3>& av = fIds && !c.info.avDistinct.empty() ? c.info.avDistinct : c.avtx;
+                for (size_t k = 0; k < av.size() && c.fFront; ++k) c.fFront = glm::dot(glm::vec3(planeNear), av[k]) + planeNear.w > 0.0f;
+                if (shview.dClip > 0.0f)
+                {
+                    if (std::all_of(av.begin(), av.end(), [&](const glm::vec3& p) { return shview.SClip(p) > 0.0f; }))
+                        for (size_t k = 0; k < av.size() && !c.box.fFull; ++k) shview.Add(c.box, av[k]);
+                    else shview.AddTriangles(c.box, c.avtx.data(), uint32_t(c.avtx.size()));
+                }
+            }
+#endif
+        };
+#ifdef __SWITCH__
+        // The helper threads can skin and extrude shadows while the caller emits
+        // earlier kinds. At kind 7 the caller helps finish any remaining casters.
+        // No worker accesses the command buffers or graphics API.
+        std::atomic<size_t> next{0};
+        PassHelpers().Run(int(std::min<size_t>(ccaster, 2)) + 1, [&](int part) {
+            if (part == 0)
+            {
+                emitLeading();
+            }
+            for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < ccaster;)
+            {
+                buildCaster(i);
+            }
+        });
+#else
+        emitLeading();
+        PassHelpers().ForBlocks(ccaster, 1, [&](size_t first, size_t limit) {
+            for (size_t i = first; i < limit; ++i) buildCaster(i);
+        });
+#endif
+    };
+#endif
     bool fShadow2 = false;
     auto addShadow2 = [&]() {
         if (fShadow2 || !opts.fShadows || pv.fForeground) return;
@@ -4809,10 +5037,6 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         cmdAll.count = 0;
         cmdAll.idraw = 0;
         cmdAll.order = 8;
-        auto fCaster = [](const DRAWREC& rec) {
-            const GLOB& geom = *rec.pglobGeom;
-            return geom.meshk == MESHK_Effect && rec.psgs && !geom.asubfx.empty() && geom.asubfx[0].pshd;
-        };
         auto addCaster = [&](const DRAWREC& rec, const CMD& cmd) {
             cmdAll.count += cmd.count;
             cmdAll.idraw = std::max(cmdAll.idraw, cmd.idraw);
@@ -4820,41 +5044,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             cmdAll.prec = &rec;
         };
 #if SLY2_FASTPATHS
-        // (the Switch: the volumes built on the frame's helpers, each caster's into its own vertices, joined in order)
-        struct CASTER { const DRAWREC* prec = nullptr; std::vector<glm::vec3> avtx; CMD cmd; bool f = false, fClosed = false; std::array<float, 2> zrange{}; SH2INFO info; };
-        static std::vector<CASTER> s_acaster;
-        size_t ccaster = 0;
-        for (const DRAWREC& rec : arec)
-            if (fCaster(rec))
-            {
-                if (ccaster == s_acaster.size()) s_acaster.emplace_back();
-                s_acaster[ccaster++].prec = &rec;
-            }
-        const bool fShBoundsPass = !g_fMultiviewPass && FShadowDepthBounds();   // (asked here: it may query GL)
-        static const bool s_fShInfoOff = [] { const char* sz = std::getenv("SLY2N_SHINFO"); return sz && sz[0] == '0'; }();   // (debug: the old tests)
-        static const bool s_fShInfoCheck = [] { const char* sz = std::getenv("SLY2N_SHINFO"); return sz && sz[0] == '2'; }();   // (debug: both, compared)
-        PassHelpers().ForBlocks(ccaster, 1, [&](size_t iFirst, size_t iLim) {
-            for (size_t i = iFirst; i < iLim; ++i)
-            {
-                CASTER& c = s_acaster[i];
-                c.avtx.clear();
-                c.cmd = CMD{};
-                // (Fast shadows: each caster's closed-surface test here, on the helpers and once for every eye, not
-                // on the main thread at each draw: it was a sixth of the Quest's main thread in VR)
-                // (and for the depth bounds test's near side: DrawShadow2)
-                // (both from the volume's vertex numbers (SH2INFO): the closed test over positions only when the
-                // numbers alone do not show it, the range over the distinct vertices, the same answers)
-                const bool fClosedNeeded = FFastShadowsNow() || fShBoundsPass;
-                c.f = FBuildShadow2(*c.prec->psgs, c.prec->iglob, *c.prec->pglobGeom, cam.pos, 52.0f, c.avtx, c.cmd, fClosedNeeded ? &c.info : nullptr);
-                const bool fIds = fClosedNeeded && c.info.fIds && !s_fShInfoOff;
-                c.fClosed = c.f && fClosedNeeded && ((fIds && c.info.fClosed) || FClosedOriented(c.avtx.data(), uint32_t(c.avtx.size())));
-                if (c.f && fShBoundsPass)
-                    c.zrange = fIds ? ZRangeOfCaster(pv.matWorldToClip, c.info.avDistinct.data(), uint32_t(c.info.avDistinct.size()))
-                                    : ZRangeOfCaster(pv.matWorldToClip, c.avtx.data(), uint32_t(c.avtx.size()));
-                if (s_fShInfoCheck && c.f && fClosedNeeded) ShInfoCheck(c.info, c.fClosed, fShBoundsPass, c.zrange, pv.matWorldToClip, c.avtx);
-            }
-        });
+        if (!fPrepared) prepareShadow2([] {});
         s_acvtxShadow2Caster.clear();
+        s_avolShadow2.clear();
         s_afClosedShadow2Caster.clear();
         s_azrangeShadow2Caster.clear();
         s_matShBounds = pv.matWorldToClip;
@@ -4862,7 +5054,11 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         {
             const CASTER& c = s_acaster[i];
             if (!c.f) continue;
+#ifdef __SWITCH__
+            s_avolShadow2.push_back({c.avtx.data(), uint32_t(c.avtx.size()), c.fFront, c.box});
+#else
             s_avtxShadow2.insert(s_avtxShadow2.end(), c.avtx.begin(), c.avtx.end());
+#endif
             s_acvtxShadow2Caster.push_back(uint32_t(c.avtx.size()));
             s_afClosedShadow2Caster.push_back(c.fClosed);
             if (fShBoundsPass) s_azrangeShadow2Caster.push_back(c.zrange);
@@ -4938,12 +5134,11 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             }
         return grf;
     }();
-    for (const DRAWREC& rec : arec)
-    {
+    auto emitRecord = [&](const DRAWREC& rec) {
 #if SLY2_FASTPATHS
         PrefetchRecordsAhead(arec, size_t(&rec - arec.data()));
 #endif
-        if (s_grfSkipKinds && rec.kind >= 0 && rec.kind < 64 && ((s_grfSkipKinds >> rec.kind) & 1)) continue;
+        if (s_grfSkipKinds && rec.kind >= 0 && rec.kind < 64 && ((s_grfSkipKinds >> rec.kind) & 1)) return true;
         ++g_renderstats.crec;
         const GLOB& glob = *rec.pglob;
         const GLOB& geom = *rec.pglobGeom;
@@ -4957,7 +5152,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         }
         if (rec.kind > 12) addParticles();
         if (rec.kind != kindSeg) { endSegment(!s_fNoRegroup && kindSeg >= 0 && !fSortedKind(kindSeg)); kindSeg = rec.kind; }
-        if (s_adrawgpu.size() + geom.asubglob.size() * (g_fGlobBindless || g_fGlobArrays ? 16 : 1) + 1 > CDRAW_MAX) break;
+        if (s_adrawgpu.size() + geom.asubglob.size() * (g_fGlobBindless || g_fGlobArrays ? 16 : 1) + 1 > CDRAW_MAX) return false;
         const uint32_t irec = uint32_t(s_arecgpu.size());
         if (geom.meshk == MESHK_Strips && opts.fMeshes)
         {
@@ -5018,8 +5213,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             const uint8_t fCull = !(geom.grfMesh & 0x10) && !fCullNone;
             base.baseVertex = pglDraw->baseVertex;
             base.prec = &rec;
-            for (const SUBGLOB& sub : geom.asubglob)
+            for (size_t isub = 0; isub < geom.asubglob.size(); ++isub)
             {
+                const SUBGLOB& sub = geom.asubglob[isub];
                 if (!sub.pshd || sub.indexCount == 0) continue;
                 // (debug: SLY2N_SKIPSHD=id: that shader's entries not drawn)
                 if (static const int s_shdSkip = std::getenv("SLY2N_SKIPSHD") ? std::atoi(std::getenv("SLY2N_SKIPSHD")) : -2; sub.pshd->id == s_shdSkip) continue;
@@ -5082,6 +5278,25 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                     endSegment(false);
                     continue;
                 }
+#ifdef __SWITCH__
+                // Regroup orders by (pass, sub-draw, state), stably. Contiguous
+                // triangle lists with the same shader and animation therefore sit
+                // together in *each* pass, with identical DRAWGPU and state.
+                // Keep sorted blends and projected volumes in their original order.
+                if (!s_fNoRegroup && rec.kind >= 0 && !fSortedKind(rec.kind) && sub.pshd->apass.size() <= 1024)
+                {
+                    while (isub + 1 < geom.asubglob.size())
+                    {
+                        const SUBGLOB& next = geom.asubglob[isub + 1];
+                        if (next.pshd != sub.pshd || next.psaa != sub.psaa || !next.indexCount ||
+                            uint64_t(sub.firstIndex) + base.count != next.firstIndex ||
+                            base.count % 3 || next.indexCount > UINT32_MAX - base.count) break;
+                        base.count += next.indexCount;
+                        ++isub;
+                        ++g_renderstats.cdraw;
+                    }
+                }
+#endif
                 const DRAWGPU drawgpu{sub.psaa ? sub.psaa->du / 4096.0f : 0.0f, sub.psaa ? sub.psaa->dv / 4096.0f : 0.0f, rec.alpha, irec};
                 if (!g_fGlobBindless && !g_fGlobArrays) s_adrawgpu.push_back(drawgpu);
                 for (const PASSCMD& pc : SubgpuOf(sub, pglDraw->vao, fCull).apasscmd)
@@ -5139,13 +5354,27 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             s_acmd.push_back(cmd);
             endSegment(false);
         }
+        return true;
+    };
+    size_t irecNext = 0;
+    auto emitUntil = [&](size_t limit) {
+        for (; irecNext < limit; ++irecNext)
+            if (!emitRecord(arec[irecNext])) { irecNext = arec.size(); break; }
+    };
+#if SLY2_FASTPATHS && defined(__SWITCH__)
+    if (opts.fShadows && !pv.fForeground && !(s_grfSkipKinds & (1u << 7)))
+    {
+        const auto first = std::find_if(arec.begin(), arec.end(), [](const DRAWREC& rec) { return rec.kind == 7; });
+        if (first != arec.end())
+            prepareShadow2([&] { emitUntil(size_t(first - arec.begin())); });
     }
+#endif
+    emitUntil(arec.size());
     if (fFadeSkyOpen) addFadeSky();
     shadowPhase(-1);
     addParticles();
     endSegment(!s_fNoRegroup && kindSeg >= 0 && !fSortedKind(kindSeg));
     // Regroup: within a segment of an unsorted kind, by (pass, sub-draw) then state (stable: record order inside).
-    static std::vector<uint64_t> s_akey;
     static std::vector<CMD> s_acmdTmp;
     // (perf-5, g_fGlobArrays) the states ranked by their array class (the same but for the texture, one page) first, so
     // the states a run can join are neighbours in the regroup as they are with bindless (where any texture joins)
@@ -5170,9 +5399,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         for (uint32_t r = 0; r < s_aord.size(); ++r) s_arankIstate[s_aord[r].second] = r;
         s_genRank = s_genArray, s_cstateRank = s_astate.size();
     }
-    for (const SEGMENT& seg : aseg)
-    {
-        if (!seg.fRegroup || seg.icmdLim - seg.icmdFirst < 2) continue;
+    // (the segments' orders worked out on the pass helpers, then every command moved to its place once, in blocks)
+    static std::vector<uint32_t> s_aiorder;
+    auto regroupSegment = [&](const SEGMENT& seg) {
+        static thread_local std::vector<uint64_t> s_akey;
         s_akey.clear();
         for (size_t i = seg.icmdFirst; i < seg.icmdLim; ++i)
         {
@@ -5180,10 +5410,34 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             const uint32_t kState = fRank && c.istate < s_arankIstate.size() ? s_arankIstate[c.istate] : c.istate;
             s_akey.push_back((uint64_t(std::min(c.order, 0xFFFu)) << 52) | (uint64_t(kState & 0xFFFFFFu) << 28) | uint64_t(i - seg.icmdFirst));
         }
+        if (std::is_sorted(s_akey.begin(), s_akey.end())) return;
         SortKeysUnique(s_akey);
-        s_acmdTmp.assign(s_acmd.begin() + std::ptrdiff_t(seg.icmdFirst), s_acmd.begin() + std::ptrdiff_t(seg.icmdLim));
-        for (size_t i = 0; i < s_akey.size(); ++i) s_acmd[seg.icmdFirst + i] = s_acmdTmp[size_t(s_akey[i] & 0xFFFFFFFu)];
-    }
+        for (size_t i = 0; i < s_akey.size(); ++i) s_aiorder[seg.icmdFirst + i] = uint32_t(seg.icmdFirst + size_t(s_akey[i] & 0xFFFFFFFu));
+    };
+    auto resetOrder = [&] {
+        s_aiorder.resize(s_acmd.size());
+        for (size_t i = 0; i < s_aiorder.size(); ++i) s_aiorder[i] = uint32_t(i);
+    };
+    // (with the reorder: what the scans below read of each command, and its indirect command, at its own place)
+    struct CMDSCAN { uint32_t istate; CMDK cmdk; uint8_t fNoClip, fClipFixed; };
+    static std::vector<CMDSCAN> s_ascan;
+    static std::vector<DEICMD> s_adei;
+    auto applyOrder = [&] {
+        s_acmdTmp.resize(s_acmd.size());
+        s_ascan.resize(s_acmd.size());
+        s_adei.resize(s_acmd.size());
+        PassHelpers().ForBlocks(s_acmd.size(), 256, [&](size_t iFirst, size_t iLim) {
+            for (size_t i = iFirst; i < iLim; ++i)
+            {
+                if (i + 8 < iLim) __builtin_prefetch(&s_acmd[s_aiorder[i + 8]]);
+                const CMD& c = s_acmdTmp[i] = s_acmd[s_aiorder[i]];
+                s_ascan[i] = {c.istate, c.cmdk, c.fNoClip, c.fClipFixed};
+                s_adei[i] = c.cmdk == CMDK_Pass ? DEICMD{c.count, 1, c.firstIndex, c.baseVertex, c.idraw} : DEICMD{};
+            }
+        });
+        s_acmd.swap(s_acmdTmp);
+    };
+    resetOrder();
     // The sorted kinds' segments: the draws that cannot meet joined into runs (SortJoinSegment), by the run rule below
     // (the run rule: the same state, or the same but for the texture (bindless handles / array layers), or with
     // per-draw state (FDrawStateOn) the same but for the texture, colour source, fog black and the pair's blends)
@@ -5194,8 +5448,14 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     auto fJoin = [fDrawState, fJoinState](uint32_t istateA, uint32_t istateB) {
         return fJoinState(istateA, istateB) || (fDrawState && FSameDrawState(istateA, istateB));
     };
-    if ((fSortJoin || fDrawState) && !arec.empty())
+    // With native clipping every command already has fNoClip == 0. No run can
+    // change that choice, so skip the pass that propagates it to every member.
+    const bool fClipRuns = g_fGlobNoGeom && (fSortJoin || fDrawState) && !arec.empty();
+    if (fClipRuns)
     {
+        for (const SEGMENT& seg : aseg) if (seg.fRegroup && seg.icmdLim - seg.icmdFirst >= 2) regroupSegment(seg);
+        applyOrder();
+        resetOrder();
         // (each draw keeps the program it had: a run draws without the near-clip stage only when all its draws may
         // (perf-4), so each draw takes the choice of its run in the order as recorded (by the rule without per-draw
         // state: the programs as before it), and runs join only draws of one choice, below and in SortJoinSegment)
@@ -5208,13 +5468,16 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             for (; i < j; ++i) s_acmd[i].fNoClip = f, s_acmd[i].fClipFixed = 1;
         }
     }
-    if (fSortJoin && !arec.empty())
     {
         static int s_cfDbg = 0;
         if (pv.irtgt < 0 && !pv.fForeground) ++s_cfDbg;
-        for (const SEGMENT& seg : aseg)
-        {
-            if (seg.fRegroup) continue;
+        auto orderSegment = [&](const SEGMENT& seg) {
+            if (seg.fRegroup)
+            {
+                if (!fClipRuns && seg.icmdLim - seg.icmdFirst >= 2) regroupSegment(seg);
+                return;
+            }
+            if (!fSortJoin || seg.icmdLim - seg.icmdFirst < 2) return;
             bool fSorted = true;
             for (size_t i = seg.icmdFirst; i < seg.icmdLim && fSorted; ++i)
                 fSorted = s_acmd[i].cmdk == CMDK_Pass && s_acmd[i].prec && fSortedKind(s_acmd[i].prec->kind);
@@ -5231,9 +5494,19 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                                 (unsigned long long)st.alpha, st.depthMask, st.colorMask, st.depthFunc, st.ate, st.atst, st.aref, st.afailMode, st.icolor, st.fFogBlack, st.fCull, st.fFba, st.vao,
                                 sr.a[0].x0, sr.a[0].y0, sr.a[0].x1, sr.a[0].y1);
                 }
-            if (fSorted) SortJoinSegment(s_acmd, seg.icmdFirst, seg.icmdLim, s_asortrect, srFull, fJoin);
-        }
+            if (fSorted) SortJoinSegment(s_acmd, seg.icmdFirst, seg.icmdLim, s_asortrect, srFull, fJoin, s_aiorder);
+        };
+        // (on the helpers where a state joins only itself: with handles or array layers fJoin fills its tables, and asks
+        // GL, at a state's first lookup)
+        if (!g_fGlobBindless && !g_fGlobArrays) PassHelpers().ForBlocks(aseg.size(), 1, [&](size_t iseg, size_t) { orderSegment(aseg[iseg]); });
+        else for (const SEGMENT& seg : aseg) orderSegment(seg);
     }
+    applyOrder();
+#ifdef __SWITCH__
+    // Framebuffer fetch is unavailable here. Only the optional GL statistics
+    // consume this classification on Switch.
+    if (s_cframeGlStats)
+#endif
     // The shadow phases in which nothing writes the frame's alpha: the hulls and volumes write only the stencil, so the
     // frame's alpha stays what the phase's copy would hold, and a tile GPU may read it in place (ShadowFetchMode)
     for (size_t i = 0; i < s_acmd.size(); ++i)
@@ -5270,13 +5543,13 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             if (!s_fStencilDead || fRead) return;
             for (size_t k = icmdDirty; k < icmdLim; ++k)
             {
-                CMD& c = s_acmd[k];
-                if (c.cmdk == CMDK_Pass && (s_astate[c.istate].colorMask & 2)) c.istate = IstateNoStencil(c.istate);
+                CMDSCAN& c = s_ascan[k];
+                if (c.cmdk == CMDK_Pass && (s_astate[c.istate].colorMask & 2)) s_acmd[k].istate = c.istate = IstateNoStencil(c.istate);
             }
         };
         for (size_t i = 0; i < s_acmd.size(); ++i)
         {
-            CMD& c = s_acmd[i];
+            CMDSCAN& c = s_ascan[i];
             switch (c.cmdk)
             {
             case CMDK_Pass:
@@ -5285,7 +5558,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                     if ((s_astate[c.istate].colorMask & 2) && fZero) fZero = false, fHead = false, icmdDirty = i, fRead = false;
                 }
                 else if (fZero && (s_astate[c.istate].colorMask & 2) && (fHead ? s_fStencilHead : s_fStencilTail))
-                    c.istate = IstateNoStencil(c.istate);
+                    s_acmd[i].istate = c.istate = IstateNoStencil(c.istate);
                 break;
             case CMDK_Cel: case CMDK_Particles: case CMDK_FadeSky: break;
             case CMDK_Volume: if (!fZero) fRead = true; break;
@@ -5303,31 +5576,23 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     }
     // Runs of equal state -> indirect commands.
     struct RUN { size_t icmd; uint32_t ideiFirst, cdei; bool fNoClip = false; uint32_t isegFirst = 0, cseg = 0; };
-    static std::vector<DEICMD> s_adei;
     static std::vector<RUN> s_arun;
-    s_adei.clear();
     s_arun.clear();
-    for (size_t i = 0; i < s_acmd.size();)
+    for (size_t i = 0; i < s_ascan.size();)
     {
-        const CMD& cmd = s_acmd[i];
+        const CMDSCAN cmd = s_ascan[i];
         if (cmd.cmdk != CMDK_Pass) { s_arun.push_back({i, 0, 0}); ++i; continue; }
-        RUN run{i, uint32_t(s_adei.size()), 0};
         size_t j = i;
         bool fNoClip = true;   // (perf-4: every draw of the run, for the program without the geometry stage)
         // (bindless: the neighbours that differ only in their textures join the run, in the same order; with per-draw
         // state also those differing in what their draw entries hold)
         // (the sorted kinds' runs: one near-clip choice, SortJoinSegment)
-        for (; j < s_acmd.size() && s_acmd[j].cmdk == CMDK_Pass &&
-               (!(cmd.fClipFixed && s_acmd[j].fClipFixed) || s_acmd[j].fNoClip == cmd.fNoClip) &&
-               fJoin(cmd.istate, s_acmd[j].istate); ++j)
-        {
-            const CMD& c = s_acmd[j];
-            s_adei.push_back({c.count, 1, c.firstIndex, c.baseVertex, c.idraw});
-            ++run.cdei;
-            fNoClip = fNoClip && c.fNoClip;
-        }
-        run.fNoClip = fNoClip;
-        s_arun.push_back(run);
+        for (; j < s_ascan.size() && s_ascan[j].cmdk == CMDK_Pass &&
+               (!(cmd.fClipFixed && s_ascan[j].fClipFixed) || s_ascan[j].fNoClip == cmd.fNoClip) &&
+               fJoin(cmd.istate, s_ascan[j].istate); ++j)
+            fNoClip = fNoClip && s_ascan[j].fNoClip;
+        // (a command's indirect command is at the command's place: applyOrder)
+        s_arun.push_back({i, uint32_t(i), uint32_t(j - i), fNoClip});
         i = j;
     }
     // (g_fDrawUniform, OpenGL ES without base instance or multi-draw: glob.vert CANE_PULL) each run's sub-draws as
@@ -5515,7 +5780,12 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     const BUFRANGE brDraw = upload(GL_SHADER_STORAGE_BUFFER, s_ssboDraw, s_adrawgpu.data(), s_adrawgpu.size() * sizeof(DRAWGPU));
     const BUFRANGE brWarp = upload(GL_SHADER_STORAGE_BUFFER, s_ssboWarp, s_awarpst.data(), s_awarpst.size() * sizeof(glm::vec4));
     const BUFRANGE brWarpMat = upload(GL_SHADER_STORAGE_BUFFER, s_ssboWarpMat, s_amatWarp.data(), s_amatWarp.size() * sizeof(glm::mat4));
+#ifdef __SWITCH__
+    // (DrawRun reads the commands where they are: no indirect buffer)
+    const BUFRANGE brIndirect{s_bufIndirect, 0, 0};
+#else
     const BUFRANGE brIndirect = upload(GL_DRAW_INDIRECT_BUFFER, s_bufIndirect, s_adei.data(), s_adei.size() * sizeof(DEICMD));
+#endif
     BUFRANGE brTexh{0, 0, 0};
     if (g_fGlobBindless)
     {
@@ -5700,14 +5970,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     static const bool s_fCelAlways = std::getenv("SLY2_CELALWAYS") != nullptr;
 #if SLY2_FASTPATHS
     // (DrawShadow2's plane for its z-pass casters: the drawn near plane (aposNear) moved toward the scene by a margin)
-    auto planeNearOf = [&](const std::array<glm::vec3, 4>& apn, const glm::vec3& posCam) {
-        glm::vec3 n = glm::cross(apn[1] - apn[0], apn[3] - apn[0]);
-        const float len = glm::length(n);
-        n = len > 0.0f ? n / len : glm::normalize(cam.Dir());
-        if (glm::dot(n, apn[0] - posCam) < 0.0f) n = -n;
-        const float dNear = glm::dot(n, apn[0] - posCam);
-        return glm::vec4(n, -(glm::dot(n, apn[0]) + 1.0f + 0.01f * std::max(dNear, 0.0f)));
-    };
+    auto planeNearOf = [&](const std::array<glm::vec3, 4>& apn, const glm::vec3& posCam) { return PlaneShadowNear(apn, posCam, cam.Dir()); };
     const glm::vec4 planeNearSh = planeNearOf(aposNear, cam.pos);
     const glm::vec4 planeNearSh1 = fTwoViews ? planeNearOf(aposNearV[1], psv->apos[1]) : planeNearSh;   // (two views: eye 1's)
     // (s_rectShPhase for the shadow phase opened at icmdBegin: its volumes' screen box, a pixel or two around. The
@@ -5724,7 +5987,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         const float dClip = 0.5f * glm::dot(nClip, aposNear[0] - posCam);
         if (!(dClip > 0.0f)) return full;
         auto sClip = [&](const glm::vec3& p) { return glm::dot(nClip, p - posCam) - dClip; };
-        struct SHBOX { float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; bool fFull = false; };
+        // (the Switch: the volumes' boxes are known, for this view)
+        const bool fVolumes = !s_avolShadow2.empty() && planeNearSh == s_planeShadow2 && matWorldToClip == s_matShBounds && posCam == pv.pos;
         auto addPoint = [&](SHBOX& b, const glm::vec3& p) {
             const glm::vec4 c = matWorldToClip * glm::vec4(p, 1.0f);
             if (!(c.w > 0.0f)) { b.fFull = true; return; }
@@ -5761,18 +6025,23 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         static std::vector<SHITEM> s_aitemSh;
         static std::vector<SHBOX> s_aboxSh;
         s_aitemSh.clear();
+        bool fAddVolumes = false;
         constexpr uint32_t CVTX_ITEM = 3 * 512;   // (512 triangles a piece)
         for (size_t i = icmdBegin + 1; i < s_acmd.size() && s_acmd[i].cmdk != CMDK_ShadowCombine; ++i)
         {
             const CMD& c = s_acmd[i];
-            if (c.cmdk == CMDK_Shadow2)
+            if (c.cmdk == CMDK_Shadow2 && !fVolumes && size_t(c.firstIndex) + c.count > s_avtxShadow2.size()) return full;   // (not joined)
+            if (c.cmdk == CMDK_Shadow2 && !fVolumes)
                 for (uint32_t k = 0; k + 2 < c.count; k += CVTX_ITEM) s_aitemSh.push_back({uint32_t(i), k, std::min(c.count, k + CVTX_ITEM)});
             else if (c.cmdk == CMDK_Shadow) s_aitemSh.push_back({uint32_t(i), 0, 0});
+            else if (c.cmdk == CMDK_Shadow2) fAddVolumes = true;
         }
         s_aboxSh.assign(s_aitemSh.size(), SHBOX{});
         PassHelpers().ForBlocks(s_aitemSh.size(), 2, [&](size_t iFirst, size_t iLim) {
             for (size_t j = iFirst; j < iLim; ++j) addItem(s_aboxSh[j], s_aitemSh[j]);
         });
+        if (fAddVolumes)
+            for (const SH2VOL& v : s_avolShadow2) s_aboxSh.push_back(v.box);
         SHBOX box;
         for (const SHBOX& b : s_aboxSh)
         {
@@ -5840,9 +6109,69 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         ++irunLrz;
     };
     auto fAlphaStatKind = [](const CMD& c) { return c.cmdk == CMDK_Pass && c.prec && (c.prec->kind == 5 || c.prec->kind == 6 || c.prec->kind == 10); };
+#ifdef __SWITCH__
+    // (the pass draws in a row, between two special commands: recorded on the pass helpers too, CaneDeko::DrawRuns. The
+    // main thread decides each run as the loop below does, in order)
+    constexpr std::ptrdiff_t CRUN_THREADS = 96;
+    const RUN* prunNext = s_arun.data();   // (the first run not yet looked at for a stretch)
+    bool fStretchDrawn = false;            // (the runs before it are drawn)
+    auto drawStretch = [&](const RUN* prun, const RUN* prunLim) {
+        static std::vector<CaneDeko::Run> s_arunDeko;
+        static std::vector<uint8_t> s_aiprogDeko;
+        s_arunDeko.clear();
+        s_aiprogDeko.clear();
+        for (const RUN* p = prun; p != prunLim; ++p)
+        {
+            const CMD& c = s_acmd[p->icmd];
+            const DSTATE& st = s_astate[c.istate];
+            useGlob((FStateNeedsKill(st) || (c.prec && fSortedKind(c.prec->kind)) ? 0 : 1) | (p->fNoClip ? 2 : 0));
+            const uint32_t id = PacketStateOf(*CaneDeko::DrawPackets(), c.istate, iprogGlob);
+            if (!id) return false;
+            s_arunDeko.push_back({id, st.vao, st.fTextured ? st.tex : 0, s_asampler[st.sampler],
+                                  reinterpret_cast<const CaneDeko::DrawCommand*>(s_adei.data() + p->ideiFirst), p->cdei});
+            s_aiprogDeko.push_back(uint8_t(iprogGlob));
+        }
+        CaneDeko::DrawRuns(s_arunDeko.data(), s_arunDeko.size(),
+                           [](const std::function<void(int)>& work) { PassHelpers().Run(PASSHELPERS::kcHelperMax + 1, work); });
+        for (const RUN* p = prun; p != prunLim; ++p)
+        {
+            const DSTATE& st = s_astate[s_acmd[p->icmd].istate];
+            const int iprog = s_aiprogDeko[size_t(p - prun)];
+            sc.cur = sc.aucur[iprog] = st;
+            sc.afuValid[iprog] = true;
+            s_aglobinh[iprog].fFogBlack = s_globinhLast.fFogBlack = st.fFogBlack;
+            if (st.colorMask & 2) fDateMarked = false;
+            s_glstats.crun += 1; s_glstats.cpass += p->cdei;
+            g_renderstats.cpass += int(p->cdei);
+            for (uint32_t i = p->ideiFirst; i < p->ideiFirst + p->cdei; ++i) g_renderstats.ctri += s_adei[i].count / 3;
+            if (p->fNoClip) g_renderstats.cnoclip += int(p->cdei);
+            ++g_renderstats.cbatch;
+        }
+        sc.fValid = true;
+        sc.fTexBound = true;
+        return true;
+    };
+#endif
     for (const RUN& run : s_arun)
     {
         const CMD& cmd = s_acmd[run.icmd];
+#ifdef __SWITCH__
+        if (!astat.fOn && !fLrzAudit && !s_fGpuMarks)
+        {
+            if (&run < prunNext) { if (fStretchDrawn) continue; }
+            else
+            {
+                fStretchDrawn = false;
+                prunNext = &run + 1;
+                if (cmd.cmdk == CMDK_Pass)
+                {
+                    const RUN* const prunEnd = s_arun.data() + s_arun.size();
+                    while (prunNext != prunEnd && s_acmd[prunNext->icmd].cmdk == CMDK_Pass) ++prunNext;
+                    if (prunNext - &run >= CRUN_THREADS && (fStretchDrawn = drawStretch(&run, prunNext))) continue;
+                }
+            }
+        }
+#endif
         if (cmd.cmdk != CMDK_Pass) s_vaoPullCur = 0;   // (the specials bind VAOs of their own)
         if (cmd.cmdk != CMDK_Pass && cmd.cmdk != CMDK_Volume && cmd.cmdk != CMDK_Shadow) FlushProgramPending();
         if (fLrzAudit) LrzAuditRun(cmd, run.cdei);
@@ -5925,6 +6254,22 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                 }
                 FlushProgramPending(), sc.Apply(st, false);
             }
+#ifdef __SWITCH__
+            // (deko3d: the run as one decided state with its texture and draws; the cache then as Apply leaves it)
+            else if (const uint32_t idRun = PacketStateOf(*CaneDeko::DrawPackets(), cmd.istate, iprogGlob))
+            {
+                static_assert(sizeof(DEICMD) == sizeof(CaneDeko::DrawCommand));
+                CaneDeko::DrawRun(idRun, st.vao, st.fTextured ? st.tex : 0, s_asampler[st.sampler],
+                                  reinterpret_cast<const CaneDeko::DrawCommand*>(s_adei.data() + run.ideiFirst), run.cdei);
+                sc.cur = st;
+                sc.fValid = true;
+                sc.aucur[sc.iprog] = st;
+                sc.afuValid[sc.iprog] = true;
+                sc.fTexBound = true;
+                s_aglobinh[sc.iprog].fFogBlack = s_globinhLast.fFogBlack = st.fFogBlack;
+                fPacketDrawn = true;
+            }
+#endif
             else if (const bool fBindTexture = !g_fGlobBindless || !HandleOfIstate(cmd.istate);
                      ppackets && (!fBindTexture || !st.fTextured || ppackets->bindTexture))
             {
@@ -6326,6 +6671,7 @@ void RenderScene(const SCENE& scene, const CAMERA& cam, const RENDEROPTS& opts)
 
 void RenderSceneForeground(const SCENE& scene, const CAMERA& cam, const RENDEROPTS& opts)
 {
+    if (scene.nForeground == 0) return;
     if (std::none_of(scene.aglobset.begin(), scene.aglobset.end(), [](const SCENEGLOBSET& s) { return s.fForeground && s.irtgt < 0; })) return;
     PASSVIEW pv;
     pv.aspect = float(g_gl.renderWidth) / float(g_gl.renderHeight);

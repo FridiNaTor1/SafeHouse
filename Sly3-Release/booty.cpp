@@ -2,6 +2,7 @@
 // src/{auto,hand} (0x13BDF0, 0x13BF50, 0x13C000, 0x13C1B8, 0x13C278, 0x13C2D8, 0x13C368, 0x13C3B8, 0x13C448, 0x13C490,
 // 0x13C4E0, 0x13CEB8, 0x13CEF8, 0x13CF38, 0x13CFD8, 0x13D020, 0x13D1A8, 0x13D248, 0x1432E0, 0x143380, 0x1433C8,
 // 0x143BD8).
+#include "../platform/switch/xf_links.h"
 #include "booty.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
@@ -408,7 +409,7 @@ void ReparentBooty(ALO* palo, ALO* paloNew)
     {
         bool fOwn = false;
         for (auto& p2 : palo->axf) fOwn = fOwn || p2.get() == pxf->pxfRef;
-        if (!fOwn) pxf->pxfRef = pv;
+        if (!fOwn) CaneXf::SetRef(pxf->pxfRef, pv);
     }
     // (the runtime vt slot 10's physics move, the original slot 13 (as SetAloParent's base move): attached to the
     // holder, the booty is part of the carrier's physics root, so its flight to the holder (state 2) does not push the

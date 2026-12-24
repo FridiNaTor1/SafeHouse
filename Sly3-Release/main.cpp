@@ -20,6 +20,7 @@
 #include "cls.h"
 #include "disc.h"
 #include "convert.h"
+#include "langids.h"
 #include "langstore.h"
 #include "worldparts.h"
 #include "texmod.h"
@@ -786,6 +787,7 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "-v")) fVerbose = true;
         else if (!std::strcmp(argv[i], "--blends") || !std::strcmp(argv[i], "--ai") || !std::strcmp(argv[i], "--ai-carry")) {}  // (anim-ref)
         else if (!std::strcmp(argv[i], "--splice-selftest")) command = "splice-selftest";
+        else if (!std::strcmp(argv[i], "--language-selftest") && i + 1 < argc) { command = "language-selftest"; arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--action-input-selftest")) command = "action-input-selftest";
         else if (!std::strcmp(argv[i], "--settings-selftest")) command = "settings-selftest";
         else if (!std::strcmp(argv[i], "--renderer-selftest")) command = "renderer-selftest";
@@ -964,6 +966,7 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--replace-languages")) limport.fReplace = true;
         else if (!std::strcmp(argv[i], "--only-language") && i + 1 < argc) limport.alangOnly.emplace_back(argv[++i]);
         else if (!std::strcmp(argv[i], "--list-languages")) command = "list-languages";
+        else if (!std::strcmp(argv[i], "--dump-world-ids") && i + 1 < argc) { command = "dump-world-ids"; arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--import-ps3-languages") && i + 2 < argc) { command = "import-ps3-languages"; arg = argv[++i]; arg2 = argv[++i]; }
         else if (!std::strcmp(argv[i], "--dump-textures") && i + 2 < argc) { command = "dump-textures"; arg = argv[++i]; arg2 = argv[++i]; }
         else if (!std::strcmp(argv[i], "--ps3-hd-textures") && i + 2 < argc) { command = "ps3-hd-textures"; arg = argv[++i]; arg2 = argv[++i]; }
@@ -1000,6 +1003,7 @@ int main(int argc, char** argv)
     cane::configureRuntime(rest);
     if (command && !std::strcmp(command, "test-load")) return TestLoad(arg, arg2, fVerbose);
     if (command && !std::strcmp(command, "splice-selftest")) return SpliceSelfTestCommand();
+    if (command && !std::strcmp(command, "language-selftest")) return LanguageSelftestCommand(arg);
     // (worldparts.h: a world's parts packed into one file: no game data needed)
     if (command && !std::strcmp(command, "world-pack")) return WorldPackCommand(arg, arg2);
     if (command && !std::strcmp(command, "action-input-selftest")) return sly2actions::SelfTest();
@@ -1083,8 +1087,7 @@ int main(int argc, char** argv)
             fWorldGiven = true;
             g_fDevCard = false;
         }
-        try { cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408); }
-        catch (const std::exception& e) { std::fprintf(stderr, "Sly 3 save folder: %s\n", e.what()); return 2; }
+        cane::prepareSeriesSaveProfile(cane::GameId::Sly3, 0x6808, 0x5408);
     }
     if (command && !std::strcmp(command, "gl-selftest"))   // (no disc; --renderer as for play)
     {
@@ -1128,11 +1131,11 @@ int main(int argc, char** argv)
         // languagesDir, where the PS3 import writes French / Spanish)
         else if (std::error_code ec3; std::filesystem::is_regular_file(cane::path(DiscPath(disc)), ec3) &&
                                        cane::path(DiscPath(disc)).filename() == "disc.iso")
-            languagesDir = cane::utf8(std::filesystem::absolute(cane::path(DiscPath(disc))).parent_path().parent_path() / "sly3-languages");
+            languagesDir = cane::utf8(cane::absolutePath(cane::path(DiscPath(disc))).parent_path().parent_path() / "sly3-languages");
         else if (std::error_code ec; std::filesystem::is_directory(cane::path(DiscPath(disc)), ec))
         {
             // (the folder the installation's languages went to, installation.json "languages_dir"; else beside it)
-            const auto dir = std::filesystem::absolute(cane::path(DiscPath(disc)));
+            const auto dir = cane::absolutePath(cane::path(DiscPath(disc)));
             languagesDir = cane::utf8(dir.parent_path() / "sly3-languages");
             try
             {
@@ -1144,6 +1147,7 @@ int main(int argc, char** argv)
             catch (...) {}
         }
     }
+    UpgradeLanguageFolders(cane::path(languagesDir));   // (langids.h: folders with the European disc's numbers)
     g_disc.SetLanguagesDirectory(languagesDir);
     // When an original disc is the source, conversion reads the world's original records.
     if (command && (!std::strcmp(command, "convert-worlds") || !std::strcmp(command, "convert") || !std::strcmp(command, "convert-list")))
@@ -1153,6 +1157,13 @@ int main(int argc, char** argv)
     InitLanguageStore();   // (langstore.h: the other regions' languages, imports, mods)
     InitLanguage();   // (region.h: the disc's languages, the PC's language)
     if (command && !std::strcmp(command, "list-languages")) return ListLanguagesCommand();
+    if (command && !std::strcmp(command, "dump-world-ids"))
+    {
+        const int rc = DumpWorldIdsCommand(arg);
+        std::fflush(stdout);
+        std::fflush(stderr);
+        SLY3_LEAVE_TOOL(rc);
+    }
     if (command && !std::strcmp(command, "import-ps3-languages"))
     {
         int ImportPs3LanguagesCommand(const std::string&, const std::string&, bool);   // ps3lang.cpp
@@ -1163,7 +1174,7 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "import-languages"))
     {
         // (with --data-dir / --disc on the source; --move-languages: the installation's own files move into the folder)
-        if (limport.fMove) limport.dirInstall = cane::utf8(std::filesystem::absolute(cane::path(DiscPath(disc))));
+        if (limport.fMove) limport.dirInstall = cane::utf8(cane::absolutePath(cane::path(DiscPath(disc))));
         const int rc = ImportLanguagesCommand(limport);
         std::fflush(stdout);
         std::fflush(stderr);
@@ -1185,7 +1196,7 @@ int main(int argc, char** argv)
         {
             if (!g_disc.FOpen(arg, error)) { std::fprintf(stderr, "%s\n", error.c_str()); SLY3_LEAVE_TOOL(1); }
             limport.dirOut = languagesDir;
-            limport.dirInstall = cane::utf8(std::filesystem::absolute(cane::path(arg)));
+            limport.dirInstall = cane::utf8(cane::absolutePath(cane::path(arg)));
             limport.fMove = true;
             limport.szProgress = "languages";
             rc = ImportLanguagesCommand(limport);
@@ -1390,7 +1401,7 @@ int main(int argc, char** argv)
     std::fprintf(stderr,
                  "usage: Sly2-Release [--disc disc.iso | --data-dir dir] --list-keys | --dump-world VA|SECTOR:CB [--out file]\n"
                  "       | --load-world W|boot|frontend [--filter N] [--load-trace map.txt] [--dump-objects [file]]\n"
-                 "       | --parse-splice W | --eval-splice W [--maps dir] [-v] | --splice-selftest | --rumble-selftest | --action-input-selftest | --settings-selftest | --renderer-selftest\n"
+                 "       | --parse-splice W | --eval-splice W [--maps dir] [-v] | --splice-selftest | --language-selftest DIR | --rumble-selftest | --action-input-selftest | --settings-selftest | --renderer-selftest\n"
                  "       | --list-sounds W | --play-music W [--song ID] [--stem 0|1|2] | --play-sfx W [--song SOUNDID] | --play-dialog W [--song ID]\n"
                  "       | --list-movies | --play-movie ID [--out frames-dir] [--seconds T]   (W: boot, frontend, a world record 2..43, SECTOR:CB)\n"
                  "       | --convert DIR [--no-export-textures] | --export-textures [--out DIR] | --dump-textures DIR W\n");

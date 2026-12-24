@@ -31,6 +31,7 @@ struct Developer {
 };
 inline constexpr Developer kDevelopers[] = {
     {"FridiNaTor", N_("Main dev of the Sly 2, Sly 3, Sly 4 and Bentley's HackPack ports, and maintainer"), "fridinator", 0x4288FE},
+    {"Mr Shakos", N_("Co-Dev made major contributions to the project, and finished up Sly 3"), "mrshakos", 0xEBC113},
     {"theclub654", N_("Main dev of Sly 1 via Project Cane. Special Thanks!"), "theclub654", 0x8E5E87},
     {"menaman123", N_("Contributor and macOS port"), "menaman123", 0x57A95F},
     {"thematuu", N_("Contributor"), "thematuu", 0xEBC113},

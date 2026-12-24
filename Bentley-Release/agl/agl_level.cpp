@@ -345,7 +345,39 @@ void uploadPrim(const std::vector<Vertex>& v, const std::vector<uint32_t>& idx, 
                 std::memcpy(o + oWgt, x.bwgt, 16);
         }
     }
-    g_stats.vertexBytes += packed.size(), g_stats.indexBytes += idx.size() * 4;
+    // identical vertices kept once, and 16-bit indices where they reach (0xffff is the primitive restart's)
+    std::vector<uint32_t> indices(idx);
+    uint32_t vertices = 0;
+    {
+        size_t buckets = 16;
+        while (buckets < v.size() * 2) buckets *= 2;
+        std::vector<uint32_t> table(buckets, UINT32_MAX), remap(v.size());
+        for (uint32_t i = 0; i < uint32_t(v.size()); ++i) {
+            const uint8_t* from = packed.data() + size_t(i) * stride;
+            uint64_t h = 0x9E3779B97F4A7C15ull;
+            for (uint32_t k = 0; k < stride; k += 4) {   // every attribute is a multiple of 4 bytes
+                uint32_t w;
+                std::memcpy(&w, from + k, 4);
+                h = (h ^ w) * 0xff51afd7ed558ccdull, h ^= h >> 32;
+            }
+            size_t at = size_t(h) & (buckets - 1);
+            while (table[at] != UINT32_MAX && std::memcmp(packed.data() + size_t(table[at]) * stride, from, stride) != 0) at = (at + 1) & (buckets - 1);
+            if (table[at] == UINT32_MAX) {
+                if (vertices != i) std::memcpy(packed.data() + size_t(vertices) * stride, from, stride);
+                table[at] = vertices++;
+            }
+            remap[i] = table[at];
+        }
+        for (uint32_t& i : indices) i = remap[i];
+        packed.resize(size_t(vertices) * stride);
+    }
+    const bool shortIndices = vertices <= 0xffff;
+    std::vector<uint16_t> indices16;
+    if (shortIndices) indices16.assign(indices.begin(), indices.end());
+    const void* indexData = shortIndices ? static_cast<const void*>(indices16.data()) : indices.data();
+    const size_t indexBytes = indices.size() * (shortIndices ? 2 : 4);
+    P.indexType = shortIndices ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
+    g_stats.vertexBytes += packed.size(), g_stats.indexBytes += indexBytes;
     g_stats.packMs += msSince(tp);
     const auto t0 = Clock::now();
     glGenVertexArrays(1, &P.vao);
@@ -355,8 +387,8 @@ void uploadPrim(const std::vector<Vertex>& v, const std::vector<uint32_t>& idx, 
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(packed.size()), packed.data(), GL_STATIC_DRAW);
     glGenBuffers(1, &P.ibo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, P.ibo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(idx.size() * 4), idx.data(), GL_STATIC_DRAW);
-    GpuTrack(GpuKind::VertexArray, P.vao, 0), GpuTrack(GpuKind::Buffer, P.vbo, packed.size()), GpuTrack(GpuKind::Buffer, P.ibo, idx.size() * 4);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(indexBytes), indexData, GL_STATIC_DRAW);
+    GpuTrack(GpuKind::VertexArray, P.vao, 0), GpuTrack(GpuKind::Buffer, P.vbo, packed.size()), GpuTrack(GpuKind::Buffer, P.ibo, indexBytes);
     auto attr = [&](GLuint loc, bool on, GLint n, GLenum type, bool norm, uint32_t off) {
         if (!on) return glDisableVertexAttribArray(loc);
         glEnableVertexAttribArray(loc);
@@ -372,7 +404,7 @@ void uploadPrim(const std::vector<Vertex>& v, const std::vector<uint32_t>& idx, 
     attr(7, skin, 4, idxShort ? GL_UNSIGNED_SHORT : GL_FLOAT, false, oIdx);
     attr(8, skin, 4, wgtByte ? GL_UNSIGNED_BYTE : GL_FLOAT, wgtByte, oWgt);
     glBindVertexArray(0);
-    P.vertexCount = uint32_t(v.size()), P.indexCount = uint32_t(idx.size());
+    P.vertexCount = vertices, P.indexCount = uint32_t(indices.size());
     g_stats.uploadMs += msSince(t0);
 }
 
@@ -1163,6 +1195,7 @@ void readGodRays(const hp::Level& S, const hp::Bytes& raw, const Level& L, GodRa
 }  // namespace
 
 Level::~Level() {
+    WaitForJobs();
     for (auto& t : textures)
         if (t.id) GpuUntrack(GpuKind::Texture, t.id), glDeleteTextures(1, &t.id);
     for (auto& p : prims) {
@@ -1435,7 +1468,7 @@ std::unique_ptr<Level> LoadCooked(hp::Cooked cooked, const LoadOptions& options,
             P.hasNormal = g.normal, P.hasTangent = g.tangent, P.hasColor = g.colour, P.hasUv1 = g.uv1;
             P.skinned = g.skinned;
             P.shadow = shadow;
-            for (int k = 0; k < 3; ++k) P.sphere[size_t(k)] = 0.5f * (lo[k] + hi[k]);
+            for (int k = 0; k < 3; ++k) P.sphere[size_t(k)] = 0.5f * (lo[k] + hi[k]), P.boxMin[size_t(k)] = lo[k], P.boxMax[size_t(k)] = hi[k];
             P.sphere[3] = 0.5f * std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
             if (mat)
                 if (auto it = materialByHash.find(mat->nameHash); it != materialByHash.end()) P.material = it->second;

@@ -63,10 +63,9 @@ for f in $CONTROL_FAMILIES; do
     shot "settings-sly2-controls-$f" "$f" --game sly2 --screen settings:controls --installed-fixture --sly2-installed-fixture
 done
 shot about xbox --screen about --installed-fixture
-# Sly 3: the notice before Play; the community links under About in the rail.
+# Sly 3 of each disc; the community links under About in the rail.
 shot game-sly3-pal xbox --game sly3 --sly3-installed-fixture europe
 shot game-sly3-usa xbox --game sly3 --sly3-installed-fixture usa
-shot sly3-notice xbox --game sly3 --sly3-installed-fixture usa --screen sly3-notice
 # (down from About: Quit, the desktops' last rail row (the focus alone does nothing), then the community links)
 shot nav-rail-quit xbox --screen about --installed-fixture --nav b,down
 shot nav-rail-discord xbox --screen about --installed-fixture --nav b,down,down

@@ -1549,14 +1549,23 @@ void UpdateContacts(PLANE3& p)
     OXA* poxa = Poxa(p.palo);
     bool fHit = false, fPush = false;
     glm::vec3 posHit(0.0f);
-    for (OX* pox = poxa ? poxa->pox : nullptr; pox && !fHit; pox = pox->poxNext)
+    // The contacts with the first object that has any, taken before the hits: a plane that a hit kills leaves the world,
+    // and its contacts are freed with it.
+    struct TOUCH { ALO* po; XP xp; int iSelf; };
+    std::vector<TOUCH> atouch;
+    for (OX* pox = poxa ? poxa->pox : nullptr; pox && atouch.empty(); pox = pox->poxNext)
         for (XP* pxp = pox->pxp; pxp; pxp = pxp->pxpNext)
         {
             const int iSelf = pxp->axpd[0].paloRoot == p.palo ? 0 : 1;
-            const XPD& self = pxp->axpd[iSelf];
-            const XPD& other = pxp->axpd[1 - iSelf];
-            ALO* po = other.paloRoot ? other.paloRoot : pox->psoOther;
-            if (!po || FIsLoDerivedFrom(po, 0x59)) continue;
+            ALO* po = pxp->axpd[1 - iSelf].paloRoot ? pxp->axpd[1 - iSelf].paloRoot : pox->psoOther;
+            if (po && !FIsLoDerivedFrom(po, 0x59)) atouch.push_back({po, *pxp, iSelf});
+        }
+    for (const TOUCH& touch : atouch)
+        {
+            const XP* pxp = &touch.xp;
+            ALO* po = touch.po;
+            const XPD& self = pxp->axpd[touch.iSelf];
+            const XPD& other = pxp->axpd[1 - touch.iSelf];
             const float l = glm::length(self.vel);
             const bool fHead = l > 0.0f && glm::dot(self.vel / l, pxp->normal) < -0.7f;
             fHit = true;

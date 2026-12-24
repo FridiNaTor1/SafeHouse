@@ -13,17 +13,41 @@ you own. The launcher installs the game from it.
 | --- | --- |
 | Sly Cooper and the Thievius Raccoonus | USA (`SCUS-97198`), Europe, Japan and Korea |
 | Sly 2: Band of Thieves | USA (`SCUS-97316`), Europe v1.00 and v2.01 (`SCES-52529`), Japan (`SCPS-15090`), Korea (`SCKA-20044`) |
-| Sly 3: Honor Among Thieves | USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs install. Korea (`SCKA-20063`, `SCKA-20111`) and the European (`SCED-53802`) and USA (`SCUS-97484`, `SCUS-97527`) demos are identified as unsupported. |
+| Sly 3: Honor Among Thieves | USA (`SCUS-97464`), Europe v1.00 (`SCES-53409`) and Korea (`SCKA-20063`). Not supported: the second Korean release (`SCKA-20111`) and the demos (`SCED-53802`, `SCUS-97484`, `SCUS-97527`) |
 
-Use an uncompressed `.iso` of the whole disc. SafeHouse reads the disc's boot information, so renaming the file
-does not affect recognition. It checks the boot file and disc layout before installing an accepted retail revision.
-If the installation cannot proceed, the launcher reports the reason, including damaged images or low disk space.
+Use an `.iso` of the whole disc, or a `.chd` made from one. The file's name does not matter: SafeHouse reads the disc
+itself. When an image is refused, the launcher says why: another game, an unsupported region, an incomplete image or not
+enough free space.
+
+## How do I install Sly 2 on a FAT32 Switch?
+
+Copy `SafeHouse.nro` to `sdmc:/switch/SafeHouse/`. Hold **R** while starting a game to open the Homebrew Menu
+with full memory. Launch SafeHouse and choose Sly 2.
+
+The European ISO exceeds FAT32's 4 GiB file limit. Put the raw pieces together in one folder
+(`sly2.iso.000`, `sly2.iso.001`, etc.) and select the first part. A CHD that fits on the card also works.
+The installer reads either format directly. Keep the source until you have checked that the game starts.
+
+After Clock-La Battle, the installer checks for duplicate files and converts the selected data in disc order.
+The MiB counter measures input read, including the movie tracks that the installer strips out. A split ISO
+avoids CHD decompression during installation.
+
+New Switch installs keep each world in a single decompressed `.brx` file to reduce SD card writes.
+Existing installations still work. For mods that replace individual world parts, keep an installation
+with `.world.json` indexes and the corresponding parts.
+
+Allow about **3 GiB free for one language** or **5 GiB for all 11** in addition to the source image on a
+card with 32 KiB clusters. Larger clusters can require more space because the game uses thousands of small files.
 
 ## Is Sly 3 playable?
 
-The native Sly 3 port uses Sly 2's engine and can play portions of the campaign. See the [Sly 3 verification
-status](../Sly3-Release/STATUS.md) for completed objectives and the remaining campaign checks.
-Follow progress on [Discord](https://discord.com/invite/SfvzvMg7Mk).
+Yes, from the USA and European discs. It is the newest of the three ports, so it has had less testing than Sly 1 and
+Sly 2: if something looks wrong or a job does not continue, please report it.
+
+If you installed Sly 3 with SafeHouse 0.4 or older, it keeps working as it is. To get the game as separate music, dialog
+and movie files (what [mods](MODDING.md) replace), use **Re-extract** on its game page with your disc image; your saves
+stay.
+Ask questions and follow progress on [Discord](https://discord.com/invite/SfvzvMg7Mk).
 
 ## Where are my files?
 

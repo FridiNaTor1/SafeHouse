@@ -54,7 +54,11 @@ public:
 
     // Original 0x1475C0: previous/current ordinary pictures, then an immutable two-sheet atlas.
     GLuint texOverlay = 0;
-    void RememberOverlaySourceFrame();
+    // The drawn frame's picture kept for an animated overlay (CaptureOverlayFrame takes the last two). fNow false (the
+    // Switch, no overlay has begun): only noted, the scene target holds it until something is drawn again;
+    // KeepOverlaySourceFrame, called before that, copies it after all when fNow.
+    void RememberOverlaySourceFrame(bool fNow = true);
+    void KeepOverlaySourceFrame(bool fNow);
     bool CaptureOverlayFrame();
     void ReleaseOverlayFrame();
 
@@ -85,6 +89,8 @@ private:
     // (the overlay's textures' sizes: the scene target's, or the native target's while upscaling)
     int dxOverlaySource = 0, dyOverlaySource = 0, dxOverlay = 0, dyOverlay = 0;
     void ReleaseOverlaySources();
+    void CopyOverlaySource();
+    bool fOverlaySourceHeld = false;   // (the last frame's picture is still in the scene target, not copied)
     // (BeginNativeUi) the native target while the scene target waits, and the scene target's MSAA framebuffer
     GLuint fboUi = 0, texUi = 0, rboUi = 0, fboMsaaScene = 0;
     int dxUi = 0, dyUi = 0;

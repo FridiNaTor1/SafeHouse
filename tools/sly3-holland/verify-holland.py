@@ -413,7 +413,7 @@ def check_wolf(lines):
                 if knockouts != updates:
                     raise ValueError("Missing HUD update between knockouts")
                 knockouts += 1
-            if line.startswith("optwatch: bif 111 option 1154 of 3219:"):
+            if line.startswith("optwatch: bif 111 option 1152 of 3219:"):
                 updates += 1
                 if updates != knockouts or updates >= 15:
                     raise ValueError("Unexpected wolf counter update")
@@ -516,6 +516,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         tape = root / "input.route"
         tape.write_text(route, encoding="ascii")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, SDL_AUDIODRIVER="dummy", SLY2N_RANDSEED="100",
                    SLY2N_ROUTE=f"{tape}@0", SLY2N_FASTDIALOG="1", SLY3_TASKPRINT="1",
                    SLY2N_TRANSLOG="1", SLY2N_AUTOSAVEDIR=str(root / "writes"),
@@ -526,7 +527,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                 env["SLY3_PLANENOSND"] = "1"
         if checkpoint == "15:3212":
             env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
-                       SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1154")
+                       SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1152")
         if checkpoint == "15:3261":
             env.update(SLY2N_PADDEBUG="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
@@ -534,6 +535,8 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
             env.update(SLY2N_HITDEBUG="1", SLY3_JOBENDPRINT="1")
             if checkpoint == "16:3228":
                 env["SLY3_BCASTPRINT"] = "1"
+            else:
+                env["SLY2N_RANDSEED"] = "1"
         if checkpoint == "15:3281":
             env.update(SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
         if checkpoint in WINDMILLS:

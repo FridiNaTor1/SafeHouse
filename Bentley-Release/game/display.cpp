@@ -102,6 +102,9 @@ float HudAspect(float a) {
 agl::DisplayOptions AglOptions(const cane::settings::Sly2Settings& s) {
     agl::DisplayOptions d;
     d.internalHeight = s.system.internalResolutionHeight;
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+    d.internalHeight = std::min(d.internalHeight, 1080);   // (a larger one set before the page stopped there)
+#endif
     d.msaa = s.system.msaaEnabled && s.system.msaaSamples > 1 ? s.system.msaaSamples : 0;
     d.upscale = s.upscale.enabled != 0;
     d.upscalePreset = s.upscale.preset;

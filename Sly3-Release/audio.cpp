@@ -8,7 +8,7 @@
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
 #ifdef __SWITCH__
-#include "../platform/switch/audio_switch.h"   // (the Switch's own mixer, with the same surface)
+#include "../platform/switch/audio_switch.h"   // (the Switch's audio renderer, with the same surface)
 #else
 #include "../platform/audio_linux.h"
 #include <SDL.h>   // (the devices by name, the microphone: notes/AUDIO_2026-11-10.md)
@@ -677,10 +677,35 @@ void PollAudioDevices(bool fNow)
     // the game's output: the chosen device while it is present, else the default; taken again when it is back
     cane::audio::DeviceFollower f = s_devOut;
     f.step(outputs);
-    HeadsetRoute headset = ResolveHeadsetRoute(outputs, f.open);
 #ifdef _WIN32
+    // Looking for the controller's speaker opens every HID device and walks the PnP tree, on the game's thread: only when
+    // something it depends on changed, or while a Sony pad is in use and has no speaker yet (Windows can add it late).
+    struct RouteQuery
+    {
+        bool wanted, mic;
+        unsigned generation;
+        std::string pad, main, headset;
+        std::vector<std::string> outputs;
+        bool operator==(const RouteQuery&) const = default;
+    };
+    static RouteQuery s_query{};
+    static HeadsetRoute s_route;
+    static std::string s_routeMain;
+    RouteQuery query{s_fControllerSpeakerWanted, s_fMicWanted, generation, ActiveSonyControllerPath(),
+                     f.open, s_devHeadset.wanted, outputs};
+    if (s_fControllerSpeakerWanted && f.open.empty()) query.main = "\n" + SystemPlaybackDevice();   // (the default can move)
+    if (!s_fControllerSpeakerWanted || query != s_query || (s_route.path.empty() && !query.pad.empty()))
+    {
+        s_routeMain = f.open;
+        s_route = ResolveHeadsetRoute(outputs, s_routeMain);
+        s_query = std::move(query);
+    }
+    HeadsetRoute headset = s_route;
+    f.open = s_routeMain;
     lastGeneration = generation;
     headset.generation = generation;
+#else
+    HeadsetRoute headset = ResolveHeadsetRoute(outputs, f.open);
 #endif
     if (f.open != s_devOut.open) ReopenOutput(f.open);
     // the microphone (only while USB Headset is on)

@@ -350,7 +350,13 @@ void InitModState()
 void RegisterQuitTexMods()
 {
     static std::once_flag s_once;
-    std::call_once(s_once, [] { std::atexit(QuitTexMods); });
+    std::call_once(s_once, [] {
+#ifdef __SWITCH__
+        CaneSwitch::AtGameEnd(QuitTexMods);
+#else
+        std::atexit(QuitTexMods);
+#endif
+    });
 }
 CModStore& Mods()
 {
@@ -602,7 +608,13 @@ void QuitTexMods()
     CancelTextureMods();
     // (a worker inside a load ends it: at most a texture's decode)
     for (int i = 0; i < 2000 && Stream().crunning.load() > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    if (CWorkPool* p = PpoolStore()) p->Wait();
+    if (CWorkPool* p = PpoolStore())
+    {
+        p->Wait();
+#ifdef __SWITCH__
+        delete p;   // (its thread ends with the game)
+#endif
+    }
     mods.Flush();
 }
 }  // namespace

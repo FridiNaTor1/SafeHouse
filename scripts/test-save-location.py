@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix="safehouse-saves-") as t:
     mine = {"Saves/slot1.sav": b"sly1 save" * 50, "Settings.ini": b"[Display]\n", "Debug Mode.ini": b"[Debug]\nDebug Mode=0\n",
             "sly2/Saves/save1": b"sly2 save" * 300, "sly2/Settings.ini": b"[Audio]\n", "sly2/Mods/Textures/a.png": b"png",
             "sly3/Saves/save1": b"sly3 slot one" * 20, "sly3/Saves/save2": b"sly3 save" * 20,
-            "sly2/Saves/.safehouse-profile": b"sly2\n", "sly3/Saves/.safehouse-profile": b"sly3\n"}
+            "sly2/Saves/save1.sly3": b"set aside", "sly3/Saves/save1.sly2": b"set aside"}
     for rel, data in mine.items():
         (default / rel).parent.mkdir(parents=True, exist_ok=True)
         (default / rel).write_bytes(data)

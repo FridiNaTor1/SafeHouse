@@ -3,6 +3,8 @@
 // round4_paris_high_more.cpp (0x212880), the string table 0x2A8B90 (0x21AA60).
 
 #include "screenrt.h"
+#include "langfont.h"
+#include "langstore.h"
 #include <array>
 #include <bit>
 #include "screen3.h"
@@ -16,6 +18,7 @@
 #include "../platform/button_prompts.h"
 #include "worldglobals.h"
 #include "region.h"
+#include "regionids.h"
 #include "dance.h"
 #include "aipassword3.h"
 #include "actor.h"
@@ -775,6 +778,7 @@ void UpdateScreenObjs(SW* psw)
 
 namespace
 {
+std::vector<std::shared_ptr<const SELEM>> s_apsetFont;   // (the fonts with a language's glyphs added)
 std::vector<FONTBRX> s_afont;   // (the HUD's fonts: the text and the button icons; found at a world's first draw)
 uint32_t s_serialFonts = 0;
 }
@@ -901,6 +905,15 @@ void DrawScreenObjs(SW* psw)
     if (s_serialFonts != psw->serial)
     {
         s_afont = FindFonts(aso);
+        // (PC, langfont.h) the letters of the languages folder's fonts that the disc's lack
+        s_apsetFont.clear();
+        for (FONTBRX& font : s_afont)
+            for (const auto& planguage : ApfontLanguageStore())
+                if (auto pset = PsetWithLanguageGlyphs(*font.pset, font.ifont, *planguage))
+                {
+                    font.pset = pset.get();
+                    s_apsetFont.push_back(std::move(pset));
+                }
         s_serialFonts = psw->serial;
         if (std::getenv("SLY2N_FONTLIST"))
             for (const FONTBRX& f : s_afont)
@@ -923,7 +936,7 @@ void DrawScreenObjs(SW* psw)
     // in the world's order (the objects' draw: 0x212C50's 0x218220 queues each at its depth)
     // the visible ones (0x213300's test) at their depths (+0xA4 << 18: the higher on top)
     std::vector<std::pair<LO*, SCREENRT*>> adraw;
-    const OID oidControllerGuide = g_disc.Region() == DISCREGION::Europe ? 88061 : 88055;
+    const OID oidControllerGuide = sly3::OidFromUsa(88055);
     for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
     {
         if (g_pfnScreenObjSkip3 && g_pfnScreenObjSkip3(plo)) continue;   // (screenrt.h: s3-plane's duel3)
@@ -1096,14 +1109,9 @@ std::string StrScreenScript(int id)
         std::snprintf(ach, sizeof(ach), "%d:%02d", q, n - q * 60);
         return ach;
     }
-    // orig: 0x0021AA60's last generator: 0x5C1 = 0x210EB0 on D_002C40A0's string 0x2A8AE0 (the episode menu's
-    // "view the movie" hint: the SQUARE button icon)
-    if (id == 0x5C1)
-    {
-        const uint32_t va = g_disc.U32Elf(S3VA(0x2C40A0));
-        if (const uint8_t* pb = g_disc.PbElf(va, 1)) return reinterpret_cast<const char*>(pb);
-        return "";
-    }
+    // orig3: 0x0026A310's last generator (Sly 2's 0x5C1): 0x5CB = 0x25EFF8 on D_00349CC8's string, the SQUARE button icon
+    // (the episode menu's "view the movie" hint)
+    if (id == 0x5CB) return "&2S&.";
     // orig: 0x00210ED8 (0x2CF): the coins (the progress "loot ccoin", SW +0x3B20)
     if (id == 0x2CF)
     {

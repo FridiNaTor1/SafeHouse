@@ -135,18 +135,18 @@ VASES = (
 def key_transfer(color):
     """Match the ship pickup, color check and handoff to a receiver."""
     return (
-        "optwatch: bif 111 option 2311 of 68937: ",
-        "optwatch: bif 111 option 2311 of 74254: ",
-        f"optwatch: bif 111 option 2312 of 74269: {color}",
-        f"optwatch: bif 111 option 2312 of 74254: {color}",
-        "optwatch: bif 111 option 2313 of 74269: ",
+        "optwatch: bif 111 option 2309 of 68937: ",
+        "optwatch: bif 111 option 2309 of 74254: ",
+        f"optwatch: bif 111 option 2310 of 74269: {color}",
+        f"optwatch: bif 111 option 2310 of 74254: {color}",
+        "optwatch: bif 111 option 2311 of 74269: ",
         "task3: broadcast 0x1D object 74254 ",
     )
 
 
 DRAGON_HIT = (
-    "optwatch: bif 111 option 2299 of 3797: ",
-    "optwatch: bif 111 option 1154 of 3799: ",
+    "optwatch: bif 111 option 2297 of 3797: ",
+    "optwatch: bif 111 option 1152 of 3799: ",
 )
 
 def dragon_hits(*strikes):
@@ -574,6 +574,7 @@ def main():
         root = Path(directory)
         route = HERE / ("jump.route" if args.scenario == "boost" else f"{args.scenario}.route")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
                    SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
@@ -593,9 +594,9 @@ def main():
         elif args.scenario == "battery":
             env.update(SLY3_BCASTPRINT="1", SLY2N_BOOTYPRINT="1")
         elif args.scenario in ("dragon", "dragon-board"):
-            env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2299,1154")
+            env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2297,1152")
         elif args.scenario in ("webcam", "thiefnet"):
-            env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2311,2312,2313")
+            env.update(SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="2309,2310,2311")
         elif args.scenario in ("door", "heist", "maze", "burst"):
             env.update(SLY3_PATHPRINT="1", SLY3_RCPRINT="1")
         elif args.scenario == "vases":

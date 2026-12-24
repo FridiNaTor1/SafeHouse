@@ -59,9 +59,18 @@ inline constexpr int CMOVIE_KEY = 34, MOVIE_LOGO_A = 342;
 inline constexpr uint32_t VA_EOPIDS = 0x32D400, VA_CLASSES = 0x341360, VA_BIFS = 0x3429B0;
 inline constexpr uint32_t VA_LANGUAGES = 0x342860, VA_LANGUAGE_LABELS = 0x349E90;
 }
+// Korea (SCKA-20063), verified the same way: the European program linked again (disc.cpp has the moves).
+namespace korea {
+inline constexpr const char* BOOT_FILE = "SCKA_200.63";
+inline constexpr uint32_t ELF_SIZE = 3201188, ELF_CRC32 = 0x51923235;
+inline constexpr uint32_t VA_MOVIE_KEYS = 0x318B88;
+inline constexpr int MOVIE_LOGO_A = 376;
+}
 // Classes, options, splice
 inline constexpr uint32_t VA_CLASSES = 0x3409E0;   // 249 x 0x14 {base, cid, cidLast, size, pfnNew}, as Sly 2's
 inline constexpr int CCLASS = 249;
+inline constexpr uint32_t VA_CLASS_OPTION_LISTS = 0x2CC800;  // the classes' {descriptor, option id} lists, up to ...
+inline constexpr uint32_t VA_CLASS_OPTIONS = 0x2ED518;       // ... 249 x {count, list}
 inline constexpr uint32_t VA_EOPIDS = 0x32CA80;    // 2,044 x 0x28, Sly 2's layout
 inline constexpr int CEOPID = 2044;
 inline constexpr uint32_t CB_EOPID = 0x28;

@@ -6,7 +6,6 @@
 #include "ai.h"
 #include "scptgame3.h"
 #include "../step.h"
-#include "../hackgame3.h"
 #include "../challenge3.h"
 #include "../aijobs.h"
 #include "../aicarm3.h"
@@ -70,6 +69,7 @@
 #include "../update.h"
 #include "../cmworld.h"
 #include "../jtthrow.h"
+#include "../regionids.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1480,48 +1480,12 @@ void RegisterTaskMethods3()
     // the getters: 1394 (+0x54 times activated), 1395 done (0x188A38), 1396 current (0x188A20), 1397 the goal state's
     // id (0x188AA0: 0x6E3 + state 0..3, else -1), 1411 / 1412 the change's mode / context (+0xFC / +0x100)
     RegisterObjectGetter3(1394, [](LO* plo) { const TASK3* p = PtaskOfLo3(plo); return RefS32(p ? p->cActivated : 0); });
-    // a script's EOPID 750 (option 734, 0x226190: SCPT +0x60 bit 0, running): the missions' event handlers pass a
-    // broadcast on to a running script's own handler (option 2429), e.g. m3_semifinals 3140 -> SCPT 3147 (the kills,
-    // the respawn). Interim (s3-plane, for s3-script / s3-hack): only for the scripts with such a handler.
-    // Checked (round 3): the getter is the decomp's (0x226190: +0x60 & 1, set / cleared by StartScpt 0x225EE8 / StopScpt
-    // 0x226050 = fRunning) and the script's message 4 comes from the same two places as in the original (the executor's
-    // command 0x15, 0x226D00, and an unknown condition kind, 0x226950's default: slot 3 with 4 and the kind). With every
-    // script answered, Ep3 hack 4's generators (block 78434's SCPT 78440: [1] while [2] 0x15 -> its s4 spawns from
-    // 2337 (78459 / 92975 / 92981) and re-arms alarm 79880 after a random 2339 time [3] waits for it) spawn as long as
-    // they run, the hack's route (cases3.py ep3_job3164, hand-made for few enemies) is held at (2073, 529) and the job
-    // fails (REGRESS at 3198). Natively the hack's generators start at the hack's activation (frame 1751, 4 copies; the
-    // job's s4 condition 94440 / its 2431 path); the reference warped to 15:3172 had all six SCPT 78440 stopped (+0x60
-    // 0, out of the world) 20 s into the hack. To do (s3-hack / s3-script): the generators' start, then this getter
-    // for every script. SLY3_SCPT750ALL=1: every script.
-    // (s3-hack round 7: the getter is right for every script. The reference's Ep3 hack 4 (warp 15:3196, RAM at +5 / +13 /
-    // +23 s) keeps its four in-world generators running (SCPT 78440 +0x60 = 3), their chasers capped by the proxies'
-    // pools (4 x 78461, 2..4 x 92977), as natively with every script answered (s3-plane's "stopped" was hack 1's warp, 15:3172); the survey's hack 4
-    // route was made for one-spawn generators and fails (ep3_job3164 at 3198: redo the route, then drop this rule). Interim: every script in
-    // the two-player hacking game (hackgame3.h: its rounds wait for its spawner groups' counts, block 92870), elsewhere
-    // the scripts with a 2429 handler or an explicit caller below. SLY3_SCPT750ALL=1: every script everywhere.)
+    // a script's EOPID 750 (option 734, 0x226190: SCPT +0x60 bit 0, running (set / cleared by StartScpt 0x225EE8 /
+    // StopScpt 0x226050)): the missions' event handlers pass a broadcast on to a running script's own handler (option
+    // 2429 / 2431: the kills, the respawn), spawners wait for their groups, damage rules look at a boss's script.
     RegisterObjectGetter3(750, [](LO* plo) {
         const SCPT3* p = PscptOfLo3(plo);
-        static const bool s_fAll = std::getenv("SLY3_SCPT750ALL") != nullptr;
-        constexpr int iworldOutback = 8;
-        constexpr OID oidBossAScript = 2870;
-        // The Outback dart proxy reads the boss script's running state to set Bentley's dart speed.
-        const bool fOutbackBoss = plo && s_psw && s_psw->filter == iworldOutback && plo->oid == oidBossAScript;
-        // In the bar, the guard hit handler records credit only while the brawl runs.
-        // It also checks whether the knockout dialogue is already running before starting it.
-        constexpr int iworldBar = 13;
-        constexpr OID oidBarBrawl = 2761, oidBarKnockout = 2762;
-        const bool fBarBrawl = plo && s_psw && s_psw->filter == iworldBar &&
-                               (plo->oid == oidBarBrawl || plo->oid == oidBarKnockout);
-        constexpr int iworldDogfight = 21;
-        constexpr OID oidSemifinalFlight = 3147;
-        // PAL ACES Semifinals calls handler 2431 after reading this flag through option 735.
-        // The handler accounts for the lost plane and asks the authored spawner for a replacement.
-        const bool fPalSemifinal = plo && plo->psidebag && s_psw && s_psw->filter == iworldDogfight &&
-                                   plo->oid == oidSemifinalFlight && g_disc.Region() == DISCREGION::Europe &&
-                                   plo->psidebag->FFindBinding(2431, nullptr);
-        const bool fHandler = s_fAll || fOutbackBoss || fBarBrawl || fPalSemifinal || hackgame3::FActive(s_psw) ||
-                              (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
-        return RefBool(fHandler && p && FScptRunning3(p));
+        return RefBool(p && FScptRunning3(p));
     });
     RegisterObjectGetter3(1395, [](LO* plo) { const TASK3* p = PtaskOfLo3(plo); return RefBool(p && FTaskDone3(p)); });
     RegisterObjectGetter3(1396, [](LO* plo) { const TASK3* p = PtaskOfLo3(plo); return RefBool(p && FIsTaskCurrent(p)); });

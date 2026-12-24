@@ -3,6 +3,7 @@
 #include "epmenu3.h"
 #include "duel3.h"
 #include "galleon3.h"
+#include "booty.h"
 #include "clock.h"
 #include "joy.h"
 #include <cstring>
@@ -769,7 +770,8 @@ void StartEpMenu3(SW* psw)
     }
     default: p.cur = p.max; SetEpState(p, 0, -1); break;
     }
-    s_ret = EPRETURN{};   // (0x185638)
+    s_ret = EPRETURN{};   // (0x185638, with the booty's records)
+    ResetBootyTransport3();
     if (std::getenv("SLY3_EPMLISTPRINT"))
     {
         auto opts = [](LO* q) {
@@ -1019,8 +1021,6 @@ bool FStrEpMenu3(int id, std::string* pstr)
     const EPMENU3& p = s_epm3;
     const SW* psw = s_pswEpm;
     auto text = [&](int idText) { return StrText3(psw, idText); };
-    // The retail PAL episode page uses 0x83/0x84 for Start/Continue and 0x4D for Back.
-    const int pageTextOffset = g_disc.Region() == DISCREGION::Europe ? -2 : 0;
     if (id >= 1468 && id <= 1477)
     {
         // orig3 0x17C730: the wheel's names around the episode shown (k - 3 from it)
@@ -1030,7 +1030,7 @@ bool FStrEpMenu3(int id, std::string* pstr)
     }
     switch (id)
     {
-    case 1478: *pstr = FEpMenu3Active() ? text((DtEpisode3(p.cur) <= 0.0f ? 0x85 : 0x86) + pageTextOffset) : ""; return true;   // 0x17C7A8
+    case 1478: *pstr = FEpMenu3Active() ? text(IdText(DtEpisode3(p.cur) <= 0.0f ? 0x85 : 0x86)) : ""; return true;   // 0x17C7A8
     case 1479:   // 0x17C848: "%d%%"
     {
         if (!FEpMenu3Active()) { pstr->clear(); return true; }
@@ -1048,7 +1048,7 @@ bool FStrEpMenu3(int id, std::string* pstr)
         *pstr = ach;
         return true;
     }
-    case 1499: *pstr = text(0x4F + pageTextOffset) + " : " + SzMenuBackGlyph(); return true;   // 0x17C950 "Back : &2T&."
+    case 1499: *pstr = text(IdText(0x4F)) + " : " + SzMenuBackGlyph(); return true;   // 0x17C950 "Back : &2T&."
     case 1500:   // 0x17CFC0: the episode's name
         *pstr = FEpMenu3Active() && p.cur >= 0 && p.cur < 9 ? text(NElf(VA_NAMES + 4 * uint32_t(p.cur))) : "";
         return true;
@@ -1075,13 +1075,13 @@ bool FStrEpMenu3(int id, std::string* pstr)
                 *pstr = text(int(pnode->U32Field3(0, 0x44, 0xFFFFFFFFu)));
                 break;
             case 1486: case 1491:   // ("%s : &2X&." and, with the object's +0x54, "\n%s : &2S&.")
-                *pstr = text(mode == 1 ? 128 : 131) + " : " + SzMenuConfirmGlyph();
+                *pstr = text(IdText(mode == 1 ? 128 : 131)) + " : " + SzMenuConfirmGlyph();
                 // (the "... in 3-D : Square" line of a 3-D job; only with the 3D Mode setting on: gauge3.h FAsk3d3)
-                if (fFlags && FAsk3d3()) *pstr += "\n" + text(mode == 1 ? 129 : 132) + " : &2S&.";
+                if (fFlags && FAsk3d3()) *pstr += "\n" + text(IdText(mode == 1 ? 129 : 132)) + " : &2S&.";
                 break;
             case 1488:
-                if (mode == 1) *pstr = text(127);
-                else if (mode == 0) *pstr = text(130);
+                if (mode == 1) *pstr = text(IdText(127));
+                else if (mode == 0) *pstr = text(IdText(130));
                 break;
             default: break;
             }

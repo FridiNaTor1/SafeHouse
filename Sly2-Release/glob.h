@@ -227,6 +227,8 @@ struct GLOBSET
     // (the Switch: per group whether it is a cel border, set at the load (glob.cpp), for the volume tree's walk
     // (render.cpp) instead of each group's large record)
     std::vector<uint8_t> afCelBorder;
+    // (as afCelBorder, while its size matches) some group is of the foreground kinds 22..25 itself (its rp)
+    bool fForegroundRp = true;
 #endif
 };
 

@@ -2,8 +2,8 @@
 """Multi-game install and launch contract, through the real launcher and extractor.
 
     test-launcher-games.py LAUNCHER EXTRACTOR [--sly1-iso ISO] [--sly2-iso ISO]
-                           [--sly3-iso ISO] [--sly3-pal-iso ISO] [--sly2-pal-iso ISO]
-                           [--sly3-runtime EXE] [--disc-checks-only] [--extract]
+                           [--sly3-iso ISO] [--sly3-pal-iso ISO] [--sly3-korea-iso ISO]
+                           [--sly2-pal-iso ISO] [--sly3-runtime EXE] [--disc-checks-only] [--extract]
 
 Without disc images it checks disc identification, wrong-game rejection and
 the Sly 2 / Sly 3 launch command lines with synthetic images and a fake runtime.
@@ -80,6 +80,81 @@ def real_runtime(launcher, bin_dir, name):
             return
 
 
+def check_languages(launcher, env, data, bin_dir):
+    """The shared languages folder (Settings > Games "Languages", Settings > Audio "Language"), for Sly 2 and Sly 3: what the
+    launcher lists for the selected region, what it lets the player delete, and how it runs the import."""
+    def languages(game, *args, expect=0):
+        result = run([launcher, "--languages", game, *args], env=env)
+        assert (result.returncode == 0) == (expect == 0), result
+        rows = {"folder": [], "language": [], "not shared": [], "removable": []}
+        for line in result.stdout.decode().splitlines():
+            key, _, value = line.partition(": ")
+            if key in rows:
+                rows[key].append(value)
+        return rows, result
+
+    release = {"sly2": ("USA v2.01 (SCUS-97316)", "Europe (SCES-52529)"), "sly3": ("USA (SCUS-97464)", "Europe v1.00 (SCES-53409)")}
+    for game, (usa, europe) in release.items():
+        install = data / "installations" / game
+        store = data / "installations" / f"{game}-languages"
+        assert not store.exists(), store
+        rows, _ = languages(game)
+        assert rows["folder"] == [str(store)] and rows["removable"] == [], rows
+        shutil.copy2(install / "installation.json", install / "installation.json.kept")
+        manifest = install / "extraction_manifest.json"
+        kept = manifest.read_bytes() if manifest.exists() else None
+        manifest.write_text(json.dumps({"game": game, "disc": usa, "languages": ["English"],
+                                        "dialog": [{"path": "@languages/English/Dialog/1.wav"}]}))
+
+        def folder(name, source=None, font=False, voice=True, **more):
+            (store / name).mkdir(parents=True)
+            (store / name / "Text.json").write_text('{"strings": {}}')
+            info = dict(more, **({"source": source} if source else {}))
+            (store / name / "language.json").write_text(json.dumps(info))
+            if voice:
+                (store / name / "Dialog").mkdir()
+            if font:
+                (store / name / "Font.bin").write_bytes(b"font")
+        folder("English", usa)
+        folder("English (UK)", europe, voice=False)
+        folder("French", europe, font=game == "sly3")
+        folder("German", europe)
+        folder("Korean", "Korea", font=True, script="korean")
+        folder("Klingon")
+        rows, _ = languages(game)
+        # the disc's own, then the folder's in the game's order; the letters of one European language serve them all (Sly 3)
+        latin = " font" if game == "sly3" else ""
+        assert rows["language"] == ["English (disc) text voice movies", f"English (UK) text{latin}", f"French text voice{latin}",
+                                    f"German text voice{latin}", "Korean text voice font", f"Klingon text voice{latin}"], rows
+        # English is played by the installation, Klingon is the player's own work: neither can be deleted here
+        assert rows["removable"] == ["English (UK)", "French", "German", "Korean"], rows
+        for name in ("English", "Klingon", "Nothing", ".."):
+            languages(game, "--remove", name, expect=1)
+        rows, _ = languages(game, "--remove", "German")
+        assert not (store / "German").exists() and "German" not in rows["removable"], rows
+        assert sorted(p.name for p in store.iterdir()) == ["English", "English (UK)", "French", "Klingon", "Korean"]
+        # an installation that still has its languages in its own folder is offered for sharing
+        (install / "Dialog").mkdir()
+        rows, _ = languages(game)
+        assert rows["not shared"] == ["usa"], rows
+        if os.name != "nt":
+            # the game program does it (this one writes its arguments down)
+            rows, _ = languages(game, "--share", "usa")
+            program = {"sly2": "Sly2-Release", "sly3": "Sly3-Release"}[game]
+            assert (bin_dir / program).exists()
+            lines = (data / "user" / game / "runtime-args.txt").read_text().splitlines()
+            assert lines == ["--data-dir", str(install), "--user-dir", str(data / "user" / game), "--languages-dir", str(store),
+                             "--import-languages", str(store), "--move-languages", str(bin_dir)], lines
+        (install / "Dialog").rmdir()
+        shutil.rmtree(store)
+        manifest.unlink()
+        if kept is not None:
+            manifest.write_bytes(kept)
+        (install / "installation.json.kept").replace(install / "installation.json")
+    _, result = languages("sly1", expect=1)
+    assert b"sly2 and sly3" in result.stderr, result
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("launcher", type=pathlib.Path)
@@ -88,6 +163,7 @@ def main():
     p.add_argument("--sly2-iso", type=pathlib.Path)
     p.add_argument("--sly3-iso", type=pathlib.Path)
     p.add_argument("--sly3-pal-iso", type=pathlib.Path)
+    p.add_argument("--sly3-korea-iso", type=pathlib.Path)
     p.add_argument("--sly2-pal-iso", type=pathlib.Path)
     p.add_argument("--sly3-runtime", type=pathlib.Path, help="Check real Sly 3 discs through the native reader")
     p.add_argument("--disc-checks-only", action="store_true", help="Skip the launcher process and install fixtures")
@@ -101,7 +177,7 @@ def main():
         sly3_discs = {
             "SCUS_974.64": ("supported", "USA", "Retail"),
             "SCES_534.09": ("supported", "Europe", "Retail"),
-            "SCKA_200.63": ("other-region", "Korea", "Retail"),
+            "SCKA_200.63": ("supported", "Korea", "Retail"),
             "SCKA_201.11": ("other-region", "Korea", "Retail"),
             "SCED_538.02": ("other-region", "Europe", "Demo"),
             "SCUS_974.84": ("other-region", "USA", "E3 Demo"),
@@ -149,6 +225,7 @@ def main():
 
         for image, boot, game in ((a.sly3_pal_iso, "SCES_534.09", "sly3"),
                                   (a.sly3_iso, "SCUS_974.64", "sly3"),
+                                  (a.sly3_korea_iso, "SCKA_200.63", "sly3"),
                                   (a.sly2_pal_iso, "SCES_525.29", "sly2")):
             if image is None:
                 continue
@@ -157,14 +234,14 @@ def main():
             result = run([extractor, "--iso", image, "--validate-only"])
             assert result.returncode == 0, result
             if game == "sly3" and a.sly3_runtime:
-                # The launcher accepts both images, and the native runtime can read both executable layouts.
+                # The launcher accepts these images, and the native runtime can read every executable layout.
                 base = [a.sly3_runtime.resolve(), "--disc", image, "--user-dir", work / boot]
                 result = run([*base, "--list-keys"])
                 assert result.returncode == 0, result
                 worlds = [line for line in result.stdout.splitlines() if line.startswith(b"world ")]
                 movies = [line for line in result.stdout.splitlines() if line.startswith(b"movie ")]
                 assert len(worlds) == 40 and b"m_ext" in worlds[35], result
-                assert len(movies) == (25 if boot == "SCES_534.09" else 21), result
+                assert len(movies) == {"SCES_534.09": 25, "SCKA_200.63": 26}.get(boot, 21), result
                 result = run([*base, "--list-languages"])
                 assert result.returncode == 0, result
                 langs = [json.loads(line) for line in result.stdout.splitlines() if line.startswith(b"{")]
@@ -403,6 +480,21 @@ def main():
             assert result.returncode == 0, result
             assert any(line.startswith("sly3 usa ") and " ready " in line
                        for line in result.stdout.decode().splitlines()), (version, result)
+        # the folder names of the Sly 3 preview builds are still found
+        aside = data / "sly3 aside"
+        sly3.rename(aside)
+        for name, region, sha1 in (("sly3-usa", "usa", legacy_sly3["disc_sha1"]),
+                                   ("sly3-pal", "europe", "f0a74251b4c13f9fa040565db7bef0439ff3cb7e")):
+            preview = data / "installations" / name
+            preview.mkdir()
+            (preview / "installation.json").write_text(json.dumps(
+                dict(legacy_sly3, asset_version=3, layout="files", disc_sha1=sha1)))
+            result = run([copied, "--installs"], env=env)
+            assert any(line.startswith(f"sly3 {region} ") and " ready " in line and line.endswith(str(preview))
+                       for line in result.stdout.decode().splitlines()), (name, result)
+        for name in ("sly3-usa", "sly3-pal"):
+            shutil.rmtree(data / "installations" / name)
+        aside.rename(sly3)
         (sly3 / "installation.json").write_text(json.dumps(legacy_sly3))
         result = run([copied, "--play", "sly3"], env=env)
         assert result.returncode != 0 and b"in development" in result.stderr, result
@@ -411,7 +503,10 @@ def main():
             result = run([copied, "--play", "sly3"], env=env)
             assert result.returncode == 0, result
             lines = (data / "user/sly3/runtime-args.txt").read_text().splitlines()
-            assert lines == ["--data-dir", str(sly3), "--user-dir", str(data / "user/sly3"), str(bin_dir)], lines
+            # (its shared languages folder beside the installations, as Sly 2's: Sly3-Release/langstore.h)
+            assert lines == ["--data-dir", str(sly3), "--user-dir", str(data / "user/sly3"),
+                             "--languages-dir", str(data / "installations/sly3-languages"), str(bin_dir)], lines
+        check_languages(copied, env, data, bin_dir)
 
         # ---- real discs
         if a.sly1_iso:
@@ -425,17 +520,22 @@ def main():
             assert result.returncode == 0, result.stderr
             result = run([extractor, "--iso", a.sly3_iso, "--validate-only"])
             assert result.returncode == 0, "Sly 3 disc not routed to its installer by default"
-        if a.extract and (a.sly3_iso or a.sly3_pal_iso):
+        if a.extract and (a.sly3_iso or a.sly3_pal_iso or a.sly3_korea_iso):
             shutil.copy2(extractor, bin_dir / extractor.name)
             real_runtime(launcher, bin_dir, "Sly3-Release")
             runtime = bin_dir / ("Sly3-Release.exe" if os.name == "nt" else "Sly3-Release")
             shutil.rmtree(sly3)
             pal_tracks = ("English", "French", "Italian", "German", "Spanish", "Portuguese",
                           "Dutch", "Danish", "Norwegian", "Swedish", "Finnish")
-            for iso, boot, folder in ((a.sly3_iso, "SCUS_974.64", "sly3-usa"),
-                                      (a.sly3_pal_iso, "SCES_534.09", "sly3-pal")):
+            for iso, boot in ((a.sly3_iso, "SCUS_974.64"), (a.sly3_pal_iso, "SCES_534.09"),
+                              (a.sly3_korea_iso, "SCKA_200.63")):
                 if iso is None:
                     continue
+                # (the first region in <game>, a second one in <game>-<region>, as Sly 1 and 2)
+                folder = "sly3" if not (data / "installations/sly3").exists() else \
+                    "sly3-europe" if boot == "SCES_534.09" else "sly3-korea"
+                # (11 languages of dialog and movie sound: FLAC)
+                sound = ".flac" if boot == "SCES_534.09" else ".wav"
                 installed = data / "installations" / folder
                 result = run([copied, "--install", iso], env=env, timeout=3600)
                 assert result.returncode == 0, result.stderr[-2000:]
@@ -451,16 +551,16 @@ def main():
                 listed = {f["path"] for f in manifest["files"]}
                 for name in ("SYSTEM.CNF", boot, "IOPRP300.IMG", "extraction_manifest.json"):
                     assert name in listed and (installed / name).is_file(), name
-                for kind, suffix in (("music", ".wav"), ("dialog", ".wav"), ("movie", ".m2v")):
+                for kind, suffix in (("music", ".wav"), ("dialog", sound), ("movie", ".m2v")):
                     for entry in (entry for entry in export["files"] if entry["kind"] == kind):
                         assert entry["path"].endswith(suffix) and entry["path"] in listed, entry
                         for audio in entry.get("audio", []):
-                            assert audio["path"].endswith(".wav") and audio["path"] in listed, audio
+                            assert audio["path"].endswith(sound) and audio["path"] in listed, audio
                             if audio["track"] > 0 and boot == "SCES_534.09":
                                 language = pal_tracks[audio["track"] - 1]
                                 assert audio["language"] == language, audio
                                 assert pathlib.PurePosixPath(audio["path"]).parent.name == language, audio
-                region = "europe" if boot == "SCES_534.09" else "usa"
+                region = {"SCES_534.09": "europe", "SCKA_200.63": "korea"}.get(boot, "usa")
                 result = run([copied, "--verify", "sly3", "--region", region], env=env, timeout=3600)
                 assert result.returncode == 0 and b"Installation verified" in result.stdout, result
                 result = run([runtime, "--data-dir", installed, "--user-dir", work / "sly3-direct-test", "--list-keys"], env=env)

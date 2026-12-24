@@ -21,6 +21,7 @@
 #include <cctype>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <sys/statvfs.h>
 #include <vector>
@@ -41,14 +42,15 @@ std::string Lower(std::string s)
 std::string SizeText(uint64_t bytes)
 {
     char text[32];
-    if (bytes >= (1ull << 30)) std::snprintf(text, sizeof(text), "%.2f GB", double(bytes) / double(1ull << 30));
-    else std::snprintf(text, sizeof(text), "%.0f MB", double(bytes) / double(1ull << 20));
+    if (bytes >= (1ull << 30)) std::snprintf(text, sizeof(text), "%.2f GiB", double(bytes) / double(1ull << 30));
+    else std::snprintf(text, sizeof(text), "%.0f MiB", double(bytes) / double(1ull << 20));
     return text;
 }
-uint64_t FreeBytes(const char* path)
+std::optional<uint64_t> FreeBytes(const char* path)
 {
     struct statvfs st{};
-    return statvfs(path, &st) == 0 ? uint64_t(st.f_bavail) * uint64_t(st.f_bsize) : 0;
+    if (statvfs(path, &st) != 0) return std::nullopt;
+    return uint64_t(st.f_bavail) * uint64_t(st.f_frsize ? st.f_frsize : st.f_bsize);
 }
 
 // USB drives (cmake/usbhsfs.cmake: FAT and exFAT), mounted as ums0:/, ums1:/, ... while the installer runs. Not on the
@@ -89,7 +91,7 @@ private:
     bool m_ok = false;
     std::atomic<bool> m_changed{false};
 };
-// "USB: SanDisk Ultra (exFAT, 57.30 GB)"
+// "USB: SanDisk Ultra (exFAT, 57.30 GiB)"
 std::string DriveName(const UsbHsFsDevice& d)
 {
     std::string name = d.product_name[0] ? d.product_name : d.manufacturer[0] ? d.manufacturer : "drive";
@@ -228,7 +230,11 @@ public:
                     const fs::path path = m_paths[v.selected];
                     m_moved = true;
                     if (v.entries[v.selected].folder) { m_folder = path; Refresh(); }
-                    else Begin(path);
+                    else
+                    {
+                        try { Begin(path); }
+                        catch (const std::exception& e) { ShowError(e.what()); }
+                    }
                 }
                 break;
             case Screen::Languages:
@@ -385,25 +391,26 @@ private:
     {
         m_iso = iso;
         std::string error;
-        const auto image = cane::DiscImage::open(iso, &error);
+        auto image = cane::DiscImage::open(iso, &error);
         if (!image) { ShowError(error); return; }
         const cane::DiscIdentity id = cane::identifyDisc(image->reader());
         const std::string mismatch = cane::discMismatch(id, cane::GameId(m_job.game));
         if (!mismatch.empty()) { ShowError(mismatch); return; }
-        // the whole disc: a copy cut short (FAT32 holds no file of 4 GB or more) stops here, not where its end is read
+        // Check for a truncated copy before reading from the end of the disc.
         const uint64_t size = image->size(), disc = uint64_t(cane::readIsoVolume(image->reader()).blocks) * cane::kIsoSector;
         if (size < disc)
         {
             const bool fat32 = size >= (4ull << 30) - (64ull << 20) && size < (4ull << 30);
             ShowError("That disc image is incomplete: it holds " + SizeText(size) + " of the disc's " + SizeText(disc) + ". " +
-                      (fat32 ? "A FAT32 SD card cannot hold a file of 4 GB or more, so the copy was cut short: copy the ISO "
-                               "with DBI or another app that splits it, or use a CHD."
+                      (fat32 ? "FAT32 files must be smaller than 4 GiB. Copy all parts of a split ISO or use a CHD."
                              : "The copy did not finish: copy the disc image again."));
             return;
         }
         // a CHD or a split .iso: written out as one .iso for the conversion, unless the game reads it itself
+        image.reset();   // the language probe and converter open their own readers (one handle per part)
         m_chd = cane::chdFile(iso);
-        m_temporary = (m_chd || !cane::imageParts(iso).empty()) && !m_job.readsImage ? size : 0;
+        const auto parts = cane::imageParts(iso);
+        m_temporary = (m_chd || !parts.empty()) && !m_job.readsImage ? size : 0;
         m_size = size;
         m_bootFile = id.bootFile;
         // a disc of several languages: those to install first
@@ -435,15 +442,16 @@ private:
     {
         const size_t n = size_t(std::count(m_view.chosen.begin(), m_view.chosen.end(), true));
         m_view.languageNote = !n ? "Choose at least one language."
-                                 : "About " + SizeText(NeedBytes(n)) + " on the SD card" + (m_free ? ", " + SizeText(m_free) + " free." : ".");
+                                 : "About " + SizeText(NeedBytes(n)) + " on the SD card" + (m_free ? ", " + SizeText(*m_free) + " free." : ".");
     }
     void Install(const std::vector<std::string>& languages)
     {
-        const uint64_t need = NeedBytes(languages.size()), free = FreeBytes("sdmc:/");
-        if (free && free < need)
+        const uint64_t need = NeedBytes(languages.size());
+        const auto free = FreeBytes("sdmc:/");
+        if (free && *free < need)
         {
             ShowError("There is not enough free space on the SD card: the game needs about " + SizeText(need) + " and " +
-                      SizeText(free) + " is free.");
+                      SizeText(*free) + " is free.");
             return;
         }
         const fs::path iso = m_iso;
@@ -453,26 +461,35 @@ private:
         Start([this, isoPath, data, partial, decompressed, writing, languages](const InstallProgress& progress) -> std::string {
                   std::error_code e;
                   fs::remove_all(partial, e);
+                  if (e) return "The incomplete installation could not be removed: " + e.message();
                   fs::create_directories(partial, e);
                   if (e) return "The game folder could not be created: " + e.message();
                   std::string source = isoPath, error;
-                  if (!decompressed.empty())
+                  try
                   {
-                      const std::string name = fs::path(isoPath).filename().string();
-                      error = cane::writeImageAsIso(isoPath, decompressed, [&](uint64_t done, uint64_t total) {
-                          return progress(total ? float(double(done) / double(total)) : 0.0f, writing, name);
-                      });
-                      source = decompressed;
+                      if (!decompressed.empty())
+                      {
+                          const std::string name = fs::path(isoPath).filename().string();
+                          error = cane::writeImageAsIso(isoPath, decompressed, [&](uint64_t done, uint64_t total) {
+                              return progress(total ? float(double(done) / double(total)) : 0.0f, writing, name);
+                          });
+                          source = decompressed;
+                      }
+                      if (error.empty()) error = m_job.convert(source, partial, languages, progress);
                   }
-                  if (error.empty()) error = m_job.convert(source, partial, languages, progress);
+                  catch (const std::exception& ex) { error = ex.what(); }
+                  catch (...) { error = "An unknown error stopped the conversion."; }
                   if (!decompressed.empty()) fs::remove(decompressed, e);
                   if (error.empty())
                   {
                       progress(1.0f, "Finishing", "");
                       fs::remove_all(data, e);
-                      e.clear();
-                      fs::rename(partial, data, e);
-                      if (e) error = "The game folder could not be renamed: " + e.message();
+                      if (e) error = "The old game folder could not be removed: " + e.message();
+                      else
+                      {
+                          fs::rename(partial, data, e);
+                          if (e) error = "The game folder could not be renamed: " + e.message();
+                      }
                   }
                   if (!error.empty())
                   {
@@ -499,10 +516,13 @@ private:
         m_view.file = file;
         m_view.progress = 0.0f;
         pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setstacksize(&attr, 8u << 20);   // (Sly 2's conversion loads whole worlds with the game's loaders)
-        m_work.started = pthread_create(&m_work.thread, &attr, WorkThread, &m_work) == 0;
-        pthread_attr_destroy(&attr);
+        if (pthread_attr_init(&attr) == 0)
+        {
+            // Sly 2 loads whole worlds. Never fall back to the small default thread stack.
+            m_work.started = pthread_attr_setstacksize(&attr, 8u << 20) == 0 &&
+                             pthread_create(&m_work.thread, &attr, WorkThread, &m_work) == 0;
+            pthread_attr_destroy(&attr);
+        }
         if (!m_work.started) { ShowError("The conversion could not start."); return; }
         BeginLoadingBoost();
         m_boosting = true;
@@ -560,7 +580,8 @@ private:
     fs::path m_iso;
     // the disc image chosen: its boot file, size, kind, the .iso written out for it (0: none), its languages
     std::string m_bootFile;
-    uint64_t m_size = 0, m_temporary = 0, m_free = 0;
+    uint64_t m_size = 0, m_temporary = 0;
+    std::optional<uint64_t> m_free;
     bool m_chd = false;
     std::vector<InstallLanguage> m_languages;
     Work m_work;

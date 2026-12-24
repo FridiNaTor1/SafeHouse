@@ -1393,13 +1393,11 @@ void SetSlyState(SLY* p, int n, int m)
         // Sly 2's states (no Sly 3 state)
         case N2Rush:
             SetSlyMode(p, -1);
-            ChooseSlyRushTarget(p);  // orig: 0x18F688
             paseg = PPart<ASEG>(palo, 0x1A7C);
             break;
         case N2AirSwing:
             SetSlyMode(p, -1);
             p->vecVel = glm::vec3(0.0f);
-            ChooseSlyAirSwingTarget(p);  // orig: 0x18F740
             paseg = PPart<ASEG>(palo, 0x1A80);
             p->t19B0 = g_clock.t + 0.25f;  // 0x2BF3E4
             break;

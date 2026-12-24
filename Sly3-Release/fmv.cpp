@@ -128,8 +128,10 @@ private:
         if (m_pbMemory) return m_ib + cb <= m_cbFile;
         if (m_ib + cb <= m_ibBuf + m_ab.size()) return true;
         if (m_ib + cb > m_cbFile) return false;
-        // Keep the unread tail, read the next 64 KB after it.
-        std::vector<uint8_t> ab(m_ab.begin() + static_cast<std::ptrdiff_t>(m_ib - m_ibBuf), m_ab.end());
+        // Skipping padding or pack stuffing can advance past the buffer. In that case
+        // there is no unread tail and the next read starts at the new file offset.
+        const std::size_t ib = std::min(m_ib - m_ibBuf, m_ab.size());
+        std::vector<uint8_t> ab(m_ab.begin() + static_cast<std::ptrdiff_t>(ib), m_ab.end());
         m_ibBuf = m_ib;
         const std::size_t cbWant = std::max<std::size_t>(cb, 0x10000);
         const std::size_t cbHave = ab.size();

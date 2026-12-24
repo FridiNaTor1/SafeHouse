@@ -21,7 +21,7 @@ def travel(world, name, point=424):
 
 INTERPOL = (
     *travel(35, "m_ext"), "flow: the attract ", "title: shown ",
-    "game: start from a save (dt 0, slot 0)",
+    "game: start from a save (dt 0, slot 1)",
     *tasks(1798, 4274, 4276, 4278, 1799, 4287, 4289, 4290, 1800, 4302, 4304, 4306,
            1802, 4316, 1803, 4319, 4323, 1817),
     "job 1797: complete", *travel(0, "dvd_menu"),

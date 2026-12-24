@@ -107,17 +107,7 @@ bool FApplyCondSetOption3(const OPT& opt)
         default: return false;
         }
     }
-    uint32_t setter = g_disc.U32Elf(va + ((grf & 0x100) ? 0x1C : 0x14));
-    if (g_disc.Region() == DISCREGION::Europe)
-    {
-        // PAL places these condition-set functions eight bytes earlier. A missing condition can filter out mission objects.
-        switch (setter)
-        {
-        case 0x1691A8: setter = 0x1691B0; break;  // fog RGBA (1012)
-        case 0x1691D8: setter = 0x1691E0; break;  // fog HSV (1013)
-        case 0x1694D0: setter = 0x1694D8; break;  // additional condition (1029)
-        }
-    }
+    const uint32_t setter = g_disc.U32Elf(va + ((grf & 0x100) ? 0x1C : 0x14));
     switch (setter)
     {
     case 0x1691B0: g_condset3.rgbaFog = uint32_t(v.n); AdjustRgba(&g_condset3.rgbaFog); return true;   // (then 0x236908: the 3-D mode's)

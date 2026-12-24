@@ -428,7 +428,11 @@ struct INITFOREGROUND
 
 void ApplyRtgtOwners(SCENE& scene, const std::vector<ALO*>& apalo)
 {
-    for (SCENEGLOBSET& sgs : scene.aglobset) sgs.irtgt = -1;
+    // (an entry starts in no target: only the ones given one since the last time are put back)
+    static bool s_fAnyIrtgt = true;
+    if (s_fAnyIrtgt)
+        for (SCENEGLOBSET& sgs : scene.aglobset) sgs.irtgt = -1;
+    s_fAnyIrtgt = false;
     for (LIGHTSET& l : s_alightsRtgt) l = LIGHTSET{};
     std::unordered_map<const ALO*, int> mpirtgt;
     for (int i = 0; i < CRTGT; ++i)
@@ -502,6 +506,7 @@ void ApplyRtgtOwners(SCENE& scene, const std::vector<ALO*>& apalo)
         {
             PlaceSceneEntry(apalo[k], scene.aglobset[k]);
             scene.aglobset[k].irtgt = int8_t(it->second);
+            s_fAnyIrtgt = true;
         }
 }
 
@@ -1952,6 +1957,7 @@ int RunGame(const GAMEOPTS& goIn)
                                 (fDraws && (FPhotoCapturePending() || FAnimatedOverlayNeedsFrame() || std::getenv("SLY2N_RENDERALL")));
         if (fDrawFrame)
         {
+            g_gl.KeepOverlaySourceFrame(FAnimatedOverlayNeedsFrame());   // (before anything is drawn over the last frame)
             stall::Phase("draw");
             static const bool s_fDrawAll0 = std::getenv("SLY2N_DRAWALL") != nullptr;
             // the spawners' run-time clones (and their parts) into the scene (scenesw.h; AI code)
@@ -2043,8 +2049,16 @@ int RunGame(const GAMEOPTS& goIn)
                 const uint32_t serial = psw->serial;
                 for (auto it = s_mpploForeground.begin(); it != s_mpploForeground.end();)
                     it = it->second != serial ? s_mpploForeground.erase(it) : std::next(it);
-                for (size_t k = 0; k < scene.aglobset.size() && k < apalo.size(); ++k)
-                    scene.aglobset[k].fForeground = fNoBig && !s_mpploForeground.empty() && s_mpploForeground.count(apalo[k]);
+                // (no entry has the flag at its start: they are visited while one may have it or is to be given it)
+                static bool s_fAnyForeground = true;
+                const bool fGive = fNoBig && !s_mpploForeground.empty();
+                if (fGive || s_fAnyForeground)
+                {
+                    s_fAnyForeground = false;
+                    for (size_t k = 0; k < scene.aglobset.size() && k < apalo.size(); ++k)
+                        s_fAnyForeground |= scene.aglobset[k].fForeground = fGive && s_mpploForeground.count(apalo[k]);
+                }
+                scene.nForeground = s_fAnyForeground ? 1 : 0;
             }
             // the lights move with their objects; the forward-lit groups take their light context again (0x1A4478)
             if (fRelight) UpdateWorldLightsFromSw(psw.get());
@@ -2184,7 +2198,7 @@ int RunGame(const GAMEOPTS& goIn)
                 DrawModNotices(g_gl.renderWidth, g_gl.renderHeight);     // (modnotice.h: a mod that could not be used, a few seconds)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
-                g_gl.RememberOverlaySourceFrame();
+                g_gl.RememberOverlaySourceFrame(FAnimatedOverlayNeedsFrame());
                 if (FGpuMarks()) GpuMark("animated overlay");
             }
             g_gl.BeginNativeUi(false);   // (upscaling: the overlay's own frames at the picture's size too)

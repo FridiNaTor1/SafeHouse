@@ -320,7 +320,7 @@ public:
                 ps3Chosen(m_ps3PickFolder ? ImGuiFileDialog::Instance()->GetCurrentPath() : ImGuiFileDialog::Instance()->GetFilePathName());
             ImGuiFileDialog::Instance()->Close();
         }
-        if (auto r = m_langDialog.poll()) {  // a language import's source (Sly 2: a disc image, The Sly Collection)
+        if (auto r = m_langDialog.poll()) {  // a language import's source (a disc image, The Sly Collection)
             if (r->status == filedialog::Status::Chosen) startLanguageImport(r->path);
             else if (r->status == filedialog::Status::Unavailable) openLanguagePicker();
         }
@@ -1324,8 +1324,8 @@ private:
             if (stepperRow(tr("Speakers"), &speaker, speakers)) m_sly2.game.speakers = values[speaker], commit();
             describe(tr("Mono mixes both channels together, for a single speaker or one ear. Surround (the PS2's default) and "
                      "Stereo both play in stereo. The same as the in-game Speakers option."));
-            if (m_game == GameId::Sly2) languageRow(), voiceLanguageRow();
-            if (m_game == GameId::Sly3) sly3LanguageRow();
+            if (LauncherBackend::sharesLanguages(m_game)) languageRow(m_game);
+            if (m_game == GameId::Sly2) voiceLanguageRow();
             audioDeviceRows();
         }
         auto volume = [&](const char* label, float& value, const char* help) {
@@ -2145,17 +2145,7 @@ private:
             caption((later.empty() ? trf("Installs from: %s.", regions.c_str()) : trf("Installs from: %s. Recognized, not supported yet: %s.", regions.c_str(), later.c_str())).c_str());
             ImGui::Unindent(px(16));
             if (LauncherBackend::ps3HdGame(g) && !installs.empty()) ps3HdRows(g, gameRunning);
-            if (g == GameId::Sly2 && !installs.empty()) languagesRows(gameRunning);
-            if (g == GameId::Sly3 && !installs.empty()) {
-                // (Sly 3's French / Spanish: The Sly Collection's text, Sly3-Release ps3lang.cpp)
-                ImGui::BeginDisabled(gameRunning || m_job.busy);
-                if (linkRow(trf("Import %s from The Sly Collection (PS3)…", (std::string(tr("French")) + tr(" and ") + tr("Spanish")).c_str()).c_str(),
-                            tr(".iso / .zip"), nullptr, Icon::Disc))
-                    m_langGame = GameId::Sly3, startLanguagePick(LangPick::Ps3Image);
-                if (linkRow(tr("Import them from the extracted disc…"), tr("folder"), nullptr, Icon::Folder))
-                    m_langGame = GameId::Sly3, startLanguagePick(LangPick::Ps3Folder);
-                ImGui::EndDisabled();
-            }
+            if (LauncherBackend::sharesLanguages(g) && !installs.empty()) languagesRows(g, gameRunning);
             ImGui::PopID();
         }
     }
@@ -2613,27 +2603,45 @@ private:
                       "would not be sharper."));
         ImGui::Unindent(px(16));
     }
-    // ---- Sly 2's languages (backend.h sly2Languages; Sly2-Release/langstore.h)
-    void refreshLanguages() {
-        if (m_fixture && m_langsFixture) return;
+    // ---- Sly 2's and Sly 3's languages (backend.h gameLanguages; Sly2-Release/langstore.h, Sly3-Release/langstore.h)
+    struct GameLanguages {
+        std::vector<LauncherBackend::LanguageInfo> langs;
+        std::vector<Installation> own;          // installations that keep their languages in their own folder
+        std::vector<std::string> ps3Missing;
+        std::vector<std::string> removable;     // imported ones no installation plays from
+        int remove = 0;                         // the one the Remove row stands on
+        std::string removing;                   // chosen once: the row asks again
+        std::string region;
+        bool japaneseFontMissing = false, japaneseFontInstalled = false;
+        double next = 0;
+        bool dirty = true;
+    };
+    GameLanguages& refreshLanguages(GameId game) {
+        GameLanguages& g = m_languages[static_cast<size_t>(game)];
+        if (m_fixture && m_langsFixture) return g;
         const double now = ImGui::GetTime();
-        if (now < m_nextLangs && !m_langsDirty) return;
-        m_nextLangs = now + 2.0;
-        m_langsDirty = false;
-        m_langs = m_backend.sly2Languages();
-        m_ownLangs = m_backend.sly2InstallationsWithOwnLanguages();
-        m_ps3Missing = m_backend.ps3MissingLanguages();
-        m_langRegion = m_backend.selectedRegion(GameId::Sly2);
-        m_japaneseFontMissing = m_backend.japaneseFontMissing();
-        m_japaneseFontInstalled = m_backend.japaneseFontSource().has_value();
+        if (now < g.next && !g.dirty) return g;
+        g.next = now + 2.0;
+        g.dirty = false;
+        g.langs = m_backend.gameLanguages(game);
+        g.own = m_backend.installationsWithOwnLanguages(game);
+        g.ps3Missing = m_backend.ps3MissingLanguages(game);
+        g.removable = m_backend.removableLanguages(game);
+        g.region = m_backend.selectedRegion(game);
+        g.japaneseFontMissing = game == GameId::Sly2 && m_backend.japaneseFontMissing();
+        g.japaneseFontInstalled = g.japaneseFontMissing && m_backend.japaneseFontSource().has_value();
+        return g;
     }
     // How a language plays on the selected region's disc (its text needs that disc's fonts: the Japanese and the Korean
-    // discs draw Latin text without accents, a Japanese / Korean language elsewhere needs its Font.bin)
-    std::string languageNote(const LauncherBackend::LanguageInfo& l) const {
-        const std::string discScript = m_langRegion == "japan" ? "japanese" : m_langRegion == "korea" ? "korean" : "latin";
+    // discs draw Latin text without accents, a Japanese / Korean language elsewhere needs its Font.bin; Sly 3's USA disc
+    // has no accents either, but every import brings its disc's Font.bin along)
+    std::string languageNote(GameId game, const LauncherBackend::LanguageInfo& l) const {
+        const std::string& region = m_languages[static_cast<size_t>(game)].region;
+        const std::string discScript = region == "japan" ? "japanese" : region == "korea" ? "korean" : "latin";
         if (l.wide && !l.font && l.script != discScript)
             return discScript == "latin" ? tr("its voices, English text on this disc") : tr("voices only: the text stays in the disc's language");
-        if (!l.wide && discScript != "latin" && l.key != "English" && l.key.rfind("English", 0) != 0) return tr("text without accents on this disc");
+        const bool accents = game == GameId::Sly3 ? region == "europe" || l.disc || l.font : discScript == "latin";
+        if (!l.wide && !accents && l.key.rfind("English", 0) != 0) return tr("text without accents on this disc");
         if (!l.voice) return tr("subtitles, English voices");
         return "";
     }
@@ -2669,56 +2677,42 @@ private:
                                         : tr("Only your installed disc's language is available."));
     }
     // Settings.ini [Language]: Automatic or one of the languages
-    // (Sly 3) Languages from the selected disc and installed language packs.
-    void sly3LanguageRow() {
-        const std::vector<std::string> langs = m_backend.sly3Languages();
-        const bool pal = m_backend.selectedRegion(GameId::Sly3) == "europe";
-        std::vector<std::string> keys{ std::string() };
-        std::vector<std::string> names{ tr(pal ? "Automatic" : "English") };
-        if (pal) {
-            keys.push_back("English");
-            names.push_back(tr("English"));
-        }
-        for (const auto& k : langs) {
-            keys.push_back(k);
-            names.push_back(tr(k));
-        }
-        int index = 0;
-        for (size_t i = 1; i < keys.size(); ++i)
-            if (keys[i] == m_sly2.game.language) index = int(i);
-        if (stepperRow(tr("Language"), &index, names)) {
-            m_sly2.game.language = keys[size_t(index)];
-            commit();
-        }
-    }
-    void languageRow() {
-        refreshLanguages();
+    void languageRow(GameId game) {
+        const auto& langs = refreshLanguages(game).langs;
         std::vector<std::string> names{ tr("Automatic") };
         int index = 0;
-        for (const auto& l : m_langs) {
+        for (const auto& l : langs) {
             names.push_back(tr(l.key));
-            if (l.key == m_sly2.game.language) index = int(names.size()) - 1;
+            // (the disc's own English under its name on the other discs: Sly3-Release/langstore.cpp LangOfSetting)
+            const bool same = game == GameId::Sly3 && l.disc && l.key == "English" && ownEnglish(game, m_sly2.game.language);
+            if (l.key == m_sly2.game.language || same) index = int(names.size()) - 1;
         }
         if (!m_sly2.game.language.empty() && index == 0) names.push_back(trf("%s (not installed)", tr(m_sly2.game.language).c_str())), index = int(names.size()) - 1;
         std::string sub;
-        if (index > 0 && size_t(index) <= m_langs.size()) sub = languageNote(m_langs[size_t(index) - 1]);
+        if (index > 0 && size_t(index) <= langs.size()) sub = languageNote(game, langs[size_t(index) - 1]);
         if (stepperRow(tr("Language"), &index, names, sub.empty() ? nullptr : sub.c_str())) {
-            m_sly2.game.language = index == 0 || size_t(index) > m_langs.size() ? std::string() : m_langs[size_t(index) - 1].key;
+            m_sly2.game.language = index == 0 || size_t(index) > langs.size() ? std::string() : langs[size_t(index) - 1].key;
             commit();
         }
-        describe(m_langs.size() > 1
-                     ? tr("The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle "
-                       "opens the list again). More languages: Settings > Games > Sly 2 > Languages.")
-                     : tr("Only your installed disc's language is available. Import other regions' languages in Settings > Games > Sly 2 > Languages."));
+        const char* name = cane::game(game).shortName;
+        describe(langs.size() > 1
+                     ? trf("The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle "
+                       "opens the list again). More languages: Settings > Games > %s > Languages.", name).c_str()
+                     : trf("Only your installed disc's language is available. Import other regions' languages in Settings > Games > %s > Languages.", name).c_str());
+    }
+    // "English (UK)" is the European disc's own English, "English (USA)" the USA disc's.
+    bool ownEnglish(GameId game, const std::string& key) const {
+        const std::string& region = m_languages[static_cast<size_t>(game)].region;
+        return (region == "europe" && key == "English (UK)") || (region == "usa" && key == "English (USA)");
     }
     // Settings.ini [Language] Voices: Same as text, or a language with voices (the disc's own, or the folder's with
     // Dialog lines: not a subtitle-only language such as the PS3 import's)
     void voiceLanguageRow() {
-        refreshLanguages();
+        const auto& langs = refreshLanguages(GameId::Sly2).langs;
         std::vector<std::string> names{ tr("Same as text") };
         std::vector<std::string> keys{ std::string() };
         int index = 0;
-        for (const auto& l : m_langs) {
+        for (const auto& l : langs) {
             if (!l.voice) continue;
             keys.push_back(l.key);
             names.push_back(tr(l.key));
@@ -2735,38 +2729,40 @@ private:
         describe(tr("The dialogue and the cutscenes' sound, apart from the text: Japanese voices with English text, or the other way "
                  "round. Choosing a language on the game's title screen sets both back to it."));
     }
-    void languagesRows(bool gameRunning) {
-        refreshLanguages();
+    void languagesRows(GameId game, bool gameRunning) {
+        GameLanguages& info = refreshLanguages(game);
         gap(6);
         ImGui::Indent(px(16));
         field(tr("Languages"));
         std::string list;
-        for (const auto& l : m_langs) {
-            const std::string note = languageNote(l);
+        for (const auto& l : info.langs) {
+            const std::string note = languageNote(game, l);
             list += (list.empty() ? "" : " · ") + l.key + (note.empty() ? "" : " (" + note + ")");
         }
         caption(list.empty() ? tr("None found.") : list.c_str(), color::text2);
         ImGui::Unindent(px(16));
-        const bool importing = m_job.busy && m_job.label.rfind("Languages", 0) == 0;
+        const bool importing = m_job.busy && m_langGame == game && m_job.label.rfind("Languages", 0) == 0;
         ImGui::BeginDisabled(m_job.busy || gameRunning || m_fixture);
-        for (const auto& in : m_ownLangs) {
+        for (const auto& in : info.own) {
             ImGui::PushID(in.region.c_str());
             const std::string label = trf("Share the %s languages", tr(in.name()).c_str());
             if (linkRow(label.c_str(), nullptr, nullptr, Icon::ChevronRight)) {
                 const std::string region = in.region;
-                m_job.start("Languages (" + in.name() + ")", [this, region](const auto& log) { m_backend.shareInstallationLanguages(region, m_job.cancel, log); });
-                m_langsDirty = true;
+                m_langGame = game;
+                m_job.start("Languages (" + in.name() + ")", [this, region, game](const auto& log) { m_backend.shareInstallationLanguages(region, m_job.cancel, log, game); });
+                info.dirty = true;
             }
             ImGui::PopID();
             describe(tr("This installation keeps its languages in its own folder (installed with an older SafeHouse). Moves them into "
                      "the shared languages folder, so every installed region offers them; nothing is copied twice."));
         }
-        if (m_japaneseFontMissing) {
+        if (info.japaneseFontMissing) {
             // (Japanese imported before its font was taken along: voices only on the USA / European discs until then)
-            if (m_japaneseFontInstalled) {
+            if (info.japaneseFontInstalled) {
                 if (linkRow(tr("Add the Japanese text"), nullptr, nullptr, Icon::ChevronRight)) {
+                    m_langGame = game;
                     m_job.start("Languages (Japanese text)", [this](const auto& log) { m_backend.addJapaneseFont(m_job.cancel, log); });
-                    m_langsDirty = true;
+                    info.dirty = true;
                 }
                 describe(tr("Japanese plays only its voices on the USA and European discs until the characters of your Japanese "
                          "disc are added. They are read from your Japan installation; a few seconds."));
@@ -2775,25 +2771,51 @@ private:
                            "disc are added: choose your Japan disc image below once more."), color::text2);
             }
         }
-        if (linkRow(tr("Import languages from a disc image…"), ".iso", nullptr, Icon::Disc)) startLanguagePick(LangPick::Disc);
-        describe(tr("Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, "
-                 "Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Japan has "
-                 "Japanese, Korea has Korean. About 1 minute; Europe needs about 4.5 GB."));
-        if (!m_ps3Missing.empty()) {
+        if (linkRow(tr("Import languages from a disc image…"), ".iso", nullptr, Icon::Disc)) startLanguagePick(game, LangPick::Disc);
+        describe(game == GameId::Sly3
+                     ? tr("Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, "
+                          "Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Korea has "
+                          "Korean. A few minutes; Europe needs about 5 GB.")
+                     : tr("Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, "
+                          "Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Japan has "
+                          "Japanese, Korea has Korean. About 1 minute; Europe needs about 4.5 GB."));
+        if (!info.ps3Missing.empty()) {
             std::string what;
-            for (const auto& k : m_ps3Missing) what += (what.empty() ? std::string() : std::string(tr(" and "))) + tr(k);
+            for (const auto& k : info.ps3Missing) what += (what.empty() ? std::string() : std::string(tr(" and "))) + tr(k);
             const std::string label = trf("Import %s from The Sly Collection (PS3)…", what.c_str());
-            if (linkRow(label.c_str(), tr(".iso / .zip"), nullptr, Icon::Disc)) startLanguagePick(LangPick::Ps3Image);
-            if (linkRow(tr("Import them from the extracted disc…"), tr("folder"), nullptr, Icon::Folder)) startLanguagePick(LangPick::Ps3Folder);
-            describe(m_ps3Packs[static_cast<size_t>(GameId::Sly2)].installed
+            if (linkRow(label.c_str(), tr(".iso / .zip"), nullptr, Icon::Disc)) startLanguagePick(game, LangPick::Ps3Image);
+            if (linkRow(tr("Import them from the extracted disc…"), tr("folder"), nullptr, Icon::Folder)) startLanguagePick(game, LangPick::Ps3Folder);
+            describe(m_ps3Packs[static_cast<size_t>(game)].installed
                          ? tr("Your Sly Collection (PS3) also has these languages, which your installation lacks: their text, as "
                            "subtitles over the English voices (the PS3's voice files cannot be matched to the lines).")
                          : tr("The Sly Collection (PS3) has French and Spanish: their text, as subtitles over the English voices."));
         }
+        if (!info.removable.empty()) {
+            std::vector<std::string> names;
+            for (const auto& k : info.removable) names.push_back(tr(k));
+            info.remove = std::clamp(info.remove, 0, int(names.size()) - 1);
+            if (names.size() > 1 && stepperRow(tr("Imported languages"), &info.remove, names)) info.removing.clear();
+            const std::string key = info.removable[size_t(info.remove)];
+            const bool ask = info.removing == key;
+            if (linkRow(trf("Remove %s", names[size_t(info.remove)].c_str()).c_str(), ask ? tr("Choose again to delete it") : nullptr, nullptr, Icon::Trash)) {
+                if (!ask) {
+                    info.removing = key;
+                } else {
+                    info.removing.clear();
+                    try {
+                        m_backend.removeLanguage(game, key);
+                    } catch (...) {
+                    }
+                    info.dirty = true;
+                }
+            }
+            describe(tr("Deletes an imported language's text, voices and cutscene sound from the languages folder. Importing its disc "
+                        "again brings it back. A language an installed region plays from is not listed."));
+        }
         if (linkRow(tr("Languages folder"), nullptr, nullptr, Icon::Folder)) {
             std::error_code ec;
-            fs::create_directories(m_backend.languagesDir(GameId::Sly2), ec);
-            openSafe(m_backend.languagesDir(GameId::Sly2));
+            fs::create_directories(m_backend.languagesDir(game), ec);
+            openSafe(m_backend.languagesDir(game));
         }
         describe(tr("One folder for every region. Add your own language there (or in Mods/Languages): a folder with Text.json, "
                  "and Dialog / Movies for a dub. MODDING.md explains the files."));
@@ -2816,10 +2838,11 @@ private:
         }
     }
     enum class LangPick { Disc, Ps3Image, Ps3Folder };
-    void startLanguagePick(LangPick pick) {
+    void startLanguagePick(GameId game, LangPick pick) {
         m_langPick = pick;
+        m_langGame = game;
         if (m_langDialog.running()) return;
-        const char* title = pick == LangPick::Disc ? tr("Choose a Sly 2 disc image (Europe, Japan or Korea)")
+        const char* title = pick == LangPick::Disc ? (game == GameId::Sly2 ? tr("Choose a Sly 2 disc image (Europe, Japan or Korea)") : tr("Choose a disc image"))
                             : pick == LangPick::Ps3Image ? tr("Choose The Sly Collection (PS3) disc image") : tr("Choose the extracted Sly Collection (PS3)");
         const auto kind = pick == LangPick::Disc ? filedialog::Kind::OpenIso : pick == LangPick::Ps3Image ? filedialog::Kind::OpenPs3 : filedialog::Kind::PickFolder;
         const fs::path start = filedialog::startFolder({ m_backend.config.value(pick == LangPick::Disc ? "browse_dir" : "ps3_browse_dir", std::string{}) });
@@ -2833,14 +2856,15 @@ private:
                                                 nullptr, ImGuiFileDialogFlags_Modal);
     }
     void startLanguageImport(const std::string& source) {
-        m_langsDirty = true;
+        m_languages[static_cast<size_t>(m_langGame)].dirty = true;
         if (m_langPick == LangPick::Disc)
-            m_job.start("Languages (disc image)", [this, source](const auto& log) { m_backend.importLanguagesFromDisc(source, m_job.cancel, log); });
+            m_job.start("Languages (disc image)", [this, source, game = m_langGame](const auto& log) {
+                m_backend.importLanguagesFromDisc(source, m_job.cancel, log, game);
+            });
         else
             m_job.start("Languages (The Sly Collection)", [this, source, game = m_langGame](const auto& log) {
                 m_backend.importPs3Languages(source, m_job.cancel, log, game);
             });
-        m_langGame = GameId::Sly2;
     }
     void startPs3Pick(GameId g, bool folder, bool forCollection = false) {
         if (m_ps3Dialog.running()) return;
@@ -2996,14 +3020,9 @@ private:
     bool m_regionsFixture = false;
     std::array<LauncherBackend::Ps3HdPack, kGameCount> m_ps3Packs{};
     filedialog::Async m_ps3Dialog;
-    // (Sly 2's languages)
-    std::vector<LauncherBackend::LanguageInfo> m_langs;
-    std::vector<Installation> m_ownLangs;
-    std::vector<std::string> m_ps3Missing;
-    std::string m_langRegion;
-    bool m_japaneseFontMissing = false, m_japaneseFontInstalled = false;
-    double m_nextLangs = 0;
-    bool m_langsDirty = true, m_langsFixture = false;
+    // (Sly 2's and Sly 3's languages)
+    std::array<GameLanguages, kGameCount> m_languages{};
+    bool m_langsFixture = false;
     LauncherBackend::Sly1Languages m_sly1Langs;
     double m_nextSly1Langs = 0;
     bool m_sly1LangsFixture = false;
@@ -3034,7 +3053,7 @@ private:
     bool m_folderEntryFocus = false;
     char m_folderBuf[1024] = {};
     GameId m_ps3Game = GameId::Sly2;
-    GameId m_langGame = GameId::Sly2;   // (the PS3 language import's game: Sly 2's rows, or Sly 3's)
+    GameId m_langGame = GameId::Sly2;   // (the running language import's game: Sly 2's rows, or Sly 3's)
     bool m_ps3PickFolder = false;
 };
 } // namespace cane::ui

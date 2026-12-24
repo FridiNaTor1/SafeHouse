@@ -879,7 +879,7 @@ void GlDeleteTexture(GLuint tex)
 }
 
 // orig: 0x16FB78/0x16FCA8: retain the displayed picture separately from the one being drawn.
-void GL::RememberOverlaySourceFrame()
+void GL::RememberOverlaySourceFrame(bool fNow)
 {
     if (!window) return;
     // (upscaling: the frame is the native target's while BeginNativeUi holds; a size change starts over)
@@ -900,6 +900,32 @@ void GL::RememberOverlaySourceFrame()
         }
         }
     }
+#ifdef __SWITCH__
+    // (a copy of the whole picture every frame, for an overlay once in a job: it waits where the picture does. Not while
+    // upscaling or multisampled: the picture is then in a target of its own)
+    if (!fNow && !fNativeUi && !fboMsaa)
+    {
+        fOverlaySourceHeld = true;
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_FRAMEBUFFER, FboScene());
+        return;
+    }
+#else
+    (void)fNow;
+#endif
+    CopyOverlaySource();
+}
+
+void GL::KeepOverlaySourceFrame(bool fNow)
+{
+    const bool fHeld = fOverlaySourceHeld;
+    fOverlaySourceHeld = false;
+    if (fHeld && fNow && fboOverlaySource[0]) CopyOverlaySource();
+}
+
+void GL::CopyOverlaySource()
+{
+    fOverlaySourceHeld = false;
     // Resolve first: multisample resolves cannot also scale the picture into the atlas.
     // (draw packets: the scissor off and the scene framebuffer bound afterwards, as the GL calls leave them)
     if (const cane::draw::Packets* pk = PacketsActive(); pk && pk->scissor && pk->copy) {
@@ -989,6 +1015,7 @@ void GL::ReleaseOverlaySources()
     for (int i = 0; i < 2; ++i) fboOverlaySource[i] = texOverlaySource[i] = 0;
     iOverlaySource = cOverlaySources = 0;
     dxOverlaySource = dyOverlaySource = 0;
+    fOverlaySourceHeld = false;
 }
 
 bool GL::FUpscaleFrame() const
@@ -1154,8 +1181,14 @@ void GL::Present()
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
     const DISPLAY& d = g_display;
+#ifdef __SWITCH__
+    // (a picture over the whole window covers every pixel of the clear)
+    int dxWindow = 0, dyWindow = 0;   // (the window's own size: the layout follows a dock or undock a frame later)
+    glfwGetFramebufferSize(window, &dxWindow, &dyWindow);
+    if (d.presentX > 0 || d.presentY > 0 || d.presentX + d.presentWidth < dxWindow || d.presentY + d.presentHeight < dyWindow)
+#endif
+    glClear(GL_COLOR_BUFFER_BIT);
     // (upscaling: the native target is the picture's size, so this copies it one to one)
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (!slyforge::dev::shaderRender::draw(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))

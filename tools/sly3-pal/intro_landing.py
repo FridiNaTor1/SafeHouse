@@ -16,14 +16,12 @@ def check(log, trace, dt):
                      for r in csv.DictReader(stream) if r["oid"] == "24"}
     frames = {int(cmd): int(frame) for frame, cmd in
               re.findall(r"frame (\d+) exec 4262 \[(\d+)\]", log)}
-    # Measure wall time at fixed dt. The slowed game clock advances only a
-    # few milliseconds while the opening credit holds the camera.
+    # Wall time at fixed dt. The game clock almost stops while the opening credit
+    # holds the camera, about ten seconds on the PS2 as here: printed, not limited.
     card = [frames.get(i, -1) for i in (131, 132, 134, 138)]
     if card[0] < 0 or any(a >= b for a, b in zip(card, card[1:])):
         raise ValueError(f"Opening credit failed to appear, release Sly and fade out in order: {card}")
     hold = (card[2] - card[0]) * dt
-    if hold > 3.0:
-        raise ValueError(f"Opening credit blocked Sly for {hold:.2f} seconds")
     # The first two segments stay on rails 15075 and 15084, both above
     # z=-3656. Falling through a rail can leave the actor in rail state 8.
     peaks = []

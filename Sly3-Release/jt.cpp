@@ -158,13 +158,21 @@ const std::vector<LO*>& AploJtList(SW* psw, JTL jtl)
     std::vector<LO*>& a = s_aaplo[jtl];
     a.clear();
     if (!psw) return a;
-    for (CID cid = 0; cid < CID_Max; ++cid)
+    // (the classes whose objects the list takes: worked out once, the classes do not change while the game runs)
+    static std::array<std::vector<CID>, JTL_Max> s_aacid;
+    static std::array<uint32_t, JTL_Max> s_aserial{};
+    if (s_aserial[jtl] != g_serialClasses)
     {
-        const CLS& c = g_acls[cid];
-        if (!FJtListAdd(c, jtl)) continue;
-        for (LO* plo : psw->mpcidaplo[cid])
-            if (FJtInList(plo, jtl)) a.push_back(plo);
+        s_aacid[jtl].clear();
+        for (CID cid = 0; cid < CID_Max; ++cid)
+            if (FJtListAdd(g_acls[cid], jtl)) s_aacid[jtl].push_back(cid);
+        s_aserial[jtl] = g_serialClasses;
     }
+    for (CID cid : s_aacid[jtl])
+        for (LO* plo : psw->mpcidaplo[cid])
+        {
+            if (plo && plo->pcls == &g_acls[cid] ? plo->fInWorld && !plo->fRemoved : FJtInList(plo, jtl)) a.push_back(plo);
+        }
     (void)s_pswLists;
     (void)s_nStampLists;
     return a;

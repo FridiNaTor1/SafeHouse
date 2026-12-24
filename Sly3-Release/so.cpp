@@ -1,3 +1,4 @@
+#include "../platform/switch/xf_links.h"
 #include <execinfo.h>
 #include "game/sly3.h"
 #include "worldglobals.h"
@@ -1257,11 +1258,11 @@ ALO* PaloAcceptContact(CTMSG* pctm)
     // wave guards count their own health in their s12: block 157896 calls job 2139's option 2659, which zeroes 1495)
     const ALO* psoFirst = pso;
     // (Sly 3, orig3 0x25DD38 / 0x25DDB0: a contact is held (and kept 0.25 s) only by its other end's entry and its
-    // receiver; a contact without one (+0x18 nil: nearly every 0x240CB0 caller passes 0) is never held. Applied here
-    // to the projectiles' hits (0x14CF7C passes 0): the pool hands a bullet that hit straight back to the next shot,
-    // and Sly 2's rule (the same sender within 0.25 s) dropped every hit of a burst but one in three; the other
-    // senders keep Sly 2's rule until they are checked: TODO(sly3) the general rule)
-    const bool fHeldBySender = !(pctm->pvOther == nullptr && pctm->ploSender && FCidDerivedFrom(pctm->ploSender->Cid(), 0x59));
+    // receiver; a contact without one (+0x18 nil: every 0x240CB0 caller but the sensors 0x240F30 / 0x1F60E8, the lasers
+    // 0x224600 and the damage passed on 0x1C3470) is never held, whoever sends it. With Sly 2's rule (the same sender
+    // within 0.25 s) a pooled bullet lost its next hits, and a beam that hits every frame counted once in fifteen: Dr. M
+    // took 22 s instead of 1.5 s to burn through the car Sly hides under)
+    const bool fHeldBySender = pctm->pvOther != nullptr;
     bool fScriptGrf = false;
     uint32_t grfScript = 0;
     if (g_pfnLoHitEvent3 && pso)
@@ -1589,13 +1590,13 @@ void ReparentAlo(ALO* p, ALO* paloNew, XF* pxfNew, int grf, void (*pfnBaseMove)(
             for (auto& pxfOld : pOld->axf)
                 if (pxf->pxfRef == pxfOld.get())
                 {
-                    pxf->pxfRef = pv;
+                    CaneXf::SetRef(pxf->pxfRef, pv);
                     break;
                 }
     }
     else
         for (auto& pxf : p->axf)
-            if (!pxf->pxfRef) pxf->pxfRef = pv;  // the original's no-parent range is {null, one record}
+            if (!pxf->pxfRef) CaneXf::SetRef(pxf->pxfRef, pv);  // the original's no-parent range is {null, one record}
     if (pfnBaseMove) pfnBaseMove(p, paloNew, pxfNew, grf);
     UpdateAloXfWorlds(p);
     using PFNSETV = void (*)(ALO*, const glm::vec3&);
