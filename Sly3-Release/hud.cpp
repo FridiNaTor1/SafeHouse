@@ -903,53 +903,60 @@ void CHud::DrawText(const FONTBRX& fontBase, const FONTBRX* pfontOther, const st
     DrawTextBox(fontBase, pfontOther, text, x, y, size, sx, sy, 0.0f, 0.0f, halign, 0, offset, scale, offsetOther, 0.0f);
 }
 
-// orig3 0x265000 (the layout; KR 0x265D38): a character that takes the line past the box's width breaks the line after its
-// last character that allows it (region.h FTextBreakAfter), a space there hanging past the line's end; a line without one
-// goes on. The width counts the trailing spaces, so a space past the box moves the word before it down.
+// orig3 0x265000 (the text box's layout; PAL 0x265688, KR 0x265D38). A character that takes the line past the box's width
+// ends the line after its last character that allows a break (region.h FTextBreakAfter; the walk back reads the text as it
+// is, codes included), else before itself. White space at a line's start does not count, any other does, so a space past
+// the box takes the word before it down. (The USA and PAL code has no end for a line whose first word alone is wider than
+// the box, the Korean one breaks inside the word: as that one.)
 std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const std::string& text, float k88, float wBox)
 {
     if (wBox <= 0.0f) return text;
-    std::string out = text;
+    struct TCH { size_t ib; uint32_t ch; float dx; bool fCode; };
+    std::vector<TCH> atch;
     const FONTBRX* pfont = &fontBase;
-    float w = 0.0f;
-    size_t ibBreak = std::string::npos;   // the last break: the character after it (a space: the space itself)
-    bool fSpace = false;
-    float wBreak = 0.0f;                  // the width up to there, the space included
-    for (size_t i = 0; i < out.size(); ++i)
+    for (size_t i = 0, cb = 1; i < text.size(); i += cb)
     {
-        if (out[i] == '&' && i + 1 < out.size())
+        cb = 1;
+        if (text[i] == '&' && i + 1 < text.size())
         {
-            if (out[i + 1] != '&')
+            const bool fCode = text[i + 1] != '&';
+            atch.push_back({i, '&', 0.0f, true});
+            ++i;
+            if (fCode)
             {
-                pfont = out[i + 1] == '.' || !pfontOther ? &fontBase : pfontOther;
-                ++i;
+                pfont = text[i] == '.' || !pfontOther ? &fontBase : pfontOther;
+                atch.push_back({i, uint8_t(text[i]), 0.0f, true});
                 continue;
             }
-            ++i;
         }
-        if (out[i] == '\n') { w = 0.0f; ibBreak = std::string::npos; continue; }
-        std::size_t cb = 1;
-        const uint32_t ch = ChDecode(out, i, &cb);
-        w += pfont->DxFromCh(ch) * k88;
-        if (w > wBox && ibBreak != std::string::npos)
-        {
-            // (an ASCII space becomes the line break; after any other character one is added)
-            if (fSpace) out[ibBreak] = '\n';
-            else
-            {
-                out.insert(ibBreak, 1, '\n');
-                ++i;
-            }
-            w -= wBreak;
-            ibBreak = std::string::npos;
-        }
-        if (FTextBreakAfter(ch))
-        {
-            fSpace = out[i] == ' ';
-            ibBreak = fSpace ? i : i + cb;
-            wBreak = w;
-        }
-        i += cb - 1;
+        const uint32_t ch = ChDecode(text, i, &cb);
+        atch.push_back({i, ch, pfont->DxFromCh(ch) * k88, false});
+    }
+    std::vector<size_t> aitch;   // the lines' starts
+    size_t itchLine = 0;
+    float w = 0.0f;
+    for (size_t i = 0; i < atch.size(); ++i)
+    {
+        const TCH& tch = atch[i];
+        if (tch.fCode) continue;
+        if (tch.ch == '\n') { itchLine = i + 1; w = 0.0f; continue; }
+        if (w != 0.0f || !FTextSpace(tch.ch)) w += tch.dx;
+        if (w <= wBox || w - tch.dx <= 0.0f) continue;
+        size_t itch = i;
+        while (itch > itchLine && !FTextBreakAfter(atch[itch - 1].ch)) --itch;
+        if (itch == itchLine) itch = i;
+        aitch.push_back(itch);
+        itchLine = itch;
+        w = 0.0f;
+        i = itch - 1;   // (the new line's first character next)
+    }
+    // the space a line ends with becomes the line break; after any other character one is added
+    std::string out = text;
+    for (size_t k = aitch.size(); k-- > 0;)
+    {
+        const TCH& tchPrev = atch[aitch[k] - 1];
+        if (tchPrev.ch == ' ' && !tchPrev.fCode) out[tchPrev.ib] = '\n';
+        else out.insert(atch[aitch[k]].ib, 1, '\n');
     }
     return out;
 }

@@ -108,7 +108,12 @@ std::string StrLocalized(const SW* psw, int id)
         {
             const bool fModded = std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) != psw->aidTextModded.end();
             if (const char* sz = SzEpisodeMenuWording(id); sz && !fModded) return StrToGameText(sz);
-            return str;
+            // orig3 0x264BB0: an '&' the reader takes for no code ("&2", "&.", "&&") is a character (the German
+            // "Aufträge & Herausforderungen"); the port's text code expects it doubled
+            std::string out = str;
+            for (size_t i = 0; i < out.size(); ++i)
+                if (out[i] == '&' && (++i >= out.size() || (out[i] != '&' && out[i] != '.' && out[i] != '2'))) out.insert(i, 1, '&');
+            return out;
         }
     return "";
 }
