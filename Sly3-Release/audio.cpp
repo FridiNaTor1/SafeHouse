@@ -8,7 +8,7 @@
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
 #ifdef __SWITCH__
-#include "../platform/switch/audio_switch.h"   // (the Switch's own mixer, with the same surface)
+#include "../platform/switch/audio_switch.h"   // (the Switch's audio renderer, with the same surface)
 #else
 #include "../platform/audio_linux.h"
 #include <SDL.h>   // (the devices by name, the microphone: notes/AUDIO_2026-11-10.md)

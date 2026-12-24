@@ -87,6 +87,8 @@ void main()
     c.a = max(c.a, FC(2).x);
     c.rgb = c.rgb + vUvFog.z * (FC(6).rgb - c.rgb);
     c.a *= FC(2).y;
+#ifndef NOKILL
     if (c.a <= FC(7).x) discard;
+#endif
     fragColor = c;
 }

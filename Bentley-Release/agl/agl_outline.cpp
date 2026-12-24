@@ -8,12 +8,20 @@
 // two triangles face opposite ways from the eye (OUTE: each edge's two ends and the far vertex of each triangle), as
 // camera-facing ribbons 1.8 px wide (scaled with the height), extended by half their width at both ends for the joins,
 // pushed 0.05 m back along the view ray, queued with WorldTrianglesLate (alpha blended, depth tested, written).
+// On the Switch (AGL_OUTLINE_LANES) the lines are worked out with NEON on every free core (agl_jobs.h), as quads.
 #include "agl_internal.h"
+#include "agl_jobs.h"
+
+#if defined(CANE_DEKO3D) && defined(__ARM_NEON)
+#define AGL_OUTLINE_LANES 1
+#include <arm_neon.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace agl {
 
@@ -43,7 +51,124 @@ bool boneRows(const Level& L, int row, float out[12]) {
 // (kept between frames: no allocation per frame once grown)
 std::vector<HudVertex> g_outlineTris;
 std::vector<V3> g_outlineSkinned;
+
+#if defined(AGL_OUTLINE_LANES)
+struct Bone { float32x4_t c[4]; };   // columns; the fourth lanes 0
+struct OutlineWork {
+    const Model::OutlineBatch* batch;
+    size_t palette, bones;   // its first bone in g_palette and their number; 0 bones: one matrix for every vertex
+    float halfWidth;         // half the line's width at view depth 1
+    float depth[4];          // the view depth of an eye-relative point: the plane
+};
+std::vector<Bone> g_palette;
+std::vector<OutlineWork> g_work;
+std::vector<std::vector<float>> g_quads;   // per piece of work, the corners (12 floats a line)
+std::vector<uint32_t> g_quadCount;
+float g_outlineEye[3];
+
+inline float32x4_t yzx(float32x4_t v) { return __builtin_shufflevector(v, v, 1, 2, 0, 3); }
+inline float32x4_t cross(float32x4_t a, float32x4_t b) { return yzx(vmlsq_f32(vmulq_f32(a, yzx(b)), yzx(a), b)); }
+// {a.b, c.d}
+inline float32x2_t dots(float32x4_t a, float32x4_t b, float32x4_t c, float32x4_t d) {
+    const float32x4_t s = vpaddq_f32(vmulq_f32(a, b), vmulq_f32(c, d));
+    return vpadd_f32(vget_low_f32(s), vget_high_f32(s));
+}
+// 1 / sqrt(x), two Newton steps
+inline float32x2_t invSqrt(float32x2_t x) {
+    float32x2_t e = vrsqrte_f32(x);
+    e = vmul_f32(e, vrsqrts_f32(vmul_f32(x, e), e));
+    return vmul_f32(e, vrsqrts_f32(vmul_f32(x, e), e));
+}
+const std::array<float, 256> g_weight = [] {
+    std::array<float, 256> w{};
+    for (int k = 0; k < 256; ++k) w[size_t(k)] = float(k) / 255.0f;
+    return w;
+}();
+
+// A batch's lines: its vertices relative to the eye, then the test and the ribbon of BuildCelOutlines for each edge.
+void outlineLines(const OutlineWork& w, std::vector<float>& out, uint32_t& count) {
+    const Model::OutlineBatch& b = *w.batch;
+    static thread_local std::vector<float32x4_t> at;
+    at.resize(b.v.size());
+    // (the instance's place apart from the bones': the weights may add up to a little less than 1)
+    const Bone* const palette = &g_palette[w.palette];
+    const float32x4_t place = palette->c[3], zero = vdupq_n_f32(0);
+    auto through = [&](const Bone& m, const auto& v, float32x4_t origin) {
+        return vaddq_f32(place, vmlaq_n_f32(vmlaq_n_f32(vmlaq_n_f32(origin, m.c[0], v[0]), m.c[1], v[1]), m.c[2], v[2]));
+    };
+    if (!w.bones) {
+        for (size_t i = 0; i < b.v.size(); ++i) at[i] = through(*palette, b.v[i], zero);
+    } else
+        for (size_t i = 0; i < b.v.size(); ++i) {
+            const auto& weight = b.weight[i];
+            const auto& bone = b.bone[i];
+            if (weight[0] == 255 && bone[0] < w.bones) {
+                const Bone& m = palette[1 + size_t(bone[0])];
+                at[i] = through(m, b.v[i], m.c[3]);
+                continue;
+            }
+            Bone sum{{zero, zero, zero, zero}};
+            bool any = false;
+            for (size_t k = 0; k < 4; ++k) {
+                if (!weight[k] || bone[k] >= w.bones) continue;
+                const Bone& m = palette[1 + size_t(bone[k])];
+                const float f = g_weight[weight[k]];
+                any = true;
+                for (int c = 0; c < 4; ++c) sum.c[c] = vmlaq_n_f32(sum.c[c], m.c[c], f);
+            }
+            at[i] = any ? through(sum, b.v[i], sum.c[3]) : through(*palette, b.v[i], zero);
+        }
+    const float32x4_t eye = {g_outlineEye[0], g_outlineEye[1], g_outlineEye[2], 0}, plane = {w.depth[0], w.depth[1], w.depth[2], 0};
+    float* to = out.data();
+    const float32x4_t* const p = at.data();
+    for (const auto& e : b.e) {
+        const float32x4_t p0 = p[e[0]], p1 = p[e[1]], n = cross(p0, p1);
+        const float32x2_t sides = dots(n, p[e[2]], n, p[e[3]]);
+        if (!(vget_lane_f32(sides, 0) * vget_lane_f32(sides, 1) > 0)) continue;
+        // the two ends' view depths, then 0.05 further
+        const float32x2_t v = vadd_f32(dots(plane, p0, plane, p1), vdup_n_f32(w.depth[3])), far = vadd_f32(v, vdup_n_f32(0.05f));
+        if (!(vminv_f32(v) > 1e-3f)) continue;
+        const float32x2_t push = vdiv_f32(far, v);
+        const float32x4_t b0 = vmulq_lane_f32(p0, push, 0), b1 = vmulq_lane_f32(p1, push, 1), d = vsubq_f32(b1, b0);
+        const float32x2_t squares = dots(d, d, n, n);
+        if (!(vminv_f32(squares) > 1e-24f)) continue;
+        const float32x2_t scale = vmul_n_f32(invSqrt(squares), w.halfWidth);
+        const float32x4_t along = vmulq_lane_f32(d, scale, 0), side = vmulq_lane_f32(n, scale, 1);
+        const float32x4_t e0 = vaddq_f32(eye, vmlsq_lane_f32(b0, along, far, 0)), e1 = vaddq_f32(eye, vmlaq_lane_f32(b1, along, far, 1));
+        const float32x4_t s0 = vmulq_lane_f32(side, far, 0), s1 = vmulq_lane_f32(side, far, 1);
+        vst1q_f32(to, vsubq_f32(e0, s0)), vst1q_f32(to + 3, vaddq_f32(e0, s0));   // each store overwrites the last one's fourth float
+        vst1q_f32(to + 6, vaddq_f32(e1, s1)), vst1q_f32(to + 9, vsubq_f32(e1, s1));
+        to += 12;
+    }
+    count = uint32_t((to - out.data()) / 12);
+}
+#endif
 }  // namespace
+
+#if defined(AGL_OUTLINE_LANES)
+void RunOutlineWork() {
+    g_quadCount.assign(g_work.size(), 0);
+    if (g_quads.size() < g_work.size()) g_quads.resize(g_work.size());
+    for (size_t k = 0; k < g_work.size(); ++k)   // room for every edge
+        if (const size_t room = g_work[k].batch->e.size() * 12 + 4; g_quads[k].size() < room) g_quads[k].resize(room);
+    jobs::Lanes(int(g_work.size()), [](int k) { outlineLines(g_work[size_t(k)], g_quads[size_t(k)], g_quadCount[size_t(k)]); });
+}
+size_t OutlineQuads() {
+    size_t n = 0;
+    for (size_t k = 0; k < g_work.size(); ++k) n += g_quadCount[k];
+    return n;
+}
+void CopyOutlineQuads(float* to) {
+    std::vector<size_t> first(g_work.size() + 1, 0);
+    for (size_t k = 0; k < g_work.size(); ++k) first[k + 1] = first[k] + g_quadCount[k];
+    constexpr int kLanes = 8;
+    const size_t total = first.back();
+    jobs::Lanes(total < 2048 ? 1 : kLanes, [&, lanes = total < 2048 ? 1 : kLanes](int lane) {
+        const size_t from = g_work.size() * size_t(lane) / size_t(lanes), end = g_work.size() * size_t(lane + 1) / size_t(lanes);
+        for (size_t k = from; k < end; ++k) std::memcpy(to + first[k] * 12, g_quads[k].data(), size_t(g_quadCount[k]) * 48);
+    });
+}
+#endif
 
 // the line width (0x3c76a0, per batch): 2.25 beyond 8 m (the LOD-scaled view depth of the instance's origin), the
 // outline's own width (7.25: 0x3c7c9c) at 1 m and nearer, lerped between; x (1 - the distance fade), the fade
@@ -59,8 +184,18 @@ float CelOutlineWidth(float d, float fadeStart) {
     return w * (1.0f - t);
 }
 
-void QueueCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, float lodScale, const Mat4& viewProj, const std::array<float, 3>& eye,
+void QueueCelOutlines(const Level& L) {
+    if (!g_outlineTris.empty()) WorldTrianglesLate(L, std::string(), g_outlineTris.data(), int(g_outlineTris.size()), true);
+    g_outlineTris.clear();
+}
+
+void BuildCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, float lodScale, const Mat4& viewProj, const std::array<float, 3>& eye,
                       int height) {
+    g_outlineTris.clear();
+#if defined(AGL_OUTLINE_LANES)
+    g_work.clear(), g_palette.clear();
+    for (int k = 0; k < 3; ++k) g_outlineEye[k] = eye[size_t(k)];
+#endif
     static const bool off = [] {
         const char* e = std::getenv("BENTLEY_AGL_OUTLINES");
         return e && *e == '0';
@@ -84,7 +219,6 @@ void QueueCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, 
     const float pxScale = 0.8f * float(height) / 720.0f;
     const float pxPerW = 2.0f / (rowY * float(height));   // world units per pixel per unit of clip w
     std::vector<HudVertex>& tris = g_outlineTris;
-    tris.clear();
     std::vector<V3>& skinned = g_outlineSkinned;
     const uint8_t rgba[4] = {25, 25, 25, 255};   // (0x3c7c9c: 0x19 0x19 0x19 0xff = gvColor 0.098)
     auto vtx = [&](const V3& p) { tris.push_back({p[0], p[1], p[2], 0, 0, rgba[0], rgba[1], rgba[2], rgba[3]}); };
@@ -131,6 +265,27 @@ void QueueCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, 
         // the distance the width and fade read (0x3c76a0: -(the origin's view z) x the LOD scale)
         const float ow = viewProj.at(3, 0) * in.world.at(0, 3) + viewProj.at(3, 1) * in.world.at(1, 3) + viewProj.at(3, 2) * in.world.at(2, 3) + viewProj.at(3, 3);
         const float dist = ow * lodScale;
+#if defined(AGL_OUTLINE_LANES)
+        // the instance's matrix and its bones', relative to the eye
+        const size_t palette = g_palette.size();
+        size_t bones = 0;
+        {
+            const Mat4& W = in.world;
+            auto column = [&](float x, float y, float z, float w) {
+                return float32x4_t{W.at(0, 0) * x + W.at(0, 1) * y + W.at(0, 2) * z + (W.at(0, 3) - eye[0]) * w,
+                                   W.at(1, 0) * x + W.at(1, 1) * y + W.at(1, 2) * z + (W.at(1, 3) - eye[1]) * w,
+                                   W.at(2, 0) * x + W.at(2, 1) * y + W.at(2, 2) * z + (W.at(2, 3) - eye[2]) * w, 0};
+            };
+            g_palette.push_back({{column(1, 0, 0, 0), column(0, 1, 0, 0), column(0, 0, 1, 0), column(0, 0, 0, 1)}});
+            if (in.boneRow >= 256 * 3) {
+                int maxBone = -1;
+                for (const Model::OutlineBatch& b : outline) maxBone = std::max(maxBone, b.maxBone);
+                float m[12];
+                for (int k = 0; k <= maxBone && boneRows(L, in.boneRow + 3 * k, m); ++k, ++bones)
+                    g_palette.push_back({{column(m[0], m[4], m[8], 0), column(m[1], m[5], m[9], 0), column(m[2], m[6], m[10], 0), column(m[3], m[7], m[11], 0)}});
+            }
+        }
+#endif
         for (const Model::OutlineBatch& b : outline) {
             if (b.e.empty() || b.v.empty()) continue;
             const float widthPx = CelOutlineWidth(dist, b.fadeStart) * pxScale;
@@ -141,6 +296,13 @@ void QueueCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, 
                 const Prim& P = L.prims[size_t(b.prim)];
                 if (P.material >= 0 && P.material < int(L.materials.size()) && !L.materials[size_t(P.material)].visible) continue;
             }
+#if defined(AGL_OUTLINE_LANES)
+            OutlineWork work{&b, palette, !b.bone.empty() ? bones : 0, halfPx * pxPerW,
+                             {viewProj.at(3, 0), viewProj.at(3, 1), viewProj.at(3, 2),
+                              viewProj.at(3, 0) * eye[0] + viewProj.at(3, 1) * eye[1] + viewProj.at(3, 2) * eye[2] + viewProj.at(3, 3)}};
+            g_work.push_back(work);
+            continue;
+#endif
             // the batch's vertices in world space (skinned with the instance's palette)
             skinned.resize(b.v.size());
             const bool skin = !b.bone.empty() && in.boneRow >= 256 * 3;
@@ -196,7 +358,6 @@ void QueueCelOutlines(const Level& L, const std::vector<CelOutlineDraw>& draws, 
                 std::fprintf(stderr, " %s", L.models[size_t(L.instances[size_t(od.instance)].model)].name.c_str());
         std::fprintf(stderr, "\n");
     }
-    if (!tris.empty()) WorldTrianglesLate(L, std::string(), tris.data(), int(tris.size()), true);
 }
 
 }  // namespace agl

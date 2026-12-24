@@ -10,6 +10,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -343,9 +344,16 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
     if (fUpload)
     {
         // (entries are only added: count the GLOBSETs' entries when one has not been looked at yet)
-        bool fUnchecked = false;
-        for (const SCENEGLOBSET& sgs : scene.aglobset)
-            if (sgs.fTransform && sgs.apglInst.size() != sgs.pglobset->aglob.size()) { fUnchecked = true; break; }
+        std::atomic<bool> fUnchecked{false};
+        PassHelpers().ForBlocks(scene.aglobset.size(), 128, [&](size_t iFirst, size_t iLim) {
+            for (size_t i = iFirst; i < iLim; ++i)
+            {
+                const SCENEGLOBSET& sgs = scene.aglobset[i];
+                if (!sgs.fTransform || sgs.apglInst.size() == sgs.pglobset->aglob.size()) continue;
+                fUnchecked.store(true, std::memory_order_relaxed);
+                return;
+            }
+        });
         bool fNew = false;
         if (fUnchecked)
         {
@@ -448,7 +456,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
         std::array<LIGHTREC, 4> alSel;
         bool fAlSel = false;
         glm::vec3 posAlSel(0.0f);
-        for (const uint32_t iglobLit : sgs.aiglobLit)
+        for (const uint32_t& iglobLit : sgs.aiglobLit)
         {
 #if SLY2_FASTPATHS
             // (the Switch: the lit group two ahead fetched, the lines of it read below and its matrices: the lit groups

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -12,6 +13,7 @@
 #include <mutex>
 #include <sstream>
 
+#include "job_pool.h"
 #include "xvag.h"
 
 namespace scream {
@@ -153,14 +155,21 @@ struct Envelope {
     enum Phase { Attack, Decay, Sustain, Release, Done } phase = Attack;
     EnvelopeDef def;
     float level = 0, releaseFrom = 0, t = 0;
+    float decayStep = 1, sustainStep = 1, releaseStep = 1;   // the exponential modes: -60 dB in the phase's time
     void Start(const EnvelopeDef& d) {
+        constexpr float dt = 1.0f / kSampleRate;
         def = d, phase = Attack, level = 0, t = 0;
+        if (def.decayMode && def.decay > 0) decayStep = std::pow(0.001f, dt / def.decay);
+        if (def.sustainMode && def.sustainTime > 0) sustainStep = std::pow(0.001f, dt / def.sustainTime);
+        if (def.releaseMode && def.release > 0) releaseStep = std::pow(0.001f, dt / def.release);
         if (def.attack <= 0) level = 1, phase = Decay;
     }
     void KeyOff() {
         if (phase == Done || phase == Release) return;
         phase = Release, releaseFrom = level, t = 0;
     }
+    // Step() leaves the level as it is until KeyOff
+    bool Steady() const { return phase == Sustain && !(def.sustainTime > 0 && level != def.sustainTarget) && (def.hold || level > 1e-5f); }
     // one output sample
     float Step() {
         constexpr float dt = 1.0f / kSampleRate;
@@ -178,14 +187,14 @@ struct Envelope {
                 level = std::min(level, def.sustainLevel), phase = Sustain, t = 0;
                 break;
             }
-            if (def.decayMode) level *= std::pow(0.001f, dt / def.decay);  // -60 dB in `decay`
+            if (def.decayMode) level *= decayStep;
             else level -= dt / def.decay;
             if (level <= def.sustainLevel) level = def.sustainLevel, phase = Sustain, t = 0;
             break;
         case Sustain:
             if (def.sustainTime > 0 && level != def.sustainTarget) {
                 if (def.sustainTarget < level) {
-                    if (def.sustainMode) level *= std::pow(0.001f, dt / def.sustainTime);
+                    if (def.sustainMode) level *= sustainStep;
                     else level -= dt / def.sustainTime;
                     if (level <= def.sustainTarget + 1e-5f) level = def.sustainTarget;
                 } else {
@@ -197,7 +206,7 @@ struct Envelope {
             break;
         case Release:
             if (def.release <= 0) level = 0;
-            else if (def.releaseMode) level *= std::pow(0.001f, dt / def.release);
+            else if (def.releaseMode) level *= releaseStep;
             else level -= dt / def.release;
             if (level <= 1e-5f) level = 0, phase = Done;
             break;
@@ -264,6 +273,24 @@ struct Handler {
     SoundHandle Handle(int slot) const { return 0x80000000u | uint32_t(type) << 24 | uint32_t(slot) << 16 | (serial & 0xFFFF); }
 };
 
+struct StreamFile {
+    std::string path;
+    Bytes data;
+    enum State { Loading, Ready, Failed };
+    std::atomic<State> state{Loading};
+};
+// a stream being opened (Config::loadInBackground)
+struct StreamLoad {
+    std::shared_ptr<StreamFile> file;
+    std::unique_ptr<PcmSource> source;
+    std::string error = "file not found";
+    std::atomic<bool> done{false};
+    void Open(const HevagTable& hevag) {
+        if (file->state == StreamFile::Ready) source = OpenXvag(std::shared_ptr<const Bytes>(file, &file->data), hevag.empty() ? nullptr : &hevag, &error);
+        done = true;
+    }
+};
+
 struct Voice {
     bool used = false;
     Handler* owner = nullptr;
@@ -285,6 +312,7 @@ struct Voice {
     bool sourceEnd = false;
     // stream
     std::unique_ptr<PcmSource> stream;
+    std::shared_ptr<StreamLoad> loading;         // not open yet: silent until StartLoaded
     int loopsLeft = 0;          // stream repeats (-1 forever)
     bool waiting = false;       // queued after another stream (that voice's `chained`)
     Voice* chained = nullptr;
@@ -336,8 +364,9 @@ struct Engine {
     std::array<float, kGroups> duck{};
     HevagTable hevag;
     std::array<std::string, 16> roots{"Audio", "Audio/Stream/Music", "Audio/Stream/VO/English"};
-    std::map<std::string, std::shared_ptr<const Bytes>> fileCache;
+    std::map<std::string, std::shared_ptr<StreamFile>> fileCache;
     std::deque<std::string> fileOrder;
+    std::unique_ptr<cane::JobPool> loader;   // Config::loadInBackground
     // reverb (our own; the original's Boomrang reverb presets are in Audio/Sly4.bus)
     float reverbWet = 0, reverbRoom = 0.5f;
     struct Comb {
@@ -397,6 +426,7 @@ void FreeVoice(Voice& v) {
     v.used = false;
     v.owner = nullptr;
     v.stream.reset();
+    v.loading.reset();
     v.sbuf.clear();
 }
 
@@ -670,31 +700,36 @@ int StartTone(Handler& h, const uint8_t* grain) {
 
 // streams: the file under a registered root (0x4d9b4c; the stream record's +0x20): 0 Audio, 1 Audio/Stream/Music,
 // 2 Audio/Stream/VO/<language> (SoundMgr init 0x3164e0 / 0x3169f0)
-std::shared_ptr<const Bytes> ReadStreamFile(uint32_t root, const std::string& rel) {
+std::shared_ptr<StreamFile> OpenStreamFile(uint32_t root, const std::string& rel) {
     std::string base = root < E->roots.size() && !E->roots[root].empty() ? E->roots[root] : E->roots[0];
     std::string path = base + "/" + rel;
     for (size_t i; (i = path.find("//")) != std::string::npos;) path.erase(i, 1);
     auto it = E->fileCache.find(path);
-    if (it != E->fileCache.end()) {
+    if (it != E->fileCache.end() && it->second->state != StreamFile::Failed) {
         // (the most recently used last)
         E->fileOrder.erase(std::find(E->fileOrder.begin(), E->fileOrder.end(), path));
         E->fileOrder.push_back(path);
         return it->second;
     }
-    if (!E->cfg.readFile) return nullptr;
-    auto b = std::make_shared<Bytes>();
-    if (!E->cfg.readFile(path, *b)) return nullptr;
+    auto b = std::make_shared<StreamFile>();
+    b->path = path;
+    if (E->cfg.loadInBackground) {
+        E->loader->Push([b, read = E->cfg.readFile] { b->state = read(b->path, b->data) ? StreamFile::Ready : StreamFile::Failed; });
+    } else
+        b->state = E->cfg.readFile && E->cfg.readFile(path, b->data) ? StreamFile::Ready : StreamFile::Failed;
+    if (b->state == StreamFile::Failed) return b;
+    if (it == E->fileCache.end()) E->fileOrder.push_back(path);
     E->fileCache[path] = b;
-    E->fileOrder.push_back(path);
     // a few music / ambience files stay cached, up to kFileCacheBytes: the cap was 24 files, and the stream files
     // (the music, the voices) are 5-40 MB each: a session that played many kept up to ~1 GB (hp-leaks 2026-11-25:
     // +19 MB of heap per arcade <-> stage round, one new voice file each). A playing stream keeps its own reference.
     constexpr size_t kFileCacheBytes = size_t(64) << 20;
+    auto size = [](const StreamFile& f) { return f.state == StreamFile::Ready ? f.data.size() : 0; };
     size_t total = 0;
-    for (const auto& [k, v] : E->fileCache) total += v->size();
+    for (const auto& [k, v] : E->fileCache) total += size(*v);
     while (E->fileOrder.size() > 1 && (E->fileOrder.size() > 24 || total > kFileCacheBytes)) {
         const auto old = E->fileCache.find(E->fileOrder.front());
-        if (old != E->fileCache.end()) total -= old->second->size(), E->fileCache.erase(old);
+        if (old != E->fileCache.end()) total -= size(*old->second), E->fileCache.erase(old);
         E->fileOrder.pop_front();
     }
     return b;
@@ -703,6 +738,19 @@ std::shared_ptr<const Bytes> ReadStreamFile(uint32_t root, const std::string& re
 // grain 45 (0x4e8238 -> 0x4e7770): a stream child (type 4) with its own voice. The stream record: +0 priority, +1
 // volume, +4 pan, +0xa ADSR, +0xe flags, +0x10 the path (block 1), +0x14 stream flags (2 / 4: after the sound's
 // previous stream, seamlessly: an intro then its loop), +0x18 loops (-1 forever), +0x20 the root.
+// the stream that was being opened into its voice; false when it could not be
+bool StartLoaded(Voice& v) {
+    const std::shared_ptr<StreamLoad> load = std::move(v.loading);
+    v.stream = std::move(load->source);
+    if (!v.stream) {
+        Log("stream " + load->file->path + " failed: " + load->error);
+        return false;
+    }
+    v.channels = std::min(8, v.stream->Channels());
+    v.baseRate = v.stream->Rate();
+    return true;
+}
+
 int StartStream(Handler& h, const uint8_t* grain) {
     if (h.flags & 0x20) return 0;
     const uint8_t* t = h.bank->GrainData(grain, 0x24);
@@ -713,29 +761,27 @@ int StartStream(Handler& h, const uint8_t* grain) {
     if (so >= h.bank->block1Size) return 0;
     const char* p = reinterpret_cast<const char*>(h.bank->data.data() + h.bank->block1 + so);
     const std::string path(p, strnlen(p, h.bank->block1Size - so));
-    auto file = ReadStreamFile(root, path);
-    std::string err;
-    auto src = file ? OpenXvag(file, E->hevag.empty() ? nullptr : &E->hevag, &err) : nullptr;
-    if (!src) {
-        Log("stream " + path + " failed: " + (file ? err : "file not found"));
-        return 0;
+    auto v = std::make_unique<Voice>();
+    v->loading = std::make_shared<StreamLoad>();
+    v->loading->file = OpenStreamFile(root, path);
+    if (E->cfg.loadInBackground)
+        E->loader->Push([load = v->loading] { load->Open(E->hevag); });   // (after the file's own job)
+    else {
+        v->loading->Open(E->hevag);
+        if (!StartLoaded(*v)) return 0;
     }
     Handler* s = NewHandler(4);
     if (!s) return 0;
     s->bank = h.bank, s->sound = h.sound, s->group = h.group;
     s->vol = 1, s->parent = &h;
     h.children.push_back(s);
-    auto v = std::make_unique<Voice>();
     v->used = true;
     v->owner = s;
     v->group = h.group;
     v->start = E->tick;
     v->toneVol = std::clamp(float(ReadRegForValue(h, int8_t(t[1]), 128)), 0.0f, 127.0f) / 127.0f;
     v->pan = TonePan(h, t);
-    v->channels = std::min(8, src->Channels());
-    v->baseRate = src->Rate();
     v->loopsLeft = loops == 0xFFFFFFFFu ? -1 : int(std::min<uint32_t>(loops, 1000));
-    v->stream = std::move(src);
     // the envelope: module 10 after the record's floats (and the 9-word block of stream flag 0x40), else the ADSR
     int mo = (fl & 0x4000) ? 0x30 : 0x2C;
     if (!(fl & 0x8000)) mo -= 8;
@@ -1342,6 +1388,10 @@ bool NextSourceFrame(Voice& v, std::array<float, 8>& out) {
                 v.stream->Rewind();
                 n = v.stream->Read(v.sbuf.data(), 1024);
             }
+            if (n <= 0 && v.chained && v.chained->used && v.chained->loading) {   // (not open yet)
+                out = {};
+                return true;
+            }
             if (n <= 0 && v.chained && v.chained->used) {  // the queued stream follows without a gap
                 Voice* c = v.chained;
                 v.stream = std::move(c->stream);
@@ -1414,8 +1464,62 @@ void UpdateVoice(Voice& v) {
     v.pitchMod = float(pm);
 }
 
+// MixVoice's loop for one channel, which nearly every voice has: the same arithmetic in the same order.
+void MixMono(Voice& v, float* out, int n, float* rev, double step, float dl, float dr, bool cubic) {
+    float s0 = v.win[0][0], s1 = v.win[1][0], s2 = v.win[2][0], s3 = v.win[3][0];
+    float gainL = v.gainL, gainR = v.gainR, low0 = v.lpState[0], low1 = v.lpState[1];
+    const float lpCoef = v.lpCoef, send = v.send;
+    const bool lowpass = lpCoef < 1.0f, reverb = rev && send > 0;
+    double frac = v.frac;
+    bool ended = false, steady = v.env.Steady();
+    float e = v.env.level;
+    for (int i = 0; i < n; ++i) {
+        if (!steady) {
+            e = v.env.Step();
+            if (v.env.phase == Envelope::Done) {
+                ended = true;
+                break;
+            }
+            steady = v.env.Steady();
+        }
+        const float t = float(frac);
+        float w0 = 0, w1 = 1 - t, w2 = t, w3 = 0;   // (the weights: MixVoice)
+        if (cubic) {
+            const float t2 = t * t, t3 = t2 * t, u = 1 - t;
+            w0 = u * u * u / 6.0f, w1 = (3 * t3 - 6 * t2 + 4) / 6.0f, w2 = (-3 * t3 + 3 * t2 + 3 * t + 1) / 6.0f, w3 = t3 / 6.0f;
+        }
+        float sl = w0 * s0 + w1 * s1 + w2 * s2 + w3 * s3, sr = sl;
+        if (lowpass) {
+            low0 += (sl - low0) * lpCoef, low1 += (sr - low1) * lpCoef;
+            sl = low0, sr = low1;
+        }
+        gainL += dl, gainR += dr;
+        const float ol = sl * gainL * e, orr = sr * gainR * e;
+        out[2 * i] += ol, out[2 * i + 1] += orr;
+        if (reverb) rev[i] += (ol + orr) * 0.5f * send;
+        frac += step;
+        while (frac >= 1.0) {
+            frac -= 1.0;
+            s0 = s1, s1 = s2, s2 = s3;
+            std::array<float, 8> a;
+            if (v.tail > 0 || !NextSourceFrame(v, a)) ++v.tail, a[0] = 0;
+            s3 = a[0];
+            if (v.tail > 3) {   // the last real frame has passed the window's middle
+                ended = true;
+                break;
+            }
+        }
+        if (ended) break;
+    }
+    v.win[0][0] = s0, v.win[1][0] = s1, v.win[2][0] = s2, v.win[3][0] = s3;
+    v.lpState[0] = low0, v.lpState[1] = low1;
+    v.frac = frac;
+    v.gainL = v.targetL, v.gainR = v.targetR;
+    if (ended) FreeVoice(v);
+}
+
 void MixVoice(Voice& v, float* out, int n, float* rev) {
-    if (v.paused || v.waiting) return;
+    if (v.paused || v.waiting || v.loading) return;
     const float pm = v.pitchMod;
     const double step = v.baseRate * std::pow(2.0, double(pm) / 1536.0) / kSampleRate;
     const float dl = (v.targetL - v.gainL) / float(n), dr = (v.targetR - v.gainR) / float(n);
@@ -1436,6 +1540,7 @@ void MixVoice(Voice& v, float* out, int n, float* rev) {
         v.primed = true;
     }
     const bool cubic = E->cfg.interpolation == 1;
+    if (ch == 1) return MixMono(v, out, n, rev, step, dl, dr, cubic);
     bool ended = false;
     for (int i = 0; i < n; ++i) {
         const float e = v.env.Step();
@@ -1565,6 +1670,8 @@ void Tick() {  // 0x4eee38
             else StopHandler(h, false);
         }
     }
+    for (auto& v : E->streamVoices)
+        if (v && v->used && v->loading && v->loading->done && !StartLoaded(*v)) FreeVoice(*v);
     TickDuckers();
     for (Voice& v : E->voices)
         if (v.used) UpdateVoice(v);
@@ -1586,12 +1693,15 @@ bool Init(const Config& cfg) {
     E->groupScale.fill(1.0f);
     E->duck.fill(1.0f);
     if (!cfg.hevagTable.empty()) E->hevag = HevagTableFromBytes(cfg.hevagTable);
+    E->cfg.loadInBackground = cfg.loadInBackground && cfg.readFile;
+    if (E->cfg.loadInBackground) E->loader = std::make_unique<cane::JobPool>(1);
     E->init = true;
     return true;
 }
 
 void Shutdown() {
     if (!E) return;
+    E->loader.reset();   // (waits for its thread)
     {
         std::lock_guard<std::recursive_mutex> lk(E->mu);
         for (Handler& h : E->handlers) h.used = false;
@@ -1613,7 +1723,7 @@ Counts GetCounts() {
     c.streams = int(E->streamVoices.size());
     c.banks = int(E->banks.size());
     c.files = int(E->fileCache.size());
-    for (const auto& [k, v] : E->fileCache) c.fileBytes += v->size();
+    for (const auto& [k, v] : E->fileCache) c.fileBytes += v->state == StreamFile::Ready ? v->data.size() : 0;
     c.order = int(E->order.size());
     return c;
 }
@@ -1770,7 +1880,7 @@ StreamInfo GetStreamInfo(SoundHandle hd) {
     Handler* h = FromHandle(hd);
     if (!h || h->type != 4) return si;
     for (auto& v : E->streamVoices)
-        if (v && v->used && v->owner == h) si.ready = true, si.channels = v->stream ? v->stream->Channels() : 0, si.rate = int(v->baseRate);
+        if (v && v->used && v->owner == h) si.ready = !v->loading, si.channels = v->stream ? v->stream->Channels() : 0, si.rate = int(v->baseRate);
     return si;
 }
 float StreamPosition(SoundHandle hd) {
@@ -1848,19 +1958,22 @@ int DopplerPitch(float v) {
 void Render(float* out, int frames) {
     std::fill(out, out + size_t(frames) * 2, 0.0f);
     if (!E) return;
-    std::lock_guard<std::recursive_mutex> lk(E->mu);
+    std::unique_lock<std::recursive_mutex> lk(E->mu);
+    // the lock is given up after each voice, so that the game's calls do not wait for the whole mix
+    auto breathe = [&lk] { lk.unlock(), lk.lock(); };
     std::vector<float> rev;
     int done = 0;
     while (done < frames) {
         if (E->tickPhase == 0) Tick();
         const int n = std::min(frames - done, kFramesPerTick - E->tickPhase);
         float* o = out + size_t(done) * 2;
-        if (E->reverbWet > 0) rev.assign(size_t(n), 0.0f);
+        const bool reverb = E->reverbWet > 0;
+        if (reverb) rev.assign(size_t(n), 0.0f);
         for (Voice& v : E->voices)
-            if (v.used) MixVoice(v, o, n, E->reverbWet > 0 ? rev.data() : nullptr);
-        for (auto& v : E->streamVoices)
-            if (v && v->used) MixVoice(*v, o, n, E->reverbWet > 0 ? rev.data() : nullptr);
-        if (E->reverbWet > 0) ReverbProcess(o, rev.data(), n);
+            if (v.used) MixVoice(v, o, n, reverb ? rev.data() : nullptr), breathe();
+        for (size_t k = 0; k < E->streamVoices.size(); ++k)   // (only Tick removes voices)
+            if (Voice* v = E->streamVoices[k].get(); v && v->used) MixVoice(*v, o, n, reverb ? rev.data() : nullptr), breathe();
+        if (reverb) ReverbProcess(o, rev.data(), n);
         done += n;
         E->tickPhase = (E->tickPhase + n) % kFramesPerTick;
     }

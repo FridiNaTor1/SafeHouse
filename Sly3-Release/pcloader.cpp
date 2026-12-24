@@ -22,6 +22,9 @@
 #include "worldaccess.h"
 #include "worldglobals.h"
 #include "game/task3.h"
+#ifdef __SWITCH__
+#include "../platform/switch/runtime.h"   // (AtGameEnd)
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -322,6 +325,13 @@ void RequestPcKeptWorld(int iwrec)
     pk->pckws = PCKWS_Loading;
     // (the disc's reads open their own file: safe beside the game thread's)
     const FK fk = pk->fk;
+#ifdef __SWITCH__
+    static const int s_atGameEnd = CaneSwitch::AtGameEnd([] {
+        for (KEPT* p : s_akept)
+            if (p->fut.valid()) p->fut.wait();   // (ends its thread)
+    });
+    (void)s_atGameEnd;
+#endif
     pk->fut = std::async(std::launch::async, [fk] {
         try
         {

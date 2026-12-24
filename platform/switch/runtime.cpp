@@ -7,6 +7,9 @@
 #include "deko/gl_deko.h"
 
 #include <switch.h>
+extern "C" {
+#include <libavformat/avformat.h>
+}
 
 #include <atomic>
 #include <cstdio>
@@ -14,6 +17,7 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <mutex>
 #include <new>
 #include <string>
 #include <sys/stat.h>
@@ -248,6 +252,8 @@ bool Startup(int& argc, char**& argv, const Game& game)
 #endif
             return false;
         }
+        // A sleep/wake cycle can leave focus and the output size unchanged.
+        appletSetRestartMessageEnabled(true);
         saltynx_start();
         CaneIo::Initialize();
     }
@@ -265,6 +271,39 @@ bool Startup(int& argc, char**& argv, const Game& game)
         }
     }
     return true;
+}
+
+// (here and not in a header: each game's object has its own copy of what a header defines)
+namespace
+{
+std::mutex g_gameEndLock;
+std::vector<std::pair<int, std::function<void()>>> g_gameEnd;
+void EndGameThreads()
+{
+    for (;;)
+    {
+        std::function<void()> stop;
+        {
+            std::lock_guard lock(g_gameEndLock);
+            if (g_gameEnd.empty()) return;
+            stop = std::move(g_gameEnd.back().second);
+            g_gameEnd.pop_back();
+        }
+        stop();
+    }
+}
+}  // namespace
+int AtGameEnd(std::function<void()> stop)
+{
+    static int next = 0;
+    std::lock_guard lock(g_gameEndLock);
+    g_gameEnd.emplace_back(++next, std::move(stop));
+    return next;
+}
+void CancelAtGameEnd(int id)
+{
+    std::lock_guard lock(g_gameEndLock);
+    std::erase_if(g_gameEnd, [id](const auto& e) { return e.first == id; });
 }
 
 int RunGame(const Game& game, int argc, char** argv)
@@ -298,6 +337,7 @@ int RunGame(const Game& game, int argc, char** argv)
     }
     catch (const std::exception& e) { failure = std::string("The game stopped: ") + e.what(); }
     catch (...) { failure = "The game stopped: an unknown error."; }
+    EndGameThreads();
     // (a game returning early, as on an error, still has its window and its audio)
     ReleaseGraphics();
     StopAudio();
@@ -376,6 +416,19 @@ extern "C" int __wrap_putenv(char* string)
     const int r = __real_putenv(string);
     g_envVersion.fetch_add(1, std::memory_order_release);
     return r;
+}
+
+// FFmpeg interprets "sdmc:" in Sly 1's cutscene paths as a URL protocol. Select its file
+// protocol explicitly so the complete device path reaches newlib.
+extern "C" int __real_avformat_open_input(AVFormatContext**, const char*, const AVInputFormat*, AVDictionary**);
+extern "C" int __wrap_avformat_open_input(AVFormatContext** context, const char* url, const AVInputFormat* format, AVDictionary** options)
+{
+    if (url && std::strncmp(url, "sdmc:/", 6) == 0)
+    {
+        const std::string file = std::string("file:") + url;
+        return __real_avformat_open_input(context, file.c_str(), format, options);
+    }
+    return __real_avformat_open_input(context, url, format, options);
 }
 
 // Every pthread starts through CaneSwitch::ThreadEntry, which sets its cores (--wrap in cmake/Switch.cmake).

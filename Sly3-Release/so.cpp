@@ -1,3 +1,4 @@
+#include "../platform/switch/xf_links.h"
 #include <execinfo.h>
 #include "game/sly3.h"
 #include "worldglobals.h"
@@ -1589,13 +1590,13 @@ void ReparentAlo(ALO* p, ALO* paloNew, XF* pxfNew, int grf, void (*pfnBaseMove)(
             for (auto& pxfOld : pOld->axf)
                 if (pxf->pxfRef == pxfOld.get())
                 {
-                    pxf->pxfRef = pv;
+                    CaneXf::SetRef(pxf->pxfRef, pv);
                     break;
                 }
     }
     else
         for (auto& pxf : p->axf)
-            if (!pxf->pxfRef) pxf->pxfRef = pv;  // the original's no-parent range is {null, one record}
+            if (!pxf->pxfRef) CaneXf::SetRef(pxf->pxfRef, pv);  // the original's no-parent range is {null, one record}
     if (pfnBaseMove) pfnBaseMove(p, paloNew, pxfNew, grf);
     UpdateAloXfWorlds(p);
     using PFNSETV = void (*)(ALO*, const glm::vec3&);

@@ -26,7 +26,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -40,9 +39,6 @@ extern "C" const CaneSwitch::Game cane_game_sly2, cane_game_sly3;
 #define CANE_SWITCH_HACKPACK 0
 #endif
 #if CANE_SWITCH_HACKPACK
-#include "../../hackpack_language.h"
-#include "../../hackpack_settings.h"
-
 extern "C" const CaneSwitch::Game cane_game_hackpack;
 #endif
 
@@ -50,7 +46,6 @@ namespace
 {
 using namespace CaneSwitch;
 
-constexpr float kCoverW = CANE_SWITCH_HACKPACK ? 266.0f : 300.0f, kCoverH = 450.0f;   // (450 x 675 at the picker's 1080p, in the 1280 x 720 layout)
 constexpr float kPulsePeriod = 2.0f, kPulseScale = 1.12f;
 const ImU32 kOrange = IM_COL32(255, 170, 0, 230), kRed = IM_COL32(220, 70, 55, 230);
 
@@ -80,10 +75,11 @@ struct GameSlot
 };
 
 // What the SD card says about a game: its installation (the game's own check), its PS3 HD textures.
-void Scan(GameSlot& g)
+bool Scan(GameSlot& g)
 {
     g.game = FindGame(g.info->key);
     const bool installed = g.game && g.game->installed && g.game->installed(GetPaths().base + "/" + g.game->key);
+    if (g.info->id == cane::GameId::Hackpack && !installed) return false;
     const bool ported = g.game && g.game->run;
     g.active = g.game && (ported || !installed);
     g.toInstall = g.game && g.game->install && !installed;
@@ -109,6 +105,7 @@ void Scan(GameSlot& g)
         g.status = "INSTALLED";
         g.detail = "INSTALLED: NOT PORTED TO THE SWITCH YET";
     }
+    return true;
 }
 
 std::string Upper(std::string s)
@@ -126,7 +123,7 @@ void Outline(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 color, float thickness) {
 // The PS3 HD textures' mark in a cover's top right corner (a to b, the cover as drawn): "HD" on a green tag.
 void HdMark(ImDrawList* dl, ImVec2 a, ImVec2 b, bool selected)
 {
-    const float scale = (b.x - a.x) / kCoverW, h = 30.0f * scale, pad = 11.0f * scale, size = 18.0f * scale;
+    const float scale = (b.x - a.x) / 300.0f, h = 30.0f * scale, pad = 11.0f * scale, size = 18.0f * scale;
     const float w = pad + ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, "HD").x + pad;
     const ImVec2 ta(b.x - 10.0f * scale - w, a.y + 10.0f * scale), tb(ta.x + w, ta.y + h);
     const int alpha = selected ? 255 : 190;
@@ -169,17 +166,10 @@ public:
         {
             GameSlot g;
             g.info = &cane::game(c.id);
+            if (!Scan(g)) continue;
             g.cover = Ui::Texture(c.bytes, c.size);
-            Scan(g);
             m_games.push_back(g);
         }
-#if CANE_SWITCH_HACKPACK
-        cane::settings::HackpackSettings settings;
-        cane::settings::loadHackpack(hackpackUserDir(), settings);
-        const auto& languages = cane::settings::kHackpackLanguages;
-        for (size_t i = 0; i < std::size(languages); ++i)
-            if (settings.game.language == languages[i].strings) m_hackpackLanguage = int(i) + 1;
-#endif
         Update::Check(GetPaths().self);
     }
     ~Launcher()
@@ -216,10 +206,12 @@ public:
     }
 
 private:
+    float CoverWidth() const { return m_games.size() > 3 ? 266.0f : 300.0f; }
+    float CoverHeight() const { return CoverWidth() * 1.5f; }
     ImVec2 CoverPos(size_t i) const
     {
-        const float gap = (1280.0f - float(m_games.size()) * kCoverW) / float(m_games.size() + 1);
-        return ImVec2(gap + float(i) * (kCoverW + gap), (720.0f - kCoverH) * 0.5f);
+        const float gap = (1280.0f - float(m_games.size()) * CoverWidth()) / float(m_games.size() + 1);
+        return ImVec2(gap + float(i) * (CoverWidth() + gap), (720.0f - CoverHeight()) * 0.5f);
     }
 
     void Move(int direction)
@@ -237,23 +229,6 @@ private:
         return 1;
     }
 
-#if CANE_SWITCH_HACKPACK
-    bool hackpackSelected() const { return m_games[size_t(m_selected)].info->id == cane::GameId::Hackpack; }
-    static std::filesystem::path hackpackUserDir() { return GetPaths().base + "/user/hackpack"; }
-
-    void cycleHackpackLanguage(int direction)
-    {
-        using namespace cane::settings;
-        const int count = int(std::size(kHackpackLanguages)) + 1;
-        const int next = (m_hackpackLanguage + direction + count) % count;
-        const auto dir = hackpackUserDir();
-        HackpackSettings settings;
-        loadHackpack(dir, settings);
-        settings.game.language = next ? kHackpackLanguages[next - 1].strings : "";
-        m_hackpackLanguageFailed = !saveHackpack(dir, settings);
-        if (!m_hackpackLanguageFailed) m_hackpackLanguage = next;
-    }
-#endif
 
     // 1: a game chosen; -1: quit; 0: go on
     int InputMain()
@@ -262,12 +237,6 @@ private:
         if (pressed & (HidNpadButton_Plus | HidNpadButton_B)) return -1;
         if (pressed & HidNpadButton_AnyLeft) Move(-1);
         if (pressed & HidNpadButton_AnyRight) Move(1);
-#if CANE_SWITCH_HACKPACK
-        if (hackpackSelected()) {
-            if (pressed & HidNpadButton_L) cycleHackpackLanguage(-1);
-            else if (pressed & HidNpadButton_R) cycleHackpackLanguage(1);
-        }
-#endif
         if (pressed & HidNpadButton_A) return Choose(size_t(m_selected));
         // touch: a cover starts its game
         if (ImGui::IsMouseClicked(0))
@@ -276,7 +245,7 @@ private:
             for (size_t i = 0; i < m_games.size(); ++i)
             {
                 const ImVec2 p = CoverPos(i);
-                if (!Inside(m, p, ImVec2(p.x + kCoverW, p.y + kCoverH))) continue;
+                if (!Inside(m, p, ImVec2(p.x + CoverWidth(), p.y + CoverHeight()))) continue;
                 m_selected = int(i);
                 m_pulse = 0.0f;
                 return Choose(i);
@@ -415,11 +384,11 @@ private:
         {
             const GameSlot& g = m_games[i];
             const bool selected = int(i) == m_selected;
-            ImVec2 a = CoverPos(i), b(a.x + kCoverW, a.y + kCoverH);
+            ImVec2 a = CoverPos(i), b(a.x + CoverWidth(), a.y + CoverHeight());
             if (selected && g.active)
             {
-                const float w = kCoverW * scale, h = kCoverH * scale;
-                a = ImVec2(a.x + (kCoverW - w) * 0.5f, a.y + (kCoverH - h) * 0.5f);
+                const float w = CoverWidth() * scale, h = CoverHeight() * scale;
+                a = ImVec2(a.x + (CoverWidth() - w) * 0.5f, a.y + (CoverHeight() - h) * 0.5f);
                 b = ImVec2(a.x + w, a.y + h);
             }
             if (selected) Outline(dl, ImVec2(a.x - 2.0f, a.y - 2.0f), ImVec2(b.x + 2.0f, b.y + 2.0f), g.active ? kOrange : kRed, 3.0f);
@@ -431,16 +400,8 @@ private:
             const ImU32 red = IM_COL32(235, 95, 75, 255);
             const ImU32 statusColor = g.toInstall || !g.active ? red : IM_COL32(255, 185, 80, 255);
             if (!g.status.empty() && (!g.toInstall || selected))
-                Text(dl, 21.0f, ImVec2(base.x + kCoverW * 0.5f, 720.0f - 42.0f), statusColor, g.status, true);
+                Text(dl, 21.0f, ImVec2(base.x + CoverWidth() * 0.5f, 720.0f - 42.0f), statusColor, g.status, true);
         }
-#if CANE_SWITCH_HACKPACK
-        if (hackpackSelected()) {
-            const auto& languages = cane::settings::kHackpackLanguages;
-            const char* language = m_hackpackLanguage ? languages[m_hackpackLanguage - 1].label : "System Default";
-            const std::string label = m_hackpackLanguageFailed ? "Unable to save language" : std::string("L    Language: ") + language + "    R";
-            Text(dl, 21.0f, ImVec2(640.0f, 630.0f), m_hackpackLanguageFailed ? kRed : kOrange, label, true);
-        }
-#endif
         // the selected game's detail at the top
         Text(dl, 21.0f, ImVec2(640.0f, 22.0f), IM_COL32(255, 185, 80, 255), Upper(m_games[size_t(m_selected)].detail), true);
     }
@@ -449,10 +410,6 @@ private:
     GLuint m_background = 0;
     std::vector<GameSlot> m_games;
     int m_selected = 0;
-#if CANE_SWITCH_HACKPACK
-    int m_hackpackLanguage = 0;
-    bool m_hackpackLanguageFailed = false;
-#endif
     bool m_updateDismissed = false;
     float m_pulse = 0.0f;
     std::chrono::steady_clock::time_point m_last = std::chrono::steady_clock::now();

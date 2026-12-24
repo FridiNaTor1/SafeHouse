@@ -18,6 +18,10 @@
 #include <stb/stb_image_write.h>
 
 #include <algorithm>
+#include <limits>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -50,6 +54,45 @@ glm::vec2 ScreenFromGs(float tx, float ty)
     auto mod4096 = [](float v) { return v - 4096.0f * std::trunc(v * (1.0f / 4096.0f)); };
     const float gx = mod4096(tx - GS_BIAS), gy = mod4096(ty - GS_BIAS);
     return glm::vec2((gx - FRAME_OFX) * 1.25f, (gy - FRAME_OFY) * 2.0f);
+}
+
+// A polygon's vertices on the canvas (ScreenFromGs of the state's matrix) and their box. False when the GS's 4096-pixel
+// wrap parts them (DrawSprite brings them together one by one).
+bool FPlacePolygon(const SPOLY& poly, const HUDSTATE& st, std::vector<glm::vec2>& apos, glm::vec2& lo, glm::vec2& hi)
+{
+    const size_t c = poly.axy.size();
+    apos.resize(c);
+    lo = glm::vec2(std::numeric_limits<float>::max()), hi = -lo;
+    size_t i = 0;
+#if defined(__aarch64__)
+    // (four vertices at a time, the same operations in the same order as ScreenFromGs: the same bits)
+    const float32x4_t m0 = vdupq_n_f32(st.m[0]), m1 = vdupq_n_f32(st.m[1]), m4 = vdupq_n_f32(st.m[4]), m5 = vdupq_n_f32(st.m[5]);
+    const float32x4_t m8 = vdupq_n_f32(st.m[8]), m9 = vdupq_n_f32(st.m[9]), bias = vdupq_n_f32(GS_BIAS), s16 = vdupq_n_f32(1.0f / 16.0f);
+    const float32x4_t s4096 = vdupq_n_f32(1.0f / 4096.0f), n4096 = vdupq_n_f32(4096.0f);
+    const auto mod4096 = [&](float32x4_t v) { return vsubq_f32(v, vmulq_f32(n4096, vrndq_f32(vmulq_f32(v, s4096)))); };
+    float32x4_t xlo = vdupq_n_f32(lo.x), ylo = xlo, xhi = vdupq_n_f32(hi.x), yhi = xhi;
+    for (; i + 4 <= c; i += 4)
+    {
+        const int16x4x2_t xy = vld2_s16(poly.axy[i].data());
+        const float32x4_t x = vmulq_f32(vcvtq_f32_s32(vmovl_s16(xy.val[0])), s16), y = vmulq_f32(vcvtq_f32_s32(vmovl_s16(xy.val[1])), s16);
+        const float32x4_t tx = vaddq_f32(vaddq_f32(vmulq_f32(m0, x), vmulq_f32(m4, y)), m8);
+        const float32x4_t ty = vaddq_f32(vaddq_f32(vmulq_f32(m1, x), vmulq_f32(m5, y)), m9);
+        float32x4x2_t pos;
+        pos.val[0] = vmulq_n_f32(vsubq_f32(mod4096(vsubq_f32(tx, bias)), vdupq_n_f32(FRAME_OFX)), 1.25f);
+        pos.val[1] = vmulq_n_f32(vsubq_f32(mod4096(vsubq_f32(ty, bias)), vdupq_n_f32(FRAME_OFY)), 2.0f);
+        vst2q_f32(&apos[i].x, pos);
+        xlo = vminq_f32(xlo, pos.val[0]), xhi = vmaxq_f32(xhi, pos.val[0]);
+        ylo = vminq_f32(ylo, pos.val[1]), yhi = vmaxq_f32(yhi, pos.val[1]);
+    }
+    lo = glm::vec2(vminvq_f32(xlo), vminvq_f32(ylo)), hi = glm::vec2(vmaxvq_f32(xhi), vmaxvq_f32(yhi));
+#endif
+    for (; i < c; ++i)
+    {
+        const float x = poly.axy[i][0] / 16.0f, y = poly.axy[i][1] / 16.0f;
+        apos[i] = ScreenFromGs(st.m[0] * x + st.m[4] * y + st.m[8], st.m[1] * x + st.m[5] * y + st.m[9]);
+        lo = glm::min(lo, apos[i]), hi = glm::max(hi, apos[i]);
+    }
+    return hi.x - lo.x <= 2560.0f && hi.y - lo.y <= 4096.0f;
 }
 
 // (display.h fWideBackgrounds) a vertex on the 4:3 canvas's edge moved to the window's edge
@@ -229,12 +272,42 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
     if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
         { m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0}); m_fBreakBatch = false; }
     int cvtxLeft = st.cvtxReveal;
+    // (the polygons well inside the canvas, nearly all of a text's or a frame's: nothing below changes a vertex of theirs)
+    static const bool s_fDebug = std::getenv("SLY2N_HUDPOS") || std::getenv("SLY2_HUDCENTERDBG") || std::getenv("SLY2N_SPANDBG") || std::getenv("SLY2N_HUDEDGEDBG") || std::getenv("SLY3_HUDPOLYS");
+    const bool fPlain = !s_fDebug && g_gl.renderWidth > 0 && g_gl.renderHeight > 0 && !band2p.f;
+    const glm::vec2 pxThin(640.0f / (float(std::max(g_gl.renderWidth, 1)) * g_display.uiScale.x), 448.0f / (float(std::max(g_gl.renderHeight, 1)) * g_display.uiScale.y));
     for (const SPOLY& poly : elem.apoly)
     {
+#if SLY2_FASTPATHS
+        if (&poly + 3 < elem.apoly.data() + elem.apoly.size()) __builtin_prefetch((&poly + 3)->axy.data());
+#endif
         // colour = clamp(rgba x scale + offset) (P_K21; 0x2160D8 for text)
         glm::vec4 c = glm::clamp(Rgba(poly.rgba) * st.scale + st.offset, glm::vec4(0.0f), glm::vec4(255.0f));
         c = glm::floor(c);
         const float z = (float(poly.control) * 100.0f + st.depth) / 16777216.0f;
+        static std::vector<glm::vec2> s_apos;
+        glm::vec2 loPoly, hiPoly;
+        if (fPlain && poly.primitive != 3 && poly.axy.size() >= 3 && FPlacePolygon(poly, st, s_apos, loPoly, hiPoly) && loPoly.x > 2.0f && loPoly.y > 2.0f &&
+            hiPoly.x < 638.0f && hiPoly.y < 446.0f &&
+            !(poly.primitive == 2 && s_apos.size() == 4 && (hiPoly.x - loPoly.x < pxThin.x || hiPoly.y - loPoly.y < pxThin.y)))
+        {
+            const size_t n = std::min<size_t>(s_apos.size(), size_t(std::max(cvtxLeft, 0)));
+            cvtxLeft -= int(s_apos.size());
+            if (n < 3) continue;
+            const size_t ivtx = m_atri.size();
+            m_atri.resize(ivtx + 3 * (n - 2));
+            VTX* pvtx = m_atri.data() + ivtx;
+            for (size_t i = 2; i < n; ++i)
+            {
+                if (poly.fVertexBytes && (poly.ab[i] & 0x80)) continue;
+                pvtx[0].pos = s_apos[poly.primitive == 1 ? 0 : i - 2], pvtx[1].pos = s_apos[i - 1], pvtx[2].pos = s_apos[i];
+                for (int k = 0; k < 3; ++k) pvtx[k].rgba = c, pvtx[k].z = z;
+                pvtx += 3;
+                ++ctri;
+            }
+            m_atri.resize(size_t(pvtx - m_atri.data()));
+            continue;
+        }
         // (one array for every polygon, kept, not one allocated per polygon; the HUD is drawn on the game thread only)
         static std::vector<VTX> s_av;
         std::vector<VTX>& av = s_av;
@@ -397,6 +470,13 @@ void CHud::ExtendEdgeTriangle(VTX a, VTX b, VTX c)
     if (!FWideExtent(lo, hi)) return;
     // (the frames overshoot the canvas a little (to -9.7 / 652) or stop just short of it (1.6 / 639.5))
     constexpr float tol = 2.0f;
+    // (nearly every triangle of a frame: no two of its vertices on one border, so nothing to extend)
+    const auto fTwo = [&](int k, float edge1) {
+        const int n0 = (a.pos[k] <= tol) + (b.pos[k] <= tol) + (c.pos[k] <= tol);
+        const int n1 = (a.pos[k] >= edge1 - tol) + (b.pos[k] >= edge1 - tol) + (c.pos[k] >= edge1 - tol);
+        return n0 >= 2 || n1 >= 2;
+    };
+    if (!fTwo(0, 640.0f) && !fTwo(1, 448.0f)) return;
     const VTX av[3] = {a, b, c};
     for (int k = 0; k < 2; ++k)   // x, then y
     {

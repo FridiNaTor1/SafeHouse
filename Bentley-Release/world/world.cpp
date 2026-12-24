@@ -738,6 +738,7 @@ Entity* World::Spawn(const std::string& defName, const Mat4& where, const std::s
         }
     if (!def->animSet.empty()) e->animSet = FindAnimSet(def->animSet);
     Entity* out = e.get();
+    m_entitiesInOrder = m_entities.empty() || (m_entitiesInOrder && m_entities.back()->id < e->id);
     m_entities.push_back(std::move(e));
     addHudMarkers(*out);
     applyEntity(*out);
@@ -760,6 +761,10 @@ World::Counts World::Count() const {
 }
 
 Entity* World::Get(int id) {
+    if (m_entitiesInOrder) {
+        const auto it = std::lower_bound(m_entities.begin(), m_entities.end(), id, [](const auto& e, int i) { return e->id < i; });
+        return it != m_entities.end() && (*it)->id == id ? it->get() : nullptr;
+    }
     for (auto& e : m_entities)
         if (e->id == id) return e.get();
     return nullptr;
@@ -1007,6 +1012,7 @@ Entity* World::Adopt(const std::string& instanceName, const std::string& defName
                        e->parts.size() - firstPart, bound);
     }
     Entity* out = e.get();
+    m_entitiesInOrder = m_entities.empty() || (m_entitiesInOrder && m_entities.back()->id < e->id);
     m_entities.push_back(std::move(e));
     addHudMarkers(*out);
     applyEntity(*out);

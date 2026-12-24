@@ -1,5 +1,6 @@
 // carry.cpp: the carryable objects (cid 0x64 and its 0x65 / 0x66; carry.h). Ported from the decomp's src/hand
 // 0x224EC8 (vt slot 76), 0x224258 / 0x224590 / 0x224610 / 0x224638 / 0x224688 and the reference's m_224258.
+#include "../platform/switch/xf_links.h"
 #include "jt.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
@@ -105,7 +106,7 @@ void DetachFromChannel(ALO* palo)
     UpdateAloHierarchyWorlds(palo);
     XF* pxf = palo->axf[0].get();
     pxf->mat = pxf->matWorld;
-    pxf->pxfRef = nullptr;
+    CaneXf::SetRef(pxf->pxfRef, nullptr);
     UpdateAloHierarchyWorlds(palo);
 }
 }  // namespace

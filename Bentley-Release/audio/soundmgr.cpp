@@ -167,6 +167,9 @@ bool Init(const InitParams& p) {
     c.readFile = p.readFile;
     c.hevagTable = p.hevagTable;
     c.log = p.log;
+#if defined(__SWITCH__)
+    c.loadInBackground = true;
+#endif
     scream::Init(c);
     scream::SetStreamRoot(2, "Audio/Stream/VO/" + (p.language.empty() ? std::string("English") : p.language));
     if (p.openOutput) bentley::audio::OpenOutput(p.outputDevice);

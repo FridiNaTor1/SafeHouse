@@ -41,6 +41,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -55,7 +56,7 @@ uint32_t Le32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
 #ifdef __SWITCH__
 // (the Switch installer's progress: false from it cancels the conversion)
 const CaneConvertProgress* s_pprogress = nullptr;
-bool s_fCancelled = false;
+std::atomic<bool> s_fCancelled{false};
 bool FProgress(size_t done, size_t total, const char* stage, const char* file)
 {
     if (!s_pprogress || s_fCancelled) return !s_fCancelled;
@@ -310,10 +311,8 @@ std::string KindOfContent(const FK& fk)
 }
 
 // A stream's length in seconds (VAGp: mono; VPK: per channel bytes at +4, 16-byte blocks of 28 samples).
-double TStream(const FK& fk)
+double TStreamHeader(const uint8_t* h)
 {
-    uint8_t h[0x20] = {};
-    if (!FReadDisc(fk.isector, 0, h, sizeof(h))) return 0;
     auto be32 = [](const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; };
     if (!std::memcmp(h, "VAGp", 4)) { const uint32_t r = be32(h + 0x10); return r ? be32(h + 0xC) / 16.0 * 28.0 / r : 0; }
     if (!std::memcmp(h, " KPV", 4)) { const uint32_t r = Le32(h + 0x10); return r ? Le32(h + 4) / 16.0 * 28.0 / r : 0; }
@@ -335,13 +334,13 @@ bool FLoadWorldForCrawl(const WREC& wrec, int iworld)
     std::size_t cbRead = 0, cbFile = 0;
     std::vector<WPMARK> amark;   // (where the loader starts each block: the world's parts)
     std::vector<std::pair<std::size_t, std::size_t>> aalign;
-    g_pawpmark = &amark;
-    g_paalignRecord = &aalign;
+    g_pawpmark = g_fConvertWholeWorlds ? nullptr : &amark;
+    g_paalignRecord = g_fConvertWholeWorlds ? nullptr : &aalign;
     const bool f = FLoadWorldFile(psw.get(), fk, "", &cbRead, &cbFile);
     g_pawpmark = nullptr;
     g_paalignRecord = nullptr;
     for (const WE& we : psw->awe) s_aworld[iworld].agroup.emplace_back(we.achName, strnlen(we.achName, sizeof(we.achName)));
-    if (f && !s_mpamark.count(fk.isector))
+    if (f && !g_fConvertWholeWorlds && !s_mpamark.count(fk.isector))
     {
         s_mpamark[fk.isector] = std::move(amark);
         s_mpagroup[fk.isector] = s_aworld[iworld].agroup;
@@ -446,6 +445,7 @@ bool FCrawl(std::string& error)
             std::fflush(stdout);
         }
     }
+    if (!FProgress(0, 1, "Indexing files", "")) { error = "cancelled"; return false; }
     // the kinds by content where the key's place did not say (exits, task lists, the executable's keys)
     for (auto& [isector, f] : s_mpfile)
     {
@@ -479,10 +479,44 @@ void CheckWorldCodes()
     }
 }
 
-uint64_t HashFile(const FK& fk)
+// The Switch converts inline. Feed its UI and cancellation check during large CHD reads too.
+bool ReadConversionFile(const FK& fk, std::vector<uint8_t>& ab, std::size_t done, std::size_t total,
+                        const char* stage, const char* file)
 {
-    std::vector<uint8_t> ab(fk.cb);
-    if (!FReadDisc(fk.isector, 0, ab.data(), ab.size())) return 0;
+#ifdef __SWITCH__
+    if (s_pprogress)
+    {
+        for (std::size_t offset = 0; offset < ab.size();)
+        {
+            const std::size_t n = std::min<std::size_t>(2u << 20, ab.size() - offset);
+            if (!FProgress(done + offset, total, stage, file) ||
+                !FReadDisc(fk.isector, offset, ab.data() + offset, n)) return false;
+            offset += n;
+        }
+        return true;
+    }
+#endif
+    return FReadDisc(fk.isector, 0, ab.data(), ab.size());
+}
+
+// Local to one conversion. Keep the original sector's verified bytes, never a later copy's.
+// The serial console installer can reuse these without seeking back and decoding CHD hunks twice.
+struct CheckedFiles
+{
+    std::size_t remaining = 96u << 20;
+    std::map<uint32_t, std::vector<uint8_t>> bySector;
+};
+
+uint64_t HashFile(const FK& fk, std::size_t done, std::size_t total, std::vector<uint8_t>& ab)
+{
+    ab.resize(fk.cb);
+    if (!ReadConversionFile(fk, ab, done, total, "Checking duplicate files", ""))
+    {
+#ifdef __SWITCH__
+        if (s_pprogress) throw std::runtime_error(FConvertCancelled() ? "cancelled" : "Cannot read disc sector " + std::to_string(fk.isector));
+#endif
+        return 0;   // (an installed folder without some languages' files is crawled too: the conversion reports what it needs)
+    }
     uint64_t h = 0xcbf29ce484222325ull;
     for (uint8_t b : ab) h = (h ^ b) * 0x100000001b3ull;
     return h;
@@ -490,19 +524,32 @@ uint64_t HashFile(const FK& fk)
 
 // The disc stores some files once per world that uses them (the music tracks, the screen files): one file each in
 // the layout (same id, size and bytes), every copy's sector mapped to it.
-void MergeCopies()
+void MergeCopies(CheckedFiles* cache)
 {
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint32_t>> mpidcb;
     for (const auto& [isector, f] : s_mpfile) mpidcb[{f.fk.id, f.fk.cb}].push_back(isector);
+    std::size_t done = 0, total = 0;
+    for (const auto& [k, sectors] : mpidcb)
+        if (sectors.size() >= 2) total += sectors.size() * k.second;
     for (const auto& [k, asector] : mpidcb)
     {
         if (asector.size() < 2) continue;
         std::map<uint64_t, uint32_t> mphash;  // hash -> the first sector
         for (uint32_t isector : asector)
         {
-            const uint64_t h = HashFile(s_mpfile[isector].fk);
+            std::vector<uint8_t> bytes;
+            const uint64_t h = HashFile(s_mpfile[isector].fk, done, total, bytes);
+            done += k.second;
             auto [it, fNew] = mphash.emplace(h, isector);
-            if (fNew) continue;
+            if (fNew)
+            {
+                if (cache && !bytes.empty() && bytes.capacity() <= cache->remaining)
+                {
+                    cache->remaining -= bytes.capacity();
+                    cache->bySector.emplace(isector, std::move(bytes));
+                }
+                continue;
+            }
             FILEINFO& fFirst = s_mpfile[it->second];
             FILEINFO& fCopy = s_mpfile[isector];
             if (fFirst.kind != fCopy.kind) continue;
@@ -569,9 +616,9 @@ std::map<uint32_t, std::string> MovieNames()
 }
 
 // The layout's paths (CONVERTER.md "Layout").
-void AssignPaths()
+void AssignPaths(bool readDurations = false, CheckedFiles* cache = nullptr)
 {
-    MergeCopies();
+    MergeCopies(cache);
     std::map<std::string, int> mpcPath;
     // (case blind: Windows' and macOS' file systems take "A.bin" and "a.bin" for the same file)
     auto unique = [&](std::string p) {
@@ -634,7 +681,12 @@ void AssignPaths()
             std::snprintf(sz, sizeof(sz), "Misc/%u at 0x%X.bin", f.fk.id, isector);
             f.path = sz;
         }
-        if (f.kind == "music" || f.kind == "ambience" || f.kind == "dialog") f.tSeconds = TStream(f.fk);
+        // Only --convert-list needs these up front.
+        if (readDurations && (f.kind == "music" || f.kind == "ambience"))
+        {
+            uint8_t h[0x20];
+            if (FReadDisc(f.fk.isector, 0, h, sizeof(h))) f.tSeconds = TStreamHeader(h);
+        }
         f.path = unique(f.path);
     }
 }
@@ -847,7 +899,8 @@ int ConvertListCommand()
     std::string error;
     if (!FCrawl(error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
     CheckWorldCodes();
-    AssignPaths();
+    try { AssignPaths(true); }
+    catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
     std::map<std::string, std::pair<int, double>> mpkind;
     for (const auto& [isector, f] : s_mpfile)
     {
@@ -864,18 +917,29 @@ int ConvertListCommand()
 }
 
 // --convert OUT: the layout written into OUT (an empty or new folder; cane-extractor stages it)
-int ConvertCommand(const std::string& out)
+int ConvertCommand(const std::string& out, std::string* failure)
 {
+    auto fail = [failure](const std::string& why) {
+        std::fprintf(stderr, "convert: %s\n", why.c_str());
+        if (failure) *failure = why;
+        return 1;
+    };
     const auto t0 = std::chrono::steady_clock::now();
     auto tNow = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     std::string error;
     const fs::path root = cane::absolutePath(cane::path(out));
     {
         std::string why;
-        if (!cane::paths::createDirectories(root, &why)) { std::fprintf(stderr, "convert: %s\n", why.c_str()); return 1; }
+        if (!cane::paths::createDirectories(root, &why)) return fail(why);
     }
     // the worker threads: the textures' PNGs while the crawl loads the worlds, then every file (CONVERTER.md "Speed")
+#ifdef __SWITCH__
+    // The installer already runs on an 8 MiB worker. Keep CHD decoding and world conversion on that
+    // stack and keep only one movie, image reader and set of world parts in memory at a time.
+    CWorkPool pool(1);
+#else
     CWorkPool pool;
+#endif
     if (g_fConvertTextures)
     {
         s_dirTextures = cane::utf8(root / "Textures");
@@ -884,15 +948,21 @@ int ConvertCommand(const std::string& out)
     }
     const bool fCrawl = FCrawl(error);
     s_ppoolTextures = nullptr;
-    if (!fCrawl) { std::fprintf(stderr, "convert: %s\n", error.c_str()); return 1; }
+    if (!fCrawl) return fail(error);
     const double tCrawl = tNow();
     CheckWorldCodes();
-    AssignPaths();
+    CheckedFiles* cache = nullptr;
+#ifdef __SWITCH__
+    CheckedFiles checked;
+    if (s_pprogress) cache = &checked;
+#endif
+    try { AssignPaths(false, cache); }
+    catch (const std::exception& e) { return fail(e.what()); }
     if (!g_alangConvert.empty())
     {
         bool fAny = false;
         for (int k = 0; k < CLanguagesDisc(); ++k) fAny = fAny || FKeepLanguage(LanguageOfDiscIndex(k));
-        if (!fAny) { std::fprintf(stderr, "convert: none of those languages is on this disc\n"); return 1; }
+        if (!fAny) return fail("none of those languages is on this disc");
     }
     // the executable and SYSTEM.CNF (the game's data tables; what the disc is)
     const std::string szExe = g_disc.SzExecutable();
@@ -902,8 +972,7 @@ int ConvertCommand(const std::string& out)
         std::string why;
         if (!g_disc.FReadRootFile(name, ab) || !FWriteFile(root / name, ab.data(), ab.size(), &why))
         {
-            std::fprintf(stderr, "convert: cannot copy %s%s%s\n", name.c_str(), why.empty() ? "" : ": ", why.c_str());
-            return 1;
+            return fail("cannot copy " + name + (why.empty() ? "" : ": " + why));
         }
     }
     // every file a job: read, converted, written; its manifest entry kept in the files' order (the manifest is the same
@@ -920,7 +989,17 @@ int ConvertCommand(const std::string& out)
     std::vector<JOBOUT> aout(ajob.size());
     std::vector<std::size_t> aorder(ajob.size());
     for (std::size_t k = 0; k < aorder.size(); ++k) aorder[k] = k;
-    std::stable_sort(aorder.begin(), aorder.end(), [&](std::size_t a, std::size_t b) { return ajob[a]->second.fk.cb > ajob[b]->second.fk.cb; });
+    // Parallel workers take large jobs first. A single worker reads in sector order instead,
+    // so adjacent dialogue files can reuse the same CHD hunk and SD read-ahead.
+    if (pool.Cthread() > 1)
+        std::stable_sort(aorder.begin(), aorder.end(), [&](std::size_t a, std::size_t b) { return ajob[a]->second.fk.cb > ajob[b]->second.fk.cb; });
+    std::size_t totalBytes = 0;
+    std::vector<std::size_t> offsets(ajob.size());
+    for (const auto i : aorder)
+    {
+        offsets[i] = totalBytes;
+        totalBytes += ajob[i]->second.fk.cb;
+    }
     std::mutex mtx;   // (the warnings, the progress lines)
     std::size_t cdone = 0;
     auto convertOne = [&](std::size_t i) {
@@ -930,14 +1009,28 @@ int ConvertCommand(const std::string& out)
         std::string& error = o.error;
         uint64_t& cbOut = o.cbOut;
         if (FConvertCancelled()) { error = "cancelled"; return; }   // (the Switch installer's Cancel: the jobs not started)
-        std::vector<uint8_t> ab(f.fk.cb);
-        if (!FReadDisc(isector, 0, ab.data(), ab.size()))
+        std::vector<uint8_t> ab;
+        if (cache)
         {
+            auto it = cache->bySector.find(isector);
+            if (it != cache->bySector.end())
+            {
+                if (!FProgress(offsets[i], totalBytes, "Converting the files", f.path.c_str())) { error = "cancelled"; return; }
+                ab = std::move(it->second);
+            }
+        }
+        const bool reused = !ab.empty();
+        if (!reused) ab.resize(f.fk.cb);
+        if (!reused && !ReadConversionFile(f.fk, ab, offsets[i], totalBytes, "Converting the files", f.path.c_str()))
+        {
+            if (FConvertCancelled()) { error = "cancelled"; return; }
             char sz[64];
             std::snprintf(sz, sizeof(sz), "cannot read sector 0x%X", isector);
             error = sz;
             return;
         }
+        if (ab.size() >= 0x20 && (f.kind == "music" || f.kind == "ambience" || f.kind == "dialog"))
+            f.tSeconds = TStreamHeader(ab.data());
         const bool fCompressed = f.kind == "world" || f.kind == "screen";
         if (fCompressed)
         {
@@ -1019,7 +1112,6 @@ int ConvertCommand(const std::string& out)
         if (++cdone % 50 == 0 || cdone == ajob.size())
         {
             std::printf("progress %zu %zu %s\n", cdone, ajob.size(), f.path.c_str());
-            FProgress(cdone, ajob.size(), "Converting the files", f.path.c_str());   // (the Switch installer's progress)
             std::fflush(stdout);
         }
     };
@@ -1032,22 +1124,21 @@ int ConvertCommand(const std::string& out)
             try { convertOne(i); }
             catch (const std::exception& e) { aout[i].error = ajobPath(i) + ": " + e.what(); }
         }, cbWeight);
+        // Inline jobs have already finished. Stop on the first failure (e.g. a full card).
+        if (pool.Cthread() == 1 && !aout[i].error.empty()) return fail(aout[i].error);
     }
     pool.Wait();
     json files = json::array();
     uint64_t cbDisc = 0, cbOut = 0;
     for (std::size_t i = 0; i < ajob.size(); ++i)
     {
-        if (!aout[i].error.empty())
-        {
-            std::fprintf(stderr, "convert: %s\n", aout[i].error.c_str());
-            return 1;
-        }
+        if (!aout[i].error.empty()) return fail(aout[i].error);
         files.push_back(std::move(aout[i].e));
         cbDisc += ajob[i]->second.fk.cb;
         cbOut += aout[i].cbOut;
     }
     const double tFiles = tNow();
+    if (!FProgress(0, 1, "Writing the manifest", "extraction_manifest.json")) return fail("cancelled");
     json worlds = json::array();
     for (const WORLDINFO& w : s_aworld)
     {
@@ -1078,8 +1169,7 @@ int ConvertCommand(const std::string& out)
         std::string why;
         if (!FWriteFile(root / "extraction_manifest.json", reinterpret_cast<const uint8_t*>(sManifest.data()), sManifest.size(), &why))
         {
-            std::fprintf(stderr, "convert: cannot write the manifest: %s\n", why.c_str());
-            return 1;
+            return fail("cannot write the manifest: " + why);
         }
     }
     // the textures (on unless --no-export-textures): every world's textures as the PNGs Mods/Textures takes (texmod.cpp),
@@ -1097,7 +1187,8 @@ int ConvertCommand(const std::string& out)
 bool FConvertLanguageFiles(std::vector<CONVLANGFILE>& afile, std::string& error)
 {
     if (!FCrawl(error)) return false;
-    AssignPaths();
+    try { AssignPaths(); }
+    catch (const std::exception& e) { error = e.what(); return false; }
     for (const auto& [isector, f] : s_mpfile)
     {
         if (f.kind != "dialog" && f.kind != "movie") continue;
@@ -1127,6 +1218,15 @@ std::vector<uint8_t> AbConvertDialogVag(const std::vector<uint8_t>& abVag, bool 
     return fFlac ? AbFlac(int(rate), 1, as.data(), as.size(), &error) : AbWav(int(rate), 1, as.data(), as.size());
 }
 #ifdef __SWITCH__
+namespace
+{
+// The global disc outlives the installer's USB mounts. Release even on cancellation or a failed read.
+struct InstallReaders
+{
+    ~InstallReaders() { g_disc.ReleaseImageReaders(); }
+};
+}
+
 // The Switch installer's conversion (platform/switch/installer.cpp): the disc image opened and checked, its files
 // converted into out. The textures' PNG dump (for modders) is left out: minutes of the console's CPU, ~80 MB.
 std::string CaneConvertDisc(const std::string& iso, const std::string& out, const std::vector<std::string>& languages,
@@ -1134,7 +1234,20 @@ std::string CaneConvertDisc(const std::string& iso, const std::string& out, cons
 {
     s_pprogress = &progress;
     s_fCancelled = false;
-    struct Reset { ~Reset() { s_pprogress = nullptr; } } reset;
+    InstallReaders readers;
+    struct Reset
+    {
+        ~Reset()
+        {
+            s_pprogress = nullptr;
+            // A read exception during the crawl must not leave the next attempt writing to dead locals.
+            g_pawpmark = nullptr;
+            g_paalignRecord = nullptr;
+            g_pfnNoteKeyRecord = nullptr;
+            s_iworldCur = -1;
+            g_alangConvert.clear();
+        }
+    } reset;
     if (!FProgress(0, 1, "Checking the disc image", iso.c_str())) return "cancelled";
     std::string error;
     if (!g_disc.FOpen(iso, error)) return error;
@@ -1143,13 +1256,15 @@ std::string CaneConvertDisc(const std::string& iso, const std::string& out, cons
     // (the disc's formats: the game decodes the PS2's ADPCM as it plays, for almost no CPU; WAV would take three times
     // the space, and FLAC the console's CPU a long time to encode)
     g_fConvertPs2 = true;
+    // The runtime reads whole decompressed .brx worlds directly. The editor's split
+    // layout would add more than 16,000 tiny writes to the SD card.
+    g_fConvertWholeWorlds = true;
     g_alangConvert.clear();
     for (const std::string& name : languages)
         if (const int lang = LanguageOfConvertName(name); lang >= 0) g_alangConvert.push_back(lang);
-    const int rc = ConvertCommand(out);
-    g_alangConvert.clear();
+    const int rc = ConvertCommand(out, &error);
     if (s_fCancelled) return "cancelled";
-    if (rc != 0) return "The conversion stopped with an error.";
+    if (rc != 0) return error.empty() ? "The conversion stopped with an error." : error;
     return "";
 }
 
@@ -1160,6 +1275,7 @@ std::vector<CaneLanguage> CaneDiscLanguages(const std::string& iso, std::size_t*
                                                        "Japanese", "Korean", "Chinese"};
     std::vector<CaneLanguage> alang;
     std::string error;
+    InstallReaders readers;
     if (!g_disc.FOpen(iso, error)) return alang;
     InitLanguage();
     if (CLanguagesDisc() < 2) return alang;
