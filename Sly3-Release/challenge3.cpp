@@ -1,6 +1,7 @@
 // See challenge3.h. Ported from the Sly 3 decomp (orig3 addresses in the comments).
 
 #include "challenge3.h"
+#include "region.h"
 #include "duel3.h"
 #include "gauge3.h"
 
@@ -663,11 +664,11 @@ std::string StrRecord(const NODE3& n, bool fChallenges)
         const int v = NRefC(RefGetProgress({"hack_multi", "nHighScore"}));
         if (v <= 0) return "";
         std::snprintf(ach, sizeof(ach), "%d", v);
-        return StrText(494) + " " + ach;
+        return StrText(IdText(494)) + " " + ach;
     }
     if (!fChallenges || n.mode != 0 || n.akeyDone.empty() || !NRefC(RefGetProgressKey(n.akeyDone))) return "";
-    if (n.gScore != 0.0f) return StrText(494) + " " + StrChalValue(n, n.gBest);
-    if (n.dtLimit != 0.0f) return StrText(498) + " " + StrChalValue(n, n.gBest);
+    if (n.gScore != 0.0f) return StrText(IdText(494)) + " " + StrChalValue(n, n.gBest);
+    if (n.dtLimit != 0.0f) return StrText(IdText(498)) + " " + StrChalValue(n, n.gBest);
     return "";
 }
 struct INITCHALSTRINGS
@@ -689,8 +690,8 @@ struct INITCHALSTRINGS
             if (!c.fRunning) return std::string();
             switch (c.state)
             {
-            case 2: case 3: return StrText(0x1EC);
-            case 4: case 6: return StrText(0x1EB);
+            case 2: case 3: return StrText(IdText(0x1EC));
+            case 4: case 6: return StrText(IdText(0x1EB));
             case 5: return StrText(c.lineEnd);
             default: return std::string();
             }
@@ -710,9 +711,9 @@ struct INITCHALSTRINGS
                 return StrText(id);
             }
             case 4: case 6:
-                if (c.node.gScore != 0.0f) return StrText(0x1EF) + StrChalValue(c.node, c.g);
-                if (c.node.dtLimit != 0.0f) return StrText(0x1F3) + StrChalValue(c.node, c.g);
-                return StrText(0x1F4);
+                if (c.node.gScore != 0.0f) return StrText(IdText(0x1EF)) + StrChalValue(c.node, c.g);
+                if (c.node.dtLimit != 0.0f) return StrText(IdText(0x1F3)) + StrChalValue(c.node, c.g);
+                return StrText(IdText(0x1F4));
             default: return std::string();
             }
         });
@@ -720,8 +721,8 @@ struct INITCHALSTRINGS
         SetScriptString3(1112, [] {
             const CHALLENGE3& c = s_chal;
             if (!c.fRunning || c.state != 6) return std::string();
-            if (c.node.gScore != 0.0f) return StrText(0x1ED);
-            if (c.node.dtLimit != 0.0f) return StrText(0x1F1);
+            if (c.node.gScore != 0.0f) return StrText(IdText(0x1ED));
+            if (c.node.dtLimit != 0.0f) return StrText(IdText(0x1F1));
             return std::string();
         });
         // orig3 0x0017CA18 / 0x0017CDE0: the chooser's row (its node), else the running game's

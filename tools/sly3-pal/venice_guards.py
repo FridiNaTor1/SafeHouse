@@ -17,6 +17,7 @@ def capture(exe, data, moves, *, reuse=False):
     with tempfile.TemporaryDirectory(prefix="venice-guards-") as directory:
         root = Path(directory)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SLY", "SAFEHOUSE_"))}
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"),
                    SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1", SLY3_START="8120,1600,180,-2.8",

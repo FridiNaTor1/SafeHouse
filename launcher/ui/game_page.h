@@ -108,8 +108,6 @@ public:
     }
     // Screenshots (--vr-fixture): the headset check's answer.
     void useVrFixture(vrprobe::State state, std::string runtime, std::string headset) { m_vr.fixture(state, std::move(runtime), std::move(headset)); }
-    // Screenshots: the Sly 3 notice shown before Play.
-    void showSly3Notice() { m_confirmSly3 = true; }
     // A game that crashed or hung (main.cpp, Job::crashed): what happened and the log folder with its report.
     void showCrash(GameId game, const std::string& message, bool report) {
         m_crashHeading = trf("%s closed unexpectedly", cane::game(game).shortName);
@@ -172,9 +170,7 @@ public:
         const float infoH = px(150);
         const float blockH = narrow ? infoH + (hasActions ? actionsH + px(20) : 0.0f) : std::max(infoH, actionsH);
         const float contentY = o.y - ImGui::GetScrollY();
-        // Sly 3: the early-development banner across the top of the page.
-        const float bannerH = needsSly3Notice(id, s.region) ? earlyBanner({ o.x + margin, contentY + margin }, size.x - margin * 2) + px(12) : 0.0f;
-        const float heroTop = margin + bannerH, heroBottom = size.y - margin - blockH - px(24);
+        const float heroTop = margin, heroBottom = size.y - margin - blockH - px(24);
         if (logo.texture && heroBottom > heroTop + px(60)) {
             const float maxW = std::min(size.x * 0.6f, px(760)), maxH = (heroBottom - heroTop) * 0.92f;
             float lw = maxW, lh = lw / logo.aspect;
@@ -529,7 +525,6 @@ public:
         drawHackpackReinstall();
         drawHackpackPicker();
 #endif
-        drawSly3Notice();
         drawCrashDialog();
         drawSteamDialogs();
         drawShortcutDialogs();
@@ -867,58 +862,6 @@ private:
         }
         ImGui::PopStyleVar();
     }
-    // Sly 3's warning banner (brand::sly3Notice) at the top of its page; returns its height.
-    float earlyBanner(ImVec2 p, float width) {
-        auto* dl = ImGui::GetWindowDrawList();
-        ImFont* f = fonts().body;
-        const float iw = px(20), padX = px(16), textW = width - padX * 2 - iw - px(12);
-        const auto t = f->CalcTextSizeA(f->FontSize, FLT_MAX, textW, tr(brand::sly3Notice));
-        const float h = std::max(px(44), t.y + px(20));
-        const ImVec2 b{ p.x + width, p.y + h };
-        dl->AddRectFilled(p, b, ink(color::warning, 0.12f), px(10));
-        dl->AddRect(p, b, ink(color::warning, 0.55f), px(10), 0, px(1));
-        drawIcon(dl, Icon::Warning, { p.x + padX + iw * 0.5f, p.y + h * 0.5f }, iw, ink(color::warning));
-        dl->AddText(f, f->FontSize, { p.x + padX + iw + px(12), std::round(p.y + (h - t.y) * 0.5f) }, ink(color::text), tr(brand::sly3Notice),
-                    nullptr, textW);
-        recordLayout("sly3-notice", ImRect(p, b));
-        return h;
-    }
-    // The one-time confirmation before Sly 3 starts ("Don't show again": launcher.json "sly3_notice_hidden").
-    void drawSly3Notice() {
-        if (m_confirmSly3) {
-            ImGui::OpenPopup("Sly 3##notice");
-            m_confirmSly3 = false;
-            m_sly3DontShow = false;
-        }
-        ImGui::SetNextWindowSize({ px(540), 0 });
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { px(24), px(22) });
-        if (ImGui::BeginPopupModal("Sly 3##notice", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
-            heading(tr("Sly 3 is in early development"));
-            textWrapped(tr("Sly 3: Honor Among Thieves is not fully playable yet. Expect missing features, visual and audio problems, "
-                        "and crashes. Progress may stop at points the port cannot handle yet."),
-                        fonts().body, color::text2);
-            gap(4);
-            toggleRow(tr("Don't show again"), &m_sly3DontShow, nullptr, px(48));
-            gap(8);
-            const float w = std::floor((ImGui::GetContentRegionAvail().x - px(12)) * 0.5f);
-            if (button(tr("Cancel"), Tone::Secondary, { w, 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-                ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
-                ImGui::CloseCurrentPopup();
-            ImGui::SameLine(0, px(12));
-            if (button(tr("Play anyway"), Tone::Cta, { w, 0 }, Icon::Play)) {
-                ImGui::CloseCurrentPopup();
-                if (m_sly3DontShow && !m_fixture) try {
-                        m_backend.hideSly3Notice();
-                    } catch (...) {
-                    }
-                m_sly3Confirmed = true;
-                play(GameId::Sly3);
-            }
-            takeFocusNow();
-            ImGui::EndPopup();
-        }
-        ImGui::PopStyleVar();
-    }
     // The call-to-action button (Play / Install), larger than the others.
     static bool bigButton(const char* label, ImVec2 size, Icon icon) {
         return button(label, Tone::Cta, size, icon, fonts().heading);
@@ -972,12 +915,6 @@ private:
     }
     void play(GameId id, bool vr = false) {
         if (m_job.busy) return;
-        // Only the USA installation needs the early-development confirmation.
-        if (needsSly3Notice(id, status(id).region) && !m_sly3Confirmed && !m_backend.sly3NoticeHidden()) {
-            m_confirmSly3 = true;
-            return;
-        }
-        m_sly3Confirmed = false;
         if (m_fixture) return;
         playingGame = static_cast<int>(id);
         m_job.start(std::string("Playing ") + game(id).shortName,
@@ -1313,7 +1250,6 @@ private:
     bool m_showCrash = false;
     std::string m_crashHeading, m_crashText;
     int m_confirmUninstall = -1, m_pending = -1;
-    bool m_confirmSly3 = false, m_sly3Confirmed = false, m_sly3DontShow = false;
     std::optional<steam::Installation> m_steam;
     vrprobe::Probe m_vr;
     int m_confirmSteam = -1, m_steamGame = -1;

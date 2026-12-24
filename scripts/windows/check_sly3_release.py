@@ -1,4 +1,7 @@
-"""Check the game-only Windows release separately from the Studio bundle.
+"""Check the links to the published SlyForge tools and sample mods, and validate a SlyForge release bundle.
+
+SafeHouse itself comes from this repository's releases (own_releases); SlyForge Studio, the Guest Kit and the sample
+packages are published by their author, all from one release tag.
 
 Run with --set-tag sly3-... for a new Studio bundle, then without options in CI.
 Before publishing run with --artifacts DIR --commit SHA --assemble to build
@@ -16,7 +19,8 @@ SDK = ROOT / "downloads/slyforge-sdk"
 SAMPLES = SDK / "samples"
 MODS = {"canal-coupe": "Canal-Coupe-Garage", "canal-taxi": "Canal-Taxi",
         "jetpack": "Survey-Jetpack", "npc-arena": "NPC-Arena"}
-GUIDES = [ROOT / "README.md", ROOT / "docs/SLY3-MODS.md", SDK / "README.md", SAMPLES / "README.md"]
+PLAYER_PAGES = ("README.md", "docs/FAQ.md", "docs/SLY3-MODS.md", "packaging/README.md")
+GUIDES = [ROOT / "docs/SLY3-MODS.md", SDK / "README.md", SAMPLES / "README.md"]
 GUIDES += [SAMPLES / slug / "README.md" for slug in MODS]
 GUIDES.append(SDK / "Studio.md")
 SDK_DOCS = ("NPCs.md", "Runtime-API.md", "API-CATALOG.json", "Headers.md", "Movement.md", "Lighting.md",
@@ -37,26 +41,16 @@ def require(ok, message):
         raise SystemExit(message)
 
 
-def campaign_tag(readme, progress):
-    """Keep the game buttons and progress page on the same pair of binaries."""
-    tags = set()
-    for text in (readme, progress):
-        downloads = set()
-        for kind, tag, asset in URL.findall(text):
-            if not tag.startswith("sly3-pal-usa-"):
-                continue
-            require(re.fullmatch(r"sly3-pal-usa-[0-9a-f]{7,40}", tag), f"Invalid campaign tag: {tag}")
-            tags.add(tag)
-            downloads.add((kind, asset))
-        require(downloads == {("tag", ""), ("download", INSTALLER), ("download", PORTABLE + ".zip")},
-                "Expected campaign release notes, installer and portable ZIP in README.md and progress.md")
-    require(len(tags) == 1, f"Mixed campaign tags: {sorted(tags)}")
-    return tags.pop()
+def own_releases(pages):
+    """Players get SafeHouse from this repository: its pages link no other repository's launcher packages."""
+    for name, text in pages.items():
+        for owner, target in re.findall(r"https://github\.com/([\w.-]+)/SafeHouse/releases([^\s)>\"]*)", text):
+            tool = "/sly3-slyforge-" in target and "SafeHouse" not in target
+            require(owner == "FridiNaTor1" or tool, f"{name} links the SafeHouse releases of {owner}{target}")
 
 
 def links(new_tag):
-    campaign = campaign_tag((ROOT / "README.md").read_text(encoding="utf-8"),
-                            (ROOT / "progress.md").read_text(encoding="utf-8"))
+    own_releases({name: (ROOT / name).read_text(encoding="utf-8") for name in PLAYER_PAGES})
     for name in SDK_DOCS:
         # Git can check out the guide with CRLF while samples pin JSON to LF.
         require((SDK / "guide" / name).read_text(encoding="utf-8") ==
@@ -64,14 +58,13 @@ def links(new_tag):
                 f"SDK docs differ in samples/sdk and guide: {name}")
     tags, assets = set(), set()
     if new_tag:
-        require(re.fullmatch(r"sly3-[a-z0-9][a-z0-9.-]*", new_tag) and
-                not new_tag.startswith("sly3-pal-usa-"), "Invalid Sly 3 bundle tag")
+        require(re.fullmatch(r"sly3-[a-z0-9][a-z0-9.-]*", new_tag), "Invalid Sly 3 bundle tag")
     for path in GUIDES:
         original = path.read_bytes().decode("utf-8")
         text = original
         if new_tag:
-            text = URL.sub(lambda m: m[0] if m[2] == campaign else m[0].replace(m[2], new_tag, 1), original)
-        matches = [m for m in URL.finditer(text) if m[2] != campaign]
+            text = URL.sub(lambda m: m[0].replace(m[2], new_tag, 1), original)
+        matches = list(URL.finditer(text))
         require(matches, f"No Sly 3 download in {path}")
         for m in matches:
             tags.add(m[2])
@@ -81,11 +74,12 @@ def links(new_tag):
         if text != original:
             path.write_bytes(text.encode("utf-8"))
     require(len(tags) == 1, f"Mixed Sly 3 release tags: {sorted(tags)}")
-    expected = {INSTALLER, STUDIO, PORTABLE + ".zip", KIT, EXAMPLES, COMBINED}
+    expected = {STUDIO, KIT, EXAMPLES}
     expected.update(f"{name}-{edition}.sly3mod" for name in MODS.values() for edition in ("PAL", "USA"))
-    require(assets == expected, f"Unexpected or missing download links: {sorted(expected ^ assets)}")
+    launcher = {INSTALLER, PORTABLE + ".zip", COMBINED}
+    require(assets - launcher == expected, f"Unexpected or missing download links: {sorted(expected ^ (assets - launcher))}")
     print(f"{tags.pop()} — {len(GUIDES)} guides, {len(assets)} downloads")
-    return assets
+    return expected | launcher
 
 
 def package_path(name):
@@ -151,7 +145,7 @@ def check_bundle(folder, commit, names, write=False, runtime_only=False):
         require(commit in z.read(PORTABLE + "/BUILD.txt").decode(), "Wrong portable build")
         for path in ("bin/Sly3-Release.exe", "bin/safehouse.exe", "bin/SlyForge/SlyForge.Cli.dll"):
             require(z.getinfo(PORTABLE + "/" + path).file_size > 0, f"Missing {path}")
-        for path in GUIDES[:2]:
+        for path in (ROOT / "README.md", ROOT / "docs/SLY3-MODS.md"):
             require(z.read(PORTABLE + "/" + path.name) == path.read_bytes(), f"Stale {path.name}")
     with zipfile.ZipFile(files[KIT]) as kit, zipfile.ZipFile(files[EXAMPLES]) as samples:
         headers = ROOT / "tools/SlyForgeSDK/guest/include"

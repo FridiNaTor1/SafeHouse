@@ -715,11 +715,7 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "renderer-selftest"))
         return cane::renderer::selfTest([](const char* sz) { RENDERER r; return FParseRenderer(sz, &r) ? int(r) : -1; });
     if (command && !std::strcmp(command, "rumble-selftest")) return RumbleSelfTestCommand();
-    if (!command)
-    {
-        try { cane::prepareSeriesSaveProfile(cane::GameId::Sly2, 0x5408, 0x6808); }
-        catch (const std::exception& e) { std::fprintf(stderr, "Sly 2 save folder: %s\n", e.what()); return 2; }
-    }
+    if (!command) cane::prepareSeriesSaveProfile(cane::GameId::Sly2, 0x5408, 0x6808);
     if (command && !std::strcmp(command, "gl-selftest"))   // (no disc; --renderer as for play)
     {
         if (fRendererArg) g_rendererWanted = rendererArg;
@@ -802,7 +798,7 @@ int main(int argc, char** argv)
         else if (std::error_code ec; std::filesystem::is_directory(cane::path(DiscPath(disc)), ec))
         {
             // (the folder the installation's languages went to, installation.json "languages_dir"; else beside it)
-            const auto dir = std::filesystem::absolute(cane::path(DiscPath(disc)));
+            const auto dir = cane::absolutePath(cane::path(DiscPath(disc)));
             languagesDir = cane::utf8(dir.parent_path() / "sly2-languages");
             try
             {
@@ -833,7 +829,7 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "import-languages"))
     {
         // (with --data-dir / --disc on the source; --move-languages: the installation's own files move into the folder)
-        if (limport.fMove) limport.dirInstall = cane::utf8(std::filesystem::absolute(cane::path(DiscPath(disc))));
+        if (limport.fMove) limport.dirInstall = cane::utf8(cane::absolutePath(cane::path(DiscPath(disc))));
         const int rc = ImportLanguagesCommand(limport);
         std::fflush(stdout);
         std::fflush(stderr);
@@ -855,7 +851,7 @@ int main(int argc, char** argv)
         {
             if (!g_disc.FOpen(arg, error)) { std::fprintf(stderr, "%s\n", error.c_str()); SLY2_LEAVE_TOOL(1); }
             limport.dirOut = languagesDir;
-            limport.dirInstall = cane::utf8(std::filesystem::absolute(cane::path(arg)));
+            limport.dirInstall = cane::utf8(cane::absolutePath(cane::path(arg)));
             limport.fMove = true;
             limport.szProgress = "languages";
             rc = ImportLanguagesCommand(limport);

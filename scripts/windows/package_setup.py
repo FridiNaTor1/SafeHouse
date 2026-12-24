@@ -15,7 +15,11 @@ def nsis_string(value):
 
 
 def wizard_defines(source, generated):
-    """Compile the resource-only dialog templates consumed by ChangeUI at build time."""
+    """Compile the resource-only dialog templates consumed by ChangeUI at build time.
+
+    studio.nsi needs them; SafeHouse's own setup uses them only with SAFEHOUSE_SETUP_WIZARD=1 (docs/PACKAGING.md), so
+    that the release setup does not depend on which tools the build machine happens to have.
+    """
     templates = source / 'scripts/windows/wizard'
     # MSVC Developer Prompt or a native/cross MinGW toolchain. The template is
     # read at compile time only. No DLL is distributed with the application.
@@ -99,9 +103,11 @@ def build_setup(source, payload, build, output, compiler=None, arch='x86_64'):
         path = generated / (key.lower() + '.nsh')
         path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         defines[key] = nsis_string(path)
-    defines.update(wizard_defines(source, generated))
-    if 'WIZARD_LAYOUT' not in defines:
-        print('No Windows resource compiler available. Using the standard SafeHouse setup layout.', file=sys.stderr)
+    if os.environ.get('SAFEHOUSE_SETUP_WIZARD') == '1':
+        wizard = wizard_defines(source, generated)
+        if not wizard:
+            raise RuntimeError('SAFEHOUSE_SETUP_WIZARD=1 needs a Windows resource compiler (windres or rc.exe)')
+        defines.update(wizard)
     target = output / f'SafeHouse-Launcher-Windows-{arch}-Setup.exe'
     temporary = target.with_suffix('.exe.building')
     temporary.unlink(missing_ok=True)

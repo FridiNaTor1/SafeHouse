@@ -1037,7 +1037,7 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
             }
             break;
         }
-    if (!fAssign && GrfbtnTakePressed(0x7E8))
+    if (!fAssign && GrfbtnTakePressed(0x7F8 & ~BtnMenuBack()))
     {
         const GADGETENT* r = PgeFind(p.key);
         SetGmMsg(1, r && (r->grf & 1) ? 0x40 : 0x137);   // (orig3 0x21EEF8: Sly 3's texts; Sly 2's 0x31 / 0xE2)
@@ -1615,7 +1615,7 @@ std::string StrJobHelpScript(int id)
     {
         static const int s_aid[9] = {0xAA, 0xA3, 0xAB, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9};
         const int iep = IepisodeMenuCur3();
-        return iep >= 0 && iep < 9 ? StrText3(psw, s_aid[iep]) : std::string();
+        return iep >= 0 && iep < 9 ? StrText3(psw, IdText(s_aid[iep])) : std::string();
     }
     if (p.page == -1) return "";
     if (id == 1450) return p.pjob ? StrText3(psw, IdJobName3(p.pjob)) : "";

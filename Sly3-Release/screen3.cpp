@@ -94,15 +94,9 @@ int CClueCollectedCur();           // vault.cpp
 int CClueNeededCur();
 namespace
 {
-int IdCardText3(int idUsa)
-{
-    // The PAL card messages and their Yes, No and Continue labels start two entries earlier.
-    return g_disc.FEuropeanBuild() ? idUsa - 2 : idUsa;
-}
-
 std::string StrCardMessage3(const SW* psw, int idUsa)
 {
-    const int id = IdCardText3(idUsa);
+    const int id = IdText(idUsa);
     std::string text = StrText3(psw, id);
     if (psw && !text.empty() && FPcWording() &&
         std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) == psw->aidTextModded.end())
@@ -241,7 +235,7 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         return ach;
     }
     case 1704:   // 0x2226F0: text 0x4F "Back" + " : " (D_003261B8) + the back glyph (D_003261C0 "&2T&.")
-        return StrText3(psw, g_disc.FEuropeanBuild() ? 0x4D : 0x4F) + " : " + SzMenuBackGlyph();
+        return StrText3(psw, IdText(0x4F)) + " : " + SzMenuBackGlyph();
     case 851:   // 0x186E28: the current job's failure line (SW +0x4044 +0xC8: the Job Failed screen 1067)
     {
         const JOB3* pjob = g_tasks3.pjobCur;
@@ -251,8 +245,8 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
     }
     case STR_PROMPT:   // 0x25F5E8
     {
-        const int idDialPrompt = g_disc.FEuropeanBuild() ? 1583 : 1586;
-        const int idCameraLesson = g_disc.FEuropeanBuild() ? 925 : 928;
+        const int idDialPrompt = IdText(1586);
+        const int idCameraLesson = IdText(928);
         if (g_psw && g_psw->filter == 2 && s_idPrompt == idCameraLesson && PromptKeyboardActive())
         {
             if (g_pcinput.fMouseCamera) return StrPort(PTX_MouseCamera);
@@ -268,17 +262,18 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
     }
     case STR_CARD_MESSAGE: return StrCardMessage3(psw, s_idCardMessage);   // 0x1D1A70
     case STR_CARD_PROMPT:   // 0x1D1AB0 (the strings 0x323D80.. ; texts 0x47 OK, 0x45 Yes, 0x46 No)
-        if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, IdCardText3(0x47));
+        if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, IdText(0x47));
         if (s_kindCardPrompt == 2 || s_kindCardPrompt == 3)
-            return "&2S&. : " + StrText3(psw, IdCardText3(0x45)) + "       " + StrText3(psw, IdCardText3(0x46)) + " : &2T&.";
+            return "&2S&. : " + StrText3(psw, IdText(0x45)) + "       " + StrText3(psw, IdText(0x46)) + " : &2T&.";
         return {};
     case STR_TITLE:   // USA 0x222140, PAL 0x222600
     {
         std::string text = StrText3(psw, IdText(s_fTitleProgress ? 14 : 13)) + "\n" + StrText3(psw, IdText(17));
-        if (g_disc.VaLanguageLabels())
+        if (CLanguages() >= 2)
         {
             if (FMenuActive()) return {};
-            const std::string label = StrTitleLanguageHelp3();
+            // (the USA and Korean discs have no labels per language, but the text "Triangle: Language")
+            const std::string label = g_disc.VaLanguageLabels() ? StrTitleLanguageHelp3() : StrText3(psw, IdText(0x66));
             if (!label.empty()) text += "\n" + label;
         }
         return text;

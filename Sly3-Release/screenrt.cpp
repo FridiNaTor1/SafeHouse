@@ -3,6 +3,8 @@
 // round4_paris_high_more.cpp (0x212880), the string table 0x2A8B90 (0x21AA60).
 
 #include "screenrt.h"
+#include "langfont.h"
+#include "langstore.h"
 #include <array>
 #include <bit>
 #include "screen3.h"
@@ -776,6 +778,7 @@ void UpdateScreenObjs(SW* psw)
 
 namespace
 {
+std::vector<std::shared_ptr<const SELEM>> s_apsetFont;   // (the fonts with a language's glyphs added)
 std::vector<FONTBRX> s_afont;   // (the HUD's fonts: the text and the button icons; found at a world's first draw)
 uint32_t s_serialFonts = 0;
 }
@@ -902,6 +905,15 @@ void DrawScreenObjs(SW* psw)
     if (s_serialFonts != psw->serial)
     {
         s_afont = FindFonts(aso);
+        // (PC, langfont.h) the letters of the languages folder's fonts that the disc's lack
+        s_apsetFont.clear();
+        for (FONTBRX& font : s_afont)
+            for (const auto& planguage : ApfontLanguageStore())
+                if (auto pset = PsetWithLanguageGlyphs(*font.pset, font.ifont, *planguage))
+                {
+                    font.pset = pset.get();
+                    s_apsetFont.push_back(std::move(pset));
+                }
         s_serialFonts = psw->serial;
         if (std::getenv("SLY2N_FONTLIST"))
             for (const FONTBRX& f : s_afont)

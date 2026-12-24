@@ -4,6 +4,7 @@
 
 #include "disc.h"
 #include "langstore.h"
+#include "textids.h"
 #include "textmod.h"
 
 #include <algorithm>
@@ -150,7 +151,8 @@ int LangWorld()
 
 int LangText() { return FLanguageOnDisc(g_nLang) ? g_nLang : FStoreTextShown() ? LangStoreTextLanguage() : LangWorld(); }
 
-bool FLatinLineBreaks() { return !FWideText() || (FStoreTextShown() && !FStoreTextWide()); }
+
+bool FKoreanTextShown() { return g_disc.Region() == DISCREGION::Korea && !FStoreTextShown(); }
 
 const char* SzLanguage(int lang) { return lang >= 0 && lang < LANG_Max ? s_aszLang[lang] : SzLangStoreKey(lang); }
 
@@ -184,10 +186,8 @@ void InitLanguage()
 void ApplyLanguageSetting(const std::string& key)
 {
     if (key.empty()) return;
-    int lang = LangStoreOfKey(key.c_str());
-    for (int i = 0; i < LANG_Max && lang < 0; ++i)
-        if (key == SzLanguageModName(i)) lang = i;
-    if (lang < 0 || !FLanguageAvailable(lang))
+    const int lang = LangOfSetting(key);
+    if (lang < 0)
     {
         std::printf("language: %s (Settings.ini) is not installed: ignored\n", key.c_str());
         return;
@@ -203,77 +203,33 @@ bool FLaterWorldBlockOrder() { return g_fPs3World || g_disc.Region() != DISCREGI
 
 bool FWideText() { return true; }   // orig3 0x119868: Sly 3's text is UTF-16 (Sly 2: the Japanese build's)
 
-namespace
-{
-// USA id ranges -> the Japanese id (each runs to the next one's start)
-struct TEXTIDRANGE { int idUsa, did; };
-constexpr TEXTIDRANGE s_aidrJapan[] = {
-    {0x000, 0},   // the title's lines; (0..4 are unused debug strings)
-    {0x012, 2},   // the memory card messages (the Japanese build has two more before them: 0x12, 0x13)
-    {0x019, 3},   // the menus
-    {0x06D, 4},   // ("。" 0x70 added) the episode names, the gadgets, ...
-    {0x135, 0x282 - 0x135},   // "WE'LL BE RIGHT BACK!" (the Japanese build's 0x282)
-    {0x136, 3},   // the jobs' names and goals
-    {0x27F, 4},   // (0x282 added) the rest
-};
-// IDs compared between the retail startup and front-end worlds. Other ranges have different offsets.
-int PalTextOffset(int idUsa)
-{
-    // Both editions store the shop messages in the same order, at different IDs.
-    if (idUsa >= 0x12E && idUsa <= 0x137) return -5;
-    if ((idUsa >= 3 && idUsa <= 25) || (idUsa >= 0x40 && idUsa <= 0x44) || idUsa == 86) return -2;
-    return 0;
-}
+static_assert(sly3ids::FTextIdsOneToOne(), "textids.inc: a text id without a partner");
 
-// the disc's text id ranges (none: the USA ids)
-const TEXTIDRANGE* PidrDisc(size_t& c)
+// The Japanese and Korean builds' menu buttons (KR: the menus' 0x20 / 0x40 / 0x80 for the European 0x40 / 0x10 / 0x20)
+bool FCircleConfirms() { return g_disc.Region() == DISCREGION::Japan || g_disc.Region() == DISCREGION::Korea; }
+std::string StrConfirmGlyphs(std::string str)
 {
-    c = 0;
-    switch (g_disc.Region())
-    {
-    case DISCREGION::Japan: c = std::size(s_aidrJapan); return s_aidrJapan;
-    default: return nullptr;
-    }
+    if (FCircleConfirms())
+        for (std::size_t i = 0; i + 2 < str.size(); ++i)
+            if (str[i] == '&' && str[i + 1] == '2' && (str[i + 2] == 'X' || str[i + 2] == 'O')) str[i + 2] = str[i + 2] == 'X' ? 'O' : 'X';
+    return str;
 }
-}
+uint32_t BtnMenuConfirm() { return FCircleConfirms() ? 0x20 : 0x40; }
+uint32_t BtnMenuBack() { return FCircleConfirms() ? 0x40 : 0x10; }
+uint32_t BtnMenuErase() { return FCircleConfirms() ? 0x80 : 0x20; }
+const char* SzMenuBackGlyph() { return FCircleConfirms() ? "&2X&." : "&2T&."; }
+const char* SzMenuConfirmGlyph() { return FCircleConfirms() ? "&2O&." : "&2X&."; }
 
-uint32_t BtnMenuConfirm() { return g_disc.Region() == DISCREGION::Japan ? 0x20 : 0x40; }
-uint32_t BtnMenuBack() { return g_disc.Region() == DISCREGION::Japan ? 0x40 : 0x10; }
-uint32_t BtnMenuErase() { return g_disc.Region() == DISCREGION::Japan ? 0x80 : 0x20; }
-const char* SzMenuBackGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2X&." : "&2T&."; }
-const char* SzMenuConfirmGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2O&." : "&2X&."; }
+int IdText(int idUsa) { return g_disc.FEuropeanBuild() ? sly3ids::IdEuropeOfUsa(idUsa) : idUsa; }
 
-int IdText(int idUsa)
+int IdTextUsa(int id) { return g_disc.FEuropeanBuild() ? sly3ids::IdUsaOfEurope(id) : id; }
+
+std::string StrMovieUsa(const std::string& name)
 {
-    if (g_disc.FEuropeanBuild())
-        return idUsa + PalTextOffset(idUsa);
-    size_t c = 0;
-    const TEXTIDRANGE* aidr = PidrDisc(c);
-    if (!aidr || idUsa < 0) return idUsa;
-    int did = 0;
-    for (size_t i = 0; i < c; ++i)
-        if (idUsa >= aidr[i].idUsa) did = aidr[i].did;
-    return idUsa + did;
-}
-
-int IdTextUsa(int id)
-{
-    if (g_disc.FEuropeanBuild())
-    {
-        if (id >= 0x129 && id <= 0x132) return id + 5;
-        return id >= 0 && id <= 84 && PalTextOffset(id + 2) == -2 ? id + 2 : id;
-    }
-    size_t c = 0;
-    const TEXTIDRANGE* aidr = PidrDisc(c);
-    if (!aidr || id < 0) return id;
-    for (int i = int(c) - 1; i >= 0; --i)
-    {
-        const TEXTIDRANGE& r = aidr[i];
-        const int idUsa = id - r.did;
-        const int idUsaEnd = i + 1 < int(c) ? aidr[i + 1].idUsa : 0x7FFFFFFF;
-        if (idUsa >= r.idUsa && idUsa < idUsaEnd) return idUsa;
-    }
-    return -1;
+    if (!g_disc.FEuropeanBuild() || name.rfind("Movie ", 0) != 0) return name;
+    const int id = std::atoi(name.c_str() + 6);
+    const int idUsa = g_disc.Region() == DISCREGION::Korea ? sly3ids::IdMovieUsaOf(sly3ids::c_amovierKorea, id) : sly3ids::IdMovieUsaOfEurope(id);
+    return idUsa < 0 ? std::string() : "Movie " + std::to_string(idUsa);
 }
 
 void AppendCh16(std::string& str, uint32_t ch)
@@ -343,19 +299,23 @@ std::string StrLanguageHelpLabel(float t)
     return label;
 }
 
-// orig JP 0x220840 (the Japanese build's line break test) with its tables JP 0x2B25E8 / 0x2B2638
-bool FJapaneseNoBreakBefore(uint32_t ch)
+// orig3 0x271928 (with 0x2718D8, the white space), PAL 0x271FB0, KR 0x272898
+bool FTextSpace(uint32_t ch) { return ch == ' ' || (ch >= 9 && ch <= 13) || ch == 0xA0 || ch == 0x3000; }
+bool FTextBreakAfter(uint32_t ch)
 {
-    static constexpr char16_t s_ach[] = u"、。」・ー！），．？／］｝!),.?/]ぁぃぅぇぉっゃゅょァィゥェォッャュョ";
-    for (char16_t c : s_ach)
-        if (c && c == ch) return true;
-    return false;
+    if (FTextSpace(ch) || ch == '-') return true;
+    return g_disc.FEuropeanBuild() && (ch == '/' || ch == ':' || ch == 0x2026);
+}
+bool FTextBreakInWord() { return !g_disc.FEuropeanBuild(); }
+
+int CHangulJamo(uint32_t ch, uint32_t ajamo[3])
+{
+    if (ch < 0xAC00 || ch > 0xD7A3) return 0;
+    const uint32_t s = ch - 0xAC00;
+    ajamo[0] = 0x1100 + s / 588;
+    ajamo[1] = 0x1161 + (s % 588) / 28;
+    ajamo[2] = s % 28 ? 0x11A7 + s % 28 : 0;
+    return ajamo[2] ? 3 : 2;
 }
 
-bool FJapaneseNoBreakAfter(uint32_t ch)
-{
-    static constexpr char16_t s_ach[] = u"「（／［｛(/[";
-    for (char16_t c : s_ach)
-        if (c && c == ch) return true;
-    return false;
-}
+bool FHangulHorizontalVowel(uint32_t v) { return v == 0x1169 || v == 0x116D || v == 0x116E || v == 0x1172 || v == 0x1173; }
