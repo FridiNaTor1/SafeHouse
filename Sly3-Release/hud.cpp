@@ -906,12 +906,13 @@ void CHud::DrawText(const FONTBRX& fontBase, const FONTBRX* pfontOther, const st
 // orig3 0x265000 (the text box's layout; PAL 0x265670, KR 0x265D38). A character that takes the line past the box's width
 // ends the line after its last character that allows a break (region.h FTextBreakAfter; the walk back reads the text as it
 // is, codes included). A line without one ends before that character on the USA disc and goes on past the box on the
-// others (region.h FTextBreakInWord). White space at a line's start does not count, any other does, so a space past the box
+// others (region.h FTextBreakInWord), which also end the walk where the width taken back reaches the line's start: a code's
+// characters count there, as text. White space at a line's start does not count, any other does, so a space past the box
 // takes the word before it down.
 std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const std::string& text, float k88, float wBox)
 {
     if (wBox <= 0.0f) return text;
-    struct TCH { size_t ib; uint32_t ch; float dx; bool fCode; };
+    struct TCH { size_t ib; uint32_t ch; float dx; bool fCode; const FONTBRX* pfont; };
     std::vector<TCH> atch;
     const FONTBRX* pfont = &fontBase;
     for (size_t i = 0, cb = 1; i < text.size(); i += cb)
@@ -920,17 +921,17 @@ std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const
         if (text[i] == '&' && i + 1 < text.size())
         {
             const bool fCode = text[i + 1] != '&';
-            atch.push_back({i, '&', 0.0f, true});
+            atch.push_back({i, '&', 0.0f, true, pfont});
             ++i;
             if (fCode)
             {
                 pfont = text[i] == '.' || !pfontOther ? &fontBase : pfontOther;
-                atch.push_back({i, uint8_t(text[i]), 0.0f, true});
+                atch.push_back({i, uint8_t(text[i]), 0.0f, true, pfont});
                 continue;
             }
         }
         const uint32_t ch = ChDecode(text, i, &cb);
-        atch.push_back({i, ch, pfont->DxFromCh(ch) * k88, false});
+        atch.push_back({i, ch, pfont->DxFromCh(ch) * k88, false, pfont});
     }
     std::vector<size_t> aitch;   // the lines' starts
     size_t itchLine = 0;
@@ -943,10 +944,15 @@ std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const
         if (w != 0.0f || !FTextSpace(tch.ch)) w += tch.dx;
         if (w <= wBox || w - tch.dx <= 0.0f) continue;
         size_t itch = i;
-        while (itch > itchLine && !FTextBreakAfter(atch[itch - 1].ch)) --itch;
+        const bool fInWord = FTextBreakInWord();
+        for (float wLeft = w - tch.dx; itch > itchLine && !FTextBreakAfter(atch[itch - 1].ch); --itch)
+        {
+            wLeft -= tch.pfont->DxFromCh(atch[itch - 1].ch) * k88;
+            if (wLeft < 1e-3f && !fInWord) itch = itchLine + 1;   // (the PS2 rounds the sum down: never a rest here)
+        }
         if (itch == itchLine)
         {
-            if (!FTextBreakInWord()) continue;
+            if (!fInWord) continue;
             itch = i;
         }
         aitch.push_back(itch);
