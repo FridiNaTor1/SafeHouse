@@ -535,6 +535,8 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
             env.update(SLY2N_HITDEBUG="1", SLY3_JOBENDPRINT="1")
             if checkpoint == "16:3228":
                 env["SLY3_BCASTPRINT"] = "1"
+            else:
+                env["SLY2N_RANDSEED"] = "1"
         if checkpoint == "15:3281":
             env.update(SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
         if checkpoint in WINDMILLS:

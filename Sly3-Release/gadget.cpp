@@ -530,14 +530,14 @@ bool FSlyCanDo(SLY* p, int n)
     if (n == sly3::ITEM2_SLY3 + 34 || n == sly3::ITEM2_SLY3 + 37) return st != jts::Damage;   // (0x22 / 0x25)
     // orig3 0x1AF308: Smoke Bomb / Knockout Dive are combos in Sly 3 (their definition there and none playing)
     if (n == 23 || n == 33) return st < 0x18 && sly3::FAbilityCombo3Ready(p, sly3::Item3FromItem2(n));
-    if (n == 0x1D || n == 0x2A)
+    if (n == 0x1D)
     {
         if (st == jts::Damage) return false;
         const float g = g_clock.af[1];   // (the clock's factor 1, +0x1C)
         if (g == 1.0f) return true;
         // (orig3 0x1AF308 case 0x21 / 0x1AF6C0: Thief Reflexes' factor is the literal 0.25; the mapped Sly 2 constant
         // was another value, which ended the gadget in the frame it started; s3-decomp)
-        return g == (n == 0x1D ? 0.25f : GElf(S3VA(0x2BF3F0)));
+        return g == 0.25f;
     }
     if (static_cast<unsigned>(st) >= 0x18) return false;
     switch (st)
@@ -715,14 +715,6 @@ void StartAbility(ACTOR* pa, int n)
             SetJtThrowState(p, 4);
             return;
         }
-        case 23:  // orig: 0x18DA48 -> 0x141D38; the animation event spends power
-            p->n9BC = n;
-            StartInteract(p, 11, nullptr, JTL_Max);
-            return;
-        case 33:  // orig: 0x18DA48, Knockout Dive
-            SpendActorPower(p, n);
-            SetSlyState(p, jts::N2Rush, -1);
-            return;
         case 34: case 35:  // orig: 0x18DA48; activation waits for event 0x27C
             p->n9BC = n;
             p->pasegAbility = dynamic_cast<ASEG*>(PloSlyPart(p, n == 35 ? 0x1FE0 : 0x1FE4));
@@ -745,12 +737,11 @@ void StartAbility(ACTOR* pa, int n)
             StartInteract(p, 2, nullptr, JTL_Max);
             return;
         case 0x1D:   // Thief Reflexes: the clock's factor 1 at 0.25, sound 0x67 kept (+0x2044)
-        case 0x2A:   // Time Rush: 1.35, sound 0x66
         {
             SpendActorPower(p, n);
-            SetClockFactor(&g_clock, 1, n == 0x1D ? 0.25f : GElf(S3VA(0x2BF3F0)));   // (orig3 0x1AF6C0 case 0x21: 0.25)
+            SetClockFactor(&g_clock, 1, 0.25f);   // (orig3 0x1AF6C0 case 0x21)
             // TODO: D_003E1BEC = -1 / 0.7 (read elsewhere: the screen's effect, not found yet)
-            AbOf(p).snd2044 = CSndRef(PsndStartSound(n == 0x1D ? 0x67 : 0x66));
+            AbOf(p).snd2044 = CSndRef(PsndStartSound(0x67));
             return;
         }
         case 0x1F:   // Mega Jump: the burst +0x204C, the jump kind 9
@@ -787,7 +778,7 @@ void EndAbility(ACTOR* pa, int n)
         if (SLY* p = dynamic_cast<SLY*>(pa); p && p->jts == 19) SetJumpKind(&p->jump, 11, 0, 0);
         return;
     }
-    if (!dynamic_cast<SLY*>(pa) || (n != 0x1D && n != 0x2A)) return;
+    if (!dynamic_cast<SLY*>(pa) || n != 0x1D) return;
     SetClockFactor(&g_clock, 1, 1.0f);
     ABILITIES& ab = AbOf(pa);
     if (ab.snd2044) ab.snd2044->Stop(0.0f);   // 0x1FB098(+0x2044, 0)
