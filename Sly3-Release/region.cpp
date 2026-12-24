@@ -151,8 +151,7 @@ int LangWorld()
 
 int LangText() { return FLanguageOnDisc(g_nLang) ? g_nLang : FStoreTextShown() ? LangStoreTextLanguage() : LangWorld(); }
 
-
-bool FKoreanTextShown() { return g_disc.Region() == DISCREGION::Korea && !FStoreTextShown(); }
+bool FKoreanTextShown() { return LangText() == LANG_Korean; }
 
 const char* SzLanguage(int lang) { return lang >= 0 && lang < LANG_Max ? s_aszLang[lang] : SzLangStoreKey(lang); }
 

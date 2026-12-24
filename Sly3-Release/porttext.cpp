@@ -640,7 +640,7 @@ int IlangTable()
     const int lang = s_langTest >= 0 ? s_langTest : LangText();
     const int ilang = lang >= 0 && lang < CLANG ? lang : LANG_English;
     // (the Japanese column needs a font with kana: no disc the port plays has one (SLY2N_FONTLIST), its text would draw
-    // blank, so English; the Korean column needs the Korean disc's fonts; the Latin columns are folded to the font's
+    // blank, so English; the Korean column needs the Korean disc's font, langstore.h; the Latin columns are folded to the font's
     // letters: StrToGameText)
     if (ilang == LANG_Japanese || (ilang == LANG_Korean && !FKoreanTextShown())) return LANG_English;
     return ilang;

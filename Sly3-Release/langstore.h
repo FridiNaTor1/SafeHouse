@@ -75,8 +75,8 @@ void ApplyLanguageStoreText(std::vector<std::pair<int, std::string>>& atext, boo
 // (LoadMusicFromBrx) g_nLang's store dialog line for the disc's line id: its key (an external sector) and length; or only
 // its length, for a line the language has in the fallback voice (fk and tLength come in as the disc's).
 bool FLanguageStoreDialog(int idLineDisc, FK& fk, float& tLength);
-// (the movie player) g_nLang's store sound for the movie at isector ("": none: the disc's own track).
-std::string PathLanguageStoreMovieAudio(uint32_t isector);
+// (the movie player) g_nLang's store sound for a movie ("": none: the disc's own track).
+std::string PathLanguageStoreMovieAudio(const FK& fk);
 
 // UTF-8 Latin text for the disc's font and the languages folder's: the accents neither has dropped, typographic marks
 // they lack plain; lang (region.h LANGUAGE, -1 none) folds German / Danish / Norwegian letters their own way (ae, oe, aa).
