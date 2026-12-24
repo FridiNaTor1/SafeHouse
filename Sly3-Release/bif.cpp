@@ -22,6 +22,7 @@
 #include "frame.h"
 #include "pair.h"
 #include "proc.h"
+#include "regionids.h"
 #include "spliceobj.h"
 #include "vecmat.h"
 
@@ -1137,7 +1138,8 @@ CRef RefOpObjectOption(int, CRef* a, CFrame*)
 {
     if (!g_splicegame.pfnRefOption)
         return RefStub(I3);
-    CRef ref = g_splicegame.pfnRefOption(BIFKI, a[0].m_pbasic, a[1].m_n, BIFKI == 111 ? nullptr : &a[2]);
+    // (regionids.h: the script's option by its USA id, as everything behind this names it)
+    CRef ref = g_splicegame.pfnRefOption(BIFKI, a[0].m_pbasic, sly3::OptidToUsa(a[1].m_n), BIFKI == 111 ? nullptr : &a[2]);
     // A bound method keeps a temporary script object's reference (the original's
     // method CRef owns its BASIC). In particular, ((geto (new-sound ...) 262) ...)
     // must retain the sound until the method has been called or discarded.

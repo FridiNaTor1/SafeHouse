@@ -97,7 +97,7 @@ namespace
 int IdCardText3(int idUsa)
 {
     // The PAL card messages and their Yes, No and Continue labels start two entries earlier.
-    return g_disc.Region() == DISCREGION::Europe ? idUsa - 2 : idUsa;
+    return g_disc.FEuropeanBuild() ? idUsa - 2 : idUsa;
 }
 
 std::string StrCardMessage3(const SW* psw, int idUsa)
@@ -241,7 +241,7 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         return ach;
     }
     case 1704:   // 0x2226F0: text 0x4F "Back" + " : " (D_003261B8) + the back glyph (D_003261C0 "&2T&.")
-        return StrText3(psw, g_disc.Region() == DISCREGION::Europe ? 0x4D : 0x4F) + " : " + SzMenuBackGlyph();
+        return StrText3(psw, g_disc.FEuropeanBuild() ? 0x4D : 0x4F) + " : " + SzMenuBackGlyph();
     case 851:   // 0x186E28: the current job's failure line (SW +0x4044 +0xC8: the Job Failed screen 1067)
     {
         const JOB3* pjob = g_tasks3.pjobCur;
@@ -251,8 +251,8 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
     }
     case STR_PROMPT:   // 0x25F5E8
     {
-        const int idDialPrompt = g_disc.Region() == DISCREGION::Europe ? 1583 : 1586;
-        const int idCameraLesson = g_disc.Region() == DISCREGION::Europe ? 925 : 928;
+        const int idDialPrompt = g_disc.FEuropeanBuild() ? 1583 : 1586;
+        const int idCameraLesson = g_disc.FEuropeanBuild() ? 925 : 928;
         if (g_psw && g_psw->filter == 2 && s_idPrompt == idCameraLesson && PromptKeyboardActive())
         {
             if (g_pcinput.fMouseCamera) return StrPort(PTX_MouseCamera);

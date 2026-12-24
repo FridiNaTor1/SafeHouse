@@ -35,12 +35,13 @@ bool FRegionLanguages(int& c, uint32_t& vaList)
 
 const char* const s_aszLang[LANG_Max] = {"english", "french", "italian", "german", "spanish", "dutch", "portuguese",
                                         "danish", "finnish", "norwegian", "swedish", "japanese", "korean", "chinese"};
-// PAL's encoded language IDs, in the order of the port's LANGUAGE enum.
-constexpr int s_aPalLanguageId[] = {1, 2, 3, 4, 5, 7, 6, 8, 11, 9, 10};
+// The European build's language ids (the Korean disc's text, dialog and movie sound: 13), in the order of the port's
+// LANGUAGE enum.
+constexpr int s_aPalLanguageId[] = {1, 2, 3, 4, 5, 7, 6, 8, 11, 9, 10, 12, 13, 14};
 
 int DiscLanguageId(int lang)
 {
-    if (g_disc.Region() != DISCREGION::Europe) return lang;
+    if (!g_disc.FEuropeanBuild()) return lang;
     return lang >= 0 && lang < int(std::size(s_aPalLanguageId)) ? s_aPalLanguageId[lang] : -1;
 }
 
@@ -93,14 +94,14 @@ int CLanguagesDisc()
 
 int LanguageFromDiscId(int id)
 {
-    if (g_disc.Region() != DISCREGION::Europe || g_fPs3World) return id;
+    if (!g_disc.FEuropeanBuild() || g_fPs3World) return id;
     const auto* found = std::find(std::begin(s_aPalLanguageId), std::end(s_aPalLanguageId), id);
     return found == std::end(s_aPalLanguageId) ? -1 : int(found - std::begin(s_aPalLanguageId));
 }
 
 int MovieAudioStream(int lang)
 {
-    return g_disc.Region() == DISCREGION::Europe ? DiscLanguageId(lang) : lang + 1;
+    return g_disc.FEuropeanBuild() ? DiscLanguageId(lang) : lang + 1;
 }
 
 int MovieAudioStream() { return MovieAudioStream(LangWorld()); }
@@ -244,7 +245,7 @@ const char* SzMenuConfirmGlyph() { return g_disc.Region() == DISCREGION::Japan ?
 
 int IdText(int idUsa)
 {
-    if (g_disc.Region() == DISCREGION::Europe)
+    if (g_disc.FEuropeanBuild())
         return idUsa + PalTextOffset(idUsa);
     size_t c = 0;
     const TEXTIDRANGE* aidr = PidrDisc(c);
@@ -257,7 +258,7 @@ int IdText(int idUsa)
 
 int IdTextUsa(int id)
 {
-    if (g_disc.Region() == DISCREGION::Europe)
+    if (g_disc.FEuropeanBuild())
     {
         if (id >= 0x129 && id <= 0x132) return id + 5;
         return id >= 0 && id <= 84 && PalTextOffset(id + 2) == -2 ? id + 2 : id;

@@ -5,6 +5,7 @@
 #if SLY3_EDITOR
 #include "glob.h"
 #include "outfit3.h"
+#include "regionids.h"
 #include "core/model.h"
 
 #include <bit>
@@ -205,10 +206,10 @@ bool ExportActorModel(const LO* actor, const glm::mat4& origin, const SCENE& sou
     const bool ship = vehicle && cid == 0x58;
     const bool helicopter = vehicle && cid == 0x31;
     // h_biplane_hero_multi stores three mutually exclusive airframes. Use
-    // the blue/yellow biplane, not its larger twin-pod variant (95759/95753)
-    // or the orange airframe (95829/95823). The propeller is a sibling.
+    // the blue/yellow biplane, not its larger twin-pod variant (95753)
+    // or the orange airframe (95823). The propeller is a sibling.
     const int heroPlane = vehicle && cid == 0x52
-        ? (actor->oid == 95697 ? 95873 : actor->oid == 95691 ? 95867 : -1) : -1;
+        ? (actor->oid == sly3::OidFromUsa(95691) ? sly3::OidFromUsa(95867) : -1) : -1;
     constexpr int kHeroPropeller = 35547;
     std::size_t previewPixels = 0;
     std::size_t best = 0;

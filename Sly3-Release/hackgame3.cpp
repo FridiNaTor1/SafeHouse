@@ -26,6 +26,7 @@
 #include "pcloader.h"
 #include "po.h"
 #include "ref.h"
+#include "regionids.h"
 #include "spliceglue.h"
 #include "spliceobj.h"
 #include "splitscreen3.h"
@@ -164,28 +165,17 @@ void SyncCamera()
     }
 }
 
-// h_hack has different option and object numbers on each disc. In particular,
-// PAL 2479 holds a job ID. Calling it as the USA power-up procedure drops the
-// effect. The piece owner and attacker come from the retail class tables.
+// h_hack's options and objects (regionids.h: the options by their USA ids on every disc, the objects by the disc's).
+// The piece owner and attacker come from the retail class tables.
 struct HACKGAMEIDS
 {
-    int optPieceOwner, optAttacker, optKill;
-    int optBody, optArrows, optRefresh, optRespawn;
-    int optGun, optShots, optPower;
-    int oidBentley, oidSly, oidPenelope;
-    int oidArrows, oidGlow, oidBoss;
+    int optPieceOwner = 552, optAttacker = 1447, optKill = 1949;
+    int optBody = 2463, optArrows = 2464, optRefresh = 2465, optRespawn = 2466;
+    int optGun = 2474, optShots = 2475, optPower = 2479;
+    int oidBentley = sly3::OidFromUsa(92988), oidSly = sly3::OidFromUsa(92986), oidPenelope = sly3::OidFromUsa(92984);
+    int oidArrows = sly3::OidFromUsa(93018), oidGlow = sly3::OidFromUsa(74174), oidBoss = sly3::OidFromUsa(92856);
 };
-
-const HACKGAMEIDS& HackIds()
-{
-    static constexpr HACKGAMEIDS usa{
-        552, 1447, 1949, 2463, 2464, 2465, 2466, 2474, 2475, 2479,
-        92988, 92986, 92984, 93018, 74174, 92856};
-    static constexpr HACKGAMEIDS pal{
-        553, 1449, 1951, 2465, 2466, 2467, 2468, 2476, 2477, 2481,
-        92994, 92992, 92990, 93024, 74180, 92862};
-    return g_disc.Region() == DISCREGION::Europe ? pal : usa;
-}
+HACKGAMEIDS HackIds() { return {}; }
 
 CRef RefOpt(LO* plo, int optid)
 {
@@ -521,22 +511,15 @@ constexpr float kDxExitCopy = 260.0f;   // (a copy beside its original, along th
 
 struct HACKDOCKOPTIONS
 {
-    int oidExit;
-    int optHeld;
-    int optOpen;
-    int optDock;
-    int optRelease;
-    int optSeat;
-    int firstExitAlarm;
+    int oidExit = sly3::OidFromUsa(92941);
+    int optHeld = 2398;
+    int optOpen = 2399;
+    int optDock = 2400;
+    int optRelease = 2401;
+    int optSeat = 313;
+    int firstExitAlarm = sly3::OidFromUsa(94447);
 };
-
-const HACKDOCKOPTIONS& HackDockOptions()
-{
-    // Both editions use the same dock module structure, with different object and Splice option IDs.
-    static constexpr HACKDOCKOPTIONS usa{92941, 2398, 2399, 2400, 2401, 313, 94447};
-    static constexpr HACKDOCKOPTIONS pal{92947, 2400, 2401, 2402, 2403, 314, 94456};
-    return g_disc.Region() == DISCREGION::Europe ? pal : usa;
-}
+HACKDOCKOPTIONS HackDockOptions() { return {}; }
 
 bool FOriginalExitDock(const LO* p)
 {
@@ -697,17 +680,16 @@ bool FEveryoneDocked()
         if (LO* p = s_g.aship[size_t(i)]; FAlive(p) && HackShip3State(p) != 4) return false;
     return true;
 }
-// PAL job 3338 raises 94450 only for the enemy registered as its boss.
+// Job 3338 raises the first alarm only for the enemy registered as its boss.
 // It appends a final kill-count wait after that boss entry. The kill callback
 // can finish before the runner arms this last wait, leaving no next kill.
-constexpr int kPalBossDefeated = 94450;
-constexpr int kPalKillCount = 94448;
+int AlarmBossDefeated() { return sly3::OidFromUsa(94444); }
+int AlarmKillCount() { return sly3::OidFromUsa(94442); }
 
 bool FHoldAlarm(SCPT3* ps, int n)
 {
     if (s_fAlarmRelease || !ps || ps->oid != 3338 || !FCurrent(g_psw)) return false;
-    if (n == kPalBossDefeated && g_disc.Region() == DISCREGION::Europe)
-        s_g.bossDefeated = true;
+    if (n == AlarmBossDefeated()) s_g.bossDefeated = true;
     const int firstExitAlarm = HackDockOptions().firstExitAlarm;
     if ((n != firstExitAlarm && n != firstExitAlarm + 1) || s_aexit.empty()) return false;
     if (FEveryoneDocked()) return false;
@@ -946,7 +928,7 @@ void SyncBossKill()
 {
     LO* job = PloFindRelative(nullptr, 3338, 5);
     SCPT3* ps = job ? PscptOfLo3(job) : nullptr;
-    if (!ps || !ps->fRunning || !job->pframe || FScptAlarm3(ps, 94419))
+    if (!ps || !ps->fRunning || !job->pframe || FScptAlarm3(ps, sly3::OidFromUsa(94413)))
     {
         s_g.bossDefeated = false;
         return;
@@ -955,17 +937,17 @@ void SyncBossKill()
     {
         if (!run || size_t(run->icmdCur) >= ps->acmd.size()) continue;
         const SCPTCMD3& cmd = ps->acmd[size_t(run->icmdCur)];
-        if (cmd.id != 0x0E || cmd.an.empty() || cmd.an[0] != kPalKillCount) continue;
+        if (cmd.id != 0x0E || cmd.an.empty() || cmd.an[0] != AlarmKillCount()) continue;
         s_g.bossDefeated = false;
         const auto count = [job](int sym) {
             const CRef* r = job->pframe->PrefFindBinding(SYMID(sym), 0);
             return r && r->m_tagk == TAGK_S32 ? r->m_n : -1;
         };
         const int spawned = count(5012), target = count(5013), killed = count(5014);
-        if (count(1946) == 5 && target > 0 && target == spawned && killed >= target && !FScptAlarm3(ps, kPalKillCount))
+        if (count(1946) == 5 && target > 0 && target == spawned && killed >= target && !FScptAlarm3(ps, AlarmKillCount()))
         {
             if (FPrint()) std::printf("hackgame3: boss defeated before final wait (%d kills, target %d)\n", killed, target);
-            SetScptAlarm3(ps, kPalKillCount, true);
+            SetScptAlarm3(ps, AlarmKillCount(), true);
         }
         break;
     }
@@ -1207,7 +1189,6 @@ LO* PloJobScpt()
     {
         s_pscpt = nullptr;
         s_serialScpt = g_psw->serial;
-        // The retail round script registers its kill callback under a different option on PAL.
         const int optKill = HackIds().optKill;
         for (const auto& up : g_psw->aploAll)
             if (const TAGK k = RefOpt(up.get(), optKill).m_tagk; up->pframe && (k == TAGK_Proc || k == TAGK_Method) && up->pframe->PrefFindBinding(SYMID(5015), 0))
@@ -1283,11 +1264,10 @@ void PrintState()
 {
     static const bool s_f = [] { const char* sz = std::getenv("SLY3_HACKGAMEPRINT"); return sz && std::atoi(sz) >= 2; }();
     if (!s_f || int(g_clock.t * 60.0f) % 120 != 0) return;
-    const int dOpt = g_disc.Region() == DISCREGION::Europe ? 2 : 0;
     LO* pcount = PloFindRelative(nullptr, 3336, 5);
     int cEnemy = 0;
     for (LO* q : g_psw->mpcidaplo[0x4B]) cEnemy += q->fInWorld ? 1 : 0;
-    std::printf("hackgame3 t %.1f: core %d/%d enemies %d", g_clock.t, NOptRef(pcount, 1177 + dOpt, -1), NOptRef(pcount, 1178 + dOpt, -1), cEnemy);
+    std::printf("hackgame3 t %.1f: core %d/%d enemies %d", g_clock.t, NOptRef(pcount, 1177, -1), NOptRef(pcount, 1178, -1), cEnemy);
     for (int i = 0; i < s_g.cship; ++i)
     {
         LO* p = s_g.aship[size_t(i)];
@@ -1484,7 +1464,7 @@ void OnWorldStart(SW* psw)
             LO* p = up.get();
             static const int s_aoid[] = {92946, 92939, 92884, 92895, 92956, 92955, 92954, 92953, 92948, 92853, 92966, 92964, 92962, 92960, 92958,
                                          92881, 92879, 92877, 92868, 92937, 92936, 92935, 92934, 92854, 92941, 92891, 92944};
-            if (std::find(std::begin(s_aoid), std::end(s_aoid), p->oid) == std::end(s_aoid)) continue;
+            if (std::find(std::begin(s_aoid), std::end(s_aoid), sly3::OidToUsa(p->oid)) == std::end(s_aoid)) continue;
             const glm::vec3 v = PosLoWorld(p);
             std::printf("hackgame3 layout: %d inst %d cid 0x%X parent %d (inst %d) at %.0f %.0f %.0f in world %d\n", p->oid, p->oidInstance, p->Cid(),
                         p->paloParent ? p->paloParent->oid : -1, p->paloParent ? p->paloParent->oidInstance : -1, v.x, v.y, v.z, int(p->fInWorld));

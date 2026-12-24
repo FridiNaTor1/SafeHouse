@@ -172,7 +172,8 @@ std::vector<std::array<uint8_t, 64>> s_aabMovie;
 LO* s_ploTitle = nullptr;
 bool s_fTitle = false;
 bool s_fTitleInputTaken = false;   // orig (Europe) 0x3E1D84: the title has taken input once (no language menu by itself after)
-bool s_fTitleCardWait = false;    // (Europe: the first Start waits for the card it turned on)
+bool s_fTitleCardCheck = false;   // (a disc with several languages: the title's first Start runs the card check)
+bool s_fTitleCardWait = false;    // (and waits for it)
 float s_tTitleShown = 0.0f;
 
 // ------------------------------------------------------------ the episode menu (class 0x83, orig +0x110..)
@@ -817,14 +818,21 @@ void StartBootSequence(bool fMovie)
     if (fMovie)
     {
         const auto keys = g_disc.ElfKeys();
-        for (uint32_t id : {uint32_t(pal ? sly3::pal::MOVIE_LOGO_A : sly3::MOVIE_LOGO_A), uint32_t(sly3::MOVIE_LOGO_B)})
+        for (uint32_t id : {g_disc.IdMovieLogo(0), g_disc.IdMovieLogo(1)})
             for (const auto& [va, fk] : keys)
                 if (fk.id == id) QueueMovie(g_disc.PbElfOwn(va, 64));
     }
     ReadSaveSlots("");
-    // kind 5: the card check (card3.h: Sly 3's dialog on the PC's save files; SLY2N_NOCARD: none)
-    if (pal || std::getenv("SLY2N_NOCARD")) g_ncardMode = 2;
-    else StartCardCheck3();
+    // kind 5: the card check (card3.h: Sly 3's dialog on the PC's save files; SLY2N_NOCARD: none). The original queues it
+    // only for a disc with one language (0x11C330() < 2). With more, the title's first Start runs it (UpdateTitle3), so its
+    // messages are in the language chosen there. (PC: the slots are read here all the same: the title offers Resume Game)
+    g_ncardMode = 2;
+    s_fTitleCardCheck = false;
+    if (!std::getenv("SLY2N_NOCARD"))
+    {
+        if (CLanguagesDisc() < 2) StartCardCheck3();
+        else s_fTitleCardCheck = true;
+    }
     RequestTransition(nullptr, g_disc.PbElf(VA_FK_BOOT_WORLD, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 1, -1);
 }
 
@@ -1088,6 +1096,20 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 void UpdateTitle3(SW* psw)
 {
     if (!s_ploTitle || FCardMessageShown3() || FMenuShown()) return;
+    auto start = [psw]
+    {
+        g_islotChosen = g_islotCur;
+        if (g_islotCur >= 0 && GRef(RefProgressOfSlot(g_islotCur, {"dt"})) != 0.0f) StartGameFromSave(psw, &g_aslot[g_islotCur].save);
+        else StartNewGameFromTitle(psw);
+    };
+    if (s_fTitleCardWait)
+    {
+        // (the title's +0x50: that Start's game begins once the card check is over)
+        if (!FCardSettled3()) return;
+        s_fTitleCardWait = false;
+        start();
+        return;
+    }
     s_fTitleInputTaken = true;
     if (g_disc.Region() == DISCREGION::Europe && GrfbtnTakePressed(0x10))   // PAL 0x222144
     {
@@ -1096,9 +1118,15 @@ void UpdateTitle3(SW* psw)
     }
     if (GrfbtnTakePressed(0x800))
     {
-        g_islotChosen = g_islotCur;
-        if (g_islotCur >= 0 && GRef(RefProgressOfSlot(g_islotCur, {"dt"})) != 0.0f) StartGameFromSave(psw, &g_aslot[g_islotCur].save);
-        else StartNewGameFromTitle(psw);
+        if (g_islotCur < 0 && s_fTitleCardCheck)
+        {
+            // PAL 0x2221E8..0x222218: no slot chosen and the card not checked yet: checked now
+            s_fTitleCardCheck = false;
+            s_fTitleCardWait = true;
+            StartCardCheck3();
+            return;
+        }
+        start();
         return;
     }
     if (GrfbtnPressed(0x100) && (GrfbtnHeld() & 0x108) == 0x100)

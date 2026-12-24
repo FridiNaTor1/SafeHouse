@@ -1020,7 +1020,7 @@ bool FStrEpMenu3(int id, std::string* pstr)
     const SW* psw = s_pswEpm;
     auto text = [&](int idText) { return StrText3(psw, idText); };
     // The retail PAL episode page uses 0x83/0x84 for Start/Continue and 0x4D for Back.
-    const int pageTextOffset = g_disc.Region() == DISCREGION::Europe ? -2 : 0;
+    const int pageTextOffset = g_disc.FEuropeanBuild() ? -2 : 0;
     if (id >= 1468 && id <= 1477)
     {
         // orig3 0x17C730: the wheel's names around the episode shown (k - 3 from it)

@@ -3,8 +3,9 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import struct
+
+from region_ids import mapped, table
 
 
 def load_worlds(root, serial):
@@ -41,13 +42,10 @@ def require_object(records, cid, oid):
     return only((obj for obj in records if obj["cid"] == cid and obj["oid"] == oid), f"cid {cid}, oid {oid}")
 
 
-def check_objects(worlds, region, viewer_id, chopper_id, tank_id):
-    # Read the IDs the game actually uses, in CampaignObjectIds field order.
-    header = Path(__file__).resolve().parents[2] / "Sly3-Release/game/campaignids3.h"
-    fields = re.search(rf"\b{region}CampaignObjects\s*\{{([^}}]+)\}}", header.read_text(encoding="utf-8"))
-    if fields is None:
-        raise ValueError(f"Missing {region}CampaignObjects")
-    painting, path, hook, turret = map(int, fields[1].split(","))
+def check_objects(worlds, region, ranges):
+    # USA ids, turned into the disc's by the game's own table (Sly3-Release/regionids.cpp).
+    painting, path, hook, turret, viewer_id, chopper_id, tank_id = (
+        mapped(ranges, oid) for oid in (148695, 94179, 88859, 92371, 140051, 68717, 113910))
     records, _ = objects(worlds["h_ext"], "h_ext_heist_rowboat")
     require_object(records, 9, path)
 
@@ -83,8 +81,9 @@ def main():
         if progress(pal[world]) != progress(usa[world]):
             raise ValueError(f"Different progression tables for {world}")
     print("Matching progression tables for 38 playable maps and dvd_menu")
-    check_objects(pal, "pal", 140057, 68723, 113916)
-    check_objects(usa, "usa", 140051, 68717, 113910)
+    source = (Path(__file__).resolve().parents[2] / "Sly3-Release/regionids.cpp").read_text(encoding="utf-8")
+    check_objects(pal, "pal", table(source, "oid", "Europe"))
+    check_objects(usa, "usa", [])
 
 
 if __name__ == "__main__":
