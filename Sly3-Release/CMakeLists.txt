@@ -50,11 +50,11 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
                            "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(Sly3-Release PRIVATE _CRT_SECURE_NO_WARNINGS "CANE_TEXMOD_CACHE_GAME=\"sly3\"")
 option(SLY3_SDK_EDITOR_MODULE "Build the in-process SlyForge Windows Map Editor module" OFF)
-# Ship the metered guest host in Windows x64 and desktop Linux game builds. Keep the SDK module
+# Ship the metered guest host in Windows x64 game builds; Linux can build it with -DSLY_RUNTIME=ON. Keep the SDK module
 # opt-in and retain cached choices when a parent feature is toggled off and on.
 include("${CANE_ROOT}/cmake/sly3-guest-platform.cmake")
 set(sly3_guest_default OFF)
-if(SLY3_GUEST_PLATFORM AND NOT SLY3_SDK_EDITOR_MODULE)
+if(SLY3_GUEST_PLATFORM STREQUAL "windows" AND NOT SLY3_SDK_EDITOR_MODULE)
   set(sly3_guest_default ON)
 endif()
 include(CMakeDependentOption)

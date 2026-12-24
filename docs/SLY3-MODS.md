@@ -4,7 +4,7 @@ Get SafeHouse from [this repository's releases](https://github.com/FridiNaTor1/S
 
 | Kind of mod | Runs on |
 | --- | --- |
-| Mods with program code (C++, the samples below) | Windows x86_64, Linux x86_64 and arm64 (also the Steam Deck). The launcher's Mods page says so on other computers and leaves them switched off. |
+| Mods with program code (C++, the samples below) | Windows x86_64. The launcher's Mods page says so on other computers and leaves them switched off. |
 | Script mods (Lua) and replacement files (textures, text, music, dialog, levels) | Every platform, see [MODDING.md](MODDING.md) |
 
 A mod with program code runs inside a sandbox: it can only do what you allowed in the review, and it cannot reach your files, other programs or the internet. Its own progress is kept apart from your saved games, which still load without the mod.
@@ -100,7 +100,7 @@ The loader verifies the package digest and stages private resources before the s
 
 The Guest Kit linked above predates the new diagnostic and controlled-entity calls. For these imports, build the matching host, validator and SDK from the same commit. Existing packages keep their original ABI.
 
-A fresh Windows x64 MinGW or Linux (x86_64, arm64) **game** configuration enables SLY_RUNTIME, SLY_RUNTIME_WASM and SLY_RUNTIME_BEHAVIOR (`cmake/sly3-guest-platform.cmake`). The live editor connection (`--dev-inspect`) is Windows only. The in-process editor module and other targets keep their existing defaults. The game loads approved format 3 packages and uses the metered WAMR interpreter. With behavior enabled, SLY_LEGACY_GADGETS defaults to OFF. The old data-only Jetpack requires explicit compatibility support.
+A fresh Windows x64 MinGW **game** configuration enables SLY_RUNTIME, SLY_RUNTIME_WASM and SLY_RUNTIME_BEHAVIOR. Linux (x86_64, arm64) can build them too, for testing: `-DSLY_RUNTIME=ON -DSLY_RUNTIME_WASM=ON -DSLY_RUNTIME_BEHAVIOR=ON` (`cmake/sly3-guest-platform.cmake`). The live editor connection (`--dev-inspect`) is Windows only. The in-process editor module and other targets keep their existing defaults. The game loads approved format 3 packages and uses the metered WAMR interpreter. With behavior enabled, SLY_LEGACY_GADGETS defaults to OFF. The old data-only Jetpack requires explicit compatibility support.
 
 - Configure the repository with its normal Windows toolchain. Git fetches WAMR 2.4.6 at commit 0fa421193212b3fb45c7f59ec53662cc2851fcc7. To build offline, set SLY_WAMR_ROOT to a clean local Git checkout of that revision using a CMake argument or environment variable.
 - The launcher reviews mods itself. On Windows it uses the SlyForge reviewer where that is bundled or installed. Install the .NET 9 SDK on the build machine to bundle it. CMake detects it automatically. Set SLY_BUNDLE_MOD_REVIEW=ON to require bundling for distribution. OFF skips it. AUTO falls back to installed SlyForge if a suitable SDK is missing. Players using the bundle do not need .NET or a compiler.
