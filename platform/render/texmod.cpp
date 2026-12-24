@@ -110,8 +110,10 @@ bool FDecodeModPng(const std::string& name, const std::string& path, const cane:
 
 // The cache's threads (texmod.h): one lists the folders, one writes the cache's records. SLY2N_TEXTHREADS=0: none
 // (both on the game thread, when first needed).
+bool s_fSynchronousEditor = false;
 int CTexThreads()
 {
+    if (s_fSynchronousEditor) return 0;
     static const int s_c = std::getenv("SLY2N_TEXTHREADS") ? std::clamp(std::atoi(std::getenv("SLY2N_TEXTHREADS")), 0, 1) : 1;
     return s_c;
 }
@@ -310,6 +312,7 @@ int s_fCacheSetting = cane::settings::kTextureCacheDefault;
 // The cache is on unless Settings.ini's [Graphics] Texture Cache is Off; SLY2N_TEXCACHE=0 / 1 decides for a run.
 bool FTextureCacheOn()
 {
+    if (s_fSynchronousEditor) return false;
     if (const char* sz = std::getenv("SLY2N_TEXCACHE")) return std::atoi(sz) != 0;
     return s_fCacheSetting != 0;
 }
@@ -330,6 +333,11 @@ struct MODSTATE
 };
 MODSTATE& ModState()
 {
+    if (s_fSynchronousEditor)
+    {
+        static MODSTATE editor;
+        return editor;
+    }
     static MODSTATE* const s_p = new MODSTATE;   // (never destroyed: the worker threads use it until the process ends)
     return *s_p;
 }
@@ -342,13 +350,19 @@ void InitModState()
 void RegisterQuitTexMods()
 {
     static std::once_flag s_once;
-    std::call_once(s_once, [] { std::atexit(QuitTexMods); });
+    std::call_once(s_once, [] {
+#ifdef __SWITCH__
+        CaneSwitch::AtGameEnd(QuitTexMods);
+#else
+        std::atexit(QuitTexMods);
+#endif
+    });
 }
 CModStore& Mods()
 {
     MODSTATE& st = ModState();
     std::call_once(st.once, [&st] {
-        RegisterQuitTexMods();
+        if (!s_fSynchronousEditor) RegisterQuitTexMods();
         if (st.fStarted.load()) st.thread.join();
         else InitModState();
         st.fUsed.store(true);
@@ -366,6 +380,7 @@ void ReloadTextureModsFrom(const std::vector<std::string>& adirMods)
 }
 void SetTextureCacheDirectory(const std::string& dir) { s_dirCache = dir; }
 void SetTextureCacheEnabled(bool f) { s_fCacheSetting = f ? 1 : 0; }
+void UseSynchronousEditorTextureMods() { s_fSynchronousEditor = true; }
 void StartTextureMods()
 {
     MODSTATE& st = ModState();
@@ -482,6 +497,11 @@ struct STREAM
 };
 STREAM& Stream()
 {
+    if (s_fSynchronousEditor)
+    {
+        static STREAM editor;
+        return editor;
+    }
     static STREAM* const s_p = new STREAM;   // (never destroyed: the workers use it until the process ends)
     return *s_p;
 }
@@ -588,7 +608,13 @@ void QuitTexMods()
     CancelTextureMods();
     // (a worker inside a load ends it: at most a texture's decode)
     for (int i = 0; i < 2000 && Stream().crunning.load() > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    if (CWorkPool* p = PpoolStore()) p->Wait();
+    if (CWorkPool* p = PpoolStore())
+    {
+        p->Wait();
+#ifdef __SWITCH__
+        delete p;   // (its thread ends with the game)
+#endif
+    }
     mods.Flush();
 }
 }  // namespace
@@ -783,19 +809,28 @@ int DumpTexturesCommand(const std::string& dir, const std::string& world)
     return 0;
 }
 
-int ExportAllTextures(const std::string& dir, bool fProgress)
+int ExportAllTextures(const std::string& dir, bool fProgress, int worldRecords)
 {
     InitClasses();
     std::error_code ec;
     fs::create_directories(cane::path(dir), ec);
-    // the worlds: the boot world (its logo screens), then the records (from the boot world) that have a file (the boot
-    // world loaded once for its records; each world once)
     std::vector<std::pair<std::string, std::pair<FK, int>>> aworld;
     std::string err;
     FK fk;
     int filter = 0;
-    if (FResolveWorld("boot", fk, filter, err)) aworld.push_back({"boot", {fk, filter}});
+    if (worldRecords > 0)
     {
+        // Sly 3 gets the world keys from the executable. Its prologue does not contain the boot record list.
+        for (int record = 0; record < worldRecords; ++record)
+        {
+            std::string name = std::to_string(record);
+            if (FResolveWorld(name, fk, filter, err)) aworld.push_back({std::move(name), {fk, filter}});
+        }
+    }
+    else
+    {
+        // Sly 2 keeps its world records in the separate boot world, whose textures are included too.
+        if (FResolveWorld("boot", fk, filter, err)) aworld.push_back({"boot", {fk, filter}});
         auto pswBoot = std::make_unique<SW>();
         std::size_t cbRead = 0, cbFile = 0;
         if (!aworld.empty() && FLoadWorldFile(pswBoot.get(), aworld[0].second.first, "", &cbRead, &cbFile))
@@ -804,11 +839,13 @@ int ExportAllTextures(const std::string& dir, bool fProgress)
     }
     std::set<std::string> setName;
     int c = 0;
+    bool fLoadFailed = false;
     CWorkPool pool;
     for (size_t i = 0; i < aworld.size(); ++i)
     {
         const int cw = DumpWorldTextures(dir, aworld[i].second.first, aworld[i].second.second, aworld[i].first, setName, &pool);
         if (cw > 0) c += cw;
+        if (cw < 0) fLoadFailed = true;
         if (fProgress)
         {
             std::printf("textures %zu %zu %s\n", i + 1, aworld.size(), aworld[i].first.c_str());
@@ -817,19 +854,19 @@ int ExportAllTextures(const std::string& dir, bool fProgress)
     }
     pool.Wait();
     std::printf("%d textures of %zu worlds written to %s\n", c, aworld.size(), dir.c_str());
-    return aworld.empty() ? -1 : c;
+    return aworld.empty() || (worldRecords > 0 && fLoadFailed) ? -1 : c;
 }
 
-int ExportTexturesCommand(const std::string& dirIn)
+int ExportTexturesCommand(const std::string& dirIn, int worldRecords)
 {
     const fs::path dir = cane::path(dirIn);
     fs::path partial = dir;
     partial += ".partial";
     std::error_code ec;
     fs::remove_all(partial, ec);
-    if (ExportAllTextures(cane::utf8(partial), true) < 0)
+    if (ExportAllTextures(cane::utf8(partial), true, worldRecords) < 0)
     {
-        std::fprintf(stderr, "export-textures: no world loaded\n");
+        std::fprintf(stderr, "export-textures: could not read the worlds\n");
         return 1;
     }
     fs::remove_all(dir, ec);

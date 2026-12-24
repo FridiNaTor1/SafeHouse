@@ -1,0 +1,52 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>SlySdk</AssemblyName>
+    <ApplicationIcon>../../src/media/slyforge-app.ico</ApplicationIcon>
+    <Version>0.2.5-alpha.2</Version>
+    <SafeHouseBridgePath Condition="'$(SafeHouseBridgePath)' == ''">../SafeHouseBridge/bin/SlySafeHouseBridge.dll</SafeHouseBridgePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="HelixToolkit.Wpf" Version="3.1.2" />
+    <PackageReference Include="MoonSharp" Version="2.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="../../src/media/harbor-night.png" Link="Assets/harbor-night.png" />
+    <Resource Include="../../src/media/slyforge-logo.png" Link="Assets/slyforge-logo.png" />
+    <Content Include="../../src/media/slyforge-project.ico" Link="SlyForge.Project.ico"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="Lua.xshd" />
+    <Resource Include="Splice.xshd" />
+    <Resource Include="Markdown.xshd" />
+    <EmbeddedResource Include="../../samples/runtime/VeniceWatch.lua" LogicalName="SlySdk.VeniceWatch.lua" />
+    <Content Include="../../docs/SlyForge-Design-Kit/assets/models/*.glb" Link="Assets/Models/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" Condition="'$(IncludeSlyForgeAuthoringSamples)' != 'false'" />
+    <Content Include="../../docs/SlyForge-Design-Kit/assets/textures/*.png" Link="Assets/Textures/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" Condition="'$(IncludeSlyForgeAuthoringSamples)' != 'false'" />
+    <Content Include="../../src/help/*.md" Link="Assets/Help/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(SafeHouseBridgePath)" Link="SlySafeHouseBridge.dll"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(SafeHouseBridgePath)')"/>
+    <Content Include="$(WorldEditorDirectory)/*.dll" Link="WorldEditor/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(WorldEditorDirectory)' != '' And Exists('$(WorldEditorDirectory)/SlyForgeWorldEditor.dll')" />
+    <Content Include="$(WorldEditorDirectory)/licenses/**/*"
+             Link="WorldEditor/licenses/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(WorldEditorDirectory)' != '' And Exists('$(WorldEditorDirectory)/SlyForgeWorldEditor.dll')" />
+    <Content Include="$(WorldEditorDirectory)/Sly3-Release.exe" Link="WorldEditor/Sly3-Release.exe"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(IncludeSlyForgePlaytest)' == 'true' And Exists('$(WorldEditorDirectory)/Sly3-Release.exe')" />
+    <Content Include="$(WorldEditorDirectory)/playtest-dependencies.txt" Link="WorldEditor/playtest-dependencies.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(IncludeSlyForgePlaytest)' == 'true' And Exists('$(WorldEditorDirectory)/playtest-dependencies.txt')" />
+  </ItemGroup>
+
+</Project>

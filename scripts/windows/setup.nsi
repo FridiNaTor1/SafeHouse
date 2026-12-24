@@ -25,6 +25,12 @@ Unicode true
 ;     before 2026-11-17, HKCU Software\SafeHouse\Launcher); AppData (games, saves, settings) is never touched
 ;   - Authenticode: scripts/windows/sign.py signs the uninstaller and the setup when a certificate is configured
 !define APP_NAME "SafeHouse"
+!ifndef SETUP_PUBLISHER
+  !define SETUP_PUBLISHER "SafeHouse contributors"
+!endif
+!ifndef SETUP_WEBSITE
+  !define SETUP_WEBSITE "https://github.com/FridiNaTor1/SafeHouse"
+!endif
 !ifndef ARCH
   !define ARCH "x86_64"
 !endif
@@ -33,6 +39,7 @@ Unicode true
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse"
 
 Name "${APP_NAME}"
+BrandingText "${SETUP_PUBLISHER}"
 OutFile "${OUTPUT_EXE}"
 InstallDir "$LOCALAPPDATA\Programs\SafeHouse"
 RequestExecutionLevel user
@@ -44,7 +51,8 @@ ManifestDPIAware true
 ManifestSupportedOS Win10
 VIProductVersion "${VERSION}.0"
 VIFileVersion "${VERSION}.0"
-VIAddVersionKey /LANG=1033 "CompanyName" "SafeHouse contributors"
+VIAddVersionKey /LANG=1033 "CompanyName" "${SETUP_PUBLISHER}"
+VIAddVersionKey /LANG=1033 "Author" "${SETUP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "ProductName" "SafeHouse"
 VIAddVersionKey /LANG=1033 "FileDescription" "SafeHouse Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
@@ -60,6 +68,13 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "SafeHouse contributors"
 
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
+!ifdef WIZARD_LAYOUT
+  !define WIZARD_APP "SafeHouse"
+  !define WIZARD_EXE "bin\safehouse.exe"
+  !define WIZARD_DIR "bin"
+  !define WIZARD_KEY "${UNINSTALL_KEY}"
+  !include "${__FILEDIR__}\wizard\wizard.nsh"
+!else
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Install or update the SafeHouse launcher for your Windows account (no administrator rights needed). Saves, settings and installed games are kept in AppData; updating or uninstalling the launcher keeps them. You need your own Sly Cooper disc image (ISO) to install each game."
 !insertmacro MUI_PAGE_COMPONENTS
@@ -69,6 +84,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "SafeHouse contributors"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+!endif
 Var Parameters
 Var OptionValue
 Var HadDesktopShortcut
@@ -100,7 +116,8 @@ Section "Launcher and Start Menu shortcut" LauncherFiles
   CreateShortcut "$SMPROGRAMS\SafeHouse\Uninstall SafeHouse.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "SafeHouse"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "SafeHouse contributors"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${SETUP_PUBLISHER}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "${SETUP_WEBSITE}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\bin\safehouse.exe,0"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
@@ -115,8 +132,21 @@ Section "Launcher and Start Menu shortcut" LauncherFiles
   installed:
 SectionEnd
 
+!ifdef WIZARD_LAYOUT
+Section -DesktopShortcut
+  StrCmp $AddDesktop 1 0 omit_shortcut
+!else
 Section /o "Desktop shortcut" DesktopShortcut
+!endif
   CreateShortcut "$DESKTOP\SafeHouse.lnk" "$INSTDIR\bin\safehouse.exe" "" "$INSTDIR\bin\safehouse.exe" 0
+!ifdef WIZARD_LAYOUT
+  Goto desktop_finished
+  omit_shortcut:
+    StrCmp $HadDesktopShortcut 1 0 desktop_finished
+    Delete "$DESKTOP\SafeHouse.lnk"
+  desktop_finished:
+SectionEnd
+!else
 SectionEnd
 
 Section -DesktopShortcutRemoved
@@ -133,6 +163,8 @@ Function .onInstSuccess
     Exec '"$INSTDIR\bin\safehouse.exe"'
   done:
 FunctionEnd
+
+!endif
 
 Function .onInit
   ; The PC's processor without the System plugin: setup is a 32-bit program, so Windows tells a 64-bit PC's
@@ -175,23 +207,37 @@ Function .onInit
     ${EndIf}
   ${EndIf}
   ; The desktop shortcut stays ticked when the installation has one.
+  !ifdef WIZARD_LAYOUT
+    StrCpy $StartAfter 0
+    StrCpy $AddDesktop 0
+  !endif
   StrCpy $HadDesktopShortcut 0
   ${If} ${FileExists} "$DESKTOP\SafeHouse.lnk"
     StrCpy $HadDesktopShortcut 1
-    !insertmacro SelectSection ${DesktopShortcut}
+    !ifdef WIZARD_LAYOUT
+      StrCpy $AddDesktop 1
+    !else
+      !insertmacro SelectSection ${DesktopShortcut}
+    !endif
   ${EndIf}
   ${GetParameters} $Parameters
   ClearErrors
   ${GetOptions} $Parameters "/DESKTOP" $OptionValue
   ${IfNot} ${Errors}
-    !insertmacro SelectSection ${DesktopShortcut}
+    !ifdef WIZARD_LAYOUT
+      StrCpy $AddDesktop 1
+    !else
+      !insertmacro SelectSection ${DesktopShortcut}
+    !endif
   ${EndIf}
 FunctionEnd
 
+!ifndef WIZARD_LAYOUT
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${LauncherFiles} "Install the launcher, game runtime and extractor, and add SafeHouse to the Start Menu."
   !insertmacro MUI_DESCRIPTION_TEXT ${DesktopShortcut} "Also add a SafeHouse shortcut to your desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
+!endif
 
 Function un.onInit
   SetShellVarContext current

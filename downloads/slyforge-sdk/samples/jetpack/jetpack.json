@@ -1,0 +1,41 @@
+{
+  "name": "Survey Jetpack",
+  "description": "Reach rooftop ledges in short bursts. Cool the jetpack before your next climb.",
+  "fuelCapacity": 80,
+  "fuelPerSecond": 30,
+  "fuelRecoveryPerSecond": 26,
+  "heatPerSecond": 52,
+  "heatRecoveryPerSecond": 45,
+  "liftAcceleration": 1200,
+  "maxRiseSpeed": 650,
+  "schema": 1,
+  "behavior": "jetpack",
+  "localized": {
+    "nl": {
+      "name": "Verkennersjetpack",
+      "description": "Bereik daken in korte vluchten. Laat de jetpack tussendoor afkoelen."
+    },
+    "fr": {
+      "name": "Jetpack de reconnaissance",
+      "description": "Atteignez les toits par petites impulsions."
+    }
+  },
+  "startSoundFile": "jetpack-start.wav",
+  "stopSoundFile": "jetpack-stop.wav",
+  "overheatSoundFile": "jetpack-overheat.wav",
+  "attachment": {
+    "file": "jetpack.glb",
+    "joint": 61,
+    "offset": [
+      0.43,
+      -0.23,
+      0
+    ],
+    "rotation": [
+      0,
+      -90,
+      90
+    ],
+    "scale": 0.57
+  }
+}

@@ -1614,8 +1614,10 @@ bool Initialize(unsigned width,unsigned height)
 }
 void ResizeOutput(unsigned width,unsigned height)
 {
-    if (!device || (width==outputWidth && height==outputHeight)) return;
+    if (!device) return;
     if (!width || !height) Fail("Invalid output dimensions");
+    const bool resized = width!=outputWidth || height!=outputHeight;
+    // Finish any queued work without presenting a pre-sleep image to the resumed window.
     if (recording) { Submit();recording=false; }
     dkQueueWaitIdle(queue);
     for (auto& frame:frames)
@@ -1636,7 +1638,7 @@ void ResizeOutput(unsigned width,unsigned height)
         return page.use_count()==1 && page->ranges.FreeBytes()==page->memory->Size();
     });
     CreateSwapchain(width,height);
-    viewportWidth=width;viewportHeight=height;scissor={0,0,int(width),int(height)};
+    if (resized) { viewportWidth=width;viewportHeight=height;scissor={0,0,int(width),int(height)}; }
     InvalidateState();
 }
 void SetSwapInterval(int interval)

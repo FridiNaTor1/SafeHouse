@@ -151,6 +151,8 @@ struct CTMSG
     ALO* paloAccepted = nullptr; // +0x48
     float t = 0.0f;              // +0x4C: when it was accepted
     int nKill3 = 0;              // (Sly 3's hit record +0x28, 0x240CB0's sixth argument: a fatal hit, e.g. a ram into a plane)
+    bool fFromScript3 = false;
+    bool fGuardFall3 = false;
 };
 
 // (Sly 3) the contact as a splice object: Sly 3's hit record is a BASIC (class 0xC4, 0x60 bytes, made by orig3 0x240CB0)
@@ -239,6 +241,8 @@ void WakeAlo(ALO* palo);                         // 0x1F5078
 // The water (water.cpp, class 0x59): the waters the object is in applied (0x229798, from the gravity slot 70); an
 // object leaving the world dropped from the waters' lists; the lists emptied for a new world.
 void ApplyAloWater(ALO* palo);
+// Returns the water volume and fraction of the body's vertical span inside it, or nullptr and zero when dry.
+ALO* PaloQueryWaterContact3(ALO* palo, float& depth, glm::vec3* ppos = nullptr);
 void RemoveAloWater(ALO* palo);
 void ResetWater();
 // orig 0x228C18's velocity: a world point carried at the water's level (z 0 in its record pxf) with the flow vFlow

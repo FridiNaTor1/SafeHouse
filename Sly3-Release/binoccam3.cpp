@@ -123,6 +123,7 @@ struct MODE3
     LO* plo64 = nullptr;
     ASEGA* pasega = nullptr;
     bool fPaused = false;   // (the game paused by this mode: 0x1A93C8 on leaving -1, 0x1A9420 on -1)
+    int selPaused = -1;     // (the player paused with it: the actor's +0x130)
 };
 MODE3 s_mode;
 float s_tMode = 0.0f;
@@ -150,7 +151,11 @@ void SetMode(MODE3& m, int n)
     }
     else if (old == -1 && FTalkPause() && !m.fPaused)   // 0x1A93C8 / 0x1A94A8 (the actor's player, kind 2)
     {
+        // The player's record pauses too (+0x1180), so 0x1C3470 refuses every hit from here on. A shot that landed as a
+        // talk began knocked the actor out of it: the window never came up and its script waited for it for ever.
         PauseGame(2);
+        m.selPaused = palo ? int(palo->U32Field(0, 0x130, 0xFFFFFFFFu)) : -1;
+        HoldPlayersPaused3(m.selPaused, true);
         m.fPaused = true;
     }
     m.state = n;
@@ -178,7 +183,11 @@ void SetMode(MODE3& m, int n)
         break;
     case -1:
         ShutBinocPanel3(m.ploActor);                       // 0x1BE5A8(-1)
-        if (m.fPaused) ResumeGame(2);                      // 0x1A9420 / 0x1A94F0
+        if (m.fPaused)                                     // 0x1A9420 / 0x1A94F0
+        {
+            ResumeGame(2);
+            HoldPlayersPaused3(m.selPaused, false);
+        }
         m.fPaused = false;
         m.kind = -1;
         break;

@@ -66,11 +66,16 @@ PADCTL* PpadctlOf(BENTLEY* p)
     return ppd ? ppd->ppadctl : nullptr;
 }
 
+bool FHasFishTarget(const BENTLEY* p)
+{
+    return p->n10E4 == 3 && FBasicLive(p->plo10DC) && p->plo10DC->fInWorld;
+}
+
 // orig3 0x17E810: the actor's target (+0x11B4, kind +0x11BC 3) is a giver whose pocket glows for the player (mode
 // +0x40C 2) with nothing planted in it (+0x4A4)
 bool FCanHook(const BENTLEY* p)
 {
-    if (p->n10E4 != 3 || !p->plo10DC) return false;
+    if (!FHasFishTarget(p)) return false;
     const POCKET& pocket = PocketOf(p->plo10DC);
     return pocket.nMode == 2 && !pocket.fPlanted;
 }
@@ -87,7 +92,7 @@ glm::vec3 VelTip(const FISH3& f, const glm::vec3& pos)
 // the target's pocket object (+0x4AC); the target itself when it has none (natively)
 LO* PloPocketOf(const BENTLEY* p)
 {
-    if (!p->plo10DC) return nullptr;
+    if (!FHasFishTarget(p)) return nullptr;
     LO* ppocket = PloPocket(p->plo10DC);
     return ppocket ? ppocket : p->plo10DC;
 }
@@ -217,8 +222,11 @@ void UpdateFishTransitions3(BENTLEY* p)
             else if (0.35f < g_clock.t - f.tLure) SetLureState(p, 2);
             break;
         case 2:
+            // PickActorTargets skips a locked target. If a script removes
+            // the guard, unlock the lure and resume holding the rod.
+            if (!ppocket) SetLureState(p, 0);
             // hooked and walked further than 400 away: the pull
-            if (st == 4 && ppocket && f.ploTip && 400.0f < glm::length(PosLoWorld(ppocket) - PosTip(f))) SetFishState3(p, 3);
+            else if (st == 4 && f.ploTip && 400.0f < glm::length(PosLoWorld(ppocket) - PosTip(f))) SetFishState3(p, 3);
             break;
         default: break;
         }
@@ -234,6 +242,7 @@ void UpdateFishTransitions3(BENTLEY* p)
             break;
         case 4: case 5:
             if (!fHeld) SetFishState3(p, 6);
+            else if (f.stLure != 2) SetFishState3(p, fAir ? 2 : 1);
             else if (fAir) SetFishState3(p, 5);
             else SetFishState3(p, 4);
             break;
@@ -329,7 +338,7 @@ void UpdateFish3(BENTLEY* p)
     {
         const glm::vec3 t = f.ploTip ? PosTip(f) : glm::vec3(0.0f);
         std::printf("fishing: t %.3f state %d lure %d at %.1f %.1f %.1f (tip %.1f %.1f %.1f, line %.1f) target %d kind %d\n", g_clock.t, f.state,
-                    f.stLure, f.posLure.x, f.posLure.y, f.posLure.z, t.x, t.y, t.z, f.sLine, p->plo10DC ? p->plo10DC->oid : -1, p->n10E4);
+                    f.stLure, f.posLure.x, f.posLure.y, f.posLure.z, t.x, t.y, t.z, f.sLine, FBasicLive(p->plo10DC) ? p->plo10DC->oid : -1, p->n10E4);
     }
 }
 
@@ -386,9 +395,10 @@ void OnFishEvent3(BENTLEY* p, const ASEGMSG9* pm)
                     int(pm->pasega == f.pasegaUpper), f.state, f.stLure, g_clock.t);
     if (!pm || pm->pasega != p->pasega || pm->n != 0x185 || f.state != 3 || f.stLure != 2) return;
     SetLureState(p, 0);
-    if (!p->plo10DC) return;
+    if (!FHasFishTarget(p)) return;
+    const int oidTarget = p->plo10DC->oid;
     LO* r = PloTakePocket(p->plo10DC, PosLoWorld(p->palo), true);   // 0x1F1E18
-    if (FPrintFish()) std::printf("fishing: took %d from %d t %.3f\n", r ? r->oid : -1, p->plo10DC->oid, g_clock.t);
+    if (FPrintFish()) std::printf("fishing: took %d from %d t %.3f\n", r ? r->oid : -1, oidTarget, g_clock.t);
     if (!r || FIsLoDerivedFrom(r, S3CID(0x5B)) || FIsLoDerivedFrom(r, S3CID(0x5D))) return;   // (0x13B500: 0x67 / 0x69)
     if (ASEG* paseg = PPart3<ASEG>(p->palo, 0x145C)) StartPrizeInteract(p, paseg, r, -1);       // 0x154EF0 (+0x1458 = the prize)
 }

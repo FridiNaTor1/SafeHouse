@@ -30,6 +30,7 @@
 #include "asega.h"
 #include "clock.h"
 #include "cls.h"
+#include "display.h"
 #include "hud.h"
 #include "lo.h"
 #include "objmethod.h"
@@ -496,8 +497,6 @@ void SetDancePrompts(int state, const std::vector<std::pair<float, int>>& aent)
             pr.pos = glm::vec3(100.0f + r * (t - x0), 456.0f, 0.0f);
             d.aprompt.push_back(pr);
         }
-        // (Sly 3's DIRECTOR 0x46, orig3 0x20A758 (command 0x57, up to 10 cues): y 456 (Sly 2 468.8) and the hint from
-        // the timeline's start (100, 456) (Sly 2 x 10); the draw 0x20A200 is Sly 2's 0x152C58 at Sly 3's offsets; s3-decomp)
         d.posHint = glm::vec3(100.0f, 456.0f, 0.0f);
         d.stateHint = 0;
         d.iHint = 0;
@@ -582,7 +581,9 @@ bool FDrawDirector3(const FONTBRX* pfont, const FONTBRX* picons)
                 d.aprompt.push_back(pr);
             }
         }
-        d.posHint = glm::vec3(100.0f, 456.0f, 0.0f);
+        // PAL 0x20AC94 resets the marker to x=10 after laying the first note at x=100.
+        // It jumps onto that note during the last 0.4 seconds of the lead-in.
+        d.posHint = glm::vec3(10.0f, 456.0f, 0.0f);
         d.stateHint = 0;
         d.iHint = 0;
     }
@@ -631,7 +632,10 @@ void DrawPromptsOf(DANCE& d, float t, const FONTBRX* pfont, const FONTBRX* picon
                     ch = k.ch;
                     scale = sBig;
                 }
-                if (sly2actions::profile.enabled) {
+                // DIRECTOR reads the normal face buttons (PAL 0x20AD90). Let
+                // PromptGlyphFor use those bindings, as PC input does. Only
+                // the legacy dancer consumes the separate dance actions.
+                if (sly2actions::profile.enabled && &d != &s_dance3) {
                     using sly2actions::Action;
                     const Action action = k.id == 0x80 ? Action::DanceSquare : k.id == 0x20 ? Action::DanceCircle :
                                           k.id == 0x40 ? Action::DanceCross : Action::DanceTriangle;
@@ -663,7 +667,10 @@ void DrawPromptsOf(DANCE& d, float t, const FONTBRX* pfont, const FONTBRX* picon
             d.velHint = glm::vec3(vel);
         }
     }
-    DrawIcon(*pfont, picons, "&2m&.", sB, d.posHint.x - dxB * 0.5f, d.posHint.y - dySmall * 3.0f - dyB - 7.0f);
+    // Keep the full marker visible on narrow displays without changing its trajectory.
+    const float xLeft = ((-1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f;
+    DrawIcon(*pfont, picons, "&2m&.", sB, std::max(xLeft + 2.0f, d.posHint.x - dxB * 0.5f),
+             d.posHint.y - dySmall * 3.0f - dyB - 7.0f);
 }
 }  // namespace
 

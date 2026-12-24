@@ -19,6 +19,7 @@
 
 #include "../platform/platform.h"
 #include "../platform/safe_paths.h"
+#include "../platform/sha256.h"
 #include "../platform/sly2_settings.h"
 #include "../platform/sly3_settings.h"
 
@@ -1194,6 +1195,15 @@ int ImportLanguagesCommand(const LANGIMPORT& o)
             json files = json::array();
             for (const auto& f : inv["files"])
                 if (!asetMoved.count(f.value("path", ""))) files.push_back(f);
+            // (the manifest itself is one of the inventory's files)
+            std::ifstream in(cane::paths::ioPath(install / "extraction_manifest.json"), std::ios::binary);
+            const std::string abManifest((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            for (auto& f : files)
+                if (f.value("path", "") == "extraction_manifest.json")
+                {
+                    f["size"] = abManifest.size();
+                    f["sha256"] = cane::sha256Hex(abManifest.data(), abManifest.size());
+                }
             inv["files"] = files;
             inv["languages_dir"] = cane::utf8(out);
             FWriteJson(install / "installation.json", inv);

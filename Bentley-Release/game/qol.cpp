@@ -227,7 +227,11 @@ const RowDef kRows[] = {
 constexpr float kRowSpacing = 45.0f;   // (the Options page's rows are 70 apart: nine rows in the height of its six)
 constexpr float kRowsHeight = 8 * kRowSpacing;   // (more rows than nine: closer together, a little smaller, in this height)
 // Sly 2's choices: Internal Resolution (menu.cpp NID_Resolution), MSAA (NID_Msaa: Off, 2x, 4x, 8x)
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+constexpr int kResolutions[] = {0, 360, 480, 720, 1080};   // (the Switch: up to its docked output)
+#else
 constexpr int kResolutions[] = {0, 360, 480, 720, 1080, 1440, 2160};
+#endif
 constexpr int kMsaaChoices[] = {0, 2, 4, 8};
 // the Keyboard Controls page: the PS3 buttons (system_settings.h order) in two columns of eight
 const char* const kKeyNames[16] = {"Up", "Down", "Left", "Right", "Square", "Circle", "Cross", "Triangle",
@@ -264,6 +268,8 @@ bool rowShown(const RowDef& d) {
     const Row r = d.row;
 #if defined(__ANDROID__) || defined(CANE_IOS)
     if (r == Row::WindowMode || r == Row::Keyboard) return false;
+#elif defined(__SWITCH__)
+    if (r == Row::WindowMode || r == Row::Renderer) return false;   // (always the whole screen, on deko3d)
 #endif
     if (r == Row::UpscalePreset || r == Row::UpscaleSharpness) return g.s.upscale.enabled != 0;
     return true;
@@ -802,6 +808,7 @@ void MorePage_Open(const std::string& page, gui::MenuNav& nav) {
     g.open = true;
     g.page = page;
     cane::settings::loadHackpack(cane::path(ape::Config().userDir), g.s);
+    g.s.system.internalResolutionHeight = std::min(g.s.system.internalResolutionHeight, kResolutions[std::size(kResolutions) - 1]);
 #if !defined(__ANDROID__) && !defined(__SWITCH__)
     const cane::audio::DeviceList list = cane::audio::listDevices();
 #else

@@ -57,8 +57,8 @@ struct SCPTHOOKS3
     void (*pfnSetButtonPrompt)(int grf) = nullptr;
     // s3-ui: the choice menu of 0x6C (orig3 D_0036BB80, shown by 0x1634F0(menu, title, c, {id, button}), hidden by
     // 0x1636B0; +0x190 == 1 while it shows, +0x198 the chosen line's id, -1 none): up to 3 lines with the buttons 0x80 /
-    // 0x10 / 0x20 (square / triangle / circle). Interim (null): no menu drawn, the first line chosen after 1 s.
-    void (*pfnShowChoices)(int idTitle, int c, const int* aid, const int* agrfBtn) = nullptr;
+    // 0x10 / 0x20 (square / triangle / circle). A declined prompt uses the host's fallback.
+    bool (*pfnShowChoices)(int idTitle, int c, const int* aid, const int* agrfBtn) = nullptr;
     void (*pfnHideChoices)() = nullptr;
     int (*pfnChoiceState)(int* pidChosen) = nullptr;   // 1 showing, else done (*pidChosen the line, -1 none)
 
@@ -90,8 +90,6 @@ struct SCPTHOOKS3
     // (s3-player) SCPT 0x30's walk toward a point (its done test's every frame): true when a native actor walks there itself
     bool (*pfnActorWalkToward)(LO* ploActor, const float pos[3], float gSpeed, bool fR1) = nullptr;
     bool (*pfnFActorJobDone)(LO* ploActor, int kind) = nullptr;
-    // 0x63: 0x1985A8(guard, plo) (plo may be null)
-    void (*pfnGuardCommand63)(LO* ploGuard, LO* plo) = nullptr;
     // s3-player / s3-ai (round 3): 0x69 the run's actor caught: an actor (cid 0x33: 0x1528E0: unless the Intro's world
     // 35 or 0x1569B8, the game's 0x1853D8 (+0x4FA4 clear), the sound 0x2A, then 0x168670 on its player) or a cid 0x31
     // (0x168670(0x1F4A80(actor), 0)); null: nothing.
@@ -105,10 +103,10 @@ struct SCPTHOOKS3
     //   0x35 (pending only): done when the actor's interact (+0x508 == 8) has ended
     //   0x37 (0x153F68(actor, the position of a, g = F(n), limit = F(n2))): a launch toward a point
     //   0x6A (0x172C30 / 0x172AE8 on the actor's +0x1108 object with n; done: its +0x48 == -1)
-    //   0x74 (Bentley 0x36: his item 0xD dropped; a: the object aimed at (0x273030 on +0x1290), null: put away)
+    //   0x74 (Bentley 0x36: his item 0xD dropped; a: the object aimed at (0x273030 on +0x1290), null: throw immediately; b: enter when ready)
     // pos: the position of the object the command names (0x2A: of b; 0x37: of a)
     void (*pfnActorCmd)(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const float pos[3]) = nullptr;
-    bool (*pfnFActorCmdDone)(int id, LO* ploActor) = nullptr;   // (0x154ED0 / 0x154EE0 / 0x154DA0 / 0x154F40 / 0x35's)
+    bool (*pfnFActorCmdDone)(int id, LO* ploActor, int option) = nullptr;   // (0x154ED0 / 0x154EE0 / 0x154DA0 / 0x154F40 / 0x35's)
     void (*pfnCaught)(LO* plo) = nullptr;
     // s3-ui: 0x1C's notice (D_0046FD00, 0x222FF0: shown with n and the screen object (cid 0x9E); null: nothing) and its
     // busy test (0x21DD30; null: not busy)
@@ -145,6 +143,9 @@ bool FPlayersPaused3();
 // orig3 0x1A9630 -> 0x1A97B8: a player record whose +0x1180 count is up (a script's pause 0x1F, 0x1A93C8) hands its
 // character the empty controller D_0036E6D0: the seat's pad reaches nothing (po.cpp UpdatePadctl)
 bool FPlayerSeatPaused3(int seat);
+// orig3 0x1A93C8 / 0x1A9420 called by the player code (the talk's binocucom, 0x1BDBB0): the selected players' records'
+// +0x1180 up / down. The AI's and the pads' pauses are the caller's (ai.cpp PauseGame).
+void HoldPlayersPaused3(int sel, bool fHold);
 
 // The record of a SCPT object (null: not one)
 SCPT3* PscptOfLo3(LO* plo);

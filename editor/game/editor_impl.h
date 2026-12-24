@@ -322,7 +322,7 @@ class CEditor
 {
 public:
     explicit CEditor(const EDITOROPTS& eo) : m_eo(eo) {}
-    int Run();
+    int Run(std::string* sdkError = nullptr);
 
 private:
     // the world
@@ -521,6 +521,14 @@ private:
     bool FImportTexture(const std::string& png, LO* plo, int imat, int mode, std::string& error);
     bool FSetMaterial(LO* plo, int imat, int shdk, int grfshd, const uint32_t argba[3], int grftex, std::string& error);
     bool FExportGlb(LO* plo, int kind, const std::string& path, std::string& error);
+#if EDGAME_SLY3
+    bool FExportOutfit(LO* actor, int id, const std::string& path, std::string& error);
+    bool FCanEditSdkModel(LO* plo) const;
+#if defined(_WIN32)
+    void RequestSdkModelEdit(LO* plo);
+    void ApplySdkModelEdit();
+#endif
+#endif
     struct EXPORTRIG;               // (editor_model.cpp: a character's skeleton as the export builds it)
     void ExportAnimations(LO* plo, cane::editor::model::Scene& sc, const EXPORTRIG& rig);
     bool FPoseDump(LO* plo, int oidAseg, float t, bool fCycle, const std::string& path, std::string& error);
@@ -572,6 +580,7 @@ private:
     int m_waitScript = 2;
     std::string m_shotPending;
     bool m_fQuit = false;
+    bool m_fLibraryRun = false;
     std::vector<ce::TextString> m_atext;
     std::string m_textLanguage;
     int m_igroupScript = -1;
@@ -790,10 +799,10 @@ private:
     void ReloadWorldOpts();
     void ApplyFogPreview();
     void SetLightOption(LO* pl, int eopid, const void* pv, std::size_t cb);
-    void RelightView();
     void MoveLightTo(LO* pl, const glm::vec3& pos);
     int AddLight(const glm::vec3& pos);
 #endif
+    void RelightView();
     bool FLightValues(LO* plo, glm::vec3& hsv, float& strength, glm::vec2& falloff) const;
     void DrawLightingTab();
     bool FLightingVerb(const std::string& verb, const std::string& arg);

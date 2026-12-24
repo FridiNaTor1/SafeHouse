@@ -1,8 +1,14 @@
 #include "audio.h"
+#include "controller_speaker.h"
+#ifdef _WIN32
+#include "controller_bt.h"
+#include "rumble.h"
+#include <FAPOBase.h>
+#endif
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
 #ifdef __SWITCH__
-#include "../platform/switch/audio_switch.h"   // (the Switch's own mixer, with the same surface)
+#include "../platform/switch/audio_switch.h"   // (the Switch's audio renderer, with the same surface)
 #else
 #include "../platform/audio_linux.h"
 #include <SDL.h>   // (the devices by name, the microphone: notes/AUDIO_2026-11-10.md)
@@ -40,11 +46,25 @@ cane::audio::DeviceFollower s_devOut, s_devIn, s_devHeadset;
 IXAudio2* s_pxaudio2Headset = nullptr;
 IXAudio2MasteringVoice* s_pmasterHeadset = nullptr;
 int s_cHeadsetStreams = 0;
+bool s_fHeadsetRouteReady = false;
 bool s_fMicWanted = false;
+bool s_fControllerSpeakerWanted = false;
+#ifdef _WIN32
+SDL_hid_device_* s_controllerSpeaker = nullptr;
+IXAudio2SubmixVoice* s_bluetoothBus = nullptr;
+std::string s_controllerSpeakerPath;
+unsigned s_controllerSpeakerGeneration = 0;
+unsigned short s_controllerSpeakerProduct = 0;
+unsigned char s_controllerPreviousRoute = 0;
+std::string s_lastMainOutput;
+#endif
 
 void ApplyMasterVolume()
 {
     if (g_pmastervoice) g_pmastervoice->SetVolume(s_fMute ? 0.0f : s_gOutput * kOutputGain);
+#ifdef _WIN32
+    if (s_bluetoothBus) s_bluetoothBus->SetVolume(s_fMute ? 0.0f : s_gOutput * kOutputGain);
+#endif
 }
 
 #ifdef SLY2_AUDIO_DEVICES
@@ -141,7 +161,8 @@ bool FEnsureAudio()
     s_devOut.open = opened;
     s_devOut.started = true;
 #ifdef SLY2_AUDIO_DEVICES
-    if (FAILED(g_pxaudio2->CreateSubmixVoice(&s_pbus, 2, 48000, 0, 0, nullptr, nullptr))) s_pbus = nullptr;
+    // Stage zero is reserved for the optional Bluetooth dialogue submix feeding this bus.
+    if (FAILED(g_pxaudio2->CreateSubmixVoice(&s_pbus, 2, 48000, 0, 1, nullptr, nullptr))) s_pbus = nullptr;
 #endif
     g_pmastervoice->SetVolume(kOutputGain);
     return true;
@@ -204,10 +225,21 @@ namespace
 {
 void CloseHeadsetOutput()
 {
+    s_fHeadsetRouteReady = false;
     if (s_pmasterHeadset) s_pmasterHeadset->DestroyVoice();
     s_pmasterHeadset = nullptr;
     if (s_pxaudio2Headset) s_pxaudio2Headset->Release();
     s_pxaudio2Headset = nullptr;
+#ifdef _WIN32
+    if (s_bluetoothBus) s_bluetoothBus->DestroyVoice(); // Detach the producer before stopping its worker.
+    s_bluetoothBus = nullptr;
+    CloseBluetoothSpeaker();
+    CloseControllerSpeaker(s_controllerSpeaker, s_controllerSpeakerProduct, s_controllerPreviousRoute);
+    s_controllerSpeaker = nullptr;
+    s_controllerSpeakerPath.clear();
+    s_controllerSpeakerGeneration = 0;
+    s_controllerSpeakerProduct = 0;
+#endif
     s_devHeadset.open.clear();
     s_devHeadset.started = false;
 }
@@ -367,19 +399,179 @@ void CloseMic()
 void CloseMic() {}
 #endif
 
-// The headset's speaker: open on the Headset Output Device while USB Headset is on, when one is chosen, present and not
-// the game's own output (then the lines play as without a headset)
-void FollowHeadsetOutput(const std::vector<std::string>& outputs)
-{
 #ifdef SLY2_AUDIO_DEVICES
-    const bool fWanted = s_fMicWanted && !s_devHeadset.wanted.empty();
-    const int i = fWanted ? cane::audio::findDevice(outputs, s_devHeadset.wanted) : -1;
-    const std::string target = i >= 0 ? outputs[size_t(i)] : std::string();
-    const std::string want = !target.empty() && target == s_devOut.open ? std::string() : target;
-    if (s_pxaudio2Headset && s_devHeadset.open == want) return;
-    if (!s_pxaudio2Headset && want.empty()) return;
+struct HeadsetRoute
+{
+    std::string output;
+#ifdef _WIN32
+    std::string path;
+    unsigned short product = 0;
+    unsigned generation = 0;
+
+    bool sameConnection(const std::string& openPath, unsigned openGeneration) const
+    {
+        return path == openPath && (path.empty() || generation == openGeneration);
+    }
+#endif
+};
+
+#ifdef _WIN32
+// Only the headset dialogue stream feeds this effect. Keep the game clock, gain, pauses and
+// source-buffer lifetime under FAudio. A failed Bluetooth link passes the line back to the mix.
+void FAPOCALL RouteBluetoothDialogue(void*, uint32_t, const FAPOProcessBufferParameters* input,
+                                    uint32_t, FAPOProcessBufferParameters* output, int32_t enabled)
+{
+    const size_t bytes = input->ValidFrameCount * 2 * sizeof(float);
+    output->ValidFrameCount = input->ValidFrameCount;
+    if (enabled && SubmitBluetoothDialogue(static_cast<const float*>(input->pBuffer), input->ValidFrameCount))
+    {
+        std::memset(output->pBuffer, 0, bytes);
+        output->BufferFlags = FAPO_BUFFER_SILENT;
+    }
+    else
+    {
+        if (input->pBuffer != output->pBuffer) std::memcpy(output->pBuffer, input->pBuffer, bytes);
+        output->BufferFlags = input->BufferFlags;
+    }
+}
+
+bool CreateBluetoothBus()
+{
+    if (!s_pbus) return false;
+    static const FAPORegistrationProperties properties = {
+        {}, {}, {}, 1, 0, FAPOBASE_DEFAULT_FLAG, 1, 1, 1, 1
+    };
+    auto* effect = new FAPOBase{};
+    CreateFAPOBase(effect, &properties, nullptr, 0, 0);
+    effect->base.Process = RouteBluetoothDialogue;
+    effect->Destructor = [](void* p) { delete static_cast<FAPOBase*>(p); };
+    IUnknown wrapper{&effect->base};
+    XAUDIO2_EFFECT_DESCRIPTOR descriptor{&wrapper, 1, 2};
+    XAUDIO2_EFFECT_CHAIN chain{1, &descriptor};
+    XAUDIO2_SEND_DESCRIPTOR destination{0, s_pbus};
+    XAUDIO2_VOICE_SENDS sends{1, &destination};
+    const auto hr = g_pxaudio2->CreateSubmixVoice(&s_bluetoothBus, 2, 48000, 0, 0, &sends, &chain);
+    FAPOBase_Release(effect); // FAudio now holds the reference for the lifetime of the submix.
+    if (FAILED(hr) || !s_bluetoothBus) return false;
+    s_bluetoothBus->SetVolume(s_fMute ? 0.0f : s_gOutput * kOutputGain);
+    return true;
+}
+
+std::string AlternateMainOutput(const std::vector<std::string>& outputs, const std::string& controller,
+                                const std::string& previous)
+{
+    const int prior = cane::audio::findDevice(outputs, previous);
+    if (prior >= 0 && outputs[size_t(prior)] != controller) return outputs[size_t(prior)];
+
+    std::string single;
+    for (const std::string& name : outputs)
+    {
+        if (name.empty() || name == controller) continue;
+        if (!single.empty()) return {};
+        single = name;
+    }
+    return single;
+}
+
+std::string SystemPlaybackDevice()
+{
+    char* name = nullptr;
+    const int status = SDL_GetDefaultAudioInfo(&name, nullptr, 0);
+    std::string output = status == 0 && name ? cane::audio::cleanName(name) : std::string();
+    SDL_free(name);
+    if (output.empty()) output = cane::audio::cleanName(DefaultWindowsAudioOutput());
+    return output;
+}
+#endif
+
+HeadsetRoute ResolveHeadsetRoute(const std::vector<std::string>& outputs, std::string& mainDevice)
+{
+    std::string gameOutput = mainDevice;
+#ifdef _WIN32
+    if (s_fControllerSpeakerWanted)
+    {
+        const auto active = ActiveSonyControllerPath();
+        const auto bluetooth = FindBluetoothDialogueDevice(active);
+        if (!active.empty() && !bluetooth.path.empty()) return {{}, bluetooth.path, bluetooth.product};
+        if (gameOutput.empty()) gameOutput = SystemPlaybackDevice();
+        if (!gameOutput.empty())
+        {
+            for (const unsigned short candidate : {kDualShock4V2, kDualSense})
+            {
+                ControllerSpeakerDevice speaker = FindControllerSpeaker(outputs, candidate);
+                if (speaker.output.empty()) continue;
+                if (speaker.output == gameOutput)
+                {
+                    // Windows can make a newly plugged controller its default. Give the game its
+                    // previous output (or the sole alternative) before reserving the pad for dialogue.
+                    if (!mainDevice.empty()) continue;
+                    mainDevice = AlternateMainOutput(outputs, speaker.output, s_lastMainOutput);
+                    if (mainDevice.empty()) continue;
+                }
+                s_lastMainOutput = mainDevice.empty() ? gameOutput : mainDevice;
+                return {std::move(speaker.output), std::move(speaker.path), candidate};
+            }
+            // Remember an ordinary default before a controller appears.
+            if (mainDevice.empty() && cane::audio::findDevice(outputs, gameOutput) >= 0)
+                s_lastMainOutput = gameOutput;
+        }
+        if (!bluetooth.path.empty()) return {{}, bluetooth.path, bluetooth.product};
+    }
+#endif
+    HeadsetRoute result;
+    if (s_fMicWanted)
+    {
+        const int i = cane::audio::findDevice(outputs, s_devHeadset.wanted);
+        if (i >= 0 && outputs[size_t(i)] != gameOutput) result.output = outputs[size_t(i)];
+    }
+    return result;
+}
+
+void FollowHeadsetOutput(const HeadsetRoute& target)
+{
+    const std::string& want = target.output;
+#ifdef _WIN32
+    const bool bluetooth = want.empty() && !target.path.empty();
+    const bool sameController = target.sameConnection(s_controllerSpeakerPath, s_controllerSpeakerGeneration);
+    if (bluetooth && s_bluetoothBus && sameController && BluetoothSpeakerReady())
+    {
+        s_fHeadsetRouteReady = true;
+        return;
+    }
+#endif
+    if (s_pxaudio2Headset && s_devHeadset.open == want
+#ifdef _WIN32
+        && sameController
+#endif
+       )
+    {
+        s_fHeadsetRouteReady = true;
+        return;
+    }
+    s_fHeadsetRouteReady = false;
+    if (!s_pxaudio2Headset && want.empty()
+#ifdef _WIN32
+        && !s_bluetoothBus && !bluetooth
+#endif
+    ) return;
     if (s_cHeadsetStreams > 0) return;   // (a line playing there finishes first: SDL keeps a lost device's clock)
     CloseHeadsetOutput();
+#ifdef _WIN32
+    if (bluetooth)
+    {
+        if (!OpenBluetoothSpeaker(target.path, target.product) || !CreateBluetoothBus())
+        {
+            CloseHeadsetOutput();
+            return;
+        }
+        s_controllerSpeakerPath = target.path;
+        s_controllerSpeakerProduct = target.product;
+        s_controllerSpeakerGeneration = target.generation;
+        s_fHeadsetRouteReady = true;
+        std::printf("audio: Bluetooth controller dialogue ready (Sony %04x)\n", target.product);
+        return;
+    }
+#endif
     if (want.empty()) return;
     if (FAILED(XAudio2Create(&s_pxaudio2Headset, 0, XAUDIO2_DEFAULT_PROCESSOR)))
     {
@@ -392,21 +584,44 @@ void FollowHeadsetOutput(const std::vector<std::string>& outputs)
         CloseHeadsetOutput();
         return;
     }
+#ifdef _WIN32
+    if (!target.path.empty())
+    {
+        s_controllerSpeaker = OpenControllerSpeaker(target.path, target.product, s_controllerPreviousRoute);
+        if (!s_controllerSpeaker)
+        {
+            CloseHeadsetOutput();
+            return;
+        }
+        s_controllerSpeakerPath = target.path;
+        s_controllerSpeakerProduct = target.product;
+        s_controllerSpeakerGeneration = target.generation;
+    }
+#endif
     s_pmasterHeadset->SetVolume(kOutputGain);
     s_devHeadset.open = opened;
     s_devHeadset.started = true;
-    std::printf("audio: USB Headset dialogue on \"%s\"\n", opened.c_str());
-#else
-    (void)outputs;
+    s_fHeadsetRouteReady = true;
+    const char* route = "USB Headset";
+#ifdef _WIN32
+    if (s_controllerSpeaker) route = target.product == kDualSense ? "DualSense speaker" : "DualShock 4 speaker";
 #endif
+    std::printf("audio: %s dialogue on \"%s\"\n", route, opened.c_str());
 }
+#endif
 }  // namespace
 
-void SetAudioDevices(const std::string& output, const std::string& input, const std::string& headsetOutput)
+void SetAudioDevices(const std::string& output, const std::string& input, const std::string& headsetOutput,
+                     bool controllerSpeaker)
 {
+#ifndef _WIN32
+    controllerSpeaker = false;  // Controller speaker routing is only available on Windows.
+#endif
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
     const std::string out = cane::audio::cleanName(output), in = cane::audio::cleanName(input);
-    const bool fChanged = out != s_devOut.wanted || in != s_devIn.wanted || cane::audio::cleanName(headsetOutput) != s_devHeadset.wanted;
+    const bool fChanged = out != s_devOut.wanted || in != s_devIn.wanted ||
+                          cane::audio::cleanName(headsetOutput) != s_devHeadset.wanted ||
+                          controllerSpeaker != s_fControllerSpeakerWanted;
     s_devOut.wanted = out;
     if (in != s_devIn.wanted)
     {
@@ -414,6 +629,7 @@ void SetAudioDevices(const std::string& output, const std::string& input, const 
         CloseMic();   // (reopened on the new one by the poll, while USB Headset is on)
     }
     s_devHeadset.wanted = cane::audio::cleanName(headsetOutput);
+    s_fControllerSpeakerWanted = controllerSpeaker;
     if (fChanged && g_pxaudio2) PollAudioDevices(true);
 }
 
@@ -439,16 +655,59 @@ void PollAudioDevices(bool fNow)
 {
 #ifdef SLY2_AUDIO_DEVICES
     // (every device the default and no headset: no work at all, the default device as before)
-    if (!g_pxaudio2 || (s_devOut.wanted.empty() && s_devOut.open.empty() && !s_fMicWanted && !s_pxaudio2Headset)) return;
+    if (!g_pxaudio2 || (s_devOut.wanted.empty() && s_devOut.open.empty() && !s_fMicWanted && !s_pxaudio2Headset &&
+                       !s_fControllerSpeakerWanted
+#ifdef _WIN32
+                       && !s_bluetoothBus
+#endif
+                       )) return;
     static auto s_tNext = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
+#ifdef _WIN32
+    // A disconnected idle HID speaker can still report ready. Reopen it for
+    // the new controller even if Windows gives it exactly the same path.
+    static unsigned lastGeneration = 0;
+    const unsigned generation = SonyControllerGeneration();
+    if (s_fControllerSpeakerWanted && generation != lastGeneration) fNow = true;
+#endif
     if (!fNow && now < s_tNext) return;
     s_tNext = now + std::chrono::seconds(2);
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
     const std::vector<std::string> outputs = AszDevices(false);
     // the game's output: the chosen device while it is present, else the default; taken again when it is back
     cane::audio::DeviceFollower f = s_devOut;
-    if (f.step(outputs) && f.open != s_devOut.open) ReopenOutput(f.open);
+    f.step(outputs);
+#ifdef _WIN32
+    // Looking for the controller's speaker opens every HID device and walks the PnP tree, on the game's thread: only when
+    // something it depends on changed, or while a Sony pad is in use and has no speaker yet (Windows can add it late).
+    struct RouteQuery
+    {
+        bool wanted, mic;
+        unsigned generation;
+        std::string pad, main, headset;
+        std::vector<std::string> outputs;
+        bool operator==(const RouteQuery&) const = default;
+    };
+    static RouteQuery s_query{};
+    static HeadsetRoute s_route;
+    static std::string s_routeMain;
+    RouteQuery query{s_fControllerSpeakerWanted, s_fMicWanted, generation, ActiveSonyControllerPath(),
+                     f.open, s_devHeadset.wanted, outputs};
+    if (s_fControllerSpeakerWanted && f.open.empty()) query.main = "\n" + SystemPlaybackDevice();   // (the default can move)
+    if (!s_fControllerSpeakerWanted || query != s_query || (s_route.path.empty() && !query.pad.empty()))
+    {
+        s_routeMain = f.open;
+        s_route = ResolveHeadsetRoute(outputs, s_routeMain);
+        s_query = std::move(query);
+    }
+    HeadsetRoute headset = s_route;
+    f.open = s_routeMain;
+    lastGeneration = generation;
+    headset.generation = generation;
+#else
+    HeadsetRoute headset = ResolveHeadsetRoute(outputs, f.open);
+#endif
+    if (f.open != s_devOut.open) ReopenOutput(f.open);
     // the microphone (only while USB Headset is on)
     if (s_fMicWanted)
     {
@@ -461,7 +720,8 @@ void PollAudioDevices(bool fNow)
             OpenMic(s_devIn.open);
         }
     }
-    FollowHeadsetOutput(outputs);
+    // A failed move can leave the controller on the system default, so keep dialogue on the game mix.
+    FollowHeadsetOutput(s_devOut.open == f.open ? headset : HeadsetRoute{});
 #else
     (void)fNow;
 #endif
@@ -490,8 +750,22 @@ cane::audio::DeviceList ListAudioDevices()
 }
 
 std::string SzAudioOutputOpen() { return s_devOut.open; }
-bool FHeadsetOutputReady() { return s_pxaudio2Headset && s_pmasterHeadset; }
+bool FHeadsetOutputReady()
+{
+#ifdef _WIN32
+    if (s_bluetoothBus) return s_fHeadsetRouteReady && BluetoothSpeakerReady();
+#endif
+    return s_fHeadsetRouteReady && s_pxaudio2Headset && s_pmasterHeadset;
+}
 
+bool FControllerSpeakerOutputReady()
+{
+#ifdef _WIN32
+    return (s_controllerSpeaker || s_bluetoothBus) && FHeadsetOutputReady();
+#else
+    return false;
+#endif
+}
 
 bool CPcmStream::FOpen(int cch, int rate, float frqMax, bool fHeadset)
 {
@@ -500,8 +774,18 @@ bool CPcmStream::FOpen(int cch, int rate, float frqMax, bool fHeadset)
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
     if (fHeadset && !FHeadsetOutputReady()) return false;
     const WAVEFORMATEX format = FormatPcm16(cch, rate);
-    const bool fOk = fHeadset ? SUCCEEDED(s_pxaudio2Headset->CreateSourceVoice(&m_pvoice, &format, 0, frqMax)) && m_pvoice
-                              : FCreateGameSourceVoice(&m_pvoice, cch, rate, frqMax);
+    bool fOk;
+#ifdef _WIN32
+    if (fHeadset && s_bluetoothBus)
+    {
+        XAUDIO2_SEND_DESCRIPTOR destination{0, s_bluetoothBus};
+        XAUDIO2_VOICE_SENDS sends{1, &destination};
+        fOk = SUCCEEDED(g_pxaudio2->CreateSourceVoice(&m_pvoice, &format, 0, frqMax, nullptr, &sends)) && m_pvoice;
+    }
+    else
+#endif
+        fOk = fHeadset ? SUCCEEDED(s_pxaudio2Headset->CreateSourceVoice(&m_pvoice, &format, 0, frqMax)) && m_pvoice
+                       : FCreateGameSourceVoice(&m_pvoice, cch, rate, frqMax);
     if (!fOk)
     {
         m_pvoice = nullptr;
@@ -592,11 +876,21 @@ void CPcmStream::SetLevels(float gLeft, float gRight)
 
 void CPcmStream::SetMatrix(const float matrix[4])
 {
-    IXAudio2Voice* const pout = m_fHeadset ? static_cast<IXAudio2Voice*>(s_pmasterHeadset) : PvoiceOutput();
+    IXAudio2Voice* pout = m_fHeadset ? static_cast<IXAudio2Voice*>(s_pmasterHeadset) : PvoiceOutput();
+#ifdef _WIN32
+    if (m_fHeadset && s_bluetoothBus) pout = s_bluetoothBus;
+#endif
     if (!m_pvoice || !pout) return;
     if (m_cch == 1)
     {
-        const float m[2] = {matrix[0], matrix[2]};
+#ifdef _WIN32
+        const bool fController = m_fHeadset && s_controllerSpeaker;
+#else
+        constexpr bool fController = false;
+#endif
+        // The built-in speaker receives the right channel of the controller's USB audio output.
+        const float m[2] = {fController ? 0.0f : matrix[0],
+                            fController ? std::max(matrix[0], matrix[2]) : matrix[2]};
         m_pvoice->SetOutputMatrix(pout, 1, 2, m);
     }
     else
@@ -654,6 +948,25 @@ int AudioSelfTest(const char* szDir)
     namespace fs = std::filesystem;
     const fs::path dir = szDir && *szDir ? fs::path(szDir) : fs::temp_directory_path();
     fs::create_directories(dir);
+#ifdef _WIN32
+    check(BluetoothSpeakerSelfTest(), "Bluetooth speaker SBC, Opus and HID packet framing (offline)");
+    const HeadsetRoute reconnected{"", "same-hid-path", kDualShock4V2, 3};
+    check(!reconnected.sameConnection("same-hid-path", 1), "replace stale controller after reconnect");
+    check(reconnected.sameConnection("same-hid-path", 3), "preserve live controller connection");
+    check(!reconnected.sameConnection("other-hid-path", 3), "do not reuse a different controller");
+    check(HeadsetRoute{}.sameConnection("", 1), "leave ordinary headset routing independent of controller");
+    const std::string controller = "Wireless Controller";
+    const std::string speakers = "Laptop Speakers";
+    const std::string hdmi = "HDMI";
+    check(AlternateMainOutput({controller, speakers}, controller, {}) == speakers,
+          "Windows default switched to the controller: use the only other output for the game");
+    check(AlternateMainOutput({controller, hdmi, speakers}, controller, speakers) == speakers,
+          "Windows default switched to the controller: keep the previous game output");
+    check(AlternateMainOutput({controller, hdmi, speakers}, controller, {}).empty(),
+          "several alternatives and no previous output: retain the system default");
+    check(AlternateMainOutput({controller}, controller, speakers).empty(),
+          "only the controller remains: retain the system default");
+#endif
     // the microphone's level (spiop.irx 0x11B4..0x1210): silence, a square wave, a sine
     {
         std::vector<int16_t> a(1024, 0);
@@ -694,6 +1007,16 @@ int AudioSelfTest(const char* szDir)
         setenv("SDL_DISKAUDIOFILEIN", cane::utf8(fileIn).c_str(), 1);
 #endif
         check(FEnsureAudio() && s_pbus, "engine, mastering voice and bus");
+#ifdef _WIN32
+        check(CreateBluetoothBus() && !FControllerSpeakerOutputReady(),
+              "offline Bluetooth dialogue bus cannot claim a physical speaker");
+        float samples[] = {0.25f, -0.5f};
+        FAPOProcessBufferParameters params{samples, FAPO_BUFFER_VALID, 1};
+        RouteBluetoothDialogue(nullptr, 1, &params, 1, &params, 1);
+        check(samples[0] == 0.25f && samples[1] == -0.5f && params.BufferFlags == FAPO_BUFFER_VALID,
+              "a lost Bluetooth link passes the current dialogue block through to the game");
+        CloseHeadsetOutput();
+#endif
         const std::vector<std::string> real = AszDevices(false);
         std::printf("audio self-test: SDL driver %s, outputs:", SDL_GetCurrentAudioDriver());
         for (const auto& n : real) std::printf(" \"%s\"", n.c_str());
@@ -761,9 +1084,13 @@ int AudioSelfTest(const char* szDir)
         check(FHeadsetOutputReady() == !name.empty(), "the headset output opens on its device");
         CPcmStream line;
         check(line.FOpen(1, 22050, 4.0f, true), "a dialogue line opens on the headset");
-        line.Close();
         SetAudioDevices("", "", "Missing Headset");
         PollAudioDevices(true);
+        check(!FHeadsetOutputReady() && s_pxaudio2Headset,
+              "a lost route rejects new dialogue while the previous line can finish");
+        line.Close();
+        PollAudioDevices(true);
+        check(!s_pxaudio2Headset, "the former headset is closed after its last line");
         check(!FHeadsetOutputReady(), "a missing headset device: the lines stay on the game's output");
         SetMicCapture(false);
         tone.Close();

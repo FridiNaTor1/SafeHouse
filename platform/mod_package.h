@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -40,6 +41,10 @@ namespace cane::mods {
 
 inline constexpr const char* kFormat = "safehouse-mod";
 inline constexpr int kFormatVersion = 1;
+inline constexpr int kLuaPackageVersion = 2;
+inline constexpr int kLuaApiVersion = 1;
+inline constexpr const char* kLuaEntry = "scripts/main.lua";
+inline constexpr std::size_t kMaxLuaSourceBytes = 64 * 1024;
 inline constexpr const char* kManifestName = "mod.json";
 inline constexpr const char* kFilesFolder = "files";
 inline constexpr const char* kPackagesFolder = "Packages";
@@ -57,7 +62,10 @@ struct Manifest {
     nlohmann::json worlds = nlohmann::json::array();
     nlohmann::json extra = nlohmann::json::object();   // keys this version does not know, kept on a rewrite
     std::filesystem::path dir;                         // the package's folder (not stored)
+    int formatVersion = kFormatVersion;
     std::filesystem::path filesDir() const { return dir / kFilesFolder; }
+    bool hasLua() const { return formatVersion == kLuaPackageVersion; }
+    std::filesystem::path luaPath() const { return dir / kLuaEntry; }
 };
 
 inline std::filesystem::path pathOf(const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
@@ -117,8 +125,11 @@ inline std::string idFromName(const std::string& name) {
 inline bool manifestFromJson(const nlohmann::json& j, Manifest& m, std::string& error) {
     try {
         if (j.value("format", "") != kFormat) { error = "not a SafeHouse mod manifest"; return false; }
-        if (j.value("format_version", 0) < 1 || j.value("format_version", 0) > kFormatVersion) {
-            error = "made by a newer SafeHouse (manifest format " + std::to_string(j.value("format_version", 0)) + ")";
+        m.formatVersion = j.value("format_version", 0);
+        if (m.formatVersion != kFormatVersion && m.formatVersion != kLuaPackageVersion) {
+            // (3: Sly 3 mods with program code, read by Sly3-Release/runtime/library_reader.h where the game can run them)
+            error = m.formatVersion == 3 ? std::string("mods with program code (format 3) do not run on this device")
+                                         : "unsupported SafeHouse manifest format " + std::to_string(m.formatVersion);
             return false;
         }
         m.id = j.value("id", "");
@@ -128,6 +139,14 @@ inline bool manifestFromJson(const nlohmann::json& j, Manifest& m, std::string& 
         m.author = j.value("author", "");
         m.description = j.value("description", "");
         m.game = j.value("game", "");
+        if (m.hasLua()) {
+            const auto runtime = j.find("runtime");
+            if (m.game != "sly3" || runtime == j.end() || !runtime->is_object()
+                || runtime->value("api", 0) != kLuaApiVersion || runtime->value("entry", "") != kLuaEntry) {
+                error = "a Lua package requires Sly 3, runtime API 1 and scripts/main.lua";
+                return false;
+            }
+        }
         m.regions.clear();
         if (j.contains("regions"))
             for (const auto& r : j.at("regions")) m.regions.push_back(r.get<std::string>());
@@ -142,7 +161,7 @@ inline bool manifestFromJson(const nlohmann::json& j, Manifest& m, std::string& 
         static const std::set<std::string> known{"format", "format_version", "id", "name", "version", "author", "description",
                                                  "game", "regions", "files_format", "priority", "dependencies", "worlds"};
         for (auto it = j.begin(); it != j.end(); ++it)
-            if (!known.count(it.key())) m.extra[it.key()] = it.value();
+            if (!known.count(it.key()) && !(m.hasLua() && it.key() == "runtime")) m.extra[it.key()] = it.value();
         return true;
     } catch (const std::exception& e) {
         error = std::string("bad manifest: ") + e.what();
@@ -153,7 +172,7 @@ inline bool manifestFromJson(const nlohmann::json& j, Manifest& m, std::string& 
 inline nlohmann::ordered_json manifestToJson(const Manifest& m) {
     nlohmann::ordered_json j;
     j["format"] = kFormat;
-    j["format_version"] = kFormatVersion;
+    j["format_version"] = m.formatVersion;
     j["id"] = m.id;
     j["name"] = m.name;
     j["version"] = m.version;
@@ -167,6 +186,7 @@ inline nlohmann::ordered_json manifestToJson(const Manifest& m) {
     for (const Dependency& d : m.dependencies) deps.push_back({{"id", d.id}, {"version", d.version}});
     j["dependencies"] = deps;
     j["worlds"] = m.worlds;
+    if (m.hasLua()) j["runtime"] = {{"api", kLuaApiVersion}, {"entry", kLuaEntry}};
     for (auto it = m.extra.begin(); it != m.extra.end(); ++it) j[it.key()] = it.value();
     return j;
 }
@@ -183,6 +203,20 @@ inline bool readManifest(const std::filesystem::path& dir, Manifest& m, std::str
     }
     if (!manifestFromJson(j, m, error)) { error = utf8Of(dir / kManifestName) + ": " + error; return false; }
     m.dir = dir;
+    if (m.hasLua()) {
+        std::error_code ec;
+        const auto root = std::filesystem::canonical(dir, ec);
+        const auto file = std::filesystem::canonical(m.luaPath(), ec);
+        if (ec || root.empty() || file != root / kLuaEntry || !std::filesystem::is_regular_file(file, ec)) {
+            error = m.id + ": scripts/main.lua is missing or points outside the package";
+            return false;
+        }
+        const auto size = std::filesystem::file_size(file, ec);
+        if (ec || size == 0 || size > kMaxLuaSourceBytes) {
+            error = m.id + ": scripts/main.lua must be between 1 byte and 64 KiB";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -302,7 +336,8 @@ struct Resolved {
 };
 
 // The packages in <packagesDir> (each a folder with mod.json) that fit, in load order.
-inline Resolved discover(const std::filesystem::path& packagesDir, const std::string& game, const std::string& region, int filesFormat) {
+inline Resolved discover(const std::filesystem::path& packagesDir, const std::string& game, const std::string& region, int filesFormat,
+                        bool separateGuestReader = false) {
     Resolved r;
     std::error_code ec;
     if (packagesDir.empty() || !std::filesystem::is_directory(packagesDir, ec)) return r;
@@ -314,7 +349,12 @@ inline Resolved discover(const std::filesystem::path& packagesDir, const std::st
         if (folder.empty() || folder[0] == '.') continue;
         Manifest m;
         std::string error;
-        if (!readManifest(e.path(), m, error)) { r.messages.push_back(error); continue; }
+        if (!readManifest(e.path(), m, error)) {
+            // The opt-in Sly 3 guest host validates v3 against separate local grants.
+            // Never hand the legacy overlay or Lua resolver a v3 manifest.
+            if (!separateGuestReader || m.formatVersion != 3) r.messages.push_back(error);
+            continue;
+        }
         if (const std::string why = mismatch(m, game, region, filesFormat); !why.empty()) {
             r.messages.push_back(m.id + ": skipped, " + why);
             continue;

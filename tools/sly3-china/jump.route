@@ -1,0 +1,5 @@
+after-warp 0
+waittask 3576 1 1240
+wait 100
+input 65 CROSS@1+4,CROSS@15+4,CROSS@26+4,CROSS@37+4,CROSS@48+4
+wait 5

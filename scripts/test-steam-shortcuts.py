@@ -57,7 +57,9 @@ def main():
         env = {**os.environ, 'HOME': str(tmp / 'home'), 'XDG_CONFIG_HOME': str(tmp / 'config'), 'XDG_DATA_HOME': str(tmp / 'data'),
                'XDG_STATE_HOME': str(tmp / 'state'), 'SAFEHOUSE_STEAM_ROOT': str(steam), 'SAFEHOUSE_STEAM_ART': str(art)}
         env.pop('APPIMAGE', None)
-        run = lambda *a, e=env: subprocess.run([str(exe), *a], env=e, capture_output=True, text=True, timeout=60)
+        if os.name == 'nt':
+            env['LOCALAPPDATA'] = str(tmp / 'local')
+        run = lambda *a, e=env, program=exe: subprocess.run([str(program), *a], env=e, capture_output=True, text=True, timeout=60)
 
         r = run('--steam-status'); print(r.stdout.strip())
         check(r.returncode == 0 and '2 account(s)' in r.stdout and 'not running' in r.stdout and 'sly2: not in Steam' in r.stdout, 'status before')
@@ -93,13 +95,22 @@ def main():
         run('--add-to-steam', 'sly2')
         check(custom.read_bytes() == b'user art', 'user artwork is not replaced')
 
-        moved = tmp / 'Apps/SafeHouse-x86_64.AppImage'
-        r = run('--add-to-steam', 'sly2', e={**env, 'APPIMAGE': str(moved)}); print(r.stdout.strip())
+        if os.name == 'nt':
+            # Windows uses the launcher's actual path and ignores APPIMAGE.
+            moved = tmp / 'Apps' / exe.name
+            moved.parent.mkdir()
+            shutil.copyfile(exe, moved)
+            r = run('--add-to-steam', 'sly2', program=moved,
+                    e={**env, 'PATH': str(exe.parent) + os.pathsep + env['PATH']})
+        else:
+            moved = tmp / 'Apps/SafeHouse-x86_64.AppImage'
+            r = run('--add-to-steam', 'sly2', e={**env, 'APPIMAGE': str(moved)})
+        print(r.stdout.strip())
         es = [e for e in entries(a1 / 'config/shortcuts.vdf') if e.get('AppName') == name]
         newid = zlib.crc32(('"' + str(moved) + '"' + name).encode()) | 0x80000000
         check(len(es) == 1 and es[0]['Exe'] == '"' + str(moved) + '"' and es[0]['appid'] == newid and 'updated 2' in r.stdout,
-              'moved AppImage: the same entry is updated (no duplicate)')
-        check((a1 / f'config/grid/{newid}_hero.jpg').exists(), 'moved AppImage: art under the new app id')
+              'moved launcher: the same entry is updated (no duplicate)')
+        check((a1 / f'config/grid/{newid}_hero.jpg').exists(), 'moved launcher: art under the new app id')
         check((a1 / 'config/shortcuts.vdf.safehouse-original.bak').read_bytes() == foreign, 'the original backup is never overwritten')
         check(len(list((a1 / 'config').glob('shortcuts.vdf.safehouse-2*.bak'))) == 2, 'one backup per change, none overwritten')
 

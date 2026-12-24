@@ -3,11 +3,40 @@
 The release packages are built by `.github/workflows/build.yml` (see the comment at its top) with
 `scripts/package.py`. This page covers how the Windows packages are signed.
 
+## Windows setup
+
+`scripts/windows/setup.nsi` is SafeHouse's setup, built by `scripts/package.py` on every platform with NSIS 3. The
+releases use its standard NSIS pages.
+
+`SAFEHOUSE_SETUP_WIZARD=1` builds it with the custom pages in [scripts/windows/wizard](../scripts/windows/wizard)
+instead (English and Dutch, native controls on a skyline background). They need a Windows resource compiler: MinGW's
+`windres` with a linker, or a Visual Studio Developer Prompt. The templates are read while the setup is built; no
+helper DLL is installed. What is installed, `/S`, `/DESKTOP` and updating in place are the same with both.
+
+### SlyForge Studio's setup
+
+SlyForge Studio, the Sly 3 mod editor by [Mr Shakos](https://github.com/Mr-Shakos/SafeHouse), is built and published by
+its author, not by this repository's releases. Its setup is
+[studio.nsi](../scripts/windows/studio.nsi), which always uses the custom pages.
+
+Start with the reviewed self-contained Windows publish tree, a ZIP whose only top-level folder is `Toolchain`, and a JSON
+inventory that maps every relative file path (forward slashes) to its SHA-256 digest, the compiler's files included. Keep
+local settings, private keys, debugging files and previous uninstallers out of it.
+
+```powershell
+python scripts/windows/package_studio.py --stage .\publish --inventory .\payload-sha256.json --toolchain-zip .\toolchain.zip --version 1.0.0 --output .\dist\studio
+python -m unittest discover -s scripts/windows -p "test_*.py"
+```
+
+The packager checks the files and the archive against the inventory, writes the install and removal lists and an unsigned
+installer. For an isolated test, pass `/S /PORTABLE /D=<absolute empty folder>` with the directory last.
+
 ## Windows code signing
 
 The Windows packages (`SafeHouse-Launcher-Windows-<arch>-Setup.exe` and `-Portable.zip`, x86_64 and arm64) can
-be Authenticode-signed in one of two ways. Without either, they are published unsigned, as before. Nothing has to be
-changed in the workflow to switch: it depends only on which secrets and variables the repository has.
+be Authenticode-signed in one of two ways in the workflow, or with a key from the Windows certificate store on a
+developer's own machine. Without any, they are published unsigned. Nothing has to be changed in the workflow to switch:
+it depends only on which secrets and variables the repository has.
 
 ### 1. SignPath (preferred when configured)
 
@@ -92,6 +121,23 @@ SAFEHOUSE_WINDOWS_SIGN_PFX=/path/to/cert.pfx SAFEHOUSE_WINDOWS_SIGN_PASSWORD=...
   python3 scripts/package.py --build build/windows-cross --output dist --windows
 ```
 
+### 3. Local Windows certificate store
+
+With the Windows SDK on PATH, select a code-signing certificate in the current user's Personal store. Set only one key source per build. The Windows thumbprint selects the key by its SHA-1 identifier. SignTool uses SHA-256 for the file and RFC 3161 timestamp. The private key stays in the Windows key store.
+
+Run this example in a dedicated PowerShell session on a fresh copy of the installer. Signing changes the file, so prepare the public checksums afterwards.
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Select-Object Subject, Thumbprint, NotAfter
+$env:SAFEHOUSE_WINDOWS_SIGN_THUMBPRINT = Read-Host 'Certificate thumbprint'
+if ($env:SAFEHOUSE_WINDOWS_SIGN_THUMBPRINT -notmatch '^[0-9A-Fa-f]{40}$') { throw 'Check the certificate thumbprint.' }
+$env:SAFEHOUSE_WINDOWS_SIGN_NAME = 'SafeHouse Setup'
+python scripts/windows/sign.py .\SafeHouse-Launcher-Windows-x86_64-Setup.exe
+if ($LASTEXITCODE) { throw 'Signing failed.' }
+```
+
+For a full package build, omit the optional description override and set the thumbprint before invoking `scripts/package.py`. The packaging hooks sign the Windows programs and NSIS setup and uninstaller. A self-signed certificate identifies a particular key. Windows requires a trusted issuer to verify the publisher on other machines.
+
 ## scripts/package.py, Windows options
 
 - `--windows-package both|portable|setup`: which packages to make (default both).
@@ -113,9 +159,8 @@ Sly 3 (`Sly3-Release`) is built and packaged wherever Sly 2 is (`CANE_BUILD_SLY3
 | iOS / iPadOS | `Sly3Release.framework` and its tools copy `Sly3Tools.framework` in SafeHouse.app (Metal) | ios.yml (`scripts/ios/package.py`) |
 | Switch / Switch 2 | linked into SafeHouse.nro / SafeHouse-NX2.nro (`cane_game_sly3`, `cmake/Switch.cmake`) | build.yml |
 
-The install is the same everywhere: the launcher's extractor checks the user's USA disc (`SCUS-97464`), copies the
-image as `disc.iso` (a CHD is written out as an .iso first; on the Switch also an .iso split for FAT32) and runs
-`Sly3-Release --convert-worlds` for the moddable world parts (Android: the tool service; iOS: `Sly3Tools`). Sly 3's
-renderer is OpenGL (OpenGL ES 3.2 on Android, Metal on Apple, deko3d on the Switch); its native Vulkan renderer and the
-tile-GPU paths are separate work.
-
+The install is the same everywhere but on the Switch: the launcher's extractor checks the user's USA (`SCUS-97464`),
+Europe v1.00 (`SCES-53409`) or Korea (`SCKA-20063`) disc and runs `Sly3-Release --convert` (Android: the tool service; iOS: `Sly3Tools`), which
+writes the worlds, music, dialog and movies as files; no disc image is kept. The Switch keeps the disc image, split when
+the card is FAT32. Installations made before 0.5 have a `disc.iso` and stay playable. Sly 3 renders with Vulkan or OpenGL
+on Windows and Linux, OpenGL ES or Vulkan on Android, Metal on Apple and deko3d on the Switch.

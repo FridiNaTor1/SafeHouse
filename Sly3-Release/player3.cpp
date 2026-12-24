@@ -51,7 +51,11 @@ extern int g_iframeMain;
 #include "worldaccess.h"
 #include "xf.h"
 
+#include <cfloat>
 #include <cmath>
+#include <functional>
+#include <queue>
+#include <vector>
 #include <unordered_map>
 #include <cstdio>
 #include <cstdlib>
@@ -355,11 +359,7 @@ void FaceObject3(LO* ploActor, LO* plo)
 //   0x37 0x153F68 = 0x141968 (the actor launched to a point);                         done: its jump's state -1 (+0x33C)
 //   0x6A 0x172C30 + 0x172AE8 on the actor's +0x1108 object (the outfits, outfit3.cpp): the outfit n worn with the
 //        change's animation; done when the change is over (+0x48 == -1)
-// TODO(s3-gadgets): 0x74 (orig3 0x226D00 case 116, Bentley only): his item 0xD (0x1400C0) lets go of its object
-// (0x1FC0E0, 0x1AF2A8), the landed object +0x19B8 returned to its proxy, vt slot 114 (0xD), then the controller +0x1290
-// aimed at the object (0x273030: in its states 4..6 the flight from +0xF0 to the object's position at speed +0x28);
-// the done test (case 116: 10 s at most; states 4 / 5 / 6 until +0x13C8 is 0, else +0x19B8's SM in 0x92 / 0xA8).
-// These are the Grapple-Cam's states (claimed by s3-gadgets).
+//   0x74 PAL 0x229798 / 0x22A938: Bentley's scripted Grapple-Cam throw and optional takeover.
 void ActorCmd3(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const float pos[3])
 {
     ACTOR* pa = PactorFromLo(ploActor);
@@ -387,6 +387,7 @@ void ActorCmd3(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const fl
         break;
     case 0x2E: StartPrizeInteract(pa, dynamic_cast<ASEG*>(ploA), ploB, n); break;
     case 0x6A: FWearOutfit3(ploActor, n); break;
+    case 0x74: StartScriptedGrapple3(dynamic_cast<BENTLEY*>(pa), ploA); break;
     case 0x6D: sly3::GuruJumpOff3(ploActor); break;   // (the Guru: game/guru3.cpp)
     case 0x37:
     {
@@ -400,7 +401,12 @@ void ActorCmd3(int id, LO* ploActor, LO* ploA, LO* ploB, int n, int n2, const fl
     }
 }
 
-bool FActorCmdDone3(int id, LO* ploActor)
+namespace
+{
+bool FEscortWalkActive(const ACTOR* pa);
+}
+
+bool FActorCmdDone3(int id, LO* ploActor, int option)
 {
     ACTOR* pa = PactorFromLo(ploActor);
     if (!pa) return true;
@@ -408,10 +414,17 @@ bool FActorCmdDone3(int id, LO* ploActor)
     {
     case 0x2A: return pa->jtthrow.state == -1;
     case 0x2B: return pa->n4C8 != 9;
-    case 0x2D: return FActorPoseDone(pa);
+    case 0x29: case 0x2D: return FActorPoseDone(pa);   // PAL 0x154D98
     case 0x2E: return pa->n4C8 != 12;
     case 0x35: return pa->n4C8 != 8;
+    case 0x4F:
+        // A hit can end during a Grapple-Cam call. Penelope briefly reports
+        // kind 0 before taking her first step. Keep the parallel idle (3960)
+        // from starting its stationary clip over the active walk (3967).
+        if (option == 0 && ploActor->Cid() == CID_PENELOPE && FEscortWalkActive(pa)) return false;
+        return ActorJumpKind(pa) == option;
     case 0x6A: return !FOutfitChanging3(ploActor);
+    case 0x74: return FScriptedGrappleDone3(dynamic_cast<BENTLEY*>(pa), option != 0);
     case 0x37: return pa->jump.state == -1;   // (orig3 0x229438 case 55: +0x33C)
     default: return true;
     }
@@ -480,8 +493,138 @@ void PlayActorScriptAnim3(LO* ploActor, int oidAnim, int grf, int n)
 // walk-ins ended in a frame; the reference's take 60..70 vblanks). The POs with no native actor keep the placement.
 namespace
 {
-struct WALK30 { glm::vec3 pos{0.0f}; int frame = -10; float dBest = 0.0f; int frameBest = 0; int frameFloor = 0; int frameStart = 0; float gSpeed = 1.0f; bool fR1 = false; };
+// Keep the existing minimum number of updates for slow machines, but also
+// give the actor time to move. During 4262 [98] at 50 Hz the first 61 ticks
+// advance the game by just 0.011 s. A frame-only timeout teleported Sly to 15117.
+struct WALKSTAMP
+{
+    int frame = g_iframeMain;
+    float t = g_clock.t;
+
+    bool Expired(int seconds) const
+    {
+        return g_iframeMain - frame > 60 * seconds && g_clock.t - t >= float(seconds);
+    }
+};
+
+// Penelope follows the noise in 3967. The two sides of the harbour bridge
+// use different navigation regions, one of which projects onto the seabed.
+// Sample the static floor only when she gets a new call. The native stick,
+// gait and collision response still move her, including on the stairs.
+void PlanEscortTurns(glm::vec3 from, glm::vec3 to, std::vector<glm::vec2>& turns)
+{
+    if (!FDropOnGround(&from, 30, -100, false) || !FDropOnGround(&to, 80, -300, false)) return;
+
+    // On the uphill approach, keep enough shoulder room to round the foot
+    // of the stairs instead of cutting through the raised side of a step.
+    const bool uphill = to.z > from.z + 125.0f;
+    constexpr float margin = 80.0f;
+    const auto clearance = [](glm::vec3 pos) {
+        constexpr float dz = margin * 0.72f + 10.0f;
+        return FDropOnGround(&pos, dz, -dz, false);
+    };
+    const auto clear = [&](glm::vec3 a, glm::vec3 b) {
+        const glm::vec2 delta(b - a);
+        const int steps = int(std::ceil(glm::length(delta) / 55.0f));
+        if (!steps) return std::abs(a.z - b.z) < 80.0f;
+        const glm::vec3 offset = margin * glm::normalize(glm::vec3(-delta.y, delta.x, 0));
+        glm::vec3 p = a;
+        for (int i = 1; i <= steps; ++i)
+        {
+            p = glm::vec3(glm::mix(glm::vec2(a), glm::vec2(b), float(i) / steps), p.z);
+            if (!FDropOnGround(&p, 46, -60, false)) return false;
+            if (uphill && (!clearance(p + offset) || !clearance(p - offset))) return false;
+        }
+        return std::abs(p.z - b.z) < 80.0f;
+    };
+    if (clear(from, to)) return;
+
+    // Bound the local A* search even when the camera is on an unreachable
+    // wall. Keep the original heading if there is no supported detour.
+    constexpr int radius = 43, side = 2 * radius + 1, start = radius * side + radius;
+    constexpr float spacing = 90.0f;
+    struct Node
+    {
+        glm::vec3 pos{};
+        float distance = FLT_MAX;
+        int previous = -1;
+        bool visited = false;
+    };
+    std::vector<Node> nodes(side * side);
+    using Entry = std::pair<float, int>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+    nodes[start] = {from, 0};
+    open.emplace(0, start);
+    for (int count = 0; !open.empty() && count < 384;)
+    {
+        const int id = open.top().second;
+        open.pop();
+        Node& node = nodes[id];
+        if (node.visited) continue;
+        node.visited = true;
+        ++count;
+        if (glm::distance(node.pos, to) < 140.0f && clear(node.pos, to))
+        {
+            // Trace back from the goal, dropping intermediate samples that
+            // can be crossed in a straight line. The first turn is last.
+            glm::vec3 next = to;
+            for (int j = id; nodes[j].previous >= 0; j = nodes[j].previous)
+                if (!clear(nodes[nodes[j].previous].pos, next))
+                {
+                    next = nodes[j].pos;
+                    turns.emplace_back(next);
+                }
+            return;
+        }
+        const int x = id % side, y = id / side;
+        if (!x || x == side - 1 || !y || y == side - 1) continue;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+            {
+                const int j = id + side * dy + dx;
+                Node& neighbor = nodes[j];
+                if (neighbor.visited) continue;
+                glm::vec3 p = node.pos + spacing * glm::vec3(dx, dy, 0);
+                const float step = glm::distance(node.pos, p);
+                if (node.distance + step >= neighbor.distance) continue;
+                if (!FDropOnGround(&p, step * 0.73f + 10, -step * 0.8f - 15, false)) continue;
+                float distance = node.distance + glm::distance(node.pos, p);
+                if (uphill)
+                    for (const auto offset : {glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, -1, 0)})
+                        if (!clearance(p + margin * offset)) distance += 2 * spacing;
+                if (distance >= neighbor.distance) continue;
+                neighbor = {p, distance, id};
+                open.emplace(distance + glm::distance(p, to), j);
+            }
+    }
+}
+
+struct WALK30
+{
+    glm::vec3 pos{0.0f};
+    int frame = -10;
+    float dBest = 0.0f;
+    WALKSTAMP best, floor, start;
+    float gSpeed = 1.0f;
+    bool fR1 = false;
+    bool interruptedIdle = false;
+    bool escort = false;
+    std::vector<glm::vec2> turns;
+
+    glm::vec2 Aim() const { return turns.empty() ? glm::vec2(pos) : turns.back(); }
+    float Remaining(const glm::vec3& q, float direct) const
+    {
+        return turns.empty() ? direct : glm::distance(glm::vec2(q), turns.back());
+    }
+};
 std::unordered_map<const ACTOR*, WALK30>& MpWalk30() { static std::unordered_map<const ACTOR*, WALK30> s_mp; return s_mp; }
+
+bool FEscortWalkActive(const ACTOR* pa)
+{
+    const auto& walks = MpWalk30();
+    const auto it = walks.find(pa);
+    return it != walks.end() && it->second.escort && it->second.frame >= g_iframeMain - 1;
+}
 }  // namespace
 
 bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
@@ -506,39 +649,52 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
     // (and its slow / stalled nets count from where it leaves the path: m_ext's RC chopper scene, SCPT 4277 [16], shimmies
     // 1186 along the ledge 15188 at half speed, over 9 s in the reference (build/ref/chop1: still on it at vblank 6550),
     // then walks off its end to 15189)
-    if (fOnPath) w.frameFloor = w.frameStart = w.frameBest = g_iframeMain;
+    if (fOnPath) w.floor = w.start = w.best = WALKSTAMP{};
     // (round 23: 3000, was 1500: 4262 [108] runs Sly 2670 from the elephant to 15070 (the reference's 204 vblanks at
     // 833 a second); the stall / 5 s nets below still place an actor that cannot get there)
     if (w.frame < g_iframeMain - 1 && d > 3000.0f && !fOnPath) return false;
-    if (!pa->pxpFloor && g_iframeMain - w.frameFloor > 60 && w.frame >= g_iframeMain - 1)
+    if (!pa->pxpFloor && w.floor.Expired(1) && w.frame >= g_iframeMain - 1)
     {
         w.frame = -10;
         return false;
     }
-    if (pa->pxpFloor) w.frameFloor = g_iframeMain;
+    if (pa->pxpFloor) w.floor = WALKSTAMP{};
     if (w.frame < g_iframeMain - 1 || glm::length(w.pos - goal) > 10.0f)
     {
-        w.frameFloor = g_iframeMain;
+        // A new 0x30 walk owns Penelope's gait. A looping 0x16 idle can
+        // otherwise keep her in root motion with zero velocity despite full stick.
+        const bool penelope = ploActor->Cid() == CID_PENELOPE && ploActor != PloPoCurrent(g_psw);
+        const bool interruptIdle = penelope && ActorJumpKind(pa) == 5;
+        // A second Grapple-Cam call can retarget the same continuous walk.
+        // Keep 3960 waiting for the new destination too, or its idle clip
+        // takes over the gait two frames after 3967 restarts.
+        w.interruptedIdle = interruptIdle || (penelope && w.interruptedIdle && w.frame >= g_iframeMain - 1);
+        w.escort = penelope && FGrappleCam3(PloPoCurrent(g_psw));
+        w.turns.clear();
+        if (w.escort && pa->pxpFloor) PlanEscortTurns(q, goal, w.turns);
+        if (interruptIdle)
+            ::EndActorScriptAnim(pa);
+        w.floor = w.start = w.best = WALKSTAMP{};
         if (std::getenv("SLY3_SCPTPRINT")) std::printf("player3: 0x30 walk of %d toward %.0f %.0f %.0f\n", ploActor->oid, pos[0], pos[1], pos[2]);
-        w.dBest = d;
-        w.frameBest = g_iframeMain;
-        w.frameStart = g_iframeMain;
+        w.dBest = w.Remaining(q, d);
     }
-    else if (g_iframeMain - w.frameStart > 300)
+    // Penelope can be called from 3000 units away at 510 units/s. Allow
+    // for acceleration and corners, retaining the one-second stall check.
+    else if (w.start.Expired(w.escort ? 8 : 5))
     {
-        // (a walk still going after 5 s (the reference's walk-ins take 60..70 vblanks): an actor that creeps (c_intro's
+        // (a walk still going after the time limit (the reference's walk-ins take 60..70 vblanks): an actor that creeps (c_intro's
         // Penelope, round 21: her states run now, but she moves at ~20 units a second): the interim placement, so the scene
         // does not wait on it)
         if (std::getenv("SLY3_SCPTPRINT")) std::printf("player3: 0x30 walk of %d too slow at %.0f: placed\n", ploActor->oid, d);
         w.frame = -10;
         return false;
     }
-    else if (d < w.dBest - 10.0f)
+    else if (w.Remaining(q, d) < w.dBest - 10.0f)
     {
-        w.dBest = d;
-        w.frameBest = g_iframeMain;
+        w.dBest = w.Remaining(q, d);
+        w.best = WALKSTAMP{};
     }
-    else if (g_iframeMain - w.frameBest > 60)
+    else if (w.best.Expired(1))
     {
         // (no progress for a second: an actor whose states take no stick here (e.g. Ep4 3636's walks 20,000 up, no
         // floor): the interim placement, as before)
@@ -575,7 +731,15 @@ bool FDriveActorWalk30(ACTOR* pa, PADCTL* pc)
     auto it = MpWalk30().find(pa);
     if (it == MpWalk30().end() || it->second.frame < g_iframeMain - 1 || !pc) return false;
     const glm::vec3 q = PosAloCenter(pa->palo);
-    const float dx = it->second.pos.x - q.x, dy = it->second.pos.y - q.y;
+    WALK30& walk = it->second;
+    while (!walk.turns.empty() && glm::distance(walk.turns.back(), glm::vec2(q)) < 65.0f)
+    {
+        walk.turns.pop_back();
+        walk.best = WALKSTAMP{};
+        walk.dBest = glm::distance(glm::vec2(q), walk.Aim());
+    }
+    const glm::vec2 aim = walk.Aim();
+    const float dx = aim.x - q.x, dy = aim.y - q.y;
     const float d = std::sqrt(dx * dx + dy * dy);
     pc->radJoy = std::atan2(dy, dx);
     // (0x22A7F8 case 48: the deflection the command's |speed|; on a rail (the interaction's kind 3) along it at that speed,
@@ -681,7 +845,18 @@ void InstallPlayerHooks3()
     if (!g_scpthooks3.pfnPlayActorScriptAnim) g_scpthooks3.pfnPlayActorScriptAnim = PlayActorScriptAnim3;
     if (!g_scpthooks3.pfnEndActorScriptAnim)
         g_scpthooks3.pfnEndActorScriptAnim = [](LO* plo) { if (ACTOR* pa = PactorFromLo(plo)) ::EndActorScriptAnim(pa); else ::EndPoScriptAnim(plo); };   // 0x156690
-    if (!g_scpthooks3.pfnFActorInScriptAnim) g_scpthooks3.pfnFActorInScriptAnim = ::FActorScriptAnim;   // 0x1566D0
+    if (!g_scpthooks3.pfnFActorInScriptAnim)
+        g_scpthooks3.pfnFActorInScriptAnim = [](LO* plo) {
+            // Keep the parallel idle script waiting while the walk owns its actor.
+            // Otherwise it starts the same stationary clip again two frames later.
+            if (plo && plo->Cid() == CID_PENELOPE)
+            {
+                const auto& walks = MpWalk30();
+                auto it = walks.find(PactorFromLo(plo));
+                if (it != walks.end() && it->second.interruptedIdle && it->second.frame >= g_iframeMain - 1) return true;
+            }
+            return ::FActorScriptAnim(plo);   // 0x1566D0
+        };
     if (!g_scpthooks3.pfnActorPathStep) g_scpthooks3.pfnActorPathStep = ActorPathStep3;
     if (!g_scpthooks3.pfnActorStepTo) g_scpthooks3.pfnActorStepTo = ActorStepTo3;
     if (!g_scpthooks3.pfnActorWalkToward) g_scpthooks3.pfnActorWalkToward = ActorWalkToward3;
@@ -693,15 +868,15 @@ void InstallPlayerHooks3()
     if (!g_scpthooks3.pfnResetActorAfterPlace) g_scpthooks3.pfnResetActorAfterPlace = ResetActorAfterPlace3;
 }
 
-bool FStartPlayer3(SW* psw)
+bool FStartPlayer3(SW* psw, bool venicePlaytest)
 {
     ::MpScriptAnimPo().clear();
     InstallPlayerHooks3();
-    const char* sz = std::getenv("SLY3_START");
-    if (!sz || !*sz || *sz == '0') return false;
+    const char* sz = venicePlaytest ? nullptr : std::getenv("SLY3_START");
+    if (!venicePlaytest && (!sz || !*sz || *sz == '0')) return false;
     LO* plo = PloSly3(psw);
     // (SLY3_STARTOID=oid: another player object started instead, e.g. Bentley 25 / Murray 26)
-    if (const char* szOid = std::getenv("SLY3_STARTOID"))
+    if (const char* szOid = venicePlaytest ? nullptr : std::getenv("SLY3_STARTOID"))
         for (const auto& up : psw->aploAll)
             if (up->oid == std::atoi(szOid) && FIsLoDerivedFrom(up.get(), S3CID(0x30))) plo = up.get();
     if (!plo)
@@ -710,20 +885,21 @@ bool FStartPlayer3(SW* psw)
         return false;
     }
     ALO* palo = static_cast<ALO*>(plo);
-    glm::vec3 pos = c_posSpawn;
+    // PAL and USA v_ext street near the pizzeria, facing the canal bridge.
+    glm::vec3 pos = venicePlaytest ? glm::vec3(6751.67f, 4927.49f, 163.0f) : c_posSpawn;
     float rad = c_radSpawn;
     // SLY3_START=x,y,z[,rad]: another place
-    if (std::strchr(sz, ','))
+    if (sz && std::strchr(sz, ','))
     {
         float x, y, z, r = rad;
         if (std::sscanf(sz, "%f,%f,%f,%f", &x, &y, &z, &r) >= 3) pos = glm::vec3(x, y, z), rad = r;
     }
     // (the development start skips the prologue's scripts (the script code: the attract, the title, the binocucom), so
     // their cameras do not hold the view; SLY3_START_SCRIPTS=1 keeps them)
-    if (!std::getenv("SLY3_START_SCRIPTS")) ResetScripts3();
+    if (!venicePlaytest && !std::getenv("SLY3_START_SCRIPTS")) ResetScripts3();
     // SLY3_ADDLO=oid,..: objects the development start adds (the ones the skipped scripts / tasks add: e.g. i_trainer's
     // training stations 163607 163795 129582 83655 164129, in the world in the reference from vblank 2400)
-    if (const char* szAdd = std::getenv("SLY3_ADDLO"))
+    if (const char* szAdd = venicePlaytest ? nullptr : std::getenv("SLY3_ADDLO"))
         for (const char* q = szAdd; q && *q; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr)
         {
             const int oid = std::atoi(q);
@@ -762,7 +938,7 @@ bool FStartPlayer3(SW* psw)
     // zone's entry): a cut to that pan (the follow's g_cm.fCut 2 path)
     {
         float radPan = -2.1146f;
-        if (const char* szPan = std::getenv("SLY3_START_PAN")) radPan = float(std::atof(szPan));
+        if (const char* szPan = venicePlaytest ? nullptr : std::getenv("SLY3_START_PAN")) radPan = float(std::atof(szPan));
         g_cm.fCut = 2;
         g_cm.radCutPan = radPan;
         g_cm.radCutTilt = 0.1974f + std::atan(-0.25f * g_cm.yScreenRange);

@@ -87,6 +87,7 @@ struct SCENEGLOBSET
 struct SCENE
 {
     std::vector<SCENEGLOBSET> aglobset;
+    int nForeground = -1;   // 0: no entry has fForeground (kept by the game loop: the frame need not look through them); -1: not known
     int cblockShd = 0, cblockBulk = 0, cfail = 0;
     std::vector<std::shared_ptr<SCREENOBJ>> aso;   // the screen objects (HUD / menus / fonts)
 };

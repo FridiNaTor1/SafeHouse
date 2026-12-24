@@ -515,8 +515,9 @@ void CEditor::DrawOutlinerRow(LO* plo, const char* idPrefix)
 void CEditor::DrawOutliner()
 {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float top = ImGui::GetFrameHeight();
-    const float w = std::clamp(size.x * 0.25f, 330.0f, 470.0f);
+    const float top = m_fLibraryRun ? 0.0f : ImGui::GetFrameHeight();
+    const bool sdk = m_eo.sdkParentWindow != 0;
+    const float w = st::sidePanelWidth(size.x, sdk);
     const float h = (size.y - top - 36) * 0.5f;
     ImGui::SetNextWindowPos(ImVec2(size.x - w - 6, top + 6), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
@@ -599,9 +600,11 @@ void CEditor::DrawOutliner()
         ImGui::EndTable();
     }
     // the search and the view of the list
-    ImGui::SetNextItemWidth(-130);
-    ImGui::InputTextWithHint("##outfilter", T("Search: name, class or oid"), m_outFilter, sizeof(m_outFilter));
-    ImGui::SameLine();
+    const bool splitSearch = !sdk || w >= 295.0f;
+    ImGui::SetNextItemWidth(splitSearch ? -130.0f : -1.0f);
+    ImGui::InputTextWithHint("##outfilter", T(splitSearch ? "Search: name, class or oid" : "Search"), m_outFilter, sizeof(m_outFilter));
+    if (!splitSearch) EdTip(T("Search: name, class or oid"));
+    if (splitSearch) ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
     const char* amode[] = {T("By type"), T("By group"), T("List")};
     ImGui::Combo("##outmode", &m_outMode, amode, 3);
@@ -667,39 +670,148 @@ void CEditor::DrawOutliner()
 
 // ---- the tool strip (left) and the status bar (bottom)
 
+namespace
+{
+enum class ToolGlyph { Select, Move, Rotate, Scale, Frame, Hide, Isolate, Help };
+
+bool SlyForgeToolButton(const char* id, ToolGlyph glyph, bool active = false)
+{
+    namespace sf = st::forge;
+    ImGui::PushStyleColor(ImGuiCol_Button, st::vec(active ? sf::selected : sf::raised));
+    const bool clicked = ImGui::Button(id, ImVec2(30, 28));
+    ImGui::PopStyleColor();
+    const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const ImVec2 center((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f);
+    const bool highlight = active || ImGui::IsItemHovered() || ImGui::IsItemFocused();
+    const ImU32 ink = st::u32(highlight ? sf::accentHover : sf::text);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (highlight) dl->AddRect(lo, hi, st::u32(sf::accentHover, active ? 0.9f : 0.68f), 4.0f, 0, 1.0f);
+
+    // In the same 24-unit coordinates as the SDK's Artwork.xaml geometry.
+    constexpr float scale = 0.72f;
+    const auto at = [&](float x, float y) { return ImVec2(center.x + (x - 12) * scale, center.y + (y - 12) * scale); };
+    const auto line = [&](float x1, float y1, float x2, float y2) { dl->AddLine(at(x1, y1), at(x2, y2), ink, 1.45f); };
+    const auto bend = [&](float x1, float y1, float x2, float y2, float x3, float y3) {
+        const ImVec2 points[] = {at(x1, y1), at(x2, y2), at(x3, y3)};
+        dl->AddPolyline(points, 3, ink, 0, 1.45f);
+    };
+    switch (glyph)
+    {
+    case ToolGlyph::Select:
+        {
+            const ImVec2 points[] = {at(5, 3), at(20, 14), at(13, 15), at(9, 21)};
+            dl->AddPolyline(points, 4, ink, ImDrawFlags_Closed, 1.45f);
+        }
+        break;
+    case ToolGlyph::Move:
+        line(12, 2, 12, 22); line(2, 12, 22, 12);
+        bend(8, 6, 12, 2, 16, 6); bend(8, 18, 12, 22, 16, 18);
+        bend(6, 8, 2, 12, 6, 16); bend(18, 8, 22, 12, 18, 16);
+        break;
+    case ToolGlyph::Rotate:
+        dl->PathArcTo(at(12, 12), 8 * scale, 0.65f, 6.15f, 20);
+        dl->PathStroke(ink, 0, 1.45f);
+        bend(20, 4, 20, 11, 13, 11);
+        break;
+    case ToolGlyph::Scale:
+        bend(13, 3, 21, 3, 21, 11); line(21, 3, 11, 13);
+        dl->AddRect(at(3, 13), at(11, 21), ink, 0, 0, 1.45f);
+        break;
+    case ToolGlyph::Frame:
+        bend(4, 9, 4, 4, 9, 4); bend(15, 4, 20, 4, 20, 9);
+        bend(4, 15, 4, 20, 9, 20); bend(15, 20, 20, 20, 20, 15);
+        dl->AddCircleFilled(at(12, 12), 1.35f, ink);
+        break;
+    case ToolGlyph::Hide:
+        dl->PathLineTo(at(2, 12)); dl->PathBezierQuadraticCurveTo(at(12, 0), at(22, 12), 14);
+        dl->PathBezierQuadraticCurveTo(at(12, 24), at(2, 12), 14); dl->PathStroke(ink, 0, 1.35f);
+        line(4, 20, 20, 4);
+        break;
+    case ToolGlyph::Isolate:
+        bend(3, 8, 3, 3, 8, 3); bend(16, 3, 21, 3, 21, 8);
+        bend(3, 16, 3, 21, 8, 21); bend(16, 21, 21, 21, 21, 16);
+        dl->AddRect(at(9, 9), at(15, 15), ink, 0, 0, 1.45f);
+        break;
+    case ToolGlyph::Help:
+        {
+            dl->AddCircle(center, 8.0f, ink, 20, 1.35f);
+            const ImVec2 size = ImGui::CalcTextSize("?");
+            dl->AddText(ImVec2(center.x - size.x * 0.5f, center.y - size.y * 0.5f), ink, "?");
+        }
+        break;
+    }
+    return clicked;
+}
+} // namespace
+
 void CEditor::DrawToolStrip()
 {
+    const bool sdk = m_eo.sdkParentWindow != 0;
     const float top = ImGui::GetFrameHeight();
     ImGui::SetNextWindowPos(ImVec2(6, top + 6), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(52, 0), ImGuiCond_Always);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6, 8));
-    ImGui::Begin("##tools", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
-    struct TOOL { const char* label; const char* tip; int gizmo; };
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+    if (sdk)
+    {
+        const float fullHeight = 8 * 28 + 9 * ImGui::GetStyle().ItemSpacing.y + 12;
+        const float height = std::clamp(ImGui::GetIO().DisplaySize.y - top - 42.0f, 36.0f, fullHeight);
+        const float scrollbar = height < fullHeight ? ImGui::GetStyle().ScrollbarSize : 0.0f;
+        ImGui::SetNextWindowSize(ImVec2(40 + scrollbar, height), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(5, 5));
+        flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
+    }
+    else
+    {
+        ImGui::SetNextWindowSize(ImVec2(52, 0), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6, 8));
+        flags |= ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize;
+    }
+    ImGui::Begin("##tools", nullptr, flags);
+    struct TOOL { const char* label; const char* tip; int gizmo; const char* id; ToolGlyph glyph; };
     const TOOL s_atool[] = {
-        {T("Sel"), T("Select (Q): click picks, Ctrl+click adds / removes, Shift+click adds, drag in empty space draws a box"), -1},
-        {T("Mov"), T("Move (W): drag an arrow; the grid snap is on the status bar"), 0},
-        {T("Rot"), T("Rotate (E): drag a ring; the angle snap is on the status bar"), 1},
-        {T("Scl"), T("Scale (R): drag a box handle (Shift: all axes)"), 2},
+        {T("Sel"), T("Select (Q): click picks, Ctrl+click adds / removes, Shift+click adds, drag in empty space draws a box"), -1, "##select", ToolGlyph::Select},
+        {T("Mov"), T("Move (W): drag an arrow; the grid snap is on the status bar"), 0, "##move", ToolGlyph::Move},
+        {T("Rot"), T("Rotate (E): drag a ring; the angle snap is on the status bar"), 1, "##rotate", ToolGlyph::Rotate},
+        {T("Scl"), T("Scale (R): drag a box handle (Shift: all axes)"), 2, "##scale", ToolGlyph::Scale},
     };
     for (int i = 0; i < 4; ++i)
     {
         const bool fOn = (i == 0 && m_tool == 0) || (i > 0 && m_tool != 0 && m_gizmo == s_atool[i].gizmo);
-        ImGui::PushStyleColor(ImGuiCol_Button, st::vec(fOn ? st::accent : st::raised));
-        if (ImGui::Button(s_atool[i].label, ImVec2(40, 34)))
+        bool clicked;
+        if (sdk) clicked = SlyForgeToolButton(s_atool[i].id, s_atool[i].glyph, fOn);
+        else
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, st::vec(fOn ? st::accent : st::raised));
+            clicked = ImGui::Button(s_atool[i].label, ImVec2(40, 34));
+            ImGui::PopStyleColor();
+        }
+        if (clicked)
         {
             m_tool = i == 0 ? 0 : 1;
             if (i > 0) m_gizmo = s_atool[i].gizmo;
         }
-        ImGui::PopStyleColor();
         EdTip(s_atool[i].tip);
     }
     ImGui::Separator();
-    if (ImGui::Button(TL("F", "toolframe").c_str(), ImVec2(40, 30))) FrameSelected();
+    if (sdk ? SlyForgeToolButton("##frame", ToolGlyph::Frame) : ImGui::Button(TL("F", "toolframe").c_str(), ImVec2(40, 30))) FrameSelected();
     EdTip(T("Frame the selection (F)"));
-    if (ImGui::Button(TL("H", "toolhide").c_str(), ImVec2(40, 30))) HideSelection(true);
+    if (sdk ? SlyForgeToolButton("##hide", ToolGlyph::Hide) : ImGui::Button(TL("H", "toolhide").c_str(), ImVec2(40, 30))) HideSelection(true);
     EdTip(T("Hide the selection (H); Alt+H shows everything again"));
-    if (ImGui::Button(TL("I", "toolisolate").c_str(), ImVec2(40, 30))) { if (m_setIsolate.empty()) IsolateSelection(); else { m_setIsolate.clear(); InvalidateVis(); } }
+    if (sdk ? SlyForgeToolButton("##isolate", ToolGlyph::Isolate, !m_setIsolate.empty()) : ImGui::Button(TL("I", "toolisolate").c_str(), ImVec2(40, 30)))
+    {
+        if (m_setIsolate.empty()) IsolateSelection();
+        else { m_setIsolate.clear(); InvalidateVis(); }
+    }
     EdTip(T("Isolate the selection (I): only it is shown; again: everything"));
+    if (sdk)
+    {
+        const bool showingHelp = m_fShowHelp || m_fShowKeys;
+        if (SlyForgeToolButton("##help", ToolGlyph::Help, showingHelp))
+        {
+            m_fShowHelp = !showingHelp;
+            m_fShowKeys = false;
+        }
+        EdTip((std::string(T("Getting started")) + " (F1)").c_str());
+    }
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -713,20 +825,37 @@ void CEditor::DrawStatusBar()
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 2));
     ImGui::Begin("##status", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     // the right part: selection, snapping, camera
-    const float wRight = std::min(size.x * 0.62f, 760.0f);
+    const bool sdk = m_eo.sdkParentWindow != 0;
+    const bool compact = sdk && size.x < 850.0f;
+    const uint32_t quiet = sdk ? st::forge::muted : st::muted;
+    const float snapWidth = ImGui::CalcTextSize(T("Grid snap")).x + 2.0f * ImGui::GetStyle().FramePadding.x;
+    const float wRight = compact ? snapWidth + 10.0f : std::min(size.x * 0.62f, 760.0f);
     ImGui::AlignTextToFramePadding();
     {
         // (clipped before the right part; the whole line in the tooltip)
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         const float wText = std::max(40.0f, size.x - wRight - 24.0f);
         ImGui::PushClipRect(p0, ImVec2(p0.x + wText, p0.y + 30.0f), true);
-        ImGui::TextColored(st::vec(st::text2), "%s", m_status.c_str());
+        ImGui::TextColored(st::vec(sdk ? st::forge::text : st::text2), "%s", m_status.c_str());
         ImGui::PopClipRect();
         if (ImGui::IsItemHovered() && ImGui::CalcTextSize(m_status.c_str()).x > wText) ImGui::SetTooltip("%s", m_status.c_str());
     }
     ImGui::SameLine(size.x - wRight);
-    ImGui::TextColored(st::vec(st::muted), "%zu %s", m_asel.size(), T("selected"));
-    ImGui::SameLine();
+    if (compact)
+    {
+        if (ImGui::Button(T("Grid snap"))) ImGui::OpenPopup("snapsettings");
+        if (!ImGui::BeginPopup("snapsettings"))
+        {
+            ImGui::End();
+            ImGui::PopStyleVar(2);
+            return;
+        }
+    }
+    else
+    {
+        ImGui::TextColored(st::vec(quiet), "%zu %s", m_asel.size(), T("selected"));
+        ImGui::SameLine();
+    }
     bool fChanged = false;
     fChanged |= ImGui::Checkbox(T("Grid"), &m_fGridSnap);
     EdTip(T("Snap moves to the grid (Ctrl while dragging: the other way)"));
@@ -745,7 +874,7 @@ void CEditor::DrawStatusBar()
         ImGui::EndCombo();
     }
     EdTip(T("Grid size ([ and ] change it)"));
-    ImGui::SameLine();
+    if (!compact) ImGui::SameLine();
     fChanged |= ImGui::Checkbox(T("Angle"), &m_fAngleSnap);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(60);
@@ -760,7 +889,7 @@ void CEditor::DrawStatusBar()
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine();
+    if (!compact) ImGui::SameLine();
     fChanged |= ImGui::Checkbox(T("Scale"), &m_fScaleSnap);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(60);
@@ -775,8 +904,12 @@ void CEditor::DrawStatusBar()
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine();
-    ImGui::TextColored(st::vec(st::muted), "  %.0f, %.0f, %.0f  x%.0f", m_cam.pos.x, m_cam.pos.y, m_cam.pos.z, m_speed);
+    if (compact) ImGui::EndPopup();
+    else
+    {
+        ImGui::SameLine();
+        ImGui::TextColored(st::vec(quiet), "  %.0f, %.0f, %.0f  x%.0f", m_cam.pos.x, m_cam.pos.y, m_cam.pos.z, m_speed);
+    }
     ImGui::End();
     ImGui::PopStyleVar(2);
     if (fChanged) SaveViewState();

@@ -1,4 +1,6 @@
-# Modding Sly 1 and Sly 2 in SafeHouse
+# Modding Sly 1, Sly 2 and Sly 3 in SafeHouse
+
+**Working with Sly 3?** [Install a mod or explore the SlyForge SDK](../downloads/slyforge-sdk/README.md) · [Build your first C++ mod](../downloads/slyforge-sdk/guide/Harbor-Light.md)
 
 SafeHouse installs each game from your own disc into a folder of ordinary files. This guide covers where those files
 are, how to replace textures, music, dialog, text, movies and levels, which tools come with SafeHouse, and what is
@@ -6,6 +8,7 @@ safe to change.
 
 Both games have a **Mods folder**: you drop replacement files into it, and the game uses them instead of the
 originals. The installation itself is never touched, so removing a file from Mods brings the original back.
+Choose **Open Mods folder** on the game's SafeHouse page to open the folder. SafeHouse creates it on first use.
 
 ---
 
@@ -21,7 +24,6 @@ originals. The installation itself is never touched, so removing a file from Mod
 - A second region, such as Europe installed beside USA, is in `installations/sly2-europe`. The Mods folder is shared
   by both.
 - SafeHouse's **Open game folder** button opens the installation.
-- Create the `Mods` folder if it doesn't exist.
 - When the game starts with mods, its log prints `mods: N files from ...`.
 
 The installation looks like this:
@@ -332,14 +334,17 @@ folder's `Text.json` (below: `Languages`, or `Mods/Languages/<Language>/Text.jso
 
 ### Languages (new languages, dubs and subtitles)
 
-Every Sly 2 installation (USA, Europe, Japan) shares one **languages folder**, `sly2-languages`, beside the game
-folders (the launcher: Settings > Games > Sly 2 > Languages > Languages folder). Each language is a folder in it:
+Every Sly 2 installation (USA, Europe, Japan, Korea) shares one **languages folder**, `sly2-languages`, beside the game
+folders (the launcher: Settings > Games > Sly 2 > Languages > Languages folder), and every Sly 3 installation (USA,
+Europe, Korea) shares `sly3-languages`. Each language is a folder in it:
 `English`, `French`, `Japanese`, `English (UK)`... Installing a disc puts its languages there; the launcher can also
-import another region's languages from a disc image, or French and Spanish subtitles from The Sly Collection (PS3).
+import another region's languages from a disc image, or French and Spanish subtitles from The Sly Collection (PS3), and
+**Remove** an imported language that no installed region plays from.
 Every language in the folder is offered on the title screen of every disc (Triangle opens the list; Settings.ini's
 `[Language]` remembers the choice). The options' Language... page chooses the text and the voices apart (Japanese
 voices with English text, ...; `Language` and `Voices` in Settings.ini); a language without its own `Dialog` lines
-is offered for the text only. Choosing on the title screen sets both.
+is offered for the text only. Choosing on the title screen sets both. (The apart page is Sly 2's; Sly 3 has the title
+screen's list and `Language`.)
 
 A language folder holds any of these:
 
@@ -348,9 +353,9 @@ A language folder holds any of these:
 | `Text.json` | the strings, in the `Mods/Text` format above, **numbered as on the USA disc** (the same numbers on every disc), with `"worlds"` and the PC strings' `"port"` |
 | `Dialog/<anything>/<line>.wav` (or `.flac`) | the voice lines, named by the USA line number (the subfolders don't matter) |
 | `Dialog/lengths.json` | optional `{"<line>": seconds}`: how long each line's subtitle stays (else the file's length) |
-| `Movies/<name>.wav` (or `.flac`) | a cutscene's sound by its name: `Prologue`, `Ep1 Intro`, `Ep3 Briefing 2`, ... (stereo) |
+| `Movies/<name>.wav` (or `.flac`) | a cutscene's sound by its name: `Prologue`, `Ep1 Intro`, `Ep3 Briefing 2`, ... (stereo); Sly 3: `Movie 303`, ..., the name on the USA disc |
 | `language.json` | optional: `{"name": "Klingon", "text": "English", "voice": "English", "script": "latin"}` |
-| `Font.bin` | Japanese only: the Japanese disc's text font (kana, kanji), which the import takes from your own Japanese disc |
+| `Font.bin` | Sly 2, Japanese only: the Japanese disc's text font (kana, kanji), which the import takes from your own Japanese disc. Sly 3: every import's text fonts (below) |
 
 **Make a new language:** create `Mods/Languages/<Name>/` (or a folder in the languages folder) with a `Text.json`. That
 is a subtitle language: the voices fall back to English (`"voice"` in language.json picks another). For a dub, add the
@@ -372,6 +377,20 @@ European discs, Circle on the Japanese). A Japanese text of your own (`Mods/Lang
 `Font.bin` (a languages folder made by an older version: start the game from the launcher once with the Japan disc
 installed, or import the Japan disc image again) Japanese plays its voices over the disc's own text, and the title's
 language list says "voices only".
+
+**Sly 3's numbers and fonts.** The European disc numbers its texts, voice lines and cutscenes differently from the USA
+disc. The folder always has the USA numbers (`"ids": "USA"` in `language.json`), whichever disc a language came from, so
+it plays on every disc; a folder an older version filled from a European disc is renumbered once, when the game next
+starts. `Sly3-Release --disc "<installation>" --dump-world-ids ids.jsonl` lists every level's texts and lines with both
+numbers. The USA disc's fonts have few accents: an import writes its disc's fonts to `Font.bin`, and the letters the
+played disc lacks are drawn from the `Font.bin` files in the languages folder. Without one those letters lose their accent
+(a folder an older version made: the launcher adds the font from the installed European disc when the game next starts;
+importing the disc image again does the same). Korean text is drawn with the Korean disc's letters in the same way, and
+the menus' button lines name the buttons of the disc you play (Cross confirms on the USA and European discs, Circle on
+the Korean).
+The European disc has 1,012 of its English lines and the sound of 16 cutscenes at a lower quality than the USA disc: with
+both discs installed or imported, both play the better recording. The 22 English lines that are other recordings on the
+European disc stay apart, in `English (UK)/Dialog`.
 
 ### Translating (the launcher's Translate page)
 
@@ -508,6 +527,8 @@ format each in a file of its own, so you can change one part without touching th
 - `World/Text.json`: the level's text, every language: `{"id": 305, "English": "Press &2X&. to play as Sly."}`.
   Edit a string and put the file at the same path in Mods. (`Mods/Text/<Language>.json`, above, changes a string
   in every level at once; it is applied on top.)
+  New Sly 3 PAL exports use the `sly3-text` format. Each entry in `languageIds` preserves the disc ID for the name at the
+  same position in `languages`. Existing `sly2-text` exports still load with their original disc IDs.
 - `World/<nnn> <group>/Scripts.splice`: the scripts of one group (the level's objects come in groups: `227 jt` is
   Sly, `245 murray` Murray, `147 npc_dimitri` Dimitri, the groups named after the level are the level itself). They
   are the game's compiled scripts written as S-expressions: `(define sym1049 #obj:0)`, `(<seto!> sym1053 178 #t)`.
@@ -846,8 +867,8 @@ text (`files/Text/<Language>.json`, as `Mods/Text/`) and languages (`files/Langu
 `Mods/Languages/`). Every package is read, in load order: a later package's texture or string wins, and the loose
 Mods folder's win over all.
 
-**Sly 3** (in development) reads packages the same way, with `"game": "sly3"`: its worlds are installed as parts
-beside the disc image (`Worlds/<world>/World/...`, made by the installer), so a package's
+**Sly 3** reads packages the same way, with `"game": "sly3"`. Its worlds are installed as parts
+(`Worlds/<world>/World/...`), so a package's
 `files/Worlds/m_ext/World/Text.json` replaces that part, and `files/Textures/`, `files/Text/` and `files/Languages/`
 work as for Sly 2. `Sly3-Release --mod-package DIR` and `--no-mod-packages` as above; `--world-check` checks the
 installed parts against the disc. A part that changes size (a group's objects added or removed) is fine: the game
@@ -857,6 +878,11 @@ Sly 3's save folder, `Editor/Sly 3/`): options by Sly 3's own names, curves, dup
 jobs (a new job from an existing one), scripts, dialogue and text, and **buttons and what they trigger**: a use (a
 button, a switch, a gang member's ability spot) can set a task's state, start a script or run an object's state
 machine (the Inspector's Links). Model import and textures are Sly 2's only for now.
+
+Sly 3's music, dialogue and movies are ordinary files too: `Music/` (WAV, with the original loops and stems),
+`Dialog/` and `Movies/` (an M2V and its sound). As for Sly 2, the voice lines and the movies' sound are WAV on the USA
+disc and FLAC, one per language, on the European one. A Sly 3 installed with SafeHouse 0.4 or older has the disc image
+(`disc.iso`) instead and stays playable; use **Re-extract** on its game page to get the files.
 
 **New jobs keep their progress.** A job made in the map editor has tasks the game's save has no place for (adding one
 would change the save's layout and clear every save). The editor lists them in `mod.json`:

@@ -7,6 +7,7 @@
 #include "aipursuit.h"
 #include "asega.h"
 #include "clock.h"
+#include "combo3.h"
 #include "damage.h"
 #include "gang.h"
 #include "jump.h"
@@ -642,7 +643,7 @@ void JOBBENTLEYATTACK::Update()
             break;
         case 1: if (len < 250.0f) SetState(0); break;
         case 2:
-            if (BENTLEY* pb = PbentleyFromLo(pactor->palo); pb && pb->sub.state == -1 && 0.1f < g_clock.t - tSt)
+            if (BENTLEY* pb = PbentleyFromLo(pactor->palo); pb && sly3::NCombo3State(pb) == -1 && 0.1f < g_clock.t - tSt)
                 SetState(-1);
             break;
         }

@@ -34,6 +34,11 @@
 #include "savedata.h"
 #include "frontend.h"
 #include "menu.h"
+#include "modlua.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "mod_test_inventory.h"
+#endif
+#include "vehicle_host.h"
 #include "shop.h"
 #include "screenrt.h"
 #include "splayer.h"
@@ -758,6 +763,22 @@ void DrawHud(SW* psw, int width, int height, bool fOverLater)
     {
         DrawHackCursor();   // (hackmouse.h: the hacking minigame's mouse cursor)
         DrawSkipCut();   // (skipcut.h: the hint / the indicator over everything)
+        if (psw && !FDebugHudHidden() && !FMenuShown() && !split3::FActive() && !FSkipCutFastForward())
+        {
+#ifdef SLY_RUNTIME_BEHAVIOR
+            // DrawScreenObjs discovers the current world's fonts even
+            // when the first rendered frame already shows the catalog.
+            if (sly3::FTestInventoryView()) g_hud.Begin();
+            else
+#endif
+            {
+                sly3mod::DrawHudMessages();
+                sly3::DrawModVehicleSpawnHint(psw);
+            }
+#ifdef SLY_RUNTIME_BEHAVIOR
+            sly3::DrawTestInventory(psw);
+#endif
+        }
     }
     g_hud.Flush(width, height);
     if (fFades && !fOverLater) DrawFadesHud(psw, FADEPH_Over, false, width, height);

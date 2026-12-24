@@ -24,8 +24,10 @@ void OpenGadgetMenu(SW* psw, LO* ploPlayer);
 void SetGadgetMenu(int s);           // orig 0x001DB520: -1 closed, 0 Sly, 1 Bentley, 2 Murray
 void UpdateGadgetMenu(SW* psw, LO* ploPlayer);   // orig 0x001DAA90
 bool FGadgetMenuShown();
+void RefreshGadgetMenu();  // rebuild the current native grid after a guest availability change
 std::string StrGadgetScript(int id); // Sly 3 1114 / 1115 (Sly 2 0x37A / 0x37B)
 struct FONTBRX;
+bool FitGuestGadgetCaption(const FONTBRX& font, const FONTBRX* icons, std::string& text, float width, float& size);
 void DrawGadgetIcons(const FONTBRX* pfont, const FONTBRX* picons);   // orig 0x001DAC58 (with the screen objects)
 
 // The job help (orig 0x3DA3C0 on 0x4E0): page 0 the episode's open jobs, page 1 a job's goals (the pause menu's Job

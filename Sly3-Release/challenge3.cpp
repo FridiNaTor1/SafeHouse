@@ -1,6 +1,7 @@
 // See challenge3.h. Ported from the Sly 3 decomp (orig3 addresses in the comments).
 
 #include "challenge3.h"
+#include "region.h"
 #include "duel3.h"
 #include "gauge3.h"
 
@@ -36,6 +37,7 @@ namespace
 struct CHALLENGE3
 {
     bool fRunning = false;
+    bool fCheatReplay = false;
     OID oidNode = -1;
     int mode = -1;            // +0x50
     OID oidJob = -1;          // +0x48
@@ -248,7 +250,7 @@ void MarkNodeDone3(const NODE3& n)
 
 void StartChallenge3(SW* psw, LO* pnode, int grf, int n) { StartChallengeIn3(psw, pnode, grf, n, -1); }
 
-void StartChallengeIn3(SW* psw, LO* pnode, int grf, int n, int iworldNative)
+void StartChallengeIn3(SW* psw, LO* pnode, int grf, int n, int iworldNative, bool fCheatReplay)
 {
     if (!pnode) return;
     CHALLENGE3& c = s_chal;
@@ -269,8 +271,12 @@ void StartChallengeIn3(SW* psw, LO* pnode, int grf, int n, int iworldNative)
     c.ploHud = nullptr;
     // (+0x34: the current world's id; GAME +0x1498.. the task keys and GAME +0x10's block: the save copy below holds
     // the progress; the keys are the chooser's (none))
-    c.iworldReturn = g_transition.iwrecCur >= 0 ? g_transition.iwrecCur : 0;
+    c.fCheatReplay = fCheatReplay;
+    c.iworldReturn = !fCheatReplay && g_transition.iwrecCur >= 0 ? g_transition.iwrecCur : 0;
     c.gsSaved = g_gamesave;
+    // A code starts from a live episode, where another job can be current. Leave
+    // that job before enabling challenge handling, which aborts on a job switch.
+    if (fCheatReplay) RequestTaskStart(psw, c.iworld, c.oidTask);
     // the game's "done" key (+0xB0) kept across the reset
     const std::vector<int16_t> akeyDone = AkeyOpt(pnode, 1457);
     CRef refDone;
@@ -314,10 +320,21 @@ void StartChallengeIn3(SW* psw, LO* pnode, int grf, int n, int iworldNative)
         return;
     }
     // (0x189E70(GAME, the world's record, the task, grf | 0x80))
-    RequestTaskStart(psw, c.iworld, c.oidTask);
+    if (!fCheatReplay) RequestTaskStart(psw, c.iworld, c.oidTask);
 }
 
 bool FChallengeRunning3() { return s_chal.fRunning; }
+bool FCheatReplay3() { return s_chal.fRunning && s_chal.fCheatReplay; }
+
+// Exiting via the pause menu or loading a save bypasses EndChallenge3. At this
+// point the old world is gone, so do not send its node or HUD any more events.
+void RestoreCheatReplayBeforeLoad3(int iworld, int flags)
+{
+    if (!FCheatReplay3() || (iworld != 0 && !(flags & 0x41))) return;
+    g_gamesave = s_chal.gsSaved;
+    s_chal = CHALLENGE3{};
+}
+
 bool FChallenge3d3() { return s_chal.fRunning && s_chal.node.f3d != 0; }
 const GAMESAVE* PgsChallengeSaved3() { return s_chal.fRunning ? &s_chal.gsSaved : nullptr; }
 int NChallengeMode3() { return s_chal.fRunning ? s_chal.mode : -1; }
@@ -330,8 +347,10 @@ void EndChallenge3(SW* psw)
     // (0x283F70: the coins, the captured / sunk counts, the high score, the sound and screen settings, the joysticks'
     // preferences and two of the player's values copied from the current save into the copy, the copy restored
     // (0x284568). Natively the settings live in Settings.ini; the progress's coins / counters are copied by path.)
-    GAMESAVE gs = c.gsSaved;
+    if (c.fCheatReplay) g_gamesave = c.gsSaved;
+    else
     {
+        GAMESAVE gs = c.gsSaved;
         // (the keys 0x283F70 copies: the coins, the ship battles' sunk / captured counts, the hacking game's high score,
         // the challenges' records and "done" keys (those were written into the copy's progress by 0x284778 / 0x283550:
         // the save the chooser had gets them, as the original's copy of the variables does); the sound / screen /
@@ -353,6 +372,7 @@ void EndChallenge3(SW* psw)
     if (c.ploHud) HideScreenObj(c.ploHud);
     c.ploHud = nullptr;
     c.fRunning = false;
+    if (c.fCheatReplay) SetEpMenuReturn3(sly3::EP_Isle);
     if (FPrint()) std::printf("challenge3: end %d, back to world %d\n", c.oidNode, c.iworldReturn);
     // (kind 0x42: 0x289070(GAME, the record's world, 0x1A8, 0x42, -1))
     RequestWorldWarp(psw, c.iworldReturn, sly3::POINT_DEFAULT, -1);
@@ -369,6 +389,7 @@ void AbortChallenge3()
     SetChalState(0);
     if (c.ploHud) HideScreenObj(c.ploHud);
     c.ploHud = nullptr;
+    if (c.fCheatReplay) g_gamesave = c.gsSaved;
     c.fRunning = false;
 }
 
@@ -643,11 +664,11 @@ std::string StrRecord(const NODE3& n, bool fChallenges)
         const int v = NRefC(RefGetProgress({"hack_multi", "nHighScore"}));
         if (v <= 0) return "";
         std::snprintf(ach, sizeof(ach), "%d", v);
-        return StrText(494) + " " + ach;
+        return StrText(IdText(494)) + " " + ach;
     }
     if (!fChallenges || n.mode != 0 || n.akeyDone.empty() || !NRefC(RefGetProgressKey(n.akeyDone))) return "";
-    if (n.gScore != 0.0f) return StrText(494) + " " + StrChalValue(n, n.gBest);
-    if (n.dtLimit != 0.0f) return StrText(498) + " " + StrChalValue(n, n.gBest);
+    if (n.gScore != 0.0f) return StrText(IdText(494)) + " " + StrChalValue(n, n.gBest);
+    if (n.dtLimit != 0.0f) return StrText(IdText(498)) + " " + StrChalValue(n, n.gBest);
     return "";
 }
 struct INITCHALSTRINGS
@@ -669,8 +690,8 @@ struct INITCHALSTRINGS
             if (!c.fRunning) return std::string();
             switch (c.state)
             {
-            case 2: case 3: return StrText(0x1EC);
-            case 4: case 6: return StrText(0x1EB);
+            case 2: case 3: return StrText(IdText(0x1EC));
+            case 4: case 6: return StrText(IdText(0x1EB));
             case 5: return StrText(c.lineEnd);
             default: return std::string();
             }
@@ -690,9 +711,9 @@ struct INITCHALSTRINGS
                 return StrText(id);
             }
             case 4: case 6:
-                if (c.node.gScore != 0.0f) return StrText(0x1EF) + StrChalValue(c.node, c.g);
-                if (c.node.dtLimit != 0.0f) return StrText(0x1F3) + StrChalValue(c.node, c.g);
-                return StrText(0x1F4);
+                if (c.node.gScore != 0.0f) return StrText(IdText(0x1EF)) + StrChalValue(c.node, c.g);
+                if (c.node.dtLimit != 0.0f) return StrText(IdText(0x1F3)) + StrChalValue(c.node, c.g);
+                return StrText(IdText(0x1F4));
             default: return std::string();
             }
         });
@@ -700,8 +721,8 @@ struct INITCHALSTRINGS
         SetScriptString3(1112, [] {
             const CHALLENGE3& c = s_chal;
             if (!c.fRunning || c.state != 6) return std::string();
-            if (c.node.gScore != 0.0f) return StrText(0x1ED);
-            if (c.node.dtLimit != 0.0f) return StrText(0x1F1);
+            if (c.node.gScore != 0.0f) return StrText(IdText(0x1ED));
+            if (c.node.dtLimit != 0.0f) return StrText(IdText(0x1F1));
             return std::string();
         });
         // orig3 0x0017CA18 / 0x0017CDE0: the chooser's row (its node), else the running game's

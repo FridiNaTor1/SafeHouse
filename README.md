@@ -35,10 +35,11 @@ Bentley's Hackpack for PlayStation 3.
 | **Sly Cooper and the Thievius Raccoonus** | Playable. Built on [ProjectCane](https://github.com/theclub654/ProjectCane) by **theclub654**, the native PC port of Sly 1 that made SafeHouse possible. |
 | **Sly 2: Band of Thieves** | A native port, fully playable from start to finish. |
 | **Bentley's Hackpack** | Includes Alter Ego, System Cracker and Spark Runner. The mobile HUD is a work in progress. |
-| **Sly 3: Honor Among Thieves** | **Early in development, not fully playable.** Rebuilt on the finished Sly 2 port's engine and being ported episode by episode. Expect missing features, visual and audio problems, and crashes; progress may stop at points the port cannot handle yet. |
+| **Sly 3: Honor Among Thieves** | Playable, on the USA, European and Korean discs. The newest port, built on the Sly 2 port's engine: it has been tested less than the other two, so please [report](https://github.com/FridiNaTor1/SafeHouse/issues) any problem you find. |
 
 Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01), Japan and
-Korea. Bentley's Hackpack uses the USA release (NPUA80882).
+Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
+(`SCKA-20063`). Bentley's Hackpack uses the USA release (NPUA80882).
 
 ## Download and play
 
@@ -64,8 +65,8 @@ the USA version (NPUA80882) in RPCS3. You can also choose a folder or ZIP
 containing the game .pkg, unlock .pkg and full-game .rap license. After
 installing, **Reinstall** opens the same source choices. On Nintendo Switch and Switch 2,
 install the game on your computer, then copy the installed `hackpack` folder
-next to the SafeHouse `.nro` on the SD card. On the Nintendo launcher, select
-Hackpack and use L/R to change its language.
+next to the SafeHouse `.nro` on the SD card. Its cover appears when the launcher
+finds `hackpack/data/index.hpi`.
 
 The launcher keeps itself up to date: it checks for a new release at startup and updates in place, leaving your saves
 and games alone ([details](docs/FAQ.md#how-do-i-update)).
@@ -83,6 +84,8 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
   options for the camera, the binocucom and the turrets, for the controller and the mouse.
 - **Controller button icons** for Xbox, Steam Controller, Steam Deck, Nintendo Switch, PS5, PS4 and PS3, or the
   original PS2 icons if you prefer them.
+- **Sly 3 on a PlayStation controller:** the light bar shows the character you play (red and blue in a chase), and on
+  Windows a DualShock 4 or DualSense can play the dialogue through its speaker (**Settings > Audio > Controller speaker**).
 - **Dynamic input icons** that switch instantly to whatever you're playing with.
 - **Windows, Linux, SteamOS, macOS, Android, the Meta Quest, the Nintendo Switch and Switch 2.**
 - **VR (Sly 2)** on PC headsets and the Meta Quest.
@@ -96,7 +99,8 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 - **Every region:** USA (NTSC), both PAL versions in every language, the Japanese Kaitou Sly Cooper 2 and the Korean
   release.
 - **Mod support:** texture, music, dialog, text and movie replacements, texture packs, and a built-in import of the
-  HD textures from the PS3 Sly Collection.
+  HD textures from the PS3 Sly Collection. On Windows, Sly 3 also runs C++ mods (new vehicles, gadgets, characters and
+  levels): **[docs/SLY3-MODS.md](docs/SLY3-MODS.md)**.
 - **And more:** long shadows, 30 save slots, Add to Steam and desktop shortcuts.
 
 <table>
@@ -159,6 +163,8 @@ cmake --build --preset linux-release --parallel 4
 
 - **[ProjectCane](https://github.com/theclub654/ProjectCane) by theclub654:** the native PC port of Sly 1. SafeHouse
   grew out of it; without it none of this would exist.
+- **[Mr Shakos](https://github.com/Mr-Shakos):** co-developer. Major contributions to the project and finishing Sly 3: the
+  European disc, gameplay fixes, campaign testing and the SlyForge mod tools.
 - **Antonio Mena:** work on the Sly 2 port and the macOS port.
 - **NaGaa95:** Sly 2 - 3 decompilation, the Switch, Switch 2 and Windows ARM ports.
 - **thematuu:** Sly 2 fixes.

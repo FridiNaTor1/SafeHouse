@@ -33,6 +33,7 @@ void PrintRef(const CRef& ref, std::string* ps);  // bif.cpp (debug)
 #include "worldaccess.h"
 #include "animfind.h"
 #include "po.h"
+#include "regionids.h"
 #include "task.h"
 #include "vecmat.h"
 #include "vtnative.h"
@@ -59,6 +60,7 @@ namespace
 int EopidFromOptid(CID cid, int optid)
 {
     if (cid < 0) return -1;
+    const int optidDisc = sly3::OptidFromUsa(optid);   // (regionids.h: optid is the USA id)
     const uint32_t c = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8);
     const uint32_t a = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8 + 4);
     int lo = 0, hi = static_cast<int>(c) - 1;
@@ -66,8 +68,8 @@ int EopidFromOptid(CID cid, int optid)
     {
         const int mid = (lo + hi) >> 1;
         const int k = static_cast<int>(g_disc.U32Elf(a + static_cast<uint32_t>(mid) * 8));
-        if (k == optid) return static_cast<int>((g_disc.U32Elf(a + static_cast<uint32_t>(mid) * 8 + 4) - S3VA(0x2AC880)) / 0x28);
-        if (optid < k) hi = mid - 1;
+        if (k == optidDisc) return static_cast<int>((g_disc.U32Elf(a + static_cast<uint32_t>(mid) * 8 + 4) - S3VA(0x2AC880)) / 0x28);
+        if (optidDisc < k) hi = mid - 1;
         else lo = mid + 1;
     }
     return -1;
@@ -113,7 +115,8 @@ LAUNCHER& Launcher(LO* plo)
     auto it = MpLauncher().find(plo);
     if (it != MpLauncher().end()) return it->second;
     LAUNCHER& l = MpLauncher()[plo];
-    auto opt = [&](int eopid) -> const OPTVAL* {
+    auto opt = [&](int eopid2) -> const OPTVAL* {
+        const int eopid = sly3::Eopid3FromEopid2(eopid2);
         for (const OPT& o : plo->aopt)
             if (o.eopid == eopid && !o.aval.empty()) return &o.aval[0];
         return nullptr;

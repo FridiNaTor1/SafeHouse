@@ -9,6 +9,7 @@ struct LO;
 struct ASEG;
 struct ASEGBL;
 struct ALO;
+struct MURRAY;
 
 struct JTTHROW
 {
@@ -41,6 +42,10 @@ struct JTTHROW
     bool transitioning = false;             // +128
     LO* marker = nullptr;                    // +12C (authored TRAIL)
     float tFlight = 0;                       // +130
+    ASEG* scriptedPickup = nullptr;
+    ASEG* scriptedRelease = nullptr;
+    float scriptedElevation = 0.0f;
+    bool scriptedPickupReady = false;
 };
 
 // Murray has a second one at +0x1910 (the Bentley toss, his state 15): the JTTHROW& forms
@@ -51,6 +56,8 @@ void UpdateJtThrowArc(JTTHROW& t, bool updateBlends);  // 0x21FB70
 void SetJtThrowState(JTTHROW& t, int state);           // 0x2206C8
 void ReleaseJtThrow(JTTHROW& t);                      // 0x2205A8
 void SetJtThrowTarget(JTTHROW& t, LO* plo);           // 0x220508
+void StartScriptedSlyToss(MURRAY* murray, ASEG* pickup, ASEG* release,
+                         float elevation, const glm::vec3& target);
 int OverlapKindJtThrow(const JTTHROW& t, ALO* pOther, int kind);  // 0x220498
 struct CPDEFI;
 void GetJtThrowCpdefi(JTTHROW& t, CPDEFI* pc);         // 0x220388

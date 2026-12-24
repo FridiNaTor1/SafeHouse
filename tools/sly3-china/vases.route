@@ -1,0 +1,49 @@
+after-warp 0
+wait 2460
+aim 46 -5110 0 run -
+input 134 CIRCLE@98+5
+aim 37 -5120 380 run -
+aim 60 -4350 383 run -
+aim 45 -4303 159 run CIRCLE@26+5
+wait 38
+aim 40 -4530 380 run -
+aim 60 -4763 530 run -
+input 108 CIRCLE@100+5
+wait 30
+aim 35 -4500 330 run -
+aim 51 -4500 -395 run -
+aim 46 -4768 -538 run CIRCLE@37+5
+wait 40
+aim 27 -4470 -349 run -
+aim 60 -4490 380 run -
+aim 58 -5088 539 run CIRCLE@49+5
+wait 30
+aim 55 -4430 302 run -
+aim 53 -4303 -154 run CIRCLE@44+5
+wait 27
+aim 48 -4872 -225 run -
+input 64 CIRCLE@48+5
+aim 58 -4647 0 run -
+input 99 CIRCLE@87+5
+aim 59 -4560 303 run -
+aim 52 -4872 225 run CIRCLE@45+5
+aim 40 -4530 275 run -
+aim 65 -4303 -154 run CIRCLE@58+5
+wait 35
+aim 50 -4460 350 run -
+aim 70 -5088 539 run -
+input 40 CIRCLE@17+5
+aim 40 -4763 530 run -
+input 90 CIRCLE@64+5
+aim 34 -5200 310 run -
+aim 76 -5097 0 run CIRCLE@61+5
+aim 40 -4990 -352 run -
+aim 55 -4500 -318 run -
+aim 50 -4647 0 run CIRCLE@35+5
+aim 54 -4872 340 run -
+input 31 CIRCLE@13+5
+aim 48 -5210 -55 run -
+aim 77 -5089 -531 run CIRCLE@47+5
+waittask 3768 2 5200
+waittask 3775 1 800
+wait 95

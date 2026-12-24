@@ -1,7 +1,9 @@
 // interactsplice.cpp: the splice methods of the actors that start / end their interactions (interact.h): the thunks'
 // bodies (RefSetArgsFromSplice, then the game's function on the object). (Apart from interact.cpp: ref.h's SMP.)
 #include "actor.h"
+#include "asega.h"
 #include "clock.h"
+#include "gang.h"
 #include "interact.h"
 #include "reach.h"
 #include "jump.h"
@@ -38,6 +40,11 @@ struct INITINTERACTMETHODS
 {
     INITINTERACTMETHODS()
     {
+        // EOPID 1105's setter (USA 0x1A35A8) writes the RESPONSE kind at +0x148.
+        // The retail +0x124 belongs to the hook's authored vector, which can load after this setter.
+        RegisterObjectSetter3(1105, [](LO* plo, const CRef& value) {
+            plo->SetField(0, 0x148, static_cast<uint32_t>(value.RefCoerceS32().m_n));
+        });
         // orig: 0x001FFD98, EOPID 751 (option 342): the actor's vt slot 89
         // returns its current jump kind (Sly 0x0018D620), including 1 in flight.
         RegisterObjectGetter(751, [](LO* plo) {
@@ -67,6 +74,16 @@ struct INITINTERACTMETHODS
         RegisterObjectMethod(0x10D3E8, [](LO* plo, const std::vector<CRef>& a) {
             const bool f = !a.empty() && (a[0].m_tagk == TAGK_Bool ? a[0].m_bool != 0 : a[0].RefCoerceS32().m_n != 0);
             SetMurrayRage(PactorFromLo(plo), f);
+            return CRef(TAGK_Void);
+        });
+        // EOPID 1150 (USA option 1115, PAL 1117): Murray tosses Sly to a scripted point.
+        RegisterObjectMethod3(0x10C118, [](LO* plo, const std::vector<CRef>& a) {
+            if (MURRAY* murray = PmurrayFromLo(plo); murray && a.size() == 4 && a[3].m_tagk == TAGK_Vector)
+            {
+                ASEG* pickup = dynamic_cast<ASEG*>(PloArg(a, 0));
+                ASEG* release = dynamic_cast<ASEG*>(PloArg(a, 1));
+                if (pickup && release) StartScriptedSlyToss(murray, pickup, release, GArg(a, 2), a[3].GetVector());
+            }
             return CRef(TAGK_Void);
         });
         // 0x100860 (option 13, EOPID 12, no arguments: 0x133380, the object's vt slot 3 (6)): e.g. Ep4's prison

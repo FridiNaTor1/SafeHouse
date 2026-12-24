@@ -285,9 +285,164 @@ void CEditor::DrawLightingTab()
         }
         ImGui::NewLine();
     }
+#elif EDGAME_SLY3
+    std::vector<LO*> lights;
+    for (const auto& object : m_psw->aploAll)
+        if (object->Cid() == EDCID(0x04) && m_mpobj.count(object.get()))
+            lights.push_back(object.get());
+    ImGui::SeparatorText(Fmt("%s (%zu)", T("Lights"), lights.size()).c_str());
+    if (lights.empty())
+    {
+        ImGui::TextDisabled("%s", T("No editable lights in this level."));
+        return;
+    }
+
+    LO* light = m_plSel && m_plSel->Cid() == EDCID(0x04) && m_mpobj.count(m_plSel) ? m_plSel : nullptr;
+    const std::string selection = light ? NameOfObject(light) : T("Choose a light");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##sly3-lights", selection.c_str()))
+    {
+        ImGuiListClipper clipper;
+        clipper.Begin(int(lights.size()));
+        while (clipper.Step())
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+            {
+                LO* item = lights[std::size_t(i)];
+                ImGui::PushID(item);
+                if (ImGui::Selectable(NameOfObject(item).c_str(), light == item))
+                {
+                    SelectOnly(item);
+                    light = item;
+                }
+                ImGui::PopID();
+            }
+        ImGui::EndCombo();
+    }
+    if (!light) return;
+
+    const LIGHTPARAMS params = LightParamsOfLo(light);
+    ImGui::TextDisabled("%s · OID %d", T(params.kind == 0 ? "Directional" : params.kind == 1 ? "Point light" : "Other"), light->oid);
+    PLACE place;
+    const bool hasPlacement = FPlace(light, place);
+    const bool ownPlacement = hasPlacement && !place.fProxy && place.ploLive == light;
+    const bool wide = ImGui::GetContentRegionAvail().x > 375.0f;
+    ImGui::BeginDisabled(PloTopLevel(light) != light || (hasPlacement && !ownPlacement));
+    const bool duplicate = ImGui::Button(T("Duplicate light"));
+    EdTip(T("Copy the light with its current settings."));
+    ImGui::EndDisabled();
+    if (duplicate)
+    {
+        const int oid = light->oid;
+        Duplicate();
+        if (m_plSel && m_plSel->oid != oid) FrameSelected();
+        return; // Structural edits replace the loaded objects.
+    }
+    if (wide) ImGui::SameLine();
+    if (ImGui::Button(T("Frame"))) FrameSelected();
+    EdTip(T("Frame the selected light."));
+    if (params.kind == 0)
+    {
+        if (wide) ImGui::SameLine();
+        ImGui::BeginDisabled(!ownPlacement);
+        if (ImGui::Button(T("Aim light")))
+        {
+            m_tool = 1;
+            m_gizmo = 1;
+            m_fCurveMode = false;
+        }
+        EdTip(T("Rotate the light in the viewport (E)."));
+        ImGui::EndDisabled();
+    }
+
+    // Options are written through the same recorder and live lighting update as the inspector.
+    const auto field = [&](int option, int count) {
+        const int i = IfieldOption(light, EDEOPID(option));
+        if (i < 0) return -1;
+        const OPTTYPE type = OptType(m_rec.afield[std::size_t(i)].k);
+        return type.cf == count && type.cb == count * int(sizeof(float)) ? i : -1;
+    };
+    const auto set = [&](int index, const float* values, int count) {
+        FSetOption(index, values, count * int(sizeof(float)), std::string(T("Light")) + " " + std::to_string(light->oid)
+            + " · " + StrOption(m_rec.afield[std::size_t(index)].eopid));
+    };
+    const int colourField = field(152, 3), strengthField = field(153, 1);
+    const int angleField = params.kind == 0 ? field(154, 1) : -1;
+    const int falloffField = params.kind == 1 ? field(155, 2) : -1;
+    if (colourField < 0 || strengthField < 0 || (params.kind == 0 && angleField < 0) || (params.kind == 1 && falloffField < 0))
+        ImGui::TextWrapped("%s", T("Properties without a stored field use the level defaults."));
+
+    ImGui::PushID(light);
+    if (colourField >= 0)
+    {
+        const glm::vec3 rgb = RgbOfHsv({params.hsv[0], params.hsv[1] / 255.0f, std::min(params.hsv[2], 255.0f) / 255.0f});
+        ImGui::TextUnformatted(T("Light colour"));
+        ImGui::SameLine();
+        if (ImGui::ColorButton("##light-colour", ImVec4(rgb.r, rgb.g, rgb.b, 1.0f)))
+            ImGui::OpenPopup("##light-colour-picker");
+        EdTip(T("Choose a colour, then select Apply colour."));
+        if (ImGui::BeginPopup("##light-colour-picker"))
+        {
+            constexpr ImGuiID red = 1, green = 2, blue = 3;
+            ImGuiStorage* storage = ImGui::GetStateStorage();
+            const bool opening = ImGui::IsWindowAppearing();
+            float c[3] = {opening ? rgb.r : storage->GetFloat(red), opening ? rgb.g : storage->GetFloat(green),
+                          opening ? rgb.b : storage->GetFloat(blue)};
+            ImGui::SetNextItemWidth(200.0f);
+            ImGui::ColorPicker3("##colour", c, ImGuiColorEditFlags_NoSidePreview);
+            storage->SetFloat(red, c[0]);
+            storage->SetFloat(green, c[1]);
+            storage->SetFloat(blue, c[2]);
+            if (ImGui::Button(T("Apply colour")))
+            {
+                const glm::vec3 hsv = HsvOfRgb({c[0], c[1], c[2]});
+                const float value[3] = {hsv.x, hsv.y * 255.0f, hsv.z * 255.0f};
+                if (c[0] != rgb.r || c[1] != rgb.g || c[2] != rgb.b) set(colourField, value, 3);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+    }
+    const auto number = [&](int index, const char* label, const char* tip, float previous, float low, float high) {
+        if (index < 0) return;
+        float value = previous;
+        ImGui::SetNextItemWidth(115.0f);
+        if (ImGui::InputFloat(label, &value, 0, 0, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue) && std::isfinite(value))
+        {
+            value = std::clamp(value, low, high);
+            if (value != previous) set(index, &value, 1);
+        }
+        EdTip(tip);
+    };
+    number(strengthField, T("strength"), T("Press Enter to apply the intensity."), params.strength, 0.0f, 255.0f);
+    number(angleField, T("Cone (degrees)"), T("Press Enter to apply the directional light angle."), params.angle, 30.0f, 360.0f);
+    if (falloffField >= 0)
+    {
+        float distances[2] = {params.sNear, params.sFar};
+        ImGui::TextUnformatted(T("Falloff (near / far)"));
+        ImGui::SetNextItemWidth(220.0f);
+        if (ImGui::InputFloat2("##falloff", distances, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue)
+            && std::isfinite(distances[0]) && std::isfinite(distances[1]))
+        {
+            if (distances[0] < 0 || distances[1] < distances[0])
+                Status(T("Far distance must be at least the near distance."));
+            else if (distances[0] != params.sNear || distances[1] != params.sFar)
+                set(falloffField, distances, 2);
+        }
+        EdTip(T("Distances in original level units. Press Enter to apply."));
+    }
+    ImGui::PopID();
 #else
     ImGui::TextDisabled("%s", "Lighting: not for " EDGAME_NAME " yet");
 #endif
+}
+
+void CEditor::RelightView()
+{
+    ResetWorldLights();
+    UpdateWorldLightsFromSw(m_psw.get());
+    if (FHaveWorldLights()) ApplyLighting(m_scene, WorldLights());
+    else ApproximateBakeLighting(m_scene);
+    BuildSceneGpu(m_scene);
 }
 
 #if EDGAME_SLY2
@@ -303,15 +458,6 @@ void CEditor::SetLightOption(LO* pl, int eopid, const void* pv, std::size_t cb)
         FAddOption(pl, eopid, ab, label);
     }
     RelightView();
-}
-
-void CEditor::RelightView()
-{
-    ResetWorldLights();
-    UpdateWorldLightsFromSw(m_psw.get());
-    if (FHaveWorldLights()) ApplyLighting(m_scene, WorldLights());
-    else ApproximateBakeLighting(m_scene);
-    BuildSceneGpu(m_scene);
 }
 
 void CEditor::MoveLightTo(LO* pl, const glm::vec3& pos)

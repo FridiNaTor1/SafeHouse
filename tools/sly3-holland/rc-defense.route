@@ -1,0 +1,173 @@
+after-warp 0
+waitpo 68723 1500
+waittask 3131 1 800
+waitcmd 3132 9 1700 ever
+aim 165 364 -8219 walk CROSS@149+4 strength=1.0
+waitcmd 3132 10 180 ever
+waitcmd 3132 12 1000 ever
+aim 113 450 -12350 walk R1@48+6,R1@85+6 strength=1.0
+aim 50 450 -6000 walk R1@5+6,R1@40+6 strength=1.0
+waitcmd 3132 13 450 ever
+aim 220 450 -11950 walk - strength=1.0
+chase 0x3A 96500 765 650 -800 5000 walk within=10000 strength=1.0
+input 65 CROSS@1+4
+aim 150 420 -12350 walk R1@48+6,R1@85+6,R1@122+6 strength=1.0
+aim 55 420 -6000 walk R1@5+6,R1@40+6 strength=1.0
+waitcmd 3132 21 780 ever
+waitcmd 3132 61 360 ever
+wait 68
+chase 0x3A 96500 1180 330 -800 5000 walk within=12000 strength=1.0
+aim 65 1040 -12400 walk CROSS@1+4 strength=1.0
+aim 112 1025 -12400 walk R1@48+6,R1@85+6 strength=1.0
+aim 52 1025 -6100 walk R1@5+6,R1@40+6 strength=1.0
+move 540 -4250 170 480 2500 3650 walk strength=1.0
+move 1531 -7572 765 360 2500 3650 walk strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+move 540 -4250 170 560 2500 3650 walk strength=1.0
+chase 0x3A 113486 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+waitcmd 3132 62 350 ever
+waitcmd 3132 28 160 ever
+waitcmd 3132 63 160 ever
+waitcmd 3132 65 150 ever
+waitobj 0x2F 92377 0 -7000 16800 210
+waitcmd 113928 2 1050 ever
+move 0 -10100 210 680 2500 3650 walk strength=1.0
+chase 0x2F 92377 700 580 -800 5000 walk within=18000 strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
+waitcmd 113930 1 150 ever
+waitcmd 113930 7 240 ever
+waitcmd 3132 66 350 ever
+waitcmd 3132 67 180 ever
+wait 200
+move -300 -9500 230 710 2500 3650 walk strength=1.0
+waitcmd 3132 82 830 ever
+move 540 -4250 170 710 2500 3650 walk strength=1.0
+chase 0x3A 113486 765 520 -800 5000 walk within=16500 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+waitcmd 3132 84 150 ever
+move 1280 -4250 170 710 2500 3650 walk strength=1.0
+chase 0x3A 113486 765 520 -800 5000 walk within=16500 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+waitobj 0x2F 92377 -3605 -6916 140 640
+chase 0x2F 92377 750 670 -800 5000 walk within=19500 strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
+waitcmd 113930 7 300
+waitcmd 3132 85 310 ever
+aim 560 280 -3300 walk - strength=1.0
+move 277 -6184 765 330 2500 3650 walk strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+waitcmd 3132 86 990 ever
+waitcmd 3132 88 160 ever
+move 540 -4250 170 710 2500 3650 walk strength=1.0
+chase 0x3A 113486 765 520 -800 5000 walk within=16500 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+move -3850 -10300 230 720 2500 3650 walk strength=1.0
+waitobj 0x2F 92377 -3605 -6916 140 640
+chase 0x2F 92377 750 670 -800 5000 walk within=19500 strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
+waitcmd 113930 7 300
+waitcmd 3132 89 260 ever
+move 0 -10500 230 800 2500 3650 walk strength=1.0
+waitcmd 3132 103 720 ever
+waitcmd 113928 2 1060
+chase 0x2F 92377 700 670 -800 5000 walk within=19500 strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
+waitcmd 3132 105 950 ever
+waitcmd 3132 108 540 ever
+move 1471 -7160 765 515 2500 3650 walk strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+chase 0x2F 92377 750 670 -800 5000 walk within=19500 strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
+waitcmd 3132 109 1150 ever
+move 5410 -5300 700 650 2500 3650 walk strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 317 0 5500 walk R1@7+3,R1@15+3,R1@23+3,R1@31+3,R1@39+3,R1@47+3,R1@55+3,R1@63+3,R1@71+3,R1@79+3,R1@87+3,R1@95+3,R1@103+3,R1@111+3,R1@119+3,R1@127+3,R1@135+3,R1@143+3,R1@151+3,R1@159+3,R1@167+3,R1@175+3,R1@183+3,R1@191+3,R1@199+3,R1@207+3,R1@215+3,R1@223+3,R1@231+3,R1@239+3,R1@247+3,R1@255+3,R1@263+3,R1@271+3,R1@279+3,R1@287+3,R1@295+3,R1@303+3,R1@311+3 strength=1.0
+aim 45 300 -5070 walk - strength=1.0
+move 807 -6304 1040 440 2500 3650 walk strength=1.0
+aim 65 960 -13300 walk CROSS@1+4 strength=1.0
+aim 123 650 -13300 walk R1@48+6,R1@85+6,R1@118+4 strength=1.0
+aim 38 650 -5400 walk R1@21+6 strength=1.0
+waitcmd 3132 112 570 ever
+waitcmd 3132 113 200 ever
+aim 30 540 -4250 walk - strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+move -715 -6648 765 320 2500 3650 walk strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 177 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+skipif 3131 2 5
+move 540 -4250 170 700 2500 3650 walk strength=1.0
+chase 0x3A -1 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+waitcmd 3132 116 450 ever
+waittask 3131 2 180
+waittask 3135 1 270
+wait 240

@@ -1,5 +1,7 @@
 #include "fastpaths.h"
 #include "scenesw.h"
+#include "mod_test_world.h"
+#include "mod_vehicle_driver.h"
 #include "game/sly3.h"
 #include "debugphys.h"
 #include "simdmat.h"
@@ -89,7 +91,10 @@ bool FFalloffScaleDelta3(const ALO* palo, glm::mat4* pdmat)
     if (pcp != &g_cmpolicies.cpfollow && pcp->VtOrig() != 0x367990) return false;
     static const bool s_fOff = std::getenv("SLY3_NOFALLOFFSCALE") != nullptr;
     if (s_fOff) return false;
-    const glm::mat4& w = palo->axf[0]->matWorld;
+    // The guard's draw routine uses its object record for distance and the scale transform.
+    const XF* pxf = fGuard ? palo->apxfRef[2] : palo->axf[0].get();
+    if (!pxf) return false;
+    const glm::mat4& w = pxf->matWorld;
     const float d = glm::distance(glm::vec3(w[3]), g_cm.pos);
     const float c = GSwOptionField3(988, 0, 0.7f), l = GSwOptionField3(988, 1, 0.0002f), q = GSwOptionField3(988, 2, 0.0f);
     const float gMin = GSwOptionField3(989, 0, 1.0f), gMax = GSwOptionField3(989, 1, 1.5f);
@@ -246,6 +251,20 @@ void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs)
 {
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
+    // Rigid groups can move away from the object's own bounds, as on the rising firework wheel in China.
+    // Include their animated bounds before the renderer tests the whole entry against the camera frustum.
+    for (size_t i = 0; i < gs.aglob.size(); ++i)
+    {
+        const GLOB& glob = gs.aglob[i];
+        const XF* pxfOwner = sgs.apxfOwner[i];
+        if (!pxfOwner || pxfOwner == palo->apxfRef[2] || !sgs.afVisible[i] || !glob.fDraw || !sgs.aamatBone[i].empty())
+            continue;
+
+        const glm::mat4& mat = sgs.amatGlob[i];
+        const glm::vec3 center(MulMat4Vec4(mat, glm::vec4(glob.posCenter, 1.0f)));
+        const float scale = std::max({glm::length(glm::vec3(mat[0])), glm::length(glm::vec3(mat[1])), glm::length(glm::vec3(mat[2]))});
+        sgs.sBoundsRadius = std::max(sgs.sBoundsRadius, glm::distance(sgs.posBounds, center) + glob.sRadius * scale);
+    }
     PlaceTrailScene(palo, sgs);
     PlaceRopeMeshScene(palo, sgs);
     // debug: SLY2N_SCENELIST=t: every object placed in the scene in the frame at clock t: its bounds' screen point
@@ -317,6 +336,7 @@ struct DRAWNCACHE
     uint32_t grfCm = 0;
     bool fValid = false;
     std::vector<int8_t> an;
+    std::vector<uint8_t> afHidden;   // the entries found not drawn and hidden on the pass helpers: nothing left to do for them
 } s_drawn;
 }  // namespace
 
@@ -342,28 +362,41 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
     s_drawn.grfCm = g_actview.grfCm;
     s_drawn.fValid = pswDrawn != nullptr;
     s_drawn.an.assign(c, -1);
+    s_drawn.afHidden.assign(c, 0);
 #if SLY2_FASTPATHS
     // (the Switch: the entries' draw tests (FAloDrawn) done first, on the pass helpers, at the draw distance option's 1x:
     // there the test only reads the objects and the world (NDrawDistanceRoot's tree cache serves the other distances),
     // and nothing the loop below does before an entry's test (the vehicles' wheels, the placements' preparation) changes
     // what it reads; the loop takes each answer where it asked for it)
     static std::vector<uint8_t> s_afDrawnAhead;
+    static const bool s_fForced = std::getenv("SLY2_FORCEDRAW") != nullptr;
     const bool fDrawnAhead = pswDrawn && g_display.drawDistance == 1.0f;
     if (fDrawnAhead)
     {
         s_afDrawnAhead.resize(c);
         PassHelpers().ForBlocks(c, 64, [&](size_t iFirst, size_t iLim) {
             for (size_t i = iFirst; i < iLim; ++i)
-                s_afDrawnAhead[i] = scene.aglobset[i].fTransform && FAloDrawn(pswDrawn, apalo[i]) ? 1 : 0;
+            {
+                SCENEGLOBSET& sgs = scene.aglobset[i];
+                s_afDrawnAhead[i] = sgs.fTransform && FAloDrawn(pswDrawn, apalo[i]) ? 1 : 0;
+                // (most of a world: hidden here, as the loop below and ApplyDrawPass hide it, which then pass it over)
+                if (s_afDrawnAhead[i] || !sgs.fTransform || s_fForced || NPcCharDrawOverride(apalo[i]) >= 0) continue;
+                s_drawn.an[i] = 0;
+                s_drawn.afHidden[i] = 1;
+                if (sgs.fVisibleCleared) continue;
+                std::fill(sgs.afVisible.begin(), sgs.afVisible.end(), 0);
+                sgs.fVisibleCleared = true;
+            }
         });
     }
 #endif
     for (size_t i = 0; i < c; ++i)
     {
+        if (s_drawn.afHidden[i]) continue;
 #if SLY2_FASTPATHS
         // (the Switch: the parts of the object four entries ahead that the tests read, and its glob set, prefetched:
         // the objects are scattered over the heap)
-        if (i + 4 < c)
+        if (i + 4 < c && !s_drawn.afHidden[i + 4])
         {
             const ALO* p = apalo[i + 4];
             __builtin_prefetch(&p->pcls);
@@ -377,7 +410,8 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
         // done first; the original places only what it draws)
         static const char* s_szForce = std::getenv("SLY2_FORCEDRAW");
         const bool fForce = s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str());
-        const int nPc = NPcCharDrawOverride(apalo[i]);   // (PC addition, debug menu only: pccharacter.h)
+        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
+        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
 #if SLY2_FASTPATHS
         const bool fNotDrawn = nPc < 0 && pswDrawn && sgs.fTransform && !fForce &&
                                !(s_drawn.an[i] = (fDrawnAhead ? s_afDrawnAhead[i] != 0 : FAloDrawn(pswDrawn, apalo[i])) ? 1 : 0);
@@ -430,6 +464,7 @@ void ApplyDrawPass(const SW* psw, SCENE& scene, const std::vector<ALO*>& apalo)
     // (the tests' answers when they are this frame's for this world, entries and camera mask)
     const bool fCache = s_drawn.fValid && s_drawn.psw == psw && s_drawn.papalo == &apalo && s_drawn.grfCm == g_actview.grfCm;
     s_drawn.fValid = false;
+    static const bool s_fDrawDbg = std::getenv("SLY2_DRAWDBG") != nullptr;
     // (debug: SLY3_DRAWNEAR=R,T: once, at clock T, the drawn objects within R of the camera's object)
     static const char* s_szNear = std::getenv("SLY3_DRAWNEAR");
     static bool s_fNearDone = false;
@@ -438,8 +473,10 @@ void ApplyDrawPass(const SW* psw, SCENE& scene, const std::vector<ALO*>& apalo)
     if (fNear) { s_fNearDone = true; std::printf("drawnear: player %d\n", ploNear->oid); }
     for (size_t i = 0; i < scene.aglobset.size() && i < apalo.size(); ++i)
     {
+        if (fCache && !s_fDrawDbg && i < s_drawn.afHidden.size() && s_drawn.afHidden[i]) continue;   // (hidden by UpdateSceneFromSw)
         if (s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str())) continue;
-        const int nPc = NPcCharDrawOverride(apalo[i]);   // (PC addition, debug menu only: pccharacter.h)
+        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
+        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
         if (nPc == 1) continue;
         const int8_t nCached = fCache && i < s_drawn.an.size() ? s_drawn.an[i] : int8_t(-1);
         const bool fDrawn = !(nPc == 0 || !(nCached >= 0 ? nCached != 0 : FAloDrawn(psw, apalo[i])));
@@ -488,10 +525,12 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
     std::vector<ALO*> apaloPc;   // (PC addition, debug menu only: a guest character's objects last, pccharacter.h)
     AppendPcCharSceneAlos(apaloPc);
     const std::vector<LO*> aploPc(apaloPc.begin(), apaloPc.end());
+    const bool sandbox = sly3::FModTestWorld(psw);
     for (int cid = kCidAloFirst3; cid <= kCidAloEnd3; ++cid)
         for (LO* plo : *(cid < kCidAloEnd3 ? &psw->mpcidaplo[cid] : &aploPc))
         {
             ALO* palo = static_cast<ALO*>(plo);
+            if (sandbox && !palo->fInWorld && sly3::NModVehicleDriverDrawOverride(palo) < 0) continue;
             try
             {
                 PostLoadTrail(palo);  // runtime clones own their output mesh before scene construction

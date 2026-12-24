@@ -15,6 +15,8 @@ struct LO;
 
 // (StartFrontEnd) the world's EPMENU started (orig3 0x17AFF0); none: nothing
 void StartEpMenu3(SW* psw);
+// Re-evaluate the open episodes and rows in a running chooser, keeping its page and selection.
+void RefreshEpMenuChoices3(SW* psw);
 // (UpdateFrontEnd) its input and states (orig3 0x17B298, after the screen object's own update)
 void UpdateEpMenu3(SW* psw);
 bool FEpMenu3Active();

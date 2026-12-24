@@ -1,0 +1,76 @@
+cmake_minimum_required(VERSION 3.20)
+
+get_filename_component(module_name "${MODULE}" NAME)
+if(NOT module_name STREQUAL "SlyForgeWorldEditor.dll" OR NOT EXISTS "${MODULE}" OR NOT EXISTS "${READER}")
+  message(FATAL_ERROR "The SlyForge module and the Windows import-table reader must exist before staging")
+endif()
+get_filename_component(game_name "${GAME}" NAME)
+if(NOT game_name STREQUAL "Sly3-Release.exe" OR NOT EXISTS "${GAME}")
+  message(FATAL_ERROR "The Sly 3 game runtime must exist before staging SDK Playtest")
+endif()
+
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_PLATFORM windows+pe)
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL "${TOOL}")
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND "${READER}")
+file(GET_RUNTIME_DEPENDENCIES
+  MODULES "${MODULE}"
+  EXECUTABLES "${GAME}"
+  DIRECTORIES ${SEARCH_DIRS}
+  PRE_EXCLUDE_REGEXES "^api-ms-win-" "^ext-ms-"
+  POST_EXCLUDE_REGEXES "[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
+  RESOLVED_DEPENDENCIES_VAR dependencies
+  UNRESOLVED_DEPENDENCIES_VAR unresolved)
+if(unresolved)
+  message(FATAL_ERROR "Missing SlyForge runtime DLLs: ${unresolved}")
+endif()
+
+set(runtime_files "${MODULE}" "${GAME}")
+set(dependency_names)
+foreach(dependency IN LISTS dependencies)
+  file(REAL_PATH "${dependency}" resolved)
+  set(allowed OFF)
+  foreach(directory IN LISTS SEARCH_DIRS)
+    if(IS_DIRECTORY "${directory}")
+      file(REAL_PATH "${directory}" root)
+      cmake_path(IS_PREFIX root "${resolved}" NORMALIZE below_root)
+      if(below_root)
+        set(allowed ON)
+        break()
+      endif()
+    endif()
+  endforeach()
+  if(NOT allowed OR NOT dependency MATCHES "\\.[Dd][Ll][Ll]$")
+    message(FATAL_ERROR "Unapproved SlyForge runtime dependency: ${dependency}")
+  endif()
+  list(APPEND runtime_files "${dependency}")
+  get_filename_component(name "${dependency}" NAME)
+  list(APPEND dependency_names "${name}")
+endforeach()
+
+file(MAKE_DIRECTORY "${STAGE}")
+list(REMOVE_DUPLICATES dependency_names)
+list(SORT dependency_names)
+list(JOIN dependency_names "\n" dependency_manifest)
+file(WRITE "${STAGE}/playtest-dependencies.txt" "${dependency_manifest}\n")
+file(GLOB previous "${STAGE}/*.dll")
+foreach(runtime IN LISTS runtime_files)
+  get_filename_component(name "${runtime}" NAME)
+  set(destination "${STAGE}/${name}")
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${runtime}" "${destination}"
+                  COMMAND_ERROR_IS_FATAL ANY)
+  list(REMOVE_ITEM previous "${destination}")
+endforeach()
+if(previous)
+  file(REMOVE ${previous})
+endif()
+
+foreach(source IN LISTS NOTICES)
+  list(POP_FRONT NOTICE_DESTINATIONS destination)
+  if(EXISTS "${source}")
+    set(destination "${STAGE}/licenses/${destination}")
+    get_filename_component(directory "${destination}" DIRECTORY)
+    file(MAKE_DIRECTORY "${directory}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${source}" "${destination}"
+                    COMMAND_ERROR_IS_FATAL ANY)
+  endif()
+endforeach()

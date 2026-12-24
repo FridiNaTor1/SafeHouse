@@ -382,9 +382,9 @@ void CEditor::DrawCameraPanel()
     if (!m_plSel || !FCameraView(m_plSel, cam)) { m_fLookThrough = false; return; }
     LO* plo = m_plSel;
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float top = ImGui::GetFrameHeight();
-    const float wRight = std::clamp(size.x * 0.25f, 330.0f, 470.0f);
-    const float w = 500.0f;
+    const float top = m_fLibraryRun ? 0.0f : ImGui::GetFrameHeight();
+    const float wRight = st::sidePanelWidth(size.x, m_fLibraryRun);
+    const float w = m_fLibraryRun ? std::clamp(size.x - wRight - 24.0f, 100.0f, 500.0f) : 500.0f;
     ImGui::SetNextWindowPos(ImVec2(size.x - wRight - 12 - w, top + 6), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, 0), ImGuiCond_Always);
     ImGui::Begin((std::string(T("Camera preview")) + ": " + NameOfObject(plo) + "###campreview").c_str(), nullptr,
@@ -403,7 +403,11 @@ void CEditor::DrawCameraPanel()
     ImGui::EndDisabled();
     EdTip(T("Fly the view (right mouse + WASD) and the camera object follows; turned off it is stored (one undo step)"));
     if (m_fPreviewShown && m_texPreview)
-        ImGui::Image(ImTextureID(intptr_t(m_texPreview)), ImVec2(float(m_dxPreview), float(m_dyPreview)), ImVec2(0, 1), ImVec2(1, 0));
+    {
+        const float scale = m_fLibraryRun && m_dxPreview > 0
+            ? std::clamp(ImGui::GetContentRegionAvail().x / float(m_dxPreview), 0.01f, 1.0f) : 1.0f;
+        ImGui::Image(ImTextureID(intptr_t(m_texPreview)), ImVec2(m_dxPreview * scale, m_dyPreview * scale), ImVec2(0, 1), ImVec2(1, 0));
+    }
     else if (m_fLookThrough) ImGui::TextDisabled("%s", T("(the main view is the camera's)"));
     // its settings: field of view (degrees here, radians stored), target, cut
     float rad = 0;

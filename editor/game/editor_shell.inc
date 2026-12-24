@@ -8,6 +8,7 @@
 #include "editor_game.h"
 
 #include <cstdio>
+#include <stdexcept>
 
 #if CANE_EDITOR_3D
 
@@ -19,9 +20,23 @@
 #endif
 #include "editor_font.h"
 #include "texmod.h"
+#if defined(_WIN32) && EDGAME_SLY3
+#include "editor_sdk_host.h"
+#include "renderer.h"
+#endif
 
 namespace edimpl
 {
+
+namespace
+{
+template<class Callback>
+struct EditorCleanup
+{
+    Callback callback;
+    ~EditorCleanup() { callback(); }
+};
+}
 
 bool CEditor::FLocate(std::size_t ibWorld, std::size_t cb, std::string& rel, std::size_t& ibFile) const
 {
@@ -45,12 +60,17 @@ bool CEditor::FLoad(std::string& error)
     g_nFilterCur = m_eo.record;
     m_rec = EDITRECORDER();
     m_aseg.clear();
-    g_peditrec = &m_rec;
-    g_paravelseg = &m_aseg;
     std::size_t cbRead = 0, cbFile = 0;
-    const bool fOk = FLoadWorldFile(m_psw.get(), fk, "", &cbRead, &cbFile);
-    g_peditrec = nullptr;
-    g_paravelseg = nullptr;
+    bool fOk;
+    {
+        const EditorCleanup restore{[prevRecorder = g_peditrec, prevSegments = g_paravelseg] {
+            g_peditrec = prevRecorder;
+            g_paravelseg = prevSegments;
+        }};
+        g_peditrec = &m_rec;
+        g_paravelseg = &m_aseg;
+        fOk = FLoadWorldFile(m_psw.get(), fk, "", &cbRead, &cbFile);
+    }
     if (!fOk) { error = "the world did not load"; return false; }
     std::sort(m_aseg.begin(), m_aseg.end(), [](const RAVELSEG& a, const RAVELSEG& b) { return a.ibWorld < b.ibWorld; });
     m_scene = SCENE();
@@ -294,6 +314,10 @@ bool CEditor::FRecordPlace(const PLACE& pl, const std::string& label)
     m_proj.begin(label);
     const bool fOk = m_proj.patch(rel, ib, a, sizeof(a));
     m_proj.end();
+#if EDGAME_SLY3
+    if (fOk && !label.empty() && g_gl.window && !pl.fProxy && pl.ploLive->Cid() == EDCID(0x04))
+        RelightView();
+#endif
     return fOk;
 }
 
@@ -373,7 +397,13 @@ void CEditor::Reload(int oidSelect)
         // (a structural edit the loader refuses: undone, and the world as before; a half-loaded world is not drawn)
         const ce::Step* ps = m_proj.undo();
         std::string error2;
-        if (!FLoad(error2)) { std::fprintf(stderr, "editor: the world does not load any more: %s\n", error2.c_str()); std::exit(1); }
+        if (!FLoad(error2))
+        {
+            const std::string message = "the world cannot be reopened after rolling back the edit: " + error2;
+            if (m_fLibraryRun) throw std::runtime_error(message);
+            std::fprintf(stderr, "editor: %s\n", message.c_str());
+            std::exit(1);
+        }
         BuildSceneGpu(m_scene);
         m_cam = cam;
         m_plSel = nullptr;
@@ -576,6 +606,7 @@ std::string CEditor::WorldArg(int record) const
 
 void CEditor::PlayTestAt(int oidTask, const glm::vec3* ppos, float heading)
 {
+    if (m_fLibraryRun && !m_fPlayDry) { Status(T("Use Playtest in the SlyForge toolbar to start the game.")); return; }
     if (!FSave()) return;
 #ifdef _WIN32
     const auto exe = cane::executableDirectory() / EDGAME_EXE ".exe";
@@ -681,11 +712,14 @@ glm::vec3 CEditor::DirPlace() const
     if (m_fScripted) return m_cam.Dir();   // (a script running)
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     if (size.x < 100 || size.y < 100) return m_cam.Dir();
-    const float top = ImGui::GetFrameHeight();
-    const float wRight = std::clamp(size.x * 0.25f, 330.0f, 470.0f);
+    const bool sdk = m_eo.sdkParentWindow != 0;
+    const float top = m_fLibraryRun ? 0.0f : ImGui::GetFrameHeight();
+    const float wRight = st::sidePanelWidth(size.x, sdk);
     float yBottom = size.y - 36;
-    if (m_fDockOpen) yBottom -= std::max(220.0f, (size.y - top) * ((m_tabCur == 3 || m_tabCur == 5 || m_tabCur == 10) ? 0.5f : 0.36f));
-    const float x = (64.0f + (size.x - wRight - 12.0f)) * 0.5f, y = (top + std::max(top + 50.0f, yBottom)) * 0.5f;
+    if (m_fDockOpen) yBottom -= st::bottomPanelHeight(size.y - top, m_tabCur == 3 || m_tabCur == 5 || m_tabCur == 10, sdk);
+    const float rail = m_fLibraryRun ? 6.0f : sdk ? 58.0f : 64.0f;
+    const float x = (rail + (size.x - wRight - 12.0f)) * 0.5f;
+    const float y = (top + std::max(top + 50.0f, yBottom)) * 0.5f;
     return RayDir(x, y);
 }
 
@@ -1039,9 +1073,15 @@ void CEditor::DrawGizmo()
 void CEditor::DrawMenu()
 {
     if (!ImGui::BeginMainMenuBar()) return;
+    const bool sdk = m_eo.sdkParentWindow != 0;
     if (ImGui::BeginMenu(T("Project")))
     {
         if (ImGui::MenuItem(T("Save"), "Ctrl+S")) FSave();
+        if (sdk)
+        {
+            if (ImGui::MenuItem(T("Play test"))) PlayTest();
+            if (ImGui::MenuItem(T("Play a job"))) m_fOpenPlayMenu = true;
+        }
         if (ImGui::MenuItem(T("Check level..."))) { m_fCheckOpen = true; CheckLevel(); }
         if (ImGui::MenuItem(T("Install into the game's mods folder")))
         {
@@ -1143,27 +1183,37 @@ void CEditor::DrawMenu()
         ImGui::MenuItem(T("Keyboard shortcuts"), nullptr, &m_fShowKeys);
         ImGui::EndMenu();
     }
-    ImGui::Separator();
-    const char* amode[] = {T("Move (W)"), T("Rotate (E)"), T("Scale (R)")};
-    const char* const s_atip[] = {T("Move the selection along the gizmo's arrows"), T("Turn it about the gizmo's rings"), T("Scale it along an axis (or all at once from the middle)")};
-    for (int i = 0; i < 3; ++i)
+    if (!sdk)
     {
-        if (ImGui::RadioButton(amode[i], m_tool != 0 && m_gizmo == i)) { m_gizmo = i; m_tool = 1; }
-        EdTip(s_atip[i]);
+        ImGui::Separator();
+        const char* amode[] = {T("Move (W)"), T("Rotate (E)"), T("Scale (R)")};
+        const char* const s_atip[] = {T("Move the selection along the gizmo's arrows"), T("Turn it about the gizmo's rings"), T("Scale it along an axis (or all at once from the middle)")};
+        for (int i = 0; i < 3; ++i)
+        {
+            if (ImGui::RadioButton(amode[i], m_tool != 0 && m_gizmo == i)) { m_gizmo = i; m_tool = 1; }
+            EdTip(s_atip[i]);
+        }
     }
-    ImGui::Separator();
-    ImGui::PushStyleColor(ImGuiCol_Button, st::vec(st::cta));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st::vec(st::ctaHover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, st::vec(st::ctaActive));
-    ImGui::PushStyleColor(ImGuiCol_Text, st::vec(st::ctaText));
-    if (ImGui::SmallButton((std::string("  ") + T("Play test") + "  ###playtest").c_str())) PlayTest();
-    EdTip(T("Starts the game in this world with the project loaded (saved first); the editor stays open."));
-    ImGui::SameLine(0, 2);
-    if (ImGui::SmallButton(" v ") || m_fOpenPlayMenu) { ImGui::OpenPopup("playmenu"); m_fOpenPlayMenu = false; }
-    ImGui::PopStyleColor(4);
-    EdTip(T("Play a job or one of its tasks, the selected job / task, or from the view's point"));
+    if (!sdk || ImGui::GetContentRegionAvail().x > ImGui::CalcTextSize(T("Play test")).x + 68.0f)
+    {
+        ImGui::Separator();
+        ImGui::PushStyleColor(ImGuiCol_Button, st::vec(sdk ? st::forge::play : st::cta));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st::vec(sdk ? st::forge::playHover : st::ctaHover));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, st::vec(sdk ? st::forge::playActive : st::ctaActive));
+        ImGui::PushStyleColor(ImGuiCol_Text, st::vec(sdk ? st::forge::text : st::ctaText));
+        if (ImGui::SmallButton((std::string("  ") + T("Play test") + "  ###playtest").c_str())) PlayTest();
+        EdTip(T("Starts the game in this world with the project loaded (saved first); the editor stays open."));
+        ImGui::SameLine(0, 2);
+        if (ImGui::SmallButton(" v ")) m_fOpenPlayMenu = true;
+        ImGui::PopStyleColor(4);
+        EdTip(T("Play a job or one of its tasks, the selected job / task, or from the view's point"));
+    }
+    if (m_fOpenPlayMenu) { ImGui::OpenPopup("playmenu"); m_fOpenPlayMenu = false; }
     DrawPlayMenu();
-    ImGui::TextColored(st::vec(st::muted), "  %s  |  %s%s", m_index.entry.name.c_str(), m_proj.manifest.name.c_str(), m_proj.dirty() ? (std::string(" (") + T("unsaved") + ")").c_str() : "");
+    const std::string context = "  " + m_index.entry.name + "  |  " + m_proj.manifest.name +
+        (m_proj.dirty() ? std::string(" (") + T("unsaved") + ")" : "");
+    if (!sdk || ImGui::CalcTextSize(context.c_str()).x < ImGui::GetContentRegionAvail().x)
+        ImGui::TextColored(st::vec(sdk ? st::forge::muted : st::muted), "%s", context.c_str());
     ImGui::EndMainMenuBar();
 }
 
@@ -1250,8 +1300,11 @@ void CEditor::DrawInspector()
 {
     // the right column's lower half (the outliner above it)
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float top = ImGui::GetFrameHeight();
-    const float w = std::clamp(size.x * 0.25f, 330.0f, 470.0f);
+    const bool sdk = m_eo.sdkParentWindow != 0;
+    const float top = m_fLibraryRun ? 0.0f : ImGui::GetFrameHeight();
+    const float w = st::sidePanelWidth(size.x, sdk);
+    const uint32_t accentText = sdk ? st::forge::accentHover : st::cta;
+    const uint32_t quietText = sdk ? st::forge::muted : st::muted;
     const float y = top + 6 + (size.y - top - 36) * 0.5f + 6;
     ImGui::SetNextWindowPos(ImVec2(size.x - w - 6, y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, size.y - y - 36), ImGuiCond_Always);
@@ -1268,7 +1321,7 @@ void CEditor::DrawInspector()
     {
         std::map<int, int> mpType;
         for (LO* p : m_asel) ++mpType[TypeOfLo(p)];
-        ImGui::PushStyleColor(ImGuiCol_Text, st::vec(st::cta));
+        ImGui::PushStyleColor(ImGuiCol_Text, st::vec(accentText));
         ImGui::Text("%zu %s", m_asel.size(), T("objects selected"));
         ImGui::PopStyleColor();
         std::string types;
@@ -1277,9 +1330,10 @@ void CEditor::DrawInspector()
         static float s_off[3] = {0, 0, 0};
         // (the button keeps its words whole in every language: the field takes what is left)
         const float wButton = ImGui::CalcTextSize(T("Move all")).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        ImGui::SetNextItemWidth(-(wButton + ImGui::CalcTextSize(T("Offset")).x + 24.0f));
+        const bool stackMove = sdk && w < 260.0f;
+        ImGui::SetNextItemWidth(-((stackMove ? 0.0f : wButton) + ImGui::CalcTextSize(T("Offset")).x + 24.0f));
         ImGui::InputFloat3(T("Offset"), s_off, "%.1f");
-        ImGui::SameLine();
+        if (!stackMove) ImGui::SameLine();
         if (ImGui::Button(T("Move all")))
         {
             const std::vector<PLACE> apl = PlacesOfSelection();
@@ -1293,12 +1347,18 @@ void CEditor::DrawInspector()
             }
             m_proj.end();
         }
+        const auto nextAction = [sdk](const char* label) {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const float edge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+            const float expected = ImGui::GetItemRectMax().x + style.ItemSpacing.x + ImGui::CalcTextSize(label).x + 2.0f * style.FramePadding.x;
+            if (!sdk || expected <= edge) ImGui::SameLine();
+        };
         if (ImGui::Button(T("Duplicate"))) DuplicateSelection();
-        ImGui::SameLine();
+        nextAction(T("Hide"));
         if (ImGui::Button(T("Hide"))) HideSelection(true);
-        ImGui::SameLine();
+        nextAction(T("Isolate"));
         if (ImGui::Button(T("Isolate"))) IsolateSelection();
-        ImGui::SameLine();
+        nextAction(T("Delete"));
         ImGui::PushStyleColor(ImGuiCol_Button, st::vec(st::danger, 0.75f));
         if (ImGui::Button(T("Delete"))) DeleteSelection();
         ImGui::PopStyleColor();
@@ -1318,28 +1378,36 @@ void CEditor::DrawInspector()
         dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 1.6f, ImVec2(p0.x + hIcon * 0.5f - ts.x * 0.8f, p0.y + hIcon * 0.5f - ts.y * 0.8f), st::u32(0x0A0F1C), icon);
         ImGui::SetCursorScreenPos(ImVec2(p0.x + hIcon + 10, p0.y));
         ImGui::BeginGroup();
-        ImGui::PushStyleColor(ImGuiCol_Text, st::vec(st::cta));
-        ImGui::TextUnformatted(NameOfObject(plo).c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, st::vec(accentText));
+        if (sdk) ImGui::TextWrapped("%s", NameOfObject(plo).c_str());
+        else ImGui::TextUnformatted(NameOfObject(plo).c_str());
         ImGui::PopStyleColor();
-        ImGui::TextColored(st::vec(st::muted), "%s  -  %s (%s 0x%X)  -  oid %d", T(ti.name), ClassFriendlyName(plo->Cid()), SzClass(plo->Cid()), plo->Cid(), plo->oid);
+        if (sdk)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, st::vec(quietText));
+            ImGui::TextWrapped("%s · %s (0x%X) · OID %d", T(ti.name), ClassFriendlyName(plo->Cid()), plo->Cid(), plo->oid);
+            ImGui::PopStyleColor();
+        }
+        else ImGui::TextColored(st::vec(quietText), "%s  -  %s (%s 0x%X)  -  oid %d", T(ti.name), ClassFriendlyName(plo->Cid()), SzClass(plo->Cid()), plo->Cid(), plo->oid);
         ImGui::EndGroup();
-        ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + hIcon + 6));
+        const float headerBottom = sdk ? std::max(p0.y + hIcon, ImGui::GetItemRectMax().y) : p0.y + hIcon;
+        ImGui::SetCursorScreenPos(ImVec2(p0.x, headerBottom + 6));
     }
     // a job / task: played from there; a camera: what it shows (the preview panel)
     if (const int oidTask = TaskToPlay(plo); oidTask > 0)
     {
-        ImGui::PushStyleColor(ImGuiCol_Button, st::vec(st::cta));
-        ImGui::PushStyleColor(ImGuiCol_Text, st::vec(st::ctaText));
+        ImGui::PushStyleColor(ImGuiCol_Button, st::vec(sdk ? st::forge::play : st::cta));
+        ImGui::PushStyleColor(ImGuiCol_Text, st::vec(sdk ? st::forge::text : st::ctaText));
         if (ImGui::Button(TypeOfLo(plo) == OT_Job ? T("Play this job") : T("Play from this task"))) PlayTestAt(oidTask, nullptr, 0.0f);
         ImGui::PopStyleColor(2);
         EdTip(T("Starts the game with the project loaded, this job started at this task (saved first)"));
     }
     if (ImGui::BeginTable("info", 2, ImGuiTableFlags_SizingStretchProp))
     {
-        auto row = [](const char* k, const std::string& v) {
+        auto row = [quietText](const char* k, const std::string& v) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextColored(st::vec(st::muted), "%s", k);
+            ImGui::TextColored(st::vec(quietText), "%s", k);
             ImGui::TableNextColumn();
             ImGui::TextWrapped("%s", v.c_str());
         };
@@ -1371,14 +1439,21 @@ void CEditor::DrawInspector()
         glm::extractEulerAngleZYX(glm::mat4(r), ez, ey, ex);
         glm::vec3 eul(glm::degrees(ex), glm::degrees(ey), glm::degrees(ez));
         bool fChanged = false, fDone = false;
-        ImGui::SetNextItemWidth(-70);
-        fChanged |= ImGui::DragFloat3(TL("Position", "pos").c_str(), glm::value_ptr(pos), 5.0f, 0, 0, "%.1f");
+        const auto transformLabel = [sdk, w](const char* text, const char* id) {
+            if (sdk && w < 260.0f)
+            {
+                ImGui::TextUnformatted(T(text));
+                ImGui::SetNextItemWidth(-1.0f);
+                return std::string("###") + id;
+            }
+            ImGui::SetNextItemWidth(-70);
+            return TL(text, id);
+        };
+        fChanged |= ImGui::DragFloat3(transformLabel("Position", "pos").c_str(), glm::value_ptr(pos), 5.0f, 0, 0, "%.1f");
         fDone |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetNextItemWidth(-70);
-        fChanged |= ImGui::DragFloat3(TL("Rotation", "rot").c_str(), glm::value_ptr(eul), 0.5f, 0, 0, "%.1f");
+        fChanged |= ImGui::DragFloat3(transformLabel("Rotation", "rot").c_str(), glm::value_ptr(eul), 0.5f, 0, 0, "%.1f");
         fDone |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetNextItemWidth(-70);
-        fChanged |= ImGui::DragFloat3(TL("Scale", "scale").c_str(), glm::value_ptr(sc), 0.01f, 0.01f, 100.0f, "%.3f");
+        fChanged |= ImGui::DragFloat3(transformLabel("Scale", "scale").c_str(), glm::value_ptr(sc), 0.01f, 0.01f, 100.0f, "%.3f");
         fDone |= ImGui::IsItemDeactivatedAfterEdit();
         if (fChanged)
         {
@@ -1464,27 +1539,33 @@ void CEditor::DrawWorldPanel()
 {
     // the bottom dock between the tool strip and the right column (taller while scripts or dialogue are shown)
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float top = ImGui::GetFrameHeight();
-    const float wRight = std::clamp(size.x * 0.25f, 330.0f, 470.0f);
-    const float x = 64, w = std::min(1600.0f, std::max(300.0f, size.x - wRight - 12 - x - 6));
+    const bool sdk = m_eo.sdkParentWindow != 0;
+    const float top = m_fLibraryRun ? 0.0f : ImGui::GetFrameHeight();
+    const float wRight = st::sidePanelWidth(size.x, sdk);
+    const float x = m_fLibraryRun ? 6.0f : sdk ? 58.0f : 64.0f;
+    const float w = std::min(1600.0f, std::max(sdk ? 80.0f : 300.0f, size.x - wRight - 12 - x - 6));
     if (!m_fDockOpen)
     {
+        if (m_fLibraryRun) return;    // The WPF world toolbar is the SDK's single entry point for these tools.
         ImGui::SetNextWindowPos(ImVec2(x, size.y - 36 - 34), ImGuiCond_Always);
         ImGui::Begin("##dockclosed", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
-        if (ImGui::SmallButton(T("Show the bottom panel"))) { m_fDockOpen = true; SaveViewState(); }
+        if (ImGui::SmallButton(T(sdk ? "World" : "Show the bottom panel"))) { m_fDockOpen = true; SaveViewState(); }
+        if (sdk) EdTip(T("Show the bottom panel"));
         ImGui::End();
         return;
     }
-    const float h = std::max(220.0f, (size.y - top) * ((m_tabCur == 3 || m_tabCur == 5 || m_tabCur == 10) ? 0.5f : 0.36f));
+    const float h = st::bottomPanelHeight(size.y - top, m_tabCur == 3 || m_tabCur == 5 || m_tabCur == 10, sdk);
     const float y = size.y - 36 - h;
     ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
     bool fOpen = true;
-    ImGui::Begin(TL("World", "world").c_str(), &fOpen, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    ImGui::Begin(TL(m_fLibraryRun ? "World tools" : "World", "world").c_str(), &fOpen, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
     if (!fOpen) { m_fDockOpen = false; SaveViewState(); }
     if (ImGui::BeginTabBar("worldtabs", ImGuiTabBarFlags_FittingPolicyScroll))
     {
         auto tab = [&](const char* name, int i) {
+            const std::string stableName = m_fLibraryRun ? std::string(name) + "###world-tab-" + std::to_string(i) : std::string{};
+            if (m_fLibraryRun) name = stableName.c_str();
             const bool f = ImGui::BeginTabItem(name, nullptr, m_tab == i ? ImGuiTabItemFlags_SetSelected : 0);
             if (f) m_tabCur = i;
             return f;
@@ -2477,10 +2558,21 @@ bool CEditor::FRunScript()
     return true;
 }
 
-int CEditor::Run()
+int CEditor::Run(std::string* sdkError)
 {
+    m_fLibraryRun = sdkError != nullptr;
     std::string error;
-    if (!m_inst.open(cane::path(g_disc.Path()), error)) { std::fprintf(stderr, "editor: %s\n", error.c_str()); return 1; }
+    const auto fail = [&](const std::string& message) {
+        if (sdkError) *sdkError = message;
+        std::fprintf(stderr, "editor: %s\n", message.c_str());
+        return 1;
+    };
+#if defined(_WIN32) && EDGAME_SLY3
+    SdkEditorHost host;
+    if (!host.Configure(m_eo, error)) return fail(error);
+    if (host.TakeCloseRequest()) return 0;
+#endif
+    if (!m_inst.open(cane::path(g_disc.Path()), error)) return fail(error);
 #if EDGAME_SLY2
     RegisterProjectWorlds(m_inst, m_eo.project);   // (the project's new worlds: records 44.. (Sly2-Release/editor_newworld.h))
 #endif
@@ -2489,19 +2581,23 @@ int CEditor::Run()
         const std::string id = m_eo.world[0] == '@' ? m_eo.world.substr(1) : m_eo.world;
         for (const ce::WorldEntry& we : m_inst.worlds)
             if (we.name == m_eo.world || (!we.indexBase.empty() && we.code == id)) m_eo.record = we.record;
-        if (m_eo.record < 0) { std::fprintf(stderr, "editor: no world named %s\n", m_eo.world.c_str()); return 1; }
+        if (m_eo.record < 0) return fail("no world named " + m_eo.world);
     }
     if (m_eo.record < 0) m_eo.record = EDGAME_DEFAULT_WORLD;
     const ce::WorldEntry* pe = m_inst.world(m_eo.record);
-    if (!pe) { std::fprintf(stderr, "editor: no world record %d in this installation\n", m_eo.record); return 1; }
-    if (!m_index.load(m_inst, *pe, error)) { std::fprintf(stderr, "editor: %s\n", error.c_str()); return 1; }
+    if (!pe) return fail("no world record " + std::to_string(m_eo.record) + " in this installation");
+    if (!m_index.load(m_inst, *pe, error)) return fail(error);
     // the project: opened, else made (a mod package folder)
     const cane::fs::path dirProj = m_eo.project.empty() ? cane::userDirectory() / "Editor" / EDGAME_NAME / ce::pathOf(pe->name) : ce::pathOf(m_eo.project);
     std::error_code ec;
-    if (cane::fs::exists(dirProj / cane::mods::kManifestName, ec)) { if (!m_proj.open(dirProj, m_inst, error)) { std::fprintf(stderr, "editor: %s\n", error.c_str()); return 1; } }
-    else if (!m_proj.create(dirProj, ce::utf8(dirProj.filename()), m_inst, error)) { std::fprintf(stderr, "editor: %s\n", error.c_str()); return 1; }
+    if (cane::fs::exists(dirProj / cane::mods::kManifestName, ec))
+    {
+        if (!m_proj.open(dirProj, m_inst, error)) return fail(error);
+    }
+    else if (!m_proj.create(dirProj, ce::utf8(dirProj.filename()), m_inst, error)) return fail(error);
     // the world's parts: the project's over the installation's (no other mods while editing)
     g_disc.SetPartReader([this](const std::string& rel, std::vector<uint8_t>& ab) { return m_proj.readPart(rel, ab); });
+    const EditorCleanup partReader{[] { g_disc.SetPartReader(nullptr); }};
     ReloadText();
     if (!m_proj.historyError.empty()) std::printf("editor: %s\n", m_proj.historyError.c_str());
     else if (m_proj.canUndo() || m_proj.canRedo()) std::printf("editor: history: %zu steps kept with the project\n", m_proj.history().size());
@@ -2516,7 +2612,11 @@ int CEditor::Run()
         }
     }
     InitClasses();
-    if (!FLoad(error)) { std::fprintf(stderr, "editor: %s\n", error.c_str()); return 1; }
+    if (!FLoad(error)) return fail(error);
+#if defined(_WIN32) && EDGAME_SLY3
+    if (host.TakeCloseRequest() || !host.ParentAlive()) return 0;
+#endif
+    if (m_fLibraryRun) m_fDockOpen = false;
     LoadViewState();
     LoadBrushes();
     std::printf("editor: %s (record %d): %zu objects, %zu groups, project %s\n", pe->name.c_str(), m_eo.record, m_psw->aploAll.size(),
@@ -2524,7 +2624,44 @@ int CEditor::Run()
 
     g_gl.msaa = 4;
     g_display.msaaSamples = 4;
-    if (!g_gl.FInit(m_eo.width, m_eo.height, !m_eo.fHidden, "SafeHouse Map Editor - " EDGAME_NAME, error)) { std::fprintf(stderr, "editor: %s\n", error.c_str()); return 1; }
+    bool graphicsReady = false;
+    bool uiGlfw = false;
+    bool uiOpenGL = false;
+    ImGuiContext* uiContext = nullptr;
+    const EditorCleanup graphics{[&] {
+        StopPreview();
+        if (uiOpenGL) ImGui_ImplOpenGL3_Shutdown();
+        if (uiGlfw) ImGui_ImplGlfw_Shutdown();
+        if (uiContext) ImGui::DestroyContext(uiContext);
+        if (graphicsReady) g_gl.Terminate();
+        else if (g_gl.window)
+        {
+            // FInit can fail after GLFW creates the window but before all GL entry points are available.
+            cane::gl::DestroyContext(g_gl.window);
+            glfwDestroyWindow(g_gl.window);
+            g_gl.window = nullptr;
+            glfwTerminate();
+        }
+    }};
+    bool showOnCreate = !m_eo.fHidden;
+#if defined(_WIN32) && EDGAME_SLY3
+    if (host.Active())
+    {
+        showOnCreate = false;
+        g_rendererWanted = RENDERER::OpenGL;
+        g_display.fNativeOpenGLPresentation = true;
+    }
+#endif
+#if EDGAME_SLY3
+    graphicsReady = g_gl.FInit(m_eo.width, m_eo.height, showOnCreate, "SafeHouse Map Editor - " EDGAME_NAME, error, m_fLibraryRun);
+#else
+    graphicsReady = g_gl.FInit(m_eo.width, m_eo.height, showOnCreate, "SafeHouse Map Editor - " EDGAME_NAME, error);
+#endif
+    if (!graphicsReady) return fail(error);
+#if defined(_WIN32) && EDGAME_SLY3
+    if (host.Active() && !host.Attach(g_gl.window))
+        return fail("the SDK viewport could not attach the native editor window");
+#endif
     // (a hidden window is never shown: a Wayland compositor sends it no frame callbacks, so a vsync'd swap would wait
     // forever, e.g. while the screen is off; hidden runs swap without waiting)
     if (m_eo.fHidden) cane::gl::SwapInterval(0);
@@ -2548,15 +2685,24 @@ int CEditor::Run()
     m_cam.sFar = 1e6f;
 
     // the getting-started panel at the first starts (until turned off in it; <user dir>/Editor/editor.ini)
+    const bool sdk = m_eo.sdkParentWindow != 0;
     const cane::fs::path pathIni = cane::userDirectory() / "Editor" / "editor.ini";
     {
         std::vector<uint8_t> ab;
         if (ce::readFile(pathIni, ab)) m_fHelpAtStart = std::string(ab.begin(), ab.end()).find("help_at_start=0") == std::string::npos;
-        m_fShowHelp = m_fHelpAtStart && !m_eo.fHidden && m_ascript.empty();
+        m_fShowHelp = m_fHelpAtStart && !m_eo.fHidden && !sdk && m_ascript.empty();
     }
+#if defined(_WIN32) && EDGAME_SLY3
+    const std::string sdkLanguage = host.Language();
+    FSetEditorLanguage(sdkLanguage.empty() ? "en" : sdkLanguage);
+#elif EDGAME_SLY3
+    FSetEditorLanguage("en");
+#else
     FSetEditorLanguage(m_eo.language);   // (editor_lang.inc: the launcher's language)
+#endif
     IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
+    uiContext = ImGui::CreateContext();
+    if (!uiContext) return fail("could not create the editor UI context");
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     ImFontConfig fc;
@@ -2565,17 +2711,93 @@ int CEditor::Run()
     static const ImWchar s_aranges[] = {0x0020, 0x00FF, 0x0152, 0x0153, 0x0160, 0x0161, 0x0178, 0x0178, 0x017D, 0x017E, 0x0192, 0x0192, 0x02C6, 0x02C6,
                                         0x02DC, 0x02DC, 0x2013, 0x2014, 0x2018, 0x201E, 0x2020, 0x2022, 0x2026, 0x2026, 0x2030, 0x2030, 0x2039, 0x203A,
                                         0x20AC, 0x20AC, 0x2122, 0x2122, 0};
-    io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(cane_font), int(sizeof(cane_font)), 17.0f, &fc, s_aranges);
-    AddEditorLanguageFonts(io, 17.0f);
-    st::apply(1.0f);
-    ImGui_ImplGlfw_InitForOpenGL(g_gl.window, true);
-    ImGui_ImplOpenGL3_Init("#version 330");
-    Status(Fmt(T("ready: %d objects. Right mouse + WASD flies, click picks, W / E / R move / rotate / scale."), int(m_psw->aploAll.size())));
+    const float fontSize = sdk ? 15.0f : 17.0f;
+    io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(cane_font), int(sizeof(cane_font)), fontSize, &fc, s_aranges);
+    AddEditorLanguageFonts(io, fontSize);
+    st::apply(1.0f, sdk);
+    uiGlfw = ImGui_ImplGlfw_InitForOpenGL(g_gl.window, true);
+    if (!uiGlfw) return fail("could not initialize editor input");
+    uiOpenGL = ImGui_ImplOpenGL3_Init("#version 330");
+    if (!uiOpenGL) return fail("could not initialize the editor's OpenGL UI");
+    const auto showReadyStatus = [&] {
+        Status(Fmt(T("ready: %d objects. Right mouse + WASD flies, click picks, W / E / R move / rotate / scale."), int(m_psw->aploAll.size())));
+    };
+    showReadyStatus();
+
+#if defined(_WIN32) && EDGAME_SLY3
+    const auto signalActiveTool = [&] {
+        static constexpr const char* gizmos[] = {"move", "rotate", "scale"};
+        if (m_fLibraryRun) host.SignalTool(m_tool == 0 ? "select" : gizmos[std::clamp(m_gizmo, 0, 2)]);
+    };
+    double nextLanguageCheck = 0.0;
+#endif
 
     double tLast = glfwGetTime();
     while (!m_fQuit && !glfwWindowShouldClose(g_gl.window))
     {
         glfwPollEvents();
+#if defined(_WIN32) && EDGAME_SLY3
+        if (!host.ParentAlive()) break;
+        if (host.Active())
+        {
+            host.Resize();
+            const double now = glfwGetTime();
+            if (now >= nextLanguageCheck)
+            {
+                nextLanguageCheck = now + 0.2;
+                const std::string language = host.Language();
+                if (!language.empty() && language != EditorLanguage() && FSetEditorLanguage(language)) showReadyStatus();
+            }
+            if (m_fLibraryRun)
+            {
+                const auto request = host.TakeAction();
+                switch (request.action)
+                {
+                case SdkEditorAction::Select: m_tool = 0; break;
+                case SdkEditorAction::Move: m_tool = 1; m_gizmo = 0; break;
+                case SdkEditorAction::Rotate: m_tool = 1; m_gizmo = 1; break;
+                case SdkEditorAction::Scale: m_tool = 1; m_gizmo = 2; break;
+                case SdkEditorAction::Frame: FrameSelected(); break;
+                case SdkEditorAction::WorldTools: m_fDockOpen = !m_fDockOpen; SaveViewState(); break;
+                case SdkEditorAction::Help: m_fShowHelp = !m_fShowHelp; m_fShowKeys = false; break;
+                case SdkEditorAction::Duplicate: DuplicateSelection(); break;
+                case SdkEditorAction::Copy: CopySelection(); break;
+                case SdkEditorAction::Paste: Paste(false); break;
+                case SdkEditorAction::Undo: Undo(); break;
+                case SdkEditorAction::Redo: Redo(); break;
+                case SdkEditorAction::Focus:
+                    if (LO* object = PloOid(request.oid))
+                    {
+                        Select(object);
+                        FrameSelected();
+                        m_fOutScroll = true;
+                        Status(Fmt(T("Object %d selected"), request.oid));
+                    }
+                    else Status(Fmt(T("Object %d is not in this world"), request.oid));
+                    break;
+                case SdkEditorAction::None: break;
+                }
+                signalActiveTool();
+            }
+            const bool saveRequested = host.TakeSaveRequest();
+            const bool saved = saveRequested && !m_fScriptDirty && FSave();
+            host.SignalDirty(m_proj.dirty() || m_fScriptDirty);
+            if (saveRequested)
+            {
+                const std::string message = saved ? ce::utf8(m_proj.dir) : m_fScriptDirty
+                    ? T("Apply the pending script changes in the native editor before saving.")
+                    : m_fProblemsOpen ? T("Review the native editor's Problems panel before saving.") : m_status;
+                if (!host.FinishSave(saved, message)) Status("the SDK save result could not be written");
+            }
+            if (host.TakeCloseRequest()) break;
+            if (host.Ready() && !host.ParentVisible())
+            {
+                glfwWaitEventsTimeout(0.06);
+                tLast = glfwGetTime();
+                continue;
+            }
+        }
+#endif
         const double t = glfwGetTime();
         const float dt = float(std::min(0.1, t - tLast));
         tLast = t;
@@ -2587,9 +2809,15 @@ int CEditor::Run()
         ImGui::NewFrame();
         SyncSelection();
         CameraInput(dt);
+#if defined(_WIN32) && EDGAME_SLY3
+        signalActiveTool();
+#endif
         UpdateLookThrough();
-        DrawMenu();
-        DrawToolStrip();
+        if (!m_fLibraryRun)
+        {
+            DrawMenu();
+            DrawToolStrip();
+        }
         DrawOutliner();
         DrawInspector();
 #if EDGAME_SLY2
@@ -2665,6 +2893,13 @@ int CEditor::Run()
         // surface (seen with the screen off); screenshots read the drawn frame before this point)
         if (!m_eo.fHidden) cane::gl::SwapBuffers(g_gl.window);
         else glFinish();
+#if defined(_WIN32) && EDGAME_SLY3
+        if (host.Active() && fbw > 0 && fbh > 0)
+        {
+            host.SignalLanguage(EditorLanguage());
+            host.SignalReady();
+        }
+#endif
         FRunScript();
         if (static const bool s_fFrames = std::getenv("SLY2N_EDFRAMES") != nullptr; s_fFrames)   // (debug: each frame's time)
             std::fprintf(stderr, "editor frame %.3f s, step %zu\n", glfwGetTime() - t, m_iscript);
@@ -2675,11 +2910,6 @@ int CEditor::Run()
         std::vector<uint8_t> abOld;
         if (!ce::readFile(pathIni, abOld) || std::string(abOld.begin(), abOld.end()) != ini) ce::writeFile(pathIni, std::vector<uint8_t>(ini.begin(), ini.end()));
     }
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
-    ImGui::DestroyContext();
-    g_disc.SetPartReader(nullptr);
-    g_gl.Terminate();
     return 0;
 }
 }  // namespace edimpl
@@ -2711,6 +2941,15 @@ int EditorMain(const EDITOROPTS& eo)
     CEditor editor(eo);
     return editor.Run();
 }
+
+#if defined(_WIN32) && EDGAME_SLY3
+int EditorMain(const EDITOROPTS& eo, std::string* sdkError)
+{
+    // The DLL starts with a fresh renderer and the SDK host chooses OpenGL without changing process environment.
+    CEditor editor(eo);
+    return editor.Run(sdkError);
+}
+#endif
 
 #else
 

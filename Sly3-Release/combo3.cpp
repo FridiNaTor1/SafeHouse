@@ -20,21 +20,28 @@
 //   handler 0x153738 passes them all on), the actor's condition mask 0x139E80 / 0x139BB0 (vt +0x34C).
 #include <algorithm>
 #include "combo3.h"
+#include "worldglobals.h"
 
 #include "game/sly3.h"
 #include "game/guru3.h"
 #include "game/task3.h"
+#include "interact.h"
 #include "jump.h"
 #include "jt.h"
 
 #include "actanim.h"
 #include "actor.h"
+#include "aijobs.h"
 #include "aseg.h"
 #include "asega.h"
 #include "disc.h"
 #include "lo.h"
+#include "objmethod.h"
+#include "outfit3.h"
 #include "brx.h"
 #include "clock.h"
+#include "detect.h"
+#include "gang.h"
 #include "guard.h"
 #include "po.h"
 #include "savedata.h"
@@ -56,6 +63,8 @@
 #include <memory>
 #include <unordered_map>
 #include <vector>
+
+bool FBentleyAbilityOk(ACTOR* pa, int k);  // gang.cpp, PAL 0x13FE50
 
 namespace sly3
 {
@@ -197,6 +206,7 @@ struct CMBR3
 };
 
 std::unordered_map<ACTOR*, std::unique_ptr<CMBR3>> s_mpcmbr;
+WORLD_TABLE(s_mpcmbr);  // Keep the runners with s_mpstep during a temporary world load.
 
 bool FComboDbg()
 {
@@ -271,7 +281,7 @@ void SetGeneric3(CMBR3& c, int g)
 }
 
 // orig3 0x2503C8(actor, 0.1): off the floor for more than 0.1 s
-bool FAirborne3(const ACTOR* p) { return !p->pxpFloor; }  // TODO(player): the 0.1 s (+0x21C the floor's last time)
+bool FAirborne3(const ACTOR* p) { return !p->pxpFloor && 0.1f < g_clock.t - p->tFloor; }
 
 // orig3 0x139BB0 / 0x139E80 (vt +0x34C): the conditions met now
 uint32_t GrfComboConditions(CMBR3& c)
@@ -304,37 +314,82 @@ uint32_t GrfComboConditions(CMBR3& c)
         grf |= 0.0f < l.y ? 0x4 : 0x8;
     }
     else grf |= cmm::RadNormalize(radFacing - p->radHeading) < 0.0f ? 0x4 : 0x8;   // (0x139BB0: the facing against the heading)
-    // the target's kind: none / not a guard 0x10; a guard knocked down 0x80 (0x2533C0 6 / 0x2A), aware of Sly 0x40, else
-    // 0x20. TODO(player): the guard's states 6 / 0x2A and its awareness (0x170500) from the AI code's guard
-    if (!ptarget || !PguardFromLo(ptarget)) grf |= 0x10;
-    else grf |= 0x20;
-    // the generic state: in the air 0x10000, on the ground 0x20000; 0x200000 for state 6, else 0x100000
+    // Retail 0x139D34: the rear interaction volume and the guard's hit/launch states allow a lift.
+    // Definitions 7559 and 7561 require this flag for the grounded Triangle attack.
+    if (GUARD* pg = ptarget ? PguardFromLo(ptarget) : nullptr)
+    {
+        if (p->n10E4 == 3 || FGuardState(pg, IstateGuard2FromIstate3(6)) ||
+            FGuardState(pg, IstateGuard2FromIstate3(0x2A)))
+            grf |= 0x80;
+        else
+        {
+            const DETENTRY* seen = pg->pdet ? PdetentryFind(pg->pdet, p->palo) : nullptr;
+            grf |= seen && seen->st != -1 && seen->st != 0 ? 0x40 : 0x20;
+        }
+    }
+    else grf |= 0x10;
+    // PAL 0x139E00 calls 0x250A30 with 0.1 s. Explicit jumps are airborne immediately.
     const int g = NGeneric3(c);
     if (g == 1) grf |= 0x10000;
     else if (g == 0 || g == 9) grf |= FAirborne3(p) ? 0x10000 : 0x20000;
-    else if (g == 2) grf |= 0x20000;
-    else grf |= 0x20000;
+    // Interaction kinds 3 and 4 (actor +0x508) set neither flag at 0x139E2C.
+    else if (g != 2 || (p->n4C8 != 3 && p->n4C8 != 4)) grf |= 0x20000;
     grf |= g == 10 ? 0x100000 : 0x200000;   // (0x139BB0: 0x100000 in the target stance; the native had them swapped)
-    // the cane's side (0x139E80: the middle of the cane +0x1AA4 and the hand (bone 0x24) in Sly's frame, y >= 0 1,
-    // else 2). Natively: the idle pose holds it at 2 (the reference's first swing is 7581 / clip 316: its time runs to
-    // 0.82 at the clip's speed 1.2, past 317's 0.667); a swing ends on the other side of the one it started from.
-    // TODO(player): the two records' world positions
-    int side = 2;
-    if (c.state != -1 && c.pdef) side = (c.pdef->grfMask & 0x3) == 0x2 ? 1 : 2;
-    grf |= side == 1 ? 0x1 : 0x2;
-    return grf;
+    // Bentley's PAL condition method 0x139F40 tests the actor's +0x974 point (part 752).
+    if (dynamic_cast<BENTLEY*>(p))
+    {
+        LO* end = p->inter.reach.ploEnd;
+        const float side = end ? PosJtConvert(end, p->palo, glm::vec3(0.0f)).y : 0.0f;
+        return grf | (side < 0.0f ? 0x2u : 0x1u);
+    }
+    if (const int side = SlyCaneSide3(c.psly)) return grf | uint32_t(side);
+    // Keep alternating on characters or custom rigs without Sly's two anchors.
+    return grf | (c.state != -1 && c.pdef && (c.pdef->grfMask & 0x3) == 0x2 ? 1u : 2u);
 }
 
-// orig3 0x1AF308(actor, 2) (vt +0x38C): may Sly attack now (states 0, 1, 2, 6, 10, 23; the jump's 0x1BD830)
+// orig3 0x1AF308(actor, 2) (vt +0x38C): may Sly attack now
 bool FCanAttack3(const CMBR3& c)
 {
+    if (dynamic_cast<BENTLEY*>(c.p)) return FBentleyAbilityOk(c.p, 2);
     if (!c.psly) return FGuruCanDo3(c.p->palo, 2);   // (the Guru's vt +0x38C = slot 113, 0x22D1F8)
+    // PAL 0x1AF5A8 calls 0x154510 for action 2 before checking Sly's state.
+    // 0x173418 counts a disguise as active only outside script holds.
+    if (static_cast<unsigned>(c.psly->nF04) < 3 || FOutfitWorn3(c.psly->palo)) return false;
     if (c.fAttack) return true;
     switch (State3OfSly(c.psly))
     {
-    case 0: case 1: case 2: case 3: case 6: case 10: return true;
+    case jts::Jump: return FJumpCanDo(&c.psly->jump, 2);
+    // PAL 0x1AF6F0 delegates state 8 to 0x1B5FA8. Rails and spires allow
+    // action 2, with the combo masks still deciding which attack can start.
+    case jts::Interact: return FInteractCanDo(c.psly, 2);
+    case 0: case 1: case 2: case 6: case 10: return true;
     default: return false;
     }
+}
+
+// Retail 0x139FE0 checks Square against Sly's own airborne guard before the ordinary cane combos.
+bool FStartTakedown(CMBR3& c, PADCTL* ppad)
+{
+    constexpr uint32_t btnSquare = 0x80;
+    constexpr float dtPress = 0.35f;
+    if (!c.psly || !ppad || !c.p->plo10DC ||
+        !GrfPadctlPressedWithin(ppad, btnSquare, dtPress) || !FCanAttack3(c))
+        return false;
+
+    GUARD* guard = PguardFromLo(c.p->plo10DC);
+    if (!guard) return false;
+    const glm::vec3 offset = PosAloCenter(guard->palo) - PosAloCenter(c.p->palo);
+    if (offset.x * offset.x + offset.y * offset.y >= 400.0f * 400.0f ||
+        offset.z <= 250.0f || offset.z >= 1000.0f)
+        return false;
+
+    const auto* launch = dynamic_cast<JOBB1*>(PjobFind(guard, 0xB1));
+    if (!launch || launch->ploOwner != c.p->palo || launch->stLaunch < 0 || launch->stLaunch >= 2)
+        return false;
+
+    SetSlyState(c.psly, jts::Takedown, -1);
+    GrfPadctlTakePressed(ppad, btnSquare, dtPress);
+    return true;
 }
 
 // orig3 0x13ADE0: may a combo start (none playing, or its window open)
@@ -384,6 +439,45 @@ void ChooseComboState(CMBR3& c)
     SetComboState(c, g != 0 && g != 9 ? 1 : 0);
 }
 
+// orig3 0x1B0898: with no target of its own, a combo aims at the interest point (class 0x11, the list 0x479AD8) with flag
+// 2 (EOPID 249, default 0x200017E) nearest to a segment in front of the actor (0x31FA00 / 0x31FA10: 150 ahead, from 75
+// below to 75 above), within 300 and not further round than 1.5 from the stick's heading. The original's angle is signed:
+// only points on the left are left out. (Option 1672 would set the segment and a prediction time, and another field the
+// flags: no definition on the disc has either, so the point is taken where it is.)
+LO* PloAimCombo3(ACTOR* p, float* pg)
+{
+    const PADCTL* pc = PpadctlOfActor3(p);
+    const float rad = pc ? pc->radJoy : p->radHeading;
+    const glm::vec3 pos = PosLoWorld(p->palo);
+    const glm::mat3 rot = cmm::BuildRotateMatrixAxis(rad, glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::vec3 a = pos + rot * glm::vec3(150.0f, 0.0f, -75.0f), b = pos + rot * glm::vec3(150.0f, 0.0f, 75.0f);
+    const glm::vec3 d = b - a;
+    LO* pbest = nullptr;
+    float sBest = 300.0f;
+    for (LO* plo : g_psw->mpcidaplo[0x11])
+    {
+        if (!plo || !plo->fInWorld) continue;
+        uint32_t grf = 0x0200017E;
+        for (const OPT& o : plo->aopt)
+            if (o.eopid == 249 && !o.aval.empty()) grf = uint32_t(o.aval[0].n);
+        if (!(grf & 2)) continue;
+        const glm::vec3 posPoint = PosLoWorld(plo);
+        if (1.5f < cmm::RadNormalize(std::atan2(posPoint.y - pos.y, posPoint.x - pos.x) - rad)) continue;
+        const float t = glm::clamp(glm::dot(posPoint - a, d) / glm::dot(d, d), 0.0f, 1.0f);   // 0x120A00
+        const float s = glm::length(posPoint - (a + d * t));
+        if (s < sBest) sBest = s, pbest = plo, *pg = t;
+    }
+    return pbest;
+}
+
+// orig3 0x13A678: the target: the actor's (+0x11B4), else the best point in front (0x1B0898)
+void SetComboTarget(CMBR3& c)
+{
+    c.gBlend = 1.0f;
+    c.ptarget = c.p->plo10DC;
+    if (!c.ptarget) c.ptarget = PloAimCombo3(c.p, &c.gBlend);
+}
+
 // orig3 0x13A678
 void StartCombo(CMBR3& c, CMBDEF3* pdef)
 {
@@ -392,9 +486,7 @@ void StartCombo(CMBR3& c, CMBDEF3* pdef)
     if (pdef && pdef->plo) Broadcast3(0x59, pdef->plo);
     SetComboState(c, -1);
     c.pdef = pdef;
-    c.gBlend = 1.0f;
-    // the target: the actor's (+0x11B4), else the best in front (0x1B0898; TODO(player))
-    c.ptarget = c.p->plo10DC;
+    SetComboTarget(c);
     // a definition with +0x7C (option 1670) starts the jump's kind 0x12 (0x1B7268(+0x320, 0x12, 0, 0, 1.0): the actor
     // into its jump state, a launch of that kind) before the clip is chosen (the jump's generic state picks the clip
     // while moving)
@@ -530,6 +622,13 @@ bool FDefAbilities(const CMBDEF3* pd)
 }
 }  // namespace
 
+void ResetCombos3()
+{
+    // Actors, clips and targets belong to the outgoing world. The next load can
+    // reuse both SW and ACTOR addresses, even for a different playable character.
+    s_mpcmbr.clear();
+}
+
 // orig3 0x155CE0 (vt slot 102 of the actors, Sly 2's 91): the combo off (0x13ABC8(+0x10D0, -1)); Sly's 0x1AF120 adds
 // the reach off (0x208B20(+0x18F0, -1)), the Panda King's 0x1EA178 his fireworks (game/guru3.cpp ActorSlot102Sly3)
 void StopCombo3(ACTOR* p)
@@ -574,7 +673,7 @@ bool FLeaveCombo3Attack(SLY* p)
 // none) at up to 2000 / s^2 (0x1205F0), its height kept; with the runner's +0x34 (event 0x2A2) gravity cancelled
 void UpdateCombo3Motion(ACTOR* p)
 {
-    if (!p || !p->palo || p->pxpFloor || !(0.1f < g_clock.t - p->tFloor)) return;
+    if (!p || !p->palo || !FAirborne3(p)) return;
     CMBR3* pc = PcmbrOf(p, false);
     const glm::vec3 v = VelAloPos(p->palo);
     glm::vec3 c = -VecJtConvert(p->palo, nullptr, p->vecVel);   // (+0x1A0 is the feet's velocity reversed)
@@ -622,7 +721,7 @@ void UpdateCombo3(ACTOR* p)
     CMBR3& c = *pc;
     PADCTL* ppad = PpadctlOfActor3(p);
     if (c.psly) c.fAttack = c.psly->jts == jts::Attack;   // (state 23 left by another state change: NGeneric3)
-    // TODO(player): 0x139FE0's takedown: a guard target within 400 whose job 0xDA is Sly's: square -> state 13
+    if (FStartTakedown(c, ppad)) return;
     const uint32_t grf = GrfNormalizeCombo(GrfComboConditions(c));
     const uint32_t grfHeld = ppad ? ppad->grfbtn : 0;
     if (ppad && FCanStart(c) && FCanAttack3(c))
@@ -701,8 +800,10 @@ void UpdateCombo3(ACTOR* p)
                 if (ASEGD* pd = PasegdOf(c.pasega->paseg))
                     for (const auto& aev : pd->aaev)
                         for (const ASEGEV& ev : aev)
+                        {
                             if (ev.kind == 0xB && ev.an[0] == 0x2A0) t0 = ev.t;
                             else if (ev.kind == 0xB && ev.an[0] == 0x2A2) t1 = ev.t;
+                        }
                 const float t = t1 != t0 ? (c.pasega->t - t0) / (t1 - t0) : 1.0f;
                 g = glm::clamp(0.5f + t * 0.5f, 0.0f, 1.0f);
             }
@@ -800,6 +901,30 @@ void SetCombo3Listed(ACTOR* p, int oidDef, bool fIn)
     if (FComboDbg()) std::printf("combo3: f %.3f def %d %s the list\n", g_clock.t, oidDef, fIn ? "into" : "out of");
 }
 
+namespace
+{
+// Splice optids 1503/1504 on a combo definition (EOPIDs 1657/1658) change
+// the owner's list at runtime, just like animation events 25/26.
+template<bool fIn>
+CRef RefSetComboListed(LO* plo, const std::vector<CRef>&)
+{
+    // BRX also invokes these thunks while reading each definition. PcmbrOf
+    // consumes those initial options once the owner and all its clips exist.
+    if (!g_psw || g_psw->iweChannel >= 0 || !plo || plo->Cid() != 0x94) return CRef(TAGK_Void);
+    if (ACTOR* p = PactorFromLo(plo->paloParent)) SetCombo3Listed(p, plo->oid, fIn);
+    return CRef(TAGK_Void);
+}
+
+struct INITCOMBOMETHODS
+{
+    INITCOMBOMETHODS()
+    {
+        RegisterObjectMethod3(0x10FCC0, RefSetComboListed<true>);
+        RegisterObjectMethod3(0x10FD38, RefSetComboListed<false>);
+    }
+} s_initComboMethods;
+}  // namespace
+
 // orig3 0x1398F0 on the runner's definition (+0x10DC): its clip while moving (+0xA4 / +0xA8): the actor may move
 bool FCombo3DefMoves(ACTOR* p)
 {
@@ -833,7 +958,8 @@ bool StartScriptCombo3(ACTOR* p, LO* ploDef, bool fNoTarget)
     SetComboState(*pc, -1);
     pc->pdef = pd;
     pc->gBlend = 1.0f;
-    pc->ptarget = fNoTarget ? nullptr : p->plo10DC;
+    pc->ptarget = nullptr;
+    if (!fNoTarget) SetComboTarget(*pc);
     ChooseComboState(*pc);
     return true;
 }

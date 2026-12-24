@@ -1,6 +1,7 @@
 // PC addition, not in the original game: other worlds' files loaded while the current world keeps running (debug menu
 // only: pcloader.h).
 #include "pcloader.h"
+#include "xfmath.h"
 #include "game/sly3.h"
 
 #include "activate.h"
@@ -21,6 +22,9 @@
 #include "worldaccess.h"
 #include "worldglobals.h"
 #include "game/task3.h"
+#ifdef __SWITCH__
+#include "../platform/switch/runtime.h"   // (AtGameEnd)
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -75,6 +79,10 @@ void Instantiate(KEPT* pk, std::vector<uint8_t> ab)
 {
     const auto t0 = std::chrono::steady_clock::now();
     SW* pswRun = g_psw;
+    // Loading an object library runs constructors that roll random variants.
+    // They must not advance patrolling actors' random stream in the live world.
+    const auto liveSeed = g_uRandState;
+    const auto liveDraws = g_cRandLibc;
     const bool fCheck = pswRun && std::getenv("SLY2N_GLOBALDIFF");
     if (fCheck) SnapshotGlobalsForDiff();
     std::unique_ptr<WGSTASH> pstash = PwgStashWorldGlobals();   // (also inside a transition: the tables kept as they are)
@@ -86,9 +94,12 @@ void Instantiate(KEPT* pk, std::vector<uint8_t> ab)
     g_fKeptWorldLoad = true;
     // (Sly 3: its option block chosen by the keys asked for, sw.cpp; the running game's keys back after)
     const OID oidJobRun = g_gametasks3.oidJob, oidChkRun = g_gametasks3.oidChk;
+    const OID oidJobKeptRun = g_gametasks3.oidJobKept; // LoadSwFromBrx consumes this key.
+    g_gametasks3.oidJobKept = -1;
     if (auto it = s_mpkeys.find(pk->iwrec); it != s_mpkeys.end()) g_gametasks3.oidJob = it->second.first, g_gametasks3.oidChk = it->second.second;
     const bool fOk = FLoadWorldBytes(psw, pk->fk, std::move(ab), "", &cbRead, &cbFile);
     g_gametasks3.oidJob = oidJobRun, g_gametasks3.oidChk = oidChkRun;
+    g_gametasks3.oidJobKept = oidJobKeptRun;
     g_psoundKeptLoad = nullptr;
     g_psw = psw;
     // the records' run-time parts, the ASEG / SM fields and the bone bindings, as a world start makes them (no object's
@@ -112,6 +123,11 @@ void Instantiate(KEPT* pk, std::vector<uint8_t> ab)
     InstallSpliceHooks(pswRun);
     g_fKeptWorldLoad = false;
     if (pstash) RestoreWorldGlobals(std::move(pstash));
+    if (pswRun)
+    {
+        g_uRandState = liveSeed;
+        g_cRandLibc = liveDraws;
+    }
     if (fCheck) ReportGlobalsDiff("kept world load");
     // its sound bank: its objects' and animations' sound ids are its own table's into its own bank (most worlds have
     // their own): loaded beside the running world's, kept (PsndNewPcKept, the copies' sounds)
@@ -309,6 +325,13 @@ void RequestPcKeptWorld(int iwrec)
     pk->pckws = PCKWS_Loading;
     // (the disc's reads open their own file: safe beside the game thread's)
     const FK fk = pk->fk;
+#ifdef __SWITCH__
+    static const int s_atGameEnd = CaneSwitch::AtGameEnd([] {
+        for (KEPT* p : s_akept)
+            if (p->fut.valid()) p->fut.wait();   // (ends its thread)
+    });
+    (void)s_atGameEnd;
+#endif
     pk->fut = std::async(std::launch::async, [fk] {
         try
         {
@@ -335,6 +358,22 @@ bool FPcKeptWorldsLoading()
     for (const KEPT* p : s_akept)
         if (p->pckws == PCKWS_Loading) return true;
     return false;
+}
+
+bool FWaitForPcKeptReads()
+{
+    // Do not call get() here. The regular game-thread pump owns instantiation.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    for (const KEPT* p : s_akept)
+    {
+        if (p->pckws != PCKWS_Loading) continue;
+        if (!p->fut.valid() || p->fut.wait_until(deadline) != std::future_status::ready)
+        {
+            std::fprintf(stderr, "pc loader: world %d startup read did not finish in time\n", p->iwrec);
+            return false;
+        }
+    }
+    return true;
 }
 
 SW* PswKeptWorld(int iwrec)

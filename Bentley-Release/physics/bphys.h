@@ -116,6 +116,7 @@ struct MeshShape : Shape {
     };
     std::vector<Node> nodes;
     std::vector<uint32_t> order;  // triangle indices in tree order
+    std::vector<Aabb> orderBox;   // their boxes
     std::vector<int32_t> neighbour;  // 3 per triangle: the triangle across edge (v[i], v[i+1]), -1 for an open edge
     std::vector<uint16_t> weldingInfo;  // the data's per-triangle welding codes (hkpExtendedMeshShape::m_weldingInfo)
     uint8_t weldingType = 6;            // 0 anticlockwise, 4 clockwise, 5 two-sided, 6 none
@@ -210,7 +211,10 @@ struct Body {
     Quat deactRefRot;
     uint16_t inactiveFrames[2] = {0, 0};
     uint8_t deactCounter = 0;
-    Aabb aabb;                   // world, expanded by the collision tolerance
+    Aabb aabb;                   // world, expanded by the collision tolerance (World keeps a copy: updateAabb)
+    Transform aabbXf;            // the transform it was worked out for
+    const Shape* aabbShape = nullptr;
+    uint32_t slot = 0;           // its place among the world's bodies (World::live_)
     void* userData = nullptr;
 
     bool isFixed() const { return motion == MotionType::Fixed; }
@@ -371,13 +375,29 @@ private:
     bool canCollide(const Body& a, const Body& b);
     void fireTriggers();
 
+    // The bodies that exist, in the order of their ids (bodies_ keeps an empty place for each one removed), with their
+    // boxes (updateAabb) and whether they are fixed.
+    struct alignas(16) Box {
+        float lo[4], hi[4];   // (the fourth: 0)
+    };
+    // f(slot) for each body whose box overlaps q, in the order of the ids; f must not move or remove bodies
+    template <class F> void overlapping(const Aabb& q, F&& f) const;
+
     WorldCinfo ci_;
     GroupFilter filter_;
     std::vector<std::unique_ptr<Body>> bodies_;
+    std::vector<Body*> live_;
+    std::vector<uint8_t> fixed_;
+    mutable std::vector<Box> boxes_;
     std::vector<Manifold> manifolds_;
     std::map<std::pair<BodyId, BodyId>, bool> pairFilterResults_;
-    std::set<std::array<uint32_t, 4>> usedKeys_;
-    std::map<std::array<uint32_t, 4>, float> lastImpulse_;  // normal impulse per contact point at the last step  // (a, b, keyA, keyB) of the points the last integrate solved
+    using PointKey = std::array<uint32_t, 4>;   // (a, b, keyA, keyB)
+    std::vector<PointKey> usedKeys_;                          // the points the last integrate solved, sorted
+    std::vector<std::pair<PointKey, float>> lastImpulse_;     // normal impulse per contact point at the last step, sorted
+    // (kept between steps)
+    std::vector<std::pair<uint32_t, uint32_t>> pairs_;
+    std::vector<std::vector<ContactPoint>> spare_;
+    std::vector<ContactPoint> points_;
     std::vector<std::pair<BodyId, BodyId>> triggerOverlaps_, newTriggerOverlaps_;
     uint64_t steps_ = 0;
 };

@@ -1,8 +1,7 @@
 #pragma once
 
-// The game's data. Sly 3 (installations/sly3) is installed as its disc image (disc.iso; platform/install.h): the game
-// data is the ISO9660 file SLY3.WAD at sector 0xCA0, and the game names a file by its 64-byte key, whose start sector
-// is absolute (game/sly3.h). (The converted-files layout is Sly 2's, kept from the fork for a future Sly 3 converter.)
+// The game names a file by its 64-byte key. The extraction manifest maps its absolute start sector to a local file.
+// The same keys can read the original disc directly. Only the USA ISO9660 directory lists SLY3.WAD at sector 0xCA0.
 // The executable is read for its data tables only.
 
 #include <cstddef>
@@ -30,6 +29,7 @@ enum class DISCREGION
     Usa,      // SCUS-97316 (the decomp's executable)
     Europe,   // SCES-52529 v1.00 and v2.01: 11 languages, 50 Hz
     Japan,    // SCPS-15090
+    Korea,    // SCKA-20063: the European build's program (its tables and ids) with Korean text, 60 Hz
 };
 
 struct REGIONRANGE
@@ -53,7 +53,7 @@ class CDisc
 {
 public:
     // Opens the converted files (a folder with extraction_manifest.json, or that file) or a disc image; finds the
-    // boot executable and recognizes the disc (USA, Europe v1.00 / v2.01, Japan). With converted files, a file of
+    // boot executable and recognizes the retail USA, Europe v1.00 or Korea disc. With converted files, a file of
     // the mods folder (SetModsDirectory) at the same relative path replaces the installed one.
     bool FOpen(const std::string& path, std::string& error);
     // The mods folder (before FOpen; empty: none).
@@ -71,6 +71,7 @@ public:
     void SetPartReader(std::function<bool(const std::string& rel, std::vector<uint8_t>& ab)> pfn) { m_pfnPartRead = std::move(pfn); }
     // The packages FOpen loaded (ids, in load order).
     [[nodiscard]] const std::vector<std::string>& AidPackages() const { return m_aidPackage; }
+    [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& ModLuaSources() const { return m_modLuaSources; }
     // (PC: the map editor's new jobs) The loaded packages' custom tasks (mod.json "custom_tasks", mod_package.h): the
     // package that lists task oid of world (SzWorldName's name); "" when none does. FCustomTasks: any package lists one.
     [[nodiscard]] bool FCustomTasks() const { return !m_mpCustomTask.empty(); }
@@ -105,6 +106,13 @@ public:
     // A file of the image's ISO 9660 root (the converter: the executable, SYSTEM.CNF); false with converted files.
     bool FReadRootFile(const std::string& name, std::vector<uint8_t>& ab) const;
     [[nodiscard]] DISCREGION Region() const { return m_region; }
+    // Its name in the extraction manifest, mod packages and scripts: "USA", "Europe", "Japan", "Korea".
+    [[nodiscard]] const char* SzRegion() const;
+    // The European build's program: the European and the Korean discs. Their tables and their text, dialog line, option
+    // and object ids are the same; what the two differ in (languages, buttons, 50 / 60 Hz, logo) asks Region().
+    [[nodiscard]] bool FEuropeanBuild() const { return m_region == DISCREGION::Europe || m_region == DISCREGION::Korea; }
+    // The movie ids of the boot's two logos (i: 0 or 1).
+    [[nodiscard]] uint32_t IdMovieLogo(int i) const;
     [[nodiscard]] const char* SzDisc() const { return m_szDisc; }
     [[nodiscard]] bool FIsOpen() const { return !m_path.empty(); }
 
@@ -146,8 +154,9 @@ public:
     uint32_t U32Elf(uint32_t va) const;
     std::string StrElf(uint32_t va) const;
 
-    // The file keys in the executable: the worlds' (0x2EDFD8) and the movies' (0x3179F8), each file once.
+    // The worlds' and movies' file keys, each file once, with addresses in the disc's own ELF.
     std::vector<std::pair<uint32_t, FK>> ElfKeys() const;
+    [[nodiscard]] const uint8_t* PbMovieKey(int index) const;
     // orig3 0x25E070: world iworld's key (0..39; empty for world 1, sampler_menu), its name (0x2EDE48: "m_ext") and
     // its episode (0x2EDF10: sly3::EPISODE); the world of a name, -1 when none.
     [[nodiscard]] FK FkWorld(int iworld) const;
@@ -201,6 +210,7 @@ private:
     bool m_fDiscoverPackages = true;
     std::vector<std::string> m_adirPackagesExtra;
     std::vector<std::string> m_aidPackage;
+    std::vector<std::pair<std::string, std::string>> m_modLuaSources;
     std::map<std::pair<std::string, int>, std::string> m_mpCustomTask;   // (FCustomTasks)
     std::vector<std::string> m_adirModRoots;
     std::map<uint32_t, FILEENT> m_mpsectorWorldParts;   // (Sly 3, OpenWorldParts) the worlds' indices by their sector
@@ -210,6 +220,7 @@ private:
     std::map<uint32_t, std::string> m_mpsectorWorldName;  // (the world files' names, every copy's sector)
     std::vector<std::pair<uint32_t, FILEENT>> m_afile;  // sorted by sector
     std::vector<uint8_t> m_abElf;  // the ELF file
+    [[nodiscard]] uint32_t VaMovieKeys(int& count) const;   // the movie key table at the disc's own address
     DISCREGION m_region = DISCREGION::Usa;
     const char* m_szDisc = "";
     uint32_t m_vaLanguageLabels = 0;

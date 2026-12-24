@@ -26,3 +26,8 @@ void ClearModSave();
 // the next game start's states (frontend.cpp's pending save): read from pathSlot ("" : none), applied by ApplyPendingModSave
 void PendModSave(const std::string& pathSlot);
 void ApplyPendingModSave();
+
+// Single-player overrides use stable package keys and a separate row for each character.
+std::string ModGadgetSlot(const std::string& character, int slot);
+void SetModGadgetSlot(const std::string& character, int slot, const std::string& key);
+void ForgetModGadget(const std::string& key);

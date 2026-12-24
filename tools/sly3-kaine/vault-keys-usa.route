@@ -1,0 +1,49 @@
+after-warp 0
+waittask 4526 1 5400
+aim 445 -80 -2 run CROSS@20+12,CROSS@47+35,CROSS@90+20,CROSS@159+8,CROSS@181+32,CROSS@232+8,CROSS@265+25,CROSS@316+7,CROSS@348+12,CIRCLE@408+4
+input 335 L1@215+6,L1@287+6
+aim 318 2139 2138 run CROSS@160+8,CROSS@188+7,CROSS@212+8,CROSS@236+8,CROSS@261+8,CROSS@282+8
+# The shorter US briefing changes the guard approach. Peek out to dart each guard twice.
+waitcmd 4528 20 1000 ever
+wait 225
+aim 26 2030 2540 run -
+input 3 R3@1+3
+point 75 137 1532 162 R1@71+4
+input 3 R3@1+3
+aim 105 2320 2250 run -
+aim 38 2030 2540 run -
+input 3 R3@1+3
+point 52 -33 1560 150 R1@49+3
+input 3 R3@1+3
+aim 44 2320 2250 run -
+aim 29 2030 2540 run -
+input 3 R3@1+3
+point 45 -84 1570 171 R1@43+2
+input 3 R3@1+3
+aim 55 2320 2250 run -
+aim 35 2030 2540 run -
+input 3 R3@1+3
+point 56 40 1360 145 R1@53+3
+input 3 R3@1+3
+aim 55 2320 2250 run -
+# Cross while both guards sleep. Strike them before returning to the center.
+aim 280 -80 -2 run CROSS@61+8,CROSS@89+8,CROSS@116+8,CROSS@153+8,CROSS@178+8,CROSS@203+9
+aim 123 0 1515 run SQUARE@65+5,SQUARE@81+5,SQUARE@98+5
+aim 148 -80 -2 run -
+# Turn back from the third stand while still high enough to jump from it.
+aim 25 -405 168 run -
+aim 62 -650 -1100 run -
+aim 272 -2194 -2182 run CROSS@78+8,CROSS@106+7,CROSS@130+8,CROSS@154+8,CROSS@192+8,CROSS@208+8,CROSS@224+8,CROSS@240+8
+aim 161 -80 -2 run CROSS@21+8,CROSS@49+8,CROSS@73+8,CROSS@97+8,CROSS@159+8
+aim 24 -840 -544 run CROSS@11+8
+aim 116 -80 -2 run -
+# On the last crossing, line up with the outer ledge after the first volley.
+aim 189 2310 -1960 run CROSS@20+8,CROSS@48+8
+aim 99 2490 -2070 run CROSS@15+8,CROSS@44+8,CROSS@66+8,CROSS@87+8
+aim 111 2126 -2133 run CROSS@64+8,CROSS@86+8
+aim 118 -80 -2 run CROSS@29+8,CROSS@55+8,CROSS@84+8,CROSS@110+8
+# Veer right to strike both gunners together as Bentley lands.
+aim 51 1060 -650 run SQUARE@33+8
+aim 206 -80 -2 run SQUARE@4+6,CROSS@14+8,CROSS@42+8,CROSS@66+8
+waittask 4538 2 4550
+wait 600

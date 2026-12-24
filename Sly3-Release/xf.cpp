@@ -190,7 +190,22 @@ void UPD::Spin()
 void UPD::Target()
 {
     if (r->state == 5)
-        SetRows3(r->mat, Mat3FromSeg(r));
+    {
+        // A level deck needs the yaw of its turn to carry a standing rider.
+        // A look frame following a 3D path (dragon, spires) also pitches as
+        // its tangent changes. Treating that as a rotating floor gives Sly
+        // an extra impulse when he leaves the rail. Keep the native zero
+        // slope there. Measure once here, not on each contact query.
+        const glm::mat3 target = Mat3FromSeg(r);
+        r->vel = glm::vec4(0.0f);
+        const glm::vec4 up(0.0f, 0.0f, 1.0f, 0.0f);
+        if (!fSnap && dt > 0.0f && FNear3(r->mat[2], up) && FNear3(r->aseg[2], up))
+        {
+            const glm::mat3 turn = target * glm::transpose(Rows3(r->mat));
+            r->vel.z = (turn[0].y - turn[1].x) * (0.5f / dt);
+        }
+        SetRows3(r->mat, target);
+    }
     else
         r->mat = MatXfWithValue(r, VecXfTarget(r));
     Bump(r);
@@ -819,7 +834,9 @@ glm::mat4 DmatXf(const XF* pxf)
         if (fMovingMode(mode)) return DmatSkew(pxf->mat, pxf->vel);
         if (mode == 5 || mode == 6)
         {
-            if (pxf->state == 5) return glm::mat4(0.0f);
+            // Both the floor contact at the rider's feet and the standing
+            // heading need the turn of a moving support (Venice gondolas).
+            if (pxf->state == 5) return DmatSkew(pxf->mat, pxf->vel);
             return DmatSkew(pxf->mat, VecRotateTiltPan(VecXfTarget(pxf), VecXfTargetSlope(pxf)));
         }
         return glm::mat4(0.0f);

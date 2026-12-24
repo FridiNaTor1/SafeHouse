@@ -618,10 +618,11 @@ void CSndVoice::StartIop()
         return;
     }
     Pause();
-    const int fHeadset = (g_sound.fEffect && n == 2) ? m_pstream->fNoHeadset == 0 : 0;
+    const bool fHeadset = n == 2 && (FControllerSpeakerOutputReady() ||
+                                   (g_sound.fEffect && !m_pstream->fNoHeadset));
     m_cbusy = 1;
     CSndRef keep(this);
-    const uint32_t id = SpiopStart(m_pstream->fk.isector, CvtW(m_gVolCur * 1024.0f), m_pan, n, m_flags | 1, fHeadset != 0);
+    const uint32_t id = SpiopStart(m_pstream->fk.isector, CvtW(m_gVolCur * 1024.0f), m_pan, n, m_flags | 1, fHeadset);
     SetDirty(0x3F, 0);
     // orig: 0x1FCBA8 (the callback: its id, or failed: resumed and stopped)
     m_h = id;
@@ -864,14 +865,30 @@ void ShutdownSound()
 // Every sound object alive (natively: the world change lets go of their sources, see ResetSoundMgr)
 namespace
 {
-std::unordered_set<CSnd*>& SetSndLive()
+struct SNDLIVE
 {
-    static auto* p = new std::unordered_set<CSnd*>();  // (leaked: sounds may outlive the statics at exit)
+    std::recursive_mutex mutex;
+    std::unordered_set<CSnd*> sounds;
+};
+SNDLIVE& LiveSounds()
+{
+    // Global sounds can be destroyed after the audio backend and its mutex.
+    static auto* p = new SNDLIVE();
     return *p;
 }
 }
-CSnd::CSnd() { std::lock_guard<std::recursive_mutex> lock(g_mtxSound); SetSndLive().insert(this); }
-CSnd::~CSnd() { std::lock_guard<std::recursive_mutex> lock(g_mtxSound); SetSndLive().erase(this); }
+CSnd::CSnd()
+{
+    auto& live = LiveSounds();
+    std::lock_guard<std::recursive_mutex> lock(live.mutex);
+    live.sounds.insert(this);
+}
+CSnd::~CSnd()
+{
+    auto& live = LiveSounds();
+    std::lock_guard<std::recursive_mutex> lock(live.mutex);
+    live.sounds.erase(this);
+}
 
 // A movie that leads to a world change plays after the old world's sounds are gone (the original plays it inside
 // the transition, after 0x1FD700); native plays queued movies before the transition, so they are stopped here, and
@@ -886,6 +903,24 @@ void StopSoundsForMovie()
     ResetSoundVolumes();
 }
 
+// Called with the sound lock held. A reset discards the line without firing its remaining gestures
+// on the next attempt. Release the mouth and eye targets while the speaker still belongs to this world.
+static void ReleaseDialogLine()
+{
+    SOUNDMGR& s = g_sound;
+    if (s.sndDialog)
+    {
+        if (g_sndhooks.pfnDialogUnbind) g_sndhooks.pfnDialogUnbind();
+        s.sndDialog->Stop(0.0f);
+        s.sndDialog = CSndRef();
+    }
+    s.tDialog = 0.0f;
+    s.ievent = 0;
+    s.tEvent = 0.0f;
+    s.aoidTarget = {};
+    s.oidDialogSpeaker = -1;
+}
+
 // orig3: 0x247588 (the in-place world reset 0x25BDD0; no world change): the microphone's noise let go, every active
 // sound stopped but the resident one (+0x260) and the top of the music stack, the alert / sneak modes and the mood
 // cleared, the state bits 3. The bank, the streams and the sounds' sources stay (the world's objects are kept).
@@ -897,7 +932,9 @@ void ResetSoundMgrInPlace3()
     s.pnoiseMic = nullptr;
     const CSnd* psndMusic = s.asndMusic.empty() ? nullptr : s.asndMusic.back().get();
     for (CSnd* p : std::vector<CSnd*>(s.apsndActive))
-        if (p && p != s.sndResident.get() && p != psndMusic) p->Stop(0.0f);
+        if (p && p != s.sndResident.get() && p != psndMusic && p != s.sndDialog.get()) p->Stop(0.0f);
+    ReleaseDialogLine();
+    ResetDialogSubtitle();
     s.fModeAlert = s.fModeSneak = 0;
     s.mood = 0;
     s.grfState = 3;
@@ -907,6 +944,7 @@ void ResetSoundMgrInPlace3()
 void ResetSoundMgr()
 {
     std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
+    ReleaseDialogLine();
     snd_StopAllSounds();
     SpiopStopAll();
     SOUNDMGR& s = g_sound;
@@ -925,10 +963,8 @@ void ResetSoundMgr()
     if (s_apresidentOld.size() > 2) s_apresidentOld.erase(s_apresidentOld.begin());
     s.aflagsSound.clear();
     s.agStem = {};
-    s.sndDialog = CSndRef();
     s.asndMusic.clear();
     s.sndResident = CSndRef();
-    s.aoidTarget = {};
     s.grfState = 3;
     ResetDialogSubtitle();
     // the old world's objects are about to be freed: no sound may keep one as its source (the original's pools
@@ -936,11 +972,15 @@ void ResetSoundMgr()
     // m_aafalloff, read a freed object in PosSourceWorld after a job restart's reload)
     g_sndhooks.apsrcMusic = {};  // (the music stems' characters: found again in the new world, soundglue.cpp)
     ++g_sndhooks.cReset;
-    for (CSnd* p : SetSndLive())
     {
-        p->m_psrc = nullptr;
-        if (CSndVoice* pv = dynamic_cast<CSndVoice*>(p))
-            for (auto& a : pv->m_aafalloff) a.clear();
+        auto& live = LiveSounds();
+        std::lock_guard<std::recursive_mutex> lock(live.mutex);
+        for (CSnd* p : live.sounds)
+        {
+            p->m_psrc = nullptr;
+            if (CSndVoice* pv = dynamic_cast<CSndVoice*>(p))
+                for (auto& a : pv->m_aafalloff) a.clear();
+        }
     }
     // (the sound object pools reset: whatever is still active goes)
     std::vector<CSnd*> a;
@@ -1006,7 +1046,7 @@ void LoadMusicFromBrx(CBinaryInputStream* pbis)
     const int langWorld = LangWorld();   // (PC: a language the disc lacks: the one it falls back to; langstore.h)
     for (int i = 0; i < nl; ++i)
     {
-        s.alanguage.push_back(pbis->U8Read());
+        s.alanguage.push_back(LanguageFromDiscId(pbis->U8Read()));
         if (s.alanguage.back() == langWorld) sel = i;
     }
     s.ilanguage = sel;
@@ -1032,8 +1072,8 @@ void LoadMusicFromBrx(CBinaryInputStream* pbis)
         }
         // (PC) the chosen language's line from the languages folder when the disc lacks the language (langstore.h)
         {
-            FK fk;
-            float tLength = 0.0f;
+            FK fk = e.fk;
+            float tLength = e.tLength;
             if (FLanguageStoreDialog(e.id, fk, tLength)) { e.fk = fk; e.tLength = tLength; ++cStore; }
         }
         const int c = pbis->S32Read();
@@ -1159,14 +1199,7 @@ void StopDialog()
     if (!s.sndDialog) return;
     const SNDSTREAM* pe = static_cast<CSndVoice*>(s.sndDialog.get())->m_pstream;
     while (s.ievent < static_cast<int>(pe->aevent.size())) FireDialogEvent(pe->aevent[s.ievent++]);
-    if (g_sndhooks.pfnDialogUnbind) g_sndhooks.pfnDialogUnbind();  // (target 5 to 0x611, the targets released)
-    s.sndDialog->Stop(0.0f);
-    s.sndDialog = CSndRef();
-    s.tDialog = 0.0f;
-    s.ievent = 0;
-    s.tEvent = 0.0f;
-    s.aoidTarget = {};
-    s.oidDialogSpeaker = -1;
+    ReleaseDialogLine();
 }
 
 // orig: 0x1FE5F0 (starts dialog line k (its constructor starts it): the old one ends, the line announced unless
@@ -1650,8 +1683,10 @@ void UpdateSoundMgr(float dt, float dtFrame)
         {
             // (orphan loopers: a looping sound without a STOP grain still playing with no sound object holding its
             // handle: nothing can stop it any more (R45's class); k: from another bank (pcloader's kept worlds))
+            auto& live = LiveSounds();
+            std::lock_guard<std::recursive_mutex> lock(live.mutex);
             std::unordered_set<uint32_t> seth;
-            for (CSnd* p : SetSndLive())
+            for (CSnd* p : live.sounds)
                 if (p->m_h) seth.insert(p->m_h);
             std::string strOrphan;
             int cOrphan = 0;
@@ -1662,7 +1697,7 @@ void UpdateSoundMgr(float dt, float dtFrame)
                     strOrphan += " " + std::string(e.fFirstBank ? "" : "k") + std::to_string(e.isound);
                 }
             std::printf("sndcount: frame %d: %s; %zu active, %zu live; orphan loopers %d%s\n", s_cFrame, snd_Describe().c_str(),
-                        s.apsndActive.size(), SetSndLive().size(), cOrphan, strOrphan.c_str());
+                        s.apsndActive.size(), live.sounds.size(), cOrphan, strOrphan.c_str());
         }
     }
     UpdateDialogEvents(dtFrame);

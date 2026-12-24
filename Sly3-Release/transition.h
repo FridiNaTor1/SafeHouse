@@ -45,6 +45,8 @@ struct TRANSITION
     bool fHaveCur = false;
     OID oidPointCur = -1, oidKeyCur = -1;  // orig SW +0x3C88 / +0x3C8C
     int iwrecCur = -1;          // the world record index (the filter)
+    bool fWorldDataLoaded = false;
+    int iepCur = -1;            // the active episode, which can differ from the world's slot
     OID oidTaskQueued = -1;     // orig 0x2DEB30 +0x18 (0x1651D8: started after the load)
     // the wipe (orig3 0x4C4090: +0 the state, +4 a request held, +8 it, +0x50 the wipe screen object, +0x54 its oid,
     // +0x58 / +0x5C the parts it plays out / in, +0x60 wipe 875's bag of part pairs)
@@ -82,7 +84,7 @@ const WREC* PwrecEpisodeMain(int iepisode);
 // orig 0x20E068: the old world's end and its objects freed (psw null after it)
 void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks);
 // orig 0x20E890 (the top of every frame): the pending world change. Returns the world (a new one after a load).
-std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw);
+std::unique_ptr<SW> PswUpdateTransition(std::unique_ptr<SW> psw, bool venicePlaytest = false);
 // orig 0x22B198 (from the HUD's update 0x1D9648): the wipe's progress
 void UpdateWipe(SW* psw);
 // the wipe's current cover 0..1 for the renderer (0: none)

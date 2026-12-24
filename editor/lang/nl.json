@@ -6,6 +6,17 @@
   "script": "latin"
  },
  "strings": {
+  "Apply the pending script changes in the native editor before saving.": "Pas de openstaande scriptwijzigingen toe in de wereldeditor voordat je opslaat.",
+  "Click an object in the world or in the outliner. Q selects, W moves, E rotates, R scales and F frames the selection.": "Klik op een object in de wereld of in het overzicht. Q selecteert, W verplaatst, E draait, R schaalt en F brengt de selectie in beeld.",
+  "Ctrl+Z undoes, Ctrl+Y redoes, and Ctrl+S saves the native world edits. Use the SlyForge toolbar to save them in your SDK project.": "Ctrl+Z maakt ongedaan, Ctrl+Y voert opnieuw uit en Ctrl+S bewaart de wereldwijzigingen. Gebruik de SlyForge-werkbalk om ze in je SDK-project op te slaan.",
+  "Hold the right mouse button and use WASD to fly. Q and E move vertically, Shift speeds up, and the wheel adjusts speed.": "Houd de rechtermuisknop ingedrukt en vlieg met WASD. Q en E bewegen verticaal, Shift versnelt en het muiswiel past de snelheid aan.",
+  "Object %d selected": "Object %d geselecteerd",
+  "Object %d is not in this world": "Object %d staat niet in deze wereld",
+  "Review the native editor's Problems panel before saving.": "Controleer het paneel Problemen voordat je opslaat.",
+  "Search": "Zoeken",
+  "Use the SDK to replace a stock prop's static model from a GLB.": "Gebruik de SDK om het statische model van een bestaand object te vervangen met een GLB.",
+  "World tools": "Wereldtools",
+  "World tools opens missions, level settings, assets and scripts. Use the Inspector to edit the selected object.": "Wereldtools opent opdrachten, levelinstellingen, assets en scripts. Bewerk het geselecteerde object in Eigenschappen.",
   "\ndrag: move it; Delete: remove it": "\nslepen: verplaatsen; Delete: verwijderen",
   "  - this one": "  - dit",
   "  [level]": "  [level]",

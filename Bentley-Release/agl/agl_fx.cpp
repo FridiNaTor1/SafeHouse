@@ -840,6 +840,12 @@ void BuildParticles(const Level& L, const Mat4& view, std::map<int, std::vector<
                 }
                 const auto it = L.draw.models.find(Mo.geomHash);
                 if (it == L.draw.models.end()) continue;
+                // frame (M) x spin (rot) x scale x alignment (B's rows), as one matrix
+                float T[3][3];
+                for (int axis = 0; axis < 3; ++axis) {
+                    const auto rv = rot(B[size_t(axis * 3)] * scale, B[size_t(axis * 3 + 1)] * scale, B[size_t(axis * 3 + 2)] * scale);
+                    for (int k = 0; k < 3; ++k) T[k][axis] = M.at(k, 0) * rv[0] + M.at(k, 1) * rv[1] + M.at(k, 2) * rv[2];
+                }
                 size_t pi = 0;
                 for (const auto& dp : it->second.prims) {
                     if (pi >= Mo.prims.size()) break;
@@ -848,19 +854,30 @@ void BuildParticles(const Level& L, const Mat4& view, std::map<int, std::vector<
                     if (meshMaterials) meshMaterials->insert(P.material);
                     auto& o = out[P.material];
                     const auto& geo = dp.geo;
-                    for (uint32_t idx : geo.indices) {
-                        if (idx >= geo.pos.size()) continue;
-                        const auto& v = geo.pos[idx];
-                        const float bx = v[0] * B[0] + v[1] * B[3] + v[2] * B[6], by = v[0] * B[1] + v[1] * B[4] + v[2] * B[7],
-                                    bz = v[0] * B[2] + v[1] * B[5] + v[2] * B[8];
-                        const auto rv = rot(bx * scale, by * scale, bz * scale);
-                        const std::array<float, 3> w{M.at(0, 0) * rv[0] + M.at(0, 1) * rv[1] + M.at(0, 2) * rv[2], M.at(1, 0) * rv[0] + M.at(1, 1) * rv[1] + M.at(1, 2) * rv[2],
-                                                     M.at(2, 0) * rv[0] + M.at(2, 1) * rv[1] + M.at(2, 2) * rv[2]};
-                        const auto vc = idx < geo.col.size() ? geo.col[idx] : std::array<uint8_t, 4>{255, 255, 255, 255};
-                        const auto uv = idx < geo.uv[0].size() ? geo.uv[0][idx] : std::array<float, 2>{0, 0};
-                        o.push_back({pos[0] + w[0], pos[1] + w[1], pos[2] + w[2], uv[0], uv[1], uint8_t(vc[0] * r / 255), uint8_t(vc[1] * g / 255),
-                                     uint8_t(vc[2] * bl / 255), uint8_t(vc[3] * a / 255)});
+                    // each vertex once, then the triangles copy them
+                    static thread_local std::vector<ParticleVertex> made;
+                    const size_t count = geo.pos.size(), colours = geo.col.size(), uvs = geo.uv[0].size();
+                    made.resize(count);
+                    ParticleVertex* const m = made.data();
+                    const auto* const from = geo.pos.data();
+                    for (size_t k = 0; k < count; ++k) {
+                        const float x = from[k][0], y = from[k][1], z = from[k][2];
+                        m[k].x = pos[0] + T[0][0] * x + T[0][1] * y + T[0][2] * z;
+                        m[k].y = pos[1] + T[1][0] * x + T[1][1] * y + T[1][2] * z;
+                        m[k].z = pos[2] + T[2][0] * x + T[2][1] * y + T[2][2] * z;
                     }
+                    for (size_t k = 0; k < count; ++k) {
+                        const auto uv = k < uvs ? geo.uv[0][k] : std::array<float, 2>{0, 0};
+                        const auto vc = k < colours ? geo.col[k] : std::array<uint8_t, 4>{255, 255, 255, 255};
+                        m[k].u = uv[0], m[k].v = uv[1];
+                        m[k].r = uint8_t(vc[0] * r / 255), m[k].g = uint8_t(vc[1] * g / 255), m[k].b = uint8_t(vc[2] * bl / 255), m[k].a = uint8_t(vc[3] * a / 255);
+                    }
+                    const size_t first = o.size();
+                    o.resize(first + geo.indices.size());
+                    ParticleVertex* to = o.data() + first;
+                    for (uint32_t idx : geo.indices)
+                        if (idx < count) *to++ = m[idx];
+                    o.resize(size_t(to - o.data()));
                 }
                 continue;
             }

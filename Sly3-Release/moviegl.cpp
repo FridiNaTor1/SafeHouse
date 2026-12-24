@@ -9,6 +9,7 @@
 #include "skipcut.h"
 
 #include <GLFW/glfw3.h>
+#include "controller_family.h"
 
 #include <algorithm>
 #include <chrono>
@@ -42,6 +43,7 @@ bool FMovieShortcutSkip(MOVIEGL& m, bool fHeld)
 
 void DrawMoviePicture(MOVIEGL& m, const uint8_t* prgba, int cx, int cy)
 {
+    g_gl.KeepOverlaySourceFrame(true);   // (the movie is drawn over the last frame)
     if (!s_vao)
     {
         s_vao = GlNewVertexArray();
@@ -135,7 +137,7 @@ bool PresentMovieGl(const uint8_t* prgba, int cx, int cy, void* pv)
         GLFWgamepadstate pad{};
         const bool fShortcut = glfwGetKey(w, GLFW_KEY_ESCAPE) || glfwGetKey(w, GLFW_KEY_ENTER) ||
                                glfwGetKey(w, GLFW_KEY_SPACE) ||
-                               (glfwGetGamepadState(GLFW_JOYSTICK_1, &pad) && pad.buttons[GLFW_GAMEPAD_BUTTON_START]);
+                               (cane::input::readGamepadState(GLFW_JOYSTICK_1, &pad) && pad.buttons[GLFW_GAMEPAD_BUTTON_START]);
         if (FMovieShortcutSkip(m, fShortcut)) return false;
         // (skipcut.h) any button shows "Hold (O) to skip"; Circle held 2 s (or pressed, with Instant Skip) skips
         const double tNow = MovieInputTime();

@@ -49,6 +49,7 @@ void SetPeCamerasExtra(const glm::vec3* aposCam, int c);   // (the drawn camera:
 // orig3: 0x1FE840 + the start: a one-shot (kind 0) effect played once at ploFrame (null: at the effect object). For the
 // scripts / damage code (e.g. the attract's lightning xps_m_lightning1 / 2, the explode_* effects).
 void TriggerPe(LO* ppe, const LO* ploFrame = nullptr, bool fOwnRandom = false);
+void TriggerPeFromAnimation(LO* ppe);
 // (PC) the random draws of the effects code: GRandInRange, or the breakable effects' own stream while one runs
 float GRandPe(float lo, float hi);
 void SetPeOwnRandom(bool f);   // (the interaction sparkles, jt.cpp: their draws on the same own stream)

@@ -1,0 +1,39 @@
+after-warp 0
+waittask 3176 1 30
+# Enter the first dock. Its release opens the passage above the ship.
+move 4985 286 60 100 24500 25500 walk
+wait 150 hold=4990:278
+move 4650 200 95 120 24500 25500 walk fire=78460,74254
+move 4630 628 85 120 24500 25500 walk fire=78460,74254
+move 3920 605 85 160 24500 25500 walk fire=78460,74254
+# Keep the ship above the swarm while the right stick tracks the nearest live particle.
+wait 2880 hold=3970:652 fire=78460 untilclear
+move 3910 -400 90 300 24500 25500 walk fire=78460,74254
+# The collected key trails the right stick. Aim away from each lock to bring the key into it.
+move 4100 -636 80 110 24500 25500 walk fire=74254
+wait 65 hold=4100:-636 fire=74254
+move 3700 -104 157 100 24500 25500 walk
+wait 120 hold=3700:-104 fire=@4900:-104
+move 3900 -485 90 90 24500 25500 walk
+move 3280 -510 90 160 24500 25500 walk fire=74254,78467,74216
+move 3010 115 82 130 24500 25500 walk fire=74254,78467,74216
+# Use the upper gap to enter the last room.
+move 2460 0 70 150 24500 25500 walk fire=78467,74216
+move 2220 780 90 145 24500 25500 walk fire=78467,74216
+move 2035 756 82 95 24500 25500 walk fire=78467,74216
+move 2035 0 70 142 24500 25500 walk fire=78467,74216
+move 1100 0 100 155 24500 25500 walk fire=78467,74216
+# Deliver the two remaining keys before flying into the exit dock.
+move 1130 1110 85 150 24500 25500 walk fire=78467,74216,74254
+wait 50 hold=1130:1110 fire=78467,74216,74254
+move -570 500 135 200 24500 25500 walk fire=78467,74216
+wait 150 hold=-650:500 fire=@2900:500
+move 1130 -1110 85 220 24500 25500 walk fire=78467,74216,74254
+wait 50 hold=1130:-1110 fire=78467,74216,74254
+move -570 -500 135 200 24500 25500 walk fire=78467,74216
+wait 150 hold=-650:-500 fire=@2900:-500
+move 230 0 80 170 24500 25500 walk fire=78467,74216,74254
+move -785 0 140 175 24500 25500 walk fire=78467,74216,74254
+waittask 3178 1 400
+waittask 3180 1 350
+wait 75

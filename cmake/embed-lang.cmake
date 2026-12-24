@@ -1,7 +1,14 @@
 # Embeds the launcher's language files (launcher/lang/<code>.json) as cane_lang_blobs in one header
 # (launcher/l10n.h reads it). English first, then the files by name. Usage: -DDIR=launcher/lang -DOUTPUT=header
 # [-DPREFIX=cane_editor_lang: another set of strings, <PREFIX>_blobs, merged into the launcher's by l10n.h].
-file(GLOB files RELATIVE "${DIR}" "${DIR}/*.json")
+# An optional CODES list limits the languages embedded in a particular consumer.
+if(DEFINED CODES)
+ foreach(code IN LISTS CODES)
+  list(APPEND files "${code}.json")
+ endforeach()
+else()
+ file(GLOB files RELATIVE "${DIR}" "${DIR}/*.json")
+endif()
 list(SORT files)
 list(REMOVE_ITEM files "en.json")
 list(PREPEND files "en.json")

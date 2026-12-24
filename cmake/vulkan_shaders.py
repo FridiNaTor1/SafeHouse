@@ -649,6 +649,8 @@ def main():
     else:
         table = [(k, v, g, f, d, args.game if dr in (SLY2, SLY2_ONLY) else SLY2 if dr == SLY2_SHARED else dr) for k, v, g, f, d, dr in PROGRAMS
                  if dr != SLY2_ONLY or args.game == SLY2]
+        if args.game == 'Sly3-Release':
+            table.append(('shader_api', 'shader_api.vert', None, 'shader_api.frag', {}, args.game))
     programs = [build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.glslang)
                 for key, vert, geom, frag, defines, directory in table]
 

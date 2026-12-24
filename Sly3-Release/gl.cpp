@@ -2,6 +2,9 @@
 // sources, compile errors).
 
 #include "rumble.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/material_api.h"
+#endif
 #include "gl.h"
 #include "gl_backend.h"
 
@@ -22,6 +25,9 @@
 #include "renderer.h"
 #include "fsr.h"
 #include "nearclipcheck.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/shader_api_render.h"
+#endif
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
@@ -30,6 +36,16 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <algorithm>
 
 GL g_gl;
@@ -342,7 +358,7 @@ void GLSHADER::Init(const char* vertexFile, const char* fragmentFile)
     m_fFullScreen = !std::strcmp(vertexFile, "shadowcombine.vert");
 }
 
-bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& error)
+bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& error, bool forceOpenGL)
 {
     if (!cane::initGlfw()) { error = "glfwInit failed (no display?)"; return false; }
     cane::input::installJoystickCallback();
@@ -357,7 +373,7 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     width = w;
     height = h;
     // (renderer.h) Vulkan when it is chosen and starts: the GL calls below then run on it; otherwise OpenGL
-    window = PwindowVulkan(w, h, fVisible, title);
+    window = forceOpenGL ? nullptr : PwindowVulkan(w, h, fVisible, title);
     if (!window) window = createWindow(5);
     std::string contextFailure;
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -392,7 +408,7 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         if (!contextFailure.empty()) error += " (" + contextFailure + ")";
         return false;
     }
-    if (!cane::gl::CreateContext(window, &error)) return false;
+    if (!cane::gl::CreateContext(window, &error, g_display.fNativeOpenGLPresentation)) return false;
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(cane::gl::ProcAddress))) { error = "glad failed"; return false; }
     std::printf("OpenGL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 #if defined(__ANDROID__)
@@ -512,6 +528,10 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         g_fGlobBindless = g_fGlobArrays = false;
         auto initGlob = [&](const char* szPrefix) {
             globPrefix = szPrefix + pullDef;
+#ifdef SLY_RUNTIME_BEHAVIOR
+            // Vulkan builds its programs offline with VULKAN defined.
+            if (!FRendererVulkan()) globPrefix += "#define SLY_MATERIAL 1\n";
+#endif
             fGlobGeom = fNearClip && glGlobShader.FInit("glob.vert", "glob.geom", "glob.frag", (globPrefix + "#define GEOM 1\n").c_str());
             return fGlobGeom || glGlobShader.FInit("glob.vert", "glob.frag", globPrefix.c_str());
         };
@@ -521,8 +541,27 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         // so runs join across textures of one size; needs glCopyImageSubData and glTexStorage3D (GL 4.3 / GLES 3.2).
         // SLY2N_NOTEXARRAYS=1: each run binds its texture as before. Not on the Switch (its programs are built offline).
 #ifndef __SWITCH__
-        if (!g_fGlobBindless && glCopyImageSubData && glTexStorage3D && !(std::getenv("SLY2N_NOTEXARRAYS") && std::atoi(std::getenv("SLY2N_NOTEXARRAYS")) != 0))
-            g_fGlobArrays = initGlob("#define TEXARRAY 1\n");
+        if (!g_fGlobBindless && glCopyImageSubData && glTexStorage3D)
+        {
+            const char* const opt = std::getenv("SLY2N_NOTEXARRAYS");
+            bool arrays = !opt || !std::atoi(opt);
+#if defined(_WIN32)
+            // Array pages duplicate the original textures. On small Windows machines keep
+            // just the originals. A value of 0 explicitly requests the usual fast path.
+            if ((!opt || !*opt) && !FRendererVulkan())
+            {
+                MEMORYSTATUSEX memory{};
+                memory.dwLength = sizeof(memory);
+                if (GlobalMemoryStatusEx(&memory) && memory.ullTotalPhys && memory.ullTotalPhys <= (4ull << 30))
+                {
+                    arrays = false;
+                    std::printf("OpenGL: using original textures only (%llu MiB system memory)\n",
+                                static_cast<unsigned long long>(memory.ullTotalPhys >> 20));
+                }
+            }
+#endif
+            if (arrays) g_fGlobArrays = initGlob("#define TEXARRAY 1\n");
+        }
 #endif
         if (!g_fGlobBindless && !g_fGlobArrays && !initGlob(""))
         {
@@ -530,6 +569,10 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
             globPrefix.clear();
             fGlobGeom = false;
         }
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::commands::materialApi::rendererReady = glGlobShader.ID &&
+            (FRendererVulkan() || globPrefix.find("SLY_MATERIAL") != std::string::npos);
+#endif
         std::printf("OpenGL: textures %s\n", g_fGlobBindless ? "bindless (ARB_bindless_texture)" : g_fGlobArrays ? "bound, as array layers" : "bound");
         // The glob program without its fragment discards (NOKILL: no alpha test, no DATE), for the runs that need neither
         // (render.cpp): the GPU then tests depth and stencil before the fragments. ID 0 if it does not build: glGlobShader.
@@ -590,7 +633,9 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     const std::string driver = szRendererNow ? szRendererNow : "?";
     if (fGlobGeom && check != "0")
     {
-        const std::string variant = globPrefix + (g_fBlend1 ? "blend1;" : "") + (FRendererVulkan() ? "vulkan" : "opengl");
+        // The old OpenGL cache key covered both storage variants. Give each a fresh key.
+        const char* backend = FRendererVulkan() ? "vulkan" : (cane::gl::vtxstore::Active() ? "opengl-vtxtex" : "opengl-ssbo");
+        const std::string variant = globPrefix + (g_fBlend1 ? "blend1;" : "") + backend;
         const std::string key = NearClipKey(variant);
         int cached = check == "fail" ? 0 : check == "1" ? -1 : NearClipCached(key);
         std::string detail = check == "fail" ? "SLY2N_NEARCLIPCHECK=fail" : "the result remembered for this driver and build";
@@ -625,9 +670,20 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         std::printf("near clip: geometry stage (glob.geom), not checked (SLY2N_NEARCLIPCHECK=0)\n");
     else
         std::printf("near clip: the GPU's clipping (%s)\n", !s_fNearClip ? "no geometry stage on this platform or SLY2N_NEARCLIP=0" : "the geometry stage did not build");
-    glCelBorderShader.Init("celborder.vert", "celborder.frag");
+    // The borders read the same bone matrices as glob.vert. Use FInit so CANE_VTXTEX also
+    // reaches celborder.vert when the driver cannot bind the edge buffers at slots 8 and 9.
+    if (!glCelBorderShader.FInit("celborder.vert", "celborder.frag", ""))
+    {
+        error = "Could not build the cel border shader";
+        return false;
+    }
     glHudShader.Init("hud.vert", "hud.frag");
     glOverlayShader.Init("overlay.vert", "overlay.frag");
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!vr::FRequested() && !vr::FActive())
+        slyforge::dev::setShaderRenderer(FRendererVulkan() ? slyforge::dev::ShaderBackend::Vulkan :
+                                        slyforge::dev::ShaderBackend::OpenGL, slyforge::dev::shaderRender::prepare);
+#endif
     return true;
 }
 
@@ -823,7 +879,7 @@ void GlDeleteTexture(GLuint tex)
 }
 
 // orig: 0x16FB78/0x16FCA8: retain the displayed picture separately from the one being drawn.
-void GL::RememberOverlaySourceFrame()
+void GL::RememberOverlaySourceFrame(bool fNow)
 {
     if (!window) return;
     // (upscaling: the frame is the native target's while BeginNativeUi holds; a size change starts over)
@@ -844,6 +900,32 @@ void GL::RememberOverlaySourceFrame()
         }
         }
     }
+#ifdef __SWITCH__
+    // (a copy of the whole picture every frame, for an overlay once in a job: it waits where the picture does. Not while
+    // upscaling or multisampled: the picture is then in a target of its own)
+    if (!fNow && !fNativeUi && !fboMsaa)
+    {
+        fOverlaySourceHeld = true;
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_FRAMEBUFFER, FboScene());
+        return;
+    }
+#else
+    (void)fNow;
+#endif
+    CopyOverlaySource();
+}
+
+void GL::KeepOverlaySourceFrame(bool fNow)
+{
+    const bool fHeld = fOverlaySourceHeld;
+    fOverlaySourceHeld = false;
+    if (fHeld && fNow && fboOverlaySource[0]) CopyOverlaySource();
+}
+
+void GL::CopyOverlaySource()
+{
+    fOverlaySourceHeld = false;
     // Resolve first: multisample resolves cannot also scale the picture into the atlas.
     // (draw packets: the scissor off and the scene framebuffer bound afterwards, as the GL calls leave them)
     if (const cane::draw::Packets* pk = PacketsActive(); pk && pk->scissor && pk->copy) {
@@ -933,6 +1015,7 @@ void GL::ReleaseOverlaySources()
     for (int i = 0; i < 2; ++i) fboOverlaySource[i] = texOverlaySource[i] = 0;
     iOverlaySource = cOverlaySources = 0;
     dxOverlaySource = dyOverlaySource = 0;
+    fOverlaySourceHeld = false;
 }
 
 bool GL::FUpscaleFrame() const
@@ -1063,7 +1146,10 @@ void GL::Present()
         pk->clear(c);
         const DISPLAY& d = g_display;
         const int32_t dst[4] = {d.presentX, d.presentY, d.presentWidth, d.presentHeight};
-        pk->blit(fbo, 0, full, dst, fNativeUi ? 0 : 1, 0);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (!slyforge::dev::shaderRender::draw(fbc, dst[0], dst[1], dst[2], dst[3]))
+#endif
+            pk->blit(fbo, 0, full, dst, fNativeUi ? 0 : 1, 0);
         EndNativeUi();
         return;
     }
@@ -1095,11 +1181,20 @@ void GL::Present()
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
     const DISPLAY& d = g_display;
+#ifdef __SWITCH__
+    // (a picture over the whole window covers every pixel of the clear)
+    int dxWindow = 0, dyWindow = 0;   // (the window's own size: the layout follows a dock or undock a frame later)
+    glfwGetFramebufferSize(window, &dxWindow, &dyWindow);
+    if (d.presentX > 0 || d.presentY > 0 || d.presentX + d.presentWidth < dxWindow || d.presentY + d.presentHeight < dyWindow)
+#endif
+    glClear(GL_COLOR_BUFFER_BIT);
     // (upscaling: the native target is the picture's size, so this copies it one to one)
-    glBlitFramebuffer(0, 0, renderWidth, renderHeight, d.presentX, d.presentY, d.presentX + d.presentWidth,
-                      d.presentY + d.presentHeight, GL_COLOR_BUFFER_BIT, fNativeUi ? GL_NEAREST : GL_LINEAR);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!slyforge::dev::shaderRender::draw(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))
+#endif
+        glBlitFramebuffer(0, 0, renderWidth, renderHeight, d.presentX, d.presentY, d.presentX + d.presentWidth,
+                          d.presentY + d.presentHeight, GL_COLOR_BUFFER_BIT, fNativeUi ? GL_NEAREST : GL_LINEAR);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     EndNativeUi();
 }
@@ -1114,16 +1209,27 @@ bool GL::FWriteScreenshot(const std::string& path)
     {
         const int32_t rect[4] = {0, 0, renderWidth, renderHeight};
         if (fboMsaa) pk->copy(fboMsaa, fbo, rect, 0, 0, fbo);
+    }
+    else if (fboMsaa)
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fboMsaa);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glBlitFramebuffer(0, 0, renderWidth, renderHeight, 0, 0, renderWidth, renderHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::dev::activeShaderPass())
+    {
+        if (!slyforge::dev::shaderRender::capture(fbc, renderWidth, renderHeight, ab.data())) return false;
+    }
+    else
+#endif
+    if (pk && pk->copy && pk->readPixels)
+    {
+        const int32_t rect[4] = {0, 0, renderWidth, renderHeight};
         pk->readPixels(fbo, rect, ab.data(), 0);
     }
     else
     {
-        if (fboMsaa)
-        {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, fboMsaa);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
-            glBlitFramebuffer(0, 0, renderWidth, renderHeight, 0, 0, renderWidth, renderHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, renderWidth, renderHeight, GL_RGBA, GL_UNSIGNED_BYTE, ab.data());
@@ -1142,6 +1248,9 @@ void GL::Terminate()
 {
     ShutdownPadRumble();   // (rumble.h: every motor off before the window goes)
     if (window) {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::dev::shaderRender::release();
+#endif
         EndNativeUi();
         ReleaseNativeUi();
         fsr::Release();

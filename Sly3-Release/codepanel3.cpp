@@ -17,6 +17,7 @@
 #include "cls.h"
 #include "combo3.h"
 #include "disc.h"
+#include "game/scptgame3.h"
 #include "game/sly3.h"
 #include "interact.h"
 #include "joy.h"
@@ -276,7 +277,7 @@ void SetPanelMode(LO* plo, int mode)
         if (p->fCharacter && g_psw)
         {
             p->fCharacter = false;
-            if (PloPoCurrent(g_psw) == plo) SetPoCurrent(g_psw, p->ploActivator);
+            if (PloPoCurrent(g_psw) == plo) SetPlayer0Character3(g_psw, p->ploActivator);
         }
     }
     p->mode = mode;
@@ -291,7 +292,7 @@ void SetPanelMode(LO* plo, int mode)
         // 0x1F4B00(SW, 0, panel): player 0's character (0x1F4B38: the old one's vt slot 83 (-1), the panel's (0))
         if (g_psw)
         {
-            SetPoCurrent(g_psw, plo);
+            SetPlayer0Character3(g_psw, plo);
             p->fCharacter = true;
         }
         p->dirX = p->dirY = 0;   // 0x1A99D0
@@ -528,6 +529,7 @@ void ReleaseCodePanel3(LO* plo) { SetPanelMode(plo, -1); }
 
 bool FCodePanelCharacter3(const LO* plo)
 {
+    if (!g_psw || s_serial != g_psw->serial) return false;
     const auto it = s_mppanel.find(const_cast<LO*>(plo));
     return it != s_mppanel.end() && it->second.fCharacter;
 }

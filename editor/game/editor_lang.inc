@@ -4,10 +4,13 @@
 // fixed id). The language: --editor-language CODE (the launcher passes its own), else SAFEHOUSE_LANGUAGE, else English.
 // The letters Atkinson Hyperlegible lacks (Cyrillic, kana, kanji, Hangul) come from the launcher's Noto subsets
 // (launcher/assets/l10n, scripts/make-launcher-l10n-fonts.py also reads editor/lang), merged into the editor's font.
-#if defined(CANE_EDITOR3D_L10N) && __has_include("editor3d_lang.h") && __has_include("editor3d_l10n_fonts.h")
+#if defined(CANE_EDITOR3D_L10N) && __has_include("editor3d_lang.h")
 #include "editor3d_lang.h"
-#include "editor3d_l10n_fonts.h"
 #define CANE_EDITOR3D_HAS_L10N 1
+#endif
+#if defined(CANE_EDITOR3D_HAS_L10N) && __has_include("editor3d_l10n_fonts.h")
+#include "editor3d_l10n_fonts.h"
+#define CANE_EDITOR3D_HAS_L10N_FONTS 1
 #endif
 
 #include <cstdarg>
@@ -80,7 +83,7 @@ std::string Fmt(const char* fmt, ...)
 // the active language's letters the editor's font lacks, merged from the Noto subsets (call after the main font)
 void AddEditorLanguageFonts(ImGuiIO& io, float pixels)
 {
-#if CANE_EDITOR3D_HAS_L10N
+#if CANE_EDITOR3D_HAS_L10N_FONTS
     if (LangTable().empty()) return;
     std::vector<uint32_t> acp;
     auto add = [&](const std::string& s) {

@@ -129,14 +129,22 @@ cmm::LM LmClimb(ACTOR* pa)
 void PairActorWith(ACTOR* pa, LO* plo, bool f)
 {
     ALO* pso = nullptr;
-    if (plo) pso = FIsLoDerivedFrom(plo, S3CID(0x30)) ? static_cast<ALO*>(plo) : plo->paloParent;
-    while (pso && !Poxa(pso)) pso = pso->paloParent;
+    if (f && plo)
+    {
+        pso = FIsLoDerivedFrom(plo, S3CID(0x30)) ? static_cast<ALO*>(plo) : plo->paloParent;
+        while (pso && !Poxa(pso)) pso = pso->paloParent;
+    }
     // orig3: 0x0024F3B8: Sly 3 also keeps the pair (STEP +0x2E4 the object, +0x2E8 the ancestor; both cleared when
     // unpaired): its FindStepFloor 0x24E9E0 drops the actor's contacts with it each frame (FindActorFloor, sly.cpp)
+    ALO* old = pa->psoPair3;
     pa->ploPair3 = f ? plo : nullptr;
-    pa->psoPair3 = f ? pso : nullptr;
+    pa->psoPair3 = pso;
+    pa->vecDrawOffset = glm::vec3(0.0f);  // only the new grip can supply its initial separation
     OXA* poxa = Poxa(pa->palo);
-    if (poxa && pso && Poxa(pso)) UpdateSwPox(poxa, Poxa(pso), f ? 1 : 2);
+    // Event 6 can remove or reparent the hook. Release the overlap forced
+    // at attach time, even if the hook no longer resolves to that parent.
+    if (poxa && old != pso && FBasicLive(old) && Poxa(old)) UpdateSwPox(poxa, Poxa(old), 2);
+    if (poxa && pso) UpdateSwPox(poxa, Poxa(pso), 1);
     MarkAloDirty(pa->palo);
 }
 
@@ -440,10 +448,11 @@ void AdjustClimbXp(XP* pxp)
     pxp->elas = 0.0f;
 }
 
-// orig: 0x00205008 (for objects without an SO: the actor's own internal contacts)
+// PAL 0x24FB04 reads STEP +0x2E8, the same owner used to prune floor contacts.
 void AddActorLineXps(ACTOR* pa, int grf, const glm::vec3& posA, const glm::vec3& dir, const glm::vec3& posHand)
 {
-    AddStepLineXps(pa, grf, posA, dir, posHand);
+    ALO* owner = pa->psoPair3;
+    AddStepLineXps(pa, grf, posA, dir, posHand, FBasicLive(owner) && Poxa(owner) ? owner : nullptr);
 }
 
 // The same STEP slot82 used by guards on a rail (0x209C88).
@@ -461,14 +470,18 @@ void AddStepLineXps(STEP* pa, int grf, const glm::vec3& posA, const glm::vec3& d
     SOE* otherEntry = nullptr;
     XP** contacts = &poxa->pxpInternal;
     OX* pair = nullptr;
-    if (target)
+    if (target && !Poxa(target)->apsoe.empty())
     {
         OXA* other = Poxa(target);
         pair = poxa->pox;
         while (pair && pair->psoOther != other->pso) pair = pair->poxNext;
-        if (!pair || other->apsoe.empty()) return;
-        contacts = &pair->pxp;
-        otherEntry = other->apsoe.front();
+        // PAL 0x24FB30 falls back to STEP's internal list when the pair
+        // disappears. The line still constrains the actor for this frame.
+        if (pair)
+        {
+            contacts = &pair->pxp;
+            otherEntry = other->apsoe.front();
+        }
     }
     const glm::mat3 m = BuildLookAtMatrix(dir, glm::vec3(0.0f, 0.0f, 1.0f));  // 0x11B830 (rows: glm columns)
     const glm::vec3 d = posHand - posA;

@@ -18,6 +18,10 @@
 #include <stb/stb_image_write.h>
 
 #include <algorithm>
+#include <limits>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -50,6 +54,45 @@ glm::vec2 ScreenFromGs(float tx, float ty)
     auto mod4096 = [](float v) { return v - 4096.0f * std::trunc(v * (1.0f / 4096.0f)); };
     const float gx = mod4096(tx - GS_BIAS), gy = mod4096(ty - GS_BIAS);
     return glm::vec2((gx - FRAME_OFX) * 1.25f, (gy - FRAME_OFY) * 2.0f);
+}
+
+// A polygon's vertices on the canvas (ScreenFromGs of the state's matrix) and their box. False when the GS's 4096-pixel
+// wrap parts them (DrawSprite brings them together one by one).
+bool FPlacePolygon(const SPOLY& poly, const HUDSTATE& st, std::vector<glm::vec2>& apos, glm::vec2& lo, glm::vec2& hi)
+{
+    const size_t c = poly.axy.size();
+    apos.resize(c);
+    lo = glm::vec2(std::numeric_limits<float>::max()), hi = -lo;
+    size_t i = 0;
+#if defined(__aarch64__)
+    // (four vertices at a time, the same operations in the same order as ScreenFromGs: the same bits)
+    const float32x4_t m0 = vdupq_n_f32(st.m[0]), m1 = vdupq_n_f32(st.m[1]), m4 = vdupq_n_f32(st.m[4]), m5 = vdupq_n_f32(st.m[5]);
+    const float32x4_t m8 = vdupq_n_f32(st.m[8]), m9 = vdupq_n_f32(st.m[9]), bias = vdupq_n_f32(GS_BIAS), s16 = vdupq_n_f32(1.0f / 16.0f);
+    const float32x4_t s4096 = vdupq_n_f32(1.0f / 4096.0f), n4096 = vdupq_n_f32(4096.0f);
+    const auto mod4096 = [&](float32x4_t v) { return vsubq_f32(v, vmulq_f32(n4096, vrndq_f32(vmulq_f32(v, s4096)))); };
+    float32x4_t xlo = vdupq_n_f32(lo.x), ylo = xlo, xhi = vdupq_n_f32(hi.x), yhi = xhi;
+    for (; i + 4 <= c; i += 4)
+    {
+        const int16x4x2_t xy = vld2_s16(poly.axy[i].data());
+        const float32x4_t x = vmulq_f32(vcvtq_f32_s32(vmovl_s16(xy.val[0])), s16), y = vmulq_f32(vcvtq_f32_s32(vmovl_s16(xy.val[1])), s16);
+        const float32x4_t tx = vaddq_f32(vaddq_f32(vmulq_f32(m0, x), vmulq_f32(m4, y)), m8);
+        const float32x4_t ty = vaddq_f32(vaddq_f32(vmulq_f32(m1, x), vmulq_f32(m5, y)), m9);
+        float32x4x2_t pos;
+        pos.val[0] = vmulq_n_f32(vsubq_f32(mod4096(vsubq_f32(tx, bias)), vdupq_n_f32(FRAME_OFX)), 1.25f);
+        pos.val[1] = vmulq_n_f32(vsubq_f32(mod4096(vsubq_f32(ty, bias)), vdupq_n_f32(FRAME_OFY)), 2.0f);
+        vst2q_f32(&apos[i].x, pos);
+        xlo = vminq_f32(xlo, pos.val[0]), xhi = vmaxq_f32(xhi, pos.val[0]);
+        ylo = vminq_f32(ylo, pos.val[1]), yhi = vmaxq_f32(yhi, pos.val[1]);
+    }
+    lo = glm::vec2(vminvq_f32(xlo), vminvq_f32(ylo)), hi = glm::vec2(vmaxvq_f32(xhi), vmaxvq_f32(yhi));
+#endif
+    for (; i < c; ++i)
+    {
+        const float x = poly.axy[i][0] / 16.0f, y = poly.axy[i][1] / 16.0f;
+        apos[i] = ScreenFromGs(st.m[0] * x + st.m[4] * y + st.m[8], st.m[1] * x + st.m[5] * y + st.m[9]);
+        lo = glm::min(lo, apos[i]), hi = glm::max(hi, apos[i]);
+    }
+    return hi.x - lo.x <= 2560.0f && hi.y - lo.y <= 4096.0f;
 }
 
 // (display.h fWideBackgrounds) a vertex on the 4:3 canvas's edge moved to the window's edge
@@ -229,12 +272,42 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
     if (m_abatch.empty() || m_abatch.back().mode != m_mode || m_fBreakBatch)
         { m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0}); m_fBreakBatch = false; }
     int cvtxLeft = st.cvtxReveal;
+    // (the polygons well inside the canvas, nearly all of a text's or a frame's: nothing below changes a vertex of theirs)
+    static const bool s_fDebug = std::getenv("SLY2N_HUDPOS") || std::getenv("SLY2_HUDCENTERDBG") || std::getenv("SLY2N_SPANDBG") || std::getenv("SLY2N_HUDEDGEDBG") || std::getenv("SLY3_HUDPOLYS");
+    const bool fPlain = !s_fDebug && g_gl.renderWidth > 0 && g_gl.renderHeight > 0 && !band2p.f;
+    const glm::vec2 pxThin(640.0f / (float(std::max(g_gl.renderWidth, 1)) * g_display.uiScale.x), 448.0f / (float(std::max(g_gl.renderHeight, 1)) * g_display.uiScale.y));
     for (const SPOLY& poly : elem.apoly)
     {
+#if SLY2_FASTPATHS
+        if (&poly + 3 < elem.apoly.data() + elem.apoly.size()) __builtin_prefetch((&poly + 3)->axy.data());
+#endif
         // colour = clamp(rgba x scale + offset) (P_K21; 0x2160D8 for text)
         glm::vec4 c = glm::clamp(Rgba(poly.rgba) * st.scale + st.offset, glm::vec4(0.0f), glm::vec4(255.0f));
         c = glm::floor(c);
         const float z = (float(poly.control) * 100.0f + st.depth) / 16777216.0f;
+        static std::vector<glm::vec2> s_apos;
+        glm::vec2 loPoly, hiPoly;
+        if (fPlain && poly.primitive != 3 && poly.axy.size() >= 3 && FPlacePolygon(poly, st, s_apos, loPoly, hiPoly) && loPoly.x > 2.0f && loPoly.y > 2.0f &&
+            hiPoly.x < 638.0f && hiPoly.y < 446.0f &&
+            !(poly.primitive == 2 && s_apos.size() == 4 && (hiPoly.x - loPoly.x < pxThin.x || hiPoly.y - loPoly.y < pxThin.y)))
+        {
+            const size_t n = std::min<size_t>(s_apos.size(), size_t(std::max(cvtxLeft, 0)));
+            cvtxLeft -= int(s_apos.size());
+            if (n < 3) continue;
+            const size_t ivtx = m_atri.size();
+            m_atri.resize(ivtx + 3 * (n - 2));
+            VTX* pvtx = m_atri.data() + ivtx;
+            for (size_t i = 2; i < n; ++i)
+            {
+                if (poly.fVertexBytes && (poly.ab[i] & 0x80)) continue;
+                pvtx[0].pos = s_apos[poly.primitive == 1 ? 0 : i - 2], pvtx[1].pos = s_apos[i - 1], pvtx[2].pos = s_apos[i];
+                for (int k = 0; k < 3; ++k) pvtx[k].rgba = c, pvtx[k].z = z;
+                pvtx += 3;
+                ++ctri;
+            }
+            m_atri.resize(size_t(pvtx - m_atri.data()));
+            continue;
+        }
         // (one array for every polygon, kept, not one allocated per polygon; the HUD is drawn on the game thread only)
         static std::vector<VTX> s_av;
         std::vector<VTX>& av = s_av;
@@ -397,6 +470,13 @@ void CHud::ExtendEdgeTriangle(VTX a, VTX b, VTX c)
     if (!FWideExtent(lo, hi)) return;
     // (the frames overshoot the canvas a little (to -9.7 / 652) or stop just short of it (1.6 / 639.5))
     constexpr float tol = 2.0f;
+    // (nearly every triangle of a frame: no two of its vertices on one border, so nothing to extend)
+    const auto fTwo = [&](int k, float edge1) {
+        const int n0 = (a.pos[k] <= tol) + (b.pos[k] <= tol) + (c.pos[k] <= tol);
+        const int n1 = (a.pos[k] >= edge1 - tol) + (b.pos[k] >= edge1 - tol) + (c.pos[k] >= edge1 - tol);
+        return n0 >= 2 || n1 >= 2;
+    };
+    if (!fTwo(0, 640.0f) && !fTwo(1, 448.0f)) return;
     const VTX av[3] = {a, b, c};
     for (int k = 0; k < 2; ++k)   // x, then y
     {
@@ -903,82 +983,70 @@ void CHud::DrawText(const FONTBRX& fontBase, const FONTBRX* pfontOther, const st
     DrawTextBox(fontBase, pfontOther, text, x, y, size, sx, sy, 0.0f, 0.0f, halign, 0, offset, scale, offsetOther, 0.0f);
 }
 
-// orig: 0x00215F40 (the reader's word wrap): spaces become line breaks where a line passes the box's width
+// orig3 0x265000 (the text box's layout; PAL 0x265670, KR 0x265D38). A character that takes the line past the box's width
+// ends the line after its last character that allows a break (region.h FTextBreakAfter; the walk back reads the text as it
+// is, codes included). A line without one ends before that character on the USA disc and goes on past the box on the
+// others (region.h FTextBreakInWord), which also end the walk where the width taken back reaches the line's start: a code's
+// characters count there, as text. White space at a line's start does not count, any other does, so a space past the box
+// takes the word before it down.
 std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const std::string& text, float k88, float wBox)
 {
     if (wBox <= 0.0f) return text;
-    std::string out = text;
+    struct TCH { size_t ib; uint32_t ch; float dx; bool fCode; const FONTBRX* pfont; };
+    std::vector<TCH> atch;
     const FONTBRX* pfont = &fontBase;
-    float w = 0.0f;
-    size_t iSpace = std::string::npos;
-    float wAtSpace = 0.0f;
-    // (the Japanese text: the line's characters so far: where each starts (its codes before it included), the
-    // character and its width)
-    struct LCH { size_t ib; uint32_t ch; float dx; };
-    std::vector<LCH> aline;
-    size_t ibNext = 0;   // where the next character starts (after the last one)
-    for (size_t i = 0; i < out.size(); ++i)
+    for (size_t i = 0, cb = 1; i < text.size(); i += cb)
     {
-        if (out[i] == '&' && i + 1 < out.size())
+        cb = 1;
+        if (text[i] == '&' && i + 1 < text.size())
         {
-            if (out[i + 1] != '&')
+            const bool fCode = text[i + 1] != '&';
+            atch.push_back({i, '&', 0.0f, true, pfont});
+            ++i;
+            if (fCode)
             {
-                pfont = out[i + 1] == '.' || !pfontOther ? &fontBase : pfontOther;
-                ++i;
+                pfont = text[i] == '.' || !pfontOther ? &fontBase : pfontOther;
+                atch.push_back({i, uint8_t(text[i]), 0.0f, true, pfont});
                 continue;
             }
-            ++i;
         }
-        if (out[i] == '\n') { w = 0.0f; iSpace = std::string::npos; aline.clear(); ibNext = i + 1; continue; }
-        std::size_t cb = 1;
-        const uint32_t ch = ChDecode(out, i, &cb);
-        const float dx = pfont->DxFromCh(ch) * k88;
-        // (Sly 3's text is UTF-16 but not laid out as the Japanese build's: the Western rule below)
-        if (constexpr bool fJapaneseLayout = false; fJapaneseLayout)
+        const uint32_t ch = ChDecode(text, i, &cb);
+        atch.push_back({i, ch, pfont->DxFromCh(ch) * k88, false, pfont});
+    }
+    std::vector<size_t> aitch;   // the lines' starts
+    size_t itchLine = 0;
+    float w = 0.0f;
+    for (size_t i = 0; i < atch.size(); ++i)
+    {
+        const TCH& tch = atch[i];
+        if (tch.fCode) continue;
+        if (tch.ch == '\n') { itchLine = i + 1; w = 0.0f; continue; }
+        if (w != 0.0f || !FTextSpace(tch.ch)) w += tch.dx;
+        if (w <= wBox || w - tch.dx <= 0.0f) continue;
+        size_t itch = i;
+        const bool fInWord = FTextBreakInWord();
+        for (float wLeft = w - tch.dx; itch > itchLine && !FTextBreakAfter(atch[itch - 1].ch); --itch)
         {
-            // orig JP 0x217538: the character that passes the box goes to the next line, with the characters before
-            // it back to the last place a line may break (JP 0x220840: not before a closing mark, not after an
-            // opening one); without one the line breaks before that character. Nothing hangs past the box.
-            const LCH lch{ibNext, ch, dx};
-            if (w + dx > wBox && w > 0.0f)
-            {
-                size_t j = aline.size();   // (break before aline[j], j == size: before this character)
-                while (j > 0 && (FJapaneseNoBreakBefore(j < aline.size() ? aline[j].ch : ch) || FJapaneseNoBreakAfter(aline[j - 1].ch)))
-                    --j;
-                if (j == 0) j = aline.size();
-                if (static const bool s_fLog = std::getenv("SLY2N_WRAPLOG") != nullptr; s_fLog && j < aline.size())
-                    std::printf("wrap: %zu moved down: %s\n", aline.size() - j, out.c_str());
-                const size_t ibBreak = j < aline.size() ? aline[j].ib : lch.ib;
-                out.insert(ibBreak, 1, '\n');
-                std::vector<LCH> anext;
-                w = 0.0f;
-                for (size_t k = j; k < aline.size(); ++k)
-                {
-                    anext.push_back({aline[k].ib + 1, aline[k].ch, aline[k].dx});
-                    w += aline[k].dx;
-                }
-                aline = std::move(anext);
-                iSpace = std::string::npos;
-                ++i;
-                aline.push_back({lch.ib + 1, ch, dx});
-            }
-            else aline.push_back(lch);
-            w += dx;
-            i += cb - 1;
-            ibNext = i + 1;
-            continue;
+            wLeft -= tch.pfont->DxFromCh(atch[itch - 1].ch) * k88;
+            if (wLeft < 1e-3f && !fInWord) itch = itchLine + 1;   // (the PS2 rounds the sum down: never a rest here)
         }
-        // orig3: 0x00265000 (the layout): the line's width counts its trailing spaces, so a space that takes the line
-        // past the box breaks it at the space before (the word before the space moves down)
-        w += dx;
-        if (w > wBox && iSpace != std::string::npos)
+        if (itch == itchLine)
         {
-            out[iSpace] = '\n';
-            w -= wAtSpace + pfont->DxFromCh(uint8_t(' ')) * k88;
-            iSpace = std::string::npos;
+            if (!fInWord) continue;
+            itch = i;
         }
-        if (out[i] == ' ') { iSpace = i; wAtSpace = w - dx; }
-        i += cb - 1;
+        aitch.push_back(itch);
+        itchLine = itch;
+        w = 0.0f;
+        i = itch - 1;   // (the new line's first character next)
+    }
+    // the space a line ends with becomes the line break; after any other character one is added
+    std::string out = text;
+    for (size_t k = aitch.size(); k-- > 0;)
+    {
+        const TCH& tchPrev = atch[aitch[k] - 1];
+        if (tchPrev.ch == ' ' && !tchPrev.fCode) out[tchPrev.ib] = '\n';
+        else out.insert(atch[aitch[k]].ib, 1, '\n');
     }
     return out;
 }
@@ -1090,6 +1158,31 @@ void CHud::DrawTextBox(const FONTBRX& fontBase, const FONTBRX* pfontOther, const
             else if (pg.kind == PROMPTGLYPH::Glyph && pfont->PglyphFromCh(uint8_t(pg.ch)))
                 DrawSprite(*pfont->PglyphFromCh(uint8_t(pg.ch)), st);
             else DrawSprite(*pglyph, st);
+        }
+        else if (uint32_t ajamo[3]; CHangulJamo(ch, ajamo) && pfont->PglyphFromCh(0x1100))
+        {
+            // orig KR 0x2663B0 / 0x11C058: a Hangul syllable from the font's jamo, in a cell as wide as U+1100's
+            // advance and a line high whose bottom is the pen: the leading consonant and the vowel over the whole
+            // cell (KR table 0x343250), the final consonant as its glyph is beside a side vowel, under a horizontal
+            // vowel 0.7 high, its centre moved by (-0.25, +0.19) of the cell (KR table 0x343230). Each jamo is its
+            // glyph drawn at its box's left and bottom, scaled by the box against the cell (KR 0x26678C).
+            const float wCell = pfont->DxFromCh(0x1100) * k88 * sx * UI_KX, hCell = dyLine;
+            const bool fUnder = FHangulHorizontalVowel(ajamo[1]);
+            for (int j = 0; j < 3; ++j)
+            {
+                const SELEM* pjamo = ajamo[j] ? pfont->PglyphFromCh(ajamo[j]) : nullptr;
+                if (!pjamo) continue;
+                const bool fSmall = j == 2 && fUnder;
+                const float rsy = fSmall ? 0.7f : 1.0f;
+                const float cx = tx + wCell * (0.5f + (fSmall ? -0.25f : 0.0f));
+                const float cy = ty - hCell * (0.5f - (fSmall ? 0.19f : 0.0f));
+                HUDSTATE stj = st;
+                stj.m[4] *= rsy;
+                stj.m[5] *= rsy;
+                stj.m[8] = cx - 0.5f * wCell;
+                stj.m[9] = cy + 0.5f * hCell * rsy;
+                DrawSprite(*pjamo, stj);
+            }
         }
         tx += pfont->DxFromCh(ch) * k88 * sx * UI_KX;
     }

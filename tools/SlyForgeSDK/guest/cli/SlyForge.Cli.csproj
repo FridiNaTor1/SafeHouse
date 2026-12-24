@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../managed/Guest*.cs" />
+    <Compile Include="../managed/DevClient.cs" />
+    <Compile Include="../managed/ProjectArchive.cs" />
+    <Compile Include="../managed/ModelBindings.cs" />
+    <Compile Include="../managed/ProjectSession.cs" />
+  </ItemGroup>
+  <Import Project="../Guest.targets" />
+</Project>

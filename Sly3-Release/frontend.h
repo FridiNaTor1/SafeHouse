@@ -89,6 +89,7 @@ void StartNewGameFromTitle(SW* psw);
 bool FTitleWorld();
 // orig 0x001DD820: the title shown (SCPT command 0x44)
 void ShowTitle();
+std::string StrTitleLanguageHelp3();
 // orig 0x00161A58 (3): the game record at a world's start (request flags 1: reset, 0x40: the pending save)
 void OnGameRecordEvent(int grfReq);
 // orig3 0x00184A08 (from 0x25AFD8, before the world's file is read by 0x14F440): the game record for the world being

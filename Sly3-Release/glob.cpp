@@ -309,6 +309,7 @@ void LoadGlobMesh0FromBrx(GLOBSET* pglobset, int iglob, int csub, bool fDraw, CB
         for (const ENT& ent : aent)
         {
             SUBGLOB sub;
+            sub.ishdFile = ent.ishd;
             sub.pshd = PshdFromIndex(static_cast<int>(ent.ishd));
             if (!sub.pshd) ++g_globstats.cnoshd;
             sub.grf = ent.grf;
@@ -662,7 +663,13 @@ void LoadGlobsetFromBrx(GLOBSET* pglobset, ALO* palo, CBinaryInputStream* pbis)
     LoadGlobSpheresFromBrx(pglobset, mpiglob, pbis);
 #if SLY2_FASTPATHS
     pglobset->afCelBorder.resize(pglobset->aglob.size());
-    for (size_t k = 0; k < pglobset->aglob.size(); ++k) pglobset->afCelBorder[k] = pglobset->aglob[k].meshk == MESHK_CelBorder ? 1 : 0;
+    pglobset->fForegroundRp = false;
+    for (size_t k = 0; k < pglobset->aglob.size(); ++k)
+    {
+        const GLOB& glob = pglobset->aglob[k];
+        pglobset->afCelBorder[k] = glob.meshk == MESHK_CelBorder ? 1 : 0;
+        if (const int kind = glob.rp & 0x1F; kind >= 22 && kind <= 25) pglobset->fForegroundRp = true;
+    }
 #endif
     ++g_globstats.cglobset;
 }

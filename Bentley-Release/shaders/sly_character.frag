@@ -82,6 +82,8 @@ void main()
     vec4 o = vec4(c, max(a, FC(2).x));
     o.rgb = o.rgb + vUvFog.z * (FC(6).rgb - o.rgb);
     o.a *= FC(2).y;
+#ifndef NOKILL
     if (o.a <= FC(7).x) discard;
+#endif
     fragColor = o;
 }

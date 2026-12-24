@@ -335,7 +335,6 @@ void RemoveLoFromUpdateTable(SW* psw, LO* plo)
 }
 
 void PrintRef(const CRef& ref, std::string* ps);
-namespace { bool s_fDefevDispatch = false; }   // (a queued event run: its broadcast went out when it was queued)
 void HandleLoSpliceEventCore(LO* plo, uint32_t symid, bool fDeferred, int carg, CRef* aref, CRef* prefResult);
 void HandleLoSpliceEvent(LO* plo, uint32_t symid, bool fDeferred, int carg, CRef* aref, CRef* prefResult)
 {
@@ -344,7 +343,7 @@ void HandleLoSpliceEvent(LO* plo, uint32_t symid, bool fDeferred, int carg, CRef
     // 0x1D / 0x1E with the object (e.g. m_ext's reminder 4272 closes on 0x1D with the rope 15174). Sly 2's base slot 3
     // did it too (0x1A / 0x1B), but the copied callers sent it only here and there: in Sly 3 it is always sent here,
     // and BroadcastTaskEvent drops the copied 0x1A / 0x1B (task.cpp).
-    if ((symid == 5 || symid == 6) && !s_fDefevDispatch && plo && FScripts3Active()) Broadcast3(symid == 5 ? 0x1D : 0x1E, plo);
+    if ((symid == 5 || symid == 6) && plo && FScripts3Active()) Broadcast3(symid == 5 ? 0x1D : 0x1E, plo);
 }
 
 void HandleLoSpliceEventCore(LO* plo, uint32_t symid, bool fDeferred, int carg, CRef* aref, CRef* prefResult)
@@ -526,9 +525,9 @@ void RunDeferredSpliceEvents(SW* psw)
         {
             if (static const bool s_f = std::getenv("SLY3_DEFEVPRINT") != nullptr; s_f)  // (debug: each queued event as it runs)
                 std::fprintf(stderr, "defev: %u of %d (cid 0x%X)\n", ev.symid, ev.plo->oid, ev.plo->Cid());
-            s_fDefevDispatch = true;
-            HandleLoSpliceEvent(ev.plo, ev.symid, false, static_cast<int>(ev.aref.size()), ev.aref.data());
-            s_fDefevDispatch = false;
+            // Only this event was already broadcast when queued. Let new interactions
+            // fired by its handler notify their own tasks, even if they too are deferred.
+            HandleLoSpliceEventCore(ev.plo, ev.symid, false, static_cast<int>(ev.aref.size()), ev.aref.data(), nullptr);
         }
         else
         {

@@ -28,6 +28,7 @@
 #include "promptglyph.h"
 #include "screenrt.h"
 #include "screen3.h"
+#include "region.h"
 #include "sound.h"
 #include "sly.h"
 #include "so.h"
@@ -35,6 +36,8 @@
 #include "sw.h"
 #include "worldaccess.h"
 #include "vr.h"
+#include "game/scptgame3.h"
+#include "game/ship3.h"
 #include "game/sly3.h"
 #include "game/task3.h"
 #include "game/trigger3.h"
@@ -63,6 +66,10 @@ namespace
 {
 namespace st = cane::settings;
 using cane::input::Family;
+
+// the pad's confirm / back face buttons, as the disc's menus have them (region.h)
+int ButtonConfirm() { return FCircleConfirms() ? GLFW_GAMEPAD_BUTTON_B : GLFW_GAMEPAD_BUTTON_A; }
+int ButtonBack() { return FCircleConfirms() ? GLFW_GAMEPAD_BUTTON_A : GLFW_GAMEPAD_BUTTON_B; }
 
 enum DEV : int { DEV_None, DEV_Keyboard, DEV_Pad, DEV_Scripted };
 struct SEAT
@@ -185,7 +192,7 @@ void ReadSeatDevice(const SEAT& seat, GLFWwindow* pwindow, uint16_t* pgrf, float
     if (seat.dev == DEV_Pad)
     {
         GLFWgamepadstate gp{};
-        if (!glfwGetGamepadState(seat.jid, &gp)) return;
+        if (!cane::input::readGamepadState(seat.jid, &gp)) return;
         for (int i = 0; i < PCA_Max; ++i)
         {
             const int b = g_pcinput.gamepad[size_t(i)];
@@ -471,7 +478,7 @@ void DrawSelect(float xLeft, float xRight, float yTop, float yBottom)
         Text(*pfont, picons, fReady ? StrPort(PTX_HackReady) : "&2+&. " + StrPort(PTX_HackChoose), xc, l.yModel1 + 44.0f, 15.0f,
              fReady ? Rgb(60, 120, 60) : Rgb(80, 80, 80));
     }
-    Text(*pfont, picons, StrPort(PTX_HackSelectHint), 320.0f, 392.0f, 16.0f, Rgb(70, 80, 100));
+    Text(*pfont, picons, StrConfirmGlyphs(StrPort(PTX_HackSelectHint)), 320.0f, 392.0f, 16.0f, Rgb(70, 80, 100));
 }
 }  // namespace
 
@@ -617,12 +624,12 @@ void UpdateSelect(GLFWwindow* pwindow, const std::array<uint8_t, GLFW_JOYSTICK_L
         if (seat.dev == DEV_Pad && FPadPresent(seat.jid))
         {
             GLFWgamepadstate gp{};
-            if (glfwGetGamepadState(seat.jid, &gp))
+            if (cane::input::readGamepadState(seat.jid, &gp))
             {
                 const float x = gp.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
                 b = uint8_t((gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] == GLFW_PRESS || x < -0.6f ? 1 : 0) |
                             (gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] == GLFW_PRESS || x > 0.6f ? 2 : 0) |
-                            (gp.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS ? 4 : 0) | (gp.buttons[GLFW_GAMEPAD_BUTTON_B] == GLFW_PRESS ? 8 : 0));
+                            (gp.buttons[ButtonConfirm()] == GLFW_PRESS ? 4 : 0) | (gp.buttons[ButtonBack()] == GLFW_PRESS ? 8 : 0));
             }
         }
         else if (seat.dev == DEV_Keyboard && fFocused)
@@ -684,8 +691,8 @@ void UpdateSeats(GLFWwindow* pwindow, int frame)
     for (int jid = 0; jid <= GLFW_JOYSTICK_LAST; ++jid)
     {
         GLFWgamepadstate gp{};
-        if (!pwindow || !FPadPresent(jid) || !glfwGetGamepadState(jid, &gp)) continue;
-        abPad[size_t(jid)] = uint8_t((gp.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS ? 1 : 0) |
+        if (!pwindow || !FPadPresent(jid) || !cane::input::readGamepadState(jid, &gp)) continue;
+        abPad[size_t(jid)] = uint8_t((gp.buttons[ButtonConfirm()] == GLFW_PRESS ? 1 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] == GLFW_PRESS ? 2 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] == GLFW_PRESS ? 4 : 0) |
                                      (gp.buttons[GLFW_GAMEPAD_BUTTON_BACK] == GLFW_PRESS ? 8 : 0));
@@ -824,6 +831,14 @@ void SetPlayerCharacter(SW* psw, int i, LO* plo)
     if (!s.fActive || i >= s.cview) return;
     s.aplo[size_t(i)] = plo;
     if (plo && PguardFromLo(plo)) SetCarmPlayer3(plo, i);
+}
+
+void AssignPlayerPad(SW* psw, int i, LO* plo)
+{
+    // Let a ship reach its sailing state before the battle places the player on deck.
+    if (plo && FShip3(plo) && i >= 0) OnShipEnable3(plo, i);
+    if (i == 0 && plo) SetPlayer0Character3(psw, plo);
+    SetPlayerCharacter(psw, i, plo);
 }
 
 void GivePlayerObject(SW* psw, int i, LO* plo)
@@ -1241,8 +1256,9 @@ void DrawOverlay(int width, int height)
             char ach[160];
             if (i == iseat)
             {
-                // "Player 2, press (X) / Space": the Cross drawn as the PlayStation icon (the bottom face button of any pad)
-                std::snprintf(ach, sizeof ach, StrPort(seat.fLost ? PTX_SplitReconnect : PTX_SplitPress).c_str(), i + 1,
+                // "Player 2, press (X) / Space": the confirm button drawn as the PlayStation icon (Cross, the bottom face button of any pad;
+                // Circle, the right one, on the Korean disc: region.h FCircleConfirms)
+                std::snprintf(ach, sizeof ach, StrConfirmGlyphs(StrPort(seat.fLost ? PTX_SplitReconnect : PTX_SplitPress)).c_str(), i + 1,
                               StrPort(PTX_KeySpace).c_str());
                 line = ach;
                 ForceFamily(Family::PlayStation);

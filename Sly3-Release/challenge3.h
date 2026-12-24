@@ -63,7 +63,10 @@ void MarkNodeDone3(const NODE3& n);
 void StartChallenge3(SW* psw, LO* pnode, int grf, int n);
 // (PC, copsmap3.h) the same for a two-player game played in another world (iworldNative >= 0: that world loaded at its
 // default point, no task: the native rules run there; -1: as StartChallenge3)
-void StartChallengeIn3(SW* psw, LO* pnode, int grf, int n, int iworldNative);
+void StartChallengeIn3(SW* psw, LO* pnode, int grf, int n, int iworldNative, bool fCheatReplay = false);
+// A checkpoint replay launched from a paused episode runs against temporary progress.
+bool FCheatReplay3();
+void RestoreCheatReplayBeforeLoad3(int iworld, int flags);
 // orig3: 0x002852B0: one runs
 bool FChallengeRunning3();
 // orig3: 0x18AE00's first half: a game runs whose node's +0x54 (option 1438) is set

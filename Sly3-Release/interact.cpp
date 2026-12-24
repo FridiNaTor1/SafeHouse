@@ -1385,8 +1385,14 @@ void AddInteractContacts(ACTOR* pa)
     }
     if (pa->n4C8 == 4)
     {
-        // the spire: its point held by the line contacts 0x23 (vt slot 82 0x140C30 -> 0x205008)
-        if (i.ploTarget) AddActorLineXps(pa, 0x23, PosJtLo(i.ploTarget) - pa->vecDrawOffset, glm::vec3(0.0f, 1.0f, 0.0f), PosActorProbe0(pa));
+        // PAL 0x1B59C0..0x1B5A24: pin all three axes to the spire, including
+        // the vertical motion of a spring-mounted point. Keep STEP +0x240 at the probe.
+        if (i.ploTarget)
+        {
+            const glm::vec3 probe = PosActorProbe0(pa);
+            AddActorLineXps(pa, 0x07, PosJtLo(i.ploTarget) - pa->vecDrawOffset, glm::vec3(0.0f, 1.0f, 0.0f), probe);
+            pa->posFloor = glm::vec4(probe, 1.0f);
+        }
         return;
     }
     // the rail: the nearest point from the last (+0x1C / +0x20), held along the rail's line (grf 0x22: the axes across
@@ -1410,7 +1416,10 @@ void AddInteractContacts(ACTOR* pa)
         }
         else if (SLengthCrv(pcrv) - 50.0f < i.s20) { grf = 0x2A; EvalCrvS(pcrv, SLengthCrv(pcrv) - 50.0f, &pos, nullptr); }
     }
-    AddActorLineXps(pa, grf, pos - pa->vecDrawOffset, -dir, PosActorProbe0(pa));
+    // The curve is evaluated in world space above. Keep its one-sided floor
+    // and end stops on the actor. PruneActorPairXps3 removes those contacts
+    // from the owner's pair before FindStepFloor can use them.
+    AddStepLineXps(pa, grf, pos - pa->vecDrawOffset, -dir, PosActorProbe0(pa));
 }
 
 // orig: 0x00194170
@@ -1537,6 +1546,7 @@ bool FInteractCanDo(const ACTOR* pa, int k)
     switch (pa->n4C8)
     {
     case 1: case 8: case 11: case 12: return false;
+    case 2: return k != 2;  // PAL 0x1B6034 excludes attacks for this interaction only.
     case 3: case 4: return k == 1 || k == 2 || k == 0x1F;
     default: return true;
     }

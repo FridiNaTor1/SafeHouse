@@ -72,5 +72,7 @@ void PlaceSkiesAtCamera(SCENE& scene, const std::vector<ALO*>& apalo, const glm:
         SCENEGLOBSET& sgs = scene.aglobset[i];
         for (glm::mat4& m : sgs.amatGlob) m[3] += glm::vec4(d, 0.0f);
         sgs.posBounds += d;
+        // The camera-relative dome can cover the horizon beyond its authored world-space sphere.
+        sgs.fBounds = false;
     }
 }

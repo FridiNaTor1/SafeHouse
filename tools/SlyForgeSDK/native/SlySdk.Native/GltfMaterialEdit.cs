@@ -1,0 +1,129 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows.Media;
+
+namespace SlySdk.Native;
+
+internal static class GltfMaterialEdit
+{
+    internal static byte[] Update(byte[] document, int materialIndex, Color? color, byte[]? png)
+    {
+        var root = ReadDocument(document, out var oldJsonSize);
+        var definition = root["materials"]![materialIndex]!.AsObject();
+        if (definition["pbrMetallicRoughness"] is null) definition["pbrMetallicRoughness"] = new JsonObject();
+        var pbr = definition["pbrMetallicRoughness"]!.AsObject();
+        if (color is { } tint)
+            pbr["baseColorFactor"] = new JsonArray(tint.ScR, tint.ScG, tint.ScB, tint.ScA);
+        if (png is not null)
+        {
+            if (root["images"] is null) root["images"] = new JsonArray();
+            if (root["textures"] is null) root["textures"] = new JsonArray();
+            var images = root["images"]!.AsArray();
+            var textures = root["textures"]!.AsArray();
+            var binding = pbr["baseColorTexture"] as JsonObject;
+            if (binding is null)
+            {
+                binding = new JsonObject();
+                pbr["baseColorTexture"] = binding;
+            }
+            int? sampler = binding["index"] is JsonNode index
+                ? textures[index.GetValue<int>()]?["sampler"]?.GetValue<int>() : null;
+            var uri = "data:image/png;base64," + Convert.ToBase64String(png);
+            int source = Enumerable.Range(0, images.Count).FirstOrDefault(
+                position => images[position]?["uri"]?.GetValue<string>() == uri, -1);
+            if (source < 0)
+            {
+                source = images.Count;
+                images.Add(new JsonObject { ["uri"] = uri });
+            }
+            int slot = Enumerable.Range(0, textures.Count).FirstOrDefault(position =>
+                textures[position]?["source"]?.GetValue<int>() == source
+                && textures[position]?["sampler"]?.GetValue<int>() == sampler
+                && textures[position]?["extensions"] is null, -1);
+            if (slot < 0)
+            {
+                slot = textures.Count;
+                var texture = new JsonObject { ["source"] = source };
+                if (sampler is int setting) texture["sampler"] = setting;
+                textures.Add(texture);
+            }
+            binding["index"] = slot;
+        }
+
+        return WriteDocument(document, oldJsonSize, root);
+    }
+
+    internal static byte[] MoveJoint(byte[] document, int nodeIndex, System.Windows.Media.Media3D.Point3D position)
+    {
+        var root = ReadDocument(document, out var oldJsonSize);
+        var node = root["nodes"]![nodeIndex]!.AsObject();
+        if (node["matrix"] is JsonArray matrix)
+        {
+            matrix[12] = position.X;
+            matrix[13] = position.Y;
+            matrix[14] = position.Z;
+        }
+        else node["translation"] = new JsonArray(position.X, position.Y, position.Z);
+        if (root["extras"] is null) root["extras"] = new JsonObject();
+        if (root["extras"] is not JsonObject extras) throw new InvalidDataException("The GLB has unsupported root extras.");
+        extras["slySdkRigPose"] = true;
+        return WriteDocument(document, oldJsonSize, root);
+    }
+
+    internal static JsonObject ReadDocument(byte[] document, out int jsonSize)
+    {
+        if (document.Length < 20 || !document.AsSpan().StartsWith("glTF"u8) || !document.AsSpan(16, 4).SequenceEqual("JSON"u8))
+            throw new InvalidDataException("Invalid binary glTF (.glb).");
+        jsonSize = BinaryPrimitives.ReadInt32LittleEndian(document.AsSpan(12, 4));
+        if (jsonSize < 0 || jsonSize > document.Length - 20) throw new InvalidDataException("Invalid GLB JSON chunk.");
+        return JsonNode.Parse(document.AsSpan(20, jsonSize))!.AsObject();
+    }
+
+    internal static byte[] WriteDocument(byte[] document, int oldJsonSize, JsonObject root)
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(root);
+        var padded = checked((json.Length + 3) & ~3);
+        var length = checked(document.Length - oldJsonSize + padded);
+        if (length > 128 * 1024 * 1024)
+            throw new InvalidDataException("The edited GLB exceeds 128 MB.");
+        var output = new byte[length];
+        document.AsSpan(0, 20).CopyTo(output);
+        BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(8, 4), length);
+        BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(12, 4), padded);
+        output.AsSpan(20, padded).Fill(0x20);
+        json.CopyTo(output.AsSpan(20));
+        document.AsSpan(20 + oldJsonSize).CopyTo(output.AsSpan(20 + padded));
+        return output;
+    }
+
+    internal static byte[] EmbedGltf(byte[] data, Func<string, byte[]>? sidecar)
+    {
+        var root = JsonNode.Parse(data)!.AsObject();
+        foreach (var group in new[] { "buffers", "images" })
+        {
+            if (root[group] is not JsonArray entries) continue;
+            foreach (var entry in entries.OfType<JsonObject>())
+            {
+                if (entry["uri"]?.GetValue<string>() is not { } uri || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
+                var bytes = sidecar?.Invoke(uri) ?? throw new InvalidDataException($"Missing glTF asset: {uri}");
+                var type = group == "buffers" ? "application/octet-stream"
+                    : bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }) ? "image/png" : "image/jpeg";
+                entry["uri"] = $"data:{type};base64,{Convert.ToBase64String(bytes)}";
+            }
+        }
+        var json = JsonSerializer.SerializeToUtf8Bytes(root);
+        var padded = checked((json.Length + 3) & ~3);
+        if (padded > 128 * 1024 * 1024 - 20) throw new InvalidDataException("The edited GLB exceeds 128 MB.");
+        var document = new byte[20 + padded];
+        "glTF"u8.CopyTo(document);
+        BinaryPrimitives.WriteInt32LittleEndian(document.AsSpan(4, 4), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(document.AsSpan(8, 4), document.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(document.AsSpan(12, 4), padded);
+        "JSON"u8.CopyTo(document.AsSpan(16));
+        document.AsSpan(20).Fill(0x20);
+        json.CopyTo(document.AsSpan(20));
+        return document;
+    }
+}

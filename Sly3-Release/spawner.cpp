@@ -536,12 +536,9 @@ void UpdateSpawner(LO* p)
     LO* plo = PloSpawn(sp, psrc, posSpawn, matSpawn, fFlip);
     if (!plo) return;
     if (FCidDerivedFrom(plo->Cid(), S3CID(0x30)))
-    {
-        ALO* palo = static_cast<ALO*>(plo);
-        palo->gFade = 0.01f;   // 0x1F7D10
-        palo->dgFade = 2.0f;   // 0x1F7C68 (0.5 s)
-    }
-    AddLo(g_psw, plo);
+        FadeInSpawnedAlo3(static_cast<ALO*>(plo));
+    else
+        AddLo(g_psw, plo);
     if (ptrec)
         if (GUARD* pg = PguardFromLo(plo))
             if (pg->pdet)

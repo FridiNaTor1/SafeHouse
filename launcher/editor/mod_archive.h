@@ -1,0 +1,258 @@
+#pragma once
+
+#include "../../platform/mod_package.h"
+
+#include <miniz.h>
+
+#include <chrono>
+#include <cstdio>
+#include <memory>
+#include <string_view>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+namespace cane::mods {
+namespace archive_detail {
+namespace fs = std::filesystem;
+
+inline std::string asciiLower(std::string text) {
+    for (char& c : text)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    return text;
+}
+
+inline bool safeComponent(std::string_view part) {
+    if (part.empty() || part.back() == '.' || part.back() == ' ') return false;
+    for (unsigned char c : part)
+        if (c <= 31 || c == 127 || std::string_view("\"<>:\\|?*").find(char(c)) != std::string_view::npos) return false;
+    std::string base = asciiLower(std::string(part.substr(0, part.find('.'))));
+    while (base.ends_with(' ')) base.pop_back();
+    if (base == "con" || base == "prn" || base == "aux" || base == "nul" || base == "conin$" || base == "conout$")
+        return false;
+    if (base.starts_with("com") || base.starts_with("lpt")) {
+        const auto port = std::string_view(base).substr(3);
+        if ((port.size() == 1 && port[0] >= '0' && port[0] <= '9')
+            || port == "\xC2\xB9" || port == "\xC2\xB2" || port == "\xC2\xB3") return false;
+    }
+    return true;
+}
+
+inline bool safeRelative(std::string_view name) {
+    while (true) {
+        const auto separator = name.find('/');
+        if (!safeComponent(name.substr(0, separator))) return false;
+        if (separator == std::string_view::npos) return true;
+        name.remove_prefix(separator + 1);
+    }
+}
+
+inline bool idInstalled(const fs::path& packages, const std::string& id) {
+    const std::string canonical = asciiLower(id);
+    for (const auto& entry : fs::directory_iterator(packages)) {
+        const std::string folder = asciiLower(utf8Of(entry.path().filename()));
+        if (folder == canonical || folder == canonical + ".disabled") return true;
+        if (folder.starts_with('.') || !entry.is_directory()) continue;
+        Manifest found;
+        std::string error;
+        if (readManifest(entry.path(), found, error) && asciiLower(found.id) == canonical) return true;
+    }
+    return false;
+}
+
+struct Archive {
+    mz_zip_archive reader{};
+    ~Archive() { if (reader.m_pState) mz_zip_reader_end(&reader); }
+};
+
+struct Stage {
+    fs::path packages;
+    fs::path path;
+    ~Stage() {
+        if (path.empty()) return;
+        std::error_code ec;
+        const auto actual = fs::canonical(path, ec);
+        if (!ec && actual == path && actual.parent_path() == packages)
+            fs::remove_all(actual, ec);
+    }
+};
+
+inline fs::path stagingDirectory(const fs::path& packages) {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+    for (unsigned i = 0; i < 64; ++i) {
+        const auto path = packages / (".import-" + std::to_string(now) + "-" + std::to_string(i));
+        if (fs::create_directory(path)) return path;
+    }
+    throw std::runtime_error("Cannot create a staging folder for the mod package.");
+}
+
+inline size_t writeArchiveFile(void* stream, mz_uint64, const void* data, size_t size) {
+    auto& out = *static_cast<std::ofstream*>(stream);
+    out.write(static_cast<const char*>(data), std::streamsize(size));
+    return out ? size : 0;
+}
+}  // namespace archive_detail
+
+// This is a handoff, never a successful legacy install. Keep format 3 out of
+// the unpacker even for callers that don't support the SDK.
+struct SdkReviewRequired : std::runtime_error {
+    std::filesystem::path archive;
+    explicit SdkReviewRequired(const std::filesystem::path& source)
+        : std::runtime_error("Sly 3 format 3 packages require SlyForge review."), archive(source) {}
+};
+
+namespace archive_detail {
+// A checked archive: every entry has a safe, unique path and a supported type, and the total size is known.
+struct Contents {
+    struct Entry { mz_uint index; fs::path path; };
+    std::unique_ptr<FILE, decltype(&std::fclose)> input{nullptr, std::fclose};
+    Archive archive;   // (reads from input: declared after it)
+    std::vector<Entry> entries;
+    mz_uint64 total = 0;
+    bool hasPayload = false, hasLuaEntry = false;
+    std::string manifest;
+};
+
+inline void open(Contents& contents, const fs::path& source) {
+    constexpr mz_uint64 sizeLimit = 4ull * 1024 * 1024 * 1024;
+    constexpr mz_uint64 manifestLimit = 512 * 1024;
+    const std::string extension = asciiLower(utf8Of(source.extension()));
+    if (extension != ".sly3mod" && extension != ".zip")
+        throw std::runtime_error("Choose a .sly3mod or .zip mod package.");
+    if (!fs::is_regular_file(source) || fs::file_size(source) > sizeLimit)
+        throw std::runtime_error("The mod archive is missing or larger than 4 GiB.");
+#ifdef _WIN32
+    contents.input.reset(_wfopen(source.c_str(), L"rb"));
+#else
+    contents.input.reset(std::fopen(source.c_str(), "rb"));
+#endif
+    auto* reader = &contents.archive.reader;
+    if (!contents.input || !mz_zip_reader_init_cfile(reader, contents.input.get(), 0, MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
+        throw std::runtime_error("Cannot read the mod ZIP archive.");
+
+    std::set<std::string> paths;
+    const auto count = mz_zip_reader_get_num_files(reader);
+    if (count > 50000) throw std::runtime_error("The mod archive contains too many entries.");
+    for (mz_uint i = 0; i < count; ++i) {
+        mz_zip_archive_file_stat stat{};
+        char buffer[1024];
+        const auto length = mz_zip_reader_get_filename(reader, i, buffer, sizeof(buffer));
+        if (length <= 1 || length > sizeof(buffer) || !mz_zip_reader_file_stat(reader, i, &stat))
+            throw std::runtime_error("The mod archive contains an invalid entry.");
+        std::string_view name(buffer, length - 1);
+        if (stat.m_is_directory && name.ends_with('/')) name.remove_suffix(1);
+        const unsigned unixType = (stat.m_external_attr >> 16) & 0xF000;
+        if (!safeRelative(name) || stat.m_is_encrypted || (stat.m_external_attr & 0x400)
+            || (unixType != 0 && unixType != (stat.m_is_directory ? 0x4000u : 0x8000u)))
+            throw std::runtime_error("The mod archive contains an unsafe path or unsupported file.");
+        if (!paths.insert(asciiLower(std::string(name))).second)
+            throw std::runtime_error("The mod archive contains duplicate paths.");
+        if (stat.m_is_directory) continue;
+        if (!stat.m_is_supported || stat.m_uncomp_size > sizeLimit - contents.total)
+            throw std::runtime_error("The mod archive exceeds the extraction limit or uses an unsupported compression.");
+        contents.total += stat.m_uncomp_size;
+        if (name == kManifestName) {
+            if (stat.m_uncomp_size == 0 || stat.m_uncomp_size > manifestLimit)
+                throw std::runtime_error("The mod manifest is empty or too large.");
+            contents.manifest.resize(std::size_t(stat.m_uncomp_size));
+            if (!mz_zip_reader_extract_to_mem(reader, i, contents.manifest.data(), contents.manifest.size(), 0))
+                throw std::runtime_error("Cannot read mod.json from the archive.");
+        }
+        contents.hasPayload |= name.starts_with("files/");
+        if (name == kLuaEntry) contents.hasLuaEntry = stat.m_uncomp_size > 0 && stat.m_uncomp_size <= kMaxLuaSourceBytes;
+        contents.entries.push_back({i, pathOf(std::string(name))});
+    }
+    if (contents.manifest.empty()) throw std::runtime_error("The archive has no mod.json at its root.");
+}
+
+inline void unpack(Contents& contents, const fs::path& folder) {
+    for (const auto& entry : contents.entries) {
+        const auto output = folder / entry.path;
+        fs::create_directories(output.parent_path());
+        if (fs::exists(output)) throw std::runtime_error("Two mod archive paths refer to the same file.");
+        std::ofstream out(output, std::ios::binary);
+        if (!out || !mz_zip_reader_extract_to_callback(&contents.archive.reader, entry.index, writeArchiveFile, &out, 0))
+            throw std::runtime_error("Cannot unpack " + utf8Of(entry.path) + ".");
+        out.close();
+        if (!out) throw std::runtime_error("Cannot write " + utf8Of(entry.path) + ".");
+    }
+}
+}  // namespace archive_detail
+
+// An archive is published only after extracting all files to a private directory on the same filesystem.
+inline Manifest importArchive(const std::filesystem::path& source, const std::filesystem::path& modsDir,
+                              const std::string& game, const std::string& region, int filesFormat) {
+    namespace fs = std::filesystem;
+    using namespace archive_detail;
+    Contents contents;
+    archive_detail::open(contents, source);
+    Manifest manifest;
+    std::string error;
+    const auto json = nlohmann::json::parse(contents.manifest, nullptr, false);
+    if (!json.is_object()) throw std::runtime_error("The archive's mod.json is invalid.");
+    if (game == "sly3" && json.contains("format") && json["format"] == kFormat &&
+        json.contains("format_version") && json["format_version"].is_number_integer() && json["format_version"] == 3 &&
+        json.contains("game") && json["game"] == "sly3")
+        throw SdkReviewRequired(source);
+    if (!manifestFromJson(json, manifest, error)) throw std::runtime_error(error);
+    if (manifest.hasLua() && !contents.hasLuaEntry)
+        throw std::runtime_error("The Lua mod needs a non-empty scripts/main.lua of at most 64 KiB.");
+    if (!contents.hasPayload && !manifest.hasLua()) throw std::runtime_error("The package has no game files under files/.");
+    if (!safeComponent(manifest.id) || asciiLower(manifest.id).ends_with(".disabled"))
+        throw std::runtime_error("The package ID is not a usable folder name.");
+    if (const auto reason = mismatch(manifest, game, region, filesFormat); !reason.empty())
+        throw std::runtime_error(reason);
+
+    const auto requested = modsDir / kPackagesFolder;
+    fs::create_directories(requested);
+    const auto packages = fs::canonical(requested);
+    if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
+    Stage staging{packages, stagingDirectory(packages)};
+    unpack(contents, staging.path);
+    if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
+    manifest.dir = packages / pathOf(manifest.id);
+    fs::rename(staging.path, manifest.dir);
+    staging.path.clear();
+    return manifest;
+}
+
+struct PackageConflict {
+    std::string path, previous, winner;
+};
+
+inline std::vector<PackageConflict> findPackageConflicts(const std::filesystem::path& packages, const std::string& game,
+                                                        const std::string& region, int filesFormat, std::size_t limit) {
+    namespace fs = std::filesystem;
+    std::vector<PackageConflict> conflicts;
+#ifdef _WIN32
+    const auto pathLess = [](const fs::path& left, const fs::path& right) {
+        return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    };
+    std::map<fs::path, std::string, decltype(pathLess)> installedFiles(pathLess);
+#else
+    std::map<fs::path, std::string> installedFiles;
+#endif
+    if (limit == 0) return conflicts;
+    for (const auto& package : discover(packages, game, region, filesFormat).packages) {
+        const auto files = package.filesDir();
+        std::error_code ec;
+        fs::recursive_directory_iterator item(files, fs::directory_options::skip_permission_denied, ec), end;
+        for (; !ec && item != end; item.increment(ec)) {
+            std::error_code fileError;
+            if (!item->is_regular_file(fileError)) continue;
+            const auto relative = item->path().lexically_relative(files);
+            const auto [found, isNew] = installedFiles.emplace(relative, package.id);
+            if (isNew || found->second == package.id) continue;
+            const auto display = relative.generic_u8string();
+            conflicts.push_back({std::string(display.begin(), display.end()), found->second, package.id});
+            if (conflicts.size() == limit) return conflicts;
+            found->second = package.id;
+        }
+    }
+    return conflicts;
+}
+}  // namespace cane::mods

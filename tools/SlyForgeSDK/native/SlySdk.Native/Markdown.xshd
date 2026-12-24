@@ -1,0 +1,14 @@
+<SyntaxDefinition name="Sly SDK Markdown" extensions=".md" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Heading" foreground="#D9C5FF" fontWeight="bold"/>
+  <Color name="Code" foreground="#B9DDA9"/>
+  <Color name="Link" foreground="#BFC8FF"/>
+  <RuleSet>
+    <Span color="Code" multiline="true">
+      <Begin>^\x60{3}.*$</Begin>
+      <End>^\x60{3}\s*$</End>
+    </Span>
+    <Rule color="Heading">^\x23{1,6}\s+.*</Rule>
+    <Rule color="Link">\[[^\]]+\]\([^)]*\)</Rule>
+    <Span color="Code" begin="\x60" end="\x60"/>
+  </RuleSet>
+</SyntaxDefinition>

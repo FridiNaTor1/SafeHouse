@@ -4,10 +4,14 @@
 #include "pcloader.h"
 
 #include "menu.h"
+#include "frontend.h"
+#include "objmethod.h"
 #include "epmenu3.h"
 #include "jobend3.h"
 #include "gauge3.h"
 #include "game/task3.h"
+#include "game/dial3.h"
+#include "actioninput.h"
 #include "lo.h"
 #include "clock.h"
 #include "screenrt.h"
@@ -18,15 +22,21 @@
 #include "cls.h"
 #include "cplcy.h"
 #include "disc.h"
+#include "joy.h"
 #include "photo.h"
 #include "po.h"
+#include "pcinput.h"
+#include "porttext.h"
+#include "promptglyph.h"
 #include "region.h"
 #include "shop.h"
 #include "savedata.h"
+#include "skipcut.h"
 #include "sw.h"
 #include "game/sly3.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 
 namespace
@@ -84,6 +94,16 @@ int CClueCollectedCur();           // vault.cpp
 int CClueNeededCur();
 namespace
 {
+std::string StrCardMessage3(const SW* psw, int idUsa)
+{
+    const int id = IdText(idUsa);
+    std::string text = StrText3(psw, id);
+    if (psw && !text.empty() && FPcWording() &&
+        std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) == psw->aidTextModded.end())
+        if (const char* wording = SzPcCardWording(idUsa)) return StrToGameText(wording);
+    return text;
+}
+
 // orig3: 0x0025F1D8: player 0's character (class 0x33) in the binocucom: its zoom (+0xF78 mode 0: the recon policy's
 // +0x3C, 1: the free policy's +0xC4, times +0xF94; natively the copied binocucom's g3C) as "x%d" (Sly, 0x34) or
 // "x%5.3f" (Bentley, 0x36; D_00327EE8 / D_00327EF0); Murray (Sly 2's Far / Near / YIKES) has none in Sly 3
@@ -215,7 +235,7 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         return ach;
     }
     case 1704:   // 0x2226F0: text 0x4F "Back" + " : " (D_003261B8) + the back glyph (D_003261C0 "&2T&.")
-        return StrText3(psw, 0x4F) + " : " + SzMenuBackGlyph();
+        return StrText3(psw, IdText(0x4F)) + " : " + SzMenuBackGlyph();
     case 851:   // 0x186E28: the current job's failure line (SW +0x4044 +0xC8: the Job Failed screen 1067)
     {
         const JOB3* pjob = g_tasks3.pjobCur;
@@ -223,15 +243,43 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
         if (idText == -1) idText = pjob && pjob->plo ? int(pjob->plo->U32Field3(0, 0xC8, uint32_t(-1))) : -1;
         return StrText3(psw, idText);
     }
-    case STR_PROMPT: return StrText3(psw, s_idPrompt);   // 0x25F5E8
-    case STR_CARD_MESSAGE: return StrText3(psw, s_idCardMessage);   // 0x1D1A70
+    case STR_PROMPT:   // 0x25F5E8
+    {
+        const int idDialPrompt = IdText(1586);
+        const int idCameraLesson = IdText(928);
+        if (g_psw && g_psw->filter == 2 && s_idPrompt == idCameraLesson && PromptKeyboardActive())
+        {
+            if (g_pcinput.fMouseCamera) return StrPort(PTX_MouseCamera);
+            return StrPort(PTX_CameraLeft) + " " + StrPortKeyName(g_pcinput.cameraKeys[0]) + "   " +
+                   StrPort(PTX_CameraRight) + " " + StrPortKeyName(g_pcinput.cameraKeys[1]);
+        }
+        if (s_idPrompt != idDialPrompt || !PromptKeyboardActive() || !sly3::FSafeDialActive3()) return StrText3(psw, s_idPrompt);
+        const std::string right = StrPortKeyName(sly2actions::Binding(PCA_Right, false));
+        const std::string left = StrPortKeyName(sly2actions::Binding(PCA_Left, false));
+        char text[320];
+        std::snprintf(text, sizeof(text), StrPort(PTX_SafeDialKeyboard).c_str(), right.c_str(), left.c_str(), right.c_str());
+        return text;
+    }
+    case STR_CARD_MESSAGE: return StrCardMessage3(psw, s_idCardMessage);   // 0x1D1A70
     case STR_CARD_PROMPT:   // 0x1D1AB0 (the strings 0x323D80.. ; texts 0x47 OK, 0x45 Yes, 0x46 No)
-        if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, 0x47);
+        if (s_kindCardPrompt == 1) return "&2S&.: " + StrText3(psw, IdText(0x47));
         if (s_kindCardPrompt == 2 || s_kindCardPrompt == 3)
-            return "&2S&. : " + StrText3(psw, 0x45) + "       " + StrText3(psw, 0x46) + " : &2T&.";
+            return "&2S&. : " + StrText3(psw, IdText(0x45)) + "       " + StrText3(psw, IdText(0x46)) + " : &2T&.";
         return {};
-    case STR_TITLE:   // 0x222140 (USA: one language, no names after; 0x36F790 == 1: text 0x12 alone)
-        return StrText3(psw, s_fTitleProgress ? 14 : 13) + "\n" + StrText3(psw, 17);
+    case STR_TITLE:   // USA 0x222140, PAL 0x222600
+    {
+        std::string text = StrText3(psw, IdText(s_fTitleProgress ? 14 : 13)) + "\n" + StrText3(psw, IdText(17));
+        if (CLanguages() >= 2)
+        {
+            if (FMenuActive()) return {};
+            // (the USA and Korean discs have no labels per language, but the text "Triangle: Language")
+            // (TRIANGLE opens the menu in every build, KR 0x222810 too; the Korean text names Cross)
+            std::string label = g_disc.VaLanguageLabels() ? StrTitleLanguageHelp3() : StrText3(psw, IdText(0x66));
+            if (const std::size_t i = label.find("&2X&."); i != std::string::npos) label[i + 2] = 'T';
+            if (!label.empty()) text += "\n" + label;
+        }
+        return text;
+    }
     default:
     {
         std::string str;
@@ -244,7 +292,6 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
 }
 
 #include "cls.h"
-#include "frontend.h"
 #include "disc.h"
 #include "lo.h"
 #include "screenobj.h"
@@ -266,8 +313,112 @@ LO* PloScreen3(SW* psw, int oid, int oidParent)
     return nullptr;
 }
 
+namespace
+{
+constexpr int s_oidDialogChoices = 0x416;
+struct DIALOGCHOICES3
+{
+    struct OPTION { int id = -1; uint32_t button = 0; };
+    std::array<OPTION, 3> options;
+    int count = 0;
+    int idChosen = -1;
+    OID oidSource = -1;
+    bool waiting = false;
+};
+DIALOGCHOICES3 s_dialogChoices;
+
+int IdDialogChoiceButton3(uint32_t button)
+{
+    switch (button)
+    {
+    case 0x80: return IdText(6);  // square
+    case 0x10: return IdText(5);  // triangle
+    case 0x20: return IdText(4);  // circle
+    default: return -1;
+    }
+}
+
+bool ShowDialogChoices3(int idTitle, int count, const int* ids, const int* buttons)
+{
+    s_dialogChoices = {};
+    LO* screen = g_psw ? PloScreen3(g_psw, s_oidDialogChoices) : nullptr;
+    if (!screen) return false;
+    // SCPT 0x73 passes only the buttons. The world script sets options 1692..1694
+    // on the choice object (class 0x48) before each prompt, then reads 1695.
+    std::array<int, 3> lines;
+    if (idTitle == -1 && count == int(lines.size()) && std::all_of(ids, ids + count, [](int id) { return id == -1; }))
+    {
+        for (const LO* source : AploOfClass(g_psw, 0x48))
+        {
+            lines.fill(-1);
+            for (const OPT& opt : source->aopt)
+                if (opt.eopid >= 1896 && opt.eopid <= 1898 && !opt.aval.empty())
+                    lines[opt.eopid - 1896] = opt.aval.front().n;
+            if (std::any_of(lines.begin(), lines.end(), [](int id) { return id < 0; })) continue;
+            s_dialogChoices.oidSource = source->oid;
+            ids = lines.data();
+            if (std::getenv("SLY3_SCREENHOOKPRINT"))
+                std::printf("screen3: choice %d lines %d %d %d\n", source->oid, ids[0], ids[1], ids[2]);
+            break;
+        }
+        if (s_dialogChoices.oidSource == -1) return false;
+    }
+
+    for (int i = 0; i < 10; ++i) SetScreenObjArg(screen, i, -1);
+    SetScreenObjArg(screen, 9, idTitle);
+    for (int i = 0; i < count && i < 3; ++i)
+    {
+        if (ids[i] == -1) continue;
+        const uint32_t button = static_cast<uint32_t>(buttons[i]);
+        const int row = s_dialogChoices.count++;
+        s_dialogChoices.options[row] = {ids[i], button};
+        SetScreenObjArg(screen, row, ids[i]);
+        SetScreenObjArg(screen, row + 3, IdDialogChoiceButton3(button));
+    }
+
+    // The original screen has three consecutive show/idle/hide parts for each layout.
+    const int show = 0x3AE + 3 * std::max(0, s_dialogChoices.count - 1);
+    ShowScreenObjParts3(screen, show, show + 1, show + 2);
+    s_dialogChoices.waiting = true;
+    return true;
+}
+
+int NDialogChoiceState3(int* idChosen)
+{
+    *idChosen = s_dialogChoices.idChosen;
+    if (!s_dialogChoices.waiting) return 0;
+    NoteScptWaitsForButton();
+    if (FMenuShown()) return 1;
+
+    const uint32_t pressed = g_joyps2.grfbtnPressed & 0xF0;
+    uint32_t button = pressed;
+    if (s_dialogChoices.count)
+    {
+        const auto end = s_dialogChoices.options.begin() + s_dialogChoices.count;
+        const auto chosen = std::find_if(s_dialogChoices.options.begin(), end, [pressed](const auto& option) {
+            return (pressed & option.button) != 0;
+        });
+        if (chosen == end) return 1;
+        button = chosen->button;
+        *idChosen = s_dialogChoices.idChosen = chosen->id;
+    }
+    if (!button) return 1;
+    SetJoyPs2BtnHandled(&g_joyps2, button);
+    s_dialogChoices.waiting = false;
+    return 0;
+}
+
+void HideDialogChoices3()
+{
+    if (LO* screen = g_psw ? PloScreen3(g_psw, s_oidDialogChoices) : nullptr) HideScreenObj(screen);
+    // The last 0x73 hides the widget before the script reads its selection.
+    s_dialogChoices.waiting = false;
+}
+}  // namespace
+
 void InitScreens3(SW* psw)
 {
+    s_dialogChoices = {};
     if (!psw) return;
     if (std::getenv("SLY3_HUD_LIST"))
         for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
@@ -402,6 +553,14 @@ struct INITSCREENHOOKS3
         g_scpthooks3.pfnShowHint = [](int id, float g) { HudPrompt(id, g); };
         g_scpthooks3.pfnClearHint = [](int id) { HudPromptEnd(id); };
         g_scpthooks3.pfnSetButtonPrompt = [](int grf) { g_dialogsub.grf = uint32_t(grf) & 0xF0; };
+        g_scpthooks3.pfnShowChoices = ShowDialogChoices3;
+        RegisterObjectGetter3(1899, [](LO* source) {
+            CRef result;
+            result.SetS32(source->oid == s_dialogChoices.oidSource ? s_dialogChoices.idChosen : -1);
+            return result;
+        });
+        g_scpthooks3.pfnChoiceState = NDialogChoiceState3;
+        g_scpthooks3.pfnHideChoices = HideDialogChoices3;
     }
 } s_initscreenhooks3;
 }  // namespace

@@ -19,6 +19,7 @@ struct SW;
 
 namespace sly3
 {
+void ResetCombos3();  // Drop actor-owned combo definitions before ResetSteps destroys their owners.
 LO* PloFindOwned3(LO* p, int oid);   // a descendant of p by oid (the parts' search)
 void DumpCombos3(SW* psw);           // SLY3_COMBODBG=1: the combo definitions (class 0x94) and their options
 PADCTL* PpadctlOfSly3(SLY* p);

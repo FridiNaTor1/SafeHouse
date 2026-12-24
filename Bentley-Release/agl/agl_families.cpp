@@ -58,7 +58,10 @@ Family FamilyOf(uint32_t hash) {
 }
 
 bool ProgramKey::operator<(const ProgramKey& o) const {
-    auto t = [](const ProgramKey& k) { return std::make_tuple(int(k.family), k.lit, k.points, k.spec, k.uvx, k.nrm, k.nofog, k.skin); };
+    auto t = [](const ProgramKey& k) {
+        return uint64_t(k.family) << 48 | uint64_t(k.lit) << 40 | uint64_t(k.points) << 32 | uint64_t(k.spec) << 4 | uint64_t(k.uvx) << 3 |
+               uint64_t(k.nrm) << 2 | uint64_t(k.nofog) << 1 | uint64_t(k.skin);
+    };
     return t(*this) < t(o);
 }
 
@@ -231,7 +234,7 @@ void FillConstants(const DrawContext& ctx, const MaterialState& m, const Prim& p
         if (idx < ctx.lightCache->size()) cached = &(*ctx.lightCache)[idx];
     }
     DrawContext::InstanceLights& il = cached ? *cached : local;
-    const bool fresh = !il.valid;
+    const bool fresh = il.stamp != ctx.lightStamp;
     const Level& L = *ctx.level;
     const LightState* accent = in.hudAccentLight >= 0 && size_t(in.hudAccentLight) < L.lights.size()
         ? &L.lights[size_t(in.hudAccentLight)] : nullptr;
@@ -355,7 +358,7 @@ void FillConstants(const DrawContext& ctx, const MaterialState& m, const Prim& p
                 il.nPoints = std::min<int>(3, int(points.size()));
                 for (int i = 0; i < il.nPoints; ++i) il.points[i] = points[size_t(i)].l;
             }
-            il.valid = true;
+            il.stamp = ctx.lightStamp;
         }
         const LightState* ambient = il.ambient;
         const LightState* directional = il.directional;

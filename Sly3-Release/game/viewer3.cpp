@@ -8,7 +8,7 @@
 // actor: +0x190 = the actor, state 0 (0x1E8E60): the viewer takes the actor's player's pad (0x1F4B00), the pan / zoom
 // reset, its screen object (EOPID 1255, +0x1BC) shown (vt slot 56). Its update (0x1E8D80, vt slot 18): Triangle or Circle
 // (0x30 within 0.15 s) closes it (state 1: the pad back to the actor (0x1F4B00 with the viewer's player), the screen
-// object hidden (slot 54)); the getter 1189 (EOPID 1256, +0x1C0) says whether Triangle closed it. Else 0x1E8F38: the
+// object hidden (slot 54)); the Boolean getter (USA 1189 / PAL 1191, EOPID 1256, +0x1C0) says whether Triangle closed it. Else 0x1E8F38: the
 // left stick (squared) pans x / y within the ranges +0x1A4 / +0x1AC (EOPIDs 1252 / 1253, -1..1), Cross's pressure
 // (the pad record's +0x111E / 64: 0, 0.5 to 0.75, then 1; natively held = 1) eases the zoom toward its level
 // (GSmooth D_00324BD0 {2.5, 0, 0.7}), the screen object's parts 0x3E0 (scaled by zoom x +0x1B8 (EOPID 1254, 2.5)
@@ -29,6 +29,7 @@
 #include "../update.h"
 #include "../vecmat.h"
 #include "../vtnative.h"
+#include "scptgame3.h"
 #include "sly3.h"
 
 #include <algorithm>
@@ -71,15 +72,21 @@ struct CPVIEWER3 : CPLCY
     uint32_t VtOrig() const override { return 0x355D90; }
 };
 CPVIEWER3 s_cpviewer;
+uint32_t s_viewerWorld = 0;
 std::unordered_map<const LO*, VIEWER3> s_mpviewer;
 
 VIEWER3* Pviewer(LO* plo)
 {
     if (!plo || !g_psw || !plo->pcls || !FCidDerivedFrom(plo->Cid(), 0x47)) return nullptr;
-    auto it = s_mpviewer.find(plo);
-    if (it != s_mpviewer.end() && it->second.psw == g_psw) return &it->second;
-    VIEWER3& v = s_mpviewer[plo];
-    v = VIEWER3{};
+    // Loading the same map again can reuse both the world and object addresses.
+    if (s_viewerWorld != g_psw->serial)
+    {
+        s_mpviewer.clear();
+        s_viewerWorld = g_psw->serial;
+    }
+    auto [it, inserted] = s_mpviewer.try_emplace(plo);
+    VIEWER3& v = it->second;
+    if (!inserted) return &v;
     v.psw = g_psw;
     v.plo = plo;
     for (const OPT& o : plo->aopt)
@@ -129,7 +136,7 @@ void SetViewerState(VIEWER3& v, int st)
     {
         // the pad back to the actor (0x1F4B00(SW, +0x130, +0x190)); the screen object's vt slot 54
         if (v.fCam) { RevokeCmPolicy(&g_cm, 0xF, 7, &s_cpviewer, v.plo, nullptr); v.fCam = false; }
-        if (v.fCharacter && v.psw && v.ploActor && PloPoCurrent(v.psw) == v.plo) SetPoCurrent(v.psw, v.ploActor);
+        if (v.fCharacter && v.psw && v.ploActor && PloPoCurrent(v.psw) == v.plo) SetPlayer0Character3(v.psw, v.ploActor);
         v.fCharacter = false;
         if (v.pscreen) HideScreenObj(v.pscreen);
     }
@@ -142,7 +149,8 @@ void SetViewerState(VIEWER3& v, int st)
         // 0x1F4B00(SW, the actor's +0x130, viewer): its player's pad; the pan / zoom reset; the screen object's slot 56
         if (v.psw)
         {
-            SetPoCurrent(v.psw, v.plo);
+            // 0x1F4B38 also releases the actor's pad. Otherwise panning the picture drives the actor.
+            SetPlayer0Character3(v.psw, v.plo);
             v.fCharacter = true;
             if (!v.fCam) { SetCmPolicy(&g_cm, 7, &s_cpviewer, v.plo, nullptr); v.fCam = true; }
         }
@@ -201,7 +209,7 @@ struct INITVIEWER3
             ActivateViewer(plo, PloArg(a, 0));
             return CRef(TAGK_Void);
         });
-        RegisterObjectGetter3(1256, [](LO* plo) { CRef r; VIEWER3* pv = Pviewer(plo); r.SetS32(pv ? pv->fTriangle : 0); return r; });
+        RegisterObjectGetter3(1256, [](LO* plo) { CRef r; VIEWER3* pv = Pviewer(plo); r.SetBool(pv && pv->fTriangle); return r; });
         RegisterObjectSetter3(1254, [](LO* plo, const CRef& r) { if (VIEWER3* pv = Pviewer(plo)) pv->scale = r.GAsFloat(); });
         RegisterObjectSetter3(1255, [](LO* plo, const CRef& r) { if (VIEWER3* pv = Pviewer(plo)) pv->pscreen = dynamic_cast<LO*>(r.m_pbasic); });
     }

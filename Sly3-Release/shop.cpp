@@ -14,6 +14,7 @@
 #include "game/sly3.h"
 #include "actioninput.h"
 #include "region.h"
+#include "mod_test_world.h"
 #include "sound.h"
 #include "ai.h"
 
@@ -33,18 +34,34 @@
 #include "update.h"
 #include "actor.h"
 #include "gadget.h"
+#include "modgadget.h"
+#if SLY_LEGACY_GADGETS
+#include "legacy_gadget_icon.h"
+#endif
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/panel_draw.h"
+#include "gadget_attachment.h"
+#endif
+#include "textmod.h"
+#include "promptglyph.h"
 #include "pcinput.h"
+#include "po.h"
 #include "worldaccess.h"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
+
+void GrantPowerup3(int id);   // game/task3.cpp, orig3 0x21F5D0
 
 namespace
 {
@@ -296,9 +313,7 @@ void NotifyPlayersPowerups(SW* psw)
     for (LO* plo : aplo)
     {
         HandleLoSpliceEvent(plo, 0x1D, false, 0, nullptr);
-        if (ACTOR* pa = PactorFromLo(plo))
-            for (int i = 0; i < 3; ++i)
-                if (!FPowerupOwned(IdActorAbilitySlot(pa, i))) SetActorAbilitySlot(pa, i, sly3::Item2FromItem3(0));
+        if (ACTOR* pa = PactorFromLo(plo)) RevalidateActorAbilitySlots(pa);
     }
 }
 
@@ -402,17 +417,12 @@ void UpdateShop(SW* psw)
                 const int cost = ItemCost(item), have = CCoins();
                 if (p.msg == 0)
                 {
-                    // bought (0x1DAF38: the progress, and the broadcast 0x3B)
+                    // orig3 0x21FE98: charge, then grant the authored Sly 3 item.
                     SetShopMsg(-1, -1);
                     SetCoins(have - cost);
-                    CRef r;
-                    r.SetBool(true);
-                    FSetProgress({"powerUps", "mppukfAcquired", std::to_string(item)}, r);
-                    g_taskmgr.nItemC = item;   // (0x1DAF38: the task manager's +0xC)
-                    if (psw) BroadcastTaskEvent(psw, 0x3B, nullptr);
+                    GrantPowerup3(sly3::Item3FromItem2(item));
                     BuildShopList();
                     PsndStartSound(0x29);  // (0x1FBB90 + 0x1FB2F8)
-                    NotifyPlayersPowerups(psw);  // 0x19F0A8
                 }
                 else if (have < cost) SetShopMsg(1, 0x44);   // (orig3 0x21FE98: Sly 3's texts; Sly 2's 0x35 / 0x34)
                 else SetShopMsg(0, 0x43);
@@ -545,10 +555,158 @@ struct GADGETMENU
     int idMsg = -1;      // +0x38
     int ichar = -1;      // +0x40
     int key = -1;        // +0x48 the powerup selected
+    float gridScale = 1.0f;
+    int page = 0, pages = 1;
+    std::vector<int> custom;   // eligible IDs in registration order, independent of the visible page
+    std::string character;
+    std::unordered_map<std::string, std::string> lastGadget;
     std::vector<GADGETENT> aent;   // +0x4C / +0x50 (0x2C2DE8 / 0x2C3028 / 0x2C3148)
 };
 GADGETMENU s_gm;
 const char* const s_aszChar[3] = {"sly", "bentley", "murray"};
+constexpr char s_slotGlyphs[] = {'L', 'l', 'r'};
+constexpr const char* s_slotRichGlyphs[] = {"&2L&.", "&2l&.", "&2r&."};
+constexpr const char* s_slotLabels[] = {"L1", "L2", "R2"};
+constexpr int kRocketBootsDiscId = 35;   // the original hold-gadget prompt, localized by the installation
+constexpr float kGadgetCenterX = 37.5f;
+constexpr float kGadgetCenterY = 14.0f;
+constexpr int kGadgetRows = 3;
+constexpr int kStockCount[] = {15, 11, 8};
+int GadgetColumns() { return (kStockCount[s_gm.ichar] + kGadgetRows - 1) / kGadgetRows; }
+
+void SetGadgetCellMatrix(LO* screen, const GADGETENT& entry, const std::array<float, 6>& matrix)
+{
+    for (const int part : {entry.idOpen, entry.idOwned, entry.idSel})
+        if (part != -1) SetScreenObjPartMatrix(screen, part, matrix);
+}
+
+int GadgetMenuIndex(LO* player)
+{
+    if (!player) return -1;
+    const CID cid = player->Cid();
+    return FCidDerivedFrom(cid, S3CID(0x35)) ? 0 : FCidDerivedFrom(cid, S3CID(0x37)) ? 1 :
+           FCidDerivedFrom(cid, S3CID(0x36)) ? 2 : -1;
+}
+
+ACTOR* GadgetMenuActor()
+{
+    auto* player = s_gm.psw ? PloPoCurrent(s_gm.psw) : nullptr;
+    return player && player->fInWorld && GadgetMenuIndex(player) == s_gm.ichar ? PactorFromLo(player) : nullptr;
+}
+
+void ClearGadgetPage()
+{
+    for (const auto& entry : s_gm.aent)
+    {
+        if (entry.cur != -1) ResetScreenObjPart(s_gm.plo, entry.cur);
+        if (s_gm.gridScale != 1.0f) SetGadgetCellMatrix(s_gm.plo, entry, {1, 0, 0, 1, 0, 0});
+    }
+    s_gm.aent.clear();
+    s_gm.gridScale = 1.0f;
+}
+
+void LayoutGadgetPage(GADGETMENU& menu)
+{
+    if (menu.custom.empty()) return;
+
+    // Retail tables are row-major (5/5/5, 4/4/3, 3/3/2). The shorter final rows are
+    // centered independently. Keep one extra column next to the stock items.
+    // Subsequent pages use the same character's column pitch and three row centers.
+    const int stockColumns = GadgetColumns();
+    const int capacity = stockColumns * kGadgetRows;
+    const int first = menu.page ? kGadgetRows + (menu.page - 1) * capacity : 0;
+    const int count = std::min(int(menu.custom.size()) - first, menu.page ? capacity : kGadgetRows);
+    const float firstX = menu.aent.front().x;
+    const float pitch = menu.aent[1].x - firstX;
+    const float left = firstX - 4.0f;
+    const float rowY[] = {menu.aent[0].y, menu.aent[stockColumns].y, menu.aent[2 * stockColumns].y};
+    if (menu.page) menu.aent.clear();
+    const float scale = menu.gridScale = menu.page ? 0.9f : float(stockColumns) / float(stockColumns + 1);
+    for (GADGETENT& entry : menu.aent)
+    {
+        // Apply the same left-anchored affine to the retail icons, selection frames, and navigation cells.
+        const std::array<float, 6> matrix{scale, 0, 0, scale, (1.0f - scale) * left,
+                                          (1.0f - scale) * (entry.y - kGadgetCenterY)};
+        SetGadgetCellMatrix(menu.plo, entry, matrix);
+        entry.x = left + scale * (entry.x - left);
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        const float x = menu.page ? firstX + pitch * float(i / kGadgetRows) + (1 - scale) * kGadgetCenterX
+                                  : left + scale * (firstX + pitch * float(stockColumns) - left);
+        menu.aent.push_back({menu.custom[first + i], -1, -1, -1, -1, x, rowY[i % kGadgetRows], 7u});
+    }
+}
+
+float GadgetCellCenterX(const GADGETENT& entry) { return entry.x + kGadgetCenterX * s_gm.gridScale; }
+float GadgetCellCenterY(const GADGETENT& entry) { return (entry.y - 8.0f) / 1.1f; }
+
+void DrawGadgetCell(const GADGETENT& entry, const sly3::MODGADGET& definition)
+{
+    const float x = GadgetCellCenterX(entry), y = GadgetCellCenterY(entry), scale = s_gm.gridScale;
+    float depth = g_zScreenBase;
+    const auto draw = [=, &depth](glm::vec4 color, const glm::vec2* points, unsigned length) {
+        std::array<glm::vec2, 18> vertices;
+        const auto place = [=](glm::vec2 point) { return glm::vec2(x, y) + scale * point; };
+        int count = 0;
+        for (auto corner = points + 1; corner + 1 != points + length; ++corner)
+        {
+            vertices[count++] = place(*points);
+            vertices[count++] = place(*corner);
+            vertices[count++] = place(*(corner + 1));
+        }
+        depth += 16.0f;
+        g_hud.FillScreenTris(vertices.data(), count, color, depth / 16777216.0f);
+    };
+    if (s_gm.key == entry.key)
+    {
+        const float edge = 3.0f * scale, dx = 41.0f * scale, dy = 38.0f * scale;
+        constexpr glm::vec4 yellow(255, 242, 0, 128);
+        g_hud.FillScreenRect(x - dx, y - dy, x + dx, y - dy + edge, yellow, depth / 16777216.0f);
+        g_hud.FillScreenRect(x - dx, y + dy - edge, x + dx, y + dy, yellow, depth / 16777216.0f);
+        g_hud.FillScreenRect(x - dx, y - dy, x - dx + edge, y + dy, yellow, depth / 16777216.0f);
+        g_hud.FillScreenRect(x + dx - edge, y - dy, x + dx, y + dy, yellow, depth / 16777216.0f);
+    }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (definition.usesGuestActions())
+    {
+        const auto* style = definition.menu ? sly3::GuestMenuStyle(definition) : slyforge::currentStyle(definition.key);
+        if (!style) {
+            // Keep an unstyled item selectable without borrowing another
+            // gadget's icon. An explicit empty style stays empty.
+            const glm::vec2 diamond[] = {{0, -20}, {20, 0}, {0, 20}, {-20, 0}};
+            draw(glm::vec4(146, 175, 219, 128), diamond, 4);
+            return;
+        }
+        for (unsigned i = 0; i < style->count; ++i) {
+            const auto& layer = style->layers[i];
+            glm::vec2 points[7];
+            for (unsigned j = 0; j < layer.count; ++j)
+                points[j] = glm::vec2(layer.corners[j].x, layer.corners[j].y);
+            const auto c = layer.rgba;
+            draw(glm::vec4(c >> 24, (c >> 16) & 255, (c >> 8) & 255, ((c & 255) + 1) >> 1), points, layer.count);
+        }
+        return;
+    }
+#endif
+#if SLY_LEGACY_GADGETS
+    sly3::legacy::paintIcon([&](glm::vec4 color, std::initializer_list<glm::vec2> corners) {
+        draw(color, corners.begin(), unsigned(corners.size()));
+    });
+#endif
+}
+
+std::string FormatGadgetButton(const SW* world, int discId, std::string_view button)
+{
+    const std::string format = StrLocalized(world, sly3::Item3(discId).fmt);
+    std::string text;
+    for (std::size_t i = 0; i < format.size(); ++i)
+    {
+        if (format[i] == '%' && i + 1 < format.size() && format[i + 1] == 's') { text += button; ++i; }
+        else text += format[i];
+    }
+    return text;
+}
 
 void SetGmMsg(int n, int id)
 {
@@ -566,8 +724,17 @@ GADGETENT* PgeFind(int key)
 int IslotAssigned(int key)
 {
     if (s_gm.ichar < 0) return -1;
+    if (auto* actor = GadgetMenuActor())
+    {
+        // The live slots already include character-specific overrides and temporary disables.
+        for (int j = 0; j < 3; ++j)
+            if (IdActorAbilitySlot(actor, j) == key) return j;
+        return -1;
+    }
+    if (key >= sly3::MODGADGET_FIRST) return -1;
+    const int stock = sly3::Item3FromItem2(key);
     for (int j = 0; j < 3; ++j)
-        if (NRef(RefGetProgress({s_aszChar[s_gm.ichar], "apukCur", std::to_string(j)})) == key) return j;
+        if (stock >= 0 && NRef(RefGetProgress({s_aszChar[s_gm.ichar], "apukCur", std::to_string(j)})) == stock) return j;
     return -1;
 }
 
@@ -591,7 +758,54 @@ void UpdateGadgetFlags()
 {
     for (GADGETENT& e : s_gm.aent)
     {
-        e.grf = (e.grf & ~6u) | (FItemOpen(e.key) ? 2u : 0u) | (FItemOwned(e.key) ? 4u : 0u);
+        if (e.key >= sly3::MODGADGET_FIRST) e.grf = FPowerupOwned(e.key) ? 7u : 0u;
+        // Offer the stock grid in the isolated sandbox without writing any
+        // unlocks into progress or changing gameplay checks in campaign worlds.
+        else if (sly3::FModTestWorld(s_gm.psw)) e.grf |= 6u;
+        else e.grf = (e.grf & ~6u) | (FItemOpen(e.key) ? 2u : 0u) | (FPowerupOwned(e.key) ? 4u : 0u);
+    }
+}
+
+// Turn an existing screen in place. Never reopen the screen or unpause the game.
+void ShowGadgetPage(int page, int step = 0);
+
+void TurnGadgetPage(int step)
+{
+    const int page = (s_gm.page + step + s_gm.pages) % s_gm.pages;
+    ShowGadgetPage(page, step);
+    SetGmMsg(-1, -1);
+    PsndStartSound(0x35);
+}
+
+constexpr float kPagerX = 365, kPagerY = 80;
+float GadgetArrowX(int side)
+{
+    return kPagerX + side * (26.0f + 12.0f * float(std::to_string(s_gm.pages).size()));
+}
+
+int GadgetPageArrow()
+{
+    float x, y;
+    if (s_gm.pages > 1 && FMenuCursor(&x, &y) && std::fabs(y - kPagerY) < 12)
+        for (const int side : {-1, 1})
+            if (std::fabs(x - GadgetArrowX(side)) < 17) return side;
+    return 0;
+}
+
+void DrawGadgetPages(const FONTBRX& font)
+{
+    if (s_gm.pages <= 1) return;
+    const auto text = std::to_string(s_gm.page + 1) + " / " + std::to_string(s_gm.pages);
+    const float depth = g_zScreenBase + 512.0f;
+    g_hud.DrawTextBox(font, nullptr, text, kPagerX - 320, (kPagerY - 7 - 224) * 1.1f, 20, 1, 1, 0, 0, 1, 0,
+                      glm::vec4(230, 242, 255, 0), glm::vec4(1), glm::vec4(0), depth, false);
+    const int hover = GadgetPageArrow();
+    for (const int side : {-1, 1})
+    {
+        const float x = GadgetArrowX(side), w = side * (side == hover ? 7.0f : 5.5f);
+        const glm::vec2 points[] = {{x - w, kPagerY - 7}, {x + w, kPagerY}, {x - w, kPagerY + 7}};
+        const glm::vec4 color = side == hover ? glm::vec4(255, 242, 0, 128) : glm::vec4(255, 168, 0, 128);
+        g_hud.FillScreenTris(points, 3, color, depth / 16777216.0f);
     }
 }
 
@@ -608,6 +822,9 @@ void StepGadget(int dir, float x, float y)
     glm::vec2 d(x, -y);
     if (glm::length(d) < 1e-6f) return;
     d = glm::normalize(d);
+    // At a page edge even a tiny vertical stick offset would let the retail
+    // fallback ray select a cell in the same column instead of turning.
+    if (p.pages > 1 && (dir == 0 || dir == 4)) d = glm::vec2(dir == 0 ? 1.f : -1.f, 0.f);
     float best = FLT_MAX;
     int keyBest = -1;
     for (const GADGETENT& e : p.aent)
@@ -626,6 +843,7 @@ void StepGadget(int dir, float x, float y)
         SelectGadget(keyBest);
         PsndStartSound(0x35);  // (0x1DB0C8)
     }
+    else if (p.pages > 1 && (dir == 0 || dir == 4)) TurnGadgetPage(dir == 0 ? 1 : -1);
 }
 }  // namespace
 
@@ -633,16 +851,26 @@ void StepGadget(int dir, float x, float y)
 void SetGadgetMenu(int s)
 {
     GADGETMENU& p = s_gm;
-    if (s == p.ichar) return;
+    if (s == p.ichar || s < -1 || s > 2) return;
     if (p.ichar == -1) SetClockFactor(&g_clock, 0, 0.0f);
-    SelectGadget(-1);
+    if (p.pages > 1)
+    {
+        // A numeric slot may be recycled after a package reload.
+        if (const auto* def = sly3::FindGadgetDefinition(p.key)) p.lastGadget[p.character] = def->key;
+        else p.lastGadget.erase(p.character);
+    }
+    ClearGadgetPage();
+    if (p.plo) HideScreenObj(p.plo);
+    p.character.clear();
+    p.custom.clear();
+    p.page = 0;
+    p.pages = 1;
+    p.key = -1;
+    p.dir = -1;
     p.ichar = s;
     switch (s)
     {
     case -1:
-        if (p.plo) HideScreenObj(p.plo);
-        for (GADGETENT& e : p.aent) e.cur = -1;
-        p.aent.clear();
         SetClockFactor(&g_clock, 0, 1.0f);
         SetGmMsg(-1, -1);
         p.plo = nullptr;
@@ -655,10 +883,56 @@ void SetGadgetMenu(int s)
     case 2: p.oid = 0x428; break;
     default: return;
     }
+    p.plo = p.psw ? PloFindSwObjectByOid(p.psw, p.oid) : nullptr;
+    if (!p.plo) { SetGadgetMenu(-1); return; }
+    ShowScreenObj(p.plo, 0x37F);   // (orig3 0x21FAE0; Sly 2's 0x318)
+    RefreshGadgetMenu();
+    // Sly 3's screens ask their own script strings (screen3.cpp): 1114 / 1115 the menu's text (orig3 0x2207E8)
+    static const bool s_fReg = [] {
+        SetScriptString3(1114, [] { return StrGadgetScript(1114); });
+        SetScriptString3(1115, [] { return StrGadgetScript(1115); });
+        return true;
+    }();
+    (void)s_fReg;
+}
+
+void RefreshGadgetMenu()
+{
+    auto& p = s_gm;
+    if (p.ichar < 0 || !p.plo) return;
+    const auto character = ActorGadgetCharacter(GadgetMenuActor());
+    if (p.character != character) p.key = -1;
+    p.character = character;
+    p.custom.clear();
+    const auto& definitions = sly3::GadgetDefinitions();
+    if (!character.empty() && p.psw->nScreenMode3 != 2)
+        for (int i = 0; i < int(definitions.size()); ++i)
+            if (definitions[i].allowsCharacter(character)) p.custom.push_back(sly3::MODGADGET_FIRST + i);
+    const int capacity = GadgetColumns() * kGadgetRows;
+    const int extra = int(p.custom.size()) - kGadgetRows;
+    p.pages = extra > 0 ? 2 + (extra - 1) / capacity : 1;
+    if (p.pages > 1 && p.key == -1)
+    {
+        if (const auto it = p.lastGadget.find(p.character); it != p.lastGadget.end())
+            p.key = sly3::GadgetDefinitionId(it->second);
+    }
+    const auto selected = std::lower_bound(p.custom.begin(), p.custom.end(), p.key);
+    const int index = selected != p.custom.end() && *selected == p.key ? int(selected - p.custom.begin()) : -1;
+    ShowGadgetPage(index < kGadgetRows ? 0 : 1 + (index - kGadgetRows) / capacity);
+}
+
+namespace
+{
+void ShowGadgetPage(int page, int step)
+{
+    auto& p = s_gm;
+    const int s = p.ichar;
+    const auto* previous = PgeFind(p.key);
+    const float row = previous ? previous->y : 0;
+    ClearGadgetPage();
+    p.page = page;
     static const uint32_t s_ava[3] = {0x348BE0, 0x348DC0, 0x348F20};
-    static const int s_ac[3] = {15, 11, 8};
-    p.aent.clear();
-    for (int i = 0; i < s_ac[s]; ++i)
+    for (int i = 0; i < kStockCount[s]; ++i)
     {
         const uint32_t v = s_ava[s] + 0x20 * uint32_t(i);
         GADGETENT e;
@@ -669,26 +943,31 @@ void SetGadgetMenu(int s)
         e.grf = uint32_t(NElf(v + 0x1C));
         p.aent.push_back(e);
     }
+    LayoutGadgetPage(p);
     UpdateGadgetFlags();
-    // Sly 3's screens ask their own script strings (screen3.cpp): 1114 / 1115 the menu's text (orig3 0x2207E8)
-    static const bool s_fReg = [] {
-        SetScriptString3(1114, [] { return StrGadgetScript(1114); });
-        SetScriptString3(1115, [] { return StrGadgetScript(1115); });
-        return true;
-    }();
-    (void)s_fReg;
-    if (std::getenv("SLY2N_GADGETPRINT"))
-        for (const GADGETENT& e : p.aent) std::printf("gadget: key %d at %.1f %.1f grf %u\n", e.key, e.x, e.y, e.grf);
-    p.plo = p.psw ? PloFindSwObjectByOid(p.psw, p.oid) : nullptr;
-    if (!p.plo) { SetGadgetMenu(-1); return; }
-    ShowScreenObj(p.plo, 0x37F);   // (orig3 0x21FAE0; Sly 2's 0x318)
-    // the owned one nearest the top left
+    // On a turn enter from the opposite edge, preserving the row when possible.
+    // A refresh while the menu is open follows the same key across page boundaries.
     float best = FLT_MAX;
     int key = -1;
     for (const GADGETENT& e : p.aent)
-        if ((e.grf & 4) && e.x + e.y < best) { best = e.x + e.y; key = e.key; }
+    {
+        if (!(e.grf & 4)) continue;
+        const float score = step ? step * e.x + std::fabs(row - e.y) * 10 : e.x + e.y;
+        if (score < best) { best = score; key = e.key; }
+    }
+    if (!step)
+    {
+        if (const auto* selected = PgeFind(p.key); selected && (selected->grf & 4)) key = p.key;
+        else if (!page && !p.custom.empty()) key = p.custom.front();
+    }
     SelectGadget(key);
+    if (std::getenv("SLY2N_GADGETPRINT"))
+    {
+        if (p.pages > 1) std::printf("gadget: page %d/%d selected %d\n", page + 1, p.pages, p.key);
+        for (const GADGETENT& e : p.aent) std::printf("gadget: key %d at %.1f %.1f grf %u\n", e.key, e.x, e.y, e.grf);
+    }
 }
+}  // namespace
 
 bool FGadgetMenuShown() { return s_gm.ichar != -1; }
 
@@ -696,11 +975,7 @@ bool FGadgetMenuShown() { return s_gm.ichar != -1; }
 void OpenGadgetMenu(SW* psw, LO* ploPlayer)
 {
     s_gm.psw = psw;
-    if (!ploPlayer) return;
-    const CID cid = ploPlayer->Cid();
-    if (FCidDerivedFrom(cid, S3CID(0x35))) SetGadgetMenu(0);
-    else if (FCidDerivedFrom(cid, S3CID(0x37))) SetGadgetMenu(1);
-    else if (FCidDerivedFrom(cid, S3CID(0x36))) SetGadgetMenu(2);
+    if (const int index = GadgetMenuIndex(ploPlayer); index >= 0) SetGadgetMenu(index);
 }
 
 // orig 0x001DAA90
@@ -712,8 +987,20 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
     if (!p.plo || p.ichar == -1) return;
     // If a mapped slot shares a navigation button, equip the selected gadget.
     const bool fAssign = sly2actions::profile.enabled && GrfbtnPressed(0x7);
-    if (!fAssign && p.msg != 0 && GrfbtnTakePressed(BtnMenuBack())) { SetGadgetMenu(-1); return; }
-    if (!ploPlayer || !FCidDerivedFrom(ploPlayer->Cid(), S3CID(0x34))) { SetGadgetMenu(-1); return; }
+    if (!fAssign && p.msg != 0 && GrfbtnTakePressed(BtnMenuBack()))
+    {
+        // The HUD runs while actor input is paused. Carry the consumed edge across
+        // resume so a held Back button cannot start a second action (e.g. Triangle).
+        if (auto* pad = ploPlayer ? PpadctlOfSo3(ploPlayer) : nullptr)
+        {
+            const auto used = BtnMenuBack() | (GrfbtnHeld() & 7u);
+            pad->grfbtnPrev |= used;
+            ForgetPadctlPresses(pad, used);
+        }
+        SetGadgetMenu(-1);
+        return;
+    }
+    if (GadgetMenuIndex(ploPlayer) != p.ichar) { SetGadgetMenu(-1); return; }
     UpdateGadgetFlags();
     // orig 0x001DA858 with the d-pad as the stick
     if (!fAssign) {
@@ -730,10 +1017,17 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
     // (PC menus) the mouse: an owned gadget under the cursor is selected when the cursor moves onto it or it is
     // clicked (a click on the selected one confirms, as Cross) (its cell: 80 x 80 grid units around (x + 26.5, y - 8), the grid's y in the HUD's 1.1 scale); the wheel
     // steps as the d-pad (pcinput.cpp)
-    if (float xc = 0, yc = 0; !fAssign && FMenuCursor(&xc, &yc))
+    if (const int turn = GadgetPageArrow(); !fAssign && turn)
+    {
+        SetMenuMouseTarget();
+        if (FMenuClick()) TurnGadgetPage(turn);
+    }
+    else if (float xc = 0, yc = 0; !fAssign && FMenuCursor(&xc, &yc))
         for (const GADGETENT& e : p.aent)
         {
-            if (!(e.grf & 4) || std::fabs(xc - (e.x + 26.5f)) >= 40.0f || std::fabs(yc - (e.y - 8.0f) / 1.1f) >= 40.0f / 1.1f) continue;
+            const float x = p.gridScale == 1.0f ? e.x + 26.5f : GadgetCellCenterX(e);
+            const float halfSize = 40.0f * p.gridScale;
+            if (!(e.grf & 4) || std::fabs(xc - x) >= halfSize || std::fabs(yc - GadgetCellCenterY(e)) >= halfSize / 1.1f) continue;
             if (e.key == p.key) break;   // (a click on the selected one: the confirm button, as before)
             SetMenuMouseTarget();
             if (FMenuCursorMoved() || FMenuClick())
@@ -743,7 +1037,7 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
             }
             break;
         }
-    if (!fAssign && GrfbtnTakePressed(0x7E8))
+    if (!fAssign && GrfbtnTakePressed(0x7F8 & ~BtnMenuBack()))
     {
         const GADGETENT* r = PgeFind(p.key);
         SetGmMsg(1, r && (r->grf & 1) ? 0x40 : 0x137);   // (orig3 0x21EEF8: Sly 3's texts; Sly 2's 0x31 / 0xE2)
@@ -759,12 +1053,13 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
         {
             // orig 0x00141FC8 on the player (gadget.cpp): slot i takes it (another slot holding it emptied), the
             // progress "<character> apukCur"
-            if (ACTOR* pa = ploPlayer ? PactorFromLo(ploPlayer) : nullptr)
+            if (ACTOR* pa = GadgetMenuActor())
             {
-                SetActorAbilitySlot(pa, i, p.key);
+                if (!UnbindCustomAbility(pa, i, p.key)) SetActorAbilitySlot(pa, i, p.key);
                 PsndStartSound(0x34);  // (0x1DAA90)
                 continue;
             }
+            if (p.key >= sly3::MODGADGET_FIRST || p.psw->nScreenMode3 == 2) continue;
             for (int j = 0; j < 3; ++j)
             {
                 const std::vector<std::string> apath{s_aszChar[p.ichar], "apukCur", std::to_string(j)};
@@ -789,40 +1084,214 @@ std::string StrGadgetScript(int id)
     if (s_gm.key == -1) return StrLocalized(psw, IdText(0x132));   // (orig3 0x2207E8; Sly 2's 0xDD)
     const GADGETENT* po = PgeFind(s_gm.key);
     const int v = IslotAssigned(s_gm.key);
-    static const char* const s_aszIcon[3] = {"&2L&.", "&2l&.", "&2r&."};
-    std::string buf;
-    std::string desc;
-    if (po && (po->grf & 1) && v < 0) buf = StrLocalized(psw, IdText(0x136));   // (Sly 2's 0xE1)
-    else
+    const auto* def = sly3::FindGadgetDefinition(s_gm.key);
+    const int discId = def ? kRocketBootsDiscId : sly3::Item3FromItem2(s_gm.key);
+    std::string button = v >= 0 ? s_slotRichGlyphs[v] : "";
+    if (def && v >= 0)
     {
-        // the button line's format text: Sly 3's table +0x24 (orig3 0x2207E8; Sly 2's +0x1C)
-        const std::string fmt = StrLocalized(psw, sly3::Item3(sly3::Item3FromItem2(s_gm.key)).fmt);
-        const char* sz = v >= 0 ? s_aszIcon[v] : "";
-        for (size_t i = 0; i < fmt.size(); ++i)
+        // Read the current binding. The native grid's text box may use a different font for inline icons.
+        const char glyph = s_slotGlyphs[v];
+        std::string label = PromptGlyphFor(glyph).kind == PROMPTGLYPH::Original ? s_slotLabels[v] : PromptLabelFor(glyph);
+        if (label.empty()) label = s_slotLabels[v];
+        if (!FWideText()) label = GameTextOfUtf8(label);
+        button.clear();
+        for (const char ch : label)
         {
-            if (fmt[i] == '%' && i + 1 < fmt.size() && fmt[i + 1] == 's') { buf += sz; ++i; }
-            else buf += fmt[i];
+            if (ch == '&') button += '&';
+            button += ch;
         }
     }
-    desc = StrLocalized(psw, ItemDesc(s_gm.key));
-    return StrLocalized(psw, ItemName(s_gm.key)) + (desc.empty() ? "" : ": ") + desc + ". " + buf;
+    std::string prompt = po && (po->grf & 1) && v < 0 ? StrLocalized(psw, IdText(0x136)) :
+                         FormatGadgetButton(psw, discId, button);
+    if (def)
+    {
+        if (v < 0 && po && (po->grf & 1))
+        {
+            // Preserve the localized assignment prompt within the stock caption area.
+            const std::string exit = StrLocalized(psw, IdText(0x137));
+            if (!exit.empty() && prompt.ends_with(exit))
+            {
+                prompt.resize(prompt.size() - exit.size());
+                while (!prompt.empty() && prompt.back() == ' ') prompt.pop_back();
+            }
+        }
+        if (v >= 0)
+        {
+            static const char* const remove[LANG_Max] = {
+                "Unequip", "Retirer", "Rimuovi", "Ablegen", "Quitar", "Loskoppelen", "Remover",
+                "Fjern", "Poista", "Fjern", "Ta bort", "外す", "해제", "卸下"
+            };
+            const auto lang = LangText();
+            const auto* action = remove[unsigned(lang) < LANG_Max ? lang : LANG_English];
+            prompt = button + " - " + (FWideText() ? std::string(action) : GameTextOfUtf8(action));
+        }
+        const auto& text = sly3::GadgetText(*def);
+        const auto label = !FWideText() ? GameTextOfUtf8(text.name) : text.name;
+        const auto description = !FWideText() ? GameTextOfUtf8(text.description) : text.description;
+        return label + ": " + description + (prompt.empty() ? "" : " " + prompt);
+    }
+    const std::string desc = StrLocalized(psw, ItemDesc(s_gm.key));
+    return StrLocalized(psw, ItemName(s_gm.key)) + (desc.empty() ? "" : ": ") + desc + ". " + prompt;
 }
+
+// The three native caption strips fit four lines at the disc's default size.
+// Measure localized controller prompts too, retaining the largest size that fits.
+bool FitGuestGadgetCaption(const FONTBRX& font, const FONTBRX* icons, std::string& text, float width, float& size)
+{
+    const auto* def = sly3::FindGadgetDefinition(s_gm.key);
+    if (!def || !def->isGuest() || s_gm.msg != -1 || width <= 0 || size <= 0) return false;
+    const auto caption = icons ? StrPromptFallbackText(text) : text;
+    for (int step = 20; step >= 1; --step)
+    {
+        const float candidate = size * (float(step) / 20.f);
+        const float scale = candidate / 51.2f;
+        auto wrapped = StrWrapped(font, icons, caption, scale, width);
+        // The native word wrapper only breaks at spaces. A long mod name or a
+        // language without spaces may need a break at a complete glyph instead.
+        const FONTBRX* face = &font;
+        int lines = 1;
+        float x = 0;
+        for (size_t i = 0; i < wrapped.size();)
+        {
+            const auto start = i;
+            if (wrapped[i] == '\n') { ++lines; x = 0; ++i; continue; }
+            if (wrapped[i] == '&' && i + 1 < wrapped.size())
+            {
+                if (wrapped[++i] != '&')
+                {
+                    face = wrapped[i++] == '.' || !icons ? &font : icons;
+                    continue;
+                }
+            }
+            size_t bytes = 1;
+            const float dx = face->DxFromCh(ChDecode(wrapped, i, &bytes)) * scale;
+            if (x + dx > width && x > 0)
+            {
+                wrapped.insert(start, 1, '\n');
+                ++i;
+                ++lines;
+                x = 0;
+            }
+            x += dx;
+            i += bytes;
+        }
+        if (lines * step > 4 * 20) continue;
+        size = candidate;
+        text = std::move(wrapped);
+        return true;
+    }
+    return false;
+}
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+// Draw an immutable, validated panel in the game's existing HUD pass. UI
+// coordinates use the native 640 x 448 canvas, regardless of render resolution.
+bool slyforge::drawPanel(behavior::Kind kind, std::string_view key, const FONTBRX& font,
+                         const FONTBRX* icons, int button)
+{
+    const auto* panel = currentPanel(kind, key);
+    if (!panel) return false;
+    for (unsigned i = 0; i < panel->count; ++i) {
+        const auto& item = panel->items[i];
+        const float depth = 16748000.f + i * 64.f;
+        const float x = float(item.x), y = float(item.y);
+        const auto c = item.rgba;
+        const glm::vec4 rgba(c >> 24, (c >> 16) & 255, (c >> 8) & 255, c & 255);
+        if (item.op == behavior::Rect || item.op == behavior::Bar) {
+            float width = float(item.width);
+            if (item.op == behavior::Bar) width *= float(item.value) / 100.f;
+            if (width > 0) g_hud.FillScreenRect(x, y, x + width, y + item.height, glm::vec4(rgba.r, rgba.g, rgba.b, rgba.a * (128.f / 255.f)), depth / 16777216.f);
+            continue;
+        }
+        const bool glyph = item.op == behavior::Button;
+        if (glyph && (button < 0 || button > 2)) continue;
+        if (glyph && icons && icons->PglyphFromCh(uint8_t(s_slotGlyphs[button]))) {
+            g_hud.DrawIconGlyph(*icons, s_slotGlyphs[button], x + 12, y + 8, 12.f, depth);
+            continue;
+        }
+        std::string text = glyph ? s_slotLabels[button] : item.text;
+        // The game font interprets ampersands as control prefixes.
+        for (size_t pos = 0; (pos = text.find('&', pos)) != text.npos; pos += 2)
+            text.insert(pos, 1, '&');
+        g_hud.DrawTextBox(font, nullptr, text, x - 320, (y - 224) * (15.f / 14.f),
+            glyph ? 12.f : float(item.height), 1, 1, 0, 0, 0, 0,
+            glm::vec4(rgba.r, rgba.g, rgba.b, 0), glm::vec4(1,1,1,rgba.a / 255.f), glm::vec4(0), depth, false);
+    }
+    return true;
+}
+#endif
 
 // orig 0x001DAC58: on each entry assigned to the player's slot j, that slot's button ("&2L&." L1, "&2l&." L2,
 // "&2r&." R2: D_002C3268) in the icon font at scale 0.66 (D_002C3264), a 32 x 32 box at the entry's +0x14 / +0x18,
 // colour 0x80808080, left / top (0x2163B0 at priority 0x13)
 void DrawGadgetIcons(const FONTBRX* pfont, const FONTBRX* picons)
 {
-    if (!pfont || s_gm.ichar < 0 || !s_gm.plo || !FScreenObjVisible(s_gm.plo)) return;
-    static const char* const s_asz[3] = {"&2L&.", "&2l&.", "&2r&."};
-    const float size = 0.66f * 51.2f;
+    if (!pfont) return;
+    if (s_gm.ichar < 0 || !s_gm.plo || !FScreenObjVisible(s_gm.plo))
+    {
+        if (!s_gm.psw || FTitleShown() || FMenuShown() || FShopShown() || FJobHelpShown()) return;
+        LO* player = PloPoCurrent(s_gm.psw);
+        sly3::GadgetMeter meter;
+        if (!player || !sly3::FGadgetHud(PactorFromLo(player), meter)) return;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (const auto* def = sly3::PEquippedGadget(PactorFromLo(player)); def && def->usesGuestActions()) {
+            // No hud.panel permission or no submitted panel means no instrument.
+            slyforge::drawPanel(slyforge::behavior::Ability, def->key, *pfont, picons, meter.slot);
+            return;
+        }
+#endif
+#if SLY_LEGACY_GADGETS
+        constexpr float depth = 16748000.0f;
+        constexpr float left = 499.0f, right = 581.0f;
+        const float barY = meter.showHeatMeter ? 411.0f : 413.0f;
+        const float trackRight = meter.showFuelPercent ? right : 614.0f;
+        const float fill = (trackRight - left) * float(meter.fuel) / 100.0f;
+        const auto rect = [&](float x0, float y0, float x1, float y1, glm::vec4 color, float layer) {
+            g_hud.FillScreenRect(x0, y0, x1, y1, color, (depth + layer) / 16777216.0f);
+        };
+        // The extra meter uses the same HUD canvas and bevel treatment as the player's gauges.
+        // It has its own bounds and does not change any health or power screen-object parts.
+        const glm::vec4 outline(6, 8, 14, 128);
+        const glm::vec4 edge(55, 62, 82, 124);
+        const glm::vec4 fuel = meter.firing ? glm::vec4(61, 107, 128, 128) : glm::vec4(48, 77, 117, 128);
+        rect(left - 2, barY - 5, trackRight + 2, barY + 5, outline, 0);
+        rect(left - 1, barY - 4, trackRight + 1, barY + 4, edge, 100);
+        rect(left, barY - 3, trackRight, barY + 3, glm::vec4(11, 16, 29, 128), 200);
+        if (fill > 0)
+        {
+            rect(left, barY - 3, left + fill, barY + 3, fuel, 300);
+            rect(left, barY - 3, left + fill, barY - 2, glm::vec4(93, 118, 128, 128), 400);
+        }
+        if (meter.showHeatMeter)
+        {
+            const float heat = (trackRight - left) * float(meter.heat) / 100.0f;
+            rect(left - 1, barY + 7, trackRight + 1, barY + 10, outline, 0);
+            if (heat > 0)
+                rect(left, barY + 7.5f, left + heat, barY + 9.5f,
+                     meter.overheated ? glm::vec4(128, 48, 20, 128) : glm::vec4(128, 85, 32, 128), 200);
+        }
+        constexpr glm::vec4 ink(224, 231, 244, 0);
+        if (picons && picons->PglyphFromCh(uint8_t(s_slotGlyphs[meter.slot])))
+            g_hud.DrawIconGlyph(*picons, s_slotGlyphs[meter.slot], left - 12.0f, barY, 12.0f, depth + 500);
+        else
+            g_hud.DrawTextBox(*pfont, nullptr, s_slotLabels[meter.slot], left - 30.0f - 320.0f, (barY - 8 - 224.0f) * 1.1f,
+                              13.0f, 1, 1, 22.0f, 16.0f, 2, 0, ink, glm::vec4(1), glm::vec4(0), depth + 500, false);
+        if (meter.showFuelPercent)
+            g_hud.DrawTextBox(*pfont, nullptr, std::to_string(meter.fuel) + "%", right + 8.0f - 320.0f, (barY - 13 - 224.0f) * 1.1f,
+                              15.0f, 1, 1, 36.0f, 16.0f, 2, 0, ink, glm::vec4(1), glm::vec4(0), depth + 500, false);
+#endif
+        return;
+    }
+    DrawGadgetPages(*pfont);
+    const float size = 0.66f * 51.2f * s_gm.gridScale;
     for (const GADGETENT& e : s_gm.aent)
     {
         const int j = IslotAssigned(e.key);
+        if (const auto* def = sly3::FindGadgetDefinition(e.key); def && (e.grf & 4)) DrawGadgetCell(e, *def);
         if (j < 0) continue;
-        g_hud.DrawTextBox(*pfont, picons, s_asz[j], e.x - 320.0f, e.y - 246.4f, size, 1.0f, 1.0f, 32.0f, 32.0f, 0, 0,
+        g_hud.DrawTextBox(*pfont, picons, s_slotRichGlyphs[j], e.x - 320.0f, e.y - 246.4f, size, 1.0f, 1.0f, 32.0f, 32.0f, 0, 0,
                           glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), glm::vec4(1.0f), glm::vec4(128.0f, 128.0f, 128.0f, 0.0f),
-                          g_zScreenBase);   // (over the screen objects: DrawScreenObjs sets it above their priorities)
+                          g_zScreenBase + (s_gm.gridScale != 1.0f ? 512.0f : 0.0f));
     }
 }
 
@@ -1146,7 +1615,7 @@ std::string StrJobHelpScript(int id)
     {
         static const int s_aid[9] = {0xAA, 0xA3, 0xAB, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9};
         const int iep = IepisodeMenuCur3();
-        return iep >= 0 && iep < 9 ? StrText3(psw, s_aid[iep]) : std::string();
+        return iep >= 0 && iep < 9 ? StrText3(psw, IdText(s_aid[iep])) : std::string();
     }
     if (p.page == -1) return "";
     if (id == 1450) return p.pjob ? StrText3(psw, IdJobName3(p.pjob)) : "";

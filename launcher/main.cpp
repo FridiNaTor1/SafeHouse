@@ -127,7 +127,8 @@ void dumpLayout(const cane::fs::path& file, const ImRect& focus, const ui::Shell
     auto entries = cane::json::array();
     for (const auto& e : ui::layoutEntries())
         entries.push_back({{"label", e.label}, {"x", e.rect.Min.x}, {"y", e.rect.Min.y}, {"w", e.rect.GetWidth()}, {"h", e.rect.GetHeight()}});
-    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation"};
+    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation", "mods"};
+    static_assert(std::size(views) == static_cast<size_t>(ui::View::Mods) + 1);
     cane::json out{{"entries", entries},
                    {"family", cane::input::familyId(cane::input::tracker().family())},
                    {"atlas", cane::input::promptAtlas().uploaded()},
@@ -308,7 +309,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     // The interface scale: the "Launcher size" setting times a factor for big
     // windows (1440p and 4K screens), in quarter steps.
     float userScale = std::clamp(backend.config.value("ui_scale", 1.0f), 1.0f, 1.5f);
-    if (fixture) userScale = 1.0f;
+    if (fixture && !fixture->live) userScale = 1.0f;
     const auto windowScale = [](int w, int h) {
         const float fit = std::min(static_cast<float>(w) / 1280.0f, static_cast<float>(h) / 800.0f);
         return std::clamp(std::floor(fit * 4.0f) / 4.0f, 1.0f, 2.0f);
@@ -392,6 +393,12 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     page.openInstall = [&](GameId game) { openInstall(game); };
 #ifdef CANE_LAUNCHER_EDITOR
     ui::EditorPage editorPage(backend);
+    // A separate instance keeps pending file selections and imports bound to the right game.
+    ui::EditorPage sly3Mods(backend, ui::EditorPage::Mode::Sly3Mods);
+    page.openSly3Mods = [&] {
+        sly3Mods.open();
+        shell.open(ui::View::Mods);
+    };
     page.openEditor = [&] {
         editorPage.open();
         shell.open(ui::View::Editor);
@@ -446,6 +453,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         else if (s == "reextract") page.showReextract(shell.game);
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
         else if (s == "editor" && page.openEditor) page.openEditor();
+        else if (s == "mods" && page.openSly3Mods) page.openSly3Mods();
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s.rfind("settings", 0) == 0) {
             shell.open(ui::View::Settings);
@@ -457,6 +465,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         std::array<ui::GameStatus, cane::kGameCount> statuses{};
         statuses[0] = {fixture->installed, true, false, fixture->installed ? fixtureIso(0) : std::string{}};
         statuses[1] = {fixture->sly2Installed, fixture->sly2Runtime, false, fixture->sly2Installed ? fixtureIso(1) : std::string{}};
+        auto& sly3 = statuses[static_cast<size_t>(GameId::Sly3)];
+        sly3.region = fixture->sly3Region;
+        sly3.assets = sly3.runtime = !sly3.region.empty();
         page.useFixture(statuses);
         if (fixture->vr == "ready") page.useVrFixture(cane::vrprobe::State::Ready, "SteamVR/OpenXR", "Valve Index");
         else if (fixture->vr == "steamvr") page.useVrFixture(cane::vrprobe::State::SteamVrIdle, "SteamVR", "");
@@ -489,11 +500,11 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             shell.open(ui::View::About);
             if (auto colon = s.find(':'); colon != std::string::npos) ui::aboutScrollTarget() = s.substr(colon + 1);
         }
-        else if (s == "sly3-notice") page.showSly3Notice();
         else if (s == "crash")   // (the dialog after a game crashed: the message as the launcher makes it, process.h)
             page.showCrash(shell.game, "Sly2-Release crashed: access violation (reading 0x0) (0xC0000005) at Sly2-Release.exe+0x1a2b3c, thread 4242 (main) "
                                        "(Sly2-Release.exe, exit 0xC0000005, access violation)", true);
         else if (s == "editor" && page.openEditor) page.openEditor();
+        else if (s == "mods" && page.openSly3Mods) page.openSly3Mods();
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s == "quit-confirm") shell.askQuit();
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
@@ -582,7 +593,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         faceSwap.begin(family);
         nav.beforeBackendNewFrame();
         ImGui_ImplGlfw_NewFrame();
-        auto pad = nav.afterBackendNewFrame(focused && !iconified && !settings.capturingPad());
+        // A hidden screenshot replays only the requested inputs. A connected
+        // controller must not change its category, selection or scroll position.
+        auto pad = nav.afterBackendNewFrame(!fixture && focused && !iconified && !settings.capturingPad());
         if (fixture) {
             io.DisplaySize = {static_cast<float>(fixture->width), static_cast<float>(fixture->height)};
             io.DisplayFramebufferScale = {1, 1};
@@ -658,7 +671,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 if (showLogs) showLogs = false;
                 else if (shell.view == ui::View::Install) {
                     if (!install.back()) shell.open(ui::View::Game);
-                } else if (shell.view == ui::View::Editor || shell.view == ui::View::Localisation) {
+                } else if (shell.view == ui::View::Editor || shell.view == ui::View::Localisation || shell.view == ui::View::Mods) {
                     shell.open(ui::View::Game);
                 } else if (shell.view == ui::View::Settings && settings.back()) {
                 } else if (inPage)
@@ -713,8 +726,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::vec(ui::color::bg));
         if (shell.view == ui::View::Game) {
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-            ImGui::BeginChild("page", pageSize, ImGuiChildFlags_None,
-                              ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::BeginChild("page", pageSize, ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
             ImGui::PopStyleVar();
             page.draw(shell.game, pageSize);
         } else {
@@ -736,14 +748,26 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::About: ui::aboutPage(); break;
 #ifdef CANE_LAUNCHER_EDITOR
             case ui::View::Editor: editorPage.draw(); break;
+            case ui::View::Mods: sly3Mods.draw(); break;
             case ui::View::Localisation: locPage.draw(); break;
 #endif
             default: break;
             }
         }
         ui::padScrollHere();
+        const ImGuiWindow* pageWindow = ImGui::GetCurrentWindow();
         ImGui::EndChild();
         ImGui::PopStyleColor();
+        // Left from a game page's leftmost control goes to the rail: ImGui's own scoring may pick a control above or
+        // below it that starts no further left, depending on the window's size.
+        if (auto& context = *GImGui; shell.view == ui::View::Game && context.NavMoveScoringItems && context.NavMoveDir == ImGuiDir_Left &&
+                                  context.NavWindow == pageWindow && !shell.railFocused()) {
+            const auto& result = context.NavMoveResultLocal;
+            if (!result.ID || ImGui::WindowRectRelToAbs(result.Window, result.RectRel).Max.x > context.NavScoringRect.Min.x) {
+                ImGui::NavMoveRequestCancel();
+                shell.focusRail();
+            }
+        }
         shell.rail(size);
         shell.quitDialog([&] {
             if (!fixture) glfwSetWindowShouldClose(window, true);
@@ -774,6 +798,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::Settings: hints = settings.hints(); break;
             case ui::View::About:
             case ui::View::Localisation:
+            case ui::View::Mods:
             case ui::View::Editor: hints = {{ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}, {ui::confirmButton(), GLFW_KEY_ENTER, N_("Select")}}; break;
             }
         }
@@ -829,6 +854,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     gameLogos.clear();
     developerPictures.clear();
     for (auto& picture : ui::images().developers) picture = nullptr;
+#ifdef CANE_LAUNCHER_EDITOR
+    editorPage.releaseGraphics();
+    sly3Mods.releaseGraphics();
+#endif
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
@@ -1045,7 +1074,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
         faceSwap.begin(family);
         nav.beforeBackendNewFrame();
         ImGui_ImplGlfw_NewFrame();
-        auto pad = nav.afterBackendNewFrame(focused && !glfwGetWindowAttrib(window, GLFW_ICONIFIED));
+        auto pad = nav.afterBackendNewFrame(!fixture && focused && !glfwGetWindowAttrib(window, GLFW_ICONIFIED));
         if (fixture) {
             io.DisplaySize = {static_cast<float>(fixture->width), static_cast<float>(fixture->height)};
             io.DisplayFramebufferScale = {1, 1};
@@ -1141,6 +1170,9 @@ bool screenshotOptions(const std::vector<std::string>& args, ui::fixtures::Optio
             if (std::sscanf(args[++i].c_str(), "%dx%d", &options.width, &options.height) != 2 || options.width < 320 ||
                 options.height < 240 || options.width > 7680 || options.height > 4320)
                 return false;
+        } else if (a == "--sly3-installed-fixture" && i + 1 < args.size()) {
+            options.sly3Region = args[++i];
+            if (options.sly3Region != "usa" && options.sly3Region != "europe") return false;
         } else if (a == "--installed-fixture") options.installed = true;
         else if (a == "--sly2-installed-fixture") options.sly2Installed = true;
         else if (a == "--sly2-runtime-fixture") options.sly2Runtime = true;
@@ -1325,7 +1357,7 @@ int main(int argc, char** argv) {
 #if defined(CANE_HACKPACK)
                 if (const auto license = backend.hackpackLicense(); !license.empty())
                     std::cout << "hackpack " << license << " * asset version " << backend.hackpackInstalledVersion()
-                              << (backend.hackpackOutdated() ? " outdated " : " ready ") << cane::utf8(backend.baseDir(GameId::Hackpack)) << "\n";
+                              << (backend.hackpackOutdated() ? " outdated " : " ready ") << cane::utf8(backend.hackpackDir()) << "\n";
 #endif
                 return 0;
             }
@@ -1356,6 +1388,26 @@ int main(int argc, char** argv) {
                     std::cout << "moved to " << cane::utf8(target) << "\n";
                     return 0;
                 }
+            }
+            // --languages sly2|sly3 [--import IMAGE | --share REGION | --remove NAME]: the languages the game offers on the
+            // selected region (Settings > Games "Languages"), after importing a disc image's, sharing an installation's or
+            // deleting an imported one.
+            if (args[0] == "--languages" && (args.size() == 2 || args.size() == 4)) {
+                const auto game = cane::gameFromKey(args[1]);
+                if (!game || !cane::LauncherBackend::sharesLanguages(*game)) throw std::runtime_error("--languages is for sly2 and sly3");
+                if (args.size() == 4) {
+                    if (args[2] == "--import") backend.importLanguagesFromDisc(args[3], cancel, log, *game);
+                    else if (args[2] == "--share") backend.shareInstallationLanguages(args[3], cancel, log, *game);
+                    else if (args[2] == "--remove") backend.removeLanguage(*game, args[3]);
+                    else throw std::runtime_error("Unknown option " + args[2]);
+                }
+                std::cout << "folder: " << cane::utf8(backend.languagesDir(*game)) << "\n";
+                for (const auto& l : backend.gameLanguages(*game))
+                    std::cout << "language: " << l.key << (l.disc ? " (disc)" : "") << (l.text ? " text" : "") << (l.voice ? " voice" : "")
+                              << (l.movies ? " movies" : "") << (l.font ? " font" : "") << "\n";
+                for (const auto& in : backend.installationsWithOwnLanguages(*game)) std::cout << "not shared: " << in.region << "\n";
+                for (const auto& key : backend.removableLanguages(*game)) std::cout << "removable: " << key << "\n";
+                return 0;
             }
             // --add-to-steam GAME: the game page's "Add to Steam" without the window (SAFEHOUSE_STEAM_ROOT picks a
             // Steam folder, for tests). --steam-status: what the launcher sees of Steam.
@@ -1619,6 +1671,7 @@ int main(int argc, char** argv) {
                          "           --build-source CHECKOUT |\n"
 #endif
                          "           --pick-file [FOLDER] | --pick-folder [FOLDER] |\n"
+                         "           --languages sly2|sly3 [--import DISC_IMAGE | --share REGION | --remove NAME] |\n"
                          "           --import-ps3-hd GAME SOURCE [png] | --ps3-hd GAME [on|off|remove] | --version | --check-update | --update |\n"
                          "           --collection | --collection-import SOURCE | --collection-remove | --collection-status]\n"
                          "GAME: sly1 (default), sly2 or sly3 (--add-to-steam / --add-desktop-shortcut: also collection). R: usa, europe, japan, korea (default: the region selected in the launcher)\n";

@@ -1,3 +1,4 @@
+#include "../platform/switch/xf_links.h"
 #include "pickup.h"
 #include "game/sly3.h"
 #include "actor.h"
@@ -15,6 +16,7 @@
 #include "booty.h"
 #include "guard.h"
 #include "ainoise.h"
+#include "aipursuit.h"
 #include "projectile.h"
 #include "so.h"
 #include "sound.h"
@@ -68,6 +70,8 @@ bool FAlo(const LO* plo) { return FCidDerivedFrom(plo->Cid(), S3CID(0x30)); }
 void UnlinkChild(LO* plo)
 {
     if (!plo->paloParent) return;
+    // Remove/add can reorder siblings even if the parent stays the same.
+    CaneXf::Invalidate();
     auto& a = plo->paloParent->aploChild;
     a.erase(std::remove(a.begin(), a.end(), plo), a.end());
 }
@@ -129,6 +133,9 @@ void OnRemove(LO* plo)
     // 0x1BC198: the polygon out of its region and the nav's queue (its merge owner's members requeued: not modelled)
     if (plo->pcls && plo->pcls->PfnOrig(12) == 0x1BC198) RemoveNavPoly(plo);
     if (plo->pcls && plo->pcls->PfnOrig(12) == 0x2064D8) OnRemoveGuard(plo);  // guard.cpp
+    else if (GUARD* guard = PguardFromLo(plo))
+        // A step guard can leave through the base ALO slot while its target record still lists it.
+        SetGuardPursued(guard, nullptr);
     if (plo->pcls && (plo->pcls->PfnOrig(12) == 0x17F110 || plo->pcls->PfnOrig(12) == 0x17F740 ||
                       plo->pcls->PfnOrig(12) == 0x180598 ||
                       FCidDerivedFrom(plo->Cid(), S3CID(0x47))))  // (Sly 3: the hack objects' vt slot 32, hack.cpp)
@@ -243,6 +250,7 @@ uint32_t GrfUpdInit(CID cid3)
 {
     // (s3-player) the Guru 0x37 (no Sly 2 twin): an SO, so the SO init 0x1C3D70's update bit (his update 0x22C308 never ran)
     if (cid3 == sly3::CID_GURU) return 0x21 | 2;
+    if (cid3 == sly3::CID_PANDA_KING) return 0x21 | 2;
     if (cid3 == sly3::CID_PENELOPE) return 0x21 | 2;   // (Penelope 0x39 likewise: her update 0x1EFFD8)
     // (s3-player) the RC car 0x55 (no Sly 2 twin): an SO (its init 0x203C18 calls the SO init 0x1F3B50)
     if (cid3 == 0x55) return 0x21 | 2;
@@ -675,7 +683,7 @@ LO* PloFindInInstance(const WE& we, int irow, int32_t oid)
 }
 
 // orig 0x001CAA60: an instance leaves its proxy (removed, its placement undone, back to the world's root)
-void DetachProxy(SW* psw, LO* pproxy, int irow)
+void DetachProxy(SW* psw, LO* pproxy, int irow, bool reuse = false)
 {
     PROXYSTREAM& ps = psw->mpproxy[pproxy];
     WE& we = psw->awe[ps.iwe];
@@ -716,6 +724,13 @@ void DetachProxy(SW* psw, LO* pproxy, int irow)
             HandleLoSpliceEvent(pproxy, SPLICEEV3_RELEASE, false, 1, &refObj);
             CRef refProxy;
             refProxy.SetBasic(pproxy);
+            // Before reusing a removed instance, let its own state machines
+            // run their release handlers (Outback's SM 69639 resets here).
+            // World resets dispatch release separately to their own objects.
+            if (reuse && plo->fRemoved)
+                for (LO* child : plo->aploOwned)
+                    if (child && child->paloParent == plo && child->Cid() == sly3::CID_SM)
+                        HandleLoSpliceEvent(child, SPLICEEV3_RELEASE, false, 1, &refProxy);
             HandleLoSpliceEvent(plo, SPLICEEV3_RELEASE, false, 1, &refProxy);
         }
         RemoveLo(psw, plo);  // vt slot 9 (TODO: the physics pose 0x1CA930)
@@ -735,7 +750,7 @@ void DetachProxy(SW* psw, LO* pproxy, int irow)
             {
                 bool fOwn = false;
                 for (const auto& pxf : palo->axf) fOwn |= pxf.get() == palo->axf[0]->pxfRef;
-                if (palo->axf[0]->pxfRef == pxfProxy || !fOwn) palo->axf[0]->pxfRef = nullptr;
+                if (palo->axf[0]->pxfRef == pxfProxy || !fOwn) CaneXf::SetRef(palo->axf[0]->pxfRef, nullptr);
             }
         }
         else if (FCidDerivedFrom(plo->Cid(), S3CID(3)) && static_cast<LOX*>(plo)->pxf == pxfProxy)
@@ -874,7 +889,7 @@ int AttachProxy(SW* psw, LO* pproxy, int nMin)
     if (std::getenv("SLY2N_ACTDEBUG"))
         std::fprintf(stderr, "attach proxy %d group %d row %d (owner %d) objects %d\n", pproxy->oid, ps.iwe, irow,
                      we.aploRowOwner[irow] ? we.aploRowOwner[irow]->oid : -1, we.cloLoaded);
-    if (LO* pOwner = we.aploRowOwner[irow]) DetachProxy(psw, pOwner, irow);
+    if (LO* pOwner = we.aploRowOwner[irow]) DetachProxy(psw, pOwner, irow, true);
     we.aploRowOwner[irow] = pproxy;
     ps.airow.insert(ps.airow.begin(), irow);
     const LOX* pproxyx = static_cast<const LOX*>(pproxy);
@@ -1417,14 +1432,19 @@ struct INITCMOBJMETHODS3
         // look-at policy at order 13 for it, the camera its argument) / 1160 (optid 249, 0x10C2E0 -> 0x130C20). v_ext's
         // arrival flyover (SCPT 2065, ASEG 139061's event 2 on CMOBJ 158096) uses them; natively no Sly 3 camera
         // object was ever pushed and the flyover's shots stayed on Sly at the safe house.
-        RegisterObjectMethod3(0x10C258, [](LO* plo, const std::vector<CRef>&) {
-            EnableCmObject(plo, true);
+        RegisterObjectMethod3(0x10C258, [](LO* plo, const std::vector<CRef>& a) {
+            EnableCmObject(plo, true, CameraArgument(a));
             return CRef(TAGK_Void);
         });
-        RegisterObjectMethod3(0x10C2E0, [](LO* plo, const std::vector<CRef>&) {
-            EnableCmObject(plo, false);
+        RegisterObjectMethod3(0x10C2E0, [](LO* plo, const std::vector<CRef>& a) {
+            EnableCmObject(plo, false, CameraArgument(a));
             return CRef(TAGK_Void);
         });
+    }
+    static LO* CameraArgument(const std::vector<CRef>& args)
+    {
+        if (args.empty() || args.front().m_tagk != TAGK_Basic) return nullptr;
+        return dynamic_cast<LO*>(args.front().m_pbasic);
     }
 } s_initcmobjmethods3;
 }

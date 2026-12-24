@@ -9,8 +9,16 @@ get_filename_component(CANE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
 file(GLOB sly3n_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.c"
      "${CMAKE_CURRENT_SOURCE_DIR}/game/*.cpp")
+set(slyforge_editor_entry "${CMAKE_CURRENT_SOURCE_DIR}/slyforge_editor_module.cpp")
+list(REMOVE_ITEM sly3n_sources "${slyforge_editor_entry}" "${CMAKE_CURRENT_SOURCE_DIR}/modlua_sandbox.cpp")   # (cmake/sly3-lua.cmake)
 # (platform/render: the renderer pieces Sly 2 and Sly 3 share, built against each game's own headers: FSR 1, texture mods)
 list(APPEND sly3n_sources "${CANE_ROOT}/platform/render/fsr.cpp" "${CANE_ROOT}/platform/render/texmod.cpp" "${CANE_ROOT}/platform/render/gl_vertex_storage.cpp")
+
+option(SLY3_HOLLAND_REPLAY "Include the optional two-seat PAL Hackathon test driver" OFF)
+if(SLY3_HOLLAND_REPLAY)
+  set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/hackgame3.cpp" APPEND PROPERTY COMPILE_DEFINITIONS SLY3_HOLLAND_REPLAY)
+endif()
+
 # (test build: the files' static constructors in reverse order, as MinGW runs them on Windows: its CRT walks the .ctors
 # list backwards. A Linux run of it shows a Windows-only static initialization order dependency; PACKAGING.md section 7)
 option(SLY3_REVERSE_INIT_ORDER "Link Sly3-Release's sources in reverse order (init-order test build)" OFF)
@@ -20,7 +28,7 @@ if(SLY3_REVERSE_INIT_ORDER)
 endif()
 if(ANDROID)
   # (cmake/android.cmake) a JNI library, as Sly 2's: the game activity calls SDL_main (platform/android/native_entry.cpp),
-  # which runs main.cpp's main under another name; the tool service runs the same entry for --convert-worlds and the
+  # which runs main.cpp's main under another name; the tool service runs the same entry for --convert and the
   # other tools. The activity loads libSly3-Release.so for the game "Sly3-Release" (GameActivity.java).
   add_library(Sly3-Release SHARED ${sly3n_sources} "${CANE_ROOT}/platform/android/native_entry.cpp")
   set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/main.cpp" PROPERTIES COMPILE_DEFINITIONS main=cane_sly3_main)
@@ -41,6 +49,56 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
                            "${CANE_ROOT}/platform/render"
                            "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(Sly3-Release PRIVATE _CRT_SECURE_NO_WARNINGS "CANE_TEXMOD_CACHE_GAME=\"sly3\"")
+option(SLY3_SDK_EDITOR_MODULE "Build the in-process SlyForge Windows Map Editor module" OFF)
+# Ship the metered guest host in Windows x64 game builds; Linux can build it with -DSLY_RUNTIME=ON. Keep the SDK module
+# opt-in and retain cached choices when a parent feature is toggled off and on.
+include("${CANE_ROOT}/cmake/sly3-guest-platform.cmake")
+set(sly3_guest_default OFF)
+if(SLY3_GUEST_PLATFORM STREQUAL "windows" AND NOT SLY3_SDK_EDITOR_MODULE)
+  set(sly3_guest_default ON)
+endif()
+include(CMakeDependentOption)
+option(SLY_RUNTIME "Build the Sly 3 native service host" ${sly3_guest_default})
+cmake_dependent_option(SLY_RUNTIME_WASM "Build the metered WAMR adapter for Sly 3" ${sly3_guest_default} "SLY_RUNTIME" OFF)
+cmake_dependent_option(SLY_RUNTIME_BEHAVIOR "Enable scoped guest behavior and approved v3 libraries" ${sly3_guest_default} "SLY_RUNTIME_WASM" OFF)
+# Classic builds have no WASM ability host. Avoid caching their compatibility
+# default so switching an existing build to behavior.2 excludes Alpha flight.
+if(SLY_RUNTIME_BEHAVIOR)
+  option(SLY_LEGACY_GADGETS "Also support Alpha data-only and behavior.1 gadgets" OFF)
+endif()
+if(DEFINED SLY_LEGACY_GADGETS)
+  set_property(SOURCE gadget.cpp modgadget.cpp shop.cpp APPEND PROPERTY
+               COMPILE_DEFINITIONS SLY_LEGACY_GADGETS=$<BOOL:${SLY_LEGACY_GADGETS}>)
+endif()
+message(STATUS "Sly 3: runtime=${SLY_RUNTIME}, WASM=${SLY_RUNTIME_WASM}, guest behavior=${SLY_RUNTIME_BEHAVIOR}")
+if(SLY_RUNTIME_BEHAVIOR)
+  message(STATUS "Sly 3: legacy gadgets=${SLY_LEGACY_GADGETS}")
+endif()
+if(SLY_RUNTIME)
+  if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(CTest)
+  endif()
+  add_subdirectory(runtime)
+  target_link_libraries(Sly3-Release PRIVATE sly3_runtime)
+  target_sources(Sly3-Release PRIVATE runtime/game_host.cpp)
+  # Scope the flags to the adapters so changing the host does not rebuild the whole game.
+  set_property(SOURCE game.cpp modlua.cpp modloader.cpp runtime/game_host.cpp APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME=1)
+  if(SLY_RUNTIME_WASM)
+    set_property(SOURCE main.cpp game.cpp modlua.cpp modloader.cpp runtime/game_host.cpp APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_WASM=1)
+  endif()
+  if(SLY_RUNTIME_BEHAVIOR)
+    set(sly3_command_sources runtime/lighting_api.cpp runtime/scene_api.cpp runtime/material_api.cpp
+        runtime/animation_api.cpp runtime/environment_api.cpp runtime/gameplay_api.cpp runtime/story_api.cpp
+        runtime/level_api.cpp)
+    target_sources(Sly3-Release PRIVATE ${sly3_command_sources})
+    set(sly3_behavior_sources ${sly3_command_sources} render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp mod_vehicle_appearance.cpp
+        mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
+        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world_floor.cpp mod_test_water.cpp
+        mod_test_objects.cpp mod_test_inventory.cpp pcinput.cpp hudwidget.cpp)
+    set_property(SOURCE main.cpp disc.cpp game.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
+                 APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
+  endif()
+endif()
 # Development data: the checkout's build/ folder (the reference's RAM maps, the test memory card), used only by the
 # developer options (--loadmaps, the development card's fallback save). A git worktree uses its main checkout's, so
 # every working copy reads the same data. SLY2N_DEV_ROOT overrides it.
@@ -57,6 +115,18 @@ if(NOT SLY2N_DEV_ROOT)
   endif()
 endif()
 target_compile_definitions(Sly3-Release PRIVATE "SLY2N_DEV_ROOT=\"${SLY2N_DEV_ROOT}\"")
+
+# Statically link the interpreter used by opt-in Sly 3 script packages.
+include("${CANE_ROOT}/cmake/sly3-lua.cmake")
+target_link_libraries(Sly3-Release PRIVATE cane_sly3_lua)
+if(BUILD_TESTING)
+  add_executable(sly3_lua_tests tests/lua_sandbox_test.cpp)
+  target_compile_features(sly3_lua_tests PRIVATE cxx_std_20)
+  target_include_directories(sly3_lua_tests PRIVATE "${cane_lua_SOURCE_DIR}/src")
+  target_link_libraries(sly3_lua_tests PRIVATE cane_sly3_lua)
+  add_test(NAME sly3-lua-sandbox COMMAND sly3_lua_tests)
+  set_tests_properties(sly3-lua-sandbox PROPERTIES TIMEOUT 60)
+endif()
 # The debug menu's title line (debugmenu.cpp): the release version (SAFEHOUSE_VERSION, the one the launcher shows; CI
 # passes it) and the checkout's short git hash, regenerated at every build (cmake/sly2-version.cmake).
 file(STRINGS "${CANE_ROOT}/CMakeLists.txt" sly2n_project_line REGEX "^project\\(ProjectCane VERSION")
@@ -152,7 +222,7 @@ elseif(WIN32)
   endif()
   target_include_directories(Sly3-Release PRIVATE "${CANE_FFMPEG_ROOT}/include")
   target_link_directories(Sly3-Release PRIVATE "${CANE_FFMPEG_ROOT}/lib")
-  target_link_libraries(Sly3-Release PRIVATE avcodec avutil swscale winmm)   # (winmm: platform/frame_pacer.h's timeBeginPeriod)
+  target_link_libraries(Sly3-Release PRIVATE avcodec avutil swscale winmm cfgmgr32 ole32)
 else()
   include("${CANE_ROOT}/cmake/ffmpeg.cmake")
   cane_link_ffmpeg(Sly3-Release avcodec avutil swscale)
@@ -231,6 +301,16 @@ else()
   set(sly3n_editor_default OFF)
 endif()
 option(SLY3_EDITOR "Sly 3's map editor (desktop)" ${sly3n_editor_default})
+if(SLY_RUNTIME_BEHAVIOR AND NOT SLY3_EDITOR)
+  # Only the model reader is needed for the opt-in vehicle, player and attachment adapters.
+  if(NOT TARGET cane_editor_model)
+    add_subdirectory("${CANE_ROOT}/editor" "${CMAKE_CURRENT_BINARY_DIR}/editor" EXCLUDE_FROM_ALL)
+  endif()
+  set_property(SOURCE ${sly3_behavior_sources} APPEND PROPERTY INCLUDE_DIRECTORIES "${CANE_ROOT}/editor")
+  # Avoid propagating the editor's public include directory to unrelated engine sources.
+  add_dependencies(Sly3-Release cane_editor_model)
+  target_link_libraries(Sly3-Release PRIVATE "$<TARGET_FILE:cane_editor_model>" m)
+endif()
 if(SLY3_EDITOR)
   if(NOT TARGET cane_editor_core)
     add_subdirectory("${CANE_ROOT}/editor" "${CMAKE_CURRENT_BINARY_DIR}/editor")
@@ -243,6 +323,81 @@ if(SLY3_EDITOR)
             -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/editor_font.h -P ${CANE_ROOT}/cmake/embed-font.cmake
     DEPENDS ${CANE_ROOT}/launcher/assets/AtkinsonHyperlegible-Regular.ttf ${CANE_ROOT}/cmake/embed-font.cmake VERBATIM)
   target_sources(Sly3-Release PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_font.h")
-  target_link_libraries(Sly3-Release PRIVATE cane_editor_core)
+  # The SlyForge host switches between these two Latin-script locales on the editor thread.
+  set(sly3n_editor_languages "${CMAKE_CURRENT_BINARY_DIR}/generated/editor3d_lang.h")
+  add_custom_command(OUTPUT "${sly3n_editor_languages}"
+    COMMAND ${CMAKE_COMMAND} "-DDIR=${CANE_ROOT}/editor/lang" "-DCODES=en;nl" -DPREFIX=cane_editor3d_lang
+            "-DOUTPUT=${sly3n_editor_languages}" -P "${CANE_ROOT}/cmake/embed-lang.cmake"
+    DEPENDS "${CANE_ROOT}/editor/lang/en.json" "${CANE_ROOT}/editor/lang/nl.json" "${CANE_ROOT}/cmake/embed-lang.cmake" VERBATIM)
+  target_sources(Sly3-Release PRIVATE "${sly3n_editor_languages}")
+  set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/editor.cpp" APPEND PROPERTY COMPILE_DEFINITIONS CANE_EDITOR3D_L10N=1)
+  target_link_libraries(Sly3-Release PRIVATE cane_editor_core cane_editor_model)
   target_compile_definitions(Sly3-Release PRIVATE SLY3_EDITOR=1)
+endif()
+
+if(SLY3_SDK_EDITOR_MODULE)
+  if(NOT WIN32 OR NOT SLY3_EDITOR)
+    message(FATAL_ERROR "SLY3_SDK_EDITOR_MODULE requires Windows and SLY3_EDITOR=ON")
+  endif()
+  # Windows COFF objects from the regular game can be linked into the module directly.
+  # Only the SDK entry/exports are separate. The game executable is not a DLL dependency.
+  add_library(SlyForgeWorldEditor MODULE "${slyforge_editor_entry}" $<TARGET_OBJECTS:Sly3-Release>)
+  set_target_properties(SlyForgeWorldEditor PROPERTIES
+    PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sdk-module"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sdk-module")
+  target_include_directories(SlyForgeWorldEditor PRIVATE "$<TARGET_PROPERTY:Sly3-Release,INCLUDE_DIRECTORIES>")
+  target_compile_definitions(SlyForgeWorldEditor PRIVATE "$<TARGET_PROPERTY:Sly3-Release,COMPILE_DEFINITIONS>" SLY3_SDK_EDITOR_MODULE=1)
+  target_compile_options(SlyForgeWorldEditor PRIVATE "$<TARGET_PROPERTY:Sly3-Release,COMPILE_OPTIONS>")
+  target_link_directories(SlyForgeWorldEditor PRIVATE "$<TARGET_PROPERTY:Sly3-Release,LINK_DIRECTORIES>")
+  set(slyforge_libraries "$<TARGET_PROPERTY:Sly3-Release,LINK_LIBRARIES>")
+  if(TARGET FAudio-static AND NOT TARGET FAudio-shared AND MINGW AND CMAKE_OBJCOPY)
+    # FAudio's static MinGW archive marks its public functions for export even when linked statically.
+    # Remove those PE directives from a module-only copy so the DLL exposes just the SlyForge ABI.
+    set(slyforge_faudio "${CMAKE_CURRENT_BINARY_DIR}/libSlyForgeFAudio.a")
+    add_custom_command(OUTPUT "${slyforge_faudio}"
+      COMMAND "${CMAKE_OBJCOPY}" --remove-section .drectve "$<TARGET_FILE:FAudio-static>" "${slyforge_faudio}"
+      DEPENDS FAudio-static VERBATIM)
+    add_custom_target(slyforge_faudio_archive DEPENDS "${slyforge_faudio}")
+    add_dependencies(SlyForgeWorldEditor slyforge_faudio_archive)
+    set_property(TARGET SlyForgeWorldEditor APPEND PROPERTY LINK_DEPENDS "${slyforge_faudio}")
+    set(slyforge_libraries "$<FILTER:${slyforge_libraries},EXCLUDE,^FAudio-static$>" "${slyforge_faudio}")
+  endif()
+  target_link_libraries(SlyForgeWorldEditor PRIVATE ${slyforge_libraries})
+  target_link_options(SlyForgeWorldEditor PRIVATE "$<TARGET_PROPERTY:Sly3-Release,LINK_OPTIONS>")
+
+  if(MSVC)
+    get_filename_component(slyforge_linker_dir "${CMAKE_LINKER}" DIRECTORY)
+    find_program(SLYFORGE_DEPENDENCY_READER dumpbin HINTS "${slyforge_linker_dir}" REQUIRED)
+    set(slyforge_dependency_tool dumpbin)
+  else()
+    set(SLYFORGE_DEPENDENCY_READER "${CMAKE_OBJDUMP}")
+    set(slyforge_dependency_tool objdump)
+  endif()
+  get_filename_component(slyforge_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  set(slyforge_search_dirs "$<TARGET_FILE_DIR:Sly3-Release>" "${CANE_FFMPEG_ROOT}/bin" "${slyforge_compiler_dir}")
+  if(CANE_MINGW_ROOT)
+    list(APPEND slyforge_search_dirs "${CANE_MINGW_ROOT}/${CANE_MINGW_ARCH}-w64-mingw32/bin")
+  endif()
+  FetchContent_GetProperties(sdl2)
+  set(slyforge_notices
+    "${CANE_ROOT}/THIRD_PARTY_NOTICES.md"
+    "${CANE_FFMPEG_ROOT}/LICENSE.txt" "${CANE_FFMPEG_ROOT}/COPYING.LGPLv2.1" "${CANE_FFMPEG_ROOT}/RECIPE"
+    "${sdl2_SOURCE_DIR}/LICENSE.txt" "${faudio_SOURCE_DIR}/LICENSE" "${glfw_SOURCE_DIR}/LICENSE.md")
+  set(slyforge_notice_destinations
+    THIRD_PARTY_NOTICES.md ffmpeg/LICENSE.txt ffmpeg/COPYING.LGPLv2.1 ffmpeg/BUILD-CONFIGURATION.txt
+    sdl2/LICENSE.txt faudio/LICENSE glfw/LICENSE.md)
+  if(CANE_MINGW_ROOT)
+    list(APPEND slyforge_notices "${CANE_MINGW_ROOT}/LICENSE.TXT")
+    list(APPEND slyforge_notice_destinations llvm-mingw/LICENSE.TXT)
+  endif()
+  set(slyforge_stage_script "${CANE_ROOT}/cmake/stage-slyforge-world-editor.cmake")
+  set_property(TARGET SlyForgeWorldEditor APPEND PROPERTY LINK_DEPENDS "${slyforge_stage_script}")
+  add_custom_command(TARGET SlyForgeWorldEditor POST_BUILD
+    COMMAND "${CMAKE_COMMAND}"
+      "-DMODULE=$<TARGET_FILE:SlyForgeWorldEditor>" "-DGAME=$<TARGET_FILE:Sly3-Release>" "-DSTAGE=${CMAKE_BINARY_DIR}/WorldEditor"
+      "-DTOOL=${slyforge_dependency_tool}" "-DREADER=${SLYFORGE_DEPENDENCY_READER}"
+      "-DSEARCH_DIRS=${slyforge_search_dirs}" "-DNOTICES=${slyforge_notices}"
+      "-DNOTICE_DESTINATIONS=${slyforge_notice_destinations}"
+      -P "${slyforge_stage_script}"
+    VERBATIM)
 endif()

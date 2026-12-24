@@ -232,6 +232,8 @@ void PostLoadStepPhys(ALO* palo)
     STEPPHYS& s = StepPhysOf(palo);
     if (PxfPos(palo)) SetXfMode(palo, PxfPos(palo), 1);
     if (PxfRot(palo)) SetXfMode(palo, PxfRot(palo), 1);
+    // The step can be created before the authored mesh option is loaded.
+    s.oidMesh = static_cast<int>(palo->U32Field3(0, 0x294, static_cast<uint32_t>(s.oidMesh)));
     if (s.oidMesh == -1) return;
     for (size_t i = 0; i < palo->asoe.size(); i++)
         if (palo->asoe[i].tag == s.oidMesh)

@@ -16,14 +16,22 @@ constexpr int c_jsRideLink = 24;
 // 150 above (Sly 3's 16 / 17), no double jump (+0x28 = +0x190). The native kinds keep Sly 2's numbers (17 its Hover
 // Pack), so it is 19 natively (AUDIT5 PLAYER5-08)
 constexpr int c_jkOutfit3 = 19;
+// Retail kind 16 changes clothes. Native 16 is already Murray's carried fall.
+constexpr int c_jkOutfitChange3 = 20;
 
 #include <glm/glm.hpp>
+
+// PAL 0x250B18. The launch velocity for a second jump depends on the
+// current vertical speed and the two authored jump heights (215 / 315).
+float VzDoubleJump(float vz, float g);
 
 // orig: 0x00195950
 void InitJump(JUMP* pj, ACTOR* pa);
 // orig: 0x001959C0 (the post-load: the paraglider's parts (actor +0x438.. bound by 0x2BC9F0) and its blend
 // 0x137A30 of the five BLs at +0x17C)
 void PostLoadJump(JUMP* pj);
+// PAL 0x1B8810 constrains both jump velocity and airborne ball acceleration.
+void PushJumpOffWalls(JUMP* pj, glm::vec3* pv);
 // orig: 0x00195A00
 void SetJumpKind(JUMP* pj, int n, int a2, LO* plo);
 // the owner's vt slot 88 (Sly's 0x18D568: the state of a jump kind n; 3 the damage's)
@@ -53,10 +61,7 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k);
 // the jump's record is driven to it (mode 0x11: +0xA8 the time, +0xC0 the end, +0xD0 its velocity) in the jump's
 // state of that kind (pipe 15). ploPrev: only that one is re-evaluated.)
 void ChooseJumpTarget(JUMP* pj, LO* ploPrev);
-// orig: 0x00197F98's target search (the jump's states 1 / 3 / 4 / 5 / 17 and >= 23): the free hiding spots of list A
-// (0x3E13E4, cid 0x58: within 600 horizontally, their top +0x158 not below the actor) and the objects of list B
-// (0x3E1420, cid 0x28) the jump fits best (0x19A4A0, under 1500) passing near them (0x11EE08): the jump's record
-// aimed at it, its state 6 (A) or 8 (B)
+// Sly 3's automatic jump target search (USA 0x1B9DF8): aim for a free hiding spot near the trajectory.
 void FindJumpHideTarget(JUMP* pj);
 // orig: 0x00197F98's path (states 6 / 8..13 / 18: predicted object or description point), sampled facing,
 // and speed test (states 6, 8..16, 18: given up (state 4) above 10000).

@@ -65,6 +65,8 @@ struct Config {
     // reads an install file (stream paths as the banks name them, e.g. "Stream/Music/Global/994_HP_FrontEnd_In.xvag")
     std::function<bool(const std::string& path, Bytes& out)> readFile;
     Bytes hevagTable;  // data/hevag.bin (128 x 4 LE floats; from the user's EBOOT), for the 4 HEVAG streams
+    // streams are read and opened on a thread of their own and start once they are ready; off: where the sound starts them
+    bool loadInBackground = false;
     uint32_t randomSeed = 0x2545F491u;
     int interpolation = 1;  // the voices' resampler: 0 linear, 1 cubic B-spline (default)
     // every API call and grain event, one line each (comparisons with the RPCS3 traces); nullptr = off

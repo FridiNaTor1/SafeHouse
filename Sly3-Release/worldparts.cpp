@@ -3,6 +3,7 @@
 
 #include "eval.h"
 #include "ref.h"
+#include "region.h"
 
 #include "../platform/platform.h"
 
@@ -643,18 +644,25 @@ bool FTextBlockToJson(const uint8_t* pb, std::size_t cb, bool fWide, ojson& j, s
     {
         RD rd{pb, cb};
         const int clang = rd.U8();
+        std::vector<int> aidDisc;
         std::vector<std::string> aname;
         std::set<std::string> setName;
+        bool fRemapped = false;
         for (int i = 0; i < clang; ++i)
         {
-            aname.push_back(SzLangOf(rd.U8()));
+            const int idDisc = rd.U8();
+            const int lang = LanguageFromDiscId(idDisc);
+            aidDisc.push_back(idDisc);
+            aname.push_back(lang >= 0 ? SzLangOf(lang) : "Language " + std::to_string(idDisc));
+            fRemapped |= lang != idDisc;
             if (!setName.insert(aname.back()).second) throw std::runtime_error("a language twice");
         }
         const int c = int16_t(rd.U16());
         j = ojson::object();
-        j["format"] = "sly2-text";
+        j["format"] = fRemapped ? "sly3-text" : "sly2-text";
         j["wide"] = fWide;
         j["languages"] = aname;
+        if (fRemapped) j["languageIds"] = aidDisc;
         ojson as = ojson::array();
         for (int i = 0; i < c; ++i)
         {
@@ -684,16 +692,24 @@ bool FTextJsonToBlock(const nlohmann::json& j, std::vector<uint8_t>& ab, std::st
 {
     try
     {
-        if (j.value("format", "") != "sly2-text") throw std::runtime_error("not a sly2-text file");
+        const std::string format = j.value("format", "");
+        const bool fRemapped = format == "sly3-text";
+        if (!fRemapped && format != "sly2-text") throw std::runtime_error("unknown text format");
         const bool fWide = j.value("wide", false);
         WR wr{ab};
         const auto& alang = j.at("languages");
+        // The legacy format used disc IDs as names. The new format keeps those IDs next to the correct names.
+        const auto* paidDisc = fRemapped ? &j.at("languageIds") : nullptr;
+        if (!alang.is_array() || alang.size() > 255) throw std::runtime_error("invalid language list");
+        if (paidDisc && (!paidDisc->is_array() || paidDisc->size() != alang.size()))
+            throw std::runtime_error("languageIds must match the language list");
         wr.U8(uint32_t(alang.size()));
         std::vector<std::string> aname;
         for (const auto& l : alang)
         {
+            const std::size_t i = aname.size();
             aname.push_back(l.get<std::string>());
-            const int id = IdLangOf(aname.back());
+            const int id = paidDisc ? paidDisc->at(i).get<int>() : IdLangOf(aname.back());
             if (id < 0 || id > 255) throw std::runtime_error("unknown language " + aname.back());
             wr.U8(uint32_t(id));
         }

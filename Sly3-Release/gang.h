@@ -52,6 +52,9 @@ struct BENTLEY : ACTOR
     XF* pxf10B8 = nullptr;         // +0x10B8 the record of tag 0xB kind 1 (0x1F4C58; the swing's hand)
     GAIT gaitWalk;                 // +0x1320 (state 1: R1 held)
     ROOTBLEND rb13E0;              // +0x13E0 (state 5's: pbl +0x14E0)
+    bool fRetailPush = false;      // The Sly 3 push clips are present on this actor.
+    int nPushBlend = 0;            // Sly 3 +0x163C (forward, backward, or sideways).
+    bool fPushBlendLocked = false; // Sly 3 +0x1640 (animation events 0x1EF and 0x1F0).
     ROOTBLEND rb14F0;              // +0x14F0 (state 6's: pbl +0x15F0)
     GAIT gaitRun;                  // +0x1600 (state 7)
     float g1A0 = 0.0f;             // +0x1A0 (the gait's phase kept)
@@ -175,6 +178,10 @@ bool FStartMurrayCarrySlam(MURRAY* p);
 
 // orig: 0x00136530 (Bentley's carried controller +0x1800: -1 none, 0 held by Murray's +0x1910, 1 thrown)
 void SetBentleyCarried(BENTLEY* p, int k);
+
+// SCPT 0x74 uses the same item and throw controller as a player-initiated throw.
+void StartScriptedGrapple3(BENTLEY* p, LO* target);
+bool FScriptedGrappleDone3(BENTLEY* p, bool enter);
 
 // orig: 0x001358A8 / 0x001B6728 (slot 50)
 void GetBentleyCpdefi(BENTLEY& a, const ACTORPOSE& pose, const ACTORCMCTX& ctx, CPDEFI* pc);

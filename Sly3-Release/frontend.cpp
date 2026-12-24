@@ -8,6 +8,7 @@
 #include "rumble.h"
 #include "game/sly3.h"
 #include "frontend.h"
+#include "booty.h"
 #include "game/scptgame3.h"
 #include "challenge3.h"
 #include "tally3.h"
@@ -112,6 +113,48 @@ CRef RefProgressOfSave(const GAMESAVE& gs, const std::vector<std::string>& apath
 float GRef(const CRef& r) { return r.m_tagk == TAGK_F32 ? r.m_g : r.m_tagk == TAGK_S32 ? float(r.m_n) : 0.0f; }
 int NRef(const CRef& r) { return r.m_tagk == TAGK_S32 ? r.m_n : r.m_tagk == TAGK_F32 ? int(r.m_g) : r.m_tagk == TAGK_Bool ? int(r.m_bool) : 0; }
 
+void CorrectPrologueSaveEpisode(GAMESAVE& save)
+{
+    if (!FGameSaveIdentityValid(save)) return;
+    const int current = NRef(RefProgressOfSave(save, {"episodeCurrent"}));
+    if (current != sly3::EP_Intro && current != sly3::EP_Isle) return;
+
+    const GAMESAVE saved = g_gamesave;
+    g_gamesave = save;
+    const int world = NRef(RefGetProgress({"widCurrent"}));
+    const bool introDone = NRef(RefGetProgress({"m0_jbintro", "is_complete"})) != 0;
+    const bool introContext = current == sly3::EP_Intro ? world == sly3::WORLD_PROLOGUE || (world == 0 && introDone)
+                                                        : world == sly3::WORLD_PROLOGUE && !introDone;
+    const int best = NRef(RefGetProgress({"episodeBest"}));
+    const CRef introTime = RefGetProgress({"episode", "Intro", "dt"});
+    const CRef isleTime = RefGetProgress({"episode", "Isle", "dt"});
+    const bool misattributedTime = introTime.m_tagk == TAGK_F32 && introTime.m_g == 0.0f &&
+                                  isleTime.m_tagk == TAGK_F32 && isleTime.m_g > 0.0f;
+    // Earlier builds counted Prelude time under the physical world's episode, Isle.
+    // A genuine Isle checkpoint, finale task, or completed Pirate episode protects later progress.
+    if (introContext && (best == sly3::EP_Isle || (current == sly3::EP_Intro && best == sly3::EP_Intro && misattributedTime)) &&
+        NRef(RefGetProgress({"oidCheckpointForce"})) == 0 && NRef(RefGetProgress({"widCheckpointForce"})) == 0 &&
+        NRef(RefGetProgress({"m0_jbintro", "focus_count"})) > 0 &&
+        NRef(RefGetProgress({"t0_jbintro_approach_intro", "state"})) > 0 &&
+        !NRef(RefGetProgress({"t6_freesly_intro", "state"})) && !NRef(RefGetProgress({"t6_freesly_intro", "is_complete"})) &&
+        !FEpisodeComplete3(sly3::EP_Pirate))
+    {
+        if (misattributedTime)
+        {
+            FSetProgress({"episode", "Intro", "dt"}, isleTime);
+            CRef zero;
+            zero.SetF32(0.0f);
+            FSetProgress({"episode", "Isle", "dt"}, zero);
+        }
+        CRef episode;
+        episode.SetS32(sly3::EP_Intro);
+        FSetProgress({"episodeCurrent"}, episode);
+        FSetProgress({"episodeBest"}, episode);
+        save = g_gamesave;
+    }
+    g_gamesave = saved;
+}
+
 const char* const s_aszEpisode[9] = {"intro", "nightclub", "palace", "temple", "prison", "castle", "train", "sawmill", "blimp"};
 
 // orig 0x2BE080.. (the episode menu's tables in the executable)
@@ -129,7 +172,8 @@ std::vector<std::array<uint8_t, 64>> s_aabMovie;
 LO* s_ploTitle = nullptr;
 bool s_fTitle = false;
 bool s_fTitleInputTaken = false;   // orig (Europe) 0x3E1D84: the title has taken input once (no language menu by itself after)
-bool s_fTitleCardWait = false;    // (Europe: the first Start waits for the card it turned on)
+bool s_fTitleCardCheck = false;   // (a disc with several languages: the title's first Start runs the card check)
+bool s_fTitleCardWait = false;    // (and waits for it)
 float s_tTitleShown = 0.0f;
 
 // ------------------------------------------------------------ the episode menu (class 0x83, orig +0x110..)
@@ -385,6 +429,7 @@ void UpdateEpMenu(EPMENU& p, SW* psw)
 }
 
 // ------------------------------------------------------------ the exits (class 0x1A, orig +0x134..)
+LO* s_ploStartupScriptExit = nullptr;
 std::unordered_map<const LO*, float> s_mptLoad;   // +0x158 (the state +0x13C / +0x140: LO::nState / tState)
 }  // namespace
 
@@ -426,9 +471,31 @@ void SetExitState(LO* plo, int n)
 // orig3: 0x0027FCC8 TriggerExit (Sly 2 0x2283D0): an armed exit (state 3) fires: its tasks (0x185908, the pairs at
 // +0x18C / +0x190), state 4 and its load time (after the +0x188 delay), vt slot 3 (5). (Sly 3 revokes no camera
 // policies here; its fields: the chain flag +0x124, the delay +0x188, natively at OFF_EXIT_*.)
+// Startup scripts run before the first exit update. An exit without a volume
+// cannot receive a later entry event. Keep its explicit request until it arms.
+// PAL 0x280368 requires state 3 and 0x2804C8 requires a positive load time.
+void TriggerStartupScriptExit3(LO* plo)
+{
+    const auto* px = dynamic_cast<const LOXSHAPE*>(plo);
+    if ((plo->nState == 0 || plo->nState == 1) && plo->fInWorld && !plo->fRemoved &&
+        px && px->geom.apos.empty() && px->bsp.abspn.empty() && !px->aabKey.empty() &&
+        !plo->U32Field(0, OFF_EXIT_CHAIN, 0))
+    {
+        if (!s_ploStartupScriptExit) s_ploStartupScriptExit = plo;
+        return;
+    }
+    TriggerExit(plo);
+}
+
+void ResetStartupScriptExit3()
+{
+    s_ploStartupScriptExit = nullptr;
+}
+
 void TriggerExit(LO* plo)
 {
     if (plo->nState != 3) return;
+    s_ploStartupScriptExit = nullptr;
     if (plo->U32Field(0, OFF_EXIT_CHAIN, 0))
     {
         SetExitState(plo, 0);
@@ -497,6 +564,8 @@ void UpdateExit(LO* plo, SW* psw)
         case 0: if (!f) SetExitState(plo, 1); break;
         default: break;
         }
+        if (plo == s_ploStartupScriptExit && plo->nState == 3 && !psw->ploExitPending)
+            TriggerExit(plo);
         return;
     }
     if (plo->nState != 4) return;
@@ -621,13 +690,13 @@ void ReadSaveSlots(const std::string& dirDev)
         std::string pathRead = s.path;
         static const bool s_fNoCard = std::getenv("SLY2N_NOCARD") != nullptr;   // (debug: no card: a new game, no card messages)
         if (!fUser && !dirDev.empty() && !s_fNoCard && i < kSlotsCard) pathRead = dirDev + "/" + name;   // (the development card until the user has one)
-        std::ifstream in(pathRead, std::ios::binary);
+        std::ifstream in(cane::path(pathRead), std::ios::binary);
         if (!in) continue;
         in.read(reinterpret_cast<char*>(s.save.ab), CB_GAMESAVE);
-        if (in.gcount() != CB_GAMESAVE) continue;
+        if (in.gcount() != CB_GAMESAVE || in.peek() != std::char_traits<char>::eof()) continue;
         s.fFile = true;
         std::error_code ec;
-        s.tWrite = std::filesystem::last_write_time(pathRead, ec).time_since_epoch().count();
+        s.tWrite = std::filesystem::last_write_time(cane::path(pathRead), ec).time_since_epoch().count();
     }
     s_fSlotsChosen = false;
 }
@@ -710,6 +779,8 @@ CRef RefProgressOfSlot(int islot, const std::vector<std::string>& apath)
 bool FWriteSaveSlot(int islot)
 {
     if (islot < 0 || islot >= kSlotMax) return false;
+    // Checkpoint cheat replays use scratch task state even during a job's autosave.
+    if (FCheatReplay3()) return false;
     SAVESLOT& s = g_aslot[islot];
     if (s.path.empty()) s.path = cane::utf8(cane::userDirectory() / "Saves" / ("save" + std::to_string(islot + 1)));   // (a run without the boot)
     std::error_code ec;
@@ -724,6 +795,7 @@ bool FWriteSaveSlot(int islot)
     GAMESAVE gs;
     CopyGameSaveForSlot(gs);
     MergeReplaySave(gs);   // (QoL Replay Jobs: a replay keeps the save's progress)
+    CorrectPrologueSaveEpisode(gs);
     std::string err;
     if (!FWriteGameSaveBlock(s.path, gs, err)) { std::printf("save: %s\n", err.c_str()); return false; }
     WriteModSave(s.path);   // (mod packages' custom tasks: the side file, modsave.h; nothing without them)
@@ -742,16 +814,25 @@ void StartBootSequence(bool fMovie)
     // orig3 0x1C6EA8 (Sly 2 0x1A4E08): kind 0 the logo movies 338 (key 0x317EB8) and 339 (0x317EF8), kind 5 the card
     // check (0x11C330() < 2: always in the release: the card's messages on), kind 2 the world 35 (m_ext, key 0x25E070(35))
     // at point 0x1A8. TODO(sly3): the card state machine 0x1D0D30 (its prompts) with the Sly 3 save (0x6808).
+    const bool pal = g_disc.Region() == DISCREGION::Europe;
     if (fMovie)
-        for (const auto& [va, fk] : g_disc.ElfKeys())
-            if (fk.id == uint32_t(sly3::MOVIE_LOGO_A)) QueueMovie(g_disc.PbElf(va, 64));
-    if (fMovie)
-        for (const auto& [va, fk] : g_disc.ElfKeys())
-            if (fk.id == uint32_t(sly3::MOVIE_LOGO_B)) QueueMovie(g_disc.PbElf(va, 64));
+    {
+        const auto keys = g_disc.ElfKeys();
+        for (uint32_t id : {g_disc.IdMovieLogo(0), g_disc.IdMovieLogo(1)})
+            for (const auto& [va, fk] : keys)
+                if (fk.id == id) QueueMovie(g_disc.PbElfOwn(va, 64));
+    }
     ReadSaveSlots("");
-    // kind 5: the card check (card3.h: Sly 3's dialog on the PC's save files; SLY2N_NOCARD: none)
-    if (std::getenv("SLY2N_NOCARD")) g_ncardMode = 2;
-    else StartCardCheck3();
+    // kind 5: the card check (card3.h: Sly 3's dialog on the PC's save files; SLY2N_NOCARD: none). The original queues it
+    // only for a disc with one language (0x11C330() < 2). With more, the title's first Start runs it (UpdateTitle3), so its
+    // messages are in the language chosen there. (PC: the slots are read here all the same: the title offers Resume Game)
+    g_ncardMode = 2;
+    s_fTitleCardCheck = false;
+    if (!std::getenv("SLY2N_NOCARD"))
+    {
+        if (CLanguagesDisc() < 2) StartCardCheck3();
+        else s_fTitleCardCheck = true;
+    }
     RequestTransition(nullptr, g_disc.PbElf(VA_FK_BOOT_WORLD, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 1, -1);
 }
 
@@ -780,8 +861,6 @@ void PlayQueuedMovies(bool fWindow)
     const auto aab = std::move(s_aabMovie);
     s_aabMovie.clear();
     if (!aab.empty()) g_fMovieSinceLoad3 = true;
-    // (test: SLY2N_MOVIESHEADLESS: played headless too, into the hidden window)
-    if (!fWindow && std::getenv("SLY2N_MOVIESHEADLESS")) fWindow = true;
     if (!fWindow)   // (headless: skipped; SLY2N_TRANSLOG names them)
     {
         for (const auto& ab : aab)   // (the flow log: tools/progression3.py's movie milestones)
@@ -843,6 +922,7 @@ static void ResetOrRestoreRecord(int grfReq)
 
 void OnGameRecordBeforeLoad3(int grfReq)
 {
+    RestoreCheatReplayBeforeLoad3(g_transition.iwrecCur, grfReq);
     if (!FRecordAfterLoad3()) ResetOrRestoreRecord(grfReq);
 }
 
@@ -923,13 +1003,16 @@ void ShowTitle()
     ShowScreenObj(s_ploTitle, -1);
     EnableVibration();   // 0x1D5498
     s_tTitleShown = g_clock.t;
-    // orig (Europe) 0x1DDBD0: the language menu when the title needs one (0x1DDB68)
-    if (FTitleNeedsLanguage(s_fTitleInputTaken, g_islotCur >= 0)) OpenLanguageMenu(g_psw, false);
+    // PAL 0x221FD8: first use without a chosen language or a continue slot.
+    if (FTitleNeedsLanguage(s_fTitleInputTaken, g_islotCur >= 0)) OpenLanguageMenu(g_psw);
 }
+
+std::string StrTitleLanguageHelp3() { return StrLanguageHelpLabel(g_clock.t - s_tTitleShown); }
 
 // orig: 0x00165E38 func_00165E38
 void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 {
+    ResetBootyTransport3();
     const float dt = GRef(RefProgressOfSave(*pgs, {"dt"}));
     std::printf("game: start from a save (dt %g, slot %d)\n", dt, g_islotChosen + 1);
     if (s_fTitle && dt == 0.0f)
@@ -941,6 +1024,7 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
         return;
     }
     s_gsPending = *pgs;
+    CorrectPrologueSaveEpisode(s_gsPending);
     s_fPending = true;
     {
         // (mod packages' custom tasks, modsave.h: the slot's side file with its save; a new game: none)
@@ -963,16 +1047,24 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
     // FEpisodeComplete3, on the save being started): the episode chooser (world 0, flags 0x12), else the episode
     // (0x289198). Before s3fix-core2 the test read Sly 2's "episode <nightclub..> percent_complete", which Sly 3's layout
     // does not have: a finished episode's save resumed in its world instead of the chooser. SLY3_RESUMEPCT=1: as before.)
-    int iep = NRef(RefProgressOfSave(*pgs, {"episodeCurrent"}));
+    int iep = NRef(RefProgressOfSave(s_gsPending, {"episodeCurrent"}));
     bool fDone;
     if (std::getenv("SLY3_RESUMEPCT"))
-        fDone = !(iep >= 0 && iep < 9) || NRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[iep], "percent_complete"})) >= 100;
+        fDone = !(iep >= 0 && iep < 9) || NRef(RefProgressOfSave(s_gsPending, {"episode", s_aszEpisode[iep], "percent_complete"})) >= 100;
     else
     {
         if (iep == 0) iep = 1;
         const GAMESAVE saved = g_gamesave;
-        g_gamesave = *pgs;
+        g_gamesave = s_gsPending;
         fDone = FEpisodeComplete3(iep);
+        // Older builds saved the chooser's Intro context as the campaign episode.
+        // A chooser save with a completed later episode can reopen the chooser.
+        const CRef savedWorld = RefGetProgress({"widCurrent"});
+        if (!fDone && iep == sly3::EP_Intro && savedWorld.m_tagk == TAGK_S32 && savedWorld.m_n == 0)
+        {
+            const CRef best = RefGetProgress({"episodeBest"});
+            fDone = best.m_tagk == TAGK_S32 && best.m_n > sly3::EP_Intro && best.m_n < sly3::EP_Max && FEpisodeComplete3(best.m_n);
+        }
         g_gamesave = saved;
     }
     // (s3u-title) not complete: 0x289198(SW, episode, 0x12, the save), epmenu3.cpp StartEpisode3 on the save's record
@@ -1000,15 +1092,41 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 // orig3: 0x00221C08 (the title widget's update): nothing while the card's dialog is up; START: the chosen slot's game
 // (with a save: SetCardState(1) then StartGameFromSave 0x18AB08), else StartNewGameFromTitle 0x221EC0 (a new game in
 // the title's world: the title goes, its script goes on); SELECT: the menu's options page 0x1D4BF8 (menu.h).
-// (The European build's TRIANGLE language menu: one language on the USA disc.)
+// TRIANGLE: the language menu, with more than one language (PAL 0x222144; the USA disc has only its own).
 void UpdateTitle3(SW* psw)
 {
     if (!s_ploTitle || FCardMessageShown3() || FMenuShown()) return;
-    if (GrfbtnTakePressed(0x800))
+    auto start = [psw]
     {
         g_islotChosen = g_islotCur;
         if (g_islotCur >= 0 && GRef(RefProgressOfSlot(g_islotCur, {"dt"})) != 0.0f) StartGameFromSave(psw, &g_aslot[g_islotCur].save);
         else StartNewGameFromTitle(psw);
+    };
+    if (s_fTitleCardWait)
+    {
+        // (the title's +0x50: that Start's game begins once the card check is over)
+        if (!FCardSettled3()) return;
+        s_fTitleCardWait = false;
+        start();
+        return;
+    }
+    s_fTitleInputTaken = true;
+    if (CLanguages() >= 2 && GrfbtnTakePressed(0x10))   // PAL 0x222144
+    {
+        OpenLanguageMenu(psw);
+        return;
+    }
+    if (GrfbtnTakePressed(0x800))
+    {
+        if (g_islotCur < 0 && s_fTitleCardCheck)
+        {
+            // PAL 0x2221E8..0x222218: no slot chosen and the card not checked yet: checked now
+            s_fTitleCardCheck = false;
+            s_fTitleCardWait = true;
+            StartCardCheck3();
+            return;
+        }
+        start();
         return;
     }
     if (GrfbtnPressed(0x100) && (GrfbtnHeld() & 0x108) == 0x100)

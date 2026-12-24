@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<SyntaxDefinition name="Splice" extensions=".splice" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#9FB2B0" />
+  <Color name="String" foreground="#E9B777" />
+  <Color name="Form" foreground="#82CBD6" />
+  <Color name="Symbol" foreground="#D4AFF0" />
+  <RuleSet>
+    <Span color="Comment" begin=";" />
+    <Span color="String" begin="&quot;" end="&quot;">
+      <RuleSet>
+        <Span begin="\\." />
+      </RuleSet>
+    </Span>
+    <Rule color="Form">&lt;[A-Za-z0-9_-]+&gt;|\b(?:debug-info|module|begin|define|lambda|quote)\b</Rule>
+    <Rule color="Symbol">\bsym[0-9]+\b</Rule>
+  </RuleSet>
+</SyntaxDefinition>

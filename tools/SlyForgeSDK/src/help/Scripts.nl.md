@@ -1,0 +1,167 @@
+# Scripts, missiegegevens en Splice
+
+## Kies het bestand voor je wijziging
+
+| Bestand | Waar het wordt gebruikt | Wat de SDK controleert |
+|---|---|---|
+| `scripts/Mission.lua` | SDK-projectbroncode | Lua-syntaxis |
+| `scripts/Preload.lua` | SDK-projectbroncode | Lua-syntaxis |
+| `data/Mission.json` | SDK-projectgegevens | JSON-syntaxis |
+| `scripts/Runtime.lua` | SafeHouse-runtime met Sly 3 Lua API 1 | Lua-syntaxis in de SDK en de wereldhook in Playtest |
+| `World/<groep>/Scripts.splice` | De bijbehorende SafeHouse-runtime bij het laden van de originele wereldonderdelen | Open een bewerkbare projectkopie vanuit de wereldgroep. |
+| `World/<groep>/Objects.bin` | De bijbehorende gameruntime | Bekijk de originele record-ID’s en klassen via **Werelden → Objecten**. |
+
+De SDK controleert Lua-broncode met de MoonSharp-parser en bewaart de bestanden in het projectarchief. De SafeHouse Lua-runtime leest `Runtime.lua` via het geëxporteerde spelpakket. Het SDK-bestand `Mission.json` bewaart projectgegevens. Een native missie gebruikt binaire missie- en taakrecords, markerverwijzingen en taakkoppelingen, en kan naar Splice-modules verwijzen. Test wijzigingen aan die records in een native SafeHouse-project voor de gekozen editie.
+
+## Bewerk en controleer SDK-broncode
+
+1. Open een `.slyn`-project en kies **Scripts**. Gebruik de bestandstabbladen of kies **Importeer bron…** om een Lua- of JSON-bestand naar je project te kopiëren.
+2. Gebruik **Ctrl+F** om op bestandsnaam of inhoud te zoeken. Kies in de **Symboolbrowser** een Lua-functie om naar de definitie te gaan. Onder **Details** kun je ook naar vindplaatsen van de functienaam springen. **Ctrl+Spatie** toont codevoorstellen.
+3. Kies **Build → Valideer project**. Deze controle test de Lua- en JSON-syntaxis en meldt ontbrekende meshbestanden die de projectscène gebruikt. Gebruik de native SafeHouse-tools en playtests om het gedrag van missies in de game te controleren.
+4. Sla het bewerkbare project op met **Ctrl+S**. Selecteer in de documentatie code, of plaats de cursor in het codeblok en kies **Kopieer voorbeeld**.
+5. Gebruik de **Oproepgrafiek** onder de editor om benoemde aanroepen van de functie bij de cursor te volgen. Klik op een knooppunt om naar de bronregel te springen. Kies in **Live preview** een origineel SafeHouse-level en start de preview. Met de pauzeknop zet je het beeld stil. **Playtest (F5)** opent hetzelfde level om zelf te spelen.
+
+## Maak een Lua-mod die in SafeHouse draait
+
+1. Koppel op **Start** je PAL- of USA-installatie met een runtime die **Sly 3 Lua API 1** ondersteunt.
+2. Open **Tools → Lua-wereldhook toevoegen**. De SDK zet een werkend voorbeeld in `scripts/Runtime.lua`. De ingebouwde voorbeelden `Mission.lua` en `Preload.lua` zijn projectbroncode voor de SDK.
+3. Kies `v_ext` in **Live preview** en start de preview of druk op **F5**. De runtime roept de functie aan nadat het originele level klaar is en toont de teruggegeven tekst in de HUD.
+4. Kies bij **Projectgegevens** een naam, auteur, versie, beschrijving en omslag. Exporteer met **Exporteer SafeHouse-mod…**. Importeer het pakket in SafeHouse onder **Map Editor → Installed mod packages**. Klik op de kaart voor de pakketgegevens. De schakelaar bepaalt of het pakket bij de volgende gamestart geladen wordt.
+
+```lua
+local Mod = {}
+
+function Mod.on_world_ready(context)
+    if context.world == "v_ext" then
+        return "Venice Watch: inspect the boats by the canal"
+    end
+end
+
+return Mod
+```
+
+| Waarde | Betekenis |
+|---|---|
+| `context.world` | Wereldcode zoals `v_ext` uit de gekoppelde installatie |
+| `context.record` | Numeriek record van het level |
+| `context.region` | Regio van de game zoals `Europe` of `USA` |
+| Teruggegeven tekst | Een HUD-bericht van maximaal 80 printbare ASCII-tekens. Geef `nil` terug om voor dit level geen bericht te plaatsen. |
+
+De runtime levert een nieuwe context na het laden van een speelbare wereld. Elk pakket heeft zijn eigen Lua-omgeving met begrensde uitvoering. Je kunt vanuit dit voorbeeld de wereldinformatie lezen en een HUD-bericht tonen. Lua-fouten verschijnen in de console. Dubbelklik op een fout met een bronregel om naar die regel in de editor te springen.
+
+Het speelbare pakket gebruikt manifestformaat 2. Het bevat `mod.json`, `scripts/main.lua` en je optionele `cover.png`. Eventuele ondersteunde wereld- en texturevervangingen blijven onder `files/`.
+
+### Debug de draaiende wereldhook
+
+1. Open `Runtime.lua` en kies in **Live preview** het level dat je script verwacht.
+2. Zet de cursor op een uitvoerbare regel en druk op **F9**. De editor markeert die regel. Zonder gekozen breakpoint pauzeert de debugger op de eerste uitgevoerde regel van de hook.
+3. Kies **Debug (F6)**. SafeHouse start in een apart testprofiel met je projectmod. Wanneer Lua pauzeert zie je de bronregel, lokale variabelen en aanroepstack. Klik op een stackregel om naar die aanroep te springen.
+4. Druk op **F10** voor de volgende uitgevoerde Lua-regel of **F8** om verder te spelen. Gebruik **Stop** om de test af te sluiten. Als de debugger op de eerste wereldhook pauzeert, verschijnt het livebeeld zodra de game verder loopt en zijn eerste frame levert.
+
+De debugger inspecteert de Lua-wereldhook tijdens de uitvoering. Een lokale waarde kan een getal, tekst of een Lua-type zoals `table` zijn. SafeHouse gaat automatisch verder na 50 seconden op een breakpoint. Bewerk je bron tussen tests, zodat de gemarkeerde regels bij de gebouwde mod horen.
+
+### Voorbeeld voor Mission.lua
+
+Plak dit in `Mission.lua`. Deze functies zijn gewone Lua-functies die je kunt hergebruiken in je project. Ze beschrijven een eenvoudig doel en ontvangen de volgende gebeurtenis als invoer.
+
+```lua
+local Mission = {}
+
+function Mission.new_state()
+    return { current = "arrival", complete = false, completed = 0 }
+end
+
+function Mission.finish_objective(state, id)
+    if state.complete or id ~= state.current then
+        return false
+    end
+
+    state.completed = state.completed + 1
+    if id == "arrival" then
+        state.current = "inspect_dock"
+    else
+        state.complete = true
+    end
+    return true
+end
+
+return Mission
+```
+
+### Voorbeeld voor Preload.lua
+
+Deze functie geeft een lijst met SDK-projectpaden terug. Pas de lijst aan je eigen `.slyn`-project aan voordat je ze in een adapter gebruikt.
+
+```lua
+local Assets = {}
+
+function Assets.list()
+    return {
+        "data/Mission.json",
+        "scripts/Mission.lua"
+    }
+end
+
+return Assets
+```
+
+### Voorbeeld voor Mission.json
+
+De doel-ID’s komen overeen met het Lua-voorbeeld. Dit zijn gegevens voor het SDK-project.
+
+```json
+{
+  "id": "dock-workshop",
+  "objectives": ["arrival", "inspect_dock"]
+}
+```
+
+## Bewerk originele Splice in SlyForge
+
+Splice is het eigen scriptformaat van de game. SafeHouse exporteert het als S-expressies in `Scripts.splice` en compileert die onderdelen terug naar wereldgegevens bij een ondersteunde installatie. Een groep kan verschillende modules hebben. Hun volgorde, native symbool-ID’s en objectverwijzingen tellen mee. Gebruik de wereld en editie waartoe het script behoort.
+
+1. Selecteer de juiste editie op **Start**. Kies in **Werelden → Objecten** een wereldgroep met een Splice-onderdeel en klik **Open Splice-bron**.
+2. Bewerk de projectkopie. **Controleer Splice** gebruikt de parser van de gekoppelde SafeHouse-editor. Dubbelklik op een fout met een regelnummer in de buildlog om naar die regel te springen.
+   De **Symboolverkenner** toont de genummerde modules en `define symN`-definities van de geopende bron. Probeer `sym1290` in het Splice-bestand van de Doberman-bewaker in Venetië. Kies de definitie en daarna een vindplaats om naar het exacte symbool te springen. Vindplaatsen tonen hetzelfde ID in de module, inclusief bindingsposities en geciteerde data.
+3. Behoud de bestaande modulenummers. Wereldobjecten verwijzen naar die nummers. Sla met **Ctrl+S** de kopie en de oorspronkelijke wereldkoppeling op in `.slyn`.
+4. Kies **Exporteer SafeHouse-mod**. Gewijzigde scripts komen onder `files/Worlds/…/Scripts.splice` in dezelfde speelbare `.sly3mod` als eventuele wereldwijzigingen, textures en Lua-bron voor de runtime. Playtest en de live preview kunnen die onderdelen samen laden.
+
+De export controleert de editie en de vingerafdruk van de originele wereld en het script. SafeHouse compileert het gewijzigde onderdeel bij het laden. Spelgedrag controleer je in de betreffende wereld.
+
+### Losse controle in SafeHouse
+
+Kopieer dit zelfstandige syntaxisvoorbeeld naar `valid.splice`. De native SafeHouse-editor accepteerde het voor PAL `v_ext`. Gebruik het in de syntaxiscontrole met een proefproject hieronder.
+
+```text
+(debug-info 0)
+(module 0
+  ((define sym10 42)))
+```
+
+Vul je eigen runtime en installatiemap in. Zet in `$source` het volledige pad naar het gekopieerde voorbeeld. Het commando controleert de broncode in een verborgen native proces met een tijdelijk project.
+
+```powershell
+$runtime = 'C:\SafeHouse\bin\Sly3-Release.exe'
+$data = 'C:\SafeHouse\installations\sly3-pal'
+$source = 'C:\ModWork\valid.splice'
+$scratch = Join-Path ([IO.Path]::GetTempPath()) "sly-splice-$([guid]::NewGuid().ToString('N'))"
+$profile = Join-Path $scratch 'profile'
+$mods = Join-Path $scratch 'empty-mods'
+$project = Join-Path $scratch 'syntax-project'
+New-Item -ItemType Directory -Force -Path $profile, $mods | Out-Null
+
+$argsBase = @(
+  '--data-dir', $data, '--user-dir', $profile, '--mods', $mods,
+  '--no-mod-packages', '--editor', '3', '--editor-project', $project,
+  '--editor-hidden'
+)
+
+Push-Location (Split-Path -Parent $runtime)
+try {
+  & $runtime @argsBase '--editor-do' "scriptcheck:$source;quit"
+} finally {
+  Pop-Location
+}
+```
+
+In het logboek verschijnt `editor: script check ok (0 oid problems)`. Zet je `module 0` op `module 1`, dan meldt de geteste runtime `expected module 0`. Lees het diagnoserapport, want de editor kan ook na een scriptfout normaal afsluiten. Controleer echt missiegedrag daarna met een playtest in de originele wereld.

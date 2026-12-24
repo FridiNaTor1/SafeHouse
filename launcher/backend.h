@@ -9,6 +9,7 @@
 #include <ctime>
 #include <deque>
 #include <mutex>
+#include <set>
 #include <utility>
 
 #include "install.h"
@@ -141,7 +142,7 @@ struct LauncherBackend {
                 for (auto key : {"sly2_iso_path", "sly3_iso_path", "last_game", "sly2_runtime", "browse_dir", "skipped_update", "install_dir", "iso_library_dir", "user_dir"})
                     if (config.contains(key) && !config.at(key).is_string()) config.erase(key);
                 // "sly2_wide_backgrounds" (Sly 2's "Widescreen backgrounds", removed 2026-11-05) is ignored and kept as it is.
-                for (auto key : {"show_logs", "start_fullscreen", "sly2_native_preview", "sly3_notice_hidden", "check_updates", "keep_imported_iso"})
+                for (auto key : {"show_logs", "start_fullscreen", "sly2_native_preview", "check_updates", "keep_imported_iso"})
                     if (config.contains(key) && !config.at(key).is_boolean()) config.erase(key);
                 for (auto key : {"ui_scale", "prompt_style"})
                     if (config.contains(key) && !config.at(key).is_number()) config.erase(key);
@@ -214,12 +215,6 @@ struct LauncherBackend {
         try { saveConfig(); }
         catch (...) { config = oldConfig; throw; }
     }
-    // "Don't show again" on the Sly 3 early-development notice before Play (launcher.json "sly3_notice_hidden").
-    bool sly3NoticeHidden() const { return config.value("sly3_notice_hidden", false); }
-    void hideSly3Notice() {
-        config["sly3_notice_hidden"] = true;
-        saveConfig();
-    }
     // The Translate page's layout and recording preferences (launcher.json "loc_layout": {"list": the list's share of the
     // width, "detail": the line's share of the detail panel's height, "ref_volume": the reference's volume while
     // recording, 0..1}). Each value falls back to the page's default on its own.
@@ -274,6 +269,8 @@ struct LauncherBackend {
         std::error_code ec;
         for (GameId g : {GameId::Sly1, GameId::Sly2, GameId::Sly3})
             if (fs::is_regular_file(c / cane::game(g).key / "installation.json", ec)) return c;
+        for (const char* name : {"sly3-pal", "sly3-usa"})   // (the folders of the Sly 3 preview builds)
+            if (fs::is_regular_file(c / name / "installation.json", ec)) return c;
         return c / brand::userFolder;
     }
     bool customInstallRoot() const {
@@ -573,10 +570,12 @@ struct LauncherBackend {
             if (out.empty() || std::none_of(out.begin(), out.end(), [&](const Installation& o) { return o.region == in.region; }))
                 out.push_back(in);
         };
+        if (game == GameId::Sly3) consider(base.parent_path() / "sly3-pal", "europe");   // (the preview builds' name)
         for (const auto& r : knownRegions(game)) consider(base.parent_path() / (prefix + r.key), r.key);
         if (customInstallRoot()) {
             const fs::path root = installRoot();
             consider(root / cane::game(game).key, {});
+            if (game == GameId::Sly3) consider(root / "sly3-pal", "europe");
             for (const auto& r : knownRegions(game)) consider(root / (prefix + r.key), r.key);
         }
         for (const auto& dir : rememberedInstallPaths(game)) {
@@ -630,9 +629,22 @@ struct LauncherBackend {
     }
     // The selected region's folder (the game's original folder when nothing is installed).
     fs::path dataDir(GameId game) const {
+        if (game == GameId::Hackpack) return hackpackDir();
         const auto region = selectedRegion(game);
         if (auto in = installation(game, region)) return in->dir;
         return baseDir(game);
+    }
+    // Bentley's Hackpack has one release, so no region folders: where it is installed (the default folder, the install
+    // folder, a remembered one), else where it installs: installRoot().
+    fs::path hackpackDir() const {
+        std::error_code ec;
+        const char* key = cane::game(GameId::Hackpack).key;
+        std::vector<fs::path> places{baseDir(GameId::Hackpack)};
+        if (customInstallRoot()) places.push_back(installRoot() / key);
+        for (const auto& dir : rememberedInstallPaths(GameId::Hackpack)) places.push_back(dir);
+        for (const auto& dir : places)
+            if (fs::is_regular_file(dir / "installation.json", ec)) return dir;
+        return installRoot() / key;
     }
     fs::path userDir(GameId game) const { return gameUserDirectory(locations, game); }
     // The game selected in the sidebar when the launcher last closed.
@@ -823,7 +835,7 @@ struct LauncherBackend {
     // "full" / "trial" from the installation's manifest, "" when it is not installed
     std::string hackpackLicense() const {
         try {
-            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            const auto m = readJson(hackpackDir() / "installation.json");
             if (m.value("game", std::string{}) == "hackpack") return m.value("license", std::string{"trial"});
         } catch (...) {
         }
@@ -839,7 +851,7 @@ struct LauncherBackend {
     // the installation's asset version (0 when not installed) and the source it was installed from ("" if gone)
     int hackpackInstalledVersion() const {
         try {
-            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            const auto m = readJson(hackpackDir() / "installation.json");
             if (m.value("game", std::string{}) == "hackpack" && m.contains("asset_version") && m.at("asset_version").is_number_integer())
                 return m.at("asset_version").get<int>();
         } catch (...) {
@@ -848,7 +860,7 @@ struct LauncherBackend {
     }
     std::string hackpackInstalledSource() const {
         try {
-            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            const auto m = readJson(hackpackDir() / "installation.json");
             const std::string p = m.contains("source") && m.at("source").is_object() ? m.at("source").value("path", std::string{}) : std::string{};
             std::error_code ec;
             if (!p.empty() && fs::exists(path(p), ec)) return p;
@@ -881,7 +893,7 @@ struct LauncherBackend {
         }
         fs::create_directories(userDir(GameId::Hackpack));
         syncDebugMode(GameId::Hackpack);
-        explainedProcess({utf8(binary("Bentley-Release")), "--data-dir", utf8(baseDir(GameId::Hackpack)), "--user-dir",
+        explainedProcess({utf8(binary("Bentley-Release")), "--data-dir", utf8(hackpackDir()), "--user-dir",
                           utf8(userDir(GameId::Hackpack))}, cancel, log);
     }
 #if defined(CANE_ANDROID)
@@ -929,8 +941,9 @@ struct LauncherBackend {
             log(note);
         }
         if (!haveKeys) throw std::runtime_error("This build needs a PS3 key file. Use --install-hackpack SOURCE --keys FILE.");
+        const fs::path target = hackpackDir();
         std::vector<std::string> arguments{utf8(binary("cane-extractor")), "--game", "hackpack", "--output",
-                                           utf8(baseDir(GameId::Hackpack)), "--require-full", "--non-interactive", "--progress=jsonl"};
+                                           utf8(target), "--require-full", "--non-interactive", "--progress=jsonl"};
         // (the user's own key file when saved; else the extractor's built-in constants)
         if (ownKeys) arguments.insert(arguments.end(), {"--keys", utf8(hackpackKeyFile())});
         std::string from = source;
@@ -969,12 +982,14 @@ struct LauncherBackend {
             checkedProcess(arguments, tools, cancel, watch);
         } catch (...) {
             try {
-                InstallationTransaction cleanup(baseDir(GameId::Hackpack));
+                InstallationTransaction cleanup(target);
             } catch (...) {
             }
             if (cancel || reason.empty()) throw;
             throw std::runtime_error(reason);
         }
+        rememberInstallPath(GameId::Hackpack, target);
+        saveConfig();
     }
 #endif
     // Installs a disc image into its region's folder (regionDir): the disc decides the region, so another region's
@@ -996,8 +1011,8 @@ struct LauncherBackend {
         std::vector<std::string> arguments{utf8(binary("cane-extractor")), "--iso", iso, "--output", utf8(target),
                                            "--non-interactive", "--progress=jsonl"};
         if (game != GameId::Sly1) arguments.insert(arguments.begin() + 1, {"--game", cane::game(game).key});
-        // (Sly 2: the disc's languages go into the shared languages folder, langstore.h)
-        if (game == GameId::Sly2) arguments.insert(arguments.end(), {"--languages-dir", utf8(languagesDir(game))});
+        // (Sly 2, Sly 3: the disc's languages go into the shared languages folder, langstore.h)
+        if (sharesLanguages(game)) arguments.insert(arguments.end(), {"--languages-dir", utf8(languagesDir(game))});
         // The extractor's reason for a failure (its "error" progress event, else its last plain lines) replaces the bare
         // exit code in the message the install page shows.
         std::string reason;
@@ -1228,9 +1243,17 @@ struct LauncherBackend {
                 if (japaneseFontSource()) addJapaneseFont(cancel, [](const std::string&) {});
             } catch (...) {
             }
-            arguments.insert(arguments.end(), {"--languages-dir", utf8(languagesDir(game))});
-            if (vr) arguments.push_back("--vr");
         }
+        if (game == GameId::Sly3) {
+            // (the same for a languages folder made before the discs' fonts and lengths were taken along: the letters
+            // with accents on the other discs)
+            try {
+                if (const auto in = languageFontSource(game)) addLanguageFonts(*in, cancel, [](const std::string&) {}, game);
+            } catch (...) {
+            }
+        }
+        if (sharesLanguages(game)) arguments.insert(arguments.end(), {"--languages-dir", utf8(languagesDir(game))});
+        if (game == GameId::Sly2 && vr) arguments.push_back("--vr");
         explainedProcess(arguments, cancel, log);
     }
     // checkedProcess, but a failure's message is the program's own reason (its last line that reads as an error, else
@@ -1262,20 +1285,22 @@ struct LauncherBackend {
             throw ProcessFailure(arguments[0] + " failed (" + describeExitCode(code) + "). Details are in the launcher output.", false);
         throw ProcessFailure(reason + " (" + program + ", " + describeExitCode(code) + ")", false);
     }
-    // Sly 2's texture dump (Textures/ in the installation, MODDING.md): the converter writes it at install since
-    // 2026-11-04; an installation from before has none, and "Export textures" writes it in place (no re-extract).
+    // The texture dump is optional. Generate it in the selected region's installation without re-extracting the game.
     bool texturesMissing(GameId game) const {
-        if (game != GameId::Sly2 || !assetsInstalled(game)) return false;
+        if ((game != GameId::Sly2 && game != GameId::Sly3) || !installed(game)) return false;
         std::error_code error;
-        return !fs::is_directory(dataDir(game) / "Textures", error);
+        return !fs::exists(dataDir(game) / "Textures", error) && !error;
     }
     void exportTextures(GameId game, const std::atomic<bool>& cancel, const LogFunction& log) {
-        if (game != GameId::Sly2 || !assetsInstalled(game))
+        if ((game != GameId::Sly2 && game != GameId::Sly3) || !installed(game))
             throw std::runtime_error(tr("Install the game with this launcher version first"));
+        const auto data = dataDir(game);
+        const auto textures = data / "Textures";
         fs::create_directories(userDir(game));
-        // (Sly2-Release --export-textures: Textures.partial, renamed when complete; "textures I N WORLD" lines)
-        checkedProcess({utf8(binary(cane::game(game).runtime)), "--data-dir", utf8(dataDir(game)), "--user-dir",
-                        utf8(userDir(game)), "--export-textures"},
+        // Sly 3 can load a packed disc.iso directly, so pass the containing installation as the output location.
+        if (fs::exists(textures)) return;
+        checkedProcess({utf8(binary(cane::game(game).runtime)), "--data-dir", utf8(data), "--user-dir",
+                        utf8(userDir(game)), "--mods", "", "--no-mod-packages", "--export-textures", "--out", utf8(textures)},
                        tools, cancel, [&](const std::string& line) {
                            size_t done = 0, total = 0;
                            char item[256] = {};
@@ -1415,10 +1440,11 @@ struct LauncherBackend {
         setPs3HdEnabled(game, true);
         log(json({{"stage", "ps3-done"}, {"completed", 1}, {"total", 1}}).dump());
     }
-    // ---- Sly 2's languages (Sly2-Release/langstore.h, notes/LANG_2026-11-10.md): one languages folder shared by every
-    // region's installation, sly2-languages beside them. The converter puts each installed disc's languages there
+    // ---- Sly 2's and Sly 3's languages (Sly2-Release/langstore.h, Sly3-Release/langstore.h, notes/LANG_2026-11-10.md):
+    // one languages folder per game shared by every region's installation, sly2-languages / sly3-languages beside them. The converter puts each installed disc's languages there
     // (cane-extractor --languages-dir); other discs' languages are imported into it (a disc image, an older
     // installation's own, The Sly Collection's French / Spanish subtitles). The game offers them all on the title.
+    static bool sharesLanguages(GameId game) { return game == GameId::Sly2 || game == GameId::Sly3; }
     fs::path languagesDir(GameId game) const {
         return baseDir(game).parent_path() / (std::string(cane::game(game).key) + "-languages");
     }
@@ -1428,22 +1454,23 @@ struct LauncherBackend {
         bool text = false, voice = false, movies = false;
         bool wide = false;          // Japanese or Korean script: its text needs the Japanese / Korean disc's font
         std::string script = "latin";   // "latin", "japanese", "korean" (language.json "script")
-        bool font = false;          // (wide) the languages folder has that font (Font.bin): every disc shows its text
+        bool font = false;          // the languages folder has its script's font (Font.bin): every disc shows its text
+                                    // (Sly 2: wide only; Sly 3: the accents of Latin text too)
         bool disc = false;          // one of an installation's own (its world files)
     };
-    // The languages the game offers on the selected region (Sly2-Release/langstore.cpp InitLanguageStore, the same
+    // The languages the game offers on the selected region (langstore.cpp InitLanguageStore of its program, the same
     // rules): its installation's own, then the languages folder's and the mods folder's Mods/Languages/ that have text,
     // except those taken from a disc of the selected region's own family ("English (UK)" on Europe); the game's order,
-    // then by name. Another region's own languages appear once shared into the folder (Settings > Games > Sly 2).
-    std::vector<LanguageInfo> sly2Languages() const {
+    // then by name. Another region's own languages appear once shared into the folder (Settings > Games).
+    std::vector<LanguageInfo> gameLanguages(GameId game) const {
         static const char* const order[] = {"English", "French", "Italian", "German", "Spanish", "Dutch", "Portuguese",
                                             "Danish", "Finnish", "Norwegian", "Swedish", "Japanese", "Korean", "Chinese"};
         std::map<std::string, LanguageInfo> all;
         std::error_code ec;
-        const std::string selected = selectedRegion(GameId::Sly2);
+        const std::string selected = selectedRegion(game);
         std::string family;
         auto regionFamily = [](const std::string& disc) { return disc.substr(0, disc.find(' ')); };
-        for (const auto& in : installations(GameId::Sly2)) {
+        for (const auto& in : installations(game)) {
             if (in.region != selected) continue;
             family = regionFamily(in.name());
             try {
@@ -1466,9 +1493,19 @@ struct LauncherBackend {
                 }
             } catch (...) {
             }
+            // (Sly 3 as its disc image, without a manifest: the disc's languages)
+            if (game == GameId::Sly3 && all.empty())
+                for (const char* key : order) {
+                    const std::string k = key;
+                    if (selected == "europe" ? k == "Japanese" || k == "Korean" || k == "Chinese" : k != (selected == "korea" ? "Korean" : "English")) continue;
+                    auto& info = all[k];
+                    info.key = k, info.source = in.name();
+                    info.disc = info.text = info.voice = info.movies = true;
+                    if ((info.wide = k == "Korean")) info.script = "korean";
+                }
         }
         std::map<std::string, LanguageInfo> folder;
-        for (const fs::path& dir : {languagesDir(GameId::Sly2), userDir(GameId::Sly2) / "Mods" / "Languages"}) {
+        for (const fs::path& dir : {languagesDir(game), userDir(game) / "Mods" / "Languages"}) {
             if (!fs::is_directory(dir, ec)) continue;
             for (const auto& e : fs::directory_iterator(dir, ec)) {
                 if (!e.is_directory(ec)) continue;
@@ -1494,6 +1531,23 @@ struct LauncherBackend {
                 if (!script && (key == "Japanese" || key == "Korean" || key == "Chinese"))
                     info.wide = true, info.script = key == "Korean" ? "korean" : "japanese";
                 info.font = info.font || fs::is_regular_file(e.path() / "Font.bin", ec);
+            }
+        }
+        if (game == GameId::Sly3) {
+            // (Sly3-Release/langstore.cpp LoadStoreFonts: a font serves every language of its script; the USA disc's has
+            // no accents)
+            for (const auto& [key, info] : std::map<std::string, LanguageInfo>(folder))
+                if (info.font && regionFamily(info.source) != "USA")
+                    for (auto& [k, other] : folder) other.font = other.font || other.script == info.script;
+            // (the same disc language in another disc's wording: "English (USA)" on the European disc, its text only)
+            if (const auto it = folder.find("English"); it != folder.end() && all.count("English") && it->second.text && !it->second.source.empty() &&
+                                                        regionFamily(it->second.source) != family) {
+                const std::string key = "English (" + regionFamily(it->second.source) + ")";
+                if (!folder.count(key)) {
+                    LanguageInfo info = it->second;
+                    info.key = key, info.voice = true, info.movies = false;
+                    folder[key] = info;
+                }
             }
         }
         // (a Japanese / Korean text variant without a font of its own is drawn with the "Japanese" / "Korean" folder's:
@@ -1577,9 +1631,9 @@ struct LauncherBackend {
     }
     // An installation that still keeps its languages in its own folder (installed before the languages folder):
     // "share" moves them there, so the other regions offer them too.
-    std::vector<Installation> sly2InstallationsWithOwnLanguages() const {
+    std::vector<Installation> installationsWithOwnLanguages(GameId game) const {
         std::vector<Installation> out;
-        for (const auto& in : installations(GameId::Sly2)) {
+        for (const auto& in : installations(game)) {
             if (!in.current) continue;
             std::error_code ec;
             if (fs::is_directory(in.dir / "Dialog", ec)) out.push_back(in);
@@ -1587,9 +1641,9 @@ struct LauncherBackend {
         return out;
     }
     // The Sly Collection's languages (French, Spanish) the game has neither on an installation nor in the folder.
-    std::vector<std::string> ps3MissingLanguages() const {
+    std::vector<std::string> ps3MissingLanguages(GameId game) const {
         std::vector<std::string> out;
-        const auto have = sly2Languages();
+        const auto have = gameLanguages(game);
         for (const char* key : {"French", "Spanish"})
             if (std::none_of(have.begin(), have.end(), [&](const LanguageInfo& l) { return l.key == key && l.text; })) out.push_back(key);
         return out;
@@ -1642,24 +1696,109 @@ struct LauncherBackend {
                          utf8(languagesDir(GameId::Sly2)), "--import-languages", utf8(languagesDir(GameId::Sly2)), "--only-language", "Japanese"},
                         "languages", cancel, log);
     }
-    // A disc image's languages (Europe: 11, Japan: Japanese; USA: English) into the folder, without installing it.
-    void importLanguagesFromDisc(const std::string& iso, const std::atomic<bool>& cancel, const LogFunction& log) {
-        const DiscCheck check = checkDisc(path(iso), GameId::Sly2);
+    // Sly 3: the installed disc whose languages are in the folder without its text fonts (Font.bin; a folder made before the
+    // import took them along). The other discs then draw their letters without accents.
+    std::optional<Installation> languageFontSource(GameId game) const {
+        std::error_code ec;
+        for (fs::directory_iterator it(languagesDir(game), ec), end; !ec && it != end; it.increment(ec)) {
+            const fs::path dir = it->path();
+            std::error_code ecFile;
+            if (!fs::is_regular_file(dir / "Text.json", ecFile) || fs::is_regular_file(dir / "Font.bin", ecFile)) continue;
+            json info;
+            try {
+                info = readJson(dir / "language.json");
+            } catch (...) {
+                continue;   // (a player's own folder)
+            }
+            if (!info.is_object() || !info.contains("source") || !info.at("source").is_string()) continue;
+            const std::string region = regionKey(info.at("source").get<std::string>());
+            for (const auto& in : installations(game))
+                if (in.current && in.region == region) return in;
+        }
+        return std::nullopt;
+    }
+    // Adds what the folder lacks of an installed disc's languages (the game program's language import; under half a minute).
+    void addLanguageFonts(const Installation& in, const std::atomic<bool>& cancel, const LogFunction& log, GameId game) {
+        runLanguageTool({"--data-dir", utf8(in.dir), "--user-dir", utf8(userDir(game)), "--languages-dir", utf8(languagesDir(game)),
+                         "--import-languages", utf8(languagesDir(game))},
+                        "languages", cancel, log, game);
+    }
+    // A disc image's languages (Europe: 11, Japan: Japanese, Korea: Korean, USA: English) into the folder, without
+    // installing it.
+    void importLanguagesFromDisc(const std::string& iso, const std::atomic<bool>& cancel, const LogFunction& log, GameId game = GameId::Sly2) {
+        const DiscCheck check = checkDisc(path(iso), game);
         if (!check.ok()) throw std::runtime_error(check.message);
-        runLanguageTool({"--disc", iso, "--user-dir", utf8(userDir(GameId::Sly2)), "--languages-dir", utf8(languagesDir(GameId::Sly2)),
-                         "--import-languages", utf8(languagesDir(GameId::Sly2))},
-                        "languages", cancel, log);
+        runLanguageTool({"--disc", iso, "--user-dir", utf8(userDir(game)), "--languages-dir", utf8(languagesDir(game)),
+                         "--import-languages", utf8(languagesDir(game))},
+                        "languages", cancel, log, game);
     }
     // An older installation's own languages moved into the folder (its manifests point there afterwards).
-    void shareInstallationLanguages(const std::string& region, const std::atomic<bool>& cancel, const LogFunction& log) {
-        const auto in = installation(GameId::Sly2, region);
-        if (!in) throw std::runtime_error(trf("%s has no %s installation", "Sly 2", tr(regionName(region)).c_str()));
+    void shareInstallationLanguages(const std::string& region, const std::atomic<bool>& cancel, const LogFunction& log, GameId game = GameId::Sly2) {
+        const auto in = installation(game, region);
+        if (!in) throw std::runtime_error(trf("%s has no %s installation", cane::game(game).shortName, tr(regionName(region)).c_str()));
         auto lock = fs::absolute(in->dir);
         lock += ".lock";
         FileLock guard(lock);
-        runLanguageTool({"--data-dir", utf8(in->dir), "--user-dir", utf8(userDir(GameId::Sly2)), "--languages-dir",
-                         utf8(languagesDir(GameId::Sly2)), "--import-languages", utf8(languagesDir(GameId::Sly2)), "--move-languages"},
-                        "languages", cancel, log);
+        runLanguageTool({"--data-dir", utf8(in->dir), "--user-dir", utf8(userDir(game)), "--languages-dir",
+                         utf8(languagesDir(game)), "--import-languages", utf8(languagesDir(game)), "--move-languages"},
+                        "languages", cancel, log, game);
+    }
+    // The folder's languages that can be deleted: imported ones (language.json names the disc or The Sly Collection; a
+    // player's own folder is theirs to delete) that no installation plays from (a shared installation's manifest names its
+    // files there, "@languages/French/...").
+    std::vector<std::string> removableLanguages(GameId game) const {
+        std::vector<std::string> out;
+        std::error_code ec;
+        const fs::path dir = languagesDir(game);
+        if (!fs::is_directory(dir, ec)) return out;
+        std::set<std::string> used;
+        for (const auto& in : installations(game)) {
+            const auto names = manifestLanguageFolders(in.dir / "extraction_manifest.json");
+            used.insert(names.begin(), names.end());
+        }
+        bool english = false;   // (English (UK)'s voices are the English folder's)
+        for (const auto& e : fs::directory_iterator(dir, ec)) {
+            const std::string key = utf8(e.path().filename());
+            if (!e.is_directory(ec) || key.empty() || key[0] == '.' || used.count(key)) continue;
+            try {
+                if (readJson(e.path() / "language.json").value("source", std::string{}).empty()) continue;
+            } catch (...) {
+                continue;
+            }
+            english = english || key.rfind("English (", 0) == 0;
+            out.push_back(key);
+        }
+        if (english) std::erase(out, std::string("English"));
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+    void removeLanguage(GameId game, const std::string& key) const {
+        const auto can = removableLanguages(game);
+        if (std::find(can.begin(), can.end(), key) == can.end())
+            throw std::runtime_error(key + ": an installation plays from this language, or it was not imported");
+        fs::remove_all(languagesDir(game) / path(key));
+    }
+    // The folders of the languages folder an installation's manifest names (read again only when it changed).
+    std::set<std::string> manifestLanguageFolders(const fs::path& manifest) const {
+        std::error_code ec;
+        const auto time = fs::last_write_time(manifest, ec);
+        if (ec) return {};
+        static std::mutex mutex;
+        static std::map<fs::path, std::pair<fs::file_time_type, std::set<std::string>>> known;
+        std::lock_guard guard(mutex);
+        if (const auto it = known.find(manifest); it != known.end() && it->second.first == time) return it->second.second;
+        std::ifstream f(manifest, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(f)), {});
+        std::set<std::string> names;
+        static const std::string mark = "\"@languages/";
+        for (size_t at = text.find(mark); at != std::string::npos; at = text.find(mark, at)) {
+            at += mark.size();
+            const size_t end = text.find_first_of("/\"", at);
+            if (end == std::string::npos) break;
+            names.insert(text.substr(at, end - at));
+        }
+        known[manifest] = {time, names};
+        return names;
     }
     // The Sly Collection's (PS3) French and Spanish (text: subtitles over the English voices), when missing.
     void importPs3Languages(const std::string& source, const std::atomic<bool>& cancel, const LogFunction& log, GameId game = GameId::Sly2) {
@@ -1668,19 +1807,6 @@ struct LauncherBackend {
         runLanguageTool({"--data-dir", utf8(dataDir(game)), "--user-dir", utf8(userDir(game)), "--languages-dir",
                          utf8(languagesDir(game)), "--import-ps3-languages", source, utf8(languagesDir(game))},
                         "ps3-languages", cancel, log, game);
-    }
-    // Sly 3's languages besides the disc's English (Sly3-Release langstore.cpp): the languages folder's and
-    // Mods/Languages/'s that have text (the PS3 import's French / Spanish, a mod's)
-    std::vector<std::string> sly3Languages() const {
-        std::set<std::string> keys;
-        std::error_code ec;
-        for (const fs::path& dir : {languagesDir(GameId::Sly3), userDir(GameId::Sly3) / "Mods" / "Languages"}) {
-            if (!fs::is_directory(dir, ec)) continue;
-            for (const auto& e : fs::directory_iterator(dir, ec))
-                if (e.is_directory(ec) && fs::is_regular_file(e.path() / "Text.json", ec) && utf8(e.path().filename()) != "English")
-                    keys.insert(utf8(e.path().filename()));
-        }
-        return {keys.begin(), keys.end()};
     }
     // The game's --texture-pack argument while the pack is installed and on.
     std::vector<std::string> ps3HdArguments(GameId game) const {

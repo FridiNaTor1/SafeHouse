@@ -128,8 +128,10 @@ private:
         if (m_pbMemory) return m_ib + cb <= m_cbFile;
         if (m_ib + cb <= m_ibBuf + m_ab.size()) return true;
         if (m_ib + cb > m_cbFile) return false;
-        // Keep the unread tail, read the next 64 KB after it.
-        std::vector<uint8_t> ab(m_ab.begin() + static_cast<std::ptrdiff_t>(m_ib - m_ibBuf), m_ab.end());
+        // Skipping padding or pack stuffing can advance past the buffer. In that case
+        // there is no unread tail and the next read starts at the new file offset.
+        const std::size_t ib = std::min(m_ib - m_ibBuf, m_ab.size());
+        std::vector<uint8_t> ab(m_ab.begin() + static_cast<std::ptrdiff_t>(ib), m_ab.end());
         m_ibBuf = m_ib;
         const std::size_t cbWant = std::max<std::size_t>(cb, 0x10000);
         const std::size_t cbHave = ab.size();
@@ -422,12 +424,12 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
     CMovieAudio audio;
     // (PC) an M2V's sound: the WAV of track 0 (one sound track: the USA disc), else the language's (track + 1)
     // (PC: a language the disc lacks: its sound from the languages folder, langstore.h, over a PSS's own too)
-    const std::string pathStore = PathLanguageStoreMovieAudio(fk.isector);
+    const std::string pathStore = PathLanguageStoreMovieAudio(fk);
     if (!pathStore.empty()) audio.FOpenWav(pathStore);
     else if (reader.FElementary())
     {
         std::string path = g_disc.PathPart(fk.isector, "audio0");
-        if (path.empty()) path = g_disc.PathPart(fk.isector, "audio" + std::to_string(LangWorld() + 1));
+        if (path.empty()) path = g_disc.PathPart(fk.isector, "audio" + std::to_string(MovieAudioStream()));
         if (!path.empty()) audio.FOpenWav(path);
     }
     CPcmStream pcm;
@@ -526,7 +528,7 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
             if (id == 0xE0) feedVideo(pb, cb);
             // orig 0x1B3EC0: the sound streams with the id 0 (one sound track: the USA disc) or the language's + 1 (the
             // European discs: one track per language, 1..11; region.h)
-            else if (cb >= 4 && pathStore.empty() && (pb[3] == 0 || pb[3] == LangWorld() + 1)) audio.AddPacket(pb, cb);
+            else if (cb >= 4 && pathStore.empty() && (pb[3] == 0 || pb[3] == MovieAudioStream())) audio.AddPacket(pb, cb);
             if (apicture.size() > 8) break;  // (sound far behind the pictures: show some first)
         }
     };

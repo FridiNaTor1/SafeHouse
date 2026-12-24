@@ -30,6 +30,9 @@ extern int g_nLangChosen;
 // orig 0x1A2C48: the disc's languages (its region's list in the executable); orig 0x1A2C98: their count.
 int CLanguagesDisc();
 int LanguageOfDiscIndex(int i);
+int LanguageFromDiscId(int id);
+int MovieAudioStream(int lang);  // the authored stream number for a language on a multilingual disc
+int MovieAudioStream();
 bool FLanguageOnDisc(int lang);
 // (PC) The languages the player can choose: the disc's, then the ones the shared languages folder and the mods
 // folder add (langstore.h: other regions' languages, imports, user-made dubs and subtitles). With two or more, the
@@ -67,38 +70,53 @@ extern bool g_fPs3World;
 // std::string text as the UTF-8 encoding of c (Utf8Encode / ChDecode), so the text code stays byte based.
 bool FWideText();
 void AppendCh16(std::string& str, uint32_t ch);
-// Text ids. The Japanese build's text has a few strings more and other memory card messages, so its ids from 0x12 on
-// are the USA ids moved by 2..4 (found from the world files' texts and the executables' calls of the text lookup
-// 0x13E368). The European builds' text has the Ratchet & Clank demo's string at 0x6D: their ids from there on are the
-// USA ids + 1 (v2.01: "WE'LL BE RIGHT BACK!" moved to 0x27F, the job texts between in place). The port's own constants are USA ids: IdText gives the disc's id for one; ids that come from the disc's
-// data (world files, the executable's tables, the scripts) are the disc's already. IdTextUsa is the inverse (-1: the
-// disc's string has no USA id).
+// Text ids. The European build's text lacks a few of the USA build's strings, so its ids are the USA ids moved by 2..5
+// (textids.h: the ranges, found and checked from both discs' world files); the dialog lines' ids are their subtitles'.
+// The port's own constants are USA ids: IdText gives the disc's id for one (-1: the disc has no such string); ids that
+// come from the disc's data (world files, the executable's tables, the scripts) are the disc's already. IdTextUsa is
+// the inverse (-1: the disc's string has no USA id).
 int IdText(int idUsa);
 int IdTextUsa(int id);
+// A movie's name ("Movie 343") -> the same movie's on the USA disc ("Movie 303"; "": the USA disc lacks it).
+std::string StrMovieUsa(const std::string& name);
 
 // The character at str[ib] (a byte, or a UTF-8 sequence on the Japanese disc); *pcb its length.
 uint32_t ChDecode(const std::string& str, std::size_t ib, std::size_t* pcb = nullptr);
 // The menus' buttons (the pad's bits). The Japanese build confirms with Circle and goes back with Cross (the menus
 // 0x1AEEE0, the episode select 0x15CF30, the shops 0x1DB870 / 0x1DAA90 / 0x1DCD30, the scripts' button wait
-// 0x1E1560), and a slot is erased with Square; gameplay keeps Cross. USA / Europe: Cross, Triangle, Circle.
+// 0x1E1560), and a slot is erased with Square; gameplay keeps Cross. The Korean build does the same. USA / Europe:
+// Cross, Triangle, Circle.
 uint32_t BtnMenuConfirm();
 uint32_t BtnMenuBack();
 uint32_t BtnMenuErase();
-// the back button's glyph in the menus' own lines ("&2T&." / the Japanese build's "&2X&.")
+// the back button's glyph in the menus' own lines ("&2T&." / the Japanese and Korean builds' "&2X&.")
 const char* SzMenuBackGlyph();
-// the confirm button's glyph ("&2X&." / the Japanese build's "&2O&.")
+// the confirm button's glyph ("&2X&." / the Japanese and Korean builds' "&2O&.")
 const char* SzMenuConfirmGlyph();
-
-// The Japanese build's line breaks (orig JP 0x220840, tables JP 0x2B25E8 / 0x2B2638): a line does not start with
-// the closing marks, the small kana or the long vowel mark, and does not end with an opening mark.
-bool FJapaneseNoBreakBefore(uint32_t ch);
-bool FJapaneseNoBreakAfter(uint32_t ch);
+// Those builds: Circle confirms. The port's own screens (the players' and the hackers' select) go by it:
+// StrConfirmGlyphs is a line of theirs, written for Cross confirming, with the two buttons' glyphs exchanged there.
+bool FCircleConfirms();
+std::string StrConfirmGlyphs(std::string str);
 
 // The European build's title: the language menu needed (orig 0x1DDB68: two or more languages, none chosen yet this
 // session, no game on the card to continue, the title's input not yet taken).
 bool FTitleNeedsLanguage(bool fTitleInputTaken, bool fContinueSlot);
-// The text shown with Latin line breaks (at spaces): every disc's text but Japanese text on the Japanese disc.
-bool FLatinLineBreaks();
+// The text shown is Korean: the Korean disc's own, or the language of the languages folder where a font has the jamo.
+bool FKoreanTextShown();
 // The European title's help line: the "Triangle: Language" label in each language, cycling (orig 0x1DE1F8's end,
 // the table at 0x2CAA08); empty without one.
 std::string StrLanguageHelpLabel(float tSinceShown);
+
+// The text layout's line breaks (orig3 0x265000): a line that passes the box breaks after its last such character. White
+// space and '-'; the European build's program also '/', ':' and U+2026.
+bool FTextSpace(uint32_t ch);
+bool FTextBreakAfter(uint32_t ch);
+// a word wider than the box is broken (USA 0x2651F4); the European build's program leaves it whole
+bool FTextBreakInWord();
+
+// The Korean build's fonts have no Hangul syllables: they hold the conjoining jamo (U+1100..11C2), each drawn over a
+// syllable's cell (KR 0x11BDF8 splits a syllable, 0x11BF40 / 0x11C058 lay it out, 0x2663B0 draws it, 0x266D18 measures
+// it), as the Sly 2 one's. CHangulJamo: the jamo of a syllable (0: not one); FHangulHorizontalVowel: the vowel is drawn
+// under the leading consonant (KR 0x11BE88: o, yo, u, yu, eu).
+int CHangulJamo(uint32_t ch, uint32_t ajamo[3]);
+bool FHangulHorizontalVowel(uint32_t vowel);

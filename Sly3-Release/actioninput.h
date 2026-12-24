@@ -14,12 +14,16 @@ bool Save(const std::filesystem::path& userDir);
 void Sample(const std::array<bool, cane::sly2input::kActionCount>& keys,
             const std::array<bool, cane::sly2input::kActionCount>& pad, bool usable, bool gadgetMenu = false);
 void ScriptedFrame(bool scripted);
+// A modal overlay took this tick. Discard buffered actions and keep the
+// corresponding held bindings out of gameplay until physically released.
+void CaptureGameplayInput();
 bool Active();
 bool Held(Action action);
 int ZoomDirection();
 int WheelZoom(int binding, int notches, bool automaticZoom);
 bool TankTrackAxes(float& left, float& right);
 bool Pressed(Action action, float dt = 0);
+void ReplayButtonPress(int button, const LO* owner);
 Action ForButton(const LO* owner, int button);
 Action ForPromptButton(int button);
 Action VehicleWeaponAction(uint32_t buttons);

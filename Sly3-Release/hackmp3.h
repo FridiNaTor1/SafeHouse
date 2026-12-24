@@ -13,12 +13,17 @@
 
 #include <glm/vec3.hpp>
 
+struct GLOB;
 struct SW;
 struct SCENE;
 struct LO;
 
 namespace hackmp3
 {
+// The selection cards and the in-game ships use the same material sets.
+constexpr int kSetGreen = 0, kSetBlue = 1, kSetPink = 2;
+int ShipColourSet(const GLOB& g);
+
 enum CHAR : int { CHAR_Bentley, CHAR_Sly, CHAR_Penelope, CHAR_Carmelita, CHAR_Murray, CHAR_PandaKing, CHAR_Max };
 
 // the characters' colours (GS units 0..128; their tanks' tint) and names (the port's strings)

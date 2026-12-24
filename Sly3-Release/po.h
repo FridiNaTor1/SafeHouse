@@ -51,6 +51,7 @@ PADCTL* PpadctlOfSo3(const LO* plo);   // Sly 3: any SO's controller state once 
 int NSoHealth3(const LO* plo);         // Sly 3: a plain SO's hit points (+0x16C, orig3 0x1F43C8)
 int NSoHealthMax3(const LO* plo);      // (+0x170, 0x1F43F0)
 void SetSoHealth3(LO* plo, int n);     // (0x1F43D0: clamped to 0..max)
+int FSoIgnoresHit3(LO* plo, int kind); // (0x1F42E8: ignores damage globally or while the player's hits are paused)
 void ResetPlayerObjects();        // a new world
 
 // orig 0x001C4280 / 0x001C42E8 / 0x001C4330 / 0x001C4468 / 0x001C45A8 / 0x001C4640 / 0x001C4660 / 0x001C46C0 /
@@ -76,7 +77,7 @@ struct PADWRAP3 : BASIC
     LO* plo = nullptr;
 };
 class CRef;
-CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int optid3);
+CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int eopid);
 
 // the current player object and the enable (the world code's interface)
 LO* PloPoCurrent(SW* psw);                   // orig 0x001C4840 (0x1C4A48 with the override)

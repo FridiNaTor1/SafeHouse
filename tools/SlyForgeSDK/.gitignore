@@ -1,0 +1,5 @@
+/release/
+/verification/
+*.sln.DotSettings.user
+*.slyn
+*.sly3mod

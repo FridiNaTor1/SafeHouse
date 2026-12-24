@@ -21,8 +21,9 @@
 // stick in the rider's view (full speed in modes 0 / 1 / 3), landed: done; natively the jump's move 0x15 with the launch,
 // as aicarm3's) and the attack (state 5: Sly 3's job 0xCC 0x1A3860: the guard action +0x11D0's kind entry (+0xB0) played
 // by a move, the guard state 3 and +0x107C held meanwhile; an action with +0x68 is the guard's response 0x256828
-// instead). Not yet: the hit's launch (state 4, 0xCB kind 4), the wall test 0x1F6300 and its deferred call D_00325490,
-// mode 3's swim (0x257D78's +0x1F0), the copied +0x164 / +0x1B8, the detector target 0x170360.
+// instead). Mode 3 uses the authored move for forward speed and the horizontal stick for swim yaw (0x257D78).
+// Not yet: the hit's launch (state 4, 0xCB kind 4), the wall test 0x1F6300 and its deferred call D_00325490,
+// the copied +0x164, the detector target 0x170360.
 
 #include "ai.h"
 

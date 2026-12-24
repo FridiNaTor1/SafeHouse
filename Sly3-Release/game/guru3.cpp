@@ -20,8 +20,10 @@
 #include "disc.h"
 #include "interact.h"
 #include "joy.h"
+#include "jt.h"
 #include "jump.h"
 #include "lo.h"
+#include "pair.h"
 #include "po.h"
 #include "routetele.h"
 #include "sly.h"
@@ -318,6 +320,19 @@ void UpdateGuruTransitions(GURU* p)
     }
 }
 
+// SetAloParent and TeleportAloMat normally clear the actor's safe places.
+// The native replacement for the ride controllers follows the link every
+// frame. Preserve the current history across those placement calls only,
+// so floors removed during a ride still drop out of the list.
+void PlaceGuruOnRide(GURU* p, ALO* parent, bool reparent)
+{
+    const int count = p->safe.c;
+    if (reparent) SetAloParent(p->palo, parent, nullptr, 0xF);
+    if (parent)
+        if (const XF* xf = PxfObj(parent)) TeleportAloMat(p->palo, xf->matWorld, nullptr);
+    p->safe.c = count;
+}
+
 // orig3 0x22C308 (vt slot 18)
 void UpdateGuru(LO* plo)
 {
@@ -326,6 +341,8 @@ void UpdateGuru(LO* plo)
     if (!p) return;
     UpdateActor(p);   // 0x152A48
     if (!plo->fInWorld) return;
+    // The original actor update rates uses (0x1B61A0, flag 0x80) before the Guru handles Circle.
+    if (FIsGuru3(plo)) UpdateJtCandidates(p, 0x80);
     ApplyRouteTeleportActor(p);   // (debug: a route's teleport / tail step with the Guru as the current player)
     UpdateActorBinoc(p, 0x4F0);   // 0x22C500 (+0xF60 while busy)
     // (s3-player: the ride job's get-off, airide3.cpp's Triangle: the Guru's 0x22D318)
@@ -364,11 +381,13 @@ void UpdateGuru(LO* plo)
     case 8: p->vecVel = VelAnimRoot(p); break;  // 0x156AB0 / 0x24F278
     case 6:
         // (the records' controllers 0x130078 (mode 5) hold the Guru on the link: natively placed on it every frame)
-        if (p->palo && p->palo->paloParent)
-            if (const XF* pxf = PxfObj(p->palo->paloParent)) TeleportAloMat(p->palo, pxf->matWorld, nullptr);
+        if (p->palo && p->palo->paloParent) PlaceGuruOnRide(p, p->palo->paloParent, false);
         break;
     default: break;
     }
+    // Both the Guru and Penelope start the protection timer on leaving
+    // state 5. Advance it after recovery so subsequent hits work normally.
+    if (p->state != 5 && p->dmg.nFlash != -1) UpdateDamage(p);
     // 0x22C570: the safe ground (states 0..2 / 7: the floor; 4: the interaction's)
     switch (p->state)
     {
@@ -682,9 +701,10 @@ void RefreshPkFwTargets(GURU* p)
     for (LO* plo : g_psw->mpcidaplo[0x11])
     {
         if (!plo) continue;
-        uint32_t grf = plo->U32Field3(0, 0xD8, 0);
-        float sRadius = 2000.0f;   // (Sly 2's +0xE8 default, natively the look's range: sly.cpp UpdateActorLook)
-        if (const uint32_t u = plo->U32Field3(0, 0xE8, 0)) std::memcpy(&sRadius, &u, sizeof sRadius);
+        // The interest initializer (0x26F970) supplies these defaults before its options.
+        // Sly 2 field translation aliases the flags and radius, so read the authored options separately.
+        uint32_t grf = 0x0200017E;
+        float sRadius = 25.0f;
         for (const OPT& o : plo->aopt)
         {
             if (o.eopid == 249 && !o.aval.empty()) grf = uint32_t(o.aval[0].n);
@@ -1044,6 +1064,29 @@ struct INITGURU
             }
             return CRef(TAGK_Void);
         });
+        // EOPID 1885 exposes the ordered fireworks targets to the firing animation.
+        RegisterObjectGetter3(1885, [](LO* plo) {
+            CRef r(TAGK_None);
+            GURU* p = PguruFromLo(plo);
+            if (!p || !FIsPandaKing3(plo)) return r;
+            std::shared_ptr<CPair> head;
+            for (int i = p->ctarget - 1; i >= 0; --i)
+            {
+                auto entry = PpairNew();
+                entry->m_ref.SetBasic(p->atarget[i].ploOwner);
+                entry->m_ppairNext = std::move(head);
+                head = std::move(entry);
+            }
+            if (head) r.SetPair(std::move(head));
+            return r;
+        });
+        // The crypt script compares the current charge to this limit to select the full volley.
+        RegisterObjectGetter3(1886, [](LO* plo) {
+            CRef r;
+            GURU* p = PguruFromLo(plo);
+            r.SetS32(p && FIsPandaKing3(plo) ? p->cChargeMax : 0);
+            return r;
+        });
         RegisterObjectSetter3(1886, [](LO* plo, const CRef& r) {
             if (GURU* p = PguruFromLo(plo); p && FIsPandaKing3(plo)) p->cChargeMax = r.RefCoerceS32().m_n;
         });
@@ -1263,7 +1306,7 @@ void SetGuruState3(GURU* p, int n)
         if (ploGuard) ReleaseGuardRide3(ploGuard);
         LO* plink = ploGuard && PguardFromLo(ploGuard) ? PloRideLink3(PguardFromLo(ploGuard)) : nullptr;
         SetRideRider3(plink ? plink : p->ploRide, nullptr);
-        if (p->palo && p->palo->paloParent) SetAloParent(p->palo, nullptr, nullptr, 0xF);
+        if (p->palo && p->palo->paloParent) PlaceGuruOnRide(p, nullptr, true);
         p->ploRideLast = p->ploRide;
         p->ploRide = nullptr;
         p->tRideLast = g_clock.t;
@@ -1313,14 +1356,7 @@ void SetGuruState3(GURU* p, int n)
         SetRideRider3(plink ? plink : p->ploRide, p->palo);
         LO* ploParent = plink && FIsLoDerivedFrom(plink, CID_ALO) ? plink : ploGuard;
         if (p->palo && ploParent && FIsLoDerivedFrom(ploParent, CID_ALO))
-        {
-            SetAloParent(p->palo, static_cast<ALO*>(ploParent), nullptr, 0xF);
-            // (natively the records' controllers toward the link (0x130078(p, +0x48 / +0x4C, 5, 8, 2)) are a snap: the
-            // Guru stood on the link's place with its turn, his base off as a step's placement)
-            const ALO* paloLink = static_cast<const ALO*>(ploParent);
-            const XF* pxf = PxfObj(const_cast<ALO*>(paloLink));
-            TeleportAloMat(p->palo, pxf ? pxf->matWorld : glm::mat4(1.0f), nullptr);
-        }
+            PlaceGuruOnRide(p, static_cast<ALO*>(ploParent), true);
         if (std::getenv("SLY3_GURUPRINT"))
             std::printf("guru3: ride guard %d link %d parent %d\n", ploGuard ? ploGuard->oid : -1, plink ? plink->oid : -1, ploParent ? ploParent->oid : -1);
         psm = p->psmRide;

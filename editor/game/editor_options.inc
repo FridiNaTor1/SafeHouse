@@ -94,13 +94,7 @@ bool CEditor::FSetOption(int ifield, const void* pv, int cb, const std::string& 
     {
         m_note = "applied live";
         // the lights are drawn from their options: the world's lighting again
-        if (f.plo && f.plo->Cid() == EDCID(0x04))
-        {
-            ResetWorldLights();
-            UpdateWorldLightsFromSw(m_psw.get());
-            if (FHaveWorldLights()) ApplyLighting(m_scene, WorldLights());
-            BuildSceneGpu(m_scene);
-        }
+        if (f.plo && f.plo->Cid() == EDCID(0x04)) RelightView();
     }
     else m_note = std::string("shows after Reload world (") + (why ? why : "?") + ")";
     return true;

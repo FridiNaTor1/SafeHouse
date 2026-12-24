@@ -38,6 +38,8 @@ void AddPocketCoins(LO* plo, int c);     // orig 0x001F1768
 void SetPocketMode(LO* plo, int n);      // orig 0x001F17F8
 void UpdatePocketMode(LO* plo);          // orig3 0x001F18D0
 bool FPocketPickable(LO* plo);           // orig3 0x001F1A08
+bool FPlantPocketBomb(LO* giver, LO* bomb, LO* proxy);
+void FinishPocketBomb(LO* pocket, LO* bomb);
 void FillPocket(LO* plo);                // orig 0x001F1A40
 void NextPocketPrize(LO* plo);           // orig 0x001F1CF8
 LO* PloTakePocket(LO* plo, const glm::vec3& posTarget, bool fCoinDelay);  // orig3 0x001F1E18

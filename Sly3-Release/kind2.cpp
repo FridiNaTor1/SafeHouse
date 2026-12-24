@@ -8,6 +8,7 @@
 #include "game/sly3.h"
 
 #include "actanim.h"
+#include "animfind.h"
 #include "asega.h"
 #include "clock.h"
 #include "so.h"
@@ -17,6 +18,7 @@
 #include "xfphys.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -101,6 +103,9 @@ glm::vec3 PosRecord(ALO* palo)
 KIND2* Pk2Resolve(GUARD* pg, LO* po) { return Pk2ResolveAlo(pg->palo, po); }
 KIND2* Pk2ResolveAlo(ALO* palo, LO* po)
 {
+    // Retail class 0x95 can supply the clip and ride-jump settings directly (USA 0x254CF4, 0x258FD0).
+    const LO* pDescriptor = po && po->Cid() == S3CID(0x80) ? po : nullptr;
+    if (pDescriptor) po = PloFindSwNearest(po, static_cast<OID>(pDescriptor->U32Field3(0, 0x40, -1)));
     if (!po || po->Cid() != S3CID(0x6D)) return nullptr;
     ASEG* paseg = static_cast<ASEG*>(po);
     KIND2 k;
@@ -118,6 +123,11 @@ KIND2* Pk2ResolveAlo(ALO* palo, LO* po)
     const glm::vec3 v2 = PosRootAt(paseg, palo, k.t22 + h);
     k.g28 = h != 0.0f ? (-v2.z + v0.z) / (h * h * 0.5f) : 0.0f;
     k.f30 = 1;
+    if (pDescriptor)
+    {
+        k.rideJumpHeight = std::bit_cast<float>(pDescriptor->U32Field3(0, 0x7C, std::bit_cast<uint32_t>(k.rideJumpHeight)));
+        k.rideJumpDistance = std::bit_cast<float>(pDescriptor->U32Field3(0, 0x80, std::bit_cast<uint32_t>(k.rideJumpDistance)));
+    }
     Pool().push_back(k);
     return &Pool().back();
 }

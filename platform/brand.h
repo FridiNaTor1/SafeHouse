@@ -42,6 +42,4 @@ inline constexpr const char* discordUrl = "https://discord.com/invite/SfvzvMg7Mk
 inline constexpr const char* discordLabel = "Join us on Discord (ThiefRush)";
 inline constexpr const char* patreonUrl = "https://www.patreon.com/cw/thiefrush";
 inline constexpr const char* patreonLabel = "Support us on Patreon";
-// Sly 3 (game page banner, the first Play confirmation and About).
-inline constexpr const char* sly3Notice = "Early development: not fully playable. Expect missing features and crashes.";
 } // namespace cane::brand

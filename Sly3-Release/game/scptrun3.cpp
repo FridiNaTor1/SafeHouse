@@ -329,6 +329,8 @@ void RetireRun(RUN3* p)
     if (!p || p->fRetired) return;
     DEPTH depth;
     SCPT3* ps = p->pscpt;
+    const SCPTCMD3* pc = Pcmd(ps, p->icmdCur);
+    void* ploJobActor = pc && (pc->id == 0x33 || pc->id == 0x34) ? p->ploJobActor : nullptr;
     auto it = std::find_if(ps->arun.begin(), ps->arun.end(), [p](const auto& up) { return up.get() == p; });
     if (it == ps->arun.end()) return;
     s_arunRetired.push_back(std::move(*it));
@@ -379,7 +381,8 @@ void RetireRun(RUN3* p)
         s_phost->CloseBinoc(p->ploBinoc);
         p->ploBinoc = nullptr;
     }
-    // (0x22B890: ClearJobs(actor +0x29C) when the current command is 0x33 / 0x34: job commands, not ported)
+    // Retail cancels an unfinished 0x33 or 0x34 actor job when its script run retires (0x22B890).
+    if (ploJobActor) s_phost->ClearActorJobs(ploJobActor);
     SetRunPending(p, -1, nullptr);
     SelectRunZone(p, nullptr);  // 0x22B090 (0x24's zone)
     LockPlayer(p, false);
@@ -390,6 +393,7 @@ void RetireRun(RUN3* p)
         s_phost->StopSound(p->psnd);
         p->psnd = nullptr;
     }
+    s_phost->ReleaseSmGoal(*p);
     s_phost->EndRunCamera(*p);  // 0x22BEE8
 }
 
@@ -635,7 +639,11 @@ void ExecCmd(RUN3* p)
             return;
         }
         case 0x11: case 0x17:  // stop / start the script oid
-            if (SCPT3* pt = s_phost->PscptFromLo(PloFind(p, A(c, 0))))
+        {
+            const int oidScpt = A(c, 0);
+            // Stop's -1 names the current script (USA 0x227170, PAL 0x2277D8).
+            SCPT3* pt = c.id == 0x11 && oidScpt == -1 ? ps : s_phost->PscptFromLo(PloFind(p, oidScpt));
+            if (pt)
             {
                 if (c.id == 0x11) StopScpt3(pt);
                 else
@@ -645,6 +653,7 @@ void ExecCmd(RUN3* p)
                 }
             }
             return;
+        }
         case 0x14: p->plo24 = PloFind(p, c.oid); return;  // "with": the default target
         case 0x15: s_phost->ScriptEvent(ps, A(c, 0)); return;
         case 0x1E: s_phost->ApplyCheckpointTasks(A(c, 0), A(c, 1), p->ploContext); return;
@@ -1109,14 +1118,17 @@ void ExecCmd(RUN3* p)
             return;
         }
         case 0x19:  // an object's SM to a goal (RunDockRsmgs 0x25D478: flags 3 (snap) when the byte is set, else 1)
+            if (p->psma) s_phost->ReleaseSmGoal(*p);
             p->psma = s_phost->RunSmGoal(A(c, 0), A(c, 1), A(c, 2), A(c, 3) != 0, p->ploContext);
-            if (!c.fFlag) p->psma = nullptr;  // orig3 0x22B718: without the wait flag the SMA is released at once
+            if (c.fFlag && p->psma) s_phost->WatchSmGoal(*p, A(c, 2));
+            else p->psma = nullptr;  // orig3 0x22B718: without the wait flag the SMA is released at once
             return;
         case 0x42: s_phost->SetEyesClosed(A(c, 0), A(c, 1), F(A(c, 2)), p->ploContext); return;
-        case 0x55:  // the target actor's effects held (once per actor, at most 4)
+        case 0x55:  // the target PO's effects held (once per object, at most 4)
         {
             void* pa = p->plo28;
-            if (!pa || !s_phost->FDerivedFrom(pa, 0x33)) return;
+            // HoldRunEffects checks PO (USA 0x22B4A8, PAL 0x22BB10), which includes guards such as Dr. M.
+            if (!pa || !s_phost->FDerivedFrom(pa, 0x32)) return;
             for (const RUN3::HOLD& h : p->ahold)
                 if (h.plo == pa) return;
             if (p->ahold.size() >= 4) return;
@@ -1161,16 +1173,16 @@ void ExecCmd(RUN3* p)
         }
         case 0x6F:  // a proxy's instance: the current one (flag 1) or a new one; flag 2 locks its row
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = A(c, 1) & 1 ? s_phost->PloProxyCurrent(pproxy) : s_phost->PloProxyAcquire(pproxy);
             if (plo && (A(c, 1) & 2)) s_phost->LockProxyRow(pproxy, plo);
             return;
         }
         case 0x70:  // a proxy's instance released (flag 1: its row unlocked first)
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = s_phost->PloProxyInstance(pproxy);
             if (!plo) return;
             if (A(c, 1) & 1) s_phost->UnlockProxyRow(pproxy, plo);
@@ -1230,7 +1242,7 @@ void ExecCmd(RUN3* p)
             }
             return;
         case 0x74:  // orig3 case 116: the run's actor (cid 0x36, Bentley): his held item (0xD) dropped, the object (oid) aimed
-                    // at (0x273030 on +0x1290) or put away: the actor's side (the game's hook)
+                    // at (0x273030 on +0x1290) or thrown immediately without a target
             if (!p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x36)) return;
             {
                 const float pos0[3] = {0, 0, 0};
@@ -1245,8 +1257,8 @@ void ExecCmd(RUN3* p)
             return;
         case 0x71: case 0x72:  // orig3: a proxy's current instance (0x1FBEC0): its row locked (0x1FC060) / unlocked (0x1FC090)
         {
-            void* pproxy = s_phost->PloFind(4, A(c, 0), p->ploContext);
-            if (!pproxy || !s_phost->FDerivedFrom(pproxy, 0x08)) return;
+            void* pproxy = s_phost->PloFindProxy(A(c, 0), p->ploContext);
+            if (!pproxy) return;
             void* plo = s_phost->PloProxyInstance(pproxy);
             if (!plo) return;
             if (c.id == 0x71) s_phost->LockProxyRow(pproxy, plo);
@@ -1276,8 +1288,15 @@ bool FCmdDone(RUN3* p, int icmd)
     const SCPTCMD3& c = *Pcmd(ps, icmd);
     switch (c.id)
     {
-    case 0x2A: case 0x2B: case 0x2D: case 0x2E: case 0x35:  // orig3 FCmdDone 42 / 43 / 45 / 46 / 53: the actor's own test
+    // PAL 0x229EF0: the cellar scripts (2291, 50527) record each press after the reach settles.
+    case 0x29: case 0x2A: case 0x2B: case 0x2D: case 0x2E: case 0x35:
         return !p->ploPending || s_phost->FActorCmdDone(c.id, p->ploPending);
+    case 0x74:  // PAL 0x22A938: wait for aim, throw and deployment. The second operand requests camera control.
+        if (!p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x36) || TScpt(ps) - p->tStart > 10.0f) return true;
+        return s_phost->FActorCmdDone(c.id, p->plo28, A(c, 1));
+    case 0x4F:  // PAL 0x22A478: wait for the actor's requested kind before dispatching its next job.
+        return !p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x33) ||
+               s_phost->FActorCmdDone(c.id, p->plo28, A(c, 0));
     case 0x6A: return !p->plo28 || s_phost->FActorCmdDone(0x6A, p->plo28);   // orig3 FCmdDone 106
     case 0x37:  // orig3 FCmdDone 55: the run's actor (cid 0x33) has landed: its jump's state (+0x320 +0x1C) is -1
     {
@@ -1388,6 +1407,7 @@ bool FCmdDone(RUN3* p, int icmd)
         if (A(c, 1)) RemoveAlarm(ps, A(c, 0));
         return true;
     case 0x2F: return p->gWait < TScpt(ps) - p->tStart;
+    case 0x40: return F(A(c, 0)) < TScpt(ps) - p->tStart;  // orig3 0x229C28: wait for the rumble duration
     case 0x16:  // the actor's script animation ended (a step after: the field cleared first), or the ASEG retracted
         if (p->ploAnim)
         {
@@ -1470,7 +1490,8 @@ bool FCmdDone(RUN3* p, int icmd)
     }
     case 0x19:  // the SMA reached its goal (or retracted)
         if (!p->psma) return true;
-        if (!s_phost->FSmGoalReached(p->psma, A(c, 2))) return false;
+        if (!s_phost->FSmGoalReached(*p, A(c, 2))) return false;
+        s_phost->ReleaseSmGoal(*p);
         p->psma = nullptr;
         return true;
     case 0x33: case 0x34:
@@ -1563,6 +1584,7 @@ void RunRun(RUN3* p)
 {
     DEPTH depth;
     int cstep = 0;
+    int consumedButtons = 0;
     if (p->icmdCur < 0 && p->tWake == c_tNever)
     {
         p->icmdCur = p->icmdRoot;
@@ -1582,12 +1604,18 @@ void RunRun(RUN3* p)
                              p->icmdCur, Pcmd(p->pscpt, p->icmdCur)->id);
             return;
         }
-        if (Pcmd(p->pscpt, p->icmdCur)->fFlag)
+        if (const auto* cmd = Pcmd(p->pscpt, p->icmdCur); cmd->fFlag)
         {
+            // A held face-button edge lasts the whole update. The lemonade loop
+            // (2753:21) immediately re-arms its prompt after each tap. Don't let
+            // it count the same tap again or consume input from another runner.
+            const int buttons = cmd->id == 0x4E ? A(*cmd, 0) : 0;
+            if (buttons & consumedButtons) break;
             s_phost->Testing(*p, p->icmdCur);
             const bool fDone = FCmdDone(p, p->icmdCur);
             s_phost->DoneTested(*p, p->icmdCur, fDone);
             if (!fDone) break;
+            consumedButtons |= buttons;
         }
         FinishRunPending(p);
     exec:
@@ -1686,8 +1714,11 @@ void StopScpt3(SCPT3* ps)
     while (!ps->arun.empty()) RetireRun(ps->arun.front().get());
     // 0x2263B0(scpt, 1.0): the clock factor 6 back to 1 (and the real-clock flag off): a script that stopped the game
     // gives it back when it ends, e.g. the hold-up's card script 7333 whose last ramp of Sly's copy leaves 0 (s3-ui
-    // round 4: natively the game stayed stopped after the card); (not ported: 0x2262B0(scpt): +0x64 = 0)
+    // round 4: natively the game stayed stopped after the card)
     SetScptClockFactor(ps, 1.0f);
+    // 0x2262B0 (PAL 0x22675C -> 0x226918): clear this run's alarms before notifying listeners.
+    // Otherwise an in-place retry of the Venice chase starts 2217's dialogue at the previous attempt's cues.
+    ps->aalarm.clear();
     if (ps->fF2)
     {
         // 0x1C9118(scpt, 2)

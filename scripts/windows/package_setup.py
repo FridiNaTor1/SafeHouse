@@ -14,6 +14,47 @@ def nsis_string(value):
     return value.replace('$', '$$').replace('"', '$\\"')
 
 
+def wizard_defines(source, generated):
+    """Compile the resource-only dialog templates consumed by ChangeUI at build time.
+
+    studio.nsi needs them; SafeHouse's own setup uses them only with SAFEHOUSE_SETUP_WIZARD=1 (docs/PACKAGING.md), so
+    that the release setup does not depend on which tools the build machine happens to have.
+    """
+    templates = source / 'scripts/windows/wizard'
+    # MSVC Developer Prompt or a native/cross MinGW toolchain. The template is
+    # read at compile time only. No DLL is distributed with the application.
+    rc, link = shutil.which('rc.exe'), shutil.which('link.exe')
+    windres = (shutil.which('i686-w64-mingw32-windres') or
+               shutil.which('x86_64-w64-mingw32-windres') or shutil.which('windres'))
+    linker = shutil.which('ld.lld')
+    resource = templates / 'wizard.rc'
+    output = generated / 'wizard-layout.dll'
+    if not resource.is_file():
+        return {}
+    if os.name == 'nt' and rc and link and os.environ.get('VCToolsInstallDir'):
+        obj = generated / 'wizard.res'
+        commands = ([rc, '/nologo', '/fo', str(obj), str(resource)],
+                    [link, '/nologo', '/dll', '/noentry', '/machine:x86', '/out:' + str(output), str(obj)])
+    elif windres:
+        obj = generated / 'wizard.o'
+        triple = Path(windres).stem.split('windres')[0]
+        gnu = shutil.which(triple + 'ld')
+        if linker and (triple.startswith('i686') or os.name == 'nt' or not gnu):
+            machine = 'x86' if triple.startswith('i686') else 'x64'
+            build = [linker, '-flavor', 'link', '/dll', '/noentry', '/machine:' + machine,
+                     '/out:' + str(output), str(obj)]
+        elif gnu:
+            build = [gnu, '-shared', '-e', '0', '-o', str(output), str(obj)]
+        else:
+            return {}
+        commands = ([windres, '-i', str(resource), '-o', str(obj), '-O', 'coff'], build)
+    else:
+        return {}
+    for command in commands:
+        subprocess.run(command, check=True)
+    return dict(WIZARD_LAYOUT=nsis_string(output), WIZARD_ART=nsis_string(templates / 'harbor.bmp'))
+
+
 def build_setup(source, payload, build, output, compiler=None, arch='x86_64'):
     compiler = str(compiler) if compiler else shutil.which('makensis')
     if not compiler and os.name == 'nt':
@@ -62,13 +103,18 @@ def build_setup(source, payload, build, output, compiler=None, arch='x86_64'):
         path = generated / (key.lower() + '.nsh')
         path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         defines[key] = nsis_string(path)
+    if os.environ.get('SAFEHOUSE_SETUP_WIZARD') == '1':
+        wizard = wizard_defines(source, generated)
+        if not wizard:
+            raise RuntimeError('SAFEHOUSE_SETUP_WIZARD=1 needs a Windows resource compiler (windres or rc.exe)')
+        defines.update(wizard)
     target = output / f'SafeHouse-Launcher-Windows-{arch}-Setup.exe'
     temporary = target.with_suffix('.exe.building')
     temporary.unlink(missing_ok=True)
     defines.update(VERSION=version[1], OUTPUT_EXE=nsis_string(temporary), ARCH=arch,
                    APP_ICON=nsis_string(source / 'launcher/assets/safehouse.ico'))
     # Authenticode for the uninstaller and the setup (scripts/windows/sign.py) when a certificate is configured
-    if os.environ.get('SAFEHOUSE_WINDOWS_SIGN_PFX'):
+    if os.environ.get('SAFEHOUSE_WINDOWS_SIGN_PFX') or os.environ.get('SAFEHOUSE_WINDOWS_SIGN_THUMBPRINT'):
         sign = source / 'scripts/windows/sign.py'
         if any(c in str(p) for p in (sys.executable, sign) for c in '"$\'\n'):
             raise RuntimeError('The Python or sign.py path cannot be passed to NSIS: ' + sys.executable)

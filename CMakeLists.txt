@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
-project(ProjectCane VERSION 0.4.0 LANGUAGES C CXX)
+project(ProjectCane VERSION 0.5.0 LANGUAGES C CXX)
 # Configure these before entering a platform's standalone build.
 set(cane_bentley_default OFF)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Bentley-Release/CMakeLists.txt")
@@ -60,9 +60,8 @@ if(DEFINED CANE_BUILD_SLY2_NATIVE)
 endif()
 option(CANE_BUILD_SLY2 "Build Sly 2 (Sly2-Release, the native port)" ON)
 # Sly 3 (Sly3-Release/, the native port forked from Sly2-Release on 2026-10-28).
-# Off by default while it cannot play yet: a build with it on installs and packages Sly3-Release beside Sly2-Release,
-# and the launcher's Sly 3 slot then plays it (without it, Play says the game is still in development).
-option(CANE_BUILD_SLY3 "Build Sly 3 (Sly3-Release, the native port; in development: the prologue start only)" ON)
+# A build with it on installs and packages Sly3-Release beside Sly2-Release, and the launcher's Sly 3 slot plays it.
+option(CANE_BUILD_SLY3 "Build Sly 3 (Sly3-Release, the native port)" ON)
 if(CANE_BUILD_BENTLEY AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Bentley-Release/CMakeLists.txt")
  message(FATAL_ERROR "CANE_BUILD_BENTLEY=ON but Bentley-Release/ is not in this tree")
 endif()
@@ -217,6 +216,8 @@ if(CANE_BUILD_LAUNCHER)
  endif()
  target_link_libraries(cane-launcher PRIVATE cane_editor_core)
  target_compile_definitions(cane-launcher PRIVATE CANE_LAUNCHER_EDITOR=1)
+ # Sly 3 mods with program code: reviewed by the launcher where the game can run them (SLY_RUNTIME_BEHAVIOR, set below)
+ target_sources(cane-launcher PRIVATE launcher/editor/mod_guest.cpp)
  if(CANE_BUILD_BENTLEY)
   # Bentley's Hackpack's dev install entry (launcher/ui/game_page.h hackpackDev; hidden unless the dev switch is on)
   target_compile_definitions(cane-launcher PRIVATE CANE_HACKPACK=1)
@@ -378,8 +379,13 @@ if(CANE_BUILD_SLY2)
   # the audio devices by name (fallback to the default when one is unplugged, taken again when back, the voices keep
   # playing), the USB headset's microphone level (spiop.irx's RMS) from SDL's disk capture; silent (disk driver)
   add_test(NAME sly2-audio COMMAND Sly2-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest")
+  set(_sly2_test_audio_output "${CMAKE_BINARY_DIR}/audio-selftest/out.raw")
+  if(WIN32)
+   # The test switches devices while the old output is open. NUL accepts both Windows write handles.
+   set(_sly2_test_audio_output NUL)
+  endif()
   set_tests_properties(sly2-audio PROPERTIES ENVIRONMENT
-   "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=${CMAKE_BINARY_DIR}/audio-selftest/out.raw;SLY2_AUDIO=0")
+   "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=${_sly2_test_audio_output};SLY2_AUDIO=0")
  endif()
 endif()
 # Sly 3's native port (Sly3-Release/CMakeLists.txt), the same way.
@@ -387,6 +393,12 @@ if(CANE_BUILD_SLY3)
  add_subdirectory(Sly3-Release)
  set_target_properties(Sly3-Release PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
  install(TARGETS Sly3-Release RUNTIME DESTINATION bin)
+ if(TARGET cane-launcher AND SLY_RUNTIME_BEHAVIOR)
+  set_property(SOURCE launcher/editor/mod_guest.cpp APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
+ endif()
+ if(WIN32 AND TARGET cane-launcher AND TARGET sly3_wamr AND SLY_RUNTIME_BEHAVIOR AND NOT SLY3_SDK_EDITOR_MODULE)
+  add_subdirectory(tools/SlyForgeSDK/guest)
+ endif()
  if(BUILD_TESTING)
   # Sly 3's Settings.ini (platform/sly3_settings.h): its schema, round trip, hand-edited files, the migration
   add_test(NAME sly3-settings COMMAND Sly3-Release --settings-selftest)
@@ -396,6 +408,32 @@ if(CANE_BUILD_SLY3)
   add_test(NAME sly3-texcache COMMAND Sly3-Release --texcache-selftest "${CMAKE_BINARY_DIR}/texcache-selftest-sly3")
   # the advanced input mapping on Sly 3's classes (actioninput_test.cpp)
   add_test(NAME sly3-action-input COMMAND Sly3-Release --action-input-selftest)
+  # hostile and damaged mod packages against the launcher's importer and its review of mods with program code
+  if(TARGET cane_editor_core)
+   add_executable(mod-packages-tests launcher/editor/tests/mod_packages_test.cpp launcher/editor/mod_guest.cpp Libraries/miniz/miniz.c)
+   target_include_directories(mod-packages-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/miniz")
+   target_link_libraries(mod-packages-tests PRIVATE cane_editor_core)
+   add_test(NAME mod-packages COMMAND mod-packages-tests "${CMAKE_BINARY_DIR}"
+       "${CMAKE_CURRENT_SOURCE_DIR}/downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod")
+  endif()
+  add_executable(sly3-pass-helpers-tests Sly3-Release/tests/passhelpers_test.cpp)
+  target_link_libraries(sly3-pass-helpers-tests PRIVATE Threads::Threads)
+  foreach(helpers IN ITEMS 0 1 4)
+   add_test(NAME sly3-pass-helpers-${helpers} COMMAND sly3-pass-helpers-tests)
+   set_tests_properties(sly3-pass-helpers-${helpers} PROPERTIES TIMEOUT 30
+       ENVIRONMENT "SLY2N_HELPERS=${helpers};SLY2N_HELPERSPIN=0")
+  endforeach()
+  add_test(NAME sly3-rumble COMMAND Sly3-Release --rumble-selftest)
+  add_test(NAME sly3-language COMMAND Sly3-Release --language-selftest "${CMAKE_BINARY_DIR}/language-selftest-sly3")
+  # As sly2-audio; on Windows also the controller speaker's routing.
+  add_test(NAME sly3-audio COMMAND Sly3-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest-sly3")
+  set(_sly3_test_audio_output "${CMAKE_BINARY_DIR}/audio-selftest-sly3/out.raw")
+  if(WIN32)
+   # The test switches devices while the old output is open. NUL accepts both Windows write handles.
+   set(_sly3_test_audio_output NUL)
+  endif()
+  set_tests_properties(sly3-audio PROPERTIES ENVIRONMENT
+   "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=${_sly3_test_audio_output}")
  endif()
 endif()
 if(WIN32)
@@ -552,6 +590,7 @@ install(FILES launcher/assets/l10n/OFL.txt DESTINATION licenses/NotoSans)
 if(BUILD_TESTING)
  find_package(Python3 QUIET COMPONENTS Interpreter)
  if(Python3_FOUND)
+  add_test(NAME sly3-release-links COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/windows/check_sly3_release.py")
   add_test(NAME extractor-rejection COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-extractor.py" "$<TARGET_FILE:cane-extractor>")
   # The crash reports of the programs the launcher runs (platform/crash_report.h): the output before a crash kept, the
   # "crash:" line, its context and stack.
@@ -562,6 +601,13 @@ if(BUILD_TESTING)
    add_test(NAME sly2-language-japanese COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-sly2-languages.py" "$<TARGET_FILE:Sly2-Release>")
    set_tests_properties(sly2-language-japanese PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
   endif()
+  if(CANE_BUILD_SLY3 AND TARGET Sly3-Release)
+   # French of the European disc on the USA one and the USA disc's English on the European one, text by text (the user's
+   # own data: SLY3_TEST_USA and SLY3_TEST_OTHER; skipped without them)
+   add_test(NAME sly3-language-french COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-sly3-languages.py" "$<TARGET_FILE:Sly3-Release>")
+   add_test(NAME sly3-language-usa COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-sly3-languages.py" "$<TARGET_FILE:Sly3-Release>" --reverse)
+   set_tests_properties(sly3-language-french sly3-language-usa PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+  endif()
   if(CANE_BUILD_GAME)
    # The PS3 HD import's disc reader (platform/ps3disc.h): folder / ISO / zip sources and their error sentences.
    add_test(NAME ps3-import-sources COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-ps3-import.py" "$<TARGET_FILE:Sly1-Release>")
@@ -571,6 +617,7 @@ if(BUILD_TESTING)
    # The launcher's languages: every file has every key with matching printf specifiers, the fonts draw every
    # character, and the system language is detected (launcher/l10n.h, launcher/lang).
    add_test(NAME launcher-l10n COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-l10n.py" "$<TARGET_FILE:cane-launcher>")
+   add_test(NAME mod-permissions COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-mod-permissions.py")
    add_test(NAME launcher-games COMMAND
  "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-games.py" "$<TARGET_FILE:cane-launcher>" "$<TARGET_FILE:cane-extractor>")
    if(CANE_BUILD_BENTLEY)
@@ -587,15 +634,16 @@ if(BUILD_TESTING)
    # (launcher/backend.h installRoot / moveInstallation), in private HOMEs.
    add_test(NAME steam-shortcuts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-steam-shortcuts.py" "$<TARGET_FILE:cane-launcher>" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/steam"
             $<$<BOOL:${CANE_BUILD_BENTLEY}>:--hackpack>)
+   if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME save-location COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-save-location.py" "$<TARGET_FILE:cane-launcher>")
+   endif()
    # The update check and in-place update against a local fake release (launcher/update.h; Linux only).
    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # (Linux's XDG profile layout: macOS keeps its profile in Application Support and never had the old folder name)
     add_test(NAME folder-upgrade COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-folder-upgrade.py" "$<TARGET_FILE:cane-launcher>")
     add_test(NAME install-location COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-install-location.py" "$<TARGET_FILE:cane-launcher>")
-    add_test(NAME save-location COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-save-location.py" "$<TARGET_FILE:cane-launcher>")
     add_test(NAME launcher-update COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-update.py" "$<TARGET_FILE:cane-launcher>")
-   endif()
-   if(NOT APPLE)
+    # This fixture redirects Linux XDG folders and gio. Windows uses the user's known folders.
     add_test(NAME desktop-shortcuts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-desktop-shortcuts.py" "$<TARGET_FILE:cane-launcher>" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/steam")
    endif()
   endif()

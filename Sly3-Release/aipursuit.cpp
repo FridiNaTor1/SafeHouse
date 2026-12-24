@@ -120,9 +120,10 @@ void ResetTargetRecs()
     MpAction().clear();
 }
 
-// orig: 0x0020A9A8
+// orig3: 0x2566F0; table 0x349900 disables refresh while the target is out of sight nearby or the guard starts shooting.
 void SetTargetrecTimer(TARGETREC* pt, int n)
 {
+    if (n == 2 || n == 4) return;
     pt->n8 = n;
     pt->t4 = g_clock.t;
 }
@@ -594,12 +595,14 @@ bool JOBPURSUE::FTryAction()
     return false;
 }
 
-// orig: 0x00176060: the target lost (no hold, the guard's +0x3D4 clear, the record's timer old)
+// orig3: 0x001A4390: once the detector forgets its target, the guard can stop immediately.
 bool JOBPURSUE::FLost()
 {
     if (f40) return false;
     if (pguard->n3D4) return false;
-    return pguard->ptarget3CC && FTargetrecExpired(pguard->ptarget3CC);
+    const DETENTRY* seen = pguard->pdet ? PdetentryFind(pguard->pdet, ptarget) : nullptr;
+    if (seen && seen->st == 0) return true;
+    return !pguard->ptarget3CC || FTargetrecExpired(pguard->ptarget3CC);
 }
 
 // orig: 0x00176458

@@ -375,7 +375,8 @@ std::string PromptLabelFor(char ch)
 
 std::string StrPromptFallbackText(const std::string& text)
 {
-    if (!sly2actions::profile.enabled || g_pcinput.fAlwaysOriginalPs || text.find('&') == std::string::npos)
+    const bool keyboard = PromptFamily() == Family::Keyboard;
+    if ((!keyboard && !sly2actions::profile.enabled) || g_pcinput.fAlwaysOriginalPs || text.find('&') == std::string::npos)
         return text;
     std::string result;
     result.reserve(text.size());
@@ -389,7 +390,11 @@ std::string StrPromptFallbackText(const std::string& text)
             result += code;
         } else if (iconFont && ActionFromGlyph(ch) >= 0 && PromptGlyphFor(ch).kind == PROMPTGLYPH::Original) {
             result += "&.[";
-            result += PromptLabelFor(ch);
+            const std::string label = PromptLabelFor(ch);
+            for (char c : keyboard ? StrToGameText(label) : label) {
+                if (c == '&') result += '&';
+                result += c;
+            }
             result += "]&";
             result += iconFont;
         } else {

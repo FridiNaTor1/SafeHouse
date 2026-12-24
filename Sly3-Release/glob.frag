@@ -1,4 +1,10 @@
 #version 430 core
+#ifdef VULKAN
+#define SLY_MATERIAL 1
+#endif
+#ifdef NOKILL
+#undef SLY_MATERIAL  // (a material's cutout discards: its runs draw with the program that may)
+#endif
 // Sly 2 glob fragments: the GS's texture function (MODULATE, TCC 1) and alpha test, for one pass of a shader.
 // The pass's ALPHA blend and depth test are GL state (render.cpp).
 // NOKILL: the variant without the alpha test and DATE (no discard), for the draws that use neither, so the GPU tests
@@ -30,6 +36,90 @@ flat in uint vLayer;
 noperspective in vec4 vColor;
 in vec2 vUv;
 noperspective in float vFog;
+#ifdef SLY_MATERIAL
+flat in vec4 vSfLayout; // tile half-texel, normal scale, native vertex color scale
+flat in vec4 vSfColor;
+flat in vec4 vSfParams; // metallic, roughness, pass, emission
+in vec3 vSfNormal;
+in vec3 vSfEye;
+
+vec4 SfSample(vec2 uv)
+{
+#ifdef BINDLESS
+    if (vTexh != uvec2(0u)) return textureLod(sampler2D(vTexh), uv, 0.0);
+#elif defined(TEXARRAY)
+    if (vLayer != 0u) return textureLod(texArr, vec3(uv, float(vLayer - 1u)), 0.0);
+#endif
+    return textureLod(tex, uv, 0.0);
+}
+vec3 SfLinear(vec3 rgb)
+{
+    return mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), greaterThan(rgb, vec3(0.04045)));
+}
+vec3 SfUnit(vec3 v)
+{
+    return v * inversesqrt(max(dot(v, v), 1e-12));
+}
+vec4 SfSurface()
+{
+    vec4 albedo = vec4(1.0);
+    vec3 orm = vec3(1.0), emission = vec3(0.0);
+    vec3 n = SfUnit(vSfNormal);
+    if (!gl_FrontFacing) n = -n;
+    if (vSfLayout.x > 0.0)
+    {
+        // A single level, repeat inside each tile, clamped to texel centres.
+        vec2 uv = clamp(fract(vUv), vSfLayout.xy, 1.0 - vSfLayout.xy) * 0.5;
+        albedo = SfSample(uv);
+        vec3 delta = SfSample(uv + vec2(0.5, 0.0)).xyz * 2.0 - 1.0;
+        orm = SfSample(uv + vec2(0.0, 0.5)).rgb;
+        emission = SfLinear(SfSample(uv + vec2(0.5, 0.5)).rgb) * vSfParams.w;
+        // Reconstruct tangent space from the actual projected rigid mesh.
+        vec3 dx = -dFdx(vSfEye), dy = -dFdy(vSfEye);
+        vec2 stx = dFdx(vUv), sty = dFdy(vUv);
+        float det = stx.x * sty.y - stx.y * sty.x;
+        vec3 t = (dx * sty.y - dy * stx.y) * sign(det);
+        t -= n * dot(t, n);
+        if (abs(det) > 1e-12 && dot(t, t) > 1e-12)
+        {
+            t = SfUnit(t);
+            vec3 b = cross(n, t) * sign(det);
+            n = SfUnit(n * delta.z + (t * delta.x + b * delta.y) * vSfLayout.z);
+        }
+    }
+    else if (fTextured != 0)
+    {
+        albedo = SfSample(vUv);
+        albedo.a = min(1.0, albedo.a * (255.0 / 128.0));
+    }
+    // Rigid GLB parts have opaque depth state. Apply the same alpha cutout
+    // to both passes, including emissive highlights on transparent texels.
+    if (albedo.a * vSfColor.a < 0.5) discard;
+    // Preserve native forward lighting and its additive pass. A fixed sky
+    // direction contributes a GGX highlight once, alongside the first pass.
+    vec3 base = SfLinear(albedo.rgb) * vSfColor.rgb;
+    float metal = orm.b * vSfParams.x;
+    vec3 light = SfLinear(clamp(vColor.rgb * vSfLayout.w, 0.0, 1.0));
+    vec3 rgb = base * light * orm.r * (1.0 - 0.8 * metal);
+    if (vSfParams.z == 0.0)
+    {
+        vec3 v = SfUnit(vSfEye), l = normalize(vec3(0.45, -0.5, 1.0)), h = SfUnit(v + l);
+        float nl = max(dot(n,l), 0.0), nv = max(dot(n,v), 0.001), nh = max(dot(n,h), 0.0);
+        float r = max(0.07, orm.g * vSfParams.y);
+        float a2 = r*r*r*r;
+        float q = nh*nh * (a2 - 1.0) + 1.0;
+        float d = a2 / max(3.14159265 * q*q, 1e-8);
+        float k = (r+1.0)*(r+1.0) * 0.125;
+        float visibility = 0.25 / (mix(nv, 1.0, k) * mix(nl, 1.0, k));
+        vec3 f0 = mix(vec3(0.04), base, metal);
+        vec3 fresnel = mix(f0, vec3(1.0), pow(1.0 - clamp(dot(v,h), 0.0, 1.0), 5.0));
+        rgb += emission + nl * (0.12 * base * (1.0-metal) + fresnel * d * visibility);
+    }
+    rgb = clamp(rgb, 0.0, 1.0);
+    rgb = mix(rgb * 12.92, 1.055 * pow(rgb, vec3(1.0/2.4)) - 0.055, greaterThan(rgb, vec3(0.0031308)));
+    return vec4(rgb * 255.0, vColor.a * albedo.a * vSfColor.a);
+}
+#endif
 
 out vec4 FragColor;
 #ifdef CANE_BLEND1
@@ -68,6 +158,13 @@ void main()
     if (fDate != 0 && texelFetch(texDate, ivec2(gl_FragCoord.xy), 0).a > 254.0 / 255.0) discard;
 #endif
     vec4 c = vColor;
+#ifdef SLY_MATERIAL
+    if (vSfLayout.w != 0.0)
+    {
+        c = SfSurface();
+    }
+    else
+#endif
     if (fTextured != 0)
     {
 #ifdef BINDLESS

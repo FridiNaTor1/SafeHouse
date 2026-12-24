@@ -20,10 +20,13 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <optional>
+#include <string_view>
 
 namespace cane::editor::model {
 
@@ -50,12 +53,12 @@ std::string lower(std::string s)
     return s;
 }
 
-bool readAll(const fs::path& p, std::vector<uint8_t>& ab)
+bool readAll(const fs::path& p, std::vector<uint8_t>& ab, std::streamoff limit = std::streamoff(1) << 31)
 {
     std::ifstream in(p, std::ios::binary | std::ios::ate);
     if (!in) return false;
     const std::streamoff cb = in.tellg();
-    if (cb < 0 || cb > (std::streamoff(1) << 31)) return false;
+    if (cb < 0 || cb > limit) return false;
     ab.resize(std::size_t(cb));
     in.seekg(0);
     return bool(in.read(reinterpret_cast<char*>(ab.data()), cb));
@@ -77,24 +80,260 @@ bool decodeImage(const uint8_t* pb, std::size_t cb, Image& img)
 
 glm::mat4 matOf(const float a[16]) { return glm::make_mat4(a); }
 
-bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
+bool checkStaticGlb(const cgltf_data& data, std::size_t maxTriangles, std::size_t maxParts, bool allowVehicleDoors,
+                    std::vector<bool>& active, std::string& error, bool restPose = false)
+{
+    if (!restPose && (data.skins_count || (data.animations_count && !allowVehicleDoors)))
+    { error = allowVehicleDoors ? "vehicle GLB cannot contain skeletons" : "static GLB cannot contain skeletons or animations"; return false; }
+    if (data.extensions_required_count)
+    { error = "static GLB requires unsupported extensions; export a standard uncompressed GLB"; return false; }
+    for (cgltf_size i = 0; i < data.images_count; ++i)
+        if (const char* uri = data.images[i].uri; uri && std::strncmp(uri, "data:", 5) != 0)
+        { error = "external image references are not supported"; return false; }
+
+    const cgltf_scene* scene = data.scene ? data.scene : data.scenes_count ? data.scenes : nullptr;
+    if (!scene || !scene->nodes_count) { error = "GLB has no active scene with nodes"; return false; }
+    active.assign(data.nodes_count, false);
+    std::vector<cgltf_node*> pending(scene->nodes, scene->nodes + scene->nodes_count);
+    std::size_t triangles = 0, vertices = 0, parts = 0;
+    while (!pending.empty())
+    {
+        const cgltf_node& node = *pending.back();
+        pending.pop_back();
+        const std::size_t index = std::size_t(&node - data.nodes);
+        if (active[index]) continue;
+        active[index] = true;
+        for (cgltf_size i = 0; i < node.children_count; ++i) pending.push_back(node.children[i]);
+        if (!node.mesh) continue;
+        if (node.has_mesh_gpu_instancing)
+        { error = "apply GLB mesh instancing before exporting"; return false; }
+        for (cgltf_size i = 0; i < node.mesh->primitives_count; ++i)
+        {
+            if (maxParts && ++parts > maxParts)
+            { error = "GLB exceeds the drawable part limit (" + std::to_string(maxParts) + " parts)"; return false; }
+            const cgltf_primitive& prim = node.mesh->primitives[i];
+            const cgltf_accessor* pos = nullptr;
+            for (cgltf_size j = 0; j < prim.attributes_count; ++j)
+            {
+                const cgltf_attribute& at = prim.attributes[j];
+                if (at.type == cgltf_attribute_type_position && at.index == 0) pos = at.data;
+                if (at.type == cgltf_attribute_type_normal && (at.index != 0 || at.data->type != cgltf_type_vec3))
+                { error = "GLB has invalid normals"; return false; }
+                if (at.type == cgltf_attribute_type_texcoord && at.index == 0 && at.data->type != cgltf_type_vec2)
+                { error = "GLB has invalid texture coordinates"; return false; }
+                if (at.type == cgltf_attribute_type_color && at.index == 0 &&
+                    at.data->type != cgltf_type_vec3 && at.data->type != cgltf_type_vec4)
+                { error = "GLB has invalid vertex colors"; return false; }
+                if (at.data->is_sparse || (at.data->buffer_view && at.data->buffer_view->has_meshopt_compression))
+                { error = "export GLB without sparse or compressed geometry accessors"; return false; }
+            }
+            if (!pos || pos->type != cgltf_type_vec3 || prim.type != cgltf_primitive_type_triangles ||
+                prim.targets_count || prim.has_draco_mesh_compression)
+            { error = "export uncompressed triangle meshes with positions and without morph targets"; return false; }
+            if (prim.indices && (prim.indices->is_sparse ||
+                (prim.indices->buffer_view && prim.indices->buffer_view->has_meshopt_compression)))
+            { error = "export GLB without sparse or compressed indices"; return false; }
+            const std::size_t count = prim.indices ? prim.indices->count : pos->count;
+            if (count == 0 || count % 3)
+            { error = "a GLB mesh has an incomplete triangle list"; return false; }
+            if (count / 3 > maxTriangles - triangles || pos->count > maxTriangles * 6 - vertices)
+            { error = "GLB exceeds the static mesh geometry limit (" + std::to_string(maxTriangles) + " triangles)"; return false; }
+            triangles += count / 3;
+            vertices += pos->count;
+        }
+    }
+    if (!triangles) { error = "the active GLB scene has no triangles"; return false; }
+    return true;
+}
+
+struct RigidRotation {
+    glm::quat start, end;
+    float duration;
+};
+
+std::optional<glm::quat> unitQuat(const float* values)
+{
+    const glm::quat q(values[3], values[0], values[1], values[2]);
+    const float length = glm::length(q);
+    if (!std::isfinite(length) || std::abs(length - 1.0f) > 0.001f) return std::nullopt;
+    return glm::normalize(q);
+}
+
+bool equalRotation(const glm::quat& a, const glm::quat& b)
+{
+    return std::min(glm::length(a - b), glm::length(a + b)) < 0.0001f;
+}
+
+bool animationAccessor(const cgltf_accessor* data, cgltf_type type)
+{
+    return data && data->count == 2 && data->component_type == cgltf_component_type_r_32f && data->type == type
+        && !data->is_sparse && data->buffer_view && !data->buffer_view->has_meshopt_compression;
+}
+
+std::optional<RigidRotation> readRigidRotation(const cgltf_animation_sampler& sampler)
+{
+    if (sampler.interpolation != cgltf_interpolation_type_linear || !animationAccessor(sampler.input, cgltf_type_scalar)
+        || !animationAccessor(sampler.output, cgltf_type_vec4)) return std::nullopt;
+    float start = 0, end = 0, first[4]{}, last[4]{};
+    if (!cgltf_accessor_read_float(sampler.input, 0, &start, 1) || !cgltf_accessor_read_float(sampler.input, 1, &end, 1)
+        || !cgltf_accessor_read_float(sampler.output, 0, first, 4) || !cgltf_accessor_read_float(sampler.output, 1, last, 4)
+        || start != 0.0f || !std::isfinite(end) || end < 0.05f || end > 10.0f) return std::nullopt;
+    const auto a = unitQuat(first), b = unitQuat(last);
+    if (!a || !b) return std::nullopt;
+    return RigidRotation{*a, *b, end};
+}
+
+bool validMotionName(std::string_view name)
+{
+    return !name.empty() && name.size() <= 360
+        && std::none_of(name.begin(), name.end(), [](unsigned char ch) { return ch < 0x20 || ch == 0x7f; });
+}
+
+bool readVehicleDoors(const cgltf_data& data, const std::vector<bool>& active, std::vector<VehicleDoorClip>& doors,
+                    std::string& error)
+{
+    if (data.animations_count > 64)
+    { error = "a vehicle GLB allows up to 32 pairs of door clips"; return false; }
+    struct Pair { std::string name; std::optional<RigidRotation> open, close; };
+    std::map<const cgltf_node*, Pair> pairs;
+    for (cgltf_size i = 0; i < data.animations_count; ++i)
+    {
+        const auto& clip = data.animations[i];
+        const std::string_view name = clip.name ? clip.name : "";
+        const bool opening = name.ends_with("_open");
+        if (!(opening || name.ends_with("_close")) || clip.channels_count != 1 || clip.samplers_count != 1)
+        { error = "use one rotation track for each vehicle _open and _close clip"; return false; }
+        const auto& channel = clip.channels[0];
+        const auto* hinge = channel.target_node;
+        if (!hinge || !active[std::size_t(hinge - data.nodes)] || hinge->parent || hinge->mesh || !hinge->children_count
+            || hinge->has_matrix || !hinge->has_rotation || channel.target_path != cgltf_animation_path_type_rotation
+            || !channel.sampler)
+        { error = "vehicle door clips must rotate an active, empty root hinge with direct mesh children"; return false; }
+        const auto rotation = readRigidRotation(*channel.sampler);
+        const auto stem = name.substr(0, name.size() - (opening ? 5 : 6));
+        auto& pair = pairs[hinge];
+        auto& slot = opening ? pair.open : pair.close;
+        if (!rotation || !validMotionName(stem) || slot || (!pair.name.empty() && pair.name != stem))
+        { error = "vehicle door clips require paired names and two valid LINEAR quaternion keys at 0 and 0.05–10 seconds"; return false; }
+        pair.name = stem;
+        slot = rotation;
+    }
+
+    std::map<std::string_view, std::size_t> meshNames;
+    for (cgltf_size i = 0; i < data.nodes_count; ++i)
+        if (active[i] && data.nodes[i].mesh && data.nodes[i].name) ++meshNames[data.nodes[i].name];
+    for (const auto& [hinge, pair] : pairs)
+    {
+        const auto extras = nlohmann::json::parse(hinge->extras.data ? hinge->extras.data : "{}", nullptr, false);
+        const auto type = extras.find("slyForgeAttachmentType");
+        if (!hinge->name || !validMotionName(hinge->name) || type == extras.end() || *type != "hinge")
+        { error = "vehicle door clips require a named hinge attachment node"; return false; }
+        if (std::any_of(doors.begin(), doors.end(), [&](const VehicleDoorClip& other) {
+            return other.hinge == hinge->name || other.name == pair.name;
+        }))
+        { error = "vehicle door hinges and clip names must be distinct"; return false; }
+        const auto rest = unitQuat(hinge->rotation);
+        const glm::vec3 pivot = hinge->has_translation ? glm::make_vec3(hinge->translation) : glm::vec3(0);
+        const bool unitScale = !hinge->has_scale || glm::all(glm::equal(glm::make_vec3(hinge->scale), glm::vec3(1)));
+        if (!rest || !std::isfinite(glm::length(pivot)) || glm::any(glm::greaterThan(glm::abs(pivot), glm::vec3(10))) || !unitScale)
+        { error = "use a vehicle hinge within 10 metres with a unit rotation and no scaling"; return false; }
+        if (!pair.open || !pair.close || std::abs(pair.open->duration - pair.close->duration) > 0.0001f
+            || !equalRotation(pair.open->start, *rest) || !equalRotation(pair.close->end, *rest)
+            || !equalRotation(pair.open->end, pair.close->start))
+        { error = "vehicle open and close clips must reverse one another and match the hinge's closed transform"; return false; }
+
+        VehicleDoorClip door{hinge->name, pair.name, {}, pivot, *rest, pair.open->end, pair.open->duration};
+        for (cgltf_size i = 0; i < hinge->children_count; ++i)
+        {
+            const auto& child = *hinge->children[i];
+            if (!child.mesh || !child.mesh->primitives_count || child.children_count || !child.name
+                || !validMotionName(child.name) || meshNames[child.name] != 1)
+            { error = "vehicle hinge children must be uniquely named rigid mesh nodes"; return false; }
+            door.parts.push_back(child.name);
+        }
+        doors.push_back(std::move(door));
+    }
+    return true;
+}
+
+bool loadOpaqueGlbImage(const cgltf_options& opt, const cgltf_image& image, Image& pixels)
+{
+    constexpr int maxDimension = 1024;
+    if (const auto* view = image.buffer_view)
+        return loadEmbeddedImage(cgltf_buffer_view_data(view), view->size, maxDimension, pixels);
+    std::string decodedUri = image.uri ? image.uri : "";
+    // cgltf leaves JSON escapes in the parsed URI. SlyForge writes '+' in Base64 as \u002B.
+    if (decodedUri.find('\\') != std::string::npos) decodedUri.resize(cgltf_decode_string(decodedUri.data()));
+    const std::string_view uri(decodedUri);
+    const auto head = uri.substr(0, uri.find(','));
+    if (head != "data:image/png;base64" && head != "data:image/jpeg;base64") return false;
+    if (head.size() == uri.size()) return false;
+    const auto encoded = uri.substr(head.size() + 1);
+    if (encoded.empty() || (encoded.size() % 4) != 0) return false;
+    const std::size_t size = encoded.size() / 4 * 3 - (encoded.ends_with('=') ? 1 : 0) - (encoded.ends_with("==") ? 1 : 0);
+    void* raw = nullptr;
+    if (cgltf_load_buffer_base64(&opt, size, encoded.data(), &raw) != cgltf_result_success) return false;
+    const bool ok = loadEmbeddedImage(static_cast<const uint8_t*>(raw), size, maxDimension, pixels);
+    std::free(raw);
+    return ok;
+}
+
+bool loadGltf(const fs::path& path, Scene& sc, std::string& error, std::size_t maxStaticTriangles = 0,
+              std::size_t maxOpaqueParts = 0, std::vector<VehicleDoorClip>* vehicleDoors = nullptr,
+              bool objectPreview = false, const std::vector<uint8_t>* package = nullptr,
+              std::vector<RestNode>* nodes = nullptr)
 {
     cgltf_options opt{};
     cgltf_data* data = nullptr;
-    const std::string spath = path.string();
-    if (cgltf_parse_file(&opt, spath.c_str(), &data) != cgltf_result_success) { error = "not a glTF file"; return false; }
+    std::vector<uint8_t> bytes;
+    std::string spath;
+    if (maxStaticTriangles)
+    {
+        if (!package && !readAll(path, bytes, 32 * 1024 * 1024)) { error = "cannot read GLB or it exceeds 32 MiB"; return false; }
+        const auto& input = package ? *package : bytes;
+        if (cgltf_parse(&opt, input.data(), input.size(), &data) != cgltf_result_success) { error = "not a binary GLB file"; return false; }
+    }
+    else
+    {
+        spath = path.string();
+        if (cgltf_parse_file(&opt, spath.c_str(), &data) != cgltf_result_success) { error = "not a glTF file"; return false; }
+    }
     struct Free { cgltf_data* p; ~Free() { cgltf_free(p); } } guard{data};
-    if (cgltf_load_buffers(&opt, data, spath.c_str()) != cgltf_result_success) { error = "the glTF buffers could not be read"; return false; }
+    if (maxStaticTriangles && (data->file_type != cgltf_file_type_glb || data->buffers_count != 1 || data->buffers[0].uri))
+    { error = "use a single self-contained binary GLB"; return false; }
+    if (cgltf_load_buffers(&opt, data, maxStaticTriangles ? nullptr : spath.c_str()) != cgltf_result_success)
+    { error = "the glTF buffers could not be read"; return false; }
+    std::vector<bool> active;
+    if (maxStaticTriangles)
+    {
+        if (cgltf_validate(data) != cgltf_result_success) { error = "invalid GLB geometry or scene data"; return false; }
+        if (!checkStaticGlb(*data, maxStaticTriangles, maxOpaqueParts, vehicleDoors != nullptr, active, error, package != nullptr)) return false;
+        if (vehicleDoors && data->animations_count && !readVehicleDoors(*data, active, *vehicleDoors, error)) return false;
+    }
 
+    const bool opaqueMaterials = maxOpaqueParts != 0;
     // images
     std::map<const cgltf_image*, int> mpimage;
-    for (cgltf_size i = 0; i < data->images_count; ++i)
+    if (objectPreview && data->images_count > 128)
+    { error = "use up to 128 embedded preview images"; return false; }
+    if (opaqueMaterials && !objectPreview && data->images_count > 8)
+    { error = "use up to eight embedded base-colour images"; return false; }
+    std::size_t previewPixels = 0;
+    for (cgltf_size i = 0; (!maxStaticTriangles || opaqueMaterials) && i < data->images_count; ++i)
     {
         const cgltf_image& im = data->images[i];
         Image img;
         img.name = im.name ? im.name : ("image" + std::to_string(i));
         bool ok = false;
-        if (im.buffer_view && im.buffer_view->buffer->data)
+        if (opaqueMaterials)
+        {
+            if (!loadOpaqueGlbImage(opt, im, img))
+            { error = "use embedded PNG or JPEG up to 1024 pixels per side"; return false; }
+            if ((objectPreview || package) && (previewPixels += std::size_t(img.w) * std::size_t(img.h)) > 2 * 1024 * 1024)
+            { error = "preview images exceed 2097152 pixels"; return false; }
+            ok = true;
+        }
+        else if (im.buffer_view && im.buffer_view->buffer->data)
             ok = decodeImage(static_cast<const uint8_t*>(im.buffer_view->buffer->data) + im.buffer_view->offset, im.buffer_view->size, img);
         else if (im.uri && std::strncmp(im.uri, "data:", 5) == 0)
         {
@@ -132,7 +371,10 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
         if (m.has_pbr_metallic_roughness)
         {
             mat.base = glm::make_vec4(m.pbr_metallic_roughness.base_color_factor);
-            const cgltf_texture* t = m.pbr_metallic_roughness.base_color_texture.texture;
+            const auto& baseColor = m.pbr_metallic_roughness.base_color_texture;
+            const cgltf_texture* t = baseColor.texture;
+            if (opaqueMaterials && t && (baseColor.texcoord != 0 || baseColor.has_transform || !t->image || !mpimage.count(t->image)))
+            { error = "use an embedded base-colour image with TEXCOORD_0"; return false; }
             if (t && t->image && mpimage.count(t->image)) mat.image = mpimage[t->image];
         }
         mat.blend = m.alpha_mode != cgltf_alpha_mode_opaque;
@@ -142,7 +384,7 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
     }
     // the skeleton: the first skin (later skins' joints are added to it)
     std::map<const cgltf_node*, int> mpjoint;
-    for (cgltf_size is = 0; is < data->skins_count; ++is)
+    for (cgltf_size is = 0; !package && is < data->skins_count; ++is)
     {
         const cgltf_skin& skin = data->skins[is];
         for (cgltf_size j = 0; j < skin.joints_count; ++j)
@@ -185,11 +427,18 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
     // meshes
     for (cgltf_size in = 0; in < data->nodes_count; ++in)
     {
+        if (maxStaticTriangles && !active[in]) continue;
         const cgltf_node& node = data->nodes[in];
+        if (nodes) {
+            float transform[16];
+            cgltf_node_transform_world(&node, transform);
+            nodes->push_back({node.name ? node.name : "", in, matOf(transform)});
+        }
         if (!node.mesh) continue;
         Mesh mesh;
+        mesh.gltfNode = in;
         mesh.name = node.name ? node.name : (node.mesh->name ? node.mesh->name : "mesh");
-        mesh.skinned = node.skin != nullptr;
+        mesh.skinned = !package && node.skin != nullptr;
         float aw[16];
         cgltf_node_transform_world(&node, aw);
         const glm::mat4 world = matOf(aw);
@@ -227,7 +476,7 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
                     for (std::size_t k = 0; k < cv; ++k) { cgltf_accessor_read_float(acc, k, v, 2); p.uv[k] = glm::vec2(v[0], v[1]); }
                     break;
                 case cgltf_attribute_type_color:
-                    if (at.index != 0) break;
+                    if (at.index != 0 || (maxStaticTriangles && !opaqueMaterials)) break;
                     p.color.resize(cv);
                     for (std::size_t k = 0; k < cv; ++k)
                     {
@@ -237,7 +486,7 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
                     }
                     break;
                 case cgltf_attribute_type_joints:
-                    if (at.index != 0 || !node.skin) break;
+                    if (at.index != 0 || !mesh.skinned) break;
                     p.joints.resize(cv);
                     for (std::size_t k = 0; k < cv; ++k)
                     {
@@ -251,7 +500,7 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
                     }
                     break;
                 case cgltf_attribute_type_weights:
-                    if (at.index != 0 || !node.skin) break;
+                    if (at.index != 0 || !mesh.skinned) break;
                     p.weights.resize(cv);
                     for (std::size_t k = 0; k < cv; ++k) { float w[4] = {}; cgltf_accessor_read_float(acc, k, w, 4); p.weights[k] = glm::make_vec4(w); }
                     break;
@@ -283,7 +532,7 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error)
         if (!mesh.prims.empty()) sc.meshes.push_back(std::move(mesh));
     }
     // animations on the joints
-    for (cgltf_size ia = 0; ia < data->animations_count; ++ia)
+    for (cgltf_size ia = 0; !package && ia < data->animations_count; ++ia)
     {
         const cgltf_animation& an = data->animations[ia];
         Animation anim;
@@ -543,6 +792,15 @@ bool loadImage(const fs::path& path, Image& img, std::string& error)
     return true;
 }
 
+bool loadEmbeddedImage(const uint8_t* bytes, std::size_t size, int maxDimension, Image& img)
+{
+    int w, h, channels;
+    return bytes && size > 0 && size <= std::size_t(INT_MAX)
+        && stbi_info_from_memory(bytes, int(size), &w, &h, &channels)
+        && w > 0 && h > 0 && w <= maxDimension && h <= maxDimension
+        && decodeImage(bytes, size, img);
+}
+
 std::vector<uint8_t> pngBytes(const Image& img)
 {
     std::vector<uint8_t> out;
@@ -572,6 +830,44 @@ bool load(const fs::path& path, Scene& scene, std::string& error)
     if (ext == ".fbx") return loadFbx(path, scene, error);
     error = "unknown model type " + ext + " (.glb, .gltf, .fbx)";
     return false;
+}
+
+bool loadStaticGlb(const fs::path& path, std::size_t maxTriangles, Scene& scene, std::string& error)
+{
+    scene = Scene();
+    if (maxTriangles == 0) { error = "a positive static triangle limit is required"; return false; }
+    return loadGltf(path, scene, error, maxTriangles);
+}
+
+bool loadOpaqueStaticGlb(const fs::path& path, std::size_t maxTriangles, std::size_t maxParts, Scene& scene, std::string& error)
+{
+    scene = Scene();
+    if (!maxTriangles || !maxParts) { error = "positive static triangle and part limits are required"; return false; }
+    return loadGltf(path, scene, error, maxTriangles, maxParts);
+}
+
+bool loadOpaquePreviewGlb(const fs::path& path, Scene& scene, std::string& error)
+{
+    scene = Scene();
+    return loadGltf(path, scene, error, 32768, 256, nullptr, true);
+}
+
+bool loadPackageRestGlb(const std::vector<uint8_t>& bytes, Scene& scene,
+                        std::vector<RestNode>& nodes, std::string& error)
+{
+    scene = Scene();
+    nodes.clear();
+    if (bytes.empty() || bytes.size() > 1024 * 1024) { error = "invalid package GLB size"; return false; }
+    return loadGltf({}, scene, error, 32768, 256, nullptr, false, &bytes, &nodes);
+}
+
+bool loadVehicleGlb(const fs::path& path, std::size_t maxTriangles, std::size_t maxParts, Scene& scene,
+                    std::vector<VehicleDoorClip>& doors, std::string& error)
+{
+    scene = Scene();
+    doors.clear();
+    if (!maxTriangles || !maxParts) { error = "positive vehicle triangle and part limits are required"; return false; }
+    return loadGltf(path, scene, error, maxTriangles, maxParts, &doors);
 }
 
 bool saveGlb(const fs::path& path, const Scene& sc, std::string& error)

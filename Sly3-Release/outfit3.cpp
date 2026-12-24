@@ -2,7 +2,7 @@
 //
 // A class-0x96 object holds up to 32 outfit records (0xF0 bytes each), built by its load-time options:
 //   526 (thunk 0x106F00 -> 0x172710) a record with its id (0x759 / 0x75A / 0x75B the disguises, 0x75C / 0x75D others),
-//   527 (0x106F88 -> 0x1727C8) its animation slot index -> an ASEG / SM (the 30 pairs; not applied natively),
+//   525 the default change animation and 527 (0x106F88 -> 0x1727C8) the animation slots per record,
 //   528 / 530 (0x107030 / 0x107160 -> 0x1727F8 kinds 0 / 1) an object taken out of the world while it is worn,
 //   529 / 531 (0x1070B8 / 0x1071E8 -> kinds 2 / 3) an object's glob tag shown (2) / hidden (3) while it is worn.
 // The post-load (0x1728F0) finds the player it dresses (the nearest class-0x33 object) and the items' objects (oid 0 /
@@ -10,13 +10,16 @@
 // one done (RemoveLo / shown / hidden); the game's player entry takes its id (the guards' disguise test: not natively).
 // The meshes the tags show are streamed first (0x172C30 -> 0x16F2B0): the linked class-0x97 object's group of the record's
 // id (a keyed file: "SLD.", its shaders, then the linked objects' keyed globs, glob.cpp LoadGlobsetKeyedFromBrx); the
-// scene is rebuilt for them (game.cpp). Not natively: the outfit's gait / animation pairs (0x258A10, 0x1727C8), the
-// change's animation (0x173280), the group's unload (0x16F120: a group stays loaded, hidden by the tags).
+// scene is rebuilt for them (game.cpp).
 // The scripts: 534 (0x107290 -> 0x172D10) wear at once, 535 (0x107318 -> 0x172AE8) wear (with the change animation
-// when Sly is free: natively at once), 532 / 533 the worn id. Sly's disguise gadgets (0x1AF6C0 cases 0x26..0x28: the
+// when Sly is free), 532 / 533 the streamed and worn ids. Sly's disguise gadgets (0x1AF6C0 cases 0x26..0x28: the
 // ids 0x759..0x75B, 0x173560) toggle them: gadget.cpp.
 
 #include "outfit3.h"
+#if SLY3_EDITOR
+#include "scenesw.h"
+#include "scene.h"
+#endif
 
 #include "actor.h"
 #include "activate.h"
@@ -44,6 +47,7 @@
 #include "game/sly3.h"
 #include "transition.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <cstring>
@@ -56,6 +60,7 @@
 
 namespace
 {
+constexpr int kSilhouetteOutfitId = 0x75D;
 struct ITEM { int kind = 0; int oid = -1; int value = -1; LO* plo = nullptr; };
 struct PAIR { int oid = -1; ASEG* paseg = nullptr; SM* psm = nullptr; };
 struct REC
@@ -70,6 +75,7 @@ struct OUTFIT
     uint32_t serial = 0;   // (the world's serial: a reloaded world can reuse the old SW's address)
     std::vector<REC> arec;
     LO* ploPlayer = nullptr;
+    ASEG* pasegChange = nullptr;  // chosen on takeoff, kept through the mid-air outfit swap
     int icur = -1;
     bool fApplied = false;   // (native) the worn record's items applied
     bool fResolved = false;
@@ -331,6 +337,12 @@ void RestartPlayerAnim(LO* ploPlayer)
     SetSlyState(p, n, -1);
 }
 
+SM* PsmAppliedOutfitIdle(const OUTFIT& o)
+{
+    if (o.icur < 0 || !o.fApplied) return nullptr;
+    return o.arec[size_t(o.icur)].apair[0].psm;   // (0x1733F8: whichever the record brings, no test of its id)
+}
+
 // The game's player entries (GAME 0x36C700 +0x18 + i x 0x10, i the player's bit in its +0x164 (0x185720)): +0xC the
 // outfit worn (-1 none or the plain 0x75C), stored by 0x172E60 and worn again by the player's post-load 0x152720, so a
 // disguise outlasts a world's reload. Natively keyed by the player's oid (the same character in every world).
@@ -378,8 +390,7 @@ void Wear(LO* plo, OUTFIT& o, int id)
 
 // orig3 0x172AE8 (the script's 535 and the gadgets): with the change's animation when the player is free (0x1C8610):
 // mode 0 = Sly's jump of kind 0x10 (0x173280), the record pending until its event 0x757 (0x173308 message 10 -> mode 1:
-// applied) and the mode off at the animation's end (message 4). Natively the jump is the copied kind 16 and the
-// record is also applied when the jump is over or after 0.6 s (the native clip of that kind may lack the event).
+// applied) and the mode off at the animation's end (message 4). Keep the timed fallback for clips without the event.
 void WearChange(LO* plo, OUTFIT& o, int id)
 {
     Resolve(plo, o);
@@ -396,7 +407,18 @@ void WearChange(LO* plo, OUTFIT& o, int id)
     o.idPending = id;
     o.mode = 0;
     o.tMode = g_clock.t;
-    SetJumpKind(&p->jump, 16, 0, 0);
+    // PAL 0x1733B8 selects the incoming record's slot 4 or the outgoing
+    // record's slot 5. Option 525 (+0x44) supplies the shared clip when unset.
+    const int record = i >= 0 ? i : o.icur;
+    o.pasegChange = record < 0 ? nullptr : o.arec[size_t(record)].apair[i >= 0 ? 4 : 5].paseg;
+    if (!o.pasegChange)
+        for (const OPT& opt : plo->aopt)
+            if (opt.eopid == 525 && !opt.aval.empty())
+            {
+                o.pasegChange = dynamic_cast<ASEG*>(PloFindSwNearest(plo, opt.aval[0].n));
+                break;
+            }
+    SetJumpKind(&p->jump, c_jkOutfitChange3, 0, nullptr);
     if (FPrint()) std::printf("outfit %d: the change to %d starts (t %.3f)\n", plo->oid, id, g_clock.t);
 }
 
@@ -421,7 +443,7 @@ struct INITOUTFIT3
             }
             return CRef(TAGK_Void);
         });
-        // orig3 0x1727C8: the record's animation slot (not applied natively)
+        // orig3 0x1727C8: the record's animation slot
         RegisterObjectMethod3(0x106F88, [](LO* plo, const std::vector<CRef>& a) {
             const int i = NArg(a, 0, -1);
             if (REC* pr = Plast(plo); pr && i >= 0 && i < 30) pr->apair[size_t(i)].oid = NArg(a, 1, -1);
@@ -456,6 +478,56 @@ struct INITOUTFIT3
     }
 } s_initoutfit3;
 }  // namespace
+
+#if SLY3_EDITOR
+// Extract only the selected player's tags. Gameplay Wear() writes progression,
+// changes animation and removes objects, none of which belongs in an editor.
+bool FBuildOutfitPose3(ALO* actor, int id, SCENEGLOBSET& pose)
+{
+    if (!g_psw || !actor || !actor->pglobset || id <= 0) return false;
+    for (auto& [object, outfit] : s_mpoutfit)
+    {
+        if (outfit.psw != g_psw || outfit.serial != g_psw->serial || object->igrp != actor->igrp) continue;
+        const int idx = Irec(outfit, id);
+        if (idx < 0) continue;
+        // A tag may already be resident in the actor. Only a group that
+        // lists this ID needs a keyed stream. Never substitute another player.
+        struct Release {
+            LO* owner = nullptr;
+            ~Release() { if (owner) UnloadGroup97(owner); }
+        } release;
+        for (auto* owner : g_psw->mpcidaplo[0x97])
+        {
+            const auto* group = dynamic_cast<LO97*>(owner);
+            if (!group || owner->igrp != actor->igrp ||
+                std::none_of(group->aentry.begin(), group->aentry.end(),
+                             [id](const auto& entry) { return entry.a == id; })) continue;
+            if (!FStreamGroup97(id, owner)) return false;
+            release.owner = owner;
+            break;
+        }
+        pose.pglobset = std::make_shared<GLOBSET>(*actor->pglobset);
+        PlaceSceneEntry(actor, pose);
+        bool hasGeometry = false;
+        for (const ITEM& item : outfit.arec[size_t(idx)].aitem)
+        {
+            if ((item.kind != 2 && item.kind != 3) ||
+                (item.oid > 0 && item.oid != actor->oid)) continue;
+            for (size_t j = 0; j < pose.afVisible.size(); ++j)
+            {
+                const auto& g = pose.pglobset->aglob[j];
+                if (g.n0 != item.value) continue;
+                pose.afVisible[j] = item.kind == 2;
+                if (item.kind == 2 && !g.fNoMesh && !g.aindex.empty()) hasGeometry = true;
+            }
+        }
+        if (FPrint()) std::printf("outfit preview %d group %d stream %d visible mesh %d\n",
+            id, actor->igrp, int(release.owner != nullptr), int(hasGeometry));
+        if (hasGeometry) return true;
+    }
+    return false;
+}
+#endif
 
 void ResetOutfits3() { s_mpoutfit.clear(); s_mpstreamed.clear(); s_pswStreamed = nullptr; }
 
@@ -494,9 +566,10 @@ static LO* PloOutfitWith(LO* ploPlayer, int id)
     LO* ploWorn = nullptr;
     for (auto& [plo, o] : s_mpoutfit)
     {
-        if (o.psw != g_psw) continue;
+        if (o.psw != g_psw || (g_psw && o.serial != g_psw->serial)) continue;
         Resolve(plo, o);
         if (o.ploPlayer != ploPlayer) continue;
+        if (id == -1 && o.mode != -1) return plo;
         if (id != -1 && Irec(o, id) >= 0) return plo;
         if (!ploWorn && (o.icur >= 0 || o.mode != -1)) ploWorn = plo;   // (worn or changing)
     }
@@ -549,7 +622,7 @@ void HoldOutfit3(LO* ploPlayer, bool fHold)
         o.cHold = std::max(0, o.cHold + (fHold ? 1 : -1));
         const bool fAfter = o.icur >= 0 && o.fApplied && o.cHold == 0;
         if (FPrint()) std::printf("outfit %d: hold %d (player %d)\n", plo->oid, o.cHold, ploPlayer->oid);
-        if (fBefore != fAfter && std::getenv("SLY3_OUTFITGAIT")) RestartPlayerAnim(ploPlayer);   // (the outfit gait natively off: nothing to switch)
+        if (fBefore != fAfter && (PsmAppliedOutfitIdle(o) || o.arec[size_t(o.icur)].apair[1].paseg)) RestartPlayerAnim(ploPlayer);
     }
 }
 
@@ -679,23 +752,41 @@ SM* PsmOutfitIdle3(LO* ploPlayer)
 {
     LO* plo = PloOutfitWith(ploPlayer, -1);
     if (!plo) return nullptr;
-    OUTFIT& o = s_mpoutfit[plo];
-    // (natively off: Sly's state 0 on the outfit's SM never returns (the SM's run with these states loops: not found
-    // yet); SLY3_OUTFITSM=1 turns it on for that work)
-    static const bool s_fOn = std::getenv("SLY3_OUTFITSM") != nullptr;
-    return o.icur >= 0 && o.fApplied && s_fOn ? o.arec[size_t(o.icur)].apair[0].psm : nullptr;
+    const OUTFIT& o = s_mpoutfit[plo];
+    // Retail Sly Stand uses the silhouette's idle graph even during a scripted outfit hold (PAL 0x1AE5E4).
+    // The regular landing graph can otherwise show the blue glove over the silhouette mesh.
+    if (o.icur >= 0 && o.fApplied)
+    {
+        const REC& r = o.arec[size_t(o.icur)];
+        if (r.id == kSilhouetteOutfitId) return r.apair[0].psm;
+    }
+    if (o.cHold && !FOldOutfitHold()) return nullptr;
+    return PsmAppliedOutfitIdle(o);
 }
+
+ASEG* PasegOutfitChange3(LO* ploPlayer)
+{
+    LO* plo = PloOutfitWith(ploPlayer, -1);
+    return plo && s_mpoutfit[plo].mode != -1 ? s_mpoutfit[plo].pasegChange : nullptr;
+}
+
+ASEG* PasegOutfitJump3(LO* ploPlayer)
+{
+    LO* plo = PloOutfitWith(ploPlayer, -1);
+    if (!plo) return nullptr;
+    const OUTFIT& o = s_mpoutfit[plo];
+    // The retail kind-17 jump reads slot 3 from the current outfit record.
+    return o.icur >= 0 && o.fApplied ? o.arec[size_t(o.icur)].apair[3].paseg : nullptr;
+}
+
 GAIT* PgaitOutfit3(LO* ploPlayer, int sfx)
 {
     LO* plo = PloOutfitWith(ploPlayer, -1);
     if (!plo) return nullptr;
     OUTFIT& o = s_mpoutfit[plo];
-    // (natively off: with the outfit's gait Sly leaves the floor after 6 frames of running and stays in the air (its
-    // clips' root velocity as BindGait reads it: not found yet); SLY3_OUTFITGAIT=1 turns it on for that work)
-    static const bool s_fOn = std::getenv("SLY3_OUTFITGAIT") != nullptr;
-    if (o.icur < 0 || !o.fApplied || !s_fOn) return nullptr;
+    if (o.icur < 0 || !o.fApplied || (o.cHold && !FOldOutfitHold())) return nullptr;
     REC& r = o.arec[size_t(o.icur)];
-    if (!r.apair[1].paseg) return nullptr;
+    if (!r.apair[1].paseg) return nullptr;   // (0x173408: any record with the clips, no test of its id)
     if (!r.pgait && FCidDerivedFrom(ploPlayer->Cid(), S3CID(0x30)))
     {
         // (0x1728F0: 0x258930(the record +0x30, the player, his footstep sound +0x1114), the clips +0x44 / +0x84 from the

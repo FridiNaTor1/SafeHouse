@@ -6,6 +6,9 @@
 
 #include "fastpaths.h"
 #include "emitter.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/environment_api_draw.h"
+#endif
 #include "pe.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
@@ -2156,6 +2159,9 @@ struct INITEMIT
 } s_initemit;
 
 // ------------------------------------------------------------ drawing
+#ifdef SLY_RUNTIME_BEHAVIOR
+using PVTX = slyforge::commands::environmentApi::ParticleVertex;
+#else
 struct PVTX
 {
     glm::vec4 clip;
@@ -2164,6 +2170,7 @@ struct PVTX
     float pad;
     glm::vec4 rgba;   // GS units
 };
+#endif
 GLSHADER s_shParticle;
 GLuint s_vao = 0, s_vbo = 0;
 std::map<const SHD*, std::pair<GLuint, int>> s_mptexarray;   // a shader's frames as a texture array
@@ -2999,7 +3006,12 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
 {
     (void)aspect;
     s_posCamera = posCamera;
-    if (s_apsys.empty())
+#ifdef SLY_RUNTIME_BEHAVIOR
+    const bool environmentParticles = slyforge::commands::environmentApi::hasParticles();
+#else
+    constexpr bool environmentParticles = false;
+#endif
+    if (s_apsys.empty() && !environmentParticles)
     {
         if (fStencilOff) glDisable(GL_STENCIL_TEST);
         return;
@@ -3104,6 +3116,67 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
 #else
     std::vector<PVTX> av;
 #endif
+    auto submit = [&](const SHD* shader, bool additive, bool fPrepass, size_t cPrepass) {
+        const size_t cMain = av.size() - cPrepass;
+        const auto [tex, ctex] = TexArrayOf(shader);
+        if (pk)
+        {
+            pk->bindTexture(0, tex, 1, fSamplerBound ? cane::draw::kSamplerKept : 0u);
+            fSamplerBound = true;
+        }
+        else
+        {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
+        glUniform1i(s_shParticle.Loc("fTextured"), tex ? 1 : 0);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        }
+        if (void* p = pk && pk->mapStream ? pk->mapStream(s_vbo, av.size() * sizeof(PVTX)) : nullptr) std::memcpy(p, av.data(), av.size() * sizeof(PVTX));
+        else if (pkb) pkb->bufferData(s_vbo, av.size() * sizeof(PVTX), av.data(), cane::draw::kBufferStream);
+        else glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(av.size() * sizeof(PVTX)), av.data(), GL_STREAM_DRAW);
+        if (pk)
+        {
+            const int a = additive ? 1 : 0;
+            const int g = fPrepass ? 6 : 0;   // (pass 0xD after the prepass: ZTST GEQUAL)
+            cane::draw::Constant ac[2];
+            uint32_t cc = 0;
+            if (s_pkl.fTextured >= 0) ac[cc++] = {s_pkl.fTextured, tex ? 1u : 0u};
+            const uint32_t iafail = cc;
+            if (locAfail >= 0) ac[cc++] = {locAfail, 3u};
+            if (fPrepass) pk->drawArrays(s_pkl.aid[5], s_vao, uint32_t(cMain), uint32_t(cPrepass), ac, cc);
+            if (locAfail >= 0) ac[iafail].bits = 1;
+            pk->drawArrays(s_pkl.aid[g + (a | 2)], s_vao, 0, uint32_t(cMain), ac, cc);
+            if (locAfail >= 0) ac[iafail].bits = 2;
+            pk->drawArrays(s_pkl.aid[g + a], s_vao, 0, uint32_t(cMain), ac, cc);
+            return;
+        }
+        if (fPrepass)
+        {
+            // pass 0xC: alpha >= 126 writes Z only (ZTST GREATER), the colour unchanged
+            glUniform1i(locAfail, 3);
+            glDepthMask(GL_TRUE);
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            glDrawArrays(GL_TRIANGLES, GLint(cMain), GLsizei(cPrepass));
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+            glDepthFunc(GL_GEQUAL);
+        }
+        // ATE GEQUAL 0x80 with AFAIL FB_ONLY: the opaque part writes Z, the rest only colour
+        glUniform1i(locAfail, 1);
+        glDepthMask(GL_TRUE);
+        glDrawArrays(GL_TRIANGLES, 0, GLsizei(cMain));
+        glUniform1i(locAfail, 2);
+        glDepthMask(GL_FALSE);
+        glDrawArrays(GL_TRIANGLES, 0, GLsizei(cMain));
+        if (fPrepass) glDepthFunc(GL_GREATER);
+    };
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (environmentParticles)
+    {
+        av.clear();
+        slyforge::commands::environmentApi::particles(matWorldToClip, posCamera, av);
+        if (!av.empty()) submit(nullptr, false, false, 0);
+    }
+#endif
     for (const auto& pp : s_apsys)
     {
         if (pp->cparticle <= 0) continue;
@@ -3200,57 +3273,7 @@ void DrawParticles(const glm::mat4& matWorldToClip, const glm::vec3& posCamera, 
             for (size_t im = 0; im < amat.size(); ++im) ExpandParticles(pp.get(), amat[im], matWorldToClip, av, im < aw.size() ? aw[im] : 1.0f, true);
             cPrepass = av.size() - c0;
         }
-        const size_t cMain = av.size() - cPrepass;
-        const auto [tex, ctex] = TexArrayOf(pp->pshd);
-        if (pk)
-        {
-            pk->bindTexture(0, tex, 1, fSamplerBound ? cane::draw::kSamplerKept : 0u);
-            fSamplerBound = true;
-        }
-        else
-        {
-        glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
-        glUniform1i(s_shParticle.Loc("fTextured"), tex ? 1 : 0);
-        glBlendEquation(GL_FUNC_ADD);
-        glBlendFunc(GL_SRC_ALPHA, pp->fAdditive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-        }
-        if (void* p = pk && pk->mapStream ? pk->mapStream(s_vbo, av.size() * sizeof(PVTX)) : nullptr) std::memcpy(p, av.data(), av.size() * sizeof(PVTX));
-        else if (pkb) pkb->bufferData(s_vbo, av.size() * sizeof(PVTX), av.data(), cane::draw::kBufferStream);
-        else glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(av.size() * sizeof(PVTX)), av.data(), GL_STREAM_DRAW);
-        if (pk)
-        {
-            const int a = pp->fAdditive ? 1 : 0;
-            const int g = fPrepass ? 6 : 0;   // (pass 0xD after the prepass: ZTST GEQUAL)
-            cane::draw::Constant ac[2];
-            uint32_t cc = 0;
-            if (s_pkl.fTextured >= 0) ac[cc++] = {s_pkl.fTextured, tex ? 1u : 0u};
-            const uint32_t iafail = cc;
-            if (locAfail >= 0) ac[cc++] = {locAfail, 3u};
-            if (fPrepass) pk->drawArrays(s_pkl.aid[5], s_vao, uint32_t(cMain), uint32_t(cPrepass), ac, cc);
-            if (locAfail >= 0) ac[iafail].bits = 1;
-            pk->drawArrays(s_pkl.aid[g + (a | 2)], s_vao, 0, uint32_t(cMain), ac, cc);
-            if (locAfail >= 0) ac[iafail].bits = 2;
-            pk->drawArrays(s_pkl.aid[g + a], s_vao, 0, uint32_t(cMain), ac, cc);
-            continue;
-        }
-        if (fPrepass)
-        {
-            // pass 0xC: alpha >= 126 writes Z only (ZTST GREATER), the colour unchanged
-            glUniform1i(locAfail, 3);
-            glDepthMask(GL_TRUE);
-            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-            glDrawArrays(GL_TRIANGLES, GLint(cMain), GLsizei(cPrepass));
-            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-            glDepthFunc(GL_GEQUAL);
-        }
-        // ATE GEQUAL 0x80 with AFAIL FB_ONLY: the opaque part writes Z, the rest only colour
-        glUniform1i(locAfail, 1);
-        glDepthMask(GL_TRUE);
-        glDrawArrays(GL_TRIANGLES, 0, GLsizei(cMain));
-        glUniform1i(locAfail, 2);
-        glDepthMask(GL_FALSE);
-        glDrawArrays(GL_TRIANGLES, 0, GLsizei(cMain));
-        if (fPrepass) glDepthFunc(GL_GREATER);
+        submit(pp->pshd, pp->fAdditive, fPrepass, cPrepass);
     }
     if (pk)
     {

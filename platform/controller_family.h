@@ -637,6 +637,9 @@ inline bool ignoredSteamDuplicate(int jid) {
     return false;
 }
 
+// A game may need to supply a reading when its controller effects change the input report format.
+inline auto readGamepadState = &glfwGetGamepadState;
+
 // Picks the mapped gamepad that is receiving the most input, preferring
 // previousJid on ties (+0.01), exactly as the game has done since Steam may
 // leave an idle virtual pad in a lower slot. Skips Steam-mirrored physical
@@ -651,7 +654,7 @@ inline int selectActivePad(int previousJid, GLFWgamepadstate* stateOut = nullptr
         if (!glfwJoystickPresent(jid) || !glfwJoystickIsGamepad(jid)) continue;
         if (ignoredSteamDuplicate(jid)) continue;
         GLFWgamepadstate candidate{};
-        if (!glfwGetGamepadState(jid, &candidate)) continue;
+        if (!readGamepadState(jid, &candidate)) continue;
         float activity = gamepadActivity(candidate, jid);
         if (jid == previousJid) activity += 0.01f;
         if (bestJid < 0 || activity > bestActivity) {
@@ -693,7 +696,7 @@ public:
         for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
             GLFWgamepadstate state{};
             if (!glfwJoystickPresent(jid) || !glfwJoystickIsGamepad(jid) || ignoredSteamDuplicate(jid) ||
-                !glfwGetGamepadState(jid, &state)) {
+                !readGamepadState(jid, &state)) {
                 m_previous[jid] = 0;
                 continue;
             }

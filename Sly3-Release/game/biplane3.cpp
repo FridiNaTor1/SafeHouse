@@ -22,8 +22,7 @@
 // (the record's +0x28) kills; none left: state 5 (the death effect +0x384, out of the world, broadcast 0xC for the player
 // (the checkpoint) or 0x53 for a plane with +0x190 1).
 //
-// Not ported (noted): the sounds (0x142650 the weapon's, 0x146360 the engine's, 0x146D08 the ceiling warning, the
-// shuffled lines 0x147278), the rumble's player rows other than the current player's, the pilot's head target (0x146058's
+// Remaining gaps include the rumble's player rows other than the current player's, the pilot's head target (0x146058's
 // second half), the clones of the impact effect (0x141350: one effect object), the power-up weapons' HUD (+0x434), the
 // 2P "hijack" (+0x4BC: another plane's right stick steers for 6 s after its hit 0x800000) is kept but untested, the
 // shape-vs-shape pass of a tracked shape (+0x358, 0x1451C8's second half: the "fly through" rings).
@@ -49,6 +48,7 @@
 #include "../ref.h"
 #include "../routetele.h"
 #include "../screenrt.h"
+#include "../gauge3.h"
 #include "../rumble.h"
 #include "../smrun.h"
 #include "../so.h"
@@ -1298,7 +1298,6 @@ void UpdatePlayer(PLANE3& p)
         }
         p.pitch = g;
     }
-    // (0x146D08: the ceiling's warning sound and rumble: not ported)
     UpdateCeilingWarning(p);   // 0x146D08
     if (in.grf & 8)   // R1: the guns
     {
@@ -1550,14 +1549,23 @@ void UpdateContacts(PLANE3& p)
     OXA* poxa = Poxa(p.palo);
     bool fHit = false, fPush = false;
     glm::vec3 posHit(0.0f);
-    for (OX* pox = poxa ? poxa->pox : nullptr; pox && !fHit; pox = pox->poxNext)
+    // The contacts with the first object that has any, taken before the hits: a plane that a hit kills leaves the world,
+    // and its contacts are freed with it.
+    struct TOUCH { ALO* po; XP xp; int iSelf; };
+    std::vector<TOUCH> atouch;
+    for (OX* pox = poxa ? poxa->pox : nullptr; pox && atouch.empty(); pox = pox->poxNext)
         for (XP* pxp = pox->pxp; pxp; pxp = pxp->pxpNext)
         {
             const int iSelf = pxp->axpd[0].paloRoot == p.palo ? 0 : 1;
-            const XPD& self = pxp->axpd[iSelf];
-            const XPD& other = pxp->axpd[1 - iSelf];
-            ALO* po = other.paloRoot ? other.paloRoot : pox->psoOther;
-            if (!po || FIsLoDerivedFrom(po, 0x59)) continue;
+            ALO* po = pxp->axpd[1 - iSelf].paloRoot ? pxp->axpd[1 - iSelf].paloRoot : pox->psoOther;
+            if (po && !FIsLoDerivedFrom(po, 0x59)) atouch.push_back({po, *pxp, iSelf});
+        }
+    for (const TOUCH& touch : atouch)
+        {
+            const XP* pxp = &touch.xp;
+            ALO* po = touch.po;
+            const XPD& self = pxp->axpd[touch.iSelf];
+            const XPD& other = pxp->axpd[1 - touch.iSelf];
             const float l = glm::length(self.vel);
             const bool fHead = l > 0.0f && glm::dot(self.vel / l, pxp->normal) < -0.7f;
             fHit = true;
@@ -1799,24 +1807,37 @@ void UpdateEngineSound(PLANE3& p)
     if (NPrint() >= 2) std::printf("plane3: %d engine sound %d -> %d (state %d man %d)\n", p.palo->oid, cur, want, p.state, p.man);
 }
 
-// orig3 0x146D08 (the pad 0x142E18's): the plane 3 s ahead above the ceiling (SW +0x4E30): the HUD's warning (its
-// element +0x168, state 0x78A: not drawn natively) and the warning sound (+0x2E8) once a second
+// PAL 0x146D08 predicts three seconds ahead. The aircraft gauge owns the
+// warning animation. Its minimum display time is independent of the sound.
 void UpdateCeilingWarning(PLANE3& p)
 {
     const BANDS3& b = Bands();
-    if (b.ceiling <= 0.0f || std::getenv("SLY3_PLANENOSND")) return;
+    if (b.ceiling <= 0.0f) return;
+    constexpr int warning = 0x78A;
+    LO* gauge = PloGaugeOf3(p.palo);
+    const bool shown = p.tCeilWarn >= 0.0f && gauge && FScreenObjBusy(gauge, warning);
     const glm::vec3 pos = PosOf(p.palo) + 3.0f * VelAloPos(p.palo);
     if (b.ceiling < pos.z)
     {
-        if (p.tCeilWarn < 0.0f) p.tCeilWarn = g_clock.t;
-        if (g_clock.t - p.tCeilSnd > 1.0f && p.sndCeiling != -1)
+        if (gauge && !shown)
+        {
+            SelectScreenObjPart(gauge, warning);
+            p.tCeilWarn = g_clock.t;
+            if (NPrint()) std::printf("plane3: %d ceiling warning on gauge %d t %.3f\n", p.palo->oid, gauge->oid, g_clock.t);
+        }
+        if (g_clock.t - p.tCeilSnd > 1.0f && p.sndCeiling != -1 && !std::getenv("SLY3_PLANENOSND"))
         {
             PsndNewPlain(p.sndCeiling);   // (0x244F08 with no source)
             p.tCeilSnd = g_clock.t;
             if (NPrint()) std::printf("plane3: %d ceiling warning sound %d\n", p.palo->oid, p.sndCeiling);
         }
     }
-    else if (g_clock.t - p.tCeilWarn > 1.0f) p.tCeilWarn = -FLTMAX;
+    else if (gauge && p.tCeilWarn >= 0.0f && g_clock.t - p.tCeilWarn > 1.0f)
+    {
+        ResetScreenObjPart(gauge, warning);
+        p.tCeilWarn = -FLTMAX;
+        if (NPrint()) std::printf("plane3: %d ceiling warning off gauge %d t %.3f\n", p.palo->oid, gauge->oid, g_clock.t);
+    }
 }
 
 void UpdatePlane(LO* plo)

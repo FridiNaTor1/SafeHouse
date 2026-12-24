@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>SlyForge Environment Lab</title>
+  <!-- STYLE -->
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M3 9 10 12Q16 8 22 12L29 9 27 17 30 20Q24 26 16 28 8 26 2 20L5 17Z" fill="#302348" stroke="#cab5ff" stroke-width="1.5"/><path d="m7 19 6 1 2 4-5-2zm18 0-6 1-2 4 5-2z" fill="#f2e9ff"/></svg><span>SlyForge SDK</span></div>
+    <nav aria-label="Workspace"><button id="sceneTab" class="selected" aria-pressed="true">Environment</button><button id="codeTab" aria-pressed="false">Shader source</button></nav>
+    <span class="runtime"><span></span>Offline WebGL</span>
+  </header>
+  <main>
+    <div class="title-row">
+      <div><h1>Harbor Observatory</h1><p>Water, sky, directional lighting and lightning</p></div>
+      <div class="presets" role="group" aria-label="Weather presets">
+        <button data-preset="golden">Golden hour</button><button class="selected" data-preset="twilight" aria-pressed="true">Twilight</button><button data-preset="storm">Storm front</button>
+      </div>
+    </div>
+    <div class="workspace">
+      <section id="viewport" class="dock" aria-label="3D environment">
+        <div class="dock-bar"><span><span class="diamond"></span>Scene view</span>
+          <div class="viewport-controls"><button id="pause" aria-pressed="false">Pause</button><button id="resetView">Reset view</button><button id="fullscreen">Full screen</button></div>
+        </div>
+        <div id="canvasHost">
+          <p id="fallback" hidden>This sample needs a browser with WebGL 2 enabled.</p>
+          <p class="viewport-hint">Drag to orbit <span>·</span> Scroll to zoom</p>
+        </div>
+      </section>
+      <section id="codeView" class="dock" aria-label="GLSL source" hidden>
+        <div class="dock-bar"><span><span class="diamond"></span>GLSL preview source</span>
+          <div class="viewport-controls"><label for="shaderFile" class="sr-only">Source file</label><select id="shaderFile"><option value="water">Water fragment</option><option value="waves">Water vertex</option><option value="sky">Sky fragment</option></select><button id="copy">Copy code</button></div>
+        </div>
+        <div class="code-wrap"><p id="shaderDetail"></p><pre><code id="shaderCode"></code></pre></div>
+      </section>
+      <aside class="dock inspector" aria-labelledby="inspectorHeading">
+        <div class="dock-bar"><h2 id="inspectorHeading">Environment settings</h2></div>
+        <section>
+          <h3>Water</h3>
+          <label for="wind">Wave intensity <output id="windValue"></output></label><input id="wind" type="range" min="0" max="1" step=".01">
+          <label for="glint">Surface reflections <output id="glintValue"></output></label><input id="glint" type="range" min="0" max="1" step=".01">
+        </section>
+        <section>
+          <h3>Sky</h3>
+          <label for="night">Time of day <output id="nightValue"></output></label><input id="night" type="range" min="0" max="1" step=".01">
+          <label for="cloud">Cloud cover <output id="cloudValue"></output></label><input id="cloud" type="range" min="0" max="1" step=".01">
+          <label class="check" for="fog"><span>Distance fog</span><input id="fog" type="checkbox" checked></label>
+        </section>
+        <section>
+          <h3>Lighting</h3>
+          <label for="light">Key light strength <output id="lightValue"></output></label><input id="light" type="range" min="0" max="1" step=".01">
+          <label class="check" for="storm"><span>Lightning flashes</span><input id="storm" type="checkbox"></label>
+          <button id="strike" class="strike">Simulate lightning</button>
+        </section>
+      </aside>
+    </div>
+    <footer><span id="state" role="status">Preparing the scene</span><span>Standalone renderer sample for the SDK</span></footer>
+  </main>
+  <!-- SCRIPT -->
+</body>
+</html>

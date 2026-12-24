@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlyForge Shader Preview</title>
+<style>
+  body { margin: 2rem auto; max-width: 46rem; padding: 0 1rem; color: #ece9fa; background: #171721; font: 1rem system-ui; }
+  canvas { display: block; width: 100%; height: auto; margin: 1rem 0; background: #222234; border: 1px solid #554776; }
+  output { white-space: pre-wrap; }
+</style>
+<h1>SlyForge Shader Preview</h1>
+<label for="fragment">Choose a fragment source such as CanalPulse.frag</label>
+<input id="fragment" type="file" accept=".frag,.glsl,.txt">
+<canvas width="736" height="360" aria-label="GLSL preview"></canvas>
+<output role="status">Choose a fragment file to begin.</output>
+<script>
+  const gl = document.querySelector("canvas").getContext("webgl");
+  const picker = document.querySelector("#fragment");
+  const status = document.querySelector("output");
+  const vertexSource = `
+    attribute vec2 position;
+    varying vec2 vUV;
+    void main() {
+      vUV = position * 0.5 + 0.5;
+      gl_Position = vec4(position, 0.0, 1.0);
+    }
+  `;
+  let program, startTime, clock;
+  const triangle = gl?.createBuffer();
+  if (gl) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, triangle);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  } else {
+    picker.disabled = true;
+    status.value = "WebGL 1 is unavailable in this browser.";
+  }
+
+  function compile(kind, source) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      throw new Error(log);
+    }
+    return shader;
+  }
+
+  function link(fragmentText) {
+    const vertex = compile(gl.VERTEX_SHADER, vertexSource);
+    const next = gl.createProgram();
+    try {
+      const fragment = compile(gl.FRAGMENT_SHADER, fragmentText);
+      gl.attachShader(next, vertex);
+      gl.attachShader(next, fragment);
+      gl.deleteShader(fragment);
+      gl.linkProgram(next);
+      if (!gl.getProgramParameter(next, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(next));
+      return next;
+    } catch (error) {
+      gl.deleteProgram(next);
+      throw error;
+    } finally {
+      gl.deleteShader(vertex);
+    }
+  }
+
+  picker.addEventListener("change", async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    try {
+      const next = link(await file.text());
+      if (program) gl.deleteProgram(program);
+      program = next;
+      gl.useProgram(program);
+      const position = gl.getAttribLocation(program, "position");
+      gl.enableVertexAttribArray(position);
+      gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+      clock = gl.getUniformLocation(program, "uTime");
+      startTime = performance.now();
+      status.value = `Compiled ${file.name} · WebGL 1 preview`;
+    } catch (error) {
+      status.value = error.message;
+    }
+  });
+
+  function render(now) {
+    if (program) {
+      gl.uniform1f(clock, (now - startTime) / 1000);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    requestAnimationFrame(render);
+  }
+  if (gl) requestAnimationFrame(render);
+</script>
+</html>

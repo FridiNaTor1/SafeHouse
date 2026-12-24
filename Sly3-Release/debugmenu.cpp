@@ -636,12 +636,15 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         item("Close", [] { Close(); });
         break;
     case PK_Cheats:
-        // the original's codes (cheat.h): entered on the episode menu (d-pad, shoulder buttons); here run at once
-        *pstrTitle = "Cheat Codes (enter on the episode menu)";
+        *pstrTitle = "Cheat Codes (pause or episode menu)";
         for (int i = 0; i < CCheatCodes(); ++i)
         {
             const CHEATDESC d = CheatCodeDesc(i);
-            item(d.pchzName, [i] { Defer([i](SW* p) { RunCheatCode(p, i); Status(std::string("cheat: ") + CheatCodeDesc(i).pchzName); }); },
+            item(d.pchzName, [i] { Defer([i](SW* p) {
+                if (const char* error = RunCheatCode(p, i)) Status(error);
+                else Status(std::string("cheat: ") + CheatCodeDesc(i).pchzName);
+                s_note.show(s_strStatus);
+            }); },
                  StrButtons(d.an, 6) + (i == IcheatLast() ? "  (last)" : ""), d.fSave);
         }
         break;
