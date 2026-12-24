@@ -111,6 +111,8 @@ struct LANGIMPORT
     const char* szProgress = "progress";  // the progress lines' word (the converter's install: "languages")
 };
 int ImportLanguagesCommand(const LANGIMPORT& opts);
+// The menus' button glyphs of a text (USA id) from a disc with the other confirm button, as the played disc has them
+void MenuButtonGlyphs(int idUsa, std::string& str, bool fToCircle);
 // --language-selftest DIR: the parts that need no disc, in a temporary folder (langcheck.cpp).
 int LanguageSelftestCommand(const std::string& dirTmp);
 // --list-languages: the available languages as JSON lines (the launcher's languages list).

@@ -134,9 +134,20 @@ def lines(o):
     return 1 if errors else 0
 
 
+def same_but_buttons(korean, other):
+    """The Korean disc's menus confirm with Circle, go back with Cross and erase with Square, the others' with Cross,
+    Triangle and Circle; a language is shown with the buttons of the disc that is played (langstore.cpp MenuButtonGlyphs)."""
+    plain = re.compile(r"&2(.*?)&\.")
+    glyphs = ["".join(plain.findall(s)) for s in (korean, other)]
+    return (plain.sub("", korean) == plain.sub("", other) and len(glyphs[0]) == len(glyphs[1]) and
+            all(k == g or (k, g) in (("O", "X"), ("X", "T"), ("S", "O")) for k, g in zip(*glyphs)))
+
+
 def compare(o):
     a, b = load(o.usa), load(o.other)
-    errors, wording, strings, count = [], [], 0, 0
+    errors, wording, buttons, strings, count = [], [], [], 0, 0
+    on_korea = [json.loads(open(p, encoding="utf-8").readline())["disc"].startswith("Korea") for p in (o.usa, o.other)]
+    korea = 0 if on_korea[0] == on_korea[1] else 1 + on_korea.index(True)
     lengths = collections.defaultdict(set)
     for rows in a[3].values():
         for l in rows.values():
@@ -150,7 +161,7 @@ def compare(o):
         for i in sorted(set(text[0]) & set(text[1])):
             strings += 1
             if text[0][i] != text[1][i]:
-                wording.append((i, w, text[0][i], text[1][i]))
+                (buttons if korea and same_but_buttons(text[korea - 1][i], text[2 - korea][i]) else wording).append((i, w, text[0][i], text[1][i]))
         line = [{l[1]: l for l in side[3].get(w, {}).values() if l[1] >= 0} for side in (a, b)]
         if missing := (set(line[0]) ^ set(line[1])) - set(o.missing):
             errors.append(f"world {w}: lines on one side only: {sorted(missing)[:10]}")
@@ -162,6 +173,8 @@ def compare(o):
                 errors.append(f"world {w}: line {i}: {line[0][i][2:]} / {line[1][i][2:]}")
     different = sorted({x[0] for x in wording})
     print(f"{len(set(a[2]) | set(b[2]))} worlds, {strings} strings and {count} lines compared; {len(different)} strings differ")
+    if buttons:
+        print(f"  {len({x[0] for x in buttons})} menu strings name the other convention's buttons: {[hex(i) for i in sorted({x[0] for x in buttons})]}")
     for i, w, s, t in wording[:o.show]:
         print(f"  world {w} string {i}: {s!r} / {t!r}")
     if len(different) > o.wording:
