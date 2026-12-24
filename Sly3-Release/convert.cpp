@@ -428,8 +428,7 @@ void AssignPaths()
         else if (f.kind == "movie")
         {
             const std::string id = std::to_string(f.fk.id);
-            const uint32_t logo = g_disc.Region() == DISCREGION::Europe ? sly3::pal::MOVIE_LOGO_A : sly3::MOVIE_LOGO_A;
-            const char* label = f.fk.id == logo ? "Logo 1" : f.fk.id == sly3::MOVIE_LOGO_B ? "Logo 2" : nullptr;
+            const char* label = f.fk.id == g_disc.IdMovieLogo(0) ? "Logo 1" : f.fk.id == g_disc.IdMovieLogo(1) ? "Logo 2" : nullptr;
             f.name = id + (label ? " " + std::string(label) : " Movie " + id);
             f.path = "Movies/" + id + (g_fConvertPs2 ? ".pss" : ".m2v");
         }
@@ -577,7 +576,7 @@ bool FConvertAudio(FILEINFO& f, std::vector<uint8_t>& ab, const fs::path& root, 
             json ea = {{"track", track}};
             if (track > 0)
             {
-                const int lang = g_disc.Region() == DISCREGION::Europe ? LanguageFromDiscId(track) : track - 1;
+                const int lang = g_disc.FEuropeanBuild() ? LanguageFromDiscId(track) : track - 1;
                 const char* name = lang >= 0 && lang < LANG_Max ? s_aszLanguageName[lang] : "Unknown";
                 rel = "Movies/" + std::string(name) + "/" + rel.substr(7);
                 ea["language"] = name;
@@ -846,7 +845,7 @@ int ConvertCommand(const std::string& out)
         {"format", "sly3-files"},
         {"format_version", SLY2_FILES_FORMAT},
         {"disc", g_disc.SzDisc()},
-        {"region", g_disc.Region() == DISCREGION::Usa ? "USA" : g_disc.Region() == DISCREGION::Europe ? "Europe" : "Japan"},
+        {"region", g_disc.SzRegion()},
         {"executable", szExe},
         {"languages", langs},
         {"worlds", worlds},
