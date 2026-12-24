@@ -143,6 +143,9 @@ bool FPlayersPaused3();
 // orig3 0x1A9630 -> 0x1A97B8: a player record whose +0x1180 count is up (a script's pause 0x1F, 0x1A93C8) hands its
 // character the empty controller D_0036E6D0: the seat's pad reaches nothing (po.cpp UpdatePadctl)
 bool FPlayerSeatPaused3(int seat);
+// orig3 0x1A93C8 / 0x1A9420 called by the player code (the talk's binocucom, 0x1BDBB0): the selected players' records'
+// +0x1180 up / down. The AI's and the pads' pauses are the caller's (ai.cpp PauseGame).
+void HoldPlayersPaused3(int sel, bool fHold);
 
 // The record of a SCPT object (null: not one)
 SCPT3* PscptOfLo3(LO* plo);
