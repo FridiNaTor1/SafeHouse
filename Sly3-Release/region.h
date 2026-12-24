@@ -83,25 +83,37 @@ int IdTextUsa(int id);
 uint32_t ChDecode(const std::string& str, std::size_t ib, std::size_t* pcb = nullptr);
 // The menus' buttons (the pad's bits). The Japanese build confirms with Circle and goes back with Cross (the menus
 // 0x1AEEE0, the episode select 0x15CF30, the shops 0x1DB870 / 0x1DAA90 / 0x1DCD30, the scripts' button wait
-// 0x1E1560), and a slot is erased with Square; gameplay keeps Cross. USA / Europe: Cross, Triangle, Circle.
+// 0x1E1560), and a slot is erased with Square; gameplay keeps Cross. The Korean build does the same. USA / Europe:
+// Cross, Triangle, Circle.
 uint32_t BtnMenuConfirm();
 uint32_t BtnMenuBack();
 uint32_t BtnMenuErase();
-// the back button's glyph in the menus' own lines ("&2T&." / the Japanese build's "&2X&.")
+// the back button's glyph in the menus' own lines ("&2T&." / the Japanese and Korean builds' "&2X&.")
 const char* SzMenuBackGlyph();
-// the confirm button's glyph ("&2X&." / the Japanese build's "&2O&.")
+// the confirm button's glyph ("&2X&." / the Japanese and Korean builds' "&2O&.")
 const char* SzMenuConfirmGlyph();
-
-// The Japanese build's line breaks (orig JP 0x220840, tables JP 0x2B25E8 / 0x2B2638): a line does not start with
-// the closing marks, the small kana or the long vowel mark, and does not end with an opening mark.
-bool FJapaneseNoBreakBefore(uint32_t ch);
-bool FJapaneseNoBreakAfter(uint32_t ch);
+// Those builds: Circle confirms. The port's own screens (the players' and the hackers' select) go by it:
+// StrConfirmGlyphs is a line of theirs, written for Cross confirming, with the two buttons' glyphs exchanged there.
+bool FCircleConfirms();
+std::string StrConfirmGlyphs(std::string str);
 
 // The European build's title: the language menu needed (orig 0x1DDB68: two or more languages, none chosen yet this
 // session, no game on the card to continue, the title's input not yet taken).
 bool FTitleNeedsLanguage(bool fTitleInputTaken, bool fContinueSlot);
-// The text shown with Latin line breaks (at spaces): every disc's text but Japanese text on the Japanese disc.
-bool FLatinLineBreaks();
+// The text shown is the Korean disc's own (its fonts have the jamo).
+bool FKoreanTextShown();
 // The European title's help line: the "Triangle: Language" label in each language, cycling (orig 0x1DE1F8's end,
 // the table at 0x2CAA08); empty without one.
 std::string StrLanguageHelpLabel(float tSinceShown);
+
+// The text layout's line breaks (orig3 0x265000): a line that passes the box breaks after its last such character. White
+// space and '-'; the European build's program also '/', ':' and U+2026.
+bool FTextSpace(uint32_t ch);
+bool FTextBreakAfter(uint32_t ch);
+
+// The Korean build's fonts have no Hangul syllables: they hold the conjoining jamo (U+1100..11C2), each drawn over a
+// syllable's cell (KR 0x11BDF8 splits a syllable, 0x11BF40 / 0x11C058 lay it out, 0x2663B0 draws it, 0x266D18 measures
+// it), as the Sly 2 one's. CHangulJamo: the jamo of a syllable (0: not one); FHangulHorizontalVowel: the vowel is drawn
+// under the leading consonant (KR 0x11BE88: o, yo, u, yu, eu).
+int CHangulJamo(uint32_t ch, uint32_t ajamo[3]);
+bool FHangulHorizontalVowel(uint32_t vowel);
