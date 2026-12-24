@@ -903,11 +903,11 @@ void CHud::DrawText(const FONTBRX& fontBase, const FONTBRX* pfontOther, const st
     DrawTextBox(fontBase, pfontOther, text, x, y, size, sx, sy, 0.0f, 0.0f, halign, 0, offset, scale, offsetOther, 0.0f);
 }
 
-// orig3 0x265000 (the text box's layout; PAL 0x265688, KR 0x265D38). A character that takes the line past the box's width
+// orig3 0x265000 (the text box's layout; PAL 0x265670, KR 0x265D38). A character that takes the line past the box's width
 // ends the line after its last character that allows a break (region.h FTextBreakAfter; the walk back reads the text as it
-// is, codes included), else before itself. White space at a line's start does not count, any other does, so a space past
-// the box takes the word before it down. (The USA and PAL code has no end for a line whose first word alone is wider than
-// the box, the Korean one breaks inside the word: as that one.)
+// is, codes included). A line without one ends before that character on the USA disc and goes on past the box on the
+// others (region.h FTextBreakInWord). White space at a line's start does not count, any other does, so a space past the box
+// takes the word before it down.
 std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const std::string& text, float k88, float wBox)
 {
     if (wBox <= 0.0f) return text;
@@ -944,7 +944,11 @@ std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const
         if (w <= wBox || w - tch.dx <= 0.0f) continue;
         size_t itch = i;
         while (itch > itchLine && !FTextBreakAfter(atch[itch - 1].ch)) --itch;
-        if (itch == itchLine) itch = i;
+        if (itch == itchLine)
+        {
+            if (!FTextBreakInWord()) continue;
+            itch = i;
+        }
         aitch.push_back(itch);
         itchLine = itch;
         w = 0.0f;

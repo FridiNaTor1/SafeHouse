@@ -109,6 +109,8 @@ std::string StrLanguageHelpLabel(float tSinceShown);
 // space and '-'; the European build's program also '/', ':' and U+2026.
 bool FTextSpace(uint32_t ch);
 bool FTextBreakAfter(uint32_t ch);
+// a word wider than the box is broken (USA 0x2651F4); the European build's program leaves it whole
+bool FTextBreakInWord();
 
 // The Korean build's fonts have no Hangul syllables: they hold the conjoining jamo (U+1100..11C2), each drawn over a
 // syllable's cell (KR 0x11BDF8 splits a syllable, 0x11BF40 / 0x11C058 lay it out, 0x2663B0 draws it, 0x266D18 measures

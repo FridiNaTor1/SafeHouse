@@ -304,6 +304,7 @@ bool FTextBreakAfter(uint32_t ch)
     if (FTextSpace(ch) || ch == '-') return true;
     return g_disc.FEuropeanBuild() && (ch == '/' || ch == ':' || ch == 0x2026);
 }
+bool FTextBreakInWord() { return !g_disc.FEuropeanBuild(); }
 
 int CHangulJamo(uint32_t ch, uint32_t ajamo[3])
 {

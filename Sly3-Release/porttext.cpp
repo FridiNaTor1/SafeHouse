@@ -25,7 +25,7 @@ namespace
 // 0x2AC, the "Operation:" job names, a job 0x6B / 0x138); P: ours. The French text says "tu" and puts a space before
 // a colon, as the game's does; the Japanese text uses the game's ASCII ':' and "(O)ボタン:" button style; the Korean
 // text the Korean disc's words (켜짐 / 꺼짐, 작업 for a job, 바이노큐컴, 보물) and only syllables its fonts can compose
-// (their jamo lack the vowel ㅒ and the finals ㄳ ㄻ ㄼ ㄽ ㄾ ㄿ ㅋ, in every world or in some).
+// (their jamo lack the finals ㄽ ㄾ ㄿ ㅋ).
 constexpr int CLANG = 13;
 struct ROW
 {
