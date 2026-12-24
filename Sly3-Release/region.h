@@ -77,6 +77,8 @@ void AppendCh16(std::string& str, uint32_t ch);
 // the inverse (-1: the disc's string has no USA id).
 int IdText(int idUsa);
 int IdTextUsa(int id);
+// A movie's name ("Movie 343") -> the same movie's on the USA disc ("Movie 303"; "": the USA disc lacks it).
+std::string StrMovieUsa(const std::string& name);
 
 // The character at str[ib] (a byte, or a UTF-8 sequence on the Japanese disc); *pcb its length.
 uint32_t ChDecode(const std::string& str, std::size_t ib, std::size_t* pcb = nullptr);

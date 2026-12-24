@@ -574,7 +574,7 @@
   "One folder for every region. Add your own language there (or in Mods/Languages): a folder with Text.json, and Dialog / Movies for a dub. MODDING.md explains the files.": "Jeden folder dla wszystkich regionów. Dodaj tam własny język (lub w Mods/Languages): folder z plikiem Text.json oraz Dialog / Movies dla dubbingu. MODDING.md opisuje pliki.",
   "One press of Circle skips a cutscene. Off: hold Circle for 2 seconds.": "Jedno naciśnięcie Kółka pomija przerywnik. Wyłączone: przytrzymaj Kółko przez 2 sekundy.",
   "Only your installed disc's language is available.": "Dostępny jest tylko język zainstalowanej płyty.",
-  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > Sly 2 > Languages.": "Dostępny jest tylko język zainstalowanej płyty. Importuj języki innych regionów w Ustawienia > Gry > Sly 2 > Języki.",
+  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > %s > Languages.": "Dostępny jest tylko język zainstalowanej płyty. Importuj języki innych regionów w Ustawienia > Gry > %s > Języki.",
   "Open": "Otwórz",
   "Open binocucom": "Otwórz binocucom",
   "Open download page": "Otwórz stronę pobierania",
@@ -825,7 +825,7 @@
   "The game's rumble on hits, explosions and scripted moments. The same as the in-game Vibrations option.": "Wibracje gry przy trafieniach, wybuchach i oskryptowanych momentach. To samo co opcja Wibracje w grze.",
   "The game's sound effects.": "Efekty dźwiękowe gry.",
   "The game's text and voices, from the languages on your installed disc. The same as the game's own language choice; applies the next time the game starts.": "Tekst i głosy gry, spośród języków zainstalowanej płyty. To samo co wybór języka w samej grze; działa od następnego uruchomienia gry.",
-  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > Sly 2 > Languages.": "Tekst, głosy i przerywniki gry. Automatycznie: język Twojego komputera, a ekran tytułowy zapyta (Trójkąt ponownie otwiera listę). Więcej języków: Ustawienia > Gry > Sly 2 > Języki.",
+  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > %s > Languages.": "Tekst, głosy i przerywniki gry. Automatycznie: język Twojego komputera, a ekran tytułowy zapyta (Trójkąt ponownie otwiera listę). Więcej języków: Ustawienia > Gry > %s > Języki.",
   "The game's voices.": "Głosy gry.",
   "The gang reunites to steal the scattered parts of Clockwerk.": "Banda znów się zbiera, by ukraść rozproszone części Clockwerka.",
   "The highest frame rate the game runs at. Gameplay speed is the same at every setting.": "Najwyższa liczba klatek, z jaką działa gra. Prędkość rozgrywki jest taka sama przy każdym ustawieniu.",
@@ -1134,6 +1134,11 @@
   "Use the saves there": "Użyj zapisów z tego folderu",
   "Switches to the saves in that folder. Your current saves stay where they are.": "Przełącza na zapisy z tego folderu. Twoje obecne zapisy zostają tam, gdzie są.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Folder zapisów %s jest niedostępny (niepodłączony dysk?). Do jego powrotu używany jest folder domyślny.",
-  "Choose where SafeHouse keeps your saves": "Wybierz, gdzie SafeHouse przechowuje Twoje zapisy"
+  "Choose where SafeHouse keeps your saves": "Wybierz, gdzie SafeHouse przechowuje Twoje zapisy",
+  "Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Korea has Korean. A few minutes; Europe needs about 5 GB.": "Dodaje języki innego regionu bez jego instalowania: Europa ma angielski (UK), francuski, niemiecki, hiszpański, włoski, niderlandzki, portugalski, duński, fiński, norweski i szwedzki (tekst, głosy i przerywniki), Korea ma koreański. Kilka minut; Europa wymaga około 5 GB.",
+  "Imported languages": "Zaimportowane języki",
+  "Remove %s": "Usuń: %s",
+  "Choose again to delete it": "Wybierz ponownie, aby usunąć",
+  "Deletes an imported language's text, voices and cutscene sound from the languages folder. Importing its disc again brings it back. A language an installed region plays from is not listed.": "Usuwa z folderu języków tekst, głosy i dźwięk przerywników zaimportowanego języka. Ponowny import płyty przywraca go. Język używany przez zainstalowany region nie jest wymieniony."
  }
 }

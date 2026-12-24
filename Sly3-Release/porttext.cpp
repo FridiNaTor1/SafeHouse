@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <map>
+#include <mutex>
 #include <string>
 
 namespace
@@ -1099,6 +1101,16 @@ constexpr PCROW3 s_apcrow3Kr[] = {
     {0x3F, "저장 폴더 확인중\u2026"},
 };
 static_assert(std::size(s_apcrow3Kr) == std::size(s_apcrow3), "the same messages");
+// (the question's last line and the check's notice, which Sly 2 does not have)
+constexpr const char* s_aszCardContinue[11] = {
+    "Continue without saving?", "Continuer sans sauvegarder ?", "Continuare senza salvare?", "Ohne Speichern fortfahren?",
+    "¿Continuar sin guardar?", "Doorgaan zonder op te slaan?", "Continuar sem guardar?", "Vil du fortsætte uden at gemme?",
+    "Jatketaanko tallentamatta?", "Vil du fortsette uten å lagre?", "Vill du fortsätta utan att spara?"};
+constexpr const char* s_aszCardChecking[11] = {
+    "Checking the save folder\u2026", "Vérification du dossier de sauvegarde\u2026", "Controllo della cartella di salvataggio\u2026",
+    "Der Speicherordner wird überprüft\u2026", "Comprobando la carpeta de partidas guardadas\u2026", "De map voor opgeslagen spellen wordt gecontroleerd\u2026",
+    "A verificar a pasta de jogos guardados\u2026", "Kontrollerer mappen til gemte spil\u2026", "Tarkistetaan tallennuskansiota\u2026",
+    "Kontrollerer mappen for lagrede spill\u2026", "Kontrollerar mappen för sparade spel\u2026"};
 // clang-format on
 }  // namespace
 
@@ -1118,19 +1130,47 @@ const char* SzPcCardWording(int idUsa)
         return nullptr;
     }
 
-    // These messages do not name either game and can use the existing localized wording.
-    int idShared;
+    // The other languages: Sly 2's wording of the same message with this game's name and size.
+    int idShared = -1;
     switch (idUsa)
     {
-    case 0x26: idShared = 0x1A; break; // Saving
-    case 0x2E: idShared = 0x21; break; // Erasing
-    case 0x2F: idShared = 0x22; break; // Auto-save notice
-    case 0x30: idShared = 0x23; break; // Auto-save failure
+    case 0x1A: case 0x1B: idShared = 0x11; break;   // no save folder (1B: continue without saving?)
+    case 0x1C: case 0x3B: idShared = 0x2E; break;   // no save file in it
+    case 0x1D: idShared = 0x12; break;   // unreadable: reset?
+    case 0x1E: idShared = 0x13; break;
+    case 0x1F: idShared = 0x14; break;
+    case 0x20: idShared = 0x15; break;   // create the save file?
+    case 0x21: idShared = 0x16; break;
+    case 0x22: idShared = 0x17; break;
+    case 0x23: case 0x24: idShared = 0x18; break;   // no space (24: continue without saving?)
+    case 0x26: idShared = 0x1A; break;   // saving
+    case 0x29: idShared = 0x1D; break;
+    case 0x2E: idShared = 0x21; break;   // erasing
+    case 0x2F: idShared = 0x22; break;   // the auto-save notice
+    case 0x30: idShared = 0x23; break;   // auto-save failed
+    case 0x31: idShared = 0x24; break;
+    case 0x37: idShared = 0x2A; break;
+    case 0x38: idShared = 0x2B; break;   // the game data
+    case 0x3E: case 0x3F: return s_aszCardChecking[language];
     default: return nullptr;
     }
-    for (const PCROW& row : s_apcrow)
-        if (row.idUsa == idShared) return row.asz[language];
-    return nullptr;
+    static std::map<std::pair<int, int>, std::string> s_mpstr;
+    static std::mutex s_mtx;
+    std::lock_guard<std::mutex> lock(s_mtx);
+    std::string& str = s_mpstr[{language, idUsa}];
+    if (str.empty())
+    {
+        for (const PCROW& row : s_apcrow)
+            if (row.idUsa == idShared) str = row.asz[language];
+        auto replace = [&](const std::string& from, const std::string& to) {
+            for (std::size_t at = 0; (at = str.find(from, at)) != std::string::npos; at += to.size()) str.replace(at, from.size(), to);
+        };
+        replace("Sly 2", "Sly 3");
+        replace("100 KB", "115 KB");
+        replace("100KB", "115KB");
+        if (idUsa == 0x1B || idUsa == 0x24) str += s_aszCardContinue[language];
+    }
+    return str.empty() ? nullptr : str.c_str();
 }
 
 bool FPcWording() { return !g_pcinput.fAlwaysOriginalPs; }

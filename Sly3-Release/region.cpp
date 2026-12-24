@@ -186,10 +186,8 @@ void InitLanguage()
 void ApplyLanguageSetting(const std::string& key)
 {
     if (key.empty()) return;
-    int lang = LangStoreOfKey(key.c_str());
-    for (int i = 0; i < LANG_Max && lang < 0; ++i)
-        if (key == SzLanguageModName(i)) lang = i;
-    if (lang < 0 || !FLanguageAvailable(lang))
+    const int lang = LangOfSetting(key);
+    if (lang < 0)
     {
         std::printf("language: %s (Settings.ini) is not installed: ignored\n", key.c_str());
         return;
@@ -205,11 +203,7 @@ bool FLaterWorldBlockOrder() { return g_fPs3World || g_disc.Region() != DISCREGI
 
 bool FWideText() { return true; }   // orig3 0x119868: Sly 3's text is UTF-16 (Sly 2: the Japanese build's)
 
-namespace
-{
 static_assert(sly3ids::FTextIdsOneToOne(), "textids.inc: a text id without a partner");
-
-}
 
 // The Japanese and Korean builds' menu buttons (KR: the menus' 0x20 / 0x40 / 0x80 for the European 0x40 / 0x10 / 0x20)
 bool FCircleConfirms() { return g_disc.Region() == DISCREGION::Japan || g_disc.Region() == DISCREGION::Korea; }
@@ -229,6 +223,14 @@ const char* SzMenuConfirmGlyph() { return FCircleConfirms() ? "&2O&." : "&2X&.";
 int IdText(int idUsa) { return g_disc.FEuropeanBuild() ? sly3ids::IdEuropeOfUsa(idUsa) : idUsa; }
 
 int IdTextUsa(int id) { return g_disc.FEuropeanBuild() ? sly3ids::IdUsaOfEurope(id) : id; }
+
+std::string StrMovieUsa(const std::string& name)
+{
+    if (!g_disc.FEuropeanBuild() || name.rfind("Movie ", 0) != 0) return name;
+    const int id = std::atoi(name.c_str() + 6);
+    const int idUsa = g_disc.Region() == DISCREGION::Korea ? sly3ids::IdMovieUsaOf(sly3ids::c_amovierKorea, id) : sly3ids::IdMovieUsaOfEurope(id);
+    return idUsa < 0 ? std::string() : "Movie " + std::to_string(idUsa);
+}
 
 void AppendCh16(std::string& str, uint32_t ch)
 {

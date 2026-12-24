@@ -574,7 +574,7 @@
   "One folder for every region. Add your own language there (or in Mods/Languages): a folder with Text.json, and Dialog / Movies for a dub. MODDING.md explains the files.": "En mapp för alla regioner. Lägg till ditt eget språk där (eller i Mods/Languages): en mapp med Text.json, och Dialog / Movies för en dubbning. MODDING.md förklarar filerna.",
   "One press of Circle skips a cutscene. Off: hold Circle for 2 seconds.": "Ett tryck på Cirkel hoppar över en mellansekvens. Av: håll Cirkel i 2 sekunder.",
   "Only your installed disc's language is available.": "Bara språket på din installerade skiva är tillgängligt.",
-  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > Sly 2 > Languages.": "Bara språket på din installerade skiva är tillgängligt. Importera andra regioners språk under Inställningar > Spel > Sly 2 > Språk.",
+  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > %s > Languages.": "Bara språket på din installerade skiva är tillgängligt. Importera andra regioners språk under Inställningar > Spel > %s > Språk.",
   "Open": "Öppna",
   "Open binocucom": "Öppna binocucom",
   "Open download page": "Öppna nedladdningssidan",
@@ -825,7 +825,7 @@
   "The game's rumble on hits, explosions and scripted moments. The same as the in-game Vibrations option.": "Spelets vibration vid träffar, explosioner och skriptade ögonblick. Samma som alternativet Vibrationer i spelet.",
   "The game's sound effects.": "Spelets ljudeffekter.",
   "The game's text and voices, from the languages on your installed disc. The same as the game's own language choice; applies the next time the game starts.": "Spelets text och röster, bland språken på din installerade skiva. Samma som spelets eget språkval; gäller nästa gång spelet startar.",
-  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > Sly 2 > Languages.": "Spelets text, röster och mellansekvenser. Automatiskt: datorns språk, och titelskärmen frågar (Triangel öppnar listan igen). Fler språk: Inställningar > Spel > Sly 2 > Språk.",
+  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > %s > Languages.": "Spelets text, röster och mellansekvenser. Automatiskt: datorns språk, och titelskärmen frågar (Triangel öppnar listan igen). Fler språk: Inställningar > Spel > %s > Språk.",
   "The game's voices.": "Spelets röster.",
   "The gang reunites to steal the scattered parts of Clockwerk.": "Gänget återförenas för att stjäla Clockwerks utspridda delar.",
   "The highest frame rate the game runs at. Gameplay speed is the same at every setting.": "Den högsta bildfrekvensen spelet körs i. Spelhastigheten är densamma i alla inställningar.",
@@ -1134,6 +1134,11 @@
   "Use the saves there": "Använd sparfilerna där",
   "Switches to the saves in that folder. Your current saves stay where they are.": "Byter till sparfilerna i den mappen. Dina nuvarande sparfiler stannar där de är.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Mappen med sparfiler %s är inte tillgänglig (en enhet som inte är ansluten?). Standardmappen används tills den är tillbaka.",
-  "Choose where SafeHouse keeps your saves": "Välj var SafeHouse förvarar dina sparfiler"
+  "Choose where SafeHouse keeps your saves": "Välj var SafeHouse förvarar dina sparfiler",
+  "Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Korea has Korean. A few minutes; Europe needs about 5 GB.": "Lägger till en annan regions språk utan att installera den: Europa har engelska (Storbritannien), franska, tyska, spanska, italienska, nederländska, portugisiska, danska, finska, norska och svenska (text, röster och mellansekvenser), Korea har koreanska. Några minuter; Europa kräver cirka 5 GB.",
+  "Imported languages": "Importerade språk",
+  "Remove %s": "Ta bort %s",
+  "Choose again to delete it": "Välj igen för att ta bort det",
+  "Deletes an imported language's text, voices and cutscene sound from the languages folder. Importing its disc again brings it back. A language an installed region plays from is not listed.": "Tar bort ett importerat språks text, röster och ljud till mellansekvenser från språkmappen. Importera skivan igen för att få tillbaka det. Ett språk som en installerad region använder visas inte."
  }
 }

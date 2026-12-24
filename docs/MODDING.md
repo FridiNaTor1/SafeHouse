@@ -334,14 +334,17 @@ folder's `Text.json` (below: `Languages`, or `Mods/Languages/<Language>/Text.jso
 
 ### Languages (new languages, dubs and subtitles)
 
-Every Sly 2 installation (USA, Europe, Japan) shares one **languages folder**, `sly2-languages`, beside the game
-folders (the launcher: Settings > Games > Sly 2 > Languages > Languages folder). Each language is a folder in it:
+Every Sly 2 installation (USA, Europe, Japan, Korea) shares one **languages folder**, `sly2-languages`, beside the game
+folders (the launcher: Settings > Games > Sly 2 > Languages > Languages folder), and every Sly 3 installation (USA,
+Europe, Korea) shares `sly3-languages`. Each language is a folder in it:
 `English`, `French`, `Japanese`, `English (UK)`... Installing a disc puts its languages there; the launcher can also
-import another region's languages from a disc image, or French and Spanish subtitles from The Sly Collection (PS3).
+import another region's languages from a disc image, or French and Spanish subtitles from The Sly Collection (PS3), and
+**Remove** an imported language that no installed region plays from.
 Every language in the folder is offered on the title screen of every disc (Triangle opens the list; Settings.ini's
 `[Language]` remembers the choice). The options' Language... page chooses the text and the voices apart (Japanese
 voices with English text, ...; `Language` and `Voices` in Settings.ini); a language without its own `Dialog` lines
-is offered for the text only. Choosing on the title screen sets both.
+is offered for the text only. Choosing on the title screen sets both. (The apart page is Sly 2's; Sly 3 has the title
+screen's list and `Language`.)
 
 A language folder holds any of these:
 
@@ -350,9 +353,9 @@ A language folder holds any of these:
 | `Text.json` | the strings, in the `Mods/Text` format above, **numbered as on the USA disc** (the same numbers on every disc), with `"worlds"` and the PC strings' `"port"` |
 | `Dialog/<anything>/<line>.wav` (or `.flac`) | the voice lines, named by the USA line number (the subfolders don't matter) |
 | `Dialog/lengths.json` | optional `{"<line>": seconds}`: how long each line's subtitle stays (else the file's length) |
-| `Movies/<name>.wav` (or `.flac`) | a cutscene's sound by its name: `Prologue`, `Ep1 Intro`, `Ep3 Briefing 2`, ... (stereo) |
+| `Movies/<name>.wav` (or `.flac`) | a cutscene's sound by its name: `Prologue`, `Ep1 Intro`, `Ep3 Briefing 2`, ... (stereo); Sly 3: `Movie 303`, ..., the name on the USA disc |
 | `language.json` | optional: `{"name": "Klingon", "text": "English", "voice": "English", "script": "latin"}` |
-| `Font.bin` | Japanese only: the Japanese disc's text font (kana, kanji), which the import takes from your own Japanese disc |
+| `Font.bin` | Sly 2, Japanese only: the Japanese disc's text font (kana, kanji), which the import takes from your own Japanese disc. Sly 3: every import's text fonts (below) |
 
 **Make a new language:** create `Mods/Languages/<Name>/` (or a folder in the languages folder) with a `Text.json`. That
 is a subtitle language: the voices fall back to English (`"voice"` in language.json picks another). For a dub, add the
@@ -374,6 +377,16 @@ European discs, Circle on the Japanese). A Japanese text of your own (`Mods/Lang
 `Font.bin` (a languages folder made by an older version: start the game from the launcher once with the Japan disc
 installed, or import the Japan disc image again) Japanese plays its voices over the disc's own text, and the title's
 language list says "voices only".
+
+**Sly 3's numbers and fonts.** The European disc numbers its texts, voice lines and cutscenes differently from the USA
+disc. The folder always has the USA numbers (`"ids": "USA"` in `language.json`), whichever disc a language came from, so
+it plays on every disc; a folder an older version filled from a European disc is renumbered once, when the game next
+starts. `Sly3-Release --disc "<installation>" --dump-world-ids ids.jsonl` lists every level's texts and lines with both
+numbers. The USA disc's fonts have few accents: an import writes its disc's fonts to `Font.bin`, and the letters the
+played disc lacks are drawn from the `Font.bin` files in the languages folder. Without one those letters lose their accent.
+The European disc has 1,012 of its English lines and the sound of 16 cutscenes at a lower quality than the USA disc: with
+both discs installed or imported, both play the better recording. The 22 English lines that are other recordings on the
+European disc stay apart, in `English (UK)/Dialog`.
 
 ### Translating (the launcher's Translate page)
 

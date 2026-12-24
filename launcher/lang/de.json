@@ -574,7 +574,7 @@
   "One folder for every region. Add your own language there (or in Mods/Languages): a folder with Text.json, and Dialog / Movies for a dub. MODDING.md explains the files.": "Ein Ordner für alle Regionen. Füge dort deine eigene Sprache hinzu (oder in Mods/Languages): ein Ordner mit Text.json, dazu Dialog / Movies für eine Synchronisation. MODDING.md erklärt die Dateien.",
   "One press of Circle skips a cutscene. Off: hold Circle for 2 seconds.": "Ein Druck auf Kreis überspringt eine Zwischensequenz. Aus: Kreis 2 Sekunden lang halten.",
   "Only your installed disc's language is available.": "Nur die Sprache deiner installierten Disc ist verfügbar.",
-  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > Sly 2 > Languages.": "Nur die Sprache deiner installierten Disc ist verfügbar. Importiere Sprachen anderer Regionen unter Einstellungen > Spiele > Sly 2 > Sprachen.",
+  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > %s > Languages.": "Nur die Sprache deiner installierten Disc ist verfügbar. Importiere Sprachen anderer Regionen unter Einstellungen > Spiele > %s > Sprachen.",
   "Open": "Öffnen",
   "Open binocucom": "Binocucom öffnen",
   "Open download page": "Download-Seite öffnen",
@@ -825,7 +825,7 @@
   "The game's rumble on hits, explosions and scripted moments. The same as the in-game Vibrations option.": "Die Vibration des Spiels bei Treffern, Explosionen und Skriptmomenten. Wie die Vibrationsoption im Spiel.",
   "The game's sound effects.": "Die Soundeffekte des Spiels.",
   "The game's text and voices, from the languages on your installed disc. The same as the game's own language choice; applies the next time the game starts.": "Text und Sprachausgabe des Spiels aus den Sprachen deiner installierten Disc. Wie die Sprachwahl im Spiel selbst; gilt beim nächsten Spielstart.",
-  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > Sly 2 > Languages.": "Text, Sprachausgabe und Zwischensequenzen des Spiels. Automatisch: die Sprache deines Computers, und der Titelbildschirm fragt nach (Dreieck öffnet die Liste erneut). Weitere Sprachen: Einstellungen > Spiele > Sly 2 > Sprachen.",
+  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > %s > Languages.": "Text, Sprachausgabe und Zwischensequenzen des Spiels. Automatisch: die Sprache deines Computers, und der Titelbildschirm fragt nach (Dreieck öffnet die Liste erneut). Weitere Sprachen: Einstellungen > Spiele > %s > Sprachen.",
   "The game's voices.": "Die Stimmen des Spiels.",
   "The gang reunites to steal the scattered parts of Clockwerk.": "Die Bande tut sich wieder zusammen, um die verstreuten Teile von Clockwerk zu stehlen.",
   "The highest frame rate the game runs at. Gameplay speed is the same at every setting.": "Die höchste Bildrate, mit der das Spiel läuft. Die Spielgeschwindigkeit ist bei jeder Einstellung gleich.",
@@ -1134,6 +1134,11 @@
   "Use the saves there": "Die Spielstände dort verwenden",
   "Switches to the saves in that folder. Your current saves stay where they are.": "Wechselt zu den Spielständen in diesem Ordner. Deine aktuellen Spielstände bleiben, wo sie sind.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Der Spielstandordner %s ist nicht verfügbar (ein Laufwerk, das nicht angeschlossen ist?). Bis er wieder da ist, wird der Standardordner verwendet.",
-  "Choose where SafeHouse keeps your saves": "Wähle, wo SafeHouse deine Spielstände aufbewahrt"
+  "Choose where SafeHouse keeps your saves": "Wähle, wo SafeHouse deine Spielstände aufbewahrt",
+  "Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Korea has Korean. A few minutes; Europe needs about 5 GB.": "Fügt die Sprachen einer anderen Region hinzu, ohne sie zu installieren: Europa hat Englisch (UK), Französisch, Deutsch, Spanisch, Italienisch, Niederländisch, Portugiesisch, Dänisch, Finnisch, Norwegisch und Schwedisch (Text, Sprachausgabe und Zwischensequenzen), Korea hat Koreanisch. Einige Minuten; Europa braucht etwa 5 GB.",
+  "Imported languages": "Importierte Sprachen",
+  "Remove %s": "%s entfernen",
+  "Choose again to delete it": "Zum Löschen noch einmal wählen",
+  "Deletes an imported language's text, voices and cutscene sound from the languages folder. Importing its disc again brings it back. A language an installed region plays from is not listed.": "Löscht Text, Sprachausgabe und Zwischensequenz-Ton einer importierten Sprache aus dem Sprachordner. Ein erneuter Import der Disc bringt sie zurück. Eine Sprache, die eine installierte Region verwendet, wird nicht aufgeführt."
  }
 }

@@ -269,10 +269,11 @@ std::string StrScreenScript3(const SW* psw, int id, const int* aarg, bool* pf)
     case STR_TITLE:   // USA 0x222140, PAL 0x222600
     {
         std::string text = StrText3(psw, IdText(s_fTitleProgress ? 14 : 13)) + "\n" + StrText3(psw, IdText(17));
-        if (g_disc.VaLanguageLabels())
+        if (CLanguages() >= 2)
         {
             if (FMenuActive()) return {};
-            const std::string label = StrTitleLanguageHelp3();
+            // (the USA and Korean discs have no labels per language, but the text "Triangle: Language")
+            const std::string label = g_disc.VaLanguageLabels() ? StrTitleLanguageHelp3() : StrText3(psw, IdText(0x66));
             if (!label.empty()) text += "\n" + label;
         }
         return text;

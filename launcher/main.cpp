@@ -1389,6 +1389,26 @@ int main(int argc, char** argv) {
                     return 0;
                 }
             }
+            // --languages sly2|sly3 [--import IMAGE | --share REGION | --remove NAME]: the languages the game offers on the
+            // selected region (Settings > Games "Languages"), after importing a disc image's, sharing an installation's or
+            // deleting an imported one.
+            if (args[0] == "--languages" && (args.size() == 2 || args.size() == 4)) {
+                const auto game = cane::gameFromKey(args[1]);
+                if (!game || !cane::LauncherBackend::sharesLanguages(*game)) throw std::runtime_error("--languages is for sly2 and sly3");
+                if (args.size() == 4) {
+                    if (args[2] == "--import") backend.importLanguagesFromDisc(args[3], cancel, log, *game);
+                    else if (args[2] == "--share") backend.shareInstallationLanguages(args[3], cancel, log, *game);
+                    else if (args[2] == "--remove") backend.removeLanguage(*game, args[3]);
+                    else throw std::runtime_error("Unknown option " + args[2]);
+                }
+                std::cout << "folder: " << cane::utf8(backend.languagesDir(*game)) << "\n";
+                for (const auto& l : backend.gameLanguages(*game))
+                    std::cout << "language: " << l.key << (l.disc ? " (disc)" : "") << (l.text ? " text" : "") << (l.voice ? " voice" : "")
+                              << (l.movies ? " movies" : "") << (l.font ? " font" : "") << "\n";
+                for (const auto& in : backend.installationsWithOwnLanguages(*game)) std::cout << "not shared: " << in.region << "\n";
+                for (const auto& key : backend.removableLanguages(*game)) std::cout << "removable: " << key << "\n";
+                return 0;
+            }
             // --add-to-steam GAME: the game page's "Add to Steam" without the window (SAFEHOUSE_STEAM_ROOT picks a
             // Steam folder, for tests). --steam-status: what the launcher sees of Steam.
             // (GAME collection: the Collection Style Launcher's shortcut, `safehouse --collection`)

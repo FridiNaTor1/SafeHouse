@@ -574,7 +574,7 @@
   "One folder for every region. Add your own language there (or in Mods/Languages): a folder with Text.json, and Dialog / Movies for a dub. MODDING.md explains the files.": "全リージョン共通のフォルダーです。独自の言語をここ（または Mods/Languages）に追加できます：Text.json を入れたフォルダーと、吹き替え用の Dialog / Movies。MODDING.md でファイルを説明しています。",
   "One press of Circle skips a cutscene. Off: hold Circle for 2 seconds.": "○ を 1 回押すとムービーをスキップします。オフ：○ を 2 秒長押しします。",
   "Only your installed disc's language is available.": "インストール済みディスクの言語のみ利用できます。",
-  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > Sly 2 > Languages.": "インストール済みディスクの言語のみ利用できます。他のリージョンの言語は 設定 > ゲーム > Sly 2 > 言語 でインポートしてください。",
+  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > %s > Languages.": "インストール済みディスクの言語のみ利用できます。他のリージョンの言語は 設定 > ゲーム > %s > 言語 でインポートしてください。",
   "Open": "開く",
   "Open binocucom": "ビノキュコムを開く",
   "Open download page": "ダウンロードページを開く",
@@ -825,7 +825,7 @@
   "The game's rumble on hits, explosions and scripted moments. The same as the in-game Vibrations option.": "攻撃を受けたとき、爆発、演出でのゲームの振動。ゲーム内の振動設定と同じです。",
   "The game's sound effects.": "ゲームの効果音。",
   "The game's text and voices, from the languages on your installed disc. The same as the game's own language choice; applies the next time the game starts.": "インストール済みディスクにある言語から選ぶ、ゲームのテキストと音声。ゲーム自体の言語選択と同じです。次にゲームを起動したときに適用されます。",
-  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > Sly 2 > Languages.": "ゲームのテキスト、音声、ムービー。自動：コンピューターの言語で、タイトル画面で確認します（△で一覧を再表示）。他の言語：設定 > ゲーム > Sly 2 > 言語。",
+  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > %s > Languages.": "ゲームのテキスト、音声、ムービー。自動：コンピューターの言語で、タイトル画面で確認します（△で一覧を再表示）。他の言語：設定 > ゲーム > %s > 言語。",
   "The game's voices.": "ゲームの音声。",
   "The gang reunites to steal the scattered parts of Clockwerk.": "再び集まった仲間たちと、散らばったクロックワークのパーツを盗み出せ。",
   "The highest frame rate the game runs at. Gameplay speed is the same at every setting.": "ゲームの最大フレームレート。ゲームの速度はどの設定でも同じです。",
@@ -1134,6 +1134,11 @@
   "Use the saves there": "そこにあるセーブデータを使う",
   "Switches to the saves in that folder. Your current saves stay where they are.": "そのフォルダーのセーブデータに切り替えます。現在のセーブデータはそのまま残ります。",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "セーブフォルダー %s が見つかりません（接続されていないドライブ？）。戻るまではデフォルトのフォルダーを使います。",
-  "Choose where SafeHouse keeps your saves": "SafeHouse がセーブデータを置く場所を選択"
+  "Choose where SafeHouse keeps your saves": "SafeHouse がセーブデータを置く場所を選択",
+  "Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Korea has Korean. A few minutes; Europe needs about 5 GB.": "別のリージョンをインストールせずに、その言語だけを追加します。ヨーロッパ版には英語（イギリス）、フランス語、ドイツ語、スペイン語、イタリア語、オランダ語、ポルトガル語、デンマーク語、フィンランド語、ノルウェー語、スウェーデン語（テキスト、音声、ムービー）、韓国版には韓国語があります。数分かかります。ヨーロッパ版は約 5 GB 必要です。",
+  "Imported languages": "インポートした言語",
+  "Remove %s": "%s を削除",
+  "Choose again to delete it": "もう一度選ぶと削除します",
+  "Deletes an imported language's text, voices and cutscene sound from the languages folder. Importing its disc again brings it back. A language an installed region plays from is not listed.": "インポートした言語のテキスト、音声、ムービーの音声を言語フォルダーから削除します。ディスクをもう一度インポートすると元に戻ります。インストール済みのリージョンが使っている言語は表示されません。"
  }
 }
