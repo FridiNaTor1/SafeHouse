@@ -14,7 +14,7 @@ right id; on two discs' own English its differences are the builds' wording (--w
 import argparse, collections, difflib, json, os, re, subprocess, sys, tempfile, unicodedata
 
 # (the files' ids of the same movies: the same lengths and pictures on both discs; 337 has no European partner)
-MOVIES = [(303, 34, 40), (338, 1, 4), (339, 1, 0)]
+MOVIES = {"Europe": [(303, 34, 40), (338, 1, 4), (339, 1, 0)], "Korea": [(303, 34, 39), (338, 1, 38), (339, 1, 0)]}
 
 
 def load(path):
@@ -81,7 +81,8 @@ def render(usa, other):
            "constexpr int c_aidUsaOnly[] = {" + ", ".join(map(str, without)) + "};   // strings the European build lacks",
            "constexpr int c_aidEuropeUnused[] = {" + ", ".join(map(str, unused)) + "};   // numbers no string has",
            "// {first USA id, count, added}: movie files (not the USA disc's 337)",
-           "constexpr MOVIEIDRANGE c_amovierEurope[] = {" + ", ".join("{%d, %d, %d}" % m for m in MOVIES) + "};", ""]
+           *(f"constexpr MOVIEIDRANGE c_amovier{disc}[] = {{" + ", ".join("{%d, %d, %d}" % m for m in rows) + "};"
+             for disc, rows in MOVIES.items()), ""]
     return "\n".join(out), errors, len(lines_usa)
 
 

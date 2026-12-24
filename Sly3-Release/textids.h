@@ -6,6 +6,7 @@
 //
 // The port's constants, the languages folder and its users speak USA ids; region.h IdText / IdTextUsa translate.
 
+#include <cstddef>
 #include <iterator>
 
 namespace sly3ids
@@ -37,18 +38,13 @@ constexpr int IdUsaOfEurope(int id)
 }
 
 // the movies' file ids ("Movie 343"): the same movie on the USA disc (-1: none)
-constexpr int IdMovieEuropeOfUsa(int idUsa)
+template <std::size_t c> constexpr int IdMovieUsaOf(const MOVIEIDRANGE (&a)[c], int id)
 {
-    for (const MOVIEIDRANGE& r : c_amovierEurope)
-        if (idUsa >= r.idUsa && idUsa < r.idUsa + r.cid) return idUsa + r.did;
-    return -1;
-}
-constexpr int IdMovieUsaOfEurope(int id)
-{
-    for (const MOVIEIDRANGE& r : c_amovierEurope)
+    for (const MOVIEIDRANGE& r : a)
         if (id - r.did >= r.idUsa && id - r.did < r.idUsa + r.cid) return id - r.did;
     return -1;
 }
+constexpr int IdMovieUsaOfEurope(int id) { return IdMovieUsaOf(c_amovierEurope, id); }
 
 // Every number of either build has its partner or is listed as one without: checked as this compiles.
 constexpr bool FTextIdsOneToOne()

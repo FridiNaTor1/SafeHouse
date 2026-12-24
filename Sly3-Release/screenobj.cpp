@@ -1,6 +1,7 @@
 // See screenobj.h. Reference ports: Sly2-Reference game/m_210E90_p3.cpp, m_210E90_c.cpp.
 
 #include "screenobj.h"
+#include "langstore.h"
 
 #include "loadtrace.h"
 #include "shd.h"
@@ -105,6 +106,7 @@ void LoadElemBodyFromBrx(SELEM& e, CBinaryInputStream* pbis, int depth)
             g.second.idx = uint32_t(e.asub.size());
             e.asub.push_back(std::move(g.second));
         }
+        if (g_plangcapture) g_plangcapture->Font(e);   // (--import-languages: the disc's fonts, langfont.h)
         break;
     }
     default:              // 0, 2 (a transform: no data in Sly 3), 5 (0x264384)

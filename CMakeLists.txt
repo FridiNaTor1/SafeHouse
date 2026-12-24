@@ -412,6 +412,7 @@ if(CANE_BUILD_SLY3)
        ENVIRONMENT "SLY2N_HELPERS=${helpers};SLY2N_HELPERSPIN=0")
   endforeach()
   add_test(NAME sly3-rumble COMMAND Sly3-Release --rumble-selftest)
+  add_test(NAME sly3-language COMMAND Sly3-Release --language-selftest "${CMAKE_BINARY_DIR}/language-selftest-sly3")
   if(WIN32)
    # The Windows speaker-routing tests switch outputs with the original stream still open.
    add_test(NAME sly3-audio COMMAND Sly3-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest-sly3")
