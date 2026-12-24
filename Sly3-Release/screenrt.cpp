@@ -16,6 +16,7 @@
 #include "../platform/button_prompts.h"
 #include "worldglobals.h"
 #include "region.h"
+#include "regionids.h"
 #include "dance.h"
 #include "aipassword3.h"
 #include "actor.h"
@@ -1213,7 +1214,6 @@ std::string StrScreenScript(int id)
 // The screen objects' script methods (the splicewrap thunks 0x10DAF0..0x10DEF8: their CRefs by 0x201360, a void
 // result)
 #include "objmethod.h"
-#include "regionids.h"
 namespace
 {
 CRef RefVoid()

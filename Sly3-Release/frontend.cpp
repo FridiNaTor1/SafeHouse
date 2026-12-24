@@ -818,7 +818,7 @@ void StartBootSequence(bool fMovie)
     if (fMovie)
     {
         const auto keys = g_disc.ElfKeys();
-        for (uint32_t id : {uint32_t(pal ? sly3::pal::MOVIE_LOGO_A : sly3::MOVIE_LOGO_A), uint32_t(sly3::MOVIE_LOGO_B)})
+        for (uint32_t id : {g_disc.IdMovieLogo(0), g_disc.IdMovieLogo(1)})
             for (const auto& [va, fk] : keys)
                 if (fk.id == id) QueueMovie(g_disc.PbElfOwn(va, 64));
     }

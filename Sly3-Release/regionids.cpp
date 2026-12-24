@@ -8,7 +8,7 @@ namespace sly3
 {
 namespace
 {
-// Europe. Its tool run numbered three more objects in p_ext and one each in v_macro and v_ext; the other steps fall between
+// The European build, on the European and Korean discs. Its tool run numbered three more objects in p_ext and one each in v_macro and v_ext; the other steps fall between
 // ids no world uses (64658..64669, 64704..64729, 157856..157859, 163125..163268, 165002..165007).
 constexpr IDRANGE s_aoidEurope[] = {
     {51504, 1}, {51506, 2}, {51508, 3}, {64670, 4}, {64730, 6}, {140114, 7}, {140841, 8}, {157860, 7}, {163269, 8}, {165008, 9},
@@ -32,7 +32,7 @@ struct REGIONIDS
 constexpr REGIONIDS s_idsUsa{nullptr, 0, nullptr, 0};
 constexpr REGIONIDS s_idsEurope{s_aoidEurope, std::size(s_aoidEurope), s_aoptidEurope, std::size(s_aoptidEurope)};
 
-const REGIONIDS& Ids() { return g_disc.Region() == DISCREGION::Europe ? s_idsEurope : s_idsUsa; }
+const REGIONIDS& Ids() { return g_disc.FEuropeanBuild() ? s_idsEurope : s_idsUsa; }
 }  // namespace
 
 int OidFromUsa(int oid) { const REGIONIDS& r = Ids(); return IdFromUsa(r.aoid, r.coid, oid); }

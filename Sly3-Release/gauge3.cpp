@@ -736,7 +736,7 @@ bool F3dChoosable3() { return FChallenge3d3() || FJob3d3(); }
 static std::string StrNoticeText3(bool fButtons)
 {
     const SW* psw = g_psw;
-    const bool fPal = g_disc.Region() == DISCREGION::Europe;
+    const bool fPal = g_disc.FEuropeanBuild();
     auto t = [&](int id) {
         // The PAL notice callbacks use their own text IDs (0x223538 / 0x223608).
         if (fPal) id -= id == 0x47 ? 2 : 3;

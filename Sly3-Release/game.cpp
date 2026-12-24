@@ -946,9 +946,8 @@ int RunGame(const GAMEOPTS& go)
     sly3::LoadModVehicleAppearances(g_disc.AdirModRoots());
     const auto notifyLua = [] {
         const int record = g_transition.fWorldDataLoaded ? g_transition.iwrecCur : -1;
-        const auto region = g_disc.Region();
         sly3mod::WorldReady(record, sly3::FModTestWorld(g_psw) ? "mod_test_world" : record > 0 ? g_disc.SzWorldElf(record) : std::string(),
-            region == DISCREGION::Europe ? "Europe" : region == DISCREGION::Japan ? "Japan" : "USA");
+            g_disc.SzRegion());
     };
     // SLY2N_RTZ=1: the PS2's float rounding (toward zero) for the whole game (the differential harnesses: the
     // reference's interpreter rounds its FPU / VU arithmetic that way)
