@@ -24,7 +24,7 @@ namespace
 // G: the game's own words (its text in that language: the menus' On / Off 0x48 / 0x49 / 0x51 / 0x52, the Binocucom
 // 0x2AC, the "Operation:" job names, a job 0x6B / 0x138); P: ours. The French text says "tu" and puts a space before
 // a colon, as the game's does; the Japanese text uses the game's ASCII ':' and "(O)ボタン:" button style; the Korean
-// text the Korean disc's words (켜짐 / 꺼짐, 작업 for a job, 바이노큐컴, 전리품) and only syllables its fonts can compose
+// text the Korean disc's words (켜짐 / 꺼짐, 작업 for a job, 바이노큐컴, 보물) and only syllables its fonts can compose
 // (their jamo lack the vowel ㅒ and the finals ㄳ ㄻ ㄼ ㄽ ㄾ ㄿ ㅋ, in every world or in some).
 constexpr int CLANG = 13;
 struct ROW
@@ -488,15 +488,15 @@ constexpr ROW s_arow[] = {
     {PTX_CopsMapOriginal, {"The original game", "Le jeu original", "Il gioco originale", "Das Originalspiel", "El juego original", "Het originele spel", "O jogo original", "Det originale spil", "Alkuperäinen peli", "Det originale spillet", "Originalspelet", "オリジナル",
         "오리지널 게임"}},
     {PTX_CopsMapNative, {"New map: loot, safe points, power-ups", "Nouvelle carte : butin, points sûrs, bonus", "Nuova mappa: bottino, punti sicuri, potenziamenti", "Neue Karte: Beute, sichere Orte, Power-ups", "Mapa nuevo: botín, puntos seguros, potenciadores", "Nieuwe kaart: buit, veilige plekken, power-ups", "Novo mapa: saque, pontos seguros, power-ups", "Nyt kort: bytte, sikre steder, power-ups", "Uusi kartta: saalis, turvapaikat, tehosteet", "Nytt kart: bytte, trygge steder, power-ups", "Ny karta: byte, säkra platser, power-ups", "あたらしいマップ",
-        "새 맵: 전리품, 안전지대, 파워업"}},
+        "새 맵: 보물, 안전 지점, 파워업"}},
     {PTX_CopsFirstTo, {"First to 5 points wins!", "Le premier à 5 points gagne !", "Vince chi arriva a 5 punti!", "Wer zuerst 5 Punkte hat, gewinnt!", "¡Gana el primero en llegar a 5 puntos!", "Wie het eerst 5 punten heeft, wint!", "Ganha quem chegar primeiro a 5 pontos!", "Først til 5 point vinder!", "Ensimmäinen 5 pisteeseen voittaa!", "Først til 5 poeng vinner!", "Först till 5 poäng vinner!", "5ポイントでかち!",
         "5점을 먼저 얻으면 승리!"}},
     {PTX_CopsSlyLoot, {"Sly has the loot!", "Sly a le butin !", "Sly ha il bottino!", "Sly hat die Beute!", "¡Sly tiene el botín!", "Sly heeft de buit!", "O Sly tem o saque!", "Sly har byttet!", "Slyllä on saalis!", "Sly har byttet!", "Sly har bytet!", "スライがおたからをゲット!",
-        "슬라이가 전리품을 가졌습니다!"}},
+        "슬라이가 보물을 가졌습니다!"}},
     {PTX_CopsDelivered, {"Loot delivered!", "Butin livré !", "Bottino consegnato!", "Beute abgeliefert!", "¡Botín entregado!", "Buit afgeleverd!", "Saque entregue!", "Byttet er afleveret!", "Saalis toimitettu!", "Byttet er levert!", "Bytet levererat!", "おたからをとどけた!",
-        "전리품 배달 완료!"}},
+        "보물 배달 완료!"}},
     {PTX_CopsDropped, {"Sly dropped the loot!", "Sly a lâché le butin !", "Sly ha perso il bottino!", "Sly hat die Beute fallen lassen!", "¡Sly ha soltado el botín!", "Sly heeft de buit laten vallen!", "O Sly deixou cair o saque!", "Sly tabte byttet!", "Sly pudotti saaliin!", "Sly mistet byttet!", "Sly tappade bytet!", "スライがおたからをおとした!",
-        "슬라이가 전리품을 떨어뜨렸습니다!"}},
+        "슬라이가 보물을 떨어뜨렸습니다!"}},
     {PTX_CopsCaught, {"Carmelita caught Sly!", "Carmelita a attrapé Sly !", "Carmelita ha preso Sly!", "Carmelita hat Sly erwischt!", "¡Carmelita ha atrapado a Sly!", "Carmelita heeft Sly gepakt!", "A Carmelita apanhou o Sly!", "Carmelita fangede Sly!", "Carmelita nappasi Slyn!", "Carmelita tok Sly!", "Carmelita fångade Sly!", "カルメリータがスライをつかまえた!",
         "카멜리타가 슬라이를 잡았습니다!"}},
     {PTX_CopsKnockedOut, {"Sly knocked Carmelita out!", "Sly a assommé Carmelita !", "Sly ha messo KO Carmelita!", "Sly hat Carmelita ausgeknockt!", "¡Sly ha noqueado a Carmelita!", "Sly heeft Carmelita uitgeschakeld!", "O Sly pôs a Carmelita KO!", "Sly slog Carmelita ud!", "Sly tyrmäsi Carmelitan!", "Sly slo ut Carmelita!", "Sly slog ut Carmelita!", "スライがカルメリータをたおした!",
@@ -506,7 +506,7 @@ constexpr ROW s_arow[] = {
     {PTX_CopsPowerCarm, {"Power-up: &2L&.", "Bonus : &2L&.", "Potenziamento: &2L&.", "Power-up: &2L&.", "Potenciador: &2L&.", "Power-up: &2L&.", "Poder: &2L&.", "Power-up: &2L&.", "Tehoste: &2L&.", "Power-up: &2L&.", "Power-up: &2L&.", "パワーアップ: &2L&.",
         "파워업: &2L&."}},
     {PTX_CopsYouCarry, {"You have the loot: get it to a safe point!", "Vous avez le butin : apportez-le à un point sûr !", "Hai il bottino: portalo a un punto sicuro!", "Du hast die Beute: bring sie zu einem sicheren Ort!", "¡Tienes el botín: llévalo a un punto seguro!", "Je hebt de buit: breng hem naar een veilige plek!", "Tens o saque: leva-o para um ponto seguro!", "Du har byttet: bring det til et sikkert sted!", "Saalis on sinulla: vie se turvapaikkaan!", "Du har byttet: få det til et trygt sted!", "Du har bytet: ta det till en säker plats!", "おたからをセーフポイントへ!",
-        "전리품을 안전지대으로 가져가세요!"}},
+        "보물을 안전 지점으로 가져가세요!"}},
     {PTX_CopsSlyWins, {"Sly Wins!", "Sly gagne !", "Vince Sly!", "Sly gewinnt!", "¡Gana Sly!", "Sly wint!", "O Sly ganha!", "Sly vinder!", "Sly voittaa!", "Sly vinner!", "Sly vinner!", "スライのかち!",
         "슬라이의 승리!"}},
     {PTX_CopsCarmWins, {"Carmelita Wins!", "Carmelita gagne !", "Vince Carmelita!", "Carmelita gewinnt!", "¡Gana Carmelita!", "Carmelita wint!", "A Carmelita ganha!", "Carmelita vinder!", "Carmelita voittaa!", "Carmelita vinner!", "Carmelita vinner!", "カルメリータのかち!",
