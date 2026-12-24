@@ -952,7 +952,7 @@ int DumpWorldIdsCommand(const std::string& pathOut)
         for (const auto& [id, str] : psw->atext) text.push_back({id, IdTextUsa(id), Utf8OfGameText(str)});
         for (const SNDSTREAM& e : g_sound.adialog)
         {
-            const std::string file = g_disc.FExternal(e.fk.isector) ? g_disc.PathOf(e.fk.isector) : std::string();
+            const std::string file = e.fk.isector >= CDisc::ISECTOR_EXTERNAL ? g_disc.PathOf(e.fk.isector) : std::string();
             lines.push_back({e.id, IdTextUsa(e.id), e.oidSpeaker, std::round(double(e.tLength) * 1000.0) / 1000.0, file});
         }
         out << json{{"disc", g_disc.SzDisc()}, {"language", szKey ? szKey : "?"}, {"world", iworld}, {"text", text}, {"lines", lines}}.dump() << '\n';

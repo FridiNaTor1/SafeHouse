@@ -38,6 +38,7 @@
 #include "../update.h"
 #include "../cls.h"
 #include "../lo.h"
+#include "../regionids.h"
 
 #include <algorithm>
 #include <functional>
@@ -1261,7 +1262,7 @@ void ActivateTasksAtStartCore3(const std::vector<TASK3*>& a)
     // Refresh the authored switch handler once it can read the restored lesson state.
     if (g_transition.iwrecCur == 2)
     {
-        const OID oidSwitch = g_disc.FEuropeanBuild() ? 163534 : 163526;
+        const OID oidSwitch = sly3::OidFromUsa(163526);
         constexpr uint32_t symRefreshAvailability = 1936;
         for (LO* plo : AploOfOid(g_psw, oidSwitch))
             if (plo->fInWorld) HandleLoSpliceEvent(plo, symRefreshAvailability, false, 0, nullptr);

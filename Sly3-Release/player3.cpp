@@ -3,7 +3,7 @@
 // Sly 3's classes through vtmap3.cpp, with the Sly 3 differences ported from the Sly 3 asm (orig3 comments).
 #include "player3.h"
 #include "disc.h"
-#include "game/campaignids3.h"
+#include "regionids.h"
 #include "transition.h"
 #include "game/guru3.h"
 #include "codepanel3.h"
@@ -283,7 +283,7 @@ void ActorPathStep3(LO* ploActor, LO* ploPath, int b1, int b2, float g3, int f10
     // path (z 209..253) down to z -11 and steers Murray off the deck. Follow this
     // curve directly, keeping the normal walk speed, collision and arrival check.
     const bool boarding = ploActor->oid == 26 && g_transition.iwrecCur == 15 &&
-                          ploPath->oid == sly3::CampaignObjects().boardingPath;
+                          ploPath->oid == sly3::OidFromUsa(94179);
     pstep->fNoAvoid = f104 || boarding;
     pstep->fWalk = b2;
     pstep->uSpeed = g3;

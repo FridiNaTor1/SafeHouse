@@ -23,6 +23,7 @@
 #include "lo.h"
 #include "porttext.h"
 #include "render.h"
+#include "regionids.h"
 #include "routetele.h"
 #include "screenrt.h"
 #include "screen3.h"
@@ -208,6 +209,7 @@ struct ROUND
 bool FPrint() { static const bool s_f = std::getenv("SLY3_COPSPRINT") != nullptr; return s_f; }
 
 constexpr int kIwrecVenice = 3;
+// (the high ones by the USA disc's numbers: sly3::OidFromUsa)
 constexpr OID kOidHud2p = 3325, kOidBoard = 140111, kOidResult = 1066, kOidJobCops = 2409;
 constexpr OID kOidStand = 159608, kOidSafe = 159616, kOidLoot = 9991;
 constexpr OID kOidPower = 159593;   // (Venice's power-up: a breakable with its glow, at the proxies 140842..140847)
@@ -666,7 +668,7 @@ void OnPlayersChosen(SW* psw)
     // town's zones) holds the whole town: both views stayed on the far overview. The round is played on foot: that zone
     // forced off (the zones' own forced state, orig3 0x221268), the town's zone cameras (priority 2) follow the players)
     if (h.iworld == 31)
-        if (LO* pz = PloFindSwObjectByOid(psw, 56193)) SetZoneForced(pz, 0);
+        if (LO* pz = PloFindSwObjectByOid(psw, sly3::OidFromUsa(56193))) SetZoneForced(pz, 0);
     for (int i = 0; i < r.cplayer; ++i)
     {
         PLAYER& p = r.ap[size_t(i)];
@@ -690,7 +692,7 @@ void OnPlayersChosen(SW* psw)
     }
     // the original's presentation: the 2P HUD (the bands, the portraits) and the score board, copied from v_ext
     r.pso2p = PloFromVenice(psw, kOidHud2p);
-    r.pboard = PloFromVenice(psw, kOidBoard);
+    r.pboard = PloFromVenice(psw, sly3::OidFromUsa(kOidBoard));
     if (r.pso2p) ShowScreenObj(r.pso2p, -1);
     // the original's stands, safe points and loot (3D, v_ext's models) on the hub's sites
     {
@@ -705,10 +707,10 @@ void OnPlayersChosen(SW* psw)
                     for (SOE& e : static_cast<ALO*>(up.get())->asoe) SetSoeOff(static_cast<ALO*>(up.get()), &e);
             return plo;
         };
-        for (const SITE& st : h.aloot) r.aploStand.push_back(place(kOidStand, st, 0.0f));
-        for (const SITE& st : h.asafe) r.aploSafe.push_back(place(kOidSafe, st, 0.0f));
+        for (const SITE& st : h.aloot) r.aploStand.push_back(place(sly3::OidFromUsa(kOidStand), st, 0.0f));
+        for (const SITE& st : h.asafe) r.aploSafe.push_back(place(sly3::OidFromUsa(kOidSafe), st, 0.0f));
         for (const SITE& st : h.aloot) r.aploLoot.push_back(place(kOidLoot, st, 60.0f));
-        for (const SITE& st : h.apower) r.aploPower.push_back(place(kOidPower, st, 0.0f));
+        for (const SITE& st : h.apower) r.aploPower.push_back(place(sly3::OidFromUsa(kOidPower), st, 0.0f));
         ShowLoots();
         ShowPowers();
     }
@@ -983,7 +985,7 @@ void PlaceVeniceCopy(LO* plo, int iplayer, bool fStart)
     float best = fStart ? 1e9f : -1.0f;
     for (OID oid : {121625, 121627, 121629, 121626})
     {
-        LO* pspawn = g_psw ? PloFindSwObjectByOid(g_psw, oid) : nullptr;
+        LO* pspawn = g_psw ? PloFindSwObjectByOid(g_psw, sly3::OidFromUsa(oid)) : nullptr;
         if (!pspawn) continue;
         const glm::vec3 pos = PosLoWorld(pspawn);
         float d = fStart ? 1e9f : 1e9f;

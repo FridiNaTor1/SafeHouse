@@ -23,6 +23,7 @@
 #include "scenesw.h"
 #include "spliceobj.h"
 #include "ref.h"
+#include "regionids.h"
 #include "frame.h"
 #include "gc.h"
 #include "pair.h"
@@ -59,8 +60,8 @@ static const int kIwrecWall = std::getenv("SLY3_GALLEONWALLW") ? std::atoi(std::
 // stands (Get a Job / Grapple-Cam Break-in's room: General Tsao's hall), her silhouette on it the kind-8 shadow volumes
 // of 69942 (seven pieces, shader 75659, darkening the lit paper by the frame's alpha as on the PS2). SLY3_GALLEONWALLOID=
 // 73253: the folding screen c_partition as before (no silhouette); SLY3_GALLEONSHADOWOID=0: the screen without her)
-static const int kOidPaperWall = std::getenv("SLY3_GALLEONWALLOID") ? std::atoi(std::getenv("SLY3_GALLEONWALLOID")) : 69964;
-static const int kOidJingShadow = std::getenv("SLY3_GALLEONSHADOWOID") ? std::atoi(std::getenv("SLY3_GALLEONSHADOWOID")) : 69942;
+int OidPaperWall() { const char* sz = std::getenv("SLY3_GALLEONWALLOID"); return sz ? std::atoi(sz) : sly3::OidFromUsa(69964); }
+int OidJingShadow() { const char* sz = std::getenv("SLY3_GALLEONSHADOWOID"); return sz ? std::atoi(sz) : sly3::OidFromUsa(69942); }
 constexpr int kOidHelm = 44234, kOidDeckSpot = 44236;   // (the ship's helm spot: the battle script's helmsman's place)
 constexpr int kOidGuru = 29, kOidPandaKing = 30, kOidDimitri = 27899, kOidMurray = 26, kOidPenelope = 31;
 
@@ -791,14 +792,14 @@ bool FPlaceDelta(const ALO* palo, glm::mat4* pdmat)
 void PlaceWall()
 {
     if (r.pwall || r.cplayer < 4 || !r.ap[3].pship || PckwsKeptWorld(kIwrecWall) != PCKWS_Ready) return;
-    LO* ptmpl = PloKeptFind(kIwrecWall, kOidPaperWall, 0);
+    LO* ptmpl = PloKeptFind(kIwrecWall, OidPaperWall(), 0);
     if (!ptmpl) { r.pwall = r.ap[3].pship; std::printf("galleon3: no paper wall in the kept world\n"); return; }
     r.posWallKept = glm::vec3(sly3::MatLoWorld3(ptmpl)[3]);
-    r.cwall = kOidPaperWall == 69964 ? 4 : 1;
+    r.cwall = OidPaperWall() == sly3::OidFromUsa(69964) ? 4 : 1;
     for (int i = 0; i < r.cwall; ++i) r.awall[i].plo = PloPcCloneIntoWorld(r.psw, ptmpl, true);   // (top level: placed each frame)
     r.pwall = r.awall[0].plo;
     std::printf("galleon3: paper wall %p (a copy of %d, cid 0x%X; %d screens)\n", (void*)r.pwall, ptmpl->oid, r.pwall ? unsigned(r.pwall->Cid()) : 0u, r.cwall);
-    if (LO* psh = kOidJingShadow > 0 ? PloKeptFind(kIwrecWall, kOidJingShadow, 0) : nullptr)
+    if (LO* psh = OidJingShadow() > 0 ? PloKeptFind(kIwrecWall, OidJingShadow(), 0) : nullptr)
     {
         r.pshadow = PloPcCloneIntoWorld(r.psw, psh, true);   // (top level too, beside the front screen as there)
         r.dposShadow = glm::vec3(sly3::MatLoWorld3(psh)[3]) - r.posWallKept;

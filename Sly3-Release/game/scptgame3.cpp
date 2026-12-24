@@ -70,6 +70,7 @@
 #include "../update.h"
 #include "../cmworld.h"
 #include "../jtthrow.h"
+#include "../regionids.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1512,14 +1513,7 @@ void RegisterTaskMethods3()
         constexpr OID oidBarBrawl = 2761, oidBarKnockout = 2762;
         const bool fBarBrawl = plo && s_psw && s_psw->filter == iworldBar &&
                                (plo->oid == oidBarBrawl || plo->oid == oidBarKnockout);
-        constexpr int iworldDogfight = 21;
-        constexpr OID oidSemifinalFlight = 3147;
-        // PAL ACES Semifinals calls handler 2431 after reading this flag through option 735.
-        // The handler accounts for the lost plane and asks the authored spawner for a replacement.
-        const bool fPalSemifinal = plo && plo->psidebag && s_psw && s_psw->filter == iworldDogfight &&
-                                   plo->oid == oidSemifinalFlight && g_disc.FEuropeanBuild() &&
-                                   plo->psidebag->FFindBinding(2431, nullptr);
-        const bool fHandler = s_fAll || fOutbackBoss || fBarBrawl || fPalSemifinal || hackgame3::FActive(s_psw) ||
+        const bool fHandler = s_fAll || fOutbackBoss || fBarBrawl || hackgame3::FActive(s_psw) ||
                               (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));
         return RefBool(fHandler && p && FScptRunning3(p));
     });

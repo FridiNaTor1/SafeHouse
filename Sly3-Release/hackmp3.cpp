@@ -11,6 +11,7 @@
 #include "alo.h"
 #include "glob.h"
 #include "lo.h"
+#include "regionids.h"
 #include "render.h"
 #include "scene.h"
 #include "shd.h"
@@ -170,11 +171,10 @@ int IcharStep(int iplayer, int ichar, int d)
     }
     return ichar;
 }
-// Each ship colour has three shades. In PAL the green IDs overlap the
-// USA blue range, so choose the disc first, including on the select screen.
+// Each ship colour has three shades, nine shaders in a row (regionids.h).
 int ShipColourSet(const GLOB& g)
 {
-    const int first = g_disc.FEuropeanBuild() ? 0x16BDB : 0x16BD5;
+    const int first = sly3::OidFromUsa(0x16BD5);
     for (const SUBGLOB& sg : g.asubglob)
         if (sg.pshd && sg.pshd->id >= first && sg.pshd->id < first + 9)
         {

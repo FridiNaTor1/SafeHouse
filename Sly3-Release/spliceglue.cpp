@@ -54,6 +54,7 @@
 #include <set>
 #include <cstring>
 #include "guard.h"
+#include "regionids.h"
 #include "game/scptgame3.h"
 #include "game/task3.h"
 #include <functional>
@@ -403,10 +404,11 @@ OPTFIELDKEY SetterFieldKey(int cid, int eopid3)
 namespace
 {
 // orig 0x001FFCF8: an option id's property (EOPID) for the object's class (the sorted table D_00279AD0[cid]
-// of (optid, EOPID*)); -1 when the class has none
+// of (optid, EOPID*)); -1 when the class has none. optid is the USA id (regionids.h), the table has the disc's.
 int EopidFromOptid(CID cid, int optid)
 {
     if (cid < 0 || !g_disc.FIsOpen()) return -1;
+    const int optidDisc = sly3::OptidFromUsa(optid);
     const uint32_t c = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8);
     const uint32_t a = g_disc.U32Elf(S3VA(0x279AD0) + static_cast<uint32_t>(cid) * 8 + 4);
     int lo = 0, hi = static_cast<int>(c) - 1;
@@ -414,8 +416,8 @@ int EopidFromOptid(CID cid, int optid)
     {
         const int mid = (lo + hi) >> 1;
         const int k = static_cast<int>(g_disc.U32Elf(a + static_cast<uint32_t>(mid) * 8));
-        if (k == optid) return static_cast<int>((g_disc.U32Elf(a + static_cast<uint32_t>(mid) * 8 + 4) - S3VA(0x2AC880)) / 0x28);
-        if (optid < k) hi = mid - 1;
+        if (k == optidDisc) return static_cast<int>((g_disc.U32Elf(a + static_cast<uint32_t>(mid) * 8 + 4) - S3VA(0x2AC880)) / 0x28);
+        if (optidDisc < k) hi = mid - 1;
         else lo = mid + 1;
     }
     return -1;
@@ -580,7 +582,6 @@ CRef RefSmaOption(int bifk, SMA* psma, int optid, const CRef* pref)
         rm.SetMethod(pm);
         return rm;
     };
-    // Resolve the SMA's option against the active disc. Option 249 snaps to a state in PAL and retracts in USA.
     const int eopid = EopidFromOptid(0xAD, optid);
     if (bifk == 111)
     {
@@ -828,7 +829,7 @@ struct SNDMETHODS
     {
         using A = const std::vector<CRef>&;
         RegisterObjectMethod(0x102038, [](LO*, A a) { return RefRetainSound(PsndStartDialog(NArg(a, 0, -1), NArg(a, 1))); });  // 0x1FE5F0
-        // Sly 3 EOPID 144 (PAL option 282, USA 281) passes the speaker as a third argument.
+        // Sly 3 EOPID 144 (option 281) passes the speaker as a third argument.
         // Guard Duty's SCPT 2387 waits for these replies with command 0x5F.
         RegisterObjectMethod3(0x102450, [](LO*, A a) {
             return RefRetainSound(PsndStartDialog(NArg(a, 0, -1), NArg(a, 1), PloArg(a, 2)));
@@ -1035,7 +1036,6 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     // (Sly 3: the handlers below compare Sly 2 option ids: the Sly 3 id converted at their entry, game/optid3.h; an
     // object's options (the LO path after them) are Sly 3's)
-    // The class 0xBB pad options have different IDs on PAL and USA discs.
     if (PADWRAP3* pw = dynamic_cast<PADWRAP3*>(pbasic)) return RefPadwrap3Option(bifk, pw, EopidFromOptid(0xBB, optid));
     // (Sly 3's hit record, class 0xC4: so.h CTMSGBASIC3; options by the Sly 3 descriptor 0x32CA80 rows 1644..1651)
     if (CTMSGBASIC3* pm = dynamic_cast<CTMSGBASIC3*>(pbasic))
@@ -1044,7 +1044,6 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         CRef r;
         if (!pc) return r;
         auto n = [&]() { return pref ? (pref->m_tagk == TAGK_F32 ? static_cast<int>(pref->m_g) : pref->RefCoerceS32().m_n) : 0; };
-        // The sender's option is 276 in USA and 277 in PAL. Use the descriptor so both scripts get the sender.
         switch (EopidFromOptid(0xC4, optid))
         {
         case 1644: if (bifk == 111) r.SetBasic(pc->ploSender); break;  // +0x14
@@ -1068,7 +1067,6 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     if (pbasic == &s_promptbasic)
     {
         if (bifk != 111) return CRef(TAGK_Void);
-        // The widget's show and end methods have different option IDs in PAL and USA.
         const int eopid = EopidFromOptid(0xC5, optid);
         if (eopid != 1466 && eopid != 1467) return CRef(TAGK_Void);
         const bool show = eopid == 1466;
@@ -1093,16 +1091,15 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     if (worldOption == 986)
     {
-        // The current player lookup is native in both regions. PAL's option number has no Sly 2 alias.
+        // (the option has no Sly 2 alias)
         CRef ref;
         if (FMakeObjectMethod(0x10AA80, pbasic, 1, &ref)) return ref;
     }
-    // The world dialog table method is option 508 in USA and 509 in PAL. Resolve it by the world descriptor.
+    // (option 508, by the world's descriptor: EOPID 1007, the dialog table method)
     int optid2 = worldOption == 1007 ? 454 : sly3::Optid2FromOptid3(optid);
     AIJOB* pjob = dynamic_cast<AIJOB*>(pbasic);
     if (pjob && bifk == 111)
     {
-        // PAL and USA assign different option IDs to these JOB and JOBSCRIPT properties.
         // Turf War's flight script reads the command list to find its authored route markers.
         const int cid = dynamic_cast<JOBSCRIPT*>(pjob) ? S3CID(0xA9) : S3CID(0x9B);
         switch (EopidFromOptid(cid, optid))
@@ -1159,7 +1156,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     if (worldOption == 985)
     {
-        // orig3: 0x10A9D8 (the world's EOPID 985, option 983 in USA and 985 in PAL) -> 0x1F4B00: player
+        // orig3: 0x10A9D8 (the world's EOPID 985, option 983) -> 0x1F4B00: player
         // i's pad record (0x36E740 + i * 0x11C0) +0x110C set to the object: the old one's vt slot 83 told -1, the new
         // one's its index (a Carmelita-class guard takes the pad: aicarm3.h), GAME +0x10 / +0x14 the character. The two-
         // player games give player 2's pad to Carmelita (Cops and Robbers' start) and take a player's pad while it is
@@ -1201,9 +1198,9 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             }
         return CRef(TAGK_Void);
     }
-    // PAL's docks query 314 for their occupant. A missing result coerces
+    // The docks ask for their occupant's player. A missing result coerces
     // both docks to player zero, leaving the other player's pad unlocked.
-    if (bifk == 111 && (optid == 313 || optid == 314))
+    if (bifk == 111 && optid == 313)
         if (LO* plo = dynamic_cast<LO*>(pbasic); plo && g_psw && EopidFromOptid(plo->Cid(), optid) == 941)
         {
             // Sly 3 EOPID 941 (an SO's +0x130, set by its vt slot 83 0x1F4B38): the player index whose pad drives it, -1
@@ -1218,7 +1215,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
     if (worldOption == 1001)
     {
-        // orig3: 0x10ADB8 (the world's EOPID 1001, option 1000 in USA and 1002 in PAL) -> 0x1A9478: whether the
+        // orig3: 0x10ADB8 (the world's EOPID 1001, option 1000) -> 0x1A9478: whether the
         // selected players' pads are paused (selection 0 / 1 / -1 both: the player records' +0x1180 counts, raised by
         // PauseGame 0x1A93C8 -> 0x1A9630). SCPT 0x1F locks the selected pads independently of the global pause.
         // The quarry truck checks this before draining tire health, as does the canal boat before firing.
@@ -1331,7 +1328,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     if (ASEGA* pasega = dynamic_cast<ASEGA*>(pbasic))
     {
         // The ASEGA's option IDs differ between retail regions. EOPID 123 returns its object
-        // (option 265 in USA, 266 in PAL), while EOPID 124 returns its time.
+        // (option 265), while EOPID 124 returns its time.
         CRef r;
         const int eopid = EopidFromOptid(S3CID(0x86), optid);
         // EOPID 122: its ASEG. Ep4's lightning-puzzle cranks find their crank 88360
@@ -1658,6 +1655,7 @@ namespace
 CRef RefEnsureSidebag(LO* plo, const std::vector<CRef>& aref, int tagk)
 {
     if (!plo || aref.empty()) return CRef(TAGK_Void);
+    const int optid = sly3::OptidToUsa(NArg(aref, 0));   // (the object record's id, as a script's: bif.cpp)
     // (a declaration without a value: an object option, bound to no object. E.g. the Ep1 turf war's wave proxies
     // 139222 / 139234 declare 2669..2675, 2664 and 2406 this way; dropped, every seto! of them by the wave code
     // (block 139035 s6117: the entry clip, the spawn point 2406) did nothing and the wave's guard was parented to nil)
@@ -1665,7 +1663,7 @@ CRef RefEnsureSidebag(LO* plo, const std::vector<CRef>& aref, int tagk)
     {
         CRef v;
         v.SetBasic(nullptr);
-        RefOption(109, plo, NArg(aref, 0), &v);
+        RefOption(109, plo, optid, &v);
         return CRef(TAGK_Void);
     }
     if (static const char* s_sz = std::getenv("SLY2N_BAGPRINT"); s_sz && plo->oid == std::atoi(s_sz))
@@ -1674,7 +1672,7 @@ CRef RefEnsureSidebag(LO* plo, const std::vector<CRef>& aref, int tagk)
     if (tagk == TAGK_Bool) v.SetBool(NArg(aref, 1) != 0);
     else if (tagk == TAGK_F32) v.SetF32(GArg(aref, 1));
     else if (tagk == TAGK_S32) v.SetS32(NArg(aref, 1));
-    RefOption(109, plo, NArg(aref, 0), &v);
+    RefOption(109, plo, optid, &v);
     return CRef(TAGK_Void);
 }
 struct INITENSURE
@@ -1749,7 +1747,7 @@ struct INITENSURE
                 }
             return r;
         });
-        // Sly 3 PATH EOPID 1330 (PAL option 1245, USA option 1243): project a world position onto the path.
+        // Sly 3 PATH EOPID 1330 (option 1243): project a world position onto the path.
         // The retail thunk 0x10D5D8 calls NearestCrvAll and returns a curve-point object.
         RegisterObjectMethod3(0x10D5D8, [](LO* plo, const std::vector<CRef>& a) {
             CRef ref;
