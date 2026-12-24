@@ -413,7 +413,7 @@ def check_wolf(lines):
                 if knockouts != updates:
                     raise ValueError("Missing HUD update between knockouts")
                 knockouts += 1
-            if line.startswith("optwatch: bif 111 option 1154 of 3219:"):
+            if line.startswith("optwatch: bif 111 option 1152 of 3219:"):
                 updates += 1
                 if updates != knockouts or updates >= 15:
                     raise ValueError("Unexpected wolf counter update")
@@ -527,7 +527,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                 env["SLY3_PLANENOSND"] = "1"
         if checkpoint == "15:3212":
             env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
-                       SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1154")
+                       SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1152")
         if checkpoint == "15:3261":
             env.update(SLY2N_PADDEBUG="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")

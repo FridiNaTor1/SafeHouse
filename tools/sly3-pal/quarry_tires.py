@@ -29,7 +29,7 @@ def check(lines, expected):
         raise ValueError("Incomplete briefing")
     values = []
     for i, line in enumerate(lines):
-        if line.startswith("option 942 (bif 110) of 120539 "):
+        if line.startswith("option 940 (bif 110) of 120539 "):
             if intro < i < end:
                 raise ValueError("Tire health changed while the controls were locked")
             if i < intro:

@@ -211,7 +211,7 @@ SQUID_INTRO = (
     "task3: state 4076 -> 2 (state 1)",
     "task3: state 4078 -> 1 (state 0)",
     "route: step 1's script 4077 command 207 ran ",
-    *(("optwatch: bif 111 option 2121 of 4078: ",) * 6),
+    *(("optwatch: bif 111 option 2119 of 4078: ",) * 6),
     "exec 4079 [5] 1E chkptasks",
     "task3: state 4078 -> 2 (state 1)",
     "task3: state 4080 -> 1 (state 0)",
@@ -226,7 +226,7 @@ SQUID_TAR = (
     "task3: state 4080 -> 2 (state 1)",
     "task3: state 4082 -> 1 (state 0)",
     "route: step 1's script 4081 command 40 ran ",
-    *(("optwatch: bif 111 option 2116 of 4082: ", "optwatch: bif 111 option 2117 of 4082: ") * 54),
+    *(("optwatch: bif 111 option 2114 of 4082: ", "optwatch: bif 111 option 2115 of 4082: ") * 54),
     "exec 4083 [11] 1E chkptasks",
     "task3: state 4082 -> 2 (state 1)",
     "task3: state 4084 -> 1 (state 0)",
@@ -242,7 +242,7 @@ SQUID_CLEAR = (
     "task3: state 4084 -> 2 (state 1)",
     "task3: state 4086 -> 1 (state 0)",
     "route: step 1's script 4085 command 21 ran ",
-    *(("optwatch: bif 111 option 2121 of 4086: ",) * 40),
+    *(("optwatch: bif 111 option 2119 of 4086: ",) * 40),
     "exec 4087 [6] 1E chkptasks",
     "task3: state 4086 -> 2 (state 1)",
     "task3: state 4088 -> 1 (state 0)",
@@ -257,7 +257,7 @@ SQUID_REDUX = (
     "task3: state 4088 -> 2 (state 1)",
     "task3: state 4090 -> 1 (state 0)",
     "route: step 1's script 4089 command 36 ran ",
-    *(("optwatch: bif 111 option 2116 of 4090: ", "optwatch: bif 111 option 2117 of 4090: ") * 51),
+    *(("optwatch: bif 111 option 2114 of 4090: ", "optwatch: bif 111 option 2115 of 4090: ") * 51),
     "exec 4091 [7] 1E chkptasks",
     "task3: state 4090 -> 2 (state 1)",
     "task3: state 4092 -> 1 (state 0)",
@@ -267,8 +267,8 @@ SQUID_REDUX = (
 # Count both callbacks while the damage objective is active, even when
 # two 2116 events arrive before either 2117.
 def verify_tar_damage(lines, task, hits):
-    damage = f"optwatch: bif 111 option 2116 of {task}: "
-    reply = f"optwatch: bif 111 option 2117 of {task}: "
+    damage = f"optwatch: bif 111 option 2114 of {task}: "
+    reply = f"optwatch: bif 111 option 2115 of {task}: "
     active = False
     started = finished = 0
     for line in lines:
@@ -450,7 +450,7 @@ def verify_escort_walk(lines):
 SQUID_ROUND = (
     "interact 24 uses 44938 (cid 0x21)",
     "ship3: 44092/0 broadside 0 by its user 24's cannon 44908/",
-    "optwatch: bif 111 option 2117 of 4094: ",
+    "optwatch: bif 111 option 2115 of 4094: ",
 )
 
 SQUID = (
@@ -673,23 +673,23 @@ SCENARIOS = {
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
     "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
     "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
-    "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2121"), SQUID_INTRO),
-    "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2119,2121,2122"), SQUID_CLEAR),
+    "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2119"), SQUID_INTRO),
+    "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2117,2119,2120"), SQUID_CLEAR),
     "escort-route": ("31:3963", 13550, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1",
                                             SLY2N_TRACKOID="31:1"), ESCORT_ROUTE),
     "escort": ("31:3979", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1",
                                       SLY2N_TRACKOID="31:1", SLY3_WALKPRINT="1"), ESCORT),
-    "squid-redux": ("32:4088", 4030, dict(SLY2N_OPTWATCH="2116,2117,2121"), SQUID_REDUX),
-    "squid-tar-high": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2116,2117"), SQUID_TAR_HIGH),
-    "squid-redux-high": ("32:4088", 6950, dict(SLY2N_OPTWATCH="2116,2117,2121"), SQUID_REDUX_HIGH),
-    "squid-tar": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2116,2117"), SQUID_TAR),
+    "squid-redux": ("32:4088", 4030, dict(SLY2N_OPTWATCH="2114,2115,2119"), SQUID_REDUX),
+    "squid-tar-high": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2114,2115"), SQUID_TAR_HIGH),
+    "squid-redux-high": ("32:4088", 6950, dict(SLY2N_OPTWATCH="2114,2115,2119"), SQUID_REDUX_HIGH),
+    "squid-tar": ("32:4080", 3520, dict(SLY2N_OPTWATCH="2114,2115"), SQUID_TAR),
     "jolly": ("31:4062", 4550, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1",
                                    SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), JOLLY),
     "recon": ("31:3892", 14600, dict(SLY2_LANGUAGE="dutch", SLY3_SCREENHOOKPRINT="1"), RECON),
     "heist-entry": ("32:4146", 480, dict(SLY2N_EXITPRINT="1"), HEIST_ENTRY),
     "island": ("32:4012", 8530, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), ISLAND),
     "rowboat-hit": ("31:4062", 1750, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1", SLY2N_BRKDEBUG="2"), ROWBOAT_HIT),
-    "squid": ("32:4092", 9100, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2117"), SQUID),
+    "squid": ("32:4092", 9100, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="2115"), SQUID),
     "rowboat": ("31:4062", 2670, dict(SLY3_ROWPRINT="1", SLY3_DEATHPRINT="1", SLY2N_DMGSTATE="1"), ROWBOAT),
     "duel": ("31:4186", 9560, dict(SLY3_COMBODBG="1", SLY2N_HITDEBUG="1", SLY3_TRIGPRINT="1"), DUEL),
     "battle": ("32:4121", 8600, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), BATTLE),
