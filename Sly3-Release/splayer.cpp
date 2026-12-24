@@ -1106,8 +1106,12 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 }
             if (scriptText && (el.n3 == 1114 || el.n3 == 1115) && FitGuestGadgetCaption(*pfont, pfontIcons, text, wBox, size))
                 fWrap = false;
+            // orig3 0x265108: a box lower than two lines never wraps its text ("Secuencias extra" stays on one line)
+            if (el.ag3[2] < 2.0f * el.ag3[0]) fWrap = false;
+            // orig3 0x263A5C: the card's message and the notice are centred in their box's height, 928 / 929 at its bottom
+            const int valign = !scriptText ? 0 : el.n3 == sly3ui::STR_CARD_MESSAGE || el.n3 == 852 ? 1 : el.n3 == 928 || el.n3 == 929 ? 2 : 0;
             g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, top, size, sxText, sy, wBox, el.ag3[2], el.ab3[0],
-                              0, off, sc, offIcon, st.depth, fWrap);
+                              valign, off, sc, offIcon, st.depth, fWrap);
             break;
         }
         default: break;
