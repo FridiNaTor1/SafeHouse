@@ -281,11 +281,13 @@ class FileLock {
 #else
         handle_ = open(file.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (handle_ < 0) throw std::runtime_error("Cannot open installation lock");
+#ifndef __SWITCH__   // (no flock there; the console runs one program at a time)
         if (flock(handle_, LOCK_EX | LOCK_NB) != 0) {
             close(handle_);
             handle_ = -1;
             throw std::runtime_error("Another installation is in progress");
         }
+#endif
 #endif
     }
     FileLock(const FileLock&) = delete;
@@ -294,7 +296,9 @@ class FileLock {
         if (handle_ != INVALID_HANDLE_VALUE) CloseHandle(handle_);
 #else
         if (handle_ >= 0) {
+#ifndef __SWITCH__
             flock(handle_, LOCK_UN);
+#endif
             close(handle_);
         }
 #endif
