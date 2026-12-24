@@ -32,7 +32,7 @@ struct REGIONIDS
 constexpr REGIONIDS s_idsUsa{nullptr, 0, nullptr, 0};
 constexpr REGIONIDS s_idsEurope{s_aoidEurope, std::size(s_aoidEurope), s_aoptidEurope, std::size(s_aoptidEurope)};
 
-const REGIONIDS& Ids() { return g_disc.Region() == DISCREGION::Europe ? s_idsEurope : s_idsUsa; }
+const REGIONIDS& Ids() { return g_disc.FEuropeanBuild() ? s_idsEurope : s_idsUsa; }
 }  // namespace
 
 int OidFromUsa(int oid) { const REGIONIDS& r = Ids(); return IdFromUsa(r.aoid, r.coid, oid); }
