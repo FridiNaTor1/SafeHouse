@@ -151,7 +151,6 @@ const KNOWNDISC s_adisc[] = {
 
 // Each range is supported by a matching table in the PAL ELF. Addresses outside these tables keep their original value.
 struct PALTABLE { uint32_t vaUsa, vaPal, size; };
-constexpr PALTABLE s_palVtables{0x34E650, 0x34F0D0, 0x36ADD0 - 0x34E650};
 constexpr PALTABLE s_palTables[] = {
     {sly3::VA_CLASS_OPTION_LISTS, 0x2CCE80, sly3::VA_CLASS_OPTIONS - sly3::VA_CLASS_OPTION_LISTS},  // class option records
     {sly3::VA_CLASS_OPTIONS, sly3::pal::VA_CLASS_OPTIONS, 8 * sly3::CCLASS},
@@ -205,35 +204,39 @@ constexpr PALTABLE s_palTables[] = {
     {0x349938, 0x34A3B8, 9 * 4},  // power-ups owned at world load
     {0x349960, 0x34A3E0, 0x274},  // episode job and challenge lists and weights
     {0x349CD0, 0x34A750, 13 * 12},  // diver movement and reaction clips
-    s_palVtables,
+    {0x34E650, 0x34F0D0, 0x36ADD0 - 0x34E650},  // vtables
 };
 
-// Each class keeps its slots and this adjustments in PAL. The pointed-to functions
-// move independently of the vtables. These ranges were checked against both ELF
-// vtables and apply only when reading a vtable entry.
-struct PALVTFUNCTIONS { uint32_t first, last; int32_t dToUsa; };
-constexpr PALVTFUNCTIONS s_palVtFunctions[] = {
+// The functions the tables point to (vtables, option descriptors, menu pages, emitter methods) and what turns the
+// disc's address into the USA one: the build's functions are the USA build's in the same order, moved range by range.
+// Taken from every table above in both executables: 3,304 functions, each with one address.
+struct CODERANGE { uint32_t first, last; int32_t dToUsa; };
+constexpr CODERANGE s_palCode[] = {
     {0x151A70, 0x16F9E0,     8},
     {0x16FC30, 0x18C800,  0x10},
     {0x197408, 0x1C9FB0, -0x2A0},
     {0x1CA6A8, 0x1CA6A8, -0x2A8},
     {0x1CAE10, 0x1CAE10, -0x350},
-    {0x1D0F50, 0x1D1168, -0x3A0},
+    {0x1D0F50, 0x1D1B90, -0x3A0},
+    {0x1D1D78, 0x1D1D78, -0x3A8},
     {0x1D2538, 0x1DAC20, -0x3C0},
     {0x1DB250, 0x1F9758, -0x478},
     {0x1FB1C8, 0x221EB8, -0x460},
     {0x2220C8, 0x2255F0, -0x4C0},
-    {0x226AF8, 0x2595F8, -0x668},
-    {0x260930, 0x264A38, -0x670},
+    {0x2267F8, 0x2595F8, -0x668},
+    {0x25E620, 0x264A38, -0x670},
     {0x26A7D8, 0x2700C8, -0x688},
     {0x274250, 0x290AA0, -0x6A0},
     {0x29BB20, 0x2C06E0, -0x680},
 };
-// Emitter methods read from option descriptors when no shared Sly 2 descriptor is available.
-constexpr uint32_t s_usaEmitterMethods[] = {
-    0x2BCCF0, 0x2BCD78, 0x2BCE58, 0x2BCF20, 0x2BCF58, 0x2BD188, 0x2BD1F0,
-    0x2BD2B8, 0x2BD320, 0x2BD548, 0x2BD760, 0x2BDC60, 0x2BDD28, 0x2BDD90,
-};
+
+template <size_t N>
+uint32_t VaUsaOfCode(const CODERANGE (&a)[N], uint32_t va)
+{
+    for (const CODERANGE& range : a)
+        if (va >= range.first && va <= range.last) return uint32_t(int64_t(va) + range.dToUsa);
+    return va;
+}
 
 // A file of the image's root directory (ISO 9660): its sector and size.
 bool FFindRootFile(const std::string& path, const std::string& name, uint32_t& lba, uint32_t& cb)
@@ -744,11 +747,10 @@ uint32_t CDisc::VaUsa(uint32_t vaRegion) const
 {
     if (m_region == DISCREGION::Europe)
     {
-        for (uint32_t method : s_usaEmitterMethods)
-            if (vaRegion == method + 0x680) return method;
         for (const PALTABLE& table : s_palTables)
             if (vaRegion >= table.vaPal && vaRegion - table.vaPal < table.size)
                 return table.vaUsa + (vaRegion - table.vaPal);
+        return VaUsaOfCode(s_palCode, vaRegion);
     }
     return m_amap ? VaLookup(m_amapInverse.data(), m_amapInverse.size(), vaRegion) : vaRegion;
 }
@@ -1034,12 +1036,6 @@ const uint8_t* CDisc::PbElfOwn(uint32_t va, uint32_t cb) const
 uint32_t CDisc::U32Elf(uint32_t va) const
 {
     const uint32_t w = Le32(PbElf(va, 4));
-    if (m_region == DISCREGION::Europe && va >= s_palVtables.vaUsa && va - s_palVtables.vaUsa < s_palVtables.size)
-    {
-        for (const PALVTFUNCTIONS& range : s_palVtFunctions)
-            if (w >= range.first && w <= range.last) return uint32_t(int64_t(w) + range.dToUsa);
-        return w;
-    }
     // (the classes' option lists hold only descriptor addresses and option ids, and one of the European build's
     // descriptors is at 0x340000: every address there is one)
     if (m_region == DISCREGION::Europe && va >= sly3::VA_CLASS_OPTION_LISTS && va < sly3::VA_CLASS_OPTIONS) return VaUsa(w);
