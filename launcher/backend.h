@@ -1228,6 +1228,14 @@ struct LauncherBackend {
             } catch (...) {
             }
         }
+        if (game == GameId::Sly3) {
+            // (the same for a languages folder made before the discs' fonts and lengths were taken along: the letters
+            // with accents on the other discs)
+            try {
+                if (const auto in = languageFontSource(game)) addLanguageFonts(*in, cancel, [](const std::string&) {}, game);
+            } catch (...) {
+            }
+        }
         if (sharesLanguages(game)) arguments.insert(arguments.end(), {"--languages-dir", utf8(languagesDir(game))});
         if (game == GameId::Sly2 && vr) arguments.push_back("--vr");
         explainedProcess(arguments, cancel, log);
@@ -1671,6 +1679,33 @@ struct LauncherBackend {
         runLanguageTool({"--data-dir", utf8(in->dir), "--user-dir", utf8(userDir(GameId::Sly2)), "--languages-dir",
                          utf8(languagesDir(GameId::Sly2)), "--import-languages", utf8(languagesDir(GameId::Sly2)), "--only-language", "Japanese"},
                         "languages", cancel, log);
+    }
+    // Sly 3: the installed disc whose languages are in the folder without its text fonts (Font.bin; a folder made before the
+    // import took them along). The other discs then draw their letters without accents.
+    std::optional<Installation> languageFontSource(GameId game) const {
+        std::error_code ec;
+        for (fs::directory_iterator it(languagesDir(game), ec), end; !ec && it != end; it.increment(ec)) {
+            const fs::path dir = it->path();
+            std::error_code ecFile;
+            if (!fs::is_regular_file(dir / "Text.json", ecFile) || fs::is_regular_file(dir / "Font.bin", ecFile)) continue;
+            json info;
+            try {
+                info = readJson(dir / "language.json");
+            } catch (...) {
+                continue;   // (a player's own folder)
+            }
+            if (!info.is_object() || !info.contains("source") || !info.at("source").is_string()) continue;
+            const std::string region = regionKey(info.at("source").get<std::string>());
+            for (const auto& in : installations(game))
+                if (in.current && in.region == region) return in;
+        }
+        return std::nullopt;
+    }
+    // Adds what the folder lacks of an installed disc's languages (the game program's language import; under half a minute).
+    void addLanguageFonts(const Installation& in, const std::atomic<bool>& cancel, const LogFunction& log, GameId game) {
+        runLanguageTool({"--data-dir", utf8(in.dir), "--user-dir", utf8(userDir(game)), "--languages-dir", utf8(languagesDir(game)),
+                         "--import-languages", utf8(languagesDir(game))},
+                        "languages", cancel, log, game);
     }
     // A disc image's languages (Europe: 11, Japan: Japanese, Korea: Korean, USA: English) into the folder, without
     // installing it.
