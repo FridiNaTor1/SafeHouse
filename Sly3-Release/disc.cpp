@@ -165,7 +165,9 @@ constexpr PALTABLE s_palTables[] = {
     {0x317F38, 0x3188B8, 2 * sly3::CB_KEY},  // the repeated logos
     {0x31ED98, 0x31F718, 0x31EF87 - 0x31ED98},  // world names
     {0x3210E0, 0x321A60, 0x50},  // code panel digits
+    {0x321300, 0x321C80, 0xC0},  // particle emitters' default blocks and payloads
     {0x3213C0, 0x321D40, 0x101},  // episode page task paths
+    {0x325E00, 0x326750, 0x2C},  // sea battle rank texts and the largest float
     {0x326ED0, 0x327830, 0x10C},  // sound moods and their steps
     {0x327740, 0x3280A0, 0x6BE},  // job and challenge paths
     {sly3::VA_EOPIDS, sly3::pal::VA_EOPIDS, sly3::CB_EOPID * sly3::CEOPID},
@@ -173,6 +175,7 @@ constexpr PALTABLE s_palTables[] = {
     {S3VA(0x2BFBD0), sly3::pal::VA_LANGUAGES, 5 * 8},
     {sly3::VA_BIFS, sly3::pal::VA_BIFS, 12 * sly3::CBIF},
     {0x342890, 0x343210, 84 * 12},  // Bentley parts and clips
+    {0x342DC0, 0x343740, 12},  // the players' common part
     {0x342DD0, 0x343750, 59 * 12},  // common actor parts and clips
     {sly3::VA_ITEMS, 0x343A18, sly3::CB_ITEM * sly3::C_ITEM},  // gadget use, ownership and text
     {0x344070, 0x3449F0, 2 * 12},  // animated overlay photograph transforms
@@ -192,16 +195,19 @@ constexpr PALTABLE s_palTables[] = {
     {0x345710, 0x346090, 0x90},  // camera settings
     {0x345860, 0x3461E0, 9 * 12},  // tumble lock parts and scripts
     {0x345920, 0x3462A0, 0x345FAC - 0x345920},  // pause, options and save pages
+    {0x345FB0, 0x346930, 12},  // vehicle attachment part
     {0x345FD8, 0x346A60, 127 * 12},  // Murray parts and clips
     {0x346650, 0x3470D8, 49 * 12},  // Panda King parts and clips
     {0x3468A0, 0x347328, 53 * 12},  // Penelope parts and clips, including her scripted walk
     {0x346B30, 0x3475B8, 9 * 0x3C},  // pocket rewards by episode
     {0x346D50, 0x3477D8, 9 * 0x3C},  // pocket rewards for guard kinds 1 and 2
     {0x346FC0, 0x347A40, 12},  // pickup state machine part
+    {0x347FF0, 0x348A70, 3 * 12},  // rowboat seat and oar points
     {0x348BE0, 0x349660, (15 + 11 + 8) * 0x20},  // Sly, Bentley and Murray gadget menus
     {0x349070, 0x349AF0, 64 * 12},  // loot values and localized text IDs
     {0x349370, 0x349DF0, 0x30},  // ThiefNet row IDs, spacing and row count
     {0x349460, 0x349EE0, 43 * 12},  // Guru parts and clips
+    {0x3496B8, 0x34A138, 6 * 12},  // the diver level's attacker clips
     {0x349938, 0x34A3B8, 9 * 4},  // power-ups owned at world load
     {0x349960, 0x34A3E0, 0x274},  // episode job and challenge lists and weights
     {0x349CD0, 0x34A750, 13 * 12},  // diver movement and reaction clips
