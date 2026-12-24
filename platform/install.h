@@ -307,7 +307,7 @@ class InstallationTransaction {
 
    public:
     explicit InstallationTransaction(fs::path target)
-        : target_(fs::absolute(target)), stage_(target_), previous_(target_), lock_(target_) {
+        : target_(cane::absolutePath(target)), stage_(target_), previous_(target_), lock_(target_) {
         stage_ += ".staging";
         previous_ += ".previous";
         lock_ += ".lock";
@@ -437,7 +437,7 @@ inline json makeManifest(
                      {"serial", disc.serial},
                      {"region", disc.region},
                      {"disc_sha256", disc.sha256},
-                     {"iso_path", utf8(fs::absolute(iso))},
+                     {"iso_path", utf8(cane::absolutePath(iso))},
                      {"files", json::array()}};
     size_t levels = 0, movies = 0, banks = 0, music = 0, index = 0;
     for (auto& file : files) {
