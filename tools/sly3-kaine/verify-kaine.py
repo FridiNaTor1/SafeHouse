@@ -380,7 +380,7 @@ SCENARIOS = {
     "shark-second": ("35:4381", 3100, SHARK_FLAGS, SHARK_SECOND),
     "shark-third": ("35:4385", 4580, SHARK_FLAGS, SHARK_THIRD),
     "shark-fourth": ("35:4389", 12440, SHARK_FLAGS, SHARK_FOURTH),
-    "tunnel": ("35:1843", 11700, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY3_DIVEPRINT="1"), TUNNEL),
+    "tunnel": ("35:1843", 11700, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_DIVEPRINT="1"), TUNNEL),
     "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
     "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
