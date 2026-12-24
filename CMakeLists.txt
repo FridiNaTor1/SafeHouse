@@ -408,6 +408,14 @@ if(CANE_BUILD_SLY3)
   add_test(NAME sly3-texcache COMMAND Sly3-Release --texcache-selftest "${CMAKE_BINARY_DIR}/texcache-selftest-sly3")
   # the advanced input mapping on Sly 3's classes (actioninput_test.cpp)
   add_test(NAME sly3-action-input COMMAND Sly3-Release --action-input-selftest)
+  # hostile and damaged mod packages against the launcher's importer and its review of mods with program code
+  if(TARGET cane_editor_core)
+   add_executable(mod-packages-tests launcher/editor/tests/mod_packages_test.cpp launcher/editor/mod_guest.cpp Libraries/miniz/miniz.c)
+   target_include_directories(mod-packages-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/miniz")
+   target_link_libraries(mod-packages-tests PRIVATE cane_editor_core)
+   add_test(NAME mod-packages COMMAND mod-packages-tests "${CMAKE_BINARY_DIR}"
+       "${CMAKE_CURRENT_SOURCE_DIR}/downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod")
+  endif()
   add_executable(sly3-pass-helpers-tests Sly3-Release/tests/passhelpers_test.cpp)
   target_link_libraries(sly3-pass-helpers-tests PRIVATE Threads::Threads)
   foreach(helpers IN ITEMS 0 1 4)
@@ -609,6 +617,7 @@ if(BUILD_TESTING)
    # The launcher's languages: every file has every key with matching printf specifiers, the fonts draw every
    # character, and the system language is detected (launcher/l10n.h, launcher/lang).
    add_test(NAME launcher-l10n COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-l10n.py" "$<TARGET_FILE:cane-launcher>")
+   add_test(NAME mod-permissions COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-mod-permissions.py")
    add_test(NAME launcher-games COMMAND
  "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-games.py" "$<TARGET_FILE:cane-launcher>" "$<TARGET_FILE:cane-extractor>")
    if(CANE_BUILD_BENTLEY)
