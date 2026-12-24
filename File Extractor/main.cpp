@@ -1380,7 +1380,7 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
     if(validateOnly)return 0;
     if(requestedOutput.empty())throw std::runtime_error("Choose an installation folder (--output DIRECTORY)");
     if(fs::exists(requestedOutput) && (!fs::is_directory(requestedOutput) || (!fs::is_empty(requestedOutput) && !fs::is_regular_file(requestedOutput/"installation.json"))))throw std::runtime_error("Output folder is not an existing SafeHouse installation. Select an empty folder.");
-    auto ancestor=fs::absolute(requestedOutput).parent_path();
+    auto ancestor=cane::absolutePath(requestedOutput).parent_path();
     while(!fs::exists(ancestor))ancestor=ancestor.parent_path();
     // Include enough space for the staged installation before replacing the previous one.
     const uint64_t needBytes=cane::installNeedBytes(*variant);
@@ -1399,7 +1399,7 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
             // (the texture dump is written from the launcher's Export textures)
             convert.push_back("--no-export-textures");
         }
-        if(!g_languagesDir.empty()) {convert.push_back("--languages-dir");convert.push_back(cane::utf8(fs::absolute(g_languagesDir)));}
+        if(!g_languagesDir.empty()) {convert.push_back("--languages-dir");convert.push_back(cane::utf8(cane::absolutePath(g_languagesDir)));}
         pcbrx::RunTool(convert,
                        [](const std::string& line) {
                            size_t done=0,total=0;char item[512]={};
@@ -1450,9 +1450,9 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
         }
         cane::json manifest={{"schema",1},{"game",g.key},{"asset_version",d.assetVersion},{"extractor_version","0.3.0"},
                                    {"layout","files"},{"disc",variant->bootFile},{"serial",variant->serial},{"region",variant->region},
-                                   {"disc_sha1",variant->executableSha1},{"iso_path",cane::utf8(fs::absolute(g_sourcePath))},{"files",files}};
+                                   {"disc_sha1",variant->executableSha1},{"iso_path",cane::utf8(cane::absolutePath(g_sourcePath))},{"files",files}};
         // (Sly 2: where its languages went, the game's default --languages-dir: Sly2-Release/langstore.h)
-        if(!g_languagesDir.empty())manifest["languages_dir"]=cane::utf8(fs::absolute(g_languagesDir));
+        if(!g_languagesDir.empty())manifest["languages_dir"]=cane::utf8(cane::absolutePath(g_languagesDir));
         cane::writeJson(out/"installation.json",manifest);
         transaction.commit();
         std::cout<<"Installed "<<g.title<<" into:\n"<<requestedOutput<<'\n';
@@ -1496,7 +1496,7 @@ static int ExtractDiscImage(const cane::DiscImageInstall& d,const fs::path& isoP
     cane::json manifest={{"schema",1},{"game",g.key},{"asset_version",d.assetVersion},{"extractor_version","0.2.0"},
                          {"disc",variant->bootFile},{"serial",variant->serial},{"region",variant->region},
                          {"disc_sha1",variant->executableSha1},
-                         {"iso_path",cane::utf8(fs::absolute(g_sourcePath))},
+                         {"iso_path",cane::utf8(cane::absolutePath(g_sourcePath))},
                          {"image",{{"path",d.imageName},{"size",imageSize},{"sectors",volume.blocks}}},
                          {"files",files}};
     cane::writeJson(out/"installation.json",manifest);
@@ -1654,7 +1654,7 @@ static int Extract(int argc, char** argv)
     std::unique_ptr<cane::InstallationTransaction> transaction;
     if(!requestedOutput.empty()) {
         if(fs::exists(requestedOutput) && (!fs::is_directory(requestedOutput) || (!fs::is_empty(requestedOutput) && !fs::is_regular_file(requestedOutput/"installation.json"))))throw std::runtime_error("Output folder is not an existing SafeHouse installation. Select an empty folder.");
-        auto ancestor=fs::absolute(requestedOutput).parent_path();
+        auto ancestor=cane::absolutePath(requestedOutput).parent_path();
         while(!fs::exists(ancestor))ancestor=ancestor.parent_path();
         // PCBRX levels hold decoded textures; PAL keeps five languages of dialogue.
         const uint64_t needed=(region==pcbrx::Region::Pal?12ull:region==pcbrx::Region::NtscU?6ull:8ull)<<30;

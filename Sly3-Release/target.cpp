@@ -95,74 +95,6 @@ int NRankGuard(GUARD* pg, ACTOR* pa, float* pgDist)
     if (dxy <= g388 && g380[0] <= dz && dz <= g380[1] && f37C) return 1;
     return 0;
 }
-// orig: 0x0011EE08 (distance from a point to the target's predicted segment)
-float AttackTargetDistance(const glm::vec3& pos, const glm::vec3& a, const glm::vec3& b)
-{
-    const glm::vec3 d = b - a, w = pos - a;
-    const float dd = (d.x * d.x + d.y * d.y) + d.z * d.z;
-    // A stationary target has one endpoint. Avoid the host's 0/0 NaN; the
-    // original's finite divide result is clamped before forming this endpoint.
-    float t = dd == 0.0f ? 0.0f : ((w.x * d.x + w.y * d.y) + w.z * d.z) / dd;
-    if (t < 0.0f) t = 0.0f;
-    else if (1.0f < t) t = 1.0f;
-    const glm::vec3 v = pos - (a + d * t);
-    return std::sqrt((v.x * v.x + v.y * v.y) + v.z * v.z);
-}
-
-}  // namespace
-
-// orig: 0x0018F2B0 (the attack point's mask, predicted distance and facing cone)
-LO* ChooseAttackTarget(ACTOR* pa, float heading, uint32_t mask, const glm::vec3& offset,
-                       float dt, float cone, glm::vec3* pdir)
-{
-    const glm::mat3 rotation = cmm::BuildRotateMatrixAxis(heading, glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::vec3 pos = PosJtLo(pa->palo);
-    const glm::vec3 origin = pos + VelAloPos(pa->palo) * dt;
-    const glm::vec3 aim = rotation * offset + origin;
-    LO* best = nullptr;
-    float nearest = 300.0f;
-    // Original list membership follows activation. The native list reconstructs
-    // class/creation order, so ties across activation reorderings remain a known
-    // shared-list limitation; do not reorder by distance or object identity here.
-    for (LO* point : AploJtList(g_psw, JTL_Point))
-    {
-        // orig: 0x21D278 initializes point flags before any authored override.
-        if (point->iupd < 0 || !(point->U32Field(0, 0xE8, 0x17E) & mask)) continue;
-        const glm::vec3 current = PosJtLo(point);
-        XF* frame = nullptr;
-        glm::mat4 local(1.0f);
-        if (FIsLoDerivedFrom(point, S3CID(0x30))) frame = PxfObj(static_cast<ALO*>(point));
-        else if (FIsLoDerivedFrom(point, S3CID(3)))
-        {
-            const LOX* located = static_cast<LOX*>(point);
-            frame = located->pxf;
-            local = located->mat;
-        }
-        glm::mat4 predicted(1.0f);
-        PredictXfChain(frame, nullptr, dt, &predicted, nullptr);  // 0x2309E8, slot 32's frame
-        const glm::vec3 endpoint(predicted * local[3]);
-        float distance = AttackTargetDistance(aim, current, endpoint);
-        // 0x15ED78(3, 0x33, point): a parent in the player class family.
-        for (LO* parent = point->paloParent; parent; parent = parent->paloParent)
-            if (FIsLoDerivedFrom(parent, S3CID(0x33)))
-            {
-                distance += cmm::F32(g_disc.U32Elf(S3VA(0x2BF4B8)));
-                break;
-            }
-        if (!(distance < nearest)) continue;
-        const glm::vec3 delta = current - pos;
-        const float angle = std::fabs(cmm::RadNormalize(std::atan2(delta.y, delta.x) - heading));
-        if (cone < angle) continue;
-        best = point;
-        nearest = distance;
-        // The original returns the predicted frame's origin, without the point's
-        // local offset used for scoring above.
-        *pdir = glm::vec3(predicted[3]) - origin;
-    }
-    return best;
-}
-namespace
-{
 }  // namespace
 
 // orig: 0x001428D8 (how far po is from the actor for its look and its targets: the horizontal distance (the current
@@ -190,36 +122,6 @@ void LookScore(ACTOR* pa, LO* po, LO* const* ppoCur, float* pdxy, float* pdz)
     }
     *pdxy = dxy + g22;
     *pdz = d.z + g23;
-}
-
-// orig: 0x0018F688 ChooseJtRushTarget
-void ChooseSlyRushTarget(SLY* psly)
-{
-    const PODATA* data = PpodataFromLo(psly->palo);
-    const PADCTL* pad = data ? data->ppadctl : nullptr;
-    float heading = pad && 0.5f < pad->uJoy ? pad->radJoy : psly->radHeading;
-    const glm::vec3 offset(cmm::F32(g_disc.U32Elf(S3VA(0x2BF4D0))), cmm::F32(g_disc.U32Elf(S3VA(0x2BF4D4))),
-                           cmm::F32(g_disc.U32Elf(S3VA(0x2BF4D8))));
-    glm::vec3 direction(0.0f);
-    psly->plo18C0 = ChooseAttackTarget(psly, heading, 8, offset, 0.25f, 1.0f, &direction);
-    if (psly->plo18C0) heading = std::atan2(direction.y, direction.x);
-    SetStepPhysHeading(psly->palo, heading);
-    TurnActorNow(psly);
-}
-
-// orig: 0x0018F740 (the air swing's target, state 13: a point of mask 4 within 300 of the swing's aim, any direction
-// (cone 3.15) from the step's heading +0x1A8; found: the actor turns toward it at once)
-void ChooseSlyAirSwingTarget(SLY* psly)
-{
-    const glm::vec3 offset(cmm::F32(g_disc.U32Elf(S3VA(0x2BF4E0))), cmm::F32(g_disc.U32Elf(S3VA(0x2BF4E4))),
-                           cmm::F32(g_disc.U32Elf(S3VA(0x2BF4E8))));
-    glm::vec3 direction(0.0f);
-    psly->plo18C0 = ChooseAttackTarget(psly, psly->radHeading, 4, offset, 0.25f, 3.15f, &direction);
-    if (psly->plo18C0)
-    {
-        SetStepPhysHeadingToward(psly->palo, direction);  // 0x2046B0
-        TurnActorNow(psly);                               // 0x204CA8
-    }
 }
 
 // orig: 0x001431D0: the nearest's (+0x10DC) launch job 0xB1 by this actor stops tracking it (+0x60)

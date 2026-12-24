@@ -1357,7 +1357,7 @@ int main(int argc, char** argv) {
 #if defined(CANE_HACKPACK)
                 if (const auto license = backend.hackpackLicense(); !license.empty())
                     std::cout << "hackpack " << license << " * asset version " << backend.hackpackInstalledVersion()
-                              << (backend.hackpackOutdated() ? " outdated " : " ready ") << cane::utf8(backend.baseDir(GameId::Hackpack)) << "\n";
+                              << (backend.hackpackOutdated() ? " outdated " : " ready ") << cane::utf8(backend.hackpackDir()) << "\n";
 #endif
                 return 0;
             }

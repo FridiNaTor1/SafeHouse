@@ -629,9 +629,22 @@ struct LauncherBackend {
     }
     // The selected region's folder (the game's original folder when nothing is installed).
     fs::path dataDir(GameId game) const {
+        if (game == GameId::Hackpack) return hackpackDir();
         const auto region = selectedRegion(game);
         if (auto in = installation(game, region)) return in->dir;
         return baseDir(game);
+    }
+    // Bentley's Hackpack has one release, so no region folders: where it is installed (the default folder, the install
+    // folder, a remembered one), else where it installs: installRoot().
+    fs::path hackpackDir() const {
+        std::error_code ec;
+        const char* key = cane::game(GameId::Hackpack).key;
+        std::vector<fs::path> places{baseDir(GameId::Hackpack)};
+        if (customInstallRoot()) places.push_back(installRoot() / key);
+        for (const auto& dir : rememberedInstallPaths(GameId::Hackpack)) places.push_back(dir);
+        for (const auto& dir : places)
+            if (fs::is_regular_file(dir / "installation.json", ec)) return dir;
+        return installRoot() / key;
     }
     fs::path userDir(GameId game) const { return gameUserDirectory(locations, game); }
     // The game selected in the sidebar when the launcher last closed.
@@ -822,7 +835,7 @@ struct LauncherBackend {
     // "full" / "trial" from the installation's manifest, "" when it is not installed
     std::string hackpackLicense() const {
         try {
-            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            const auto m = readJson(hackpackDir() / "installation.json");
             if (m.value("game", std::string{}) == "hackpack") return m.value("license", std::string{"trial"});
         } catch (...) {
         }
@@ -838,7 +851,7 @@ struct LauncherBackend {
     // the installation's asset version (0 when not installed) and the source it was installed from ("" if gone)
     int hackpackInstalledVersion() const {
         try {
-            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            const auto m = readJson(hackpackDir() / "installation.json");
             if (m.value("game", std::string{}) == "hackpack" && m.contains("asset_version") && m.at("asset_version").is_number_integer())
                 return m.at("asset_version").get<int>();
         } catch (...) {
@@ -847,7 +860,7 @@ struct LauncherBackend {
     }
     std::string hackpackInstalledSource() const {
         try {
-            const auto m = readJson(baseDir(GameId::Hackpack) / "installation.json");
+            const auto m = readJson(hackpackDir() / "installation.json");
             const std::string p = m.contains("source") && m.at("source").is_object() ? m.at("source").value("path", std::string{}) : std::string{};
             std::error_code ec;
             if (!p.empty() && fs::exists(path(p), ec)) return p;
@@ -880,7 +893,7 @@ struct LauncherBackend {
         }
         fs::create_directories(userDir(GameId::Hackpack));
         syncDebugMode(GameId::Hackpack);
-        explainedProcess({utf8(binary("Bentley-Release")), "--data-dir", utf8(baseDir(GameId::Hackpack)), "--user-dir",
+        explainedProcess({utf8(binary("Bentley-Release")), "--data-dir", utf8(hackpackDir()), "--user-dir",
                           utf8(userDir(GameId::Hackpack))}, cancel, log);
     }
 #if defined(CANE_ANDROID)
@@ -928,8 +941,9 @@ struct LauncherBackend {
             log(note);
         }
         if (!haveKeys) throw std::runtime_error("This build needs a PS3 key file. Use --install-hackpack SOURCE --keys FILE.");
+        const fs::path target = hackpackDir();
         std::vector<std::string> arguments{utf8(binary("cane-extractor")), "--game", "hackpack", "--output",
-                                           utf8(baseDir(GameId::Hackpack)), "--require-full", "--non-interactive", "--progress=jsonl"};
+                                           utf8(target), "--require-full", "--non-interactive", "--progress=jsonl"};
         // (the user's own key file when saved; else the extractor's built-in constants)
         if (ownKeys) arguments.insert(arguments.end(), {"--keys", utf8(hackpackKeyFile())});
         std::string from = source;
@@ -968,12 +982,14 @@ struct LauncherBackend {
             checkedProcess(arguments, tools, cancel, watch);
         } catch (...) {
             try {
-                InstallationTransaction cleanup(baseDir(GameId::Hackpack));
+                InstallationTransaction cleanup(target);
             } catch (...) {
             }
             if (cancel || reason.empty()) throw;
             throw std::runtime_error(reason);
         }
+        rememberInstallPath(GameId::Hackpack, target);
+        saveConfig();
     }
 #endif
     // Installs a disc image into its region's folder (regionDir): the disc decides the region, so another region's

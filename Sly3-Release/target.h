@@ -15,12 +15,6 @@ void PickActorTargets(ACTOR* pa);
 // orig: 0x00140678 (vt slot 95)
 void StopNearestLaunchTracking(ACTOR* pa);  // 0x1431D0
 void SetActorTargets(ACTOR* pa, int nNear, LO* ploNear, int nBest, LO* ploBest);
-// orig: 0x0018F2B0 (the nearest target point of the mask to the actor's predicted point offset by the heading, within the
-// facing cone; *pdir its predicted frame's origin less the actor's predicted point; null when none)
-LO* ChooseAttackTarget(ACTOR* pa, float heading, uint32_t mask, const glm::vec3& offset, float dt, float cone, glm::vec3* pdir);
-// orig: 0x0018F688 (Knockout Dive's target and initial heading)
-void ChooseSlyRushTarget(SLY* psly);
-void ChooseSlyAirSwingTarget(SLY* psly);  // orig: 0x18F740
 // (a harness importing the reference's targets turns the native pick off)
 extern bool g_fActorTargetsImported;
 
