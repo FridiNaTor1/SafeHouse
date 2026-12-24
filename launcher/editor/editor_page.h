@@ -223,6 +223,8 @@ private:
         ImGui::EndDisabled();
         if (sly3() && !modguest::supported()) caption(tr("Mods with program code do not run on this device. Other mods do."));
         if (m_modImport.valid()) caption(tr("Importing mod package…"));
+        else if (m_sdk.busy() && (m_sdk.action() == modsdk::Action::Import || m_sdk.action() == modsdk::Action::Approve))
+            caption(tr("Importing mod package…"));
         else if (m_sdk.busy() && m_sdk.action() != modsdk::Action::List) caption("SlyForge…");
         else if (m_packages.empty()) caption(tr("No installed mod packages."));
         if (sly3() && !m_status.empty()) caption(m_status.c_str(), color::text2);
