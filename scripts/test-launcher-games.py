@@ -166,7 +166,7 @@ def main():
                 worlds = [line for line in result.stdout.splitlines() if line.startswith(b"world ")]
                 movies = [line for line in result.stdout.splitlines() if line.startswith(b"movie ")]
                 assert len(worlds) == 40 and b"m_ext" in worlds[35], result
-                assert len(movies) == (25 if boot == "SCES_534.09" else 21), result
+                assert len(movies) == {"SCES_534.09": 25, "SCKA_200.63": 26}.get(boot, 21), result
                 result = run([*base, "--list-languages"])
                 assert result.returncode == 0, result
                 langs = [json.loads(line) for line in result.stdout.splitlines() if line.startswith(b"{")]
