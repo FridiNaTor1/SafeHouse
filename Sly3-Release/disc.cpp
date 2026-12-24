@@ -161,7 +161,7 @@ constexpr PALTABLE s_palTables[] = {
     {sly3::VA_WORLD_EPISODES, sly3::pal::VA_WORLD_EPISODES, 4 * sly3::CWORLD},
     {sly3::VA_EPISODE_WORLDS, sly3::pal::VA_EPISODE_WORLDS, 9 * 4},
     {sly3::VA_WORLD_KEYS, sly3::pal::VA_WORLD_KEYS, sly3::CB_KEY * sly3::CWORLD},
-    {0x317530, 0x317BF0, 0x0C},  // ride and vehicle forward vector
+    {0x317530, 0x317BF0, 0x10},  // ride and vehicle forward vector, the warps' default axis
     {0x317550, 0x317C10, 0x10},  // sea wave vertical axis
     {0x3179F8, sly3::pal::VA_MOVIE_KEYS, 21 * sly3::CB_KEY},
     {0x317F38, 0x3188B8, 2 * sly3::CB_KEY},  // the repeated logos
