@@ -1851,6 +1851,15 @@ int IdWorldDialog3(int i, bool fSecond, int* pindex)
 // (+0x1180) without the kind-4 pause (+0x1190); natively the scripts' pauses (0x1F) and the native pause count
 bool FPlayersPaused3() { return GAMESCPTHOST3::s_ac1180[0] > 0 || GAMESCPTHOST3::s_ac1180[1] > 0; }
 bool FPlayerSeatPaused3(int seat) { return seat >= 0 && seat < 2 && GAMESCPTHOST3::s_ac1180[seat] > 0; }
+void HoldPlayersPaused3(int sel, bool fHold)
+{
+    for (int i = 0; i < 2; ++i)
+        if (sel != 1 - i)
+        {
+            if (fHold) ++GAMESCPTHOST3::s_ac1180[i];
+            else if (GAMESCPTHOST3::s_ac1180[i] > 0) --GAMESCPTHOST3::s_ac1180[i];
+        }
+}
 
 // orig3: 0x1A9478 alone (sel: the actor's +0x130; -1 both players): the selected players' pads paused (+0x1180)
 bool FPlayersPausedSel3(int sel)
