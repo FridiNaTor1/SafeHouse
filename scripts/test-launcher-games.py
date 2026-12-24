@@ -80,6 +80,81 @@ def real_runtime(launcher, bin_dir, name):
             return
 
 
+def check_languages(launcher, env, data, bin_dir):
+    """The shared languages folder (Settings > Games "Languages", Settings > Audio "Language"), for Sly 2 and Sly 3: what the
+    launcher lists for the selected region, what it lets the player delete, and how it runs the import."""
+    def languages(game, *args, expect=0):
+        result = run([launcher, "--languages", game, *args], env=env)
+        assert (result.returncode == 0) == (expect == 0), result
+        rows = {"folder": [], "language": [], "not shared": [], "removable": []}
+        for line in result.stdout.decode().splitlines():
+            key, _, value = line.partition(": ")
+            if key in rows:
+                rows[key].append(value)
+        return rows, result
+
+    release = {"sly2": ("USA v2.01 (SCUS-97316)", "Europe (SCES-52529)"), "sly3": ("USA (SCUS-97464)", "Europe v1.00 (SCES-53409)")}
+    for game, (usa, europe) in release.items():
+        install = data / "installations" / game
+        store = data / "installations" / f"{game}-languages"
+        assert not store.exists(), store
+        rows, _ = languages(game)
+        assert rows["folder"] == [str(store)] and rows["removable"] == [], rows
+        shutil.copy2(install / "installation.json", install / "installation.json.kept")
+        manifest = install / "extraction_manifest.json"
+        kept = manifest.read_bytes() if manifest.exists() else None
+        manifest.write_text(json.dumps({"game": game, "disc": usa, "languages": ["English"],
+                                        "dialog": [{"path": "@languages/English/Dialog/1.wav"}]}))
+
+        def folder(name, source=None, font=False, voice=True, **more):
+            (store / name).mkdir(parents=True)
+            (store / name / "Text.json").write_text('{"strings": {}}')
+            info = dict(more, **({"source": source} if source else {}))
+            (store / name / "language.json").write_text(json.dumps(info))
+            if voice:
+                (store / name / "Dialog").mkdir()
+            if font:
+                (store / name / "Font.bin").write_bytes(b"font")
+        folder("English", usa)
+        folder("English (UK)", europe, voice=False)
+        folder("French", europe, font=game == "sly3")
+        folder("German", europe)
+        folder("Korean", "Korea", font=True, script="korean")
+        folder("Klingon")
+        rows, _ = languages(game)
+        # the disc's own, then the folder's in the game's order; the letters of one European language serve them all (Sly 3)
+        latin = " font" if game == "sly3" else ""
+        assert rows["language"] == ["English (disc) text voice movies", f"English (UK) text{latin}", f"French text voice{latin}",
+                                    f"German text voice{latin}", "Korean text voice font", f"Klingon text voice{latin}"], rows
+        # English is played by the installation, Klingon is the player's own work: neither can be deleted here
+        assert rows["removable"] == ["English (UK)", "French", "German", "Korean"], rows
+        for name in ("English", "Klingon", "Nothing", ".."):
+            languages(game, "--remove", name, expect=1)
+        rows, _ = languages(game, "--remove", "German")
+        assert not (store / "German").exists() and "German" not in rows["removable"], rows
+        assert sorted(p.name for p in store.iterdir()) == ["English", "English (UK)", "French", "Klingon", "Korean"]
+        # an installation that still has its languages in its own folder is offered for sharing
+        (install / "Dialog").mkdir()
+        rows, _ = languages(game)
+        assert rows["not shared"] == ["usa"], rows
+        if os.name != "nt":
+            # the game program does it (this one writes its arguments down)
+            rows, _ = languages(game, "--share", "usa")
+            program = {"sly2": "Sly2-Release", "sly3": "Sly3-Release"}[game]
+            assert (bin_dir / program).exists()
+            lines = (data / "user" / game / "runtime-args.txt").read_text().splitlines()
+            assert lines == ["--data-dir", str(install), "--user-dir", str(data / "user" / game), "--languages-dir", str(store),
+                             "--import-languages", str(store), "--move-languages", str(bin_dir)], lines
+        (install / "Dialog").rmdir()
+        shutil.rmtree(store)
+        manifest.unlink()
+        if kept is not None:
+            manifest.write_bytes(kept)
+        (install / "installation.json.kept").replace(install / "installation.json")
+    _, result = languages("sly1", expect=1)
+    assert b"sly2 and sly3" in result.stderr, result
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("launcher", type=pathlib.Path)
@@ -411,7 +486,10 @@ def main():
             result = run([copied, "--play", "sly3"], env=env)
             assert result.returncode == 0, result
             lines = (data / "user/sly3/runtime-args.txt").read_text().splitlines()
-            assert lines == ["--data-dir", str(sly3), "--user-dir", str(data / "user/sly3"), str(bin_dir)], lines
+            # (its shared languages folder beside the installations, as Sly 2's: Sly3-Release/langstore.h)
+            assert lines == ["--data-dir", str(sly3), "--user-dir", str(data / "user/sly3"),
+                             "--languages-dir", str(data / "installations/sly3-languages"), str(bin_dir)], lines
+        check_languages(copied, env, data, bin_dir)
 
         # ---- real discs
         if a.sly1_iso:

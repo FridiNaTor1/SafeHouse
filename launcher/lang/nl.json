@@ -576,7 +576,7 @@
   "One folder for every region. Add your own language there (or in Mods/Languages): a folder with Text.json, and Dialog / Movies for a dub. MODDING.md explains the files.": "Eén map voor alle regio's. Voeg daar je eigen taal toe (of in Mods/Languages): een map met Text.json, en Dialog / Movies voor nasynchronisatie. MODDING.md legt de bestanden uit.",
   "One press of Circle skips a cutscene. Off: hold Circle for 2 seconds.": "Eén druk op Cirkel slaat een tussenfilmpje over. Uit: houd Cirkel 2 seconden ingedrukt.",
   "Only your installed disc's language is available.": "Alleen de taal van je geïnstalleerde disc is beschikbaar.",
-  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > Sly 2 > Languages.": "Alleen de taal van je geïnstalleerde disc is beschikbaar. Importeer talen van andere regio's in Instellingen > Games > Sly 2 > Talen.",
+  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > %s > Languages.": "Alleen de taal van je geïnstalleerde disc is beschikbaar. Importeer talen van andere regio's in Instellingen > Games > %s > Talen.",
   "Open": "Openen",
   "Open binocucom": "Binocucom openen",
   "Open download page": "Downloadpagina openen",
@@ -829,7 +829,7 @@
   "The game's rumble on hits, explosions and scripted moments. The same as the in-game Vibrations option.": "Het trillen van de game bij treffers, explosies en scènes. Hetzelfde als de trillingsoptie in de game.",
   "The game's sound effects.": "De geluidseffecten van de game.",
   "The game's text and voices, from the languages on your installed disc. The same as the game's own language choice; applies the next time the game starts.": "De tekst en stemmen van de game, uit de talen op je geïnstalleerde disc. Hetzelfde als de taalkeuze van de game zelf; geldt vanaf de volgende keer dat de game start.",
-  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > Sly 2 > Languages.": "De tekst, stemmen en tussenfilmpjes van de game. Automatisch: de taal van je computer, en het titelscherm vraagt het (Driehoek opent de lijst opnieuw). Meer talen: Instellingen > Games > Sly 2 > Talen.",
+  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > %s > Languages.": "De tekst, stemmen en tussenfilmpjes van de game. Automatisch: de taal van je computer, en het titelscherm vraagt het (Driehoek opent de lijst opnieuw). Meer talen: Instellingen > Games > %s > Talen.",
   "The game's voices.": "De stemmen van de game.",
   "The gang reunites to steal the scattered parts of Clockwerk.": "De bende komt weer samen om de verspreide onderdelen van Clockwerk te stelen.",
   "The highest frame rate the game runs at. Gameplay speed is the same at every setting.": "De hoogste framerate waarop de game draait. De spelsnelheid is bij elke instelling gelijk.",
@@ -1138,6 +1138,11 @@
   "Use the saves there": "De opslagbestanden daar gebruiken",
   "Switches to the saves in that folder. Your current saves stay where they are.": "Schakelt over naar de opslagbestanden in die map. Je huidige opslagbestanden blijven waar ze zijn.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "De map met opslagbestanden %s is niet beschikbaar (een schijf die niet is aangesloten?). Tot hij terug is, wordt de standaardmap gebruikt.",
-  "Choose where SafeHouse keeps your saves": "Kies waar SafeHouse je opslagbestanden bewaart"
+  "Choose where SafeHouse keeps your saves": "Kies waar SafeHouse je opslagbestanden bewaart",
+  "Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Korea has Korean. A few minutes; Europe needs about 5 GB.": "Voegt de talen van een andere regio toe zonder die te installeren: Europa heeft Engels (VK), Frans, Duits, Spaans, Italiaans, Nederlands, Portugees, Deens, Fins, Noors en Zweeds (tekst, stemmen en tussenfilmpjes), Korea heeft Koreaans. Een paar minuten; Europa heeft ongeveer 5 GB nodig.",
+  "Imported languages": "Geïmporteerde talen",
+  "Remove %s": "%s verwijderen",
+  "Choose again to delete it": "Kies opnieuw om te verwijderen",
+  "Deletes an imported language's text, voices and cutscene sound from the languages folder. Importing its disc again brings it back. A language an installed region plays from is not listed.": "Verwijdert de tekst, stemmen en het geluid van de tussenfilmpjes van een geïmporteerde taal uit de talenmap. Importeer de disc opnieuw om de taal terug te krijgen. Een taal die een geïnstalleerde regio gebruikt, staat niet in de lijst."
  }
 }

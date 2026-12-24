@@ -575,7 +575,7 @@
   "One folder for every region. Add your own language there (or in Mods/Languages): a folder with Text.json, and Dialog / Movies for a dub. MODDING.md explains the files.": "모든 지역판이 함께 쓰는 폴더입니다. 직접 만든 언어를 여기에(또는 Mods/Languages에) 추가하세요: Text.json이 든 폴더, 더빙이라면 Dialog / Movies도 넣습니다. 파일 설명은 MODDING.md에 있습니다.",
   "One press of Circle skips a cutscene. Off: hold Circle for 2 seconds.": "동그라미 버튼을 한 번 누르면 컷신을 건너뜁니다. 끄기: 동그라미 버튼을 2초 동안 누르세요.",
   "Only your installed disc's language is available.": "설치된 디스크의 언어만 사용할 수 있습니다.",
-  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > Sly 2 > Languages.": "설치된 디스크의 언어만 사용할 수 있습니다. 다른 지역판의 언어는 설정 > 게임 > Sly 2 > 언어에서 가져오세요.",
+  "Only your installed disc's language is available. Import other regions' languages in Settings > Games > %s > Languages.": "설치된 디스크의 언어만 사용할 수 있습니다. 다른 지역판의 언어는 설정 > 게임 > %s > 언어에서 가져오세요.",
   "Open": "열기",
   "Open binocucom": "바이노큐컴 열기",
   "Open download page": "다운로드 페이지 열기",
@@ -829,7 +829,7 @@
   "The game's rumble on hits, explosions and scripted moments. The same as the in-game Vibrations option.": "피격, 폭발, 연출 장면에서의 게임 진동. 게임 안의 진동 옵션과 같습니다.",
   "The game's sound effects.": "게임 효과음.",
   "The game's text and voices, from the languages on your installed disc. The same as the game's own language choice; applies the next time the game starts.": "설치된 디스크에 있는 언어 중 게임의 텍스트와 음성 언어. 게임 자체의 언어 선택과 같으며, 다음에 게임을 시작할 때 적용됩니다.",
-  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > Sly 2 > Languages.": "게임의 텍스트, 음성, 컷신 언어. 자동: 컴퓨터의 언어를 따르며, 타이틀 화면에서 묻습니다(세모 버튼으로 목록을 다시 엽니다). 다른 언어: 설정 > 게임 > Sly 2 > 언어.",
+  "The game's text, voices and cutscenes. Automatic: your computer's language, and the title screen asks (Triangle opens the list again). More languages: Settings > Games > %s > Languages.": "게임의 텍스트, 음성, 컷신 언어. 자동: 컴퓨터의 언어를 따르며, 타이틀 화면에서 묻습니다(세모 버튼으로 목록을 다시 엽니다). 다른 언어: 설정 > 게임 > %s > 언어.",
   "The game's voices.": "게임 음성.",
   "The gang reunites to steal the scattered parts of Clockwerk.": "흩어진 클락워크의 부품을 훔치기 위해 팀이 다시 뭉칩니다.",
   "The highest frame rate the game runs at. Gameplay speed is the same at every setting.": "게임이 실행되는 최고 프레임 속도. 게임 진행 속도는 어떤 설정에서도 같습니다.",
@@ -1138,6 +1138,11 @@
   "Use the saves there": "그곳의 세이브 사용",
   "Switches to the saves in that folder. Your current saves stay where they are.": "그 폴더의 세이브로 전환합니다. 현재 세이브는 그대로 남습니다.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "세이브 폴더 %s을(를) 사용할 수 없습니다(연결되지 않은 드라이브?). 돌아올 때까지 기본 폴더를 사용합니다.",
-  "Choose where SafeHouse keeps your saves": "SafeHouse가 세이브를 보관할 곳 선택"
+  "Choose where SafeHouse keeps your saves": "SafeHouse가 세이브를 보관할 곳 선택",
+  "Adds another region's languages without installing it: Europe has English (UK), French, German, Spanish, Italian, Dutch, Portuguese, Danish, Finnish, Norwegian and Swedish (text, voices and cutscenes), Korea has Korean. A few minutes; Europe needs about 5 GB.": "다른 지역판을 설치하지 않고 그 언어만 추가합니다: 유럽판은 영어(영국), 프랑스어, 독일어, 스페인어, 이탈리아어, 네덜란드어, 포르투갈어, 덴마크어, 핀란드어, 노르웨이어, 스웨덴어(텍스트, 음성, 컷신), 한국판은 한국어입니다. 몇 분 걸리며, 유럽판은 약 5 GB가 필요합니다.",
+  "Imported languages": "가져온 언어",
+  "Remove %s": "%s 제거",
+  "Choose again to delete it": "다시 선택하면 삭제합니다",
+  "Deletes an imported language's text, voices and cutscene sound from the languages folder. Importing its disc again brings it back. A language an installed region plays from is not listed.": "가져온 언어의 텍스트, 음성, 컷신 소리를 언어 폴더에서 삭제합니다. 디스크를 다시 가져오면 되돌릴 수 있습니다. 설치된 지역판이 사용하는 언어는 표시되지 않습니다."
  }
 }

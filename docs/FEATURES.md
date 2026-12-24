@@ -15,7 +15,9 @@ can be turned off where it changes how the game looks or plays.
   with an explanation.
 - **Several regions:** Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01),
   Japan and Korea. With more than one region installed you choose which one **Play** starts; saves are shared.
-- **Languages:** the European discs' languages are offered in the game's own options.
+- **Languages:** the European discs' languages are offered in the game's own options. Sly 2 and Sly 3 share every
+  language between their regions: import another region's text, voices and cutscene sound from its disc image, choose
+  the language on the title screen, or remove it again (**Settings > Games > Languages**).
 - **Add to Steam:** adds a shortcut that starts the game directly, with library artwork, to every Steam account on the
   computer (exit Steam first, or restart it afterwards). **Add desktop shortcut** does the same on the desktop.
 - **Settings for each game:** display, graphics, audio, controls and more, edited while the game is closed.
