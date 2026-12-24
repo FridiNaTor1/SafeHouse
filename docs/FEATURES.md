@@ -14,7 +14,8 @@ can be turned off where it changes how the game looks or plays.
   the free space and that the image is complete, then installs and verifies it. An image of another game is refused
   with an explanation.
 - **Several regions:** Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01),
-  Japan and Korea. With more than one region installed you choose which one **Play** starts; saves are shared.
+  Japan and Korea; Sly 3 from the USA, Europe and Korea. With more than one region installed you choose which one
+  **Play** starts; saves are shared.
 - **Languages:** the European discs' languages are offered in the game's own options.
 - **Add to Steam:** adds a shortcut that starts the game directly, with library artwork, to every Steam account on the
   computer (exit Steam first, or restart it afterwards). **Add desktop shortcut** does the same on the desktop.

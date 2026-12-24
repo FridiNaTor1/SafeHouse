@@ -150,7 +150,7 @@ Sly 3 (`Sly3-Release`) is built and packaged wherever Sly 2 is (`CANE_BUILD_SLY3
 | iOS / iPadOS | `Sly3Release.framework` and its tools copy `Sly3Tools.framework` in SafeHouse.app (Metal) | ios.yml (`scripts/ios/package.py`) |
 | Switch / Switch 2 | linked into SafeHouse.nro / SafeHouse-NX2.nro (`cane_game_sly3`, `cmake/Switch.cmake`) | build.yml |
 
-The launcher verifies the user's USA (`SCUS-97464`) or Europe v1.00 (`SCES-53409`) retail disc. On Windows the
+The launcher verifies the user's USA (`SCUS-97464`), Europe v1.00 (`SCES-53409`) or Korea (`SCKA-20063`) retail disc. On Windows the
 extractor installs indexed game files, and the launcher runs `Sly3-Release --convert-worlds` to unpack the moddable
 world parts. Once installed, the game reads the extracted files directly. The Switch installation keeps a local
 disc image, split when required for FAT32. On Windows and Linux, builds with `glslang` (or `glslangValidator`) and

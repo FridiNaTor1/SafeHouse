@@ -226,7 +226,7 @@ inline constexpr KnownDisc kKnownDiscs[] = {
     { "SCKA_200.44", GameId::Sly2, "Korea", true },
     { "SCUS_974.64", GameId::Sly3, "USA", false, "Retail" },
     { "SCES_534.09", GameId::Sly3, "Europe", true, "Retail" },
-    { "SCKA_200.63", GameId::Sly3, "Korea", false, "Retail" },
+    { "SCKA_200.63", GameId::Sly3, "Korea", true, "Retail" },
     { "SCKA_201.11", GameId::Sly3, "Korea", false, "Retail" },
     { "SCED_538.02", GameId::Sly3, "Europe", false, "Demo" },
     { "SCUS_974.84", GameId::Sly3, "USA", false, "E3 Demo" },

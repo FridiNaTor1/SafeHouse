@@ -13,7 +13,7 @@ you own. The launcher installs the game from it.
 | --- | --- |
 | Sly Cooper and the Thievius Raccoonus | USA (`SCUS-97198`), Europe, Japan and Korea |
 | Sly 2: Band of Thieves | USA (`SCUS-97316`), Europe v1.00 and v2.01 (`SCES-52529`), Japan (`SCPS-15090`), Korea (`SCKA-20044`) |
-| Sly 3: Honor Among Thieves | USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs install. Korea (`SCKA-20063`, `SCKA-20111`) and the European (`SCED-53802`) and USA (`SCUS-97484`, `SCUS-97527`) demos are identified as unsupported. |
+| Sly 3: Honor Among Thieves | USA (`SCUS-97464`), Europe v1.00 (`SCES-53409`) and Korea (`SCKA-20063`) retail discs install. The second Korean release (`SCKA-20111`) and the European (`SCED-53802`) and USA (`SCUS-97484`, `SCUS-97527`) demos are identified as unsupported. |
 
 Use an uncompressed `.iso` of the whole disc. SafeHouse reads the disc's boot information, so renaming the file
 does not affect recognition. It checks the boot file and disc layout before installing an accepted retail revision.

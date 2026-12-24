@@ -40,8 +40,8 @@ Bentley's Hackpack for PlayStation 3.
 | **Sly 3: Honor Among Thieves** | [Windows campaign preview for PAL and USA](progress.md#windows-downloads). All 38 playable maps load on both editions. Some missions may still block progress. See [gameplay results by episode](progress.md#implementation-and-gameplay-progress). |
 
 Sly 1 supports retail discs from the USA, Europe, Japan and Korea. Sly 2 supports the USA, Europe (v1.00 and v2.01),
-Japan and Korea. For Sly 3, SafeHouse installs the USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs.
-It also identifies the Korean retail discs and the European and USA demos. Bentley's Hackpack uses the USA release
+Japan and Korea. For Sly 3, SafeHouse installs the USA (`SCUS-97464`), Europe v1.00 (`SCES-53409`) and Korea (`SCKA-20063`)
+retail discs. It also identifies the second Korean release (`SCKA-20111`) and the European and USA demos. Bentley's Hackpack uses the USA release
 (`NPUA80882`).
 
 ## Sly 3 campaign progress
