@@ -3,9 +3,17 @@
 // and time limits. Scripts come from other players, so nothing here may trust the source.
 
 #include <chrono>
+#include <climits>
 #include <cstddef>
 #include <memory>
 #include <string>
+
+// The Switch toolchain's <limits.h> has these for C only, and Lua's headers need them.
+#ifndef LLONG_MAX
+#define LLONG_MAX __LONG_LONG_MAX__
+#define LLONG_MIN (-LLONG_MAX - 1LL)
+#define ULLONG_MAX (LLONG_MAX * 2ULL + 1ULL)
+#endif
 
 extern "C" {
 #include <lua.h>
