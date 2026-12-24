@@ -140,6 +140,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="sly3-lift-") as directory:
         root = Path(directory)
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SLY", "SAFEHOUSE_", "CANE_"))}
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_HIDDENWINDOW="1", SLY2_LANGUAGE="english" if usa else "dutch", SLY2N_ROUTE=f"{route}@0",
                    SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1", SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1",

@@ -16,6 +16,7 @@ def run(exe, data, world, frames, buttons, code, sound, expected, extra=()):
     with tempfile.TemporaryDirectory(prefix="sly3-cheat-") as directory:
         root = Path(directory)
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SLY", "SAFEHOUSE_"))}
+        env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2_LANGUAGE="dutch", SLY3_EPMPRINT="1", SLY2N_CHEATLOG="1", SLY2_NOMOVIE="1",
                    SLY2N_TRANSLOG="1", SLY3_MENULOG="1", SLY2N_AUTOSAVEDIR=str(root / "writes"),
