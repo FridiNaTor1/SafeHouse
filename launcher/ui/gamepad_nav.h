@@ -157,7 +157,9 @@ public:
 
         input::tracker().pollGamepads();
         GLFWgamepadstate state{};
+        noteRestingAxes();
         m_jid = input::selectActivePad(m_jid, &state);
+        if (m_jid >= 0) ignoreStuckAxes(m_jid, state);
         return update(m_jid >= 0 ? &state : nullptr, acceptInput, glfwGetTime());
     }
     // One frame of pad input from an explicit state (nullptr: no pad); what
@@ -229,10 +231,33 @@ public:
         frame.edges = edges;
         return frame.oskOpen ? PadEdges{} : edges;
     }
+    // A device whose stick or trigger has never been at rest since it was connected (pedals, a throttle or a mouse that
+    // Windows also lists as a controller; a pad with a wrong mapping) holds a direction for good: the settings pages then
+    // turned over by themselves. Such an axis counts only once it has been seen at rest.
+    void noteRestingAxes() {
+        for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
+            GLFWgamepadstate state{};
+            if (!glfwJoystickPresent(jid) || !glfwJoystickIsGamepad(jid) || !input::readGamepadState(jid, &state)) {
+                m_rested[static_cast<size_t>(jid)] = 0;
+                continue;
+            }
+            noteRestingAxes(jid, state);
+        }
+    }
+    void noteRestingAxes(int jid, const GLFWgamepadstate& state) {
+        for (int axis = 0; axis <= GLFW_GAMEPAD_AXIS_LAST; ++axis)
+            if (isTrigger(axis) ? (state.axes[axis] + 1.0f) * 0.5f <= detail::kTriggerRelease : std::abs(state.axes[axis]) <= detail::kStickNavRelease)
+                m_rested[static_cast<size_t>(jid)] |= 1u << axis;
+    }
+    void ignoreStuckAxes(int jid, GLFWgamepadstate& state) const {
+        for (int axis = 0; axis <= GLFW_GAMEPAD_AXIS_LAST; ++axis)
+            if (!(m_rested[static_cast<size_t>(jid)] & (1u << axis))) state.axes[axis] = isTrigger(axis) ? -1.0f : 0.0f;
+    }
     // The pad currently read (-1 for none).
     int activePad() const { return m_jid; }
 
 private:
+    static bool isTrigger(int axis) { return axis == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER || axis == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER; }
     // Held buttons, triggers and left-stick directions as a PadBit mask. The
     // stick uses hysteresis so a stick resting near the threshold does not
     // chatter.
@@ -304,6 +329,7 @@ private:
     int m_jid = -1;
     bool m_navGamepad = true, m_restore = false;
     uint32_t m_held = 0, m_blocked = 0;
+    std::array<uint32_t, GLFW_JOYSTICK_LAST + 1> m_rested{};   // (bit = axis seen at rest)
     std::array<detail::PadRepeat, detail::Pad_BitCount> m_repeat{};
 };
 } // namespace cane::launcher
