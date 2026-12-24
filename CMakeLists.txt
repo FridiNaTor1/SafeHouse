@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
-project(ProjectCane VERSION 0.4.0 LANGUAGES C CXX)
+project(ProjectCane VERSION 0.5.0 LANGUAGES C CXX)
 # Configure these before entering a platform's standalone build.
 set(cane_bentley_default OFF)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Bentley-Release/CMakeLists.txt")
@@ -60,9 +60,8 @@ if(DEFINED CANE_BUILD_SLY2_NATIVE)
 endif()
 option(CANE_BUILD_SLY2 "Build Sly 2 (Sly2-Release, the native port)" ON)
 # Sly 3 (Sly3-Release/, the native port forked from Sly2-Release on 2026-10-28).
-# Off by default while it cannot play yet: a build with it on installs and packages Sly3-Release beside Sly2-Release,
-# and the launcher's Sly 3 slot then plays it (without it, Play says the game is still in development).
-option(CANE_BUILD_SLY3 "Build Sly 3 (Sly3-Release, the native port; in development: the prologue start only)" ON)
+# A build with it on installs and packages Sly3-Release beside Sly2-Release, and the launcher's Sly 3 slot plays it.
+option(CANE_BUILD_SLY3 "Build Sly 3 (Sly3-Release, the native port)" ON)
 if(CANE_BUILD_BENTLEY AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Bentley-Release/CMakeLists.txt")
  message(FATAL_ERROR "CANE_BUILD_BENTLEY=ON but Bentley-Release/ is not in this tree")
 endif()
@@ -413,11 +412,15 @@ if(CANE_BUILD_SLY3)
   endforeach()
   add_test(NAME sly3-rumble COMMAND Sly3-Release --rumble-selftest)
   add_test(NAME sly3-language COMMAND Sly3-Release --language-selftest "${CMAKE_BINARY_DIR}/language-selftest-sly3")
+  # As sly2-audio; on Windows also the controller speaker's routing.
+  add_test(NAME sly3-audio COMMAND Sly3-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest-sly3")
+  set(_sly3_test_audio_output "${CMAKE_BINARY_DIR}/audio-selftest-sly3/out.raw")
   if(WIN32)
-   # The Windows speaker-routing tests switch outputs with the original stream still open.
-   add_test(NAME sly3-audio COMMAND Sly3-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest-sly3")
-   set_tests_properties(sly3-audio PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=NUL")
+   # The test switches devices while the old output is open. NUL accepts both Windows write handles.
+   set(_sly3_test_audio_output NUL)
   endif()
+  set_tests_properties(sly3-audio PROPERTIES ENVIRONMENT
+   "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=${_sly3_test_audio_output}")
  endif()
 endif()
 if(WIN32)

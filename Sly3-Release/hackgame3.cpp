@@ -26,6 +26,7 @@
 #include "pcloader.h"
 #include "po.h"
 #include "ref.h"
+#include "regionids.h"
 #include "spliceglue.h"
 #include "spliceobj.h"
 #include "splitscreen3.h"
@@ -70,6 +71,7 @@ struct GAME
     uint32_t serial = 0;
     std::array<LO*, kMaxShips> aship{};
     std::array<int, kMaxShips> padLocks{};
+    std::array<const LO*, kMaxShips> padLockDock{};   // (three / four players: the exit dock (the original of its pair) that locked the pad)
     bool bossDefeated = false;
     int cship = 0;
     float tLast = -1.0f;
@@ -164,28 +166,17 @@ void SyncCamera()
     }
 }
 
-// h_hack has different option and object numbers on each disc. In particular,
-// PAL 2479 holds a job ID. Calling it as the USA power-up procedure drops the
-// effect. The piece owner and attacker come from the retail class tables.
+// h_hack's options and objects (regionids.h: the options by their USA ids on every disc, the objects by the disc's).
+// The piece owner and attacker come from the retail class tables.
 struct HACKGAMEIDS
 {
-    int optPieceOwner, optAttacker, optKill;
-    int optBody, optArrows, optRefresh, optRespawn;
-    int optGun, optShots, optPower;
-    int oidBentley, oidSly, oidPenelope;
-    int oidArrows, oidGlow, oidBoss;
+    int optPieceOwner = 552, optAttacker = 1447, optKill = 1949;
+    int optBody = 2463, optArrows = 2464, optRefresh = 2465, optRespawn = 2466;
+    int optGun = 2474, optShots = 2475, optPower = 2479;
+    int oidBentley = sly3::OidFromUsa(92988), oidSly = sly3::OidFromUsa(92986), oidPenelope = sly3::OidFromUsa(92984);
+    int oidArrows = sly3::OidFromUsa(93018), oidGlow = sly3::OidFromUsa(74174), oidBoss = sly3::OidFromUsa(92856);
 };
-
-const HACKGAMEIDS& HackIds()
-{
-    static constexpr HACKGAMEIDS usa{
-        552, 1447, 1949, 2463, 2464, 2465, 2466, 2474, 2475, 2479,
-        92988, 92986, 92984, 93018, 74174, 92856};
-    static constexpr HACKGAMEIDS pal{
-        553, 1449, 1951, 2465, 2466, 2467, 2468, 2476, 2477, 2481,
-        92994, 92992, 92990, 93024, 74180, 92862};
-    return g_disc.FEuropeanBuild() ? pal : usa;
-}
+HACKGAMEIDS HackIds() { return {}; }
 
 CRef RefOpt(LO* plo, int optid)
 {
@@ -517,26 +508,20 @@ struct EXITDOCK { LO* porig; LO* pcopy; LO* ptrigger; bool fOpen; };   // (ptrig
 std::vector<EXITDOCK> s_aexit;
 std::unordered_map<const BASIC*, CRef> s_mpExitOpen, s_mpExitDock, s_mpExitRelease;
 int s_cExitOpen = 0;                              // (original docks opened and not yet released)
+bool s_fExitAlarmsDue = false;                    // (docks opened and not every player docked since)
 constexpr float kDxExitCopy = 260.0f;   // (a copy beside its original, along the section's x)
 
 struct HACKDOCKOPTIONS
 {
-    int oidExit;
-    int optHeld;
-    int optOpen;
-    int optDock;
-    int optRelease;
-    int optSeat;
-    int firstExitAlarm;
+    int oidExit = sly3::OidFromUsa(92941);
+    int optHeld = 2398;
+    int optOpen = 2399;
+    int optDock = 2400;
+    int optRelease = 2401;
+    int optSeat = 313;
+    int firstExitAlarm = sly3::OidFromUsa(94447);
 };
-
-const HACKDOCKOPTIONS& HackDockOptions()
-{
-    // Both editions use the same dock module structure, with different object and Splice option IDs.
-    static constexpr HACKDOCKOPTIONS usa{92941, 2398, 2399, 2400, 2401, 313, 94447};
-    static constexpr HACKDOCKOPTIONS pal{92947, 2400, 2401, 2402, 2403, 314, 94456};
-    return g_disc.FEuropeanBuild() ? pal : usa;
-}
+HACKDOCKOPTIONS HackDockOptions() { return {}; }
 
 bool FOriginalExitDock(const LO* p)
 {
@@ -565,6 +550,7 @@ CRef ThunkOpenExitDock(BASIC* pbasic, int, CRef*)
     if (LO* pcopy = PloCopyOfDock(p))
     {
         ++s_cExitOpen;
+        s_fExitAlarmsDue = true;
         CallOpt(pcopy, HackDockOptions().optOpen);
         // (the open clip adds its dock's trigger by the original's oid: the copy's own trigger added here)
         for (EXITDOCK& e : s_aexit)
@@ -578,6 +564,25 @@ CRef ThunkOpenExitDock(BASIC* pbasic, int, CRef*)
         if (FPrint()) std::printf("hackgame3: exit dock %p open, its copy %p too\n", (void*)p, (void*)pcopy);
     }
     return CRef(TAGK_Void);
+}
+// The dock's take method keeps the seat it locked in one variable of its module, which a dock shares with its copy: the
+// second ship of the pair overwrites the first's, whose lock the release method would then never undo. The lock is noted
+// with its dock here and undone when the pair releases its ships.
+const LO* s_pdockTaking = nullptr;
+const LO* PloOriginalOfDock(const LO* p)
+{
+    for (const EXITDOCK& e : s_aexit)
+        if (e.porig == p || e.pcopy == p) return e.porig;
+    return nullptr;
+}
+void ReleaseDockPadLocks(const LO* porig)
+{
+    for (int i = 0; i < s_g.cship; ++i)
+        if (porig && s_g.padLockDock[size_t(i)] == porig)
+        {
+            s_g.padLockDock[size_t(i)] = nullptr;
+            ChangePadPause(i, false);
+        }
 }
 CRef ThunkReleaseExitDock(BASIC* pbasic, int, CRef*)
 {
@@ -595,6 +600,7 @@ CRef ThunkReleaseExitDock(BASIC* pbasic, int, CRef*)
                 RemoveLo(g_psw, e.ptrigger);
             }
     }
+    ReleaseDockPadLocks(PloOriginalOfDock(dynamic_cast<LO*>(pbasic)));
     return CRef(TAGK_Void);
 }
 void FoldShots(int iplayer);
@@ -611,6 +617,7 @@ CRef ThunkTakeExitDock(BASIC* pbasic, int c, CRef* a)
         if (s_g.aship[size_t(i)] == pship) iplayer = i;
     const int optSeat = HackDockOptions().optSeat;
     const int iSeat = NOptRef(pship, optSeat, -1);
+    s_pdockTaking = PloOriginalOfDock(pdock);
     if (iplayer >= 2 && iSeat != -1)
     {
         // The dock's retail pad lock applies to the two original controller seats.
@@ -626,6 +633,7 @@ CRef ThunkTakeExitDock(BASIC* pbasic, int c, CRef* a)
         if (FPrint()) std::printf("hackgame3: player %d docked\n", iplayer + 1);
         FoldShots(iplayer);
     }
+    s_pdockTaking = nullptr;
     return CRef(TAGK_Void);
 }
 // (a method bound again by its module's start (an object's s0 runs when it enters the world: the exit docks at their
@@ -697,17 +705,16 @@ bool FEveryoneDocked()
         if (LO* p = s_g.aship[size_t(i)]; FAlive(p) && HackShip3State(p) != 4) return false;
     return true;
 }
-// PAL job 3338 raises 94450 only for the enemy registered as its boss.
+// Job 3338 raises the first alarm only for the enemy registered as its boss.
 // It appends a final kill-count wait after that boss entry. The kill callback
 // can finish before the runner arms this last wait, leaving no next kill.
-constexpr int kPalBossDefeated = 94450;
-constexpr int kPalKillCount = 94448;
+int AlarmBossDefeated() { return sly3::OidFromUsa(94444); }
+int AlarmKillCount() { return sly3::OidFromUsa(94442); }
 
 bool FHoldAlarm(SCPT3* ps, int n)
 {
     if (s_fAlarmRelease || !ps || ps->oid != 3338 || !FCurrent(g_psw)) return false;
-    if (n == kPalBossDefeated && g_disc.FEuropeanBuild())
-        s_g.bossDefeated = true;
+    if (n == AlarmBossDefeated()) s_g.bossDefeated = true;
     const int firstExitAlarm = HackDockOptions().firstExitAlarm;
     if ((n != firstExitAlarm && n != firstExitAlarm + 1) || s_aexit.empty()) return false;
     if (FEveryoneDocked()) return false;
@@ -724,6 +731,7 @@ void MakeExitDocks(SW* psw)
     s_mpExitRelease.clear();
     s_anAlarmHeld.clear();
     s_cExitOpen = 0;
+    s_fExitAlarmsDue = false;
     // (three / four players only, by default since s3mp-hack (2026-11-18: every round's end docks by play with 3 and 4
     // players); SLY3_HACKGAME4DOCKS=0: the old way (players 3 / 4 carried with players 1 / 2), for an A/B)
     if (s_g.cship < 3) return;
@@ -946,7 +954,7 @@ void SyncBossKill()
 {
     LO* job = PloFindRelative(nullptr, 3338, 5);
     SCPT3* ps = job ? PscptOfLo3(job) : nullptr;
-    if (!ps || !ps->fRunning || !job->pframe || FScptAlarm3(ps, 94419))
+    if (!ps || !ps->fRunning || !job->pframe || FScptAlarm3(ps, sly3::OidFromUsa(94413)))
     {
         s_g.bossDefeated = false;
         return;
@@ -955,17 +963,17 @@ void SyncBossKill()
     {
         if (!run || size_t(run->icmdCur) >= ps->acmd.size()) continue;
         const SCPTCMD3& cmd = ps->acmd[size_t(run->icmdCur)];
-        if (cmd.id != 0x0E || cmd.an.empty() || cmd.an[0] != kPalKillCount) continue;
+        if (cmd.id != 0x0E || cmd.an.empty() || cmd.an[0] != AlarmKillCount()) continue;
         s_g.bossDefeated = false;
         const auto count = [job](int sym) {
             const CRef* r = job->pframe->PrefFindBinding(SYMID(sym), 0);
             return r && r->m_tagk == TAGK_S32 ? r->m_n : -1;
         };
         const int spawned = count(5012), target = count(5013), killed = count(5014);
-        if (count(1946) == 5 && target > 0 && target == spawned && killed >= target && !FScptAlarm3(ps, kPalKillCount))
+        if (count(1946) == 5 && target > 0 && target == spawned && killed >= target && !FScptAlarm3(ps, AlarmKillCount()))
         {
             if (FPrint()) std::printf("hackgame3: boss defeated before final wait (%d kills, target %d)\n", killed, target);
-            SetScptAlarm3(ps, kPalKillCount, true);
+            SetScptAlarm3(ps, AlarmKillCount(), true);
         }
         break;
     }
@@ -975,7 +983,20 @@ void SyncBossKill()
 void SyncExitAlarms()
 {
     WrapExitDocks();
-    if (s_anAlarmHeld.empty() || !FEveryoneDocked()) return;
+    if (s_aexit.empty() || !FEveryoneDocked()) return;
+    // The script waits for the alarm of each original dock, which its own trigger raises. Three ships can sit in one dock
+    // and both copies, so both alarms are raised once every ship is in a dock, whichever it is.
+    bool fAllHeld = true;
+    for (int i = 0; i < s_g.cship; ++i)
+        if (LO* p = s_g.aship[size_t(i)]; !p || HackShip3State(p) != 4) fAllHeld = false;
+    if (s_fExitAlarmsDue && s_cExitOpen > 0 && fAllHeld)
+    {
+        s_fExitAlarmsDue = false;
+        const int firstExitAlarm = HackDockOptions().firstExitAlarm;
+        for (int n : {firstExitAlarm, firstExitAlarm + 1})
+            if (std::find(s_anAlarmHeld.begin(), s_anAlarmHeld.end(), n) == s_anAlarmHeld.end()) s_anAlarmHeld.push_back(n);
+    }
+    if (s_anAlarmHeld.empty()) return;
     if (SCPT3* ps = PscptOfLo3(PloFindRelative(nullptr, 3338, 5)))
     {
         s_fAlarmRelease = true;
@@ -1111,17 +1132,23 @@ void ScriptedSeatPilot(int iseat, int frame, float a[4], uint16_t*)
     // Once a late board opens the docks, approach them even under fire.
     if (!(docking && board >= 5) && hackathon_replay::Steer(board, iseat, frame, pship, pos, goal, a)) return;
 #endif
-    // (stuck against a dock's body or another ship for 2 s: half a second toward the section's middle, then on)
-    struct STUCK { glm::vec2 pos{1e9f}; int frame = 0, frameEscape = -1; };
+    // (stuck against a dock's body or another ship for 2 s: half a second toward the section's middle, every other
+    // time toward its outer end, then on)
+    struct STUCK { glm::vec2 pos{1e9f}; int frame = 0, frameEscape = -1, cescape = 0; };
     static STUCK s_astuck[kMaxShips];
     STUCK& st = s_astuck[size_t(iseat)];
     if (frame - st.frame >= 120)
     {
-        if (glm::length(glm::vec2(pos) - st.pos) < 20.0f && glm::length(goal - glm::vec2(pos)) > 60.0f) st.frameEscape = frame;
+        if (glm::length(glm::vec2(pos) - st.pos) < 20.0f && glm::length(goal - glm::vec2(pos)) > 60.0f)
+        {
+            st.frameEscape = frame;
+            st.cescape++;
+        }
         st.pos = glm::vec2(pos);
         st.frame = frame;
     }
-    if (st.frameEscape >= 0 && frame - st.frameEscape < 30) goal = glm::vec2(pos.x - 200.0f, pos.y);
+    if (st.frameEscape >= 0 && frame - st.frameEscape < 30)
+        goal = st.cescape % 2 ? glm::vec2(pos.x - 200.0f, pos.y) : glm::vec2(pos.x, pos.y + (goal.y < pos.y ? -200.0f : 200.0f));
     // (to the other side of the section: round the docks' row (x 0 .. 260 at y +-100) on the -x side)
     if (fDock && (goal.y < 0.0f) != (pos.y < 0.0f) && std::fabs(goal.y - pos.y) > 150.0f && pos.x > -250.0f) goal = glm::vec2(-350.0f, pos.y);
     glm::vec2 d(goal.x - pos.x, goal.y - pos.y);
@@ -1207,7 +1234,6 @@ LO* PloJobScpt()
     {
         s_pscpt = nullptr;
         s_serialScpt = g_psw->serial;
-        // The retail round script registers its kill callback under a different option on PAL.
         const int optKill = HackIds().optKill;
         for (const auto& up : g_psw->aploAll)
             if (const TAGK k = RefOpt(up.get(), optKill).m_tagk; up->pframe && (k == TAGK_Proc || k == TAGK_Method) && up->pframe->PrefFindBinding(SYMID(5015), 0))
@@ -1283,11 +1309,10 @@ void PrintState()
 {
     static const bool s_f = [] { const char* sz = std::getenv("SLY3_HACKGAMEPRINT"); return sz && std::atoi(sz) >= 2; }();
     if (!s_f || int(g_clock.t * 60.0f) % 120 != 0) return;
-    const int dOpt = g_disc.FEuropeanBuild() ? 2 : 0;
     LO* pcount = PloFindRelative(nullptr, 3336, 5);
     int cEnemy = 0;
     for (LO* q : g_psw->mpcidaplo[0x4B]) cEnemy += q->fInWorld ? 1 : 0;
-    std::printf("hackgame3 t %.1f: core %d/%d enemies %d", g_clock.t, NOptRef(pcount, 1177 + dOpt, -1), NOptRef(pcount, 1178 + dOpt, -1), cEnemy);
+    std::printf("hackgame3 t %.1f: core %d/%d enemies %d", g_clock.t, NOptRef(pcount, 1177, -1), NOptRef(pcount, 1178, -1), cEnemy);
     for (int i = 0; i < s_g.cship; ++i)
     {
         LO* p = s_g.aship[size_t(i)];
@@ -1434,6 +1459,7 @@ void ChangePadPause(int player, bool pause)
         if (player != -1 && player != i) continue;
         int& depth = s_g.padLocks[size_t(i)];
         depth = pause ? depth + 1 : std::max(0, depth - 1);
+        if (const LO*& pdock = s_g.padLockDock[size_t(i)]; pause ? s_pdockTaking != nullptr : depth == 0) pdock = pause ? s_pdockTaking : nullptr;
         if (FPrint()) std::printf("hackgame3: player %d pad locks %d\n", i + 1, depth);
     }
 }
@@ -1484,7 +1510,7 @@ void OnWorldStart(SW* psw)
             LO* p = up.get();
             static const int s_aoid[] = {92946, 92939, 92884, 92895, 92956, 92955, 92954, 92953, 92948, 92853, 92966, 92964, 92962, 92960, 92958,
                                          92881, 92879, 92877, 92868, 92937, 92936, 92935, 92934, 92854, 92941, 92891, 92944};
-            if (std::find(std::begin(s_aoid), std::end(s_aoid), p->oid) == std::end(s_aoid)) continue;
+            if (std::find(std::begin(s_aoid), std::end(s_aoid), sly3::OidToUsa(p->oid)) == std::end(s_aoid)) continue;
             const glm::vec3 v = PosLoWorld(p);
             std::printf("hackgame3 layout: %d inst %d cid 0x%X parent %d (inst %d) at %.0f %.0f %.0f in world %d\n", p->oid, p->oidInstance, p->Cid(),
                         p->paloParent ? p->paloParent->oid : -1, p->paloParent ? p->paloParent->oidInstance : -1, v.x, v.y, v.z, int(p->fInWorld));

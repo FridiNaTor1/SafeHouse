@@ -3,7 +3,7 @@
 
 #include "splayer.h"
 #include "screen3.h"
-#include "game/campaignids3.h"
+#include "regionids.h"
 #include "screenrt.h"
 #include "shop.h"
 #include "region.h"
@@ -108,7 +108,12 @@ std::string StrLocalized(const SW* psw, int id)
         {
             const bool fModded = std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) != psw->aidTextModded.end();
             if (const char* sz = SzEpisodeMenuWording(id); sz && !fModded) return StrToGameText(sz);
-            return str;
+            // orig3 0x264BB0: an '&' the reader takes for no code ("&2", "&.", "&&") is a character (the German
+            // "Aufträge & Herausforderungen"); the port's text code expects it doubled
+            std::string out = str;
+            for (size_t i = 0; i < out.size(); ++i)
+                if (out[i] == '&' && (++i >= out.size() || (out[i] != '&' && out[i] != '.' && out[i] != '2'))) out.insert(i, 1, '&');
+            return out;
         }
     return "";
 }
@@ -1101,8 +1106,12 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 }
             if (scriptText && (el.n3 == 1114 || el.n3 == 1115) && FitGuestGadgetCaption(*pfont, pfontIcons, text, wBox, size))
                 fWrap = false;
+            // orig3 0x265108: a box lower than two lines never wraps its text ("Secuencias extra" stays on one line)
+            if (el.ag3[2] < 2.0f * el.ag3[0]) fWrap = false;
+            // orig3 0x263A5C: the card's message and the notice are centred in their box's height, 928 / 929 at its bottom
+            const int valign = !scriptText ? 0 : el.n3 == sly3ui::STR_CARD_MESSAGE || el.n3 == 852 ? 1 : el.n3 == 928 || el.n3 == 929 ? 2 : 0;
             g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, top, size, sxText, sy, wBox, el.ag3[2], el.ab3[0],
-                              0, off, sc, offIcon, st.depth, fWrap);
+                              valign, off, sc, offIcon, st.depth, fWrap);
             break;
         }
         default: break;
@@ -1119,7 +1128,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
     float z = 16.0f + g_zScreenBase;
     // The third coffeehouse painting uses polygon layers up to 24 (100 depth units each).
     // Its window at 1600 otherwise hides the next slot's magnified clue at 1024 + 300.
-    const bool painting = pso && pso->oid == sly3::CampaignObjects().coffeehousePainting;
+    const bool painting = pso && pso->oid == sly3::OidFromUsa(148695);
     const float slotStep = painting ? 4096.0f : 1024.0f;
     const SSLOT* pmask = nullptr;
     SSLOT ymask;

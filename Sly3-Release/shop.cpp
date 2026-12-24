@@ -1037,7 +1037,7 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
             }
             break;
         }
-    if (!fAssign && GrfbtnTakePressed(0x7E8))
+    if (!fAssign && GrfbtnTakePressed(0x7F8 & ~BtnMenuBack()))
     {
         const GADGETENT* r = PgeFind(p.key);
         SetGmMsg(1, r && (r->grf & 1) ? 0x40 : 0x137);   // (orig3 0x21EEF8: Sly 3's texts; Sly 2's 0x31 / 0xE2)

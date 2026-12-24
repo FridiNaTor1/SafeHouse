@@ -151,7 +151,8 @@ int LangWorld()
 
 int LangText() { return FLanguageOnDisc(g_nLang) ? g_nLang : FStoreTextShown() ? LangStoreTextLanguage() : LangWorld(); }
 
-bool FLatinLineBreaks() { return !FWideText() || (FStoreTextShown() && !FStoreTextWide()); }
+
+bool FKoreanTextShown() { return g_disc.Region() == DISCREGION::Korea && !FStoreTextShown(); }
 
 const char* SzLanguage(int lang) { return lang >= 0 && lang < LANG_Max ? s_aszLang[lang] : SzLangStoreKey(lang); }
 
@@ -204,11 +205,20 @@ bool FWideText() { return true; }   // orig3 0x119868: Sly 3's text is UTF-16 (S
 
 static_assert(sly3ids::FTextIdsOneToOne(), "textids.inc: a text id without a partner");
 
-uint32_t BtnMenuConfirm() { return g_disc.Region() == DISCREGION::Japan ? 0x20 : 0x40; }
-uint32_t BtnMenuBack() { return g_disc.Region() == DISCREGION::Japan ? 0x40 : 0x10; }
-uint32_t BtnMenuErase() { return g_disc.Region() == DISCREGION::Japan ? 0x80 : 0x20; }
-const char* SzMenuBackGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2X&." : "&2T&."; }
-const char* SzMenuConfirmGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2O&." : "&2X&."; }
+// The Japanese and Korean builds' menu buttons (KR: the menus' 0x20 / 0x40 / 0x80 for the European 0x40 / 0x10 / 0x20)
+bool FCircleConfirms() { return g_disc.Region() == DISCREGION::Japan || g_disc.Region() == DISCREGION::Korea; }
+std::string StrConfirmGlyphs(std::string str)
+{
+    if (FCircleConfirms())
+        for (std::size_t i = 0; i + 2 < str.size(); ++i)
+            if (str[i] == '&' && str[i + 1] == '2' && (str[i + 2] == 'X' || str[i + 2] == 'O')) str[i + 2] = str[i + 2] == 'X' ? 'O' : 'X';
+    return str;
+}
+uint32_t BtnMenuConfirm() { return FCircleConfirms() ? 0x20 : 0x40; }
+uint32_t BtnMenuBack() { return FCircleConfirms() ? 0x40 : 0x10; }
+uint32_t BtnMenuErase() { return FCircleConfirms() ? 0x80 : 0x20; }
+const char* SzMenuBackGlyph() { return FCircleConfirms() ? "&2X&." : "&2T&."; }
+const char* SzMenuConfirmGlyph() { return FCircleConfirms() ? "&2O&." : "&2X&."; }
 
 int IdText(int idUsa) { return g_disc.FEuropeanBuild() ? sly3ids::IdEuropeOfUsa(idUsa) : idUsa; }
 
@@ -289,19 +299,23 @@ std::string StrLanguageHelpLabel(float t)
     return label;
 }
 
-// orig JP 0x220840 (the Japanese build's line break test) with its tables JP 0x2B25E8 / 0x2B2638
-bool FJapaneseNoBreakBefore(uint32_t ch)
+// orig3 0x271928 (with 0x2718D8, the white space), PAL 0x271FB0, KR 0x272898
+bool FTextSpace(uint32_t ch) { return ch == ' ' || (ch >= 9 && ch <= 13) || ch == 0xA0 || ch == 0x3000; }
+bool FTextBreakAfter(uint32_t ch)
 {
-    static constexpr char16_t s_ach[] = u"、。」・ー！），．？／］｝!),.?/]ぁぃぅぇぉっゃゅょァィゥェォッャュョ";
-    for (char16_t c : s_ach)
-        if (c && c == ch) return true;
-    return false;
+    if (FTextSpace(ch) || ch == '-') return true;
+    return g_disc.FEuropeanBuild() && (ch == '/' || ch == ':' || ch == 0x2026);
+}
+bool FTextBreakInWord() { return !g_disc.FEuropeanBuild(); }
+
+int CHangulJamo(uint32_t ch, uint32_t ajamo[3])
+{
+    if (ch < 0xAC00 || ch > 0xD7A3) return 0;
+    const uint32_t s = ch - 0xAC00;
+    ajamo[0] = 0x1100 + s / 588;
+    ajamo[1] = 0x1161 + (s % 588) / 28;
+    ajamo[2] = s % 28 ? 0x11A7 + s % 28 : 0;
+    return ajamo[2] ? 3 : 2;
 }
 
-bool FJapaneseNoBreakAfter(uint32_t ch)
-{
-    static constexpr char16_t s_ach[] = u"「（／［｛(/[";
-    for (char16_t c : s_ach)
-        if (c && c == ch) return true;
-    return false;
-}
+bool FHangulHorizontalVowel(uint32_t v) { return v == 0x1169 || v == 0x116D || v == 0x116E || v == 0x1172 || v == 0x1173; }

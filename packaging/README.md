@@ -5,7 +5,7 @@ Windows, macOS and iPhone / iPad:
 
 - **Sly Cooper and the Thievius Raccoonus** (Sly 1): USA, Europe, Japan and Korea discs.
 - **Sly 2: Band of Thieves**: USA, Europe (v1.00 and v2.01) and Japan discs.
-- **Sly 3: Honor Among Thieves**: in development.
+- **Sly 3: Honor Among Thieves**: USA and Europe v1.00 discs. The newest port.
 
 SafeHouse contains no game data. You install each game from your own PlayStation 2 disc image (`.iso`).
 

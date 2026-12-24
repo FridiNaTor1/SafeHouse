@@ -2,8 +2,8 @@
 """Multi-game install and launch contract, through the real launcher and extractor.
 
     test-launcher-games.py LAUNCHER EXTRACTOR [--sly1-iso ISO] [--sly2-iso ISO]
-                           [--sly3-iso ISO] [--sly3-pal-iso ISO] [--sly2-pal-iso ISO]
-                           [--sly3-runtime EXE] [--disc-checks-only] [--extract]
+                           [--sly3-iso ISO] [--sly3-pal-iso ISO] [--sly3-korea-iso ISO]
+                           [--sly2-pal-iso ISO] [--sly3-runtime EXE] [--disc-checks-only] [--extract]
 
 Without disc images it checks disc identification, wrong-game rejection and
 the Sly 2 / Sly 3 launch command lines with synthetic images and a fake runtime.
@@ -163,6 +163,7 @@ def main():
     p.add_argument("--sly2-iso", type=pathlib.Path)
     p.add_argument("--sly3-iso", type=pathlib.Path)
     p.add_argument("--sly3-pal-iso", type=pathlib.Path)
+    p.add_argument("--sly3-korea-iso", type=pathlib.Path)
     p.add_argument("--sly2-pal-iso", type=pathlib.Path)
     p.add_argument("--sly3-runtime", type=pathlib.Path, help="Check real Sly 3 discs through the native reader")
     p.add_argument("--disc-checks-only", action="store_true", help="Skip the launcher process and install fixtures")
@@ -176,7 +177,7 @@ def main():
         sly3_discs = {
             "SCUS_974.64": ("supported", "USA", "Retail"),
             "SCES_534.09": ("supported", "Europe", "Retail"),
-            "SCKA_200.63": ("other-region", "Korea", "Retail"),
+            "SCKA_200.63": ("supported", "Korea", "Retail"),
             "SCKA_201.11": ("other-region", "Korea", "Retail"),
             "SCED_538.02": ("other-region", "Europe", "Demo"),
             "SCUS_974.84": ("other-region", "USA", "E3 Demo"),
@@ -224,6 +225,7 @@ def main():
 
         for image, boot, game in ((a.sly3_pal_iso, "SCES_534.09", "sly3"),
                                   (a.sly3_iso, "SCUS_974.64", "sly3"),
+                                  (a.sly3_korea_iso, "SCKA_200.63", "sly3"),
                                   (a.sly2_pal_iso, "SCES_525.29", "sly2")):
             if image is None:
                 continue
@@ -232,14 +234,14 @@ def main():
             result = run([extractor, "--iso", image, "--validate-only"])
             assert result.returncode == 0, result
             if game == "sly3" and a.sly3_runtime:
-                # The launcher accepts both images, and the native runtime can read both executable layouts.
+                # The launcher accepts these images, and the native runtime can read every executable layout.
                 base = [a.sly3_runtime.resolve(), "--disc", image, "--user-dir", work / boot]
                 result = run([*base, "--list-keys"])
                 assert result.returncode == 0, result
                 worlds = [line for line in result.stdout.splitlines() if line.startswith(b"world ")]
                 movies = [line for line in result.stdout.splitlines() if line.startswith(b"movie ")]
                 assert len(worlds) == 40 and b"m_ext" in worlds[35], result
-                assert len(movies) == (25 if boot == "SCES_534.09" else 21), result
+                assert len(movies) == {"SCES_534.09": 25, "SCKA_200.63": 26}.get(boot, 21), result
                 result = run([*base, "--list-languages"])
                 assert result.returncode == 0, result
                 langs = [json.loads(line) for line in result.stdout.splitlines() if line.startswith(b"{")]
@@ -478,6 +480,21 @@ def main():
             assert result.returncode == 0, result
             assert any(line.startswith("sly3 usa ") and " ready " in line
                        for line in result.stdout.decode().splitlines()), (version, result)
+        # the folder names of the Sly 3 preview builds are still found
+        aside = data / "sly3 aside"
+        sly3.rename(aside)
+        for name, region, sha1 in (("sly3-usa", "usa", legacy_sly3["disc_sha1"]),
+                                   ("sly3-pal", "europe", "f0a74251b4c13f9fa040565db7bef0439ff3cb7e")):
+            preview = data / "installations" / name
+            preview.mkdir()
+            (preview / "installation.json").write_text(json.dumps(
+                dict(legacy_sly3, asset_version=3, layout="files", disc_sha1=sha1)))
+            result = run([copied, "--installs"], env=env)
+            assert any(line.startswith(f"sly3 {region} ") and " ready " in line and line.endswith(str(preview))
+                       for line in result.stdout.decode().splitlines()), (name, result)
+        for name in ("sly3-usa", "sly3-pal"):
+            shutil.rmtree(data / "installations" / name)
+        aside.rename(sly3)
         (sly3 / "installation.json").write_text(json.dumps(legacy_sly3))
         result = run([copied, "--play", "sly3"], env=env)
         assert result.returncode != 0 and b"in development" in result.stderr, result
@@ -503,17 +520,22 @@ def main():
             assert result.returncode == 0, result.stderr
             result = run([extractor, "--iso", a.sly3_iso, "--validate-only"])
             assert result.returncode == 0, "Sly 3 disc not routed to its installer by default"
-        if a.extract and (a.sly3_iso or a.sly3_pal_iso):
+        if a.extract and (a.sly3_iso or a.sly3_pal_iso or a.sly3_korea_iso):
             shutil.copy2(extractor, bin_dir / extractor.name)
             real_runtime(launcher, bin_dir, "Sly3-Release")
             runtime = bin_dir / ("Sly3-Release.exe" if os.name == "nt" else "Sly3-Release")
             shutil.rmtree(sly3)
             pal_tracks = ("English", "French", "Italian", "German", "Spanish", "Portuguese",
                           "Dutch", "Danish", "Norwegian", "Swedish", "Finnish")
-            for iso, boot, folder in ((a.sly3_iso, "SCUS_974.64", "sly3-usa"),
-                                      (a.sly3_pal_iso, "SCES_534.09", "sly3-pal")):
+            for iso, boot in ((a.sly3_iso, "SCUS_974.64"), (a.sly3_pal_iso, "SCES_534.09"),
+                              (a.sly3_korea_iso, "SCKA_200.63")):
                 if iso is None:
                     continue
+                # (the first region in <game>, a second one in <game>-<region>, as Sly 1 and 2)
+                folder = "sly3" if not (data / "installations/sly3").exists() else \
+                    "sly3-europe" if boot == "SCES_534.09" else "sly3-korea"
+                # (11 languages of dialog and movie sound: FLAC)
+                sound = ".flac" if boot == "SCES_534.09" else ".wav"
                 installed = data / "installations" / folder
                 result = run([copied, "--install", iso], env=env, timeout=3600)
                 assert result.returncode == 0, result.stderr[-2000:]
@@ -529,16 +551,16 @@ def main():
                 listed = {f["path"] for f in manifest["files"]}
                 for name in ("SYSTEM.CNF", boot, "IOPRP300.IMG", "extraction_manifest.json"):
                     assert name in listed and (installed / name).is_file(), name
-                for kind, suffix in (("music", ".wav"), ("dialog", ".wav"), ("movie", ".m2v")):
+                for kind, suffix in (("music", ".wav"), ("dialog", sound), ("movie", ".m2v")):
                     for entry in (entry for entry in export["files"] if entry["kind"] == kind):
                         assert entry["path"].endswith(suffix) and entry["path"] in listed, entry
                         for audio in entry.get("audio", []):
-                            assert audio["path"].endswith(".wav") and audio["path"] in listed, audio
+                            assert audio["path"].endswith(sound) and audio["path"] in listed, audio
                             if audio["track"] > 0 and boot == "SCES_534.09":
                                 language = pal_tracks[audio["track"] - 1]
                                 assert audio["language"] == language, audio
                                 assert pathlib.PurePosixPath(audio["path"]).parent.name == language, audio
-                region = "europe" if boot == "SCES_534.09" else "usa"
+                region = {"SCES_534.09": "europe", "SCKA_200.63": "korea"}.get(boot, "usa")
                 result = run([copied, "--verify", "sly3", "--region", region], env=env, timeout=3600)
                 assert result.returncode == 0 and b"Installation verified" in result.stdout, result
                 result = run([runtime, "--data-dir", installed, "--user-dir", work / "sly3-direct-test", "--list-keys"], env=env)

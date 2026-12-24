@@ -26,10 +26,10 @@ Unicode true
 ;   - Authenticode: scripts/windows/sign.py signs the uninstaller and the setup when a certificate is configured
 !define APP_NAME "SafeHouse"
 !ifndef SETUP_PUBLISHER
-  !define SETUP_PUBLISHER "Mr-Shakos"
+  !define SETUP_PUBLISHER "SafeHouse contributors"
 !endif
 !ifndef SETUP_WEBSITE
-  !define SETUP_WEBSITE "https://github.com/Mr-Shakos/SafeHouse"
+  !define SETUP_WEBSITE "https://github.com/FridiNaTor1/SafeHouse"
 !endif
 !ifndef ARCH
   !define ARCH "x86_64"

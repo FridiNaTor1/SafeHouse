@@ -46,6 +46,7 @@
 #include "../asega.h"
 #include "../actanim.h"
 #include "../animfind.h"
+#include "../regionids.h"
 #include "sly3.h"
 #include "task3.h"
 #include "trigger3.h"
@@ -1003,14 +1004,11 @@ bool FRowStick3(LO* plo, int oidTask, float* px, float* py, bool* pfStroke)
 {
     ROWBOAT3* pb = Pboat(plo);
     if (!pb || pb->state != 2 || !g_psw) return false;
-    // Match the disc's enter alarms for SCPT 3282, 3286 and 3288. The USA
-    // object IDs on PAL lead to unrelated volumes on the opposite bank.
-    static constexpr struct { int task, usa, pal; } s_atask[] = {
-        {3281, 94593, 94599}, {3285, 94596, 94602}, {3287, 94600, 94606}
-    };
+    // The enter alarms of SCPT 3282, 3286 and 3288.
+    static constexpr struct { int task, oid; } s_atask[] = {{3281, 94593}, {3285, 94596}, {3287, 94600}};
     int oid0 = -1;
     for (const auto& t : s_atask)
-        if (t.task == oidTask) oid0 = g_disc.FEuropeanBuild() ? t.pal : t.usa;
+        if (t.task == oidTask) oid0 = sly3::OidFromUsa(t.oid);
     if (oid0 == -1) return false;
     static int s_task = -1, s_i = 0;
     if (s_task != oidTask) s_task = oidTask, s_i = 0;

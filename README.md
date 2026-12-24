@@ -11,9 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-abfac6f"><b>Download SafeHouse for Windows (PAL + USA)</b></a> ·
-  <a href="https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2"><b>SlyForge Studio and tools (R2)</b></a> ·
-  <a href="https://mr-shakos.github.io/SafeHouse/shader-studio/"><b>Shader Studio comparison</b></a> ·
+  <a href="https://github.com/FridiNaTor1/SafeHouse/releases"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
@@ -37,59 +35,15 @@ Bentley's Hackpack for PlayStation 3.
 | **Sly Cooper and the Thievius Raccoonus** | Playable. Built on [ProjectCane](https://github.com/theclub654/ProjectCane) by **theclub654**, the native PC port of Sly 1 that made SafeHouse possible. |
 | **Sly 2: Band of Thieves** | A native port, fully playable from start to finish. |
 | **Bentley's Hackpack** | Includes Alter Ego, System Cracker and Spark Runner. The mobile HUD is a work in progress. |
-| **Sly 3: Honor Among Thieves** | [Windows campaign preview for PAL and USA](progress.md#windows-downloads). All 38 playable maps load on both editions. Some missions may still block progress. See [gameplay results by episode](progress.md#implementation-and-gameplay-progress). |
+| **Sly 3: Honor Among Thieves** | Playable, on the USA, European and Korean discs. The newest port, built on the Sly 2 port's engine: it has been tested less than the other two, so please [report](https://github.com/FridiNaTor1/SafeHouse/issues) any problem you find. |
 
-Sly 1 supports retail discs from the USA, Europe, Japan and Korea. Sly 2 supports the USA, Europe (v1.00 and v2.01),
-Japan and Korea. For Sly 3, SafeHouse installs the USA (`SCUS-97464`) and Europe v1.00 (`SCES-53409`) retail discs.
-It also identifies the Korean retail discs and the European and USA demos. Bentley's Hackpack uses the USA release
-(`NPUA80882`).
-
-## Sly 3 campaign progress
-
-**PAL and USA both load 38 of 38 playable maps.** The blue and green bars show the share of maps that load in each chapter. The orange bar shows [all seven implementation milestones](progress.md#implementation-milestones) accepted for Windows x64.
-
-The [gameplay results](progress.md#recorded-gameplay-scores) track mission checks and playtest sign-offs. Both editions passed the [four-key vault delivery and the Doctor M ending](Sly3-Release/STATUS.md#campaign-checks) in separate checkpoint runs. The shared runtime uses each disc’s own scripts and object IDs.
-
-**Legend** · 🟧 Implementation · 🟦 PAL map coverage · 🟩 USA map coverage
-
-```mermaid
----
-config:
-  xyChart:
-    width: 860
-    height: 658
-    xAxis:
-      labelFontSize: 13
-  themeVariables:
-    xyChart:
-      plotColorPalette: '#d47627, #416dce, #14826e'
-  themeCSS: |
-    .bar-plot-0 rect:not(:first-child),
-    .bar-plot-1 rect:nth-of-type(odd),
-    .bar-plot-2 rect:first-child,
-    .bar-plot-2 rect:nth-of-type(even) { display: none; }
----
-xychart-beta horizontal
-    x-axis ["Implementation · 100%", "Overall · PAL 100%", "Overall · USA 100%", "Prelude · PAL 100%", "Prelude · USA 100%", "Hazard Room · PAL 100%", "Hazard Room · USA 100%", "Venice · PAL 100%", "Venice · USA 100%", "Outback · PAL 100%", "Outback · USA 100%", "Holland · PAL 100%", "Holland · USA 100%", "China · PAL 100%", "China · USA 100%", "Pirates · PAL 100%", "Pirates · USA 100%", "Kaine finale · PAL 100%", "Kaine finale · USA 100%"]
-    y-axis "Progress (%)" 0 --> 100
-    bar [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    bar [0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0]
-    bar [0, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100, 0, 100]
-```
+Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01), Japan and
+Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
+(`SCKA-20063`). Bentley's Hackpack uses the USA release (NPUA80882).
 
 ## Download and play
 
-1. **[Download SafeHouse for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-pal-usa-abfac6f)** for Sly 3 PAL and USA. Choose the [installer](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-abfac6f/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-pal-usa-abfac6f/SafeHouse-Launcher-Windows-x86_64-Portable.zip). Run Setup or extract the entire ZIP into a new folder and open `SafeHouse.exe`. Use the same type of installation as before to keep using your existing profile. Windows may show a publisher warning for the self-signed Mr-Shakos installer.
-
-   **Edit levels, models and C++ in Studio.** [Install SlyForge Studio v1.0.0](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) · [Studio guide with screenshots](downloads/slyforge-sdk/Studio.md). Studio includes the compiler, SDK headers, editable examples and a separate Playtest runtime. Supply your own game data.
-
-   **Install a mod.** [Choose the Coupe, Taxi, Jetpack or NPC Arena for your disc region](docs/SLY3-MODS.md#choose-a-package). Choose **Sly 3 → Mods → Import mod…**, review permissions, then **Install → Grant and enable**. Press **L3 + R3** during free play for the garage. For the Jetpack, press **Select** as Sly and assign **L1**, **L2** or **R2**. [Controls and troubleshooting](docs/SLY3-MODS.md) · [PAL campaign progress](progress.md#pirates).
-
-   **R2 launcher and command-line tools.** This bundle contains an older game build. [Get the combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-SlyForge-Windows-x86_64.zip). Extract the entire folder for the launcher, Guest Kit, eight editable projects across PAL and USA, SDK headers and eight packages. Use the separate Studio installer for the visual editor.
-
-   **Make a mod.** Use the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) with the matching [C++ projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). [Build your first package](downloads/slyforge-sdk/samples) · [Runtime API reference](downloads/slyforge-sdk/guide/Runtime-API.md).
-
-   The **[upstream releases](https://github.com/FridiNaTor1/SafeHouse/releases)** offer these packages:
+1. Get the latest package from the **[Releases page](https://github.com/FridiNaTor1/SafeHouse/releases)**:
 
    | System | Package |
    | --- | --- |
@@ -130,13 +84,8 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
   options for the camera, the binocucom and the turrets, for the controller and the mouse.
 - **Controller button icons** for Xbox, Steam Controller, Steam Deck, Nintendo Switch, PS5, PS4 and PS3, or the
   original PS2 icons if you prefer them.
-- **Sly 3 controller speaker on Windows.** Connect a DualShock 4 v2 or DualSense over USB or Bluetooth and turn on
-  **Controller speaker** in **Settings → Audio** for Sly 3. Keep your preferred speakers under **Output device** for
-  music and effects. In-game dialogue returns to that output if the wireless connection drops. Bluetooth playback uses
-  the controller's speaker mode and can interrupt a separate DualSense Bluetooth microphone stream. Dialogue was heard
-  on a physical DualShock 4 v2 over both connections. DualSense audio has only been checked in software.
-- **Sly 3 light bar.** On supported PlayStation pads the light is blue for Sly, green for Bentley and purple for Murray.
-  During a pursuit it alternates between red and blue, then returns to the current character's color.
+- **Sly 3 on a PlayStation controller:** the light bar shows the character you play (red and blue in a chase), and on
+  Windows a DualShock 4 or DualSense can play the dialogue through its speaker (**Settings > Audio > Controller speaker**).
 - **Dynamic input icons** that switch instantly to whatever you're playing with.
 - **Windows, Linux, SteamOS, macOS, Android, the Meta Quest, the Nintendo Switch and Switch 2.**
 - **VR (Sly 2)** on PC headsets and the Meta Quest.
@@ -150,7 +99,8 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 - **Every region:** USA (NTSC), both PAL versions in every language, the Japanese Kaitou Sly Cooper 2 and the Korean
   release.
 - **Mod support:** texture, music, dialog, text and movie replacements, texture packs, and a built-in import of the
-  HD textures from the PS3 Sly Collection.
+  HD textures from the PS3 Sly Collection. On Windows, Sly 3 also runs C++ mods (new vehicles, gadgets, characters and
+  levels): **[docs/SLY3-MODS.md](docs/SLY3-MODS.md)**.
 - **And more:** long shadows, 30 save slots, Add to Steam and desktop shortcuts.
 
 <table>
@@ -213,9 +163,10 @@ cmake --build --preset linux-release --parallel 4
 
 - **[ProjectCane](https://github.com/theclub654/ProjectCane) by theclub654:** the native PC port of Sly 1. SafeHouse
   grew out of it; without it none of this would exist.
+- **[Mr Shakos](https://github.com/Mr-Shakos):** co-developer. Major contributions to the project and finishing Sly 3: the
+  European disc, gameplay fixes, campaign testing and the SlyForge mod tools.
 - **Antonio Mena:** work on the Sly 2 port and the macOS port.
 - **NaGaa95:** Sly 2 - 3 decompilation, the Switch, Switch 2 and Windows ARM ports.
-- **[Mr Shakos](https://github.com/Mr-Shakos):** Sly 3 PAL disc support, native compatibility fixes and campaign testing.
 - **thematuu:** Sly 2 fixes.
 - **cooperbooperscooper:** the First Person VR mode.
 - **fyrnas:** the Mali GPU shader fix on Android.

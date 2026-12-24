@@ -5,7 +5,7 @@
 // build/hand_wip/func_0013B860.cpp).
 
 #include "projectile.h"
-#include "game/campaignids3.h"
+#include "regionids.h"
 #include "game/scptgame3.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
@@ -752,11 +752,11 @@ int OverlapKindProjectile(ALO* pa, ALO* pb)
     // fixed constraints and the tank's fixed root make the broad phase skip
     // the pair. Only request a geometry test while npc_tank has enabled the
     // turret's hook response (option 127). Event 12 still decides the catch.
-    const auto& ids = sly3::CampaignObjects();
-    if (r == 1 && pa->oid == ids.rcHook)
+    // (h_ext: rc_chopper's hook, npc_tank's turret)
+    if (r == 1 && pa->oid == sly3::OidFromUsa(88859))
         if (const OXA* other = Poxa(pb))
             for (const SOE* entry : other->apsoe)
-                if (entry->palo && entry->palo->oid == ids.tankTurret && GrfAloXpBytes(entry->palo, 0x100) == 2)
+                if (entry->palo && entry->palo->oid == sly3::OidFromUsa(92371) && GrfAloXpBytes(entry->palo, 0x100) == 2)
                     return 2;
     return r;
 }
