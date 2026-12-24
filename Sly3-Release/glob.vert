@@ -2,6 +2,9 @@
 #ifdef VULKAN
 #define SLY_MATERIAL 1
 #endif
+#ifdef NOKILL
+#undef SLY_MATERIAL  // (glob.frag)
+#endif
 // Sly 2 glob program (type-0 meshes), adapted from Sly1-Release glob.vert: what the VU1 program P_G computes for
 // a vertex (transform, the pass's vertex colour) done the GL way. Colours stay in GS units (0..255, 0x80 = 1.0).
 

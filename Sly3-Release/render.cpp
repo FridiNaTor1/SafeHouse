@@ -992,7 +992,7 @@ struct DSTATE
     uint8_t fFogBlack = 0;      // FOGCOL 0 (0x1EB960: the additive passes of kinds 1 / 7)
     uint8_t fFba = 0;           // FBA 1 (kinds 4 / 6: 0x16E3C8's GS block 0x2DF700): the alpha's bit 7 (stencil STENCIL_FBA)
     uint8_t fNoStencil = 0;     // (vkalpha) before anything in the pass sets the stencil's FBA bit: no stencil test / write
-    uint8_t pad[1] = {};
+    uint8_t fMaterial = 0;      // (a mod's material, glob.frag SfSurface: its cutout discards, so not the NOKILL program)
 };
 static_assert(sizeof(DSTATE) == 32);
 bool operator==(const DSTATE& a, const DSTATE& b) { return std::memcmp(&a, &b, sizeof(DSTATE)) == 0; }
@@ -1448,8 +1448,8 @@ struct STATECACHE
     }
     bool fTexBound = true;
 };
-// a run's state draws with the program without discards (glGlobShaderNoKill) unless it alpha-tests
-inline bool FStateNeedsKill(const DSTATE& st) { return st.ate && st.afailMode; }
+// a run's state draws with the program without discards (glGlobShaderNoKill) unless it alpha-tests or has a mod's material
+inline bool FStateNeedsKill(const DSTATE& st) { return (st.ate && st.afailMode) || st.fMaterial; }
 
 // The bound glob program's inherited uniforms brought to the last values set (GLOBINHERIT); a changed fFogBlack makes
 // sc set that program's uniforms again at its next run.
@@ -5150,12 +5150,16 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                 {
                     uint32_t istate = pc.istate;
 #ifdef SLY_RUNTIME_BEHAVIOR
-                    if (material && material->atlas)
+                    if (material)
                     {
                         DSTATE state = s_astate[istate];
-                        state.tex = material->atlas;
-                        state.fTextured = 1;
-                        state.sampler = 3; // bilinear clamp, one level
+                        state.fMaterial = 1;
+                        if (material->atlas)
+                        {
+                            state.tex = material->atlas;
+                            state.fTextured = 1;
+                            state.sampler = 3; // bilinear clamp, one level
+                        }
                         istate = IstateOf(state);
                     }
 #endif
