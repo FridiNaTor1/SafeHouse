@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mod_archive.h"
+#include "mod_guest.h"
 #include "core/spawn.h"
 #include <future>
 #include <map>
@@ -35,18 +36,22 @@ inline fs::path sidecarCover(const fs::path& package, const std::string& id) {
     return plainPath(library, true) && plainPath(covers, true) && plainPath(png, false) ? png : fs::path{};
 }
 
-enum class Action { List, Import, Manage, Disable };
-enum class Status { Failed, Missing, Cancelled, Done };
+enum class Action { List, Import, Manage, Disable, Approve };
+enum class Status { Failed, Missing, Cancelled, Done, Review };
 struct Request {
     Action action;
     fs::path mods;
     std::string region;
     std::string id;
     fs::path archive;
+    std::shared_ptr<modguest::Review> review;   // Approve
 };
 struct Result {
     Status status = Status::Failed;
     std::map<std::string, bool> enabled;
+    std::vector<std::string> blocked;           // approved, but something they need is missing
+    std::shared_ptr<modguest::Review> review;   // Status::Review: the player decides
+    std::string error;
 };
 
 inline Result readList(const std::string& output, const std::string& region) {
@@ -163,6 +168,7 @@ inline Result run(const Request& request, std::stop_token stop) {
         case Action::Manage: line += L" --review-library " + root + L" " + region + L" " + quoteArg(mods::pathOf(request.id).native()); break;
         case Action::Disable: line += L" library disable " + root + L" " + quoteArg(mods::pathOf(request.id).native()); break;
         case Action::List: line += L" library list " + root; break;
+        case Action::Approve: return {};
     }
     STARTUPINFOEXW start{};
     start.StartupInfo.cb = sizeof(STARTUPINFOW);
@@ -194,6 +200,37 @@ inline Result run(const Request& request, std::stop_token stop) {
 }
 #endif
 
+// The launcher's own review, wherever no SlyForge program is installed.
+inline Result runNative(const Request& request) {
+    if (!modguest::supported()) return {Status::Missing};
+    try {
+        Result result{Status::Done};
+        switch (request.action) {
+            case Action::List:
+                for (const auto& [id, state] : modguest::list(request.mods, request.region)) {
+                    result.enabled[id] = state.approved;
+                    if (state.approved && !state.runs) result.blocked.push_back(id);
+                }
+                break;
+            case Action::Import:
+                result = {Status::Review};
+                result.review = modguest::reviewArchive(request.archive, request.mods, request.region);
+                break;
+            case Action::Manage:
+                result = {Status::Review};
+                result.review = modguest::reviewInstalled(request.mods, request.id, request.region);
+                break;
+            case Action::Approve: modguest::approve(request.mods, *request.review); break;
+            case Action::Disable: modguest::disable(request.mods, request.id); break;
+        }
+        return result;
+    } catch (const std::exception& e) {
+        Result failed;
+        failed.error = e.what();
+        return failed;
+    }
+}
+
 // The worker owns its arguments and all OS handles. Closing the launcher stops
 // the wait without terminating a review dialog or an installation in progress.
 class Job {
@@ -204,10 +241,12 @@ public:
         m_action = request.action;
         std::packaged_task<Result(std::stop_token)> task([request = std::move(request)](std::stop_token stop) -> Result {
 #ifdef _WIN32
-            return run(request, stop);
-#else
-            return {Status::Missing};
+            // (the SlyForge programs know the European and USA editions)
+            if (request.action != Action::Approve && (request.region == "Europe" || request.region == "USA") && !findSdk().empty())
+                return run(request, stop);
 #endif
+            (void)stop;
+            return runNative(request);
         });
         m_result = task.get_future();
         m_worker = std::jthread(std::move(task));

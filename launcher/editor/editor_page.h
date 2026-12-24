@@ -13,6 +13,7 @@
 #include "mod_config_editor.h"
 #include "mod_covers.h"
 #include "mod_sdk.h"
+#include "mod_review.h"
 
 #include "core/project.h"
 #include "core/spawn.h"
@@ -220,7 +221,7 @@ private:
         ImGui::BeginDisabled(modBusy());
         if (button(tr("Import mod…"), Tone::Secondary, {0, px(32)}, Icon::Folder)) startModPicker();
         ImGui::EndDisabled();
-        if (sly3()) caption(tr("Review mod permissions in SlyForge."));
+        if (sly3() && !modguest::supported()) caption(tr("Mods with program code do not run on this device. Other mods do."));
         if (m_modImport.valid()) caption(tr("Importing mod package…"));
         else if (m_sdk.busy() && m_sdk.action() != modsdk::Action::List) caption("SlyForge…");
         else if (m_packages.empty()) caption(tr("No installed mod packages."));
@@ -233,7 +234,10 @@ private:
                 caption(trf("%s overrides %s for %s", conflict.winner.c_str(), conflict.previous.c_str(), conflict.path.c_str()).c_str(), color::warning);
         }
         endCard();
-        if (sly3()) m_configEditor.draw(m_status);
+        if (sly3()) {
+            m_configEditor.draw(m_status);
+            if (auto review = m_review.draw()) startSdk(modsdk::Action::Approve, {}, {}, std::move(review));
+        }
         if (!sly3() && !m_status.empty()) {
             gap(6);
             caption(m_status.c_str(), color::text2);
@@ -365,18 +369,26 @@ private:
                 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(package.sdkEnabled ? 7 : 17));
             }
             if (package.managedBySdk) {
-                ImGui::BeginDisabled(modBusy() || package.id.empty());
-                if (package.sdkEnabled) {
-                    bool enabled = *package.sdkEnabled;
+                // Without the runtime there is nothing to turn on (the card says so).
+                if (modguest::supported()) {
+                    ImGui::BeginDisabled(modBusy() || package.id.empty() || !package.sdkEnabled);
+                    bool enabled = package.sdkEnabled.value_or(false);
                     const auto toggle = std::string(enabled ? tr("Enabled") : tr("Disabled")) + "###sdk-enabled";
                     if (ImGui::Checkbox(toggle.c_str(), &enabled))
                         startSdk(enabled ? modsdk::Action::Manage : modsdk::Action::Disable, package.id);
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s", *package.sdkEnabled ? tr("Disable this mod in all regions") : tr("Review mod permissions in SlyForge."));
+                        ImGui::SetTooltip("%s", package.sdkEnabled.value_or(false) ? tr("Disable this mod in all regions")
+                                                                                   : tr("Review what this mod can do, then turn it on"));
+                    ImGui::EndDisabled();
+#ifdef _WIN32
+                    if (!modsdk::findSdk().empty()) {
+                        ImGui::BeginDisabled(modBusy() || package.id.empty());
+                        if (button("SlyForge", Tone::Quiet, {0, px(28)})) startSdk(modsdk::Action::Manage, package.id);
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Manage mods"));
+                        ImGui::EndDisabled();
+                    }
+#endif
                 }
-                if (button("SlyForge", Tone::Quiet, {0, px(28)})) startSdk(modsdk::Action::Manage, package.id);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Manage mods"));
-                ImGui::EndDisabled();
                 ImGui::PopID();
                 continue;
             }
@@ -442,15 +454,12 @@ private:
 
     bool modBusy() const { return m_modPickerOpen || m_modImport.valid() || m_sdk.busy(); }
 
-    void startSdk(modsdk::Action action, std::string id = {}, fs::path archive = {}) {
+    void startSdk(modsdk::Action action, std::string id = {}, fs::path archive = {}, std::shared_ptr<modguest::Review> review = {}) {
         if (!sly3() || m_inst.game != "sly3" || m_sdk.busy()) return;
         const auto key = m_inst.region.empty() ? m_backend.selectedRegion(m_game) : regionKey(m_inst.region);
-        if (key != "europe" && key != "usa") {
-            if (action != modsdk::Action::List) m_status = tr("Select Europe or USA for Sly 3 first.");
-            return;
-        }
+        if (key.empty()) return;
         if (action != modsdk::Action::List) m_status.clear();
-        m_sdk.start({action, modsDir(), regionName(key), std::move(id), std::move(archive)});
+        m_sdk.start({action, modsDir(), regionName(key), std::move(id), std::move(archive), std::move(review)});
     }
 
     void pollSdk() {
@@ -463,13 +472,19 @@ private:
                         if (!package.managedBySdk) continue;
                         const auto found = result.enabled.find(package.id);
                         if (found != result.enabled.end()) package.sdkEnabled = found->second;
+                        if (std::find(result.blocked.begin(), result.blocked.end(), package.id) != result.blocked.end())
+                            package.warning = tr("Does not run: another mod is missing, or does the same.");
                     }
                 }
             } else {
                 switch (result.status) {
-                    case Status::Missing: m_status = tr("Install the latest SlyForge SDK to manage these mods."); break;
+                    case Status::Missing: m_status = tr("This mod has program code, which does not run on this device."); break;
                     case Status::Cancelled: m_status = tr("Cancelled"); break;
-                    case Status::Failed: m_status = tr("SlyForge could not complete the request."); break;
+                    case Status::Failed:
+                        m_status = result.error.empty() ? tr("SlyForge could not complete the request.")
+                                                        : trf("Could not use the mod: %s", result.error.c_str());
+                        break;
+                    case Status::Review: m_review.open(std::move(result.review)); break;
                     case Status::Done: m_status = m_sdk.action() == Action::Import ? tr("Mod installed.") : tr("Done"); break;
                 }
                 m_modCovers.clear();
@@ -600,10 +615,10 @@ private:
         std::sort(m_projects.begin(), m_projects.end(), [](const Proj& a, const Proj& b) { return a.name < b.name; });
     }
 
-    // Format 3 permissions are bound to a digest. The launcher can show these packages,
-    // but only the SDK library can grant access. A folder rename cannot enable them.
+    // Format 3 permissions are bound to a digest. A folder rename cannot enable these packages, only a review can.
     static void readSdkDetails(Pkg& k) {
         k.managedBySdk = true;
+        if (!modguest::supported()) k.warning = tr("This mod has program code, which does not run on this device.");
         std::error_code ec;
         const auto file = k.dir / cane::mods::kManifestName;
         if (fs::file_size(file, ec) > 65536 || ec) return;
@@ -623,7 +638,7 @@ private:
         k.author = field("author");
         k.version = field("version");
         k.description = field("description");
-        k.warning.clear();
+        if (modguest::supported()) k.warning.clear();
         cane::mods::Manifest cover;
         cover.dir = k.dir;
         cover.extra = std::move(meta);
@@ -745,6 +760,7 @@ private:
     filedialog::Async m_modPicker;
     bool m_modPickerOpen = false;
     std::future<cane::mods::Manifest> m_modImport;
+    ModReviewDialog m_review;
     modsdk::Job m_sdk;
     bool m_refreshSdk = false;
 };
