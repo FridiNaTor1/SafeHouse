@@ -101,7 +101,7 @@ std::string StrConfirmGlyphs(std::string str);
 // The European build's title: the language menu needed (orig 0x1DDB68: two or more languages, none chosen yet this
 // session, no game on the card to continue, the title's input not yet taken).
 bool FTitleNeedsLanguage(bool fTitleInputTaken, bool fContinueSlot);
-// The text shown is the Korean disc's own (its fonts have the jamo).
+// The text shown is Korean: the Korean disc's own, or the language of the languages folder where a font has the jamo.
 bool FKoreanTextShown();
 // The European title's help line: the "Triangle: Language" label in each language, cycling (orig 0x1DE1F8's end,
 // the table at 0x2CAA08); empty without one.

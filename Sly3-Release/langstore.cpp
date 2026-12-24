@@ -626,11 +626,12 @@ bool FLanguageStoreDialog(int idLineDisc, FK& fk, float& tLength)
     return true;
 }
 
-std::string PathLanguageStoreMovieAudio(uint32_t isector)
+std::string PathLanguageStoreMovieAudio(const FK& fk)
 {
     if (s_apack.empty()) return "";
-    std::string name = g_disc.SzFileName(isector);
+    std::string name = g_disc.SzFileName(fk.isector);
     if (const auto sp = name.find(' '); sp != std::string::npos) name = name.substr(sp + 1);
+    if (name.empty() && fk.id) name = "Movie " + std::to_string(fk.id);   // (a disc image has no file names)
     name = StrMovieUsa(name);
     if (name.empty()) return "";
     LANGPACK* p = PpackOfLang(g_nLang);

@@ -424,7 +424,7 @@ bool FPlayMovie(const FK& fk, PFNMOVIEPRESENT pfnPresent, void* pv, MOVIESTATS* 
     CMovieAudio audio;
     // (PC) an M2V's sound: the WAV of track 0 (one sound track: the USA disc), else the language's (track + 1)
     // (PC: a language the disc lacks: its sound from the languages folder, langstore.h, over a PSS's own too)
-    const std::string pathStore = PathLanguageStoreMovieAudio(fk.isector);
+    const std::string pathStore = PathLanguageStoreMovieAudio(fk);
     if (!pathStore.empty()) audio.FOpenWav(pathStore);
     else if (reader.FElementary())
     {

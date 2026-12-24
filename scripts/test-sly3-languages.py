@@ -70,9 +70,9 @@ def main():
         if " 0 files written" not in out or any((p.stat().st_size, p.stat().st_mtime_ns) != s for p, s in files.items()):
             raise SystemExit(f"FAIL: the second import wrote again: {out[-300:]}")
 
-        # (the disc's own English stays; the other disc's wording is a language of its own there)
-        chosen = "English (USA)" if o.reverse else language
         rows = {j["key"]: j for j in map(json.loads, (l for l in run(target, ["--languages-dir", str(store), "--list-languages"]).splitlines() if l[:1] == "{"))}
+        # (a disc with English of its own keeps it: the other disc's wording is a language of its own there)
+        chosen = "English (USA)" if o.reverse and rows.get("English", {}).get("disc") else language
         if chosen not in rows or rows[chosen]["disc"] or rows[chosen].get("text_shown") is False:
             raise SystemExit(f"FAIL: {chosen} is not offered with its text: {rows}")
         dumps = tmp / "own.jsonl", tmp / "shared.jsonl"
