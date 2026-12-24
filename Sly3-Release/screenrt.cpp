@@ -923,7 +923,7 @@ void DrawScreenObjs(SW* psw)
     // in the world's order (the objects' draw: 0x212C50's 0x218220 queues each at its depth)
     // the visible ones (0x213300's test) at their depths (+0xA4 << 18: the higher on top)
     std::vector<std::pair<LO*, SCREENRT*>> adraw;
-    const OID oidControllerGuide = g_disc.Region() == DISCREGION::Europe ? 88061 : 88055;
+    const OID oidControllerGuide = sly3::OidFromUsa(88055);
     for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
     {
         if (g_pfnScreenObjSkip3 && g_pfnScreenObjSkip3(plo)) continue;   // (screenrt.h: s3-plane's duel3)
@@ -1213,6 +1213,7 @@ std::string StrScreenScript(int id)
 // The screen objects' script methods (the splicewrap thunks 0x10DAF0..0x10DEF8: their CRefs by 0x201360, a void
 // result)
 #include "objmethod.h"
+#include "regionids.h"
 namespace
 {
 CRef RefVoid()

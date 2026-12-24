@@ -30,7 +30,7 @@ constexpr int IdToUsa(const IDRANGE* a, std::size_t c, int id)
     if (id < 0) return id;
     for (std::size_t i = c; i > 0; --i)
         if (const int idUsa = id - a[i - 1].delta; idUsa >= a[i - 1].first) return i == c || idUsa < a[i].first ? idUsa : -1;
-    return id;
+    return c && id >= a[0].first ? -1 : id;
 }
 
 int OidFromUsa(int oid);
