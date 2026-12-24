@@ -184,7 +184,7 @@ const HACKGAMEIDS& HackIds()
     static constexpr HACKGAMEIDS pal{
         553, 1449, 1951, 2465, 2466, 2467, 2468, 2476, 2477, 2481,
         92994, 92992, 92990, 93024, 74180, 92862};
-    return g_disc.Region() == DISCREGION::Europe ? pal : usa;
+    return g_disc.FEuropeanBuild() ? pal : usa;
 }
 
 CRef RefOpt(LO* plo, int optid)
@@ -535,7 +535,7 @@ const HACKDOCKOPTIONS& HackDockOptions()
     // Both editions use the same dock module structure, with different object and Splice option IDs.
     static constexpr HACKDOCKOPTIONS usa{92941, 2398, 2399, 2400, 2401, 313, 94447};
     static constexpr HACKDOCKOPTIONS pal{92947, 2400, 2401, 2402, 2403, 314, 94456};
-    return g_disc.Region() == DISCREGION::Europe ? pal : usa;
+    return g_disc.FEuropeanBuild() ? pal : usa;
 }
 
 bool FOriginalExitDock(const LO* p)
@@ -706,7 +706,7 @@ constexpr int kPalKillCount = 94448;
 bool FHoldAlarm(SCPT3* ps, int n)
 {
     if (s_fAlarmRelease || !ps || ps->oid != 3338 || !FCurrent(g_psw)) return false;
-    if (n == kPalBossDefeated && g_disc.Region() == DISCREGION::Europe)
+    if (n == kPalBossDefeated && g_disc.FEuropeanBuild())
         s_g.bossDefeated = true;
     const int firstExitAlarm = HackDockOptions().firstExitAlarm;
     if ((n != firstExitAlarm && n != firstExitAlarm + 1) || s_aexit.empty()) return false;
@@ -1283,7 +1283,7 @@ void PrintState()
 {
     static const bool s_f = [] { const char* sz = std::getenv("SLY3_HACKGAMEPRINT"); return sz && std::atoi(sz) >= 2; }();
     if (!s_f || int(g_clock.t * 60.0f) % 120 != 0) return;
-    const int dOpt = g_disc.Region() == DISCREGION::Europe ? 2 : 0;
+    const int dOpt = g_disc.FEuropeanBuild() ? 2 : 0;
     LO* pcount = PloFindRelative(nullptr, 3336, 5);
     int cEnemy = 0;
     for (LO* q : g_psw->mpcidaplo[0x4B]) cEnemy += q->fInWorld ? 1 : 0;

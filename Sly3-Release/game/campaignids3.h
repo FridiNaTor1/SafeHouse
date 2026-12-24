@@ -19,7 +19,7 @@ inline constexpr CampaignObjectIds palCampaignObjects{148703, 94185, 88865, 9237
 
 inline const CampaignObjectIds& CampaignObjects()
 {
-    return g_disc.Region() == DISCREGION::Europe ? palCampaignObjects : usaCampaignObjects;
+    return g_disc.FEuropeanBuild() ? palCampaignObjects : usaCampaignObjects;
 }
 
 }  // namespace sly3

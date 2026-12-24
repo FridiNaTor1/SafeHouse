@@ -174,7 +174,7 @@ int IcharStep(int iplayer, int ichar, int d)
 // USA blue range, so choose the disc first, including on the select screen.
 int ShipColourSet(const GLOB& g)
 {
-    const int first = g_disc.Region() == DISCREGION::Europe ? 0x16BDB : 0x16BD5;
+    const int first = g_disc.FEuropeanBuild() ? 0x16BDB : 0x16BD5;
     for (const SUBGLOB& sg : g.asubglob)
         if (sg.pshd && sg.pshd->id >= first && sg.pshd->id < first + 9)
         {

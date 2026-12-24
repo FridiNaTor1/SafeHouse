@@ -192,7 +192,7 @@ struct MENUENT
 
 int MenuTextId(int id)
 {
-    if (g_disc.Region() != DISCREGION::Europe) return id;
+    if (!g_disc.FEuropeanBuild()) return id;
     if ((id >= 0x48 && id <= 0x60) || (id >= 0x77 && id <= 0x7E) ||
         (id >= 0x32 && id <= 0x36) || id == 0x25 || id == 0x2A || id == 0x2B)
         return id - 2;
@@ -203,7 +203,7 @@ int MenuTextId(int id)
 int ReadMenuTextId(uint32_t va)
 {
     const int id = NElf(va);
-    if (g_disc.Region() != DISCREGION::Europe || id < 0 || id > 0xAB) return id;
+    if (!g_disc.FEuropeanBuild() || id < 0 || id > 0xAB) return id;
     if (MenuTextId(id + 2) == id) return id + 2;
     if (MenuTextId(id + 3) == id) return id + 3;
     return id;
