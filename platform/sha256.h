@@ -125,7 +125,7 @@ public:
             p += cb / 64 * 64;
             cb %= 64;
         }
-        std::memcpy(buffer_, p, cb);
+        if (cb) std::memcpy(buffer_, p, cb);
         fill_ = cb;
     }
     // The digest as 64 lowercase hex characters (picosha2's get_hash_hex_string).

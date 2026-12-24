@@ -2,6 +2,10 @@
 
 Sly 3's script mods run on Lua 5.4.9 (MIT); its licence is in `licenses/lua.txt`. The unmodified source is available from the [Lua download archive](https://www.lua.org/ftp/).
 
+Sly 3's mods with program code run in the interpreter of the WebAssembly Micro Runtime (WAMR) 2.4.6 by the Bytecode Alliance (Apache-2.0 WITH LLVM-exception, https://github.com/bytecodealliance/wasm-micro-runtime, commit 0fa421193212b3fb45c7f59ec53662cc2851fcc7), on Windows x86_64 and Linux. It is downloaded by the build (`Sly3-Release/runtime/CMakeLists.txt`); packages that contain it have its licence in `licenses/WAMR`.
+
+SlyForge (`tools/SlyForgeSDK`, `downloads/slyforge-sdk`), the Sly 3 mod tools, is by Mr Shakos. The mod reviewer that a Windows package can contain (`bin/SlyForge`) uses the .NET runtime and WPF by the .NET Foundation (MIT). SlyForge Studio, which SafeHouse's packages do not contain, also uses AvalonEdit 6.3.1 (MIT), Helix Toolkit 3.1.2 (MIT) and MoonSharp 2.0.0 (BSD-3-Clause). The sample mods' files come with SlyForge; the jetpack's model is Sci Jetpack from the Pixor library (CC0 1.0, https://pixor.art/library/scifi/sci-jetpack/, its flame removed).
+
 The source/build uses GLFW 3.4 (zlib/libpng), FAudio 25.02 (zlib), SDL2 (zlib), Dear ImGui and ImGuiFileDialog (MIT), GLAD (MIT/public domain components), GLM (MIT), stb (MIT/public domain), nlohmann/json (MIT), PicoSHA2 1.0.1 (MIT), miniz 3.1.2 (MIT; `Libraries/miniz`, the PS3 HD import reads zipped disc images with it, licence in `licenses/miniz.txt`), LZ4 1.10.0 (BSD 2-Clause; `Libraries/lz4`, the `lib/lz4*.c` / `lz4*.h` files of https://github.com/lz4/lz4 at v1.10.0, which compress Sly 2's texture cache; licence in `licenses/lz4.txt`), FFmpeg, and Atkinson Hyperlegible (SIL Open Font License).
 
 CHD disc images are read with libchdr (BSD-3-Clause; `Libraries/libchdr`, the sources of https://github.com/rtissera/libchdr at 47d7941 with its LZMA SDK (public domain), zstd (BSD), miniz (MIT) and dr_flac (public domain or MIT-0) decoders); its licence is shipped in `licenses/libchdr/`.

@@ -27,6 +27,7 @@
 #endif
 #ifdef SLY_RUNTIME_WASM
 #include "../guest_package.h"
+#include "env_path.h"
 #include <cstdlib>
 #endif
 
@@ -270,7 +271,7 @@ bool GameHost::worldReady(int record, bool testWorld)
     // A non-null SW is allocated even for a failed read or a fileless transition.
     const bool ready = record >= 0 && host.loadWorld(record) == Status::Ok;
 #ifdef SLY_RUNTIME_WASM
-    const auto* path = _wgetenv(L"SLY3_RUNTIME_TEST_MODULE");
+    const auto path = envPath("SLY3_RUNTIME_TEST_MODULE");
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (privateObjectRequested()) {
         const auto& enabled = library::enabled;
@@ -284,11 +285,11 @@ bool GameHost::worldReady(int record, bool testWorld)
         }
     }
     if (ready) host.sampleCamera(cameraView(CameraFromCm(g_cm)));
-    if (const auto* dir = _wgetenv(L"SLY3_RUNTIME_TEST_BEHAVIOR"); testWorld && dir && *dir) {
+    if (const auto dir = envPath("SLY3_RUNTIME_TEST_BEHAVIOR"); testWorld && dir && !dir->empty()) {
         std::vector<uint8_t> module;
         std::string error, kind, key;
         bool extended=false, panelGranted=false, menuGranted=false;
-        if (!ready || (path && *path) || !ReadBehaviorPackage(dir, module, error, kind, key, &extended, &panelGranted, &menuGranted)) {
+        if (!ready || (path && !path->empty()) || !ReadBehaviorPackage(*dir, module, error, kind, key, &extended, &panelGranted, &menuGranted)) {
             std::fprintf(stderr, "sly-runtime: rejected behavior package or conflicting launch: %s\n", error.c_str());
             return false;
         }
@@ -355,7 +356,7 @@ bool GameHost::worldReady(int record, bool testWorld)
         return true;
     }
 #endif
-    if (testWorld && path && *path) {
+    if (testWorld && path && !path->empty()) {
         if (!ready) {
             std::fprintf(stderr, "sly-runtime: test world not ready\n");
             return false;
@@ -363,14 +364,13 @@ bool GameHost::worldReady(int record, bool testWorld)
         std::vector<uint8_t> module;
         std::string error;
         bool worldRequested = false;
-        if (!ReadTestPackage(path, module, error, &worldRequested)) {
+        if (!ReadTestPackage(*path, module, error, &worldRequested)) {
             std::fprintf(stderr, "sly-runtime: rejected package: %s\n", error.c_str());
             return false;
         }
         // Only this explicit test launch grants the two base capabilities. No
         // overlay discovery, legacy package or manifest can opt itself in.
-        const auto* read = _wgetenv(L"SLY3_RUNTIME_TEST_WORLD_READ");
-        if (worldRequested && (!read || std::wstring_view(read) != L"1")) {
+        if (worldRequested && envPath("SLY3_RUNTIME_TEST_WORLD_READ") != "1") {
             std::fprintf(stderr, "sly-runtime: world.read requires an explicit grant for this test\n");
             return false;
         }

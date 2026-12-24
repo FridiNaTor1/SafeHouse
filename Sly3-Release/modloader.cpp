@@ -4,6 +4,7 @@
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/library_reader.h"
+#include "runtime/env_path.h"
 #include "mod_test_object.h"
 #include "runtime/dev_server.h"
 #include "../platform/platform.h"
@@ -194,17 +195,16 @@ ModLoader::Argument ModLoader::parseArgument(int& i, int argc, char** argv)
 
 bool ModLoader::configure(bool testWorld, bool isolated, const std::vector<std::string>& packages)
 {
-    const auto* shader = _wgetenv(L"SLYFORGE_DEV_SHADER");
-    developerShader = dev::requested && shader && std::wstring_view(shader) == L"1" &&
+    developerShader = dev::requested && envPath("SLYFORGE_DEV_SHADER") == "1" &&
         !developerEdit && !developerReload && !developerDebug;
     if (developerDebug && (!dev::requested || developerEdit || developerReload || privateObjectRequested() ||
         !library::replay.empty() || library::testProject.empty() || library::testRoot.empty())) {
         std::fprintf(stderr, "sly-runtime: --dev-debug needs --dev-inspect, --guest-library and --guest-required without other edits or replay\n");
         return false;
     }
-    if (const auto* stage = _wgetenv(L"SLY3_RUNTIME_TEST_BEHAVIOR"); testWorld && stage && *stage) {
+    if (const auto stage = envPath("SLY3_RUNTIME_TEST_BEHAVIOR"); testWorld && stage && !stage->empty()) {
         std::error_code ec;
-        const auto expected = std::filesystem::path(stage) / "Overlay";
+        const auto expected = *stage / "Overlay";
         if (!isolated || packages.size() != 1 ||
             !std::filesystem::equivalent(cane::path(packages.front()), expected, ec)) {
             std::fprintf(stderr, "sly-runtime: staged behavior requires --no-mod-packages and its own Overlay\n");
@@ -254,7 +254,7 @@ bool ModLoader::configure(bool testWorld, bool isolated, const std::vector<std::
     }
     if (!slyforge::library::testRoot.empty()) {
         if (!testWorld || !isolated || !packages.empty() || cane::userOverride.empty() ||
-            _wgetenv(L"SLY3_RUNTIME_TEST_MODULE") || _wgetenv(L"SLY3_RUNTIME_TEST_BEHAVIOR")) {
+            envPath("SLY3_RUNTIME_TEST_MODULE") || envPath("SLY3_RUNTIME_TEST_BEHAVIOR")) {
             std::fprintf(stderr,"sly-runtime: --guest-library requires an isolated Test World profile without other packages\n");
             return false;
         }
@@ -301,6 +301,10 @@ void ModLoader::discover(const std::string& directory, const char* region,
     fs::path root=lib::testRoot;
     if (root.empty() && !directory.empty())
         root=fs::absolute(cane::path(directory)).lexically_normal();
+#ifndef _WIN32
+    // Links inside the library are refused. One above it (a home folder or a data folder on another drive) is normal.
+    if (std::error_code ec; !root.empty()) root = fs::weakly_canonical(root, ec);
+#endif
     if (!root.empty()) {
         const lib::LevelSource source{installation,manifest,[](const lib::LevelPart& part) {
             std::vector<WORLDOBJREC> records;

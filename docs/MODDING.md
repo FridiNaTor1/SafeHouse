@@ -1,4 +1,4 @@
-# Modding Sly 1 and Sly 2 in SafeHouse
+# Modding Sly 1, Sly 2 and Sly 3 in SafeHouse
 
 **Working with Sly 3?** [Install a mod or explore the SlyForge SDK](../downloads/slyforge-sdk/README.md) · [Build your first C++ mod](../downloads/slyforge-sdk/guide/Harbor-Light.md)
 

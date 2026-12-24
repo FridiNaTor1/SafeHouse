@@ -1,6 +1,13 @@
-# Install Sly 3 mods on Windows
+# Install Sly 3 mods
 
-Get SafeHouse for Windows (x86_64) from [this repository's releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest), the setup or the portable ZIP. Open **SafeHouse** and install Sly 3 from your own disc image. The installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods. C++ mods run on Windows x86_64 only for now. Replacement files (textures, text, music, dialog) work on every platform, see [MODDING.md](MODDING.md).
+Get SafeHouse from [this repository's releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
+
+| Kind of mod | Runs on |
+| --- | --- |
+| Mods with program code (C++, the samples below) | Windows x86_64, Linux x86_64 and arm64 (also the Steam Deck). The launcher's Mods page says so on other computers and leaves them switched off. |
+| Script mods (Lua) and replacement files (textures, text, music, dialog, levels) | Every platform, see [MODDING.md](MODDING.md) |
+
+A mod with program code runs inside a sandbox: it can only do what you allowed in the review, and it cannot reach your files, other programs or the internet. Its own progress is kept apart from your saved games, which still load without the mod.
 
 **The sample mods and the SlyForge tools below are made and published by [Mr Shakos](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2)**, not by this repository's releases.
 
@@ -13,11 +20,13 @@ Get SafeHouse for Windows (x86_64) from [this repository's releases](https://git
 | Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Taxi-USA.sly3mod) |
 | NPC Arena (Test World) | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/NPC-Arena-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/NPC-Arena-USA.sly3mod) |
 
+The PAL and the USA package of a sample hold the same program and files. A package that lists both `Europe` and `USA` and changes no levels runs on every edition, also the Korean one. A package for a single edition runs only there. Mod authors need separate packages only for changed levels, and for object numbers written into the code (see [below](#editions-and-object-numbers)).
+
 Install one region per mod. Each package works independently. Try NPC Arena in [Studio](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) by opening the matching sample and pressing **F5** in Test World. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
 
 1. Choose **Sly 3 → Mods → Import mod…** and select the downloaded `.sly3mod`. Leave it packed.
-2. Check the name, edition and requested permissions. Select **Install**. When upgrading an unmodified Alpha sample, review the backup location and choose **Back up and replace**. Keep the backup until you have tested the replacement.
-3. Choose **Grant and enable** for each mod you trust. Close the reviewer to refresh the launcher. Check the boxes beside the mods you want. The launcher cover and the in-game icon are separate.
+2. The launcher lists who made the mod, its editions and what it can do. If you trust it, choose **Install and turn on**. A Windows package with the SlyForge reviewer opens that instead: select **Install**, then **Grant and enable**, and close it. When upgrading an unmodified Alpha sample there, review the backup location and choose **Back up and replace**. Keep the backup until you have tested the replacement.
+3. The box beside a mod turns it off and on. A mod whose files changed since you allowed it stays off until you review it again. The launcher cover and the in-game icon are separate.
 4. Restart Sly 3. Wait until you can walk freely. The garage stays closed during dialogue and cutscenes.
 
 ## Run several mods together
@@ -46,10 +55,15 @@ As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or
 
 ## Troubleshooting
 
-- **Unsupported SafeHouse manifest format 3** means the older importer handled the file. Check the installation you actually launched. Keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` from the same SafeHouse release.
+- **Unsupported SafeHouse manifest format 3** comes from an older SafeHouse. **Mods with program code do not run on this device** means the computer is not one of those in the table above. Check the installation you actually launched. On Windows keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` from the same SafeHouse release.
 - **No checkbox or permission request** can indicate an old launcher. Open the mod details with the new launcher. Review any new runtime permissions before enabling.
+- **Does not run: another mod is missing, or does the same** means the mod needs a mod that is not installed or not turned on, or that two mods claim the same single place in the game.
 - When a package with the same ID has local edits, save the original project and move the conflicting folder outside Mods. Automatic Alpha replacement accepts only unchanged, recognized samples for the same region.
 - A content update needs new permission. Cover-only changes preserve permission. A disabled or rejected module cannot provide its behavior.
+
+## Editions and object numbers
+
+The API reports objects by the numbers (`oid`) of the inserted disc. Above 51503 the European and Korean discs number most objects 1 to 9 higher than the USA disc (`Sly3-Release/regionids.cpp` has the steps). Find objects by class, position or a field where you can: then one package with both `Europe` and `USA` works everywhere. The API gives no option numbers. Level parts hold the disc's own data, so a package that replaces some lists exactly one edition.
 
 ## Build your own
 
@@ -86,10 +100,10 @@ The loader verifies the package digest and stages private resources before the s
 
 The Guest Kit linked above predates the new diagnostic and controlled-entity calls. For these imports, build the matching host, validator and SDK from the same commit. Existing packages keep their original ABI.
 
-A fresh Windows x64 MinGW **game** configuration enables SLY_RUNTIME, SLY_RUNTIME_WASM and SLY_RUNTIME_BEHAVIOR. The in-process editor module and other targets keep their existing defaults. The game loads approved format 3 packages and uses the metered WAMR interpreter. With behavior enabled, SLY_LEGACY_GADGETS defaults to OFF. The old data-only Jetpack requires explicit compatibility support.
+A fresh Windows x64 MinGW or Linux (x86_64, arm64) **game** configuration enables SLY_RUNTIME, SLY_RUNTIME_WASM and SLY_RUNTIME_BEHAVIOR (`cmake/sly3-guest-platform.cmake`). The live editor connection (`--dev-inspect`) is Windows only. The in-process editor module and other targets keep their existing defaults. The game loads approved format 3 packages and uses the metered WAMR interpreter. With behavior enabled, SLY_LEGACY_GADGETS defaults to OFF. The old data-only Jetpack requires explicit compatibility support.
 
 - Configure the repository with its normal Windows toolchain. Git fetches WAMR 2.4.6 at commit 0fa421193212b3fb45c7f59ec53662cc2851fcc7. To build offline, set SLY_WAMR_ROOT to a clean local Git checkout of that revision using a CMake argument or environment variable.
-- Install the .NET 9 SDK on the build machine to bundle mod review in the launcher. CMake detects it automatically. Set SLY_BUNDLE_MOD_REVIEW=ON to require bundling for distribution. OFF skips it. AUTO falls back to installed SlyForge if a suitable SDK is missing. Players using the bundle do not need .NET or a compiler.
+- The launcher reviews mods itself. On Windows it uses the SlyForge reviewer where that is bundled or installed. Install the .NET 9 SDK on the build machine to bundle it. CMake detects it automatically. Set SLY_BUNDLE_MOD_REVIEW=ON to require bundling for distribution. OFF skips it. AUTO falls back to installed SlyForge if a suitable SDK is missing. Players using the bundle do not need .NET or a compiler.
 - Reusing a build folder preserves explicit cached selections. To upgrade an older build folder, pass the switches below during configuration. To omit the runtime, set SLY_RUNTIME=OFF.
 
 ~~~text
@@ -98,7 +112,7 @@ A fresh Windows x64 MinGW **game** configuration enables SLY_RUNTIME, SLY_RUNTIM
 -DSLY_BUNDLE_MOD_REVIEW=ON
 ~~~
 
-Build both Sly3-Release and cane-launcher. The launcher target also builds slyforge-review. Install the complete build and keep the bin/SlyForge folder intact. The reviewer embeds the digest of its validator. Replacing or re-signing that executable separately invalidates the digest. A package still needs review and an explicit grant before code runs. Build steps alone never enable a mod.
+Build both Sly3-Release and cane-launcher. On Windows the launcher target also builds slyforge-review. Install the complete build and keep the bin/SlyForge folder intact. The reviewer embeds the digest of its validator. Replacing or re-signing that executable separately invalidates the digest. A package still needs review and an explicit grant before code runs. Build steps alone never enable a mod.
 
 ## Check the runtime
 

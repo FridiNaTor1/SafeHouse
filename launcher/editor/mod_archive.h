@@ -105,11 +105,19 @@ struct SdkReviewRequired : std::runtime_error {
         : std::runtime_error("Sly 3 format 3 packages require SlyForge review."), archive(source) {}
 };
 
-// An archive is published only after extracting all files to a private directory on the same filesystem.
-inline Manifest importArchive(const std::filesystem::path& source, const std::filesystem::path& modsDir,
-                              const std::string& game, const std::string& region, int filesFormat) {
-    namespace fs = std::filesystem;
-    using namespace archive_detail;
+namespace archive_detail {
+// A checked archive: every entry has a safe, unique path and a supported type, and the total size is known.
+struct Contents {
+    struct Entry { mz_uint index; fs::path path; };
+    std::unique_ptr<FILE, decltype(&std::fclose)> input{nullptr, std::fclose};
+    Archive archive;   // (reads from input: declared after it)
+    std::vector<Entry> entries;
+    mz_uint64 total = 0;
+    bool hasPayload = false, hasLuaEntry = false;
+    std::string manifest;
+};
+
+inline void open(Contents& contents, const fs::path& source) {
     constexpr mz_uint64 sizeLimit = 4ull * 1024 * 1024 * 1024;
     constexpr mz_uint64 manifestLimit = 512 * 1024;
     const std::string extension = asciiLower(utf8Of(source.extension()));
@@ -117,25 +125,16 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
         throw std::runtime_error("Choose a .sly3mod or .zip mod package.");
     if (!fs::is_regular_file(source) || fs::file_size(source) > sizeLimit)
         throw std::runtime_error("The mod archive is missing or larger than 4 GiB.");
-    const std::unique_ptr<FILE, decltype(&std::fclose)> input(
 #ifdef _WIN32
-        _wfopen(source.c_str(), L"rb"),
+    contents.input.reset(_wfopen(source.c_str(), L"rb"));
 #else
-        std::fopen(source.c_str(), "rb"),
+    contents.input.reset(std::fopen(source.c_str(), "rb"));
 #endif
-        std::fclose);
-    Archive archive;
-    auto* reader = &archive.reader;
-    if (!input || !mz_zip_reader_init_cfile(reader, input.get(), 0, MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
+    auto* reader = &contents.archive.reader;
+    if (!contents.input || !mz_zip_reader_init_cfile(reader, contents.input.get(), 0, MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
         throw std::runtime_error("Cannot read the mod ZIP archive.");
 
-    struct Entry { mz_uint index; fs::path path; };
-    std::vector<Entry> entries;
     std::set<std::string> paths;
-    mz_uint64 total = 0;
-    bool hasPayload = false;
-    bool hasLuaEntry = false;
-    std::string manifestText;
     const auto count = mz_zip_reader_get_num_files(reader);
     if (count > 50000) throw std::runtime_error("The mod archive contains too many entries.");
     for (mz_uint i = 0; i < count; ++i) {
@@ -153,33 +152,56 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
         if (!paths.insert(asciiLower(std::string(name))).second)
             throw std::runtime_error("The mod archive contains duplicate paths.");
         if (stat.m_is_directory) continue;
-        if (!stat.m_is_supported || stat.m_uncomp_size > sizeLimit - total)
+        if (!stat.m_is_supported || stat.m_uncomp_size > sizeLimit - contents.total)
             throw std::runtime_error("The mod archive exceeds the extraction limit or uses an unsupported compression.");
-        total += stat.m_uncomp_size;
+        contents.total += stat.m_uncomp_size;
         if (name == kManifestName) {
             if (stat.m_uncomp_size == 0 || stat.m_uncomp_size > manifestLimit)
                 throw std::runtime_error("The mod manifest is empty or too large.");
-            manifestText.resize(std::size_t(stat.m_uncomp_size));
-            if (!mz_zip_reader_extract_to_mem(reader, i, manifestText.data(), manifestText.size(), 0))
+            contents.manifest.resize(std::size_t(stat.m_uncomp_size));
+            if (!mz_zip_reader_extract_to_mem(reader, i, contents.manifest.data(), contents.manifest.size(), 0))
                 throw std::runtime_error("Cannot read mod.json from the archive.");
         }
-        hasPayload |= name.starts_with("files/");
-        if (name == kLuaEntry) hasLuaEntry = stat.m_uncomp_size > 0 && stat.m_uncomp_size <= kMaxLuaSourceBytes;
-        entries.push_back({i, pathOf(std::string(name))});
+        contents.hasPayload |= name.starts_with("files/");
+        if (name == kLuaEntry) contents.hasLuaEntry = stat.m_uncomp_size > 0 && stat.m_uncomp_size <= kMaxLuaSourceBytes;
+        contents.entries.push_back({i, pathOf(std::string(name))});
     }
-    if (manifestText.empty()) throw std::runtime_error("The archive has no mod.json at its root.");
+    if (contents.manifest.empty()) throw std::runtime_error("The archive has no mod.json at its root.");
+}
+
+inline void unpack(Contents& contents, const fs::path& folder) {
+    for (const auto& entry : contents.entries) {
+        const auto output = folder / entry.path;
+        fs::create_directories(output.parent_path());
+        if (fs::exists(output)) throw std::runtime_error("Two mod archive paths refer to the same file.");
+        std::ofstream out(output, std::ios::binary);
+        if (!out || !mz_zip_reader_extract_to_callback(&contents.archive.reader, entry.index, writeArchiveFile, &out, 0))
+            throw std::runtime_error("Cannot unpack " + utf8Of(entry.path) + ".");
+        out.close();
+        if (!out) throw std::runtime_error("Cannot write " + utf8Of(entry.path) + ".");
+    }
+}
+}  // namespace archive_detail
+
+// An archive is published only after extracting all files to a private directory on the same filesystem.
+inline Manifest importArchive(const std::filesystem::path& source, const std::filesystem::path& modsDir,
+                              const std::string& game, const std::string& region, int filesFormat) {
+    namespace fs = std::filesystem;
+    using namespace archive_detail;
+    Contents contents;
+    archive_detail::open(contents, source);
     Manifest manifest;
     std::string error;
-    const auto json = nlohmann::json::parse(manifestText, nullptr, false);
+    const auto json = nlohmann::json::parse(contents.manifest, nullptr, false);
     if (!json.is_object()) throw std::runtime_error("The archive's mod.json is invalid.");
     if (game == "sly3" && json.contains("format") && json["format"] == kFormat &&
         json.contains("format_version") && json["format_version"].is_number_integer() && json["format_version"] == 3 &&
         json.contains("game") && json["game"] == "sly3")
         throw SdkReviewRequired(source);
     if (!manifestFromJson(json, manifest, error)) throw std::runtime_error(error);
-    if (manifest.hasLua() && !hasLuaEntry)
+    if (manifest.hasLua() && !contents.hasLuaEntry)
         throw std::runtime_error("The Lua mod needs a non-empty scripts/main.lua of at most 64 KiB.");
-    if (!hasPayload && !manifest.hasLua()) throw std::runtime_error("The package has no game files under files/.");
+    if (!contents.hasPayload && !manifest.hasLua()) throw std::runtime_error("The package has no game files under files/.");
     if (!safeComponent(manifest.id) || asciiLower(manifest.id).ends_with(".disabled"))
         throw std::runtime_error("The package ID is not a usable folder name.");
     if (const auto reason = mismatch(manifest, game, region, filesFormat); !reason.empty())
@@ -190,16 +212,7 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
     const auto packages = fs::canonical(requested);
     if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
     Stage staging{packages, stagingDirectory(packages)};
-    for (const auto& entry : entries) {
-        const auto output = staging.path / entry.path;
-        fs::create_directories(output.parent_path());
-        if (fs::exists(output)) throw std::runtime_error("Two mod archive paths refer to the same file.");
-        std::ofstream out(output, std::ios::binary);
-        if (!out || !mz_zip_reader_extract_to_callback(reader, entry.index, writeArchiveFile, &out, 0))
-            throw std::runtime_error("Cannot unpack " + utf8Of(entry.path) + ".");
-        out.close();
-        if (!out) throw std::runtime_error("Cannot write " + utf8Of(entry.path) + ".");
-    }
+    unpack(contents, staging.path);
     if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
     manifest.dir = packages / pathOf(manifest.id);
     fs::rename(staging.path, manifest.dir);

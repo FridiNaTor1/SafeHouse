@@ -127,7 +127,9 @@ inline bool manifestFromJson(const nlohmann::json& j, Manifest& m, std::string& 
         if (j.value("format", "") != kFormat) { error = "not a SafeHouse mod manifest"; return false; }
         m.formatVersion = j.value("format_version", 0);
         if (m.formatVersion != kFormatVersion && m.formatVersion != kLuaPackageVersion) {
-            error = "unsupported SafeHouse manifest format " + std::to_string(m.formatVersion);
+            // (3: Sly 3 mods with program code, read by Sly3-Release/runtime/library_reader.h where the game can run them)
+            error = m.formatVersion == 3 ? std::string("mods with program code (format 3) do not run on this device")
+                                         : "unsupported SafeHouse manifest format " + std::to_string(m.formatVersion);
             return false;
         }
         m.id = j.value("id", "");

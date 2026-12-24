@@ -148,23 +148,38 @@ inline void checkLayout(const fs::path& dir, const std::set<std::string>& expect
     check(seen.size() == folders.size()-1 + expected.size(), "missing guest file");
 }
 
-// The grant is a local decision outside the package. Verify the exact bytes
-// before exposing any overlay path, and retain the validated code in memory.
-inline Package load(const fs::path& root, const std::string& id, const char* region, size_t* metadataBytes = nullptr) {
+// What the player reviews before a grant: the facts of the package exactly as the game would check and run it.
+struct Contents {
+    Package package;
+    Json manifest;   // without its optional parts (assets, settings, dependencies, level parts)
+    cane::mods::config::Config settings;
+    size_t manifestBytes{};
+    std::vector<std::string> regions;
+
+    // The module and its files are the same bytes on every disc; only replaced level parts belong to one edition. So
+    // a mod made for both Europe and the USA also runs on the other editions. One made for a single edition may know
+    // that edition's object ids (the API reports the ids of the inserted disc) and runs only there.
+    bool runsOn(std::string_view region) const {
+        const auto lists = [&](std::string_view r) { return std::find(regions.begin(), regions.end(), r) != regions.end(); };
+        return lists(region) || (package.levelParts.empty() && lists("Europe") && lists("USA"));
+    }
+};
+
+// Verify the exact bytes of a package folder and retain the validated code in memory. Null for the region: any.
+// The package is empty (no id) if it is not for the region.
+inline Contents readContents(const fs::path& dir, const std::string& id, const char* region) {
     auto check = preflight::Reader::require;
-    check(validId(id),"invalid grant id");
-    const auto dir = root/"Packages"/id;
-    const auto grantBytes = ReadGuestFile(root/".slyforge"/"grants"/(id+".json"),4096);
-    const auto grant = GuestJson(grantBytes);
-    Package pkg;
+    check(validId(id),"invalid package id");
+    Contents contents;
+    Package& pkg = contents.package;
     pkg.id=id;
     pkg.kind="hud";
     std::string error;
     std::vector<uint8_t> manifest;
     check(ReadStagedGuest(dir,pkg.module,error,&pkg.kind,&pkg.key,&pkg.worldRead,&manifest,
                           &pkg.extended,&pkg.panel,&pkg.menu,&pkg.independentUi),"invalid v3 package or module");
-    if (metadataBytes) *metadataBytes = grantBytes.size() + manifest.size();
-    auto doc=GuestJson(manifest);
+    contents.manifestBytes = manifest.size();
+    auto& doc=contents.manifest=GuestJson(manifest);
     // Local IDs are never guest-supplied paths. Keep these out of the game
     // overlay so two mods can declare the same private filename.
     std::set<std::string> privateAssets;
@@ -182,7 +197,7 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
         }
         doc.erase("assets");
     }
-    cane::mods::config::Config declared;
+    auto& declared = contents.settings;
     if (doc.contains("settings")) {
         cane::mods::config::customFields(declared,doc.at("settings"));
         doc.erase("settings");
@@ -224,10 +239,15 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
           && !std::any_of(author.begin(),author.end(),control)
           && doc.at("description").get_ref<const std::string&>().find('\0')==std::string::npos,"invalid metadata");
     const auto& regions=doc.at("regions");
-    check(regions.is_array() && regions.size()>=1 && regions.size()<=(pkg.levelParts.empty()?2u:1u) &&
-          (regions.size()==1 || regions[0]!=regions[1]), "invalid regions");
-    for (auto& r : regions) check(r=="Europe" || r=="USA","unknown region");
-    if (std::find(regions.begin(),regions.end(),region)==regions.end()) return {};
+    check(regions.is_array() && regions.size()>=1 && regions.size()<=(pkg.levelParts.empty()?3u:1u), "invalid regions");
+    std::set<std::string> editions;
+    for (auto& r : regions) check((r=="Europe" || r=="USA" || r=="Korea") && editions.insert(r.get<std::string>()).second,
+                                  "unknown or repeated region");
+    contents.regions.assign(editions.begin(), editions.end());
+    if (region && !contents.runsOn(region)) {
+        contents.package = {};
+        return contents;
+    }
 
     std::set<std::string> expected{"mod.json","binaries/main.wasm"};
     expected.insert(privateAssets.begin(),privateAssets.end());
@@ -304,9 +324,27 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     }
     auto digest=hash.hex();
     for (auto& ch : digest) if (ch>='a' && ch<='f') ch=char(ch-'a'+'A');
-    check(grant==Json{{"id",id},{"digest",digest},{"permissions",doc.at("permissions")}},
-          "grant mismatch, review this package again");
     pkg.digest=std::move(digest);
+    return contents;
+}
+
+inline Json grantFor(const Contents& contents) {
+    return {{"id",contents.package.id},{"digest",contents.package.digest},{"permissions",contents.manifest.at("permissions")}};
+}
+
+// The grant is a local decision outside the package. Verify it before exposing any overlay path.
+inline Package load(const fs::path& root, const std::string& id, const char* region, size_t* metadataBytes = nullptr) {
+    auto check = preflight::Reader::require;
+    check(validId(id),"invalid grant id");
+    const auto dir = root/"Packages"/id;
+    const auto grantBytes = ReadGuestFile(root/".slyforge"/"grants"/(id+".json"),4096);
+    const auto grant = GuestJson(grantBytes);
+    auto contents = readContents(dir, id, region);
+    if (metadataBytes) *metadataBytes = grantBytes.size() + contents.manifestBytes;
+    auto& pkg = contents.package;
+    if (pkg.id.empty()) return {};
+    check(grant==grantFor(contents),"grant mismatch, review this package again");
+    const auto& declared = contents.settings;
     if (!declared.fields.empty()) {
         cane::mods::config::Config local;
         std::string issue;
@@ -322,7 +360,7 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     }
     if (pkg.commandRights & (commands::SaveRead | commands::SaveWrite))
         pkg.userStorage = root/".slyforge"/"progress"/id;
-    return pkg;
+    return std::move(pkg);
 }
 
 inline std::vector<Package> discover(const fs::path& root,const char* region,const LevelSource& source = {}) {
