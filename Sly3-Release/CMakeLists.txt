@@ -28,7 +28,7 @@ if(SLY3_REVERSE_INIT_ORDER)
 endif()
 if(ANDROID)
   # (cmake/android.cmake) a JNI library, as Sly 2's: the game activity calls SDL_main (platform/android/native_entry.cpp),
-  # which runs main.cpp's main under another name; the tool service runs the same entry for --convert-worlds and the
+  # which runs main.cpp's main under another name; the tool service runs the same entry for --convert and the
   # other tools. The activity loads libSly3-Release.so for the game "Sly3-Release" (GameActivity.java).
   add_library(Sly3-Release SHARED ${sly3n_sources} "${CANE_ROOT}/platform/android/native_entry.cpp")
   set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/main.cpp" PROPERTIES COMPILE_DEFINITIONS main=cane_sly3_main)

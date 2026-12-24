@@ -411,11 +411,15 @@ if(CANE_BUILD_SLY3)
        ENVIRONMENT "SLY2N_HELPERS=${helpers};SLY2N_HELPERSPIN=0")
   endforeach()
   add_test(NAME sly3-rumble COMMAND Sly3-Release --rumble-selftest)
+  # As sly2-audio; on Windows also the controller speaker's routing.
+  add_test(NAME sly3-audio COMMAND Sly3-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest-sly3")
+  set(_sly3_test_audio_output "${CMAKE_BINARY_DIR}/audio-selftest-sly3/out.raw")
   if(WIN32)
-   # The Windows speaker-routing tests switch outputs with the original stream still open.
-   add_test(NAME sly3-audio COMMAND Sly3-Release --audio-selftest "${CMAKE_BINARY_DIR}/audio-selftest-sly3")
-   set_tests_properties(sly3-audio PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=NUL")
+   # The test switches devices while the old output is open. NUL accepts both Windows write handles.
+   set(_sly3_test_audio_output NUL)
   endif()
+  set_tests_properties(sly3-audio PROPERTIES ENVIRONMENT
+   "SDL_AUDIODRIVER=disk;SDL_DISKAUDIOFILE=${_sly3_test_audio_output}")
  endif()
 endif()
 if(WIN32)
