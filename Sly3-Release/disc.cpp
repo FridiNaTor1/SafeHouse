@@ -153,8 +153,8 @@ const KNOWNDISC s_adisc[] = {
 struct PALTABLE { uint32_t vaUsa, vaPal, size; };
 constexpr PALTABLE s_palVtables{0x34E650, 0x34F0D0, 0x36ADD0 - 0x34E650};
 constexpr PALTABLE s_palTables[] = {
-    {0x2CC800, 0x2CCE80, 0x2ED518 - 0x2CC800},  // class option records
-    {0x2ED518, sly3::pal::VA_CLASS_OPTIONS, 8 * sly3::CCLASS},
+    {sly3::VA_CLASS_OPTION_LISTS, 0x2CCE80, sly3::VA_CLASS_OPTIONS - sly3::VA_CLASS_OPTION_LISTS},  // class option records
+    {sly3::VA_CLASS_OPTIONS, sly3::pal::VA_CLASS_OPTIONS, 8 * sly3::CCLASS},
     {sly3::VA_WORLD_NAMES, sly3::pal::VA_WORLD_NAMES, 4 * sly3::CWORLD},
     {sly3::VA_WORLD_EPISODES, sly3::pal::VA_WORLD_EPISODES, 4 * sly3::CWORLD},
     {sly3::VA_EPISODE_WORLDS, sly3::pal::VA_EPISODE_WORLDS, 9 * 4},
@@ -1040,6 +1040,9 @@ uint32_t CDisc::U32Elf(uint32_t va) const
             if (w >= range.first && w <= range.last) return uint32_t(int64_t(w) + range.dToUsa);
         return w;
     }
+    // (the classes' option lists hold only descriptor addresses and option ids, and one of the European build's
+    // descriptors is at 0x340000: every address there is one)
+    if (m_region == DISCREGION::Europe && va >= sly3::VA_CLASS_OPTION_LISTS && va < sly3::VA_CLASS_OPTIONS) return VaUsa(w);
     // (a float or a count in this range would be a denormal or above 1M: the tables have none; a multiple of
     // 0x10000 is a packed value, e.g. the option descriptors' 0x2B0000 / 0x230000, not an address)
     if ((m_amap || m_region == DISCREGION::Europe) && w >= m_aseg[0].va && w < m_vaHi && (w & 0xFFFF) != 0)

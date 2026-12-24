@@ -62,6 +62,8 @@ inline constexpr uint32_t VA_LANGUAGES = 0x342860, VA_LANGUAGE_LABELS = 0x349E90
 // Classes, options, splice
 inline constexpr uint32_t VA_CLASSES = 0x3409E0;   // 249 x 0x14 {base, cid, cidLast, size, pfnNew}, as Sly 2's
 inline constexpr int CCLASS = 249;
+inline constexpr uint32_t VA_CLASS_OPTION_LISTS = 0x2CC800;  // the classes' {descriptor, option id} lists, up to ...
+inline constexpr uint32_t VA_CLASS_OPTIONS = 0x2ED518;       // ... 249 x {count, list}
 inline constexpr uint32_t VA_EOPIDS = 0x32CA80;    // 2,044 x 0x28, Sly 2's layout
 inline constexpr int CEOPID = 2044;
 inline constexpr uint32_t CB_EOPID = 0x28;
