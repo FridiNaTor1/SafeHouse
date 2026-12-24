@@ -29,6 +29,7 @@ enum class DISCREGION
     Usa,      // SCUS-97316 (the decomp's executable)
     Europe,   // SCES-52529 v1.00 and v2.01: 11 languages, 50 Hz
     Japan,    // SCPS-15090
+    Korea,    // SCKA-20063: the European build's program (its tables and ids) with Korean text, 60 Hz
 };
 
 struct REGIONRANGE
@@ -52,7 +53,7 @@ class CDisc
 {
 public:
     // Opens the converted files (a folder with extraction_manifest.json, or that file) or a disc image; finds the
-    // boot executable and recognizes the retail USA or Europe v1.00 disc. With converted files, a file of
+    // boot executable and recognizes the retail USA, Europe v1.00 or Korea disc. With converted files, a file of
     // the mods folder (SetModsDirectory) at the same relative path replaces the installed one.
     bool FOpen(const std::string& path, std::string& error);
     // The mods folder (before FOpen; empty: none).
@@ -105,6 +106,13 @@ public:
     // A file of the image's ISO 9660 root (the converter: the executable, SYSTEM.CNF); false with converted files.
     bool FReadRootFile(const std::string& name, std::vector<uint8_t>& ab) const;
     [[nodiscard]] DISCREGION Region() const { return m_region; }
+    // Its name in the extraction manifest, mod packages and scripts: "USA", "Europe", "Japan", "Korea".
+    [[nodiscard]] const char* SzRegion() const;
+    // The European build's program: the European and the Korean discs. Their tables and their text, dialog line, option
+    // and object ids are the same; what the two differ in (languages, buttons, 50 / 60 Hz, logo) asks Region().
+    [[nodiscard]] bool FEuropeanBuild() const { return m_region == DISCREGION::Europe || m_region == DISCREGION::Korea; }
+    // The movie ids of the boot's two logos (i: 0 or 1).
+    [[nodiscard]] uint32_t IdMovieLogo(int i) const;
     [[nodiscard]] const char* SzDisc() const { return m_szDisc; }
     [[nodiscard]] bool FIsOpen() const { return !m_path.empty(); }
 
@@ -212,6 +220,7 @@ private:
     std::map<uint32_t, std::string> m_mpsectorWorldName;  // (the world files' names, every copy's sector)
     std::vector<std::pair<uint32_t, FILEENT>> m_afile;  // sorted by sector
     std::vector<uint8_t> m_abElf;  // the ELF file
+    [[nodiscard]] uint32_t VaMovieKeys(int& count) const;   // the movie key table at the disc's own address
     DISCREGION m_region = DISCREGION::Usa;
     const char* m_szDisc = "";
     uint32_t m_vaLanguageLabels = 0;

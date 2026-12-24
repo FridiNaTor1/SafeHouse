@@ -147,14 +147,16 @@ const KNOWNDISC s_adisc[] = {
     {"USA (SCUS-97464)", sly3::BOOT_FILE, sly3::ELF_SIZE, sly3::ELF_CRC32, DISCREGION::Usa, nullptr, 0, nullptr, 0, 0, 0},
     {"Europe v1.00 (SCES-53409)", sly3::pal::BOOT_FILE, sly3::pal::ELF_SIZE, sly3::pal::ELF_CRC32,
      DISCREGION::Europe, nullptr, 0, nullptr, 0, 4, sly3::pal::VA_LANGUAGE_LABELS},
+    // (one language: the title has no language labels)
+    {"Korea (SCKA-20063)", sly3::korea::BOOT_FILE, sly3::korea::ELF_SIZE, sly3::korea::ELF_CRC32,
+     DISCREGION::Korea, nullptr, 0, nullptr, 0, 6, 0},
 };
 
 // Each range is supported by a matching table in the PAL ELF. Addresses outside these tables keep their original value.
 struct PALTABLE { uint32_t vaUsa, vaPal, size; };
-constexpr PALTABLE s_palVtables{0x34E650, 0x34F0D0, 0x36ADD0 - 0x34E650};
 constexpr PALTABLE s_palTables[] = {
-    {0x2CC800, 0x2CCE80, 0x2ED518 - 0x2CC800},  // class option records
-    {0x2ED518, sly3::pal::VA_CLASS_OPTIONS, 8 * sly3::CCLASS},
+    {sly3::VA_CLASS_OPTION_LISTS, 0x2CCE80, sly3::VA_CLASS_OPTIONS - sly3::VA_CLASS_OPTION_LISTS},  // class option records
+    {sly3::VA_CLASS_OPTIONS, sly3::pal::VA_CLASS_OPTIONS, 8 * sly3::CCLASS},
     {sly3::VA_WORLD_NAMES, sly3::pal::VA_WORLD_NAMES, 4 * sly3::CWORLD},
     {sly3::VA_WORLD_EPISODES, sly3::pal::VA_WORLD_EPISODES, 4 * sly3::CWORLD},
     {sly3::VA_EPISODE_WORLDS, sly3::pal::VA_EPISODE_WORLDS, 9 * 4},
@@ -171,7 +173,7 @@ constexpr PALTABLE s_palTables[] = {
     {0x327740, 0x3280A0, 0x6BE},  // job and challenge paths
     {sly3::VA_EOPIDS, sly3::pal::VA_EOPIDS, sly3::CB_EOPID * sly3::CEOPID},
     {sly3::VA_CLASSES, sly3::pal::VA_CLASSES, 0x14 * sly3::CCLASS},
-    {S3VA(0x2BFBD0), sly3::pal::VA_LANGUAGES, 5 * 8},
+    {S3VA(0x2BFBD0), sly3::pal::VA_LANGUAGES, 8 * 8},
     {sly3::VA_BIFS, sly3::pal::VA_BIFS, 12 * sly3::CBIF},
     {0x342890, 0x343210, 84 * 12},  // Bentley parts and clips
     {0x342DD0, 0x343750, 59 * 12},  // common actor parts and clips
@@ -206,35 +208,77 @@ constexpr PALTABLE s_palTables[] = {
     {0x349938, 0x34A3B8, 9 * 4},  // power-ups owned at world load
     {0x349960, 0x34A3E0, 0x274},  // episode job and challenge lists and weights
     {0x349CD0, 0x34A750, 13 * 12},  // diver movement and reaction clips
-    s_palVtables,
+    {0x34E650, 0x34F0D0, 0x36ADD0 - 0x34E650},  // vtables
 };
 
-// Each class keeps its slots and this adjustments in PAL. The pointed-to functions
-// move independently of the vtables. These ranges were checked against both ELF
-// vtables and apply only when reading a vtable entry.
-struct PALVTFUNCTIONS { uint32_t first, last; int32_t dToUsa; };
-constexpr PALVTFUNCTIONS s_palVtFunctions[] = {
+// The Korean executable is the European program linked again: every table above is there in the same order with the same
+// contents, moved by one of three distances (its constant data grew twice). A table's Korean address follows from the
+// European one.
+struct KOREANMOVE { uint32_t vaPalEnd, d; };
+constexpr KOREANMOVE s_korMoves[] = {
+    {0x2EF3E4, 0x900},
+    {0x32C000, 0xAD0},
+    {0xFFFFFFFF, 0xA80},
+};
+
+uint32_t VaKoreaOfPal(uint32_t vaPal)
+{
+    for (const KOREANMOVE& move : s_korMoves)
+        if (vaPal < move.vaPalEnd) return vaPal + move.d;
+    return vaPal;
+}
+
+// The functions the tables point to (vtables, option descriptors, menu pages, emitter methods) and what turns the
+// disc's address into the USA one: the build's functions are the USA build's in the same order, moved range by range.
+// Taken from every table above in the three executables: 3,304 functions, each with one address per disc.
+struct CODERANGE { uint32_t first, last; int32_t dToUsa; };
+constexpr CODERANGE s_palCode[] = {
     {0x151A70, 0x16F9E0,     8},
     {0x16FC30, 0x18C800,  0x10},
     {0x197408, 0x1C9FB0, -0x2A0},
     {0x1CA6A8, 0x1CA6A8, -0x2A8},
     {0x1CAE10, 0x1CAE10, -0x350},
-    {0x1D0F50, 0x1D1168, -0x3A0},
+    {0x1D0F50, 0x1D1B90, -0x3A0},
+    {0x1D1D78, 0x1D1D78, -0x3A8},
     {0x1D2538, 0x1DAC20, -0x3C0},
     {0x1DB250, 0x1F9758, -0x478},
     {0x1FB1C8, 0x221EB8, -0x460},
     {0x2220C8, 0x2255F0, -0x4C0},
-    {0x226AF8, 0x2595F8, -0x668},
-    {0x260930, 0x264A38, -0x670},
+    {0x2267F8, 0x2595F8, -0x668},
+    {0x25E620, 0x264A38, -0x670},
     {0x26A7D8, 0x2700C8, -0x688},
     {0x274250, 0x290AA0, -0x6A0},
     {0x29BB20, 0x2C06E0, -0x680},
 };
-// Emitter methods read from option descriptors when no shared Sly 2 descriptor is available.
-constexpr uint32_t s_usaEmitterMethods[] = {
-    0x2BCCF0, 0x2BCD78, 0x2BCE58, 0x2BCF20, 0x2BCF58, 0x2BD188, 0x2BD1F0,
-    0x2BD2B8, 0x2BD320, 0x2BD548, 0x2BD760, 0x2BDC60, 0x2BDD28, 0x2BDD90,
+constexpr CODERANGE s_korCode[] = {
+    {0x121498, 0x14F6C8, -0x3E8},
+    {0x151E58, 0x16FDC8, -0x3E0},
+    {0x170018, 0x180598, -0x3D8},
+    {0x182640, 0x18CF20, -0x710},
+    {0x197B28, 0x1CA6D0, -0x9C0},
+    {0x1CADC8, 0x1CADC8, -0x9C8},
+    {0x1CB530, 0x1CB530, -0xA70},
+    {0x1D1670, 0x1D1888, -0xAC0},
+    {0x1D1F58, 0x1D22D8, -0xAE8},
+    {0x1D24C0, 0x1D24C0, -0xAF0},
+    {0x1D2C80, 0x1DB368, -0xB08},
+    {0x1DB970, 0x1F9E78, -0xB98},
+    {0x1FB8E8, 0x213F68, -0xB80},
+    {0x214558, 0x225CB8, -0xB88},
+    {0x226EC0, 0x259CC0, -0xD30},
+    {0x25ECE8, 0x265100, -0xD38},
+    {0x26B0C0, 0x2709B0, -0xF70},
+    {0x274B38, 0x291388, -0xF88},
+    {0x29C420, 0x2C0FE0, -0xF80},
 };
+
+template <size_t N>
+uint32_t VaUsaOfCode(const CODERANGE (&a)[N], uint32_t va)
+{
+    for (const CODERANGE& range : a)
+        if (va >= range.first && va <= range.last) return uint32_t(int64_t(va) + range.dToUsa);
+    return va;
+}
 
 // A file of the image's root directory (ISO 9660): its sector and size.
 bool FFindRootFile(const std::string& path, const std::string& name, uint32_t& lba, uint32_t& cb)
@@ -287,11 +331,6 @@ uint32_t VaLookup(const REGIONRANGE* a, size_t c, uint32_t va)
         else hi = mid;
     }
     return lo == 0 ? va : uint32_t(int64_t(va) + a[lo - 1].dva);
-}
-
-const char* ModRegion(DISCREGION region)
-{
-    return region == DISCREGION::Europe ? "Europe" : region == DISCREGION::Japan ? "Japan" : "USA";
 }
 
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -367,7 +406,7 @@ bool CDisc::FOpen(const std::string& path, std::string& error)
     ResolveModFiles();
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (this == &g_disc)
-        slyforge::ModLoader::discover(m_fDiscoverPackages ? m_dirMods : "", ModRegion(m_region), m_aidPackage, m_mpModPath);
+        slyforge::ModLoader::discover(m_fDiscoverPackages ? m_dirMods : "", SzRegion(), m_aidPackage, m_mpModPath);
 #endif
     OpenWorldParts(cane::utf8(p.parent_path()));
     return true;
@@ -417,7 +456,7 @@ void CDisc::ResolveModFiles()
         std::erase_if(m_modLuaSources, [&](const auto& source) { return source.first == pkg.id; });
         if (pkg.hasLua()) m_modLuaSources.emplace_back(pkg.id, cane::utf8(pkg.luaPath()));
     };
-    const char* const szRegion = ModRegion(m_region);
+    const char* const szRegion = SzRegion();
     if (m_fDiscoverPackages && !m_dirMods.empty())
     {
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -500,7 +539,7 @@ bool CDisc::FOpenConverted(const std::string& dir, std::string& error)
         ResolveModFiles();
 #ifdef SLY_RUNTIME_BEHAVIOR
         if (this == &g_disc)
-            slyforge::ModLoader::discover(m_fDiscoverPackages ? m_dirMods : "", ModRegion(m_region),
+            slyforge::ModLoader::discover(m_fDiscoverPackages ? m_dirMods : "", SzRegion(),
                                          m_aidPackage, m_mpModPath, root, &m);
 #endif
         m_afile.clear();
@@ -649,7 +688,7 @@ bool CDisc::FRecognize(const std::string& szBoot, std::vector<uint8_t>&& elf, co
         if (szBoot == d.szBoot && cb == d.cb && crc == d.crc) pdisc = &d;
     if (!pdisc || std::memcmp(elf.data(), "\x7F" "ELF", 4) != 0 || Le32(elf.data() + 0x18) != 0x100008)
     {
-        error = where + " is not a supported Sly 3 disc (USA SCUS-97464 or Europe v1.00 SCES-53409)";
+        error = where + " is not a supported Sly 3 disc (USA SCUS-97464, Europe v1.00 SCES-53409 or Korea SCKA-20063)";
         return false;
     }
     // the two loadable segments (the program; the IOP modules)
@@ -734,22 +773,24 @@ std::string CDisc::SzFileName(uint32_t isector) const
 
 uint32_t CDisc::VaRegion(uint32_t vaUsa) const
 {
-    if (m_region == DISCREGION::Europe)
+    if (FEuropeanBuild())
         for (const PALTABLE& table : s_palTables)
             if (vaUsa >= table.vaUsa && vaUsa - table.vaUsa < table.size)
-                return table.vaPal + (vaUsa - table.vaUsa);
+                return (m_region == DISCREGION::Korea ? VaKoreaOfPal(table.vaPal) : table.vaPal) + (vaUsa - table.vaUsa);
     return m_amap ? VaLookup(m_amap, m_cmap, vaUsa) : vaUsa;
 }
 
 uint32_t CDisc::VaUsa(uint32_t vaRegion) const
 {
-    if (m_region == DISCREGION::Europe)
+    if (FEuropeanBuild())
     {
-        for (uint32_t method : s_usaEmitterMethods)
-            if (vaRegion == method + 0x680) return method;
+        const bool fKorea = m_region == DISCREGION::Korea;
         for (const PALTABLE& table : s_palTables)
-            if (vaRegion >= table.vaPal && vaRegion - table.vaPal < table.size)
-                return table.vaUsa + (vaRegion - table.vaPal);
+        {
+            const uint32_t vaTable = fKorea ? VaKoreaOfPal(table.vaPal) : table.vaPal;
+            if (vaRegion >= vaTable && vaRegion - vaTable < table.size) return table.vaUsa + (vaRegion - vaTable);
+        }
+        return fKorea ? VaUsaOfCode(s_korCode, vaRegion) : VaUsaOfCode(s_palCode, vaRegion);
     }
     return m_amap ? VaLookup(m_amapInverse.data(), m_amapInverse.size(), vaRegion) : vaRegion;
 }
@@ -1035,15 +1076,12 @@ const uint8_t* CDisc::PbElfOwn(uint32_t va, uint32_t cb) const
 uint32_t CDisc::U32Elf(uint32_t va) const
 {
     const uint32_t w = Le32(PbElf(va, 4));
-    if (m_region == DISCREGION::Europe && va >= s_palVtables.vaUsa && va - s_palVtables.vaUsa < s_palVtables.size)
-    {
-        for (const PALVTFUNCTIONS& range : s_palVtFunctions)
-            if (w >= range.first && w <= range.last) return uint32_t(int64_t(w) + range.dToUsa);
-        return w;
-    }
+    // (the classes' option lists hold only descriptor addresses and option ids, and one of the European build's
+    // descriptors is at 0x340000: every address there is one)
+    if (FEuropeanBuild() && va >= sly3::VA_CLASS_OPTION_LISTS && va < sly3::VA_CLASS_OPTIONS) return VaUsa(w);
     // (a float or a count in this range would be a denormal or above 1M: the tables have none; a multiple of
     // 0x10000 is a packed value, e.g. the option descriptors' 0x2B0000 / 0x230000, not an address)
-    if ((m_amap || m_region == DISCREGION::Europe) && w >= m_aseg[0].va && w < m_vaHi && (w & 0xFFFF) != 0)
+    if ((m_amap || FEuropeanBuild()) && w >= m_aseg[0].va && w < m_vaHi && (w & 0xFFFF) != 0)
         return VaUsa(w);
     return w;
 }
@@ -1054,20 +1092,43 @@ std::string CDisc::StrElf(uint32_t va) const
     return std::string(p, strnlen(p, 256));
 }
 
+uint32_t CDisc::VaMovieKeys(int& count) const
+{
+    count = FEuropeanBuild() ? sly3::pal::CMOVIE_KEY : sly3::CMOVIE_KEY;
+    return m_region == DISCREGION::Europe ? sly3::pal::VA_MOVIE_KEYS : m_region == DISCREGION::Korea ? sly3::korea::VA_MOVIE_KEYS : sly3::VA_MOVIE_KEYS;
+}
+
+const char* CDisc::SzRegion() const
+{
+    switch (m_region)
+    {
+    case DISCREGION::Europe: return "Europe";
+    case DISCREGION::Japan: return "Japan";
+    case DISCREGION::Korea: return "Korea";
+    default: return "USA";
+    }
+}
+
+uint32_t CDisc::IdMovieLogo(int i) const
+{
+    if (i) return sly3::MOVIE_LOGO_B;
+    return m_region == DISCREGION::Europe ? sly3::pal::MOVIE_LOGO_A : m_region == DISCREGION::Korea ? sly3::korea::MOVIE_LOGO_A : sly3::MOVIE_LOGO_A;
+}
+
 std::vector<std::pair<uint32_t, FK>> CDisc::ElfKeys() const
 {
-    // Both tables return addresses in this disc's own ELF. The movie table adds localized records on PAL.
+    // Both tables return addresses in this disc's own ELF. The European build's movie table has localized records too.
     std::vector<std::pair<uint32_t, FK>> keys;
     for (int i = 0; i < sly3::CWORLD; ++i)
     {
         const FK fk = FkWorld(i);
         if (fk.cb) keys.emplace_back(VaRegion(sly3::VA_WORLD_KEYS + sly3::CB_KEY * uint32_t(i)), fk);
     }
-    const bool pal = m_region == DISCREGION::Europe;
-    const int movieCount = pal ? sly3::pal::CMOVIE_KEY : sly3::CMOVIE_KEY;
+    int movieCount = 0;
+    const uint32_t vaMovies = VaMovieKeys(movieCount);
     for (int i = 0; i < movieCount; ++i)
     {
-        const uint32_t va = (pal ? sly3::pal::VA_MOVIE_KEYS : sly3::VA_MOVIE_KEYS) + sly3::CB_KEY * uint32_t(i);
+        const uint32_t va = vaMovies + sly3::CB_KEY * uint32_t(i);
         FK fk = FkFromRecord(PbElfOwn(va, sly3::CB_KEY));
         fk.cb &= ~sly3::CB_MOVIE_FLAGS;
         bool fDup = false;
@@ -1079,10 +1140,9 @@ std::vector<std::pair<uint32_t, FK>> CDisc::ElfKeys() const
 
 const uint8_t* CDisc::PbMovieKey(int index) const
 {
-    const bool pal = m_region == DISCREGION::Europe;
-    if (index < 0 || index >= (pal ? sly3::pal::CMOVIE_KEY : sly3::CMOVIE_KEY)) return nullptr;
-    const uint32_t base = pal ? sly3::pal::VA_MOVIE_KEYS : sly3::VA_MOVIE_KEYS;
-    return PbElfOwn(base + sly3::CB_KEY * uint32_t(index), sly3::CB_KEY);
+    int count = 0;
+    const uint32_t base = VaMovieKeys(count);
+    return index < 0 || index >= count ? nullptr : PbElfOwn(base + sly3::CB_KEY * uint32_t(index), sly3::CB_KEY);
 }
 
 FK CDisc::FkWorld(int iworld) const
@@ -1097,7 +1157,7 @@ FK CDisc::FkWorld(int iworld) const
 std::string CDisc::SzWorldElf(int iworld) const
 {
     if (iworld < 0 || iworld >= sly3::CWORLD) return "";
-    if (m_region == DISCREGION::Europe)
+    if (FEuropeanBuild())
     {
         const uint32_t va = Le32(PbElf(sly3::VA_WORLD_NAMES + 4u * uint32_t(iworld), 4));
         const char* name = reinterpret_cast<const char*>(PbElfOwn(va, 1));

@@ -36,12 +36,13 @@ bool FRegionLanguages(int& c, uint32_t& vaList)
 
 const char* const s_aszLang[LANG_Max] = {"english", "french", "italian", "german", "spanish", "dutch", "portuguese",
                                         "danish", "finnish", "norwegian", "swedish", "japanese", "korean", "chinese"};
-// PAL's encoded language IDs, in the order of the port's LANGUAGE enum.
-constexpr int s_aPalLanguageId[] = {1, 2, 3, 4, 5, 7, 6, 8, 11, 9, 10};
+// The European build's language ids (the Korean disc's text, dialog and movie sound: 13), in the order of the port's
+// LANGUAGE enum.
+constexpr int s_aPalLanguageId[] = {1, 2, 3, 4, 5, 7, 6, 8, 11, 9, 10, 12, 13, 14};
 
 int DiscLanguageId(int lang)
 {
-    if (g_disc.Region() != DISCREGION::Europe) return lang;
+    if (!g_disc.FEuropeanBuild()) return lang;
     return lang >= 0 && lang < int(std::size(s_aPalLanguageId)) ? s_aPalLanguageId[lang] : -1;
 }
 
@@ -94,14 +95,14 @@ int CLanguagesDisc()
 
 int LanguageFromDiscId(int id)
 {
-    if (g_disc.Region() != DISCREGION::Europe || g_fPs3World) return id;
+    if (!g_disc.FEuropeanBuild() || g_fPs3World) return id;
     const auto* found = std::find(std::begin(s_aPalLanguageId), std::end(s_aPalLanguageId), id);
     return found == std::end(s_aPalLanguageId) ? -1 : int(found - std::begin(s_aPalLanguageId));
 }
 
 int MovieAudioStream(int lang)
 {
-    return g_disc.Region() == DISCREGION::Europe ? DiscLanguageId(lang) : lang + 1;
+    return g_disc.FEuropeanBuild() ? DiscLanguageId(lang) : lang + 1;
 }
 
 int MovieAudioStream() { return MovieAudioStream(LangWorld()); }
@@ -207,8 +208,6 @@ namespace
 {
 static_assert(sly3ids::FTextIdsOneToOne(), "textids.inc: a text id without a partner");
 
-// the disc has Europe's text ids
-bool FEuropeTextIds() { return g_disc.Region() == DISCREGION::Europe; }
 }
 
 uint32_t BtnMenuConfirm() { return g_disc.Region() == DISCREGION::Japan ? 0x20 : 0x40; }
@@ -217,9 +216,9 @@ uint32_t BtnMenuErase() { return g_disc.Region() == DISCREGION::Japan ? 0x80 : 0
 const char* SzMenuBackGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2X&." : "&2T&."; }
 const char* SzMenuConfirmGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2O&." : "&2X&."; }
 
-int IdText(int idUsa) { return FEuropeTextIds() ? sly3ids::IdEuropeOfUsa(idUsa) : idUsa; }
+int IdText(int idUsa) { return g_disc.FEuropeanBuild() ? sly3ids::IdEuropeOfUsa(idUsa) : idUsa; }
 
-int IdTextUsa(int id) { return FEuropeTextIds() ? sly3ids::IdUsaOfEurope(id) : id; }
+int IdTextUsa(int id) { return g_disc.FEuropeanBuild() ? sly3ids::IdUsaOfEurope(id) : id; }
 
 void AppendCh16(std::string& str, uint32_t ch)
 {

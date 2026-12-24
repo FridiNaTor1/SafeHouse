@@ -278,8 +278,7 @@ int ListGadgets()
                            {"original", GadgetValues(original)}, {"effective", GadgetValues(Item3(id))},
                            {"editable", std::move(editable)}});
     }
-    const char* region = g_disc.Region() == DISCREGION::Europe ? "Europe" : g_disc.Region() == DISCREGION::Japan ? "Japan" : "USA";
-    const std::string output = Json{{"schema", 1}, {"region", region}, {"gadgets", std::move(gadgets)}}.dump();
+    const std::string output = Json{{"schema", 1}, {"region", g_disc.SzRegion()}, {"gadgets", std::move(gadgets)}}.dump();
     std::printf("sly3-gadgets:%s\n", output.c_str());
     return 0;
 }

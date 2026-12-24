@@ -1517,7 +1517,7 @@ void RegisterTaskMethods3()
         // PAL ACES Semifinals calls handler 2431 after reading this flag through option 735.
         // The handler accounts for the lost plane and asks the authored spawner for a replacement.
         const bool fPalSemifinal = plo && plo->psidebag && s_psw && s_psw->filter == iworldDogfight &&
-                                   plo->oid == oidSemifinalFlight && g_disc.Region() == DISCREGION::Europe &&
+                                   plo->oid == oidSemifinalFlight && g_disc.FEuropeanBuild() &&
                                    plo->psidebag->FFindBinding(2431, nullptr);
         const bool fHandler = s_fAll || fOutbackBoss || fBarBrawl || fPalSemifinal || hackgame3::FActive(s_psw) ||
                               (plo && plo->psidebag && plo->psidebag->FFindBinding(2429, nullptr));

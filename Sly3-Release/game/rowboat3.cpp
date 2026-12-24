@@ -1010,7 +1010,7 @@ bool FRowStick3(LO* plo, int oidTask, float* px, float* py, bool* pfStroke)
     };
     int oid0 = -1;
     for (const auto& t : s_atask)
-        if (t.task == oidTask) oid0 = g_disc.Region() == DISCREGION::Europe ? t.pal : t.usa;
+        if (t.task == oidTask) oid0 = g_disc.FEuropeanBuild() ? t.pal : t.usa;
     if (oid0 == -1) return false;
     static int s_task = -1, s_i = 0;
     if (s_task != oidTask) s_task = oidTask, s_i = 0;
