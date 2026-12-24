@@ -3,6 +3,7 @@
 #include "epmenu3.h"
 #include "duel3.h"
 #include "galleon3.h"
+#include "booty.h"
 #include "clock.h"
 #include "joy.h"
 #include <cstring>
@@ -769,7 +770,8 @@ void StartEpMenu3(SW* psw)
     }
     default: p.cur = p.max; SetEpState(p, 0, -1); break;
     }
-    s_ret = EPRETURN{};   // (0x185638)
+    s_ret = EPRETURN{};   // (0x185638, with the booty's records)
+    ResetBootyTransport3();
     if (std::getenv("SLY3_EPMLISTPRINT"))
     {
         auto opts = [](LO* q) {
