@@ -192,7 +192,7 @@ struct MENUENT
 
 int MenuTextId(int id)
 {
-    if (g_disc.Region() != DISCREGION::Europe) return id;
+    if (!g_disc.FEuropeanBuild()) return id;
     if ((id >= 0x48 && id <= 0x60) || (id >= 0x77 && id <= 0x7E) ||
         (id >= 0x32 && id <= 0x36) || id == 0x25 || id == 0x2A || id == 0x2B)
         return id - 2;
@@ -203,29 +203,10 @@ int MenuTextId(int id)
 int ReadMenuTextId(uint32_t va)
 {
     const int id = NElf(va);
-    if (g_disc.Region() != DISCREGION::Europe || id < 0 || id > 0xAB) return id;
+    if (!g_disc.FEuropeanBuild() || id < 0 || id > 0xAB) return id;
     if (MenuTextId(id + 2) == id) return id + 2;
     if (MenuTextId(id + 3) == id) return id + 3;
     return id;
-}
-
-uint32_t ReadMenuCallback(uint32_t va)
-{
-    const uint32_t fn = uint32_t(NElf(va));
-    if (g_disc.Region() != DISCREGION::Europe) return fn;
-    constexpr uint32_t slotCallbacks[] = {m3::FN_SLOT_NEW, m3::FN_SLOT_LOAD, m3::FN_SLOT_SAVE, m3::FN_INIT_SLOTS};
-    for (uint32_t callback : slotCallbacks)
-        if (fn == callback + 0x3A0) return callback;
-    if (fn == m3::FN_UPD_SLOT + 0x3A8) return m3::FN_UPD_SLOT;
-    constexpr uint32_t pageCallbacks[] = {
-        m3::FN_KEEP_PLAYING, m3::FN_PUSH, m3::FN_YESNO, m3::FN_NO, m3::FN_YES_QUIT, m3::FN_YES_EXIT,
-        m3::FN_YES_EXIT2P, m3::FN_YES_ABANDON, m3::FN_RESET3D, m3::FN_OPTIONS, m3::FN_CTRLHELP,
-        m3::FN_JOBHELP, m3::FN_OTHERJOBS, m3::FN_CYCLE, m3::FN_SLIDER, m3::FN_CAMOPT, m3::FN_TWOPLAYER,
-        m3::FN_INIT_OPTION, m3::FN_INIT_CAMKIND, m3::FN_UPD_QUIT,
-    };
-    for (uint32_t callback : pageCallbacks)
-        if (fn == callback + 0x3C0) return callback;
-    return fn;
 }
 
 std::vector<MENUENT> AentFromElf(uint32_t va, int c)
@@ -236,11 +217,11 @@ std::vector<MENUENT> AentFromElf(uint32_t va, int c)
         const uint32_t v = va + uint32_t(i) * 0x20;
         MENUENT e;
         e.id = ReadMenuTextId(v);
-        e.pfnSelect = ReadMenuCallback(v + 4);
+        e.pfnSelect = uint32_t(NElf(v + 4));
         e.n = NElf(v + 8);
         e.vaTab = uint32_t(NElf(v + 0xC));
-        e.pfnUpdate = ReadMenuCallback(v + 0x10);
-        e.pfnInit = ReadMenuCallback(v + 0x14);
+        e.pfnUpdate = uint32_t(NElf(v + 0x10));
+        e.pfnInit = uint32_t(NElf(v + 0x14));
         e.vaAnim = uint32_t(NElf(v + 0x18));
         e.grf = uint32_t(NElf(v + 0x1C));
         a.push_back(e);

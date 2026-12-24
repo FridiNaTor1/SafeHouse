@@ -97,7 +97,7 @@ The image checks require Pillow. The [canal comparison](../tools/sly3-pal/compar
 
 Windows x64 `7f4f99c` includes the mission changes from `928e2ae`. The packaged PAL build at `928e2ae` passed the dragon, long escort and dive retry replays described below. The combined build was compiled and checked against both extracted retail installations. Its installer and ZIP contain the same 481 shared files. The portable ZIP adds `portable.txt`. Packaging that build did not include a new USA gameplay run.
 
-Run `python tools/sly3-pal/compare_editions.py PAL_DATA USA_DATA` from the repository root. Each argument points to an installation containing `installation.json` and `Worlds`. The tool reads local data only. It compares all 39 progression tables byte for byte and checks the four fields in [campaignids3.h](game/campaignids3.h) against the object records.
+Run `python tools/sly3-pal/compare_editions.py PAL_DATA USA_DATA` from the repository root. Each argument points to an installation containing `installation.json` and `Worlds`. The tool reads local data only. It compares all 39 progression tables byte for byte and checks the object references below against the object records. `python tools/sly3-pal/region_ids.py USA_DATA PAL_DATA` derives every object and option id that differs between the discs and checks the table in [regionids.cpp](regionids.cpp).
 
 | Object | Map and group | PAL SCES-53409 | USA SCUS-97464 |
 | --- | --- | ---: | ---: |
@@ -106,7 +106,7 @@ Run `python tools/sly3-pal/compare_editions.py PAL_DATA USA_DATA` from the repos
 | RC hook | `h_ext` / `rc_chopper` | 88865 | 88859 |
 | Tank turret | `h_ext` / `npc_tank` | 92377 | 92371 |
 
-The lookup uses the disc region. Matching both numbers at once can select an unrelated object on the other disc. Equal progression data does not establish identical script timing or mission outcomes.
+The code names objects and options by their USA ids and converts them for the disc in one place. Matching both numbers at once can select an unrelated object on the other disc. Equal progression data does not establish identical script timing or mission outcomes.
 
 ### PAL mission replays
 

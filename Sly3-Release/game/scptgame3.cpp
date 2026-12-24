@@ -6,7 +6,6 @@
 #include "ai.h"
 #include "scptgame3.h"
 #include "../step.h"
-#include "../hackgame3.h"
 #include "../challenge3.h"
 #include "../aijobs.h"
 #include "../aicarm3.h"
@@ -70,6 +69,7 @@
 #include "../update.h"
 #include "../cmworld.h"
 #include "../jtthrow.h"
+#include "../regionids.h"
 
 #include <algorithm>
 #include <cstdio>
