@@ -24,7 +24,7 @@ def check(args, name, actor, loot, mesh, grip, shot, route, **settings):
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"),
                    SLY2_LANGUAGE="dutch", SLY2N_FASTDIALOG="1", SLY2N_RANDSEED="100",
                    SLY2N_ROUTE=f"{path}@0", SLY2N_UNSEEN="1", SLY2N_PICKUPPRINT="1",
-                   SLY2N_POCKETPRINT="1", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="185,880,965",
+                   SLY2N_POCKETPRINT="1", SLY2N_INTERPRINT="1", SLY2N_OPTWATCH="185,878,963",
                    SLY2N_SCENEOID="8491", SLY2N_SHOTAT=str(shot))
         env.update(settings)
         cmd = [args.exe, "--data-dir", args.data, "--user-dir", root, "--frames", str(shot + 170),
@@ -38,8 +38,8 @@ def check(args, name, actor, loot, mesh, grip, shot, route, **settings):
             if image:
                 shutil.copyfile(image, args.evidence / f"{name}.png")
         for expected in ("disc: Europe v1.00 (SCES-53409)", f"pickup 8491: loot id {loot} ",
-                         f"reach hold 8491: end 752 parent {actor} ", f"option 880 of {actor}: <t31>",
-                         "option 185 of 8491:", "option 965 of 8491:"):
+                         f"reach hold 8491: end 752 parent {actor} ", f"option 878 of {actor}: <t31>",
+                         "option 185 of 8491:", "option 963 of 8491:"):
             if expected not in log:
                 raise ValueError(f"{name} missing {expected}")
         # Actor-local target at the end of clip 751's grab. Without the grip mask

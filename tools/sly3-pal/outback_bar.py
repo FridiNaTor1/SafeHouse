@@ -111,7 +111,7 @@ def check(lines, expected, *, usa=False):
 
 
 if __name__ == "__main__":
-    flags = dict(SLY2_LANGUAGE="dutch", SLY2N_ADDREMDBG="1", SLY3_SCREENHOOKPRINT="1",
+    flags = dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="6", SLY2N_ADDREMDBG="1", SLY3_SCREENHOOKPRINT="1",
                  SLY3_SMALATCHPRINT="1", SLY2N_HITDEBUG="1")
     expected = ("flow: world 13 o_bar loaded ", "task3: state 2754 -> 2 (state 1)",
                 "task3: state 2756 -> 1 (state 0)", "player 0's character -> 25",
