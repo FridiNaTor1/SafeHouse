@@ -439,6 +439,45 @@ void ChooseComboState(CMBR3& c)
     SetComboState(c, g != 0 && g != 9 ? 1 : 0);
 }
 
+// orig3 0x1B0898: with no target of its own, a combo aims at the interest point (class 0x11, the list 0x479AD8) with flag
+// 2 (EOPID 249, default 0x200017E) nearest to a segment in front of the actor (0x31FA00 / 0x31FA10: 150 ahead, from 75
+// below to 75 above), within 300 and not further round than 1.5 from the stick's heading. The original's angle is signed:
+// only points on the left are left out. (Option 1672 would set the segment and a prediction time, and another field the
+// flags: no definition on the disc has either, so the point is taken where it is.)
+LO* PloAimCombo3(ACTOR* p, float* pg)
+{
+    const PADCTL* pc = PpadctlOfActor3(p);
+    const float rad = pc ? pc->radJoy : p->radHeading;
+    const glm::vec3 pos = PosLoWorld(p->palo);
+    const glm::mat3 rot = cmm::BuildRotateMatrixAxis(rad, glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::vec3 a = pos + rot * glm::vec3(150.0f, 0.0f, -75.0f), b = pos + rot * glm::vec3(150.0f, 0.0f, 75.0f);
+    const glm::vec3 d = b - a;
+    LO* pbest = nullptr;
+    float sBest = 300.0f;
+    for (LO* plo : g_psw->mpcidaplo[0x11])
+    {
+        if (!plo || !plo->fInWorld) continue;
+        uint32_t grf = 0x0200017E;
+        for (const OPT& o : plo->aopt)
+            if (o.eopid == 249 && !o.aval.empty()) grf = uint32_t(o.aval[0].n);
+        if (!(grf & 2)) continue;
+        const glm::vec3 posPoint = PosLoWorld(plo);
+        if (1.5f < cmm::RadNormalize(std::atan2(posPoint.y - pos.y, posPoint.x - pos.x) - rad)) continue;
+        const float t = glm::clamp(glm::dot(posPoint - a, d) / glm::dot(d, d), 0.0f, 1.0f);   // 0x120A00
+        const float s = glm::length(posPoint - (a + d * t));
+        if (s < sBest) sBest = s, pbest = plo, *pg = t;
+    }
+    return pbest;
+}
+
+// orig3 0x13A678: the target: the actor's (+0x11B4), else the best point in front (0x1B0898)
+void SetComboTarget(CMBR3& c)
+{
+    c.gBlend = 1.0f;
+    c.ptarget = c.p->plo10DC;
+    if (!c.ptarget) c.ptarget = PloAimCombo3(c.p, &c.gBlend);
+}
+
 // orig3 0x13A678
 void StartCombo(CMBR3& c, CMBDEF3* pdef)
 {
@@ -447,9 +486,7 @@ void StartCombo(CMBR3& c, CMBDEF3* pdef)
     if (pdef && pdef->plo) Broadcast3(0x59, pdef->plo);
     SetComboState(c, -1);
     c.pdef = pdef;
-    c.gBlend = 1.0f;
-    // the target: the actor's (+0x11B4), else the best in front (0x1B0898; TODO(player))
-    c.ptarget = c.p->plo10DC;
+    SetComboTarget(c);
     // a definition with +0x7C (option 1670) starts the jump's kind 0x12 (0x1B7268(+0x320, 0x12, 0, 0, 1.0): the actor
     // into its jump state, a launch of that kind) before the clip is chosen (the jump's generic state picks the clip
     // while moving)
@@ -921,7 +958,8 @@ bool StartScriptCombo3(ACTOR* p, LO* ploDef, bool fNoTarget)
     SetComboState(*pc, -1);
     pc->pdef = pd;
     pc->gBlend = 1.0f;
-    pc->ptarget = fNoTarget ? nullptr : p->plo10DC;
+    pc->ptarget = nullptr;
+    if (!fNoTarget) SetComboTarget(*pc);
     ChooseComboState(*pc);
     return true;
 }
