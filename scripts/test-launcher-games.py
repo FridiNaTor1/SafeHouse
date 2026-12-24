@@ -403,6 +403,21 @@ def main():
             assert result.returncode == 0, result
             assert any(line.startswith("sly3 usa ") and " ready " in line
                        for line in result.stdout.decode().splitlines()), (version, result)
+        # the folder names of the Sly 3 preview builds are still found
+        aside = data / "sly3 aside"
+        sly3.rename(aside)
+        for name, region, sha1 in (("sly3-usa", "usa", legacy_sly3["disc_sha1"]),
+                                   ("sly3-pal", "europe", "f0a74251b4c13f9fa040565db7bef0439ff3cb7e")):
+            preview = data / "installations" / name
+            preview.mkdir()
+            (preview / "installation.json").write_text(json.dumps(
+                dict(legacy_sly3, asset_version=3, layout="files", disc_sha1=sha1)))
+            result = run([copied, "--installs"], env=env)
+            assert any(line.startswith(f"sly3 {region} ") and " ready " in line and line.endswith(str(preview))
+                       for line in result.stdout.decode().splitlines()), (name, result)
+        for name in ("sly3-usa", "sly3-pal"):
+            shutil.rmtree(data / "installations" / name)
+        aside.rename(sly3)
         (sly3 / "installation.json").write_text(json.dumps(legacy_sly3))
         result = run([copied, "--play", "sly3"], env=env)
         assert result.returncode != 0 and b"in development" in result.stderr, result
@@ -432,10 +447,13 @@ def main():
             shutil.rmtree(sly3)
             pal_tracks = ("English", "French", "Italian", "German", "Spanish", "Portuguese",
                           "Dutch", "Danish", "Norwegian", "Swedish", "Finnish")
-            for iso, boot, folder in ((a.sly3_iso, "SCUS_974.64", "sly3-usa"),
-                                      (a.sly3_pal_iso, "SCES_534.09", "sly3-pal")):
+            for iso, boot in ((a.sly3_iso, "SCUS_974.64"), (a.sly3_pal_iso, "SCES_534.09")):
                 if iso is None:
                     continue
+                # (the first region in <game>, a second one in <game>-<region>, as Sly 1 and 2)
+                folder = "sly3-europe" if boot == "SCES_534.09" and a.sly3_iso else "sly3"
+                # (11 languages of dialog and movie sound: FLAC)
+                sound = ".flac" if boot == "SCES_534.09" else ".wav"
                 installed = data / "installations" / folder
                 result = run([copied, "--install", iso], env=env, timeout=3600)
                 assert result.returncode == 0, result.stderr[-2000:]
@@ -451,11 +469,11 @@ def main():
                 listed = {f["path"] for f in manifest["files"]}
                 for name in ("SYSTEM.CNF", boot, "IOPRP300.IMG", "extraction_manifest.json"):
                     assert name in listed and (installed / name).is_file(), name
-                for kind, suffix in (("music", ".wav"), ("dialog", ".wav"), ("movie", ".m2v")):
+                for kind, suffix in (("music", ".wav"), ("dialog", sound), ("movie", ".m2v")):
                     for entry in (entry for entry in export["files"] if entry["kind"] == kind):
                         assert entry["path"].endswith(suffix) and entry["path"] in listed, entry
                         for audio in entry.get("audio", []):
-                            assert audio["path"].endswith(".wav") and audio["path"] in listed, audio
+                            assert audio["path"].endswith(sound) and audio["path"] in listed, audio
                             if audio["track"] > 0 and boot == "SCES_534.09":
                                 language = pal_tracks[audio["track"] - 1]
                                 assert audio["language"] == language, audio
