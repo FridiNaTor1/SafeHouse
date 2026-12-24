@@ -1132,17 +1132,23 @@ void ScriptedSeatPilot(int iseat, int frame, float a[4], uint16_t*)
     // Once a late board opens the docks, approach them even under fire.
     if (!(docking && board >= 5) && hackathon_replay::Steer(board, iseat, frame, pship, pos, goal, a)) return;
 #endif
-    // (stuck against a dock's body or another ship for 2 s: half a second toward the section's middle, then on)
-    struct STUCK { glm::vec2 pos{1e9f}; int frame = 0, frameEscape = -1; };
+    // (stuck against a dock's body or another ship for 2 s: half a second toward the section's middle, every other
+    // time toward its outer end, then on)
+    struct STUCK { glm::vec2 pos{1e9f}; int frame = 0, frameEscape = -1, cescape = 0; };
     static STUCK s_astuck[kMaxShips];
     STUCK& st = s_astuck[size_t(iseat)];
     if (frame - st.frame >= 120)
     {
-        if (glm::length(glm::vec2(pos) - st.pos) < 20.0f && glm::length(goal - glm::vec2(pos)) > 60.0f) st.frameEscape = frame;
+        if (glm::length(glm::vec2(pos) - st.pos) < 20.0f && glm::length(goal - glm::vec2(pos)) > 60.0f)
+        {
+            st.frameEscape = frame;
+            st.cescape++;
+        }
         st.pos = glm::vec2(pos);
         st.frame = frame;
     }
-    if (st.frameEscape >= 0 && frame - st.frameEscape < 30) goal = glm::vec2(pos.x - 200.0f, pos.y);
+    if (st.frameEscape >= 0 && frame - st.frameEscape < 30)
+        goal = st.cescape % 2 ? glm::vec2(pos.x - 200.0f, pos.y) : glm::vec2(pos.x, pos.y + (goal.y < pos.y ? -200.0f : 200.0f));
     // (to the other side of the section: round the docks' row (x 0 .. 260 at y +-100) on the -x side)
     if (fDock && (goal.y < 0.0f) != (pos.y < 0.0f) && std::fabs(goal.y - pos.y) > 150.0f && pos.x > -250.0f) goal = glm::vec2(-350.0f, pos.y);
     glm::vec2 d(goal.x - pos.x, goal.y - pos.y);
