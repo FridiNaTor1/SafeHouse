@@ -1,4 +1,5 @@
 #include "modlua.h"
+#include "modlua_sandbox.h"
 #ifdef SLY_RUNTIME
 #include "modloader.h"
 #endif
@@ -32,16 +33,12 @@
 extern "C" {
 #include <lua.h>
 #include <lauxlib.h>
-#include <lualib.h>
 }
 
 namespace sly3mod {
 namespace {
 
-constexpr std::size_t kMemoryLimit = 2 * 1024 * 1024;
 constexpr std::size_t kMaxScripts = 64;
-constexpr int kInstructionStep = 1000;
-constexpr int kInstructionLimit = 100000;
 constexpr std::size_t kMessageLimit = 80;
 constexpr int kMaxDebugLocals = 24;
 constexpr int kMaxDebugFrames = 12;
@@ -65,51 +62,21 @@ struct World {
 };
 
 struct Script {
-    explicit Script(std::string id) : id(std::move(id)) {}
+    explicit Script(std::string id) : id(std::move(id)) { lua.user = this; }
     std::string id;
-    std::size_t allocated = 0;
-    int instructions = 0;
     int callback = LUA_NOREF;
     const std::string* loadingSource = nullptr;
     const World* world = nullptr;
     DebugSession* debugger = nullptr;
     bool breakOnNextLine = false;
     int skipBreakpointOnce = 0;
-    std::unique_ptr<lua_State, decltype(&lua_close)> vm{nullptr, lua_close};
+    LuaSandbox lua;
 };
 
 std::vector<std::unique_ptr<Script>> scripts;
 std::vector<std::string> messages;
 
-void* Allocate(void* context, void* pointer, std::size_t oldSize, std::size_t newSize)
-{
-    auto& script = *static_cast<Script*>(context);
-    if (!pointer) oldSize = 0;
-    const auto remaining = script.allocated - oldSize;
-    if (!newSize) {
-        std::free(pointer);
-        script.allocated = remaining;
-        return nullptr;
-    }
-    if (newSize > kMemoryLimit - remaining) return nullptr;
-    void* resized = std::realloc(pointer, newSize);
-    if (resized) script.allocated = remaining + newSize;
-    return resized;
-}
-
-Script& Owner(lua_State* vm)
-{
-    void* context = nullptr;
-    lua_getallocf(vm, &context);
-    return *static_cast<Script*>(context);
-}
-
-void LimitInstructions(lua_State* vm, lua_Debug*)
-{
-    auto& script = Owner(vm);
-    script.instructions += kInstructionStep;
-    if (script.instructions >= kInstructionLimit) luaL_error(vm, "instruction budget exceeded");
-}
+Script& Owner(lua_State* vm) { return *static_cast<Script*>(LuaSandbox::Of(vm).user); }
 
 std::optional<DebugSession> ReadDebugSession()
 {
@@ -246,7 +213,9 @@ void DebugLine(lua_State* vm, lua_Debug* breakpoint, Script& script)
     try {
         EmitDebugPause(vm, breakpoint, script, sequence);
         sent = true;
+        const auto paused = std::chrono::steady_clock::now();
         resume = WaitForResume(*session, sequence);
+        script.lua.deadline += std::chrono::steady_clock::now() - paused;
     } catch (const std::exception&) {
         // Debugger I/O failure must not change the result of the script.
     }
@@ -264,7 +233,7 @@ void InstructionOrDebugHook(lua_State* vm, lua_Debug* debug)
 {
     // The budget error longjmps into lua_pcall. Do not have nontrivial C++ locals in its path.
     if (debug->event == LUA_HOOKCOUNT) {
-        LimitInstructions(vm, debug);
+        LuaSandbox::CountHook(vm);
         return;
     }
     if (debug->event == LUA_HOOKLINE) DebugLine(vm, debug, Owner(vm));
@@ -272,39 +241,20 @@ void InstructionOrDebugHook(lua_State* vm, lua_Debug* debug)
 
 bool ProtectedCall(Script& script, lua_CFunction action, int results)
 {
-    auto* vm = script.vm.get();
-    script.instructions = 0;
     script.debugger = script.world ? SelectDebugger(script) : nullptr;
     script.breakOnNextLine = script.debugger && script.debugger->breakLine == 0;
     script.skipBreakpointOnce = 0;
-    const int mask = script.debugger ? LUA_MASKCOUNT | LUA_MASKLINE : LUA_MASKCOUNT;
-    lua_sethook(vm, InstructionOrDebugHook, mask, kInstructionStep);
-    lua_pushcfunction(vm, action);
-    const int status = lua_pcall(vm, 0, results, 0);
-    lua_sethook(vm, nullptr, 0, 0);
+    std::string error;
+    const bool ran = script.lua.Call(action, results, error, InstructionOrDebugHook, script.debugger ? LUA_MASKLINE : 0);
     script.debugger = nullptr;
-    if (status == LUA_OK) return true;
-    const char* error = lua_tostring(vm, -1);
-    std::fprintf(stderr, "mods: Lua %s disabled: %.240s\n", script.id.c_str(), error ? error : "script raised an error");
-    lua_settop(vm, 0);
-    return false;
+    if (!ran) std::fprintf(stderr, "mods: Lua %s disabled: %s\n", script.id.c_str(), error.c_str());
+    return ran;
 }
 
 int ReadModule(lua_State* vm)
 {
     auto& script = Owner(vm);
-    luaL_requiref(vm, LUA_GNAME, luaopen_base, 1);
-    luaL_requiref(vm, LUA_TABLIBNAME, luaopen_table, 1);
-    luaL_requiref(vm, LUA_STRLIBNAME, luaopen_string, 1);
-    luaL_requiref(vm, LUA_MATHLIBNAME, luaopen_math, 1);
-    luaL_requiref(vm, LUA_UTF8LIBNAME, luaopen_utf8, 1);
-    lua_settop(vm, 0);
-    // The host reads only the entry source. Error-catching and coroutine libs cannot intercept the budget hook.
-    const char* removed[] = {"load", "loadfile", "dofile", "pcall", "xpcall", "collectgarbage", "print", "warn"};
-    for (const char* name : removed) {
-        lua_pushnil(vm);
-        lua_setglobal(vm, name);
-    }
+    LuaSandbox::OpenLibraries(vm);
     const auto& source = *script.loadingSource;
     if (luaL_loadbufferx(vm, source.data(), source.size(), "@scripts/main.lua", "t") != LUA_OK)
         return lua_error(vm);
@@ -365,8 +315,7 @@ void LoadScripts(const std::vector<std::pair<std::string, std::string>>& sources
             continue;
         }
         auto script = std::make_unique<Script>(id);
-        script->vm.reset(lua_newstate(Allocate, script.get()));
-        if (!script->vm) {
+        if (!script->lua.Open()) {
             std::fprintf(stderr, "mods: Lua %s disabled: cannot allocate a Lua state\n", id.c_str());
             continue;
         }
@@ -383,13 +332,13 @@ void WorldReady(int record, const std::string& code, const char* region)
     if (record <= 0 || code.empty() || code == "dvd_menu" || code == "sampler_menu") return;
     const World context{record, code.c_str(), region};
     for (auto& package : scripts) {
-        if (!package->vm) continue;
-        auto* vm = package->vm.get();
+        if (!package->lua.vm()) continue;
+        auto* vm = package->lua.vm();
         package->world = &context;
         const bool ran = ProtectedCall(*package, CallWorldReady, 1);
         package->world = nullptr;
         if (!ran) {
-            package->vm.reset();
+            package->lua.Close();
             continue;
         }
         if (!lua_isnil(vm, -1)) {
@@ -398,7 +347,7 @@ void WorldReady(int record, const std::string& code, const char* region)
             if (!IsHudText(text, size)) {
                 std::fprintf(stderr, "mods: Lua %s disabled: on_world_ready must return nil or up to %zu printable characters\n",
                     package->id.c_str(), kMessageLimit);
-                package->vm.reset();
+                package->lua.Close();
                 continue;
             }
             if (size) {

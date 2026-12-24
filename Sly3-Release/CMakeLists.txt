@@ -10,7 +10,7 @@ get_filename_component(CANE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 file(GLOB sly3n_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.c"
      "${CMAKE_CURRENT_SOURCE_DIR}/game/*.cpp")
 set(slyforge_editor_entry "${CMAKE_CURRENT_SOURCE_DIR}/slyforge_editor_module.cpp")
-list(REMOVE_ITEM sly3n_sources "${slyforge_editor_entry}")
+list(REMOVE_ITEM sly3n_sources "${slyforge_editor_entry}" "${CMAKE_CURRENT_SOURCE_DIR}/modlua_sandbox.cpp")   # (cmake/sly3-lua.cmake)
 # (platform/render: the renderer pieces Sly 2 and Sly 3 share, built against each game's own headers: FSR 1, texture mods)
 list(APPEND sly3n_sources "${CANE_ROOT}/platform/render/fsr.cpp" "${CANE_ROOT}/platform/render/texmod.cpp" "${CANE_ROOT}/platform/render/gl_vertex_storage.cpp")
 
@@ -119,6 +119,14 @@ target_compile_definitions(Sly3-Release PRIVATE "SLY2N_DEV_ROOT=\"${SLY2N_DEV_RO
 # Statically link the interpreter used by opt-in Sly 3 script packages.
 include("${CANE_ROOT}/cmake/sly3-lua.cmake")
 target_link_libraries(Sly3-Release PRIVATE cane_sly3_lua)
+if(BUILD_TESTING)
+  add_executable(sly3_lua_tests tests/lua_sandbox_test.cpp)
+  target_compile_features(sly3_lua_tests PRIVATE cxx_std_20)
+  target_include_directories(sly3_lua_tests PRIVATE "${cane_lua_SOURCE_DIR}/src")
+  target_link_libraries(sly3_lua_tests PRIVATE cane_sly3_lua)
+  add_test(NAME sly3-lua-sandbox COMMAND sly3_lua_tests)
+  set_tests_properties(sly3-lua-sandbox PROPERTIES TIMEOUT 60)
+endif()
 # The debug menu's title line (debugmenu.cpp): the release version (SAFEHOUSE_VERSION, the one the launcher shows; CI
 # passes it) and the checkout's short git hash, regenerated at every build (cmake/sly2-version.cmake).
 file(STRINGS "${CANE_ROOT}/CMakeLists.txt" sly2n_project_line REGEX "^project\\(ProjectCane VERSION")

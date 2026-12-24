@@ -254,6 +254,7 @@ target_sources(sly2_game PRIVATE "${gen}/sly2/embedded_shaders.h" "${gen}/sly2/s
 
 # ---- Sly 3 (forked from Sly 2: the same build, its numbers in game/)
 file(GLOB sly3_sources CONFIGURE_DEPENDS "${root}/Sly3-Release/*.cpp" "${root}/Sly3-Release/*.c" "${root}/Sly3-Release/game/*.cpp")
+list(REMOVE_ITEM sly3_sources "${root}/Sly3-Release/modlua_sandbox.cpp")   # (in cmake/sly3-lua.cmake's library)
 list(APPEND sly3_sources "${root}/platform/render/fsr.cpp" "${root}/platform/render/texmod.cpp" "${root}/platform/render/gl_vertex_storage.cpp")   # (shared with Sly 2)
 add_library(sly3_game STATIC ${sly3_sources} "${root}/Libraries/miniz/miniz.c" "${root}/Libraries/lz4/lz4.c" "${root}/Libraries/lz4/lz4hc.c" "${root}/assets/prompts/prompt_data.cpp")
 # (the script mods' interpreter: linked into the game's object, so its names stay out of the other games)
