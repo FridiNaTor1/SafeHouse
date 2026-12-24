@@ -14,6 +14,7 @@
 // apart). The French / Spanish imported from the PS3 are subtitles over the English voices
 // (language.json "voice": "English"); a European disc imported later adds the voices.
 
+#include "langids.h"
 #include "langstore.h"
 
 #include "region.h"
@@ -252,6 +253,7 @@ int ImportPs3LanguagesCommand(const std::string& source, const std::string& dirO
         lj["name"] = d.name;
         lj["code"] = d.code;
         lj["script"] = "latin";
+        lj["ids"] = SZ_LANGUAGE_IDS;   // (langids.h)
         if (!lj.contains("source")) lj["source"] = "The Sly Collection (PS3)";
         std::error_code ecd;
         if (!fs::is_directory(dir / "Dialog", ecd)) lj["voice"] = "English";   // (no lines of its own: the English voices)

@@ -343,10 +343,8 @@ static void LightSphereOfGlob(GLOB& glob, glm::vec3& posCenter, float& sRadius)
 int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, const LIGHTSET* alightsRtgt)
 {
     int c = 0;
-    // PAL 0x1906A8..0x1906B8: mesh bit 2 sets packet 0x800. In Cave B
-    // the VU evaluates the context lights at each world vertex.
-    // The Moon Stone's light 8683 follows Sly and is excluded from static bakes.
-    const bool fCaveB = g_psw && g_psw->filter == 12;
+    // 0x1906A8: mesh bit 2 sets packet flag 0x800: the VU evaluates the context lights at each world vertex (the
+    // cave meshes of worlds 11, 12 and 29). The Moon Stone's light 8683 follows Sly and is excluded from static bakes.
     LIGHTSET vertexLights;
     vertexLights.worldShader = lightsFrame.worldShader;
     // The instances of a shared GLOBSET with lit (unbaked) groups get their own vertex copies: each is lit at its
@@ -423,7 +421,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
                 const float sRadius = sRadiusLocal * std::sqrt(std::max({glm::dot(glm::vec3(m[0]), glm::vec3(m[0])),
                                                                          glm::dot(glm::vec3(m[1]), glm::vec3(m[1])),
                                                                          glm::dot(glm::vec3(m[2]), glm::vec3(m[2]))}));
-                const bool fVertexContext = fCaveB && (glob.grfMesh3 & 2);
+                const bool fVertexContext = (glob.grfMesh3 & 2) != 0;
                 if (fVertexContext)
                 {
                     vertexLights.alight.resize(4);

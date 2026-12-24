@@ -89,6 +89,7 @@ inline constexpr const char* sly3ExecutableSha1 = "5941b7877e6bf5dfb8acb2d04a3c5
 inline constexpr uint32_t sly3VolumeBlocks = 1735232;
 inline constexpr const char* sly3SystemFiles[] = {"SYSTEM.CNF", "SCUS_974.64", "IOPRP300.IMG"};
 inline constexpr const char* sly3PalSystemFiles[] = {"SYSTEM.CNF", "SCES_534.09", "IOPRP300.IMG"};
+inline constexpr const char* sly3KoreaSystemFiles[] = {"SYSTEM.CNF", "SCKA_200.63", "IOPRP300.IMG"};
 // Sly 2's other releases, installed the same way: the European discs (SCES-52529,
 // v1.00 and v2.01, 11 languages), the Japanese one (SCPS-15090) and the Korean one (SCKA-20044). The game recognizes
 // its disc itself.
@@ -127,17 +128,21 @@ inline constexpr DiscVariant sly2Variants[] = {
     {"SCKA_200.44", "SCKA-20044", "Korea", "1966d60483d3e5ab514018697104228da7194539", 1382480, sly2KoreaSystemFiles,
      std::size(sly2KoreaSystemFiles), 4773726250ull},
 };
-// WAV and M2V conversions take about 5.5 GiB (USA) and 10.7 GiB (PAL), before filesystem overhead.
+// The Sly 3 conversions' sizes (asset version 3, without the texture dump): USA 35,915 files, Korea 35,902 files; Europe
+// 71,509 files, whose dialog and movie sound in 11 languages are FLAC as Sly 2's.
 #ifdef __SWITCH__
-inline constexpr uint64_t sly3UsaInstalledBytes = 0, sly3PalInstalledBytes = 0;
+inline constexpr uint64_t sly3UsaInstalledBytes = 0, sly3PalInstalledBytes = 0, sly3KoreaInstalledBytes = 0;
 #else
-inline constexpr uint64_t sly3UsaInstalledBytes = 5632ull << 20, sly3PalInstalledBytes = 11264ull << 20;
+inline constexpr uint64_t sly3UsaInstalledBytes = 5764717070ull, sly3PalInstalledBytes = 8232036906ull,
+                          sly3KoreaInstalledBytes = 5583864970ull;
 #endif
 inline constexpr DiscVariant sly3Variants[] = {
     {"SCUS_974.64", "SCUS-97464", "USA", sly3ExecutableSha1, sly3VolumeBlocks,
      sly3SystemFiles, std::size(sly3SystemFiles), sly3UsaInstalledBytes, "SLY3.WAD", 0xCA0},
     {"SCES_534.09", "SCES-53409", "Europe v1.00", "f0a74251b4c13f9fa040565db7bef0439ff3cb7e", 2161648,
      sly3PalSystemFiles, std::size(sly3PalSystemFiles), sly3PalInstalledBytes},
+    {"SCKA_200.63", "SCKA-20063", "Korea", "63c7b0028049a6dabd0cf93176bd936ffb92498a", 1712608,
+     sly3KoreaSystemFiles, std::size(sly3KoreaSystemFiles), sly3KoreaInstalledBytes},
 };
 // The free space an install of this release needs (the extractor's check; the launcher shows it): what it writes (the
 // converted files, else the image copy) plus 256 MiB. The new files are written into a staging folder beside the

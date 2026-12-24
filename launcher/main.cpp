@@ -500,7 +500,6 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             shell.open(ui::View::About);
             if (auto colon = s.find(':'); colon != std::string::npos) ui::aboutScrollTarget() = s.substr(colon + 1);
         }
-        else if (s == "sly3-notice") page.showSly3Notice();
         else if (s == "crash")   // (the dialog after a game crashed: the message as the launcher makes it, process.h)
             page.showCrash(shell.game, "Sly2-Release crashed: access violation (reading 0x0) (0xC0000005) at Sly2-Release.exe+0x1a2b3c, thread 4242 (main) "
                                        "(Sly2-Release.exe, exit 0xC0000005, access violation)", true);
@@ -746,9 +745,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             switch (shell.view) {
             case ui::View::Install: install.draw(false); break;
             case ui::View::Settings: settings.draw(gameRunning || busy); break;
-            case ui::View::About:
-                ui::aboutPage(needsSly3Notice(GameId::Sly3, page.status(GameId::Sly3).region));
-                break;
+            case ui::View::About: ui::aboutPage(); break;
 #ifdef CANE_LAUNCHER_EDITOR
             case ui::View::Editor: editorPage.draw(); break;
             case ui::View::Mods: sly3Mods.draw(); break;
@@ -758,8 +755,19 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             }
         }
         ui::padScrollHere();
+        const ImGuiWindow* pageWindow = ImGui::GetCurrentWindow();
         ImGui::EndChild();
         ImGui::PopStyleColor();
+        // Left from a game page's leftmost control goes to the rail: ImGui's own scoring may pick a control above or
+        // below it that starts no further left, depending on the window's size.
+        if (auto& context = *GImGui; shell.view == ui::View::Game && context.NavMoveScoringItems && context.NavMoveDir == ImGuiDir_Left &&
+                                  context.NavWindow == pageWindow && !shell.railFocused()) {
+            const auto& result = context.NavMoveResultLocal;
+            if (!result.ID || ImGui::WindowRectRelToAbs(result.Window, result.RectRel).Max.x > context.NavScoringRect.Min.x) {
+                ImGui::NavMoveRequestCancel();
+                shell.focusRail();
+            }
+        }
         shell.rail(size);
         shell.quitDialog([&] {
             if (!fixture) glfwSetWindowShouldClose(window, true);
@@ -1380,6 +1388,26 @@ int main(int argc, char** argv) {
                     std::cout << "moved to " << cane::utf8(target) << "\n";
                     return 0;
                 }
+            }
+            // --languages sly2|sly3 [--import IMAGE | --share REGION | --remove NAME]: the languages the game offers on the
+            // selected region (Settings > Games "Languages"), after importing a disc image's, sharing an installation's or
+            // deleting an imported one.
+            if (args[0] == "--languages" && (args.size() == 2 || args.size() == 4)) {
+                const auto game = cane::gameFromKey(args[1]);
+                if (!game || !cane::LauncherBackend::sharesLanguages(*game)) throw std::runtime_error("--languages is for sly2 and sly3");
+                if (args.size() == 4) {
+                    if (args[2] == "--import") backend.importLanguagesFromDisc(args[3], cancel, log, *game);
+                    else if (args[2] == "--share") backend.shareInstallationLanguages(args[3], cancel, log, *game);
+                    else if (args[2] == "--remove") backend.removeLanguage(*game, args[3]);
+                    else throw std::runtime_error("Unknown option " + args[2]);
+                }
+                std::cout << "folder: " << cane::utf8(backend.languagesDir(*game)) << "\n";
+                for (const auto& l : backend.gameLanguages(*game))
+                    std::cout << "language: " << l.key << (l.disc ? " (disc)" : "") << (l.text ? " text" : "") << (l.voice ? " voice" : "")
+                              << (l.movies ? " movies" : "") << (l.font ? " font" : "") << "\n";
+                for (const auto& in : backend.installationsWithOwnLanguages(*game)) std::cout << "not shared: " << in.region << "\n";
+                for (const auto& key : backend.removableLanguages(*game)) std::cout << "removable: " << key << "\n";
+                return 0;
             }
             // --add-to-steam GAME: the game page's "Add to Steam" without the window (SAFEHOUSE_STEAM_ROOT picks a
             // Steam folder, for tests). --steam-status: what the launcher sees of Steam.

@@ -1,5 +1,6 @@
 // copsmap3.cpp: Cops and Robbers on the other hubs (copsmap3.h, notes/SPLIT3_2026-11-12.md "Round 6").
 #include "copsmap3.h"
+#include "region.h"
 
 #include "activate.h"
 #include "actor.h"
@@ -213,6 +214,7 @@ constexpr OID kOidHud2p = 3325, kOidBoard = 140111, kOidResult = 1066, kOidJobCo
 constexpr OID kOidStand = 159608, kOidSafe = 159616, kOidLoot = 9991;
 constexpr OID kOidPower = 159593;   // (Venice's power-up: a breakable with its glow, at the proxies 140842..140847)
 // the board's lines (the arguments script 2414 shows it with): Carmelita scores / wins, Sly scores / wins
+// (USA ids: region.h IdText)
 constexpr int kTxtSlyWinner = 5255, kTxtCarmWinner = 5254;   // (the end's lines: the stamp's title, script string 1110)
 constexpr int kTxtCarmScores = 5354, kTxtCarmWins = 5355, kTxtSlyScores = 5356, kTxtSlyWins = 5357;
 // the dialog lines script 2414 plays (the round's intro 2412: 4858 "Go for it!"): a point (Sly 4872, Carmelita 4879),
@@ -333,8 +335,8 @@ void ShowBoard(int team, bool fWin)
     if (!r.pboard) return;
     SetScore3(r.pboard, PloTeamFirst(team), r.ascore[size_t(team)]);
     int arg = -1;
-    if (fWin) arg = team == TEAM_Sly ? kTxtSlyWins : kTxtCarmWins;
-    else if (r.ascore[size_t(team)] == 1) arg = team == TEAM_Sly ? kTxtSlyScores : kTxtCarmScores;
+    if (fWin) arg = IdText(team == TEAM_Sly ? kTxtSlyWins : kTxtCarmWins);
+    else if (r.ascore[size_t(team)] == 1) arg = IdText(team == TEAM_Sly ? kTxtSlyScores : kTxtCarmScores);
     ShowScreenObjArgs(r.pboard, 1, &arg);
 }
 
@@ -348,7 +350,7 @@ void Score(int team)
     r.teamStreak = team;
     if (r.pboard)
     {
-        PsndStartDialog(team == TEAM_Sly ? kDlgSlyScores : kDlgCarmScores);
+        PsndStartDialog(IdText(team == TEAM_Sly ? kDlgSlyScores : kDlgCarmScores));
         r.tBoardShow = g_clock.t + 0.5f;
         r.teamBoard = team;
     }
@@ -720,7 +722,8 @@ void OnPlayersChosen(SW* psw)
         // 50..53, four lines each from 312, gauge3.cpp UpdateFace))
         static const std::vector<int> s_aid = [] {
             std::vector<int> a = {kDlgIntro, kDlgSlyScores, kDlgCarmScores, kDlgSly3, kDlgCarm3, kDlg4, kDlgSlyWins, kDlgCarmWins};
-            for (int id = 312; id < 344; ++id) a.push_back(id);
+            for (int& id : a) id = IdText(id);
+            for (int id = 312; id < 344; ++id) a.push_back(IdText(id));
             return a;
         }();
         const int c = CImportPcKeptDialogs(kIwrecVenice, s_aid.data(), int(s_aid.size()));
@@ -732,7 +735,7 @@ void OnPlayersChosen(SW* psw)
             g_sndhooks.pfnText = StrLineText;
         }
         if (FPrint()) std::printf("cops3: %d lines from v_ext\n", c);
-        PsndStartDialog(kDlgIntro);
+        PsndStartDialog(IdText(kDlgIntro));
     }
     if (!r.pboard)
     {
@@ -837,7 +840,7 @@ void Update(SW* psw)
         if (n >= kWin) id = r.teamBoard == TEAM_Sly ? kDlgSlyWins : kDlgCarmWins;
         else if (r.cStreak == 4) id = kDlg4;
         else if (r.cStreak == 3) id = r.teamBoard == TEAM_Sly ? kDlgSly3 : kDlgCarm3;
-        if (id != -1) PsndStartDialog(id);
+        if (id != -1) PsndStartDialog(IdText(id));
         if (n >= kWin) r.idEndLine = id, r.tEndLine = t;
     }
     if (r.winner >= 0)
@@ -860,7 +863,7 @@ void Update(SW* psw)
                 SelectScreenObjPart(pres, r.winner == TEAM_Carm ? 0x454 : 0x450);
                 // (its title, "Sly is the Winner!" / "Carmelita is the Winner!": the winner's line as Venice's job ends with it
                 // (the manager's command 11 with 5255 / 5254), the text from v_ext's when the hub has none)
-                SetChallengeEndLine3(r.winner == TEAM_Carm ? kTxtCarmWinner : kTxtSlyWinner, StrLineText);
+                SetChallengeEndLine3(IdText(r.winner == TEAM_Carm ? kTxtCarmWinner : kTxtSlyWinner), StrLineText);
                 if (FPrint()) std::printf("cops3: round over (%d : %d) at frame %d, the stamp waits (Triangle: the chooser, Square: again)\n", r.ascore[0], r.ascore[1], g_iframeMain);
             }
             if (!r.fResult) { r.fEnded = true; EndChallenge3(psw); return; }

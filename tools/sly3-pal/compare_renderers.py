@@ -29,6 +29,7 @@ ORDER = (("PAL", "opengl"), ("PAL", "vulkan"), ("USA", "vulkan"), ("USA", "openg
 
 def run(exe, data, renderer, root, paced=False):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SLY", "SAFEHOUSE_", "CANE_"))}
+    env.update(HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_DATA_HOME=str(root), XDG_CACHE_HOME=str(root))
     env.update(LOCALAPPDATA=str(root), APPDATA=str(root), SDL_AUDIODRIVER="dummy", SLY2_LANGUAGE="english",
                SLY2N_ROUTE=f"{ROUTE}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1", SLY2N_TRANSLOG="1",
                SLY3_TASKPRINT="1", SLY3_JOBENDPRINT="1", SLY2N_HITDEBUG="1", SLY2N_GUARDLIST="*750",

@@ -752,11 +752,6 @@ def main():
                 frames = {rate: run_frame(seconds, rate) for rate in (60, 120, 144)}
                 assert set(frames.values()) == {expected}, (seconds, frames, expected)
             print("flipbook: frames", [int(t * 76.8 + 1e-6) % 64 for t in (1, 2, 2.3)], "after 1 / 2 / 2.3 s at 60, 120 and 144 frames per second")
-            # Sly 3 asks first, as the SafeHouse launcher does
-            image = read_png(render("sly3-question", ps3 + ["--collection-games", "sly1,sly2,sly3", "--nav", "right,right,right,a"], plain))
-            assert near(pixel(image, 290, 200), (0, 48, 128)), pixel(image, 290, 200)
-            image = read_png(render("sly3-cancelled", ps3 + ["--collection-games", "sly1,sly2,sly3", "--nav", "right,right,right,a,b"], plain))
-            assert near(pixel(image, 560, 250), (164, 32, 164)), pixel(image, 560, 250)
             for name, extra in (("extras", ["--screen", "extras"]), ("options", ["--screen", "options"]), ("credits", ["--screen", "credits"]),
                                 ("launch", ["--screen", "launch"]), ("left", ["--nav", "left"]), ("japanese", ["--language", "ja"]),
                                 ("wide", ["--size", "3440x1080", "--nav", "right,right"]), ("narrow", ["--size", "1024x768"]),

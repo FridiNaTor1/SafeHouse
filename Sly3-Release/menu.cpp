@@ -94,7 +94,7 @@ constexpr uint32_t VA_PAUSE = 0x345DA0;        // 11: the pause menu (0x1D48D0)
 constexpr uint32_t VA_OPTIONS = 0x345B40;      // 11: the options (0x1D4C48)
 constexpr uint32_t VA_ANIM = 0x345920;         // the default page's animations (9 words: +0x20 the episode's idle)
 constexpr uint32_t VA_ANIM_CTRLHELP = 0x345F30;// Control Help's (0x1D5058)
-constexpr uint32_t VA_ANIM_LANGUAGE_PAL = 0x349E68; // PAL 0x2225BC: no episode backdrop
+constexpr uint32_t VA_ANIM_LANGUAGE = 0x3493E8; // the language page (PAL 0x349E68, used at 0x2225BC): no episode backdrop
 constexpr uint32_t VA_NEW = 0x345990, VA_LOAD = 0x3459F0, VA_SAVE = 0x345A50;   // the slots' pages (3 each)
 constexpr uint32_t VA_QUIT = 0x345CA0, VA_SAVEQUIT = 0x345AB0;   // Quit Game / Save and Quit's yes / no (0x1D5320)
 constexpr uint32_t VA_CAMOPT = 0x345B00;       // 2: a camera's Left/Right, Up/Down (0x1D51D8)
@@ -190,24 +190,8 @@ struct MENUENT
     uint32_t grf = 0;        // +0x1C (1 the page goes back after it, 2 handled)
 };
 
-int MenuTextId(int id)
-{
-    if (!g_disc.FEuropeanBuild()) return id;
-    if ((id >= 0x48 && id <= 0x60) || (id >= 0x77 && id <= 0x7E) ||
-        (id >= 0x32 && id <= 0x36) || id == 0x25 || id == 0x2A || id == 0x2B)
-        return id - 2;
-    if ((id >= 0x88 && id <= 0x96) || (id >= 0xA3 && id <= 0xAB)) return id - 3;
-    return IdText(id);
-}
-
-int ReadMenuTextId(uint32_t va)
-{
-    const int id = NElf(va);
-    if (!g_disc.FEuropeanBuild() || id < 0 || id > 0xAB) return id;
-    if (MenuTextId(id + 2) == id) return id + 2;
-    if (MenuTextId(id + 3) == id) return id + 3;
-    return id;
-}
+// the executable's tables hold the disc's text ids; the menu's entries USA ids
+int ReadMenuTextId(uint32_t va) { return IdTextUsa(NElf(va)); }
 
 std::vector<MENUENT> AentFromElf(uint32_t va, int c)
 {
@@ -1711,13 +1695,16 @@ void OpenDataAccessMenu(SW* psw)
 
 void HudAutoSaveFrontEnd() { HudAutoSave(true); }
 
-// PAL 0x222468: rotate the disc list to start with the current language.
+// PAL 0x222468: rotate the disc list to start with the current language. The list has the shared languages folder's too
+// (langstore.h), so the USA and the Korean disc offer the menu as soon as there are two languages; their executables have
+// its names and animations, unreachable with one.
 void OpenLanguageMenu(SW* psw)
 {
-    if (!psw || s_menu.fShown || g_disc.Region() != DISCREGION::Europe) return;
-    LO* screen = PloScreen3(psw, m3::OID_LANGUAGE);
+    if (!psw || s_menu.fShown) return;
     const int count = CLanguages();
-    if (!screen || count < 2) return;
+    LO* screen = PloScreen3(psw, m3::OID_LANGUAGE);
+    if (count < 2) return;
+    if (!screen) { std::printf("language: the title's language menu object %d is missing\n", m3::OID_LANGUAGE); return; }
     int current = 0;
     for (int i = 0; i < count; ++i)
         if (LanguageOfIndex(i) == g_nLang) current = i;
@@ -1726,9 +1713,9 @@ void OpenLanguageMenu(SW* psw)
     {
         const int lang = LanguageOfIndex((current + i) % count);
         if (lang < 0) continue;
-        // PAL table 0x349E28 in the port's LANGUAGE order (not disc ID order).
+        // The languages' own names, PAL table 0x349E28: strings 0x68.. in the port's LANGUAGE order (not disc ID order).
         MENUENT entry;
-        entry.id = lang < LANG_Max ? 0x66 + lang : NID_LanguageFirst + lang;
+        entry.id = lang < LANG_Max ? 0x68 + lang : NID_LanguageFirst + lang;
         entry.pfnSelect = PFN_NativeLanguage;
         entry.n = lang;
         rows.push_back(entry);
@@ -1736,7 +1723,7 @@ void OpenLanguageMenu(SW* psw)
     if (rows.size() < 2) return;
     s_psw = psw;
     ShowMenuWidget();
-    PushPage(std::move(rows), 0, screen, m3::VA_ANIM_LANGUAGE_PAL);
+    PushPage(std::move(rows), 0, screen, m3::VA_ANIM_LANGUAGE);
     std::printf("language: title menu opened (%d languages, %s selected)\n", count, SzLanguage(g_nLang));
 }
 
@@ -1924,7 +1911,7 @@ std::string StrMenuScript(int id)
 bool FStrMenuScript3(int id, std::string* pstr)
 {
     char ach[128];
-    auto text = [&](int idText) { return StrText3(s_psw, MenuTextId(idText)); };
+    auto text = [&](int idText) { return StrText3(s_psw, IdText(idText)); };
     auto strEntry = [&](int idText) -> std::string {
         if (idText >= NID_Base) return StrNative(idText);
         return text(idText);

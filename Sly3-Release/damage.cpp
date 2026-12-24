@@ -790,7 +790,7 @@ void InitDamage(ACTOR* pa)
     DAMAGE& d = Dmg(pa);
     pa->nSubDF4 = -1;
     d.nFlash = -1;
-    d.dtFlash = 2.0f;
+    d.dtFlash = 0.5f;   // (0x1C2CC0; FAcceptDamage sets it per hit)
     // BRX options are available before the native damage controller is initialized.
     d.cCapacity = pa->palo ? static_cast<int32_t>(pa->palo->U32Field(0, 0xDFC, 0x28)) : 0x28;
     d.cLocalHealth = d.cCapacity;
@@ -1072,12 +1072,16 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     *d.pcount = std::max(*d.pcount + delta, 0);
     if (0 < *d.pcount)
     {
-        // PAL 0x1C2F60 gives a water hit half a second of protection after recovery.
-        // Another splash can occur in 0.9s and restart the inherited two-second timer
-        // indefinitely. Limit this correction to water and restore the usual timing on dry hits.
-        if (FScripts3Active()) d.dtFlash = req.grfFilter == 0x2000 ? 0.5f : 2.0f;
-        d.nFlash = 1;
-        d.tFlash = g_clock.t;
+        // USA 0x1C2CC0 (PAL 0x1C2F60): the protection after the reaction lasts 1 s when the last hitter (+0x184, set by
+        // 0x1F4DD8 at every accepted hit) is a laser, else half a second, whatever the hit's kind. (Sly 2: 2 s.)
+        if (FScripts3Active())
+            d.dtFlash = req.ploSender && FIsLoDerivedFrom(req.ploSender, S3CID(0x55)) ? 1.0f : 0.5f;
+        // 0x1C3470: a hit of the kind 0x800000 gives none
+        if (!FScripts3Active() || req.grfFilter != 0x800000)
+        {
+            d.nFlash = 1;
+            d.tFlash = g_clock.t;
+        }
     }
     // (orig3 0x1C3470: an unlisted kind takes the 0x100 / 0x200 reaction (0x1C3008); 0x800000 (0x1C3CD0) is not ported;
     // natively they did nothing: SLY3_KNOCK2=1)
@@ -1204,7 +1208,7 @@ void UpdateDamage(ACTOR* pa)
         }
         if (!fDone)
         {
-            const float w = std::sin((g_clock.t - d.tFlash) * 10.0f);  // (0x244E10)
+            const float w = std::cos((g_clock.t - d.tFlash) * 10.0f);  // (cosf: Sly 2 0x244E10, Sly 3 0x2A3408)
             const float a = std::clamp(1.0f + u * (0.0f + u * -0.75f), 0.0f, 1.0f);   // (0x2BFAA0)
             d.gFlash = a * std::clamp(0.7f + w * (0.3f + w * 0.0f), 0.0f, 1.0f);       // (0x2BFAB0)
         }

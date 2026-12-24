@@ -2,6 +2,9 @@
 #ifdef VULKAN
 #define SLY_MATERIAL 1
 #endif
+#ifdef NOKILL
+#undef SLY_MATERIAL  // (glob.frag)
+#endif
 // Sly 2 glob triangles clipped against the near plane the way the original's VU1 program does it, before the GS draws
 // them (R51). The GS interpolates RGBA and F affinely in screen space (glob.vert: noperspective), but only between the
 // vertices it is sent: P_G clips a triangle that crosses the near plane in 3D, so a new vertex on the plane carries the

@@ -1033,11 +1033,17 @@ const char* PchzKeyName(int key)
         std::snprintf(s_ach, sizeof s_ach, "F%d", key - GLFW_KEY_F1 + 1);
         return s_ach;
     }
-    if (const char* psz = glfwGetKeyName(key, 0))
+    if (const char* psz = cane::input::latinKeyName(key))
     {
         static char s_ach[16];
         std::snprintf(s_ach, sizeof s_ach, "%s", psz);
         if (s_ach[0] >= 'a' && s_ach[0] <= 'z' && s_ach[1] == '\0') s_ach[0] = char(s_ach[0] - 'a' + 'A');
+        return s_ach;
+    }
+    if (key > GLFW_KEY_SPACE && key < 127)   // (a key whose character the fonts do not have: its US keycap)
+    {
+        static char s_ach[2];
+        s_ach[0] = char(key);
         return s_ach;
     }
     return "Key";

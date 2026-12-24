@@ -1,6 +1,7 @@
 // See gauge3.h. Ported from the Sly 3 asm (orig3 addresses on each function).
 
 #include "gauge3.h"
+#include "region.h"
 
 #include "card3.h"
 #include "game/items3.h"
@@ -28,6 +29,7 @@
 #include "game/scptgame3.h"
 #include "guard.h"
 #include "splitscreen3.h"
+#include "region.h"
 #include "game/sly3.h"
 #include "game/biplane3.h"
 #include "game/ship3.h"
@@ -736,12 +738,7 @@ bool F3dChoosable3() { return FChallenge3d3() || FJob3d3(); }
 static std::string StrNoticeText3(bool fButtons)
 {
     const SW* psw = g_psw;
-    const bool fPal = g_disc.FEuropeanBuild();
-    auto t = [&](int id) {
-        // The PAL notice callbacks use their own text IDs (0x223538 / 0x223608).
-        if (fPal) id -= id == 0x47 ? 2 : 3;
-        return StrText3(psw, id);
-    };
+    auto t = [&](int idUsa) { return StrText3(psw, IdText(idUsa)); };
     const int n = s_notice.n;
     if (!fButtons)
     {
@@ -753,7 +750,7 @@ static std::string StrNoticeText3(bool fButtons)
     case 1: return "&2S&. : " + t(0x99) + "\n&2T&. : " + t(0x98);
     case 2: return "&2S&. : " + t(0x9C) + "\n&2T&. : " + t(0x9D);
     case 3: return "&2S&. : " + t(0x9C) + "\n&2T&. : " + t(0x9E);
-    case 4: case 5: case 6: case 7: return "&2X&. : " + t(0x47);
+    case 4: case 5: case 6: case 7: return SzMenuConfirmGlyph() + (" : " + t(0x47));
     default: return {};
     }
 }
@@ -792,7 +789,7 @@ void UpdateNotice3()
         else if (!GrfbtnTakePressed(0x10)) return;
         break;
     default:
-        if (!GrfbtnTakePressed(0x40)) return;
+        if (!GrfbtnTakePressed(BtnMenuConfirm())) return;   // (KR: Circle)
         break;
     }
     CloseNotice3();

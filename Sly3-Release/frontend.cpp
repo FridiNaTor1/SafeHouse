@@ -1092,7 +1092,7 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
 // orig3: 0x00221C08 (the title widget's update): nothing while the card's dialog is up; START: the chosen slot's game
 // (with a save: SetCardState(1) then StartGameFromSave 0x18AB08), else StartNewGameFromTitle 0x221EC0 (a new game in
 // the title's world: the title goes, its script goes on); SELECT: the menu's options page 0x1D4BF8 (menu.h).
-// (The European build's TRIANGLE language menu: one language on the USA disc.)
+// TRIANGLE: the language menu, with more than one language (PAL 0x222144; the USA disc has only its own).
 void UpdateTitle3(SW* psw)
 {
     if (!s_ploTitle || FCardMessageShown3() || FMenuShown()) return;
@@ -1111,7 +1111,7 @@ void UpdateTitle3(SW* psw)
         return;
     }
     s_fTitleInputTaken = true;
-    if (g_disc.Region() == DISCREGION::Europe && GrfbtnTakePressed(0x10))   // PAL 0x222144
+    if (CLanguages() >= 2 && GrfbtnTakePressed(0x10))   // PAL 0x222144
     {
         OpenLanguageMenu(psw);
         return;

@@ -25,6 +25,14 @@ inline constexpr int kMouseLeftKey = -100, kMouseRightKey = -101, kMouseMiddleKe
                      kMouseWheelDownKey = -104, kMouseBackKey = -105, kMouseForwardKey = -106,
                      kMouseMoveKey = -110,      // the mouse moved (camera / aim)
                      kArrowKeysKey = -111;      // the four arrow keys as one cap
+// The character a key types in the current layout (UTF-8), or nullptr when the games' fonts cannot draw it (they have
+// Latin-1): a Russian, Greek, Arabic ... layout. Its keys then go by their physical position, as such keyboards print both.
+inline const char* latinKeyName(int key) {
+    const char* name = glfwGetKeyName(key, 0);
+    if (!name || !*name) return nullptr;
+    const auto lead = static_cast<unsigned char>(*name);
+    return lead < 0x80 || lead == 0xC2 || lead == 0xC3 ? name : nullptr;
+}
 // keyUV() id of a settings binding. GLFW keys identify physical positions, while the atlas contains printed symbols.
 inline int promptKeyForBinding(int binding) {
     switch (binding - settings::kMouseBindingBase) {
@@ -38,7 +46,7 @@ inline int promptKeyForBinding(int binding) {
     default: break;
     }
     if (binding >= GLFW_KEY_APOSTROPHE && binding <= GLFW_KEY_WORLD_2) {
-        if (const char* name = glfwGetKeyName(binding, 0); name && *name) {
+        if (const char* name = latinKeyName(binding)) {
             // The atlas only has ASCII keycaps. Text callers can use GLFW's name for other symbols.
             const auto symbol = static_cast<unsigned char>(*name);
             if (name[1] || symbol >= 127) return GLFW_KEY_UNKNOWN;

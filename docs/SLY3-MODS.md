@@ -1,8 +1,8 @@
 # Install Sly 3 mods on Windows
 
-Get the [Windows x64 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2). Run Setup or extract the entire portable ZIP into a new folder. Both include the same mod loader and reviewer. Open **SafeHouse.exe** and install Sly 3 from your own disc image. The installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
+Get SafeHouse for Windows (x86_64) from [this repository's releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest), the setup or the portable ZIP. Open **SafeHouse** and install Sly 3 from your own disc image. The installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods. C++ mods run on Windows x86_64 only for now. Replacement files (textures, text, music, dialog) work on every platform, see [MODDING.md](MODDING.md).
 
-The [combined Windows ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-SlyForge-Windows-x86_64.zip) also contains the matching development tools and examples. Open the portable SafeHouse folder to play. Choose packages in **Packages → PAL** or **Packages → USA**. Use **GuestKit** and **Samples** to edit and rebuild mods. Your own game disc image is required in either case.
+**The sample mods and the SlyForge tools below are made and published by [Mr Shakos](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2)**, not by this repository's releases.
 
 ## Choose a package
 
@@ -46,14 +46,14 @@ As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or
 
 ## Troubleshooting
 
-- **Unsupported SafeHouse manifest format 3** means the older importer handled the file. Check the installation you actually launched. Keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` from the same preview.
+- **Unsupported SafeHouse manifest format 3** means the older importer handled the file. Check the installation you actually launched. Keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` from the same SafeHouse release.
 - **No checkbox or permission request** can indicate an old launcher. Open the mod details with the new launcher. Review any new runtime permissions before enabling.
 - When a package with the same ID has local edits, save the original project and move the conflicting folder outside Mods. Automatic Alpha replacement accepts only unchanged, recognized samples for the same region.
 - A content update needs new permission. Cover-only changes preserve permission. A disabled or rejected module cannot provide its behavior.
 
 ## Build your own
 
-Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk/samples). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
+Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](../downloads/slyforge-sdk/samples/README.md). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
 
 ### Show the player's button
 
@@ -84,7 +84,7 @@ The loader verifies the package digest and stages private resources before the s
 
 ## Compile a mod-enabled SafeHouse
 
-The public release above predates the new diagnostic and controlled-entity calls. For these imports, build the matching host, validator and SDK from the same commit. Existing packages keep their original ABI.
+The Guest Kit linked above predates the new diagnostic and controlled-entity calls. For these imports, build the matching host, validator and SDK from the same commit. Existing packages keep their original ABI.
 
 A fresh Windows x64 MinGW **game** configuration enables SLY_RUNTIME, SLY_RUNTIME_WASM and SLY_RUNTIME_BEHAVIOR. The in-process editor module and other targets keep their existing defaults. The game loads approved format 3 packages and uses the metered WAMR interpreter. With behavior enabled, SLY_LEGACY_GADGETS defaults to OFF. The old data-only Jetpack requires explicit compatibility support.
 
