@@ -56,6 +56,9 @@ if a.windows and not reuse:
  # nothing happens): signed before the zip and the setup take them.
  from windows.sign import configured,sign
  if configured():sign(sorted(str(f) for f in stage.rglob('*.exe')))
+# recomplauncher.json (RecompLauncher's setup and start of the games) at the top of the zip and the tarball, beside
+# SafeHouse; the AppImage has it at its root (below).
+shutil.copy2(source/'recomplauncher.json',stage/'recomplauncher.json')
 if a.windows and a.windows_stage!='only':
  if a.windows_package in ['both','portable']:
   portable_name=name+'-Portable'
@@ -111,7 +114,8 @@ elif not a.windows:
   if appdir.exists():shutil.rmtree(appdir)
   (appdir/'usr').mkdir(parents=True)
   for item in stage.iterdir():
-   if item.is_dir():shutil.copytree(item,appdir/'usr'/item.name,symlinks=True)
+   if item.name=='recomplauncher.json':shutil.copy2(item,appdir/item.name)
+   elif item.is_dir():shutil.copytree(item,appdir/'usr'/item.name,symlinks=True)
    else:shutil.copy2(item,appdir/'usr'/item.name,follow_symlinks=False)
   (appdir/'AppRun').write_text('#!/bin/sh\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$ROOT/usr/bin/safehouse" "$@"\n')
   (appdir/'AppRun').chmod(0o755)
