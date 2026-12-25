@@ -37,21 +37,24 @@
       "name": "Sly Cooper and the Thievius Raccoonus",
       "args": ["--play", "sly1"],
       "inputs": ["sly1"],
-      "saves": ["{data}/user/Saves"]
+      "saves": ["{data}/user/Saves"],
+      "opens": "game"
     },
     {
       "id": "sly2",
       "name": "Sly 2: Band of Thieves",
       "args": ["--play", "sly2"],
       "inputs": ["sly2"],
-      "saves": ["{data}/user/sly2/Saves"]
+      "saves": ["{data}/user/sly2/Saves"],
+      "opens": "game"
     },
     {
       "id": "sly3",
       "name": "Sly 3: Honor Among Thieves",
       "args": ["--play", "sly3"],
       "inputs": ["sly3"],
-      "saves": ["{data}/user/sly3/Saves"]
+      "saves": ["{data}/user/sly3/Saves"],
+      "opens": "game"
     }
   ],
   "folders": {
@@ -62,5 +65,9 @@
   "actions": [
     { "id": "sly1mods", "label": "Open Sly 1 Mods Folder", "open": "sly1mods" },
     { "id": "sly2mods", "label": "Open Sly 2 Mods Folder", "open": "sly2mods" }
-  ]
+  ],
+  "system": {
+    "windows": { "graphics": { "opengl": "4.3" } },
+    "linux": { "graphics": { "opengl": "4.3" } }
+  }
 }
