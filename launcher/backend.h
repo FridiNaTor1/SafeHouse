@@ -1311,12 +1311,12 @@ struct LauncherBackend {
                        });
     }
     // ---- The PS3 HD textures: The Sly Collection's (PS3) redrawn textures as a texture pack for
-    // Sly 1 and Sly 2. The game program builds it (--ps3-hd-textures SOURCE OUT: the extracted disc, its .iso or a
+    // Sly 1, Sly 2 and Sly 3. The game program builds it (--ps3-hd-textures SOURCE OUT: the extracted disc, its .iso or a
     // .zip of that, streamed) into <user dir>/PS3 HD/Textures.pak (or, to edit them, PS3 HD/Textures, the PNG files:
     // --ps3-hd-png), named after the installed textures they replace. The game loads it under the player's own Mods
     // (--texture-pack) while it is turned on (launcher.json "ps3_hd").
     // (Sly 1: the fork's ps3hd.cpp / texmod.cpp, Sly1/Sly1-Release)
-    static bool ps3HdGame(GameId game) { return game == GameId::Sly1 || game == GameId::Sly2; }
+    static bool ps3HdGame(GameId game) { return game == GameId::Sly1 || game == GameId::Sly2 || game == GameId::Sly3; }
     fs::path ps3HdDir(GameId game) const { return userDir(game) / "PS3 HD"; }
     struct Ps3HdPack {
         bool installed = false, enabled = false;
@@ -1373,14 +1373,14 @@ struct LauncherBackend {
     // Imports the pack from a disc source (png: as PNG files); the old pack (if any) is replaced only when the new one is
     // complete. The game program's "ps3hd: error: ..." line becomes the error shown.
     void importPs3Hd(GameId game, const std::string& source, bool png, const std::atomic<bool>& cancel, const LogFunction& log) {
-        if (!ps3HdGame(game)) throw std::runtime_error(tr("The PS3 HD textures are for Sly 1 and Sly 2"));
+        if (!ps3HdGame(game)) throw std::runtime_error(tr("The PS3 HD textures are for Sly 1, Sly 2 and Sly 3"));
         if (!assetsInstalled(game)) throw std::runtime_error(trf("Install %s first: the HD textures replace its installed ones", cane::game(game).shortName));
         if (!runtimeAvailable(game))
             throw std::runtime_error(game == GameId::Sly2 ? std::string(tr("Sly 2 is still in development")) : trf("%s is still in development", cane::game(game).title));
         std::error_code ec;
         fs::create_directories(userDir(game), ec);
         if (const auto space = fs::space(userDir(game), ec); !ec && space.available < (2ull << 30))
-            throw std::runtime_error(tr("Not enough free disk space: the PS3 HD textures need about 1 GB (Sly 1: 0.6 GB, Sly 2: 0.3 GB)"));
+            throw std::runtime_error(tr("Not enough free disk space: the PS3 HD textures need about 1 GB (Sly 1: 0.6 GB, Sly 2: 0.3 GB, Sly 3: 0.8 GB)"));
         auto staging = ps3HdDir(game);
         staging += ".staging";
         fs::remove_all(staging, ec);

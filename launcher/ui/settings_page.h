@@ -2565,7 +2565,7 @@ private:
         if (linkRow(pack.installed ? tr("Import again from a disc image…") : tr("Import PS3 HD textures (The Sly Collection)…"), tr(".iso / .zip"), nullptr, Icon::Disc))
             startPs3Pick(g, false);
         describe(tr("Choose The Sly Collection (PS3): its disc image (.iso) or a .zip of it, read as it is, nothing is unpacked. "
-                 "SafeHouse then matches its textures to your installed game: Sly 1 about 2 minutes, Sly 2 about 6."));
+                 "SafeHouse then matches its textures to your installed game: Sly 1 about 2 minutes, Sly 2 about 6, Sly 3 about 2."));
         if (linkRow(tr("Import from the extracted disc…"), "folder", nullptr, Icon::Folder)) startPs3Pick(g, true);
         describe(tr("Choose the extracted disc: the folder with PS3_GAME in it, PS3_GAME, or PS3_GAME/USRDIR."));
         if (pack.installed) {

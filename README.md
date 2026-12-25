@@ -121,7 +121,7 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
     <td><img src="docs/images/regions.jpg" alt="Sly 2's title screen in every region"><br><sub>Every region and language</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/ps3-hd-textures.jpg" alt="PS2 and PS3 HD textures side by side"><br><sub>PS3 HD texture import (Sly 2 and Sly 1)</sub></td>
+    <td><img src="docs/images/ps3-hd-textures.jpg" alt="PS2 and PS3 HD textures side by side"><br><sub>PS3 HD texture import (Sly 1, Sly 2 and Sly 3)</sub></td>
     <td><img src="docs/images/platforms.jpg" alt="SafeHouse on Linux, Windows and the Steam Deck"><br><sub>Windows, Linux and the Steam Deck</sub></td>
   </tr>
 </table>
