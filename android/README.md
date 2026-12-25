@@ -147,6 +147,12 @@ shader keeps near-plane clipping and affine color/fog interpolation, using one e
 a separate shader-compiler crash. This is a workaround for the tested GPU/driver, not a claim that all
 Mali drivers need it. The OpenGL ES fallback still requires vertex-stage storage buffers.
 
+### Mali-G720 MC8 / r49p1
+
+The POCO X8 Pro's (MT6899) ARM proprietary r49p1 driver uses the attribute-based path by default for the
+same reason. Pulled draws fault the GPU here too, but the game keeps running: MediaTek's driver recreates the
+lost queue, so the only visible sign is missing scenery (`GROUP_ERROR_FATAL` in logcat).
+
 ## Building
 
 Linux or macOS (WSL on Windows). Needs the Android SDK (platform 36, build-tools), NDK 29.0.14206865, CMake, Ninja,
