@@ -106,6 +106,7 @@ struct ZONECM
     // {on, dt, u} x {pan 1, pan 2, tilt 1, tilt 2}
     struct RET3 { int f = 0; float dt = 2.0f; float u = 1.0f; };
     RET3 aret3[4]{{0, 2.0f, 1.0f}, {0, 2.0f, 1.0f}, {1, 0.0f, 1.0f}, {0, 2.0f, 1.0f}};
+    int camk3 = 0;                  // orig3 +0x19C (the Camera Options kind of the stick: 0 the camera, 4 Strafe)
 };
 
 // The focus object's fields the follow camera reads (a JT-derived player; the original's offsets).
@@ -181,8 +182,6 @@ struct CMFOLLOWWORLD
     bool (*pfnEyeMove)(const glm::vec3& posFrom, const glm::vec3& posTo, glm::vec3* pposOut) = nullptr;
     // the attached view's actor: its mount's world matrix (+0x1D0's vt slot 31), +0x1D4, +0x1BC
     bool (*pfnAttach)(LO* pso, CMATTACH* pattach) = nullptr;
-    // the "invert the look" setting (a progress key: 0x2581C0 of G_GAME +0x3B4C)
-    bool (*pfnFInvertLook)() = nullptr;
     // 0x1619A0(0x2DEB30, 6, 0) (the game's "the camera was turned" event) and the turn sound (0x1FBB90(3))
     void (*pfnCameraTurned)() = nullptr;
     void (*pfnTurnSound)() = nullptr;

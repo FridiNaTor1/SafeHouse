@@ -645,6 +645,8 @@ void StartLoadedLo(SW* psw, LO* plo)
         RemoveLo(psw, plo);
     // (s3-fx: the PE's start 0x1FE5E0 removes a one-shot (kind +0xD8 == 0) after the base start; TriggerPe plays it)
     if (FPeOneShot(plo)) RemoveLo(psw, plo);
+    // (the treasure map's prints 0x7F: its post-load 0x278AC8 takes them out until it is held; game/treasuremap3.cpp)
+    if (plo->Cid() == 0x7F) RemoveLo(psw, plo);
     if (std::getenv("SLY2N_TASKDEBUG") && plo->pframe && plo->pframe->PrefFindBinding(0, 1))
         std::fprintf(stderr, "start event: %d (cid 0x%X)\n", plo->oid, plo->Cid());
     if (plo->pframe && plo->pframe->PrefFindBinding(1, 1))

@@ -71,8 +71,8 @@ struct JUMP
     glm::vec3 normalEdge{0.0f};    // +0xE0 the edge's normal (out of the wall)
     int xpkEdge = 0;               // +0x100 the contact's kind
     const void* pvEdge = nullptr;  // +0x104 its feature on the ledge's entry
-    int f160 = 0;                  // +0x160 (on a moving support)
-    float g164 = 1.0f;             // +0x164
+    LO* ploSupport = nullptr;             // (Sly 3 +0x118) what carries the actor (a ship, a ride), set by the scripts
+    glm::vec3 gSupport{1.0f, 1.0f, 0.0f};  // (Sly 3 +0x120) the shares of its velocity the jump keeps
     float sSizeSaved = 1.0f;       // +0x168
     LO* ploZone16C = nullptr;      // +0x16C the Mega Jump's camera zone (actor part +0x42C, oid 1516)
     LO* ploZone170 = nullptr;      // +0x170 its second (+0x430, oid 1517: from the top, 0x197F98's end)
@@ -88,6 +88,9 @@ struct JUMP
     int n28Sly3 = 0;               // (Sly 3's jump +0x28, orig3 0x1B7268: 0 at a jump from the ground, +1 at the double jump
                                    // (kind 6), kept by the kinds from +0x190; the camera's 0x1BD758 reads it)
     struct CTRL* pctrl21 = nullptr;  // state 21's controller (0x12DE58 kind 8: the record driven to the safe ground)
+    int stHover3 = 0;              // (Sly 3, within state 3) Bentley's hover after a boost: 1 CROSS held (orig3 state 4), 2 let go (5)
+    LO* aploHover3[3]{};           // orig3 +0x194 / +0x198 / +0x19C: its flames (his options 830..832)
+    CSndRef sndHover3;             // orig3 +0x1A0: the boosts' loop
 };
 
 // The damage controller (orig ACTOR +0xDF0, 0x1A0B18 init; its state is ACTOR::nSubDF4: -1 none, 0..12 the
@@ -106,7 +109,7 @@ struct DAMAGE
     float tFlashFade = 0.0f;       // +0x98 its fade's start (FLT_MAX while reacting)
     float dtFlash = 2.0f;          // +0x9C its length
     float gFlash = 0.0f;           // (the object's +0xD0: the flash's strength; TODO(render))
-    struct ASEGA* pasegaHeal = nullptr;  // +0x10C the healing clip's ASEGA (the clip: the actor's part +0xEF8)
+    struct ASEGA* pasegaLightHit = nullptr;  // +0x10C the light hits' flinch (its clip: Sly 3's part +0xF4C)
     bool fDeathSent = false;       // (Sly 3: the actor's +0xE68: its death broadcast 0xC once, orig3 0x1535E0)
     int cLocalHealth = 0;          // health storage when this actor has no save-backed counter
 };

@@ -421,7 +421,7 @@ void UpdateGuruMotion(ALO* palo)
     case 3: UpdateJumpMotion(&p->jump); break;   // 0x1B88E0
     case 4: UpdateInteractMotion(p); break;      // 0x1B5910
     case 5: UpdateDamageMotion(p); break;        // 0x1C2870
-    case 7: break;   // (0x13A9E0: only after 0.1 s in the air, the combo's steering in the air: not ported)
+    case 7: UpdateCombo3Motion(p); break;        // 0x13A9E0
     default: break;
     }
 }
@@ -545,11 +545,11 @@ void SetPkFwState(GURU* p, int n)
     {
     case -1:
         ActorSetLookFlag(p, 1);   // 0x155310
-        if (p->ploFwCount) { ShowScreenObj(p->ploFwCount, -1); StartScreenObjPart(p->ploFwCount, 0x3CA); }   // slot 56, 0x262450
+        if (p->ploFwCount) { ShowScreenObj(p->ploFwCount, -1); SelectScreenObjPart(p->ploFwCount, 0x3CA); }   // slot 56, 0x262450
         if (p->ploFwGlow)
         {
             ShowScreenObj(p->ploFwGlow, -1);
-            StartScreenObjPart(p->ploFwGlow, 0x37C);
+            SelectScreenObjPart(p->ploFwGlow, 0x37C);
             p->uFwGlow = 0.0f;
             SetScreenObjFraction(p->ploFwGlow, 0x37C, p->uFwGlow);   // 0x261580
         }
@@ -977,7 +977,8 @@ void UpdatePkMotion(ALO* palo)
     case 4: UpdateJumpMotion(&p->jump); break;   // 0x1B88E0
     case 5: UpdateInteractMotion(p); break;      // 0x1B5910
     case 6: UpdateDamageMotion(p); break;        // 0x1C2870
-    default: break;   // (7: 0x13A9E0, the combo's steering in the air: not ported, as the Guru's)
+    case 7: UpdateCombo3Motion(p); break;        // 0x13A9E0
+    default: break;
     }
 }
 

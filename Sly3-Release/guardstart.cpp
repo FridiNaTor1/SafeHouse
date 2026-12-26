@@ -25,12 +25,15 @@ bool FGuardRunsCommands(LO* pguard, LO* pcmds);             // scptai.cpp: 0x171
 #include "asega.h"
 #include "brx.h"
 #include "clock.h"
+#include "cmworld.h"
+#include "cplcy.h"
 #include "navlink.h"
 #include "cls.h"
 #include "detect.h"
 #include "activate.h"
 #include "sw.h"
 #include "so.h"
+#include "stepphys.h"
 #include "vtnative.h"
 #include "objmethod.h"
 #include "xf.h"
@@ -361,6 +364,7 @@ void PostLoadGuard(LO* plo)
     pg->ploE74 = PloNear(plo, NField(plo, 0xE74, -1));  // 327
     pg->nE64 = NField(plo, 0xE64, pg->nE64);        // 281
     pg->nE68 = NField(plo, 0xE68, pg->nE68);        // 323
+    pg->nE84 = NField(plo, 0xE84, pg->nE84);        // 294
     pg->ploFEC = PloNear(plo, NField(plo, 0xFEC, -1));  // 331
     pg->plo3F4 = PloNear(plo, NField(plo, 0x3F4, -1));  // 304
     pg->plo3F8 = PloNear(plo, NField(plo, 0x3F8, -1));  // 305
@@ -1174,6 +1178,20 @@ struct INITKINDMETHODS
         RegisterObjectMethod(0x103100, [](LO* p, const std::vector<CRef>& a) { return setArray(p, a, 1); });
         RegisterObjectMethod(0x103270, [](LO* p, const std::vector<CRef>& a) { return setArray(p, a, 1); });
         RegisterObjectMethod(0x1033E0, [](LO* p, const std::vector<CRef>& a) { return setArray(p, a, 2); });
+        // orig3: 0x103390 (EOPID 256: a STEP's method -> 0x24DF00: 0x23F3B0 the entry with that tag, 0x24DF48): the shape
+        // its body takes from now on, at once with true. The scripts swap it on the clips' events: 9446 ducked or lying,
+        // 9444 standing again, 46666 in the air; Carmelita's by her own
+        RegisterObjectMethod3(0x103390, [](LO* plo, const std::vector<CRef>& a) {
+            ALO* palo = dynamic_cast<ALO*>(plo);
+            const bool fSnap = a.size() > 1 && a[1].m_tagk == TAGK_Bool && a[1].m_bool;
+            for (size_t i = 0; palo && PstepPhysOf(palo) && i < palo->asoe.size(); ++i)
+                if (palo->asoe[i].tag == NArg(a, 0))
+                {
+                    SetStepMesh(palo, int(i), fSnap);
+                    break;
+                }
+            return CRef(TAGK_Void);
+        });
         RegisterObjectMethod(0x102C38, [](LO* p, const std::vector<CRef>& a) { return set(p, a, false); });
         RegisterObjectMethod(0x102D30, [](LO* p, const std::vector<CRef>& a) { return set(p, a, true); });
         // EOPIDs 231 / 1350 (grf 0x92, field +0x298): the guard busy (0x207598: hits not offered to its jobs), e.g.
@@ -1286,9 +1304,15 @@ void ResetGuard3CSlot26(LO* plo, LO* pproxy) { ResetGuard(plo, pproxy); }
 NATIVEFN(0x1BA0B8, ResetGuard3CSlot26);
 // orig3: 0x0015F528 (Sly 3's Carmelita 0x3C, vt slot 31 = Sly 2 slot 26; no Sly 2 twin): the guards' reset 0x250E38,
 // her hit points full (0x1F4438(p, 0x1F4458(p)): +0x174 = +0x178, as ResetGuard's n33C), 0x251A58(p, 1) (her 0x420-byte
-// navigation record, made once: TODO(sly3 ai)), her child's vt slot 9 and her marker's state 4 (TODO(sly3 ai)). Before,
+// navigation record, made once: TODO(sly3 ai)), her child's vt slot 9 (TODO(sly3 ai)) and her aim's camera zone (+0x17E8)
+// turned by Camera Options' Strafe (its +0x19C = 4). Before,
 // it was not registered: her acquired instance in v_ext's chase got no reset (no reaction job 0x9C, no detector targets)
-void ResetCarmelita3Slot31(LO* plo, LO* pproxy) { ResetGuard(plo, pproxy); }
+void ResetCarmelita3Slot31(LO* plo, LO* pproxy)
+{
+    ResetGuard(plo, pproxy);
+    LO* pzone = g_psw ? PloFindSwObjectByOid(g_psw, OID(plo->U32Field3(0, 0x17E8, 0xFFFFFFFFu))) : nullptr;
+    if (ZONECM* pz = pzone ? PzonecmFromLo(pzone) : nullptr) pz->camk3 = 4;
+}
 NATIVEFN3(0x15F528, ResetCarmelita3Slot31);
 NATIVEFN(0x206748, DetachGuardSlot27);
 // orig3: 0x0015F5A0 (Carmelita 0x3C's vt slot 32 = Sly 2 slot 27): the guards' 0x251000, her shot list +0x17F8 emptied

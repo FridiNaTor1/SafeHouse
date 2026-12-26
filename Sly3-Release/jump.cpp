@@ -273,6 +273,12 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k)
     return v;
 }
 
+glm::vec3 VelJumpSupport(const JUMP* pj)
+{
+    ALO* palo = dynamic_cast<ALO*>(pj->ploSupport);
+    return palo ? VelAloPos(palo) * pj->gSupport : glm::vec3(0.0f);
+}
+
 // orig: 0x00196AA8 (the velocity *pv kept off the contacts' walls (normals made horizontal, steeper than 0.7):
 // the least-squares push on the normals' Gram matrix; a large push turns state 0 into 1, 2 into 3)
 void PushJumpOffWalls(JUMP* pj, glm::vec3* pv)
@@ -340,7 +346,6 @@ void InitJump(JUMP* pj, ACTOR* pa)
     pj->state = -1;
     pj->kind = -1;
     pj->vecF0 = glm::vec4(F32(0x42140000), 0.0f, F32(0x41C80000), 0.0f);  // 0x2BF740: 37, 0, 25
-    pj->g164 = 1.0f;
     pj->g108 = -60.0f;
     pj->g10C = -50.0f;
     pj->g114 = 50.0f;
@@ -401,6 +406,36 @@ void SelectDirectionalJumpAnimation(JUMP* pj)
             pa->psma != nullptr);
 }
 
+void StopHoverSound3(JUMP* pj)
+{
+    if (pj->sndHover3) pj->sndHover3->Stop(0.1f);
+    pj->sndHover3 = CSndRef();
+}
+
+// Bentley's hover after a boost (orig3 0x1B77F8 / 0x1B9020, its jump states 4 and 5): CROSS still held 0.35 s after the
+// boost's 0.15, he hovers until it is let go. The flames follow the boost's number.
+void SetHover3(JUMP* pj, int st)
+{
+    if (st == pj->stHover3) return;
+    pj->stHover3 = st;
+    if (st) pj->t20 = g_clock.t;
+    const int c = pj->n28Sly3;
+    for (int i = 0; i < 3; ++i)
+        if (LO* plo = pj->aploHover3[i]; plo && g_psw)
+        {
+            if (st != 1) RemoveLo(g_psw, plo);
+            else if (i < 2 ? c == 1 || c == 3 : c >= 2) AddLo(g_psw, plo);
+        }
+}
+
+void UpdateHover3(JUMP* pj)
+{
+    ACTOR* pa = pj->pactor;
+    if (pj->state != 3 || !dynamic_cast<BENTLEY*>(pa) || pj->stHover3 == 2) return;
+    const bool fHeld = sly2actions::Held(PpadctlOf(pa), sly2actions::Action::DoubleJump, BTN_CROSS);
+    if (pj->stHover3 == 1 ? !fHeld : F32(0x3EB33333) < g_clock.t - pj->t20) SetHover3(pj, fHeld ? 1 : 2);
+}
+
 // orig: 0x00195FB8 (the animation state n with its object; the old state left, the segment applied)
 void SetJumpAnimState(JUMP* pj, int n, LO* plo)
 {
@@ -408,6 +443,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     ALO* palo = pa->palo;
     const int old = pj->state;
     if (n == old) return;
+    SetHover3(pj, 0);
     switch (old)
     {
     case 21:
@@ -490,6 +526,12 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     case 2: case 3:
         if (pj->kind == 14) paseg = pj->pasegLand15C;
+        else if (pj->n28Sly3 >= 1 && pj->n28Sly3 <= 3)
+        {
+            // orig3 0x1B7F50: each of Bentley's boosts has its own clip, kept whatever the stick's direction
+            paseg = PPartAseg(palo, FN3_TAG | (0x404u + 4u * pj->n28Sly3));
+            fOutfitClip = paseg != nullptr;
+        }
         if (!paseg)
         {
             paseg = pj->apasegFall[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
@@ -640,6 +682,17 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     // The dedicated outfit clip takes precedence over directional jump poses.
     if (pj->state == 2 || pj->state == 0) pj->f30 = fOutfitClip;
     else if (pj->state == 0x12) RecalcSwOxfFilterForObject(pa->palo);  // 0x134320 (the pair with Murray: 0x220498)
+    // orig3 0x1B8520: the loop of Bentley's boosts
+    if (pj->state != 2 && pj->state != 3) StopHoverSound3(pj);
+    else if (!pj->sndHover3 && dynamic_cast<BENTLEY*>(pa))
+        if (CSnd* psnd = PsndNewPlain(0x53))
+        {
+            psnd->SetSource(palo);
+            psnd->SetFalloff(2000.0f, 3000.0f);
+            psnd->SetVolume(1.0f);
+            psnd->SetPitch(-0.2f);
+            pj->sndHover3 = CSndRef(psnd);
+        }
     if (pj->state == -1) return;
     if (!pasegaCur || pasegaCur->paseg != paseg)
     {
@@ -669,7 +722,8 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
         pj->sSizeSaved = pa->sSize;
         SetStepPhysSize(palo, F32(0x3F400000));  // 0.75
     }
-    const glm::vec3 v = VelJumpLaunch(pj, n);
+    glm::vec3 v = VelJumpLaunch(pj, n);
+    v.z += VelJumpSupport(pj).z;
     SetAloVelocityTo(palo, v);  // vt slot 35
     if (static const int s_oid = std::getenv("SLY2N_JUMPPRINT") ? std::atoi(std::getenv("SLY2N_JUMPPRINT")) : 0;
         s_oid && palo && palo->oid == s_oid)
@@ -807,7 +861,12 @@ void UpdateJumpTransitions(JUMP* pj)
     for (int iter = 0; iter < 32; ++iter)
     {
         const int s5 = pj->state;
-        if (pj->ploC && !pj->ploC->fInWorld) WarnOnce("0x19C828 (the jump's object left)");
+        if (pj->ploC && !pj->ploC->fInWorld)
+        {
+            // orig3 0x1BD6C8: the object jumped to left the world: falling
+            if (pj->state == 17) SetJumpKind(pj, 3, 0, nullptr);
+            else SetJumpAnimState(pj, 4, nullptr);
+        }
         // (PC addition, debug menu only: Carmelita's moveset has no air targets or paraglider; her double jump below)
         if (!((pj->state < 23 && pj->state >= 9) || pj->state == c_jsRideLink) && !FPcCarm(pa->palo))
         {
@@ -920,6 +979,7 @@ void UpdateJumpTransitions(JUMP* pj)
             }
             if (!FPcCarm(pa->palo) && FJumpGrabLedge(pj)) break;  // 0x199D48: a ledge (state 17) (PC: not Carmelita)
             if (FActorStuckOnContacts(pa, pj->t20, &pa->t131C)) RecoverActor(pa);  // 0x19A098 -> 0x19F590(pa, 0)
+            else UpdateHover3(pj);
             break;
         case 17:
         {
@@ -1116,9 +1176,10 @@ void UpdateJumpInput(JUMP* pj)
     }
     default:
     {
-        // (slot 92 is 0 for Sly) the heading follows the horizontal velocity above 200
-        const float l = std::sqrt(v.x * v.x + v.y * v.y);
-        if (F32(0x43480000) < l) f20 = std::atan2(v.y, v.x) + f21;
+        // (slot 92 is 0 for Sly) the heading follows the horizontal velocity above 200, seen from the support
+        const glm::vec3 vs = v - VelJumpSupport(pj);
+        const float l = std::sqrt(vs.x * vs.x + vs.y * vs.y);
+        if (F32(0x43480000) < l) f20 = std::atan2(vs.y, vs.x) + f21;
         break;
     }
     }
@@ -1160,7 +1221,6 @@ void UpdateJumpInput(JUMP* pj)
             const glm::vec3 perp = mv - dir * d;
             if (d < len && len * -0.25f < d) mv = cmm::LimitVectorLength(perp + dir * len, sv);  // 0x11E9F8
         }
-        if (pj->f160) WarnOnce("the jump on a moving support (+0x160)");
         pj->vecA0 = mv;
     }
     if (pj->z3C < pos.z) pj->z3C = pos.z;
@@ -1212,7 +1272,7 @@ void UpdateJumpMotion(JUMP* pj)
         AccelAloTowardPosition(pa->palo, glm::vec3(0.0f), nullptr, target, &s_clqHover);
         return;
     }
-    glm::vec3 v = VelActor(pa);
+    glm::vec3 v = VelActor(pa) - VelJumpSupport(pj);   // (orig3 0x1B8D9C: the air control works from the support)
     v.z = 0.0f;
     const float len = 0.0f + std::sqrt((v.x * v.x + v.y * v.y) + v.z * v.z);
     const glm::vec3 dir = len < F32(0x38D1B717) ? glm::vec3(1, 0, 0) : v * (1.0f / len);
@@ -1239,6 +1299,10 @@ void UpdateJumpMotion(JUMP* pj)
     const glm::vec3 w2 = glm::vec3(f3 * (u.x - len), f2 * u.y, 0.0f) * sc;
     glm::vec3 w1 = r * w2;  // (the frame's rows times w2)
     PushJumpOffWalls(pj, &w1);
+    // orig3 0x1B8B80: the hover's push while Bentley falls, and 0.2 s more once CROSS is let go
+    if (const float vz = VelActor(pa).z;
+        vz < 0.0f && (pj->stHover3 == 1 || (pj->stHover3 == 2 && g_clock.t - pj->t20 < F32(0x3E4CCCCD))))
+        w1.z += (500.0f - vz) * 1.5f;
     if (pj->state != 5)
     {
         const float vz = VelActor(pa).z;

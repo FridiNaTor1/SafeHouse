@@ -520,6 +520,7 @@ bool FSlyHangFollowJump(SLY* p)
     }
     SetAloVelocityTo(p->palo, v * strength);
     SetJumpKind(&p->jump, 0xC, 0, 0);
-    p->jump.vecA0 = glm::vec3(v.x, v.y, 0.0f);  // (QwProjectOut(v, z))
+    const glm::vec3 vs = v - VelJumpSupport(&p->jump);   // (orig3 0x1ACE48)
+    p->jump.vecA0 = glm::vec3(vs.x, vs.y, 0.0f);  // (QwProjectOut(v, z))
     return true;
 }

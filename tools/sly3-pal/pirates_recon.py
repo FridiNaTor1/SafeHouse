@@ -124,7 +124,7 @@ def main():
         env.update(HOME=directory, XDG_CONFIG_HOME=directory, XDG_DATA_HOME=directory, XDG_CACHE_HOME=directory)
         env.update(LOCALAPPDATA=directory, APPDATA=directory, SDL_AUDIODRIVER="dummy",
                    SLY2N_AUTOSAVEDIR=str(root / "writes"), SAFEHOUSE_CRASH_DIR=str(root / "crash"),
-                   SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="100", SLY2N_FASTDIALOG="1",
+                   SLY2N_ROUTE=f"{route}@0", SLY2N_RANDSEED="1", SLY2N_FASTDIALOG="1",
                    SLY2_LANGUAGE="dutch", SLY2N_TRANSLOG="1", SLY3_TASKPRINT="1", SLY3_SCPTPRINT="1",
                    SLY3_JOBENDPRINT="1", SLY3_TRIGPRINT="1", SLY2N_POCKETPRINT="1", SLY2N_INTERPRINT="1",
                    SLY2N_HITDEBUG="1", SLY2N_SCENEOID="50233", SLY2N_SUBPRINT="1",

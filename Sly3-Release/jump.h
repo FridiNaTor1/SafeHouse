@@ -55,6 +55,8 @@ void UpdateJumpInput(JUMP* pj);
 void UpdateJumpMotion(JUMP* pj);
 // orig: 0x0019A750 (the velocity with its vertical part raised for a jump of kind k)
 glm::vec3 VelJumpLaunch(JUMP* pj, int k);
+// orig3 0x1BA958 and others: the velocity of what carries the actor (+0x118), by its shares (+0x120); 0 without
+glm::vec3 VelJumpSupport(const JUMP* pj);
 
 // The jump's targets (jumptgt.cpp, module 0x19A400..0x19C870):
 // orig: 0x0019B110 (circle in the air: the best object of the target lists in reach (pipes, rails, points, ...);

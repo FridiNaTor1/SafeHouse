@@ -1096,7 +1096,7 @@ extern int g_cLaunchedFrames;
 void UpdateGuard(GUARD* pg)
 {
     if (PFNUPDATE pfn = PfnUpdateOrig(0x1F36E0)) pfn(pg->palo);  // the ALO's update (0x203FC0's base)
-    // TODO(physics): 0x203E08 (the mesh pair's point velocities)
+    UpdateStepMesh(pg->palo);  // 0x203E08 (the shape a script gave its body: EOPID 256, guardstart.cpp)
     UpdateStepPhysTurn(pg->palo);
     if (!pg->palo->fInWorld) return;
     if (pg->nMode == 0xE) return;

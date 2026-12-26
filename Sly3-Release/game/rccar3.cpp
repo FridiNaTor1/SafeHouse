@@ -9,9 +9,8 @@
 // the nearest gun target (an INTEREST with flag 0x100) inside the region), the trail 0x2045B0 / 0x2047D0, the forces
 // 0x205A78, the enable 0x207E18 (vt slot 83), the mode change 0x2075E8, the messages 0x207FA0, the hit response
 // 0x207AE0 (AUDIT4 MODES-07).
-// Not ported: the dust and engine effects (0x204E00, the wheels' 0x78E), the horn (sound 0x2A), the clips on L2 / R2
-// (0x205750), the gun's sound gain (0x207880) and rumble, the
-// body's lean controller (part 0x22's +0x34C), the line-of-sight test of the aim (0x165000).
+// Not ported: the clips on L2 / R2 (0x205750: no level sets them), the gun's sound gain (0x207880) and rumble, the
+// line-of-sight test of the aim (0x165000).
 // Debug: SLY3_RCPRINT=1 (mode, drive, steering, position, shots).
 
 #include "vehicle.h"
@@ -398,6 +397,67 @@ void UpdateControl(VEHICLE& v)
     if (v.wheels.size() >= 2) v.wheels[0].tilt = v.wheels[1].tilt = v.turn;
 }
 
+void StopSound(CSndRef& ref)
+{
+    if (ref) ref->Stop(0.0f);
+    ref = CSndRef();
+}
+void StopEngine(VEHICLERC3& rc)   // orig3 0x205198
+{
+    StopSound(rc.engine);
+    rc.load = 0.0f;
+}
+void PlaySound(CSndRef& ref, int id, ALO* palo)
+{
+    if (ref || id == -1) return;
+    if (CSnd* psnd = PsndNewPlain(id))
+    {
+        psnd->SetSource(palo);
+        ref = CSndRef(psnd);
+    }
+}
+
+// orig3 0x204E00: the engine (+0x3E8), by the drive; off the ground faster than 350, or with a new press of the drive's
+// buttons there, the wheels' racing (+0x3F4) instead, until it has played or the car lands
+void UpdateEngine(VEHICLE& v)
+{
+    VEHICLERC3& rc = v.rc;
+    bool fRev = false;
+    if (rc.mode != 4)
+    {
+        const bool fAir = CwheelContact(v) == 0;
+        if (fAir && rc.air)
+        {
+            PADCTL* ppad = Ppad(v);
+            const bool fPress = ppad && GrfPadctlPressedWithin(ppad, 0xE0, 0.0f);
+            fRev = rc.rev || fPress;
+            if (fPress) StopSound(rc.rev);
+        }
+        else if (fAir) fRev = 350.0f < glm::length(VelAloPos(v.owner));
+        rc.air = fAir;
+    }
+    if (rc.rev && !rc.rev->FPlaying()) fRev = false;
+    if (!fRev) StopSound(rc.rev);
+    const uint32_t grf = GrfHeld(v);
+    const bool fDrive = rc.mode == 1 ? (grf & 0xE0) != 0 : (rc.mode == 2 || rc.mode == 3) && v.drive != 0.0f;
+    if (fRev || !fDrive) StopEngine(rc);
+    if (fRev) PlaySound(rc.rev, rc.revId, v.owner);
+    else if (fDrive)
+    {
+        if (!rc.engine)
+        {
+            PlaySound(rc.engine, rc.engineId, v.owner);
+            if (rc.engine) rc.engine->SetFalloff(150.0f, 1000.0f);
+        }
+        if (!rc.engine) return;
+        static const cmm::SMP s_smp{1.0f, 0.0f, 0.15f};   // D_00325728
+        rc.load = Clamp(cmm::GSmooth(rc.load, std::fabs(v.drive * 0.00125f), g_clock.dt, &s_smp, nullptr), 0.0f, 1.0f);
+        rc.engine->SetVolume(rc.load);
+        const bool fForward = rc.mode == 2 || (rc.mode == 1 && (grf & 0x40));
+        rc.engine->SetPitch(Poly({-0.2f, fForward ? 0.2f : 0.1f, 0.0f}, rc.load));   // D_00325740 / D_00325750
+    }
+}
+
 // orig3 0x203FB0
 void UpdateRcCar(LO* plo)
 {
@@ -417,6 +477,7 @@ void UpdateRcCar(LO* plo)
     UpdateControl(v);
     UpdateGun(v);
     if (v.rc.hurt > 0.0f) v.rc.hurt = std::max(0.0f, v.rc.hurt - g_clock.dt);   // 0x207928 (its flashing not drawn)
+    UpdateEngine(v);
     UpdateTrail(v);
     if (v.drive != 0.0f || (v.rc.realign && FAirborne(v))) WakeAlo(v.owner);   // 0x23E228
     if (FPrint())
@@ -430,6 +491,16 @@ void UpdateRcCar(LO* plo)
                         PxfRot(v.owner) ? PxfRot(v.owner)->mode : -9, Psost(v.owner) != nullptr, NSoHealth3(v.owner), NSoHealthMax3(v.owner));
         }
     }
+}
+
+// orig3 0x206078 (the end of 0x205A78): the body leans on its wheels: the nose up when the car speeds up, down when it
+// brakes, outward in a turn; 0.00003 rad per unit of acceleration, at most 0.075
+void LeanBody(VEHICLERC3& rc, const glm::vec3& acceleration)
+{
+    if (!rc.target) return;
+    const glm::vec3 turn = cmm::LimitVectorLength(glm::cross(acceleration, glm::vec3(0, 0, 1)) * 3e-5f, 0.075f);
+    const glm::mat3 lean = cmm::BuildRotateMatrixVector(VecConvertXfs(nullptr, rc.follow->pxfRef, turn));
+    rc.target->pos = VecXfValue(rc.follow, glm::mat4(lean * rc.reference));
 }
 
 // orig3 0x205A78 (vt slot 74): gravity, the realignment in the air, the four wheels' suspension, the turn within the
@@ -586,7 +657,12 @@ void RcCarForces(ALO* owner)
         const float reserve = std::max(0.0f, 3.35f - grip) * total / physics->m;
         budget = std::min({11250.0f, std::fabs(correction.x), budget + reserve});
     }
-    AccelAloPos(owner, VecConvertXfs(rotation, nullptr, cmm::LimitVectorLength(correction, budget)));   // 0x244828
+    const glm::vec3 impulse = VecConvertXfs(rotation, nullptr, cmm::LimitVectorLength(correction, budget));
+    AccelAloPos(owner, impulse);   // 0x244828
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+    if (!mod)   // (a mod's vehicle has its own body)
+#endif
+    LeanBody(v.rc, impulse);
     if (FPrint())
     {
         static int s_c = 0;
@@ -773,8 +849,16 @@ void ResetRcCarSlot31(LO* plo, LO*)
 }
 NATIVEFN3(0x203EC8, ResetRcCarSlot31);
 // orig3 0x203EF8 (vt slot 32, the detach): SO's (0x1F3C80), then the clips +0x420 / +0x424 retracted and the engine
-// sounds +0x3E8 / +0x3F4 stopped (0x205168): natively the car holds neither (MODES-21)
-void DetachRcCar32(LO* plo, LO* pproxy) { DetachSoBase32(plo, pproxy); }
+// sounds +0x3E8 / +0x3F4 stopped (0x205168) (MODES-21)
+void DetachRcCar32(LO* plo, LO* pproxy)
+{
+    DetachSoBase32(plo, pproxy);
+    if (VEHICLE* v = Pvehicle(plo))
+    {
+        StopEngine(v->rc);
+        StopSound(v->rc.rev);
+    }
+}
 NATIVEFN3(0x203EF8, DetachRcCar32);
 }  // namespace
 
@@ -847,6 +931,7 @@ void PostLoadRcCar3(VEHICLE& v)
                 w.top = o.aval[2].ag[1];
             }
             break;
+        case 1810: case 1811: case 1812: case 1813: rc.dust[o.eopid - 1810] = PloOpt(p, a); break;
         case 1814: rc.steerMax = a.ag[0]; break;
         case 1815: v.maxSpeed = a.ag[0]; break;
         case 1816: rc.slipReverse = a.ag[0]; break;
@@ -866,6 +951,8 @@ void PostLoadRcCar3(VEHICLE& v)
         case 1833: rc.rate = a.ag[0]; break;
         case 1834: rc.region = PloOpt(p, a); break;
         case 1835: rc.offset = a.ag[0]; break;
+        case 1836: rc.engineId = a.n; break;
+        case 1837: rc.revId = a.n; break;
         case 1840: rc.realign = a.n != 0; break;
         case 1841: rc.realignCurve = {a.ag[0], a.ag[1], a.ag[2]}; break;
         case 1843: rc.steerSpeed = {a.ag[0], a.ag[1], a.ag[2]}; break;
@@ -890,6 +977,14 @@ void PostLoadRcCar3(VEHICLE& v)
     for (const VEHICLEWHEEL& w : v.wheels) fAll &= w.node != nullptr;
     if (!fAll) v.wheels.clear();
     v.width = v.wheels.size() >= 4 ? v.wheels[0].position.x - v.wheels[2].position.x : 0.0f;
+    for (const auto& pxf : p->axf)
+        if (pxf->tag == 0x22 && pxf->kind == 6)   // 0x203E50: the body's joint, on a spring
+        {
+            rc.follow = pxf.get();
+            rc.reference = glm::mat3(pxf->mat);
+            rc.target = PctrlNewPos(p, rc.follow, 0, Xfm2FromXfm3(0x13), 3, VecXfValue(rc.follow, pxf->mat));
+            break;
+        }
     rc.mode = 0;   // the reset 0x203F38
     if (FPrint())
     {

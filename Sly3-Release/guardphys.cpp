@@ -208,7 +208,10 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     const bool fSelfFromScript = pctm->fFromScript3 && pctm->ploSender == palo;
     const bool fFallKnockout = pctm->fGuardFall3 && kind == 0x4000 && (grf & 0x10) && !pg->f4A4;
     const bool fRecoveringFall = pctm->fGuardFall3 && kind == 0x4000 && pg->fRecover3;
-    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall) return false;
+    // A guard Murray threw (job 0xB0) sends himself his body's hit where he lands (orig3: 0x1E04E8's throw sets the entry
+    // mode 2): the throw's damage and the Juggernaut Throw's blast.
+    const bool fThrown = kind == 0x20000 && PjobFind(pg, 0xB0);
+    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall && !fThrown) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
     if (!fFatal)
@@ -277,8 +280,8 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     };
     if (kind == 0x80000 && (grf & 2))
     {
-        pg->n33C -= amount;  // the dart: asleep at 0
-        if (pg->n33C <= 0) react(8);
+        pg->nE88 -= amount;  // the dart: asleep at 0, by a count of its own (orig3 +0x1028), not the health
+        if (pg->nE88 <= 0) react(8);
         return true;
     }
     if (kind == 0x200000 && (grf & 2) && pctm->ploSender && FGuardLaunchAllowed(pg, pctm->ploSender, GrfStateBit(6)))
@@ -292,6 +295,7 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf |= pctm->ploSender && FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)) ? 0x20 : 8;
         SetGuardMode(pg, kind == 0x400000 ? 8 : 0x22);  // (Sly 3's modes 0xE / 0xC)
     }
+    PlayMurrayBlast(pctm, PosLoWorld(palo));
     pg->n33C = std::clamp(pg->n33C - amount, 0, std::max(pg->n338, 0));
     if (pg->n33C <= 0) grf |= 0x10;
     // (Sly 3: 0x255D78(p, source, mask 0x2A) makes it a stagger; not in the decomp, natively read as the surprise test,

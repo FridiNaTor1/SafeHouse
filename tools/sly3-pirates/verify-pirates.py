@@ -347,9 +347,7 @@ ESCORT = (
     "exec 3967 [7] 30 anim30",
     "player3: 0x30 walk of 31 toward ",
     "walk30 frame ",
-    "exec 3967 [7] 30 anim30",
-    "player3: 0x30 walk of 31 toward ",
-    "walk30 frame ",
+    "exec 3967 [4] 34 job34",
     *ESCORT_FINISH,
 )
 
@@ -422,15 +420,25 @@ def verify_escort_positions(lines, triggers=ESCORT_TRIGGERS[:3]):
 
 def verify_escort_walk(lines):
     # Both calls must actually move Penelope without a forced placement.
+    # 3967 walks her straight (0x30) or, from inside her navigation zone, on a route (0x34).
     walk = 0
     moved = False
     for line in lines:
-        if "exec 3967 [7] 30 anim30" in line:
+        if "exec 3967 [7] 30 anim30" in line or "exec 3967 [4] 34 job34" in line:
             if walk and not moved:
                 raise ValueError("Penelope never started the first walk")
             walk += 1
             moved = False
             start_distance = None
+            routed = " 34 job34" in line
+            start = last = None
+        elif walk and routed and line.startswith("track 31 ") and " pos " in line:
+            place = tuple(map(float, line.split(" pos ")[1].split()[:3]))
+            start = start or place
+            if last and math.dist(last, place) > 50:
+                raise ValueError(f"Penelope was placed during walk {walk}")
+            last = place
+            moved |= math.dist(start, place) > 50
         elif walk and line.startswith("walk30 frame ") and " actor 31 " in line and " vel " in line:
             # The velocity can stay at 510 against a wall. Require real progress on the floor.
             distance = float(line.split(" d ")[1].split()[0])
@@ -675,7 +683,7 @@ SCENARIOS = {
     "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
     "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2119"), SQUID_INTRO),
     "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2117,2119,2120"), SQUID_CLEAR),
-    "escort-route": ("31:3963", 13550, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1",
+    "escort-route": ("31:3963", 13550, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="1", SLY3_TRIGPRINT="1",
                                             SLY2N_TRACKOID="31:1"), ESCORT_ROUTE),
     "escort": ("31:3979", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1",
                                       SLY2N_TRACKOID="31:1", SLY3_WALKPRINT="1"), ESCORT),
@@ -722,7 +730,7 @@ def verify(lines, expected, *, usa=False):
         names = dict(zip(ESCORT_TRIGGERS, triggers))
         expected = tuple(names.get(event, event) for event in expected)
     if expected is SQUID_TAR_HIGH:
-        lines = verify_tar_damage(lines, 4082, 29)
+        lines = verify_tar_damage(lines, 4082, 31)
     if expected is SQUID_REDUX_HIGH:
         lines = verify_tar_damage(lines, 4090, 50)
     if expected is BATTLE:

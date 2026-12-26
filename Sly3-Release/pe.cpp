@@ -1191,6 +1191,67 @@ bool FEmitPeComponent(LO* ppe, int oidComp, const glm::vec3& pos, float gScale)
     return false;
 }
 
+void SetPeDrive(LO* ppe, int oidComp, float gScale, float speedLo, float speedHi)
+{
+    const auto it = s_mpinst.find(NOpt(ppe, 539, 0) == 2 ? PloProto(ppe) : ppe);
+    if (it == s_mpinst.end()) return;
+    for (STREAM& st : it->second.astream)
+    {
+        if (!st.pcomp || st.pcomp->oid != oidComp) continue;
+        it->second.gScale = gScale;
+        st.rec.vel.speedLo = speedLo;
+        st.rec.vel.speedHi = speedHi;
+        return;
+    }
+}
+
+bool FGetPeCompVec(LO* ppe, int oidComp, int eopid, glm::vec3* pv)
+{
+    const std::vector<PECOMP>* pacomp = ppe ? PacompOf(ppe) : nullptr;
+    if (!pacomp) return false;
+    for (const PECOMP& comp : *pacomp)
+        if (comp.oid == oidComp)
+        {
+            const PEREC rec = RecOfComp(comp);
+            *pv = eopid == 572 ? rec.vel.accel : rec.pos.dir;
+            return eopid == 572 || eopid == 564;
+        }
+    return false;
+}
+
+void SetPeCompVec(LO* plo, int oidComp, int eopid, const glm::vec3& v)
+{
+    // 0x1FDB00 / 0x1FD9A0: a clone gets a record of its own at the first write, the shared effects (kind 2) keep theirs
+    LOPE* ppe = dynamic_cast<LOPE*>(NOpt(plo, 539, 0) == 2 ? const_cast<LO*>(PloProto(plo)) : plo);
+    glm::vec3 vOld;
+    if (!ppe || !FGetPeCompVec(ppe, oidComp, eopid, &vOld)) return;
+    if (ppe->acomp.empty()) ppe->acomp = *PacompOf(ppe);
+    for (PECOMP& comp : ppe->acomp)
+    {
+        if (comp.oid != oidComp) continue;
+        auto it = std::find_if(comp.aopt.begin(), comp.aopt.end(), [eopid](const OPT& o) { return o.eopid == eopid; });
+        if (it == comp.aopt.end()) it = comp.aopt.insert(it, OPT{eopid, 0, {}});
+        it->aval.resize(1);
+        it->aval[0].ag = {v.x, v.y, v.z, 0.0f};
+    }
+    auto update = [&](INST& inst) {
+        if (inst.ppe != ppe) return;
+        for (STREAM& st : inst.astream)
+            for (const PECOMP& comp : ppe->acomp)
+            {
+                if (comp.oid != st.pcomp->oid) continue;
+                st.pcomp = &comp;
+                if (comp.oid != oidComp) break;
+                if (eopid == 564) st.rec.pos.dir = v;
+                else st.rec.vel.accel = st.rec.desc.accel = v;
+                if (st.ppsys) SetPepsys(st.ppsys, st.rec.desc);
+                break;
+            }
+    };
+    for (auto& [p, inst] : s_mpinst) update(inst);
+    for (ONESHOT& os : s_aoneshot) update(os.inst);
+}
+
 // orig3: 0x25BBD0's 0x203078 on every particle owner of SW +0x480C (the in-place reset): each registered instance let
 // go (its streams stopped, unbound from its effect, deleted); the continuous effects (kinds 1..3) are made again by
 // the next pass from the world's PEs, the scripts' one-shots are gone

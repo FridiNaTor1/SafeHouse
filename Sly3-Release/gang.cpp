@@ -294,8 +294,8 @@ void PostLoadBentley(BENTLEY* p)
     // summoned a bomb with every trap (which also counted as hits on Bison) and turned him toward Bison
     p->f1818 = static_cast<int>(palo->U32Field(0, 0x1818, static_cast<uint32_t>(p->f1818)));
     p->f181C = static_cast<int>(palo->U32Field(0, 0x181C, static_cast<uint32_t>(p->f181C)));  // EOPID 776 (the log idle)
-    p->paseg1820 = PPart<ASEG>(palo, 0x1820);
-    p->paseg1878 = PPart<ASEG>(palo, 0x1878);
+    p->paseg1820 = PPart<ASEG>(palo, FN3_TAG | 0x1944u);
+    p->paseg1878 = PPart<ASEG>(palo, FN3_TAG | 0x19B4u);
     BindJumpParts(p);
     for (const auto& up : palo->axf)  // +0x10B8 = 0x1F4C58(p, 0xB, 1)
         if (up && up->tag == 0xB && up->kind == 1) { p->pxf10B8 = up.get(); break; }
@@ -357,15 +357,8 @@ bool FBentleyCanDo(BENTLEY* p, int n)
         if (!FJumpCanDo(&p->jump, n == 4 ? 5 : n)) return false;
         break;
     case BS3_Interact:
-        if (n == 10 || n == 12) {
-            // orig: 0x00194558 for Adrenaline Burst / Hover Pack; other abilities keep their own checks.
-            switch (p->n4C8) {
-            case 1: case 3: case 4: case 8: case 11: case 12: return false;
-            default: break;
-            }
-            break;
-        }
-        WarnOnce("0x194558 (+0x4C0's slot 99)"); return false;
+        if (!FInteractCanDo(p, n)) return false;  // 0x194558 (+0x4C0)
+        break;
     case BS3_Climb: WarnOnce("0x19EEF0 (+0xF50's slot 99)"); return false;
     case BS3_Throw:
         // orig: 0x00136870 case 12: aiming a carried gadget (+0x11B4 4..6) lets only the same kind's press through (the
@@ -411,7 +404,7 @@ bool FBentleyCanDo(BENTLEY* p, int n)
     }
     case 3:  // the binocucom: the pad the players' (G_GRFJOYT & 2) and no default camera on top (0x14FD50 on CM +0x3A0)
         return p->f12F0 != 0 && (g_grfjoyt & 2) && !FActiveCplcy(&g_cmpolicies.cpdefault);
-    case 1: case 2: case 8: case 10: case 12: case 14: return true;   // (Sly 3's 1, 2, 3, 9, 12, 14: 0x13FE50)
+    case 1: case 2: case 8: case 10: case 12: case 34: return true;   // (Sly 3's 1, 2, 14, 9, the Hover Pack, 12: 0x13FE50)
     default: return false;
     }
 }
@@ -818,7 +811,7 @@ void UpdateBentleyTransitions(BENTLEY* p)
                 if (p->fRetailPush) SetBentleyState(p, BS3_Idle);
                 OpenBinoc(p, 0, nullptr, nullptr);
             }
-            else if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) FInteractCircle(p);  // 0x1938C0 (+0x4C0, 0xF8FE)
+            else if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) FInteractCircle(p);  // 0x1938C0 (+0x4C0)
             else tryInteract();
             if (p->fRetailPush && !p->fPushBlendLocked && p->state >= BS3_Push && p->state <= BS3_Push7)
                 UpdateBentleyPushBlendMode(p);
@@ -871,11 +864,12 @@ void SetBentleyHold(BENTLEY* p, int n)
     if (p->n16B0 == -1 || n == -1)
         ShowAloGlobs(p->palo, 0x2B6, n != -1);
     p->n16B0 = n;
+    p->vecVel = glm::vec3(0.0f);   // orig3 0x13F440: in every state
     ASEG* paseg = nullptr;
     int grfapl = 1;
     switch (n)
     {
-    case 0: paseg = PPart<ASEG>(p->palo, 0x14E4); p->vecVel = glm::vec3(0.0f); break;
+    case 0: paseg = PPart<ASEG>(p->palo, 0x14E4); break;
     case 1: paseg = p->rb14F0.pbl; grfapl = 9; break;
     case 2:
         paseg = PPart<ASEG>(p->palo, 0x14E8);
@@ -883,8 +877,8 @@ void SetBentleyHold(BENTLEY* p, int n)
         grfapl = 9;
         break;
     // orig3 0x13F440: use the pocket approach and placement clips.
-    case 3: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x164Cu); grfapl = 9; p->vecVel = glm::vec3(0.0f); break;
-    case 4: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1650u); p->vecVel = glm::vec3(0.0f); break;
+    case 3: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x164Cu); grfapl = 9; break;
+    case 4: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1650u); break;
     default: break;
     }
     ClearSmaHandle(&p->psma);  // 0x1F15B8
@@ -1463,7 +1457,9 @@ void UpdateBentley(LO* plo)
     }
     // (PC addition, debug menu only: Carmelita's moveset, her aim mode and shot; only the objects to use rated)
     const bool fCarmAim = PpadctlOf(p) && FPcCarmGangInput(p, BS3_Idle, BS3_Run, BS3_Walk);
-    UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : 0xF8FE);  // 0x194A40 (the interaction targets, jt.cpp)
+    // (orig3 0x13D3C8: his +0x1110 is 0x2880, without Sly 2's crawl hooks (4): in his chair he has no crawl shape and was
+    // thrown on top of the table)
+    UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : 0x2880);  // 0x194A40 (the interaction targets, jt.cpp)
     UpdateBentleyF00(p);
     // (every frame, with or without the pad, as the original (0x13DE58 -> 0x13D518): a scripted Bentley's leap (SCPT 0x36) ends;
     // the pad readers are null-safe. SLY3_GANGTRANS0=1: only with the pad, as before)
@@ -1569,7 +1565,10 @@ void UpdateBentleyMotion(ALO* palo)
     case BS3_Damage: UpdateDamageMotion(p); break;  // 0x1A1148
     case BS3_Interact: UpdateInteractMotion(p); break;  // 0x194170 (+0x4C0)
     case BS3_Climb: WarnOnce("Bentley's motion of state " + std::to_string(p->state)); break;
-    case 6: if (p->n16B0 == 2) WarnOnce("Bentley's motion of state 6"); break;
+    case BS3_Hold: case BS3_Fish:   // orig3 0x13ED10: slowed in the air (the hold's state 2, the fishing pole's 2 and 5)
+        if (p->n16B0 == 2 || p->fish.state == 2 || p->fish.state == 5) AccelAloPos(palo, VelAloPos(palo) * -2.5f);
+        break;
+    case BS3_17: sly3::UpdateCombo3Motion(p); break;   // orig3 0x13A9E0
     default: break;
     }
 }
@@ -1749,7 +1748,7 @@ void PostLoadMurray(MURRAY* p)
     sly3::InitBall3(p);   // (s3-gadgets) Be The Ball's parts (Sly 3 +0x1AE4..)
     p->psmIdle = PPart<SM>(palo, 0x1028);
     p->paseg13E0 = PPart<ASEG>(palo, 0x13E0);
-    p->paseg1AE8 = PPart<ASEG>(palo, 0x1AE8);
+    p->paseg1AE8 = PPart<ASEG>(palo, FN3_TAG | 0x1AC8u);   // Raging Inferno Flop's (Sly 2's +0x1AE8 is a rowing clip)
     // Both retail builds select these Sly 3 parts for the carry anchor and the throw and pickup clips.
     p->plo13EC = PloPart(palo, FN3_TAG | 0x153Cu);
     p->paseg140C = PPart<ASEG>(palo, FN3_TAG | 0x155Cu);
@@ -1766,7 +1765,7 @@ void PostLoadMurray(MURRAY* p)
     BindGaitParts(&p->gait1630, palo, 0x1630);
     BindGaitParts(&p->gaitRun, palo, 0x1540);
     BindRootBlendParts(&p->rb16F0, palo, 0x16F0);  // 0x1A0300
-    p->psm16E0 = PPart<SM>(palo, 0x16E0);
+    p->psm16E0 = PPart<SM>(palo, FN3_TAG | 0x1760u);
     // TODO(actors): 0x20BD88 (+0x1850)
     PostLoadJtThrow(p->jtthrow1910);  // 0x21F388 (+0x1910)
     AttachActorLook(p, 0x2F);  // 0x1426E8 (Sly 3: the record of tag 0x2F, orig3 0x1DCD88 -> 0x155190)
@@ -1789,6 +1788,7 @@ bool FMurrayCanDo(MURRAY* p, int n)
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8 (the binocucom)
     // orig3 0x1E23F0: Be The Ball (Sly 3's item 17) has its own ground and jump permissions.
     const bool fBall = n == sly3::Item2FromItem3(17);
+    if (n == 17) return true;   // orig3 0x1E23F0: the Juggernaut Throw, held through the throw
     if (p->state == 22) return fBall;
     switch (p->state)
     {
@@ -1810,6 +1810,7 @@ bool FMurrayCanDo(MURRAY* p, int n)
     {
     case 3: return p->f12F0 && (g_grfjoyt & 2) && !FActiveCplcy(&g_cmpolicies.cpdefault);
     case 22: return p->jump.kind != 0 && p->jump.kind != 11 && p->jump.kind != -1;
+    case 14: return !p->fTimeLock;
     case 1: case 2: case 15: case 16: case 20: case 21: return true;
     default: return false;
     }
@@ -2336,7 +2337,7 @@ void MurrayTakeObject(ACTOR* pa, LO* puse)
 
 bool FStartMurrayCarrySlam(MURRAY* p)
 {
-    if (!PPart<ASEG>(p->palo, 0x1438)) return false;
+    if (!PPart<ASEG>(p->palo, FN3_TAG | 0x1574u)) return false;
     p->f143C = 0;
     SetMurrayState(p, 8);
     return true;
@@ -2547,7 +2548,7 @@ void SetMurrayState(MURRAY* p, int n)
     case 8:
         // Diablo Fire Slam (19) / the slam of a carried guard: +0x1AE4 when +0x143C, else +0x1438; no velocity
         // (orig3 0x1DE690 case 8: +0x1AC4 (oid 555) when +0x1578, else +0x1574; Sly 2's +0x1AE4 is Sly 3's rowing clip 0 +0x1C6C)
-        paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) && p->f143C ? PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) : PPart<ASEG>(p->palo, 0x1438);
+        paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) && p->f143C ? PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) : PPart<ASEG>(p->palo, FN3_TAG | 0x1574u);
         p->vecVel = glm::vec3(0.0f);
         break;
     case 21:
@@ -2654,6 +2655,9 @@ void UpdateMurray(LO* plo)
     UpdateActor(p);  // 0x1403D0
     if (!plo->fInWorld) return;
     if (p->pasega190C && FAsegaRetracted(p->pasega190C)) RetractAsegaPp(&p->pasega190C);  // 0x1306A8
+    // orig3 0x1DDCD0 (and 0x1DDD38: his pad taken away)
+    if (p->fTimeLock && (!p->pasegaTimeLock || FAsegaRetracted(p->pasegaTimeLock) || FPlayersPausedSel3(-1) || !PpadctlOf(p)))
+        SetMurrayTimeLock(p, false);
     // (PC addition, debug menu only: Carmelita's moveset, her aim mode and shot; only the objects to use rated)
     const bool fCarmAim = PpadctlOf(p) && FPcCarmGangInput(p, 0, 10, 1);
     UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : 0xF8FA);  // 0x194A40 (the interaction targets, jt.cpp)
@@ -3016,6 +3020,19 @@ struct INITGANG
         RegisterObjectSetter(775, [](LO* plo, const CRef& ref) {
             if (BENTLEY* p = PbentleyFromLo(plo)) p->f1818 = ref.m_tagk == TAGK_F32 ? static_cast<int>(ref.m_g) : ref.m_tagk == TAGK_Bool ? ref.m_bool : ref.m_n;
         });
+        // (Sly 3 only, fields +0x4B4 / +0x4B8 / +0x4BC of his jump) the Hover Pack's flames
+        RegisterObjectSetter3(830, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[0] = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(831, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[1] = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(832, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[2] = dynamic_cast<LO*>(r.m_pbasic); });
+        // (Sly 3 only, every actor's jump +0x118 / +0x120) what carries the actor, given on entering and taken away on
+        // leaving (the ships' decks, the dragon's back), and how much of its velocity the jump keeps (the one-number
+        // form 0x156E40: horizontally)
+        RegisterObjectSetter3(759, [](LO* plo, const CRef& r) { if (ACTOR* pa = PactorFromLo(plo)) pa->jump.ploSupport = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(760, [](LO* plo, const CRef& r) {
+            const float g = r.m_tagk == TAGK_F32 ? r.m_g : static_cast<float>(r.m_n);
+            if (ACTOR* pa = PactorFromLo(plo)) pa->jump.gSupport = glm::vec3(g, g, 0.0f);
+        });
+        RegisterObjectSetter3(761, [](LO* plo, const CRef& r) { if (ACTOR* pa = PactorFromLo(plo)) pa->jump.gSupport = r.GetVector(); });
         // EOPID 776 (Bentley's option 759, a field (0x92) at +0x181C): the log idle. Ep7's log rolling (task 3251's
         // module 150: s19 sets it, s20 clears it): standing, his idle machine held in state 0x17B (0x136338), his
         // state 0 clip +0x1820 and the heading 0.5 (0x134DA8). Natively the field never reached the actor (R43b)
@@ -3133,7 +3150,7 @@ bool StartMurrayAbility(ACTOR* pa, int k)
         return true;
     case 15:
         p->n9BC = k;
-        p->pasegAbility = PPart<ASEG>(p->palo, 0x1AC4);  // +0x130C
+        p->pasegAbility = PPart<ASEG>(p->palo, FN3_TAG | 0x1AACu);  // +0x130C (orig3 0x1E25B0: +0x13F4 = +0x1AAC)
         StartInteract(p, 11, nullptr, JTL_Max);
         return true;
     case 19:
@@ -3153,10 +3170,39 @@ bool StartMurrayAbility(ACTOR* pa, int k)
     case 16:
         SetMurrayState(p, 0x15);
         return true;
+    case 14:   // orig3 0x1545A0: the Temporal Lock, his in Sly 3 (gadget.cpp ReleaseTimeLock)
+        p->n9BC = k;
+        StartInteract(p, 11, nullptr, JTL_Max);
+        return true;
     default:
         if (k == sly3::Item2FromItem3(17)) { sly3::StartBall3(p); return true; }   // (s3-gadgets) orig3 0x1E25B0 case 17
         return false;  // (0x141D38: nothing for Murray's other ids, e.g. 27)
     }
+}
+
+void SetMurrayTimeLock(ACTOR* pa, bool f)
+{
+    MURRAY* p = PmurrayFromLo(pa->palo);
+    if (!p || p->fTimeLock == f) return;
+    p->fTimeLock = f;
+    SetGuardsFrozen(f);
+    ApplyAsegCur(f ? PPart<ASEG>(p->palo, FN3_TAG | 0x1CA4u) : nullptr, p->palo, 0.0f, 1.0f, 0, &p->pasegaTimeLock);
+}
+
+// The blasts where a guard is hit (from its hit function orig3 0x251C08): the Juggernaut Throw's (0x1E2910: the object
+// +0x1AB0 by the clip +0x1AB4, with the power-up) and the Diablo Fire Slam's (0x1E29B0: +0x1AB8 / +0x1ABC)
+void PlayMurrayBlast(const CTMSG* pctm, const glm::vec3& pos)
+{
+    MURRAY* p = PmurrayGlobal();
+    if (!p) return;
+    const bool fThrow = pctm->grfFilter == 0x20000 && FPowerupOwned(17);
+    const bool fSlam = pctm->grfFilter == 0x40000 && pctm->ploSender == p->palo && p->f143C;
+    if (!fThrow && !fSlam) return;
+    ALO* palo = PPart<ALO>(p->palo, FN3_TAG | (fThrow ? 0x1AB0u : 0x1AB8u));
+    ASEG* paseg = PPart<ASEG>(p->palo, FN3_TAG | (fThrow ? 0x1AB4u : 0x1ABCu));
+    if (!palo || !paseg || palo->fInWorld) return;   // (still playing)
+    SetAloPos(palo, pos);
+    ApplyAseg(paseg, palo, 0.0f, 1.0f, 0, nullptr);
 }
 
 // orig 0x00136870 (Bentley's slot 99) for the gadget framework
@@ -3250,11 +3296,11 @@ bool StartBentleyAbility(ACTOR* pa, int k)
         SetBentleyState(p, BS3_Hold);   // 0x135248
         return true;
     }
-    case 8:
+    case 8: case 34:   // orig3 0x1400C8 cases 14 / 12: the Size Destabilizer, the Insanity Strike (Bentley's in Sly 3)
         p->n9BC = k;
-        p->pasegAbility = PPart<ASEG>(p->palo, 0x1874);  // +0x130C = +0x1874
+        p->pasegAbility = PPart<ASEG>(p->palo, FN3_TAG | (k == 8 ? 0x19B0u : 0x19ACu));
         if (std::getenv("SLY2N_GADGETPRINT"))
-            std::printf("gadget: Size Destabilizer clip %d\n", p->pasegAbility ? p->pasegAbility->oid : -1);
+            std::printf("gadget: strike %d clip %d\n", k, p->pasegAbility ? p->pasegAbility->oid : -1);
         StartInteract(p, 11, nullptr, JTL_Max);  // 0x1928F8 (+0x4C0, 0xB)
         return true;
     case 10:  // Adrenaline Burst (0x136A90): spend before entering its running animation.
@@ -3265,12 +3311,6 @@ bool StartBentleyAbility(ACTOR* pa, int k)
         // orig: 0x00141D38 (0x136A90's default): entry cost, then Hover Pack's jump kind.
         SpendActorPower(p, k);
         SetJumpKind(&p->jump, 17, 0, 0);
-        return true;
-    case 14:
-        // orig: 0x00141D38 (0x136A90's default): Temporal Lock pending (+0x9BC), the interaction's kind 0xB; the
-        // animation's event 0x27C spends and freezes the guards (gadget.cpp ReleaseTimeLock)
-        p->n9BC = k;
-        StartInteract(p, 11, nullptr, JTL_Max);
         return true;
     default:
         // (0x141D38's default does nothing, e.g. 27)

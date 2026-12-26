@@ -8,7 +8,7 @@
 #include "actioninput.h"
 
 #include "activate.h"
-#include "savedata.h"
+#include "menu.h"
 #include "alo.h"
 #include "animfind.h"
 #include "clock.h"
@@ -41,6 +41,8 @@ void LaunchFrom(LO* plaunch, LO* po);  // launcher.cpp (0x1D6B00)
 
 int OverlapKindAlo(ALO* pa, ALO* pb);  // bbmark.cpp: 0x1F4FC8
 
+bool FTurret(const LO* plo) { return plo && plo->pcls && plo->pcls->PfnOrig(16) == 0x225B60; }
+
 namespace
 {
 struct TURRET
@@ -68,8 +70,6 @@ struct TURRET
 };
 
 std::unordered_map<const LO*, TURRET> s_mpturret;
-
-bool FTurret(const LO* plo) { return plo && plo->pcls && plo->pcls->PfnOrig(16) == 0x225B60; }
 
 TURRET* Pturret(const LO* plo)
 {
@@ -125,14 +125,12 @@ void UpdateTurretAim(ALO* palo, TURRET& t)
         const float u = t.radFov;
         const float gGain = (1.0f - u) * 0.5f + u;
         const float gAccel = gGain * 10.0f;
-        const float ax = -x * x * x * gAccel;
+        float ax = -x * x * x * gAccel;
+        if (FCamReverse3(3, false)) ax = -ax;   // (orig3 0x27CD78: Camera Options' kind 3, not Sly 2's fReverseAim)
         const float gLimit = u * 1.3f;
         if (ax * t.dradPan <= 0.0f) t.dradPan = 0.0f;
         float ay = y * y * y * gAccel;
-        {
-            const CRef r = RefGetProgress({"flags", "fReverseAim"});  // 0x2581C0(D_003E0FE0): the settings' reverse aim
-            if (!(r.m_tagk == TAGK_Bool ? r.m_bool : r.m_tagk == TAGK_S32 ? r.m_n : 0)) ay = -ay;
-        }
+        if (!FCamReverse3(3, true)) ay = -ay;
         if (ay * t.dradTilt <= 0.0f) t.dradTilt = 0.0f;
         static const cmm::SMP s_smpDamp{F32(0x40A00000), 0.0f, F32(0x3F000000)};  // D_002C4408
         const float dt = g_clock.dt;

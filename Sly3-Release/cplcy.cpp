@@ -880,8 +880,9 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         const float y2 = g_pcinput.fPadInvertCameraY ? -pjoy->y2 : pjoy->y2;
         float dradPanTarget = -std::fabs(x2) * x2 * SW_PAN_STICK3;
         float dradTiltTarget = std::fabs(y2) * y2 * SW_TILT_STICK3;
-        if (!FCamReverse3(0, false)) dradPanTarget = -dradPanTarget;
-        if (!FCamReverse3(0, true)) dradTiltTarget = -dradTiltTarget;
+        const int camk = pz ? pz->camk3 : 0;
+        if (!FCamReverse3(camk, false)) dradPanTarget = -dradPanTarget;
+        if (!FCamReverse3(camk, true)) dradTiltTarget = -dradTiltTarget;
         const float ddrad = DSW_STICK * dtReal;
         dradPan = std::clamp(dradPanTarget, dradPan - ddrad, dradPan + ddrad);
         {
@@ -1543,8 +1544,9 @@ void CPRECON::Update(CPDEFI* pcpdefi, const CMJOY* pjoy)
     SetCmFov(&g_cm, (1.0f - w) * radFOVNear + w * radFOVFar);
     // the turn: the left stick, accelerating at 10 / s^2, slowed toward the limits
     float dradTiltT = -std::fabs(pjoy->y) * pjoy->y * SW_RECON_TILT;
-    const float dradPanT = -std::fabs(pjoy->x) * pjoy->x * SW_RECON_PAN;
-    if (g_cmfollowworld.pfnFInvertLook && g_cmfollowworld.pfnFInvertLook()) dradTiltT = -dradTiltT;
+    float dradPanT = -std::fabs(pjoy->x) * pjoy->x * SW_RECON_PAN;
+    if (FCamReverse3(1, false)) dradPanT = -dradPanT;   // (0x1A7B38 index 1: Camera Options' kind 1)
+    if (FCamReverse3(1, true)) dradTiltT = -dradTiltT;
     const float dradPanA = dradPan + GLimitAbs(dradPanT - dradPan, DSW_RECON * dt);
     const float dradTiltA = dradTilt + GLimitAbs(dradTiltT - dradTilt, DSW_RECON * dt);
     const float dtHalf = dt * 0.5f;

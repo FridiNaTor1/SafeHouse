@@ -6,7 +6,9 @@
 #include "animfind.h"
 #include "brx.h"
 #include "clock.h"
+#include "lox.h"
 #include "objmethod.h"
+#include "pe.h"
 #include "sm.h"
 #include "smrun.h"
 #include "spliceglue.h"
@@ -30,6 +32,7 @@ extern int g_cXfStamp;
 uint32_t GrfUpdOfLo(const LO*);
 glm::mat4 InverseAffineMatrix4(const glm::mat4&);
 glm::mat3 LevelMatrix3(const glm::mat3&, glm::mat3*);
+glm::mat3 BuildLookAtMatrixZ(const glm::vec3& vec);   // mat.h (orig3 0x11CBA0)
 glm::vec3 DvAloImpulse(ALO*, const glm::vec3&);
 glm::vec3 DwAloImpulseAt(ALO*, const glm::vec3&, const glm::vec3&);
 
@@ -334,6 +337,7 @@ void ResetVehicles() {
         for (auto& attachment:v.attachments) { CTRL* control=attachment->meshBinding; DeleteCtrl(&control); attachment->meshBinding=nullptr; }
         for (auto& wheel:v.wheels) { FreeSwXpList(wheel.contacts); wheel.contacts=nullptr; }
         FreeSwXpList(v.truck.impacts); v.truck.impacts=nullptr;
+        CTRL* lean=v.rc.target; DeleteCtrl(&lean); v.rc.target=nullptr;
     }
     s_vehicles.clear(); ResetVehicleBindings();
 }
@@ -344,7 +348,7 @@ void CloneVehicle(const LO* source,LO* destination) {
     auto it=s_vehicles.find(source); if (it==s_vehicles.end()) return;
     *v=it->second; v->owner=static_cast<ALO*>(destination); v->loaded=false;
     // Native handle replacement must not retract the source instance's SMA.
-    v->binding=nullptr; v->path=nullptr;
+    v->binding=nullptr; v->path=nullptr; v->rc.engine=v->rc.rev=CSndRef();
     for (auto& a:v->attachments) { a=std::make_shared<VEHICLEATTACH>(*a); a->owner=v->owner; a->meshBinding=nullptr; a->binding=nullptr; a->mesh=nullptr; a->anchor=nullptr; a->machine=nullptr; }
     for (auto& side:v->sides) { side.node=nullptr; side.controller=nullptr; }
     for (auto& wheel:v->wheels) { wheel.node=nullptr; wheel.contacts=nullptr; }
@@ -405,10 +409,26 @@ void PostLoadVehicle(LO* owner) {
 }
 
 // orig0x1D41F8: draw-time suspension heights and rolling/steering transforms.
+// orig3 0x206FD8's part for the wheel's dust +0x50 (the RC car's, the dump truck's): put at the contact, thrown against
+// the roll at about the tread's speed, as dense as that speed is near the most; none in the air
+static void UpdateWheelDust(const VEHICLE& v,const VEHICLEWHEEL& wheel,LO* dust,const XP* hit) {
+    const int component=v.truck.on?0x774:0x78E;
+    const float speed=std::fabs(wheel.speed*wheel.radius);
+    float density=0;
+    if (LOX* plox=dynamic_cast<LOX*>(dust); hit && plox) {
+        const glm::vec3 axle=VecConvertXfs(wheel.node,nullptr,glm::vec3(wheel.node->mat[1]));
+        const glm::vec3 back=glm::cross(glm::vec3(PxfObj(v.owner)->matWorld[2]),axle);
+        SetLoxPos(plox,hit->axpd[0].pos);
+        SetLoxRotation(plox,BuildLookAtMatrixZ(wheel.speed<0?-back:back));
+        density=Clamp(speed/(wheel.speed<0?v.rc.slipReverse:v.maxSpeed),0,1);
+    }
+    SetPeDrive(dust,component,density,0.9f*speed,1.1f*speed);
+}
+
 void DrawVehiclePose(ALO* owner) {
     VEHICLE* v=Pvehicle(owner); if (!v || !v->loaded) return;
     // (orig3 0x206FD8, the RC car: no velocity in its jump (mode 4); the rear wheels add +0x394; no world update in
-    // the jump; the wheels' dust effects are not drawn natively)
+    // the jump)
     const bool rc=v->rc.on, jumping=rc && v->rc.mode==4;
     const glm::vec3 velocity=jumping?glm::vec3(0):VecConvertXfs(nullptr,PxfObj(owner),VelAloPos(owner));
     static const cmm::SMP heightCurve{1500,500,0.1f}, speedUp{20,5,0.2f}, speedDown{5,0,0.2f};
@@ -433,6 +453,7 @@ void DrawVehiclePose(ALO* owner) {
         const glm::mat3 steering=BuildRotateMatrixAxis(wheel.tilt,g_normalZ), rolling=BuildRotateMatrixAxis(wheel.angle,g_normalY);
         SetMat3(&wheel.node->mat,steering*rolling); SetPos(&wheel.node->mat,point);
         wheel.node->nStamp=++g_cXfStamp;
+        if (rc && i<4 && v->rc.dust[i]) UpdateWheelDust(*v,wheel,v->rc.dust[i],hit);
     }
     if (!jumping) UpdateAloXfWorlds(owner);
     TraceVehicle(*v,"pose");

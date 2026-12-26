@@ -917,17 +917,10 @@ bool ReleaseCaneAbility(ACTOR* pa)
     return true;
 }
 
-// orig: 0x0019F170: the guards' freeze (Temporal Lock 14) on / off: G +0x4748 / +0x474C, then every guard (class 0x38,
-// 0x15E9C8 kind 0x105) put in mode 14, or taken out of it when it is in it
-namespace
-{
-bool s_fTimeLock = false;   // G +0x4748
-float s_tTimeLock = 0.0f;   // G +0x474C
-}
+// orig: 0x0019F170: the guards' freeze (Temporal Lock 14) on / off: every guard (class 0x38, 0x15E9C8 kind 0x105) put in
+// mode 14, or taken out of it when it is in it. (Its time is Murray's in Sly 3: gang.cpp SetMurrayTimeLock)
 void SetGuardsFrozen(bool f)
 {
-    s_fTimeLock = f;
-    s_tTimeLock = g_clock.t;
     if (!g_psw) return;
     for (const auto& up : g_psw->aploAll)
     {
@@ -940,21 +933,6 @@ void SetGuardsFrozen(bool f)
         if (FPrint()) std::printf("gadget: guard %d mode %d (t %.3f)\n", plo->oid, pg->nMode, g_clock.t);
     }
 }
-// orig: 0x0019F120 (the world update's pass after the update table): the freeze over after 6 s (D_002BF938)
-void UpdateGuardsFrozen()
-{
-    if (s_fTimeLock && 6.0f < g_clock.t - s_tTimeLock) SetGuardsFrozen(false);
-}
-namespace
-{
-struct INITTIMELOCK
-{
-    INITTIMELOCK()
-    {
-        RegisterSwPass(0x19F120, [](SW*) { UpdateGuardsFrozen(); });
-    }
-} s_inittimelock;
-}
 
 // orig: part of 0x140F90 (event 0x27C), Temporal Lock branch (case 0xE: 0x141CD0 spend, then 0x19F170(G, 1)). The caller checks
 // the ASEGA owner.
@@ -962,7 +940,7 @@ bool ReleaseTimeLock(ACTOR* pa)
 {
     if (pa->n4C8 != 11 || pa->pasegAbility || pa->n9BC != 14) return false;
     SpendActorPower(pa, pa->n9BC);
-    SetGuardsFrozen(true);
+    SetMurrayTimeLock(pa, true);
     pa->pasegAbility = nullptr;
     pa->n9BC = -1;
     if (FPrint()) std::printf("gadget: %s Temporal Lock released t %.3f\n", SzPlayer(pa), g_clock.t);

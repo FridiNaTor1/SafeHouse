@@ -44,12 +44,13 @@ namespace
 {
 constexpr uint32_t IB = 0x11B0;  // (the players' shared controller; Murray's second one is at +0x1910: JTTHROW::ib)
 
-LO* Part(const JTTHROW& t, uint32_t offset)
+LO* PartAt(const JTTHROW& t, uint32_t ibPart)
 {
     for (const auto& [ib, object] : t.owner->palo->apart)
-        if (ib == t.ib + offset) return object;
+        if (ib == ibPart) return object;
     return nullptr;
 }
+LO* Part(const JTTHROW& t, uint32_t offset) { return PartAt(t, t.ib + offset); }
 
 ASEG* Clip(const JTTHROW& t, uint32_t offset) { return dynamic_cast<ASEG*>(Part(t, offset)); }
 
@@ -197,7 +198,8 @@ void PostLoadJtThrow(JTTHROW& t)
     t.aimTurn[0] = Clip(t, 0x9C);
     t.aimTurn[1] = Clip(t, 0xA0);
     t.throwBlend = PblNewPlain(actor->palo, {Clip(t, 0xA8), Clip(t, 0xB4)});
-    t.marker = Part(t, 0x12C);
+    // (orig3 +0x148 of the controllers +0x1290 and Murray's +0x18E0: entries of Sly 3's own, oid 689)
+    t.marker = PartAt(t, FN3_TAG | (t.ib == IB ? 0x13D8u : 0x1A28u));
 }
 void PostLoadJtThrow(ACTOR* actor)
 {

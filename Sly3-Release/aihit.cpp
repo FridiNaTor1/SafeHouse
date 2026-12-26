@@ -142,7 +142,6 @@ int JOBREACT::Message(int nmsg, void* pv)
     };
     if (FGuardHitMatters(pg, pm))
     {
-        // TODO(actors): actual Bentley's 0x40000 hit with his +143C flag calls 0x1B9DB8.
         if (h.kind == 0x40000)
             if (NOISETMPL* pt = PtmplNoiseFixed(3)) PnoiseNew(pt, PosOfLo(pg->palo), pg->palo);  // 0x156698 (709)
         h.grf = 0x40;  // original immediate knockout overrides the copied accepted flags
@@ -306,7 +305,6 @@ int JOBREACT::Message(int nmsg, void* pv)
     }
     msg.k = -1;
     send(kOut, &hOut);
-    // (Bentley's 0x20000 hits: 0x1B9D28)
     return 1;
 }
 
