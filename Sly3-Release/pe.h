@@ -64,6 +64,9 @@ void EmitPeParticles(LO* ppe, int c, const glm::vec3* apos, const glm::vec3* ave
 // record +0x14 / +0x18) and the size curve {g, 0.6 g, 0} (velocity record +0x20), one particle emitted (0x1FF590(1)).
 // False: no such component.
 bool FEmitPeComponent(LO* ppe, int oidComp, const glm::vec3& pos, float gScale);
+// orig3: the instance's scale (0x1FE9B8's +0x68) and the speeds of its component oidComp (0x1FE950, 0x1FD6A0: the
+// velocity record's +0x40 / +0x44), e.g. a wheel's dust
+void SetPeDrive(LO* ppe, int oidComp, float gScale, float speedLo, float speedHi);
 // orig3: 0x25D940 (the scripts' 0x41, the ASEG event 17, a breakable's item 7): the effect oidEffect found near
 // ploContext: a PE started, else an explosion (from oidSource, else itself; scaled when g != 1)
 void StartEffectByOid3(int oidEffect, int oidSource, float g, LO* ploContext, bool fOwnRandom = false);

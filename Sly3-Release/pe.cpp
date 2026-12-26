@@ -1191,6 +1191,20 @@ bool FEmitPeComponent(LO* ppe, int oidComp, const glm::vec3& pos, float gScale)
     return false;
 }
 
+void SetPeDrive(LO* ppe, int oidComp, float gScale, float speedLo, float speedHi)
+{
+    const auto it = s_mpinst.find(NOpt(ppe, 539, 0) == 2 ? PloProto(ppe) : ppe);
+    if (it == s_mpinst.end()) return;
+    for (STREAM& st : it->second.astream)
+    {
+        if (!st.pcomp || st.pcomp->oid != oidComp) continue;
+        it->second.gScale = gScale;
+        st.rec.vel.speedLo = speedLo;
+        st.rec.vel.speedHi = speedHi;
+        return;
+    }
+}
+
 // orig3: 0x25BBD0's 0x203078 on every particle owner of SW +0x480C (the in-place reset): each registered instance let
 // go (its streams stopped, unbound from its effect, deleted); the continuous effects (kinds 1..3) are made again by
 // the next pass from the world's PEs, the scripts' one-shots are gone
