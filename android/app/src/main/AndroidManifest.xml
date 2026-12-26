@@ -13,6 +13,7 @@
         <provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
         <intent><action android:name="org.khronos.openxr.OpenXRRuntimeService" /></intent>
         <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
+        <package android:name="com.recomplauncher.app" />
     </queries>
     <!-- the launcher's update check only (Settings > Launcher > Check for updates: GitHub's latest release) -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -75,6 +76,13 @@
         <provider android:name=".SafeHouseDocumentsProvider" android:authorities="org.safehouse.android.documents"
             android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+        <!-- RecompLauncher's cloud saves (its docs/DEVELOPERS.md "Save door"; it answers that app only): Sly 1's, Sly 2's
+             and Sly 3's Saves in the default save folder (platform/install.h gameUserDirectory) -->
+        <provider android:name="com.recomplauncher.savedoor.RecompSaveDoor" android:authorities="${applicationId}.recompsaves"
+            android:exported="true">
+            <meta-data android:name="recomplauncher.saves"
+                android:value="{files}/config/SafeHouse/Saves;{files}/config/SafeHouse/sly2/Saves;{files}/config/SafeHouse/sly3/Saves" />
         </provider>
     </application>
 </manifest>
