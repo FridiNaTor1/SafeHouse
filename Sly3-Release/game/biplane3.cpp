@@ -144,7 +144,7 @@ struct PLANE3
     int fInfinite = 0;                                 // +0x290
     LO* shapeFire = nullptr;                           // +0x294
     float tFireCheck = 0.0f; int fFire = 0;            // +0x298 / +0x29C
-    float tClick = 0.0f;                               // +0x2A0
+    float tClick = 0.0f; int sndClick = -1;            // +0x2A0 / +0x2A4 (EOPID 1739): the empty gun
     float camBoost = -150.0f, camBrake = 200.0f;       // +0x2A8 / +0x2AC
     int state = 0; float tState = 0.0f;                // +0x2B0 / +0x2B4
     int man = 0; float tMan = 0.0f;                    // +0x2B8 / +0x2BC (the maneuver)
@@ -454,6 +454,7 @@ bool ApplyOption(PLANE3& p, int eopid, const CRef& r)
     case 1736: p.aploImpact[0] = obj(); break;
     case 1737: p.peCrash = obj(); break;
     case 1738: p.peDeath = obj(); break;
+    case 1739: p.sndClick = NOf(r); break;
     case 1740: p.fBoostOk = NOf(r); break;
     case 1741: p.fBrakeOk = NOf(r); break;
     case 1726: p.sndCeiling = NOf(r); break;
@@ -963,7 +964,11 @@ bool FCanFire(PLANE3& p)
     if (!p.mode)
     {
         const bool f = p.ammo > 0 || p.fInfinite;
-        if (!f && g_clock.t - p.tClick > 0.5f) p.tClick = g_clock.t;   // (the empty click's sound +0x2A4: not ported)
+        if (!f && g_clock.t - p.tClick > 0.5f)
+        {
+            if (p.sndClick != -1) PsndStartSound(p.sndClick);
+            p.tClick = g_clock.t;
+        }
         return f;
     }
     if (cmm::GLimitLm(&p.lmBurst, g_clock.t) == g_clock.t && p.lmBurst.gMin <= g_clock.t && g_clock.t <= p.lmBurst.gMax) return false;   // FCheckLm
