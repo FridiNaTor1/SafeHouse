@@ -810,6 +810,7 @@ void RestoreActorDamage3(ACTOR* pa)
     if (!pa || !pa->palo) return;
     DAMAGE& d = Dmg(pa);
     const bool fDead = pa->nSubDF4 != -1 && d.pcount && *d.pcount <= 0;
+    if (d.pcount && *d.pcount <= 0) SetActorPower(pa, pa->n1300);   // (0x152720's 0x156768: at 0 health the gadget power too)
     if (d.pcount) *d.pcount = d.cCapacity;
     d.nFlash = -1;
     d.gFlash = 0.0f;

@@ -845,19 +845,17 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
                     : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
     if (!psz) return;
     if (int32_t* pn = PnProgressSlot({psz, "hpCur"})) SetDmgCounter(pa, pn);
-    int32_t* pnMp = PnProgressSlot({psz, "mpCur"});
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
     {
-        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1);
+        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), NActorPower(pa));
         if (pc == &pa->dmg.cLocalHealth) std::printf(" (actor-local)\n");
         else std::printf(" (save +0x%X)\n", UOffsetInGameSave(pc));
     }
     if (!pc || !(*pc == 0 || fReset)) return;
     *pc = DmgCapacityOf(pa);                // 0x144188(capacity)
-    const int nMpMax = pa->n1300;           // orig 0x1440D0 reads the actor's actual maximum
-    if (pnMp) *pnMp = nMpMax;               // 0x1441C0(+0x1300)
-    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, pnMp ? *pnMp : -1);
+    SetActorPower(pa, pa->n1300);           // 0x1441C0(+0x1300), the actor's actual maximum
+    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, NActorPower(pa));
 }
 
 // Debug (F7, not in the original): full health and power for the three players.
@@ -871,7 +869,7 @@ void CheatRefillPlayers(SW* psw)
                         : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
         if (!psz) continue;
         if (int* pc = DmgCounterOf(pa)) *pc = DmgCapacityOf(pa);
-        if (int32_t* pnMp = PnProgressSlot({psz, "mpCur"})) *pnMp = 100;
+        SetActorPower(pa, pa->n1300);
     }
 }
 
