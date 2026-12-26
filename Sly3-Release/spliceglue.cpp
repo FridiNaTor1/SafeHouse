@@ -742,9 +742,12 @@ CRef RefCameraOption(int bifk, int optid, const CRef* value)
 }
 
 template<bool Pause>
-CRef RefHackPadPause(BASIC*, int count, CRef* args)
+CRef RefPadPause(BASIC*, int count, CRef* args)
 {
-    if (count == 2) hackgame3::ChangePadPause(args[0].RefCoerceS32().m_n, Pause);
+    if (count != 2) return CRef(TAGK_Void);
+    const int sel = args[0].RefCoerceS32().m_n;
+    if (hackgame3::FActive(s_psw)) hackgame3::ChangePadPause(sel, Pause);
+    else PausePlayers3(sel, args[1].RefCoerceS32().m_n, Pause);   // (e.g. the poles that bend, then throw Sly)
     return CRef(TAGK_Void);
 }
 
@@ -1079,12 +1082,12 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         return ref;
     }
     const int worldOption = pbasic == &s_swbasic && bifk == 111 ? EopidFromOptid(S3CID(0x01), optid) : -1;
-    if ((worldOption == 999 || worldOption == 1000) && hackgame3::FActive(s_psw))
+    if (worldOption == 999 || worldOption == 1000)
     {
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pbasic;
         pm->m_crefReq = 2;
-        pm->m_pfnthunk = worldOption == 999 ? RefHackPadPause<true> : RefHackPadPause<false>;
+        pm->m_pfnthunk = worldOption == 999 ? RefPadPause<true> : RefPadPause<false>;
         CRef ref;
         ref.SetMethod(pm);
         return ref;

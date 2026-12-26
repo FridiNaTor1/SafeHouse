@@ -1861,6 +1861,14 @@ void HoldPlayersPaused3(int sel, bool fHold)
         }
 }
 
+void PausePlayers3(int sel, int kind, bool fPause)
+{
+    if (!fPause) return s_host.ResumeGame(sel, kind);
+    s_host.PauseGame(sel, kind);
+    // (0x1A97B8 hands over the empty controller at once: a press of this very frame no longer counts)
+    if (PODATA* ppd = sel != 1 && s_psw ? PpodataFromLo(PloPoCurrent(s_psw)) : nullptr; ppd && ppd->ppadctl) ClearPadctl(ppd->ppadctl);
+}
+
 // orig3: 0x1A9478 alone (sel: the actor's +0x130; -1 both players): the selected players' pads paused (+0x1180)
 bool FPlayersPausedSel3(int sel)
 {

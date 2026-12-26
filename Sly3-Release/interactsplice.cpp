@@ -6,6 +6,7 @@
 #include "gang.h"
 #include "interact.h"
 #include "reach.h"
+#include "sly.h"
 #include "jump.h"
 #include "jt.h"
 #include "objmethod.h"
@@ -44,6 +45,13 @@ struct INITINTERACTMETHODS
         // The retail +0x124 belongs to the hook's authored vector, which can load after this setter.
         RegisterObjectSetter3(1105, [](LO* plo, const CRef& value) {
             plo->SetField(0, 0x148, static_cast<uint32_t>(value.RefCoerceS32().m_n));
+        });
+        // EOPID 910 (PAL option 556, a spire's +0x120, set by orig3 0x249610 around its events 5 / 6): who is on it.
+        // The poles that bend and throw Sly (world 3's 155563) ask for it before the throw.
+        RegisterObjectGetter3(910, [](LO* plo) {
+            CRef ref;
+            if (SLY* psly = PslyGlobal(); psly && psly->inter.ploTarget == plo) ref.SetBasic(psly->palo);
+            return ref;
         });
         // orig: 0x001FFD98, EOPID 751 (option 342): the actor's vt slot 89
         // returns its current jump kind (Sly 0x0018D620), including 1 in flight.
