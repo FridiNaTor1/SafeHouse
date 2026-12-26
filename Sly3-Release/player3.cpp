@@ -423,7 +423,8 @@ bool FActorCmdDone3(int id, LO* ploActor, int option)
         // A hit can end during a Grapple-Cam call. Penelope briefly reports
         // kind 0 before taking her first step. Keep the parallel idle (3960)
         // from starting its stationary clip over the active walk (3967).
-        if (option == 0 && ploActor->Cid() == CID_PENELOPE && FEscortWalkActive(pa)) return false;
+        // (nor over the routed walk 0x34, which natively has no kind of its own: the original's is 6, her state 10)
+        if (option == 0 && ploActor->Cid() == CID_PENELOPE && (FEscortWalkActive(pa) || PjobFind(pa, 0xC1))) return false;
         return ActorJumpKind(pa) == option;
     case 0x6A: return !FOutfitChanging3(ploActor);
     case 0x74: return FScriptedGrappleDone3(dynamic_cast<BENTLEY*>(pa), option != 0);
