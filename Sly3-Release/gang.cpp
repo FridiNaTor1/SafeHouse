@@ -411,7 +411,7 @@ bool FBentleyCanDo(BENTLEY* p, int n)
     }
     case 3:  // the binocucom: the pad the players' (G_GRFJOYT & 2) and no default camera on top (0x14FD50 on CM +0x3A0)
         return p->f12F0 != 0 && (g_grfjoyt & 2) && !FActiveCplcy(&g_cmpolicies.cpdefault);
-    case 1: case 2: case 8: case 10: case 12: case 14: return true;   // (Sly 3's 1, 2, 3, 9, 12, 14: 0x13FE50)
+    case 1: case 2: case 8: case 10: case 12: case 34: return true;   // (Sly 3's 1, 2, 14, 9, the Hover Pack, 12: 0x13FE50)
     default: return false;
     }
 }
@@ -3292,11 +3292,11 @@ bool StartBentleyAbility(ACTOR* pa, int k)
         SetBentleyState(p, BS3_Hold);   // 0x135248
         return true;
     }
-    case 8:
+    case 8: case 34:   // orig3 0x1400C8 cases 14 / 12: the Size Destabilizer, the Insanity Strike (Bentley's in Sly 3)
         p->n9BC = k;
-        p->pasegAbility = PPart<ASEG>(p->palo, 0x1874);  // +0x130C = +0x1874
+        p->pasegAbility = PPart<ASEG>(p->palo, FN3_TAG | (k == 8 ? 0x19B0u : 0x19ACu));
         if (std::getenv("SLY2N_GADGETPRINT"))
-            std::printf("gadget: Size Destabilizer clip %d\n", p->pasegAbility ? p->pasegAbility->oid : -1);
+            std::printf("gadget: strike %d clip %d\n", k, p->pasegAbility ? p->pasegAbility->oid : -1);
         StartInteract(p, 11, nullptr, JTL_Max);  // 0x1928F8 (+0x4C0, 0xB)
         return true;
     case 10:  // Adrenaline Burst (0x136A90): spend before entering its running animation.
@@ -3307,12 +3307,6 @@ bool StartBentleyAbility(ACTOR* pa, int k)
         // orig: 0x00141D38 (0x136A90's default): entry cost, then Hover Pack's jump kind.
         SpendActorPower(p, k);
         SetJumpKind(&p->jump, 17, 0, 0);
-        return true;
-    case 14:
-        // orig: 0x00141D38 (0x136A90's default): Temporal Lock pending (+0x9BC), the interaction's kind 0xB; the
-        // animation's event 0x27C spends and freezes the guards (gadget.cpp ReleaseTimeLock)
-        p->n9BC = k;
-        StartInteract(p, 11, nullptr, JTL_Max);
         return true;
     default:
         // (0x141D38's default does nothing, e.g. 27)
