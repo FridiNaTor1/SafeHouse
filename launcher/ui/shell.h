@@ -6,6 +6,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -74,6 +75,7 @@ public:
     // LB/RB: previous/next game.
     void cycleGame(int direction) {
         selectGame(static_cast<GameId>((static_cast<int>(game) + direction + kGameCount) % kGameCount));
+        m_chosen = game;
         m_focusRail = true;
     }
     // Puts the pad/keyboard focus on the rail item of the current page.
@@ -89,6 +91,7 @@ public:
     // The rail, drawn straight into the launcher window so pad and keyboard
     // navigation move between it and the page.
     void rail(ImVec2 size) {
+        const NavColumn column;
         auto* dl = ImGui::GetWindowDrawList();
         const ImVec2 o = ImGui::GetWindowPos();
         const float w = railWidth(size.x), bottom = o.y + size.y - footerHeight();
@@ -148,7 +151,10 @@ public:
         };
         const auto row = [&](const char* id, const char* label, Icon icon, View target) {
             item(id, { o.x + pad * 0.5f, ry }, { o.x + w - pad * 0.5f, ry + rowH }, view == target, drawRow(label, icon),
-                 [&, target] { open(target, false); }, nullptr);
+                 [&, target] {
+                     game = m_chosen.value_or(game);
+                     open(target, false);
+                 }, nullptr);
             ry += rowH + px(4);
         };
         row("rail-settings", tr("Settings"), Icon::Cog, View::Settings);
@@ -169,6 +175,8 @@ public:
         m_focusRail = false;
         // Right (or confirm) on the rail enters the page (on the Discord link, right moves to Patreon).
         const bool inRail = railFocused();
+        column.end(inRail);
+        if (!inRail || !m_chosen || input::tracker().lastWasMouse()) m_chosen = game;
         if (inRail && navRightPressed() && !input::tracker().lastWasMouse() && GImGui->NavId != discord) requestFocus();
         // Coming back from the page (left), land on the selected item rather
         // than whichever rail item is nearest.
@@ -355,6 +363,9 @@ private:
         return false;
     }
     bool m_navKey = false, m_wasInRail = false;
+    // The game whose page was last used. Moving down the rail to Settings passes over the other games' tiles, which
+    // selects them: Settings then showed the last tile's game.
+    std::optional<GameId> m_chosen;
     struct Toast {
         std::string text;
         double shown;

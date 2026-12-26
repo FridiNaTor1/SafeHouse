@@ -758,16 +758,8 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         const ImGuiWindow* pageWindow = ImGui::GetCurrentWindow();
         ImGui::EndChild();
         ImGui::PopStyleColor();
-        // Left from a game page's leftmost control goes to the rail: ImGui's own scoring may pick a control above or
-        // below it that starts no further left, depending on the window's size.
-        if (auto& context = *GImGui; shell.view == ui::View::Game && context.NavMoveScoringItems && context.NavMoveDir == ImGuiDir_Left &&
-                                  context.NavWindow == pageWindow && !shell.railFocused()) {
-            const auto& result = context.NavMoveResultLocal;
-            if (!result.ID || ImGui::WindowRectRelToAbs(result.Window, result.RectRel).Max.x > context.NavScoringRect.Min.x) {
-                ImGui::NavMoveRequestCancel();
-                shell.focusRail();
-            }
-        }
+        // Left from a game page's leftmost control goes to the rail.
+        if (shell.view == ui::View::Game && GImGui->NavWindow == pageWindow && !shell.railFocused() && ui::navLeavesLeft()) shell.focusRail();
         shell.rail(size);
         shell.quitDialog([&] {
             if (!fixture) glfwSetWindowShouldClose(window, true);

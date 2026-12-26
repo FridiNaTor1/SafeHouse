@@ -164,10 +164,7 @@ public:
     }
     // The tab was opened: show what is on disk now (for the selected game,
     // when it has settings; otherwise the page keeps the game it shows).
-    void open() {
-        load();
-        m_focusRail = true;
-    }
+    void open() { load(); }
     void open(GameId game) {
         if (hasSettings(game) && (game != GameId::Hackpack || hackpackShown())) m_game = game;
         if (!shown(category)) category = Display;
@@ -273,9 +270,9 @@ public:
         const ImVec2 area = ImGui::GetContentRegionAvail();
         const float railW = std::min(px(220), std::floor(area.x * 0.24f));
         rail(railW, area.y);
+        m_focusRail = false;
         ImGui::SameLine(0, px(18));
         pane(area.x - railW - px(24), area.y, gameRunning);
-        m_focusRail = false;
     }
     void drawDialogs() {
         if (auto r = m_installDialog.poll()) {  // "Choose a folder…" (Games: where games install)
@@ -689,11 +686,16 @@ private:
             if (!shown(i)) continue;
             ImGuiWindow* window = ImGui::GetCurrentWindow();
             const ImGuiID id = window->GetID(names[static_cast<size_t>(i)]);
-            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + width, window->DC.CursorPos.y + px(48) });
+            // (beside the scroll bar of a small screen: ImGui drops the focus of an item under it when a direction is pressed)
+            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + ImGui::GetContentRegionAvail().x, window->DC.CursorPos.y + px(48) });
             ImGui::ItemSize(bb.GetSize());
             if (!ImGui::ItemAdd(bb, id)) continue;
             bool hovered = false, held = false;
-            if (ImGui::ButtonBehavior(bb, id, &hovered, &held) && category != i) selectCategory(i);
+            if (ImGui::ButtonBehavior(bb, id, &hovered, &held)) {
+                if (category != i) selectCategory(i);
+                // A or Enter moves into the category's rows, like Right.
+                if (!input::tracker().lastWasMouse()) m_focusRows = true;
+            }
             // Pad and keyboard focus selects (console style).
             if (ImGui::IsItemFocused() && !input::tracker().lastWasMouse() && category != i && !m_focusRail) selectCategory(i);
             if ((m_focusRail || (focusRequested() && GImGui->FrameCount != focusRequestFrame())) && category == i) {
@@ -722,6 +724,9 @@ private:
     }
     void pane(float width, float height, bool gameRunning) {
         beginCard("settings-pane", { width, height }, 0);
+        const NavColumn column;
+        const bool paneWasFocused = m_paneFocused;
+        m_paneFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
         const float padX = px(24);
         ImGui::SetCursorPos({ padX, px(20) });
         ImGui::BeginGroup();
@@ -750,8 +755,6 @@ private:
         ImGui::PopStyleVar();
         if (m_scrollTop) ImGui::SetScrollY(0), m_scrollTop = false;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { px(12), px(4) });
-        const bool paneWasFocused = m_paneFocused;
-        m_paneFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
         firstRow() = {};
         if (systemCategory) gameRow(locked);
         ImGui::BeginDisabled(locked || readOnly);
@@ -794,6 +797,9 @@ private:
         ImGui::BeginDisabled(locked || readOnly);
         if (button(tr("Restore defaults"), Tone::Quiet, { restoreW, 0 }, Icon::Refresh)) restoreDefaults();
         ImGui::EndDisabled();
+        column.end(m_paneFocused);
+        // Left from the leftmost control goes back to the category.
+        if (m_paneFocused && navLeavesLeft()) m_focusRail = true;
         endCard();
     }
     void restoreDefaults() {
