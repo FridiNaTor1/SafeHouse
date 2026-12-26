@@ -855,7 +855,12 @@ void UpdateJumpTransitions(JUMP* pj)
     for (int iter = 0; iter < 32; ++iter)
     {
         const int s5 = pj->state;
-        if (pj->ploC && !pj->ploC->fInWorld) WarnOnce("0x19C828 (the jump's object left)");
+        if (pj->ploC && !pj->ploC->fInWorld)
+        {
+            // orig3 0x1BD6C8: the object jumped to left the world: falling
+            if (pj->state == 17) SetJumpKind(pj, 3, 0, nullptr);
+            else SetJumpAnimState(pj, 4, nullptr);
+        }
         // (PC addition, debug menu only: Carmelita's moveset has no air targets or paraglider; her double jump below)
         if (!((pj->state < 23 && pj->state >= 9) || pj->state == c_jsRideLink) && !FPcCarm(pa->palo))
         {
