@@ -31,6 +31,7 @@ bool FGuardRunsCommands(LO* pguard, LO* pcmds);             // scptai.cpp: 0x171
 #include "activate.h"
 #include "sw.h"
 #include "so.h"
+#include "stepphys.h"
 #include "vtnative.h"
 #include "objmethod.h"
 #include "xf.h"
@@ -1174,6 +1175,20 @@ struct INITKINDMETHODS
         RegisterObjectMethod(0x103100, [](LO* p, const std::vector<CRef>& a) { return setArray(p, a, 1); });
         RegisterObjectMethod(0x103270, [](LO* p, const std::vector<CRef>& a) { return setArray(p, a, 1); });
         RegisterObjectMethod(0x1033E0, [](LO* p, const std::vector<CRef>& a) { return setArray(p, a, 2); });
+        // orig3: 0x103390 (EOPID 256: a STEP's method -> 0x24DF00: 0x23F3B0 the entry with that tag, 0x24DF48): the shape
+        // its body takes from now on, at once with true. The scripts swap it on the clips' events: 9446 ducked or lying,
+        // 9444 standing again, 46666 in the air; Carmelita's by her own
+        RegisterObjectMethod3(0x103390, [](LO* plo, const std::vector<CRef>& a) {
+            ALO* palo = dynamic_cast<ALO*>(plo);
+            const bool fSnap = a.size() > 1 && a[1].m_tagk == TAGK_Bool && a[1].m_bool;
+            for (size_t i = 0; palo && PstepPhysOf(palo) && i < palo->asoe.size(); ++i)
+                if (palo->asoe[i].tag == NArg(a, 0))
+                {
+                    SetStepMesh(palo, int(i), fSnap);
+                    break;
+                }
+            return CRef(TAGK_Void);
+        });
         RegisterObjectMethod(0x102C38, [](LO* p, const std::vector<CRef>& a) { return set(p, a, false); });
         RegisterObjectMethod(0x102D30, [](LO* p, const std::vector<CRef>& a) { return set(p, a, true); });
         // EOPIDs 231 / 1350 (grf 0x92, field +0x298): the guard busy (0x207598: hits not offered to its jobs), e.g.

@@ -49,6 +49,8 @@ struct STEP
     glm::vec4 vecBase{0.0f};        // +0x240 the object's base in its frame (0x2039C0; Sly 0x1885B8: (0, 0, -75))
     int isoeCustom = -1;            // +0x258 the custom entry (the floor probes; an index in the ALO's entries)
     int isoeOther = -1;             // +0x25C a second mesh (0x203D00)
+    bool fMeshAtRest = false;       // orig3: the custom entry's mesh +0: its points are the second mesh's (0x24DB88; not
+                                    // the actors' yet: theirs always follow, as in Sly 2)
     float sSize = 1.0f;             // +0x260 (0x204DA8)
     int oidMesh = -1;               // +0x264 the entry (by tag) the custom entry is made from
     int isoeSource = -1;            // +0x268 that entry (turned off)
