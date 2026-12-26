@@ -3016,6 +3016,10 @@ struct INITGANG
         RegisterObjectSetter(775, [](LO* plo, const CRef& ref) {
             if (BENTLEY* p = PbentleyFromLo(plo)) p->f1818 = ref.m_tagk == TAGK_F32 ? static_cast<int>(ref.m_g) : ref.m_tagk == TAGK_Bool ? ref.m_bool : ref.m_n;
         });
+        // (Sly 3 only, fields +0x4B4 / +0x4B8 / +0x4BC of his jump) the Hover Pack's flames
+        RegisterObjectSetter3(830, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[0] = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(831, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[1] = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(832, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[2] = dynamic_cast<LO*>(r.m_pbasic); });
         // EOPID 776 (Bentley's option 759, a field (0x92) at +0x181C): the log idle. Ep7's log rolling (task 3251's
         // module 150: s19 sets it, s20 clears it): standing, his idle machine held in state 0x17B (0x136338), his
         // state 0 clip +0x1820 and the heading 0.5 (0x134DA8). Natively the field never reached the actor (R43b)

@@ -88,6 +88,9 @@ struct JUMP
     int n28Sly3 = 0;               // (Sly 3's jump +0x28, orig3 0x1B7268: 0 at a jump from the ground, +1 at the double jump
                                    // (kind 6), kept by the kinds from +0x190; the camera's 0x1BD758 reads it)
     struct CTRL* pctrl21 = nullptr;  // state 21's controller (0x12DE58 kind 8: the record driven to the safe ground)
+    int stHover3 = 0;              // (Sly 3, within state 3) Bentley's hover after a boost: 1 CROSS held (orig3 state 4), 2 let go (5)
+    LO* aploHover3[3]{};           // orig3 +0x194 / +0x198 / +0x19C: its flames (his options 830..832)
+    CSndRef sndHover3;             // orig3 +0x1A0: the boosts' loop
 };
 
 // The damage controller (orig ACTOR +0xDF0, 0x1A0B18 init; its state is ACTOR::nSubDF4: -1 none, 0..12 the
