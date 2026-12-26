@@ -58,9 +58,11 @@ int main(int argc, char** argv) {
     check(has(td, "hold it 2 seconds"), "the cutscene skip's 2 s hold in the comment");
     // Sly 1's own keys stay out of Sly 2's and Sly 3's files
     for (const std::string& other : {st::sly2ToIni(st::Sly2Settings{}), st::sly3ToIni(st::Sly3Settings{})})
-        for (const char* absent : {"Resolution Scale", "Brightness", "Texture Filtering", "Dead Zone", "Layout Revision", "[Game]",
+        for (const char* absent : {"Resolution Scale", "Texture Filtering", "Layout Revision", "[Game]",
                                    "Minimize When Unfocused", "GUI Style", "Fog ="})
             check(!has(other, absent), "a Sly 1 key absent from Sly 2 / Sly 3", absent);
+    for (const char* shared : {"Brightness", "Dead Zone"})   // (Sly 3 has these two as well)
+        check(!has(st::sly2ToIni(st::Sly2Settings{}), shared), "a Sly 1 and Sly 3 key absent from Sly 2", shared);
     check(st::sly2FromIni(st::sly2ToIni(st::Sly2Settings{})).system.keyboardBindings[4] == st::kSly2DefaultKeyboardBindings[4],
           "Sly 2 keeps its keyboard layout");
 

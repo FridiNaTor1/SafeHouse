@@ -127,12 +127,12 @@ inline constexpr int kHudPlacementCount = 4;
 // do not have; Sly 1's other options are SystemSettings fields.
 struct Sly1Options {
     int autoIconify = 0;              // [Display] Minimize When Unfocused
-    float gamma = 1.0f;               // [Graphics] Brightness: the output gamma, 0.50 to 1.50
+    float gamma = 1.0f;               // [Graphics] Brightness: the output gamma, 0.50 to 1.50 (Sly 3 too)
     int textureFiltering = 1;         // [Graphics] Texture Filtering: 0 Bilinear, 1 Trilinear
     int resolutionScale = 100;        // [Graphics] Resolution Scale (%, 50 to 200; with Internal Resolution Native)
     int keyboardRevision = 0;         // [Keyboard] Layout Revision: the default layout the bindings were made with (0: none
                                       // in the file, an older one; sly1_settings.h kSly1KeyboardRevision)
-    float deadZone = 0.35f;           // [Controller] Dead Zone: the sticks' (0.05 to 0.50)
+    float deadZone = 0.35f;           // [Controller] Dead Zone: the sticks' (0.05 to 0.50; Sly 3 too)
     // [Keyboard] Rhythm Triangle / Square / Circle / Cross: the rhythm minigame's own keys (system_settings.h
     // kSly1RhythmPads' order; kKeyUnknown: none)
     std::array<int, kSly1RhythmKeyCount> rhythmKeys{ kSly1DefaultRhythmKeys[0], kSly1DefaultRhythmKeys[1],

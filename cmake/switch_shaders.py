@@ -61,7 +61,8 @@ def game_programs(directory):
     ]
 
 
-GAMES = {'sly2': game_programs(SLY2), 'sly3': game_programs(SLY3)}
+GAMES = {'sly2': game_programs(SLY2),
+         'sly3': game_programs(SLY3) + [('brightness', 'shader_api.vert', None, 'brightness.frag', {}, SLY3)]}
 # (every game's: game '' in the table)
 COMMON = [('imgui', 'imgui.vert', None, 'imgui.frag', {}, NATIVE)]
 

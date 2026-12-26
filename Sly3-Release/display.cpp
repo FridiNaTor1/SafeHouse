@@ -184,6 +184,8 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
     FromUpscaleOptions(s.upscale);
     g_display.outlineThickness = std::clamp(s.outlineThickness, st::kOutlineThicknessMin, st::kOutlineThicknessMax);
     g_display.hudPlacement = std::clamp(s.hudPlacement, 0, st::kHudPlacementCount - 1);
+    g_display.gamma = s.sly1.gamma;            // (the launcher's rows only: FSaveDisplaySettings keeps the file's)
+    g_pcinput.deadZone = s.sly1.deadZone;
     sly2actions::Load(userDir);
 #ifdef __SWITCH__
     // (the Switch: one screen, the swap paces the frames at 30 or 60, 120 on the Switch 2; the internal resolution
