@@ -181,8 +181,6 @@ struct CMFOLLOWWORLD
     bool (*pfnEyeMove)(const glm::vec3& posFrom, const glm::vec3& posTo, glm::vec3* pposOut) = nullptr;
     // the attached view's actor: its mount's world matrix (+0x1D0's vt slot 31), +0x1D4, +0x1BC
     bool (*pfnAttach)(LO* pso, CMATTACH* pattach) = nullptr;
-    // the "invert the look" setting (a progress key: 0x2581C0 of G_GAME +0x3B4C)
-    bool (*pfnFInvertLook)() = nullptr;
     // 0x1619A0(0x2DEB30, 6, 0) (the game's "the camera was turned" event) and the turn sound (0x1FBB90(3))
     void (*pfnCameraTurned)() = nullptr;
     void (*pfnTurnSound)() = nullptr;

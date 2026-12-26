@@ -6,7 +6,6 @@
 #include "vehiclehooks.h"
 #include "cmworld.h"
 #include "splitscreen3.h"
-bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with this file's LM)
 #include "animfind.h"
 #include "pcinput.h"
 #include "actioninput.h"
@@ -902,9 +901,6 @@ void CmOnWorldLoad(SW* psw)
     g_cmfollowworld.pfnFocus = FocusNative;
     g_cmfollowworld.pfnCpdefiRaw3 = GetLoCpdefiRaw3;   // (Sly 3: the focus's vt slot 85, cmfocus3.cpp)
     g_cmfollowworld.pfnAttach = FTurretAttach;  // (the attach policy's mount: cid 0x45, turret.cpp)
-    // the binocucom's "Invert Binocucom Controls" (0x150160: 0x2581C0 of the SVPATH at G_GAME +0x3B4C, the save's
-    // flags.fReverseLookAround, the options' entries 0x51 / 0x52)
-    g_cmfollowworld.pfnFInvertLook = [] { return FSettingFlag("fReverseLookAround"); };
     // the zones' paths (crv.h)
     g_cmfollowworld.pfnCrvPos = [](LO* plo, float s, glm::vec3* ppos, glm::vec3* pdir) {
         if (const CRV* p = PcrvFromLo(plo)) EvalCrvS(p, s, ppos, pdir);

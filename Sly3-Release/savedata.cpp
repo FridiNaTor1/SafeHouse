@@ -508,12 +508,6 @@ void MergeProgressKeepDone(GAMESAVE& gs, const GAMESAVE& gsKeep)
     }
 }
 
-bool FSettingFlag(const char* name)
-{
-    const CRef r = RefGetProgress({"flags", name});
-    return r.m_tagk == TAGK_Bool ? r.m_bool != 0 : r.m_tagk == TAGK_S32 ? r.m_n != 0 : false;
-}
-
 // orig3: 0x21C860 (the challenge start 0x283BB0's reset of the save: every entry named focus_count / complete_count /
 // state / time_played / suck_value (4 bytes) and is_complete / from_memcard (1 byte) zeroed; the rest kept)
 void ClearProgressTaskFields(GAMESAVE& gs)
