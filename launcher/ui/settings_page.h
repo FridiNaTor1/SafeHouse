@@ -686,7 +686,8 @@ private:
             if (!shown(i)) continue;
             ImGuiWindow* window = ImGui::GetCurrentWindow();
             const ImGuiID id = window->GetID(names[static_cast<size_t>(i)]);
-            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + width, window->DC.CursorPos.y + px(48) });
+            // (beside the scroll bar of a small screen: ImGui drops the focus of an item under it when a direction is pressed)
+            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + ImGui::GetContentRegionAvail().x, window->DC.CursorPos.y + px(48) });
             ImGui::ItemSize(bb.GetSize());
             if (!ImGui::ItemAdd(bb, id)) continue;
             bool hovered = false, held = false;

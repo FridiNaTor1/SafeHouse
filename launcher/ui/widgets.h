@@ -142,7 +142,7 @@ inline void setFocus(ImGuiID id, ImGuiWindow* window, bool highlight) {
 // a list into the panel beside it is done by hand: ImGui 1.90 does not move
 // from a window into a nav-flattened child beside it.
 inline bool navRightPressed() {
-    for (ImGuiKey key : { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight })
+    for (ImGuiKey key : { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight })
         if (ImGui::IsKeyPressed(key, false)) return true;
     return false;
 }
@@ -638,11 +638,13 @@ inline Row rowBehavior(const char* strId, float height, bool horizontal, float c
     }
     r.focused = g.NavId == r.id && g.NavWindow == window;
     if (horizontal && r.focused && !r.disabled) {
-        for (ImGuiKey key : { ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
-                              ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight }) {
-            ImGui::SetKeyOwner(key, r.id);
-            if (ImGui::IsKeyPressed(key, r.id, ImGuiInputFlags_Repeat))
-                r.step += (key == ImGuiKey_LeftArrow || key == ImGuiKey_GamepadDpadLeft || key == ImGuiKey_GamepadLStickLeft) ? -1 : 1;
+        // (not ImGui's left stick keys: gamepad_nav.h gives them the right stick, which scrolls, and the left stick is the D-pad)
+        for (ImGuiKey key : { ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight }) {
+            // (a press that began before the row had the focus, e.g. Right held into the page, changes nothing)
+            const bool ours = !ImGui::IsKeyDown(key) || ImGui::GetKeyOwner(key) == r.id;
+            ImGui::SetKeyOwner(key, ours ? r.id : window->ID);
+            if (ours && ImGui::IsKeyPressed(key, r.id, ImGuiInputFlags_Repeat))
+                r.step += (key == ImGuiKey_LeftArrow || key == ImGuiKey_GamepadDpadLeft) ? -1 : 1;
         }
         r.step = std::clamp(r.step, -1, 1);
     }
