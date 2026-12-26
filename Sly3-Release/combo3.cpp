@@ -669,14 +669,13 @@ bool FLeaveCombo3Attack(SLY* p)
 }
 
 // orig3 0x13A9E0 (Sly's motion 0x1AA630 in state 23, the Guru's in his 7): in the air for over 0.1 s (0x2503C8) the
-// velocity steered toward the feet's (+0x1A0 in the world, 0x1C94E8; the floor object's +0x438 / +0x440 part: TODO,
-// none) at up to 2000 / s^2 (0x1205F0), its height kept; with the runner's +0x34 (event 0x2A2) gravity cancelled
+// velocity steered toward the feet's (+0x1A0 in the world, 0x1C94E8) and what carries him (+0x438 / +0x440) at up to 2000 / s^2 (0x1205F0), its height kept; with the runner's +0x34 (event 0x2A2) gravity cancelled
 void UpdateCombo3Motion(ACTOR* p)
 {
     if (!p || !p->palo || !FAirborne3(p)) return;
     CMBR3* pc = PcmbrOf(p, false);
     const glm::vec3 v = VelAloPos(p->palo);
-    glm::vec3 c = -VecJtConvert(p->palo, nullptr, p->vecVel);   // (+0x1A0 is the feet's velocity reversed)
+    glm::vec3 c = VelJumpSupport(&p->jump) - VecJtConvert(p->palo, nullptr, p->vecVel);   // (+0x1A0 is the feet's velocity reversed)
     if (pc && pc->f34)
     {
         if (SOST* ps = Psost(p->palo)) AccelAloPos(p->palo, -glm::vec3(ps->dvGravity));

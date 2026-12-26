@@ -273,6 +273,12 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k)
     return v;
 }
 
+glm::vec3 VelJumpSupport(const JUMP* pj)
+{
+    ALO* palo = dynamic_cast<ALO*>(pj->ploSupport);
+    return palo ? VelAloPos(palo) * pj->gSupport : glm::vec3(0.0f);
+}
+
 // orig: 0x00196AA8 (the velocity *pv kept off the contacts' walls (normals made horizontal, steeper than 0.7):
 // the least-squares push on the normals' Gram matrix; a large push turns state 0 into 1, 2 into 3)
 void PushJumpOffWalls(JUMP* pj, glm::vec3* pv)
@@ -340,7 +346,6 @@ void InitJump(JUMP* pj, ACTOR* pa)
     pj->state = -1;
     pj->kind = -1;
     pj->vecF0 = glm::vec4(F32(0x42140000), 0.0f, F32(0x41C80000), 0.0f);  // 0x2BF740: 37, 0, 25
-    pj->g164 = 1.0f;
     pj->g108 = -60.0f;
     pj->g10C = -50.0f;
     pj->g114 = 50.0f;
@@ -717,7 +722,8 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
         pj->sSizeSaved = pa->sSize;
         SetStepPhysSize(palo, F32(0x3F400000));  // 0.75
     }
-    const glm::vec3 v = VelJumpLaunch(pj, n);
+    glm::vec3 v = VelJumpLaunch(pj, n);
+    v.z += VelJumpSupport(pj).z;
     SetAloVelocityTo(palo, v);  // vt slot 35
     if (static const int s_oid = std::getenv("SLY2N_JUMPPRINT") ? std::atoi(std::getenv("SLY2N_JUMPPRINT")) : 0;
         s_oid && palo && palo->oid == s_oid)
@@ -1170,9 +1176,10 @@ void UpdateJumpInput(JUMP* pj)
     }
     default:
     {
-        // (slot 92 is 0 for Sly) the heading follows the horizontal velocity above 200
-        const float l = std::sqrt(v.x * v.x + v.y * v.y);
-        if (F32(0x43480000) < l) f20 = std::atan2(v.y, v.x) + f21;
+        // (slot 92 is 0 for Sly) the heading follows the horizontal velocity above 200, seen from the support
+        const glm::vec3 vs = v - VelJumpSupport(pj);
+        const float l = std::sqrt(vs.x * vs.x + vs.y * vs.y);
+        if (F32(0x43480000) < l) f20 = std::atan2(vs.y, vs.x) + f21;
         break;
     }
     }
@@ -1214,7 +1221,6 @@ void UpdateJumpInput(JUMP* pj)
             const glm::vec3 perp = mv - dir * d;
             if (d < len && len * -0.25f < d) mv = cmm::LimitVectorLength(perp + dir * len, sv);  // 0x11E9F8
         }
-        if (pj->f160) WarnOnce("the jump on a moving support (+0x160)");
         pj->vecA0 = mv;
     }
     if (pj->z3C < pos.z) pj->z3C = pos.z;
@@ -1266,7 +1272,7 @@ void UpdateJumpMotion(JUMP* pj)
         AccelAloTowardPosition(pa->palo, glm::vec3(0.0f), nullptr, target, &s_clqHover);
         return;
     }
-    glm::vec3 v = VelActor(pa);
+    glm::vec3 v = VelActor(pa) - VelJumpSupport(pj);   // (orig3 0x1B8D9C: the air control works from the support)
     v.z = 0.0f;
     const float len = 0.0f + std::sqrt((v.x * v.x + v.y * v.y) + v.z * v.z);
     const glm::vec3 dir = len < F32(0x38D1B717) ? glm::vec3(1, 0, 0) : v * (1.0f / len);

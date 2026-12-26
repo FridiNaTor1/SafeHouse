@@ -3022,6 +3022,15 @@ struct INITGANG
         RegisterObjectSetter3(830, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[0] = dynamic_cast<LO*>(r.m_pbasic); });
         RegisterObjectSetter3(831, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[1] = dynamic_cast<LO*>(r.m_pbasic); });
         RegisterObjectSetter3(832, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->jump.aploHover3[2] = dynamic_cast<LO*>(r.m_pbasic); });
+        // (Sly 3 only, every actor's jump +0x118 / +0x120) what carries the actor, given on entering and taken away on
+        // leaving (the ships' decks, the dragon's back), and how much of its velocity the jump keeps (the one-number
+        // form 0x156E40: horizontally)
+        RegisterObjectSetter3(759, [](LO* plo, const CRef& r) { if (ACTOR* pa = PactorFromLo(plo)) pa->jump.ploSupport = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(760, [](LO* plo, const CRef& r) {
+            const float g = r.m_tagk == TAGK_F32 ? r.m_g : static_cast<float>(r.m_n);
+            if (ACTOR* pa = PactorFromLo(plo)) pa->jump.gSupport = glm::vec3(g, g, 0.0f);
+        });
+        RegisterObjectSetter3(761, [](LO* plo, const CRef& r) { if (ACTOR* pa = PactorFromLo(plo)) pa->jump.gSupport = r.GetVector(); });
         // EOPID 776 (Bentley's option 759, a field (0x92) at +0x181C): the log idle. Ep7's log rolling (task 3251's
         // module 150: s19 sets it, s20 clears it): standing, his idle machine held in state 0x17B (0x136338), his
         // state 0 clip +0x1820 and the heading 0.5 (0x134DA8). Natively the field never reached the actor (R43b)

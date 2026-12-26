@@ -71,8 +71,8 @@ struct JUMP
     glm::vec3 normalEdge{0.0f};    // +0xE0 the edge's normal (out of the wall)
     int xpkEdge = 0;               // +0x100 the contact's kind
     const void* pvEdge = nullptr;  // +0x104 its feature on the ledge's entry
-    int f160 = 0;                  // +0x160 (on a moving support)
-    float g164 = 1.0f;             // +0x164
+    LO* ploSupport = nullptr;             // (Sly 3 +0x118) what carries the actor (a ship, a ride), set by the scripts
+    glm::vec3 gSupport{1.0f, 1.0f, 0.0f};  // (Sly 3 +0x120) the shares of its velocity the jump keeps
     float sSizeSaved = 1.0f;       // +0x168
     LO* ploZone16C = nullptr;      // +0x16C the Mega Jump's camera zone (actor part +0x42C, oid 1516)
     LO* ploZone170 = nullptr;      // +0x170 its second (+0x430, oid 1517: from the top, 0x197F98's end)

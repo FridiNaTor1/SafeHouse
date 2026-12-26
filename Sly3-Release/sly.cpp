@@ -2105,7 +2105,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
                 if (const ASEGCHN* pchn = PchnFindAseg(pasega->paseg, pa->palo, 1, true))
                     if (pchn->ptrkp) pchn->ptrkp->Eval(nullptr, &v, pmsg->t, pasega->svt);
             pa->vecVel = -glm::vec3(v);
-            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v));
+            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v) + VelJumpSupport(&pa->jump));   // (+0x438 / +0x440)
             break;
         }
         case 0x182: pa->f1044 = 1; break;   // (orig3 0x153738 -> 0x153EA0(p, 1); Sly 2's 0x161)
