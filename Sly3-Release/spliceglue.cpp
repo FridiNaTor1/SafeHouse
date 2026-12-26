@@ -1007,6 +1007,34 @@ CRef RefWorldOption(int bifk, int optid, const CRef* pref)
     return ref;
 }
 
+// a field option nothing has set yet: the word its class's init (vt slot 7) gives it, 0 unless listed (read from the
+// executable, for the fields the scripts ask). The guards' scripts keep 294 / 305 / 355 at their start and write them back
+// on leaving a state: kept as nothing, a guard knocked out afterwards dropped no coins
+bool FRefFieldUnset(int eopid, uint32_t kind, CRef* pref)
+{
+    struct INIT { int eopid; uint32_t u, u1; };
+    static constexpr INIT c_ainit[] = {
+        {166, 0xBF800000}, {292, 0x7F7FFFFF, 0x7F7FFFFF}, {294, 0xFFFFFFFF}, {301, 1}, {302, 0xC2C80000, 0x43AF0000},
+        {303, 0x447A0000}, {304, 1}, {305, 0xC4480000, 0x44480000}, {306, 0x453B8000}, {355, 0xFFFFFF38},
+        {452, 0x44480000}, {522, 0x3F000000}, {782, 0x3FC00000, 0x40200000}, {783, 0x40400000, 0x40A00000}, {798, 1},
+        {861, 0x7F7FFFFF}, {895, 0x7F7FFFFF}, {904, 0x7F7FFFFF}, {914, 0x3F800000}, {918, 0x7F7FFFFF},
+        {1068, 0xFFFFFFFF}, {1113, 0x7F7FFFFF}, {1173, 0x7F7FFFFF}, {1185, 0x44BB8000}, {1292, 0x7F7FFFFF},
+        {1507, 0x41F00000}, {1508, 0x42480000}, {1511, 1}, {1888, 0x3F000000},
+    };
+    if (eopid == 69) return false;   // (computed by the position records)
+    INIT v{eopid, 0, 0};
+    for (const INIT& i : c_ainit)
+        if (i.eopid == eopid) v = i;
+    switch (kind)
+    {
+    case 0x0: pref->SetBool(v.u != 0); return true;
+    case 0x1: pref->SetF32(std::bit_cast<float>(v.u)); return true;
+    case 0x5: pref->SetS32(static_cast<int32_t>(v.u)); return true;
+    case 0xA: pref->SetLm({std::bit_cast<float>(v.u), std::bit_cast<float>(v.u1)}); return true;
+    default: return false;
+    }
+}
+
 CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref);
 // (debug: SLY2N_OPTWATCH=id[,id..]: those options' reads / calls and their results)
 CRef RefOption(int bifk, BASIC* pbasic, int optid, const CRef* pref)
@@ -1540,6 +1568,7 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             const OID oid = static_cast<OID>(plo->U32Field(key.pfnGet, key.ib, 0xFFFFFFFFu));
             if (oid != -1) ref.SetBasic(PloFindSwNearest(plo, oid));
         }
+        else if (!popt && (grf & 0x80) && FRefFieldUnset(eopid, g_disc.U32Elf(vaEopid) & ~0x8000u, &ref)) {}
         else if (!popt && (grf & 0x80) && eopid != S3EOPID(15) && eopid != S3EOPID(13) && eopid != S3EOPID(14) && eopid != S3EOPID(255))
             // (debug, audit 2026-11-b: a field getter of a field no loaded option set, which the native code may keep
             // elsewhere (as N21's clip length, EOPID 114): its value is the field's stored word, or nothing)
