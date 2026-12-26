@@ -282,9 +282,20 @@ class FileLock {
         handle_ = open(file.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (handle_ < 0) throw std::runtime_error("Cannot open installation lock");
 #ifndef __SWITCH__   // (no flock there; the console runs one program at a time)
-        if (flock(handle_, LOCK_EX | LOCK_NB) != 0) {
+        int locked = flock(handle_, LOCK_EX | LOCK_NB);
+#ifdef F_OFD_SETLK
+        if (locked != 0 && errno == ENOSYS) {   // (Android's shared storage has no flock)
+            struct flock whole{};
+            whole.l_type = F_WRLCK;
+            locked = fcntl(handle_, F_OFD_SETLK, &whole);
+        }
+#endif
+        if (locked != 0) {
+            const int error = errno;
             close(handle_);
             handle_ = -1;
+            if (error != EWOULDBLOCK && error != EACCES)
+                throw std::system_error(error, std::generic_category(), "Cannot lock " + file.string());
             throw std::runtime_error("Another installation is in progress");
         }
 #endif
