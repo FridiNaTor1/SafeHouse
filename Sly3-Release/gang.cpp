@@ -1573,6 +1573,7 @@ void UpdateBentleyMotion(ALO* palo)
     case BS3_Hold: case BS3_Fish:   // orig3 0x13ED10: slowed in the air (the hold's state 2, the fishing pole's 2 and 5)
         if (p->n16B0 == 2 || p->fish.state == 2 || p->fish.state == 5) AccelAloPos(palo, VelAloPos(palo) * -2.5f);
         break;
+    case BS3_17: sly3::UpdateCombo3Motion(p); break;   // orig3 0x13A9E0
     default: break;
     }
 }
