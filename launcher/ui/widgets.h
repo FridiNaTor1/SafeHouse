@@ -146,6 +146,40 @@ inline bool navRightPressed() {
         if (ImGui::IsKeyPressed(key, false)) return true;
     return false;
 }
+// Left with nothing further left in the focused window: the caller moves the focus to the column on the left. (ImGui's
+// own scoring may pick an item above or below that starts no further left.)
+inline bool navLeavesLeft() {
+    ImGuiContext& g = *GImGui;
+    if (!g.NavMoveScoringItems || g.NavMoveDir != ImGuiDir_Left) return false;
+    const auto& result = g.NavMoveResultLocal;
+    if (result.ID && ImGui::WindowRectRelToAbs(result.Window, result.RectRel).Max.x <= g.NavScoringRect.Min.x) return false;
+    ImGui::NavMoveRequestCancel();
+    return true;
+}
+// Up and Down stay in the column they start in (the rail, the settings' categories, their rows): ImGui scores the items
+// of all flattened windows, so Up from the top row jumped to the rail. Create it before the column's items, and call
+// end() after them with whether the focus is in this column.
+class NavColumn {
+public:
+    NavColumn() {
+        ImGuiContext& g = *GImGui;
+        m_vertical = g.NavMoveScoringItems && (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down);
+        if (!m_vertical) return;
+        m_local = g.NavMoveResultLocal;
+        m_other = g.NavMoveResultOther;
+        g.NavMoveResultLocal.Clear();
+        g.NavMoveResultOther.Clear();
+    }
+    void end(bool inside) const {
+        if (!m_vertical || inside) return;
+        GImGui->NavMoveResultLocal = m_local;
+        GImGui->NavMoveResultOther = m_other;
+    }
+
+private:
+    bool m_vertical = false;
+    ImGuiNavItemData m_local, m_other;
+};
 
 // ---------------------------------------------------------------- icons
 enum class Icon {
