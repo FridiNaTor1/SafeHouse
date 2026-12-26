@@ -1293,8 +1293,10 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     // (Sly 3, s3-player: the camera is the class 0x05 object (bif 127 gives the first one: orig3 0x126708 / 0x165B28);
     // natively it is a static LOX and g_cm is its runtime, so its position / rotation reads (Sly 3 options 36 / 37 / 38
     // = Sly 2's 34 / 35 / 36) are the live camera's. E.g. i_trainer's look tutorial (LO 4581) compares option 38 with the
-    // direction to its target: with the LOX's load rotation it never matched.)
-    if (bifk == 111 && optid2 >= 34 && optid2 <= 36)
+    // direction to its target: with the LOX's load rotation it never matched.) So are its shake, its cut and its field
+    // of view (options 245 / 304 / 305 = 233 / 292 / 293), which the scripts ask of a player's camera (option 946): a ship
+    // that is hit, a change of ship.
+    if (bifk == 111 && ((optid2 >= 34 && optid2 <= 36) || optid2 == 233 || optid2 == 292 || optid2 == 293))
         if (LO* ploCm = dynamic_cast<LO*>(pbasic); ploCm && ploCm->Cid() == 0x05) return RefCameraOption(bifk, optid2, pref);
     if (pbasic == &s_sndbasic) return RefSoundOption(bifk, optid2, pref);
     if (pjob)
