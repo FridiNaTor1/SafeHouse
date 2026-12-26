@@ -294,8 +294,8 @@ void PostLoadBentley(BENTLEY* p)
     // summoned a bomb with every trap (which also counted as hits on Bison) and turned him toward Bison
     p->f1818 = static_cast<int>(palo->U32Field(0, 0x1818, static_cast<uint32_t>(p->f1818)));
     p->f181C = static_cast<int>(palo->U32Field(0, 0x181C, static_cast<uint32_t>(p->f181C)));  // EOPID 776 (the log idle)
-    p->paseg1820 = PPart<ASEG>(palo, 0x1820);
-    p->paseg1878 = PPart<ASEG>(palo, 0x1878);
+    p->paseg1820 = PPart<ASEG>(palo, FN3_TAG | 0x1944u);
+    p->paseg1878 = PPart<ASEG>(palo, FN3_TAG | 0x19B4u);
     BindJumpParts(p);
     for (const auto& up : palo->axf)  // +0x10B8 = 0x1F4C58(p, 0xB, 1)
         if (up && up->tag == 0xB && up->kind == 1) { p->pxf10B8 = up.get(); break; }
