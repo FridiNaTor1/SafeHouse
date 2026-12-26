@@ -160,6 +160,7 @@ private:
     std::vector<QUAD> m_aquad;
     struct BATCH { int mode; size_t itri, ctri, iline, cline; };
     void CloseBatch();
+    void OpenTriBatch();
     bool FlushPackets(int width, int height);   // (draw packets: the Vulkan renderer)
     void ExtendEdgeTriangle(VTX a, VTX b, VTX c);   // (the binocucom frames on wide pictures)
     void ExtendEdgeLine(VTX v);
