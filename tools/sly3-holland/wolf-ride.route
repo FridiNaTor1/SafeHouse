@@ -15,11 +15,11 @@ move -690 5135 45 135 -500 1100 walk
 move -980 5425 48 135 -500 1100 walk
 move -980 5570 35 72 -500 1100 walk
 move -1125 5860 50 115 -500 1100 walk
-chase 0x3D 94494 195 180 -500 1400 walk jump=58
+chase 0x3D 94494 60 180 -500 1400 walk jump=58
 look 25 0 0 0 - lo=94494:90
 aim 30 -1238 6212 walk CROSS@4+5,CIRCLE@21+4 strength=0.66
 waittask 3218 1 270
-wait 36
+wait 44
 chase 0x3A -1 85 328 -800 850 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
 chase 0x3A -1 85 2800 -800 2200 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=90
 aim 135 -3780 3940 walk CROSS@4+5,SQUARE@29+4,SQUARE@59+5,SQUARE@89+4

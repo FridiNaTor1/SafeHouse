@@ -280,8 +280,8 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     };
     if (kind == 0x80000 && (grf & 2))
     {
-        pg->n33C -= amount;  // the dart: asleep at 0
-        if (pg->n33C <= 0) react(8);
+        pg->nE88 -= amount;  // the dart: asleep at 0, by a count of its own (orig3 +0x1028), not the health
+        if (pg->nE88 <= 0) react(8);
         return true;
     }
     if (kind == 0x200000 && (grf & 2) && pctm->ploSender && FGuardLaunchAllowed(pg, pctm->ploSender, GrfStateBit(6)))

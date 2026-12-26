@@ -362,6 +362,7 @@ void PostLoadGuard(LO* plo)
     pg->ploE74 = PloNear(plo, NField(plo, 0xE74, -1));  // 327
     pg->nE64 = NField(plo, 0xE64, pg->nE64);        // 281
     pg->nE68 = NField(plo, 0xE68, pg->nE68);        // 323
+    pg->nE84 = NField(plo, 0xE84, pg->nE84);        // 294
     pg->ploFEC = PloNear(plo, NField(plo, 0xFEC, -1));  // 331
     pg->plo3F4 = PloNear(plo, NField(plo, 0x3F4, -1));  // 304
     pg->plo3F8 = PloNear(plo, NField(plo, 0x3F8, -1));  // 305
