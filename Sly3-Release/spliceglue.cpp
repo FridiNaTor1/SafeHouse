@@ -490,10 +490,26 @@ struct SOEBASIC : BASIC
 };
 
 // Retail class 0xBC holds the result of a path query. Option 36 reads its world position.
-struct CURVEPOINTBASIC : BASIC
+struct CURVEPOINTBASIC : BASIC   // orig3 0x22F940 (class 0xBC)
 {
-    glm::vec3 pos{0.0f};
+    glm::vec3 pos{0.0f}, dir{0.0f};   // +0x20 / +0x30
+    float s = 0.0f, g = 0.0f;         // +0x40 / +0x44: the distance along the path, the parameter
+    LO* ploCurve = nullptr;           // +0x48
 };
+
+CRef RefCurvePoint(LO* plo, float x, bool fDistance)
+{
+    CRef ref;
+    const CRV* curve = PcrvFromLo(plo);
+    if (!curve) return ref;
+    auto point = std::make_shared<CURVEPOINTBASIC>();
+    point->g = fDistance ? GFromCrvS(curve, x) : x;
+    point->s = SFromCrvG(curve, point->g);
+    EvalCrv(curve, point->g, &point->pos, &point->dir);
+    point->ploCurve = plo;
+    ref.SetOwnedBasic(std::move(point));
+    return ref;
+}
 
 // orig: 0x00101588 -> 0x001F85E0 / 0x001F6030 (option 195: the first entry with this tag). (orig3: 0x101710, the same C in the Sly 3 decomp)
 CRef RefSoeHandle(LO* plo, const std::vector<CRef>& args)
@@ -1128,7 +1144,15 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     if (const auto* point = dynamic_cast<const CURVEPOINTBASIC*>(pbasic))
     {
         CRef ref;
-        if (bifk == 111 && optid == 36) ref.SetVector(point->pos);
+        if (bifk != 111) return ref;
+        switch (optid)
+        {
+        case 36: ref.SetVector(point->pos); break;
+        case 644: ref.SetVector(point->dir); break;
+        case 1249: ref.SetF32(point->s); break;
+        case 1250: ref.SetF32(point->g); break;
+        case 1251: ref.SetBasic(point->ploCurve); break;
+        }
         return ref;
     }
     if (CSnd* psnd = dynamic_cast<CSnd*>(pbasic)) return RefSoundObjectOption(psnd, bifk, optid2, pref);
@@ -1786,9 +1810,25 @@ struct INITENSURE
             const CRV* curve = PcrvFromLo(plo);
             if (!curve) return ref;
             auto point = std::make_shared<CURVEPOINTBASIC>();
-            NearestCrvAll(curve, a[0].GetVector(), &point->pos, nullptr, nullptr, nullptr);
+            NearestCrvAll(curve, a[0].GetVector(), &point->pos, &point->dir, &point->g, &point->s);
+            point->ploCurve = plo;
             ref.SetOwnedBasic(std::move(point));
             return ref;
+        });
+        // ... and its point at a distance (0x22F9B8) / at a parameter (0x22F9E8), the distances of its two ends
+        // (0x22DFB0 / 0x22DFD8): objects that follow the player along another path
+        for (uint32_t pfn : {0x10D660u, 0x10D6E0u})
+            RegisterObjectMethod3(pfn, pfn == 0x10D660u ? +[](LO* plo, const std::vector<CRef>& a) { return RefCurvePoint(plo, GArg(a, 0), true); }
+                                                        : +[](LO* plo, const std::vector<CRef>& a) { return RefCurvePoint(plo, GArg(a, 0), false); });
+        RegisterObjectGetter3(1333, [](LO* plo) {
+            CRef r;
+            if (const CRV* p = PcrvFromLo(plo); p && !p->as.empty()) r.SetF32(p->as.front());
+            return r;
+        });
+        RegisterObjectGetter3(1334, [](LO* plo) {
+            CRef r;
+            if (const CRV* p = PcrvFromLo(plo); p && !p->as.empty()) r.SetF32(p->as.back());
+            return r;
         });
         // 0x1013E8 (option 182 of an ALO: its ASEGA of the ASEG with this oid; 0x1F6788 walks the ASEGA list
         // 0x3E1218), e.g. the boot world's skip of the intro ((s4059 123962 123963): ((alo 182) aseg) then 237)
