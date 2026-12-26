@@ -25,6 +25,8 @@ bool FGuardRunsCommands(LO* pguard, LO* pcmds);             // scptai.cpp: 0x171
 #include "asega.h"
 #include "brx.h"
 #include "clock.h"
+#include "cmworld.h"
+#include "cplcy.h"
 #include "navlink.h"
 #include "cls.h"
 #include "detect.h"
@@ -1302,9 +1304,15 @@ void ResetGuard3CSlot26(LO* plo, LO* pproxy) { ResetGuard(plo, pproxy); }
 NATIVEFN(0x1BA0B8, ResetGuard3CSlot26);
 // orig3: 0x0015F528 (Sly 3's Carmelita 0x3C, vt slot 31 = Sly 2 slot 26; no Sly 2 twin): the guards' reset 0x250E38,
 // her hit points full (0x1F4438(p, 0x1F4458(p)): +0x174 = +0x178, as ResetGuard's n33C), 0x251A58(p, 1) (her 0x420-byte
-// navigation record, made once: TODO(sly3 ai)), her child's vt slot 9 and her marker's state 4 (TODO(sly3 ai)). Before,
+// navigation record, made once: TODO(sly3 ai)), her child's vt slot 9 (TODO(sly3 ai)) and her aim's camera zone (+0x17E8)
+// turned by Camera Options' Strafe (its +0x19C = 4). Before,
 // it was not registered: her acquired instance in v_ext's chase got no reset (no reaction job 0x9C, no detector targets)
-void ResetCarmelita3Slot31(LO* plo, LO* pproxy) { ResetGuard(plo, pproxy); }
+void ResetCarmelita3Slot31(LO* plo, LO* pproxy)
+{
+    ResetGuard(plo, pproxy);
+    LO* pzone = g_psw ? PloFindSwObjectByOid(g_psw, OID(plo->U32Field3(0, 0x17E8, 0xFFFFFFFFu))) : nullptr;
+    if (ZONECM* pz = pzone ? PzonecmFromLo(pzone) : nullptr) pz->camk3 = 4;
+}
 NATIVEFN3(0x15F528, ResetCarmelita3Slot31);
 NATIVEFN(0x206748, DetachGuardSlot27);
 // orig3: 0x0015F5A0 (Carmelita 0x3C's vt slot 32 = Sly 2 slot 27): the guards' 0x251000, her shot list +0x17F8 emptied

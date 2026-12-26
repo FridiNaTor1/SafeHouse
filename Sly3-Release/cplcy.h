@@ -106,6 +106,7 @@ struct ZONECM
     // {on, dt, u} x {pan 1, pan 2, tilt 1, tilt 2}
     struct RET3 { int f = 0; float dt = 2.0f; float u = 1.0f; };
     RET3 aret3[4]{{0, 2.0f, 1.0f}, {0, 2.0f, 1.0f}, {1, 0.0f, 1.0f}, {0, 2.0f, 1.0f}};
+    int camk3 = 0;                  // orig3 +0x19C (the Camera Options kind of the stick: 0 the camera, 4 Strafe)
 };
 
 // The focus object's fields the follow camera reads (a JT-derived player; the original's offsets).

@@ -880,8 +880,9 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         const float y2 = g_pcinput.fPadInvertCameraY ? -pjoy->y2 : pjoy->y2;
         float dradPanTarget = -std::fabs(x2) * x2 * SW_PAN_STICK3;
         float dradTiltTarget = std::fabs(y2) * y2 * SW_TILT_STICK3;
-        if (!FCamReverse3(0, false)) dradPanTarget = -dradPanTarget;
-        if (!FCamReverse3(0, true)) dradTiltTarget = -dradTiltTarget;
+        const int camk = pz ? pz->camk3 : 0;
+        if (!FCamReverse3(camk, false)) dradPanTarget = -dradPanTarget;
+        if (!FCamReverse3(camk, true)) dradTiltTarget = -dradTiltTarget;
         const float ddrad = DSW_STICK * dtReal;
         dradPan = std::clamp(dradPanTarget, dradPan - ddrad, dradPan + ddrad);
         {
