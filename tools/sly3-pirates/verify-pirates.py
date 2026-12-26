@@ -722,7 +722,7 @@ def verify(lines, expected, *, usa=False):
         names = dict(zip(ESCORT_TRIGGERS, triggers))
         expected = tuple(names.get(event, event) for event in expected)
     if expected is SQUID_TAR_HIGH:
-        lines = verify_tar_damage(lines, 4082, 29)
+        lines = verify_tar_damage(lines, 4082, 31)
     if expected is SQUID_REDUX_HIGH:
         lines = verify_tar_damage(lines, 4090, 50)
     if expected is BATTLE:
