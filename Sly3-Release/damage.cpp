@@ -156,16 +156,15 @@ int NScaleDamage(LO* plo, int delta)
 }
 
 // orig: 0x00144418 (vt slot 86 of the actors: the hit takes at least the capacity and is not a touch (0 / 1),
-// 0x80000 or healing (0x100000): fatal)
+// 0x80000 or a light hit (0x100000): fatal)
 // (RENDER-15: Sly 3's hit records carry a positive damage (0x240CB0's amount, e.g. the lasers' 10 from 0x224600, the
 // scripts' SCPT 0x6B, the hack ships'), the copied Sly 2 senders a negative one; orig3 0x1C3470 subtracts the amount
-// (health - delta) and a heal (0x100000) is health - delta as well. The player side takes the magnitude: a loss for
-// every kind but the heal, a gain for the heal, so either sign reaches the counter the same way. Natively a positive
-// Sly 3 amount healed the player and a laser hit on a hack ship (hack.cpp, Sly 3's sign) healed it.)
+// (health - delta), the light hits' (0x100000: below) as well. The player side takes the magnitude, so either sign is a
+// loss. Natively a positive Sly 3 amount healed the player and a laser hit on a hack ship (hack.cpp, Sly 3's sign)
+// healed it.)
 int NDamageDelta3(const CTMSG* pctm)
 {
-    const int n = std::abs(pctm->nState);
-    return pctm->grfFilter == 0x100000 ? n : -n;
+    return -std::abs(pctm->nState);
 }
 
 bool FDamageFatal(ACTOR* pa, const CTMSG* pctm)
@@ -1034,7 +1033,7 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
         else if (d.nFlash != 1) delta = NScaleDamage(pa->palo, NDamageDelta3(&req));
         if (req.grfFilter == 0x100000)
         {
-            // healing
+            // a light hit: its amount lost with no reaction state (a last one is an ordinary hit, 0x200)
             if (0 < *d.pcount + delta)
             {
                 if (d.nFlash != 1)
@@ -1043,11 +1042,11 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
                     d.tFlash = d.tFlashFade = g_clock.t;
                 }
                 *d.pcount += delta;
-                // the healing clip (+0x108, ApplyAsegCur from 0 at speed 1, grf 1, kept at +0x10C), then the hit's
+                // its flinch (+0x108, Sly 3's +0x10C: 0x1C3470; ApplyAsegCur from 0 at speed 1, grf 1), then the hit's
                 // noise as every accepted change (0x1A19A0's tail); natively both were skipped (audit 2026-11 D2)
                 for (const auto& [ib, ppart] : pa->palo->apart)
-                    if (ib == 0xEF8 && ppart && FIsLoDerivedFrom(ppart, S3CID(0x6D)))
-                        ApplyAsegCur(static_cast<ASEG*>(ppart), pa->palo, 0.0f, 1.0f, 1, &d.pasegaHeal);
+                    if (ib == (FN3_TAG | 0xF4Cu) && ppart && FIsLoDerivedFrom(ppart, S3CID(0x6D)))
+                        ApplyAsegCur(static_cast<ASEG*>(ppart), pa->palo, 0.0f, 1.0f, 1, &d.pasegaLightHit);
                 if (NOISETMPL* pt = PtmplNoiseFixed(6)) PnoiseNew(pt, PosAloCenter(pa->palo), pa->palo);
                 return true;
             }

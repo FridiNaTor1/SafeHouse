@@ -109,7 +109,7 @@ struct DAMAGE
     float tFlashFade = 0.0f;       // +0x98 its fade's start (FLT_MAX while reacting)
     float dtFlash = 2.0f;          // +0x9C its length
     float gFlash = 0.0f;           // (the object's +0xD0: the flash's strength; TODO(render))
-    struct ASEGA* pasegaHeal = nullptr;  // +0x10C the healing clip's ASEGA (the clip: the actor's part +0xEF8)
+    struct ASEGA* pasegaLightHit = nullptr;  // +0x10C the light hits' flinch (its clip: Sly 3's part +0xF4C)
     bool fDeathSent = false;       // (Sly 3: the actor's +0xE68: its death broadcast 0xC once, orig3 0x1535E0)
     int cLocalHealth = 0;          // health storage when this actor has no save-backed counter
 };
