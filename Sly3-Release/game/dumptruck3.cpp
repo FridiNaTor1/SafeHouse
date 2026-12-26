@@ -9,7 +9,7 @@
 // overlap 0x27C1C0 (slot 58), the release 0x27A068 (slot 32); the bounds (slot 54 0x27C278) and the drawn wheels
 // (0x27C2F8) are vehicle.cpp's.
 // Camera focus slot 85 (0x27C9E8) shares the RC car's reverse handling in cmfocus3.cpp.
-// Not ported: the body lean (part 0x22's controller) and the watched objects' list (0x1F4670).
+// Not ported: the watched objects' list (0x1F4670).
 // Debug: SLY3_TRUCKPRINT=1.
 
 #include "vehicle.h"
@@ -354,7 +354,7 @@ void TruckForces(ALO* owner)
     correction.z = 0.0f;
     correction.x = Clamp(correction.x, minimum, maximum);
     AccelAloPos(owner, VecConvertXfs(rotation, nullptr, cmm::LimitVectorLength(correction, budget)));   // 0x244828
-    // (the body's lean toward the impulse (part 0x22's controller, +0x370): not ported)
+    // (the body's lean toward the impulse, the RC car's: the disc's one truck has no part 0x22)
 }
 NATIVEFN3(0x27ADC8, TruckForces);
 

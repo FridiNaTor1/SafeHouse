@@ -10,7 +10,7 @@
 // 0x205A78, the enable 0x207E18 (vt slot 83), the mode change 0x2075E8, the messages 0x207FA0, the hit response
 // 0x207AE0 (AUDIT4 MODES-07).
 // Not ported: the clips on L2 / R2 (0x205750: no level sets them), the gun's sound gain (0x207880) and rumble, the
-// body's lean controller (part 0x22's +0x34C), the line-of-sight test of the aim (0x165000).
+// line-of-sight test of the aim (0x165000).
 // Debug: SLY3_RCPRINT=1 (mode, drive, steering, position, shots).
 
 #include "vehicle.h"
@@ -493,6 +493,16 @@ void UpdateRcCar(LO* plo)
     }
 }
 
+// orig3 0x206078 (the end of 0x205A78): the body leans on its wheels: the nose up when the car speeds up, down when it
+// brakes, outward in a turn; 0.00003 rad per unit of acceleration, at most 0.075
+void LeanBody(VEHICLERC3& rc, const glm::vec3& acceleration)
+{
+    if (!rc.target) return;
+    const glm::vec3 turn = cmm::LimitVectorLength(glm::cross(acceleration, glm::vec3(0, 0, 1)) * 3e-5f, 0.075f);
+    const glm::mat3 lean = cmm::BuildRotateMatrixVector(VecConvertXfs(nullptr, rc.follow->pxfRef, turn));
+    rc.target->pos = VecXfValue(rc.follow, glm::mat4(lean * rc.reference));
+}
+
 // orig3 0x205A78 (vt slot 74): gravity, the realignment in the air, the four wheels' suspension, the turn within the
 // impulse budget, then the drive
 void RcCarForces(ALO* owner)
@@ -647,7 +657,12 @@ void RcCarForces(ALO* owner)
         const float reserve = std::max(0.0f, 3.35f - grip) * total / physics->m;
         budget = std::min({11250.0f, std::fabs(correction.x), budget + reserve});
     }
-    AccelAloPos(owner, VecConvertXfs(rotation, nullptr, cmm::LimitVectorLength(correction, budget)));   // 0x244828
+    const glm::vec3 impulse = VecConvertXfs(rotation, nullptr, cmm::LimitVectorLength(correction, budget));
+    AccelAloPos(owner, impulse);   // 0x244828
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+    if (!mod)   // (a mod's vehicle has its own body)
+#endif
+    LeanBody(v.rc, impulse);
     if (FPrint())
     {
         static int s_c = 0;
@@ -962,6 +977,14 @@ void PostLoadRcCar3(VEHICLE& v)
     for (const VEHICLEWHEEL& w : v.wheels) fAll &= w.node != nullptr;
     if (!fAll) v.wheels.clear();
     v.width = v.wheels.size() >= 4 ? v.wheels[0].position.x - v.wheels[2].position.x : 0.0f;
+    for (const auto& pxf : p->axf)
+        if (pxf->tag == 0x22 && pxf->kind == 6)   // 0x203E50: the body's joint, on a spring
+        {
+            rc.follow = pxf.get();
+            rc.reference = glm::mat3(pxf->mat);
+            rc.target = PctrlNewPos(p, rc.follow, 0, Xfm2FromXfm3(0x13), 3, VecXfValue(rc.follow, pxf->mat));
+            break;
+        }
     rc.mode = 0;   // the reset 0x203F38
     if (FPrint())
     {

@@ -337,6 +337,7 @@ void ResetVehicles() {
         for (auto& attachment:v.attachments) { CTRL* control=attachment->meshBinding; DeleteCtrl(&control); attachment->meshBinding=nullptr; }
         for (auto& wheel:v.wheels) { FreeSwXpList(wheel.contacts); wheel.contacts=nullptr; }
         FreeSwXpList(v.truck.impacts); v.truck.impacts=nullptr;
+        CTRL* lean=v.rc.target; DeleteCtrl(&lean); v.rc.target=nullptr;
     }
     s_vehicles.clear(); ResetVehicleBindings();
 }
