@@ -683,7 +683,7 @@ SCENARIOS = {
     "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
     "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2119"), SQUID_INTRO),
     "squid-clear": ("32:4084", 8670, dict(SLY2N_OPTWATCH="2117,2119,2120"), SQUID_CLEAR),
-    "escort-route": ("31:3963", 13550, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1",
+    "escort-route": ("31:3963", 13550, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="1", SLY3_TRIGPRINT="1",
                                             SLY2N_TRACKOID="31:1"), ESCORT_ROUTE),
     "escort": ("31:3979", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_TRIGPRINT="1",
                                       SLY2N_TRACKOID="31:1", SLY3_WALKPRINT="1"), ESCORT),

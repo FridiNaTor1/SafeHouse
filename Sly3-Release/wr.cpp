@@ -20,6 +20,9 @@
 #include "sw.h"
 #include "update.h"
 #include "game/ship3.h"
+#include "so.h"
+#include "worldglobals.h"
+#include "xf.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -28,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
 #include <utility>
 
 glm::vec3 PosJtConvert(LO* a, LO* b, const glm::vec3& v);  // jt.h (0x1A6F00)
@@ -38,6 +42,7 @@ float GRandInRange(float gLow, float gHigh);                  // 0x11D448 (orig3
 float GModPositive(float gDividend, float gDivisor);          // 0x11D898 (orig3 0x11EDB8)
 glm::mat4 MulMatrix4(const glm::mat4& matA, const glm::mat4& matB);  // mat.h (0x11C168)
 glm::mat3 MatRotateAxis(float rad, const glm::vec3& axis);    // 0x11B500
+glm::mat3 NormalizeRotateMatrix3(const glm::mat3& m);         // 0x11B3D0 (orig3 0x11C798)
 
 namespace
 {
@@ -766,3 +771,197 @@ bool FLoadWrOption(LO* plo, int eopid, const float* ag, int n)
     SetWreField(pwr, *pf, ag);
     return true;
 }
+
+// ---- an object that floats on a WR's waves (orig3 0x14B248..0x14BE30, a 0x170-byte record per object in 0x48B278) ----
+
+namespace
+{
+struct FLOATREC;
+// controller kind 10 (vtable 0x353F60)
+struct CTRLFLOAT : CTRL
+{
+    FLOATREC* prec = nullptr;   // +0x1C
+    glm::vec4 rest{0.0f};       // +0x20
+    void Fetch() override;      // 0x14AFB0
+    void Query(glm::vec4* ppos, glm::vec4* pvel, float) override   // 0x14B218
+    {
+        if (ppos) *ppos = rest;
+        if (pvel) *pvel = glm::vec4(0.0f);
+    }
+};
+struct FLOATREC
+{
+    float t = -1.0f;            // +0x00
+    ALO* palo = nullptr;        // +0x04
+    WR* pwr = nullptr;          // +0x08
+    XF* apxf[2]{};              // +0x0C / +0x10: the translation and rotation records it moves
+    float sMove = 0.0f;         // +0x14: the points follow the object once it is this far (negative: never)
+    int c = 0;                  // +0x18
+    glm::vec3 aposLocal[4]{};   // +0x20
+    glm::vec3 aposWorld[4]{};   // +0xA8 (the original keeps their wave phases with them)
+    glm::mat4 matBase{1.0f};    // +0xB0: the object where the points were taken
+    glm::mat4 mat{1.0f};        // +0xF0: the object on the waves
+    CTRL* apctrl[2]{};          // +0x130 / +0x134
+    int mode = 0;               // +0x138
+};
+std::unordered_map<ALO*, FLOATREC> s_mpfloat;
+WORLD_TABLE(s_mpfloat);
+
+// orig3: 0x0028A408 (the WR's displacement at a world point: no envelope, no anchor)
+glm::vec3 DposWrAt(const WR* pwr, const glm::vec3& pos)
+{
+    glm::vec4 ast[4]{};
+    for (int i = 0; i < pwr->cwre; ++i)
+    {
+        const WRE& wre = pwr->awre[i];
+        if (wre.imat < 0 || wre.imat > 3) continue;
+        const int ic = std::clamp(wre.irow, 0, 3);
+        if (wre.wrek == 1) ast[wre.imat][ic] = 1.0f;
+        if (wre.wrek != 0) continue;
+        const glm::vec3 axis = Vec3(wre.axis);
+        const float gLen = glm::length(axis);
+        float gSin, gCos;
+        CalculateSinCos(RadNormalize((gLen > 0.0f ? glm::dot(pos, axis / gLen) : 0.0f) * (wre.rgDot * k2Pi)), &gSin, &gCos);
+        ast[wre.imat][ic] = gCos;
+        if (ic < 3) ast[wre.imat][ic + 1] = gSin;
+    }
+    glm::vec4 d(0.0f);
+    for (int i = 0; i < pwr->cmat && i < 4; ++i) d += pwr->amatDpos[i] * ast[i];
+    return glm::vec3(d);
+}
+
+// orig3: 0x0014B248 (the points taken where the object is)
+void SetFloatBase(FLOATREC* p, const glm::mat4& mat)
+{
+    p->mat = p->matBase = mat;
+    for (int i = 0; i < p->c; ++i) p->aposWorld[i] = glm::vec3(mat * glm::vec4(p->aposLocal[i], 1.0f));
+}
+
+// orig3: 0x0014B370 (once per clock time: one point moves the object, four give its whole matrix: 0x14B9F8 with the
+// points' pseudo-inverse of 0x14B808, for four points their inverse)
+void UpdateFloat(FLOATREC* p)
+{
+    if (g_clock.t == p->t) return;
+    p->t = g_clock.t;
+    const glm::mat4& mat = PxfObj(p->palo)->matWorld;
+    if (0.0f <= p->sMove && p->sMove < glm::length(glm::vec3(mat[3] - p->matBase[3]))) SetFloatBase(p, mat);
+    UpdateWrMatrixes(p->pwr);   // (vt slot 53)
+    if (p->c == 1)
+    {
+        p->mat[3] = glm::vec4(p->aposWorld[0] + DposWrAt(p->pwr, p->aposWorld[0]), 1.0f);
+        return;
+    }
+    glm::mat4 matWorld, matLocal;
+    for (int i = 0; i < 4; ++i)
+    {
+        matWorld[i] = glm::vec4(p->aposWorld[i] + DposWrAt(p->pwr, p->aposWorld[i]), 1.0f);
+        matLocal[i] = glm::vec4(p->aposLocal[i], 1.0f);
+    }
+    p->mat = matWorld * glm::inverse(matLocal);
+}
+
+void CTRLFLOAT::Fetch()
+{
+    UpdateFloat(prec);
+    const glm::mat3 matRef = pxf->pxfRef ? glm::mat3(pxf->pxfRef->matWorld) : glm::mat3(1.0f);
+    if (pxf->kind == 1)
+    {
+        // 0x28F030 (into the parent's space), 0x28C688
+        const glm::vec4 pos = rest + glm::vec4(glm::inverse(matRef) * glm::vec3(prec->mat[3] - prec->matBase[3]), 0.0f);
+        pxf->aseg[1] = pxf->state == 3 && 0.0f < g_clock.dt ? (pos - pxf->aseg[0]) / g_clock.dt : glm::vec4(0.0f);
+        pxf->aseg[0] = pos;
+        pxf->state = 3;
+        return;
+    }
+    // the waves' turn, in the parent's space, before the rest rotation (0x28C6F8)
+    const glm::mat3 matTurn = glm::mat3(prec->mat) * glm::inverse(glm::mat3(prec->matBase));
+    const glm::mat3 m = NormalizeRotateMatrix3(glm::inverse(matRef) * matTurn * matRef) * glm::mat3(MatXfWithValue(pxf, rest));
+    for (int i = 0; i < 3; ++i) pxf->aseg[i] = glm::vec4(m[i], 0.0f);
+    pxf->state = 5;
+}
+
+// orig3: 0x0014BC70 (afloat: the two controllers; one point turns nothing)
+void StartFloat(FLOATREC* p)
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        if (!p->apxf[i] || p->apctrl[i] || (i == 1 && p->c < 2)) continue;
+        auto* pctrl = new CTRLFLOAT();
+        pctrl->kind = 10;
+        pctrl->palo = p->palo;
+        pctrl->pxf = p->apxf[i];
+        pctrl->mode = p->mode;
+        pctrl->prec = p;
+        pctrl->rest = VecXfValue(p->apxf[i], p->apxf[i]->mat);
+        p->apctrl[i] = pctrl;
+        AddXfCtrl(p->palo, p->apxf[i], pctrl);
+    }
+}
+
+// orig3: 0x0014BD58 (no longer: the records put back as they were)
+void StopFloat(FLOATREC* p)
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        if (!p->apctrl[i]) continue;
+        const glm::vec4 rest = static_cast<CTRLFLOAT*>(p->apctrl[i])->rest;
+        DeleteCtrl(&p->apctrl[i]);
+        p->apxf[i]->mat = MatXfWithValue(p->apxf[i], rest);
+        p->apxf[i]->nStamp = ++g_cXfStamp;
+    }
+}
+
+// orig3: 0x0014B6E8 / 0x0014B590 (the object's records named by tag (-1: its own) float on pwr, by one point or by
+// four at the radius s)
+void FloatAloOnWr(ALO* palo, WR* pwr, int tag, float s, float sMove, int mode3)
+{
+    XF* apxf[2] = {palo->apxfRef[0], palo->apxfRef[1]};
+    if (tag != -1)
+    {
+        apxf[0] = apxf[1] = nullptr;
+        for (const auto& up : palo->axf)
+            if (up->tag == tag)
+                for (int i = 0; i < 2; ++i)
+                    if (!apxf[i] && up->kind == (i ? 6 : 1)) apxf[i] = up.get();
+    }
+    const int c = s == 0.0f ? 1 : 4;
+    if (!apxf[0] || (!apxf[1] && c > 1) || !PxfObj(palo)) return;
+    FLOATREC& rec = s_mpfloat[palo];
+    StopFloat(&rec);
+    rec.t = -1.0f;
+    rec.palo = palo;
+    rec.pwr = pwr;
+    rec.apxf[0] = apxf[0];
+    rec.apxf[1] = apxf[1];
+    rec.sMove = sMove;
+    rec.c = c;
+    rec.mode = Xfm2FromXfm3(mode3);
+    static const glm::vec3 s_apos[4] = {{0.0f, 0.0f, 1.0f}, {0.866f, 0.0f, -0.5f}, {0.433f, 0.75f, -0.5f}, {-0.433f, 0.75f, -0.5f}};  // 0x320BA0
+    for (int i = 0; i < c; ++i) rec.aposLocal[i] = s_apos[i] * s;
+    SetFloatBase(&rec, PxfObj(palo)->matWorld);
+    StartFloat(&rec);
+}
+
+struct INITFLOAT
+{
+    INITFLOAT()
+    {
+        // EOPIDs 88..90, an ALO's methods. (88's thunk was taken by Sly 2's SCPT builder 0x1085F0, its look-alike in the
+        // function map: the scripts' boats, buoys and barrels stayed still on the waves)
+        RegisterObjectMethod3(0x101848, [](LO* plo, const std::vector<CRef>& a) {
+            ALO* palo = dynamic_cast<ALO*>(plo);
+            WR* pwr = PwrOf(PloArg(a, 0));
+            if (palo && pwr) FloatAloOnWr(palo, pwr, NArg(a, 1), GArg(a, 2), GArg(a, 3), NArg(a, 4));
+            return CRef(TAGK_Void);
+        });
+        RegisterObjectMethod3(0x101928, [](LO* plo, const std::vector<CRef>&) {
+            if (auto it = s_mpfloat.find(dynamic_cast<ALO*>(plo)); it != s_mpfloat.end()) StartFloat(&it->second);   // 0x14B7A8
+            return CRef(TAGK_Void);
+        });
+        RegisterObjectMethod3(0x1019A0, [](LO* plo, const std::vector<CRef>&) {
+            if (auto it = s_mpfloat.find(dynamic_cast<ALO*>(plo)); it != s_mpfloat.end()) StopFloat(&it->second);   // 0x14B7D8
+            return CRef(TAGK_Void);
+        });
+    }
+} s_initfloat;
+}  // namespace
