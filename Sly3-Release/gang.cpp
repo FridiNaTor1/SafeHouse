@@ -1793,6 +1793,7 @@ bool FMurrayCanDo(MURRAY* p, int n)
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8 (the binocucom)
     // orig3 0x1E23F0: Be The Ball (Sly 3's item 17) has its own ground and jump permissions.
     const bool fBall = n == sly3::Item2FromItem3(17);
+    if (n == 17) return true;   // orig3 0x1E23F0: the Juggernaut Throw, held through the throw
     if (p->state == 22) return fBall;
     switch (p->state)
     {
@@ -1814,6 +1815,7 @@ bool FMurrayCanDo(MURRAY* p, int n)
     {
     case 3: return p->f12F0 && (g_grfjoyt & 2) && !FActiveCplcy(&g_cmpolicies.cpdefault);
     case 22: return p->jump.kind != 0 && p->jump.kind != 11 && p->jump.kind != -1;
+    case 14: return !p->fTimeLock;
     case 1: case 2: case 15: case 16: case 20: case 21: return true;
     default: return false;
     }
@@ -2658,6 +2660,9 @@ void UpdateMurray(LO* plo)
     UpdateActor(p);  // 0x1403D0
     if (!plo->fInWorld) return;
     if (p->pasega190C && FAsegaRetracted(p->pasega190C)) RetractAsegaPp(&p->pasega190C);  // 0x1306A8
+    // orig3 0x1DDCD0 (and 0x1DDD38: his pad taken away)
+    if (p->fTimeLock && (!p->pasegaTimeLock || FAsegaRetracted(p->pasegaTimeLock) || FPlayersPausedSel3(-1) || !PpadctlOf(p)))
+        SetMurrayTimeLock(p, false);
     // (PC addition, debug menu only: Carmelita's moveset, her aim mode and shot; only the objects to use rated)
     const bool fCarmAim = PpadctlOf(p) && FPcCarmGangInput(p, 0, 10, 1);
     UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : 0xF8FA);  // 0x194A40 (the interaction targets, jt.cpp)
@@ -3161,10 +3166,23 @@ bool StartMurrayAbility(ACTOR* pa, int k)
     case 16:
         SetMurrayState(p, 0x15);
         return true;
+    case 14:   // orig3 0x1545A0: the Temporal Lock, his in Sly 3 (gadget.cpp ReleaseTimeLock)
+        p->n9BC = k;
+        StartInteract(p, 11, nullptr, JTL_Max);
+        return true;
     default:
         if (k == sly3::Item2FromItem3(17)) { sly3::StartBall3(p); return true; }   // (s3-gadgets) orig3 0x1E25B0 case 17
         return false;  // (0x141D38: nothing for Murray's other ids, e.g. 27)
     }
+}
+
+void SetMurrayTimeLock(ACTOR* pa, bool f)
+{
+    MURRAY* p = PmurrayFromLo(pa->palo);
+    if (!p || p->fTimeLock == f) return;
+    p->fTimeLock = f;
+    SetGuardsFrozen(f);
+    ApplyAsegCur(f ? PPart<ASEG>(p->palo, FN3_TAG | 0x1CA4u) : nullptr, p->palo, 0.0f, 1.0f, 0, &p->pasegaTimeLock);
 }
 
 // The blasts where a guard is hit (from its hit function orig3 0x251C08): the Juggernaut Throw's (0x1E2910: the object

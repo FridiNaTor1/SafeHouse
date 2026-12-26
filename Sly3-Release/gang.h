@@ -150,10 +150,13 @@ struct MURRAY : ACTOR
     int nRow1C64 = -1;
     float tRow1C68 = 0.0f;
     LO* pboat1C90 = nullptr;
+    bool fTimeLock = false;        // (Sly 3) +0x1C9C the Temporal Lock holds the guards, as long as its effect +0x1CA8 plays
+    ASEGA* pasegaTimeLock = nullptr;
 };
 
 BENTLEY* PbentleyFromLo(LO* plo);  // null outside 0x37
 BENTLEY* PbentleyGlobal();         // D_002DD5BC (the world's Bentley)
+void SetMurrayTimeLock(ACTOR* pa, bool f);  // orig3 0x1E4E98
 MURRAY* PmurrayGlobal();           // D_002F7900 (the world's Murray)
 void PlayMurrayBlast(const CTMSG* pctm, const glm::vec3& pos);  // orig3 0x1E2910 / 0x1E29B0 (a guard's hit)
 MURRAY* PmurrayFromLo(LO* plo);    // null outside 0x36

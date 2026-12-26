@@ -43,7 +43,6 @@ bool ReleaseSmokeBomb(ACTOR* pa);                   // orig 0x00140F90 event 0x2
 bool ReleaseTimeLock(ACTOR* pa);                    // orig 0x00140F90 event 0x27C case 0xE (Temporal Lock)
 bool ReleaseRoar(ACTOR* pa);                        // orig 0x00140F90 event 0x27C case 0x15 (Guttural Roar)
 void SetGuardsFrozen(bool f);                       // orig 0x0019F170
-void UpdateGuardsFrozen();                          // orig 0x0019F120
 bool ReleaseCaneAbility(ACTOR* pa);                 // orig 0x00140F90 event 0x27C; caller checks ASEGA owner
 struct SW;
 void RemoveMegaJump(SW* psw);                       // orig 0x0014C258 (the current player's Mega Jump slot emptied, not owned)
