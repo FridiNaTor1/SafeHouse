@@ -1,8 +1,18 @@
 package org.safehouse.android;
 
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import com.recomplauncher.savedoor.RecompSaveDoor;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.libsdl.app.SDLActivity;
 
 /** The desktop launcher (launcher/main.cpp) rendered natively through SDL's Android bridge and OpenGL ES. */
@@ -30,10 +40,28 @@ public class LauncherActivity extends SDLActivity {
     volatile boolean resumed;
     @Override protected void onResume() {
         super.onResume(); DesktopMode.apply(this);
+        updateSaveDoor();
         resumed = true;
         NativeBridge.resumeRunningGame(this);   // (back from Recents or the icon while a game runs: the game's activity)
     }
-    @Override protected void onPause() { resumed = false; super.onPause(); }
+    @Override protected void onPause() { resumed = false; updateSaveDoor(); super.onPause(); }
+    /** RecompLauncher's save door (AndroidManifest.xml) only knows the default save folder. While Settings > Games "Keep
+     *  saves in" names another one (backend.h customSaveRoot), it is off: RecompLauncher would find old saves or none
+     *  there, and put cloud saves back where the games do not read them. */
+    private void updateSaveDoor() {
+        File file = new File(getFilesDir(), "config/SafeHouse/launcher.json");
+        boolean custom = false;
+        if (file.isFile()) {
+            byte[] text = new byte[(int) file.length()];
+            try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
+                in.readFully(text);
+                custom = !new JSONObject(new String(text, StandardCharsets.UTF_8)).optString("user_dir").isEmpty();
+            } catch (IOException | JSONException error) { return; }   // (being written, or damaged: as it was)
+        }
+        getPackageManager().setComponentEnabledSetting(new ComponentName(this, RecompSaveDoor.class),
+            custom ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            PackageManager.DONT_KILL_APP);
+    }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);   // (NativeBridge.resumeRunningGame reads "game-asked": the game's own showLauncher)

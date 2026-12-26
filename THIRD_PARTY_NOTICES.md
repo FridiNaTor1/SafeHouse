@@ -24,6 +24,8 @@ VR (Sly 2's optional OpenXR mode, `Sly2-Release/vr.cpp`): the OpenXR headers 1.1
 
 Custom Vulkan drivers on Android (arm64 only; Settings > Display > Vulkan driver, `platform/android/vulkan_driver.h`): libadrenotools by Billy Laws (BSD-2-Clause, https://github.com/bylaws/libadrenotools) with liblinkernsbypass by Billy Laws (BSD-2-Clause), unmodified in `Libraries/adrenotools/` (commits in `Libraries/adrenotools/SAFEHOUSE.txt`), built into the games and as `libhook_impl.so` / `libmain_hook.so`. Licence texts in `licenses/adrenotools/`. No driver is shipped: the player imports their own driver package (e.g. Mesa Turnip, MIT).
 
+RecompLauncher's save door on Android (`android/app/src/main/java/com/recomplauncher/savedoor/RecompSaveDoor.java`, unmodified): from RecompLauncher (GPL-3.0-or-later, https://github.com/elripalda/RecompLauncher, commit 4bfa190).
+
 Upscaling (Sly 2's FSR 1 option, `Sly2-Release/fsr.h`): AMD FidelityFX Super Resolution 1.0 by Advanced Micro Devices, Inc. (MIT). Its shader headers `ffx_a.h` and `ffx_fsr1.h` (https://github.com/GPUOpen-Effects/FidelityFX-FSR, commit a21ffb8f6c13233ba336352bdff293894c706575) are kept unmodified in `Libraries/fidelityfx-fsr1/`; `Sly2-Release/fsreasu.frag` and `fsrrcas.frag` are GLSL versions of their EASU and RCAS passes. The licence text is in `licenses/fidelityfx-fsr.txt`. FidelityFX is a trademark of Advanced Micro Devices, Inc.
 
 No original Sly Cooper game data is included in release packages.
