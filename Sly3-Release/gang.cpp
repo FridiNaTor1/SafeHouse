@@ -1770,7 +1770,7 @@ void PostLoadMurray(MURRAY* p)
     BindGaitParts(&p->gait1630, palo, 0x1630);
     BindGaitParts(&p->gaitRun, palo, 0x1540);
     BindRootBlendParts(&p->rb16F0, palo, 0x16F0);  // 0x1A0300
-    p->psm16E0 = PPart<SM>(palo, 0x16E0);
+    p->psm16E0 = PPart<SM>(palo, FN3_TAG | 0x1760u);
     // TODO(actors): 0x20BD88 (+0x1850)
     PostLoadJtThrow(p->jtthrow1910);  // 0x21F388 (+0x1910)
     AttachActorLook(p, 0x2F);  // 0x1426E8 (Sly 3: the record of tag 0x2F, orig3 0x1DCD88 -> 0x155190)
