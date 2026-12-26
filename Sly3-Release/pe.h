@@ -74,6 +74,10 @@ void StartEffectByOid3(int oidEffect, int oidSource, float g, LO* ploContext, bo
 void StopTriggeredPe(const LO* ppe, const LO* ploFrame);
 // A PE whose kind (+0xD8, option 539) is 0: a one-shot, out of the world from its start (0x1FE5E0)
 bool FPeOneShot(const LO* plo);
+// orig3: 0x1FEDB0 (the component oidComp of ppe) and the vectors the scripts read and set on it: its acceleration (EOPID
+// 572: the wind of the last boss's arena) and its direction (564: the shark's debris). False: none such.
+bool FGetPeCompVec(LO* ppe, int oidComp, int eopid, glm::vec3* pv);
+void SetPeCompVec(LO* ppe, int oidComp, int eopid, const glm::vec3& v);
 // Statistics / debugging (SLY3_PEDBG=1 prints the instances).
 struct PESTATS
 {

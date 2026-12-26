@@ -41,6 +41,7 @@
 #include "nav.h"
 #include "disc.h"
 #include "lo.h"
+#include "pe.h"
 #include "sidebag.h"
 #include "smrun.h"
 #include "spliceobj.h"
@@ -486,6 +487,14 @@ struct SOEBASIC : BASIC
 {
     ALO* palo = nullptr;
     size_t isoe = 0;
+    uint32_t worldSerial = 0;
+};
+
+// orig3: classes 0xBF / 0xC0, a component of a particle effect (pe.h): option 629's result (0x107410)
+struct PECOMPBASIC : BASIC
+{
+    LO* ppe = nullptr;
+    int oidComp = 0;
     uint32_t worldSerial = 0;
 };
 
@@ -1158,6 +1167,16 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
     }
     s_optid3Cur = optid;
+    if (const auto* handle = dynamic_cast<const PECOMPBASIC*>(pbasic))
+    {
+        CRef ref;
+        if (!s_psw || handle->worldSerial != s_psw->serial || !FBasicLive(handle->ppe)) return ref;
+        const int eopid = EopidFromOptid(0xBF, optid);
+        glm::vec3 v;
+        if (bifk == 111 && FGetPeCompVec(handle->ppe, handle->oidComp, eopid, &v)) ref.SetVector(v);
+        if (bifk == 110 && pref && pref->m_tagk == TAGK_Vector) SetPeCompVec(handle->ppe, handle->oidComp, eopid, pref->GetVector());
+        return ref;
+    }
     // Sly 3's BIF 125 uses the challenge manager's class 0xC6 option table.
     const int challengeOption = pbasic == &s_cmbasic && bifk == 111 ? EopidFromOptid(0xC6, optid) : -1;
     if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 &&
@@ -1739,6 +1758,18 @@ struct INITENSURE
     INITENSURE()
     {
         RegisterObjectMethod(0x101588, RefSoeHandle);
+        RegisterObjectMethod3(0x107410, [](LO* plo, const std::vector<CRef>& a) {
+            CRef ref;
+            ref.SetBasic(nullptr);
+            glm::vec3 v;
+            if (!s_psw || !FGetPeCompVec(plo, NArg(a, 0), 572, &v)) return ref;
+            auto handle = std::make_shared<PECOMPBASIC>();
+            handle->ppe = plo;
+            handle->oidComp = NArg(a, 0);
+            handle->worldSerial = s_psw->serial;
+            ref.SetOwnedBasic(std::move(handle));
+            return ref;
+        });
         // option 90 of an ALO (EOPID 38): its attachment's contacts off (getter 0x1F6838: +0xEC's +0x70 bit 2, 1 without
         // an attachment; setter 0x1F6860), e.g. the Ep1 heist harpoon on the sign (block 123952's s2247)
         RegisterObjectGetter(38, [](LO* plo) {
