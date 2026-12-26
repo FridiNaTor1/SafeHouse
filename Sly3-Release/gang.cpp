@@ -871,11 +871,12 @@ void SetBentleyHold(BENTLEY* p, int n)
     if (p->n16B0 == -1 || n == -1)
         ShowAloGlobs(p->palo, 0x2B6, n != -1);
     p->n16B0 = n;
+    p->vecVel = glm::vec3(0.0f);   // orig3 0x13F440: in every state
     ASEG* paseg = nullptr;
     int grfapl = 1;
     switch (n)
     {
-    case 0: paseg = PPart<ASEG>(p->palo, 0x14E4); p->vecVel = glm::vec3(0.0f); break;
+    case 0: paseg = PPart<ASEG>(p->palo, 0x14E4); break;
     case 1: paseg = p->rb14F0.pbl; grfapl = 9; break;
     case 2:
         paseg = PPart<ASEG>(p->palo, 0x14E8);
@@ -883,8 +884,8 @@ void SetBentleyHold(BENTLEY* p, int n)
         grfapl = 9;
         break;
     // orig3 0x13F440: use the pocket approach and placement clips.
-    case 3: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x164Cu); grfapl = 9; p->vecVel = glm::vec3(0.0f); break;
-    case 4: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1650u); p->vecVel = glm::vec3(0.0f); break;
+    case 3: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x164Cu); grfapl = 9; break;
+    case 4: paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1650u); break;
     default: break;
     }
     ClearSmaHandle(&p->psma);  // 0x1F15B8
@@ -1569,7 +1570,9 @@ void UpdateBentleyMotion(ALO* palo)
     case BS3_Damage: UpdateDamageMotion(p); break;  // 0x1A1148
     case BS3_Interact: UpdateInteractMotion(p); break;  // 0x194170 (+0x4C0)
     case BS3_Climb: WarnOnce("Bentley's motion of state " + std::to_string(p->state)); break;
-    case 6: if (p->n16B0 == 2) WarnOnce("Bentley's motion of state 6"); break;
+    case BS3_Hold: case BS3_Fish:   // orig3 0x13ED10: slowed in the air (the hold's state 2, the fishing pole's 2 and 5)
+        if (p->n16B0 == 2 || p->fish.state == 2 || p->fish.state == 5) AccelAloPos(palo, VelAloPos(palo) * -2.5f);
+        break;
     default: break;
     }
 }
