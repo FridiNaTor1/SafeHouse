@@ -811,7 +811,7 @@ void UpdateBentleyTransitions(BENTLEY* p)
                 if (p->fRetailPush) SetBentleyState(p, BS3_Idle);
                 OpenBinoc(p, 0, nullptr, nullptr);
             }
-            else if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) FInteractCircle(p);  // 0x1938C0 (+0x4C0, 0xF8FE)
+            else if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) FInteractCircle(p);  // 0x1938C0 (+0x4C0)
             else tryInteract();
             if (p->fRetailPush && !p->fPushBlendLocked && p->state >= BS3_Push && p->state <= BS3_Push7)
                 UpdateBentleyPushBlendMode(p);
@@ -1457,7 +1457,9 @@ void UpdateBentley(LO* plo)
     }
     // (PC addition, debug menu only: Carmelita's moveset, her aim mode and shot; only the objects to use rated)
     const bool fCarmAim = PpadctlOf(p) && FPcCarmGangInput(p, BS3_Idle, BS3_Run, BS3_Walk);
-    UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : 0xF8FE);  // 0x194A40 (the interaction targets, jt.cpp)
+    // (orig3 0x13D3C8: his +0x1110 is 0x2880, without Sly 2's crawl hooks (4): in his chair he has no crawl shape and was
+    // thrown on top of the table)
+    UpdateJtCandidates(p, FPcCarm(p->palo) ? 0x80 : 0x2880);  // 0x194A40 (the interaction targets, jt.cpp)
     UpdateBentleyF00(p);
     // (every frame, with or without the pad, as the original (0x13DE58 -> 0x13D518): a scripted Bentley's leap (SCPT 0x36) ends;
     // the pad readers are null-safe. SLY3_GANGTRANS0=1: only with the pad, as before)
