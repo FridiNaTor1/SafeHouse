@@ -2336,7 +2336,7 @@ void MurrayTakeObject(ACTOR* pa, LO* puse)
 
 bool FStartMurrayCarrySlam(MURRAY* p)
 {
-    if (!PPart<ASEG>(p->palo, 0x1438)) return false;
+    if (!PPart<ASEG>(p->palo, FN3_TAG | 0x1574u)) return false;
     p->f143C = 0;
     SetMurrayState(p, 8);
     return true;
@@ -2547,7 +2547,7 @@ void SetMurrayState(MURRAY* p, int n)
     case 8:
         // Diablo Fire Slam (19) / the slam of a carried guard: +0x1AE4 when +0x143C, else +0x1438; no velocity
         // (orig3 0x1DE690 case 8: +0x1AC4 (oid 555) when +0x1578, else +0x1574; Sly 2's +0x1AE4 is Sly 3's rowing clip 0 +0x1C6C)
-        paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) && p->f143C ? PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) : PPart<ASEG>(p->palo, 0x1438);
+        paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) && p->f143C ? PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) : PPart<ASEG>(p->palo, FN3_TAG | 0x1574u);
         p->vecVel = glm::vec3(0.0f);
         break;
     case 21:
