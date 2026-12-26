@@ -155,6 +155,7 @@ struct MURRAY : ACTOR
 BENTLEY* PbentleyFromLo(LO* plo);  // null outside 0x37
 BENTLEY* PbentleyGlobal();         // D_002DD5BC (the world's Bentley)
 MURRAY* PmurrayGlobal();           // D_002F7900 (the world's Murray)
+void PlayMurrayBlast(const CTMSG* pctm, const glm::vec3& pos);  // orig3 0x1E2910 / 0x1E29B0 (a guard's hit)
 MURRAY* PmurrayFromLo(LO* plo);    // null outside 0x36
 // The class's native data (step.cpp PstepNew): null outside 0x36 / 0x37
 STEP* PstepNewGang(ALO* palo);

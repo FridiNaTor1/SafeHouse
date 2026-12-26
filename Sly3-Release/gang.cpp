@@ -1749,7 +1749,7 @@ void PostLoadMurray(MURRAY* p)
     sly3::InitBall3(p);   // (s3-gadgets) Be The Ball's parts (Sly 3 +0x1AE4..)
     p->psmIdle = PPart<SM>(palo, 0x1028);
     p->paseg13E0 = PPart<ASEG>(palo, 0x13E0);
-    p->paseg1AE8 = PPart<ASEG>(palo, 0x1AE8);
+    p->paseg1AE8 = PPart<ASEG>(palo, FN3_TAG | 0x1AC8u);   // Raging Inferno Flop's (Sly 2's +0x1AE8 is a rowing clip)
     // Both retail builds select these Sly 3 parts for the carry anchor and the throw and pickup clips.
     p->plo13EC = PloPart(palo, FN3_TAG | 0x153Cu);
     p->paseg140C = PPart<ASEG>(palo, FN3_TAG | 0x155Cu);
@@ -3133,7 +3133,7 @@ bool StartMurrayAbility(ACTOR* pa, int k)
         return true;
     case 15:
         p->n9BC = k;
-        p->pasegAbility = PPart<ASEG>(p->palo, 0x1AC4);  // +0x130C
+        p->pasegAbility = PPart<ASEG>(p->palo, FN3_TAG | 0x1AACu);  // +0x130C (orig3 0x1E25B0: +0x13F4 = +0x1AAC)
         StartInteract(p, 11, nullptr, JTL_Max);
         return true;
     case 19:
@@ -3157,6 +3157,22 @@ bool StartMurrayAbility(ACTOR* pa, int k)
         if (k == sly3::Item2FromItem3(17)) { sly3::StartBall3(p); return true; }   // (s3-gadgets) orig3 0x1E25B0 case 17
         return false;  // (0x141D38: nothing for Murray's other ids, e.g. 27)
     }
+}
+
+// The blasts where a guard is hit (from its hit function orig3 0x251C08): the Juggernaut Throw's (0x1E2910: the object
+// +0x1AB0 by the clip +0x1AB4, with the power-up) and the Diablo Fire Slam's (0x1E29B0: +0x1AB8 / +0x1ABC)
+void PlayMurrayBlast(const CTMSG* pctm, const glm::vec3& pos)
+{
+    MURRAY* p = PmurrayGlobal();
+    if (!p) return;
+    const bool fThrow = pctm->grfFilter == 0x20000 && FPowerupOwned(17);
+    const bool fSlam = pctm->grfFilter == 0x40000 && pctm->ploSender == p->palo && p->f143C;
+    if (!fThrow && !fSlam) return;
+    ALO* palo = PPart<ALO>(p->palo, FN3_TAG | (fThrow ? 0x1AB0u : 0x1AB8u));
+    ASEG* paseg = PPart<ASEG>(p->palo, FN3_TAG | (fThrow ? 0x1AB4u : 0x1ABCu));
+    if (!palo || !paseg || palo->fInWorld) return;   // (still playing)
+    SetAloPos(palo, pos);
+    ApplyAseg(paseg, palo, 0.0f, 1.0f, 0, nullptr);
 }
 
 // orig 0x00136870 (Bentley's slot 99) for the gadget framework

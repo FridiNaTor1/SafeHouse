@@ -295,6 +295,7 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf |= pctm->ploSender && FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)) ? 0x20 : 8;
         SetGuardMode(pg, kind == 0x400000 ? 8 : 0x22);  // (Sly 3's modes 0xE / 0xC)
     }
+    PlayMurrayBlast(pctm, PosLoWorld(palo));
     pg->n33C = std::clamp(pg->n33C - amount, 0, std::max(pg->n338, 0));
     if (pg->n33C <= 0) grf |= 0x10;
     // (Sly 3: 0x255D78(p, source, mask 0x2A) makes it a stagger; not in the decomp, natively read as the surprise test,
