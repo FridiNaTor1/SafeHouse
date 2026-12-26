@@ -354,10 +354,11 @@ bool FHeld(GRAPPLE3& g, uint32_t grf)   // (the pad record's +0x18 & grf)
 }
 
 // ---------------------------------------------------------------- the rope (path options, rope.cpp)
+PFNOBJSETTER PfnRopeSetter(int eopid2) { return PfnObjectSetter(sly3::Eopid3FromEopid2(eopid2)); }   // (looked up by Sly 3's)
 void SetRopeObj(LO* rope, int eopid2, LO* plo)
 {
     if (!rope) return;
-    if (PFNOBJSETTER pfn = PfnObjectSetter(eopid2))
+    if (PFNOBJSETTER pfn = PfnRopeSetter(eopid2))
     {
         CRef r;
         if (plo) r.SetBasic(plo);
@@ -368,17 +369,17 @@ void SetRopeObj(LO* rope, int eopid2, LO* plo)
 void SetRopeF(LO* rope, int eopid2, float g)
 {
     if (!rope) return;
-    if (PFNOBJSETTER pfn = PfnObjectSetter(eopid2)) { CRef r; r.SetF32(g); pfn(rope, r); }
+    if (PFNOBJSETTER pfn = PfnRopeSetter(eopid2)) { CRef r; r.SetF32(g); pfn(rope, r); }
 }
 void SetRopeN(LO* rope, int eopid2, int n)
 {
     if (!rope) return;
-    if (PFNOBJSETTER pfn = PfnObjectSetter(eopid2)) { CRef r; r.SetS32(n); pfn(rope, r); }
+    if (PFNOBJSETTER pfn = PfnRopeSetter(eopid2)) { CRef r; r.SetS32(n); pfn(rope, r); }
 }
 void SetRopeForce(LO* rope, const glm::vec3& v)
 {
     if (!rope) return;
-    if (PFNOBJSETTER pfn = PfnObjectSetter(1211)) { CRef r; r.SetVector(v); pfn(rope, r); }
+    if (PFNOBJSETTER pfn = PfnRopeSetter(1211)) { CRef r; r.SetVector(v); pfn(rope, r); }
 }
 void ShowLo(LO* plo, bool f)
 {
@@ -771,7 +772,7 @@ void SetHookState(GRAPPLE3& g, int st)
     case 2:
     {
         SetRopeObj(g.rope, 1208, g.anchor);
-        SetRopeObj(g.rope, 1209, g.hook);
+        SetRopeObj(g.rope, 1209, g.muzzle);   // (+0x208; the start +0x20C rides on the hook)
         SetRopeForce(g.rope, glm::vec3(0.0f, 0.0f, -500.0f));
         SetRopeF(g.rope, 1210, 50.0f);
         SetRopeN(g.rope, 1212, 2);
