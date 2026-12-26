@@ -53,6 +53,7 @@
 #include "aijobs.h"
 
 #include <algorithm>
+#include <bit>
 #include <set>
 #include <cstring>
 #include "guard.h"
