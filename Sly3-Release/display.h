@@ -67,6 +67,8 @@ struct DISPLAY
     bool fFastShadows = false;
     // Settings.ini [Graphics] Outline Thickness (%): the cel outlines' width, 100 the original's (render.cpp)
     int outlineThickness = 100;
+    // Settings.ini [Graphics] Brightness: the gamma the picture is shown with, 1 the original's (gl.cpp FDrawBrightness)
+    float gamma = 1.0f;
     // Upscaling (Settings.ini [Display] Upscaling, Upscaling Method / Preset / Sharpness; --upscale, fsr.h; default
     // off = the current pictures): on, the scene renders at the preset's fraction of the picture (in place of the
     // internal resolution) and the method (FSR 1: EASU + RCAS) scales it up; the HUD, menus and overlays then draw at

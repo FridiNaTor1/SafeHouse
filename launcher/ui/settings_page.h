@@ -815,6 +815,7 @@ private:
             s.renderer = d.renderer;
             if (m_game == GameId::Sly3) m_sly2.game.nativeOpenGLPresentation = 0;
             if (iniGame()) m_sly2.outlineThickness = settings::Sly2Settings{}.outlineThickness;
+            if (m_game == GameId::Sly3) m_sly2.sly1.gamma = settings::Sly1Options{}.gamma;
             if (hackpack()) setUnknown("Graphics", "Edge Smoothing", "Morphological"), setUnknown("Graphics", "Brightness", "50");
             if (m_game == GameId::Sly1) {
                 const settings::Sly1Options o;
@@ -852,7 +853,7 @@ private:
             std::copy(std::begin(d.tankKeyBindings), std::end(d.tankKeyBindings), s.tankKeyBindings);
             m_sly2.game.invertBinocucom = settings::Sly2GameOptions{}.invertBinocucom;
             m_sly2.game.invertTurret = settings::Sly2GameOptions{}.invertTurret;
-            if (m_game == GameId::Sly1) m_sly2.sly1.deadZone = settings::Sly1Options{}.deadZone;
+            if (m_game == GameId::Sly1 || m_game == GameId::Sly3) m_sly2.sly1.deadZone = settings::Sly1Options{}.deadZone;
             if (m_game == GameId::Sly1) m_sly2.sly1.rhythmKeys = settings::Sly1Options{}.rhythmKeys;
             break;
         case Interface: s.guiStyle = d.guiStyle, s.guiScale = d.guiScale; break;
@@ -1176,6 +1177,14 @@ private:
             describe(tr("Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game."));
         }
 #endif
+        const auto brightnessRow = [&] {
+            int brightness = int(std::lround(m_sly2.sly1.gamma * 100.0f));
+            if (rangeRow(tr("Brightness"), brightness, 50, 150, 5, tr("The picture's gamma. The original's is 100%."), percent))
+                m_sly2.sly1.gamma = float(brightness) / 100.0f, commit();
+        };
+#if !defined(__APPLE__)
+        if (m_game == GameId::Sly3) brightnessRow();   // (Sly3-Release gl.cpp FDrawBrightness; no Metal program for it)
+#endif
         if (m_game != GameId::Sly1) return;   // (Sly 2 has no fog option)
         // (Sly 1's own Settings.ini keys, platform/sly1_settings.h: the game's PC video options)
         const std::vector<std::string> fogs{ tr("PS2 style"), tr("PS3 style"), tr("Off") };
@@ -1187,11 +1196,7 @@ private:
             rangeRow(tr("Resolution scale"), m_sly2.sly1.resolutionScale, 50, 200, 25,
                      tr("With Internal resolution Native: the 3D scene's size against the window. Lower is faster, higher is "
                         "sharper."), percent);
-        {
-            int brightness = int(std::lround(m_sly2.sly1.gamma * 100.0f));
-            if (rangeRow(tr("Brightness"), brightness, 50, 150, 5, tr("The picture's gamma. The original's is 100%."), percent))
-                m_sly2.sly1.gamma = float(brightness) / 100.0f, commit();
-        }
+        brightnessRow();
         const std::vector<std::string> filters{ tr("Trilinear"), tr("Bilinear") };
         int filter = m_sly2.sly1.textureFiltering ? 0 : 1;
         if (stepperRow(tr("Texture filtering"), &filter, filters)) m_sly2.sly1.textureFiltering = filter == 0, commit();
@@ -1623,8 +1628,8 @@ private:
         if (m_game == GameId::Sly1)
             toggle(tr("Controller vibration"), m_settings.controllerVibration,
                    tr("The game's rumble on hits, explosions and scripted moments. The in-game Vibration option must also be on."));
-        // (Sly 1, Settings.ini [Controller] Dead Zone: the sticks')
-        if (m_game == GameId::Sly1) {
+        // (Sly 1 and Sly 3, Settings.ini [Controller] Dead Zone: the sticks')
+        if (m_game == GameId::Sly1 || m_game == GameId::Sly3) {
             int deadZone = int(std::lround(m_sly2.sly1.deadZone * 100.0f));
             if (rangeRow(tr("Stick dead zone"), deadZone, 5, 50, 5,
                          tr("How far a stick moves before it counts. Raise it if the character or camera drifts by itself."), percent))

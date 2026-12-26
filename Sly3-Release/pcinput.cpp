@@ -532,7 +532,7 @@ constexpr uint16_t s_abtnAction[PCA_Max] = {
     BTN_Start, BTN_Select, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_L3, BTN_R3,
 };
 
-float Deadzone(float g) { return std::fabs(g) < 0.15f ? 0.0f : g; }
+float Deadzone(float g) { return std::fabs(g) < std::min(0.15f, g_pcinput.deadZone) ? 0.0f : g; }
 int s_jidPad = -1;
 int s_safeDialKeyboardTurn = 0;
 bool s_fVrPadLast = false;   // (the VR controllers were the pad last step)

@@ -172,7 +172,7 @@ constexpr uint16_t s_abtnAction[PCA_Max] = {
     BTN_Up, BTN_Down, BTN_Left, BTN_Right, BTN_Square, BTN_Circle, BTN_Cross, BTN_Triangle,
     BTN_Start, BTN_Select, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_L3, BTN_R3,
 };
-float Deadzone(float g) { return std::fabs(g) < 0.15f ? 0.0f : g; }
+float Deadzone(float g) { return std::fabs(g) < std::min(0.15f, g_pcinput.deadZone) ? 0.0f : g; }
 
 bool FKeyBinding(GLFWwindow* pwindow, int binding)
 {

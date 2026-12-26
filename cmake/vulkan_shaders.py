@@ -651,6 +651,7 @@ def main():
                  if dr != SLY2_ONLY or args.game == SLY2]
         if args.game == 'Sly3-Release':
             table.append(('shader_api', 'shader_api.vert', None, 'shader_api.frag', {}, args.game))
+            table.append(('brightness', 'shader_api.vert', None, 'brightness.frag', {}, args.game))
     programs = [build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.glslang)
                 for key, vert, geom, frag, defines, directory in table]
 

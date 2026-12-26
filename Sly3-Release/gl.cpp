@@ -1122,6 +1122,42 @@ void GL::ReleaseNativeUi()
     dxUi = dyUi = 0;
 }
 
+// (display.h gamma) the picture into a rectangle of the window through its gamma; false (nothing drawn) at the original's
+static GLSHADER s_shBrightness;
+static GLuint s_vaoBrightness = 0;
+static bool FDrawBrightness(GLuint tex, int x, int y, int dx, int dy)
+{
+    if (g_display.gamma == 1.0f || dx <= 0 || dy <= 0) return false;
+    static const bool s_fOk = s_shBrightness.FInit("shader_api.vert", "brightness.frag", "") && (s_vaoBrightness = GlNewVertexArray());
+    if (!s_fOk) return false;
+    GLint idProgram = 0, vao = 0, unit = 0, texOld = 0, view[4] = {};
+    glGetIntegerv(GL_CURRENT_PROGRAM, &idProgram);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+    glGetIntegerv(GL_VIEWPORT, view);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texOld);
+    constexpr GLenum s_aflag[] = {GL_BLEND, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE};
+    bool af[4];
+    for (int i = 0; i < 4; ++i)
+        if ((af[i] = glIsEnabled(s_aflag[i]) == GL_TRUE)) glDisable(s_aflag[i]);
+    glViewport(x, y, dx, dy);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glBindVertexArray(s_vaoBrightness);
+    s_shBrightness.Use();
+    glUniform1i(s_shBrightness.Loc("tex"), 0);
+    glUniform1f(s_shBrightness.Loc("invGamma"), 1.0f / g_display.gamma);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glUseProgram(idProgram);
+    glBindVertexArray(vao);
+    glBindTexture(GL_TEXTURE_2D, texOld);
+    glActiveTexture(unit);
+    glViewport(view[0], view[1], view[2], view[3]);
+    for (int i = 0; i < 4; ++i)
+        if (af[i]) glEnable(s_aflag[i]);
+    return true;
+}
+
 void GL::Present()
 {
     if (vr::FPresent()) return;   // (vr.h: the picture to the headset, the window mirrors it)
@@ -1149,6 +1185,7 @@ void GL::Present()
 #ifdef SLY_RUNTIME_BEHAVIOR
         if (!slyforge::dev::shaderRender::draw(fbc, dst[0], dst[1], dst[2], dst[3]))
 #endif
+        if (!FDrawBrightness(fbc, dst[0], dst[1], dst[2], dst[3]))
             pk->blit(fbo, 0, full, dst, fNativeUi ? 0 : 1, 0);
         EndNativeUi();
         return;
@@ -1193,6 +1230,7 @@ void GL::Present()
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (!slyforge::dev::shaderRender::draw(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))
 #endif
+    if (!FDrawBrightness(fbc, d.presentX, d.presentY, d.presentWidth, d.presentHeight))
         glBlitFramebuffer(0, 0, renderWidth, renderHeight, d.presentX, d.presentY, d.presentX + d.presentWidth,
                           d.presentY + d.presentHeight, GL_COLOR_BUFFER_BIT, fNativeUi ? GL_NEAREST : GL_LINEAR);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
