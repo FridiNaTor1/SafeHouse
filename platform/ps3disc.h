@@ -1,7 +1,6 @@
 #pragma once
-// The Sly Collection (PS3) as a read-only data source for the PS3 HD imports (Sly2-Release/ps3hd.cpp,
-// Sly1-Release/ps3hd.cpp). The source is any of:
-//   - the extracted disc: a folder holding PS3_GAME/USRDIR, PS3_GAME, USRDIR itself, or USRDIR's SLY1 / SLY2 folder;
+// The Sly Collection (PS3) as a read-only data source for the PS3 HD imports (each game's ps3hd.cpp). The source is any of:
+//   - the extracted disc: a folder holding PS3_GAME/USRDIR, PS3_GAME, USRDIR itself, or USRDIR's SLY1 / SLY2 / SLY3 folder;
 //   - the disc image (.iso, ISO 9660; multi-extent files over 1 GB);
 //   - a .zip holding that disc image (deflated or stored, zip64). The image is never unpacked: it is inflated once
 //     as a stream and only the bytes of the wanted files are handed on (miniz, Libraries/miniz).
@@ -81,18 +80,20 @@ public:
         auto it = m_files.find(detail::upper(rel));
         return it == m_files.end() ? nullptr : &it->second;
     }
-    // The checks shared by both games: the disc must be The Sly Collection, decrypted. game: 1 or 2.
+    // The checks shared by the games: the disc must be The Sly Collection, decrypted. game: 1, 2 or 3.
     bool checkSlyCollection(int game, std::string& error) const {
         const bool sly1 = find("SLY1/SLY.WAC") && find("SLY1/SLY.WAL");
         const bool sly2 = find("SLY2/SLY2.WAL");
-        if (!sly1 && !sly2) {
+        const bool sly3 = find("SLY3/SLY3.WAL");
+        if (!sly1 && !sly2 && !sly3) {
             error = m_kind == Kind::Folder
-                        ? "This folder is not The Sly Collection (PS3): no PS3_GAME/USRDIR with SLY1 and SLY2 in it."
-                        : "This is not The Sly Collection (PS3): the disc has no SLY1 / SLY2 game files.";
+                        ? "This folder is not The Sly Collection (PS3): no PS3_GAME/USRDIR with SLY1, SLY2 and SLY3 in it."
+                        : "This is not The Sly Collection (PS3): the disc has no SLY1 / SLY2 / SLY3 game files.";
             return false;
         }
-        if ((game == 1 && !sly1) || (game == 2 && !sly2)) {
-            error = std::string("The Sly Collection's ") + (game == 1 ? "SLY1/SLY.WAL and SLY.WAC are" : "SLY2/SLY2.WAL is") +
+        if ((game == 1 && !sly1) || (game == 2 && !sly2) || (game == 3 && !sly3)) {
+            error = std::string("The Sly Collection's ") +
+                    (game == 1 ? "SLY1/SLY.WAL and SLY.WAC are" : game == 2 ? "SLY2/SLY2.WAL is" : "SLY3/SLY3.WAL is") +
                     " missing from this source.";
             return false;
         }
@@ -238,7 +239,7 @@ private:
         else if (fs::path g = child(source, "PS3_GAME"); !g.empty()) usrdir = child(g, "USRDIR");
         else if ((name == "SLY1" || name == "SLY2" || name == "SLY3") && detail::upper(utf8(absolutePath(source).parent_path().filename())) == "USRDIR")
             usrdir = absolutePath(source).parent_path();
-        else if (!child(source, "SLY1").empty() || !child(source, "SLY2").empty()) usrdir = source;
+        else if (!child(source, "SLY1").empty() || !child(source, "SLY2").empty() || !child(source, "SLY3").empty()) usrdir = source;
         if (usrdir.empty()) {
             error = "This folder is not The Sly Collection (PS3): choose the extracted disc (the folder with PS3_GAME in it), "
                     "its PS3_GAME or USRDIR folder, or the disc image.";
