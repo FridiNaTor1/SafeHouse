@@ -545,11 +545,11 @@ void SetPkFwState(GURU* p, int n)
     {
     case -1:
         ActorSetLookFlag(p, 1);   // 0x155310
-        if (p->ploFwCount) { ShowScreenObj(p->ploFwCount, -1); StartScreenObjPart(p->ploFwCount, 0x3CA); }   // slot 56, 0x262450
+        if (p->ploFwCount) { ShowScreenObj(p->ploFwCount, -1); SelectScreenObjPart(p->ploFwCount, 0x3CA); }   // slot 56, 0x262450
         if (p->ploFwGlow)
         {
             ShowScreenObj(p->ploFwGlow, -1);
-            StartScreenObjPart(p->ploFwGlow, 0x37C);
+            SelectScreenObjPart(p->ploFwGlow, 0x37C);
             p->uFwGlow = 0.0f;
             SetScreenObjFraction(p->ploFwGlow, 0x37C, p->uFwGlow);   // 0x261580
         }

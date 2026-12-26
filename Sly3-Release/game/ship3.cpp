@@ -2627,22 +2627,22 @@ void SetBattleState(BATTLE3& b, int st)
         {
             SHIP3* ps = PshipFind(b.aslot[size_t(b.index)].item);
             const int kind = ps ? std::clamp(ps->busy, 0, 3) : 0;
-            if (b.panel && s_alabel[kind] != -1) StartScreenObjPart(b.panel, s_alabel[kind]);
-            if (kind == 2) { AddProgressCount("cSunk"); if (b.panel) StartScreenObjPart(b.panel, 0x7AD); }
-            if (kind == 3) { AddProgressCount("cCaptured"); if (b.panel) StartScreenObjPart(b.panel, 0x7AE); }
+            if (b.panel && s_alabel[kind] != -1) SelectScreenObjPartAt(b.panel, s_alabel[kind], 0x356 + b.index);   // (the ship's row: D_00349DF0)
+            if (kind == 2) { AddProgressCount("cSunk"); if (b.panel) SelectScreenObjPart(b.panel, 0x7AD); }
+            if (kind == 3) { AddProgressCount("cCaptured"); if (b.panel) SelectScreenObjPart(b.panel, 0x7AE); }
         }
         break;
     case 4:
         if (b.index < int(b.aslot.size()))
         {
-            if (b.panel) StartScreenObjPart(b.panel, s_atitle[std::min(b.index, 3)]);
+            if (b.panel) SelectScreenObjPart(b.panel, s_atitle[std::min(b.index, 3)]);
             const int gain = b.aslot[size_t(b.index)].value;
             if (gain > 0)
             {
                 CRef r;
                 r.SetS32(std::min(CCoinsNow() + gain, 9999));
                 FSetProgress({"loot", "ccoin"}, r);
-                if (b.panel) StartScreenObjPart(b.panel, s_areward[std::min(b.counter, 3)]);
+                if (b.panel) SelectScreenObjPart(b.panel, s_areward[std::min(b.counter, 3)]);
                 ++b.counter;
             }
         }
@@ -2666,7 +2666,7 @@ void SetBattleState(BATTLE3& b, int st)
         {
         case -1: case 0: case 1: case 7: case 8: HideScreenObj(b.panel); break;
         default:
-            if (old < 2 || old > 6) { ShowScreenObj(b.panel, -1); StartScreenObjPart(b.panel, 0x7A3); }
+            if (old < 2 || old > 6) { ShowScreenObj(b.panel, -1); SelectScreenObjPart(b.panel, 0x7A3); }
             break;
         }
     }

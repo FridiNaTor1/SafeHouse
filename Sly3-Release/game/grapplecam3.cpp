@@ -842,7 +842,7 @@ void SetChargeState(GRAPPLE3& g, int st)
         break;
     case 2:
         if (CSnd* psnd = g.sfxCharge != -1 ? PsndStartSound(g.sfxCharge, 1.0f, 0, g.palo) : nullptr) g.sndCharge = CSndRef(psnd);
-        if (g.hud) StartScreenObjPart(g.hud, 0x3E2);
+        if (g.hud) SelectScreenObjPart(g.hud, 0x3E2);
         break;
     case 3:
         if (g.grapple) SetHookState(g, 1);
@@ -918,7 +918,7 @@ void SetGrappleState(GRAPPLE3& g, int st)
         if (g.hud)
         {
             ShowScreenObj(g.hud, -1);
-            StartScreenObjPart(g.hud, 0x3CA);
+            SelectScreenObjPart(g.hud, 0x3CA);
             ShowHudMeter(g);
         }
         if (g.psma) SetSmaLabel(g, g.fWeapon ? 0xA9 : 0x90);
