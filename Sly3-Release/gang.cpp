@@ -357,15 +357,8 @@ bool FBentleyCanDo(BENTLEY* p, int n)
         if (!FJumpCanDo(&p->jump, n == 4 ? 5 : n)) return false;
         break;
     case BS3_Interact:
-        if (n == 10 || n == 12) {
-            // orig: 0x00194558 for Adrenaline Burst / Hover Pack; other abilities keep their own checks.
-            switch (p->n4C8) {
-            case 1: case 3: case 4: case 8: case 11: case 12: return false;
-            default: break;
-            }
-            break;
-        }
-        WarnOnce("0x194558 (+0x4C0's slot 99)"); return false;
+        if (!FInteractCanDo(p, n)) return false;  // 0x194558 (+0x4C0)
+        break;
     case BS3_Climb: WarnOnce("0x19EEF0 (+0xF50's slot 99)"); return false;
     case BS3_Throw:
         // orig: 0x00136870 case 12: aiming a carried gadget (+0x11B4 4..6) lets only the same kind's press through (the
