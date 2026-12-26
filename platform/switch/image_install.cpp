@@ -55,7 +55,11 @@ std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, cons
     // one pass: the image copied and hashed
     cane::json files = cane::json::array();
     {
-        std::ofstream copy(fs::path(directory) / d.imageName, std::ios::binary | std::ios::trunc);
+        const fs::path imagePath = fs::path(directory) / d.imageName;
+        // a FAT32 card's files end at 4 GiB: a larger image (the European Sly 3's) is made as the system's split file,
+        // which every reader opens as one file
+        if (imageSize >= 4ull << 30) fsdevCreateFile(imagePath.c_str(), 0, FsCreateOption_BigFile);
+        std::ofstream copy(imagePath, std::ios::binary | std::ios::trunc);
         if (!copy) return "The disc image copy cannot be created.";
         Sha256Context sha;
         sha256ContextCreate(&sha);
