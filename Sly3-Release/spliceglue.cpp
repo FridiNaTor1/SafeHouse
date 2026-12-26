@@ -38,6 +38,7 @@
 #include "brx.h"
 #include "booty.h"
 #include "crv.h"
+#include "nav.h"
 #include "disc.h"
 #include "lo.h"
 #include "sidebag.h"
@@ -1748,6 +1749,33 @@ struct INITENSURE
                         std::printf("option 183 of %d (sm %d): found, current %d goal %d t %.3f\n", plo->oid, oid, OidSmaCur(ps), OidSmaGoal(ps), g_clock.t);
                     break;
                 }
+            return r;
+        });
+        // EOPID 43 (0x100CF8, vt slot 77 0x240EB8): is the point inside the object. The dragon's, the ships' and Dr. M's
+        // scripts ask it; unbound, it was never inside
+        RegisterObjectMethod3(0x100CF8, [](LO* plo, const std::vector<CRef>& a) {
+            ALO* palo = dynamic_cast<ALO*>(plo);
+            CRef r;
+            r.SetBool(palo && !a.empty() && a[0].m_tagk == TAGK_Vector && FAloContainsPoint(palo, a[0].GetVector()));
+            return r;
+        });
+        // EOPID 1480 (0x10EBC8 -> 0x1ED798): the same of a walkable zone, with true out of its obstacles too (0x1ED668):
+        // where the pirates' ships may come into the open sea
+        RegisterObjectMethod3(0x10EBC8, [](LO* plo, const std::vector<CRef>& a) {
+            CRef r;
+            r.SetBool(false);
+            LOXMESH* pmesh = dynamic_cast<LOXMESH*>(plo);
+            const NAVREGION* preg = pmesh ? PregionOfMesh(pmesh) : nullptr;
+            if (!preg || a.empty() || a[0].m_tagk != TAGK_Vector) return r;
+            const glm::vec3 pos = a[0].GetVector();
+            bool f = ItriNav(preg, pos, 0) != -1;
+            if (f && a.size() > 1 && a[1].m_tagk == TAGK_Bool && a[1].m_bool)
+            {
+                NAVPOLY* ap[0x81];
+                const int c = CpolyNear(preg, pos, pos, 0x80, ap);
+                for (int i = 0; i < c && f; ++i) f = !FPolyContains(ap[i], pos);
+            }
+            r.SetBool(f);
             return r;
         });
         // Sly 3 PATH EOPID 1330 (option 1243): project a world position onto the path.

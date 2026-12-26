@@ -153,6 +153,9 @@ void InitVtMap3()
     // (s3-player round 18) Murray 0x35's slot 89 (the jump kind) is his Sly 3 slot 100 (vtable 0x35DC50 +0x320 =
     // 0x1E08F8, next to slot 88 = 99 = 0x1E0770, as Bentley's 0x13F040 / 0x13F128): gen_vtslots.py left it out
     if (sly3::CID_MURRAY < CID_Max && a[sly3::CID_MURRAY][89] < 0) a[sly3::CID_MURRAY][89] = 100;
+    // the open sea's floating crates 0x6C (vtable 0x35FCE8): gen_vtslots.py erased every slot, so they had no update, no
+    // motion and no draw. Their layout is the plane ammunition's 0x6B word by word (its init and collection its own)
+    a[0x6C] = a[0x6B];
     void DumpVtMap3();
     DumpVtMap3();
 }
