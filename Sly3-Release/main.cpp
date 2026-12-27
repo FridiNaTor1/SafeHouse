@@ -27,6 +27,7 @@
 #include "langstore.h"
 #include "worldparts.h"
 #include "texmod.h"
+#include "shd.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "../platform/shader_packs.h"
 namespace slyforge::packs { void configureMaterials(const std::filesystem::path&); }
@@ -248,6 +249,55 @@ int DumpWorldOne(int iworld, FILE* pf, bool fObjects, bool fGroups, const std::s
             std::fprintf(pf, "\n");
         }
     return error.empty() ? 0 : 1;
+}
+
+// A read-only texture inventory for a pack author. Keep the shader, frame
+// and actual draw pass: an image ID alone cannot distinguish palette layers.
+// In particular, guessing three passes can read the next animation frame.
+int TextureIndex(const std::string& world)
+{
+    InitClasses();
+    int first = 0, last = sly3::CWORLD;
+    std::string error;
+    if (world != "all")
+    {
+        FK fk;
+        if (!FResolveWorld(world, fk, first, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 2; }
+        last = first + 1;
+    }
+    int loaded = 0;
+    for (int i = first; i < last; ++i)
+    {
+        FK fk = g_disc.FkWorld(i);
+        if (!fk.cb) continue;
+        auto sw = std::make_unique<SW>();
+        sw->filter = i;
+        std::size_t read = 0, size = 0;
+        if (!FLoadWorldFile(sw.get(), fk, "", &read, &size)) return 1;
+        ++loaded;
+        std::map<std::pair<const BMP*, const CLUT*>, std::string> names;
+        std::vector<uint8_t> pixels;
+        for (const auto& sh : g_shds.ashd)
+        {
+            if (!sh || sh->atex.empty()) continue;
+            bool used[3]{};
+            for (const auto& pass : sh->apass)
+                if (pass.fTextured && pass.itexPass >= 0 && pass.itexPass < 3) used[pass.itexPass] = true;
+            for (int frame = 0; frame < int(sh->atex[0].apbmp.size()); ++frame)
+                for (int pass = 0; pass < 3; ++pass)
+                {
+                    if (!used[pass]) continue;
+                    const TEXSEL sel = TexselFromShd(sh.get(), frame, pass);
+                    if (!sel.pbmp) continue;
+                    auto [it, fresh] = names.try_emplace(std::make_pair(sel.pbmp, sel.pclut));
+                    if (fresh && FDecodeTexture(sel.pbmp, sel.pclut, pixels, error))
+                        it->second = SzTextureModName(pixels, sel.pbmp->dx, sel.pbmp->dy);
+                    if (it->second.empty()) continue;
+                    std::printf("texture-id %d %d %d %d %d %s\n", i, sh->id, frame, pass, sel.pbmp->id, it->second.c_str());
+                }
+        }
+    }
+    return loaded && !std::ferror(stdout) ? 0 : 1;
 }
 
 int DumpWorld(const std::string& w, const std::string& out, bool fObjects, bool fGroups)
@@ -1072,6 +1122,7 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--list-languages")) command = "list-languages";
         else if (!std::strcmp(argv[i], "--dump-world-ids") && i + 1 < argc) { command = "dump-world-ids"; arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--import-ps3-languages") && i + 2 < argc) { command = "import-ps3-languages"; arg = argv[++i]; arg2 = argv[++i]; }
+        else if (!std::strcmp(argv[i], "--texture-index") && i + 1 < argc) { command = "texture-index"; arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--dump-textures") && i + 2 < argc) { command = "dump-textures"; arg = argv[++i]; arg2 = argv[++i]; }
         else if (!std::strcmp(argv[i], "--ps3-hd-textures") && i + 2 < argc) { command = "ps3-hd-textures"; arg = argv[++i]; arg2 = argv[++i]; }
         else if (!std::strcmp(argv[i], "--phys-check"))  // physcheck.cpp: FUNC PREFIX [COUNT] (the rest of the line)
@@ -1396,6 +1447,7 @@ int main(int argc, char** argv)
     int DumpTextCommand(const std::string&);  // textmod.cpp
     if (command && !std::strcmp(command, "dump-text")) return DumpTextCommand(arg);
     int DumpTexturesCommand(const std::string&, const std::string&);  // texmod.cpp
+    if (command && !std::strcmp(command, "texture-index")) return TextureIndex(arg);
     if (command && !std::strcmp(command, "dump-textures")) return DumpTexturesCommand(arg, arg2);
     int Ps3HdTexturesCommand(const std::string&, const std::string&);  // ps3hd.cpp
     if (command && !std::strcmp(command, "ps3-hd-textures")) return Ps3HdTexturesCommand(arg, arg2);
@@ -1581,7 +1633,7 @@ int main(int argc, char** argv)
                  "       | --parse-splice W | --eval-splice W [--maps dir] [-v] | --splice-selftest | --language-selftest DIR | --rumble-selftest | --action-input-selftest | --settings-selftest | --renderer-selftest\n"
                  "       | --list-sounds W | --play-music W [--song ID] [--stem 0|1|2] | --play-sfx W [--song SOUNDID] | --play-dialog W [--song ID]\n"
                  "       | --list-movies | --play-movie ID [--out frames-dir] [--seconds T]   (W: boot, frontend, a world record 2..43, SECTOR:CB)\n"
-                 "       | --convert DIR [--no-export-textures] | --export-textures [--out DIR] | --dump-textures DIR W\n");
+                 "       | --convert DIR [--no-export-textures] | --export-textures [--out DIR] | --dump-textures DIR W | --texture-index W|all\n");
     return 2;
 }
 

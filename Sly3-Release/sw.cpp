@@ -418,6 +418,15 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
     for (int i = 0; i < n3; ++i)
         if (int32_t(psw->aidOptset[std::size_t(i)]) == value) { iblock = i; break; }
     psw->ioptsetChosen = n3 > 0 ? iblock : -1;
+    // The chosen block only writes the colour options it actually contains.
+    // A previous world's palette (notably c_flashback) must not change the
+    // texels or their resource-pack names when loading this world later.
+    // Start these three curves exactly as a direct load would, then honour
+    // any authored values below. Leave the other camera/game state alone.
+    const CONDSET3 defaults{};
+    g_condset3.gLightness = defaults.gLightness;
+    g_condset3.gContrast = defaults.gContrast;
+    g_condset3.gSaturation = defaults.gSaturation;
     g_condset3.cond = n3 > 0 ? int32_t(psw->aidOptset[std::size_t(iblock)]) : value;  // CM +0x10
     g_condset3.acond.clear();
     for (int i = 0; i < n3; ++i)
