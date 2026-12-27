@@ -82,6 +82,7 @@ struct DriverPose
     bool loggedContacts = false;
     bool loggedSettled = false;
     glm::vec3 lastPosition{};
+    float brace = 0.f;
     bool traced = false;
     std::array<glm::vec3, 3> previousContacts{};
     std::array<ALOPAIR*, kSeatContacts.size()> limbs{};
@@ -590,7 +591,8 @@ void ApplyVisualClip(ASEG* clip, ALO* actor, ASEGA** playing)
     SnapAsegaXfs(*playing, true);
 }
 
-void ApplySeatContacts(const glm::mat4& seat, const glm::mat4& place, float footWeight, float gripWeight)
+void ApplySeatContacts(const glm::mat4& seat, const glm::mat4& place, float footWeight, float gripWeight,
+                       float brace)
 {
     struct SavedLimb
     {
@@ -604,6 +606,17 @@ void ApplySeatContacts(const glm::mat4& seat, const glm::mat4& place, float foot
     for (size_t i = 0; i < kSeatContacts.size(); ++i)
     {
         const auto& contact = kSeatContacts[i];
+        if (brace > 0 && s_driver.limbs[i])
+        {
+            // Stagger the legs and lead with open arms. The stand-up clip
+            // leaves the separate IK effectors in their seated locations.
+            // Bring them into reach before transferring the actual joints.
+            constexpr std::array<glm::vec3, 4> stance{{
+                {15, 17, -70}, {-14, -17, -65}, {52, 33, 39}, {45, -35, 29}
+            }};
+            destinations[i] = PxfObj(s_driver.player)->matWorld * glm::vec4(stance[i], 1);
+            continue;
+        }
         const bool foot = contact.footOffset.w != 0.0f;
         const float weight = foot ? footWeight : gripWeight;
         if (!s_driver.limbs[i] || weight <= 0.0f) continue;
@@ -615,7 +628,7 @@ void ApplySeatContacts(const glm::mat4& seat, const glm::mat4& place, float foot
     }
 
     // Clip 6486 twists the torso toward the seat's neighbour. Square the shoulders with the wheel.
-    const bool steeringPose = destinations[2].w != 0.0f && destinations[3].w != 0.0f;
+    const bool steeringPose = gripWeight > 0 && destinations[2].w != 0.0f && destinations[3].w != 0.0f;
     auto* chest = steeringPose ? s_driver.chest : nullptr;
     auto* head = steeringPose ? s_driver.head : nullptr;
     glm::mat4 chestLocal(1.0f), headLocal(1.0f);
@@ -660,14 +673,14 @@ void ApplySeatContacts(const glm::mat4& seat, const glm::mat4& place, float foot
         if (destinations[i].w == 0.0f) continue;
         const auto& contact = kSeatContacts[i];
         const bool foot = contact.footOffset.w != 0.0f;
-        const float weight = foot ? footWeight : gripWeight;
+        const float weight = brace > 0 ? brace : (foot ? footWeight : gripWeight);
         auto* limb = s_driver.limbs[i];
         XF* target = limb->apxf[0];
         XF* upper = limb->apxf[1];
         XF* lower = limb->apxf[2];
         const auto origin = glm::vec3(target->matWorld[3]);
         const auto tipOffset = glm::vec3(target->matWorld * glm::vec4(limb->vecA0, 0));
-        const auto current = foot ? origin + tipOffset : glm::vec3(limb->apxf[3]->matWorld * glm::vec4(limb->vecB0, 1));
+        const auto current = foot || brace > 0 ? origin + tipOffset : glm::vec3(limb->apxf[3]->matWorld * glm::vec4(limb->vecB0, 1));
         const auto desired = glm::vec3(destinations[i]);
         const auto requested = glm::mix(current, foot ? desired + tipOffset : desired, weight);
         const auto joint = glm::vec3(upper->matWorld[3]);
@@ -897,6 +910,7 @@ void CancelModVehicleDriverExit(SW* world)
 {
     if (!world || world != s_driver.world || world->serial != s_driver.serial) return;
     s_driver.exitPending = false;
+    s_driver.brace = 0;
     if (!s_driver.playing || s_driver.playing->paseg != s_driver.exit) return;
     s_driver.exitHeading = {};
     PlaySeatClip(s_driver.sit);
@@ -1063,7 +1077,18 @@ void UpdateModVehicleDriver(SW* world)
         : Ease(1.0f - phase / .52f);
     const float gripContact = clip == s_driver.sit ? 1.0f : clip == s_driver.enter ? Ease((phase - .75f) / .25f)
         : Ease(1.0f - phase / .24f);
-    ApplySeatContacts(seat, place, footContact, gripContact);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Cross the sill with the stock animation. Only a fast exit calls for
+    // bracing. Fade it out if the car slows down before the feet touch.
+    if (clip == s_driver.exit && phase > .52f && s_driver.source.drive.ragdollExitKmh.value_or(0.f) > 0.f)
+    {
+        const float speed = glm::length(glm::vec2(VelAloPos(static_cast<ALO*>(s_driver.car)))) * .036f;
+        const float want = Ease((phase - .52f) / .40f) * Ease((speed - *s_driver.source.drive.ragdollExitKmh + 3.f) / 3.f);
+        const float step = std::max(0.f, g_clock.dt) * 7.f;
+        s_driver.brace += std::clamp(want - s_driver.brace, -step, step);
+    }
+#endif
+    ApplySeatContacts(seat, place, footContact, gripContact, s_driver.brace);
     if (TracePose() && s_driver.head && s_driver.limbs[2] && s_driver.limbs[3])
     {
         const glm::mat4 body = glm::inverse(RigidBasis(PxfObj(actor)->matWorld));

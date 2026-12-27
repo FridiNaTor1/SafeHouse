@@ -4,6 +4,8 @@
 #include "vehicle_ragdoll.h"
 #include "actor.h"
 #include "alo.h"
+#include "bone.h"
+#include "glob.h"
 #include "clock.h"
 #include "game/sly3.h"
 #include "po.h"
@@ -102,11 +104,11 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
         nodes[i+8].p = glm::vec3(pair->apxf[3]->matWorld * glm::vec4(pair->vecB0,1)) + offset;
         nodes[i].radius = i < 2 ? 14.f : 13.f;
         nodes[i+4].radius = i < 2 ? 10.f : 9.f;
-        nodes[i+8].radius = i < 2 ? 11.f : 10.f;
+        nodes[i+8].radius = i < 2 ? 19.f : 14.f;
     }
     nodes[Body::Pelvis].radius = 18.f;
     nodes[Trunk].radius = 19.f;
-    nodes[Body::Head].radius = 28.f;
+    nodes[Body::Head].radius = 32.f;
     bool head = false;
     motion.joints.reserve(actor->axf.size());
     for (size_t i = 0; i < actor->axf.size(); ++i)
@@ -232,6 +234,61 @@ void Stand(Motion& f, float advance)
         joint.displayed[3] = glm::vec4(origin + frame * glm::mix(src, dst, advance), 1);
     }
 }
+// Diagnostic cross-check against the renderer's real bone palette. A
+// contact on a joint alone cannot prove that the shoe or glove cleared it.
+void TraceSkin(const Motion& f, glm::vec3 center)
+{
+    const auto* step = PstepFromLo(f.player);
+    glm::vec3 n(0,0,1);
+    float h = center.z + (step ? step->vecBase.z : -75.f);
+    if (step && step->pxpFloor && step->pxpFloor->normal.z >= .6f)
+    {
+        n = Unit(step->pxpFloor->normal);
+        h = glm::dot(n, glm::vec3(step->posFloor));
+    }
+    const auto* binds = PaabindOfAlo(f.player);
+    if (!binds || !f.player->pglobset) return;
+    std::array<float, Body::Count> clearance;
+    clearance.fill(1000.f);
+    std::vector<glm::mat4> palette;
+    size_t vertices = 0;
+    int group = -1;
+    float minimum = 1000;
+    const auto& groups = f.player->pglobset->aglob;
+    for (size_t i = 0; i < groups.size() && i < binds->size(); ++i)
+    {
+        const auto& g = groups[i];
+        if (g.avtx.empty() || !FAloGlobShown(f.player, g.n0, !(g.grfGroup & 0x800)) ||
+            !FGlobBoneMatricesOf(binds, int(i), &palette)) continue;
+        const auto& bind = (*binds)[i];
+        std::vector<int> owners(bind.size(), Body::Pelvis);
+        for (size_t j = 0; j < bind.size(); ++j)
+            for (const auto& k : f.joints)
+                if (k.xf == bind[j].pxfBone) { owners[j] = k.pivot; break; }
+        for (const auto& v : g.avtx)
+        {
+            float sum = 0, height = 0;
+            int maxWeight = 0, part = Body::Pelvis;
+            for (int j = 0; j < 4; ++j)
+            {
+                if (!v.aw[j] || v.abone[j] >= palette.size()) continue;
+                if (maxWeight < v.aw[j]) { maxWeight = v.aw[j]; part = owners[v.abone[j]]; }
+                height += v.aw[j] * glm::dot(n,glm::vec3(palette[v.abone[j]] * glm::vec4(v.pos,1)));
+                sum += v.aw[j];
+            }
+            if (!sum) continue;
+            const auto heightAbove = height / sum - h;
+            ++vertices;
+            clearance[part] = std::min(clearance[part], heightAbove);
+            if (heightAbove < minimum) { group = int(i); minimum = heightAbove; }
+        }
+    }
+    std::printf("vehicle skin: t=%d points=%zu ground=%.3f distance=%.2f group=%d", g_iframeHarness,
+                vertices, h, minimum, group);
+    for (int i = 0; i < Body::Count; ++i)
+        if (clearance[i] < 999.f) std::printf(" %d=%.2f", i, clearance[i]);
+    std::printf("\n");
+}
 } // namespace
 
 void Clear() { state = {}; }
@@ -303,6 +360,8 @@ bool Draw(SW* world)
         return false;
     };
     if (!actor || PloPoCurrent(world) != actor || !actor->fInWorld) return finish("interrupted");
+    const auto* owner = dynamic_cast<const ACTOR*>(PstepFromLo(actor));
+    if (!owner || owner->nSubDF4 >= 0 || owner->dmg.fDeathSent) return finish("hit");
     const auto center = PosAloCenter(actor);
     if (!Finite(center) || glm::distance(center, f.previous) > 190.f) return finish("relocated");
     const float dt = std::clamp(g_clock.dt, 0.f, .1f);
@@ -335,6 +394,7 @@ bool Draw(SW* world)
         Stand(f, (now - was) / (1.f - was));
     }
     for (const auto& joint : f.joints) joint.xf->matWorld = joint.displayed;
+    if (f.trace) TraceSkin(f, center);
     if (f.trace)
         std::printf("vehicle fall: frame=%d time=%.4f ground=%u up=%.3f error=%.3f rise=%.3f anchor=%.2f,%.2f,%.2f torso=%.2f,%.2f,%.2f\n",
             g_iframeHarness, f.age, f.body.grounded, f.body.basis[2].z, f.body.maxError, f.rise, center.x, center.y,
