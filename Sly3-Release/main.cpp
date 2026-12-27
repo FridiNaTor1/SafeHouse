@@ -300,7 +300,16 @@ int TextureIndex(const std::string& world)
                 {
                     if (!used[pass]) continue;
                     const TEXSEL sel = TexselFromShd(sh.get(), frame, pass);
-                    if (!sel.pbmp) { ++missing; continue; }
+                    // A filtered record deliberately has no payload in this
+                    // world. CLUTs only matter to indexed transfers. Passing
+                    // a selected, malformed payload to the decoder must fail.
+                    const bool indexed = sel.pbmp && (sel.pbmp->psm == 0x13 || sel.pbmp->psm == 0x14);
+                    if (!sel.pbmp || (sel.pbmp->texk == TEXK_Filtered && !sel.pbmp->pab) ||
+                        (indexed && (!sel.pclut || (sel.pclut->texk == TEXK_Filtered && !sel.pclut->pargba))))
+                    {
+                        ++missing;
+                        continue;
+                    }
                     auto [it, fresh] = names.try_emplace(std::make_pair(sel.pbmp, sel.pclut));
                     if (fresh)
                     {
