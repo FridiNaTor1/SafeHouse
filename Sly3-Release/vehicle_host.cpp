@@ -25,6 +25,7 @@
 #include "mod_vehicle_driver.h"
 #include "mod_vehicle_headlights.h"
 #include "mod_vehicle_menu.h"
+#include "mod_vehicle_ragdoll.h"
 #include "mod_vehicle_scale.h"
 #include "pcloader.h"
 #include "pcinput.h"
@@ -137,7 +138,7 @@ bool UsesGuestInteraction()
 constexpr float kDoorReach = 145.0f;
 constexpr float kDoorHeight = 155.0f;
 
-const char* VehicleInputBlockReason(SW* world, LO* player)
+const char* VehicleInputBlockReason(SW* world, LO* player, bool checkRecovery = true)
 {
     if (g_transition.fPending || g_transition.wipes != WIPES_Idle || g_fMoviePlaying || FMoviesQueued())
         return "a movie or world transition";
@@ -147,6 +148,11 @@ const char* VehicleInputBlockReason(SW* world, LO* player)
         || FJobHelpShown() || FNoticeShown3()) return "a game menu";
     if (!(g_grfjoyt & 2) || !player || !player->fInWorld || !FPadHasPlayer3(world) || FPlayerSeatPaused3(0))
         return "the game owns player input";
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (checkRecovery && occupant::Player(world) == player) return "driver recovery";
+#else
+    (void)checkRecovery;
+#endif
     if (player == s_spawn.car) return s_spawn.previous ? nullptr : "no on-foot player";
     const auto* actor = PactorFromLo(player);
     if (!actor || actor->nSubDF4 >= 0 || PloPasswordGuard3(player) || PloMapHolder3() == player || NBinocMode3(player) >= 0)
@@ -696,8 +702,14 @@ void Exit(SW* world)
             carry += glm::normalize(outward) * (.35f * speed);
         carry *= 450.f / std::max(450.f, glm::length(carry));
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    ReleaseModVehicleDriver(world, landing, travel, carry);
+#endif
     if (!RestoreDriver(world, landing, false))
     {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        occupant::Clear();
+#endif
         CancelExit(world, car);
         std::fprintf(stderr, "vehicle spawn: the original character could not resume control\n");
         return;
@@ -705,6 +717,7 @@ void Exit(SW* world)
     s_spawn.playingExit = false;
 #ifdef SLY_RUNTIME_BEHAVIOR
     s_spawn.checkExitClearance = false;
+    if (occupant::Player(world) == player) CaptureRecoveringDriverInput(player);
 #endif
     SetAloVelocityTo(static_cast<ALO*>(player), glm::vec3(carry, 0));
     if (std::getenv("SLY3_VEHICLE_SPAWN_TRACE"))
@@ -837,6 +850,7 @@ void ResetModVehicleBeforeTransition(SW* world)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
     CancelGuestDrive();
+    occupant::Clear();
 #endif
     if (!world || world->serial != s_spawn.worldSerial) return;
     if (LO* player = s_spawn.previous; player && !RestoreDriver(world, s_spawn.boardingPosition))
@@ -1007,7 +1021,8 @@ GuestVehicleSnapshot GuestVehicleState(SW* world, const std::string& id)
     if (s_spawn.car && s_spawn.car->fInWorld) {
         state.flags|=4;
         if (s_spawn.previous) state.flags|=8;
-        if (s_spawn.approaching || s_spawn.exiting || FModVehicleEntering(world,s_spawn.car)) state.flags|=16;
+        if (s_spawn.approaching || s_spawn.exiting || FModVehicleEntering(world,s_spawn.car) ||
+            occupant::Player(world)) state.flags|=16;
         state.speedKmh=.036f*glm::length(glm::vec2(VelAloPos(static_cast<ALO*>(s_spawn.car))));
     }
     return state;
@@ -1206,6 +1221,13 @@ void UpdateModVehicleSpawnPlaytest(SW* world)
         return;
     }
     LO* current = PloPoCurrent(world);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (current && occupant::Player(world) == current && !VehicleInputBlockReason(world, current, false))
+    {
+        occupant::BeforeStep(world);
+        CaptureRecoveringDriverInput(current);
+    }
+#endif
     if (const char* reason = VehicleInputBlockReason(world, current))
     {
 #ifdef SLY_RUNTIME_BEHAVIOR

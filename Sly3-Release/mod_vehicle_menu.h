@@ -21,6 +21,7 @@ void ApplyGuestMenu(const slyforge::behavior::MenuResult&);
 bool ApplyGuestGarage(std::vector<GarageOption> options, std::string_view owner, bool parked, const LO* player);
 std::string_view FocusedGuestVehicle();
 void DeferGuestMenu(const LO* player);
+void CaptureRecoveringDriverInput(const LO* player);
 #endif
 enum class ModVehicleMenuChoice { None, Spawn, Despawn };
 

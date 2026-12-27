@@ -150,13 +150,20 @@ bool TakeMenuChord(const LO* player)
 
 // Modal ownership lasts one simulation tick. Keep raw held bits intact
 // for edge detection on the next tick, and never lock the global pad.
-void CaptureInput(const LO* player)
+void CaptureInput(const LO* player, bool keepCamera = false)
 {
-    g_joy.xLeft = g_joy.yLeft = g_joy.xRight = g_joy.yRight = 0;
+    g_joy.xLeft = g_joy.yLeft = 0;
     auto& pad = g_joyps2;
-    pad.x = pad.y = pad.uDeflect = pad.x2 = pad.y2 = pad.uDeflect2 = 0;
-    pad.dx = pad.dy = pad.dx2 = pad.dy2 = 0;
-    pad.fStickMoved = pad.fStickMoved2 = 0;
+    pad.x = pad.y = pad.uDeflect = 0;
+    pad.dx = pad.dy = 0;
+    pad.fStickMoved = 0;
+    if (!keepCamera)
+    {
+        g_joy.xRight = g_joy.yRight = 0;
+        pad.x2 = pad.y2 = pad.uDeflect2 = 0;
+        pad.dx2 = pad.dy2 = 0;
+        pad.fStickMoved2 = 0;
+    }
     const auto held = g_joy.grfbtn & ~(BTN_Start | BTN_Select);
     if (held) Consume(GrfbtnPs2FromLibpad(held), player);
     g_joy.grfbtnPressed &= ~held;
@@ -183,6 +190,8 @@ void Rect(float x0, float y0, float x1, float y1, glm::vec4 rgba, float depthOff
 }
 
 #ifdef SLY_RUNTIME_BEHAVIOR
+void CaptureRecoveringDriverInput(const LO* player) { CaptureInput(player, true); }
+
 // Keep the modal input owner across a short scheduling gap. Never
 // execute a pending choice until a fresh, matching policy is available.
 void DeferGuestMenu(const LO* player)

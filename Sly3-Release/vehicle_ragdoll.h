@@ -200,11 +200,22 @@ struct Body
                 for (auto& node : nodes)
                 {
                     node.p += correction;
-                    for (unsigned j = 0; j < node.count; ++j)
+                    // Correcting a wall can put the joint back below an
+                    // inclined road. Iterate the contact manifold together.
+                    const int passes = node.count > 1 ? 4 : 1;
+                    for (int pass = 0; pass < passes; ++pass)
                     {
-                        const auto plane = node.planes[j];
-                        const glm::vec3 n(plane);
-                        node.p += n * std::max(0.f, plane.w - glm::dot(n, node.p));
+                        bool clear = true;
+                        for (unsigned j = 0; j < node.count; ++j)
+                        {
+                            const auto plane = node.planes[j];
+                            const glm::vec3 n(plane);
+                            const float depth = plane.w - glm::dot(n, node.p);
+                            if (depth <= 0.f) continue;
+                            node.p += n * depth;
+                            clear = false;
+                        }
+                        if (clear) break;
                     }
                 }
             }

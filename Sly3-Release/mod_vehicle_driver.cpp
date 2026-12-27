@@ -1,4 +1,6 @@
 #include "mod_vehicle_driver.h"
+#include "mod_vehicle_ragdoll.h"
+#include "vehicle_ragdoll.h"
 
 #if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
 #include "actor.h"
@@ -79,7 +81,7 @@ struct DriverPose
     bool exitPending = false;
     bool loggedContacts = false;
     bool loggedSettled = false;
-    bool tracedRelease = false;
+    glm::vec3 lastPosition{};
     bool traced = false;
     std::array<glm::vec3, 3> previousContacts{};
     std::array<ALOPAIR*, kSeatContacts.size()> limbs{};
@@ -798,6 +800,9 @@ bool BeginModVehicleDriver(SW* world, const ModVehicleSpawnSource& source, LO* v
 {
     if (!world || !vehicle || !player || (player->Cid() != CID_JT && player->Cid() != CID_MURRAY && player->Cid() != CID_BENTLEY))
         return false;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    occupant::Clear();
+#endif
     StopModVehicleDriver(world);
     auto* actor = static_cast<ALO*>(player);
     glm::mat4 seat(1.0f);
@@ -903,10 +908,27 @@ bool FModVehicleEntering(const SW* world, const LO* vehicle)
         && vehicle == s_driver.car && s_driver.entering;
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+void ReleaseModVehicleDriver(SW* world, glm::vec3 landing, glm::vec2 travel, glm::vec2 carry)
+{
+    if (!world || world != s_driver.world || world->serial != s_driver.serial || !s_driver.placed ||
+        !s_driver.exit || !s_driver.playing || s_driver.playing->paseg != s_driver.exit ||
+        !occupant::ShouldFall(s_driver.source.drive.ragdollExitKmh.value_or(0.f), travel)) return;
+    const glm::vec2 outward(landing - PosAloCenter(static_cast<ALO*>(s_driver.car)));
+    occupant::Release(world, s_driver.player, s_driver.limbs, landing - s_driver.lastPosition,
+                      travel, outward, carry);
+}
+#endif
+
 void UpdateModVehicleDriver(SW* world)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
     UpdateTrialHelmsman(world);
+    if (occupant::Draw(world))
+    {
+        s_pose = {};
+        return;
+    }
 #endif
     if (s_pose.returning)
     {
@@ -1060,26 +1082,7 @@ void UpdateModVehicleDriver(SW* world)
     s_pose.Restore(actor);
     for (const ALO* part : s_driver.objects)
         for (const auto& joint : part->axf) joint->matWorld = place * joint->matWorld;
-    if (clip == s_driver.exit && phase > .96f && TracePose() && !s_driver.tracedRelease)
-    {
-        s_driver.tracedRelease = true;
-        const auto index = [&](const XF* xf) {
-            for (size_t i = 0; i < actor->axf.size(); ++i)
-                if (actor->axf[i].get() == xf) return int(i);
-            return -1;
-        };
-        const auto local = glm::inverse(target);
-        for (const auto& xf : actor->axf)
-        {
-            const auto v = local * xf->matWorld[3];
-            std::printf("exit rig: %d kind=%d tag=%x ref=%d p=%.3f %.3f %.3f\n",
-                index(xf.get()), xf->kind, unsigned(xf->tag), index(xf->pxfRef), v.x, v.y, v.z);
-        }
-        for (const auto* pair : s_driver.limbs)
-            if (pair) std::printf("exit pair: %d %d %d %d %.3f %.3f\n",
-                index(pair->apxf[0]), index(pair->apxf[1]), index(pair->apxf[2]),
-                index(pair->apxf[3]), pair->sUpper, pair->sLower);
-    }
+    s_driver.lastPosition = glm::vec3(target[3]);
     s_driver.entering = clip == s_driver.enter;
     s_driver.placed = true;
 }
@@ -1113,6 +1116,8 @@ void StopModVehicleDriver(SW* world)
 int NModVehicleDriverDrawOverride(const ALO* actor)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
+    if (auto* rider = occupant::Player(g_psw))
+        if (IsSlyCanePart(actor, dynamic_cast<const SLY*>(PstepFromLo(rider)))) return 0;
     if (s_helm.player && s_helm.world == g_psw && s_helm.serial == g_psw->serial)
     {
         if (actor == s_helm.player) return 1;
