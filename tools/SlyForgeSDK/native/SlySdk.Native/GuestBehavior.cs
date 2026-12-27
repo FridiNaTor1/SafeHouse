@@ -44,6 +44,16 @@ internal static class GuestBehavior
         }
     }
 
+    // Standalone vehicles keep the author's JSON. Validate without regenerating the definition.
+    internal static void CheckVehicleExit(JsonObject definition)
+    {
+        if (definition["vehicles"] is not JsonArray { Count: 1 } cars || cars[0] is not JsonObject car ||
+            car["drive"] is not JsonObject drive || !drive.TryGetPropertyValue("ragdollExitKmh", out var value)) return;
+        if (value is not JsonValue number || number.GetValueKind() != JsonValueKind.Number || !number.TryGetValue<double>(out var kmh) ||
+            !double.IsFinite(kmh) || kmh is < 0 or > 180)
+            throw new InvalidDataException("drive.ragdollExitKmh must be a number from 0 to 180 km/h. Zero disables it.");
+    }
+
     internal static string? Kind(ProjectArchive p) => p.Manifest["guestBehavior"]?.GetValue<string>() switch {
         "ability" => "jetpack", "vehicle" => "coupe", var other => other
     };

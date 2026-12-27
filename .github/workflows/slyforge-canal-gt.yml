@@ -2,7 +2,7 @@ name: SlyForge Canal Coupe GT
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/slyforge-canal-gt]
+    branches: [main, feature/slyforge-canal-gt, feature/slyforge-gt-roll]
     paths:
       - '.github/workflows/slyforge-canal-gt.yml'
       - 'downloads/slyforge-sdk/samples/canal-coupe-gt/**'

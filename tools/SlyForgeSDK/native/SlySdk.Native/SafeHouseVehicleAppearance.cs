@@ -38,7 +38,9 @@ internal static class SafeHouseVehicleAppearance
         double? AccelerationMps2 = null, double? BrakeMps2 = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HardImpactsOnly = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PushGuards = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double BeamIntensity = 0);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double BeamIntensity = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonNumberHandling(JsonNumberHandling.Strict)]
+        double RagdollExitKmh = 0);
 
     internal static void SeedOptions(ProjectArchive archive) => archive.Entries.TryAdd(SettingsPath,
         Encoding.UTF8.GetBytes(DefaultSettingsJson()));
@@ -77,6 +79,8 @@ internal static class SafeHouseVehicleAppearance
             || OutsideRange(options.SteerDegrees, 1, 60) || OutsideRange(options.AccelerationMps2, .1, 40)
             || OutsideRange(options.BrakeMps2, .1, 60))
             throw new InvalidDataException("Vehicle controls require 1–180 km/h forward, 1–60 km/h reverse, 1–60° steering, 0.1–40 m/s² acceleration and 0.1–60 m/s² braking.");
+        if (OutsideRange(options.RagdollExitKmh, 0, 180))
+            throw new InvalidDataException("Choose a ragdoll exit speed of 0–180 km/h. Zero disables it.");
         return options;
 
         static bool OutsideRange(double? value, double min, double max) =>
@@ -162,7 +166,8 @@ internal static class SafeHouseVehicleAppearance
         };
         var drive = !binding.Addon || options is null ? null : new
         {
-            options.SpeedKmh, options.ReverseKmh, options.SteerDegrees, options.AccelerationMps2, options.BrakeMps2
+            options.SpeedKmh, options.ReverseKmh, options.SteerDegrees, options.AccelerationMps2, options.BrakeMps2,
+            ragdollExitKmh = options.RagdollExitKmh == 0 ? (double?)null : options.RagdollExitKmh
         };
         var spawn = binding.Addon ? new { enabled = true } : null;
         var id = binding.Addon ? (metadata["id"]?.GetValue<string>() ?? "custom-vehicle").ToLowerInvariant().Replace('.', '-') : "rc-custom";
