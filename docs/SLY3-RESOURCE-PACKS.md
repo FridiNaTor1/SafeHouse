@@ -24,6 +24,22 @@ python scripts/sly3/pack_resources.py example.zip example.sly3mod --source-sha25
 
 The packer checks the source, compresses one file at a time, verifies the result and rechecks the input. It writes the finished package only after these checks pass. Use a staging folder on the same volume as the output. The printed SHA-256 covers the complete package. Share that value independently with players. Internal checks detect damage but cannot identify who made a package.
 
+## Check texture IDs across worlds
+
+Run the game with your own installed data. The inventory reads the normal material bindings without writing images.
+
+```text
+Sly3-Release --headless --data-dir <installation> --no-mod-packages --texture-index all
+Sly3-Release --headless --data-dir <installation> --no-mod-packages --texture-index v_canal
+python scripts/sly3/verify_texture_identity.py <game-executable> <installation> --all
+```
+
+Each `texture-id` line gives the world, shader, animation frame, texture pass, bitmap and PNG filename. Use the complete key to associate a replacement with a surface. A bitmap may have multiple palettes. The index follows the shader's textured passes. Legacy texture dumps can include extra probes that the renderer never selects.
+
+The verifier uses the disc's world keys, empty temporary profiles and separate processes. It checks each selected world's bindings against a sequential inventory. Run it separately on each region you support. A matching inventory confirms stable names across load orders. Check your actual images, shader, draw calls and frame times in the game as well.
+
+Older sequential exports could inherit the previous world's lightness, contrast or saturation. If an existing texture stops matching, compare the same shader, frame and pass under the corrected world palette. Recalibrate both diffuse layers together, preserve the alpha mask and update the material's filenames. Keep shared normals, height and roughness aligned with those layers.
+
 ## Materials
 
 The example uses a colour layer and its matching grayscale layer from one opaque surface. Both rules must reference real filenames in the pack. Choose the IDs from your own texture export.
