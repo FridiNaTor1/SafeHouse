@@ -79,6 +79,7 @@ struct DriverPose
     bool exitPending = false;
     bool loggedContacts = false;
     bool loggedSettled = false;
+    bool tracedRelease = false;
     bool traced = false;
     std::array<glm::vec3, 3> previousContacts{};
     std::array<ALOPAIR*, kSeatContacts.size()> limbs{};
@@ -1059,6 +1060,26 @@ void UpdateModVehicleDriver(SW* world)
     s_pose.Restore(actor);
     for (const ALO* part : s_driver.objects)
         for (const auto& joint : part->axf) joint->matWorld = place * joint->matWorld;
+    if (clip == s_driver.exit && phase > .96f && TracePose() && !s_driver.tracedRelease)
+    {
+        s_driver.tracedRelease = true;
+        const auto index = [&](const XF* xf) {
+            for (size_t i = 0; i < actor->axf.size(); ++i)
+                if (actor->axf[i].get() == xf) return int(i);
+            return -1;
+        };
+        const auto local = glm::inverse(target);
+        for (const auto& xf : actor->axf)
+        {
+            const auto v = local * xf->matWorld[3];
+            std::printf("exit rig: %d kind=%d tag=%x ref=%d p=%.3f %.3f %.3f\n",
+                index(xf.get()), xf->kind, unsigned(xf->tag), index(xf->pxfRef), v.x, v.y, v.z);
+        }
+        for (const auto* pair : s_driver.limbs)
+            if (pair) std::printf("exit pair: %d %d %d %d %.3f %.3f\n",
+                index(pair->apxf[0]), index(pair->apxf[1]), index(pair->apxf[2]),
+                index(pair->apxf[3]), pair->sUpper, pair->sLower);
+    }
     s_driver.entering = clip == s_driver.enter;
     s_driver.placed = true;
 }
