@@ -1203,6 +1203,9 @@ int RunGame(const GAMEOPTS& go)
     }
     embeddedTest = studioView.requested();
 #endif
+    // Respect the player's texture streaming setting in the game window.
+    // Keep deterministic captures and the live editor synchronous.
+    AllowTextureModStreaming(fWindow && !embeddedTest);
     bool needsAtmosphere = false;
 #ifdef SLY_RUNTIME_BEHAVIOR
 #if defined(_WIN32)

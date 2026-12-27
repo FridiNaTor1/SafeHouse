@@ -261,6 +261,17 @@ int TextureIndex(const std::string& world)
     std::string error;
     if (world != "all")
     {
+        if (!world.empty() && world[0] >= '0' && world[0] <= '9')
+        {
+            int index = 0;
+            const char* end = world.data() + world.size();
+            const auto parsed = std::from_chars(world.data(), end, index);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || index >= sly3::CWORLD)
+            {
+                std::fprintf(stderr, "Invalid texture inventory world: %s\n", world.c_str());
+                return 2;
+            }
+        }
         FK fk;
         if (!FResolveWorld(world, fk, first, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 2; }
         last = first + 1;
@@ -276,6 +287,7 @@ int TextureIndex(const std::string& world)
         if (!FLoadWorldFile(sw.get(), fk, "", &read, &size)) return 1;
         ++loaded;
         std::map<std::pair<const BMP*, const CLUT*>, std::string> names;
+        std::size_t records = 0, missing = 0, errors = 0;
         std::vector<uint8_t> pixels;
         for (const auto& sh : g_shds.ashd)
         {
@@ -288,16 +300,29 @@ int TextureIndex(const std::string& world)
                 {
                     if (!used[pass]) continue;
                     const TEXSEL sel = TexselFromShd(sh.get(), frame, pass);
-                    if (!sel.pbmp) continue;
+                    if (!sel.pbmp) { ++missing; continue; }
                     auto [it, fresh] = names.try_emplace(std::make_pair(sel.pbmp, sel.pclut));
-                    if (fresh && FDecodeTexture(sel.pbmp, sel.pclut, pixels, error))
+                    if (fresh)
+                    {
+                        if (!FDecodeTexture(sel.pbmp, sel.pclut, pixels, error))
+                        {
+                            if (++errors <= 4)
+                                std::fprintf(stderr, "World %d shader %d frame %d pass %d: %s\n",
+                                             i, sh->id, frame, pass, error.c_str());
+                            continue;
+                        }
                         it->second = SzTextureModName(pixels, sel.pbmp->dx, sel.pbmp->dy);
+                    }
                     if (it->second.empty()) continue;
+                    ++records;
                     std::printf("texture-id %d %d %d %d %d %s\n", i, sh->id, frame, pass, sel.pbmp->id, it->second.c_str());
                 }
         }
+        std::fprintf(stderr, "World %d: %zu texture bindings, %zu empty selections, %zu decode errors\n",
+                     i, records, missing, errors);
+        if (!records || errors) return 1;
     }
-    return loaded && !std::ferror(stdout) ? 0 : 1;
+    return loaded && std::fflush(stdout) == 0 && !std::ferror(stdout) ? 0 : 1;
 }
 
 int DumpWorld(const std::string& w, const std::string& out, bool fObjects, bool fGroups)
