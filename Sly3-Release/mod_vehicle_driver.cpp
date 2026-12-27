@@ -79,6 +79,8 @@ struct DriverPose
     bool placed = false;
     bool entering = false;
     bool exitPending = false;
+    bool withdrawing = false;
+    glm::vec3 localLanding{};
     bool loggedContacts = false;
     bool loggedSettled = false;
     glm::vec3 lastPosition{};
@@ -910,10 +912,17 @@ void CancelModVehicleDriverExit(SW* world)
 {
     if (!world || world != s_driver.world || world->serial != s_driver.serial) return;
     s_driver.exitPending = false;
-    s_driver.brace = 0;
     if (!s_driver.playing || s_driver.playing->paseg != s_driver.exit) return;
     s_driver.exitHeading = {};
-    PlaySeatClip(s_driver.sit);
+    if (s_driver.source.drive.ragdollExitKmh.value_or(0.f) <= 0.f)
+    {
+        PlaySeatClip(s_driver.sit);
+        return;
+    }
+    // Applying a clip here exposes the actor's detached boarding origin for
+    // one tick. Unwind in the moving car frame at the regular pose update.
+    s_driver.withdrawing = true;
+    s_driver.entering = true;
 }
 
 bool FModVehicleEntering(const SW* world, const LO* vehicle)
@@ -1011,9 +1020,16 @@ void UpdateModVehicleDriver(SW* world)
     else if (FAsegaRetracted(s_driver.playing)) PlaySeatClip(s_driver.sit);
     auto* clip = s_driver.playing->paseg;
     float duration = PasegdOf(clip)->tMax;
-    s_driver.time += std::max(g_clock.dt, 0.0f) * (clip == s_driver.sit ? ClipSpeed(*clip) : TransitionSpeed(*clip));
-    if (clip == s_driver.enter && s_driver.time >= duration)
+    if (s_driver.withdrawing)
+        s_driver.time = std::max(0.f, s_driver.time - std::max(g_clock.dt, 0.f) * duration / .46f);
+    else
+        s_driver.time += std::max(g_clock.dt, 0.0f) * (clip == s_driver.sit ? ClipSpeed(*clip) : TransitionSpeed(*clip));
+    if ((clip == s_driver.enter && s_driver.time >= duration) ||
+        (s_driver.withdrawing && (s_driver.time <= 0.f || clip != s_driver.exit)))
     {
+        s_driver.withdrawing = false;
+        s_driver.brace = 0;
+        s_driver.exitHeading = {};
         PlaySeatClip(s_driver.sit);
         PlayVehicleDoor(world, s_driver.car, "left_door_hinge", false);
         clip = s_driver.sit;
@@ -1043,7 +1059,13 @@ void UpdateModVehicleDriver(SW* world)
             // Physics has advanced since the button press. Follow the actual
             // door and terrain through turns, braking and suspension travel.
             glm::vec3 landing;
-            if (FModVehicleExitPosition(world, s_driver.car, landing)) s_driver.outside = landing;
+            if (s_driver.withdrawing)
+                s_driver.outside = glm::vec3(target * glm::vec4(s_driver.localLanding, 1));
+            else
+            {
+                if (FModVehicleExitPosition(world, s_driver.car, landing)) s_driver.outside = landing;
+                s_driver.localLanding = glm::vec3(glm::inverse(target) * glm::vec4(s_driver.outside, 1));
+            }
             const glm::vec3 direction = s_driver.outside - seatPosition;
             glm::vec3 heading(direction.x, direction.y, 0);
             if (glm::length(heading) > 1.0f)
@@ -1080,7 +1102,7 @@ void UpdateModVehicleDriver(SW* world)
 #ifdef SLY_RUNTIME_BEHAVIOR
     // Cross the sill with the stock animation. Only a fast exit calls for
     // bracing. Fade it out if the car slows down before the feet touch.
-    if (clip == s_driver.exit && phase > .52f && s_driver.source.drive.ragdollExitKmh.value_or(0.f) > 0.f)
+    if (clip == s_driver.exit && (phase > .52f || s_driver.brace > 0.f) && s_driver.source.drive.ragdollExitKmh.value_or(0.f) > 0.f)
     {
         const float speed = glm::length(glm::vec2(VelAloPos(static_cast<ALO*>(s_driver.car)))) * .036f;
         const float want = Ease((phase - .52f) / .40f) * Ease((speed - *s_driver.source.drive.ragdollExitKmh + 3.f) / 3.f);
@@ -1108,7 +1130,7 @@ void UpdateModVehicleDriver(SW* world)
     for (const ALO* part : s_driver.objects)
         for (const auto& joint : part->axf) joint->matWorld = place * joint->matWorld;
     s_driver.lastPosition = glm::vec3(target[3]);
-    s_driver.entering = clip == s_driver.enter;
+    s_driver.entering = clip == s_driver.enter || s_driver.withdrawing;
     s_driver.placed = true;
 }
 

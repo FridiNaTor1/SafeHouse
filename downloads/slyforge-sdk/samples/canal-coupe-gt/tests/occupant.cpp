@@ -69,6 +69,23 @@ void surface(float dt, float speed, float slope, bool wall)
 
 int main()
 {
+    // Keep length and contact even with the knee initially below a slope.
+    for (float slope : {-.12f, 0.f, .12f})
+    {
+        const auto n = Unit(glm::vec3(-slope, 0, 1));
+        const glm::vec3 hip(0,0,35), knee(18,9,-3), ankle(42,0,11);
+        const auto leg = Plant(hip, knee, ankle, 32, 35, n, 9);
+        assert(glm::distance(leg.tip, ankle) < .001f);
+        assert(glm::dot(leg.mid, n) >= 8.999f);
+        assert(std::abs(glm::distance(leg.mid, hip) - 32) < .001f);
+        assert(std::abs(glm::distance(leg.mid, leg.tip) - 35) < .001f);
+        for (const auto& unreachable : {hip, hip - n * 180.f})
+        {
+            const auto limited = Plant(hip, hip, unreachable, 32, 35, n, 9);
+            assert(Finite(limited.mid) && Finite(limited.tip));
+            assert(std::abs(glm::distance(limited.mid, limited.tip) - 35) < .01f);
+        }
+    }
     assert(!ShouldFall(0.f, {1300, 0}));
     assert(!ShouldFall(-1.f, {1100, 0}));
     assert(!ShouldFall(181.f, {10000, 0}));

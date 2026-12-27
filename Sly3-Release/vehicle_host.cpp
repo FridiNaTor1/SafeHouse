@@ -615,7 +615,7 @@ float BodyDistance(const ModVehicleSpawnSize& size, const glm::vec3& local)
 
 // An explicit seat request needs the authored mounts. Check the doorway
 // again at ground contact because the chassis can roll during the animation.
-bool AuthoredDoorLanding(SW* world, LO* actor, glm::vec3& landing)
+bool AuthoredDoorLanding(SW* world, LO* actor, glm::vec3& landing, float ahead = 0.f)
 {
     namespace geo = slyforge::spatialApi;
     auto* car = static_cast<ALO*>(s_spawn.car);
@@ -624,11 +624,18 @@ bool AuthoredDoorLanding(SW* world, LO* actor, glm::vec3& landing)
     if (!step || !PxfObj(car) ||
         !FModVehicleMountTransform(s_spawn.source, car, "driver_seat", seat) ||
         !FModVehicleMountTransform(s_spawn.source, car, "driver_entry", door)) return false;
-    const glm::vec3 entry(door[3]);
-    glm::vec3 floor;
-    if (!geo::finite(entry) || !FloorNear(world, entry, floor, true) ||
-        std::abs(entry.z - floor.z) > kDoorHeight ||
+    glm::vec3 entry(door[3]);
+    if (!geo::finite(entry) ||
         BodyDistance(s_spawn.size, PosConvertXfs(nullptr, PxfObj(car), entry)) < 22.f) return false;
+    if (ahead > 0.f)
+    {
+        const glm::vec2 motion = glm::vec2(VelXfPoint(PxfObj(car), nullptr, entry)) * ahead;
+        const float distance = glm::length(motion);
+        if (!std::isfinite(distance)) return false;
+        entry += glm::vec3(motion * (50.f / std::max(distance, 50.f)), 0);
+    }
+    glm::vec3 floor;
+    if (!FloorNear(world, entry, floor, true) || std::abs(entry.z - floor.z) > kDoorHeight) return false;
     landing = floor - glm::vec3(0, 0, step->vecBase.z);
     if (!geo::finite(landing)) return false;
     return DriverSpaceClear(actor, floor, landing);
@@ -663,7 +670,7 @@ void CancelExit(SW* world, ALO* car)
 #endif
     s_spawn.playingExit = false;
     CancelModVehicleDriverExit(world);
-    PlayVehicleDoor(world, car, "left_door_hinge", false);
+    if (!FModVehicleEntering(world, car)) PlayVehicleDoor(world, car, "left_door_hinge", false);
     if (PloPoCurrent(world) == car)
         if (auto* controller = Pvehicle(car)) SetRcCarMode3(*controller, 1);
 }
@@ -1334,6 +1341,23 @@ void UpdateModVehicleSpawnPlaytest(SW* world)
     }
     if (s_spawn.exiting)
     {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // A wall may move into the opening as the car coasts. Only look as
+        // far as the remaining animation, and recheck the actual landing
+        // at handoff regardless of this short anticipation.
+        if (s_spawn.playingExit && s_spawn.checkExitClearance &&
+            s_spawn.source.drive.ragdollExitKmh.value_or(0.f) > 0.f && g_clock.t < s_spawn.doorUntil)
+        {
+            glm::vec3 landing;
+            if (!AuthoredDoorLanding(world, s_spawn.previous, landing, std::min(.20f, s_spawn.doorUntil - g_clock.t)))
+            {
+                s_spawn.exiting = false;
+                CancelExit(world, static_cast<ALO*>(s_spawn.car));
+                std::fprintf(stderr, "vehicle spawn: no safe exit beside the driver door\n");
+                return;
+            }
+        }
+#endif
         if (g_clock.t < s_spawn.doorUntil) return;
         s_spawn.exiting = false;
         Exit(world);

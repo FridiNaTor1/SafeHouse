@@ -25,6 +25,12 @@ namespace sly3::occupant
 namespace
 {
 constexpr int Trunk = Body::Sternum;
+constexpr int Tail = Body::Count;
+struct Limb
+{
+    XF *upper, *lower, *end;
+    glm::vec3 offset;
+};
 struct Joint
 {
     XF* xf;
@@ -44,6 +50,10 @@ struct Motion
     glm::mat3 initialBasis{1.f};
     std::array<glm::vec3, Body::Count> initial{};
     std::vector<Joint> joints;
+    std::array<Limb, 4> limbs{};
+    XF* tail = nullptr;
+    std::vector<std::vector<int>> owners;
+    std::vector<glm::mat4> palette;
     glm::vec2 carry{};
     glm::vec3 previous{};
     float age = 0, drop = 0, rise = 0;
@@ -78,6 +88,7 @@ int Pivot(const XF* xf, const std::array<ALOPAIR*, 4>& limbs)
     for (int n = 0; xf && n < 64; ++n, xf = xf->pxfRef)
     {
         if (xf->tag == 0x1e9f || xf->tag == 0x2f) return Body::Head;
+        if (xf->tag == 0x10e) return Tail;
         for (int i = 0; i < 4; ++i)
         {
             const auto* pair = limbs[i];
@@ -99,6 +110,7 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
         const auto* pair = limbs[i];
         if (!pair) return false;
         for (auto* xf : pair->apxf) if (!xf) return false;
+        motion.limbs[i] = {pair->apxf[1], pair->apxf[2], pair->apxf[3], pair->vecB0};
         nodes[i].p = glm::vec3(pair->apxf[1]->matWorld[3]) + offset;
         nodes[i+4].p = glm::vec3(pair->apxf[2]->matWorld[3]) + offset;
         nodes[i+8].p = glm::vec3(pair->apxf[3]->matWorld * glm::vec4(pair->vecB0,1)) + offset;
@@ -123,7 +135,17 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
             head = true;
             nodes[Body::Head].p = glm::vec3(pose[3]) + glm::vec3(0,0,7);
         }
+        if (xf->tag == 0x10e) motion.tail = xf;
         motion.joints.push_back({xf, i, Pivot(xf, limbs), pose, pose, pose});
+    }
+    if (const auto* binds = PaabindOfAlo(actor))
+    {
+        motion.owners.reserve(binds->size());
+        for (const auto& group : *binds)
+        {
+            auto& owner = motion.owners.emplace_back();
+            for (const auto& b : group) owner.push_back(b.pxfBone ? Pivot(b.pxfBone, limbs) : Body::Pelvis);
+        }
     }
     return head;
 }
@@ -196,7 +218,7 @@ void Pose(Motion& f)
     rotations[Body::Head] = align(Trunk, Body::Head);
     for (auto& joint : f.joints)
     {
-        const auto k = joint.pivot;
+        const auto k = joint.pivot == Tail ? Trunk : joint.pivot;
         const auto& r = rotations[k];
         joint.displayed = glm::mat4(r) * joint.start;
         joint.displayed[3] = glm::vec4(b.nodes[k].p + r * (glm::vec3(joint.start[3]) - f.initial[k]), 1);
@@ -234,59 +256,123 @@ void Stand(Motion& f, float advance)
         joint.displayed[3] = glm::vec4(origin + frame * glm::mix(src, dst, advance), 1);
     }
 }
-// Diagnostic cross-check against the renderer's real bone palette. A
-// contact on a joint alone cannot prove that the shoe or glove cleared it.
-void TraceSkin(const Motion& f, glm::vec3 center)
+// Support is measured at the visible surface. An ankle can satisfy its
+// sphere constraint while the tip of a long shoe is inside the pavement.
+struct Contacts
 {
-    const auto* step = PstepFromLo(f.player);
-    glm::vec3 n(0,0,1);
-    float h = center.z + (step ? step->vecBase.z : -75.f);
-    if (step && step->pxpFloor && step->pxpFloor->normal.z >= .6f)
-    {
-        n = Unit(step->pxpFloor->normal);
-        h = glm::dot(n, glm::vec3(step->posFloor));
-    }
-    const auto* binds = PaabindOfAlo(f.player);
-    if (!binds || !f.player->pglobset) return;
-    std::array<float, Body::Count> clearance;
-    clearance.fill(1000.f);
-    std::vector<glm::mat4> palette;
+    std::array<float, Tail + 1> clearance;
+    glm::vec3 tailTip{};
     size_t vertices = 0;
+    float minimum = 1000.f;
     int group = -1;
-    float minimum = 1000;
+    Contacts() { clearance.fill(1000.f); }
+};
+
+Contacts Measure(Motion& f, glm::vec3 n, float h)
+{
+    Contacts out;
+    const auto* binds = PaabindOfAlo(f.player);
+    if (!binds || !f.player->pglobset) return out;
     const auto& groups = f.player->pglobset->aglob;
-    for (size_t i = 0; i < groups.size() && i < binds->size(); ++i)
+    auto& palette = f.palette;
+    for (size_t i = 0; i < groups.size() && i < binds->size() && i < f.owners.size(); ++i)
     {
         const auto& g = groups[i];
-        if (g.avtx.empty() || !FAloGlobShown(f.player, g.n0, !(g.grfGroup & 0x800)) ||
+        const auto& owners = f.owners[i];
+        if (g.avtx.empty() || owners.size() != (*binds)[i].size() ||
+            !FAloGlobShown(f.player, g.n0, !(g.grfGroup & 0x800)) ||
             !FGlobBoneMatricesOf(binds, int(i), &palette)) continue;
-        const auto& bind = (*binds)[i];
-        std::vector<int> owners(bind.size(), Body::Pelvis);
-        for (size_t j = 0; j < bind.size(); ++j)
-            for (const auto& k : f.joints)
-                if (k.xf == bind[j].pxfBone) { owners[j] = k.pivot; break; }
         for (const auto& v : g.avtx)
         {
-            float sum = 0, height = 0;
+            float sum = 0;
+            glm::vec3 point(0);
             int maxWeight = 0, part = Body::Pelvis;
             for (int j = 0; j < 4; ++j)
             {
                 if (!v.aw[j] || v.abone[j] >= palette.size()) continue;
                 if (maxWeight < v.aw[j]) { maxWeight = v.aw[j]; part = owners[v.abone[j]]; }
-                height += v.aw[j] * glm::dot(n,glm::vec3(palette[v.abone[j]] * glm::vec4(v.pos,1)));
+                point += float(v.aw[j]) * glm::vec3(palette[v.abone[j]] * glm::vec4(v.pos,1));
                 sum += v.aw[j];
             }
             if (!sum) continue;
-            const auto heightAbove = height / sum - h;
-            ++vertices;
-            clearance[part] = std::min(clearance[part], heightAbove);
-            if (heightAbove < minimum) { group = int(i); minimum = heightAbove; }
+            const float distance = glm::dot(n, point) / sum - h;
+            ++out.vertices;
+            if (part == Tail && distance < out.clearance[Tail]) out.tailTip = point / sum;
+            out.clearance[part] = std::min(out.clearance[part], distance);
+            if (distance < out.minimum) { out.group = int(i); out.minimum = distance; }
         }
     }
+    return out;
+}
+
+void PlacePart(Motion& f, int part, glm::vec3 from, glm::vec3 to, const glm::mat3& rotation)
+{
+    for (auto& j : f.joints)
+    {
+        if (j.pivot != part) continue;
+        auto& m = j.xf->matWorld;
+        const auto p = to + rotation * (glm::vec3(m[3]) - from);
+        m = glm::mat4(rotation) * m;
+        m[3] = {p, 1};
+    }
+}
+
+// Corrections only touch this draw. Neither the live collision capsule nor
+// the solved pose for the next tick inherits any of these adjustments.
+void GroundPose(Motion& f, glm::vec3 center)
+{
+    const auto* step = PstepFromLo(f.player);
+    if (!step) return;
+    glm::vec3 n(0,0,1);
+    float h = center.z + step->vecBase.z;
+    if (step->pxpFloor && step->pxpFloor->normal.z >= .6f)
+    {
+        n = Unit(step->pxpFloor->normal);
+        h = glm::dot(n, glm::vec3(step->posFloor));
+    }
+    if (!std::isfinite(h)) return;
+    const float fade = Ease((1.f - f.rise) / .12f);
+    const auto contacts = Measure(f, n, h);
+    const auto& gap = contacts.clearance;
+    // The projected torso is rigid. Preserve shoulder and hip spacing.
+    const float lift = std::clamp(.15f - std::min(gap[Body::Head], gap[Trunk]), 0.f, 4.f) * fade;
+    if (lift > 0.f)
+        for (auto& joint : f.joints) joint.xf->matWorld[3] += glm::vec4(n * lift, 0);
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto correction = [&](float distance) {
+            return std::clamp(.15f - lift - distance, 0.f, 38.f) * fade;
+        };
+        const float foot = correction(gap[i+8]);
+        const float knee = correction(std::min(gap[i+4], gap[i]));
+        if (foot <= 0.f && knee <= 0.f) continue;
+        const auto& limb = f.limbs[i];
+        const glm::vec3 a(limb.upper->matWorld[3]), b(limb.lower->matWorld[3]);
+        const glm::vec3 c(limb.end->matWorld * glm::vec4(limb.offset, 1));
+        const auto dst = Plant(a, b, c + n * foot, f.body.upper[i], f.body.lower[i], n, glm::dot(b,n) + knee);
+        PlacePart(f, i, a, a, Turn(b-a, dst.mid-a));
+        PlacePart(f, i+4, b, dst.mid, Turn(c-b, dst.tip-dst.mid));
+        PlacePart(f, i+8, c, dst.tip, glm::mat3(1));
+    }
+    if (f.tail && gap[Tail] + lift < .15f)
+    {
+        const glm::vec3 root(f.tail->matWorld[3]);
+        const auto v = contacts.tailTip + n * lift - root;
+        const float length = glm::length(v);
+        if (length > 1.f)
+        {
+            const float z = std::clamp(h + .15f - glm::dot(root,n), -length, length);
+            const auto across = Unit(v - n * glm::dot(v, n), f.body.basis[1]);
+            const auto goal = across * std::sqrt(std::max(0.f, length * length - z * z)) + n * z;
+            PlacePart(f, Tail, root, root, Turn(v, glm::mix(v, goal, fade)));
+        }
+    }
+    if (!f.trace) return;
+    const auto measured = Measure(f, n, h);
     std::printf("vehicle skin: t=%d points=%zu ground=%.3f distance=%.2f group=%d", g_iframeHarness,
-                vertices, h, minimum, group);
-    for (int i = 0; i < Body::Count; ++i)
-        if (clearance[i] < 999.f) std::printf(" %d=%.2f", i, clearance[i]);
+                measured.vertices, h, measured.minimum, measured.group);
+    for (int i = 0; i <= Tail; ++i)
+        if (measured.clearance[i] < 999.f) std::printf(" %d=%.2f", i, measured.clearance[i]);
     std::printf("\n");
 }
 } // namespace
@@ -394,7 +480,7 @@ bool Draw(SW* world)
         Stand(f, (now - was) / (1.f - was));
     }
     for (const auto& joint : f.joints) joint.xf->matWorld = joint.displayed;
-    if (f.trace) TraceSkin(f, center);
+    GroundPose(f, center);
     if (f.trace)
         std::printf("vehicle fall: frame=%d time=%.4f ground=%u up=%.3f error=%.3f rise=%.3f anchor=%.2f,%.2f,%.2f torso=%.2f,%.2f,%.2f\n",
             g_iframeHarness, f.age, f.body.grounded, f.body.basis[2].z, f.body.maxError, f.rise, center.x, center.y,

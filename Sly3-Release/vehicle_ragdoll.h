@@ -32,6 +32,41 @@ inline bool ShouldFall(float thresholdKmh, glm::vec2 travel)
         && speed * .036f >= thresholdKmh;
 }
 
+// Place a shoe on the ground without sliding it up the shin. The possible
+// knee positions form a circle normal to the thigh-to-foot direction. Pick
+// the closest point on that circle which also keeps the knee above ground.
+struct Chain
+{
+    glm::vec3 mid, tip;
+};
+
+inline Chain Plant(glm::vec3 root, glm::vec3 mid, glm::vec3 target, float upper, float lower,
+                   glm::vec3 normal, float minMid)
+{
+    const glm::vec3 axis = Unit(target - root, -normal);
+    const float d = std::clamp(glm::length(target - root), std::abs(upper - lower) + .01f,
+                               upper + lower - .01f);
+    const float u = (upper * upper - lower * lower + d * d) / (2.f * d);
+    const glm::vec3 pivot = root + axis * u;
+    const float radius = std::sqrt(std::max(0.f, upper * upper - u * u));
+    const glm::vec3 up = normal - glm::dot(normal, axis) * axis;
+    const auto side = Unit(glm::cross(axis, std::abs(axis.z) < .8f ? glm::vec3(0,0,1) : glm::vec3(0,1,0)));
+    auto bend = Unit(mid - pivot - glm::dot(mid - pivot, axis) * axis, Unit(up, side));
+    const float extent = radius * glm::length(up);
+    if (extent > .01f)
+    {
+        const auto dir = Unit(up);
+        const float amount = std::clamp((minMid - glm::dot(pivot, normal)) / extent, -1.f, 1.f);
+        const float current = glm::dot(bend, dir);
+        if (amount > current)
+        {
+            const auto across = Unit(bend - current * dir, glm::cross(axis, dir));
+            bend = dir * amount + across * std::sqrt(std::max(0.f, 1.f - amount * amount));
+        }
+    }
+    return {pivot + bend * radius, root + axis * d};
+}
+
 struct Point
 {
     glm::vec3 p{}, velocity{};
