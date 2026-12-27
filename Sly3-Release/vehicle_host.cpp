@@ -15,6 +15,7 @@
 #include "disc.h"
 #include "frontend.h"
 #include "game/scptgame3.h"
+#include "game/sly3.h"
 #include "game/treasuremap3.h"
 #include "gauge3.h"
 #include "hudwidget.h"
@@ -193,8 +194,10 @@ bool FloorNear(const SW* world, const glm::vec3& point, glm::vec3& floor, bool r
             ALO* solid = piece ? piece->palo : nullptr;
             if (!solid || !solid->fInWorld || FLoInParentChain(solid, s_spawn.car) || PactorFromLo(solid)
                 || FIsRcCar3(solid)) continue;
-            if (solid->Cid() == 0x59) waters.push_back(piece);
-            else if (!piece->f48) geometry.push_back(piece);
+            // WATER and PROJECTILE have distinct region-independent class
+            // mappings. Never let a water surface act as a solid doorstep.
+            if (FCidDerivedFrom(solid->Cid(), S3CID(0x59))) waters.push_back(piece);
+            else if (!piece->f48 && !FCidDerivedFrom(solid->Cid(), S3CID(0x4f))) geometry.push_back(piece);
         }
     }
     LSG hit{};
@@ -379,7 +382,8 @@ bool ParkingFootprintClear(const glm::vec3& position, const glm::mat3& rotation,
         for (auto* piece : attachment->apsoe)
         {
             ALO* solid = piece ? piece->palo : nullptr;
-            if (solid && solid->fInWorld && !piece->f48 && solid->Cid() != 0x59 && !FLoInParentChain(solid, s_spawn.car))
+            if (solid && solid->fInWorld && !piece->f48 && !FCidDerivedFrom(solid->Cid(), S3CID(0x59))
+                && !FCidDerivedFrom(solid->Cid(), S3CID(0x4f)) && !FLoInParentChain(solid, s_spawn.car))
                 obstacles.push_back(piece);
         }
     }

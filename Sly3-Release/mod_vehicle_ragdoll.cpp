@@ -26,6 +26,7 @@ constexpr int Trunk = Body::Sternum;
 struct Joint
 {
     XF* xf;
+    size_t index;
     int pivot;
     glm::mat4 start;
     glm::mat4 displayed;
@@ -108,10 +109,10 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
     nodes[Body::Head].radius = 28.f;
     bool head = false;
     motion.joints.reserve(actor->axf.size());
-    for (const auto& owner : actor->axf)
+    for (size_t i = 0; i < actor->axf.size(); ++i)
     {
-        auto* xf = owner.get();
-        if (!xf || xf == PxfPos(actor) || xf == PxfRot(actor) || xf == PxfObj(actor)) continue;
+        auto* xf = actor->axf[i].get();
+        if (!xf || !xf->pxfRef || xf == PxfPos(actor) || xf == PxfRot(actor) || xf == PxfObj(actor)) continue;
         auto pose = xf->matWorld;
         pose[3] += glm::vec4(offset, 0);
         if (!Finite(glm::vec3(pose[3]))) return false;
@@ -120,7 +121,7 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
             head = true;
             nodes[Body::Head].p = glm::vec3(pose[3]) + glm::vec3(0,0,7);
         }
-        motion.joints.push_back({xf, Pivot(xf, limbs), pose, pose, pose});
+        motion.joints.push_back({xf, i, Pivot(xf, limbs), pose, pose, pose});
     }
     return head;
 }
@@ -142,7 +143,7 @@ bool Terrain(Body& body, float dt)
     std::vector<int> kinds;
     std::vector<const void*> tags;
     const auto solid = [](const ALO* part) {
-        return part && !FCidDerivedFrom(part->Cid(), S3CID(0x34)) &&
+        return part && !FCidDerivedFrom(part->Cid(), S3CID(0x34)) && !FCidDerivedFrom(part->Cid(), S3CID(0x38)) &&
             !FCidDerivedFrom(part->Cid(), S3CID(0x59)) && !FCidDerivedFrom(part->Cid(), S3CID(0x62));
     };
     // A single broad phase per game tick. entries() gives us private copies
@@ -171,6 +172,8 @@ bool Terrain(Body& body, float dt)
         }
         return Status::Ok;
     });
+    if (result != Status::Ok && state.trace)
+        std::printf("vehicle fall: geometry unavailable code=%d\n", int(result));
     return result == Status::Ok;
 }
 
@@ -260,8 +263,8 @@ void Release(SW* world, ALO* actor, const std::array<ALOPAIR*, 4>& limbs,
     f.drop = .64f + .24f * std::clamp((f.releaseSpeed - 550.f) / 650.f, 0.f, 1.f);
     if (f.trace)
     {
-        std::printf("vehicle fall: launch frame=%d kmh=%.3f hold=%.3f joints=%zu offset=%.3f\n",
-            g_iframeHarness, f.releaseSpeed * .036f, f.drop, f.joints.size(), glm::length(offset));
+        std::printf("vehicle fall: launch frame=%d kmh=%.3f hold=%.3f joints=%zu offset=%.3f rig=%zu\n",
+            g_iframeHarness, f.releaseSpeed * .036f, f.drop, f.joints.size(), glm::length(offset), actor->axf.size());
         for (int i = 0; i < 4; ++i)
         {
             const auto* pair = limbs[i];
@@ -299,14 +302,20 @@ bool Draw(SW* world)
         Clear();
         return false;
     };
-    if (!actor || PloPoCurrent(world) != actor || !actor->fInWorld ||
-        actor->axf.size() != f.joints.size() + 3) return finish("interrupted");
+    if (!actor || PloPoCurrent(world) != actor || !actor->fInWorld) return finish("interrupted");
     const auto center = PosAloCenter(actor);
     if (!Finite(center) || glm::distance(center, f.previous) > 190.f) return finish("relocated");
     const float dt = std::clamp(g_clock.dt, 0.f, .1f);
     if (!std::isfinite(dt)) return finish("clock");
     f.previous = center;
-    for (auto& joint : f.joints) joint.native = joint.xf->matWorld;
+    for (auto& joint : f.joints)
+    {
+        // Position and rotation can share a record. Validate identities,
+        // never infer the number of skipped records from the three roles.
+        if (joint.index >= actor->axf.size() || actor->axf[joint.index].get() != joint.xf)
+            return finish("rig changed");
+        joint.native = joint.xf->matWorld;
+    }
     f.age += dt;
     if (f.age <= f.drop && dt > 0.f)
     {

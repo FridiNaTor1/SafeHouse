@@ -1,6 +1,5 @@
 #include "mod_vehicle_driver.h"
 #include "mod_vehicle_ragdoll.h"
-#include "vehicle_ragdoll.h"
 
 #if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
 #include "actor.h"
@@ -14,6 +13,7 @@
 #include "mod_vehicle_appearance.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
+#include "vehicle_ragdoll.h"
 #include "game/ship3.h"
 #include "mod_test_world.h"
 #include "runtime/crew.h"
@@ -924,11 +924,6 @@ void UpdateModVehicleDriver(SW* world)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
     UpdateTrialHelmsman(world);
-    if (occupant::Draw(world))
-    {
-        s_pose = {};
-        return;
-    }
 #endif
     if (s_pose.returning)
     {
@@ -940,6 +935,11 @@ void UpdateModVehicleDriver(SW* world)
         else s_pose = {};
         if (s_pose.elapsed >= s_pose.duration) s_pose = {};
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Let the original return clip settle underneath the physical pose.
+    // A cutscene or an early interruption can then resume it without a jump.
+    if (occupant::Draw(world)) return;
+#endif
     if (s_reach.playing && world && world == s_reach.world && world->serial == s_reach.serial)
     {
         if (PloPoCurrent(world) != s_reach.player || !s_reach.player->fInWorld || FAsegaRetracted(s_reach.playing))
