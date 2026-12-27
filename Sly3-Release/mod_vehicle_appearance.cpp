@@ -371,13 +371,15 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
         {
             const auto field = drive->find(key);
             if (field == drive->end()) return std::nullopt;
+            if (!field->is_number()) throw std::runtime_error(std::string("Expected a numeric vehicle drive setting: ") + key);
             const auto value = field->get<float>();
             if (!std::isfinite(value) || value < minimum || value > maximum)
                 throw std::runtime_error(std::string("Invalid vehicle drive setting: ") + key);
             return value;
         };
         result.drive = {read("speedKmh", 1, 180), read("reverseKmh", 1, 60), read("steerDegrees", 1, 60),
-                        read("accelerationMps2", .1f, 40), read("brakeMps2", .1f, 60)};
+                        read("accelerationMps2", .1f, 40), read("brakeMps2", .1f, 60),
+                        read("ragdollExitKmh", 0.f, 180.f)};
     }
     ReadMounts(result, entry);
     std::string error;
