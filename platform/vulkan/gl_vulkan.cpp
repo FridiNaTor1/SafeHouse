@@ -4954,8 +4954,9 @@ uint32_t PacketCreateTexture(const cane::draw::TextureDesc& d)
     const bool array = d.layers > 0;
     const uint32_t layers = array ? d.layers : 1u;
     const unsigned levels = d.storage ? std::min<unsigned>(std::max(1u, d.levels), FullLevels(d.width, d.height)) : 1u;
-    // (every texel written by the upload below: no clear first; with more levels the others are still GL's zeros)
-    Replace(*t, MakeImage(d.width, d.height, layers, levels, 1, VK_FORMAT_R8G8B8A8_UNORM, array, true, 0, !(d.pixels && levels == 1)));
+    // Keep zero initialization for all callers that can leave levels unwritten.
+    const bool fullUpload = d.pixels && (levels == 1 || d.fillsMipChain);
+    Replace(*t, MakeImage(d.width, d.height, layers, levels, 1, VK_FORMAT_R8G8B8A8_UNORM, array, true, 0, !fullUpload));
     t->image->immutable = d.storage != 0;
     static const GLenum kWrap[3] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT};
     static const GLenum kFilter[6] = {GL_NEAREST, GL_LINEAR, GL_NEAREST_MIPMAP_NEAREST, GL_LINEAR_MIPMAP_NEAREST, GL_NEAREST_MIPMAP_LINEAR,

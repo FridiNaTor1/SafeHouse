@@ -77,6 +77,12 @@ struct MaterialSet {
         atlases.emplace(id,s);
         return s;
     }
+    // A tile can be released without a world reset. Only forget its bindings,
+    // since other textures can still use the same material atlas.
+    void forget(unsigned tex) {
+        byTexture.erase(tex);
+        trace.erase(tex);
+    }
     void replace(unsigned original,unsigned replacement) {
         auto prior=byTexture.extract(original);
         auto name=trace.extract(original);

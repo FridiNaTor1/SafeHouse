@@ -449,6 +449,18 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     // linked glob.vert). The Vulkan renderer's programs bind their buffers as Vulkan does.
     if (!FRendererVulkan()) cane::gl::vtxstore::Init(g_fDrawUniform ? 9 : 6, g_fDrawUniform ? 0x7FFu : 0x33Fu);
     const char* szRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+#ifdef _WIN32
+    // On this Windows driver, forcing the mobile vertex path crashes inside
+    // pipeline creation before the near-clip probe can choose a fallback.
+    // Keep the normal desktop path and the probe itself on that combination.
+    if (g_fDrawUniform && FRendererVulkan() && !FVulkanTileGpu() && szRenderer &&
+        std::strstr(szRenderer, "AMD Radeon(TM) Graphics (Vulkan ") &&
+        std::strstr(szRenderer, "AMD proprietary driver 26.10.1 "))
+    {
+        g_fDrawUniform = false;
+        std::printf("Vulkan: using vertex attributes for near-clip compatibility on AMD 26.10.1\n");
+    }
+#endif
     g_fDirectRuns = szRenderer && !std::strncmp(szRenderer, "D3D12 (", 7);
     StartupPcInput();   // (the prompt icons' atlases: pcinput.h / promptglyph.h)
     cane::gl::SwapInterval(1);

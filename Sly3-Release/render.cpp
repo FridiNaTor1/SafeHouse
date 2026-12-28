@@ -371,6 +371,17 @@ void DeleteRetiredTextures()
 #endif
     if (!s_atexFreed.empty())
     {
+        // The driver can immediately reuse a deleted texture name. In
+        // particular a material atlas doesn't call NoteTexMinAlpha itself.
+        for (GLuint tex : s_atexFreed)
+        {
+            s_mptexMinA.erase(tex);
+            s_mptexMaxA.erase(tex);
+#ifdef SLY_RUNTIME_BEHAVIOR
+            slyforge::packs::materials.forget(tex);
+#endif
+        }
+        s_aallpass.clear();
         ForgetTexHandles(s_atexFreed);
         if (const cane::draw::Packets* pk = PpacketsTex()) pk->deleteTextures(uint32_t(s_atexFreed.size()), s_atexFreed.data());
         else glDeleteTextures(GLsizei(s_atexFreed.size()), s_atexFreed.data());
@@ -6357,7 +6368,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     std::string strLrzSeq;
     int irunLrz = 0;
     auto LrzAuditRun = [&](const CMD& c, uint32_t cdraw) {
-        static const char* const s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shadowbegin", "shadowkind8", "shadowcombine", "fbaclear"};
+        static constexpr const char* s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shadowbegin", "shadowkind8", "shadowcombine", "fbaclear", "fadesky"};
+        static_assert(std::size(s_aszCmdk) == CMDK_FadeSky + 1);
         const int kind = c.prec ? c.prec->kind : -1;
         std::string cls;
         if (c.cmdk == CMDK_Pass)
@@ -6485,8 +6497,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         if (s_fGpuMarks)
         {
             // (measurement: the GPU time of each command kind / record kind in a row)
-            static const char* const s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shbegin", "shkind8", "shcombine", "fbaclear"};
-            static std::array<std::array<std::string, 64>, 10> s_aastr;
+            static constexpr const char* s_aszCmdk[] = {"pass", "volume", "shadow", "cel", "particles", "shadow2", "shbegin", "shkind8", "shcombine", "fbaclear", "fadesky"};
+            static_assert(std::size(s_aszCmdk) == CMDK_FadeSky + 1);
+            static std::array<std::array<std::string, 64>, std::size(s_aszCmdk)> s_aastr;
             const int kindRec = cmd.prec ? int(cmd.prec->kind) & 63 : 0;
             std::string& str = s_aastr[cmd.cmdk][kindRec];
             if (str.empty()) str = std::string(s_aszCmdk[cmd.cmdk]) + (cmd.prec ? " k" + std::to_string(kindRec) : "");
