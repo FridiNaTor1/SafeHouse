@@ -5718,6 +5718,23 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         for (uint32_t r = 0; r < s_aord.size(); ++r) s_arankIstate[s_aord[r].second] = r;
         s_genRank = s_genArray, s_cstateRank = s_astate.size();
     }
+    const std::vector<uint32_t>* ranks = fRank ? &s_arankIstate : nullptr;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Streamed texture replacements can intern the same final draw states in a different
+    // order. On coplanar surfaces a tie in depth then selects a different visible texel.
+    // Keep batching equal states, but rank them by first use in this frame, before the
+    // parallel pass helpers run. Leave the stock game and explicit array ranking alone.
+    if (!ranks && !s_fNoRegroup && FRendererVulkan() && !slyforge::packs::materials.byTexture.empty())
+    {
+        static std::vector<uint32_t> s_packRank;
+        s_packRank.assign(s_astate.size(), UINT32_MAX);
+        uint32_t next = 0;
+        for (const CMD& c : s_acmd)
+            if (c.cmdk == CMDK_Pass && s_packRank[c.istate] == UINT32_MAX)
+                s_packRank[c.istate] = next++;
+        ranks = &s_packRank;
+    }
+#endif
     // (the segments' orders worked out on the pass helpers, then every command moved to its place once, in blocks)
     static std::vector<uint32_t> s_aiorder;
     auto regroupSegment = [&](const SEGMENT& seg) {
@@ -5726,7 +5743,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         for (size_t i = seg.icmdFirst; i < seg.icmdLim; ++i)
         {
             const CMD& c = s_acmd[i];
-            const uint32_t kState = fRank && c.istate < s_arankIstate.size() ? s_arankIstate[c.istate] : c.istate;
+            const uint32_t kState = ranks && c.istate < ranks->size() ? (*ranks)[c.istate] : c.istate;
             s_akey.push_back((uint64_t(std::min(c.order, 0xFFFu)) << 52) | (uint64_t(kState & 0xFFFFFFu) << 28) | uint64_t(i - seg.icmdFirst));
         }
         if (std::is_sorted(s_akey.begin(), s_akey.end())) return;

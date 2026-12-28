@@ -120,9 +120,9 @@ struct TextureDesc {
   uint8_t wrapS = kWrapRepeat, wrapT = kWrapRepeat, minFilter = kFilterNearestMipLinear, magFilter = kFilterLinear;
   int32_t maxLevel = 1000;
   const void* pixels = nullptr;
-  // The caller supplies level zero and generates the remaining levels
+  // Sampled only, never a render target. Upload level zero and generate the other levels
   // before the texture can be sampled. No initial clear of the chain needed.
-  bool fillsMipChain = false;
+  bool sampledMipChain = false;
 };
 
 // (added with the buffers) a buffer's use as glBufferData's usage hint: GL_STATIC_DRAW, GL_DYNAMIC_DRAW, GL_STREAM_DRAW

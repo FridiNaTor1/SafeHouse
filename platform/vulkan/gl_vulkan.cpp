@@ -2832,7 +2832,7 @@ void UploadPixelsPitch(Image& im, unsigned level, unsigned layer, int x, int y, 
     if (x < 0 || y < 0 || uint64_t(x) + width > mipW || uint64_t(y) + height > mipH || level >= im.levels || layer >= im.layers)
     { SetError(GL_INVALID_VALUE); return; }
     const size_t pitch = size_t(width) * 4;
-    const Upload u = Ring(VkDeviceSize(pitch) * height, std::getenv("SLY2N_TEST_ALIGN") ? 256 : 16);
+    const Upload u = Ring(VkDeviceSize(pitch) * height, 16);
     const auto* src = static_cast<const uint8_t*>(pixels);
     if (format == GL_RGBA && srcPitch == pitch) std::memcpy(u.cpu, src, pitch * height);
     else
@@ -4956,8 +4956,10 @@ uint32_t PacketCreateTexture(const cane::draw::TextureDesc& d)
     const uint32_t layers = array ? d.layers : 1u;
     const unsigned levels = d.storage ? std::min<unsigned>(std::max(1u, d.levels), FullLevels(d.width, d.height)) : 1u;
     // Keep zero initialization for all callers that can leave levels unwritten.
-    const bool fullUpload = d.pixels && (levels == 1 || d.fillsMipChain);
-    const bool sampledOnly = d.fillsMipChain && !std::getenv("SLY2N_TEST_ATTACHMENT");
+    const bool fullUpload = d.pixels && (levels == 1 || d.sampledMipChain);
+    // Replacement PNGs are uploaded and mipmapped, never rendered into. Allocating
+    // them as color/input attachments can corrupt filtered blocks on AMD Vulkan.
+    const bool sampledOnly = d.sampledMipChain;
     Replace(*t, MakeImage(d.width, d.height, layers, levels, 1, VK_FORMAT_R8G8B8A8_UNORM, array, true, 0, !fullUpload, sampledOnly));
     t->image->immutable = d.storage != 0;
     static const GLenum kWrap[3] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT};
