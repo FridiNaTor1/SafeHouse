@@ -86,7 +86,7 @@ struct DriverPose
     glm::vec3 lastPosition{};
     float brace = 0.f;
     bool traced = false;
-    std::array<glm::vec3, 3> previousContacts{};
+    std::array<glm::vec3, 5> previousContacts{};
     std::array<ALOPAIR*, kSeatContacts.size()> limbs{};
     XF* chest = nullptr;
     XF* head = nullptr;
@@ -1021,7 +1021,7 @@ void UpdateModVehicleDriver(SW* world)
     auto* clip = s_driver.playing->paseg;
     float duration = PasegdOf(clip)->tMax;
     if (s_driver.withdrawing)
-        s_driver.time = std::max(0.f, s_driver.time - std::max(g_clock.dt, 0.f) * duration / .46f);
+        s_driver.time = std::max(0.f, s_driver.time - std::max(g_clock.dt, 0.f) * duration / .54f);
     else
         s_driver.time += std::max(g_clock.dt, 0.0f) * (clip == s_driver.sit ? ClipSpeed(*clip) : TransitionSpeed(*clip));
     if ((clip == s_driver.enter && s_driver.time >= duration) ||
@@ -1097,12 +1097,16 @@ void UpdateModVehicleDriver(SW* world)
     const float phase = s_driver.time / duration;
     const float footContact = clip == s_driver.sit ? 1.0f : clip == s_driver.enter ? Ease((phase - .45f) / .55f)
         : Ease(1.0f - phase / .52f);
-    const float gripContact = clip == s_driver.sit ? 1.0f : clip == s_driver.enter ? Ease((phase - .75f) / .25f)
-        : Ease(1.0f - phase / .24f);
+    // Let the hands leave the wheel before bracing. Preserve legacy clip timing
+    // for cars that have not opted into a physical dismount.
+    const bool articulated = s_driver.source.drive.ragdollExitKmh.value_or(0.f) > 0.f;
+    const float gripTime = articulated ? .33f : .25f;
+    const float gripContact = clip == s_driver.sit ? 1.0f : clip == s_driver.enter ? Ease((phase - (1.f - gripTime)) / gripTime)
+        : Ease(1.0f - phase / (articulated ? .40f : .24f));
 #ifdef SLY_RUNTIME_BEHAVIOR
     // Cross the sill with the stock animation. Only a fast exit calls for
     // bracing. Fade it out if the car slows down before the feet touch.
-    if (clip == s_driver.exit && (phase > .52f || s_driver.brace > 0.f) && s_driver.source.drive.ragdollExitKmh.value_or(0.f) > 0.f)
+    if (articulated && clip == s_driver.exit && (phase > .52f || s_driver.brace > 0.f))
     {
         const float speed = glm::length(glm::vec2(VelAloPos(static_cast<ALO*>(s_driver.car)))) * .036f;
         const float want = Ease((phase - .52f) / .40f) * Ease((speed - *s_driver.source.drive.ragdollExitKmh + 3.f) / 3.f);
@@ -1114,15 +1118,24 @@ void UpdateModVehicleDriver(SW* world)
     if (TracePose() && s_driver.head && s_driver.limbs[2] && s_driver.limbs[3])
     {
         const glm::mat4 body = glm::inverse(RigidBasis(PxfObj(actor)->matWorld));
-        const std::array<glm::vec3, 3> points{
+        const auto palm = [&](const ALOPAIR& arm) {
+            return glm::vec3(body * (arm.apxf[3]->matWorld * glm::vec4(arm.vecB0, 1)));
+        };
+        const std::array<glm::vec3, 5> points{
             glm::vec3(body * s_driver.head->matWorld[3]),
             glm::vec3(body * s_driver.limbs[2]->apxf[3]->matWorld[3]),
-            glm::vec3(body * s_driver.limbs[3]->apxf[3]->matWorld[3])};
+            glm::vec3(body * s_driver.limbs[3]->apxf[3]->matWorld[3]),
+            palm(*s_driver.limbs[2]), palm(*s_driver.limbs[3])};
         if (s_driver.traced)
+        {
             std::printf("vehicle pose contacts: head=%.3f left=%.3f right=%.3f\n",
                 glm::distance(points[0], s_driver.previousContacts[0]),
                 glm::distance(points[1], s_driver.previousContacts[1]),
                 glm::distance(points[2], s_driver.previousContacts[2]));
+            std::printf("vehicle pose palms: phase=%.3f weight=%.3f left=%.3f right=%.3f\n",
+                phase, gripContact, glm::distance(points[3], s_driver.previousContacts[3]),
+                glm::distance(points[4], s_driver.previousContacts[4]));
+        }
         s_driver.previousContacts = points;
         s_driver.traced = true;
     }

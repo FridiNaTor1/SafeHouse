@@ -331,17 +331,20 @@ void GroundPose(Motion& f, glm::vec3 center)
         h = glm::dot(n, glm::vec3(step->posFloor));
     }
     if (!std::isfinite(h)) return;
-    const float fade = Ease((1.f - f.rise) / .12f);
+    // The animation blend moves the skeleton back to the native pose, but its
+    // shoe soles and tail must stay supported until control actually returns.
+    constexpr float clearance = .5f, tailClearance = 1.25f;
     const auto contacts = Measure(f, n, h);
     const auto& gap = contacts.clearance;
     // The projected torso is rigid. Preserve shoulder and hip spacing.
-    const float lift = std::clamp(.15f - std::min(gap[Body::Head], gap[Trunk]), 0.f, 4.f) * fade;
+    const float torsoGap = std::min({gap[Body::Head], gap[Trunk], gap[0], gap[1], gap[2], gap[3]});
+    const float lift = std::clamp(clearance - torsoGap, 0.f, 4.f);
     if (lift > 0.f)
         for (auto& joint : f.joints) joint.xf->matWorld[3] += glm::vec4(n * lift, 0);
     for (int i = 0; i < 4; ++i)
     {
         const auto correction = [&](float distance) {
-            return std::clamp(.15f - lift - distance, 0.f, 38.f) * fade;
+            return std::clamp(clearance - lift - distance, 0.f, 38.f);
         };
         const float foot = correction(gap[i+8]);
         const float knee = correction(std::min(gap[i+4], gap[i]));
@@ -354,17 +357,17 @@ void GroundPose(Motion& f, glm::vec3 center)
         PlacePart(f, i+4, b, dst.mid, Turn(c-b, dst.tip-dst.mid));
         PlacePart(f, i+8, c, dst.tip, glm::mat3(1));
     }
-    if (f.tail && gap[Tail] + lift < .15f)
+    if (f.tail && gap[Tail] + lift < tailClearance)
     {
         const glm::vec3 root(f.tail->matWorld[3]);
         const auto v = contacts.tailTip + n * lift - root;
         const float length = glm::length(v);
         if (length > 1.f)
         {
-            const float z = std::clamp(h + .15f - glm::dot(root,n), -length, length);
+            const float z = std::clamp(h + tailClearance - glm::dot(root,n), -length, length);
             const auto across = Unit(v - n * glm::dot(v, n), f.body.basis[1]);
             const auto goal = across * std::sqrt(std::max(0.f, length * length - z * z)) + n * z;
-            PlacePart(f, Tail, root, root, Turn(v, glm::mix(v, goal, fade)));
+            PlacePart(f, Tail, root, root, Turn(v, goal));
         }
     }
     if (!f.trace) return;
