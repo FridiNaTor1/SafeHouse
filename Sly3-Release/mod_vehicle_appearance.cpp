@@ -367,17 +367,19 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
     if (const auto drive = entry.find("drive"); drive != entry.end() && !drive->is_null())
     {
         if (!drive->is_object()) throw std::runtime_error("Vehicle drive settings must be an object");
-        const auto read = [&](const char* key, float minimum, float maximum) -> std::optional<float>
+        const auto read = [&](const char* key, double minimum, double maximum) -> std::optional<float>
         {
             const auto field = drive->find(key);
             if (field == drive->end()) return std::nullopt;
-            const auto value = field->get<float>();
+            if (!field->is_number()) throw std::runtime_error(std::string("Expected a numeric vehicle drive setting: ") + key);
+            const auto value = field->get<double>();
             if (!std::isfinite(value) || value < minimum || value > maximum)
                 throw std::runtime_error(std::string("Invalid vehicle drive setting: ") + key);
-            return value;
+            return static_cast<float>(value);
         };
         result.drive = {read("speedKmh", 1, 180), read("reverseKmh", 1, 60), read("steerDegrees", 1, 60),
-                        read("accelerationMps2", .1f, 40), read("brakeMps2", .1f, 60)};
+                        read("accelerationMps2", .1, 40), read("brakeMps2", .1, 60),
+                        read("ragdollExitKmh", 0.f, 180.f)};
     }
     ReadMounts(result, entry);
     std::string error;

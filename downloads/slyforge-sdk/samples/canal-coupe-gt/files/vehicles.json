@@ -293,7 +293,8 @@
         "reverseKmh": 18,
         "steerDegrees": 20,
         "accelerationMps2": 12,
-        "brakeMps2": 28
+        "brakeMps2": 28,
+        "ragdollExitKmh": 22
       },
       "spawn": {
         "enabled": true

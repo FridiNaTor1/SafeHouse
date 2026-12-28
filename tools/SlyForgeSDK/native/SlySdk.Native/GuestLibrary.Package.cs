@@ -437,6 +437,7 @@ internal static partial class GuestLibrary
                     var data=Object(bytes,32);
                     if(info.Kind=="jetpack" && info.Abi=="behavior.2" && name.EndsWith("/ability.json",StringComparison.Ordinal))
                         GuestBehavior.CheckMenuIcons(data);
+                    if(info.Kind=="coupe") GuestBehavior.CheckVehicleExit(data);
                     if (info.Kind=="coupe" && data.ContainsKey("object"))
                     {
                         // Free Test World objects have no garage entry. Match the native

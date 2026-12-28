@@ -137,6 +137,8 @@ internal static class GuestBuild
 #endif
         if(info.Kind=="jetpack" && info.Abi=="behavior.2")
             GuestBehavior.CheckMenuIcons(GuestLibrary.Object(project.Entries[$"files/Gadgets/Definitions/{info.Id}/ability.json"],32));
+        if(info.Kind=="coupe")
+            GuestBehavior.CheckVehicleExit(GuestLibrary.Object(project.Entries["files/vehicles.json"],32));
         ws.CheckDisk();
         var snapshot=project.Entries.Where(x=>GuestWorkspace.Source(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal).ToArray();
         if(snapshot.Length>127 || GuestWorkspace.EntrySource(snapshot.Select(x=>x.Key)) == null) throw new InvalidDataException("Invalid guest source list.");

@@ -77,7 +77,7 @@ public partial class MainWindow
 
         SmokeVehicleImpactOptions(output);
         File.WriteAllText(Path.Combine(output, "value-forms-pass.txt"),
-            "PASS · actual WPF JSON designer and generated forms · Jetpack and generic nested JSON · limits · preserved fields · .slyn round-trip · vehicle impacts EN/NL");
+            "PASS · actual WPF JSON designer and generated forms · Jetpack and generic nested JSON · limits · preserved fields · .slyn round-trip · vehicle impacts EN/NL · ragdoll exit speed");
     }
 
     private void SmokeVehicleImpactOptions(string output)
@@ -89,23 +89,23 @@ public partial class MainWindow
         var original = Export(archive);
         var initialSettings = archive.ReadText(settings);
         var defaults = ModValueForm.ReadObject(initialSettings);
-        if (defaults.ContainsKey("hardImpactsOnly") || defaults.ContainsKey("pushGuards"))
+        if (defaults.ContainsKey("hardImpactsOnly") || defaults.ContainsKey("pushGuards") || defaults.ContainsKey("ragdollExitKmh"))
             throw new InvalidOperationException("The legacy starter settings changed.");
-        Check(original, false, false);
-        var previous = (Hard: false, Push: false);
-        Edit(english: true, hard: false, push: false);
+        Check(original, false, false, 0);
+        var previous = (Hard: false, Push: false, Exit: 0);
+        Edit(english: true, hard: false, push: false, exit: 0);
         if (archive.ReadText(settings) != initialSettings)
             throw new InvalidOperationException("Applying the unchanged vehicle form rewrote the starter settings.");
-        Edit(english: true, hard: true, push: false);
-        Edit(english: false, hard: true, push: true);
+        Edit(english: true, hard: true, push: false, exit: 180);
+        Edit(english: false, hard: true, push: true, exit: 22);
         var file = Path.Combine(output, "Vehicle impact options.slyn");
         archive.Save(file);
         var enabled = Export(ProjectArchive.Load(file));
-        Check(enabled, true, true);
-        Edit(english: false, hard: false, push: true);
-        Edit(english: true, hard: false, push: false);
+        Check(enabled, true, true, 22);
+        Edit(english: false, hard: false, push: true, exit: 22);
+        Edit(english: true, hard: false, push: false, exit: 0);
         if (!original.SequenceEqual(Export(archive)))
-            throw new InvalidOperationException("Switching both options off must restore the original vehicle bytes.");
+            throw new InvalidOperationException("Switching the optional settings off must restore the original vehicle bytes.");
 
         // A standalone behavior.2 project owns its vehicle JSON, including formatting and custom fields.
         var guest = ProjectArchive.Create("Canal Coupe GT", "SlyForge", "");
@@ -127,30 +127,50 @@ public partial class MainWindow
             !GuestBehavior.Assets(GuestBehavior.Kind(loaded), "canal-coupe-gt", GuestBehavior.Extended(loaded)).Contains(definition) ||
             !loaded.Entries[definition].SequenceEqual(standalone))
             throw new InvalidOperationException("The standalone vehicle definition was replaced or rewritten.");
+        GuestBehavior.CheckVehicleExit(GuestLibrary.Object(loaded.Entries[definition], 32));
+        const string nested = """{"vehicles":[{"drive":{}}]}""";
+        if (!JsonSchemaAssistance.Keys(settings, "{}", 1, true).Any(key => key.Name == "ragdollExitKmh") ||
+            !JsonSchemaAssistance.Keys(definition, nested, nested.IndexOf('}'), false).Any(key => key.Name == "ragdollExitKmh") ||
+            JsonSchemaAssistance.Keys(definition, "{}", 1, true).Any(key => key.Name == "ragdollExitKmh"))
+            throw new InvalidOperationException("Vehicle exit completion is missing or in the wrong object.");
+        foreach (var invalid in new[] { "-0.1", "180.1", "null", "\"22\"" })
+        {
+            vehicle["drive"]!["ragdollExitKmh"] = JsonNode.Parse(invalid);
+            try { GuestBehavior.CheckVehicleExit(loose.AsObject()); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException($"Accepted invalid drive.ragdollExitKmh {invalid}.");
+        }
 
-        void Edit(bool english, bool hard, bool push)
+        void Edit(bool english, bool hard, bool push, int exit)
         {
             Run(english ? "language-en" : "language-nl");
             WithDialog(english ? "Vehicle settings" : "Voertuiginstellingen", OpenVehicleSettings, dialog =>
             {
                 var fixedOnly = Input<CheckBox>(dialog, english ? "Only fixed obstacles cause crash damage" : "Alleen botsingsschade bij vaste obstakels");
                 var guards = Input<CheckBox>(dialog, english ? "Push guards without damage" : "Duw bewakers weg zonder schade");
-                if (fixedOnly.IsChecked != previous.Hard || guards.IsChecked != previous.Push)
-                    throw new InvalidOperationException("Vehicle impact settings changed on reopen.");
+                var speed = Input<TextBox>(dialog, english ? "Ragdoll exit speed (km/h)" : "Val bij uitstappen (km/u)");
+                if (fixedOnly.IsChecked != previous.Hard || guards.IsChecked != previous.Push || speed.Text != previous.Exit.ToString())
+                    throw new InvalidOperationException("Vehicle settings changed on reopen.");
                 fixedOnly.IsChecked = hard;
                 guards.IsChecked = push;
+                speed.Text = exit.ToString();
                 Press(dialog, english ? "Apply values" : "Pas waarden toe");
             });
-            Check(Export(archive), hard, push);
-            previous = (hard, push);
+            Check(Export(archive), hard, push, exit);
+            previous = (hard, push, exit);
         }
 
         static byte[] Export(ProjectArchive source) =>
             SafeHouseVehicleAppearance.PackageEntries(source.Entries, source.Manifest).Single(entry => entry.Path == definition).Bytes;
 
-        static void Check(byte[] bytes, bool hard, bool push)
+        static void Check(byte[] bytes, bool hard, bool push, int exit)
         {
-            var car = JsonNode.Parse(bytes)!["vehicles"]![0]!;
+            var data = GuestLibrary.Object(bytes, 32);
+            GuestBehavior.CheckVehicleExit(data);
+            var car = data["vehicles"]![0]!;
+            var drive = car["drive"]!.AsObject();
+            if (drive.ContainsKey("ragdollExitKmh") != (exit > 0) || exit > 0 && drive["ragdollExitKmh"]!.GetValue<double>() != exit)
+                throw new InvalidOperationException("Unexpected vehicle exit speed on export.");
             var health = car["health"]!.AsObject();
             var guards = car["guardImpact"]!.AsObject();
             if (health.ContainsKey("hardImpactsOnly") != hard || hard && !health["hardImpactsOnly"]!.GetValue<bool>() ||
