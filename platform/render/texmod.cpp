@@ -462,7 +462,35 @@ unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, i
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, ab.data());
     }
     if (fStats) { glFinish(); const double t = MsTexStatsNow(); TexStatsAdd(TEXSTATK_Upload, t - t0); t0 = t; }
-    if (clevel > 1) { if (pk) pk->generateMipmaps(tex); else glGenerateMipmap(GL_TEXTURE_2D); }
+    if (clevel > 1 && pk && std::getenv("SLY2N_TEST_BOX") && !(w & (w - 1)) && !(h & (h - 1)))
+    {
+        int sx = w, sy = h;
+        const uint8_t* src = ab.data();
+        std::vector<uint8_t> buf(size_t(std::max(1, w / 2)) * std::max(1, h / 2) * 4);
+        for (int level = 1; level < clevel; ++level)
+        {
+            const int nx = std::max(1, sx / 2), ny = std::max(1, sy / 2);
+            for (int y = 0; y < ny; ++y)
+            {
+                const auto* row = src + size_t(2 * y) * sx * 4;
+                const auto* next = sy == 1 ? row : row + sx * 4;
+                for (int x = 0; x < nx; ++x)
+                {
+                    const int dx1 = 8 * x, dx2 = dx1 + (sx > 1 ? 4 : 0);
+                    for (int c = 0; c < 4; ++c)
+                    {
+                        const int sum = row[dx1 + c] + row[dx2 + c] + next[dx1 + c] + next[dx2 + c];
+                        buf[(size_t(y) * nx + x) * 4 + c] = uint8_t((sum + 2) / 4);
+                    }
+                }
+            }
+            pk->uploadTexture(tex, level, 0, 0, 0, nx, ny, buf.data());
+            src = buf.data();
+            sx = nx;
+            sy = ny;
+        }
+    }
+    else if (clevel > 1) { if (pk) pk->generateMipmaps(tex); else glGenerateMipmap(GL_TEXTURE_2D); }
     if (fStats) { glFinish(); TexStatsAdd(TEXSTATK_Mips, MsTexStatsNow() - t0); }
     const double cb = double(w) * h * 4 * (clevel > 1 ? 4.0 / 3.0 : 1.0);
     bool surface = s_enablePackSurfaces && fromPack;

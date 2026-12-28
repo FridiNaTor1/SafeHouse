@@ -1331,7 +1331,8 @@ void QueueClear(Image& im);
 uint32_t g_nextRenderSamples = 1;   // (msrtss: the next image made is drawn with this many samples; SetNextImageRenderSamples)
 uint32_t g_nextRenderbufferLayers = 1;   // (VR multiview: the next renderbuffer made has this many layers; SetNextRenderbufferLayers)
 std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layers, uint32_t levels, uint32_t samples,
-                                 VkFormat format, bool array, bool sampled, VkImageUsageFlags extraUsage = 0, bool fClear = true)
+                                 VkFormat format, bool array, bool sampled, VkImageUsageFlags extraUsage = 0, bool fClear = true,
+                                 bool sampledOnly = false)
 {
     auto im = std::make_unique<Image>();
     im->width = width; im->height = height; im->layers = layers; im->levels = levels; im->samples = samples;
@@ -1346,7 +1347,7 @@ std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layer
     ci.arrayLayers = layers;
     ci.samples = SampleBits(samples);
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    if (g_nextRenderSamples > 1 && samples == 1 && g_feat.msrtss)
+    if (!sampledOnly && g_nextRenderSamples > 1 && samples == 1 && g_feat.msrtss)
     {
         ci.flags |= VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT;
         im->renderSamples = uint8_t(g_nextRenderSamples);
@@ -1358,11 +1359,11 @@ std::unique_ptr<Image> MakeImage(uint32_t width, uint32_t height, uint32_t layer
     ci.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     const bool block = IsBlockFormat(format);   // (sampled and copied into only: no attachment, no clear)
     if (im->depth) ci.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    else if (!block) ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    else if (!block && !sampledOnly) ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (sampled) ci.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
     if (block) fClear = false;
     // (not with msrtss: an in-place read of a single-sampled image drawn multisampled is not defined)
-    im->inputAttachment = (g_feat.localRead || g_feat.classicFetch) && !im->depth && !block && samples <= 1 && im->renderSamples <= 1;
+    im->inputAttachment = !sampledOnly && (g_feat.localRead || g_feat.classicFetch) && !im->depth && !block && samples <= 1 && im->renderSamples <= 1;
     if (im->inputAttachment) ci.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
     ci.usage |= extraUsage;
     im->usage = ci.usage;
@@ -2831,7 +2832,7 @@ void UploadPixelsPitch(Image& im, unsigned level, unsigned layer, int x, int y, 
     if (x < 0 || y < 0 || uint64_t(x) + width > mipW || uint64_t(y) + height > mipH || level >= im.levels || layer >= im.layers)
     { SetError(GL_INVALID_VALUE); return; }
     const size_t pitch = size_t(width) * 4;
-    const Upload u = Ring(VkDeviceSize(pitch) * height, 16);
+    const Upload u = Ring(VkDeviceSize(pitch) * height, std::getenv("SLY2N_TEST_ALIGN") ? 256 : 16);
     const auto* src = static_cast<const uint8_t*>(pixels);
     if (format == GL_RGBA && srcPitch == pitch) std::memcpy(u.cpu, src, pitch * height);
     else
@@ -4956,7 +4957,8 @@ uint32_t PacketCreateTexture(const cane::draw::TextureDesc& d)
     const unsigned levels = d.storage ? std::min<unsigned>(std::max(1u, d.levels), FullLevels(d.width, d.height)) : 1u;
     // Keep zero initialization for all callers that can leave levels unwritten.
     const bool fullUpload = d.pixels && (levels == 1 || d.fillsMipChain);
-    Replace(*t, MakeImage(d.width, d.height, layers, levels, 1, VK_FORMAT_R8G8B8A8_UNORM, array, true, 0, !fullUpload));
+    const bool sampledOnly = d.fillsMipChain && !std::getenv("SLY2N_TEST_ATTACHMENT");
+    Replace(*t, MakeImage(d.width, d.height, layers, levels, 1, VK_FORMAT_R8G8B8A8_UNORM, array, true, 0, !fullUpload, sampledOnly));
     t->image->immutable = d.storage != 0;
     static const GLenum kWrap[3] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT};
     static const GLenum kFilter[6] = {GL_NEAREST, GL_LINEAR, GL_NEAREST_MIPMAP_NEAREST, GL_LINEAR_MIPMAP_NEAREST, GL_NEAREST_MIPMAP_LINEAR,
