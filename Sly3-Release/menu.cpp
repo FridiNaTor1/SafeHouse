@@ -37,6 +37,7 @@
 #include "cls.h"
 #include "disc.h"
 #include "display.h"
+#include "graphics_quality.h"
 #include "frontend.h"
 #include "gl.h"
 #include "fsr.h"
@@ -167,6 +168,7 @@ enum NATIVEID : int
     // of the original's Center Screen... (the options page)
     NID_HudPlacement,
     NID_ShaderPage, NID_ShaderFirst,
+    NID_GraphicsPreset = NID_Base + 0x3000,
     NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
@@ -598,6 +600,13 @@ std::string StrNative(int id)
     auto onOff = [](PTX ptx, bool f) { return StrPortOnOff(ptx, f); };
     switch (id)
     {
+    case NID_GraphicsPreset:
+    {
+        static constexpr PTX modes[] = {PTX_PresetCustom, PTX_PresetLow, PTX_PresetMedium, PTX_PresetHigh,
+                                       PTX_PresetUltra, PTX_PresetCinematic};
+        namespace q = sly3::quality;
+        return StrPortValue(PTX_GraphicsPreset, StrPort(q::requested != q::active ? PTX_CinematicFallback : modes[int(q::active)]));
+    }
     case NID_Aspect:
     {
         static const char* const asz[] = {nullptr, "4:3", "16:9", "16:10", "4:3 (PS2)", "16:9 (PS2)"};
@@ -1229,8 +1238,11 @@ std::vector<MENUENT> AentPause()
 std::vector<MENUENT> AentDisplayOptions()
 {
     std::vector<MENUENT> a;
+    a.push_back({NID_GraphicsPreset, PFN_NativeDisplay});
+    const bool manual = sly3::quality::active == sly3::quality::Mode::Custom;
     for (int id = NID_Aspect; id <= NID_DrawDistance + 1; ++id)
     {
+        if (!manual && (id == NID_Resolution || id == NID_Msaa || id >= NID_DrawDistance)) continue;
 #if defined(__SWITCH__) || defined(__ANDROID__) || defined(CANE_IOS)
         if (id == NID_Window) continue;   // (the Switch / Android / iOS: the system places the window, DeX included)
 #endif
@@ -1256,6 +1268,7 @@ std::vector<MENUENT> AentDisplayOptions()
         if (id == NID_Resolution) AppendUpscaleRows(a, PFN_NativeDisplay, false);   // (upscaling: after the resolution)
     }
 #ifndef __SWITCH__
+    if (manual)
     {
         MENUENT e;   // (then Fast Shadows)
         e.id = NID_FastShadows;
@@ -1274,6 +1287,17 @@ std::vector<MENUENT> AentDisplayOptions()
 #endif
     a.reserve(a.size() + 4);   // (NID_Upscale's rows inserted in place: the rows do not move)
     return a;
+}
+
+// Replace just the current rows, retaining this page's parent and selection.
+// Call before SelectEntry takes a reference into the vector it would invalidate.
+void StepGraphicsPreset(PAGE& page, int step)
+{
+    sly3::quality::change(step);
+    ApplyDisplay();
+    page.aent = AentDisplayOptions();
+    page.isel = 0;
+    MenuLog(" (quality)", page);
 }
 
 // orig3 0x001D4C48: the options page (0x345B40, 11), then the PC's Display Options... / Controls...
@@ -1914,6 +1938,11 @@ void UpdateMenu(SW* psw)
         if (pe->aent.empty() && grf != 0) { confirm(); return; }
         if (s_menu.depth > 0 && (grf & BtnMenuConfirm()) && !pe->aent.empty())
         {
+            if (pe->aent[size_t(pe->isel)].id == NID_GraphicsPreset)
+            {
+                StepGraphicsPreset(*pe, 1);
+                return;
+            }
             MENUENT& e = pe->aent[size_t(pe->isel)];
             SelectEntry(e);
             if (e.grf & 2) { e.grf &= ~2u; return; }
@@ -1949,6 +1978,12 @@ void UpdateMenu(SW* psw)
                     return;
                 }
 #endif
+            if (e.id == NID_GraphicsPreset)
+                if (const int n = NStepLeftRight())
+                {
+                    StepGraphicsPreset(*pe, n);
+                    return;
+                }
             if (e.id == NID_OutlineThickness)
                 if (const int n = NStepLeftRight())
                 {

@@ -6,7 +6,15 @@
   "script": "latin"
  },
  "strings": {
-  "Path tracing": "Path tracing",
+  "Graphics preset": "Grafiikan laatu",
+  "Medium": "Keskitaso",
+  "Ultra": "Ultra",
+  "Cinematic": "Elokuva",
+  "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.": "Mukautettu säilyttää omat asetuksesi. Esiasetukset eivät muuta varjostintyyliä tai käytössä olevia modeja.",
+  "Cinematic unavailable. Using Ultra.": "Elokuva ei ole saatavilla. Käytössä on Ultra.",
+  "Screen-space lighting": "Ruututilan valaistus",
+  "Texture pack filtering": "Tekstuuripakettien suodatus",
+  "Presets limit material depth, lighting and water effects where supported.": "Esiasetukset rajoittavat materiaalien syvyyttä, valaistusta ja vesitehosteita tuen mukaan.",
   "Balance": "Tasapaino",
   "Screen-space lighting for compatible shader packs only.": "Ruudun valaistus vain tuetuilla varjostinpaketeilla.",
   "SlyForge shaders": "SlyForge-varjostimet",

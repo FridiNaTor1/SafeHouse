@@ -46,20 +46,42 @@ def exercise(launcher, root, shots):
         section = doc["SlyForge Shaders"]
         state = (section.getint("Bloom"), section.getint("Color Grading"), section.getint("Path Tracing", fallback=0))
         assert state == expected, (name, state, expected)
+        return doc
 
     for lang, scale, bloom, grading in [("nl", 1.5, "Lichtgloed", "Kleurcorrectie"), ("en", 1, "Bloom", "Color grading")]:
         settings.write_text(json.dumps(dict(ui_scale=scale, regions=dict(sly3="europe"))), encoding="utf-8")
         ini.write_text("[Other]\nKeep = untouched\n[SlyForge Shaders]\nBloom = 75\nColor Grading = 50\n", encoding="utf-8")
-        render("bloom", 19, bloom, "left", (50, 50, 0))
-        render("grading", 20, grading, "left", (50, 25, 0))
-        render("off", 21, "Path tracing", expected=(50, 25, 0))
-        render("balance", 21, "Path tracing", "right", (50, 25, 1))
-        render("high", 21, "Path tracing", "right", (50, 25, 2))
-        render("wrap", 21, "Path tracing", "right", (50, 25, 0))
+        render("bloom", 23, bloom, "left", (50, 50, 0))
+        render("grading", 24, grading, "left", (50, 25, 0))
+        lighting = "Schermruimtebelichting" if lang == "nl" else "Screen-space lighting"
+        render("off", 25, lighting, expected=(50, 25, 0))
+        render("balance", 25, lighting, "right", (50, 25, 1))
+        render("high", 25, lighting, "right", (50, 25, 2))
+        render("wrap", 25, lighting, "right", (50, 25, 0))
+
+        # Seed manual values that no preset chooses. Changing profiles or
+        # opening a fresh launcher must not write through to these fields.
+        ini.write_text("[Other]\nKeep = untouched\n[Graphics]\nDraw Distance = 3.0\n"
+                       "Internal Resolution = 480\n[Display]\nUpscaling Sharpness = 40\n"
+                       "[SlyForge Shaders]\nBloom = 50\nColor Grading = 25\n", encoding="utf-8")
+        label = "Grafische kwaliteit" if lang == "nl" else "Graphics preset"
+        for preset in ("Low", "Medium", "High", "Ultra", "Custom"):
+            for action, suffix in (("right", ""), ("", "-restart")):
+                doc = render("preset-" + preset + suffix, 1, label, action, (50, 25, 0))
+                assert doc["Sly 3 Quality"]["Preset"] == preset
+                assert doc.getfloat("Graphics", "Draw Distance") == 3.0
+                assert doc["Graphics"]["Internal Resolution"] == "480"
+                assert doc["Display"]["Upscaling Sharpness"] == "40"
+        prefs = ini.read_text(encoding="utf-8").replace("Preset = Custom", "Preset = Cinematic")
+        ini.write_text(prefs, encoding="utf-8")
+        doc = render("missing-mesh-pack", 1, label, expected=(50, 25, 0))
+        assert doc["Sly 3 Quality"]["Preset"] == "Cinematic"
+        doc = render("wrap-from-fallback", 1, label, "right", (50, 25, 0))
+        assert doc["Sly 3 Quality"]["Preset"] == "Custom"
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="safehouse-shader-ui-") as work:
         tree = Path(work).resolve()
         exercise(Path(sys.argv[1]).resolve(), tree, Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else tree / "shots")
-    print("Shader settings passed in English and Dutch at 960x600, 100% and 150% scaling.")
+    print("Shader settings and graphics presets passed in English and Dutch at 960x600, 100% and 150% scaling.")

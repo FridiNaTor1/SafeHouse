@@ -18,6 +18,7 @@ on:
       - 'cmake/**'
       - 'Libraries/**'
       - 'assets/prompts/**'
+      - 'scripts/sly3/quality*'
       - 'scripts/test-launcher-l10n.py'
       - 'scripts/test-launcher-profile.py'
       - 'scripts/test-mod-permissions.py'
@@ -160,6 +161,17 @@ jobs:
       # An empty SAFEHOUSE_VERSION keeps automatic release checks off. The commit
       # still identifies this host in the launcher. Explicit WASM and behavior
       # options are required when the SDK module shares the game objects.
+      - name: Check Sly 3 graphics settings, effect ceilings and mesh fallback
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:CANE_MINGW_ROOT 'bin'
+          $env:PATH = "$bin;$env:PATH"
+          $check = Join-Path $env:RUNNER_TEMP 'sly3-quality-test.exe'
+          & "$bin/x86_64-w64-mingw32-clang++.exe" -std=c++20 -ILibraries/include scripts/sly3/quality_test.cpp -o $check
+          if ($LASTEXITCODE) { throw 'Graphics check build failed' }
+          & $check
+          if ($LASTEXITCODE) { throw 'Graphics settings test failed' }
+
       - name: Configure the native development host
         shell: pwsh
         run: |

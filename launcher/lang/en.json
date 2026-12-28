@@ -6,7 +6,15 @@
   "script": "latin"
  },
  "strings": {
-  "Path tracing": "Path tracing",
+  "Graphics preset": "Graphics preset",
+  "Medium": "Medium",
+  "Ultra": "Ultra",
+  "Cinematic": "Cinematic",
+  "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.": "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.",
+  "Cinematic unavailable. Using Ultra.": "Cinematic unavailable. Using Ultra.",
+  "Screen-space lighting": "Screen-space lighting",
+  "Texture pack filtering": "Texture pack filtering",
+  "Presets limit material depth, lighting and water effects where supported.": "Presets limit material depth, lighting and water effects where supported.",
   "Balance": "Balance",
   "Screen-space lighting for compatible shader packs only.": "Screen-space lighting for compatible shader packs only.",
   "SlyForge shaders": "SlyForge shaders",

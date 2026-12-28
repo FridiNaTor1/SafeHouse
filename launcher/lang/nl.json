@@ -6,7 +6,15 @@
   "script": "latin"
  },
  "strings": {
-  "Path tracing": "Path tracing",
+  "Graphics preset": "Grafische kwaliteit",
+  "Medium": "Gemiddeld",
+  "Ultra": "Ultra",
+  "Cinematic": "Filmisch",
+  "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.": "Aangepast bewaart je eigen instellingen. Presets houden je shaderstijl en actieve mods intact.",
+  "Cinematic unavailable. Using Ultra.": "Filmisch niet beschikbaar. Ultra is actief.",
+  "Screen-space lighting": "Schermruimtebelichting",
+  "Texture pack filtering": "Filtering van textuurpakketten",
+  "Presets limit material depth, lighting and water effects where supported.": "Waar mogelijk beperken presets de materiaaldiepte, belichting en watereffecten.",
   "Balance": "Balans",
   "Screen-space lighting for compatible shader packs only.": "Licht op het scherm. Alleen voor geschikte shaderpakketten.",
   "SlyForge shaders": "SlyForge-shaders",

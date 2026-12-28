@@ -6,7 +6,15 @@
   "script": "cyrillic"
  },
  "strings": {
-  "Path tracing": "Трассировка путей",
+  "Graphics preset": "Детализация",
+  "Medium": "Средняя",
+  "Ultra": "Ультра",
+  "Cinematic": "Кино",
+  "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.": "Режим «Своё» сохраняет ваши настройки. Профили не меняют стиль шейдеров и активные моды.",
+  "Cinematic unavailable. Using Ultra.": "Режим «Кино» недоступен. Включён режим «Ультра».",
+  "Screen-space lighting": "Экранное освещение",
+  "Texture pack filtering": "Фильтрация пакетов текстур",
+  "Presets limit material depth, lighting and water effects where supported.": "Если есть поддержка, профили ограничивают глубину материалов, освещение и эффекты воды.",
   "Balance": "Баланс",
   "Screen-space lighting for compatible shader packs only.": "Экранное освещение только для совместимых пакетов шейдеров.",
   "SlyForge shaders": "Шейдеры SlyForge",

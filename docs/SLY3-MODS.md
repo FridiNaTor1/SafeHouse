@@ -51,6 +51,23 @@ Import a higher version of the same pack to update it. An unchanged, active shad
 
 Creators can [build a resource package](SLY3-RESOURCE-PACKS.md) from their own checked source archive.
 
+### Set graphics quality
+
+Choose **Settings → Graphics → Sly 3 → Graphics preset** in SafeHouse or open **Display Options** in the game. Use **Custom** to return to your own settings. Changing quality keeps your resolution preference, shader selection and mod approvals. Select **Show details** in the launcher to check the active limits.
+
+| Preset | Internal size per axis | MSAA | Draw distance | Character shadows | Texture filtering¹ | Parallax / PBR limits¹ |
+| --- | --- | --- | --- | --- | --- | --- |
+| Low | FSR 1, 59% | Off | 0.75× | Fast, short | 1× | 0% / 0% |
+| Medium | FSR 1, 77% | Off | 1× | Long | 4× | 0% / 75% |
+| High | Native | 2× | 1.5× | Long | 8× | 50% / 100% |
+| Ultra | Native | 4× | 2× | Long | 16× | 200% / 200% |
+
+¹ Filtering applies to compatible replacement textures with mipmaps. Material percentages are ceilings. For example, a 30% parallax setting stays at 30% on High and Ultra. The renderer limits sampling to device support. Without FSR, Low and Medium use at most 720 and 1080 lines respectively. Switch keeps MSAA off.
+
+Lower presets also limit reflection, fog, cloud and foam strength in authored atmospheres where supported. **Screen-space lighting** needs a compatible shader. The preset never installs a pack or changes its artistic style. Restart the game after changing quality in the pause menu to refresh texture filtering and mesh selection.
+
+**Cinematic** is optional. It requests extra geometry beyond Ultra only when an enabled mesh pack supplies that variant for the current region. A missing pack or insufficient known graphics memory selects Ultra while preserving the saved preference. HD textures alone do not unlock Cinematic.
+
 ### Earlier packages by disc edition
 
 | Mod | PAL disc | USA disc |

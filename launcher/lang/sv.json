@@ -6,7 +6,15 @@
   "script": "latin"
  },
  "strings": {
-  "Path tracing": "Path tracing",
+  "Graphics preset": "Grafikkvalitet",
+  "Medium": "Medel",
+  "Ultra": "Ultra",
+  "Cinematic": "Film",
+  "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.": "Anpassad sparar dina inställningar. Profiler behåller din shaderstil och aktiva moddar.",
+  "Cinematic unavailable. Using Ultra.": "Filmläget är inte tillgängligt. Ultra används.",
+  "Screen-space lighting": "Ljus i skärmutrymmet",
+  "Texture pack filtering": "Filtrering av texturpaket",
+  "Presets limit material depth, lighting and water effects where supported.": "Profiler begränsar materialdjup, ljus och vatteneffekter där det stöds.",
   "Balance": "Balans",
   "Screen-space lighting for compatible shader packs only.": "Ljus i skärmutrymmet. Kräver ett kompatibelt shaderpaket.",
   "SlyForge shaders": "SlyForge-shaders",

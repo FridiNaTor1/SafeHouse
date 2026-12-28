@@ -6,7 +6,15 @@
   "script": "korean"
  },
  "strings": {
-  "Path tracing": "패스 트레이싱",
+  "Graphics preset": "그래픽 품질",
+  "Medium": "보통",
+  "Ultra": "울트라",
+  "Cinematic": "시네마틱",
+  "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.": "사용자 지정은 내 설정을 저장합니다. 프리셋을 변경해도 셰이더 스타일과 활성화한 모드는 유지됩니다.",
+  "Cinematic unavailable. Using Ultra.": "시네마틱을 사용할 수 없어 울트라를 적용합니다.",
+  "Screen-space lighting": "화면 공간 조명",
+  "Texture pack filtering": "텍스처 팩 필터링",
+  "Presets limit material depth, lighting and water effects where supported.": "지원하는 경우 프리셋에 따라 재질의 깊이와 조명, 물 효과를 제한합니다.",
   "Balance": "균형",
   "Screen-space lighting for compatible shader packs only.": "지원되는 셰이더 팩에서만 화면의 색을 사용합니다.",
   "SlyForge shaders": "SlyForge 셰이더",

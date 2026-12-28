@@ -2,6 +2,7 @@
 
 #include "hackgame3.h"
 #include "fastpaths.h"
+#include "graphics_quality.h"
 #include "texmod.h"
 #include "render.h"
 #include "simdmat.h"
@@ -168,8 +169,6 @@ std::vector<GLuint> s_atexRetired;
 int s_cframeTexCache = 0;
 GLuint s_texWhite = 0;
 GLuint s_asampler[16] = {};  // bit 0 clamp S, 1 clamp T, 2 nearest, 3 mipmapped (a texture mod's own mip chain: texmod.h)
-// The mipmapped samplers' anisotropy (texture mods only; SLY2N_MODANISO=N, 1: off): clamped to the GPU's maximum
-const float s_rModAniso = std::getenv("SLY2N_MODANISO") ? float(std::atof(std::getenv("SLY2N_MODANISO"))) : 8.0f;
 // The sampler for a texture: the mipmapped one for a texture mod
 inline uint8_t SamplerFor(GLuint tex, uint8_t sampler) { return uint8_t(sampler | (FTextureIsMod(tex) ? 8 : 0)); }
 GLuint s_vaoEmpty = 0;
@@ -491,6 +490,12 @@ void InitCommon()
     }
     NoteTexMinAlpha(s_texWhite, 0x80, 0x80);
     s_mptexsize[s_texWhite] = {1, 1};
+    // Mipmapped replacement textures only. Read after Settings.ini, before
+    // immutable sampler handles are issued. Keep the explicit debug override.
+    const char* overrideAniso = std::getenv("SLY2N_MODANISO");
+    const float modAniso = overrideAniso ? float(std::atof(overrideAniso)) : float(sly3::quality::limits.anisotropy);
+    if (std::getenv("SLY3_QUALITY_TRACE"))
+        std::printf("quality: sampler-request=%.1f override=%d\n", double(modAniso), int(overrideAniso != nullptr));
     if (const cane::draw::Packets* pks = PpacketsSampler())
     {
         // (native samplers: the same sixteen as the GL calls below)
@@ -502,7 +507,7 @@ void InitCommon()
             d.wrapT = (i & 2) ? kWrapClampToEdge : kWrapRepeat;
             d.magFilter = (i & 4) ? kFilterNearest : kFilterLinear;
             d.minFilter = !(i & 8) ? d.magFilter : (i & 4) ? kFilterNearestMipNearest : kFilterLinearMipLinear;
-            if ((i & 8) && !(i & 4)) d.anisotropy = s_rModAniso;   // (clamped to the device's maximum by the entry)
+            if ((i & 8) && !(i & 4)) d.anisotropy = modAniso;   // (clamped to the device's maximum by the entry)
             s_asampler[i] = pks->createSampler(d);
         }
     }
@@ -513,7 +518,7 @@ void InitCommon()
     GLfloat rAnisoMax = 0.0f;
     glGetFloatv(kMaxAniso, &rAnisoMax);
     while (glGetError() != GL_NO_ERROR) {}
-    const float rAniso = std::min(s_rModAniso, rAnisoMax);
+    const float rAniso = std::min(modAniso, rAnisoMax);
     for (int i = 0; i < 16; ++i)
     {
         glSamplerParameteri(s_asampler[i], GL_TEXTURE_WRAP_S, (i & 1) ? GL_CLAMP_TO_EDGE : GL_REPEAT);
@@ -5556,8 +5561,19 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             // Keep spec1.z clear for the native specular path.
                             // One flag bit and a fixed-point displacement in tile units.
                             const auto& tuning = slyforge::packs::browser.applied;
+                            const int parallax = std::min(tuning.parallax, sly3::quality::limits.parallax);
+                            const int pbr = std::min(tuning.pbr, sly3::quality::limits.pbr);
+                            static const bool traceQuality = std::getenv("SLY3_QUALITY_TRACE") != nullptr;
+                            if (traceQuality) {
+                                static int previous = -1;
+                                const int applied = parallax * 256 + pbr;
+                                if (previous != applied) {
+                                    std::printf("quality: material-draw parallax=%d pbr=%d\n", parallax, pbr);
+                                    previous = applied;
+                                }
+                            }
                             const float depth = std::min(localMaterial->layered ? .12f : .05f,
-                                localMaterial->heightScale * (.01f * float(tuning.parallax)));
+                                localMaterial->heightScale * (.01f * float(parallax)));
                             r.bone.w = 1u | (uint32_t(depth * 65536.f + .5f) << 1u);
                             r.spec0=glm::vec4(1.f);
                             if(addTex) {
@@ -5592,7 +5608,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             // Only authored pack surfaces use negative Z. Store the integer PBR
                             // percentage in steps of four, leaving [0,2] for the normal strength.
                             // This keeps the shared GL/Vulkan record and guest material ABI intact.
-                            const float normalAndPbr = -(4.f * float(tuning.pbr+1) + f.normalScale);
+                            const float normalAndPbr = -(4.f * float(pbr+1) + f.normalScale);
                             r.specPos={localMaterial->width ? halfX/localMaterial->width : 0.f,
                                        localMaterial->height ? .5f/localMaterial->height : 0.f,normalAndPbr,1.f/128.f};
                             localRec=uint32_t(s_arecgpu.size());

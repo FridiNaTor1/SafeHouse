@@ -6,7 +6,15 @@
   "script": "japanese"
  },
  "strings": {
-  "Path tracing": "パストレーシング",
+  "Graphics preset": "画質設定",
+  "Medium": "中",
+  "Ultra": "ウルトラ",
+  "Cinematic": "シネマ",
+  "Custom keeps your own settings. Presets leave your shader style and enabled mods unchanged.": "カスタムでは自分の設定を保存します。プリセットを変更してもシェーダーのスタイルと有効なMODは変わりません。",
+  "Cinematic unavailable. Using Ultra.": "シネマは使用できません。ウルトラを適用します。",
+  "Screen-space lighting": "スクリーンスペース照明",
+  "Texture pack filtering": "テクスチャパックのフィルタリング",
+  "Presets limit material depth, lighting and water effects where supported.": "対応時はプリセットに応じてマテリアルの奥行き、照明、水の効果を制限します。",
   "Balance": "バランス",
   "Screen-space lighting for compatible shader packs only.": "対応するシェーダーパックのみ。画面内の色を使います。",
   "SlyForge shaders": "SlyForgeシェーダー",

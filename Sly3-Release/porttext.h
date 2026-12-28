@@ -97,6 +97,8 @@ enum PTX : int
     PTX_ShaderPage, PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
     PTX_ShaderGuardLights, PTX_ShaderWater, PTX_ShaderReflections, PTX_ShaderFoam, PTX_ShaderReset,
     PTX_ShaderBloom, PTX_ShaderGrading, PTX_ShaderPathTracing, PTX_ShaderBalance,
+    PTX_GraphicsPreset, PTX_PresetCustom, PTX_PresetLow, PTX_PresetMedium, PTX_PresetHigh,
+    PTX_PresetUltra, PTX_PresetCinematic, PTX_CinematicFallback,
     PTX_Max
 };
 
