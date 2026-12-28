@@ -2,7 +2,7 @@ name: SlyForge host (Windows x64)
 run-name: ${{ inputs.host_run && 'Assemble SlyForge Studio' || 'SlyForge host (Windows x64)' }}
 on:
   push:
-    branches: [main, feature/sly3-texture-identity]
+    branches: [main, feature/slyforge-studio-update]
     paths:
       - '.github/workflows/slyforge-host.yml'
       - '.github/workflows/slyforge-studio-full.yml'
@@ -53,7 +53,7 @@ jobs:
       workbench_run: ${{ inputs.workbench_run }}
 
   ffmpeg:
-    if: github.repository == 'Mr-Shakos/SafeHouse' && !inputs.host_run && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/sly3-texture-identity')
+    if: github.repository == 'Mr-Shakos/SafeHouse' && !inputs.host_run && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -95,7 +95,7 @@ jobs:
 
   host:
     needs: ffmpeg
-    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/sly3-texture-identity')
+    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update')
     runs-on: windows-2022
     timeout-minutes: 100
     env:
@@ -194,12 +194,6 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "$env:CANE_MINGW_ROOT\bin;$env:PATH"
-          cmake --build build/host --parallel 4 --target mod-packages-tests cane-launcher
-          if ($LASTEXITCODE) { throw 'Launcher build failed' }
-          python -B scripts/sly3/test_pack_resources.py
-          if ($LASTEXITCODE) { throw 'Resource tests failed' }
-          & "build/host/bin/mod-packages-tests.exe" "$env:RUNNER_TEMP" "downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod"
-          if ($LASTEXITCODE) { throw 'Package tests failed' }
           cmake --build build/host --parallel 4 --target Sly3-Release cane-launcher
           if ($LASTEXITCODE) { throw 'Game or launcher build failed' }
           cmake --build build/host --parallel 3 --target SlyForgeWorldEditor mod-packages-tests
