@@ -2,7 +2,7 @@ name: SlyForge Canal Coupe GT
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/slyforge-canal-gt, feature/slyforge-gt-roll]
+    branches: [main, feature/slyforge-canal-gt]
     paths:
       - '.github/workflows/slyforge-canal-gt.yml'
       - 'downloads/slyforge-sdk/samples/canal-coupe-gt/**'
@@ -10,6 +10,8 @@ on:
       - 'tools/SlyForgeSDK/guest/tests/behavior/coupe-motion.js'
       - 'Sly3-Release/vehicle_ragdoll.h'
       - 'Sly3-Release/mod_vehicle_ragdoll.*'
+      - 'Sly3-Release/mod_vehicle_driver.*'
+      - 'Sly3-Release/vehicle_host.cpp'
 permissions:
   contents: read
 concurrency:

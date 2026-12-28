@@ -2,7 +2,7 @@ name: SlyForge host (Windows x64)
 run-name: ${{ inputs.host_run && 'Assemble SlyForge Studio' || 'SlyForge host (Windows x64)' }}
 on:
   push:
-    branches: [main, feature/slyforge-studio-update, feature/slyforge-gt-roll]
+    branches: [main, feature/slyforge-studio-update]
     paths:
       - '.github/workflows/slyforge-host.yml'
       - '.github/workflows/slyforge-studio-full.yml'
@@ -53,7 +53,7 @@ jobs:
       workbench_run: ${{ inputs.workbench_run }}
 
   ffmpeg:
-    if: github.repository == 'Mr-Shakos/SafeHouse' && !inputs.host_run && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update' || github.ref == 'refs/heads/feature/slyforge-gt-roll')
+    if: github.repository == 'Mr-Shakos/SafeHouse' && !inputs.host_run && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -95,7 +95,7 @@ jobs:
 
   host:
     needs: ffmpeg
-    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update' || github.ref == 'refs/heads/feature/slyforge-gt-roll')
+    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update')
     runs-on: windows-2022
     timeout-minutes: 100
     env:

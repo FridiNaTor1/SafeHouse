@@ -3,7 +3,7 @@ name: SlyForge Workbench
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/slyforge-studio-update, feature/slyforge-gt-roll]
+    branches: [main, feature/slyforge-studio-update]
     paths:
       - .github/workflows/slyforge-workbench.yml
       - .github/workflows/slyforge-studio-full.yml
