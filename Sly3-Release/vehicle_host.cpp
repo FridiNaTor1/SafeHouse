@@ -1208,6 +1208,16 @@ void UpdateModVehicleSpawnPlaytest(SW* world)
         return;
     }
     PumpPcKeptWorlds(world);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Recovery belongs to the rider. The empty car may be sinking or being
+    // removed by impact feedback, both of which finish this tick early.
+    if (auto* rider = occupant::Player(world); rider && rider == PloPoCurrent(world) &&
+        !VehicleInputBlockReason(world, rider, false))
+    {
+        occupant::BeforeStep(world);
+        CaptureRecoveringDriverInput(rider);
+    }
+#endif
     if (s_spawn.car && s_spawn.car->fInWorld && UpdateWater(world)) return;
     if (UpdateModVehicleFeedback(world))
     {
@@ -1232,13 +1242,6 @@ void UpdateModVehicleSpawnPlaytest(SW* world)
         return;
     }
     LO* current = PloPoCurrent(world);
-#ifdef SLY_RUNTIME_BEHAVIOR
-    if (current && occupant::Player(world) == current && !VehicleInputBlockReason(world, current, false))
-    {
-        occupant::BeforeStep(world);
-        CaptureRecoveringDriverInput(current);
-    }
-#endif
     if (const char* reason = VehicleInputBlockReason(world, current))
     {
 #ifdef SLY_RUNTIME_BEHAVIOR

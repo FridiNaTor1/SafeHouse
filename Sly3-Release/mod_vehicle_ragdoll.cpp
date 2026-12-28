@@ -50,6 +50,7 @@ struct Motion
     glm::mat3 initialBasis{1.f};
     std::array<glm::vec3, Body::Count> initial{};
     std::vector<Joint> joints;
+    size_t chest = 0;
     std::array<Limb, 4> limbs{};
     XF* tail = nullptr;
     std::vector<std::vector<int>> owners;
@@ -121,7 +122,7 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
     nodes[Body::Pelvis].radius = 18.f;
     nodes[Trunk].radius = 19.f;
     nodes[Body::Head].radius = 32.f;
-    bool head = false;
+    bool head = false, chest = false;
     motion.joints.reserve(actor->axf.size());
     for (size_t i = 0; i < actor->axf.size(); ++i)
     {
@@ -135,6 +136,11 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
             head = true;
             nodes[Body::Head].p = glm::vec3(pose[3]) + glm::vec3(0,0,7);
         }
+        if (xf->kind == 6 && xf->tag == 0x1e95)
+        {
+            chest = true;
+            motion.chest = motion.joints.size();
+        }
         if (xf->tag == 0x10e) motion.tail = xf;
         motion.joints.push_back({xf, i, Pivot(xf, limbs), pose, pose, pose});
     }
@@ -147,7 +153,7 @@ bool Bind(Motion& motion, const std::array<ALOPAIR*, 4>& limbs, glm::vec3 offset
             for (const auto& b : group) owner.push_back(b.pxfBone ? Pivot(b.pxfBone, limbs) : Body::Pelvis);
         }
     }
-    return head;
+    return head && chest;
 }
 
 bool Terrain(Body& body, float dt)
@@ -196,9 +202,28 @@ bool Terrain(Body& body, float dt)
         }
         return Status::Ok;
     });
-    if (result != Status::Ok && state.trace)
-        std::printf("vehicle fall: geometry unavailable code=%d\n", int(result));
-    return result == Status::Ok;
+    if (result != Status::Ok)
+    {
+        if (state.trace) std::printf("vehicle fall: geometry unavailable code=%d\n", int(result));
+        return false;
+    }
+    // At a seam the swept player capsule can already have a floor while
+    // none of the small joint probes touch it. Use the actual contact plane
+    // in that case. Never extend a floor across a drop or a moving platform.
+    const auto* step = PstepFromLo(state.player);
+    if (!step || !step->pxpFloor) return true;
+    const auto& floor = *step->pxpFloor;
+    if (floor.normal.z < .6f) return true;
+    auto* root = floor.axpd[1].paloRoot;
+    if (root && (!solid(root) || !FAloStill(root))) return false;
+    for (const auto& node : body.nodes)
+        for (unsigned j = 0; j < node.count; ++j)
+            if (node.planes[j].z >= .6f) return true;
+    const auto n = Unit(floor.normal);
+    const float h = glm::dot(n, glm::vec3(step->posFloor));
+    if (!std::isfinite(h) || n.z < .6f) return false;
+    for (auto& node : body.nodes) node.Surface(n, h);
+    return true;
 }
 
 void Pose(Motion& f)
@@ -236,9 +261,7 @@ glm::mat3 Axes(const glm::mat4& m)
 
 void Stand(Motion& f, float advance)
 {
-    const auto chest = std::find_if(f.joints.begin(), f.joints.end(),
-        [](const Joint& j) { return j.xf->kind == 6 && j.xf->tag == 0x1e95; });
-    if (chest == f.joints.end()) return;
+    const auto* chest = &f.joints[f.chest];
     const auto from = glm::vec3(chest->displayed[3]);
     const auto to = glm::vec3(chest->native[3]);
     const auto a = Axes(chest->displayed);

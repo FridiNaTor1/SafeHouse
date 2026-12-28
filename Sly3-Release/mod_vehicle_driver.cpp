@@ -14,7 +14,11 @@
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
 #include "vehicle_ragdoll.h"
+#include "game/scptgame3.h"
 #include "game/ship3.h"
+#include "skipcut.h"
+#include "transition.h"
+#include "dance.h"
 #include "mod_test_world.h"
 #include "runtime/crew.h"
 #include "step.h"
@@ -947,6 +951,14 @@ void UpdateModVehicleDriver(SW* world)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
     UpdateTrialHelmsman(world);
+    // A native script can take over the same actor without changing worlds.
+    // Drop both pose layers together. Opening the pause menu is not a takeover.
+    if (occupant::Player(world) && (FCutsceneActive() || FDanceActive() ||
+        g_transition.fPending || FPlayerSeatPaused3(0)))
+    {
+        occupant::Clear();
+        if (s_pose.returning) s_pose = {};
+    }
 #endif
     if (s_pose.returning)
     {
