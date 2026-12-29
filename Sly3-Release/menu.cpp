@@ -681,7 +681,7 @@ std::string StrNative(int id)
     case NID_FastShadows: return onOff(PTX_FastShadows, g_display.fFastShadows);
     case NID_OutlineThickness:
     {
-        if (!g_display.outlineThickness) return onOff(PTX_OutlineThickness, false);
+        if (!g_display.outlineThickness) return StrPortValue(PTX_OutlineThickness, "0% (" + StrPort(PTX_Off) + ")");
         char achPct[16];
         std::snprintf(achPct, sizeof(achPct), "%d%%", g_display.outlineThickness);
         return StrPortValue(PTX_OutlineThickness, achPct);
@@ -884,8 +884,13 @@ bool CycleNative(int id, int direction = 1, bool wrap = true, const sly3::pauseh
 #else
         static const int an[] = {0, 360, 480, 720, 1080, 1440, 2160};
 #endif
+        // Step from the displayed scene height when leaving FSR, even if a
+        // different manual height was stored before the preset was selected.
+        const bool fromFsr = panel && g_display.fUpscale && FUpscaleRowsShown();
+        const int height = fromFsr ? g_display.renderHeight : g_display.internalHeight;
+        if (fromFsr) sly3::quality::limits.scale = 100;
         if (panel) g_display.fUpscale = false;
-        g_display.internalHeight = choose(g_display.internalHeight, std::begin(an), std::end(an));
+        g_display.internalHeight = choose(height, std::begin(an), std::end(an));
         break;
     }
     case NID_Msaa:
@@ -1436,9 +1441,10 @@ std::vector<Row> Rows(const State& state)
     {
         add(NID_GraphicsPreset, PTX_UpscalePreset, Preset());
         const bool fsrOn = FUpscaleRowsShown() && g_display.fUpscale;
-        add(NID_Resolution, PTX_Resolution, fsrOn ? "FSR 1" : g_display.internalHeight ?
+        const int scale = fsrOn ? int(std::lround(100.0 / fsr::RScalePreset(g_display.upscalePreset))) : p.scale;
+        add(NID_Resolution, PTX_Resolution, fsrOn ? std::to_string(g_display.renderHeight) + "p" : g_display.internalHeight ?
             std::to_string(g_display.internalHeight) + "p" : StrPort(PTX_Native));
-        add(NID_RenderScale, PTX_GfxScale, fsrOn ? "FSR 1" : Percent(p.scale), fsrOn ? -1.f : (p.scale - 50) / 150.f);
+        add(NID_RenderScale, PTX_GfxScale, Percent(scale), (scale - 50) / 150.f);
         if (state.maxSamples >= 2)
             rows.push_back({NID_Msaa, "MSAA", Samples(g_gl.msaa)});
         if (FUpscaleRowsShown())
@@ -1634,12 +1640,17 @@ bool Adjust(State& state, int id, int direction, bool wrap)
     switch (id)
     {
     case NID_RenderScale:
-        set(p.scale, 50, 200, 5);
-        if (g_display.fUpscale)
+        if (g_display.fUpscale && FUpscaleRowsShown())
         {
+            // Start the manual scale at the adjacent step, without bringing
+            // the preset's dormant 720p/1080p fallback height into play.
+            const int scale = int(std::lround(100.0 / fsr::RScalePreset(g_display.upscalePreset)));
             quality::beginCustomEdit();
             g_display.fUpscale = false;
+            g_display.internalHeight = 0;
+            p.scale = std::clamp(direction < 0 ? (scale - 1) / 5 * 5 : (scale / 5 + 1) * 5, 50, 200);
         }
+        else set(p.scale, 50, 200, 5);
         return ApplyDisplay();
     case NID_Aniso: set(p.anisotropy, 1, 16); break;
     case NID_MipFilter: quality::beginCustomEdit(); p.mipFilter = !p.mipFilter; break;

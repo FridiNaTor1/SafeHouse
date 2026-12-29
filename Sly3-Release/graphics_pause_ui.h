@@ -82,8 +82,10 @@ inline void draw(const State& state, const std::vector<Row>& rows, const std::st
     constexpr float y = Layout::y, dy = Layout::step, footer = Layout::footer;
     const glm::vec4 ink(3, 7, 15, 128), navy(7, 16, 29, 128), rule(47, 74, 98, 128);
     const glm::vec4 sky(76, 182, 232, 128), gold(255, 183, 54, 128);
-    const glm::vec4 whiteText(89, 92, 96, 0), blueText(51, 79, 99, 0), muted(41, 54, 68, 0),
-                    focus(125, 102, 48, 0), accent(73, 108, 126, 0), alert(127, 53, 38, 0);
+    // Font colour offsets are RGB bytes. The 0..128 scale applies to
+    // opacity only. A half-range RGB offset makes even active rows grey.
+    const glm::vec4 whiteText(226, 236, 250, 0), blueText(154, 193, 221, 0), muted(140, 157, 181, 0),
+                    focus(255, 202, 73, 0), accent(111, 209, 250, 0), alert(255, 144, 106, 0);
     auto rect = [](float x0, float y0, float x1, float y1, glm::vec4 color, float layer = 0.f) {
         g_hud.FillScreenRect(x0, y0, x1, y1, color, (z + layer) * unit);
     };
@@ -161,7 +163,7 @@ inline void draw(const State& state, const std::vector<Row>& rows, const std::st
             }
         }
         if (row.enabled) {
-            const auto color = hot ? gold : rule;
+            const auto color = hot ? gold : glm::vec4(104, 151, 185, 128);
             if (row.adjustable) arrow(l.value + 9.f, cy, -1.f, color);
             arrow(l.end - 10.f, cy, 1.f, color);
         }
