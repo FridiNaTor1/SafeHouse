@@ -103,6 +103,7 @@ std::string SamplerKey::Hash() const {
   AppendBytes(&out, wrap_t);
   AppendBytes(&out, wrap_r);
   AppendBytes(&out, max_anisotropy);
+  AppendBytes(&out, max_lod);
   AppendBytes(&out, mipmapped);
   return out;
 }
@@ -206,6 +207,7 @@ id<MTLSamplerState> PipelineCache::Sampler(const SamplerKey& key) {
   descriptor.sAddressMode = ToAddressMode(key.wrap_s);
   descriptor.tAddressMode = ToAddressMode(key.wrap_t);
   descriptor.rAddressMode = ToAddressMode(key.wrap_r);
+  descriptor.lodMaxClamp = key.max_lod >= 0.f ? key.max_lod : 0.f;
   descriptor.maxAnisotropy =
       static_cast<NSUInteger>(key.max_anisotropy < 1.0f ? 1.0f : key.max_anisotropy);
   descriptor.normalizedCoordinates = YES;

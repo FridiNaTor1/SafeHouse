@@ -6,6 +6,18 @@
   "script": "cyrillic"
  },
  "strings": {
+  "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 заменяет масштаб разрешения. Чем ниже процент, тем выше скорость.",
+  "Lower values run faster. Higher values sharpen the image.": "Низкие значения повышают скорость. Высокие делают изображение чётче.",
+  "Mip bias": "Смещение mip",
+  "Negative values sharpen distant textures. Positive values soften them.": "Отрицательные значения делают дальние текстуры чётче, положительные — мягче.",
+  "Maximum mip level": "Макс. уровень mip",
+  "0 uses only the full-size texture. 12 allows all mip levels.": "0 использует только полноразмерную текстуру. 12 разрешает все уровни mip.",
+  "Without Shader Engine, PBR and parallax are limited to 100%.": "Без Shader Engine сила PBR и параллакса ограничена 100%.",
+  "Parallax distance": "Дальность параллакса",
+  "Shorter distances reduce GPU load. Fade softens the transition.": "Малая дальность снижает нагрузку на видеокарту. Затухание смягчает переход.",
+  "Parallax fade": "Затухание параллакса",
+  "Editing a detail switches to Custom.": "Изменение параметра включает режим «Своё».",
+  "Restore previous custom settings": "Вернуть предыдущие настройки",
   "Graphics preset": "Детализация",
   "Medium": "Средняя",
   "Ultra": "Ультра",

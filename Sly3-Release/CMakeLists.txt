@@ -101,7 +101,7 @@ if(SLY_RUNTIME)
         mod_vehicle_ragdoll.cpp
         mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world.cpp mod_test_world_floor.cpp mod_test_water.cpp
         mod_test_objects.cpp mod_test_inventory.cpp pcinput.cpp hudwidget.cpp)
-    set_property(SOURCE main.cpp disc.cpp game.cpp mark.cpp debugmenu.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
+    set_property(SOURCE main.cpp disc.cpp game.cpp mark.cpp debugmenu.cpp menu.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
                  APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
   endif()
 endif()

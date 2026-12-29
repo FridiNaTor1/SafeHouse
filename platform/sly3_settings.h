@@ -29,11 +29,25 @@ inline bool sly3HasKey(std::string_view section, std::string_view key) {
 // and Up/Down Default / Reversed (0x8F..0x92). The PS2 kept them in each save; here in [Controller].
 inline constexpr const char* kSly3CameraKinds[7] = { "Camera", "Binocucom", "Grapple-Cam", "Turret", "Strafe", "Swimming", "Harpoon" };
 
+// Sly 3 can skip the cel pass entirely. Keep the Sly 2 minimum unchanged.
+inline constexpr int kSly3OutlineThicknessMin = 0;
+
 inline const std::vector<Sly2Key>& sly3Schema() {
     static const std::vector<Sly2Key> schema = [] {
         std::vector<Sly2Key> k;
-        for (const Sly2Key& key : sly2Schema())
-            if (sly3HasKey(key.section, key.key)) k.push_back(key);
+        for (const Sly2Key& key : sly2Schema()) {
+            if (!sly3HasKey(key.section, key.key)) continue;
+            k.push_back(key);
+            if (std::string_view(key.section) == "Graphics" && std::string_view(key.key) == "Outline Thickness") {
+                k.back().comment = "0 turns off outlines. 25 to 300% adjusts their thickness. The original width is 100%.";
+                k.back().read = [read = key.read](Sly2Settings& s, const std::string& value) {
+                    int n = -1;
+                    if (!names::parseInt(value, n) || n != 0) return read(s, value);
+                    s.outlineThickness = 0;
+                    return true;
+                };
+            }
+        }
 #ifdef _WIN32
         k.push_back(detail::gameBoolKey("Audio", "Controller Speaker",
                                         "Play dialogue through a compatible PlayStation controller speaker over USB or Bluetooth",

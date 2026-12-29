@@ -522,6 +522,7 @@ SamplerKey Context::SamplerKeyFor(const TextureRecord& texture,
     key.wrap_t = sampler->wrap_t;
     key.wrap_r = sampler->wrap_r;
     key.max_anisotropy = sampler->max_anisotropy;
+    key.max_lod = sampler->max_lod;
   } else {
     key.min_filter = texture.min_filter;
     key.mag_filter = texture.mag_filter;

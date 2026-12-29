@@ -164,6 +164,7 @@ struct Attachment {
 struct SamplerDesc {
   uint8_t wrapS = kWrapRepeat, wrapT = kWrapRepeat, minFilter = kFilterNearestMipLinear, magFilter = kFilterLinear;
   float anisotropy = 1.0f;
+  int maxLevel = 1000, mipBias = 0; // highest sampled mip and bias in quarters of a level
 };
 
 struct Packets {

@@ -53,16 +53,20 @@ Creators can [build a resource package](SLY3-RESOURCE-PACKS.md) from their own c
 
 ### Set graphics quality
 
-Choose **Settings → Graphics → Sly 3 → Graphics preset** in SafeHouse or open **Display Options** in the game. Use **Custom** to return to your own settings. Changing quality keeps your resolution preference, shader selection and mod approvals. Select **Show details** in the launcher to check the active limits.
+Open **Settings → Graphics → Sly 3 → Show details** in SafeHouse or choose **Graphics** on the pause wheel. In the game choose a category, enter its rows and use left and right to set values. Back returns to the category list. The launcher and the game share your settings. Editing a preset-controlled value switches to **Custom** with the other settings from that preset. The launcher can restore the previous custom values.
+
+Set **Outline thickness** to **Off (0%)** to skip character outlines. One step up sets them to 25%. The original width is 100%. The setting is independent of graphics quality.
+
+For a lighter HD setup, start with Medium. Use the resolution scale when FSR is off. When FSR is on, its own preset controls scene size. Supersampling is capped to avoid excessively large targets at high MSAA. Texture filtering, mip selection, mip bias and the highest usable mip level apply to compatible replacement textures on the next launch. A maximum level of zero forces the full-resolution image and can increase shimmer and memory traffic.
 
 | Preset | Internal size per axis | MSAA | Draw distance | Character shadows | Texture filtering¹ | Parallax / PBR limits¹ |
 | --- | --- | --- | --- | --- | --- | --- |
 | Low | FSR 1, 59% | Off | 0.75× | Fast, short | 1× | 0% / 0% |
-| Medium | FSR 1, 77% | Off | 1× | Long | 4× | 0% / 75% |
+| Medium | FSR 1, 77% | Off | 1× | Long | 4× | 25% / 75% |
 | High | Native | 2× | 1.5× | Long | 8× | 50% / 100% |
 | Ultra | Native | 4× | 2× | Long | 16× | 200% / 200% |
 
-¹ Filtering applies to compatible replacement textures with mipmaps. Material percentages are ceilings. For example, a 30% parallax setting stays at 30% on High and Ultra. The renderer limits sampling to device support. Without FSR, Low and Medium use at most 720 and 1080 lines respectively. Switch keeps MSAA off.
+¹ Parallax fades out by 800 world units on Medium and 1,600 on High. The fade starts 35% before the cutoff. Automatic range retains the material’s own distance behaviour. Filtering applies to compatible replacement textures with mipmaps. Material percentages are ceilings. For example, a 30% parallax setting stays at 30% on High and Ultra. The renderer limits sampling to device support. Without FSR, Low and Medium use at most 720 and 1080 lines respectively. Switch keeps MSAA off.
 
 Lower presets also limit reflection, fog, cloud and foam strength in authored atmospheres where supported. **Screen-space lighting** needs a compatible shader. The preset never installs a pack or changes its artistic style. Restart the game after changing quality in the pause menu to refresh texture filtering and mesh selection.
 

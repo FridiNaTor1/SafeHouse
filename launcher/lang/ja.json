@@ -6,6 +6,18 @@
   "script": "japanese"
  },
  "strings": {
+  "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 は解像度スケールより優先されます。割合を下げると動作が速くなります。",
+  "Lower values run faster. Higher values sharpen the image.": "値を下げると動作が速くなり、上げると画像がよりシャープになります。",
+  "Mip bias": "ミップバイアス",
+  "Negative values sharpen distant textures. Positive values soften them.": "マイナスで遠くのテクスチャがよりシャープになり、プラスでなめらかになります。",
+  "Maximum mip level": "最大ミップレベル",
+  "0 uses only the full-size texture. 12 allows all mip levels.": "0 は元のサイズだけを使用し、12 はすべてのミップレベルを使用できます。",
+  "Without Shader Engine, PBR and parallax are limited to 100%.": "Shader Engine がない場合、PBR とパララックスの上限は 100% です。",
+  "Parallax distance": "パララックスの表示距離",
+  "Shorter distances reduce GPU load. Fade softens the transition.": "距離を短くすると GPU の負荷が減ります。フェードで切り替えがなめらかになります。",
+  "Parallax fade": "パララックスのフェード",
+  "Editing a detail switches to Custom.": "詳細を変更するとカスタムに切り替わります。",
+  "Restore previous custom settings": "前のカスタム設定に戻す",
   "Graphics preset": "画質設定",
   "Medium": "中",
   "Ultra": "ウルトラ",

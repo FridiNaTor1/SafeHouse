@@ -45,11 +45,13 @@ noperspective out float vFog;
 flat in vec4 gsSfLayout[];
 flat in vec4 gsSfColor[];
 flat in vec4 gsSfParams[];
+flat in uint gsSfDistance[];
 in vec3 gsSfNormal[];
 in vec3 gsSfEye[];
 flat out vec4 vSfLayout;
 flat out vec4 vSfColor;
 flat out vec4 vSfParams;
+flat out uint vSfDistance;
 out vec3 vSfNormal;
 out vec3 vSfEye;
 vec3 SfNormalOf(int i) { return i == 0 ? gsSfNormal[0] : (i == 1 ? gsSfNormal[1] : gsSfNormal[2]); }
@@ -95,6 +97,7 @@ void EmitAt(int i, int j, float t)
     {
         vSfColor = gsSfColor[0];
         vSfParams = gsSfParams[0];
+        vSfDistance = gsSfDistance[0];
         vSfNormal = mix(SfNormalOf(i), SfNormalOf(j), t);
         vSfEye = mix(SfEyeOf(i), SfEyeOf(j), t);
     }

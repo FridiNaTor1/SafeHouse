@@ -6,6 +6,18 @@
   "script": "latin"
  },
  "strings": {
+  "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 overstyrer oppløsningsskalaen. En lavere prosent gir bedre ytelse.",
+  "Lower values run faster. Higher values sharpen the image.": "Lavere verdier gir bedre ytelse. Høyere verdier gir et skarpere bilde.",
+  "Mip bias": "Mip-forskyvning",
+  "Negative values sharpen distant textures. Positive values soften them.": "Negative verdier gjør teksturer på avstand skarpere. Positive verdier gjør dem mykere.",
+  "Maximum mip level": "Høyeste mip-nivå",
+  "0 uses only the full-size texture. 12 allows all mip levels.": "0 bruker bare teksturen i full størrelse. 12 tillater alle mip-nivåer.",
+  "Without Shader Engine, PBR and parallax are limited to 100%.": "Uten Shader Engine er PBR og parallakse begrenset til 100 %.",
+  "Parallax distance": "Parallakseavstand",
+  "Shorter distances reduce GPU load. Fade softens the transition.": "Kortere avstander avlaster grafikkortet. Uttoning gjør overgangen mykere.",
+  "Parallax fade": "Parallakseuttoning",
+  "Editing a detail switches to Custom.": "Når du endrer en detalj, velges Egendefinert.",
+  "Restore previous custom settings": "Gjenopprett tidligere egne innstillinger",
   "Graphics preset": "Grafikkvalitet",
   "Medium": "Middels",
   "Ultra": "Ultra",

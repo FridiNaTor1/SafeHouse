@@ -99,6 +99,14 @@ enum PTX : int
     PTX_ShaderBloom, PTX_ShaderGrading, PTX_ShaderPathTracing, PTX_ShaderBalance,
     PTX_GraphicsPreset, PTX_PresetCustom, PTX_PresetLow, PTX_PresetMedium, PTX_PresetHigh,
     PTX_PresetUltra, PTX_PresetCinematic, PTX_CinematicFallback,
+    // Native pause overlay. Keep the existing IDs used by the wheel stable.
+    PTX_GfxDisplay, PTX_GfxWorld, PTX_GfxTextures, PTX_GfxMaterials, PTX_GfxShaders,
+    PTX_GfxScale, PTX_GfxAniso, PTX_GfxMipFilter, PTX_GfxBias, PTX_GfxMaxMip,
+    PTX_GfxBilinear, PTX_GfxTrilinear, PTX_GfxFull, PTX_GfxBaseOnly,
+    PTX_GfxPom, PTX_GfxPbr, PTX_GfxRange, PTX_GfxFade,
+    PTX_GfxPack, PTX_GfxBounces, PTX_GfxReload, PTX_GfxWatch, PTX_GfxLocal,
+    PTX_GfxInactive, PTX_GfxTrust, PTX_GfxPackError, PTX_GfxSaveError,
+    PTX_GfxCustomHint, PTX_GfxRestart, PTX_GfxFsrHint, PTX_GfxMaterialHint, PTX_GfxRangeHint,
     PTX_Max
 };
 

@@ -184,9 +184,21 @@ namespace sly3::quality {
 static Display custom{};
 
 static void rememberCustom() {
-    custom = {g_display.internalHeight, g_display.msaaSamples > 1, g_display.msaaSamples,
+    if (active == Mode::Custom) customLimits = limits;
+    custom = {g_display.internalHeight, g_display.msaaSamples > 1, std::max(1, g_display.msaaSamples),
               g_display.fLongShadows, g_display.fFastShadows, g_display.drawDistance,
               g_display.fUpscale, g_display.upscalePreset};
+}
+
+// Promote the currently displayed values as a group. A single adjustment
+// must not bring back unrelated settings from a different preset.
+void beginCustomEdit() {
+    if (active != Mode::Custom) {
+        requested = active = Mode::Custom;
+        selectionChanged = true;
+        rememberPrevious = true;
+    }
+    customEdited = true;
 }
 
 static void apply() {
@@ -224,7 +236,7 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
     FromGameOptions(s.game);
     FromVrOptions(s.vr);
     FromUpscaleOptions(s.upscale);
-    g_display.outlineThickness = std::clamp(s.outlineThickness, st::kOutlineThicknessMin, st::kOutlineThicknessMax);
+    g_display.outlineThickness = std::clamp(s.outlineThickness, st::kSly3OutlineThicknessMin, st::kOutlineThicknessMax);
     g_display.hudPlacement = std::clamp(s.hudPlacement, 0, st::kHudPlacementCount - 1);
     sly2actions::Load(userDir);
 #ifdef __SWITCH__
@@ -272,11 +284,14 @@ bool FSaveDisplaySettings(const std::filesystem::path& userDir)
     if (st::loadSly3(userDir, s) == st::Sly2Load::Unreadable) return false;
     namespace q = sly3::quality;
     const auto original = q::Display::capture(s.system, s.upscale);
+    if (q::rememberPrevious) q::rememberCustomSettings(s);
     ToSettings(s.system);
     ToGameOptions(s.game);
     ToVrOptions(s.vr);
     ToUpscaleOptions(s.upscale);
-    if (q::active != q::Mode::Custom) original.apply(s.system, s.upscale);
+    if (q::active == q::Mode::Custom) q::rememberCustom();
+    else (q::customEdited ? q::custom : original).apply(s.system, s.upscale);
+    if (q::customEdited) q::writeLimits(s.unknown, q::section, q::customLimits);
     if (q::selectionChanged) s.unknown.set(q::section, q::key, q::names[int(q::requested)]);
     s.outlineThickness = g_display.outlineThickness;
     s.hudPlacement = g_display.hudPlacement;
@@ -284,7 +299,7 @@ bool FSaveDisplaySettings(const std::filesystem::path& userDir)
     slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
 #endif
     if (!st::saveSly3(userDir, s)) return false;
-    q::selectionChanged = false;
+    q::selectionChanged = q::customEdited = q::rememberPrevious = false;
     return true;
 }
 
@@ -349,7 +364,8 @@ void LayoutDisplay(int outputWidth, int outputHeight)
     d.presentX = (d.outputWidth - dx) / 2;
     d.presentY = (d.outputHeight - dy) / 2;
     int dxRender = dx, dyRender = dy;
-    if (d.fUpscale && g_gl.window && fsr::FAvailable())
+    const bool usingFsr = d.fUpscale && g_gl.window && fsr::FAvailable();
+    if (usingFsr)
         fsr::RenderSizeForPreset(d.upscalePreset, dx, dy, &dxRender, &dyRender);   // (gl.h BeginNativeUi scales it up)
     else if (d.internalHeight > 0)
     {
@@ -360,6 +376,10 @@ void LayoutDisplay(int outputWidth, int outputHeight)
         if (d.frameRate > 60) dyRender = std::min(dyRender, dy);
 #endif
         dxRender = std::max(1, int(std::lround(double(dyRender) * double(dx) / double(dy))));
+    }
+    const auto& tuning = sly3::quality::limits;
+    if (!usingFsr && tuning.scale != 100) {
+        sly3::quality::scaleScene(dxRender, dyRender, tuning.scale, d.msaaSamples);
     }
     d.renderWidth = dxRender;
     d.renderHeight = dyRender;
@@ -389,10 +409,18 @@ void LayoutDisplay(int outputWidth, int outputHeight)
         {
             static int previous = -1;
             const int mode = int(sly3::quality::active);
-            if (resized || previous != mode)
+            static int lastOutline = -1;
+            static float lastDistance = -1.f;
+            if (resized || previous != mode || lastOutline != d.outlineThickness || lastDistance != d.drawDistance) {
                 std::printf("quality: output=%dx%d scene=%dx%d msaa=%d fsr=%d distance=%.2f long=%d fast=%d\n",
                             dx, dy, g_gl.renderWidth, g_gl.renderHeight, g_gl.msaa, int(d.fUpscale && fsr::FAvailable()),
                             double(d.drawDistance), int(d.fLongShadows), int(d.fFastShadows));
+                std::printf("quality: scale=%d outline=%d mipfilter=%d mipbias=%d maxmip=%d aniso=%d range=%d fade=%d\n",
+                            tuning.scale, d.outlineThickness, tuning.mipFilter, tuning.mipBias, tuning.maxMip,
+                            tuning.anisotropy, tuning.pomRange, tuning.pomFade);
+            }
+            lastOutline = d.outlineThickness;
+            lastDistance = d.drawDistance;
             previous = mode;
         }
     }

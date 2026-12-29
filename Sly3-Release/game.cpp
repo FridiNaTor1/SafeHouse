@@ -24,6 +24,7 @@
 #include "skipcut.h"
 #include "debugmenu.h"
 #include "remappage.h"
+#include "graphics_pause.h"
 #include "pccharacter.h"
 #include "modcharacter3.h"
 #include "outfit3.h"
@@ -1239,11 +1240,17 @@ int RunGame(const GAMEOPTS& go)
     for (const auto& entry : atmospheres) needsAtmosphere |= entry.enabled();
     slyforge::shaderOptionsAvailable = needsAtmosphere;
     std::array<slyforge::Atmosphere, sly3::CWORLD> adjusted;
+    const auto atmosphereLimits = [] {
+        const auto& p = sly3::quality::limits;
+        return std::array<int, 4>{p.reflections, p.fog, p.clouds, p.foam};
+    };
+    auto limitsAtLastDraw = atmosphereLimits();
     auto optionsAtLastDraw = slyforge::shaderOptions;
     auto refreshProfiles = [&]() {
         for (size_t i = 0; i < adjusted.size(); ++i)
             adjusted[i] = slyforge::applyShaderOptions(atmospheres[i]);
         optionsAtLastDraw = slyforge::shaderOptions;
+        limitsAtLastDraw = atmosphereLimits();
     };
     if (needsAtmosphere) refreshProfiles();
     int lastAtmosphere = -1;
@@ -3189,7 +3196,8 @@ int RunGame(const GAMEOPTS& go)
                     const slyforge::Atmosphere* guestProfile = nullptr;
                     std::optional<slyforge::Atmosphere> guestEffect;
                     if (record >= 0 && record < sly3::CWORLD) {
-                        if (optionsAtLastDraw != slyforge::shaderOptions) refreshProfiles();
+                        if (optionsAtLastDraw != slyforge::shaderOptions || limitsAtLastDraw != atmosphereLimits())
+                            refreshProfiles();
                         // A fresh Studio preview wins over every installed package. A
                         // stopped or revoked module must drop its override on this frame.
                         if (designRecord < 0 && record != previewRecord)
@@ -3258,6 +3266,7 @@ int RunGame(const GAMEOPTS& go)
                 galleon3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (galleon3.h: the Galleon Duel's players row)
                 hackmp3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (hackmp3.h: the Hackathon's players row)
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
+                DrawGraphicsPause(g_gl.renderWidth, g_gl.renderHeight);
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");

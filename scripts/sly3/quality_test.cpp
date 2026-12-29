@@ -53,6 +53,47 @@ int main() {
         CHECK(q::policy(mode).mesh == (i ? i - 1 : 2));
     }
 
+    // The disabled value is Sly 3-specific. Check both schema parsers.
+    auto off = st::sly3FromIni("[Graphics]\nOutline Thickness=0\n");
+    CHECK(st::sly3FromIni(st::sly3ToIni(off)).outlineThickness == 0);
+    CHECK(st::sly2FromIni("[Graphics]\nOutline Thickness=0\n").outlineThickness == 100);
+    CHECK(st::sly3FromIni("[Graphics]\nOutline Thickness=1\n").outlineThickness == 100);
+    CHECK(st::sly3FromIni("[Graphics]\nOutline Thickness=25\n").outlineThickness == 25);
+    CHECK(st::sly3FromIni("[Graphics]\nOutline Thickness=300\n").outlineThickness == 300);
+
+    s.unknown.set(q::section, q::key, "Medium");
+    q::rememberCustomSettings(s);
+    auto edit = q::Profile::capture(s).editable({});
+    CHECK(edit.mode == Mode::Custom && edit.display.upscale && !edit.display.aaEnabled);
+    CHECK(edit.extra.pbr == 75 && edit.extra.parallax == 25 && edit.extra.pomRange == 800);
+    edit.extra.mipBias = -3;
+    edit.extra.maxMip = 0;
+    edit.extra.mipFilter = 0;
+    edit.display.distance = 1.75f;
+    edit.apply(s);
+    const auto edited = st::sly3FromIni(st::sly3ToIni(s));
+    const auto round = q::Profile::capture(edited);
+    CHECK(round.extra.mipBias == -3 && !round.extra.maxMip && !round.extra.mipFilter);
+    CHECK(round.display.distance == 1.75f && round.display.upscale);
+    CHECK(edited.unknown.find("Other", "Future") && *edited.unknown.find("Other", "Future") == "keep");
+    const auto previous = q::recall(edited.unknown, q::previous);
+    CHECK(previous && previous->display.samples == 8 && previous->display.distance == 3.f);
+    CHECK(previous->display.height == 900 && previous->sharpness == 30);
+    s.unknown.set(q::previous, "Parallax Range", "123");
+    CHECK(!q::recall(s.unknown, q::previous));
+    s.unknown.set(q::section, "Max Mip Level", "999");
+    CHECK(q::Profile::capture(s).extra.maxMip == 12 && q::Profile::capture(s).extra.mipBias == -3);
+    int w = 1920, h = 1080;
+    q::scaleScene(w, h, 75, 4);
+    CHECK(w == 1440 && h == 810);
+    q::scaleScene(w, h, 200, 8);
+    CHECK(w == 1920 && h == 1080);
+    const unsigned packed = q::materialWord(.03125f, edit.extra);
+    CHECK(((packed >> 1u) & 65535u) == 2048u);
+    CHECK(((packed >> 17u) & 255u) == 16u && (packed >> 25u) == 35u);
+    CHECK(q::materialWord(0.f, edit.extra) == 1u);
+    CHECK(q::materialWord(.03125f, q::policy(Mode::Ultra)) == 4097u);
+
     slyforge::Atmosphere source;
     source.water = source.fog = source.clouds = true;
     source.waterReflection = source.fogDensity = source.foam = source.cloudDensity = .5f;

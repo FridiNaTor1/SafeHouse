@@ -6,6 +6,18 @@
   "script": "latin"
  },
  "strings": {
+  "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 ersetzt die Auflösungsskalierung. Niedrigere Werte erhöhen die Leistung.",
+  "Lower values run faster. Higher values sharpen the image.": "Niedrigere Werte erhöhen die Leistung. Höhere Werte schärfen das Bild.",
+  "Mip bias": "Mip-Bias",
+  "Negative values sharpen distant textures. Positive values soften them.": "Negative Werte machen entfernte Texturen schärfer, positive Werte weicher.",
+  "Maximum mip level": "Maximale Mip-Stufe",
+  "0 uses only the full-size texture. 12 allows all mip levels.": "0 nutzt nur die Textur in voller Größe. 12 erlaubt alle Mip-Stufen.",
+  "Without Shader Engine, PBR and parallax are limited to 100%.": "Ohne Shader Engine sind PBR und Parallaxe auf 100% begrenzt.",
+  "Parallax distance": "Parallaxenreichweite",
+  "Shorter distances reduce GPU load. Fade softens the transition.": "Kürzere Reichweiten entlasten die GPU. Ausblenden glättet den Übergang.",
+  "Parallax fade": "Parallaxe ausblenden",
+  "Editing a detail switches to Custom.": "Das Ändern eines Details wechselt zu Benutzerdefiniert.",
+  "Restore previous custom settings": "Eigene Einstellungen wiederherstellen",
   "Graphics preset": "Grafikqualität",
   "Medium": "Mittel",
   "Ultra": "Ultra",

@@ -6,6 +6,18 @@
   "script": "korean"
  },
  "strings": {
+  "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1이 해상도 배율보다 우선합니다. 비율이 낮으면 성능이 향상됩니다.",
+  "Lower values run faster. Higher values sharpen the image.": "낮은 값은 성능을 높이고 높은 값은 화면을 더 선명하게 합니다.",
+  "Mip bias": "밉 바이어스",
+  "Negative values sharpen distant textures. Positive values soften them.": "음수는 먼 텍스처를 선명하게 하고 양수는 부드럽게 합니다.",
+  "Maximum mip level": "최대 밉 레벨",
+  "0 uses only the full-size texture. 12 allows all mip levels.": "0은 원본 크기의 텍스처만 사용합니다. 12는 모든 밉 레벨을 허용합니다.",
+  "Without Shader Engine, PBR and parallax are limited to 100%.": "Shader Engine이 없으면 PBR과 시차 효과가 100%로 제한됩니다.",
+  "Parallax distance": "시차 효과 거리",
+  "Shorter distances reduce GPU load. Fade softens the transition.": "거리를 줄이면 GPU 부담이 줄어듭니다. 페이드로 자연스럽게 전환합니다.",
+  "Parallax fade": "시차 효과 페이드",
+  "Editing a detail switches to Custom.": "세부 항목을 변경하면 사용자 지정으로 전환됩니다.",
+  "Restore previous custom settings": "이전 사용자 지정 설정 복원",
   "Graphics preset": "그래픽 품질",
   "Medium": "보통",
   "Ultra": "울트라",

@@ -6,6 +6,18 @@
   "script": "latin"
  },
  "strings": {
+  "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 korvaa tarkkuuden skaalauksen. Pienempi prosentti parantaa suorituskykyä.",
+  "Lower values run faster. Higher values sharpen the image.": "Pienet arvot parantavat suorituskykyä. Suuret arvot terävöittävät kuvaa.",
+  "Mip bias": "Mip-siirtymä",
+  "Negative values sharpen distant textures. Positive values soften them.": "Negatiiviset arvot terävöittävät kaukaisia tekstuureja. Positiiviset arvot pehmentävät niitä.",
+  "Maximum mip level": "Ylin mip-taso",
+  "0 uses only the full-size texture. 12 allows all mip levels.": "0 käyttää vain täysikokoista tekstuuria. 12 sallii kaikki mip-tasot.",
+  "Without Shader Engine, PBR and parallax are limited to 100%.": "Ilman Shader Engineä PBR ja parallaksi rajoittuvat 100 %:iin.",
+  "Parallax distance": "Parallaksin etäisyys",
+  "Shorter distances reduce GPU load. Fade softens the transition.": "Lyhyempi etäisyys keventää näytönohjaimen kuormaa. Häivytys pehmentää siirtymää.",
+  "Parallax fade": "Parallaksin häivytys",
+  "Editing a detail switches to Custom.": "Kun muutat yksityiskohtaa, käyttöön tulee Mukautettu.",
+  "Restore previous custom settings": "Palauta aiemmat omat asetukset",
   "Graphics preset": "Grafiikan laatu",
   "Medium": "Keskitaso",
   "Ultra": "Ultra",

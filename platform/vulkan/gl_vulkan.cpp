@@ -430,7 +430,7 @@ struct SamplerParams
 {
     GLenum minFilter = GL_NEAREST_MIPMAP_LINEAR, magFilter = GL_LINEAR, wrapS = GL_REPEAT, wrapT = GL_REPEAT;
     float anisotropy = 1.0f;
-    int maxLevel = 1000;
+    int maxLevel = 1000, mipBias = 0;
     bool operator==(const SamplerParams&) const = default;
 };
 struct Texture
@@ -1232,7 +1232,8 @@ uint64_t SamplerKey(const SamplerParams& p)
     auto wrap = [](GLenum w) -> uint64_t { return w == GL_CLAMP_TO_EDGE ? 1 : w == GL_MIRRORED_REPEAT ? 2 : w == GL_CLAMP_TO_BORDER ? 3 : 0; };
     const uint64_t aniso = uint64_t(std::clamp(p.anisotropy, 1.0f, 16.0f) * 4.0f);
     return filter(p.minFilter) | (uint64_t(p.magFilter == GL_NEAREST ? 0 : 1) << 3) | (wrap(p.wrapS) << 4) | (wrap(p.wrapT) << 6) |
-           (aniso << 8) | (uint64_t(std::clamp(p.maxLevel, 0, 1000)) << 16);
+           (aniso << 8) | (uint64_t(std::clamp(p.maxLevel, 0, 1000)) << 16) |
+           (uint64_t(std::clamp(p.mipBias, -4, 4) + 4) << 26);
 }
 bool MipFilter(GLenum min) { return min != GL_NEAREST && min != GL_LINEAR; }
 int SamplerSlot(const SamplerParams& p)
@@ -1256,6 +1257,7 @@ int SamplerSlot(const SamplerParams& p)
     ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     ci.minLod = 0.0f;
     // (GL's non-mipmapped minification reads the base level alone: Vulkan's way to say it is a LOD clamp of 0.25)
+    ci.mipLodBias = float(std::clamp(p.mipBias, -4, 4)) * .25f;
     ci.maxLod = MipFilter(min) ? float(std::clamp(p.maxLevel, 0, 1000)) : 0.25f;
     ci.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
     if (g_feat.anisotropy && p.anisotropy > 1.0f)
@@ -2771,6 +2773,7 @@ void SetParam(SamplerParams& p, int& slot, GLenum pname, GLint value)
     case GL_TEXTURE_MAG_FILTER: p.magFilter = GLenum(value); break;
     case GL_TEXTURE_WRAP_S: p.wrapS = GLenum(value); break;
     case GL_TEXTURE_WRAP_T: p.wrapT = GLenum(value); break;
+    case 0x813B: // GL_TEXTURE_MAX_LOD
     case GL_TEXTURE_MAX_LEVEL: p.maxLevel = value; break;
     case kAnisotropyEnum: p.anisotropy = float(value); break;
     default: return;
@@ -3073,6 +3076,10 @@ void APIENTRY SamplerParameterf(GLuint name, GLenum pname, GLfloat value)
     Sampler* sm = g_samplers.Ensure(name);
     if (!sm) return;
     if (pname == kAnisotropyEnum) { sm->params.anisotropy = value; sm->samplerSlot = -1; }
+    else if (pname == 0x8501) { // GL_TEXTURE_LOD_BIAS
+        sm->params.mipBias = int(std::clamp(value, -1.f, 1.f) * 4.f);
+        sm->samplerSlot = -1;
+    }
     else SetParam(sm->params, sm->samplerSlot, pname, GLint(value));
 }
 // ARB_bindless_texture: a handle is the image's slot (low half, never 0) and the sampler's (high half), which the
@@ -5120,6 +5127,8 @@ uint32_t PacketCreateSampler(const cane::draw::SamplerDesc& d)
     // (as the GL calls: glSamplerParameterf with the wanted value clamped to GL_MAX_TEXTURE_MAX_ANISOTROPY, when above 1)
     const float aniso = std::min(d.anisotropy, g_feat.anisotropy ? g_feat.anisotropyMax : 1.0f);
     if (aniso > 1.0f) sm->params.anisotropy = aniso;
+    sm->params.maxLevel = d.maxLevel;
+    sm->params.mipBias = d.mipBias;
     sm->samplerSlot = -1;
     return name;
 }

@@ -7,22 +7,25 @@ namespace cane::ui {
 
 // Both panels use the same integer percentages. The pad moves in steps of
 // five percentage points, dragging allows finer adjustments.
-inline bool materialRows(slyforge::packs::Choice& choice) {
+inline bool materialRows(slyforge::packs::Choice& choice, int maximum = 200) {
     caption(tr("Requires a material pack."), color::text2);
     bool reveal = false;
     auto strength = [&](const char* label, int& percent) {
-        float value = percent / 200.0f;
-        if (sliderRow(label, &value, 5.0f / 200, nullptr, "%.0f%%", 200.0f, px(46), 1.0f / 200))
-            percent = static_cast<int>(std::lround(value * 200));
+        const float scale = static_cast<float>(maximum);
+        float value = static_cast<float>(percent) / scale;
+        if (sliderRow(label, &value, 5.f / scale, nullptr, "%.0f%%", scale, px(46), 1.f / scale))
+            percent = static_cast<int>(std::lround(value * scale));
         if (GImGui->NavJustMovedToId && ImGui::IsItemFocused()) reveal = true;
     };
     strength("PBR", choice.pbr);
     strength("Parallax", choice.parallax);
     const char* label = tr("Reset both to 100%");
-    const float width = std::min(ImGui::GetContentRegionAvail().x, measure(fonts().body, label).x + px(68));
-    const bool reset = button(label, Tone::Secondary, {width, px(34)}, Icon::Refresh);
+    const float width = measure(fonts().body, label).x + px(68);
+    const bool reset = width <= ImGui::GetContentRegionAvail().x
+        ? button(label, Tone::Secondary, {width, px(34)}, Icon::Refresh)
+        : linkRow(label, nullptr, nullptr, Icon::Refresh);
     // Keep both percentages and their reset in view as one group.
-    if (reveal) ImGui::SetScrollHereY(1.0f);
+    if (reveal && ImGui::GetWindowHeight() >= px(150)) ImGui::SetScrollHereY(1.0f);
     if (reset) choice.pbr = choice.parallax = 100;
     return reset;
 }

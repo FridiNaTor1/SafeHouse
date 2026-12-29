@@ -14,14 +14,18 @@ inline Mode active = Mode::Custom;
 inline Policy limits = policy(Mode::Custom);
 inline Availability resources;
 inline bool selectionChanged = false;
+inline Policy customLimits = policy(Mode::Custom);
+inline bool customEdited = false, rememberPrevious = false;
 
 inline void select(Mode mode) {
     requested = mode;
     active = resolve(mode, resources);
-    limits = policy(active);
+    limits = active == Mode::Custom ? customLimits : policy(active);
 }
 
 inline void start(const cane::settings::Sly3Settings& settings) {
+    readLimits(settings.unknown, section, customLimits);
+    rememberPrevious = customEdited = false;
     select(read(settings));
     selectionChanged = false;
     // A caller can still set an explicit ceiling in Custom. The same process
@@ -42,5 +46,6 @@ inline void start(const cane::settings::Sly3Settings& settings) {
                     resources.maxMesh, unsigned(resources.budgetKnown), resources.freeMiB, resources.minCinematicMiB);
 }
 
+void beginCustomEdit();
 void change(int direction);
 } // namespace sly3::quality

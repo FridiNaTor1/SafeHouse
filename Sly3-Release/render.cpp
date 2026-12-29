@@ -492,6 +492,8 @@ void InitCommon()
     s_mptexsize[s_texWhite] = {1, 1};
     // Mipmapped replacement textures only. Read after Settings.ini, before
     // immutable sampler handles are issued. Keep the explicit debug override.
+    const auto& tuning = sly3::quality::limits;
+    const int maxMip = tuning.maxMip == 12 ? 1000 : tuning.maxMip;
     const char* overrideAniso = std::getenv("SLY2N_MODANISO");
     const float modAniso = overrideAniso ? float(std::atof(overrideAniso)) : float(sly3::quality::limits.anisotropy);
     if (std::getenv("SLY3_QUALITY_TRACE"))
@@ -506,7 +508,12 @@ void InitCommon()
             d.wrapS = (i & 1) ? kWrapClampToEdge : kWrapRepeat;
             d.wrapT = (i & 2) ? kWrapClampToEdge : kWrapRepeat;
             d.magFilter = (i & 4) ? kFilterNearest : kFilterLinear;
-            d.minFilter = !(i & 8) ? d.magFilter : (i & 4) ? kFilterNearestMipNearest : kFilterLinearMipLinear;
+            d.minFilter = !(i & 8) ? d.magFilter : (i & 4) ? kFilterNearestMipNearest :
+                          tuning.mipFilter ? kFilterLinearMipLinear : kFilterLinearMipNearest;
+            if (i & 8) {
+                d.maxLevel = maxMip;
+                d.mipBias = tuning.mipBias;
+            }
             if ((i & 8) && !(i & 4)) d.anisotropy = modAniso;   // (clamped to the device's maximum by the entry)
             s_asampler[i] = pks->createSampler(d);
         }
@@ -526,7 +533,14 @@ void InitCommon()
         const GLint filter = (i & 4) ? GL_NEAREST : GL_LINEAR;
         // (mipmapped, for a texture mod: the original's filter between texels, trilinear / nearest-mip between sizes;
         // the anisotropy only where the original is bilinear, so point-sampled pixel art stays crisp)
-        const GLint filterMin = !(i & 8) ? filter : (i & 4) ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR;
+        const GLint filterMin = !(i & 8) ? filter : (i & 4) ? GL_NEAREST_MIPMAP_NEAREST :
+                                 tuning.mipFilter ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+        if (i & 8) {
+            if (maxMip < 1000) glSamplerParameterf(s_asampler[i], 0x813B, float(maxMip)); // GL_TEXTURE_MAX_LOD
+#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(__SWITCH__)
+            if (tuning.mipBias) glSamplerParameterf(s_asampler[i], 0x8501, float(tuning.mipBias) * .25f);
+#endif
+        }
         glSamplerParameteri(s_asampler[i], GL_TEXTURE_MIN_FILTER, filterMin);
         glSamplerParameteri(s_asampler[i], GL_TEXTURE_MAG_FILTER, filter);
         if ((i & 8) && !(i & 4) && rAniso > 1.0f) glSamplerParameterf(s_asampler[i], kAniso, rAniso);
@@ -5561,8 +5575,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             // Keep spec1.z clear for the native specular path.
                             // One flag bit and a fixed-point displacement in tile units.
                             const auto& tuning = slyforge::packs::browser.applied;
-                            const int parallax = std::min(tuning.parallax, sly3::quality::limits.parallax);
-                            const int pbr = std::min(tuning.pbr, sly3::quality::limits.pbr);
+                            const bool hasTuning = slyforge::packs::browser.available();
+                            const int parallax = std::min(hasTuning ? tuning.parallax : 100, sly3::quality::limits.parallax);
+                            const int pbr = std::min(hasTuning ? tuning.pbr : 100, sly3::quality::limits.pbr);
                             static const bool traceQuality = std::getenv("SLY3_QUALITY_TRACE") != nullptr;
                             if (traceQuality) {
                                 static int previous = -1;
@@ -5574,7 +5589,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             }
                             const float depth = std::min(localMaterial->layered ? .12f : .05f,
                                 localMaterial->heightScale * (.01f * float(parallax)));
-                            r.bone.w = 1u | (uint32_t(depth * 65536.f + .5f) << 1u);
+                            r.bone.w = sly3::quality::materialWord(depth, sly3::quality::limits);
                             r.spec0=glm::vec4(1.f);
                             if(addTex) {
                                 // The paired tile has no base-colour multiplier.
@@ -5695,7 +5710,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             s_acmd.push_back(cmd);
             endSegment(false);
         }
-        else if (geom.meshk == MESHK_CelBorder && opts.fCelBorders && geom.pgl && geom.pgl->cedge > 0)
+        else if (geom.meshk == MESHK_CelBorder && opts.fCelBorders && pv.gCelWidth > 0.f && geom.pgl && geom.pgl->cedge > 0)
         {
             endSegment(!s_fNoRegroup && !fSortedKind(rec.kind));
             CMD cmd;

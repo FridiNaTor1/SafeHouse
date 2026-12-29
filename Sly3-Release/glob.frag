@@ -42,6 +42,16 @@ flat in vec4 vSfColor;
 flat in vec4 vSfParams; // metallic, roughness, pass + height in [0,.05], emission
 in vec3 vSfNormal;
 in vec3 vSfEye;
+flat in uint vSfDistance;
+
+// The two colour passes use the same camera-space distance. Stop marching
+// past the configured range without fading the albedo or changing the UV seam.
+float SfPomVisibility() {
+    if (vSfDistance == 0u) return 1.;
+    float limit = float(vSfDistance & 255u) * 50.;
+    float fade = float(vSfDistance >> 8u) * .01;
+    return 1. - smoothstep(limit * (1. - fade), limit, length(vSfEye));
+}
 
 vec4 SfSample(vec2 uv)
 {
@@ -105,7 +115,9 @@ vec2 SfParallax(vec2 uv, vec3 eye, float scale)
     float z = max(eye.z, 0.0);
     vec2 shift = eye.xy * (scale * smoothstep(0.06, 0.22, z) / max(z, 0.24));
     if (dot(shift, shift) < 1e-10) return uv;
-    float stepZ = 1.0 / ceil(mix(20.0, 8.0, min(z, 1.0)));
+    float samples = ceil(mix(20.0, 8.0, min(z, 1.0)));
+    if (vSfDistance != 0u && scale <= .025) samples = min(samples, 12.);
+    float stepZ = 1.0 / samples;
     float previous = SfLayerDepth(uv);
     for (int i = 1; i <= 20; ++i)
     {
@@ -145,7 +157,8 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV) {
     vec2 shift=viewDir.xy*depthUV/max(.14,viewDir.z);
     if(dot(shift,shift)<1e-10)return uv;
     float steps=ceil(mix(46.,17.,clamp(viewDir.z,0.,1.)));
-    if (vSfParams.w<0.) {
+    if (vSfDistance != 0u && fract(vSfParams.z) <= .03) steps = min(steps, 20.);
+    if (vSfParams.w<0. || vSfDistance!=0u) {
         // On shallow details many steps revisit the same bilinear footprint.
         // Keep two samples per crossed texel up to the original ray budget.
         // All rays still receive five rounds of binary refinement.
@@ -211,7 +224,7 @@ vec4 SfPairedSurface() {
     ratio=min(ratio.x,ratio.y)/ratio;
     float texel=max(length(ux),length(uy));
     float fade=valid ? (1.-smoothstep(.006,.025,texel))*smoothstep(.035,.145,eye.z) : 0.;
-    vec2 depthUV=ratio*fract(vSfParams.z)*fade;
+    vec2 depthUV=ratio*fract(vSfParams.z)*(fade*SfPomVisibility());
     if (vSfParams.w<0.) {
         // Ease the whole ray (not just one component) into the UV boundary
         // so an oblique view cannot stretch a door frame across the panel.
@@ -287,7 +300,7 @@ vec4 SfSurface()
         vec3 dx = -dFdx(vSfEye), dy = -dFdy(vSfEye);
         vec2 stx = dFdx(vUv), sty = dFdy(vUv);
         float det = stx.x * sty.y - stx.y * sty.x;
-        float scale = fract(vSfParams.z);
+        float scale = fract(vSfParams.z) * SfPomVisibility();
         vec2 coord = vUv;
         bool relief = scale > 0.0 || vSfLayout.x < 0.0;
         if (relief && dot(n,n) < 0.5) n = SfUnit(cross(dx,dy));
