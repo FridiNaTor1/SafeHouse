@@ -74,7 +74,7 @@ constexpr uint32_t kUniformBlockBytes = 2048;
 // Windows also builds post effects at runtime. Their layout is not in the
 // precompiled shader table scanned at startup (see CreatePostEffect).
 #ifdef _WIN32
-constexpr uint32_t kPostFrameBytes = 128 + 17 * 16;
+constexpr uint32_t kPostFrameBytes = 416 + 16;
 #else
 constexpr uint32_t kPostFrameBytes = 0;
 #endif
@@ -7791,6 +7791,8 @@ GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* 
         {"camera", 96, 16, 1, 16, 3, 0, 0},
         {"surface", 112, 16, 1, 16, 3, 0, 0},
         {"caneLampData", 128, 17 * 16, 17, 16, 3, 0, 0},
+        {"caneWaterMap", 400, 8, 1, 8, 32, 2, 4},
+        {"caneWaterParams", 416, 16, 1, 16, 3, 0, 0},
     };
     static const Shaders::Program layout = [] {
         Shaders::Program info{};
@@ -7801,7 +7803,7 @@ GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* 
         info.uniforms = uniforms;
         info.uniformCount = uint32_t(std::size(uniforms));
         info.pushSize = kPostFrameBytes;
-        info.samplerCount = 2;
+        info.samplerCount = 3;
         return info;
     }();
     auto p = std::make_unique<Program>();

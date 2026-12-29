@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 namespace slyforge::packs {
+inline bool surfaceMapActive = false;
 inline const Labels& uiText() {
     const char* code=std::getenv("SAFEHOUSE_UI_LANGUAGE");
     if(!code) code=std::getenv("SAFEHOUSE_LANGUAGE");

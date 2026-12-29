@@ -1528,12 +1528,15 @@ std::vector<Row> Rows(const State& state)
             add(NID_WatchPack, PTX_GfxWatch, StrPort(choice.watch ? PTX_On : PTX_Off));
             rows.push_back({NID_ReloadPack, StrPort(PTX_GfxReload), "", -1.f, false});
         }
-        if (slyforge::shaderOptionsAvailable)
+        if (slyforge::shaderOptionsAvailable || packs::surfaceMapActive)
         {
             for (int id = NID_ShaderFirst; id < NID_ShaderReset; ++id)
             {
                 const int index = id - NID_ShaderFirst;
                 const auto& field = slyforge::shader_ini::fields[index];
+                if (!slyforge::shaderOptionsAvailable && field.member != &slyforge::ShaderOptions::water &&
+                    field.member != &slyforge::ShaderOptions::reflections &&
+                    field.member != &slyforge::ShaderOptions::enabled) continue;
                 if (field.kind != slyforge::shader_ini::Kind::Percent) native(id);
                 else
                 {

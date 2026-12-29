@@ -21,6 +21,12 @@ inline bool requestsCanal(const Sources& files) {
     return hasHelper(files.common) || hasHelper(files.fragment);
 }
 
+// Existing profiles keep the channel-only ABI and behaviour. Surface maps
+// are requested by an explicit first-party comment in the optional fragment.
+inline bool requestsSurfaceMap(const Sources& files) {
+    return requestsCanal(files) && files.fragment.find("// SafeHouse: water-surfaces 1") != std::string::npos;
+}
+
 struct Stages { std::string vs, fs; };
 inline Stages prepare(const Sources& files, bool vk) {
     std::string version=vk?"#version 450\n":"#version 330 core\n";
@@ -47,8 +53,11 @@ layout(set=2,binding=0,std140) uniform Frame {
     layout(offset=96) vec4 camera;
     layout(offset=112) vec4 surface;
     layout(offset=128) vec4 caneLampData[17];
+    layout(offset=400) uvec2 caneWaterIndex;
+    layout(offset=416) vec4 caneWaterParams;
 };
 #define sceneTexture sampler2D(caneImages[colorIndex.x],caneSamplers[colorIndex.y])
+#define caneWaterMap sampler2D(caneImages[caneWaterIndex.x],caneSamplers[caneWaterIndex.y])
 #define depthTexture sampler2D(caneImages[depthIndex.x],caneSamplers[depthIndex.y])
 )GLSL":R"GLSL(
 in vec2 vertexUV;
@@ -58,6 +67,8 @@ uniform vec4 frameData;
 uniform mat4 clipToWorld;
 uniform vec4 camera, surface;
 uniform vec4 caneLampData[17];
+uniform sampler2D caneWaterMap;
+uniform vec4 caneWaterParams;
 )GLSL");
     fs+=R"GLSL(
 #define pixel frameData.xy
@@ -80,6 +91,7 @@ vec3 sfWorld(vec2 uv) {
 }
 )GLSL";
     fs+=pathsGLSL;
+    if (requestsSurfaceMap(files)) fs+="#define SF_WATER_SURFACES 1\n";
     if (requestsCanal(files)) fs+=canalGLSL;
     fs+="\n#line 1 2\n";
     bool fragmentLoop=false;

@@ -1,6 +1,8 @@
 #pragma once
 #include "shader_compile.h"
 #include "shader_canal.h"
+#include "shader_water_mask.h"
+#include "mod_shader_options.h"
 #include "light.h"
 #include <array>
 #include <algorithm>
@@ -12,7 +14,7 @@
 
 namespace slyforge::packs {
 struct RestoreState {
-    GLint p{},vao{},active{},tex[2]{},sampler[2]{},read{},draw{},viewport[4]{},polygon[2]{};
+    GLint p{},vao{},active{},tex[3]{},sampler[3]{},read{},draw{},viewport[4]{},polygon[2]{};
     static constexpr GLenum caps[]={GL_DEPTH_TEST,GL_SCISSOR_TEST,GL_BLEND,GL_CULL_FACE,GL_STENCIL_TEST};
     GLboolean enabled[5]{},mask[4]{},depth{};
     RestoreState() {
@@ -23,7 +25,7 @@ struct RestoreState {
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
         glGetIntegerv(GL_VIEWPORT,viewport);
         glGetIntegerv(GL_POLYGON_MODE,polygon);
-        for(int i=0;i<2;++i){
+        for(int i=0;i<3;++i){
             glActiveTexture(GL_TEXTURE0+i);
             glGetIntegerv(GL_TEXTURE_BINDING_2D,&tex[i]);
             glGetIntegerv(GL_SAMPLER_BINDING,&sampler[i]);
@@ -46,7 +48,7 @@ struct RestoreState {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
         glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
         glPolygonMode(GL_FRONT_AND_BACK,polygon[0]);
-        for(int i=0;i<2;++i){
+        for(int i=0;i<3;++i){
             glActiveTexture(GL_TEXTURE0+i);
             glBindTexture(GL_TEXTURE_2D,tex[i]);
             glBindSampler(i,sampler[i]);
@@ -111,6 +113,48 @@ struct Effect {
     int width{},height{};
     int paths{};
     bool useCanal{};
+    GLuint waterTexture{};
+    int maskWidth{}, maskHeight{};
+    float reflection{};
+    void beginSurfaces(bool allowed) {
+        const auto& opts=slyforge::shaderOptions;
+        reflection=allowed && surfaceMapActive && program && strength>0 && opts.enabled && opts.water &&
+                   !g_fMultiviewPass ? std::min(opts.reflections,sly3::quality::limits.reflections)*.01f : 0.f;
+        water::frame.begin(reflection>0.f,g_gl.renderWidth,g_gl.renderHeight);
+    }
+    void bindSurfaces() {
+        const auto& mask=water::frame;
+        const bool present=mask.used && reflection>0.f;
+        if(present) {
+            glActiveTexture(GL_TEXTURE0+2);
+            if(!waterTexture) glGenTextures(1,&waterTexture);
+            glBindTexture(GL_TEXTURE_2D,waterTexture);
+            if (waterTexture && (mask.width!=maskWidth || mask.height!=maskHeight)) {
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,mask.width,mask.height,0,GL_RGBA,GL_UNSIGNED_BYTE,mask.pixels.data());
+                maskWidth=mask.width; maskHeight=mask.height;
+            } else if (waterTexture) {
+                glTexSubImage2D(GL_TEXTURE_2D,0,0,0,mask.width,mask.height,GL_RGBA,GL_UNSIGNED_BYTE,mask.pixels.data());
+            }
+        }
+        const bool ready=present && waterTexture;
+        glUniform1i(glGetUniformLocation(program,"caneWaterMap"), ready?2:0);
+        glUniform4f(glGetUniformLocation(program,"caneWaterParams"),ready?reflection:0.f,
+                    float(maskWidth),float(maskHeight),float(g_gl.msaa));
+        static const bool trace=std::getenv("SLY3_WATER_TRACE")!=nullptr;
+        if(trace) {
+            static thread_local int previous=-1;
+            if(previous!=mask.draws) {
+                const auto n=ready ? std::count_if(mask.pixels.begin(),mask.pixels.end(),[](auto p){return p!=0;}) : 0;
+                std::fprintf(stderr,"water: draws=%d mask=%dx%d covered=%zu intensity=%.2f\n",
+                             mask.draws,mask.width,mask.height,size_t(n),double(ready?reflection:0.f));
+                previous=mask.draws;
+            }
+        }
+    }
     float strength=1,roughness=.4f,metallic=.1f,light=1.25f;
     std::optional<Sources> attempted, running;
 
@@ -140,6 +184,9 @@ struct Effect {
         if(program) glDeleteProgram(program);
         if(resolve) glDeleteFramebuffers(1,&resolve);
         if(texture[0]) glDeleteTextures(2,texture);
+        if(waterTexture) glDeleteTextures(1,&waterTexture);
+        surfaceMapActive=false;
+        water::frame={};
         if(vao) glDeleteVertexArrays(1,&vao);
         browser={};
         *this={};
@@ -198,7 +245,8 @@ struct Effect {
                 if(program) glDeleteProgram(program);
                 program=next;
                 lampLocation=next ? glGetUniformLocation(next,"caneLampData[0]") : -1;
-                useCanal = next && requestsCanal(files);
+                surfaceMapActive = next && requestsSurfaceMap(files);
+                useCanal = next && !surfaceMapActive && requestsCanal(files);
                 running=std::move(files);
             }
             browser.active=id;
@@ -266,6 +314,7 @@ struct Effect {
         // Reuse the reserved lane. Retain the OpenGL and Vulkan uniform layouts.
         const float hCanal = useCanal && canalScene ? canalEyeHeight(*canalScene,cam.pos) : 0.f;
         glUniform4f(glGetUniformLocation(program,"surface"),metallic,light,float(paths),hCanal);
+        if(surfaceMapActive) bindSurfaces();
         if(lampLocation >= 0) {
             const PostLamps lamps = postLamps(WorldLights(), cam.pos);
             glUniform4fv(lampLocation, GLsizei(lamps.size()), &lamps[0].x);

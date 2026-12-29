@@ -5,6 +5,43 @@
 namespace slyforge::packs {
 
 inline constexpr const char* canalGLSL = R"GLSL(
+#ifdef SF_WATER_SURFACES
+// The submitted footprint carries the frontmost water depth at each cell
+// centre. Warp it back onto this fragment's ray. This reconstructs the
+// surface even when the colour pass only wrote the riverbed into depth.
+float sfWaterPoint(vec2 uv, out vec3 p) {
+    p=vec3(0.);
+    if(caneWaterParams.x<=0.) return 0.;
+    vec2 dims=caneWaterParams.yz;
+    vec2 cell=(floor(uv*dims)+.5)/dims;
+    uvec4 b=uvec4(floor(texture(caneWaterMap,cell)*255.+.5));
+    uint bits=b.r+(b.g<<8u)+(b.b<<16u)+(b.a<<24u);
+    if(bits==0u) return 0.;
+    float z=uintBitsToFloat(bits&0x7fffffffu);
+    vec4 center=clipToWorld*vec4(cell*2.-1.,z,1.);
+    vec4 h=clipToWorld*vec4(uv*2.-1.,z,1.);
+    if(center.w<=0. || h.w<=0.) return 0.;
+    float level=center.z/center.w;
+    vec3 ray=h.xyz/h.w-camera.xyz;
+    if(ray.z>=-.00001 || level>=camera.z) return 0.;
+    p=camera.xyz+ray*((level-camera.z)/ray.z);
+    float solid=sfDepth(uv);
+    bool translucent=(bits&0x80000000u)!=0u;
+    if(solid<=.000001) return translucent?1.:0.;
+    vec4 q=clipToWorld*vec4(uv*2.-1.,solid,1.);
+    float dz=q.z/max(q.w,1e-12)-level;
+    float footprint=length(ray)*pixel.y;
+    float tolerance=.19+min(2.4,footprint*(caneWaterParams.w>1.? .72:.29));
+    // Reject foreground characters, stone and banks. Opaque samples must
+    // also agree behind the plane, including stepped levels of the locks.
+    float diff=translucent?max(dz,0.):abs(dz);
+    return 1.-smoothstep(tolerance*.58,tolerance,diff);
+}
+float sfCanalMask(vec2 uv){
+    vec3 point;
+    return sfWaterPoint(uv,point);
+}
+#else
 // surface.w is the vertical distance from the eye to the live channel.
 // A missing surface or an unsupported scene keeps this lane at zero.
 float sfCanalCoverage(vec2 uv, vec3 point) {
@@ -20,6 +57,8 @@ float sfCanalMask(vec2 uv) {
     if (!(surface.w > 0.) || sfDepth(uv) <= .000001) return 0.;
     return sfCanalCoverage(uv,sfWorld(uv));
 }
+
+#endif
 
 // A ray must meet a real foreground surface above the channel. Reject
 // jumps across thin silhouettes and screen borders instead of stretching
@@ -71,11 +110,17 @@ float sfCanalTrace(vec3 p, vec3 direction, float start, out vec3 radiance) {
 }
 
 vec3 sfCanalWater(vec3 color, vec2 uv) {
+#ifdef SF_WATER_SURFACES
+    vec3 p;
+    float cover=sfWaterPoint(uv,p);
+    if (!(cover>0.)) return color;
+#else
     if (!(surface.w > 0.) || sfDepth(uv) <= .000001) return color;
     vec3 p = sfWorld(uv);
     float cover = sfCanalCoverage(uv,p);
     if (!(cover > 0.)) return color;
     p.z = camera.z-surface.w;
+#endif
     float d = length(camera.xyz-p);
     vec3 view = (camera.xyz-p)/max(d,.001);
     float footprint = pixel.y*d/max(.12,view.z);
@@ -86,11 +131,14 @@ vec3 sfCanalWater(vec3 color, vec2 uv) {
     vec3 bands = 1.-smoothstep(vec3(.48),vec3(2.23),k*footprint);
     vec3 slope = k*vec3(.39,.17,.056)*cos(phase)*bands;
     vec3 n = normalize(vec3(-dot(slope,dx),-dot(slope,dy),1.));
-    vec3 reflection;
+    vec3 reflection=vec3(0.);
     float trust = sfCanalTrace(p+vec3(0.,0.,.40),reflect(-view,n),
                               clamp(.018*d,9.,38.),reflection);
     float facing = clamp(dot(view,n),0.,1.);
     float fresnel = .035+.65*pow(1.-facing,4.);
+#ifdef SF_WATER_SURFACES
+    fresnel=min(.9,fresnel*caneWaterParams.x);
+#endif
     vec3 body = color*color*clamp(1.+dot(n.xy,vec2(.31,-.42)),.94,1.06);
     vec3 result = mix(body,reflection,trust*fresnel);
     return mix(color,sqrt(max(result,vec3(0.))),cover);

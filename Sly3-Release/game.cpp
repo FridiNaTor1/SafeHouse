@@ -3213,8 +3213,18 @@ int RunGame(const GAMEOPTS& go)
                     {
 #ifdef SLY_RUNTIME_BEHAVIOR
                         const slyforge::native_water::Pass::Mask mask{guestWater, scene};
+#ifdef _WIN32
+                        const int current = g_transition.iwrecCur;
+                        shaderPacks.beginSurfaces(!fModPlaytest && !g_transition.fPending &&
+                            g_transition.fWorldDataLoaded && current > 0 && current < sly3::CWORLD &&
+                            !profiles.specified[current] && current != previewRecord &&
+                            !guestProfile && !(effect && effect->enabled()));
+#endif
 #endif
                         RenderScene(scene, cam, opts);
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+                        slyforge::packs::water::frame.active = false;
+#endif
                     }
 #ifdef SLY_RUNTIME_BEHAVIOR
                     if (effect && effect->enabled()) {

@@ -19,7 +19,7 @@ inline std::string source(std::string_view input, const char* file="post.frag", 
         "layout","uniform","attribute","varying","buffer","shared","asm","coherent","volatile",
         "readonly","writeonly","in","out","inout","discard","main","while","for","sfLoopLimit","do","struct",
         "sampler","subroutine","frameData","caneImages","caneSamplers","sceneTexture","depthTexture",
-        "caneLampData","indices","colorIndex","depthIndex","fragOutput","vertexUV","texture","texelFetch"
+        "caneLampData","caneWaterMap","caneWaterParams","caneWaterIndex","indices","colorIndex","depthIndex","fragOutput","vertexUV","texture","texelFetch"
     };
     auto word=[](char c){ return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'; };
     auto identifier=[&](std::string_view id) {
