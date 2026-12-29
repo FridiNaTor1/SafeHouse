@@ -1465,7 +1465,8 @@ private:
                                    tr("Shorter distances reduce GPU load. Fade softens the transition."),
                                    [](int n) {
                                        if (!n) return std::string(tr("Automatic"));
-                                       return std::to_string((n + 3) * 50);
+                                       const int halfMetres = n + 3;
+                                       return std::to_string(halfMetres / 2) + (halfMetres % 2 ? ".5 m" : " m");
                                    });
         if (changed) p.pomRange = range ? (range + 3) * 50 : 0;
         if (p.pomRange)

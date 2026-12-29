@@ -66,7 +66,7 @@ For a lighter HD setup, start with Medium. Use the resolution scale when FSR is 
 | High | Native | 2× | 1.5× | Long | 8× | 50% / 100% |
 | Ultra | Native | 4× | 2× | Long | 16× | 200% / 200% |
 
-¹ Parallax fades out by 800 world units on Medium and 1,600 on High. The fade starts 35% before the cutoff. Automatic range retains the material’s own distance behaviour. Filtering applies to compatible replacement textures with mipmaps. Material percentages are ceilings. For example, a 30% parallax setting stays at 30% on High and Ultra. The renderer limits sampling to device support. Without FSR, Low and Medium use at most 720 and 1080 lines respectively. Switch keeps MSAA off.
+¹ Parallax fades out by 8 m on Medium and 16 m on High. The fade starts 35% before the cutoff. Automatic range retains the material’s own distance behaviour. Filtering applies to compatible replacement textures with mipmaps. Material percentages are ceilings. For example, a 30% parallax setting stays at 30% on High and Ultra. The renderer limits sampling to device support. Without FSR, Low and Medium use at most 720 and 1080 lines respectively. Switch keeps MSAA off.
 
 Lower presets also limit reflection, fog, cloud and foam strength in authored atmospheres where supported. **Screen-space lighting** needs a compatible shader. The preset never installs a pack or changes its artistic style. Restart the game after changing quality in the pause menu to refresh texture filtering and mesh selection.
 

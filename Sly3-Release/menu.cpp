@@ -175,7 +175,7 @@ enum NATIVEID : int
     NID_HudPlacement,
     NID_ShaderPage, NID_ShaderFirst,
     NID_GraphicsPreset = NID_Base + 0x3000,
-    NID_GraphicsPage, NID_RenderScale, NID_Aniso, NID_MipFilter, NID_MipBias, NID_MaxMip,
+    NID_GraphicsPage = NID_Base + 0x3010, NID_RenderScale, NID_Aniso, NID_MipFilter, NID_MipBias, NID_MaxMip,
     NID_Pom, NID_Pbr, NID_PomRange, NID_PomFade,
     NID_Packs, NID_PackChoice, NID_Bounces, NID_ReloadPack, NID_WatchPack,
     NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
@@ -186,7 +186,7 @@ constexpr uint32_t PFN_NativeDisplayPage = 0xFFFF0003;   // (the PC display opti
 constexpr uint32_t PFN_NativeControls = 0xFFFF0004;      // (a controls option: cycled)
 constexpr uint32_t PFN_NativeControlsPage = 0xFFFF0005;
 constexpr uint32_t PFN_NativeKeyboardPage = 0xFFFF0006;
-constexpr uint32_t PFN_GraphicsPage = 0xFFFF0026;
+constexpr uint32_t PFN_GraphicsPage = 0xFFFF0030;
 #ifdef _WIN32
 constexpr uint32_t PFN_ShaderPage = 0xFFFF0024, PFN_ShaderOption = 0xFFFF0025;
 #endif

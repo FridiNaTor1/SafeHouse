@@ -61,6 +61,9 @@ int main() {
     CHECK(st::sly3FromIni("[Graphics]\nOutline Thickness=25\n").outlineThickness == 25);
     CHECK(st::sly3FromIni("[Graphics]\nOutline Thickness=300\n").outlineThickness == 300);
 
+    // The sample above deliberately exercises an arbitrary in-memory
+    // resolution. A saved profile must use a supported display mode.
+    s.system.internalResolutionHeight = 1440;
     s.unknown.set(q::section, q::key, "Medium");
     q::rememberCustomSettings(s);
     auto edit = q::Profile::capture(s).editable({});
@@ -78,7 +81,7 @@ int main() {
     CHECK(edited.unknown.find("Other", "Future") && *edited.unknown.find("Other", "Future") == "keep");
     const auto previous = q::recall(edited.unknown, q::previous);
     CHECK(previous && previous->display.samples == 8 && previous->display.distance == 3.f);
-    CHECK(previous->display.height == 900 && previous->sharpness == 30);
+    CHECK(previous->display.height == 1440 && previous->sharpness == 30);
     s.unknown.set(q::previous, "Parallax Range", "123");
     CHECK(!q::recall(s.unknown, q::previous));
     s.unknown.set(q::section, "Max Mip Level", "999");
