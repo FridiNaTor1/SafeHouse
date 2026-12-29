@@ -1,8 +1,12 @@
 after-warp 0
 waittask 3578 1 60
-aim 440 0 -7200 walk -
+# Approach the first swarm from the left. The pursuing cage keeps its
+# position on an in-place retry and can otherwise knock us out of range.
+aim 440 -180 -7080 walk -
 wait 8
 waittask 3578 1 360
-wait 400 fire=78460 untilclear
-move 0 -7270 44 120 24500 25500 walk fire=78460,78387,78391 fireprio firenear=410 firerange=2200
-wait 745 hold=0:-7260 fire=78460 untilclear
+# Clear the outer layer from spawn, then brake behind the inner two.
+# Keep firing at the swarm until the last live particle is gone.
+wait 255 fire=78460
+move 0 -7310 112 120 24500 25500 walk fire=78460
+wait 745 hold=0:-7310 fire=78460 untilclear
