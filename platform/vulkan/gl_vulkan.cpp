@@ -472,6 +472,13 @@ struct Program
     uint32_t dirtyLo = UINT32_MAX, dirtyHi = 0;
     std::array<uint8_t, kMaxBindings> samplerUnit{};
     std::array<uint8_t, kMaxBindings> samplerArray{};
+    // Generated shaders pack samplers first. Post effects can extend a live
+    // uniform layout with a sampler after the frame and lighting constants.
+    std::array<uint32_t, kMaxBindings> samplerOffset = [] {
+        std::array<uint32_t, kMaxBindings> offsets{};
+        for (unsigned i = 0; i < kMaxBindings; ++i) offsets[i] = 8 * i;
+        return offsets;
+    }();
     unsigned samplerCount = 0;
     uint16_t storageMask = 0, storageMaskMv = 0;
     bool uniformBuffer = false;    // its block from a uniform buffer (set 2) instead of push constants (g_feat.pushBytes)
@@ -4312,12 +4319,13 @@ void ApplyResources(Program& p)
     {
         const auto [image, sampler] = TextureSlots(p.samplerUnit[k], p.samplerArray[k]);
         uint32_t pair[2] = {image, sampler};
-        uint8_t* at = p.constants.data() + 8 * k;
+        const uint32_t offset = p.samplerOffset[k];
+        uint8_t* at = p.constants.data() + offset;
         if (std::memcmp(at, pair, 8) != 0)
         {
             std::memcpy(at, pair, 8);
-            p.dirtyLo = std::min(p.dirtyLo, 8 * k);
-            p.dirtyHi = std::max(p.dirtyHi, 8 * k + 8);
+            p.dirtyLo = std::min(p.dirtyLo, offset);
+            p.dirtyHi = std::max(p.dirtyHi, offset + 8);
         }
     }
     // (the push constants outlive pipeline binds: only the bytes that differ from what the command buffer holds are
@@ -7812,7 +7820,12 @@ GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* 
     p->serial = ++g_programSerial;
     p->constants.resize(layout.pushSize);
     p->samplerCount = layout.samplerCount;
-    p->samplerUnit[1] = 1;
+    for (const auto& u : uniforms)
+        if (u.type >= 32 && u.binding < p->samplerCount)
+        {
+            p->samplerUnit[u.binding] = uint8_t(u.binding);
+            p->samplerOffset[u.binding] = u.offset;
+        }
     Shaders::Program hashInput = layout;
     for (unsigned k : {0u, 2u}) {
         VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};

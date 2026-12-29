@@ -101,6 +101,8 @@ public:
             ImGui::OpenPopup("Save##import");
             state = State::Review;
         }
+        // Keep the larger review centred when a short scanning prompt ends.
+        ImGui::SetNextWindowPos({screen.x * .5f, screen.y * .5f}, ImGuiCond_Always, {.5f, .5f});
         ImGui::SetNextWindowSize({std::min(px(520), maxW), 0});
         ImGui::SetNextWindowSizeConstraints({0, 0}, {maxW, maxH});
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {px(24), px(22)});
