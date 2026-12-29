@@ -40,7 +40,7 @@ constexpr int OID_CARD_SCREEN = 1466;   // the card widget's screen object (+0x3
 
 float TReal() { return g_clock.tReal; }
 
-bool FFolder() { return g_aslot[0].fFile || g_aslot[1].fFile || g_aslot[2].fFile; }
+bool FFolder() { return FHasSaveFolder(); }
 
 // the create thread (orig3 0x323BE8): the folder and save1..3, each an empty block stamped with the current progress
 // layout's identity (ValidateGameSave on zeros: the original's fresh slots)

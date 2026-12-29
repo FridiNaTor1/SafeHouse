@@ -21,13 +21,19 @@ public:
         const auto ext = ini::lower(utf8(p.extension()));
         for (const char* suffix : {".zip", ".card", ".ps2", ".mcd", ".psu", ".bin", ".psv", ".vm2", ".mc2", ".sav"})
             if (ext == suffix) return true;
-        if (ext == ".p2s") return true;
-        std::error_code ec;
-        if (fs::is_directory(fs::symlink_status(p, ec)) &&
-            (fs::is_regular_file(p / "_pcsx2_superblock", ec) || fs::is_regular_file(p / "save1", ec))) return true;
         const auto name = ini::lower(utf8(p.filename()));
-        return name.size() > 4 && name.compare(0, 4, "save") == 0 &&
-               name.find_first_not_of("0123456789", 4) == std::string::npos;
+        if (ext == ".p2s" || name.ends_with(".p2s.backup") || save_import::ps2::saveName(name)) return true;
+        std::error_code ec;
+        if (!fs::is_directory(fs::symlink_status(p, ec))) return false;
+        // A PCSX2 game folder may have only the second or third slot.
+        // Match the reader's bounded directory scan, without opening files.
+        unsigned remaining = 4096;
+        for (fs::directory_iterator it(p, ec), end; !ec && it != end && remaining; it.increment(ec), --remaining) {
+            const auto leaf = ini::lower(utf8(it->path().filename()));
+            if ((leaf == "_pcsx2_superblock" || save_import::ps2::saveName(leaf)) &&
+                fs::is_regular_file(it->symlink_status(ec))) return true;
+        }
+        return false;
     }
 
     bool scanning() const { return state == State::Requested || pending.valid(); }

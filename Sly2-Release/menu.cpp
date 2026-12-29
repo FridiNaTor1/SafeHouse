@@ -1943,7 +1943,7 @@ void UpdateCardStatus()
     if (g_transition.fPending) return;
     if (g_ncardMode != 1 || s_card.fShown) return;
     if (g_clock.tReal - s_tCardState < 0.3f) return;
-    const bool fFolder = g_aslot[0].fFile || g_aslot[1].fFile || g_aslot[2].fFile;
+    const bool fFolder = FHasSaveFolder();
     static const bool s_fCardPrompt = std::getenv("SLY2N_CARDPROMPT") != nullptr;
     if (!fFolder && !s_fCardPrompt)
     {
@@ -2108,7 +2108,7 @@ void OpenLanguageMenu(SW* psw, bool fCanCancel)
 
 bool FCardSettled()
 {
-    const bool fFolder = g_aslot[0].fFile || g_aslot[1].fFile || g_aslot[2].fFile;
+    const bool fFolder = FHasSaveFolder();
     return !s_card.fShown && (g_ncardMode != 1 || fFolder);
 }
 

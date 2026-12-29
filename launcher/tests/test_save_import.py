@@ -55,7 +55,7 @@ class Launcher:
         records[n] = tail
         table = struct.pack("<HH", 0, len(records) // 10) + records
         for key, name, sha in (
-                ("pal", "Europe v1.00", "329e5df6e6d9524cac8391a900fa96703fc9a8be" if two else "f0a74251b4c13f9fa040565db7bef0439ff3cb7e"),
+                ("europe", "Europe v1.00", "329e5df6e6d9524cac8391a900fa96703fc9a8be" if two else "f0a74251b4c13f9fa040565db7bef0439ff3cb7e"),
                 ("usa", "USA", "de2af92a54de71e33edc8a160c31c0337a95e6f5" if two else "5941b7877e6bf5dfb8acb2d04a3c5059367f385b")):
             directory = self.root / "data/installations" / (self.game + "-" + key)
             write_json(directory / "installation.json", dict(schema=1, game=self.game, layout="files",
@@ -106,8 +106,23 @@ def run(r, game, path, other):
     assert not slot.exists()
     button = r.point(rows, "Import save")
     for case in ("confirm", "duplicate"):
+        if case == "duplicate":
+            # Use the other installation and exercise its own layout lookup.
+            config = json.loads(r.config.read_text("utf-8"))
+            config["regions"][r.game] = "usa"
+            write_json(r.config, config)
+            preview = r.shot(prefix + "usa", files["zip"])
+            assert r.preview(preview)
+            button = r.point(preview, "Import save")
         r.shot(prefix + case, files["zip"], button)
         assert slot.read_bytes() == sample and not (r.saves / "save4").exists(), case
+    single = path / (prefix + "slot2")
+    single.mkdir()
+    (single / "save2").write_bytes(sample)
+    assert r.preview(r.shot(prefix + "folder-slot2", single))
+    snapshot = path / (prefix + "invalid.p2s.backup")
+    snapshot.write_bytes(sample)
+    assert not r.preview(r.shot(prefix + "snapshot", snapshot))
     for name in ("bad_crc", "traversal", "cycle", "bad_fat"):
         assert not r.preview(r.shot(prefix + name, files[name])), name
     for name, bad in (("layout", sample[:-1] + bytes([sample[-1] ^ 1])),
