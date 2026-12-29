@@ -1371,7 +1371,7 @@ void ResetGuardsAtStart(SW* psw)
 // h_dogfight's player plane 95691 by their event 17 (the option 2150 procedures with the pilot +1823: the body, guns,
 // hit points), two of which are out of the world.
 // SLY3_NOSTARTEV=1: the guards only (as before).
-void SendStartEvents3(SW* psw)
+void SendStartEvents3(SW* psw, bool restart)
 {
     if (std::getenv("SLY3_NOSTARTEV")) return;
     std::vector<LO*> aplo;
@@ -1384,10 +1384,10 @@ void SendStartEvents3(SW* psw)
         if (!plo->fSpareNs && !PguardFromLo(plo.get())) aplo.push_back(plo.get());
     }
     CRef refNone(TAGK_Basic);
-    void StartHackSo3(LO * plo);   // (hack3.cpp: the hack objects' slot 31 0x19B668)
+    void StartHackSo3(LO* plo, bool restart);   // hack3.cpp, slot 31 before event 17
     for (LO* plo : aplo)
     {
-        StartHackSo3(plo);
+        StartHackSo3(plo, restart);
         HandleLoSpliceEvent(plo, SPLICEEV3_ATTACH, false, 1, &refNone);
     }
 }

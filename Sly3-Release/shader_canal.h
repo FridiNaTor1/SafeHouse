@@ -1,6 +1,9 @@
 #pragma once
 
 #include "scene.h"
+#include "regionids.h"
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 
@@ -10,6 +13,11 @@ namespace slyforge::packs {
 // by several animated two-palette meshes belonging to ordinary scenery.
 // Query the loaded materials, so a replacement PNG cannot change the probe.
 inline float canalEyeHeight(const SCENE& scene, const glm::vec3& eye) {
+    // v_canal uses the same asset in both regions but the object numbers
+    // are disc-local. Resolve both members of the pair together, once per
+    // pass. An unrelated animated 128x128 material must never match.
+    const int channelTexture = sly3::OidFromUsa(150971);
+    const int channelBitmap = sly3::OidFromUsa(150972);
     float best = 0.f, height = 0.f;
     for (const auto& entry : scene.aglobset) {
         if (!entry.fTransform || !entry.pglobset || entry.irtgt >= 0 ||
@@ -26,9 +34,9 @@ inline float canalEyeHeight(const SCENE& scene, const glm::vec3& eye) {
             for (const auto& sub : mesh.asubglob) {
                 if (!sub.psaa || !sub.pshd || sub.pshd->atex.empty()) continue;
                 const auto& tex = sub.pshd->atex.front();
-                if (tex.oid != 150979 || tex.apbmp.size() != 1) continue;
+                if (tex.oid != channelTexture || tex.apbmp.size() != 1) continue;
                 const auto* bmp = tex.apbmp.front();
-                if (!bmp || bmp->id != 150980 || bmp->dx != 128 || bmp->dy != 128) continue;
+                if (!bmp || bmp->id != channelBitmap || bmp->dx != 128 || bmp->dy != 128) continue;
                 const size_t first = sub.firstIndex;
                 if (first > mesh.aindex.size() || sub.indexCount > mesh.aindex.size()-first) continue;
                 const auto& mat = entry.amatGlob[i];
@@ -52,6 +60,15 @@ inline float canalEyeHeight(const SCENE& scene, const glm::vec3& eye) {
                 }
             }
         }
+    }
+    static const bool trace = std::getenv("SLY3_WATER_TRACE") != nullptr;
+    if (trace) {
+        static thread_local int previous = -1;
+        const int matched = height > 0.f ? channelTexture : 0;
+        if (matched != previous)
+            std::fprintf(stderr,"canal: pair=%d/%d matched=%d eye=%.3f\n",
+                         channelTexture,channelBitmap,matched != 0,double(height));
+        previous = matched;
     }
     return height;
 }

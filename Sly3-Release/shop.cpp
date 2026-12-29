@@ -582,7 +582,7 @@ void SetGadgetCellMatrix(LO* screen, const GADGETENT& entry, const std::array<fl
 
 int GadgetMenuIndex(LO* player)
 {
-    if (!player) return -1;
+    if (!player || FActorGadgetsLocked3(player)) return -1;
     const CID cid = player->Cid();
     return FCidDerivedFrom(cid, S3CID(0x35)) ? 0 : FCidDerivedFrom(cid, S3CID(0x37)) ? 1 :
            FCidDerivedFrom(cid, S3CID(0x36)) ? 2 : -1;
@@ -976,6 +976,8 @@ void OpenGadgetMenu(SW* psw, LO* ploPlayer)
 {
     s_gm.psw = psw;
     if (const int index = GadgetMenuIndex(ploPlayer); index >= 0) SetGadgetMenu(index);
+    else if (std::getenv("SLY2N_GADGETPRINT") && FActorGadgetsLocked3(ploPlayer))
+        std::printf("gadget: player %d menu locked by script\n", ploPlayer->oid);
 }
 
 // orig 0x001DAA90

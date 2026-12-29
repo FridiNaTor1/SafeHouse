@@ -18,6 +18,8 @@ constexpr IDRANGE s_aoptidEurope[] = {{219, 1}, {830, 2}};
 
 static_assert(IdFromUsa(s_aoidEurope, std::size(s_aoidEurope), 51503) == 51503);
 static_assert(IdFromUsa(s_aoidEurope, std::size(s_aoidEurope), 94447) == 94453);
+static_assert(IdFromUsa(s_aoidEurope, std::size(s_aoidEurope), 150971) == 150979);
+static_assert(IdFromUsa(s_aoidEurope, std::size(s_aoidEurope), 150972) == 150980);
 static_assert(IdToUsa(s_aoidEurope, std::size(s_aoidEurope), 94453) == 94447);
 static_assert(IdToUsa(s_aoidEurope, std::size(s_aoidEurope), 51504) == -1);
 static_assert(IdToUsa(s_aoidEurope, std::size(s_aoidEurope), 140848) == -1);

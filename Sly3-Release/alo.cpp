@@ -664,6 +664,20 @@ struct INITALOSETTERS
             else r.SetVector(glm::vec3(0.0f));
             return r;
         });
+        // Sly 3 EOPID 31, option 65 (slot 39, mapped slot 34). The quarry truck
+        // tests angular speed before anchoring a bomb to its bed.
+        RegisterObjectGetter3(31, [](LO* plo) {
+            CRef r;
+            glm::vec3 spin(0.0f);
+            if (FCidDerivedFrom(plo->Cid(), S3CID(0x30)))
+            {
+                ALO* palo = static_cast<ALO*>(plo);
+                const auto pfn = PfnVt<glm::vec3 (*)(ALO*)>(palo, 34);
+                spin = pfn ? pfn(palo) : AngVelAlo(palo);
+            }
+            r.SetVector(spin);
+            return r;
+        });
         RegisterObjectSetter(30, [](LO* plo, const CRef& r) {
             if (std::getenv("SLY2N_SETTERPRINT"))
                 std::printf("setter 30 %d: %.3f %.3f %.3f rot %p\n", plo->oid, r.GetVector().x, r.GetVector().y, r.GetVector().z,

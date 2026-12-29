@@ -974,6 +974,14 @@ LO* PloCloneLo(LO* plo, SW* psw, ALO* paloParent)
         if (FIsLoDerivedFrom(plo, S3CID(0x0F)) && i > 0) continue;
         if (pc->fRemoved) continue;  // posted at load (SM states, a grouper's other children)
         LO* pcNew = PloCloneLo(pc, psw, pc->paloParent == plo ? static_cast<ALO*>(ploNew) : paloParent);
+        // A zone's camera path is the cloned child in the new bone frame
+        // (Sly 3 0x274030). BuildZonecm reads this list separately from aploOwned.
+        if (FIsLoDerivedFrom(plo, S3CID(0x0F)))
+        {
+            const auto& children = static_cast<const LOXGEOM*>(plo)->aploChild;
+            if (pcNew && !children.empty() && children.front() == pc)
+                static_cast<LOXGEOM*>(ploNew)->aploChild.push_back(pcNew);
+        }
         // orig: 0x0015C320 (the grouper's CloneLo: each entry of its list +0xE0 / +0xE4 cloned into the copy's list):
         // the copy's explosions are the ones a breakable's item 7 bursts
         if (FIsLoDerivedFrom(plo, S3CID(0x1F)))

@@ -1,0 +1,6 @@
+after-warp 0
+waitpo 24 240
+aim 135 1110 1180 walk -
+input 220 L1@20+6,SELECT@76+6,L1@130+6,L2@157+6,R2@187+6
+aim 90 -3140 2820 walk -
+wait 50

@@ -118,7 +118,7 @@ NATIVEFN3(0x219510, NotifyBarrier62Contacts);
 namespace
 {
 
-// +0x17C: the object the barrier last told its splice event 5 about (EOPID 459, option 534 of the class)
+// The barrier contact passed to event 5 (+0x15C in Sly 3, +0x17C in Sly 2).
 std::unordered_map<const LO*, LO*>& MpploToucher()
 {
     static std::unordered_map<const LO*, LO*> s_mp;
@@ -164,11 +164,13 @@ struct INITBARRIER
 {
     INITBARRIER()
     {
-        // EOPID 459 (option 534 of class 0x56; grf 2, the field +0x17C)
-        RegisterObjectGetter(459, [](LO* plo) {
+        // BARRIER +0x15C (class 0x61, USA option 555 / PAL 556). Sly 2's 459 has no
+        // mapped getter. The quarry truck needs this exact bomb instance to damp
+        // its velocity on impact and hold it on the moving bed for the claw.
+        RegisterObjectGetter3(514, [](LO* plo) {
             CRef ref;
             const auto it = MpploToucher().find(plo);
-            ref.SetBasic(it != MpploToucher().end() ? it->second : nullptr);
+            ref.SetBasic(it != MpploToucher().end() && FBasicLive(it->second) ? it->second : nullptr);
             return ref;
         });
         // (s3-plane) the scripts' list methods (Sly 3 EOPIDs 510 / 511, optids 601 / 602; thunks 0x106C68 (an oid) /

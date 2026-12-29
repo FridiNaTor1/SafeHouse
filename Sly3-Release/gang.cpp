@@ -342,12 +342,11 @@ bool FBentleyCanDo(BENTLEY* p, int n)
 {
     if (p->f1818) return false;
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8
-    // (s3-gadgets) orig3 0x13FE50: +0x194C (EOPID 826, a field with no Sly 2 twin: stored at Sly 3's offset) lets the
-    // Fishing Pole through by the save's ownership alone (0x21F410(7): past the gadget lock +0x1274 of 0x154518, not
-    // kept natively) and while an outfit is worn (+0x1108, 0x173428), which refuses every other gadget but 3
-    if (n != 3 && IdOutfitWorn3(p->palo) != -1 &&
-        !(n == sly3::ITEM2_SLY3 + 7 && p->palo->U32Field(0, 0x194C) != 0))
-        return false;
+    // PAL and USA 0x13FE50: the scripted Fishing Pole override (EOPID 826)
+    // bypasses both the gadget lock and the outfit check for that item only.
+    const bool fishingOverride = n == sly3::ITEM2_SLY3 + 7 && p->palo->U32Field(0, 0x194C) != 0;
+    if (n != 2 && n != 3 && !fishingOverride && FActorGadgetsLocked3(p->palo)) return false;
+    if (n != 3 && !fishingOverride && IdOutfitWorn3(p->palo) != -1) return false;
     switch (p->state)
     {
     case BS3_Idle: case BS3_Walk: case BS3_Push: case BS3_Push6: case BS3_Push7: case BS3_Run: break;
@@ -1790,6 +1789,7 @@ int FMurray1B84E0(MURRAY* p) { return (p->pasega190C || p->n1810 != -1) ? p->f18
 // orig: 0x001B98A0 (slot 99)
 bool FMurrayCanDo(MURRAY* p, int n)
 {
+    if (n != 2 && n != 3 && FActorGadgetsLocked3(p->palo)) return false;
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8 (the binocucom)
     // orig3 0x1E23F0: Be The Ball (Sly 3's item 17) has its own ground and jump permissions.
     const bool fBall = n == sly3::Item2FromItem3(17);

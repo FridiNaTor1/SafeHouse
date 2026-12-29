@@ -553,6 +553,7 @@ void SetInteractState(ACTOR* pa, int n)
             LoEvent(pt, 5);  // vt slot 3
             AddLoListener(pt, pa, [](int, void*) {});  // 0x1333C0 (TODO(actors): the rail's messages)
             PairActorWith(pa, pt, true);                    // 0x204F78
+            i.vRail = 0.0f;  // PAL 0x1B48F8 / USA 0x1B4658
             i.n28 = -1;
             glm::vec3 dir(0.0f);
             glm::vec3 posFloor(0.0f);
@@ -1104,15 +1105,13 @@ void UpdateInteract(ACTOR* pa)
     }
     case 3:
     {
-        // the rail: the nearest point from the last (0x1E6ED8 of the probe point +0x218: +0x1C / +0x20); off the ends of
-        // an open sliding rail falls (the jump's kind 0); the stick along the rail (or its guide curve +0x1C8) picks
-        // the way (+0x28: -1 still, 0 along, 1 back; +0x24 the facing), the gait +0x240's mix up to the smoothed end
-        // speed (none on a sliding rail +0x1BC); state 4 walking (0x20BB58, 0x204660, 0x20BC08) or 0 facing
+        // PAL 0x1B3AD4 / USA 0x1B3834: read the saved curve parameter.
+        // On a walking rail, motion of its parent must not change that parameter.
         LO* prail = i.ploTarget;
         const CRV* pcrv = prail ? PcrvFromLo(prail) : nullptr;
         if (!pcrv) break;
-        glm::vec3 pos(0.0f), dir(0.0f);
-        NearestCrv(pcrv, PosActorProbe0(pa), i.g1C, &pos, &dir, &i.g1C, &i.s20);
+        glm::vec3 dir(0.0f);
+        EvalCrv(pcrv, i.g1C, nullptr, &dir);
         const bool fSlide = prail->U32Field(0, 0x1BC, 0) != 0;
         if (fSlide && !pcrv->fClosed && !pcrv->ag.empty())
             if (i.g1C < pcrv->ag.front() + F32(0x3C23D70A) || pcrv->ag.back() - F32(0x3C23D70A) < i.g1C)
@@ -1169,18 +1168,36 @@ void UpdateInteract(ACTOR* pa)
             g = u < 0.0f ? 0.0f : (uMax < u ? uMax : u);
         }
         if (i.f24) rad = cmm::RadNormalize(rad + F32(0x40490FDB));  // 0x11CF60
-        if (0.0f < g)
+        float speed = 0.0f;
+        if (0.01f < g)
         {
             SetInteractState(pa, 4);
             pa->vecVel = glm::vec3(SetGaitMix(&i.gait240, g));  // 0x20BB58
             SetStepPhysHeading(palo, rad);                       // 0x204660
             UpdateGaitFeet(&i.gait240);                          // 0x20BC08
+            speed = glm::length(pa->vecVel);
+            if (i.f24) speed = -speed;
         }
         else
         {
             SetInteractState(pa, 0);
             SetStepPhysHeading(palo, rad);
         }
+        if (fSlide) break;  // slide progress comes from the nearest point during contact
+        // PAL 0x1B3FB8 / USA 0x1B3D18: integrate in rail space before
+        // evaluating contacts. Preserve the lead-in at either open end.
+        static const SMP smpRail{2000.0f, 0.0f, 0.25f};
+        i.vRail = GSmooth(i.vRail, speed, g_clock.dt, &smpRail, nullptr);
+        i.s20 += i.vRail * g_clock.dt;
+        if (pcrv->fClosed) i.s20 = SWrapCrv(pcrv, i.s20);
+        else
+        {
+            const float length = SLengthCrv(pcrv);
+            const float margin = std::min(50.0f, length * 0.5f);
+            i.s20 = std::clamp(i.s20, margin, length - margin);
+        }
+        i.g1C = GFromCrvS(pcrv, i.s20);
+        MarkAloDirty(palo);
         break;
     }
     case 4:
@@ -1411,31 +1428,18 @@ void AddInteractContacts(ACTOR* pa)
         }
         return;
     }
-    // the rail: the nearest point from the last (+0x1C / +0x20), held along the rail's line (grf 0x22: the axes across
-    // it; within 50 of the end it goes toward, an open walking rail pins it there, 0x2A)
+    // PAL 0x1B5A28 / USA 0x1B5788: lock the feet to the saved point
+    // of a walking rail. Only sliding rails leave the tangent free.
     LO* prail = i.ploTarget;
     const CRV* pcrv = prail ? PcrvFromLo(prail) : nullptr;
     if (!pcrv) return;
+    const bool slide = prail->U32Field(0, 0x1BC, 0) != 0;
+    const glm::vec3 probe = PosActorProbe0(pa);
     glm::vec3 pos(0.0f), dir(0.0f);
-    NearestCrv(pcrv, PosActorProbe0(pa), i.g1C, &pos, &dir, &i.g1C, &i.s20);  // 0x1E6ED8
-    int grf = 0x22;
-    if (!prail->U32Field(0, 0x1BC, 0) && !pcrv->fClosed)
-    {
-        const glm::vec3 v = VelAloPos(pa->palo);  // vt slot 33
-        const float vAlong = (v.x * dir.x + v.y * dir.y) + v.z * dir.z;
-        const glm::vec3 w = glm::mat3(MatJtLo(pa->palo)) * glm::vec3(pa->vecVel);  // (0x1A6318's rows x +0x190)
-        const float vWant = -((w.x * dir.x + w.y * dir.y) + w.z * dir.z);
-        const float sFirst = pcrv->as.empty() ? 0.0f : pcrv->as.front();  // 0x1E6620
-        if (vAlong < -2.0f || vWant < 2.0f)
-        {
-            if (i.s20 < sFirst + 50.0f) { grf = 0x2A; EvalCrvS(pcrv, sFirst + 50.0f, &pos, nullptr); }  // 0x1E6F10
-        }
-        else if (SLengthCrv(pcrv) - 50.0f < i.s20) { grf = 0x2A; EvalCrvS(pcrv, SLengthCrv(pcrv) - 50.0f, &pos, nullptr); }
-    }
-    // The curve is evaluated in world space above. Keep its one-sided floor
-    // and end stops on the actor. PruneActorPairXps3 removes those contacts
-    // from the owner's pair before FindStepFloor can use them.
-    AddStepLineXps(pa, grf, pos - pa->vecDrawOffset, -dir, PosActorProbe0(pa));
+    if (slide) NearestCrv(pcrv, probe, i.g1C, &pos, &dir, &i.g1C, &i.s20);
+    else EvalCrv(pcrv, i.g1C, &pos, &dir);
+    AddActorLineXps(pa, slide ? 6 : 7, pos - pa->vecDrawOffset, dir, probe);
+    pa->posFloor = glm::vec4(probe, 1.0f);
 }
 
 // orig: 0x00194170

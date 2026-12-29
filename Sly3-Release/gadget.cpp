@@ -129,6 +129,15 @@ WORLD_TABLE(s_mpab);   // (PC: moved aside while a kept world loads, worldglobal
 // (at a world's load: the old world's objects are freed, and a new object at a freed one's address must not
 // inherit its record; the SW check below misses a new SW at the old one's address)
 void ResetAbilities() { s_mpab.clear(); }
+
+// PLAYER option 882 (PAL) / 880 (USA), EOPID 818. Read the script's field,
+// independent of the current level or outfit. The menu and the action gate
+// both use this flag (PAL 0x21F2C8 / 0x154510, USA 0x21EE68 / 0x154518).
+bool FActorGadgetsLocked3(const LO* player)
+{
+    return player && player->U32Field3(0, 0x1274) != 0;
+}
+
 namespace
 {
 
@@ -324,7 +333,7 @@ slyforge::behavior::AbilityFrame BuildGadgetFrame(ACTOR* actor, const sly3::MODG
 
 bool FCanGadget(ACTOR* actor, int id)
 {
-    if (!actor || GadgetPlayer() != actor || actor->nSubDF4 != -1 || actor->prunScript ||
+    if (!actor || GadgetPlayer() != actor || FActorGadgetsLocked3(actor->palo) || actor->nSubDF4 != -1 || actor->prunScript ||
         !actor->stack.ajob.empty() || unsigned(actor->nF04) < 3 || GadgetMovement(actor) < 0) return false;
     if (GadgetMovement(actor) == jts::Jump && unsigned(actor->jump.state) > 4) return false;
     if (const auto* bentley = dynamic_cast<const BENTLEY*>(actor);
@@ -510,6 +519,8 @@ SLY::POCKET* PpocketSly(SLY* p, int id)
 // vt slot 99 (may the action n start): Sly 0x18D760, Bentley 0x136870, Murray 0x1B98A0
 bool FSlyCanDo(SLY* p, int n)
 {
+    // Check before the disguise toggle so it cannot remove a scripted outfit.
+    if (n != 2 && n != 3 && FActorGadgetsLocked3(p->palo)) return false;
     if (static_cast<unsigned>(p->nF04) < 3) return false;  // 0x1443D8 (the binocucom)
     const int st = p->jts;
     // orig3 0x1AF308 case 0x22 (Shadow Power Level 2): not in Sly 3's state 5 (the native's 4, as Thief Reflexes)

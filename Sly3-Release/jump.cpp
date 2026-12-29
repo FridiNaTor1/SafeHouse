@@ -277,8 +277,16 @@ glm::vec3 VelJumpSupport(const JUMP* pj)
 {
     // A native object can disappear before its departure script clears the reference.
     if (!FBasicLive(pj->ploSupport) || !pj->ploSupport->fInWorld) return glm::vec3(0.0f);
-    ALO* palo = dynamic_cast<ALO*>(pj->ploSupport);
-    return palo ? VelAloPos(palo) * pj->gSupport : glm::vec3(0.0f);
+    if (ALO* palo = dynamic_cast<ALO*>(pj->ploSupport)) return VelAloPos(palo) * pj->gSupport;
+    // The giant's climb triggers are supports in their own right. The LOX virtual
+    // (USA 0x2900F8, PAL 0x290798) samples the velocity at the transformed trigger
+    // origin so both translation and rotation of the reference chain contribute.
+    if (const auto* plox = dynamic_cast<const LOX*>(pj->ploSupport); plox && plox->pxf)
+    {
+        const glm::vec3 pos = XformPos(plox->pxf->matWorld, PosOf(plox->mat));
+        return VelXfPoint(plox->pxf, nullptr, pos) * pj->gSupport;
+    }
+    return glm::vec3(0.0f);
 }
 
 // orig: 0x00196AA8 (the velocity *pv kept off the contacts' walls (normals made horizontal, steeper than 0.7):
@@ -745,7 +753,8 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo, float launchScale)
     }
     glm::vec3 v = VelJumpLaunch(pj, n);
     v.z *= launchScale;  // PAL 0x1B75B8: scale the vertical impulse before adding support motion.
-    v.z += VelJumpSupport(pj).z;
+    const glm::vec3 support = VelJumpSupport(pj);
+    v.z += support.z;
     SetAloVelocityTo(palo, v);  // vt slot 35
     if (static const int s_oid = std::getenv("SLY2N_JUMPPRINT") ? std::atoi(std::getenv("SLY2N_JUMPPRINT")) : 0;
         s_oid && palo && palo->oid == s_oid)
@@ -753,6 +762,8 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo, float launchScale)
         const glm::vec3 p = PosAloCenter(palo);
         std::printf("jump: oid %d kind %d t %.3f at %.0f %.0f %.0f vel %.0f %.0f %.0f entry %.0f %.0f %.0f\n", s_oid, n,
                     g_clock.t, p.x, p.y, p.z, v.x, v.y, v.z, pa->entryJump.pos.x, pa->entryJump.pos.y, pa->entryJump.pos.z);
+        if (FBasicLive(pj->ploSupport) && pj->ploSupport->fInWorld)
+            std::printf("jump support %d for %d velocity %.2f %.2f %.2f\n", pj->ploSupport->oid, s_oid, support.x, support.y, support.z);
     }
     pa->t131C = g_clock.t;
     if (n != 6) pj->t18 = g_clock.t;

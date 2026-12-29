@@ -57,7 +57,8 @@ def verify(lines, expected, strict_events=(), *, save_loaded=False, usa=False):
 
 
 def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(), *,
-        usa_scenarios=(), usa_routes=(), route_aliases=None, route_extensions=None):
+        usa_scenarios=(), usa_routes=(), route_aliases=None, route_extensions=None,
+        translate_inputs=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("exe", type=Path)
     parser.add_argument("data", type=Path)
@@ -97,6 +98,11 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
             check_inputs(combined)
             route = root / "combined.route"
             route.write_text(combined, encoding="utf-8")
+        if translate_inputs:
+            tape = translate_inputs(route.read_text(encoding="utf-8"), usa)
+            check_inputs(tape)
+            route = root / "translated.route"
+            route.write_text(tape, encoding="utf-8")
         if needs_save:
             data_save = args.save.read_bytes()
             print(f"Save SHA256 {hashlib.sha256(data_save).hexdigest()}", flush=True)

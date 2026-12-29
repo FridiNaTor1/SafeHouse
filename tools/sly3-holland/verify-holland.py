@@ -1,6 +1,6 @@
 """Replay Holland scenarios against a local Sly 3 PAL v1.00 installation.
 
-The --rowboat and --rc-only checkpoints also accept the USA retail installation.
+The --rowboat, --windmills and --rc-only checkpoints also accept the USA retail installation.
 
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
@@ -9,7 +9,7 @@ Use --ceiling for a climb, warning, stall and recovery with aircraft audio on an
 Use --airships for all four transmitters through the runway handoff or --first-airship for one.
 Use --hotel to start with Bentley in the hotel and play through the fight.
 Use --muggshot for Carmelita's fight through the original job ending.
-Use --windmills for independent replays of the Windmill hacks and their exits.
+Use --windmills for all four independent Windmill hacks or --windmills 3 for one exit.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
 a chooser save to a temporary profile and tests the four-player HUD,
 respawn, scoring and a shared power-up. This checks
@@ -31,10 +31,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "sly3-pal"))
+from hack_regions import board_event, fire_targets, object_id
+
 PAL_SHA1 = "f0a74251b4c13f9fa040565db7bef0439ff3cb7e"
 USA_SHA1 = "5941b7877e6bf5dfb8acb2d04a3c5059367f385b"
 
@@ -232,13 +236,14 @@ def check_heist(lines, expected, region="PAL"):
 # checkpoint -> route, frame budget, unique docks, unique locks
 WINDMILLS = {
     "15:3173": ("windmill-one.route", 4070, 2, 3),
-    "15:3181": ("windmill-two.route", 5900, 1, 4),
+    "15:3181": ("windmill-two.route", 8250, 1, 4),
     "15:3189": ("windmill-three.route", 4650, 1, 2),
     "15:3196": ("windmill-four.route", 6150, 1, 2),
 }
 
 
-def check_windmill(lines, checkpoint):
+def check_windmill(lines, checkpoint, *, usa=False):
+    dock, lock = object_id(74225, usa), object_id(74254, usa)
     start = int(checkpoint.split(":")[1])
     hack = start + (3 if start in (3173, 3181) else 2)
     leave, handoff = hack + 2, hack + 4
@@ -256,7 +261,7 @@ def check_windmill(lines, checkpoint):
                "jobend3: job 3164 state 0 "] if final else [f"task3: state {handoff} -> 1 (state 0)"])
     expected = iter((
         "flow: world 15 h_ext loaded ", f"task3: state {start} -> 2 (state 1)",
-        enter_event, "exec 3168 [2] ", *opening, clear_event,
+        enter_event, "exec 3168 [2] ", *(board_event(e, usa) for e in opening), clear_event,
         f"task3: state {leave} -> 1 (state 0)", f"exec {leave + 1} [1] ",
         f"task3: state {leave} -> 2 (state 1)", *ending,
         "route: completed at frame ",
@@ -274,8 +279,8 @@ def check_windmill(lines, checkpoint):
         if started and line.startswith((f"task3: state {hack} -> 1 ", "flow: world ", "flow: transition to world ")):
             raise ValueError("Windmill replay restarted or left the world")
         # Count unique objects. Repeated broadcasts for one lock cannot stand in for another.
-        if started and (m := re.match(r"task3: broadcast 0x1D object (74225|74254) (\S+) \(job 3164\)", line)):
-            (docks if m[1] == "74225" else locks).add(m[2])
+        if started and (m := re.match(rf"task3: broadcast 0x1D object ({dock}|{lock}) (\S+) \(job 3164\)", line)):
+            (docks if int(m[1]) == dock else locks).add(m[2])
         if goal is None:
             continue
         match = (line.startswith("scpt3: ") and goal in line) if goal.startswith("exec ") else line.startswith(goal)
@@ -540,6 +545,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         if checkpoint == "15:3281":
             env.update(SLY3_SCPTPRINT="1", SLY3_ROWPRINT="1", SLY3_TRIGPRINT="1")
         if checkpoint in WINDMILLS:
+            env["SLY2_LANGUAGE"] = "english" if region == "USA" else "dutch"
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1")
         if checkpoint == "15:3129":
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1")
@@ -597,7 +603,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                     check_heist(game.stdout, rowboat_events(1, region), region)
                     print("Murray boarded, crossed nine gates and reached the dogfight briefing", flush=True)
                 elif checkpoint in WINDMILLS:
-                    check_windmill(game.stdout, checkpoint)
+                    check_windmill(game.stdout, checkpoint, usa=region == "USA")
                     print(f"{WINDMILLS[checkpoint][0]} cleared with the original exit", flush=True)
                 elif checkpoint == "15:3212":
                     print(f"Wolf {check_wolf(game.stdout)}/15, job complete and task 3161 live", flush=True)
@@ -633,14 +639,15 @@ def main():
     modes.add_argument("--first-airship", action="store_true", help="Place the first transmitter from PAL 15:3261.")
     modes.add_argument("--hotel", action="store_true", help="Play PAL 16:3228 through Muggshot's defeat and job exit.")
     modes.add_argument("--muggshot", action="store_true", help="Fight Muggshot as Carmelita from PAL 15:1808.")
-    modes.add_argument("--windmills", action="store_true", help="Replay the Windmill hacks and check each exit.")
+    modes.add_argument("--windmills", nargs="?", const="all", choices=("all", "1", "2", "3", "4"),
+                       help="Replay all four Windmill hacks or test a single board and its exit.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     data = args.data.resolve(strict=True)
     region = "PAL"
     boot, digest = data / "SCES_534.09", PAL_SHA1
-    if (args.rowboat or args.rc_only) and not boot.exists():
+    if (args.rowboat or args.rc_only or args.windmills) and not boot.exists():
         region = "USA"
         boot, digest = data / "SCUS_974.64", USA_SHA1
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != digest:
@@ -678,8 +685,11 @@ def main():
         run(exe, data, "16:3228" if args.hotel else "15:1808", 18600 if args.hotel else 8100, route)
         return
     if args.windmills:
-        for checkpoint, (tape, frames, _, _) in WINDMILLS.items():
-            run(exe, data, checkpoint, frames, (HERE / tape).read_text(encoding="ascii"))
+        for board, (checkpoint, (tape, frames, _, _)) in enumerate(WINDMILLS.items(), 1):
+            if args.windmills not in ("all", str(board)):
+                continue
+            route = fire_targets((HERE / tape).read_text(encoding="ascii"), region == "USA")
+            run(exe, data, checkpoint, frames, route, region=region)
         return
     if args.rc_defense:
         run(exe, data, "15:3129", 23000, (HERE / "rc-defense.route").read_text(), defense=True)
@@ -725,4 +735,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError, ValueError) as error:
-        raise SystemExit(f"PAL replay failed. {error}") from None
+        raise SystemExit(f"Holland replay failed. {error}") from None

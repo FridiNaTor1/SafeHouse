@@ -858,6 +858,15 @@ CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int eopid)
         r.SetF32(ag[eopid - 1081]);
         return r;
     }
+    if (eopid == 1089 || eopid == 1090)
+    {
+        // INPUT_INTERFACE_DATA +0x1C / +0x20 (USA 0x1A8F60, PAL 0x1A8280):
+        // time last at rest / moving the left stick. The quarry marksmen
+        // read the second timestamp to ramp their accuracy after Sly stops.
+        const PADCTL* ppc = PpadctlOfOwner(pw);
+        r.SetF32(ppc ? ppc->atStick[eopid - 1089] : 0.0f);
+        return r;
+    }
     if (eopid == 1087 || eopid == 1088)
     {
         auto pm = std::make_shared<CMethod>();
