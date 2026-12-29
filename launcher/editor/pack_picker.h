@@ -18,10 +18,45 @@ class PackPicker {
     std::string shaderChoice, originalShader;
     bool shaderChanged = false;
     bool shaderReadable = true;
+    bool engineInstalled = false;
+    std::string packageName;
+    std::map<std::string,std::string> included;
+    void readOrigins() {
+        included.clear();
+        if (lib.resources || lib.stock.size()==lib.ids.size()) return;
+        // Only inspect small receipts on open/refresh. Never hash texture payloads
+        // in the UI or let a stale receipt hide unrelated local shaders.
+        slyforge::packs::Library resources;
+        resources.root=lib.root;
+        resources.resources=true;
+        try { resources.scan(); }
+        catch (const std::exception&) { return; }
+        for (const auto& id:resources.ids) {
+            try {
+                if (!packsui::occupied(resources.folder()/id/mods::kManifestName)) continue;
+                if (auto info=packsui::installed(lib.root,id); info && !info->preset.empty())
+                    included.emplace(info->preset,info->name);
+            } catch (const std::exception&) { /* Unverified origin remains local. */ }
+        }
+    }
+    std::string display(const std::string& id,const slyforge::packs::Labels& lang) const {
+        if (lib.stock.size()==1 && lib.stock.count(id) && packageName.size()<=64 &&
+            packageName.find("##")==std::string::npos &&
+            std::none_of(packageName.begin(),packageName.end(),[](unsigned char c){ return c<32 || c==127; })) {
+            const auto first=packageName.find_first_not_of(' ');
+            if (first!=std::string::npos)
+                return packageName.substr(first,packageName.find_last_not_of(' ')-first+1);
+        }
+        auto label=slyforge::packs::title(id);
+        if (lib.stock.count(id)) return label;
+        const auto origin=included.find(id);
+        return label+"  ·  "+(origin!=included.end()?origin->second:std::string(lang.local));
+    }
     void refresh(bool reload) {
         try {
             error.clear();
             lib.scan();
+            readOrigins();
             if (reload) original=draft=lib.selection();
             managed.clear();
             backups.clear();
@@ -54,28 +89,45 @@ class PackPicker {
             ready=true;
         } catch (const std::exception& e) { error=e.what(); }
     }
-public:
-    bool saved=false;
-    void open(const std::filesystem::path& mods, const std::filesystem::path& pkg={}) {
+    void prepare(const std::filesystem::path& mods, bool resources,
+                 const std::filesystem::path& pkg, const std::string& manifestName) {
         using namespace slyforge::packs;
         lib={};
         lib.root=mods;
-        lib.resources=pkg.empty();
+        lib.resources=resources;
+        engineInstalled=!pkg.empty();
+        packageName=manifestName;
+        included.clear();
         ready=false;
         pending=true;
         resetMaterials=false;
         draft={};
         error.clear();
-        try {
-            if (!lib.resources) {
-                require(plain(pkg/"binaries",true),"Missing binaries");
-                auto data=read(pkg/"binaries"/"main.wasm",1048576);
+        if (engineInstalled) {
+            try {
+                require(plain(pkg,true) && plain(pkg/"binaries",true),"Missing binaries");
+                // Match the runtime's bounded module reader. Parse data only.
+                auto data=read(pkg/"binaries"/"main.wasm",8*1024*1024);
                 lib.stock=embedded(reinterpret_cast<const uint8_t*>(data.data()),data.size());
+            } catch (const std::exception& e) {
+                // Preserve visibility of loose profiles even if the embedded
+                // section is missing, corrupt or requires a newer host.
+                refresh(false);
+                ready=false;
+                error=e.what();
+                return;
             }
-            refresh(true);
-        } catch(const std::exception& e) { error=e.what(); }
+        }
+        refresh(true);
     }
-    void draw(ResourceDialog& dialog, bool enabled) {
+public:
+    bool saved=false;
+    void open(const std::filesystem::path& mods) { prepare(mods,true,{},{}); }
+    void openShaders(const std::filesystem::path& mods, const std::filesystem::path& pkg={},
+                     const std::string& manifestName={}) {
+        prepare(mods,false,pkg,manifestName);
+    }
+    template<class ShaderControls> void draw(ResourceDialog& dialog, bool enabled, ShaderControls controls) {
         using namespace slyforge::packs;
         const auto& lang=labels(l10n::current());
         std::string name=lib.resources?std::string(lang.resources)+"###resources":std::string(lang.shaders)+"###shaders";
@@ -93,7 +145,37 @@ public:
         ImGui::PopStyleVar(2);
         if(!visible) return;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{px(8),px(6)});
+        const bool back = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+            (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
         beginCard("##options",{0,-(controlHeight()+px(10))},12,true);
+        if (!lib.resources) {
+            const bool browseOnly=!enabled || !ready || lib.stock.empty();
+            const auto state=!engineInstalled ? tr("Not installed") : (browseOnly ? lang.off : lang.on);
+            auto header=std::string("Shader Engine · ")+state;
+            if (browseOnly) header+=" · "+std::string(tr("Read only"));
+            textWrapped(header.c_str(),fonts().tab,color::text);
+            controls();
+            if (browseOnly) {
+                // No save, selection, watch, material controls or directory creation.
+                // Keep the list scrollable even when the engine is unavailable.
+                if (ImGui::IsWindowAppearing()) ImGui::SetScrollY(0.f);
+                else padScrollHere(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
+                if (!error.empty()) textWrapped(error.c_str(),fonts().body,color::warning);
+                else if (engineInstalled && !enabled)
+                    textWrapped(tr("Review what this mod can do, then turn it on"),fonts().body,color::text2);
+                gap(6);
+                for (const auto& id:lib.ids) {
+                    const auto label=display(id,lang);
+                    textWrapped(label.c_str(),fonts().body,color::text);
+                    caption(id.c_str(),color::text2);
+                }
+                endCard();
+                if (button(tr("Close"),Tone::Primary) || back) ImGui::CloseCurrentPopup();
+                ImGui::PopStyleVar();
+                ImGui::EndPopup();
+                return;
+            }
+        }
         textWrapped(lib.resources?lang.restart:lang.notice,fonts().body,color::text2);
         if(!error.empty()) textWrapped(error.c_str(),fonts().body,color::warning);
         ImGui::BeginDisabled(!ready);
@@ -114,10 +196,25 @@ public:
         beginCard("##list",{0,px(166)},10,true);
         auto pick=[&](const std::string& id,const std::string& name){
             ImGui::PushID(id.empty()?"##disabled":id.c_str());
-            if(ImGui::Selectable(name.c_str(),id==draft.id,0,{0,px(24)}) && draft.id!=id) {
+            std::string shown=name;
+            const float available=ImGui::GetContentRegionAvail().x-px(8);
+            if (!shown.empty() && !lib.resources && ImGui::CalcTextSize(shown.c_str()).x>available) {
+                // Shorten whole UTF-8 characters only. PushID still identifies the style.
+                do {
+                    size_t cut=shown.size()-1;
+                    while (cut && (static_cast<unsigned char>(shown[cut])&0xc0)==0x80) --cut;
+                    shown.resize(cut);
+                } while (!shown.empty() && ImGui::CalcTextSize((shown+"...").c_str()).x>available);
+                shown+="...";
+            }
+            if(ImGui::Selectable(shown.c_str(),id==draft.id,0,{0,px(24)}) && draft.id!=id) {
                 draft.id=id;
                 shaderChoice=originalShader;
                 shaderChanged=false;
+            }
+            if (!id.empty() && (ImGui::IsItemHovered() || (shown!=name && ImGui::IsItemFocused()))) {
+                if (shown!=name) ImGui::SetTooltip("%s\n%s",name.c_str(),id.c_str());
+                else ImGui::SetTooltip("%s",id.c_str());
             }
             if (ImGui::IsItemFocused() && GImGui->NavJustMovedToId)
                 lastPack = lib.ids.empty() || id == lib.ids.back();
@@ -127,8 +224,7 @@ public:
         for(const auto& id:lib.ids) {
             const auto m=managed.find(id);
             pick(id,m!=managed.end() ? m->second.name+"  ·  "+m->second.version :
-                title(id)+(lib.stock.count(id)?std::string{}:std::string("  ·  ")+lang.local));
-            if(ImGui::IsItemHovered()) ImGui::SetTooltip("%s",id.c_str());
+                display(id,lang));
         }
         endCard();
         if (lastPack && !lib.resources) ImGui::SetScrollHereY(0.0f);
@@ -176,8 +272,6 @@ public:
         } else textWrapped(lang.example,fonts().caption,color::text2);
         ImGui::EndDisabled();
         endCard();
-        const bool back = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
-            (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
         if(button(tr("Cancel"),Tone::Quiet) || back || leave) ImGui::CloseCurrentPopup();
         ImGui::SameLine();
         ImGui::BeginDisabled(!ready || (!draft.id.empty() && std::find(lib.ids.begin(),lib.ids.end(),draft.id)==lib.ids.end()));

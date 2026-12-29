@@ -263,14 +263,53 @@ private:
 
     void drawPackages() {
         bool shaderEnabled=false;
-        beginCard("ed-packages", {0, 0}, 16);
+        Pkg* engine=nullptr;
+        const bool routeShaders=sly3() && supportsPackShaders();
+        // AutoResizeY clips at the parent boundary. Give a long library a
+        // real scroll range while keeping the page heading outside it.
+        const bool libraryPage = m_mode == Mode::Sly3Mods;
+        const float height = libraryPage ? std::max(px(124), ImGui::GetContentRegionAvail().y) : 0.f;
+        beginCard("ed-packages", {0, height}, 16, true);
+        // The side rail shares our flattened nav root. Keep Page/Home/End and
+        // exhausted vertical arrows inside this list, never on a rail shortcut.
+        auto& nav = *GImGui;
+        auto* list = ImGui::GetCurrentWindow();
+        const bool vertical = libraryPage && nav.NavWindow == list && nav.OpenPopupStack.empty() &&
+            !nav.ActiveId && !nav.NavWindowingTarget && nav.NavMoveScoringItems &&
+            !(nav.NavMoveFlags & ImGuiNavMoveFlags_IsTabbing) &&
+            (nav.NavMoveDir == ImGuiDir_Up || nav.NavMoveDir == ImGuiDir_Down);
+        const bool page = (nav.NavMoveFlags & ImGuiNavMoveFlags_IsPageMove) != 0;
+        const bool jump = page || (nav.NavMoveFlags & ImGuiNavMoveFlags_ScrollToEdgeY);
+        // ImGui scores page and edge jumps in the opposite direction.
+        const bool down = (nav.NavMoveDir == ImGuiDir_Down) != jump;
+        const float step = std::max(px(32), list->InnerClipRect.GetHeight() - px(48));
+        const float target = page ? std::clamp(list->Scroll.y + (down ? step : -step), 0.f, list->ScrollMax.y)
+                                  : down ? list->ScrollMax.y : 0.f;
+        ImGuiID anchor = 0, scope = 0, finalRemove = 0;
+        ImRect rect;
+        const auto remember = [&](bool lastCompact = false) {
+            if (!vertical || (anchor && !down)) return;
+            const auto& item = nav.LastItemData;
+            if (!item.ID || (item.InFlags & ImGuiItemFlags_Disabled)) return;
+            ImRect next = item.NavRect;
+            next.TranslateY(list->Scroll.y - target);
+            if (!list->InnerClipRect.Contains(next)) return;
+            anchor = item.ID;
+            // Keep repeated Down from cycling between Details and Remove at
+            // the compact list end. Left/Right, Tab and explicit clicks still work.
+            if (lastCompact) finalRemove = ImGui::GetID(tr("Remove"));
+            scope = nav.CurrentFocusScopeId;
+            rect = ImGui::WindowRectAbsToRel(list, next);
+        };
+
         overline(tr("Installed mod packages"));
         ImGui::BeginDisabled(modBusy());
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
         const float width = ImGui::GetContentRegionAvail().x;
         const float importWidth = measure(fonts().body, tr("Import mod…")).x + px(68);
         if (button(tr("Import mod…"), Tone::Secondary, {std::min(width, importWidth), px(32)}, Icon::Folder)) startModPicker();
-        if (m_mode == Mode::Sly3Mods && m_packages.empty()) takeFocus(!input::tracker().lastWasMouse());
+        remember(); // Import, or a harmless details button. Never Remove or a toggle.
+        if (libraryPage && m_packages.empty()) takeFocus(!input::tracker().lastWasMouse());
 #ifdef CANE_BUNDLED_JETPACK
         if (sly3() && m_inst.game == "sly3" && !m_hasJetpack && (modRegion() == "Europe" || modRegion() == "USA")) {
             const float restoreWidth = measure(fonts().body, tr("Restore Jetpack")).x + px(52);
@@ -292,12 +331,20 @@ private:
                     ImGui::SameLine(0,px(8));
                 return button(label, Tone::Secondary, {std::min(width, measure(fonts().body, label).x + px(48)), px(32)});
             };
-            for (const auto& pkg:m_packages)
-                if (pkg.managedBySdk && pkg.id==slyforge::packs::engine && pkg.sdkEnabled.value_or(false) && pkg.warning.empty()) {
-                    shaderEnabled=supportsPackShaders();
-                    if (shaderEnabled && next(lang.shaders)) m_picker.open(modsDir(),pkg.dir);
-                    break;
+            if (routeShaders) {
+                // Keep the installed package in the inventory for grants and dependencies.
+                // Its controls live with its looks, including when it is disabled.
+                for (auto& package:m_packages) if (package.shader) { engine=&package; break; }
+                shaderEnabled=engine && engine->sdkEnabled.value_or(false) && engine->warning.empty();
+                const bool reveal=m_revealShader && !modBusy() && !m_refreshSdk && !m_review.active() &&
+                                  m_dropped.empty() && GImGui->OpenPopupStack.empty();
+                if (next(lang.shaders) || (reveal && engine)) {
+                    if (engine) m_picker.openShaders(modsDir(),engine->dir,engine->name);
+                    else m_picker.openShaders(modsDir());
                 }
+                if (reveal) m_revealShader=false;
+                if (libraryPage && engine && m_packages.size()==1) takeFocus(!input::tracker().lastWasMouse());
+            }
             if (next(lang.resources)) m_picker.open(modsDir());
         }
         ImGui::EndDisabled();
@@ -325,17 +372,32 @@ private:
                 m_dropPaused=false;
             }
         }
-        drawPackageCards();
+        drawPackageCards(remember,engine);
         if (!m_conflicts.empty()) {
             gap(6);
             caption(tr("Mod conflicts"), color::warning);
             for (const auto& conflict : m_conflicts)
                 caption(trf("%s overrides %s for %s", conflict.winner.c_str(), conflict.previous.c_str(), conflict.path.c_str()).c_str(), color::warning);
         }
+        if (vertical && nav.NavWindow == list && nav.OpenPopupStack.empty() &&
+            (jump || !nav.NavMoveResultLocal.ID ||
+             (down && finalRemove && nav.NavId == anchor && nav.NavMoveResultLocal.ID == finalRemove))) {
+            ImGui::NavMoveRequestCancel();
+            ImGui::SetScrollY(target);
+            ImGui::SetNavID(anchor, ImGuiNavLayer_Main, scope, rect);
+            nav.NavDisableHighlight = false;
+            nav.NavDisableMouseHover = true;
+        }
+        if (libraryPage) padScrollHere();
         endCard();
         if (sly3()) {
             m_configEditor.draw(m_status);
-            m_picker.draw(m_resources,shaderEnabled);
+            bool importShader=false;
+            m_picker.draw(m_resources,shaderEnabled,[&] {
+                drawShaderPackage(engine,importShader);
+            });
+            // The file dialog and reviews must open on the page, outside the picker ID stack.
+            if (importShader) startModPicker();
             if (m_picker.saved) {
                 m_picker.saved=false;
                 m_status.clear();
@@ -426,14 +488,67 @@ private:
         bool configurable = false;
         bool removable = false;
         bool regional = false;
+        bool shader = false;
+        bool atmosphere = false;
         bool sea = false;
         bool level = false;
         std::optional<bool> sdkEnabled;
         std::string digest, dependent;
     };
 
-    void drawPackageCards() {
-        if (m_packages.empty()) return;
+    void drawShaderPackage(Pkg* engine,bool& importShader) {
+        const float width=ImGui::GetContentRegionAvail().x;
+        const auto action=[&](const char* label, Icon icon, Tone tone=Tone::Quiet) {
+            const float size=std::min(width,measure(fonts().body,label).x+px(56));
+            const float left=ImGui::GetCursorScreenPos().x;
+            if (ImGui::GetItemRectMax().x+px(8)+size<=left+width) ImGui::SameLine(0,px(8));
+            return button(label,tone,{size,px(32)},icon);
+        };
+        bool leave=false;
+        if (engine) {
+            if (!engine->warning.empty()) textWrapped(engine->warning.c_str(),fonts().body,color::warning);
+            ImGui::BeginDisabled(modBusy() || !engine->sdkEnabled || !modguest::supported());
+            bool on=engine->sdkEnabled.value_or(false);
+            const auto toggle=std::string(on ? tr("Enabled") : tr("Disabled"))+"###shader-grant";
+            if (ImGui::Checkbox(toggle.c_str(),&on)) {
+                startSdk(on ? modsdk::Action::Manage : modsdk::Action::Disable,engine->id);
+                leave=true;
+            }
+            ImGui::EndDisabled();
+            if (action(tr("Mod details"),Icon::Info)) ImGui::OpenPopup(tr("Mod details"));
+            drawPackageDetails(*engine);
+        }
+        ImGui::BeginDisabled(modBusy());
+        if (action(tr("Import mod…"),Icon::Folder,Tone::Secondary)) {
+            importShader=true;
+            leave=true;
+        }
+        if (engine && ImGui::TreeNode(tr("Manage mods"))) {
+            textWrapped(engine->name.c_str(),fonts().tab,color::text);
+            if (engine->configurable && action(tr("Edit config"),Icon::Cog)) {
+                m_configEditor.open(modsDir(),engine->dir,engine->id,engine->name);
+                leave=true;
+            }
+#ifdef _WIN32
+            if (modguest::supported() && !modsdk::findSdk().empty() && action("SlyForge",Icon::None)) {
+                startSdk(modsdk::Action::OpenSdk,engine->id);
+                leave=true;
+            }
+#endif
+            if (engine->removable && !m_refreshSdk && action(tr("Remove"),Icon::Trash)) {
+                requestRemoval(*engine);
+                leave=true;
+            }
+            ImGui::TreePop();
+        }
+        ImGui::EndDisabled();
+        if (leave) ImGui::CloseCurrentPopup();
+    }
+
+    template<class Remember> void drawPackageCards(const Remember& remember,const Pkg* engine) {
+        if (m_packages.size()==(engine ? 1u : 0u)) return;
+        const auto last=std::find_if(m_packages.rbegin(),m_packages.rend(),
+            [engine](const Pkg& package) { return &package!=engine; });
         gap(5);
         const auto flags = ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX;
         const auto toggleWidth = std::max(measure(fonts().body, tr("Enabled")).x, measure(fonts().body, tr("Disabled")).x);
@@ -453,6 +568,7 @@ private:
         Pkg* change = nullptr;
         bool newState = false;
         for (auto& package : m_packages) {
+            if (&package==engine) continue;
             const auto directoryId = utf8(package.dir);
             ImGui::PushID(directoryId.c_str());
             ImGui::TableNextRow(ImGuiTableRowFlags_None, px(87));
@@ -460,6 +576,9 @@ private:
             if (compact) ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(6), px(5)});
             const auto coverSize = compact ? ImVec2{std::min(stateWidth, ImGui::GetContentRegionAvail().x), px(50)} : ImVec2{px(112), px(70)};
             const bool openFromCover = drawPackageCover(package, coverSize, true);
+            if (compact && m_mode == Mode::Sly3Mods &&
+                ImGui::GetCurrentWindow()->ClipRect.Contains(GImGui->LastItemData.Rect))
+                takeFocus(!input::tracker().lastWasMouse());
             if (compact) drawPackageActions(package, stateWidth, change, newState);
             if (!stacked) ImGui::TableSetColumnIndex(1);
             textWrapped(package.name.c_str(), fonts().tab, color::text);
@@ -469,6 +588,8 @@ private:
                 subtitle += package.author;
             }
             if (!subtitle.empty()) caption(subtitle.c_str());
+            if (package.atmosphere)
+                caption((std::string(tr("Lighting and environment"))+" · "+tr("Changed levels")).c_str(),color::text2);
             if (!package.warning.empty()) caption(package.warning.c_str(), color::warning);
             const float available = ImGui::GetContentRegionAvail().x;
             const bool icons = !compact || minimum + px(40) <= available;
@@ -485,6 +606,7 @@ private:
             if (button(tr("Mod details"), Tone::Quiet, {std::min(detailsWidth, available), px(28)},
                        icons ? Icon::Info : Icon::None) || openFromCover)
                 ImGui::OpenPopup(tr("Mod details"));
+            remember(compact && &package == &*last);
             // The import button can be disabled while permissions are loading. Details remain safe to focus.
             if (m_mode == Mode::Sly3Mods) takeFocus(!input::tracker().lastWasMouse());
             if (sly3() && !package.level) {
@@ -548,7 +670,9 @@ private:
         if (package.removable) {
             ImGui::BeginDisabled(modBusy() || (package.managedBySdk && m_refreshSdk));
             if (button(tr("Remove"), Tone::Quiet, {std::min(stateWidth, ImGui::GetContentRegionAvail().x), px(28)}, Icon::Trash)) {
-                requestRemoval(package);
+                // Mouse-wheel scrolling can leave keyboard focus on an off-screen row.
+                if (m_mode != Mode::Sly3Mods || ImGui::GetCurrentWindow()->ClipRect.Contains(GImGui->LastItemData.Rect))
+                    requestRemoval(package);
             }
             ImGui::EndDisabled();
         }
@@ -752,6 +876,8 @@ private:
         if (key.empty()) return;
         if (action != modsdk::Action::List) { m_status.clear(); m_statusError=false; }
         const bool regional = std::any_of(m_packages.begin(), m_packages.end(), [](const Pkg& p) { return p.regional; });
+        if (action==modsdk::Action::Approve)
+            m_shaderApproval=review && review->id==slyforge::packs::engine;
         m_sdk.start({action, modsDir(), regionName(key), std::move(id), std::move(archive), std::move(review),
                      std::move(digest), regional});
     }
@@ -775,6 +901,10 @@ private:
                     }
                 }
             } else {
+                if (m_sdk.action()==Action::Approve) {
+                    if (m_shaderApproval && result.status==Status::Done) m_revealShader=true;
+                    m_shaderApproval=false;
+                }
                 switch (result.status) {
                     case Status::Missing:
                         m_status = m_sdk.action() == Action::Remove ? tr("Install the latest SlyForge SDK to manage these mods.")
@@ -840,7 +970,7 @@ private:
         if (m_modImport.valid() && m_modImport.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
                 const auto installed = m_modImport.get();
-                m_status = installed.extra.contains("level_design") ? tr("Mod installed.") :
+                m_status = (sly3() || installed.extra.contains("level_design")) ? tr("Mod installed.") :
                     trf("Installed: %s loads %s now (Mods/Packages).", sly3() ? "Sly 3" : "Sly 2", installed.id.c_str());
                 scanProjects();
             } catch (const ResourceReady& ready) {
@@ -964,6 +1094,19 @@ private:
         if (!modsdk::validId(id) || k.dir.filename() != id || !modsdk::plainPath(k.dir, true)) return;
         k.id = id;
         k.regional = modsdk::regionalManifest(meta);
+        // UI hints only. An atmosphere is tied to level records, not a global
+        // shader. Never route a file by its archive name or its display name.
+        k.atmosphere = meta.contains("atmospheres") && meta["atmospheres"].is_object() &&
+                       !meta["atmospheres"].empty();
+        if (id == slyforge::packs::engine && meta["runtime"].is_object()) {
+            const auto& runtime = meta["runtime"];
+            const auto& rights = meta["permissions"];
+            k.shader = runtime.contains("abi") && runtime.at("abi") == "0.1" &&
+                       runtime.contains("entrypoint") && runtime.at("entrypoint") == "binaries/main.wasm" &&
+                       !runtime.contains("behavior") && rights.is_array() &&
+                       std::find(rights.begin(),rights.end(),"hud.write") != rights.end() &&
+                       std::find(rights.begin(),rights.end(),"world.read") != rights.end();
+        }
         k.sea = meta["launch"] == "sea" && meta["runtime"].is_object() &&
                 meta["runtime"]["abi"] == "0.1" && !meta["runtime"].contains("behavior");
         k.configurable = cane::mods::config::hasConfig(k.dir);
@@ -991,6 +1134,24 @@ private:
             } catch (const std::exception& e) { m_statusError=true; m_status=resourceError(e); }
         }
     }
+    // A classic overlay can contain only files/levels/<record>/atmosphere.json.
+    // Its worlds list can be empty. Check names during discovery, never per frame.
+    static bool hasClassicAtmosphere(const fs::path& package) {
+        const auto files=package/mods::kFilesFolder, levels=files/"levels";
+        if (!modsdk::plainPath(package,true) || !modsdk::plainPath(files,true) ||
+            !modsdk::plainPath(levels,true)) return false;
+        std::error_code ec;
+        for (fs::directory_iterator it(levels,ec), end; !ec && it!=end; it.increment(ec)) {
+            const auto& folder=it->path();
+            const auto record=folder.filename().native();
+            // Sly 3 requests the canonical decimal spelling of worlds 0..39.
+            if (record.empty() || record.size()>2 || record.back()<'0' || record.back()>'9' ||
+                (record.size()==2 && (record.front()<'1' || record.front()>'3'))) continue;
+            if (modsdk::plainPath(folder,true) && modsdk::plainPath(folder/"atmosphere.json",false)) return true;
+        }
+        return false;
+    }
+
     void scanPackages() {
         std::error_code ec;
         refreshSelectedPack();
@@ -1014,9 +1175,11 @@ private:
                 k.author = std::move(m.author);
                 k.description = std::move(m.description);
                 k.level = sly3() && m.extra.contains("level_design");
+                k.atmosphere = sly3() && !k.level && (m.game.empty() || m.game=="sly3") &&
+                               hasClassicAtmosphere(k.dir);
                 k.warning = cane::mods::mismatch(m, m_inst.game, k.level ? modRegion() : m_inst.region, m_inst.filesFormat);
                 if (k.level && k.enabled && k.warning.empty()) {
-                    try { cane::mods::levels::installed(k.dir, modRegion()); }
+                    try { k.atmosphere = cane::mods::levels::installed(k.dir, modRegion()).environment.has_value(); }
                     catch (const std::exception& e) { k.warning = e.what(); }
                 }
             } else {
@@ -1114,6 +1277,7 @@ private:
     ModCoverCache m_modCovers;
     ModConfigEditor m_configEditor;
     PackPicker m_picker;
+    bool m_shaderApproval=false, m_revealShader=false;
     struct ResourceReady { packsui::Review review; };
     ResourceDialog m_resources;
     std::optional<packsui::Info> m_activePack;

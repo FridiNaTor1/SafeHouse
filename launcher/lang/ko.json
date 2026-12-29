@@ -627,7 +627,7 @@
   "Controller speaker": "컨트롤러 스피커",
   "Play dialogue through a compatible PlayStation controller speaker over USB or Bluetooth.": "USB 또는 Bluetooth로 연결된 호환 PlayStation 컨트롤러의 스피커로 대사를 재생합니다.",
   "Open Mods folder": "모드 폴더 열기",
-  "Load the snapshot in the emulator and save in the game first.": "에뮬레이터에서 상태를 불러온 후 먼저 게임에서 저장하세요.",
+  "Load the snapshot in the emulator and save in the game first.": "원래 프로그램에서 상태를 불러온 후 먼저 게임에서 저장하세요.",
   "Cannot read this save or memory card. Check the file and game version.": "저장 파일이나 메모리 카드를 읽을 수 없습니다. 파일과 게임 버전을 확인하세요.",
   "No free save slots. All existing saves were kept.": "빈 슬롯이 없습니다. 기존 저장 파일은 모두 유지됩니다.",
   "Compatible regions share the same saves.": "호환되는 지역은 저장 파일을 공유합니다.",
