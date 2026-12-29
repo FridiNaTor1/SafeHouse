@@ -18,6 +18,7 @@
 #include "games.h"
 #include "job.h"
 #include "prompt_bar.h"
+#include "save_import_dialog.h"
 #include "shell.h"
 #include "widgets.h"
 
@@ -77,6 +78,14 @@ public:
         return m_status[static_cast<size_t>(game)];
     }
     void invalidate() { m_nextCheck = 0; }
+    bool scanningSave() const { return m_saveImport.scanning(); }
+    bool pickingSave() const { return m_saveImport.active(); }
+    bool dropSave(GameId id, const std::string& file) {
+        if (m_fixture || m_job.busy || !SaveImportDialog::supports(id) || !status(id).assets ||
+            !SaveImportDialog::acceptsDrop(file)) return false;
+        m_saveImport.request(id, file);
+        return true;
+    }
     // Screenshots: open the re-extract prompt.
     void showReextract(GameId game) { m_confirmReextract = static_cast<int>(game); }
     // Screenshots: the desktop shortcut dialog, or its result.
@@ -338,6 +347,7 @@ public:
                     if (x > 0 && x + px(4) + w <= rowW) ImGui::SameLine(0, px(4)), x += px(4);
                     else if (x > 0) gap(-8), x = 0;   // (4 px between the rows: linkRows)
                     x += w;
+                    ImGui::BeginDisabled(l.action == 6 && (busy || m_fixture || pickingSave()));
                     if (button(tr(l.label), Tone::Quiet, { 0, px(30) }, l.icon)) {
                         switch (l.action) {
                         case 0: openFolderSafe(m_backend.userDir(id)); break;
@@ -346,8 +356,10 @@ public:
                         case 3: openLocalisation(); break;
                         case 4: openFolderSafe(m_backend.userDir(id) / "Mods"); break;
                         case 5: openSly3Mods(); break;
+                        case 6: m_saveImport.request(id); break;
                         }
                     }
+                    ImGui::EndDisabled();
                 }
             }
         }
@@ -523,6 +535,7 @@ public:
         ImGui::PopStyleVar();
     }
     void drawDialogs() {
+        m_saveImport.draw(m_backend, m_job.busy || m_fixture);
 #if defined(CANE_HACKPACK)
         drawHackpackReinstall();
         drawHackpackPicker();
@@ -717,6 +730,7 @@ private:
     };
     std::vector<Link> links(GameId id, const GameStatus& s) const {
         std::vector<Link> out{{N_("Open save folder"), Icon::Folder, 0}};
+        if (s.assets && SaveImportDialog::supports(id)) out.push_back({N_("Import save"), Icon::Plus, 6});
         if (s.assets || s.repair) out.push_back({N_("Open game folder"), Icon::Folder, 1});
         if (id == GameId::Sly3 && s.assets && openSly3Mods) out.push_back({N_("Manage mods"), Icon::Cog, 5});
         if (id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3)
@@ -1247,6 +1261,7 @@ private:
     }
     LauncherBackend& m_backend;
     Job& m_job;
+    SaveImportDialog m_saveImport;
     std::array<GameStatus, kGameCount> m_status{};
     double m_nextCheck = 0;
     bool m_wasBusy = false, m_fixture = false;

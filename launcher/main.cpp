@@ -463,7 +463,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     // Drop and file-dialog imports use the same review, grant and install path.
     dropHandler() = [&](std::vector<std::string> files) {
         if (files.empty()) return;
-        if (job.busy || !GImGui->OpenPopupStack.empty()
+        if (job.busy || page.pickingSave() || !GImGui->OpenPopupStack.empty()
 #ifdef CANE_LAUNCHER_EDITOR
             || sly3Mods.importing() || editorPage.importing()
 #endif
@@ -487,6 +487,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         }
 #endif
         const auto& file=files.front();
+        if (shell.view == ui::View::Game && files.size() == 1 && page.dropSave(shell.game, file)) return;
         // (the install page shows the region and any problem with the image)
         const auto check = cane::checkDisc(cane::path(file));
         if (check.game && cane::installable(*check.game) && check.status != cane::DiscCheck::Status::NotSupportedYet) {
@@ -504,7 +505,8 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         // --live: the screens read the (private, XDG) profile as it is; only the screen and the nav are scripted.
         offscreen = std::make_unique<Offscreen>(fixture->width, fixture->height);
         const auto& s = fixture->screen;
-        if (s == "install") openInstall(shell.game, fixture->iso);
+        if (s == "game" && !fixture->dropMods.empty()) dropHandler()(fixture->dropMods);
+        else if (s == "install") openInstall(shell.game, fixture->iso);
         else if (s == "install-region") openInstall(shell.game, fixture->iso, true);
         else if (s == "reextract") page.showReextract(shell.game);
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
@@ -910,6 +912,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         processing = fixture && fixture->live && shell.view == ui::View::Mods && sly3Mods.processingImport();
         if (processing) glfwWaitEventsTimeout(0.01);
 #endif
+        if (fixture && fixture->live && page.scanningSave()) {
+            processing = true;
+            glfwWaitEventsTimeout(0.01);
+        }
         waitingForImport = processing && !fixture->dropMods.empty();
         if (fixture && !waitingForImport && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay && !processing) {
             screenshot(fw, fh, screenshotPath);
@@ -1276,7 +1282,7 @@ bool screenshotOptions(const std::vector<std::string>& args, ui::fixtures::Optio
             while (list >> token) options.pointer.push_back(token);
         }
         else if (a == "--iso" && i + 1 < args.size()) options.iso = args[++i];
-        else if (a == "--drop-mod" && i + 1 < args.size()) options.dropMods.push_back(args[++i]);
+        else if ((a == "--drop-mod" || a == "--drop-save") && i + 1 < args.size()) options.dropMods.push_back(args[++i]);
         else if (a == "--language" && i + 1 < args.size()) options.language = args[++i];
         else if (a == "--delay" && i + 1 < args.size()) options.delay = std::atof(args[++i].c_str());
         else if (a == "--frame-rate" && i + 1 < args.size()) {
