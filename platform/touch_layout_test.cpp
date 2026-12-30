@@ -1,5 +1,6 @@
 // The on-screen pad's geometry and mapping (platform/touch_layout.h, the iOS overlay's): the Android TouchLayoutTest
 // cases on the C++ copy, so the two stay the same.
+#include "page_finger.h"
 #include "touch_layout.h"
 
 #include <cmath>
@@ -132,6 +133,47 @@ int main() {
         l.setContext(Layout::CONTEXT_GAMEPLAY);
         l.compute(axes, buttons);
         check(!buttons[Layout::B], "hold released after the scene");
+    }
+    {  // a full page: the menus' buttons work, a finger beside them is the page's and steers nothing
+        Layout l = phone();
+        l.setContext(Layout::CONTEXT_PAGE);
+        check(l.visible(Layout::DPAD) && l.visible(Layout::FACE) && !l.visible(Layout::STICK) && !l.visible(Layout::PAGE), "page set");
+        tap(l, l.dpadX(2), l.dpadY(2));
+        check(buttons[Layout::DOWN] && !l.held(Layout::PAGE), "page: d-pad");
+        l.cancelAll();
+        for (float at : {.4f, .6f}) {   // the stick's half and the camera's
+            check(l.down(1, l.width * at, l.height * .6f) == Layout::PAGE, "page: finger");
+            l.move(1, l.width * at + 40, l.height * .3f);
+            l.compute(axes, buttons);
+            check(near(l.pointerX(Layout::PAGE), l.width * at + 40) && near(l.pointerY(Layout::PAGE), l.height * .3f), "page: drag");
+            for (int a = 0; a < 4; ++a) check(near(axes[a], 0), "page: no axis moves");
+            for (int b = 0; b < Layout::BUTTONS; ++b) check(!buttons[b], "page: no button");
+            check(l.down(2, l.width * .5f, l.height * .5f) != Layout::PAGE, "page: a second finger is ignored");
+            l.up(2);
+            check(l.held(Layout::PAGE), "page: the first finger stays");
+            l.up(1);
+            check(!l.held(Layout::PAGE), "page: lifted");
+        }
+        tap(l, l.width * .5f, l.height * .5f);
+        l.setContext(Layout::CONTEXT_MENU);
+        check(!l.held(Layout::PAGE), "page closed: finger released");
+    }
+    {  // the page's finger: a tap between two frames is seen, then where it went, then its end
+        cane::touch::PageFinger f;
+        check(!f.take().any, "no finger");
+        f.set(true, .2f, .3f), f.set(true, .2f, .5f), f.set(false, 0, 0);
+        auto s = f.take();
+        check(s.any && s.held && s.clicked && near(s.x, .2f) && near(s.y, .3f), "short tap: down");
+        s = f.take();
+        check(s.any && s.held && !s.clicked && s.moved && near(s.y, .5f), "short tap: moved");
+        s = f.take();
+        check(s.any && !s.held && near(s.y, .5f), "short tap: lifted");
+        check(!f.take().any, "short tap: gone");
+        f.set(true, 2, -1);
+        s = f.take();
+        check(near(s.x, 1) && near(s.y, 0), "outside: clamped");
+        f.clear();
+        check(!f.take().any, "cleared");
     }
     if (failures) return 1;
     std::printf("touch layout: all checks passed\n");

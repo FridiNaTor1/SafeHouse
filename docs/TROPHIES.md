@@ -45,6 +45,10 @@ store's (below), the same as the Hackpack's.
   picture is 720 high) and keeps out of the places of a phone's on-screen buttons. Its size and place do not follow HUD
   Placement: it is a full page in the middle. Tests: `SLY2N_TROPHYPAGE=1` (Sly 2, Sly 3), the menus' own entry in Sly 1,
   `SLY2N_TOUCHPANEL=1` the phone's layout on a PC.
+  Fingers on a phone: while the page is open the on-screen pad (`TouchContext::Page`) keeps the menus' buttons, and a
+  finger that lands on none of them is the page's (`platform/page_finger.h`, `touch_page.h`): nothing steers or turns.
+  `SLY2N_TOUCHSCRIPT="frame:x,y[>x2,y2][+N];..."` runs such fingers through the pad's layout on a PC (pixels; frames of
+  the page). The Hackpack reads its fingers itself (its `game/touch.cpp`, `BENTLEY_TOUCH_SCRIPT`).
 - `cmake/trophies.cmake`: `cane_trophies(TARGET sly1)` gives a game the module and defines `CANE_TROPHIES`. The Sly 1
   fork's part (`Sly1-Release/safehouse/trophies.cpp`) is empty without it, so another project that builds the fork has
   no trophies.

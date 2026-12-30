@@ -217,7 +217,7 @@ void draw(Painter& p, const Room& room) {
     p.rect(x0 + 20, y1 - kFooter, x1 - 20, y1 - kFooter + 2, separator);
     const std::string word = Text(Txt::Back, lang);
     const float sign = p.back(0, 0, 22, false), bx = x1 - 32 - sign - p.width(word, 22), by = y1 - 44;
-    g.bx0 = bx - 12, g.by0 = by - 8, g.bx1 = x1 - 20, g.by1 = by + 34;
+    g.bx0 = bx - 24, g.by0 = by - 16, g.bx1 = x1, g.by1 = y1;   // (a fingertip's size: the corner)
     p.back(bx, by, 22, true);
     p.text(word, bx + sign, by, 22, white);
     // (a long note: two lines)

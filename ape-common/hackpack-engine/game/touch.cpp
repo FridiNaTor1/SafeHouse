@@ -24,6 +24,7 @@
 #include "gui.h"
 #include "sparkrunner.h"
 #include "systemcracker.h"
+#include "trophies/trophies.h"
 #if BENTLEY_AGL
 #include "agl/agl.h"
 #include "../world/world.h"
@@ -46,6 +47,7 @@ struct Situation {
     dbg::MinigameInfo info;
     bool hub = false;   // the FrontEnd's arcade (no minigame): a horizontal swipe turns the views (L1 / R1)
     bool hubCanPause = false;
+    bool page = false;  // the Trophies page: every finger is its own (no Back capsule, no swipe, no prompt)
 };
 Situation situation() {
     Situation s;
@@ -61,9 +63,10 @@ Situation situation() {
         s.info = i;
         if ((i.playing || i.countdown) && !pause) s.ctx = Ctx::SR;
     } else {
-        s.hub = !pause && !sc::Active() && !sr::Active() && !ae::Active();
+        s.page = ape::trophies::List_IsOpen();
+        s.hub = !pause && !s.page && !sc::Active() && !sr::Active() && !ae::Active();
         if (GameApp* app = TheGame().app)
-            s.hubCanPause = !PauseMenu_IsOpen() && FrontEnd_CanPause(*app);
+            s.hubCanPause = !s.page && !PauseMenu_IsOpen() && FrontEnd_CanPause(*app);
     }
     return s;
 }
@@ -78,7 +81,7 @@ struct Track {           // a finger since it went down
     float x0 = 0, y0 = 0, x = 0, y = 0;
     int frames = 0;
     int target = 0;      // what it holds (Target)
-    bool live = false, seen = false;
+    bool live = false, seen = false, moved = false;
 };
 enum Target { T_None, T_LStick, T_RStick, T_Start, T_Special, T_Select, T_Back, T_Free };
 
@@ -234,6 +237,7 @@ struct State {
     bool focusedBefore = true, pauseOnFocus = false;
     float hintTime = 0;
     int lastCtx = -1;
+    bool lastPage = false;
     // the mouse made from a tap (menus)
     bool mouseDown = false;
     float mx = -1, my = -1;
@@ -252,6 +256,7 @@ bool inCircle(float x, float y, float cx, float cy, float r) { return (x - cx) *
 
 // a new finger: what it takes, by the situation
 int targetFor(const Situation& s, const Layout& L, float x, float y) {
+    if (s.page) return T_Free;
     if (s.hubCanPause && inCircle(x, y, L.startX, L.startY, kSmallR * 1.7f)) return T_Start;
     if (s.ctx == Ctx::Menu) return inCircle(x, y, L.backX, L.backY, kSmallR * 1.6f) ? T_Back : T_Free;
     if (inCircle(x, y, L.startX, L.startY, kSmallR * 1.7f)) return T_Start;
@@ -291,7 +296,7 @@ void released(const Track& t, const Situation& s) {
         press(ape::Pad_Select);
         return;
     }
-    if (t.target != T_Free) return;
+    if (t.target != T_Free || s.page) return;
     const bool swipe = d > 70 && t.frames < 40;
     if (s.ctx == Ctx::SR) {
         // the wires' jump: a swipe that way (FUN_002d3f58 reads the d-pad's press)
@@ -338,13 +343,15 @@ void filter(ape::PadState& pad, ape::MouseState& mouse) {
 #endif
     const Situation s = situation();
     g.sit = s;
-    if (int(s.ctx) != g.lastCtx) {
+    if (int(s.ctx) != g.lastCtx || s.page != g.lastPage) {
         g.lastCtx = int(s.ctx);
+        g.lastPage = s.page;
         g.hintTime = 0;
         // a new screen: no finger carries over into it
         for (Track& t : g.tracks)
             if (t.live) t.target = T_None;
         g.left = {}, g.right = {};
+        g.mouseDown = false;
     }
     GLFWwindow* win = ape::ApeCore_Window();
     // the app went to the background during a stage: paused when it comes back (a phone call, the home button)
@@ -379,6 +386,7 @@ void filter(ape::PadState& pad, ape::MouseState& mouse) {
                     break;
                 }
         if (!t) continue;
+        t->moved = t->x != f.x || t->y != f.y;
         t->x = f.x, t->y = f.y, t->seen = true;
         ++t->frames;
     }
@@ -448,6 +456,16 @@ void filter(ape::PadState& pad, ape::MouseState& mouse) {
         mouse.inside = g.mx >= 0 && g.my >= 0 && g.mx < 1280 && g.my < 720;
         mouse.moved = g.moveNow && mouse.inside;
         mouse.clicked = g.clickNow && mouse.inside;
+    }
+    if (s.page) {   // (the page's finger: held, so that a drag scrolls; it clicks where it comes down)
+        const Track* finger = nullptr;
+        for (const Track& t : g.tracks)
+            if (t.live && t.target == T_Free && !finger) finger = &t;
+        mouse.leftHeld = finger != nullptr;
+        mouse.clicked = finger && finger->frames == 1;
+        mouse.moved = finger && (finger->moved || mouse.clicked);
+        if (finger) mouse.x = finger->x, mouse.y = finger->y;
+        g.clickNow = false;
     }
     g.tapped = g.clickNow && s.ctx == Ctx::Menu;
     if (g.clickNow || fingers.empty()) g.mouseDown = false;
@@ -599,7 +617,9 @@ void Draw() {
         drawButton(L.startX, L.startY, kSmallR, g.startHeld, col, 0);
         drawGlyph(L.startX, L.startY, kSmallR, 0x100F);
     }
-    if (s.ctx == Ctx::Menu) {
+    if (s.page) {
+        // (the page has its own Back)
+    } else if (s.ctx == Ctx::Menu) {
         // the Back capsule (Circle)
         drawButton(L.backX, L.backY, kSmallR, false, col, 0, 0.8f);
         drawGlyph(L.backX, L.backY, kSmallR, 0x1007);

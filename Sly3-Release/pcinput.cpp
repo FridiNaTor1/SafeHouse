@@ -27,6 +27,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "game/ship3.h"
 #endif
 #include "shop.h"
+#include "trophies.h"
 #include "debugmenu.h"
 
 #include <GLFW/glfw3.h>
@@ -644,6 +645,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
 #endif
             else if (FCutsceneActive() && !FSkipCutWaitsForButton()) context = TouchContext::Cinematic;
         }
+        if (FTrophyPageOpen()) context = TouchContext::Page;   // (a finger beside the buttons is the page's)
         cane::mobile::setTouchContext(context);
     }
 #endif

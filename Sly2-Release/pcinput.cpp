@@ -18,6 +18,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "joy.h"
 #include "menu.h"
 #include "shop.h"
+#include "trophies.h"
 #include "debugmenu.h"
 
 #include <GLFW/glfw3.h>
@@ -535,6 +536,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     if (!g_fMovieTouchContext)
         cane::mobile::setTouchContext(FCutsceneActive() && !FSkipCutWaitsForButton() && !FMouseMenuUp()
                                           ? cane::mobile::TouchContext::Cinematic   // (a talk also locks the pad: before fMenu)
+                                      : FTrophyPageOpen() ? cane::mobile::TouchContext::Page   // (a finger beside the buttons is the page's)
                                       : fMenu ? cane::mobile::TouchContext::Menu
                                       : cane::mobile::TouchContext::Gameplay);
 #endif

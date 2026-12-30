@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "../page_finger.h"
+
 // The iOS app (cmake/ios.cmake, notes/IOS_2026-11-11.md): one process. The launcher, the extractor and Sly 2 are
 // frameworks inside SafeHouse.app; this bridge (SafeHouseCore.framework, ios_app.mm) is shared by all of them. It
 // runs a program in the app's own process in place of a child process: the program's stdout / stderr still reach
@@ -57,8 +59,10 @@ struct TouchState {
 TouchState touchState();
 bool touchInputRecently();
 void setTouchControlsVisible(bool visible);
-enum class TouchContext : int { Gameplay = 0, Menu = 1, Cinematic = 2 };
+enum class TouchContext : int { Gameplay = 0, Menu = 1, Cinematic = 2, Page = 6 };
 void setTouchContext(TouchContext context);
+// The finger on the game's open page (TouchContext::Page; touch_page.h).
+touch::PageFinger& pageFinger();
 // Puts the touch overlay over this UIWindow (the game's SDL window; nullptr removes it). (glfw_sdl_ios.cpp)
 void attachTouchOverlay(void* uiWindow);
 // Opt in after SDL has attached the game's Metal view, on the main thread.

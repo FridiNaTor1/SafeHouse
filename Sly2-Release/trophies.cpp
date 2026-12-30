@@ -5,6 +5,7 @@
 #include "../ape-common/trophies/sly_trophies.h"
 #include "../platform/platform.h"
 #include "../platform/sly2_settings.h"
+#include "../platform/touch_page.h"
 #include "../platform/touch_panel.h"
 #include "coop.h"
 #include "debugmenu.h"
@@ -226,6 +227,15 @@ void UpdateTrophyPage()
         in.moved = FMenuCursorMoved();
         in.clicked = FMenuClick();
         in.held = FMenuHeld();
+    }
+    // (the finger on a phone: the picture's place in the window is centred, display.h)
+    const DISPLAY& d = g_display;
+    if (const auto finger = cane::touch::TakePageFinger(d.presentWidth + 2 * d.presentX, d.presentHeight + 2 * d.presentY); finger.any && s_heightPage > 0)
+    {
+        in.pointer = true;
+        in.x = (finger.x - float(d.presentX)) * float(s_widthPage) / float(std::max(1, d.presentWidth));
+        in.y = (finger.y - float(d.presentY)) * float(s_heightPage) / float(std::max(1, d.presentHeight));
+        in.moved = finger.moved, in.held = finger.held, in.clicked = finger.clicked;
     }
     const trophies::page::Did did = trophies::page::Update(dt, in);
     GrfbtnTakePressed(0xFFFF);   // (nothing else reaches the menu under the page)
