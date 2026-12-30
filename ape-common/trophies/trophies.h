@@ -46,10 +46,13 @@ void Shutdown();
 bool Initialized();
 
 // Earns the trophy of the original set (idempotent): true when it is new (the popup is queued, the platinum checked,
-// a sync started). Any thread is fine; the popup is drawn by the game thread.
+// the file written by a worker from the next Frame on, then a sync). Any thread is fine; the popup is drawn by the game
+// thread.
 bool Unlock(int id);
-// Several at once with one write of the file: those that are new (a platinum they complete comes by itself, not listed).
+// Several at once: those that are new (a platinum they complete comes by itself, not listed).
 std::vector<int> UnlockAll(const std::vector<int>& ids);
+// Waits until the file holds everything earned (Shutdown does it).
+void Flush();
 bool Unlocked(int id);
 int64_t UnlockedAt(int id);                   // UNIX seconds (0: locked)
 int Count();
