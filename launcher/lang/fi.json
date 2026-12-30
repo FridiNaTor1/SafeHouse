@@ -6,6 +6,8 @@
   "script": "latin"
  },
  "strings": {
+  "Does not run: another mod is missing, or does the same.": "Ei toimi: toinen modi puuttuu tai tekee saman.",
+  "Enable or update %s first.": "Ota %s käyttöön tai päivitä se ensin.",
   "Review mod": "Tarkista modi",
   "Turn on": "Ota käyttöön",
   "Turn off": "Poista käytöstä",

@@ -24,12 +24,56 @@ static std::string get(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
+// The menu must not claim a package runs if game discovery filters it out.
+static void checkDependencies(const fs::path& root) {
+    namespace mods = cane::mods;
+    const auto packages = root / mods::kPackagesFolder;
+    Library lib(root, "USA", 3);
+    const auto add = [&](const char* id, const char* version, const char* dependency = nullptr) {
+        mods::Manifest m;
+        m.id = id;
+        m.game = "sly3";
+        m.version = version;
+        if (dependency) m.dependencies.push_back({dependency, ">=2"});
+        file(packages / id / mods::kManifestName, mods::manifestToJson(m).dump());
+    };
+    const auto expect = [&](const char* id, const std::string& required) {
+        const auto entries = lib.list(err);
+        const auto game = mods::discover(packages, "sly3", "USA", 0, true);
+        const auto item = std::find_if(entries.begin(), entries.end(), [&](const Item& m) { return m.id == id; });
+        const bool runs = std::any_of(game.packages.begin(), game.packages.end(), [&](const auto& m) { return m.id == id; });
+        check(err.empty() && item != entries.end() && item->enabled && item->compatible == runs &&
+              runs == required.empty() && item->requirement == required, "launcher and game agree on dependencies");
+    };
+    add("addon", "2.0", "kit");
+    add("kit", "2.0", "core");
+    expect("kit", "core >=2");
+    expect("addon", "kit >=2");
+    add("core", "1.9");
+    expect("addon", "kit >=2");
+    add("core", "2.0");
+    expect("addon", "");
+    check(lib.setEnabled("core", false, err), "turn off dependency");
+    expect("addon", "kit >=2");
+    check(lib.setEnabled("core", true, err), "restore dependency");
+    expect("addon", "");
+    file(packages / "core" / mods::kManifestName,
+         R"({"format":"safehouse-mod","format_version":2,"game":"sly3","id":"core","version":"2.0","runtime":{"api":1,"entry":"scripts/main.lua"}})");
+    expect("kit", "core >=2");
+    check(lib.setEnabled("core", false, err) && !lib.setEnabled("core", true, err), "broken Lua cannot be enabled");
+    file(packages / "core.disabled" / mods::kLuaEntry, "return 1");
+    check(lib.setEnabled("core", true, err), "fixed Lua can be enabled");
+    expect("kit", "");
+    expect("addon", "");
+}
+
 int main(int argc, char** argv) try {
     if (argc != 4) throw std::runtime_error("expected scratch folder, native archive and universal archive");
     const auto base = cane::mods::pathOf(argv[1]);
     check(fs::create_directory(base), "new test folder");
     const auto nativeFile = cane::mods::pathOf(argv[2]), guestFile = cane::mods::pathOf(argv[3]);
     const auto package = std::string(kJetpack);
+    checkDependencies(base / "dependency-check" / "Mods");
     const auto data = base / "data";
     file(data / "extraction_manifest.json", "{\"nested\":{\"format_version\":99},\"format_version\":3,\"files\":[" + std::string(8192,' '));
     check(filesFormat(data)==3, "bounded manifest read");

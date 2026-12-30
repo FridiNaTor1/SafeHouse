@@ -6,6 +6,8 @@
   "script": "japanese"
  },
  "strings": {
+  "Does not run: another mod is missing, or does the same.": "動作しません: 必要な MOD がないか、同じことをする MOD があります。",
+  "Enable or update %s first.": "先に %s を有効にするか更新してください。",
   "Review mod": "MOD の確認",
   "Turn on": "有効にする",
   "Turn off": "無効にする",

@@ -412,7 +412,8 @@ class Menu
                 (mod.id == cane::sly3mods::kJetpack || mod.id == cane::sly3mods::kPreviousJetpack))
                 Paragraph(758, 444, 438, 4, kGreen, "As Sly, press Select (-). Equip the Jetpack with L, ZL or ZR. Close the menu, jump and hold that button.");
             else
-                Paragraph(758, 444, 438, 4, kAlert, mod.warning);
+                Paragraph(758, 444, 438, 4, kAlert, mod.requirement.empty() ? mod.warning :
+                          "Enable or update " + mod.requirement + " first.");
             Label(758, 552, 438, 17, kMuted, mod.id);
             remove.Draw("(Y)  Remove", false, kAlert);
             if (mod.enabled || mod.compatible) action.Draw(actionText, true);

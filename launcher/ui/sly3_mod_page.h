@@ -204,7 +204,9 @@ class Sly3ModPage {
         by += (by.empty() ? "" : " · ") + std::string(item.enabled && item.compatible ? tr("On") : tr("Off"));
         textWrapped(by.c_str(), fonts().caption, color::muted);
         if (!item.description.empty()) textWrapped(item.description.c_str(), fonts().body);
-        if (!item.warning.empty()) textWrapped(tr(item.warning).c_str(), fonts().caption, color::warning);
+        if (!item.requirement.empty())
+            textWrapped(trf("Enable or update %s first.", item.requirement.c_str()).c_str(), fonts().caption, color::warning);
+        else if (!item.warning.empty()) textWrapped(tr(item.warning).c_str(), fonts().caption, color::warning);
         else if (item.enabled && (item.id == sly3mods::kJetpack || item.id == sly3mods::kPreviousJetpack))
             textWrapped(tr("As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button."),
                         fonts().caption, color::text2);

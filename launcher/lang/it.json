@@ -6,6 +6,8 @@
   "script": "latin"
  },
  "strings": {
+  "Does not run: another mod is missing, or does the same.": "Non funziona: manca un’altra mod oppure ce n’è una che fa la stessa cosa.",
+  "Enable or update %s first.": "Prima attiva o aggiorna %s.",
   "Review mod": "Controlla mod",
   "Turn on": "Attiva",
   "Turn off": "Disattiva",

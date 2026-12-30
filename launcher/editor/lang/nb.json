@@ -349,7 +349,6 @@
   "Zip to share: %s (%s)": "Zip for deling: %s (%s)",
   "Mods with program code do not run on this device. Other mods do.": "Modder med programkode kjører ikke på denne enheten. Andre modder gjør det.",
   "Review what this mod can do, then turn it on": "Se hva denne modden kan gjøre, og slå den så på",
-  "Does not run: another mod is missing, or does the same.": "Kjører ikke: en annen mod mangler eller gjør det samme.",
   "This mod has program code, which does not run on this device.": "Denne modden har programkode som ikke kjører på denne enheten.",
   "Could not use the mod: %s": "Kunne ikke bruke modden: %s",
   "Show text, panels and menus": "Vise tekst, paneler og menyer",

@@ -6,6 +6,8 @@
   "script": "cyrillic"
  },
  "strings": {
+  "Does not run: another mod is missing, or does the same.": "Не работает: не хватает другого мода или другой мод делает то же самое.",
+  "Enable or update %s first.": "Сначала включите или обновите %s.",
   "Review mod": "Проверка мода",
   "Turn on": "Включить",
   "Turn off": "Отключить",

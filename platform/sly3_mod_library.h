@@ -60,7 +60,7 @@ inline int filesFormat(const fs::path& dataDir) {
 }
 
 struct Item {
-    std::string id, name, author, version, description, warning;
+    std::string id, name, author, version, description, warning, requirement;
     // Absent for legacy packages. An empty guest digest means verification failed.
     std::optional<std::string> digest;
     fs::path cover;
@@ -76,21 +76,22 @@ class Library {
     int filesFormat;
     using Json = nlohmann::json;
 
-    // The compact launcher starts a campaign, with no separate level or sea session.
-    // These are also checked in mod_package::discover and the game's library reader.
-    std::string launchIssue(bool standalone, bool levels) const {
 #ifndef N_
 #define N_(text) text
 #define CANE_LOCAL_MOD_LABEL
 #endif
+    // The compact launcher starts a campaign, with no separate level or sea session.
+    // These are also checked in mod_package::discover and the game's library reader.
+    std::string launchIssue(bool standalone, bool levels) const {
         if (standalone) return N_("This mod needs a separate launch from the desktop mod manager.");
         if (levels && filesFormat != 3) return N_("This mod needs extracted Sly 3 files in format 3.");
+        return {};
+    }
+    static constexpr const char* guestConflict = N_("Does not run: another mod is missing, or does the same.");
 #ifdef CANE_LOCAL_MOD_LABEL
 #undef CANE_LOCAL_MOD_LABEL
 #undef N_
 #endif
-        return {};
-    }
     std::string mismatch(const mods::Manifest& m) const {
         if (m.extra.contains("level_design")) return launchIssue(true, false);
         return mods::mismatch(m, "sly3", region, filesFormat);
@@ -390,6 +391,8 @@ public:
             std::map<std::string, ui::modguest::State> states;
             bool scanned = false;
 #endif
+            // Resolve dependencies in memory from the bounded, link-checked manifest reads.
+            std::map<std::string, mods::Manifest> classic;
             for (const auto& e : fs::directory_iterator(packages(false))) {
                 const auto leaf = utf8Of(e.path().filename());
                 if (leaf.starts_with('.') || kind(e.path()) != fs::file_type::directory) continue;
@@ -429,14 +432,18 @@ public:
                         } else if (item.enabled && !state.runs) {
                             // Keep the permission switch usable even when the game cannot load this mod.
                             item.compatible = false;
-                            item.warning = "Does not run: another mod is missing, or does the same.";
+                            item.warning = guestConflict;
                         }
                     } else
 #endif
                     {
                         mods::Manifest m;
-                        if (mods::manifestFromJson(doc, m, item.warning))
+                        if (mods::manifestFromJson(doc, m, item.warning) &&
+                            mods::validateEntry(e.path(), m, item.warning)) {
                             item.warning = mismatch(m);
+                            if (item.enabled && item.warning.empty())
+                                classic.emplace(item.id, std::move(m));
+                        }
                         if (guest) item.enabled = false;
                         item.compatible = item.warning.empty();
                     }
@@ -445,6 +452,15 @@ public:
                     // A broken mod must not hide the rest of the library.
                 }
             }
+            mods::filterDependencies(classic, [&](const std::string& id, const mods::Dependency& dep) {
+                for (auto& item : items) {
+                    if (!item.enabled || item.id != id) continue;
+                    // Keep the user's choice and let them turn it off even if it cannot load.
+                    item.compatible = false;
+                    item.warning = "Enable or update the required mod.";
+                    item.requirement = dep.id + (dep.version.empty() ? "" : " " + dep.version);
+                }
+            });
             std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
                 return std::tie(a.name, a.id) < std::tie(b.name, b.id);
             });
@@ -467,6 +483,7 @@ public:
             if (!mods::manifestFromJson(doc, m, reason))
                 throw std::runtime_error(reason);
             if (enabled) {
+                if (!mods::validateEntry(dir, m, reason)) throw std::runtime_error(reason);
                 reason = mismatch(m);
                 require(reason.empty(), reason);
             }

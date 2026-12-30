@@ -22,6 +22,9 @@
 #include "vehicle.h"
 #include "worldaccess.h"
 #include "../platform/platform.h"
+#ifdef __SWITCH__
+#include "../platform/switch/mod_path.h"
+#endif
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -149,10 +152,15 @@ fs::path LocalModel(const fs::path& root, const std::string& value)
         throw std::runtime_error("Use a package-relative GLB model");
     for (const auto& step : relative)
         if (step == ".." || step == ".") throw std::runtime_error("Invalid vehicle model path");
+#ifdef __SWITCH__
+    const auto file = cane::sly3mods::sdPackageFile(root, relative);
+    if (file.empty()) throw std::runtime_error("Missing or unsafe vehicle model on the SD card");
+#else
     const auto source = fs::canonical(root);
     const auto file = fs::canonical(source / relative);
     const auto inside = file.lexically_relative(source);
     if (inside.empty() || *inside.begin() == "..") throw std::runtime_error("Vehicle model is outside its package");
+#endif
     return file;
 }
 

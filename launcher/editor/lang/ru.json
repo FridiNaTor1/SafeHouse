@@ -349,7 +349,6 @@
   "Zip to share: %s (%s)": "Zip для отправки: %s (%s)",
   "Mods with program code do not run on this device. Other mods do.": "Моды с программным кодом не работают на этом устройстве. Остальные моды работают.",
   "Review what this mod can do, then turn it on": "Посмотрите, что может делать этот мод, и включите его",
-  "Does not run: another mod is missing, or does the same.": "Не работает: не хватает другого мода или другой мод делает то же самое.",
   "This mod has program code, which does not run on this device.": "Этот мод содержит программный код, который не работает на этом устройстве.",
   "Could not use the mod: %s": "Не удалось использовать мод: %s",
   "Show text, panels and menus": "Показывать текст, панели и меню",

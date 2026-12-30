@@ -6,6 +6,8 @@
   "script": "latin"
  },
  "strings": {
+  "Does not run: another mod is missing, or does the same.": "Kjører ikke: en annen mod mangler eller gjør det samme.",
+  "Enable or update %s first.": "Aktiver eller oppdater %s først.",
   "Review mod": "Se gjennom mod",
   "Turn on": "Slå på",
   "Turn off": "Slå av",

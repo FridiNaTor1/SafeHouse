@@ -173,7 +173,7 @@ jobs:
         run: |
           ctest --test-dir build/linux --output-on-failure --timeout 600 -E '^mobile-mods$'
           # Give just the compact launcher test a virtual display so it exercises touch and gamepad input.
-          xvfb-run -a ctest --test-dir build/linux --output-on-failure --timeout 600 -R '^mobile-mods$'
+          xvfb-run -a ctest --test-dir build/linux --output-on-failure --no-tests=error --timeout 600 -R '^mobile-mods$'
       - name: Package (AppImage and tar.gz)
         run: |
           set -euo pipefail

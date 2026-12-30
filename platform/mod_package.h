@@ -23,6 +23,9 @@
 // a message. Header-only (nlohmann::json, <filesystem>) so the games on every platform, the launcher and the editor
 // share it.
 
+#ifdef __SWITCH__
+#include "switch/mod_path.h"
+#endif
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -191,22 +194,17 @@ inline nlohmann::ordered_json manifestToJson(const Manifest& m) {
     return j;
 }
 
-inline bool readManifest(const std::filesystem::path& dir, Manifest& m, std::string& error) {
-    std::ifstream in(dir / kManifestName);
-    if (!in) { error = utf8Of(dir) + ": no " + kManifestName; return false; }
-    nlohmann::json j;
-    try {
-        in >> j;
-    } catch (const std::exception& e) {
-        error = utf8Of(dir / kManifestName) + ": " + e.what();
-        return false;
-    }
-    if (!manifestFromJson(j, m, error)) { error = utf8Of(dir / kManifestName) + ": " + error; return false; }
+inline bool validateEntry(const std::filesystem::path& dir, Manifest& m, std::string& error) {
     m.dir = dir;
     if (m.hasLua()) {
         std::error_code ec;
+#ifdef __SWITCH__
+        const auto& root = dir;
+        const auto file = cane::sly3mods::sdPackageFile(dir, kLuaEntry);
+#else
         const auto root = std::filesystem::canonical(dir, ec);
         const auto file = std::filesystem::canonical(m.luaPath(), ec);
+#endif
         if (ec || root.empty() || file != root / kLuaEntry || !std::filesystem::is_regular_file(file, ec)) {
             error = m.id + ": scripts/main.lua is missing or points outside the package";
             return false;
@@ -218,6 +216,20 @@ inline bool readManifest(const std::filesystem::path& dir, Manifest& m, std::str
         }
     }
     return true;
+}
+
+inline bool readManifest(const std::filesystem::path& dir, Manifest& m, std::string& error) {
+    std::ifstream in(dir / kManifestName);
+    if (!in) { error = utf8Of(dir) + ": no " + kManifestName; return false; }
+    nlohmann::json j;
+    try {
+        in >> j;
+    } catch (const std::exception& e) {
+        error = utf8Of(dir / kManifestName) + ": " + e.what();
+        return false;
+    }
+    if (!manifestFromJson(j, m, error)) { error = utf8Of(dir / kManifestName) + ": " + error; return false; }
+    return validateEntry(dir, m, error);
 }
 
 inline bool writeManifest(const Manifest& m, std::string& error) {
@@ -330,6 +342,29 @@ inline std::string mismatch(const Manifest& m, const std::string& game, const st
     return {};
 }
 
+// Use the same transitive dependency check in discovery and in the handheld
+// library. Both have already filtered the manifests for the selected game.
+template<class Report>
+inline void filterDependencies(std::map<std::string, Manifest>& byId, Report report) {
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (auto it = byId.begin(); it != byId.end();) {
+            const auto& deps = it->second.dependencies;
+            const auto missing = std::find_if(deps.begin(), deps.end(), [&](const Dependency& d) {
+                const auto dep = byId.find(d.id);
+                return dep == byId.end() || !versionSatisfies(dep->second.version, d.version);
+            });
+            if (missing == deps.end()) {
+                ++it;
+                continue;
+            }
+            report(it->first, *missing);
+            it = byId.erase(it);
+            changed = true;
+        }
+    }
+}
+
 struct Resolved {
     std::vector<Manifest> packages;      // in load order
     std::vector<std::string> messages;   // the skipped packages and why
@@ -365,24 +400,11 @@ inline Resolved discover(const std::filesystem::path& packagesDir, const std::st
         if (byId.count(m.id)) { r.messages.push_back(m.id + ": skipped, a second package with this id (" + folder + ")"); continue; }
         byId.emplace(m.id, std::move(m));
     }
-    // missing / too old dependencies drop a package (and, in turn, the ones needing it)
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (auto it = byId.begin(); it != byId.end();) {
-            std::string why;
-            for (const Dependency& d : it->second.dependencies) {
-                const auto dep = byId.find(d.id);
-                if (dep == byId.end()) why = "needs " + d.id + (d.version.empty() ? "" : " " + d.version);
-                else if (!versionSatisfies(dep->second.version, d.version)) why = "needs " + d.id + " " + d.version + ", have " + dep->second.version;
-                if (!why.empty()) break;
-            }
-            if (!why.empty()) {
-                r.messages.push_back(it->first + ": skipped, " + why);
-                it = byId.erase(it);
-                changed = true;
-            } else ++it;
-        }
-    }
+    filterDependencies(byId, [&](const std::string& id, const Dependency& d) {
+        std::string why = "needs " + d.id + (d.version.empty() ? "" : " " + d.version);
+        if (const auto dep = byId.find(d.id); dep != byId.end()) why += ", have " + dep->second.version;
+        r.messages.push_back(id + ": skipped, " + why);
+    });
     // dependencies first, then priority, then id (a dependency cycle: the rest in that order)
     std::set<std::string> done;
     while (done.size() < byId.size()) {

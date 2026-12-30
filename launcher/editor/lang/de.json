@@ -349,7 +349,6 @@
   "Zip to share: %s (%s)": "Zip zum Teilen: %s (%s)",
   "Mods with program code do not run on this device. Other mods do.": "Mods mit Programmcode laufen auf diesem Gerät nicht. Andere Mods schon.",
   "Review what this mod can do, then turn it on": "Prüfe, was diese Mod kann, und schalte sie dann ein",
-  "Does not run: another mod is missing, or does the same.": "Läuft nicht: Eine andere Mod fehlt oder macht dasselbe.",
   "This mod has program code, which does not run on this device.": "Diese Mod enthält Programmcode, der auf diesem Gerät nicht läuft.",
   "Could not use the mod: %s": "Die Mod konnte nicht verwendet werden: %s",
   "Show text, panels and menus": "Text, Anzeigen und Menüs einblenden",

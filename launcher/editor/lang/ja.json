@@ -349,7 +349,6 @@
   "Zip to share: %s (%s)": "共有用 zip: %s（%s）",
   "Mods with program code do not run on this device. Other mods do.": "プログラムコードを含む MOD はこの端末では動作しません。その他の MOD は動作します。",
   "Review what this mod can do, then turn it on": "この MOD ができることを確認してから有効にする",
-  "Does not run: another mod is missing, or does the same.": "動作しません: 必要な MOD がないか、同じことをする MOD があります。",
   "This mod has program code, which does not run on this device.": "この MOD に含まれるプログラムコードは、この端末では動作しません。",
   "Could not use the mod: %s": "MOD を使用できませんでした: %s",
   "Show text, panels and menus": "テキスト、パネル、メニューを表示する",

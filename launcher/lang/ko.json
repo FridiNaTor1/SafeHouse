@@ -6,6 +6,8 @@
   "script": "korean"
  },
  "strings": {
+  "Does not run: another mod is missing, or does the same.": "실행되지 않음: 필요한 모드가 없거나 같은 일을 하는 모드가 있습니다.",
+  "Enable or update %s first.": "먼저 %s 모드를 켜거나 업데이트하세요.",
   "Review mod": "모드 확인",
   "Turn on": "켜기",
   "Turn off": "끄기",

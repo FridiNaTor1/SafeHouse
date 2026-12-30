@@ -349,7 +349,6 @@
   "Zip to share: %s (%s)": "Jaettava zip: %s (%s)",
   "Mods with program code do not run on this device. Other mods do.": "Ohjelmakoodia sisältävät modit eivät toimi tällä laitteella. Muut modit toimivat.",
   "Review what this mod can do, then turn it on": "Tarkista, mitä tämä modi voi tehdä, ja ota se käyttöön",
-  "Does not run: another mod is missing, or does the same.": "Ei toimi: toinen modi puuttuu tai tekee saman.",
   "This mod has program code, which does not run on this device.": "Tässä modissa on ohjelmakoodia, joka ei toimi tällä laitteella.",
   "Could not use the mod: %s": "Modia ei voitu käyttää: %s",
   "Show text, panels and menus": "Näyttää tekstiä, paneeleja ja valikoita",

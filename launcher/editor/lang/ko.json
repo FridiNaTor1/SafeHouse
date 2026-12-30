@@ -349,7 +349,6 @@
   "Zip to share: %s (%s)": "공유용 zip: %s (%s)",
   "Mods with program code do not run on this device. Other mods do.": "프로그램 코드가 있는 모드는 이 기기에서 실행되지 않습니다. 다른 모드는 실행됩니다.",
   "Review what this mod can do, then turn it on": "이 모드가 할 수 있는 일을 확인한 다음 켜기",
-  "Does not run: another mod is missing, or does the same.": "실행되지 않음: 필요한 모드가 없거나 같은 일을 하는 모드가 있습니다.",
   "This mod has program code, which does not run on this device.": "이 모드에는 이 기기에서 실행되지 않는 프로그램 코드가 있습니다.",
   "Could not use the mod: %s": "모드를 사용할 수 없습니다: %s",
   "Show text, panels and menus": "텍스트, 패널, 메뉴 표시",

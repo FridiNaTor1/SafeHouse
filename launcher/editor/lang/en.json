@@ -349,7 +349,6 @@
   "Zip to share: %s (%s)": "Zip to share: %s (%s)",
   "Mods with program code do not run on this device. Other mods do.": "Mods with program code do not run on this device. Other mods do.",
   "Review what this mod can do, then turn it on": "Review what this mod can do, then turn it on",
-  "Does not run: another mod is missing, or does the same.": "Does not run: another mod is missing, or does the same.",
   "This mod has program code, which does not run on this device.": "This mod has program code, which does not run on this device.",
   "Could not use the mod: %s": "Could not use the mod: %s",
   "Show text, panels and menus": "Show text, panels and menus",

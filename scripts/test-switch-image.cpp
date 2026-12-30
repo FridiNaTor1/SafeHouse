@@ -1,6 +1,7 @@
 // Host regression for platform/switch/image_storage.h. No game files or devkit required.
 // c++ -std=c++20 -Iplatform -ILibraries/include scripts/test-switch-image.cpp -o test-switch-image
 #include "switch/image_storage.h"
+#include "switch/mod_path.h"
 
 #include <chrono>
 #include <iostream>
@@ -52,11 +53,48 @@ static void CheckSize(const fs::path& file, uint64_t size, bool large)
     Require(contents == (large ? "COPY..END" : "COPY"), "preallocated file truncated or appended");
 }
 
+// On POSIX a directory named "sdmc:" can stand in for the Switch device.
+// A working-directory prefix or a link into a different package must never pass.
+#ifndef _WIN32
+static void CheckModFiles(const fs::path& scratch)
+{
+    using cane::sly3mods::sdPackageFile;
+    struct Restore
+    {
+        fs::path before = fs::current_path();
+        ~Restore() { std::error_code ignored; fs::current_path(before, ignored); }
+    } restore;
+    fs::current_path(scratch);
+    const fs::path package = "sdmc:/switch/SafeHouse/user/sly3/Mods/Packages/demo";
+    const auto files = package / "files";
+    const fs::path lua = "scripts/main.lua", model = "assets/models/vehicles/body.glb";
+    fs::create_directories((package / lua).parent_path());
+    fs::create_directories((files / model).parent_path());
+    Write(package / lua, "return 1");
+    Write(files / model, "fixture");
+    Require(sdPackageFile(package, lua) == package / lua, "Lua device path changed");
+    Require(sdPackageFile(files, model) == files / model, "vehicle device path changed");
+    Require(sdPackageFile(package, "scripts").empty(), "directory accepted as a script");
+    Require(sdPackageFile(files, "../scripts/main.lua").empty(), "package traversal accepted");
+    Require(sdPackageFile(files, "sdmc:/switch/other.glb").empty(), "second device accepted");
+    Require(sdPackageFile(files, fs::absolute(package / lua)).empty(), "absolute child accepted");
+    Require(sdPackageFile(files, model.string() + '\0' + ".glb").empty(), "NUL accepted");
+    fs::create_directory_symlink("assets/models/vehicles", files / "linked");
+    Require(sdPackageFile(files, "linked/body.glb").empty(), "linked model directory accepted");
+    fs::rename(package / lua, package / "scripts/original.lua");
+    fs::create_symlink("original.lua", package / lua);
+    Require(sdPackageFile(package, lua).empty(), "linked script accepted");
+}
+#endif
+
 int main()
 {
     try
     {
         Temp dir;
+#ifndef _WIN32
+        CheckModFiles(dir.root);
+#endif
         const auto game = cane::GameId::Sly3;
         const auto* install = cane::discImageInstall(game);
         Require(install && install->variantCount >= 3, "missing retail variants");
