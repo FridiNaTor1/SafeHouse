@@ -106,8 +106,7 @@ void SetPlayer0Character3(SW* psw, LO* plo)
     {
         // (Sly 3: any SO takes the pad here (vt slot 82 with the player's index, 0x1F4548 -> slot 83: its input
         // +0x134), e.g. v_canal's police boat SO 2003, whose script reads the pad by its option 943; natively a
-        // plain SO (not a PO, whose own code enables it) gets its controller state by the enable, and the old one
-        // that was a plain SO gives it back (slot 82 with -1))
+        // plain SO (not a PO, whose own code enables it) gets its controller state by the enable)
         auto fPlainSo = [](LO* p) { return p && FCidDerivedFrom(p->Cid(), sly3::CID_SO) && !FCidDerivedFrom(p->Cid(), sly3::CID_PO); };
         LO* pold = PloPoCurrent(psw);
         // (s3-ai: a guard class takes the pad by its slot 83 (Carmelita 0x162810: +0x130 the player index, her
@@ -116,7 +115,12 @@ void SetPlayer0Character3(SW* psw, LO* plo)
         if (PguardFromLo(plo) && FCidDerivedFrom(plo->Cid(), S3CID(0x3F))) SetCarmPlayer3(plo, 0);
         if (fPlainSo(plo)) EnablePo(psw, plo, 1);
         else SetPoCurrent(psw, plo);
-        if (fPlainSo(pold) && NPoEnabled(pold) == 1) EnablePo(psw, pold, 0);
+        // SetPoCurrent above already changed the owner, so EnablePo on the new
+        // actor cannot release its predecessor. SCPT 3412 -> 3421 leaves both
+        // Sly and Bentley in the scene. Their scripted drives must still work,
+        // but only the Guru should receive player zero's physical input.
+        if (pold && NPoEnabled(pold) == 1 && split3::IExtraPlayerOf(pold) < 0)
+            EnablePo(psw, pold, 0);
     }
     // (the new character takes the pad: its vt slot 83 with the player's +0x1040. A player made current without its
     // pad (e.g. Ep4's get_job after the reload at checkpoint 68635: no player selected at the world start, then SCPT
@@ -154,12 +158,14 @@ int s_cframe = 0;   // the frames since the world start (the interim binocucom's
 // every actor but the current player (as before).
 bool FActorLeaps36(ACTOR* pa)
 {
-    if (!pa || pa->jump.pactor != pa || !s_psw) return false;
+    if (!pa || !pa->palo || pa->jump.pactor != pa || !s_psw) return false;
     if (pa->palo == PloPoCurrent(s_psw)) return true;
     static const bool s_fOld = std::getenv("SLY3_ACTORPLACE36") != nullptr;
     if (s_fOld) return false;
     if (sly3::FScriptedBatteryRun3(pa)) return true;
-    return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo);
+    // The Guru leaps onto Sly's ride link and back off under script control
+    // (3597 / 3600). His jump transitions also run without a player's pad.
+    return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo) || pa->palo->Cid() == sly3::CID_GURU;
 }
 
 bool FPrint()

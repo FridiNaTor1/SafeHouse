@@ -362,7 +362,11 @@ void UpdateGuru(LO* plo)
             }
     if (static const bool s_fPad = std::getenv("SLY3_GURUPRINT") && std::atoi(std::getenv("SLY3_GURUPRINT")) >= 2; s_fPad)
         std::printf("guru3: pad %p busy %d nF04 %d held 0x%X\n", (void*)PpadctlOf(p), FGuruBusy(p) ? 1 : 0, p->nF04, PpadctlOf(p) ? GrfbtnHeld(p) : 0u);
+    // A scripted leap (0x36) can start before this actor has ever held a
+    // controller, e.g. the Guru riding on Sly's back in China. Advance only
+    // the jump in that case, without borrowing Sly's pad.
     if (PpadctlOf(p)) UpdateGuruTransitions(p);   // 0x22C698
+    else if (p->state == 3 && FIsGuru3(plo)) UpdateJumpTransitions(&p->jump);
     switch (p->state)
     {
     case 0:
@@ -442,7 +446,7 @@ void OnGuruMessage(LO* plo, int msgk, void* pv)
     GURU* p = PguruFromLo(plo);
     if (!p) return;
     HandleActorMessage(p, msgk, pv);   // 0x153738
-    // (event 1 / 3 with the ridden object's key: 0x22D318; the ride (state 6) is not ported, so no object is ridden)
+    if ((msgk == 1 || msgk == 3) && p->ploRide && pv == p->ploRide) GuruJumpOff3(plo);   // 0x22D318
 }
 
 // orig3 0x22CF00 (vt slot 99, Sly 2's 88: the state of the jump's kind n)
@@ -496,7 +500,13 @@ int GuruOverlapKind(ALO* palo, ALO* pOther)
     if (!p) return kind;
     for (LO* plink : {p->ploRide, p->ploRideLast})
     {
-        LO* pg = plink ? PloRideGuard3(plink) : nullptr;
+        if (!FBasicLive(plink)) continue;
+        LO* pg = PloRideGuard3(plink);
+        // Sly owns his own ride link. Keep only the carrier out of the
+        // normal contact response, including the first 0.1 s after leaving.
+        if (!pg && (plink == p->ploRide || g_clock.t - p->tRideLast < 0.1f))
+            for (LO* q = plink->paloParent; q; q = q->paloParent)
+                if (q->Cid() == CID_JT) { pg = q; break; }
         if (!pg) continue;
         for (LO* q = pOther; q; q = q->paloParent)
             if (q == pg) { kind = std::max(kind, 3); break; }
@@ -1199,32 +1209,17 @@ bool FActorTargetsRideLinks3(const ACTOR* pa) { return pa && FIsGuru3(pa->palo);
 
 const std::vector<LO*>& AploRideLinks3(SW* psw)
 {
-    static std::vector<LO*> s_aplo;
-    s_aplo.clear();
-    if (!psw) return s_aplo;
-    for (LO* plo : psw->mpcidaplo[0x7A])
-        if (plo && plo->fInWorld && FIsLoDerivedFrom(plo, CID_ALO)) s_aplo.push_back(plo);
-    return s_aplo;
+    return AploJtList(psw, JTL_Ride);
 }
 
-LO* PloLinkRider3(LO* plink)
+void ArriveRideLink3(ACTOR* rider, LO* plink)
 {
-    LO* ploGuard = PloRideGuard3(plink);
-    GUARD* pg = ploGuard && ploGuard != plink ? PguardFromLo(ploGuard) : nullptr;
-    return pg ? PloGuardRider3(pg) : nullptr;
-}
-
-void ArriveRideLink3(LO* plink)
-{
-    if (!g_psw || !plink) return;
-    for (LO* plo : g_psw->mpcidaplo[CID_GURU])
-        if (GURU* p = PguruFromLo(plo))
-        {
-            if (std::getenv("SLY3_GURUPRINT")) std::printf("guru3: t %.3f the leap ends on link %d\n", g_clock.t, plink->oid);
-            p->ploRide = plink;
-            SetGuruState3(p, 6);
-            return;
-        }
+    if (!FActorTargetsRideLinks3(rider) || !plink) return;
+    GURU* p = PguruFromLo(rider->palo);
+    if (!p) return;
+    if (FDebug()) std::printf("guru3: t %.3f the leap ends on link %d\n", g_clock.t, plink->oid);
+    p->ploRide = plink;
+    SetGuruState3(p, 6);
 }
 
 // (Penelope 0x39 runs on the Guru's code: FIsGuru3 stays his alone (the ride links, the invisibility))
@@ -1376,7 +1371,9 @@ void SetGuruState3(GURU* p, int n)
         // (0x130078 mode 5: TODO(sly3), natively the place is kept), +0x180 = 1, the ride's SM +0x15EC
         LO* ploGuard = PloRideGuard3(p->ploRide);
         GUARD* pg = ploGuard ? PguardFromLo(ploGuard) : nullptr;
-        LO* plink = pg ? PloRideLink3(pg) : nullptr;
+        // Scripted links such as Sly's 7832 do not have a JOBRIDE guard.
+        // The link itself still carries the rider in the owner's pose.
+        LO* plink = pg ? PloRideLink3(pg) : p->ploRide;
         SetRideRider3(plink ? plink : p->ploRide, p->palo);
         LO* ploParent = plink && FIsLoDerivedFrom(plink, CID_ALO) ? plink : ploGuard;
         if (p->palo && ploParent && FIsLoDerivedFrom(ploParent, CID_ALO))

@@ -84,5 +84,5 @@ LO* PloRideGuard3(LO* plink);
 // orig3 0x1A29B0: the link's rider (+0x178; null none)
 LO* PloLinkRider3(LO* plink);
 // orig3 0x1BD520 case 17 (the leap's end): the Guru (D_0046FF30) +0x15E0 = the link, his state 6 (0x22CA70)
-void ArriveRideLink3(LO* plink);
+void ArriveRideLink3(ACTOR* rider, LO* plink);
 }  // namespace sly3

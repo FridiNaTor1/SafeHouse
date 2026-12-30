@@ -2,8 +2,13 @@
 #include "activate.h"
 #include "update.h"
 #include "aihit.h"
+#include "airide3.h"
+#include "binoc.h"
+#include "binoc3.h"
 #include "vtnative.h"
 #include "asega.h"
+#include "game/guru3.h"
+#include "game/scptgame3.h"
 #include "game/scptrun3.h"
 #include "xf.h"
 #include <cmath>
@@ -12,6 +17,7 @@
 #include "gang.h"
 #include "joy.h"
 #include "jump.h"
+#include "jt.h"
 #include "lo.h"
 #include "menuwheel.h"
 #include "objmethod.h"
@@ -26,6 +32,7 @@
 #include "wr.h"
 #include <cfloat>
 #include <fstream>
+#include <memory>
 #include "../platform/controller_family.h"
 #include <cstdio>
 #include <chrono>
@@ -716,6 +723,64 @@ int sly2actions::SelfTest() {
     check(input::load(dir).readOnly && !input::load(dir).enabled,
           "damaged profiles safely fall back without overwriting the file");
     std::filesystem::remove_all(dir);
+    // The China handoff keeps the entire team in the scene. Exercise SCPT
+    // 0x13 through its real controller table, including a repeated selection.
+    {
+        auto world = std::make_unique<SW>();
+        ALO guru, link;
+        for (int cid : {sly3::CID_SO, sly3::CID_PO, sly3::CID_GURU, 0x7A}) {
+            g_acls[cid].cid = cid;
+            g_acls[cid].cidLast = sly3::gen::aclass[cid].cidLast;
+        }
+        guru.pcls = &g_acls[sly3::CID_GURU];
+        guru.oid = 29;
+        slyObject.oid = 24;
+        bentleyObject.oid = 25;
+        SetPlayer0Character3(world.get(), &slyObject);
+        SetPlayer0Character3(world.get(), &bentleyObject);
+        check(NPoEnabled(&slyObject) == 0 && NPoEnabled(&bentleyObject) == 1,
+              "switching to Bentley retires Sly's pad while Sly is still present");
+        PODATA* data = PpodataFromLo(&bentleyObject);
+        PADCTL* old = data ? data->ppadctl : nullptr;
+        if (old) { old->uJoy = 1.0f; old->grfbtn = 8; }
+        SetPlayer0Character3(world.get(), &guru);
+        SetPlayer0Character3(world.get(), &guru);
+        check(old && old->nControl == 0 && old->uJoy == 0 && old->grfbtn == 0 &&
+              NPoEnabled(&slyObject) == 0 && NPoEnabled(&guru) == 1 && PloPoCurrent(world.get()) == &guru,
+              "only the Guru retains input after the script hands over control");
+        SetPlayer0Character3(world.get(), &slyObject);
+        check(NPoEnabled(&slyObject) == 1 && NPoEnabled(&guru) == 0 && NPoEnabled(&bentleyObject) == 0,
+              "handing control back to Sly leaves both companions scriptable");
+        EnablePo(world.get(), &slyObject, 0);
+        ResetPos(world.get());
+
+        link.pcls = &g_acls[0x7A];
+        link.oid = 7832;
+        link.fInWorld = true;
+        link.fRemoved = false;
+        link.paloParent = &slyObject;
+        check(JtlDescFromLo(&link) == JTL_Ride && FSafeTargetReattach(&link),
+              "the scripted leap can attach to Sly's back");
+        SetRideRider3(&link, &guru);
+        check(sly3::PloLinkRider3(&link) == &guru, "a link on a player retains its rider");
+        SetRideRider3(&link, nullptr);
+        link.fRemoved = true;
+        check(!sly3::PloLinkRider3(&link) && !FSafeTargetReattach(&link),
+              "a released and removed link is unavailable for another leap");
+    }
+    if (bentley) {
+        // Holland 3216 [4] issues the script close while using the dart scope.
+        g_acls[sly3::CID_PLAYER].cidLast = sly3::gen::aclass[sly3::CID_PLAYER].cidLast;
+        const auto hooks = g_scpthooks3;
+        InstallBinocCam3();
+        bentley->nF20 = 0;
+        bentley->nF04 = 1;
+        g_scpthooks3.pfnCloseBinoc(&bentleyObject);
+        check(bentley->nF04 == 2, "a script close exits Bentley's active dart view");
+        UpdateBinoc(bentley);
+        check(bentley->nF04 == -1, "the native scope finishes closing before the handoff");
+        g_scpthooks3 = hooks;
+    }
     ResetSteps();
     std::printf("Action input: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

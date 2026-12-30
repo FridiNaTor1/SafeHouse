@@ -895,7 +895,7 @@ void ArriveJumpTarget(JUMP* pj)
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         break;
-    case c_jsRideLink: sly3::ArriveRideLink3(pj->ploC); break;   // orig3 0x1BD520 case 17
+    case c_jsRideLink: sly3::ArriveRideLink3(pa, pj->ploC); break;   // orig3 0x1BD520 case 17
     case 18:
         // orig3 0x1BD520 case 19: Bentley held by Murray (0x13E510(D_0036B250, 0xA); native 0x135248(8) -> 0x136530),
         // anyone else Sly on Murray (0x1ADDD0(D_00370AC0, 0x14, -1))

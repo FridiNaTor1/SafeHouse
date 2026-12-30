@@ -21,6 +21,7 @@
 #include "update.h"
 #include "vecmat.h"
 #include "game/sly3.h"
+#include "game/guru3.h"
 #include "game/task3.h"
 #include "game/suck3.h"
 #include "jt.h"
@@ -214,7 +215,12 @@ LO* PloGuardRider3(GUARD* pg)
         return s_ploRideTest;
     }
     if (s_mprider.empty()) return nullptr;
-    LO* plink = PloRideLink3(pg);
+    return sly3::PloLinkRider3(PloRideLink3(pg));
+}
+
+// Occupancy belongs to the link, even when the carrier is not a guard.
+LO* sly3::PloLinkRider3(LO* plink)
+{
     if (!plink) return nullptr;
     const auto it = s_mprider.find(plink);
     return it == s_mprider.end() ? nullptr : it->second.ploRider;

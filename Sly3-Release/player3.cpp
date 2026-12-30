@@ -151,7 +151,7 @@ void ListJt3(SW* psw)
                     std::printf(" <- %d (cid 0x%X inworld %d removed %d)", q->oid, q->Cid(), q->fInWorld, q->fRemoved);
                 std::printf("\n");
             }
-    static const char* c_aszJtl[JTL_Max] = {"point", "pipe", "rail", "spire", "hide", "ledge", "wall", "swing", "use", "response", "climbsurf", "crawlhook"};
+    static const char* c_aszJtl[JTL_Max] = {"point", "pipe", "rail", "spire", "hide", "ledge", "wall", "swing", "use", "response", "climbsurf", "crawlhook", "ride"};
     for (int j = 0; j < JTL_Max; ++j)
         for (LO* p : AploJtList(psw, static_cast<JTL>(j)))
         {
@@ -732,6 +732,11 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
         w.frame = -10;
         return false;
     }
+    // The Guru can enter a cutscene as a companion before he ever becomes
+    // playable. UpdateActor applies 0x30 to a controller record, even when
+    // that record is not receiving input from a physical pad.
+    if (ploActor->Cid() == CID_GURU && ploActor != PloPoCurrent(g_psw) && NPoEnabled(ploActor) < 0)
+        EnablePo(g_psw, ploActor, 0);
     w.pos = goal;
     w.frame = g_iframeMain;
     w.gSpeed = gSpeed;
