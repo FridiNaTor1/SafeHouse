@@ -113,6 +113,19 @@ class Menu
             if (m_items[i].id == id) m_item = int(i);
     }
 
+    void VerifyChange(const std::string& id, bool enabled)
+    {
+        Reload(id);
+        if (!m_error.empty()) return;
+        if (m_items.empty() || m_items[m_item].id != id || m_items[m_item].enabled != enabled)
+            m_error = "Could not verify the change on the SD card. Reopen Mods and check the package.";
+        else if (enabled && !m_items[m_item].compatible)
+            m_error = m_items[m_item].warning.empty() ? "This mod cannot run on this installation." : m_items[m_item].warning;
+        else
+            m_notice = enabled ? "Enabled for the next launch. Press (B) to go back, then (A) to start Sly 3."
+                               : "Disabled for the next launch.";
+    }
+
     void Open(const fs::path& base, bool seedOnly = false)
     {
         // Read only top-level scalar metadata. The file inventories can contain thousands of entries.
@@ -253,8 +266,7 @@ class Menu
             Start("Checking and approving mod...", [this, review = std::move(m_review)] {
                 if (!m_library->approve(review, m_error)) return;
                 m_folder.clear();
-                Reload(review->id);
-                m_notice = "Approved. The game checks the files again at launch.";
+                VerifyChange(review->id, true);
             });
         }
     }
@@ -324,6 +336,7 @@ class Menu
         for (int i = first; i < std::min(first + kRows, count); ++i)
             if (Button{56, 108.0f + (i - first) * 72.0f, 642, 64}.Touched()) selected = i;
         if (before != selected) m_notice.clear();
+        bool toggleTouched = false;
         if (!count) Label(56, 286, 642, 23, kMuted, browse ? "No mod archives in this folder." : "No mods installed.", true);
         for (int i = first; i < std::min(first + kRows, count); ++i)
         {
@@ -336,15 +349,22 @@ class Menu
             const auto status = browse ? (m_entries[i].folder ? "Folder" : "File") :
                 !m_items[i].compatible ? "Blocked" : m_items[i].enabled ? "On" : "Off";
             const ImU32 color = browse ? kMuted : !m_items[i].compatible ? kAlert : m_items[i].enabled ? kGreen : kMuted;
-            Label(76, top + 20, 498, 23, focus ? kAmber : kInk, label);
-            Label(580, top + 22, 108, 20, color, status, true);
+            Label(76, top + 20, 490, 23, focus ? kAmber : kInk, label);
+            if (!browse && m_items[i].compatible)
+            {
+                // Tapping a row selects it. Its On/Off button also invokes the same action as A.
+                const Button toggle{574, top + 6, 116};
+                toggle.Draw(status, false, color);
+                if (focus && toggle.Touched()) toggleTouched = true;
+            }
+            else Label(580, top + 22, 108, 20, color, status, true);
         }
         if (first) prev.Draw("(L)  Previous");
         if (first + kRows < count) next.Draw("(R)  Next");
         if (count) Label(250, 564, 254, 20, kMuted, std::to_string(selected + 1) + " / " + std::to_string(count), true);
         dl->AddRectFilled({730, 108}, {1224, 600}, kCard, 14);
         back.Draw(browse && m_folder != "sdmc:/" ? "(B)  Up" : "(B)  Back");
-        const bool activate = (pressed & HidNpadButton_A) || action.Touched();
+        const bool activate = (pressed & HidNpadButton_A) || action.Touched() || toggleTouched;
         if (browse)
         {
             Label(758, 148, 438, 22, kAmber, "SD CARD");
@@ -379,10 +399,23 @@ class Menu
             Label(758, 180, 438, 20, kMuted, mod.author);
             Label(758, 212, 438, 18, kAmber, (mod.bundled ? "Bundled   " : "") + mod.version);
             Paragraph(758, 266, 438, 6, kInk, mod.description);
-            Paragraph(758, 444, 438, 3, kAlert, mod.warning);
+            const char* actionText = mod.enabled ? "(A)  Disable" : "(A)  Enable";
+#ifdef CANE_MOBILE_GUEST
+            if (mod.guest && !mod.enabled && mod.compatible)
+            {
+                actionText = "(A)  Review";
+                Paragraph(758, 444, 438, 4, kAmber, "Review permissions with (A). On the last page, press (+) to allow and enable this mod.");
+            }
+            else
+#endif
+            if (mod.enabled && mod.compatible && mod.warning.empty() &&
+                (mod.id == cane::sly3mods::kJetpack || mod.id == cane::sly3mods::kPreviousJetpack))
+                Paragraph(758, 444, 438, 4, kGreen, "As Sly, press Select (-). Equip the Jetpack with L, ZL or ZR. Close the menu, jump and hold that button.");
+            else
+                Paragraph(758, 444, 438, 4, kAlert, mod.warning);
             Label(758, 552, 438, 17, kMuted, mod.id);
             remove.Draw("(Y)  Remove", false, kAlert);
-            if (mod.enabled || mod.compatible) action.Draw(mod.enabled ? "(A)  Disable" : "(A)  Enable", true);
+            if (mod.enabled || mod.compatible) action.Draw(actionText, true);
         }
         Label(56, 602, 1168, 18, kGreen, m_notice, true);
         if (goBack) return false;
@@ -403,7 +436,8 @@ class Menu
                     return;
                 }
 #endif
-                if (m_library->setEnabled(id, !m.enabled, m_error)) Reload(id);
+                const bool enabled = !m.enabled;
+                if (m_library->setEnabled(id, enabled, m_error)) VerifyChange(id, enabled);
             });
         return true;
     }
