@@ -352,6 +352,8 @@ void UpdateLightbar(int jid, double now)
     if (color == s_sent && (color == LightColor{} || now < s_refreshColor)) return;
     if (SDL_GameControllerSetLED(pad, color.r, color.g, color.b) == 0)
     {
+        if (FLog() && !(color == s_sent))
+            std::fprintf(stderr, "rumble: lightbar command accepted (%d %d %d)\n", int(color.r), int(color.g), int(color.b));
         s_sent = color;
         s_refreshColor = now + 2.0;
     }

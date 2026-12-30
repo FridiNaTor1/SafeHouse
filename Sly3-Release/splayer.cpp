@@ -1086,6 +1086,22 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             const bool sandboxWheel = scriptText && el.n3 >= 815 && el.n3 <= 824 && sly3::FModTestWorld(psw);
             float top = sandboxWheel ? .72f * yText - 14.f : yText;
             float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            // The Grapple-Cam's four control hints share the lower left
+            // corner with a round charge indicator. Fit translated bindings
+            // inside that column, including the keyboard and mouse glyphs.
+            if (g_hud.oidObj == 6674 && !scriptText && el.ab3[0] == 0 &&
+                xText >= 0.f && xText < 100.f && yText > 250.f && sxText > 0.f && sy > 0.f)
+            {
+                const float room = 228.f - xText;
+                const float width = DxTextUi(*pfont, pfontIcons, text, size / 51.2f) * sxText;
+                if (width > room)
+                {
+                    const float oldSize = size;
+                    size *= room / width;
+                    top += (oldSize - size) * sy * .5f;
+                    fWrap = false;
+                }
+            }
             // Loot card 7331 is behind the actor and prize. Keep translated
             // names above the rule and the value clear of Murray's raised hand.
             if (scriptText && el.n3 == 849 && wBox > 0.f)
