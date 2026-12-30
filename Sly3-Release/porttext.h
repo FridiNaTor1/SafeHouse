@@ -94,6 +94,9 @@ enum PTX : int
     PTX_HudPlacement, PTX_MatchScreen,
     PTX_VehicleEnter, PTX_VehicleExit, PTX_Vehicles, PTX_VehicleSpawn, PTX_VehicleMove, PTX_VehicleRemove,
     PTX_VehicleChoose, PTX_VehicleBack, PTX_VehicleNoParking, PTX_VehicleReturnFirst,
+    PTX_ShaderPage, PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
+    PTX_ShaderGuardLights, PTX_ShaderWater, PTX_ShaderReflections, PTX_ShaderFoam, PTX_ShaderReset,
+    PTX_ShaderBloom, PTX_ShaderGrading, PTX_ShaderPathTracing, PTX_ShaderBalance,
     PTX_Max
 };
 

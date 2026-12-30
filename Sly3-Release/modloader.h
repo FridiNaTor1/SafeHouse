@@ -38,6 +38,7 @@ public:
     static std::string_view message();
 
 #ifdef SLY_RUNTIME_BEHAVIOR
+    bool preloadSea();
     void applyCamera(CAMERA&) const;
     static void acceptedGadget(uint32_t item);
     static bool uiEnabled();
@@ -48,7 +49,7 @@ public:
     static std::vector<VehicleCard> vehicleGallery();
     enum class Argument { Unknown, Accepted, Invalid };
     static Argument parseArgument(int& index, int argc, char** argv);
-    static bool configure(bool testWorld, bool isolated, const std::vector<std::string>& packages);
+    static bool configure(bool testWorld, bool isolated, const std::vector<std::string>& packages, bool seaTest);
     static bool privateLibrary();
     static bool staged();
     static void resetOverlay();

@@ -9,7 +9,8 @@ internal static class UvPreview
     private const int CanvasSize = 180;
     private const int TriangleLimit = 20_000;
 
-    internal static DrawingImage? Create(IEnumerable<GltfModels.Part> parts, BitmapSource? albedo, out bool truncated)
+    internal static DrawingImage? Create(IEnumerable<GltfModels.Part> parts, BitmapSource? albedo, out bool truncated,
+        Matrix? coordinates = null)
     {
         int count = 0;
         var wire = new StreamGeometry();
@@ -24,8 +25,8 @@ internal static class UvPreview
                 var indices = geometry.TriangleIndices;
                 for (int offset = 0; offset + 2 < indices.Count && count <= TriangleLimit; offset += 3)
                 {
-                    if (!Scale(uv[indices[offset]], out var a) || !Scale(uv[indices[offset + 1]], out var b)
-                        || !Scale(uv[indices[offset + 2]], out var c)) continue;
+                    if (!Project(uv[indices[offset]], out var a) || !Project(uv[indices[offset + 1]], out var b)
+                        || !Project(uv[indices[offset + 2]], out var c)) continue;
                     if (++count > TriangleLimit) break;
                     path.BeginFigure(a, isFilled: false, isClosed: true);
                     path.LineTo(b, isStroked: true, isSmoothJoin: false);
@@ -47,6 +48,8 @@ internal static class UvPreview
         var image = new DrawingImage(drawing);
         image.Freeze();
         return image;
+
+        bool Project(Point uv, out Point point) => Scale(coordinates?.Transform(uv) ?? uv, out point);
     }
 
     private static bool Scale(Point uv, out Point point)

@@ -22,7 +22,7 @@ const char* SzRendererName();
 // (main.cpp) the command line, so that a Vulkan error in the first seconds restarts the game on OpenGL (Linux)
 void SetRendererRelaunch(int argc, char** argv);
 // (gl.cpp GL::FInit) the game's window on Vulkan when Vulkan is chosen and starts; nullptr: OpenGL (why is logged).
-GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* title);
+GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* title, bool embedded = false);
 // (render.cpp, the shadow phases) whether the bound draw framebuffer's colour can be read in place on Vulkan
 // (CANE_FETCH programs: CaneVk::FramebufferFetchUsable)
 bool FVulkanFramebufferFetch();

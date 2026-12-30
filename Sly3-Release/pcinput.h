@@ -28,6 +28,7 @@ struct PCINPUTOPT
     std::array<int, 4> cameraKeys{};           // Left Right Up Down (the right stick)
     std::array<int, 2> tankKeys{};             // (settings v19) the tank's left / right track (FTankSticks)
     bool fDisableUnfocusedPad = false;
+    float deadZone = 0x1.666666p-2f;           // the sticks' (joy.cpp GetJoyXYDeflection): 0.35 the original's
     // the mouse
     bool fMouseCamera = true;
     int mouseSensitivity = 100;                // % (the follow camera)

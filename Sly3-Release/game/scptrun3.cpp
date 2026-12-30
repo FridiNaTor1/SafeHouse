@@ -1221,6 +1221,8 @@ void ExecCmd(RUN3* p)
                 break;
             default: break;
             }
+            // PAL 0x2286D0: only a live crawl can take this command.
+            if (c.id == 0x35 && s_phost->FActorCmdDone(c.id, pa)) return;
             if (c.id != 0x35) s_phost->ActorCmd(c.id, pa, ploA, ploB, n, n2, pos);
             if (c.id != 0x2C && c.id != 0x37) SetRunPending(p, icmd, pa);
             return;
@@ -1289,8 +1291,19 @@ bool FCmdDone(RUN3* p, int icmd)
     switch (c.id)
     {
     // PAL 0x229EF0: the cellar scripts (2291, 50527) record each press after the reach settles.
-    case 0x29: case 0x2A: case 0x2B: case 0x2D: case 0x2E: case 0x35:
+    case 0x29: case 0x2A: case 0x2B: case 0x2D: case 0x2E:
         return !p->ploPending || s_phost->FActorCmdDone(c.id, p->ploPending);
+    case 0x35:  // PAL 0x22A114: leave cover or reach the target's horizontal radius.
+    {
+        if (!p->ploPending || s_phost->FActorCmdDone(c.id, p->ploPending)) return true;
+        void* target = PloFind(p, A(c, 0));
+        if (!target) return true;
+        float pos[3], mat[9], origin[3];
+        GetRunAim(p, target, pos, nullptr);
+        if (!s_phost->GetLoXf(p->ploPending, mat, origin)) return true;
+        const float dx = pos[0] - origin[0], dy = pos[1] - origin[1];
+        return std::sqrt(dx * dx + dy * dy) < F(A(c, 2));
+    }
     case 0x74:  // PAL 0x22A938: wait for aim, throw and deployment. The second operand requests camera control.
         if (!p->plo28 || !s_phost->FDerivedFrom(p->plo28, 0x36) || TScpt(ps) - p->tStart > 10.0f) return true;
         return s_phost->FActorCmdDone(c.id, p->plo28, A(c, 1));
@@ -1663,6 +1676,19 @@ bool FScptAlarm3(const SCPT3* ps, int n) { return FHasAlarm(ps, n); }
 SCPTHOST3& ScptHost3() { return *s_phost; }
 
 bool FScptRunning3(const SCPT3* ps) { return ps->fRunning; }
+
+// PAL 0x22B328: resolve the goal in the active run's namespace on every step.
+bool FRunCrawlAim3(RUN3* p, float pos[3], float* speed)
+{
+    if (!p || !p->pscpt || !p->ploPending || !pos || !speed) return false;
+    const SCPTCMD3* pc = Pcmd(p->pscpt, p->icmdPending);
+    if (!pc || pc->id != 0x35) return false;
+    void* target = PloFind(p, A(*pc, 0));
+    if (!target) return false;
+    GetRunAim(p, target, pos, nullptr);
+    *speed = std::fabs(F(A(*pc, 1)));
+    return true;
+}
 
 // orig3: 0x22A7F8 case 47 (the drive of an actor whose run's pending command is 0x2F with an object): the object's
 // heading (GetRunAim, 0x22AEC8), which the drive gives the actor (0x24E878) with the stick released

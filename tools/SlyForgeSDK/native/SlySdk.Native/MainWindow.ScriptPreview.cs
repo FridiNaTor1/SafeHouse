@@ -25,9 +25,10 @@ public partial class MainWindow
     private string? scriptPreviewError;
 
     private SafeHouseInstallations.World? ScriptPreviewWorld => ScriptPreviewWorlds.SelectedItem as SafeHouseInstallations.World;
-    private SafeHouseInstallations.World? CurrentPlaytestWorld => current == "scripts" ? ScriptPreviewWorld ?? activeWorld : activeWorld;
+    private SafeHouseInstallations.World? CurrentPlaytestWorld =>
+        current == "scripts" && !InGadgetJsonWorkspace ? ScriptPreviewWorld ?? activeWorld : activeWorld;
 
-    private void SetScriptOutputLayout(bool visible, bool followWorld = false)
+    private void SetScriptOutputLayout(bool visible)
     {
         if (visible == scriptOutputVisible) return;
         var row = Shell.RowDefinitions[4];
@@ -43,20 +44,19 @@ public partial class MainWindow
             CancelScriptPreview();
         }
         scriptOutputVisible = visible;
-        ScriptPreviewSplitColumn.Width = ScriptGraphSplitColumn.Width = new GridLength(visible ? 4 : 0);
-        ScriptPreviewColumn.Width = new GridLength(visible ? 1 : 0, visible ? GridUnitType.Star : GridUnitType.Pixel);
-        ScriptGraphColumn.Width = new GridLength(visible ? .93 : 0, visible ? GridUnitType.Star : GridUnitType.Pixel);
-        ScriptPreviewPane.Visibility = ScriptGraphPane.Visibility = ScriptPreviewSplitter.Visibility = ScriptGraphSplitter.Visibility =
-            visible ? Visibility.Visible : Visibility.Collapsed;
-        if (visible) RefreshScriptPreviewWorlds(followWorld);
+        ScriptPreviewSplitColumn.Width = ScriptPreviewColumn.Width = new GridLength(0);
+        SetScriptGraphLayout(visible && !InGadgetJsonWorkspace);
+        ScriptPreviewPane.Visibility = ScriptPreviewSplitter.Visibility = Visibility.Collapsed;
+        ScriptGraphPane.Visibility = visible && !InGadgetJsonWorkspace ? Visibility.Visible : Visibility.Collapsed;
+        if (visible) RefreshScriptPreviewWorlds();
     }
 
-    private void RefreshScriptPreviewWorlds(bool followWorld = false)
+    private void RefreshScriptPreviewWorlds()
     {
         var installation = activeInstallation;
         var oldWorld = ScriptPreviewWorld;
         var worlds = GetWorlds().Where(world => world.Code is not ("dvd_menu" or "sampler_menu")).ToArray();
-        var desired = followWorld && activeWorld is { } currentWorld && worlds.Contains(currentWorld)
+        var desired = activeWorld is { } currentWorld && worlds.Contains(currentWorld)
             ? currentWorld : worlds.FirstOrDefault(world => world == oldWorld);
         var selected = desired ?? worlds.FirstOrDefault(world => world.Code == "v_ext") ?? worlds.FirstOrDefault();
         changingPreviewWorlds = true;
@@ -154,6 +154,7 @@ public partial class MainWindow
 
                 session = Directory.CreateTempSubdirectory("sly-sdk-playtest-");
                 string? package = null;
+                SafeHouseLuaLibraries.SourceMap? luaSourceMap = null;
                 if (luaProject is not null)
                 {
                     await SafeHouseLuaMods.RequireRuntime(game, LuaRuntimeRequired, token);
@@ -162,7 +163,9 @@ public partial class MainWindow
                             T("De gekoppelde SafeHouse-runtime ondersteunt deze Lua-debugger nog niet.",
                                 "The linked SafeHouse runtime does not support this Lua debugger yet."), token);
                     package = Path.Combine(session.FullName, "lua-preview.sly3mod");
-                    await SafeHouseLuaMods.Build(luaProject, game, drafts, replacements, package, token, scripts, snapshots);
+                    luaSourceMap = await SafeHouseLuaMods.Build(luaProject, game, drafts, replacements, package, token, scripts, snapshots);
+                    if (breakpoint is not null && luaSourceMap.HasLibraries)
+                        throw new InvalidOperationException(LuaLibraryDebugUnavailable);
                 }
                 else if (drafts.Length > 0 || scripts.Length > 0 || snapshots.Length > 0)
                 {
@@ -184,7 +187,7 @@ public partial class MainWindow
                 }, DispatcherPriority.Background, token).Task, token, line =>
                 {
                     if (breakpoint is not null) QueueLuaDebuggerUpdate(request, line);
-                    QueueLuaRuntimeOutput(luaProject, line);
+                    QueueLuaRuntimeOutput(luaProject, line, luaSourceMap);
                 });
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -278,5 +281,12 @@ public partial class MainWindow
         var isLua = sourcePath is { } file && IsLuaSource(file);
         ScriptGraphPane.SetDocument(isLua ? sourcePath : null, isLua ? CodeEditor.Text : null);
         ScriptGraphPane.SelectLine(CodeEditor.TextArea.Caret.Line);
+    }
+
+    private void SetScriptGraphLayout(bool visible)
+    {
+        ScriptGraphSplitColumn.Width = new GridLength(visible ? 4 : 0);
+        ScriptGraphColumn.Width = new GridLength(visible ? .93 : 0, visible ? GridUnitType.Star : GridUnitType.Pixel);
+        ScriptGraphSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 }

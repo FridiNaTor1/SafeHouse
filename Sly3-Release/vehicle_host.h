@@ -31,6 +31,7 @@ struct ModVehicleSpawnSource
     bool addon = false;
     ModVehicleFeedbackSettings feedback;
     ModVehicleDriveSettings drive;
+    float beamIntensity = 0.f;
 };
 
 bool StartModVehicleSpawnPlaytest(SW* world, std::string& error);
@@ -56,6 +57,7 @@ const ModVehicleSpawnSource* SpawnSourceForVehicle(const SW* world, const LO* ve
 LO* PloModVehicleSpawned(const SW* world);
 LO* PloModVehicleDriver(const SW* world);
 bool FModVehicleDriverActive(const SW* world, const LO* vehicle);
+bool FModVehicleParkingBrake(LO* vehicle, LO* other);
 bool FModVehicleTouchesCoin(const SW* world, LO* vehicle, const glm::vec3& center, float radius);
 bool FModVehicleExitPosition(SW* world, LO* vehicle, glm::vec3& center);
 }

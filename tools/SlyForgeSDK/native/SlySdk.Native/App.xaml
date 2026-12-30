@@ -1,8 +1,7 @@
 ﻿<Application x:Class="SlySdk.Native.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:SlySdk.Native"
-             StartupUri="MainWindow.xaml">
+             xmlns:local="clr-namespace:SlySdk.Native">
     <Application.Resources>
         <ResourceDictionary><ResourceDictionary.MergedDictionaries>
             <ResourceDictionary Source="Theme.xaml" />

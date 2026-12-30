@@ -22,6 +22,7 @@ struct Options {
     std::string layoutPath;     // --dump-layout
     bool live = false;          // --live: read the (private) profile instead of fake states
     std::string iso;            // --iso PATH: the disc image the install page opens with (live)
+    std::vector<std::string> dropMods; // --drop-mod PATH: replay a drop on the live Mods page
     double delay = 0;           // --delay SECONDS: wait (e.g. for the disc image search) before the shot
     // The Collection Style Launcher's shots: --frame-rate N (its fixed time step, 1 / N s; default 60) and --seconds S
     // (the shot after exactly S seconds of the menu's time, whatever else is pending: the animations' timing checks).

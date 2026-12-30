@@ -17,8 +17,8 @@ public partial class MainWindow
             "Draw the selected material’s UV triangles over its albedo.");
         Set(MaterialReplaceButton, "Vervang de albedo van de geselecteerde materiaalslot in je projectmodel.",
             "Replace the selected material slot’s albedo in your project model.");
-        Set(RigFlag, "Toon de botten in de oorspronkelijke rusthouding. Selecteer een bot om de verbinding te markeren.",
-            "Show the rest-pose bones. Select a joint to highlight its connection.");
+        Set(RigFlag, "Toon het skelet in de huidige pose. Schakel Rigbesturing in de Inspector in om ook de besturingsbotten te tonen.",
+            "Show the skeleton in the current pose. Enable Rig controls in the Inspector to show control joints as well.");
         Set(RigSaveJoint, "Sla de lokale XYZ-positie op in de project-GLB en ververst de meshpreview.",
             "Save local XYZ in the project GLB and refresh the skinned mesh preview.");
         Set(RigExportButton, "Schrijf een bestaande of bewerkte GLB met skins en clips uit voor Blender of een ander project.",

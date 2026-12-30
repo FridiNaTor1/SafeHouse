@@ -65,6 +65,24 @@ const BUILDKIND s_abuildInteract[] = {
     {"Warp point", 0x29, false, "-", "A warp point (exits and checkpoints put players there)."},
     {"Job marker", 0x6B, false, "the job's player", "A job's start marker."},
 };
+#if EDGAME_SLY3
+constexpr int s_cidJumpPad = 0x5E; // Sly 3-only launch pad, not the Sly 2 pickup at the same class number.
+constexpr int s_eopidPadTarget = 496;
+int JumpPadTarget(const LO* pad)
+{
+    for (auto option = pad->aopt.rbegin(); option != pad->aopt.rend(); ++option)
+        if (option->eopid == s_eopidPadTarget && !option->aval.empty())
+            return option->aval.front().n;
+    return 0;
+}
+struct QUICKPRESET { const char* id; const char* name; int cid; };
+constexpr QUICKPRESET s_quickPresets[] = {
+    {"prop", "Breakable prop", EDCID(0x62)},
+    {"light", "Light", EDCID(0x04)},
+    {"jump-pad", "Jump pad", s_cidJumpPad},
+    {"warp-point", "Warp point", EDCID(0x29)},
+};
+#endif
 }  // namespace
 
 // a working example of the class: a stored record placed away from the origin (the smallest, top-level first)
@@ -132,8 +150,142 @@ int CEditor::BuildFromPalette(int cid, bool fCurve, std::string& error)
 #endif
 }
 
+#if EDGAME_SLY3
+int CEditor::IobjQuickPreset(int cid, int* landing) const
+{
+    if (landing) *landing = 0;
+    int best = -1;
+    for (std::size_t i = 0; i < m_rec.aobj.size(); ++i)
+    {
+        const EDITOBJREC& record = m_rec.aobj[i];
+        if (record.cid != cid || record.depth != 0 || !record.plo || PloTopLevel(record.plo) != record.plo) continue;
+        const auto object = m_mpobj.find(record.plo);
+        if (object == m_mpobj.end() || object->second.imat < 0 || !FHasMatrix(record.plo)) continue;
+        const std::size_t matrix = m_rec.afield[std::size_t(object->second.imat)].ib;
+        if (matrix <= record.ibRecord || matrix + 48 > record.ibBody + record.cb) continue;
+
+        int target = 0;
+        if (cid == s_cidJumpPad)
+        {
+            const int field = IfieldOption(record.plo, s_eopidPadTarget);
+            if (field < 0 || !FOptionInt(record.plo, s_eopidPadTarget, target)
+                || target <= 0 || target == record.oid || target != JumpPadTarget(record.plo)) continue;
+            const std::size_t offset = m_rec.afield[std::size_t(field)].ib;
+            if (offset <= record.ibRecord || offset >= record.ibBody + record.cb) continue;
+            LO* destination = PloOid(target);
+            if (!destination || !FHasMatrix(destination)) continue;
+        }
+        if (best >= 0 && record.cb >= m_rec.aobj[std::size_t(best)].cb) continue;
+        best = int(i);
+        if (landing) *landing = target;
+    }
+    if (best >= 0 || cid != s_cidJumpPad) return best;
+
+    // A placed proxy can supply the landing binding itself. Copy its actual binary record, not the
+    // shared pad template, and only use a landing locator stored outside that proxy's instance.
+    for (const auto& object : m_psw->aploAll)
+    {
+        LO* pad = object.get();
+        if (pad->Cid() != s_cidJumpPad || pad->oidInstance <= 0) continue;
+        const int target = JumpPadTarget(pad);
+        LO* destination = target > 0 ? PloOid(target) : nullptr;
+        if (!destination || destination == pad || !FHasMatrix(destination)
+            || (pad->ploNs && destination->ploNs == pad->ploNs)) continue;
+        PLACE place;
+        if (!FPlace(pad, place) || !place.fProxy || place.ploLive != pad || place.iobjrec < 0) continue;
+        const EDITOBJREC& record = m_rec.aobj[std::size_t(place.iobjrec)];
+        if (record.depth != 0 || !record.ibMatrix || record.oid == target) continue;
+        if (best >= 0 && record.cb >= m_rec.aobj[std::size_t(best)].cb) continue;
+        best = place.iobjrec;
+        if (landing) *landing = target;
+    }
+    return best;
+}
+
+int CEditor::PlaceQuickPreset(int cid, std::string& error)
+{
+    int landing = 0;
+    const int group = CopyGroup(), source = IobjQuickPreset(cid, &landing);
+    if (group < 0) { error = T("No writable level group."); return 0; }
+    if (source < 0) { error = T("No compatible example in this level."); return 0; }
+    glm::vec3 position = m_cam.pos + DirPlace() * 600.0f, floor;
+    if (FSnapDown(position, floor)) position = floor;
+    position.x = SnapMove(position.x);
+    position.y = SnapMove(position.y);
+    if (cid == EDCID(0x04)) position.z += 300.0f;
+    const EDITOBJREC& record = m_rec.aobj[std::size_t(source)];
+    const std::string sourceClass = SzClass(record.cid);
+    const int sourceOid = record.oid;
+    const int oid = CopyRecord(source, group, &position, true, error);
+    if (!oid) return 0;
+    const auto undoCopy = [&] {
+        const std::string label = "Create " + sourceClass + " " + std::to_string(oid) + " from " + std::to_string(sourceOid);
+        if (m_proj.canUndo() && m_proj.history().back().label == label) Undo();
+    };
+    if (!m_plSel || (m_plSel->oid != oid && m_plSel->oidInstance != oid))
+    {
+        undoCopy();
+        error = T("The editor could not reload the placed object.");
+        return 0;
+    }
+    if (cid == s_cidJumpPad && (m_plSel->Cid() != s_cidJumpPad || JumpPadTarget(m_plSel) != landing))
+    {
+        undoCopy();
+        error = T("The copied jump pad lost its landing target. The placement was undone.");
+        return 0;
+    }
+    FrameSelected();
+    return oid;
+}
+
+void CEditor::DrawQuickPresets()
+{
+    ImGui::SeparatorText(T("Quick place"));
+    ImGui::TextWrapped("%s", T("Copies an object from this level into the view. The original stays in place."));
+    const bool targetGroup = CopyGroup() >= 0;
+    if (!targetGroup) ImGui::TextDisabled("%s", T("No writable level group."));
+    int requested = -1;
+    const int columns = ImGui::GetContentRegionAvail().x >= 370.0f ? 2 : 1;
+    if (ImGui::BeginTable("quick-place", columns, ImGuiTableFlags_SizingStretchSame))
+    {
+        for (const QUICKPRESET& preset : s_quickPresets)
+        {
+            ImGui::PushID(preset.id);
+            ImGui::TableNextColumn();
+            int landing = 0;
+            const int index = IobjQuickPreset(preset.cid, &landing);
+            ImGui::BeginDisabled(index < 0 || !targetGroup);
+            if (ImGui::Button(T(preset.name), ImVec2(-FLT_MIN, 0))) requested = preset.cid;
+            ImGui::EndDisabled();
+            if (landing > 0) ImGui::SetItemTooltip("%s", Fmt(T("Keeps the existing landing target (OID %d)."), landing).c_str());
+            else if (preset.cid == EDCID(0x29))
+                ImGui::SetItemTooltip("%s", T("Places a destination marker. Link a trigger or checkpoint to use it."));
+            if (index >= 0)
+                ImGui::TextDisabled("%s", Fmt(T("Source OID %d"), m_rec.aobj[std::size_t(index)].oid).c_str());
+            else ImGui::TextWrapped("%s", T(preset.cid == s_cidJumpPad
+                ? "No jump pad with a linked landing target."
+                : "No compatible example in this level."));
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (requested >= 0)
+    {
+        std::string error;
+        if (!PlaceQuickPreset(requested, error)) Status(error);
+    }
+}
+#endif
+
 void CEditor::DrawBuildPalette()
 {
+#if EDGAME_SLY3
+    if (m_fLibraryRun)
+    {
+        DrawQuickPresets();
+        if (!ImGui::CollapsingHeader(T("Advanced placement tools"))) return;
+    }
+#endif
     ImGui::SeparatorText(T("Traversal and interactive objects"));
     ImGui::TextColored(st::vec(st::muted), "%s", T("Each is a copy of a working one in this level, put in front of the camera; curves are laid out along the view."));
     ImGui::SetNextItemWidth(120);
@@ -460,10 +612,19 @@ void CEditor::DrawBuildSection(LO* plo)
     DrawInteractSection(plo);
     const std::string who = StrWhoUses(plo);
     if (who.empty()) return;
-    if (!ImGui::CollapsingHeader(TL("Use", "usesection").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
-    ImGui::TextColored(st::vec(st::muted), "%s:", T("Who uses it"));
-    ImGui::SameLine();
-    ImGui::TextWrapped("%s", who.c_str());
+    const auto object=m_mpobj.find(plo);
+    const bool curve=m_fLibraryRun && object!=m_mpobj.end() && object->second.ipath>=0;
+#if EDGAME_SLY3
+    if (m_fLibraryRun)
+    {
+        const bool open=details::section(curve ? "##pathUse" : "##useSection",T("Use"),17,!curve);
+        if (m_fScripted && ImGui::IsItemVisible()) m_detailTestPoints["path.use"]=details::center();
+        if (!open && !m_detailSearch[0]) return;
+    }
+    else
+#endif
+    if (!ImGui::CollapsingHeader(TL("Use","usesection").c_str(),ImGuiTreeNodeFlags_DefaultOpen)) return;
+    ImGui::TextWrapped("%s  ·  %s",T("Who uses it"),who.c_str());
 #if EDGAME_SLY2
     std::string awhy[3];
     int eopid = -1;
@@ -502,12 +663,11 @@ void CEditor::DrawBuildSection(LO* plo)
 #endif
     if (const auto it = m_mpobj.find(plo); it != m_mpobj.end() && it->second.ipath >= 0)
     {
-        if (ImGui::SmallButton(T("Lay out straight along the view"))) LayOutCurve(plo, m_buildLength);
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(100);
-        ImGui::DragFloat("##buildlen", &m_buildLength, 10.0f, 100.0f, 10000.0f, "%.0f");
-        ImGui::SameLine();
-        if (ImGui::SmallButton(T("Edit its points"))) { m_fCurveMode = true; m_ipoint = -1; }
+        ImGui::TextWrapped("%s",EditorLanguage()=="nl" ? "Lengte van het rechte pad" : "Straight path length");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::DragFloat("##buildlen",&m_buildLength,10.f,100.f,10000.f,"%.0f cm",ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::Button(T("Lay out straight along the view"),{-1,0})) LayOutCurve(plo,m_buildLength);
+        if (!curve && ImGui::Button(T("Edit its points"),{-1,0})) { m_fCurveMode=true; m_ipoint=-1; }
     }
 }
 
@@ -1156,6 +1316,20 @@ void CEditor::DrawInteractSection(LO* plo)
 bool CEditor::FBuildVerb(const std::string& verb, const std::string& arg)
 {
     if (FStatesVerb(verb, arg) || FLevelVerb(verb, arg) || FGuestVerb(verb, arg) || FPrefabVerb(verb, arg) || FLightingVerb(verb, arg) || FSoundVerb(verb, arg) || FCheckVerb(verb, arg) || FEverythingVerb(verb, arg) || FBrushEditVerb(verb, arg)) return true;
+#if EDGAME_SLY3
+    if (verb == "preset")   // --editor-do preset:prop|light|jump-pad|warp-point
+    {
+        const auto it = std::find_if(std::begin(s_quickPresets), std::end(s_quickPresets), [&](const QUICKPRESET& preset) { return arg == preset.id; });
+        if (it == std::end(s_quickPresets)) { Status("preset: unknown " + arg); return true; }
+        int landing = 0;
+        IobjQuickPreset(it->cid, &landing);
+        std::string error;
+        const int oid = PlaceQuickPreset(it->cid, error);
+        if (oid) Status(Fmt("preset: %s oid %d target %d", it->id, oid, landing));
+        else Status("preset: " + error);
+        return true;
+    }
+#endif
     if (verb == "optscan")   // optscan:A-B: every object with an option in A..B (its class and values)
     {
         int a = 0, b = 0;

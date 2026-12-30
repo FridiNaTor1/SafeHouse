@@ -1482,6 +1482,64 @@ static void SetExtraDrawBounds(EXTRADRAW& x, const ALO* palo, const glm::mat4& e
     x.sMRD = palo->sRadius;
 }
 
+// A HUD pickup is still a lit 3D model. Keep its lighting and draw in the
+// same camera-relative pose (0x1D0630). The spin is one turn per flight.
+static void HudRipPose(const RIPN& r, float u, glm::vec3& pos, glm::mat3& ori)
+{
+    pos = PosWorldFromCm(r.posCm);
+    float rad;
+    glm::vec3 axis;
+    DecomposeRotateMatrixRad(g_cm.mat * glm::transpose(r.ori), &rad, &axis);
+    ori = MatRotateAxis(rad * u, axis) * MatRotateAxis((u + u) * 3.14159274f, r.axisSpin9) * r.ori;
+}
+
+static glm::mat4 RipGlobMatrix(const GLOB& glob, const XF* pxf, const glm::mat4& object,
+                               const glm::mat4& inverse, const glm::mat4& pose)
+{
+    glm::mat4 world = pxf ? pxf->matWorld : object;
+    if (glob.fMatrix) world = world * glob.dmat;
+    return pose * (inverse * world);
+}
+
+}  // namespace
+
+// PAL 0x20CAC8 -> 0x1C84E8 -> 0x23D318 -> 0x1C66B8. The dropped coin leaves
+// the world before flying to the counter. Its hidden placement otherwise
+// retains the lighting of the last ground pose for the entire flight.
+void PlaceHudCoinLights(SCENE& scene, const std::vector<ALO*>& apalo)
+{
+    if (!s_pripgShared) return;
+    for (const RIPN& r : s_pripgShared->arip)
+    {
+        if (r.kind != 9 || !r.pmodel || r.pmodel->Cid() != S3CID(0x5B) || !r.pmodel->fRemoved ||
+            r.fRemoved || r.life <= 0.0f || g_clock.t < r.tBirth || g_clock.t > r.tBirth + r.life) continue;
+        const ALO* coin = static_cast<const ALO*>(r.pmodel);
+        const auto it = std::find(apalo.begin(), apalo.end(), coin);
+        if (it == apalo.end() || size_t(it - apalo.begin()) >= scene.aglobset.size()) continue;
+        SCENEGLOBSET& sgs = scene.aglobset[size_t(it - apalo.begin())];
+        // Never relight a reused proxy, another instance or a shared mesh.
+        if (!sgs.fTransform || !sgs.pglobset || sgs.pglobset == coin->pglobset ||
+            std::any_of(sgs.afVisible.begin(), sgs.afVisible.end(), [](uint8_t v) { return v != 0; })) continue;
+        const auto& groups = sgs.pglobset->aglob;
+        if (groups.size() != sgs.amatGlob.size() || groups.size() != sgs.apxfOwner.size()) continue;
+
+        const float u = (g_clock.t - r.tBirth) / r.life;
+        const float size = r.size[0] + u * (r.size[1] + u * r.size[2]);
+        glm::mat3 ori;
+        HudRipPose(r, u, sgs.posLight, ori);
+        sgs.fPosLight = sgs.fPosLightMoved = true;
+        glm::mat4 pose(ori * size);
+        pose[3] = glm::vec4(sgs.posLight, 1.0f);
+        const XF* obj = coin->apxfRef[2];
+        const glm::mat4 world = obj ? obj->matWorld : coin->axf.empty() ? glm::mat4(1.0f) : coin->axf[0]->matWorld;
+        const glm::mat4 inv = glm::inverse(world);
+        for (size_t i = 0; i < groups.size(); ++i)
+            sgs.amatGlob[i] = RipGlobMatrix(groups[i], sgs.apxfOwner[i], world, inv, pose);
+    }
+}
+
+namespace
+{
 // orig: 0x001CF338 / 0x001CF618 / 0x001CF518 / 0x001CFC88 (a RIP's model at its matrix, its size and alpha
 // polynomials of its age): for RenderScene, the model's globs at the RIP's matrix.
 void CollectRipDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
@@ -1546,17 +1604,7 @@ void CollectRipDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
                 ++c;
                 continue;
             }
-            if (r.kind == 9)
-            {
-                // 0x1D0630: at its screen point now; its orientation turned toward the camera's by the fraction of its
-                // life (the rotation from it to the camera's, 0x11BC00 / 0x11BCF8 / 0x11B500), spun once about the
-                // definition's axis, times its own
-                pos = PosWorldFromCm(r.posCm);
-                float rad;
-                glm::vec3 axis;
-                DecomposeRotateMatrixRad(g_cm.mat * glm::transpose(r.ori), &rad, &axis);
-                ori = MatRotateAxis(rad * u, axis) * MatRotateAxis((u + u) * 3.14159274f, r.axisSpin9) * r.ori;
-            }
+            if (r.kind == 9) HudRipPose(r, u, pos, ori);
             else if (r.kind == 3) ori = LookAt(r.vel, r.fFaceCamera ? -MatParticleCamera()[0] : glm::vec3(0, 0, 1));  // 0x1CF618: -CM +0x60's view row
             else if (r.kind == 10)
             {
@@ -1593,12 +1641,10 @@ void CollectRipDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
             {
                 const GLOB& glob = gs.aglob[i];
                 const XF* pxf = glob.oidOwner >= 0 ? PxfFindAlo(const_cast<ALO*>(pmodel), glob.oidOwner) : nullptr;
-                glm::mat4 mg = pxf ? pxf->matWorld : matAlo;
-                if (glob.fMatrix) mg = mg * glob.dmat;
                 EXTRADRAW x;
                 x.psgs = psgs;
                 x.iglob = i;
-                x.mat = m * (matAloInv * mg);
+                x.mat = RipGlobMatrix(glob, pxf, matAlo, matAloInv, m);
                 x.alpha = alpha;
                 SetExtraDrawBounds(x, pmodel, m * matAloInv);
                 aextra.push_back(x);

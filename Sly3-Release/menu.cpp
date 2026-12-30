@@ -55,6 +55,9 @@
 #include "../platform/platform.h"
 #include "../platform/system_settings.h"
 #include "modsave.h"
+#ifdef _WIN32
+#include "mod_shader_options.h"
+#endif
 
 #include <GLFW/glfw3.h>
 #include "../platform/monitor_select_glfw.h"
@@ -163,6 +166,7 @@ enum NATIVEID : int
     // (display.h hudPlacement) HUD Placement: after the aspect ratio (not in VR); 4:3, 16:9, 16:10, Match Screen. In place
     // of the original's Center Screen... (the options page)
     NID_HudPlacement,
+    NID_ShaderPage, NID_ShaderFirst,
     NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
@@ -171,6 +175,9 @@ constexpr uint32_t PFN_NativeDisplayPage = 0xFFFF0003;   // (the PC display opti
 constexpr uint32_t PFN_NativeControls = 0xFFFF0004;      // (a controls option: cycled)
 constexpr uint32_t PFN_NativeControlsPage = 0xFFFF0005;
 constexpr uint32_t PFN_NativeKeyboardPage = 0xFFFF0006;
+#ifdef _WIN32
+constexpr uint32_t PFN_ShaderPage = 0xFFFF0024, PFN_ShaderOption = 0xFFFF0025;
+#endif
 constexpr uint32_t PFN_NativeKey = 0xFFFF0007;           // (a key row: the next key pressed binds)
 constexpr uint32_t PFN_NativeLanguage = 0xFFFF0008;
 constexpr uint32_t PFN_NativeInvertPage = 0xFFFF0009;    // (Invert Controls...)
@@ -527,9 +534,66 @@ std::string StrMonitorChoice()
     return StrToGameText(shown.size() + std::strlen(achMode) <= cRoom ? shown + achMode : shown);
 }
 
+#ifdef _WIN32
+// The final row resets just the shader preferences.
+constexpr PTX s_shaderLabels[] = {
+    PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
+    PTX_ShaderGuardLights, PTX_ShaderWater, PTX_ShaderReflections, PTX_ShaderFoam,
+    PTX_ShaderBloom, PTX_ShaderGrading, PTX_ShaderPathTracing,
+};
+static_assert(std::size(s_shaderLabels) == std::size(slyforge::shader_ini::fields));
+constexpr int NID_ShaderReset = NID_ShaderFirst + int(std::size(s_shaderLabels));
+
+void StepShaderOption(int id, int direction, bool wrap)
+{
+    auto& options = slyforge::shaderOptions;
+    const auto previous = options;
+    if (id == NID_ShaderReset) options = {};
+    else
+    {
+        const auto& field = slyforge::shader_ini::fields[id - NID_ShaderFirst];
+        int& value = options.*field.member;
+        using Kind = slyforge::shader_ini::Kind;
+        if (field.kind == Kind::Toggle) value = wrap ? !value : direction > 0;
+        else if (field.kind == Kind::Quality)
+        {
+            constexpr int maximum = slyforge::PathTracingMax;
+            value = wrap ? (value + 1) % (maximum + 1) : std::clamp(value + direction, 0, maximum);
+        }
+        else
+        {
+            constexpr int step = slyforge::ShaderLevelStep;
+            const int next = direction > 0 ? (value / step + 1) * step : value > 0 ? ((value - 1) / step) * step : 0;
+            value = wrap && next > slyforge::ShaderLevelMax ? 0 : std::min(next, slyforge::ShaderLevelMax);
+        }
+    }
+    if (options != previous && !FSaveDisplaySettings(cane::userDirectory()))
+        std::fprintf(stderr, "settings: could not save SlyForge shaders in Settings.ini\n");
+}
+#endif
+
 std::string StrNative(int id)
 {
     if (id >= NID_LanguageFirst) return StrLangStoreDisplayName(id - NID_LanguageFirst);
+#ifdef _WIN32
+    if (id == NID_ShaderPage) return StrPort(PTX_ShaderPage);
+    if (id == NID_ShaderReset) return StrPort(PTX_ShaderReset);
+    if (id >= NID_ShaderFirst && id < NID_ShaderReset)
+    {
+        const int index = id - NID_ShaderFirst;
+        const auto& field = slyforge::shader_ini::fields[index];
+        const int value = slyforge::shaderOptions.*field.member;
+        using Kind = slyforge::shader_ini::Kind;
+        if (field.kind == Kind::Quality)
+        {
+            static constexpr PTX quality[] = {PTX_Off, PTX_ShaderBalance, PTX_VrHigh};
+            static_assert(std::size(quality) == slyforge::PathTracingMax + 1);
+            return StrPortValue(s_shaderLabels[index], StrPort(quality[std::clamp(value, 0, slyforge::PathTracingMax)]));
+        }
+        if (field.kind == Kind::Toggle || !value) return StrPortOnOff(s_shaderLabels[index], value != 0);
+        return StrPortValue(s_shaderLabels[index], std::to_string(value) + "%");
+    }
+#endif
     char ach[96];
     auto onOff = [](PTX ptx, bool f) { return StrPortOnOff(ptx, f); };
     switch (id)
@@ -1102,6 +1166,13 @@ int IdControlHelpText(LO* player, int k)
     }
     return -1;
 }
+// orig3 0x001D5598: the game menu (world 0, dvd_menu)
+void ExitToGameMenu()
+{
+    SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
+    RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
+    if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+}
 LO* PloMenuPlayer() { return s_psw ? PloPoCurrent(s_psw) : nullptr; }   // (orig3 the menu +0x18: the pad's player)
 
 // ------------------------------------------------------------ the pages' tables
@@ -1205,6 +1276,9 @@ std::vector<MENUENT> AentDisplayOptions()
         e.pfnSelect = PFN_NativeDisplay;
         a.push_back(e);
     }
+#ifdef _WIN32
+    if (slyforge::shaderOptionsAvailable) a.push_back({NID_ShaderPage, PFN_ShaderPage});
+#endif
     a.reserve(a.size() + 4);   // (NID_Upscale's rows inserted in place: the rows do not move)
     return a;
 }
@@ -1466,9 +1540,7 @@ void SelectEntry(MENUENT& e)
         e.grf |= 2;
         break;
     case m3::FN_YES_EXIT:                                                // orig3 0x001D5598: the game menu (world 0, dvd_menu)
-        SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
-        RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
-        if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+        ExitToGameMenu();
         e.grf |= 2;
         break;
     case m3::FN_CYCLE: CycleOption(e); break;
@@ -1537,6 +1609,17 @@ void SelectEntry(MENUENT& e)
     case PFN_NativeKeyboardPage: ReplacePage(AentKeyboard(), 0); e.grf |= 2; break;
     case PFN_NativeInvertPage: ReplacePage(AentInvert(), VA_NativeInvertPage); e.grf |= 2; break;
     case PFN_NativeDisplayPage: ReplacePage(AentDisplayOptions(), 0); e.grf |= 2; break;
+#ifdef _WIN32
+    case PFN_ShaderPage:
+    {
+        std::vector<MENUENT> rows;
+        for (int id = NID_ShaderFirst; id <= NID_ShaderReset; ++id) rows.push_back({id, PFN_ShaderOption});
+        ReplacePage(std::move(rows), 0);
+        e.grf |= 2;
+        break;
+    }
+    case PFN_ShaderOption: StepShaderOption(e.id, 1, true); e.grf |= 2; break;
+#endif
     case PFN_NativeKey:
         if (g_gl.window)
         {
@@ -1732,6 +1815,14 @@ void OpenLanguageMenu(SW* psw)
 
 bool FCardSettled() { return FCardSettled3(); }
 
+// (PC) the pause menu's own way out of a two-player game, for the split screen's controller page (splitscreen3.cpp)
+void LeaveTwoPlayerGame3(SW* psw)
+{
+    s_psw = psw;
+    if (NChallengeMode3() == 2) EndChallenge3(psw);
+    else ExitToGameMenu();
+}
+
 // orig3 0x001D3288
 void UpdateMenu(SW* psw)
 {
@@ -1863,6 +1954,14 @@ void UpdateMenu(SW* psw)
         {
             // (Outline Thickness: left / right step the value, as a slider)
             MENUENT& e = pe->aent[size_t(pe->isel)];
+#ifdef _WIN32
+            if (e.pfnSelect == PFN_ShaderOption && e.id != NID_ShaderReset)
+                if (const int n = NStepLeftRight())
+                {
+                    StepShaderOption(e.id, n, false);
+                    return;
+                }
+#endif
             if (e.id == NID_OutlineThickness)
                 if (const int n = NStepLeftRight())
                 {

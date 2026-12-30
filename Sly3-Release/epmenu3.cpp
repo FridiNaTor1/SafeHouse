@@ -1,6 +1,9 @@
 // See epmenu3.h. Ported from the Sly 3 asm (orig3 addresses in the comments).
 
 #include "epmenu3.h"
+#include "mod_test_world.h"
+#include "replay.h"
+#include "runtime/voyage_end.h"
 #include "duel3.h"
 #include "galleon3.h"
 #include "booty.h"
@@ -591,6 +594,68 @@ void StartEpisode3(SW* psw, int iep, int grfExtra)
     RequestWorldWarp(psw, iworld, sly3::POINT_DEFAULT, -1, grfExtra);
 }
 
+namespace
+{
+void QueueEpisodeIntro3(int episode)
+{
+    if (DtEpisode3(episode) != 0.0f) return;
+    if (const auto key = UElf(VA_INTRO_MOVIE + 4u * uint32_t(episode)))
+        QueueMovie(g_disc.PbElf(key, sly3::CB_KEY));
+}
+}
+
+bool slyforge::voyage::startEpisode(SW* world, int episode)
+{
+    if (!world || world != g_psw || !sly3::FModTestWorld(world) || !g_transition.fWorldDataLoaded ||
+        g_transition.iwrecCur != g_disc.IworldFromName("p_at_sea") || g_transition.fPending ||
+        g_transition.fWipeReq || g_transition.wipes != WIPES_Idle || FMoviesQueued() ||
+        episode < sly3::EP_Venice || episode > sly3::EP_Isle || FEpisodeComplete3(episode))
+        return false;
+
+    // The sea trial can leave a player or checkpoint from the Pirate world.
+    // Let the same episode selector as the chooser pick the actual first world
+    // and task, including China's opening, the ship and the Isle's checkpoint.
+    const auto previous = g_gametasks3;
+    g_gametasks3 = {};
+    StartEpisode3(world, episode);
+    if (!g_transition.fPending)
+    {
+        g_gametasks3 = previous;
+        return false;
+    }
+    QueueEpisodeIntro3(episode);
+    return true;
+}
+
+bool slyforge::voyage::redirectEnding(SW* world, int dockRecord)
+{
+    const int episode = IepisodeCur();
+    if (!world || world != g_psw || !g_transition.fWorldDataLoaded || !g_transition.fPending ||
+        g_transition.fWipeReq || FMoviesQueued() || FChallengeRunning3() || FReplayActive() ||
+        episode < sly3::EP_Venice || episode > sly3::EP_Isle ||
+        dockRecord != NElf(sly3::VA_EPISODE_WORLDS + 4u * uint32_t(episode)))
+        return false;
+
+    // UpdateExit owns state 5 until unload. A pause-menu return, retry, interior
+    // change or challenge must never look like the episode's closing movie.
+    const auto* exit = dynamic_cast<const LOXSHAPE*>(world->ploExitPending);
+    const auto& req = g_transition.req;
+    if (!exit || exit->nState != 5 || exit->aabKey.size() < 2 || req.flags != TRANSF_INPLACE3 ||
+        IworldOfChk(req.abChk) != 0 || IworldOfChk(exit->aabKey.front().data()) != 0 ||
+        !FEpisodeComplete3(episode))
+        return false;
+    if (std::none_of(g_tasks3.ajob.begin(), g_tasks3.ajob.end(), [exit](const auto& job) {
+            return job->ploExit == exit && FJobDone3(job.get());
+        }))
+        return false;
+
+    // Keep progress, rewards and the completed movie batch. A fresh request
+    // discards the finale's checkpoint and avoids resetting a boss room in place.
+    g_gametasks3 = {};
+    RequestWorldWarp(world, dockRecord, sly3::POINT_DEFAULT, -1);
+    return true;
+}
+
 // ------------------------------------------------------------ the chooser
 void SetEpMenuReturn3(int iep)
 {
@@ -860,8 +925,7 @@ void UpdateEpMenu3(SW* psw)
             switch (e.kind)
             {
             case 0:   // Start / Continue Episode
-                if (DtEpisode3(p.cur) == 0.0f && UElf(VA_INTRO_MOVIE + 4 * uint32_t(p.cur)))
-                    QueueMovie(g_disc.PbElf(UElf(VA_INTRO_MOVIE + 4 * uint32_t(p.cur)), 64));
+                QueueEpisodeIntro3(p.cur);
                 StartEpisode3(psw, p.cur);
                 break;
             case 1:   // a movie, then the chooser again on this entry

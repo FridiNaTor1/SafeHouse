@@ -12,7 +12,7 @@
 // Migration: with no Settings.ini the old Saves/system_settings.dat is read once (as for Sly 2). Sly 3 never had a
 // playable save to take options from, so there are no pending save options.
 #include <string_view>
-#include "sly2_settings.h"
+#include "sly1_settings.h"   // (Brightness and Dead Zone, as Sly 1's)
 
 namespace cane::settings {
 
@@ -54,6 +54,10 @@ inline const std::vector<Sly2Key>& sly3Schema() {
                                   return false;
                               } });
             }
+        k.push_back(detail::sly1PercentKey("Controller", "Dead Zone", "5 to 50 (%): how far a stick moves before it counts",
+                                           &Sly1Options::deadZone, 5, 50));
+        k.push_back(detail::sly1PercentKey("Graphics", "Brightness", "50 to 150 (%): the picture's gamma; 100 is the original's",
+                                           &Sly1Options::gamma, 50, 150));
         // (s3-3dtoggle) the original's 3-D (anaglyph) mode: off by default (never asked, not offered)
         k.push_back(detail::gameBoolKey("Graphics", "3D Mode",
                                 "On: the original's red / cyan 3-D glasses mode is offered (the 3-D question, the job chooser's\n"

@@ -6,10 +6,11 @@ Steps: the locked NDK dependencies (bootstrap-dependencies.py, skipped when comp
 assembleDebug of android/. No game data, ISO, save or extracted file is ever staged: the player imports their own disc
 image in the app. Debug signing is for testing; a store release needs its own signing configuration.
 
-Builds run at low priority (nice 19, idle I/O) with at most --parallel jobs, so the machine stays usable.
+Builds run at low priority (nice 19, idle I/O where available) with at most --parallel jobs.
 """
 import argparse
 import os
+import platform
 import re
 from pathlib import Path
 import hashlib
@@ -47,9 +48,22 @@ def openxr_loader(deps, abi):
 
 
 def run(command, environment=None, cwd=None):
-    command = ['nice', '-n', '19', 'ionice', '-c3'] + [str(c) for c in command]
+    priority = ['nice', '-n', '19']
+    if platform.system() == 'Linux' and shutil.which('ionice'):
+        priority += ['ionice', '-c3']
+    command = priority + [str(c) for c in command]
     print('+ ' + ' '.join(command), flush=True)
     subprocess.run(command, check=True, env=environment, cwd=cwd)
+
+
+def game_enabled(cache, option, library):
+    # CMake can leave a stale .so after reconfiguring an existing build.
+    # Respect the configured target even when it has not been built yet.
+    match = re.search(r'^' + re.escape(option) + r':BOOL=(.*)$', cache, re.M)
+    if not match:
+        return library.is_file()
+    value = match[1].strip().upper()
+    return value not in ('', '0', 'FALSE', 'OFF', 'NO', 'N', 'IGNORE', 'NOTFOUND') and not value.endswith('-NOTFOUND')
 
 
 def main():
@@ -66,7 +80,13 @@ def main():
                         help="Bentley's Hackpack: the game and its installer (default on; --no-bentley leaves it out)")
     parser.add_argument('--native-only', action='store_true', help='stop after the native build and staging')
     args = parser.parse_args()
+    # Match the NDK host selected by bootstrap-dependencies.py. Apple's
+    # universal tools use darwin-x86_64 on both Intel and Apple Silicon.
+    host = {'Linux': 'linux-x86_64', 'Darwin': 'darwin-x86_64'}.get(platform.system())
+    if not host:
+        parser.error('Use Linux, macOS, or WSL to build the POSIX native dependencies')
     ndk = args.sdk / 'ndk' / NDK_VERSION
+    tools = ndk / 'toolchains/llvm/prebuilt' / host
     if not (ndk / 'build/cmake/android.toolchain.cmake').is_file():
         parser.error('Android NDK ' + NDK_VERSION + ' is missing under ' + str(args.sdk))
     deps = ROOT / 'build/android-deps'
@@ -98,12 +118,11 @@ def main():
     jni.mkdir(parents=True)
     triple = 'aarch64-linux-android' if args.abi == 'arm64-v8a' else 'x86_64-linux-android'
     libraries = [native / 'lib' / name for name in ('libsafehouse.so', 'libcane-extractor.so', 'libSly2-Release.so')]
-    # (Sly 3: in the same app unless the native build was configured with -DCANE_BUILD_SLY3=OFF)
-    if (native / 'lib/libSly3-Release.so').is_file() or 'CANE_BUILD_SLY3:BOOL=ON' in (native / 'CMakeCache.txt').read_text():
-        libraries.append(native / 'lib/libSly3-Release.so')
-    # (Sly 1, from the Sly1/ submodule: likewise, -DCANE_BUILD_SLY1=OFF leaves it out)
-    if (native / 'lib/libSly1-Release.so').is_file() or 'CANE_BUILD_SLY1:BOOL=ON' in (native / 'CMakeCache.txt').read_text():
-        libraries.append(native / 'lib/libSly1-Release.so')
+    cache = (native / 'CMakeCache.txt').read_text()
+    for game in ('Sly3', 'Sly1'):
+        library = native / 'lib' / ('lib' + game + '-Release.so')
+        if game_enabled(cache, 'CANE_BUILD_' + game.upper(), library):
+            libraries.append(library)
     # (Bentley's Hackpack: unless --no-bentley, Bentley-Release/notes/ANDROID.md)
     if args.bentley:
         libraries.append(native / 'lib/libBentley-Release.so')
@@ -111,9 +130,9 @@ def main():
     if args.abi == 'arm64-v8a':
         libraries += [native / 'lib' / name for name in ('libhook_impl.so', 'libmain_hook.so')]
     libraries += [install / 'lib' / name for name in ('libSDL2.so', 'libavcodec.so', 'libavformat.so', 'libavutil.so', 'libswscale.so')]
-    libraries.append(ndk / 'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib' / triple / 'libc++_shared.so')
+    libraries.append(tools / 'sysroot/usr/lib' / triple / 'libc++_shared.so')
     libraries.append(openxr_loader(deps, args.abi))
-    strip = ndk / 'toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+    strip = tools / 'bin/llvm-strip'
     for library in libraries:
         if not library.is_file():
             raise SystemExit('missing native library: ' + str(library))
@@ -150,12 +169,18 @@ def main():
     build_number = os.environ.get('SAFEHOUSE_BUILD_NUMBER', '') or '0'
     if not base or not build_number.isdigit():
         parser.error('no project version in CMakeLists.txt, or SAFEHOUSE_BUILD_NUMBER is not a number')
-    run([args.gradle, '-p', ROOT / 'android', 'assembleRelease' if release else 'assembleDebug', '--console=plain',
+    # Exercise the picker handoff and touch geometry on the host JVM in the existing packaging job.
+    tests = ['test' + variant.capitalize() + 'UnitTest'] if os.environ.get('GITHUB_ACTIONS') == 'true' else []
+    run([args.gradle, '-p', ROOT / 'android', *tests, 'assemble' + variant.capitalize(), '--console=plain',
          '--max-workers=2', '--no-daemon', '--project-cache-dir', stage / 'gradle-project-cache',
          '-PsafehouseAppBuildDir=' + str(gradle_build), '-PsafehouseJniDir=' + str(stage / 'jniLibs'),
          '-PsafehouseAssetsDir=' + str(assets), '-PsafehouseBaseVersion=' + base[1], '-PsafehouseBuildNumber=' + build_number]
         + (['-PsafehouseVersion=' + version] if version else [])
-        + (['-PsafehouseDebuggable=true'] if os.environ.get('SAFEHOUSE_ANDROID_DEBUGGABLE') == '1' else []), environment)
+        + (['-PsafehouseDebuggable=true'] if os.environ.get('SAFEHOUSE_ANDROID_DEBUGGABLE') == '1' else [])
+        # (a local test build beside the installed app: android/app/build.gradle)
+        + ['-P' + key + '=' + os.environ[name] for key, name in (('safehouseAppId', 'SAFEHOUSE_ANDROID_APP_ID'),
+                                                                  ('safehouseAppLabel', 'SAFEHOUSE_ANDROID_APP_LABEL')) if os.environ.get(name)],
+        environment)
     apk = gradle_build / 'outputs/apk' / variant / ('app-' + variant + '.apk')
     dist = ROOT / 'dist/android'
     dist.mkdir(parents=True, exist_ok=True)

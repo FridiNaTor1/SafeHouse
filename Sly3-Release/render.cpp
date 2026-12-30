@@ -6,7 +6,13 @@
 #include "render.h"
 #include "simdmat.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/command_rights.h"
 #include "runtime/material_api.h"
+#include "runtime/world_tile.h"
+#include "runtime/library.h"
+#include "runtime/pack_materials.h"
+#include "shader_menu.h"
+void slyforge::packs::configureMaterials(const std::filesystem::path& pack) { materials.configure(pack); }
 #endif
 #include "drawdist.h"
 
@@ -86,6 +92,7 @@ struct SUBGLOBGPU
     int iframe = -1;
     GLuint vao = 0;
     uint8_t fCull = 0;
+    bool fAtlas = false;
     std::vector<PASSCMD> apasscmd;
     SUBGLOBGPU* pnextVao = nullptr;   // the same SUBGLOB drawn from another arena (an instance's own vertices)
     uint32_t genTex = 0;              // the texture cache's generation its states were made in (s_genTexCache)
@@ -123,8 +130,32 @@ inline GPUCOL ColOfGpuVtx(const GPUVTX& v)
     return c;
 }
 
-std::vector<std::unique_ptr<GLGLOB>> s_aglglob;
+using GLOBUPLOADS = std::vector<std::unique_ptr<GLGLOB>>;
+struct ARENABUFFERS { GLuint vao = 0, vbo = 0, vboColor = 0, ebo = 0; };
+GLOBUPLOADS s_aglglob;
 std::map<std::pair<const BMP*, const CLUT*>, GLuint> s_mptex;
+#ifdef SLY_RUNTIME_BEHAVIOR
+// A streamed tile gets one exclusive geometry arena. None of its source
+// pointers (shader, bitmap, palette, sub-draw) enter the world caches.
+struct ATLASGPU
+{
+    ARENABUFFERS arena;
+    GLOBUPLOADS globs;
+    std::deque<SUBGLOBGPU> subs;
+    decltype(s_mptex) textures;
+};
+std::unordered_map<const SCENE*, ATLASGPU> s_atlas;
+ATLASGPU* AtlasOfVao(GLuint vao)
+{
+    if (vao)
+        for (auto& entry : s_atlas)
+            if (entry.second.arena.vao == vao) return &entry.second;
+    return nullptr;
+}
+bool s_fAtlasAlive = true;
+std::vector<GLuint> s_atlasVaosFreed, s_atlasBuffersFreed;
+uint32_t s_genAtlasPull = 0;
+#endif
 // (bumped when the texture cache is reset: a SUBGLOB's cached states name its GL textures, which are deleted then. Only
 // the PC guests' kept-world globs (pcloader.h) outlive a world load with their cache: they are drawn again in the next
 // world and must not keep the deleted names, which the new world's textures reuse: R5x, the guests' wrong textures
@@ -288,7 +319,16 @@ void ForgetTexHandles(const std::vector<GLuint>& atex)
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 } // namespace
+static void QueryGlobUniforms();
 namespace slyforge::commands::materialApi {
+bool prepareRenderer()
+{
+    if (!rendererReady || !g_gl.window) return false;
+    if (glGlobShaderMaterial.ID) return true;
+    rendererReady = FBuildGlobMaterial();
+    if (rendererReady) QueryGlobUniforms();
+    return rendererReady;
+}
 uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
 {
     if (!rendererReady || !g_gl.window || !rgba) return 0;
@@ -332,6 +372,14 @@ namespace {
 
 void DeleteRetiredTextures()
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // A tile can retire in a simulation tick without a current context.
+    // Only numeric names survive until the next render-thread drain.
+    for (GLuint vao : s_atlasVaosFreed) GlDeleteVertexArray(vao);
+    for (GLuint buf : s_atlasBuffersFreed) GlDeleteBuffer(buf);
+    s_atlasVaosFreed.clear();
+    s_atlasBuffersFreed.clear();
+#endif
     if (!s_atexFreed.empty())
     {
         ForgetTexHandles(s_atexFreed);
@@ -341,14 +389,21 @@ void DeleteRetiredTextures()
     }
 }
 
-GLuint TexFromSel(const TEXSEL& sel)
+GLuint TexFromSel(const TEXSEL& sel, [[maybe_unused]] GLuint vao = 0)
 {
     InitCommonOnce();
     DeleteRetiredTextures();
     if (!sel.pbmp) return s_texWhite;
     const std::pair<const BMP*, const CLUT*> key(sel.pbmp, sel.pclut);
-    auto it = s_mptex.find(key);
-    if (it != s_mptex.end()) return it->second;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    auto* atlas = AtlasOfVao(vao);
+    auto& cache = atlas ? atlas->textures : s_mptex;
+#else
+    constexpr bool atlas = false;
+    auto& cache = s_mptex;
+#endif
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
     std::vector<uint8_t> rgba;
     std::string error;
     GLuint tex = s_texWhite;
@@ -361,12 +416,18 @@ GLuint TexFromSel(const TEXSEL& sel)
     {
         // (a texture mod: Mods/Textures/<W>x<H>_<hash>.png; streamed: loaded on the other cores,
         // TakeStreamedTextureMods, the original texture until then)
-        const bool fStreamed = FTextureModStreaming();
+        // The worker returns opaque BMP / CLUT keys. A reloaded tile could
+        // reuse those addresses before the old request finishes.
+        const bool fStreamed = !atlas && FTextureModStreaming();
         if (fStreamed) RequestTextureMod(rgba, sel.pbmp->dx, sel.pbmp->dy, sel.pbmp, sel.pclut);
         if (const GLuint texMod = fStreamed ? 0 : GlTexFromMod(rgba, sel.pbmp->dx, sel.pbmp->dy))
         {
-            s_mptex[key] = texMod;
+            cache[key] = texMod;
             NoteTexMinAlpha(texMod, 0);   // (the replacement's own alpha: not known here)
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (FTextureIsPackSurface(texMod))
+                slyforge::packs::materials.match(texMod,rgba,sel.pbmp->dx,sel.pbmp->dy,true);
+#endif
             ++g_renderstats.ctexture;
             if (fStats) TexStatsTexture(MsTexStatsNow() - tStats0, true);
             return texMod;
@@ -388,10 +449,15 @@ GLuint TexFromSel(const TEXSEL& sel)
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sel.pbmp->dx, sel.pbmp->dy, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
         }
         if (fStats) { glFinish(); TexStatsAdd(TEXSTATK_StockUpload, MsTexStatsNow() - tUp0); }
-        s_mptexsize[tex] = {sel.pbmp->dx, sel.pbmp->dy};   // (g_fGlobArrays: LayerRefOfTex)
+        // Atlas textures use the bound-texture path. Shared array pages
+        // cannot give back a single tile's layers at unload.
+        if (!atlas) s_mptexsize[tex] = {sel.pbmp->dx, sel.pbmp->dy};   // (g_fGlobArrays: LayerRefOfTex)
         uint8_t aMin = 255, aMax = 0;
         for (size_t i = 3; i < rgba.size(); i += 4) aMin = std::min(aMin, rgba[i]), aMax = std::max(aMax, rgba[i]);
         NoteTexMinAlpha(tex, rgba.size() >= 4 ? aMin : 0, rgba.size() >= 4 ? int(aMax) : -1);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (aMin >= 128 && !rgba.empty()) slyforge::packs::materials.match(tex,rgba,sel.pbmp->dx,sel.pbmp->dy);
+#endif
         ++g_renderstats.ctexture;
         if (fStats) TexStatsTexture(MsTexStatsNow() - tStats0, false);
     }
@@ -401,7 +467,7 @@ GLuint TexFromSel(const TEXSEL& sel)
         static int s_cwarn = 0;
         if (s_cwarn++ < 10) std::fprintf(stderr, "texture 0x%X: %s\n", sel.pbmp->id, error.c_str());
     }
-    s_mptex[key] = tex;
+    cache[key] = tex;
     return tex;
 }
 
@@ -570,7 +636,7 @@ const PULLARENA* PpullArena(GLuint vao)
     return &it->second;
 }
 
-void FlushArena()
+void FlushArena(ARENABUFFERS* owner = nullptr)
 {
     if (s_apglArena.empty()) return;
     GLuint vao = 0, vbo = 0, ebo = 0;
@@ -654,6 +720,7 @@ void FlushArena()
     glVertexAttribDivisor(6, 1);
     glBindVertexArray(0);
     }
+    if (owner) *owner = {vao, vbo, vboColor, ebo};
     for (GLGLOB* pgl : s_apglArena) { pgl->vao = vao; pgl->vbo = vbo; pgl->vboColor = vboColor; }
     if (g_fDrawUniform) s_mppullarena[vao] = PULLARENA{vbo, vboColor, s_aindexArena};
     s_apglArena.clear();
@@ -691,7 +758,7 @@ void* PvMapRange(GLuint buffer, size_t off, size_t cb)
     return pk && pk->mapRange && cb ? pk->mapRange(buffer, off, cb) : nullptr;
 }
 
-void BuildGlobGpu(GLOB& glob)
+void BuildGlobGpu(GLOB& glob, GLOBUPLOADS& uploads)
 {
     if (glob.pgl) return;  // (a GLOBSET shared by several scene entries)
     if (glob.meshk == MESHK_Strips && !glob.avtx.empty() && !glob.aindex.empty())
@@ -702,7 +769,7 @@ void BuildGlobGpu(GLOB& glob)
         AppendArena(pgl.get(), av, glob.aindex);
         SetSubBounds(pgl.get(), glob);
         glob.pgl = pgl.get();
-        s_aglglob.push_back(std::move(pgl));
+        uploads.push_back(std::move(pgl));
     }
     else if (glob.meshk == MESHK_Indexed && !glob.asubfx.empty())
     {
@@ -733,7 +800,7 @@ void BuildGlobGpu(GLOB& glob)
         AppendArena(pgl.get(), av, ai);
         pgl->cindex = GLsizei(ai.size());
         glob.pgl = pgl.get();
-        s_aglglob.push_back(std::move(pgl));
+        uploads.push_back(std::move(pgl));
     }
     else if (glob.meshk == MESHK_CelBorder && !glob.asubcel.empty())
     {
@@ -763,7 +830,7 @@ void BuildGlobGpu(GLOB& glob)
         pgl->cedge = GLsizei(aedge.size() / 4);
         SetBounds(pgl.get(), aedge.size(), [&](size_t i) { return glm::vec3(aedge[i]); });
         glob.pgl = pgl.get();
-        s_aglglob.push_back(std::move(pgl));
+        uploads.push_back(std::move(pgl));
     }
 }
 
@@ -952,11 +1019,13 @@ struct UNIFORMS
 // The glob programs: 0 glGlobShader, 1 glGlobShaderNoKill (no discards: the runs without alpha test and DATE); 2 / 3 the
 // same without the near-clip geometry stage (perf-4: the runs whose draws cannot reach the near plane). Each has its own
 // uniform locations and values; s_pu is the bound one's (RenderPass's useGlob).
-constexpr int CPROGGLOB = 4;
+// 4 glGlobShaderMaterial / 5 glGlobShaderMaterialNoGeom: only the runs with a mod's material (DSTATE::fMaterial).
+constexpr int CPROGGLOB = 6;
 UNIFORMS s_au[CPROGGLOB];
 const UNIFORMS* s_pu = &s_au[0];
 int s_iprogGlob = 0;
-GLSHADER* const s_apshGlob[CPROGGLOB] = {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom};
+GLSHADER* const s_apshGlob[CPROGGLOB] = {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom,
+                                         &glGlobShaderMaterial, &glGlobShaderMaterialNoGeom};
 // The glob uniforms outside DSTATE that a draw inherits from whatever set them last (rgbaConst: the volumes and hulls;
 // fFogBlack: the passes): kept per program, brought to the last value set when it is bound (SyncGlobInherited).
 struct GLOBINHERIT { glm::vec4 rgbaConst{0.0f}; int fFogBlack = 0; };
@@ -992,7 +1061,7 @@ struct DSTATE
     uint8_t fFogBlack = 0;      // FOGCOL 0 (0x1EB960: the additive passes of kinds 1 / 7)
     uint8_t fFba = 0;           // FBA 1 (kinds 4 / 6: 0x16E3C8's GS block 0x2DF700): the alpha's bit 7 (stencil STENCIL_FBA)
     uint8_t fNoStencil = 0;     // (vkalpha) before anything in the pass sets the stencil's FBA bit: no stencil test / write
-    uint8_t fMaterial = 0;      // (a mod's material, glob.frag SfSurface: its cutout discards, so not the NOKILL program)
+    uint8_t fMaterial = 0;      // (a mod's material, glob.frag SfSurface: the glob programs with SLY_MATERIAL)
 };
 static_assert(sizeof(DSTATE) == 32);
 bool operator==(const DSTATE& a, const DSTATE& b) { return std::memcmp(&a, &b, sizeof(DSTATE)) == 0; }
@@ -1011,10 +1080,37 @@ struct DSTATEHASH
 };
 std::vector<DSTATE> s_astate;
 std::unordered_map<DSTATE, uint32_t, DSTATEHASH> s_mpstate;
+#ifdef SLY_RUNTIME_BEHAVIOR
+// PacketStateOf caches the backend's pipeline per index. Only reuse a
+// retired tile's index for the same pipeline (VAO and texture are bound
+// separately), so a round trip cannot leak packet states or mix materials.
+DSTATE AtlasPipeline(DSTATE st)
+{
+    st.vao = st.tex = 0;
+    return st;
+}
+std::unordered_map<DSTATE, std::vector<uint32_t>, DSTATEHASH> s_freeAtlasStates;
+#endif
 uint32_t IstateOf(const DSTATE& st)
 {
     auto it = s_mpstate.find(st);
     if (it != s_mpstate.end()) return it->second;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!s_freeAtlasStates.empty() && AtlasOfVao(st.vao))
+    {
+        const auto free = s_freeAtlasStates.find(AtlasPipeline(st));
+        if (free != s_freeAtlasStates.end())
+        {
+            const uint32_t i = free->second.back();
+            free->second.pop_back();
+            if (free->second.empty()) s_freeAtlasStates.erase(free);
+            s_astate[i] = st;
+            s_mpstate.emplace(st, i);
+            if (g_fGlobArrays) ++s_genArray; // the optional state ranking visits vacant slots too
+            return i;
+        }
+    }
+#endif
     const uint32_t i = uint32_t(s_astate.size());
     s_astate.push_back(st);
     s_mpstate.emplace(st, i);
@@ -1116,6 +1212,18 @@ ALLPASS AllPassOf(uint32_t istate)
 }
 
 std::deque<SUBGLOBGPU> s_asubgpu;
+SUBGLOBGPU* NewSubgpu([[maybe_unused]] GLuint vao)
+{
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (auto* atlas = AtlasOfVao(vao))
+    {
+        auto* p = &atlas->subs.emplace_back();
+        p->fAtlas = true;
+        return p;
+    }
+#endif
+    return &s_asubgpu.emplace_back();
+}
 
 struct CMD
 {
@@ -1450,6 +1558,11 @@ struct STATECACHE
 };
 // a run's state draws with the program without discards (glGlobShaderNoKill) unless it alpha-tests or has a mod's material
 inline bool FStateNeedsKill(const DSTATE& st) { return (st.ate && st.afailMode) || st.fMaterial; }
+// useGlob's program for a run: bit 0 without discards, bit 1 without the near-clip stage, bit 2 a mod's material
+inline int IprogOfRun(const DSTATE& st, bool fKeepKill, bool fNoClip)
+{
+    return (st.fMaterial ? 4 : FStateNeedsKill(st) || fKeepKill ? 0 : 1) | (fNoClip ? 2 : 0);
+}
 
 // The bound glob program's inherited uniforms brought to the last values set (GLOBINHERIT); a changed fFogBlack makes
 // sc set that program's uniforms again at its next run.
@@ -1550,7 +1663,7 @@ void EmitPass(std::vector<PASSCMD>& apasscmd, DSTATE st, const SUBGLOB& sub, con
     if (pass.fTextured)
     {
         const TEXSEL sel = TexselFromShd(sub.pshd, sub.psaa ? sub.psaa->iframe : 0, pass.itexPass);
-        st.tex = TexFromSel(sel);
+        st.tex = TexFromSel(sel, st.vao);
         st.sampler = SamplerFor(st.tex, uint8_t((sel.fClampS ? 1 : 0) | (sel.fClampT ? 2 : 0) | (pass.fNearest ? 4 : 0)));
         if (s_psubEmitting) s_mptexapsub[st.tex].insert(s_psubEmitting);
     }
@@ -1618,7 +1731,7 @@ const SUBGLOBGPU& SubgpuOf(const SUBGLOB& sub, GLuint vao, uint8_t fCull)
     SUBGLOBGPU* p = sub.pgpu;
     if (!p || p->powner != &sub)
     {
-        p = &s_asubgpu.emplace_back();
+        p = NewSubgpu(vao);
         p->powner = &sub;
         sub.pgpu = p;
     }
@@ -1627,7 +1740,7 @@ const SUBGLOBGPU& SubgpuOf(const SUBGLOB& sub, GLuint vao, uint8_t fCull)
     {
         if (!p->pnextVao)
         {
-            SUBGLOBGPU* pnew = &s_asubgpu.emplace_back();
+            SUBGLOBGPU* pnew = NewSubgpu(vao);
             pnew->powner = &sub;
             p->pnextVao = pnew;
         }
@@ -1645,7 +1758,7 @@ const SUBGLOBGPU& SubgpuOf(const SUBGLOB& sub, GLuint vao, uint8_t fCull)
         DSTATE st;
         st.vao = vao;
         st.fCull = fCull;
-        s_psubEmitting = FTextureModStreaming() ? p : nullptr;
+        s_psubEmitting = !p->fAtlas && FTextureModStreaming() ? p : nullptr;
         for (size_t ipass = 0; ipass < sub.pshd->apass.size(); ++ipass)
             EmitPass(p->apasscmd, st, sub, sub.pshd->apass[ipass], int(ipass));
         s_psubEmitting = nullptr;
@@ -1785,15 +1898,13 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
     // PC QoL "Long shadows" (display.h DISPLAY::fLongShadows, default on; NOT the original, render.md "Long shadows"):
     // the original ends every prism at the plane 400 past the caster along the axis (+0x13C), so a low light (the
     // title's window) cuts the shadow off at a straight edge on the floor (R39). Here a ray from the centre through a
-    // vertex that descends is lengthened, never shortened, until it reaches the horizontal plane kLongShadowDepth below
-    // the caster's lowest vertex (its feet: the floor it stands on), at most kLongShadowMaxExtra past the vertex. So the
-    // far end is under the floor the shadow falls on (out of view) instead of on it, and the extension cannot reach
-    // more than kLongShadowDepth below the caster (no shadows through floors onto the level below, no streaks across
-    // the level). Rays that do not descend (a light below the vertex) keep the original's length.
+    // vertex that descends is lengthened to just below the caster's lowest vertex or the
+    // takeoff floor during a jump. Otherwise the far cap rises with the feet and slices
+    // the shadow at the apex. Keep both the ray length limit and the original minimum.
     constexpr float kLongShadowDepth = 50.0f, kLongShadowMaxExtra = 2000.0f;
     static const bool s_fLongOff = [] { const char* sz = std::getenv("SLY2N_LONGSHADOWS"); return sz && sz[0] == '0'; }();
     const bool fLong = g_display.fLongShadows && !s_fLongOff;
-    const float zLongFloor = lo.z - kLongShadowDepth;
+    const float zLongFloor = std::min(lo.z, sgs.zJumpFloor) - kLongShadowDepth;
     auto project = [&](const glm::vec3& v) {
         const glm::vec3 dvc = v - sh.center;
         const float dv = glm::dot(dvc, dir);
@@ -2518,7 +2629,7 @@ bool FDrawProjVolumePackets(const cane::draw::Packets& pk, const CMD& cmd)
     DrawOnePacket(pk, aid[0], cmd, &uVol);
     DrawOnePacket(pk, aid[1], cmd);
     const TEXSEL sel = TexselFromShd(pshd, sub.psaa ? sub.psaa->iframe : 0, 0);
-    const GLuint tex = TexFromSel(sel);
+    const GLuint tex = TexFromSel(sel, cmd.vao);
     const GLuint sampler = s_asampler[SamplerFor(tex, uint8_t((sel.fClampS ? 1 : 0) | (sel.fClampT ? 2 : 0)))];
     if (pk.bindTexture) pk.bindTexture(0, tex, 0, sampler);   // (the active unit is 0 here)
     else
@@ -2634,7 +2745,7 @@ void DrawProjVolume(const CMD& cmd)
         glFrontFace(GL_CCW);
         glDepthFunc(GL_GEQUAL);
         const TEXSEL sel = TexselFromShd(pshd, sub.psaa ? sub.psaa->iframe : 0, 0);
-        const GLuint tex = TexFromSel(sel);
+        const GLuint tex = TexFromSel(sel, cmd.vao);
         glBindTexture(GL_TEXTURE_2D, tex);
         glBindSampler(0, s_asampler[SamplerFor(tex, uint8_t((sel.fClampS ? 1 : 0) | (sel.fClampT ? 2 : 0)))]);
         glUniform1i(s_pu->fTextured, 1);
@@ -2647,9 +2758,9 @@ void DrawProjVolume(const CMD& cmd)
 // Whether a point (the hull's space) is inside a type-3 hull: a ray's crossings of its triangles (as BuildGlobGpu
 // makes them), odd inside. (The list-1 caps the original adds where the near plane is inside the hull.)
 // A type-3 hull's triangles in its own space (as BuildGlobGpu makes them), kept per glob.
+std::unordered_map<const GLOB*, std::vector<glm::vec3>> s_mpatri;
 const std::vector<glm::vec3>& HullTriangles(const GLOB& glob)
 {
-    static std::unordered_map<const GLOB*, std::vector<glm::vec3>> s_mpatri;
     auto [it, fNew] = s_mpatri.try_emplace(&glob);
     std::vector<glm::vec3>& atri = it->second;
     if (fNew)
@@ -3545,8 +3656,94 @@ GLGLOB* PglInstanceCopyGpu(const GLOB& glob)
 
 void FlushInstanceGlobsGpu() { FlushArena(); }
 
+static void UploadSceneGpu(SCENE& scene, GLOBUPLOADS& uploads, ARENABUFFERS* owner);
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+void slyforge::commands::atlasApi::BuildAtlasSceneGpu(SCENE& scene)
+{
+    // Global map teardown can run after this translation unit's caches.
+    struct Lifetime { ~Lifetime() { s_fAtlasAlive = false; } };
+    static Lifetime lifetime;
+    auto [slot, fresh] = s_atlas.try_emplace(&scene);
+    if (!fresh) return;
+    auto& atlas = slot->second;
+    // Finish pending host instances before creating the tile's private
+    // arena. The tile has no shared GLGLOBs and no per-instance uploads.
+    DeleteRetiredTextures();
+    FlushArena();
+    UploadSceneGpu(scene, atlas.globs, &atlas.arena);
+}
+
+void slyforge::commands::atlasApi::ReleaseAtlasSceneGpu(SCENE& scene)
+{
+    if (!s_fAtlasAlive) return;
+    const auto slot = s_atlas.find(&scene);
+    if (slot == s_atlas.end()) return;
+    auto& atlas = slot->second;
+    for (auto& draw : scene.aglobset)
+        for (auto& glob : draw.pglobset->aglob)
+        {
+            s_mpatri.erase(&glob);
+            for (auto& sub : glob.asubglob) sub.pgpu = nullptr;
+            glob.pgl = nullptr;
+        }
+
+    for (const auto& entry : atlas.textures)
+    {
+        const GLuint tex = entry.second;
+        if (!tex || tex == s_texWhite) continue;
+        ForgetModTexture(tex);
+        s_mptexMinA.erase(tex);
+        s_mptexMaxA.erase(tex);
+        s_mptexlayer.erase(tex);
+        s_atexFreed.push_back(tex);
+    }
+
+    if (const GLuint vao = atlas.arena.vao)
+    {
+        s_mppullarena.erase(vao);
+        if (s_vaoPullBound == vao) s_vaoPullBound = 0;
+        if (s_vaoPullCur == vao) s_vaoPullCur = 0;
+        ++s_genAtlasPull;
+        for (auto it = s_mpstate.begin(); it != s_mpstate.end();)
+        {
+            if (it->first.vao != vao) { ++it; continue; }
+            const uint32_t i = it->second;
+            s_freeAtlasStates[AtlasPipeline(it->first)].push_back(i);
+            s_astate[i] = {};
+            if (i < s_aistateNoStencil.size()) s_aistateNoStencil[i] = UINT32_MAX;
+            if (i < s_aistateFba.size()) s_aistateFba[i] = UINT32_MAX;
+            if (i < s_aallpass.size()) s_aallpass[i] = {};
+            it = s_mpstate.erase(it);
+        }
+        // These maps assign contiguous class numbers. Rebuild only the
+        // derived classifications, leaving other arenas and textures live.
+        s_mpclassArray.clear();
+        s_mpclass.clear();
+        s_mpdsclass.clear();
+        ++s_genArray;
+        ++s_genHandle;
+    }
+    const auto& arena = atlas.arena;
+    if (arena.vao) s_atlasVaosFreed.push_back(arena.vao);
+    for (GLuint buf : {arena.vbo, arena.vboColor, arena.ebo})
+        if (buf) s_atlasBuffersFreed.push_back(buf);
+    for (const auto& g : atlas.globs)
+    {
+        if (g->ssboEdges) s_atlasBuffersFreed.push_back(g->ssboEdges);
+        if (g->ssboEdgeSkin) s_atlasBuffersFreed.push_back(g->ssboEdgeSkin);
+    }
+    std::printf("sly-runtime: atlas retired globs=%zu subdraws=%zu textures=%zu\n",
+                atlas.globs.size(), atlas.subs.size(), atlas.textures.size());
+    s_atlas.erase(slot);
+}
+#endif
+
 void ResetTextureCache()
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    slyforge::packs::materials.clear();
+#endif
     // (CANE_PULL) the old world's arenas keep their buffers, not their CPU indices: a kept world's guests draw from
     // them sub-draw by sub-draw (RenderPass)
     for (auto& [vao, pa] : s_mppullarena) std::vector<uint32_t>().swap(pa.aindex);
@@ -3624,6 +3821,9 @@ void TakeStreamedTextureMods()
             continue;
         }
         const GLuint texOld = it->second;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::packs::materials.replace(texOld,r.tex);
+#endif
         it->second = r.tex;
         NoteTexMinAlpha(r.tex, 0);   // (the replacement's own alpha: not known here)
         if (const auto itsub = s_mptexapsub.find(texOld); itsub != s_mptexapsub.end())
@@ -3661,6 +3861,20 @@ glm::vec3 CAMERA::Dir() const
 
 glm::mat4 CAMERA::MatWorldToClip(float aspect) const
 {
+#if SLY3_EDITOR
+    // The map editor uses a signed span in place of its vertical FOV. Keep
+    // CAMERA layout and the normal game projection untouched. Top of screen
+    // is +Y, right is +X. Match the renderer's reversed 0..1 depth range.
+    if (fMat && fovY < 0.f)
+    {
+        glm::mat4 map(1.f);
+        map[0][0] = -2.f / (fovY * aspect);
+        map[1][1] = -2.f / fovY;
+        map[2][2] = 1.f / (sFar - sNear);
+        map[3] = {-pos.x * map[0][0], -pos.y * map[1][1], (sFar - pos.z) * map[2][2], 1.f};
+        return map;
+    }
+#endif
     // Reversed-Z infinite-far perspective (clip control 0..1): depth = near / w, greater is nearer.
     const float f = 1.0f / std::tan(glm::radians(fovY) * 0.5f);
     glm::mat4 proj(0.0f);
@@ -3700,11 +3914,20 @@ void PrewarmRenderer(int scope)
 
 void BuildSceneGpu(SCENE& scene)
 {
-    InitCommon();
-    for (SCENEGLOBSET& sgs : scene.aglobset)
-        for (GLOB& glob : sgs.pglobset->aglob)
-            BuildGlobGpu(glob);
-    FlushArena();
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // A mod that may set materials, or a texture pack with some: their program while the world loads, before its first
+    // draw and before PrewarmRenderer.
+    if (!slyforge::packs::materials.definitions.empty() ||
+        std::any_of(slyforge::library::enabled.begin(), slyforge::library::enabled.end(),
+                    [](const auto& pkg) { return (pkg.commandRights & slyforge::commands::MaterialWrite) != 0; }))
+        slyforge::commands::materialApi::prepareRenderer();
+#endif
+    UploadSceneGpu(scene, s_aglglob, nullptr);
+}
+
+// The uniform locations of the glob programs built so far.
+static void QueryGlobUniforms()
+{
     for (int iprog = 0; iprog <= CPROGGLOB + 1; ++iprog)
     {
         const GLSHADER& sh = iprog < CPROGGLOB ? *s_apshGlob[iprog] : iprog == CPROGGLOB ? glGlobShaderVol : glGlobShaderVolNoGeom;   // (s_auVol)
@@ -3732,6 +3955,16 @@ void BuildSceneGpu(SCENE& scene)
         u.caneVertexBase = g_fDrawUniform ? sh.Loc("caneVertexBase") : -1;
         u.caneBlend1 = g_fBlend1 ? sh.Loc("caneBlend1") : -1;
     }
+}
+
+static void UploadSceneGpu(SCENE& scene, GLOBUPLOADS& uploads, ARENABUFFERS* owner)
+{
+    InitCommon();
+    for (SCENEGLOBSET& sgs : scene.aglobset)
+        for (GLOB& glob : sgs.pglobset->aglob)
+            BuildGlobGpu(glob, uploads);
+    FlushArena(owner);
+    QueryGlobUniforms();
     s_pu = &s_au[0];
     s_uc.matWorldToClip = glCelBorderShader.Loc("matWorldToClip");
     s_uc.matModel = glCelBorderShader.Loc("matModel");
@@ -4294,7 +4527,12 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     }
     // The records built in items on the pass helpers: runs of whole entries, or a large entry's groups in parts (its
     // own tests first, on this thread). An item writes only its own block; joined in order: the records of one loop.
-    struct SGSPRE { bool fDraw = false, fTree = false; float wholeFade = 1.0f; };
+    struct SGSPRE { bool fDraw = false, fTree = false; float wholeFade = 1.0f, guardDistance = -1.0f; };
+    // PAL 0x18E99C..0x18EA44, 0x18EBEC..0x18EC4C. Each group uses its own MRD but the same model
+    // distance, adjusted for this view. The last 400 units fade linearly, even for an animated hand or prop.
+    auto guardFade = [](float distance, float mrd) {
+        return std::clamp((mrd - distance) * 0.0025f, 0.0f, 1.0f);
+    };
     // (a cache line or more each: two threads filling neighbouring items do not share one)
     struct alignas(64) RECBLOCK { std::vector<DRAWREC> arec; std::deque<glm::mat4> amatBillboard; int cmrd = 0, cculled = 0; };
     // whole entries [isgsFirst, isgsLim) (isplit < 0), or the groups [iglobFirst, iglobLim) of entry isgsFirst (the
@@ -4416,7 +4654,14 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         float wholeFade = 1.0f;
         if (pv.irtgt < 0 && sgs.fBounds && !fTree)
         {
-            wholeFade = UCmSphereDistanceFade(sgs.fMrdOriginal ? &cmFadeCel : &cmFade, sgs.posBounds - cam.pos, sgs.sMRD);
+            const CM& cmObject = (sgs.fMrdOriginal || sgs.fGuardMrd) ? cmFadeCel : cmFade;
+            if (sgs.fGuardMrd)
+            {
+                // Keep the entire character on its activation range above 1x, including rigid accessories.
+                pre.guardDistance = glm::distance(sgs.posBounds, cam.pos) / cmObject.rMRDAdjust;
+                wholeFade = guardFade(pre.guardDistance, sgs.sMRD);
+            }
+            else wholeFade = UCmSphereDistanceFade(&cmObject, sgs.posBounds - cam.pos, sgs.sMRD);
             if (sgs.oid == s_oidFade)
                 std::printf("fadeobj oid %d center %.9g %.9g %.9g radius %.9g mrd %.9g adjust %.9g fade %.9g\n",
                             sgs.oid, sgs.posBounds.x, sgs.posBounds.y, sgs.posBounds.z, sgs.sBoundsRadius, sgs.sMRD, cmFade.rMRDAdjust, wholeFade);
@@ -4546,7 +4791,12 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             else if (pv.irtgt < 0 && glob.fDraw)
             {
                 const CM* pcmG = pgeom->meshk == MESHK_CelBorder ? &cmFadeCel : &cmFade;
-                if (fSkinned) fDistance = FInsideCmMrd(pcmG, posWorld - cam.pos, glob.sMRD, &groupFade);
+                if (pre.guardDistance >= 0.0f)
+                {
+                    groupFade = guardFade(pre.guardDistance, glob.sMRD);
+                    fDistance = groupFade != 0.0f;
+                }
+                else if (fSkinned) fDistance = FInsideCmMrd(pcmG, posWorld - cam.pos, glob.sMRD, &groupFade);
                 else { groupFade = UCmSphereDistanceFade(pcmG, posWorld - cam.pos, glob.sMRD); fDistance = groupFade != 0.0f; }
             }
             const float fade = s_fNoFade ? 1.0f : std::min(wholeFade, groupFade);
@@ -4667,7 +4917,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         hackgame3::CollectRibbonDraws(scene, cam.pos, s_aextra);   // (class 0x81: the hacking game's lasers)
         if (static const bool s_fList = std::getenv("SLY2N_EXTRALIST") != nullptr; s_fList)
             for (const EXTRADRAW& x : s_aextra)
-                std::fprintf(stderr, "extradraw sgs %d glob %d at %.0f %.0f %.0f\n", x.psgs ? x.psgs->oid : -1, x.iglob, x.mat[3].x, x.mat[3].y, x.mat[3].z);
+                std::fprintf(stderr, "extradraw sgs %d glob %zu at %.0f %.0f %.0f\n", x.psgs ? x.psgs->oid : -1, x.iglob, x.mat[3].x, x.mat[3].y, x.mat[3].z);
     }
     for (const EXTRADRAW& x : s_aextra)
     {
@@ -5274,19 +5524,133 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                     endSegment(false);
                     continue;
                 }
-                const DRAWGPU drawgpu{sub.psaa ? sub.psaa->du / 4096.0f : 0.0f, sub.psaa ? sub.psaa->dv / 4096.0f : 0.0f, rec.alpha, irec};
+                DRAWGPU drawgpu{sub.psaa ? sub.psaa->du / 4096.0f : 0.0f, sub.psaa ? sub.psaa->dv / 4096.0f : 0.0f, rec.alpha, irec};
+                const auto& passes=SubgpuOf(sub, pglDraw->vao, fCull).apasscmd;
+#ifdef SLY_RUNTIME_BEHAVIOR
+                // Each submesh may have a different texture. Clone only the matching
+                // draw record. Retain all of the original depth and blend passes.
+                const slyforge::packs::Surface* localMaterial=nullptr;
+                GLuint localTex=0, addTex=0;
+                uint32_t localRec=irec;
+                const auto& overrides=slyforge::packs::materials.byTexture;
+                if (!material && !overrides.empty() && !rec.pamatBone && !sub.psaa && rec.alpha==1.f && geom.iSpec==-1) {
+                    for (const auto& pass:passes) {
+                        const auto& first=s_astate[pass.istate];
+                        if(!first.fTextured || first.icolor!=0 || !first.depthMask) continue;
+                        auto found=overrides.find(first.tex);
+                        if (found!=overrides.end()) {
+                            // The grey, shadowed CLUT and the additive colour CLUT
+                            // describe one surface. Require an explicit matching
+                            // pair. A loose override of either layer wins intact.
+                            if(found->second.layered) {
+                                for(const auto& other:passes) {
+                                    const auto& second=s_astate[other.istate];
+                                    if(!second.fTextured || second.icolor!=1 || second.tex==first.tex) continue;
+                                    auto mate=overrides.find(second.tex);
+                                    if(mate!=overrides.end() && mate->second.layered &&
+                                       mate->second.edgeMask==found->second.edgeMask &&
+                                       mate->second.atlas==found->second.atlas) {
+                                        addTex=second.tex;
+                                        break;
+                                    }
+                                }
+                                if(!addTex) continue;
+                            }
+                            localMaterial=&found->second;
+                            localTex=first.tex;
+                            if(auto& names=slyforge::packs::materials.trace;!names.empty()) {
+                                auto seen=names.find(first.tex);
+                                if(seen!=names.end()) {
+                                    std::printf("resource-packs: drawn %s\n",seen->second.c_str());
+                                    names.erase(seen);
+                                }
+                                if(addTex) {
+                                    auto mate=names.find(addTex);
+                                    if(mate!=names.end()) {
+                                        std::printf("resource-packs: drawn %s\n",mate->second.c_str());
+                                        names.erase(mate);
+                                    }
+                                }
+                            }
+                            auto r=s_arecgpu[irec];
+                            const auto& f=localMaterial->factors;
+                            // Keep spec1.z clear for the native specular path.
+                            // One flag bit and a fixed-point displacement in tile units.
+                            const auto& tuning = slyforge::packs::browser.applied;
+                            const float depth = std::min(localMaterial->layered ? .12f : .05f,
+                                localMaterial->heightScale * (.01f * float(tuning.parallax)));
+                            r.bone.w = 1u | (uint32_t(depth * 65536.f + .5f) << 1u);
+                            r.spec0=glm::vec4(1.f);
+                            if(addTex) {
+                                // The paired tile has no base-colour multiplier.
+                                // Encode a point relative to the camera so the
+                                // material can evaluate its actual light vector.
+                                r.spec0=glm::vec4(0.f,0.f,0.f,-1.f);
+                                const auto center=glm::vec3(*rec.pmat * glm::vec4(pglDraw->posCenter,1.f));
+                                float best=0.f;
+                                for(const auto& light:WorldLights().alight) {
+                                    if(light.kind!=1 || light.distanceScale>=0.f || light.distanceOffset<=0.f) continue;
+                                    float radius=std::min(4000.f,-light.distanceOffset/light.distanceScale);
+                                    if(radius<1.f) continue;
+                                    float d=glm::distance(light.dirOrPos,center);
+                                    float intensity=std::max({light.rgba.x,light.rgba.y,light.rgba.z});
+                                    float rank=intensity/(1.f+d*d/(radius*radius));
+                                    if(rank<=best) continue;
+                                    best=rank;
+                                    r.spec0=glm::vec4(light.dirOrPos-cam.pos,-1.f-radius);
+                                }
+                            }
+                            // Local luma materials have no colour multiplier. Reuse
+                            // its first two fields for grain and a stable UV offset.
+                            if(!localMaterial->atlas && localMaterial->width)
+                                r.spec0={localMaterial->grain,localMaterial->phase,0.f,1.f};
+                            // Paired palettes have no emissive tile. Negative values
+                            // preserve the shader ABI and never reach guest surfaces.
+                            r.spec1={f.metallic,f.roughness,0.f,
+                                     localMaterial->edgeMask ? -float(localMaterial->edgeMask) : f.emission};
+                            // Negative half-texel X selects height from a native grayscale surface.
+                            const float halfX = localMaterial->atlas ? .5f : -.5f;
+                            // Only authored pack surfaces use negative Z. Store the integer PBR
+                            // percentage in steps of four, leaving [0,2] for the normal strength.
+                            // This keeps the shared GL/Vulkan record and guest material ABI intact.
+                            const float normalAndPbr = -(4.f * float(tuning.pbr+1) + f.normalScale);
+                            r.specPos={localMaterial->width ? halfX/localMaterial->width : 0.f,
+                                       localMaterial->height ? .5f/localMaterial->height : 0.f,normalAndPbr,1.f/128.f};
+                            localRec=uint32_t(s_arecgpu.size());
+                            s_arecgpu.push_back(r);
+                            break;
+                        }
+                    }
+                }
+                const auto originalId=base.idraw;
+#endif
                 if (!g_fGlobBindless && !g_fGlobArrays) s_adrawgpu.push_back(drawgpu);
-                for (const PASSCMD& pc : SubgpuOf(sub, pglDraw->vao, fCull).apasscmd)
+                for (const PASSCMD& pc : passes)
                 {
                     uint32_t istate = pc.istate;
 #ifdef SLY_RUNTIME_BEHAVIOR
-                    if (material)
+                    const auto* drawMaterial=material;
+                    if(localMaterial) {
+                        base.idraw=originalId;
+                        drawgpu.irec=irec;
+                        if(((s_astate[istate].tex==localTex && s_astate[istate].icolor<=(addTex?0:1)) ||
+                           (addTex && s_astate[istate].tex==addTex && s_astate[istate].icolor==1)) &&
+                           (g_fGlobArrays || g_fGlobBindless || s_adrawgpu.size()<CDRAW_MAX)) {
+                            drawMaterial=localMaterial;
+                            drawgpu.irec=localRec;
+                            if(!g_fGlobArrays && !g_fGlobBindless) {
+                                base.idraw=uint32_t(s_adrawgpu.size());
+                                s_adrawgpu.push_back(drawgpu);
+                            }
+                        }
+                    }
+                    if (drawMaterial)
                     {
                         DSTATE state = s_astate[istate];
                         state.fMaterial = 1;
-                        if (material->atlas)
+                        if (drawMaterial->atlas)
                         {
-                            state.tex = material->atlas;
+                            state.tex = drawMaterial->atlas;
                             state.fTextured = 1;
                             state.sampler = 3; // bilinear clamp, one level
                         }
@@ -5594,6 +5958,11 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         PULLCACHE& pc = s_mppullcache[(pv.fForeground ? 1000 : 0) + pv.irtgt + 1];
         ppc = &pc;
         s_arunsig.clear();
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // A newly allocated tile can be given a previously used VAO name
+        // and the same index counts while its index data has changed.
+        s_arunsig.push_back(s_genAtlasPull);
+#endif
         for (const RUN& run : s_arun)
         {
             s_arunsig.push_back(run.ideiFirst);
@@ -5878,7 +6247,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         // (Android with an OpenXR session: every run without the near-clip stage, gl.cpp; flat: only the provable ones)
         if (vr::FActive()) iprog |= 2;
 #endif
-        if ((iprog & 2) && !s_apshGlob[iprog]->ID) iprog &= 1;   // (not built: with the geometry stage)
+        if (iprog & 4) iprog = (iprog & 2) && glGlobShaderMaterialNoGeom.ID ? 5 : 4;   // (built: a material exists only then)
+        else if ((iprog & 2) && !s_apshGlob[iprog]->ID) iprog &= 1;   // (not built: with the geometry stage)
         if (iprog == 1 && !glGlobShaderNoKill.ID) iprog = 0;
         if (iprog == iprogGlob) return;
         const bool fFromOther = iprogGlob < 0;
@@ -5998,6 +6368,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         return {ix0, iy0, ix1 - ix0, iy1 - iy0};
     };
 #endif
+    // Pass teardown and index uploads both unbind the VAO. Rebind on the first pulled draw of each eye.
+    s_vaoPullCur = 0;
     // (measurement: SLY2N_ALPHASTAT, OpenGL only, the main pass without VR)
     ALPHASTAT& astat = AlphaStat();
     if (astat.every > 0 && !ppackets && !psv && pv.irtgt < 0 && !pv.fForeground && ++astat.cpass % astat.every == 0)
@@ -6055,7 +6427,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         {
             const CMD& c = s_acmd[p->icmd];
             const DSTATE& st = s_astate[c.istate];
-            useGlob((FStateNeedsKill(st) || (c.prec && fSortedKind(c.prec->kind)) ? 0 : 1) | (p->fNoClip ? 2 : 0));
+            useGlob(IprogOfRun(st, c.prec && fSortedKind(c.prec->kind), p->fNoClip));
             const uint32_t id = PacketStateOf(*CaneDeko::DrawPackets(), c.istate, iprogGlob);
             if (!id) return false;
             s_arunDeko.push_back({id, st.vao, st.fTextured ? st.tex : 0, s_asampler[st.sampler],
@@ -6119,7 +6491,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                 {
                     const bool fForce = k == 1;
                     if (fForce && FStateNeedsKill(s)) continue;   // (its own alpha test: both counts the same)
-                    useGlob((FStateNeedsKill(s) || fForce ? 0 : 1) | (run.fNoClip ? 2 : 0));
+                    useGlob(IprogOfRun(s, fForce, run.fNoClip));
                     sc.Apply(s, !g_fGlobBindless || !HandleOfIstate(c.istate));
                     if (fForce)
                     {
@@ -6158,7 +6530,6 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         case CMDK_Pass:
         {
             const DSTATE& st = s_astate[cmd.istate];
-            const bool fKill = FStateNeedsKill(st);
             bool fPacketDrawn = false;
 #if SLY2_FASTPATHS
             // (the Switch: the blended kinds' runs keep the program with discards, which would otherwise change nearly
@@ -6167,7 +6538,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
 #else
             constexpr bool fKeepKill = false;
 #endif
-            useGlob((fKill || fKeepKill ? 0 : 1) | (run.fNoClip ? 2 : 0));
+            useGlob(IprogOfRun(st, fKeepKill, run.fNoClip));
             // (bindless: a run with handles leaves the texture unit alone; one without, a single state, binds it)
             if (const uint32_t ref = g_fGlobArrays ? LayerRefOfIstate(cmd.istate) : LAYERREF_NONE; ref != LAYERREF_NONE)
             {
@@ -6311,7 +6682,24 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             useGlob(1);
             if (glGlobShaderVol.ID)
                 s_volframe = {matWorldToClip, cam.pos, cam.Dir(), Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f)};
-            DrawProjVolume(cmd);
+            // A textured beam must not inherit the previous material's fog. Its alpha blend
+            // fades to the scene fog, while an additive beam fades to zero contribution.
+            {
+                const uint8_t flags = cmd.psub->pshd->grfshd;
+                const int previousFog = s_globinhLast.fFogBlack;
+                const bool changeFog = (flags & 2) && previousFog != (flags & 1);
+                if (changeFog)
+                {
+                    s_globinhLast.fFogBlack = flags & 1;
+                    SyncGlobInherited(sc, ppkBind);
+                }
+                DrawProjVolume(cmd);
+                if (changeFog)
+                {
+                    s_globinhLast.fFogBlack = previousFog;
+                    SyncGlobInherited(sc, ppkBind);
+                }
+            }
             fDateMarked = false;   // (its mask is the stencil's bit 7, cleared after)
             sc.Invalidate();
             ++g_renderstats.cbatch;
@@ -6632,10 +7020,18 @@ void RenderScene(const SCENE& scene, const CAMERA& cam, const RENDEROPTS& opts)
     PASSVIEW pv;
     pv.aspect = float(g_gl.renderWidth) / float(g_gl.renderHeight);
     // The projection for the picture's aspect mode (display.h: Hor+, the PS2 anamorphic 4:3, Vert- 16:9).
+#if SLY3_EDITOR
+    const bool map = cam.fMat && cam.fovY < 0.f;
+    const DISPPROJ proj = ProjectionForDisplay(glm::radians(map ? 50.f : cam.fovY));
+#else
     const DISPPROJ proj = ProjectionForDisplay(glm::radians(cam.fovY));
+#endif
     CAMERA camDisplay = cam;
     camDisplay.fovY = glm::degrees(proj.radFovY);
     pv.matWorldToClip = camDisplay.MatWorldToClip(proj.rAspect);
+#if SLY3_EDITOR
+    if (map) pv.matWorldToClip = cam.MatWorldToClip(g_display.rAspectPicture);
+#endif
     pv.rMRDAdjust = cam.rMRDAdjust;
     pv.grfChannels = cam.grfChannels;
     pv.pos = cam.pos;

@@ -13,6 +13,7 @@
 #include "detect.h"
 #include "guard.h"
 
+#include "anim.h"
 #include "actmesh.h"
 #include "activate.h"
 #include "actor.h"
@@ -836,7 +837,14 @@ void SetInteractState(ACTOR* pa, int n)
         goto play;
     case 9:
         psm = i.psm32C;
-        if (old == 7) WarnOnce("kind 8's parts hidden (the flag 0x10 of the actor's +0x40 and Sly's +0x19A0 / +0x19A4)");
+        if (old == 7)
+        {
+            // PAL 0x1B5268: in the crawl's first-person view now, the pose arrives at once (the snap flag 0x10): the
+            // actor's and what Sly holds
+            const bool fSly = psly && psly == PslyGlobal();
+            for (LO* plo : {static_cast<LO*>(palo), fSly ? psly->plo19A0 : nullptr, fSly ? psly->plo19A4 : nullptr})
+                if (FBasicLive(plo)) SetGrfUpdOfLo(plo, GrfUpdOfLo(plo) | 0x10u);
+        }
         fZeroVel = true;
         break;
     case 10:
@@ -891,7 +899,15 @@ void UpdateInteractTransitions(ACTOR* pa)
             binoc();
             break;
         case 3: case 4:
-            if (FTake(pc, GRF_CROSS, 0.1f)) { SetJumpKind(&pa->jump, 1, 0, 0); break; }
+            if (FTake(pc, GRF_CROSS, 0.1f))
+            {
+                // PAL 0x1B2BD8: read the spire/rail multiplier before leaving the interaction.
+                // Both classes default to 1.0 (0x2499DC / 0x2039F0).
+                const uint32_t offset = pa->n4C8 == 4 ? 0x11C : 0x1DC;
+                const float scale = FBasicLive(i.ploTarget) ? F32(i.ploTarget->U32Field3(0, offset, 0x3F800000)) : 1.0f;
+                SetJumpKind(&pa->jump, 1, 0, nullptr, scale);
+                break;
+            }
             binoc();
             break;
         case 7:

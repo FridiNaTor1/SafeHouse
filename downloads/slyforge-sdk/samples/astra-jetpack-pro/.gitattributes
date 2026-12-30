@@ -1,0 +1,5 @@
+# Studio verifies exact byte identity between the project snapshot and loose files.
+*.json -text whitespace=cr-at-eol
+*.hpp -text whitespace=cr-at-eol
+*.h -text whitespace=cr-at-eol
+*.cpp -text whitespace=cr-at-eol

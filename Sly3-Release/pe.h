@@ -64,6 +64,9 @@ void EmitPeParticles(LO* ppe, int c, const glm::vec3* apos, const glm::vec3* ave
 // record +0x14 / +0x18) and the size curve {g, 0.6 g, 0} (velocity record +0x20), one particle emitted (0x1FF590(1)).
 // False: no such component.
 bool FEmitPeComponent(LO* ppe, int oidComp, const glm::vec3& pos, float gScale);
+// orig3: the instance's scale (0x1FE9B8's +0x68) and the speeds of its component oidComp (0x1FE950, 0x1FD6A0: the
+// velocity record's +0x40 / +0x44), e.g. a wheel's dust
+void SetPeDrive(LO* ppe, int oidComp, float gScale, float speedLo, float speedHi);
 // orig3: 0x25D940 (the scripts' 0x41, the ASEG event 17, a breakable's item 7): the effect oidEffect found near
 // ploContext: a PE started, else an explosion (from oidSource, else itself; scaled when g != 1)
 void StartEffectByOid3(int oidEffect, int oidSource, float g, LO* ploContext, bool fOwnRandom = false);
@@ -71,6 +74,10 @@ void StartEffectByOid3(int oidEffect, int oidSource, float g, LO* ploContext, bo
 void StopTriggeredPe(const LO* ppe, const LO* ploFrame);
 // A PE whose kind (+0xD8, option 539) is 0: a one-shot, out of the world from its start (0x1FE5E0)
 bool FPeOneShot(const LO* plo);
+// orig3: 0x1FEDB0 (the component oidComp of ppe) and the vectors the scripts read and set on it: its acceleration (EOPID
+// 572: the wind of the last boss's arena) and its direction (564: the shark's debris). False: none such.
+bool FGetPeCompVec(LO* ppe, int oidComp, int eopid, glm::vec3* pv);
+void SetPeCompVec(LO* ppe, int oidComp, int eopid, const glm::vec3& v);
 // Statistics / debugging (SLY3_PEDBG=1 prints the instances).
 struct PESTATS
 {

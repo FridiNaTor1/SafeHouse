@@ -9,9 +9,13 @@ internal static class GltfRig
 {
     internal sealed record Joint(int Node, string Label, Point3D LocalPosition, Point3D Position,
         Point3D? ParentPosition, int? ParentNode);
-    internal sealed record Rig(int Skins, Joint[] Joints, string[] Clips);
+    internal sealed record Rig(int Skins, Joint[] Joints, string[] Clips, string?[]? ClipCategories = null)
+    {
+        internal IReadOnlySet<int> EditedClips { get; init; } = new HashSet<int>();
+        internal IReadOnlySet<int>? DeformerChain { get; init; }
+    }
 
-    internal static Rig? Read(Stream source)
+    internal static Rig? Read(Stream source, IEnumerable<int>? weightedJoints = null)
     {
         Span<byte> header = stackalloc byte[20];
         source.ReadExactly(header);
@@ -55,7 +59,24 @@ internal static class GltfRig
             var clips = root.TryGetProperty("animations", out var animations)
                 ? animations.EnumerateArray().Select((clip, index) => clip.TryGetProperty("name", out var name)
                     ? name.GetString() ?? $"Clip {index + 1}" : $"Clip {index + 1}").ToArray() : [];
-            return new Rig(skins.GetArrayLength(), result, clips);
+            var categories = clips.Length > 0
+                ? animations.EnumerateArray().Select(clip =>
+                    clip.TryGetProperty("extras", out var extras) && extras.ValueKind == JsonValueKind.Object
+                    && extras.TryGetProperty("slyForgeCategory", out var category) && category.ValueKind == JsonValueKind.String
+                        ? category.GetString() : null).ToArray()
+                : [];
+            return new Rig(skins.GetArrayLength(), result, clips, categories)
+            {
+                EditedClips = clips.Length == 0 ? new HashSet<int>() : animations.EnumerateArray()
+                    .Select((clip, index) => (clip, index)).Where(item =>
+                        item.clip.TryGetProperty("channels", out var channels) && channels.ValueKind == JsonValueKind.Array &&
+                        channels.EnumerateArray().Any(channel => channel.ValueKind == JsonValueKind.Object &&
+                            channel.TryGetProperty("extras", out var extras) && extras.ValueKind == JsonValueKind.Object &&
+                            extras.EnumerateObject().Any(prop => prop.Name.StartsWith("slySdkOriginal", StringComparison.Ordinal)
+                                && prop.Name.EndsWith("Accessor", StringComparison.Ordinal))))
+                    .Select(item => item.index).ToHashSet(),
+                DeformerChain = weightedJoints is null ? null : TraceDeformerChain(weightedJoints, result)
+            };
 
             Point3D Position(int id) => WorldMatrix(id, 0).Transform(new Point3D());
 
@@ -69,5 +90,18 @@ internal static class GltfRig
                 return transform;
             }
         }
+    }
+
+    private static HashSet<int> TraceDeformerChain(IEnumerable<int> weightedJoints, Joint[] joints)
+    {
+        var rigNodes = joints.ToDictionary(joint => joint.Node);
+        var visible = new HashSet<int>();
+        foreach (var weighted in weightedJoints)
+        {
+            int? index = weighted;
+            while (index is { } node && rigNodes.TryGetValue(node, out var joint) && visible.Add(node))
+                index = joint.ParentNode;
+        }
+        return visible;
     }
 }

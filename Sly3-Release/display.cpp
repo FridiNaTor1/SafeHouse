@@ -13,10 +13,16 @@
 #include "sound.h"
 
 #include "../platform/sly3_settings.h"
+#ifdef _WIN32
+#include "mod_shader_options.h"
+#endif
 #include "../platform/display_pacing.h"
 #include "../platform/monitor_select_glfw.h"
 #include "audio.h"
 #include "rumble.h"
+#if defined(CANE_IOS)
+#include "../platform/ios/ios_app.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -178,12 +184,19 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
     st::Sly3Settings s;
     std::vector<std::string> invalid;
     const st::Sly2Load result = st::loadSly3(userDir, s, &invalid);
+#ifdef _WIN32
+    slyforge::shaderOptions = slyforge::shader_ini::read(s.unknown);
+    if (result == st::Sly2Load::Missing || result == st::Sly2Load::Migrated)
+        slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
+#endif
     FromSettings(s.system);
     FromGameOptions(s.game);
     FromVrOptions(s.vr);
     FromUpscaleOptions(s.upscale);
     g_display.outlineThickness = std::clamp(s.outlineThickness, st::kOutlineThicknessMin, st::kOutlineThicknessMax);
     g_display.hudPlacement = std::clamp(s.hudPlacement, 0, st::kHudPlacementCount - 1);
+    g_display.gamma = s.sly1.gamma;            // (the launcher's rows only: FSaveDisplaySettings keeps the file's)
+    g_pcinput.deadZone = s.sly1.deadZone;
     sly2actions::Load(userDir);
 #ifdef __SWITCH__
     // (the Switch: one screen, the swap paces the frames at 30 or 60, 120 on the Switch 2; the internal resolution
@@ -229,6 +242,9 @@ bool FSaveDisplaySettings(const std::filesystem::path& userDir)
     ToUpscaleOptions(s.upscale);
     s.outlineThickness = g_display.outlineThickness;
     s.hudPlacement = g_display.hudPlacement;
+#ifdef _WIN32
+    slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
+#endif
     return st::saveSly3(userDir, s);
 }
 
@@ -343,7 +359,11 @@ void ApplyDisplaySettings(GLFWwindow* window)
     // (the window mode on the chosen monitor, platform/monitor_select_glfw.h: Fullscreen / Borderless fill it, Windowed
     // moves onto it when the choice changes; a chosen monitor that is unplugged: the primary one, UpdateDisplayMonitors)
     cane::monitor::watchConnections();
-    cane::monitor::applyWindowMode(window, s_placement, int(mode), g_display.monitor);
+#ifdef _WIN32
+    // Studio owns the bounds of its child window, including on DPI changes.
+    if (window != g_slyStudioViewport)
+#endif
+        cane::monitor::applyWindowMode(window, s_placement, int(mode), g_display.monitor);
     // The swap interval (Sly1-Release ApplySwapInterval): with VSync, 1 when the cap reaches the refresh rate (the swap
     // then paces), 2 for a cap of half of it; another cap is paced by the timer between the vblanks.
     int interval = 0, refreshRate = 0;
@@ -406,6 +426,9 @@ void UpdateDisplayMonitors(GLFWwindow* window)
 void InstallDisplayCallbacks(GLFWwindow* window)
 {
     if (window) glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
+#if defined(CANE_IOS)
+    if (window) cane::ios::routeGamepadToController();
+#endif
 }
 
 DISPPROJ ProjectionForDisplay(float radFovY, float rAspectCm)

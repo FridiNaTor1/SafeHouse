@@ -14,6 +14,7 @@
 #include "brx.h"
 #include "ai.h"
 #include "sm.h"
+#include "modmotion.h"
 #include <cstring>
 #include "game/cond3.h"
 #include "game/scpt3.h"
@@ -1146,6 +1147,10 @@ void LoadSwObjsFromBrx(SW* psw, ALO* paloParent, CBinaryInputStream* pbis, LOSIN
             else
             {
                 LO* plo = PloNew(cid, psw, paloParent, oid, n);
+                if (!sly3::motion::active.empty() && (cid == 0x82 || (cid >= 0x33 && cid <= 0x43)) &&
+                    pbis->m_pb && ibStart <= pbis->m_cb && std::size_t(cb) <= pbis->m_cb - ibStart)
+                    sly3::motion::observe(psw->serial, psw->filter, plo->ichannel, oid, cid, plo, paloParent,
+                                          pbis->m_pb + ibStart, std::size_t(cb));
                 if (g_peditrec) g_peditrec->aobj.push_back({plo, cid, oid, g_peditrec->depth, ibHeader, ibStart, std::size_t(cb), 0, ibListEdit});
                 if (g_peditrec) ++g_peditrec->depth;
                 if (plo->pcls->pfnLoad) LoadLoBody(plo, pbis);

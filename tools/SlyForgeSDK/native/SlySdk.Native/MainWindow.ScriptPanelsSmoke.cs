@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.IO;
-using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace SlySdk.Native;
@@ -13,8 +11,8 @@ public partial class MainWindow
     private async Task SmokeScriptPanels(string output)
     {
         Run("language-en");
-        var pal = installedGames.FirstOrDefault(game => game.Region == "Europe" && File.Exists(game.RuntimePath))
-            ?? throw new InvalidOperationException("The live preview test requires an installed Sly 3 PAL runtime.");
+        var pal = installedGames.FirstOrDefault(game => game.Region == "Europe")
+            ?? throw new InvalidOperationException("The script panels test requires a linked Sly 3 PAL installation.");
         var venice = pal.Worlds.Single(world => world.Code == "v_ext");
         UseInstallation(pal);
         StartProject("Venice mission example", "SlyForge SDK", false);
@@ -39,49 +37,30 @@ public partial class MainWindow
         if (SymbolRows.SelectedItem is not CodeSymbol { Name: "Mission.on_start" })
             throw new InvalidOperationException("The selected graph function did not reach the symbol browser.");
 
-        ScriptPreviewWorlds.SelectedItem = venice;
-        if (!ScriptPreviewPlay.IsEnabled || CurrentPlaytestWorld != venice)
-            throw new InvalidOperationException("The script panels did not select the same playable Venice level.");
-        ScriptPreviewPlay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitForScriptPanel(() => displayedPreviewFrame is not null, 36, "SafeHouse did not display a live Venice frame.");
-        var first = displayedPreviewFrame!.Value;
-        var firstHash = Fingerprint(first.Image);
-        await WaitForScriptPanel(() => displayedPreviewFrame is { } next && next.Number > first.Number
-            && !Fingerprint(next.Image).AsSpan().SequenceEqual(firstHash), 9, "The preview did not replace its first frame with a changed game render.");
-        if (displayedPreviewFrame?.Image is not { PixelWidth: 480, PixelHeight: 270 })
-            throw new InvalidOperationException("The native preview returned an unexpected render size.");
+        if (ScriptPreviewPane.IsVisible || CurrentPlaytestWorld != venice)
+            throw new InvalidOperationException("The graph workspace should default to Venice with no preview pane.");
 
-        ScriptPreviewPlay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var frozen = displayedPreviewFrame!.Value.Number;
-        await WaitForScriptPanel(() => receivedPreviewFrame is { } incoming && incoming.Number > frozen, 7,
-            "The preview runtime stopped producing frames while the image was paused.");
-        if (!previewImagePaused || displayedPreviewFrame?.Number != frozen)
-            throw new InvalidOperationException("Pausing the preview did not hold the displayed frame.");
-        ScriptPreviewPlay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitForScriptPanel(() => !previewImagePaused && displayedPreviewFrame?.Number > frozen, 5, "The preview did not resume.");
         Run("focus-editor");
-        if (OutputWorkspace.IsVisible || !CodeEditor.IsVisible) throw new InvalidOperationException("Focus mode did not hide the preview dock.");
+        if (OutputWorkspace.IsVisible || !CodeEditor.IsVisible) throw new InvalidOperationException("Focus mode did not hide the output dock.");
         Run("focus-editor");
 
         Width = 1510;
         Height = 905;
-        await Capture(Path.Combine(output, "script-editor-live.png"));
+        await Capture(Path.Combine(output, "script-editor.png"));
         Width = 1280;
         Height = 720;
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         EditorJump(start.Calls[0].Line);
-        await Capture(Path.Combine(output, "script-editor-live-1280.png"));
-        if (CodeEditor.ActualHeight < 200 || ScriptGraphPane.ActualWidth < 220 || ScriptPreviewPane.ActualWidth < 220)
+        await Capture(Path.Combine(output, "script-editor-1280.png"));
+        if (CodeEditor.ActualHeight < 200 || ScriptGraphPane.ActualWidth < 220)
             throw new InvalidOperationException("The script tools collapsed at the compact window size.");
 
-        var preview = scriptPreviewTask;
         Run("home");
-        await preview.WaitAsync(TimeSpan.FromSeconds(15));
         if (scriptPreviewRequest is not null || ScriptPreviewPane.IsVisible || ScriptGraphPane.IsVisible)
-            throw new InvalidOperationException("Leaving Scripts did not stop the native preview and restore the console.");
+            throw new InvalidOperationException("Leaving Scripts did not restore the standalone console.");
 
         File.WriteAllText(Path.Combine(output, "script-panels-pass.txt"),
-            "PASS · actual Lua calls and source navigation · changing PAL Venice frames · pause and resume · focus and compact layout · native session stopped on navigation");
+            "PASS · actual Lua calls and source navigation · no level preview in Scripts · focus and compact layout · standalone console restored");
     }
 
     private async Task WaitForScriptPanel(Func<bool> satisfied, int seconds, string issue)
@@ -95,11 +74,4 @@ public partial class MainWindow
         }
     }
 
-    private static byte[] Fingerprint(BitmapSource image)
-    {
-        var stride = (image.PixelWidth * image.Format.BitsPerPixel + 7) / 8;
-        var pixels = new byte[stride * image.PixelHeight];
-        image.CopyPixels(pixels, stride, 0);
-        return SHA256.HashData(pixels);
-    }
 }

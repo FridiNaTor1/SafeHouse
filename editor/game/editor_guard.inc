@@ -154,6 +154,9 @@ void CEditor::DrawCurve(LO* plo, uint32_t rgb, float thick)
 // the selected guards' patrols (or every guard's, View > Patrols: all) in the view
 void CEditor::DrawPatrols()
 {
+#if EDGAME_SLY3
+    if (m_fLibraryRun && m_sceneMarkers == SceneMarkers::None) return;
+#endif
     std::vector<LO*> aguard;
     if (m_fAllPatrols)
     {

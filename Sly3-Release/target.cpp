@@ -26,6 +26,7 @@
 #include "xfphys.h"
 
 #include <algorithm>
+#include <bit>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -49,18 +50,20 @@ glm::vec3 PosOf(LO* plo) { return FIsLoDerivedFrom(plo, S3CID(0x30)) ? PosAloCen
 
 
 // orig: 0x00208E70 (the guard's rank for the actor: 4 the actor is the object of its grab / carry, 3 inside its
-// volume +0x3F4 (+0x3F8 for the current one of kind 3), 2 near (within 700, height -100..350), 1 far (within 3000,
-// height -800..800), 0; *pg the distance)
+// volume +0x3F4 (+0x3F8 for the current one of kind 3), 2 near, 1 far, 0 out of range. These are player
+// target ranks. A guard's detector and alarm state are evaluated separately.)
 int NRankGuard(GUARD* pg, ACTOR* pa, float* pgDist)
 {
     float dxy = 0.0f, dz = 0.0f;
     LookScore(pa, pg->palo, &pa->plo10DC, &dxy, &dz);
     *pgDist = dxy;
-    // (the guard's ranges +0x364..+0x388: the reference's Paris guards all have 1, (0, 0), (-100, 350), 1000, 1,
-    // (-800, 800), 3000: TODO(ai) the guards' options)
-    const int f364 = 1, f37C = 1;
-    const float g368[2] = {0.0f, 0.0f}, g370[2] = {-100.0f, 350.0f}, g378 = 1000.0f, g380[2] = {-800.0f, 800.0f},
-                g388 = 3000.0f;
+    // (the guard's ranges, its options 301..307 at Sly 3's +0x384..+0x3A8, which the scripts change too; the defaults
+    // are the constructor's, USA 0x2509E8..0x250A3C / PAL 0x251050..0x2510A4)
+    const auto n3 = [&](uint32_t ib, uint32_t u) { return pg->palo->U32Field3(0, ib, u); };
+    const auto g3 = [&](uint32_t ib, float g) { return cmm::F32(n3(ib, std::bit_cast<uint32_t>(g))); };
+    const bool f364 = n3(0x384, 1) != 0, f37C = n3(0x39C, 1) != 0;
+    const float g368[2] = {g3(0x388, 0.0f), g3(0x38C, 0.0f)}, g370[2] = {g3(0x390, -100.0f), g3(0x394, 350.0f)},
+                g378 = g3(0x398, 1000.0f), g380[2] = {g3(0x3A0, -800.0f), g3(0x3A4, 800.0f)}, g388 = g3(0x3A8, 3000.0f);
     if (!FGuardState(pg, 1))
     {
         if (f364 && pa->f10F0)

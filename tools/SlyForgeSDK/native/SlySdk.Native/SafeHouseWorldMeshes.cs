@@ -42,7 +42,7 @@ internal static class SafeHouseWorldMeshes
         return meshes.ToArray();
     }
 
-    internal static int ValidateModel(byte[] glb)
+    internal static int ValidateModel(byte[] glb, int triangleLimit = MaxTriangles, bool allowRigidAnimation = false)
     {
         if (glb.Length is < 20 or > MaxGlbBytes || !glb.AsSpan().StartsWith("glTF"u8))
             throw new InvalidDataException("A static SafeHouse replacement requires a self-contained glTF 2.0 .glb up to 32 MiB.");
@@ -51,8 +51,9 @@ internal static class SafeHouseWorldMeshes
             throw new InvalidDataException("The binary glTF has no valid JSON chunk.");
         using var document = JsonDocument.Parse(glb.AsMemory(20, jsonLength));
         var root = document.RootElement;
-        if (HasEntries("skins") || HasEntries("animations"))
-            throw new InvalidDataException("World mesh replacement accepts static GLBs without skins or animation clips.");
+        if (HasEntries("skins") || (!allowRigidAnimation && HasEntries("animations")))
+            throw new InvalidDataException(allowRigidAnimation ? "Use rigid mesh animation without a skeleton for this vehicle model."
+                : "World mesh replacement accepts static GLBs without skins or animation clips.");
         foreach (var group in new[] { "buffers", "images" })
             if (root.TryGetProperty(group, out var entries) && entries.EnumerateArray().Any(entry =>
                 entry.TryGetProperty("uri", out var uri)
@@ -80,8 +81,9 @@ internal static class SafeHouseWorldMeshes
         if (parts.Any(part => part.Geometry.TriangleIndices.Count % 3 != 0))
             throw new InvalidDataException("A mesh primitive has an incomplete triangle.");
         var triangles = parts.Sum(part => part.Triangles);
-        if (triangles is < 1 or > MaxTriangles)
-            throw new InvalidDataException("A SafeHouse replacement needs between 1 and 32,768 triangles.");
+        if (triangles < 1 || triangles > triangleLimit)
+            throw new InvalidDataException(FormattableString.Invariant(
+                $"A SafeHouse replacement needs between 1 and {triangleLimit:N0} triangles."));
         if (parts.Any(part => part.Geometry.Positions.Any(point => !double.IsFinite(point.X)
             || !double.IsFinite(point.Y) || !double.IsFinite(point.Z))))
             throw new InvalidDataException("A SafeHouse replacement needs finite vertex positions.");

@@ -4,13 +4,18 @@
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <StudioSources>../../native/SlySdk.Native</StudioSources>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PublicSdk Condition="'$(PublicSdk)' == ''">$(MSBuildThisFileDirectory)../..</PublicSdk>
   </PropertyGroup>
+  <!-- Include the public parser exactly once, including in an integrated checkout. -->
   <ItemGroup>
-    <Compile Include="../managed/Guest*.cs" />
-    <Compile Include="../managed/DevClient.cs" />
-    <Compile Include="../managed/ProjectArchive.cs" />
-    <Compile Include="../managed/ModelBindings.cs" />
-    <Compile Include="../managed/ProjectSession.cs" />
+    <Compile Include="$(PublicSdk)/guest/cli/Program.cs" Link="Program.cs" />
+    <Compile Include="$(StudioSources)/Guest*.cs" />
+    <Compile Include="$(StudioSources)/DevClient.cs" />
+    <Compile Include="$(StudioSources)/ProjectArchive.cs" />
+    <Compile Include="$(StudioSources)/ModelBindings.cs" />
+    <Compile Include="$(StudioSources)/ProjectSession.cs" />
   </ItemGroup>
   <Import Project="../Guest.targets" />
 </Project>

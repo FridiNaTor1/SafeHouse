@@ -1,5 +1,8 @@
 #include "modlua.h"
 #include "modlua_sandbox.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/world_map.h"
+#endif
 #ifdef SLY_RUNTIME
 #include "modloader.h"
 #endif
@@ -640,6 +643,7 @@ void DrawHudMessages()
 {
     DrawMessageRows();
 #ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::game_ui::available(g_psw)) slyforge::commands::atlasApi::drawPlot();
     slyforge::ModLoader::drawUi(DrawGuestCanvas);
 #endif
 }

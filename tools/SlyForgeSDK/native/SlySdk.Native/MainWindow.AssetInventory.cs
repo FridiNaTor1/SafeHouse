@@ -23,8 +23,10 @@ public partial class MainWindow
 
     private void UpdateAssetSummary(int matchCount)
     {
-        var kind = BrowsingOriginalCharacters ? T("personages", "characters")
-            : current == "textures" ? T("texturen", "textures") : T("modellen", "models");
+        bool single = assetMatchTotal == 1;
+        var kind = BrowsingOriginalCharacters ? (single ? T("personage", "character") : T("personages", "characters"))
+            : current == "textures" ? (single ? T("textuur", "texture") : T("texturen", "textures"))
+            : single ? "model" : T("modellen", "models");
         var start = gameTexturePage * GameTexturePageSize;
         var count = matchCount == assetMatchTotal ? $"{matchCount:N0}"
             : PagedAssetSource ? $"{start + 1:N0}–{start + matchCount:N0} / {assetMatchTotal:N0}"
@@ -38,8 +40,16 @@ public partial class MainWindow
 
     private string AssetEmptyMessage()
     {
+        if (!PagedAssetSource && !string.IsNullOrWhiteSpace(BrowserQuery.Text) && browser.Count > 0)
+            return T("Geen resultaten. Wis de zoekterm om alle projectbestanden te tonen.",
+                "No matches. Clear the search to see all project files.");
+        if (current == "textures" && !BrowsingGameTextures) return TextureEmptyText();
+        if (!PagedAssetSource && IsGuestProject)
+            return ShortcutTip("Open de modelbouwer via Ctrl+K om een GLB te maken.",
+                "Open Model Builder with Ctrl+K to create a GLB.");
         if (!PagedAssetSource)
-            return T("Voeg een asset toe aan je project om het hier te zien.", "Add an asset to your project to see it here.");
+            return ShortcutTip("Maak een model of importeer een GLB via Ctrl+K.",
+                "Create a model or import a GLB via Ctrl+K.");
         if (activeInstallation is not { } game)
             return T("Koppel een spelinstallatie op het startscherm om originele assets te bekijken.",
                 "Connect a game installation on the welcome screen to view original assets.");

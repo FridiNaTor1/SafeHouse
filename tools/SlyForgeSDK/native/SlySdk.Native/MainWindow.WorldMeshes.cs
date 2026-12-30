@@ -23,7 +23,7 @@ public partial class MainWindow
 
     private void UpdateWorldMeshControls(bool hasRuntime)
     {
-        if (WorldMeshTarget() is not { } target || activeInstallation is not { } game || activeWorld is not { } world)
+        if (IsGuestProject || WorldMeshTarget() is not { } target || activeInstallation is not { } game || activeWorld is not { } world)
         {
             WorldMeshFields.Visibility = Visibility.Collapsed;
             return;

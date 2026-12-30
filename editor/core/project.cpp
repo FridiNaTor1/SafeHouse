@@ -63,6 +63,23 @@ bool Project::open(const fs::path& d, const Installation& inst, std::string& err
 
 bool Project::save(std::string& error) {
     const fs::path files = dir / cane::mods::kFilesFolder;
+    // Adding and then removing a placement can return the shared group
+    // table exactly to its installed bytes. Keep the undo history, but
+    // omit this redundant override from the saved Sly 3 project.
+    if (game == "sly3") {
+        for (auto it = m_parts.begin(); it != m_parts.end();) {
+            const auto& rel = it->first;
+            std::vector<uint8_t> original;
+            if (rel.ends_with("/World/Groups.bin") && safeRel(rel) &&
+                readFile(installDir / pathOf(rel), original) && original == it->second) {
+                std::error_code ec;
+                fs::remove(files / pathOf(rel), ec);
+                if (ec) { error = "cannot remove unchanged " + rel + ": " + ec.message(); return false; }
+                it = m_parts.erase(it);
+            }
+            else ++it;
+        }
+    }
     for (const std::string& rel : m_removed)
         if (!m_parts.count(rel)) {
             std::error_code ec;

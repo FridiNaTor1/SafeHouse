@@ -208,7 +208,16 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     const bool fSelfFromScript = pctm->fFromScript3 && pctm->ploSender == palo;
     const bool fFallKnockout = pctm->fGuardFall3 && kind == 0x4000 && (grf & 0x10) && !pg->f4A4;
     const bool fRecoveringFall = pctm->fGuardFall3 && kind == 0x4000 && pg->fRecover3;
-    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall) return false;
+    // USA 0x1F60E8 / PAL 0x1F6560: the ride job sends the guard's own step entry as a wall hit.
+    const int rideEntry = kind == 0x200 && pctm->ploSender == palo && FGuardState(pg, IstateGuard2FromIstate3(0x41))
+        ? St(pg).isoeCustom : -1;
+    const bool fRideImpact = rideEntry >= 0 && size_t(rideEntry) < palo->asoe.size() && pctm->pvOther == &palo->asoe[rideEntry];
+    // USA 0x1E04E8: a thrown guard takes the landing contact from his own body.
+    // Leave the self-contact filter in place while Murray is carrying him.
+    const auto* held = kind == 0x20000 && pctm->ploSender == palo ? dynamic_cast<const JOBB0*>(PjobFind(pg, 0xB0)) : nullptr;
+    const bool fThrown = held && held->stHeld == 3;
+    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall &&
+        !fRideImpact && !fThrown) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
     if (!fFatal)
@@ -277,8 +286,21 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     };
     if (kind == 0x80000 && (grf & 2))
     {
-        pg->n33C -= amount;  // the dart: asleep at 0
-        if (pg->n33C <= 0) react(8);
+        pg->nE88 -= amount;  // the dart: asleep at 0, by a count of its own (orig3 +0x1028), not the health
+        if (pg->nE88 <= 0)
+        {
+            // USA 0x16D5D0 / PAL 0x16D5C8: the active sleep job consumes message 0xD
+            // before the reaction job. A repeat dart can interrupt waking without
+            // entering the job again or broadcasting a second mission event.
+            if (auto* sleep = dynamic_cast<JOBSLEEP*>(PjobFind(pg, 0xAF)))
+            {
+                sleep->SetSleepState(0);
+                sleep->tWake = std::max(sleep->tWake, g_clock.t + 5.0f);
+                if (s_fDebug)
+                    std::printf("sleep: t %.3f guard %d repeat dart (wake at %.3f)\n", g_clock.t, palo->oid, sleep->tWake);
+            }
+            else react(8);
+        }
         return true;
     }
     if (kind == 0x200000 && (grf & 2) && pctm->ploSender && FGuardLaunchAllowed(pg, pctm->ploSender, GrfStateBit(6)))
@@ -292,6 +314,9 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf |= pctm->ploSender && FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)) ? 0x20 : 8;
         SetGuardMode(pg, kind == 0x400000 ? 8 : 0x22);  // (Sly 3's modes 0xE / 0xC)
     }
+    // A thrown guard sends the impact to itself. Use the actual thrower from its held job.
+    if (fThrown || kind == 0x40000)
+        PlayMurrayBlast(fThrown ? held->ploHolder : pctm->ploSender, fThrown, PosLoWorld(palo));
     pg->n33C = std::clamp(pg->n33C - amount, 0, std::max(pg->n338, 0));
     if (pg->n33C <= 0) grf |= 0x10;
     // (Sly 3: 0x255D78(p, source, mask 0x2A) makes it a stagger; not in the decomp, natively read as the surprise test,
@@ -299,7 +324,7 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     // 46470) staggered scripted guards and stalled the job (gate13d: movie 314 lost). TODO(ai): 0x255D78 and the state
     // kind masks +0x370 / +0x374, then the flinch's own stagger)
     // Explicit self contacts can stagger on a flinch row, as in the original's 0x252224 path.
-    else if (((grf & 8) || (fSelfFromScript && (grf & 4))) && pctm->ploSender &&
+    else if (((grf & 8) || ((fSelfFromScript || fRideImpact) && (grf & 4))) && pctm->ploSender &&
              FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)))
     {
         grf |= 0x20;

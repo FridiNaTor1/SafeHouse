@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.IO;
 using System.Text.Json;
 
@@ -8,7 +10,10 @@ internal static class SafeHouseCharacterIndex
     internal sealed record Actor(string Group, string World, int WorldRecord, int GroupIndex, int Oid, int ClassId,
         string ClassName, string Part)
     {
-        internal string Identity => $"{World}:{GroupIndex}:{Oid}";
+        internal int[] Outfits { get; init; } = [];
+        internal int? OutfitId { get; init; }
+        internal string SourceIdentity => $"{World}:{GroupIndex}:{Oid}";
+        internal string Identity => OutfitId is int outfit ? $"{SourceIdentity}:outfit:{outfit}" : SourceIdentity;
     }
 
     internal static Actor[] Read(SafeHouseInstallations.Installation game)
@@ -41,10 +46,81 @@ internal static class SafeHouseCharacterIndex
                     var name = groupName.StartsWith("FK$X", StringComparison.Ordinal) ? groupName[4..] : groupName;
                     var kind = entry.TryGetProperty("class", out var label) ? label.GetString() ?? "" : "";
                     actors.Add(new Actor(name, world.Code, world.Record, group, oid, type, kind,
-                        Path.GetRelativePath(game.DataDirectory, resolved)));
+                        Path.GetRelativePath(game.DataDirectory, resolved))
+                    {
+                        Outfits = ReadOutfits(resolved, entry)
+                    });
                 }
             }
         }
         return actors.ToArray();
+    }
+
+    // Embedded OUTFIT objects use the game's INITOUTFIT3 option stream. A byte
+    // pattern alone is ambiguous in geometry and animation data, so accept only
+    // complete records with known widths, typed outfit IDs and an exact end tag.
+    private static int[] ReadOutfits(string file, JsonElement entry)
+    {
+        if (!entry.TryGetProperty("offset", out var start) || start.ValueKind != JsonValueKind.Number
+            || !start.TryGetInt64(out var offset) || offset < 0
+            || !entry.TryGetProperty("size", out var length) || length.ValueKind != JsonValueKind.Number
+            || !length.TryGetInt32(out var size) || size is < 12 or > 8 * 1024 * 1024) return [];
+
+        var buffer = ArrayPool<byte>.Shared.Rent(size);
+        try
+        {
+            using var stream = File.OpenRead(file);
+            if (offset > stream.Length - size) return [];
+            stream.Position = offset;
+            stream.ReadExactly(buffer, 0, size);
+            ReadOnlySpan<byte> data = buffer.AsSpan(0, size);
+            ReadOnlySpan<byte> header = [0x96, 0];
+            while (data.Length >= 12)
+            {
+                var index = data.IndexOf(header);
+                if (index < 0 || data.Length - index < 12) break;
+                var candidate = data[index..];
+                data = candidate[2..];
+                if (BinaryPrimitives.ReadUInt16LittleEndian(candidate[6..]) != ushort.MaxValue) continue;
+                var bytes = BinaryPrimitives.ReadInt32LittleEndian(candidate[8..]);
+                if (bytes < 10 || bytes > candidate.Length - 12) continue;
+                var ids = ParseOutfitOptions(candidate.Slice(12, bytes));
+                if (ids.Length > 0) return ids;
+            }
+        }
+        catch (Exception issue) when (issue is IOException or UnauthorizedAccessException)
+        {
+            // An inaccessible optional part must not hide the rest of the library.
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        return [];
+    }
+
+    private static int[] ParseOutfitOptions(ReadOnlySpan<byte> data)
+    {
+        var ids = new List<int>();
+        while (data.Length >= 2)
+        {
+            var code = BinaryPrimitives.ReadUInt16LittleEndian(data);
+            data = data[2..];
+            if (code == ushort.MaxValue) return data.IsEmpty ? ids.Distinct().ToArray() : [];
+            var width = code switch
+            {
+                524 or 525 => 4,
+                526 or 528 or 530 => 6,
+                527 or 529 or 531 => 12,
+                _ => 0
+            };
+            if (width == 0 || data.Length < width) return [];
+            if (code == 526)
+            {
+                if (BinaryPrimitives.ReadUInt16LittleEndian(data) != 6 || ids.Count >= 32) return [];
+                var id = BinaryPrimitives.ReadInt32LittleEndian(data[2..]);
+                if (id <= 0) return [];
+                ids.Add(id);
+            }
+            data = data[width..];
+        }
+        return [];
     }
 }

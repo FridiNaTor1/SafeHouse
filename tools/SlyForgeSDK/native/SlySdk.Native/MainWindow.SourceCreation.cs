@@ -9,18 +9,28 @@ namespace SlySdk.Native;
 
 public partial class MainWindow
 {
-    private static bool IsNativeSource(string path) => path.StartsWith("native/", StringComparison.OrdinalIgnoreCase)
-        && Path.GetExtension(path).ToLowerInvariant() is ".cpp" or ".h" or ".hpp";
+    private static bool IsNativeSource(string path) =>
+        (path.StartsWith("native/", StringComparison.OrdinalIgnoreCase)
+         || path.StartsWith("src/", StringComparison.OrdinalIgnoreCase)
+         || path.StartsWith("include/", StringComparison.OrdinalIgnoreCase))
+        && Path.GetExtension(path).ToLowerInvariant() is ".cpp" or ".c" or ".h" or ".hpp";
 
     private ContextMenu CreateSourceMenu()
     {
         var menu = new ContextMenu();
         Add(T("Nieuwe Lua-bron…", "New Lua source…"), () => NewSource(".lua"));
         Add(T("Nieuw JSON-bestand…", "New JSON file…"), () => NewSource(".json"));
+        if (IsGuestProject)
+        {
+            Add(T("Nieuwe C-bron…", "New C source…"), () => NewSource(".c"));
+            Add(T("Nieuwe C-header…", "New C header…"), () => NewSource(".h"));
+        }
         Add(T("Nieuwe C++-bron…", "New C++ source…"), () => NewSource(".cpp"));
         Add(T("Nieuwe C++-header…", "New C++ header…"), () => NewSource(".hpp"));
         menu.Items.Add(new Separator());
         Add(T("Voeg speelbare Lua-wereldhook toe", "Add playable Lua world hook"), OpenLuaModStarter);
+        Add(T("Importeer Lua-bibliotheken…", "Import Lua libraries…"), ImportLuaLibraries);
+        AddLuaLibrariesMenu(menu);
         Add(T("Importeer bronbestand…", "Import source file…"), ImportScript);
         return menu;
 
@@ -58,9 +68,12 @@ public partial class MainWindow
         body.Children.Add(filename);
         var info = new TextBlock
         {
-            Text = extension is ".cpp" or ".hpp"
-                ? T("C++-bron voor de SafeHouse-codebase. Je project bewaart de bron. Bouw de runtime met SafeHouse om C++ uit te voeren.",
-                    "C++ source for the SafeHouse codebase. The project keeps the source. Build the runtime with SafeHouse to execute C++.")
+            Text = extension is ".cpp" or ".hpp" or ".c" or ".h"
+                ? IsGuestProject
+                    ? T("De mod bewaart bronbestanden in src en headers in include.",
+                        "The mod stores source files in src and headers in include.")
+                    : T("Dit .slyn-project bewaart de bewerkbare bron. Kies Bestand → Nieuwe mod → C++ voor WebAssembly.",
+                        "This .slyn project stores editable source. Choose File → New mod → C++ for WebAssembly.")
                 : T("Het bestand wordt bij je .slyn-project opgeslagen.", "The file is saved with your .slyn project."),
             TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Muted"), Margin = new Thickness(0, 0, 0, 10)
         };
@@ -82,7 +95,7 @@ public partial class MainWindow
         {
             ".lua" => "local Module = {}\n\nreturn Module\n",
             ".json" => "{}\n",
-            ".cpp" => "// SafeHouse source\n",
+            ".c" or ".cpp" => "// Mod source\n",
             _ => "#pragma once\n"
         });
     }
@@ -93,7 +106,8 @@ public partial class MainWindow
         {
             ".lua" => "scripts",
             ".json" => "data",
-            ".cpp" or ".h" or ".hpp" => "native",
+            ".c" or ".cpp" => IsGuestProject ? "src" : "native",
+            ".h" or ".hpp" => IsGuestProject ? "include" : "native",
             _ => throw new InvalidDataException(T("Onbekend bronbestandstype.", "Unknown source file type."))
         };
         EnsureAssetProject();
@@ -102,6 +116,9 @@ public partial class MainWindow
         var path = $"{folder}/{name}{extension}";
         for (int copy = 2; archive.Entries.Keys.Contains(path, StringComparer.OrdinalIgnoreCase) || !IsProjectScriptFile(path); copy++)
             path = $"{folder}/{name}-{copy}{extension}";
+        if (IsGuestProject && IsNativeSource(path) && !GuestWorkspace.Source(path))
+            throw new InvalidDataException(T("Gebruik enkel letters A-Z, cijfers, streepjes en underscores in de bestandsnaam.",
+                "Use only letters A-Z, digits, hyphens and underscores in the filename."));
         archive.SetText(path, source);
         modified = true;
         UpdateTree();

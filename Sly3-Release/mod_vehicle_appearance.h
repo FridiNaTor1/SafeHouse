@@ -35,7 +35,7 @@ bool FModVehicleMountTransform(const ModVehicleSpawnSource& source, LO* vehicle,
 bool FModVehicleDoorMountTransform(const ModVehicleSpawnSource& source, LO* vehicle, std::string_view name,
                                   std::string_view hingeName, glm::mat4& world);
 // Request an authored hinge endpoint. Returns the remaining game-clock seconds, or zero if it cannot play.
-float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool open);
+float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool open, float gripSeconds = 0.f);
 
 class ModVehicleAppearanceDrawScope
 {

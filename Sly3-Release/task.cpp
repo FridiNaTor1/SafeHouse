@@ -5,6 +5,7 @@
 #include "task.h"
 #include "game/scptgame3.h"
 #include "game/task3.h"
+#include "challenge3.h"
 #include "replay.h"
 #include "guard.h"
 #include "animfind.h"
@@ -1554,44 +1555,52 @@ bool FRequestTaskStateOid(int oid, int n)
     return true;
 }
 
-// (debug key F9 / SLY2N_COMPLETEJOBAT, game.cpp) the current job completed as if each of its remaining tasks were done:
-// its last task forced done through the task manager (method 1281, ForceTaskState: ChangeTaskState collects every
-// prerequisite not yet done, in order, so the job's earlier tasks are done first and its successors unlock), then the
-// job's own end runs (JobTaskReached: the "Job Completed!" sprite, the closing sequence, the autosave and the next
-// task / the exit). Nothing when no job is current, its end has begun or a world change is under way.
-std::string StrLocalized(const SW* psw, int id);   // splayer.cpp
+// The menu and F9 must agree on the live Sly 3 job. A checkpoint can persist in
+// free roam, so never infer a mission from the last checkpoint or the first open job.
+JOB3* PjobDebugCurrent3()
+{
+    if (g_tasks3.pjobCur) return g_tasks3.pjobCur;
+    if (g_tasks3.ptaskActive && g_tasks3.ptaskActive->pjob) return g_tasks3.ptaskActive->pjob;
+    return g_gametasks3.oidJob >= 0 ? PjobFind3(g_gametasks3.oidJob) : nullptr;
+}
+
+const char* SzDebugSkipBlocked3()
+{
+    JOB3* pj = PjobDebugCurrent3();
+    if (!pj) return "No active job";
+    TASK3* last = pj->ptaskLast;
+    if (FTransitionBusy() || g_tasks3.nDispatch != 1 || g_tasks3.fRunningQueue || g_tasks3.fBusy)
+        return "World is changing";
+    if (!last || last->pjob != pj || last->nState < 0) return "Final task unavailable";
+    if (pj->nEnd != 0 || FJobDone3(pj)) return "Job already ending";
+    if (FChallengeRunning3() && (NChallengeMode3() != 1 || !FChallengeEndTask3(last, 2)))
+        return "Challenge or multiplayer";
+    return nullptr;
+}
+
+// Debug key F9, Jobs > Skip Current Job and SLY2N_COMPLETEJOBAT. Use the same
+// state request as a Sly 3 script. ChangeTaskState3 collects prerequisites and
+// JobTaskReached3 runs the normal rewards, save and exit exactly once.
 bool FDebugCompleteJob()
 {
-    JOB* pjob = s_psw ? s_psw->tasks.pjobCur : nullptr;
-    if (!pjob || !pjob->ptaskLast)
+    if (const char* reason = SzDebugSkipBlocked3())
     {
-        std::printf("F9 complete job: not in a job (world %d)\n", g_transition.iwrecCur);
+        std::printf("F9 complete job: %s (world %d)\n", reason, g_transition.iwrecCur);
         return false;
     }
-    if (FTransitionBusy() || pjob->nSeq != 0 || FTaskDone(pjob->ptaskLast))
-    {
-        std::printf("F9 complete job: job %d is already ending\n", pjob->oid);
-        return false;
-    }
-    int cLeft = 0;
-    for (TASK* pt : AptaskAll())
-        if (pt->pjob == pjob && pt->nState >= 0 && pt->nState < 2) ++cLeft;
-    const TASK* pcur = s_psw->tasks.ptaskCur;
-    std::printf("F9 complete job: skipped job %d \"%s\" (episode %d (0 the prologue), world %d, current task %d, last task %d, %d tasks left)\n",
-                pjob->oid, pjob->n6c != -1 ? StrLocalized(s_psw, pjob->n6c).c_str() : "?", IepisodeCur(), g_transition.iwrecCur,
-                pcur ? pcur->oid : -1, pjob->ptaskLast->oid, cLeft);
-    std::fflush(stdout);
-    TASK* plast = pjob->ptaskLast;
-    ForceTaskState(plast, 2, nullptr);
-    // (a last task of another world (filtered out here, +0x50: e.g. Aerial Assault's, played in its own level) is done
-    // without its job reacting (ChangeTaskState's JobTaskReached needs it live): the job's own end run here instead, as
-    // the task's world would (the sprite, the closing sequence, the autosave and the next task / the exit))
-    if (FTaskDone(plast) && !FTaskLive(plast) && pjob->nSeq == 0 && FJobCur(pjob) && FJobLive(pjob) && !FTransitionBusy())
-    {
-        std::printf("F9 complete job: last task %d is not in this world: job %d's end run here\n", plast->oid, pjob->oid);
-        JobComplete(pjob);
-    }
-    return true;
+    JOB3* pj = PjobDebugCurrent3();
+    TASK3* last = pj->ptaskLast;
+    const bool live = last->f40 == 0 && last->nMode != 3;
+    const int active = g_tasks3.ptaskActive ? g_tasks3.ptaskActive->oid : -1;
+    TaskRequestMethod3(last, 1, 2, nullptr);
+    // Filtered tasks (the job ends in a different world) still update progress,
+    // but ChangeTaskState3 suppresses their live JobTaskReached3 callback.
+    if (!live && FJobDone3(pj) && !pj->nEnd && FIsJobCurrent(pj) && !FTransitionBusy())
+        JobCompleteNow3(pj);
+    const bool ok = pj->nEnd != 0 || FJobDone3(pj);
+    std::printf("F9 complete job: %s job %d (world %d, active task %d, last task %d, live %d, end %d)\n",
+                ok ? "skipped" : "could not skip", pj->oid, g_transition.iwrecCur, active, last->oid, int(live), pj->nEnd);
+    return ok;
 }
 
 // (QoL Replay Jobs, replay.cpp) the jobs of a world loaded but not started (a temporary SW): the tasks' and jobs'

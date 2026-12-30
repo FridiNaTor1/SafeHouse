@@ -6,7 +6,6 @@
 #include "vehiclehooks.h"
 #include "cmworld.h"
 #include "splitscreen3.h"
-bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with this file's LM)
 #include "animfind.h"
 #include "pcinput.h"
 #include "actioninput.h"
@@ -28,6 +27,7 @@ bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with t
 #include "disc.h"
 #include "joy.h"
 #include "lo.h"
+#include "objmethod.h"
 #include "vehicle_host.h"
 #include "skipcut.h"
 #include "sw.h"
@@ -43,6 +43,7 @@ bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with t
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <vector>
 
 using namespace cmm;
 
@@ -50,6 +51,7 @@ void GetLoCpdefiRaw3(LO* plo, CPDEFIRAW3* praw);   // cmfocus3.cpp
 
 namespace
 {
+using cmm::LM;
 SW* s_psw = nullptr;
 
 float TNative() { return g_clock.t; }
@@ -504,10 +506,22 @@ struct CMOBJSTATE
     int fEnabled = 0;  // +0x124
 };
 std::map<LO*, CMOBJSTATE> s_mpcmobj;
-LO* s_insetObject = nullptr;
-CMINSET3 s_inset;
+// A camera owns its rectangle. A CMOBJ supplies the current pose and lens.
+struct INSETBINDING3
+{
+    const LO* camera;
+    LO* object;
+};
+std::vector<INSETBINDING3> s_insets;
 
-bool FInsetViewport(LO* camera, CMINSET3& view)
+bool FInsetRect(const CMINSET3& view)
+{
+    return view.left >= 0 && view.left < view.right && view.right <= 640 &&
+           view.top >= 0 && view.top < view.bottom && view.bottom <= 480 &&
+           (view.right - view.left < 640 || view.bottom - view.top < 480);
+}
+
+bool FInsetViewport(const LO* camera, CMINSET3& view)
 {
     if (!camera || camera->Cid() != 0x05) return false;
     for (const OPT& opt : camera->aopt)
@@ -522,9 +536,13 @@ bool FInsetViewport(LO* camera, CMINSET3& view)
         case 187: view.bottom = edge; break;
         }
     }
-    return view.left >= 0 && view.left < view.right && view.right <= 640 &&
-           view.top >= 0 && view.top < view.bottom && view.bottom <= 480 &&
-           (view.right - view.left < 640 || view.bottom - view.top < 480);
+    // EOPID 188 at load and method 319 (USA) / 320 (PAL) in Splice both set
+    // all four edges. Hangar C moves both rectangles while the HUD animates.
+    view.left = int(camera->U32Field3(0, 0x150, view.left));
+    view.top = int(camera->U32Field3(0, 0x154, view.top));
+    view.right = int(camera->U32Field3(0, 0x158, view.right));
+    view.bottom = int(camera->U32Field3(0, 0x15C, view.bottom));
+    return FInsetRect(view);
 }
 
 void BuildCmobj(LO* plo, CMOBJSTATE& cs)
@@ -752,6 +770,24 @@ struct INITCMOBJPARAMS
 {
     INITCMOBJPARAMS()
     {
+        RegisterObjectMethod3(0x102DC0, [](LO* camera, const std::vector<CRef>& a) {
+            if (camera && camera->Cid() == 0x05 && a.size() == 4)
+            {
+                CMINSET3 r;
+                r.left = NArg(a, 0);
+                r.top = NArg(a, 1);
+                r.right = NArg(a, 2);
+                r.bottom = NArg(a, 3);
+                if (FInsetRect(r))
+                {
+                    camera->SetField3(0, 0x150, r.left);
+                    camera->SetField3(0, 0x154, r.top);
+                    camera->SetField3(0, 0x158, r.right);
+                    camera->SetField3(0, 0x15C, r.bottom);
+                }
+            }
+            return CRef(TAGK_Void);
+        });
         g_pfnPgAsegParam = [](LO* plo, int) -> float* {
             CMOBJ* p = PcmobjOf(plo);
             return p ? &p->sFocal : nullptr;
@@ -902,9 +938,6 @@ void CmOnWorldLoad(SW* psw)
     g_cmfollowworld.pfnFocus = FocusNative;
     g_cmfollowworld.pfnCpdefiRaw3 = GetLoCpdefiRaw3;   // (Sly 3: the focus's vt slot 85, cmfocus3.cpp)
     g_cmfollowworld.pfnAttach = FTurretAttach;  // (the attach policy's mount: cid 0x45, turret.cpp)
-    // the binocucom's "Invert Binocucom Controls" (0x150160: 0x2581C0 of the SVPATH at G_GAME +0x3B4C, the save's
-    // flags.fReverseLookAround, the options' entries 0x51 / 0x52)
-    g_cmfollowworld.pfnFInvertLook = [] { return FSettingFlag("fReverseLookAround"); };
     // the zones' paths (crv.h)
     g_cmfollowworld.pfnCrvPos = [](LO* plo, float s, glm::vec3* ppos, glm::vec3* pdir) {
         if (const CRV* p = PcrvFromLo(plo)) EvalCrvS(p, s, ppos, pdir);
@@ -949,7 +982,7 @@ void CmOnWorldLoad(SW* psw)
         zs.plo = plo;
         BuildZonecm(plo, zs, fPrint);
     }
-    s_insetObject = nullptr;
+    s_insets.clear();
     s_mpcmobj.clear();
     for (LO* plo : AploOfClass(psw, S3CID(0x2C)))
     {
@@ -1000,14 +1033,15 @@ void SetCmFocusObject(LO* plo, bool fOn)
     if (plo && plo->pcls && plo->pcls->PfnOrig(78) == 0x17F8C8) SetHackShipFocus(plo, fOn);
 }
 
-// orig: 0x0012E6A0 / 0x0012E6E8 (the camera object's enable / disable, vt slots of 0x1A5800 / 0x1A5848)
-bool FGetCmInset3(CMINSET3* view)
+bool FGetCmInset3(CMINSET3* view, int index)
 {
-    if (!s_insetObject || !s_psw || !view) return false;
-    const auto it = s_mpcmobj.find(s_insetObject);
+    if (!s_psw || !view || index < 0 || size_t(index) >= s_insets.size()) return false;
+    const INSETBINDING3& binding = s_insets[index];
+    const auto it = s_mpcmobj.find(binding.object);
     if (it == s_mpcmobj.end()) return false;
     const CMOBJ& obj = *it->second.pcmobj;
-    *view = s_inset;
+    *view = CMINSET3{};
+    if (!FInsetViewport(binding.camera, *view)) return false;
     CM cm{};
     if (obj.ploTarget) SetCmLookAt(&cm, PosLoNative(obj.plo), PosLoNative(obj.ploTarget), 0, 0);
     else SetCmPosMat(&cm, PosLoNative(obj.plo), MatLoNative(obj.plo));
@@ -1017,6 +1051,13 @@ bool FGetCmInset3(CMINSET3* view)
     cm.radFOV = obj.radFOV > 0.0f ? obj.radFOV : 1.0f;
     view->camera = CameraFromCm(cm);
     return true;
+}
+
+bool FGetCmInset3(CMINSET3* view, const LO* camera)
+{
+    for (size_t i = 0; i < s_insets.size(); ++i)
+        if (s_insets[i].camera == camera) return FGetCmInset3(view, int(i));
+    return false;
 }
 
 void EnableCmObject(LO* plo, bool fOn, LO* camera)
@@ -1041,8 +1082,15 @@ void EnableCmObject(LO* plo, bool fOn, LO* camera)
     CMINSET3 inset;
     if (FInsetViewport(camera, inset))
     {
-        if (fOn) { s_insetObject = plo; s_inset = inset; }
-        else if (s_insetObject == plo) s_insetObject = nullptr;
+        auto current = std::find_if(s_insets.begin(), s_insets.end(),
+            [camera](const INSETBINDING3& b) { return b.camera == camera; });
+        if (fOn)
+        {
+            if (current == s_insets.end()) s_insets.push_back({camera, plo});
+            else current->object = plo;
+        }
+        else if (current != s_insets.end() && current->object == plo)
+            s_insets.erase(current);
         return;
     }
     CMOBJ* p = it->second.pcmobj.get();

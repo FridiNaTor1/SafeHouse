@@ -23,22 +23,30 @@ public partial class MainWindow
         Section(ProjectOverviewButton, ToolbarProjectCaption, "Project", "Project",
             "Bekijk projectgegevens, bewerk metadata en open de projectscène · Ctrl+2",
             "Review project details, edit metadata, and open the project scene · Ctrl+2");
-        Section(ToolbarWorlds, ToolbarWorldsCaption, "Werelden", "Worlds",
+        Section(ToolbarNewWorld, ToolbarNewWorldCaption, "Nieuwe wereld", "New world",
+            "Genereer een bewerkbare wereld of begin met een lege kaart in een nieuw project.",
+            "Generate an editable world or create an empty map in a new project.");
+        Section(ToolbarWorlds, ToolbarWorldsCaption, "Levels", "Levels",
             "Bekijk de werelden van je gekoppelde installatie · Ctrl+3",
             "Browse worlds in the connected installation · Ctrl+3");
-        Section(ToolbarAssets, ToolbarAssetsCaption, "Assets", "Assets",
+        Section(ToolbarAssets, ToolbarAssetsCaption, "Modellen en animatie", "Models and animation",
             "Bekijk en bewerk modellen, texturen en skeletten · Ctrl+4",
             "Browse and edit models, textures, and rigs · Ctrl+4");
         Section(ToolbarScripts, ToolbarScriptsCaption, "Scripts", "Scripts",
-            "Open de editor voor Lua, JSON en originele Splice-scripts · Ctrl+5",
-            "Open the editor for Lua, JSON, and original Splice scripts · Ctrl+5");
+            "Open de editor voor Lua, JSON, C++ en originele Splice-scripts · Ctrl+5",
+            "Open the editor for Lua, JSON, C++, and original Splice scripts · Ctrl+5");
+
+        Section(ModTestWorldButton, ModTestWorldLabel, "Testwereld", "Test world",
+            "Start de mod op een vlakke vloer met Sly’s originele besturing.",
+            "Run the mod on a flat floor with Sly’s original controls.");
+        ModTestWorldMenu.Header = ModTestWorldLabel.Text;
 
         Section(ToolbarValidate, ToolbarValidateCaption, "Controleer", "Validate",
             "Controleer projectbestanden en scripts op fouten.",
             "Check project files and scripts for errors.");
         AutomationProperties.SetName(ToolbarValidate, T("Controleer project", "Validate project"));
         AutomationProperties.SetName(ExportActionButton, T("Exporteer project of mod", "Export project or mod"));
-        AutomationProperties.SetName(GameToolbarButton, "Playtest · F5");
+        UpdatePlaytestControls();
         Set(ToolbarGuide, "Aan de slag", "Getting started",
             "Aan de slag · Ctrl+F1\nAPI-naslag · F1", "Getting started · Ctrl+F1\nAPI reference · F1");
         GettingStartedMenu.Header = T("Aan de slag", "Getting started");
@@ -56,7 +64,7 @@ public partial class MainWindow
 
         void Set(Button button, string nameNl, string nameEn, string tipNl, string tipEn)
         {
-            button.ToolTip = T(tipNl, tipEn);
+            button.ToolTip = ShortcutTip(tipNl, tipEn);
             AutomationProperties.SetName(button, T(nameNl, nameEn));
         }
 
@@ -67,9 +75,21 @@ public partial class MainWindow
         }
     }
 
+    // On a small screen the expanded material controls can otherwise consume
+    // the whole 3D view. Preserve the user's open/closed state and scroll only
+    // the material controls, keeping the heading and model in view.
+    private void ResizeSceneWorkspace(object sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged)
+            SurfacePreview.MaxHeight = Math.Max(48, e.NewSize.Height - 215);
+    }
+
     private void UpdateToolbarSelection()
     {
-        var page = current switch { "scene" => "overview", "textures" => "assets", _ => current };
+        RefreshWorkBar();
+        OfflineLabel.Text = T("Lokaal voorbeeld", "Local preview");
+        OfflineLabel.ToolTip = T("Je bewerkt een lokale kopie van je project.", "You are editing a local project preview.");
+        var page = current switch { "worlds" => "pick-level", "textures" => "assets", _ => current };
         foreach (var button in ToolbarNavigation.Children.OfType<Button>())
             SetToolbarActive(button, (string)button.Tag == page);
         SetToolbarActive(ToolbarGuide, page == "docs");
@@ -94,23 +114,6 @@ public partial class MainWindow
 
     private bool TryToolbarShortcut(KeyEventArgs e)
     {
-        if (Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            if (e.Key == Key.F1)
-            {
-                e.Handled = true;
-                OpenHelpChapter("SDK");
-                return true;
-            }
-            var page = e.Key switch
-            {
-                Key.D1 => "home", Key.D2 => "overview", Key.D3 => "worlds", Key.D4 => "assets", Key.D5 => "scripts", _ => null
-            };
-            if (page is null) return false;
-            e.Handled = true;
-            Run(page);
-            return true;
-        }
         if (current != "scene" || Keyboard.Modifiers != ModifierKeys.None
             || Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox
             || e.OriginalSource is TextBoxBase or PasswordBox or ComboBox)

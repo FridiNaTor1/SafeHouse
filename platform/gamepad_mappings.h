@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -491,11 +492,36 @@ struct FallbackState {
     std::string db; // the bundled lines for this platform, then SDL_GAMECONTROLLERCONFIG's
     std::array<std::string, GLFW_JOYSTICK_LAST + 1> seen{};  // guid + name last looked at, per jid
     std::array<MappingSource, GLFW_JOYSTICK_LAST + 1> source{};
-    std::array<std::array<float, 6>, GLFW_JOYSTICK_LAST + 1> rest{}; // fallback pads' axes at rest (see restAxis)
+    std::map<std::string, MappingSource> installed; // GLFW keeps a fallback by GUID across disconnects
+    std::array<std::array<float, 4>, GLFW_JOYSTICK_LAST + 1> rest{}; // stick endpoints seen at connection
+    void forget(int jid) {
+        seen[jid].clear();
+        source[jid] = MappingSource::None;
+        rest[jid] = {};
+    }
 };
 inline FallbackState& fallbackState() {
     static FallbackState state;
     return state;
+}
+// A fallback can put a pedal or slider on a stick axis. Ignore that initial endpoint until the
+// axis moves away from it. After that, even full travel is passed through unchanged.
+inline constexpr float kStickEndpoint = 0.9f;
+inline void noteFallbackRest(int jid, const GLFWgamepadstate& state) {
+    auto& rest = fallbackState().rest[jid];
+    for (size_t i = 0; i < rest.size(); ++i)
+        rest[i] = std::fabs(state.axes[i]) > kStickEndpoint ? state.axes[i] : 0.0f;
+}
+inline void filterFallbackSticks(int jid, GLFWgamepadstate& state) {
+    if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST) return;
+    auto& rest = fallbackState().rest[jid];
+    for (size_t i = 0; i < rest.size(); ++i) {
+        if (rest[i] == 0.0f) continue;
+        if (std::fabs(state.axes[i]) > kStickEndpoint && std::signbit(state.axes[i]) == std::signbit(rest[i]))
+            state.axes[i] = 0.0f;
+        else
+            rest[i] = 0.0f;
+    }
 }
 inline const std::string& fallbackDatabase() {
     auto& state = fallbackState();
@@ -519,6 +545,7 @@ inline bool applyBundledMappings() {
     auto& state = detail::fallbackState();
     state.seen = {};
     state.source = {};
+    state.installed.clear();
     state.rest = {};
 #ifdef CANE_HAVE_GAMECONTROLLERDB
     const std::string bundled = detail::filterMappings(embedded::gameControllerDb());
@@ -555,10 +582,7 @@ inline void ensureFallbackMappings() {
     auto& state = detail::fallbackState();
     for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
         if (!glfwJoystickPresent(jid)) {
-            if (!state.seen[jid].empty()) {
-                state.seen[jid].clear();
-                state.source[jid] = MappingSource::None;
-            }
+            if (!state.seen[jid].empty()) state.forget(jid);
             continue;
         }
         const char* guid = glfwGetJoystickGUID(jid);
@@ -568,7 +592,10 @@ inline void ensureFallbackMappings() {
         state.seen[jid] = std::move(key);
         state.rest[jid] = {};
         if (glfwJoystickIsGamepad(jid)) {
-            state.source[jid] = MappingSource::Builtin;
+            const auto cached = state.installed.find(guid ? guid : "");
+            state.source[jid] = cached == state.installed.end() ? MappingSource::Builtin : cached->second;
+            GLFWgamepadstate rest{};
+            if (cached != state.installed.end() && glfwGetGamepadState(jid, &rest)) detail::noteFallbackRest(jid, rest);
             continue;
         }
         state.source[jid] = MappingSource::None;
@@ -594,13 +621,9 @@ inline void ensureFallbackMappings() {
         }
         if (!glfwJoystickIsGamepad(jid)) continue;
         state.source[jid] = source;
+        state.installed[pad.guid] = source;
         GLFWgamepadstate rest{};
-        if (glfwGetGamepadState(jid, &rest))
-            for (int axis = 0; axis < 6; ++axis)
-                // (only stick axes pinned at an end count: a wheel's pedal or a slider. Triggers rest at -1 anyway.)
-                if (axis != GLFW_GAMEPAD_AXIS_LEFT_TRIGGER && axis != GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER &&
-                    std::fabs(rest.axes[axis]) > 0.9f)
-                    state.rest[jid][axis] = rest.axes[axis];
+        if (glfwGetGamepadState(jid, &rest)) detail::noteFallbackRest(jid, rest);
         if (source == MappingSource::Database)
             std::fprintf(stderr, "[input] %s (%s): using the controller database's mapping for another version of this pad\n",
                          pad.name.c_str(), pad.guid.c_str());
@@ -614,10 +637,9 @@ inline MappingSource mappingSource(int jid) {
     if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST) return MappingSource::None;
     return detail::fallbackState().source[jid];
 }
-// A fallback pad's stick axes at rest when pinned at an end (0 otherwise): the activity checks subtract them so a
-// wheel pedal or slider resting at -1 does not look held.
+// The initial endpoint of a fallback stick axis, or 0 once it has moved away from it.
 inline float restAxis(int jid, int axis) {
-    if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST || axis < 0 || axis >= 6) return 0.0f;
+    if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST || axis < 0 || axis >= 4) return 0.0f;
     return detail::fallbackState().rest[jid][axis];
 }
 } // namespace cane::input

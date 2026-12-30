@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 def checkpoints():
     for name in ("cellar-switches", "venice-photo-retry", "octavio-chase", "octavio-tar",
                  "outback-croc", "outback-bar", "bar-assists", "quarry-tires",
-                 "outback-river", "outback-gyrocopter", "outback-fall"):
+                 "outback-river", "outback-gyrocopter", "outback-darts", "outback-fall"):
         script = "outback_bar" if name == "bar-assists" else name.replace("-", "_")
         args = [] if name in ("outback-croc", "outback-fall") else [name]
         yield name, [HERE / (script + ".py"), *args]

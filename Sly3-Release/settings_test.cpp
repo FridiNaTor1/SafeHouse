@@ -63,6 +63,8 @@ int SettingsSelfTest()
     c.game.outputDevice = "USB Audio ; Device # 2";
     c.game.camReverse[3][1] = 1;   // (Turret Up/Down: Reversed)
     c.game.mode3d = 1;
+    c.sly1.gamma = 1.2f;
+    c.sly1.deadZone = 0.2f;
 #ifdef _WIN32
     c.game.nativeOpenGLPresentation = 1;
     c.game.controllerSpeaker = 1;
@@ -72,6 +74,8 @@ int SettingsSelfTest()
     const st::Sly3Settings back = st::sly3FromIni(st::sly3ToIni(c), &invalid);
     Check(invalid.empty(), "no invalid keys");
     Check(back.system.frameRate == 144 && back.system.renderer == 2 && back.system.autoCameraRotation == 0, "system values");
+    Check(Has(td, "Brightness = 100") && Has(td, "Dead Zone = 35"), "brightness and dead zone: the original's by default");
+    Check(back.sly1.gamma == 1.2f && back.sly1.deadZone == 0.2f, "brightness, dead zone");
     Check(back.system.musicVolume > 0.24f && back.system.musicVolume < 0.26f, "music volume");
     Check(back.game.speakers == st::Speakers_Mono && back.game.usbHeadset == 1, "game options");
     Check(back.game.outputDevice == c.game.outputDevice, "a device name", back.game.outputDevice);

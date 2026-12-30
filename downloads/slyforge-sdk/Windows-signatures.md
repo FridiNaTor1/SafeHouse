@@ -1,4 +1,29 @@
-# Verify the Windows installers (R2)
+# Verify your SlyForge download
+
+## Studio 1.1.0 for Windows x64
+
+[Studio 1.1.0 release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0) · [All file checksums](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SHA256SUMS.txt) · [Installation guide](Studio.md)
+
+**Windows may report an unknown publisher.** Mr-Shakos signed `Setup.exe` with a self-issued certificate. It identifies the same signing key used for R2. The DigiCert timestamp records when the file was signed. A public certificate authority has not verified the publisher name. Keep your Windows protections enabled and leave the certificate store unchanged.
+
+1. In your downloads folder, run the first command in PowerShell. Compare all 64 characters with the **ZIP** entry in the release checksums.
+2. Extract the entire ZIP into that folder. Run the second command and compare it with the **Setup.exe** entry. If either value differs, keep the file closed.
+3. Right-click `SlyForge/Setup.exe` and open **Properties → Digital Signatures** to inspect **Mr-Shakos**. A Windows trust warning can appear even when the file matches the release. Only open the installer if you trust its source.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\SlyForge-Studio-1.1.0-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\SlyForge\Setup.exe
+```
+
+The release lists separate hashes for the ZIP and the signed installer. The certificate SHA-256 fingerprint is the same across builds.
+
+~~~text
+D88C35F3933DFE1209B534DDD61245C5F30710CF485709FA29C4D2B96C11A047
+~~~
+
+For the source revision, see the commit on the release page. The extracted file `SlyForge/ORIGIN.json` records the GitHub Actions run IDs and input file hashes. The release step signs Setup.exe and updates the readme and checksums. The editor payload and bundled sources come from that build.
+
+## Archived Windows installers (1.0.0 R2)
 
 [Download from Mr-Shakos/SafeHouse](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2) · [SHA-256 checksums for this release](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SHA256SUMS.txt)
 
@@ -6,7 +31,7 @@
 
 Keep Windows security settings in place. You do not need to import a certificate, add a trusted root or turn off SmartScreen to check these downloads. If Windows blocks the installer or the checksum differs, leave it closed.
 
-## Check the download before opening it
+### Check an R2 download before opening it
 
 1. Download the installer from this repository's release page. Open PowerShell in your download folder.
 2. Run the command for your file. Compare the **entire SHA-256 value** with the corresponding value below. Uppercase and lowercase are equivalent.

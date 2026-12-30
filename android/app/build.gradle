@@ -24,11 +24,17 @@ if (safehouseVersionParts[0] > 200 || safehouseVersionParts[1] > 99 || safehouse
     throw new GradleException("The version ${safehouseVersionName} does not fit the versionCode (x <= 200, y <= 99, z <= 99999)")
 def safehouseVersionCode = safehouseVersionParts[0] * 10000000 + safehouseVersionParts[1] * 100000 + safehouseVersionParts[2]
 
+// A local test build beside the installed app: its own id, name and data (build-package.py: SAFEHOUSE_ANDROID_APP_ID,
+// SAFEHOUSE_ANDROID_APP_LABEL). A release never sets them.
+def safehouseAppId = providers.gradleProperty('safehouseAppId').getOrElse('org.safehouse.android')
+def safehouseLabel = providers.gradleProperty('safehouseAppLabel').getOrElse('SafeHouse')
+
 android {
     namespace 'org.safehouse.android'
     compileSdk 36
     defaultConfig {
-        applicationId 'org.safehouse.android'
+        applicationId safehouseAppId
+        manifestPlaceholders = [safehouseLabel: safehouseLabel]
         minSdk providers.gradleProperty('safehouseMinSdk').getOrElse('21').toInteger()
         targetSdk 36
         versionCode safehouseVersionCode

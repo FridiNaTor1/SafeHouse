@@ -1,0 +1,82 @@
+<Window x:ClassModifier="internal" x:Class="SlySdk.Native.LevelDesignPicker"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Name="LevelTemplatePicker" Width="818" Height="662" MinWidth="654" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI"
+        Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}"
+        Icon="{StaticResource BrandMark}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Grid Margin="18,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock x:Name="TitleText" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock x:Name="IntroText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+        <UniformGrid Grid.Row="1" Columns="3" Margin="0,14,0,12">
+            <Button x:Name="Islands" MinHeight="39" FontWeight="SemiBold" Margin="0,0,5,0"/>
+            <Button x:Name="Canals" MinHeight="39" FontWeight="SemiBold" Margin="3,0"/>
+            <Button x:Name="Courtyard" MinHeight="39" FontWeight="SemiBold" Margin="5,0,0,0"/>
+        </UniformGrid>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.25*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Dock}" Background="{StaticResource Viewport}" Padding="8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Viewbox Stretch="Uniform">
+                        <Canvas x:Name="PreviewMap" Width="768" Height="768" ClipToBounds="True"/>
+                    </Viewbox>
+                    <WrapPanel Grid.Row="1" HorizontalAlignment="Center" Margin="0,7,0,0">
+                        <TextBlock x:Name="SpawnKey" Foreground="#FFD76C" FontWeight="SemiBold" Margin="5,0"/>
+                        <TextBlock x:Name="GuardKey" Foreground="#FF9B9B" Margin="5,0"/>
+                        <TextBlock x:Name="CrateKey" Foreground="#F6C28A" Margin="5,0"/>
+                    </WrapPanel>
+                </Grid>
+            </Border>
+            <Border Grid.Column="1" Style="{StaticResource Dock}" Padding="12" Margin="12,0,0,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,4,0">
+                        <TextBlock x:Name="LayoutName" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="Description" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                        <TextBlock x:Name="SeedLabel" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <DockPanel Margin="0,5,0,0">
+                            <Button x:Name="Shuffle" DockPanel.Dock="Right" Margin="7,0,0,0" Padding="8,4"/>
+                            <TextBox x:Name="Seed" MaxLength="6" Text="173" VerticalContentAlignment="Center" FontFamily="Consolas"/>
+                        </DockPanel>
+                        <TextBlock x:Name="SeedHint" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                        <TextBlock x:Name="GuardsLabel" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <Slider x:Name="Guards" Margin="0,6,0,12" Minimum="0" Value="3" Maximum="8" TickFrequency="1"
+                                IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"/>
+                        <TextBlock x:Name="CratesLabel" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <Slider x:Name="Crates" Margin="0,6,0,10" Minimum="0" Value="12" Maximum="24" TickFrequency="1"
+                                IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"/>
+                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,9,0,2">
+                            <StackPanel>
+                                <TextBlock x:Name="Stats" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="Access" Foreground="{StaticResource Good}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <DockPanel Grid.Row="3" Margin="0,14,0,0">
+            <Button x:Name="Generate" DockPanel.Dock="Right" Style="{StaticResource Primary}" IsDefault="True" MinHeight="34" Margin="6,0,0,0"/>
+            <Button x:Name="Cancel" DockPanel.Dock="Right" IsCancel="True" MinHeight="34" Margin="6,0,0,0"/>
+            <WrapPanel VerticalAlignment="Center">
+                <Button x:Name="OriginalMap" Visibility="Collapsed" Margin="0,2,6,2"/>
+                <Button x:Name="NewEmpty" Margin="0,2,6,2"/>
+                <Button x:Name="NewWater" Margin="0,2,6,2"/>
+            </WrapPanel>
+        </DockPanel>
+    </Grid>
+</Window>

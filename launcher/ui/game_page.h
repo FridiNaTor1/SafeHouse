@@ -52,6 +52,8 @@ public:
     // Sly 2's map editor (desktop: launcher/editor/editor_page.h); null where the build has none.
     std::function<void()> openEditor;
     std::function<void()> openSly3Mods;
+    using ModPlay = std::function<void(const std::atomic<bool>&, const LogFunction&)>;
+    void playSly3Mod(ModPlay mod) { play(GameId::Sly3, false, std::move(mod)); }
     // Sly 2's translation tool (desktop: launcher/editor/loc_page.h); null where the build has none.
     std::function<void()> openLocalisation;
     // The game the running job plays, or -1.
@@ -913,12 +915,15 @@ private:
             text += "\n" + (r.headset.empty() ? r.runtime : r.runtime.empty() ? r.headset : r.headset + " (" + r.runtime + ")");
         return text;
     }
-    void play(GameId id, bool vr = false) {
+    void play(GameId id, bool vr = false, ModPlay mod = {}) {
         if (m_job.busy) return;
         if (m_fixture) return;
         playingGame = static_cast<int>(id);
         m_job.start(std::string("Playing ") + game(id).shortName,
-                    [this, id, vr](const auto& log) { m_backend.play(id, m_job.cancel, log, {}, vr); });
+                    [&backend = m_backend, &cancel = m_job.cancel, id, vr, mod = std::move(mod)](const auto& log) {
+                        if (mod) mod(cancel, log);
+                        else backend.play(id, cancel, log, {}, vr);
+                    });
     }
     // Bentley's Hackpack is offered in builds that have it (CANE_BUILD_BENTLEY: the launcher's CANE_HACKPACK); it
     // installs from the PSN download or an RPCS3 game folder, not from a disc image (games.h installable()).

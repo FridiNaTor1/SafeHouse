@@ -629,6 +629,7 @@ void ChallengeJobFailed3()
 }
 
 int NChallengeState3() { return s_chal.fRunning ? s_chal.state : 0; }
+float GChallengeValue3() { return s_chal.fRunning ? s_chal.g : 0.0f; }
 const NODE3* PnodeChallenge3() { return s_chal.fRunning ? &s_chal.node : nullptr; }
 // (the splice's option 1344 of the manager, bif 125: +0x14 the game object; null without a running game)
 LO* PloChallengeNode3() { return PloNodeCur(); }

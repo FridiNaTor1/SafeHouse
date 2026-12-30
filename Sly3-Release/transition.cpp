@@ -50,6 +50,7 @@ int NRandInRange(int nLow, int nHigh);  // (util.h: 0x11D3F8)
 #include "game/scptrun3.h"
 #include "game/scptgame3.h"
 #include "game/trigger3.h"
+#include "game/treasuremap3.h"
 #include "objmethod.h"
 #include "cm.h"
 #include "clock.h"
@@ -61,6 +62,7 @@ int NRandInRange(int nLow, int nHigh);  // (util.h: 0x11D3F8)
 #include "sw.h"
 #include "update.h"
 #include "savedata.h"
+#include "runtime/crew.h"
 #include "worldaccess.h"
 
 #include <cstdio>
@@ -418,6 +420,7 @@ static int IepisodeForTransition3(int iwrec, int flags)
 {
     const int iep = iwrec >= 0 && iwrec < static_cast<int>(s_awrec.size()) ? s_awrec[iwrec].slot : -1;
     if (iep != sly3::EP_Isle || iwrec != sly3::WORLD_PROLOGUE) return iep;
+    if (slyforge::crew::arriveAtIsle) return iep;
 
     // PAL 0x25E620: world 35 is the Prelude while it is incomplete with no checkpoint,
     // or when the checkpoint is one of its authored starts (1798 through 1803).
@@ -539,6 +542,7 @@ void UnloadWorld(std::unique_ptr<SW>& psw, bool fEndTasks)
     if (FScripts3Active()) ResetScripts3();  // Retire the old scripts' AI pauses before clearing the world counters.
     ResetLoListeners();
     ResetSpawners();
+    ResetTreasureMaps3();  // Drop the map and its print clones before a new world can reuse their addresses.
     g_grfjoyLock = 0;  // (0x20E068: the pad's lock bits cleared with the old world, without 0x1870D0)
     StopJoyRumble();   // (0x20E068: SetRumbleRums(0x2E0CCC, Stop))
     g_transition.ploPlayer = nullptr;  // (the old world's player: freed with it; 0x1C4840 reads it while the new world loads)

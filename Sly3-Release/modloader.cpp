@@ -19,6 +19,7 @@ namespace slyforge {
 namespace {
 bool developerEdit = false, developerReload = false, developerDebug = false, developerShader = false;
 bool developerReloadAssets = false;
+bool seaTrial = false;
 std::string libraryRegion;
 
 dev::ReloadQueue::Loader reloadSource() {
@@ -134,6 +135,7 @@ void ModLoader::unload()
 std::string_view ModLoader::message() { return GameHost::message(); }
 
 #ifdef SLY_RUNTIME_BEHAVIOR
+bool ModLoader::preloadSea() { return state->host.preloadSea(); }
 void ModLoader::applyCamera(CAMERA& camera) const { state->host.applyCamera(camera); }
 
 void ModLoader::acceptedGadget(uint32_t item) { GameHost::acceptedGadget(item); }
@@ -193,7 +195,7 @@ ModLoader::Argument ModLoader::parseArgument(int& i, int argc, char** argv)
     return Argument::Accepted;
 }
 
-bool ModLoader::configure(bool testWorld, bool isolated, const std::vector<std::string>& packages)
+bool ModLoader::configure(bool testWorld, bool isolated, const std::vector<std::string>& packages, bool seaTest)
 {
     developerShader = dev::requested && envPath("SLYFORGE_DEV_SHADER") == "1" &&
         !developerEdit && !developerReload && !developerDebug;
@@ -259,6 +261,7 @@ bool ModLoader::configure(bool testWorld, bool isolated, const std::vector<std::
             return false;
         }
     }
+    seaTrial = seaTest && !library::testRoot.empty();
     return true;
 }
 
@@ -300,8 +303,8 @@ void ModLoader::discover(const std::string& directory, const char* region,
     libraryRegion = region ? region : "";
     fs::path root=lib::testRoot;
     if (root.empty() && !directory.empty())
-        root=fs::absolute(cane::path(directory)).lexically_normal();
-#ifndef _WIN32
+        root=cane::absolutePath(cane::path(directory)).lexically_normal();
+#if !defined(_WIN32) && !defined(__SWITCH__)
     // Links inside the library are refused. One above it (a home folder or a data folder on another drive) is normal.
     if (std::error_code ec; !root.empty()) root = fs::weakly_canonical(root, ec);
 #endif
@@ -311,7 +314,7 @@ void ModLoader::discover(const std::string& directory, const char* region,
             std::string error;
             return FParseObjects(part.bytes.data(),part.bytes.size(),part.group,records,error);
         }};
-        auto packages=lib::discover(root,region,source);
+        auto packages=lib::discover(root,region,source,seaTrial ? std::string_view(lib::testProject) : std::string_view{});
         std::set<std::string> occupied;
         if (std::any_of(packages.begin(),packages.end(),[](const auto& pkg){return !pkg.levelParts.empty();}))
             for (const auto& entry : occupiedFiles) occupied.insert(lib::foldedPath(entry.first));

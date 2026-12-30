@@ -63,6 +63,7 @@
 #include "../joy.h"
 #include "../objmethod.h"
 #include "../sound.h"
+#include "../splitscreen3.h"
 #include "../so.h"
 #include "../trigger.h"
 #include "../sw.h"
@@ -491,6 +492,18 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (FPrint()) std::printf("scpt3: frame %d drop %.0f %.0f %.0f -> %d %.0f\n", s_cframe, pos[0], pos[1], pos[2], int(f), p.z);
         if (!f) return;
         pos[0] = p.x, pos[1] = p.y, pos[2] = p.z;
+    }
+    // PAL 0x227EB4: the script already played the entry animation. Enter
+    // the actual hook and advance to its under-cover pose and camera now.
+    void StartInteract(void* actor, void* target) override
+    {
+        if (!actor || !FDerivedFrom(target, 0x19)) return;
+        SLY* pa = PslyFromLo(Plo(actor));
+        if (!pa || pa != PslyGlobal() || !pa->palo || !pa->jump.pactor) return;
+        LO* hook = Plo(target);
+        if (!::PloInteractOidField(hook, 0x15C)) return;
+        ::StartInteract(pa, 8, hook, JTL_Hook);
+        ::SetInteractState(pa, 9);
     }
     void PlaceLo(void* plo, const float mat[9], const float pos[3]) override
     {
@@ -1365,6 +1378,27 @@ int IdActorRunCmd3(const ACTOR* pa)
     return p->pscpt->acmd[std::size_t(p->icmdPending)].id;
 }
 
+// PAL 0x22B328: a crawl consumes local stick axes. Project the horizontal
+// direction onto the actor, independently of the camera or the paused pad.
+bool FDriveActorCrawl3(const ACTOR* pa, PADCTL* pc)
+{
+    if (!pa || !pc || !pa->palo || pa->n4C8 != 8 || pa->nSub4CC == -1 || pa != PslyGlobal()) return false;
+    const auto it = s_host.mpactorrun.find(pa);
+    float pos[3], speed;
+    if (it == s_host.mpactorrun.end() || !it->second || it->second->ploPending != pa->palo) return false;
+    if (!FRunCrawlAim3(it->second, pos, &speed)) return false;
+    const XF* body = PxfObj(pa->palo);
+    if (!body) return false;
+    const glm::mat4& m = body->matWorld;
+    const glm::vec2 delta(pos[0] - m[3].x, pos[1] - m[3].y);
+    const glm::vec2 local(glm::dot(delta, glm::vec2(m[0])), glm::dot(delta, glm::vec2(m[1])));
+    const float len = glm::length(local);
+    pc->uJoy = len > 0.0001f ? speed : 0.0f;
+    pc->x = len > 0.0001f ? -local.y * speed / len : 0.0f;
+    pc->y = len > 0.0001f ? local.x * speed / len : 0.0f;
+    return true;
+}
+
 // orig3 0x22A7F8 case 47: the heading the actor's run turns it to (its pending 0x2F with an object), else false
 bool FActorRunFaceHeading3(const ACTOR* pa, float* prad)
 {
@@ -1859,6 +1893,17 @@ void HoldPlayersPaused3(int sel, bool fHold)
             if (fHold) ++GAMESCPTHOST3::s_ac1180[i];
             else if (GAMESCPTHOST3::s_ac1180[i] > 0) --GAMESCPTHOST3::s_ac1180[i];
         }
+}
+
+void PausePlayers3(int sel, int kind, bool fPause)
+{
+    if (!fPause) return s_host.ResumeGame(sel, kind);
+    s_host.PauseGame(sel, kind);
+    // 0x1A97B8 also clears this frame's input for the selected player records (0, 1 or both).
+    if (!s_psw || std::getenv("SLY3_NOPADPAUSE")) return;
+    for (int seat = 0; seat < 2; ++seat)
+        if (sel != 1 - seat)
+            if (PADCTL* pad = PpadctlOfSo3(split3::PloPlayer(s_psw, seat))) ClearPadctl(pad);
 }
 
 // orig3: 0x1A9478 alone (sel: the actor's +0x130; -1 both players): the selected players' pads paused (+0x1180)

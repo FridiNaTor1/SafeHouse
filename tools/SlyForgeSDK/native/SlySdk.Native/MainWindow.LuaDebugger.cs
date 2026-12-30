@@ -16,6 +16,9 @@ public partial class MainWindow
     private bool luaDebugResuming;
 
     private bool IsLuaDebugDocument => current == "scripts" && sourcePath == SafeHouseLuaMods.ProjectSource;
+    private string LuaLibraryDebugUnavailable => ShortcutTip(
+        "Gebruik F5 voor mods met Lua-bibliotheken. Breakpoints zijn beschikbaar voor mods met alleen Runtime.lua.",
+        "Use F5 for mods with Lua libraries. Breakpoints are available for mods with just Runtime.lua.");
     private int? LuaBreakpointLine => luaBreakpoint is { IsDeleted: false } anchor
         && scriptDocuments.TryGetValue(SafeHouseLuaMods.ProjectSource, out var document)
         ? document.Source.GetLineByOffset(anchor.Offset).LineNumber : null;
@@ -30,6 +33,7 @@ public partial class MainWindow
     private void StartLuaDebugger()
     {
         if (!HasLuaMod || scriptPreviewRequest is not null) return;
+        if (HasLuaLibraries) { LogBuild(LuaLibraryDebugUnavailable, OutputLevel.Warning); return; }
         if (restoreWorkspaceLayout is not null) ToggleEditorFocus();
         OpenText(SafeHouseLuaMods.ProjectSource);
         StartScriptPreview(LuaBreakpointLine ?? 0);
@@ -38,6 +42,7 @@ public partial class MainWindow
     private void ToggleLuaBreakpoint()
     {
         if (!IsLuaDebugDocument || luaDebugging) return;
+        if (HasLuaLibraries) { LogBuild(LuaLibraryDebugUnavailable, OutputLevel.Warning); return; }
         var line = CodeEditor.Document.GetLineByNumber(CodeEditor.TextArea.Caret.Line);
         if (line.LineNumber == LuaBreakpointLine) luaBreakpoint = null;
         else
@@ -103,7 +108,8 @@ public partial class MainWindow
     private void UpdateLuaDebuggerControls()
     {
         var runtimeSourceOpen = IsLuaDebugDocument;
-        var canStart = HasLuaMod && scriptPreviewRequest is null;
+        var usesLibraries = HasLuaLibraries;
+        var canStart = HasLuaMod && !usesLibraries && scriptPreviewRequest is null;
         var active = luaDebugging && scriptPreviewRequest?.IsCancellationRequested == false;
         var canResume = active && !luaDebugResuming && luaPause is not null;
         LuaDebugStartMenu.Header = T("Start Lua-debugger", "Start Lua debugger");
@@ -114,15 +120,22 @@ public partial class MainWindow
         LuaDebugStepMenu.Header = T("Volgende Lua-regel", "Step to next Lua line");
         LuaDebugStopMenu.Header = T("Stop debugger", "Stop debugger");
         LuaDebugStartMenu.IsEnabled = ScriptDebugStart.IsEnabled = canStart;
-        LuaDebugBreakpointMenu.IsEnabled = runtimeSourceOpen && !luaDebugging;
+        LuaDebugBreakpointMenu.IsEnabled = runtimeSourceOpen && !usesLibraries && !luaDebugging;
         LuaDebugContinueMenu.IsEnabled = LuaDebugStepMenu.IsEnabled = canResume;
         LuaDebugStopMenu.IsEnabled = active;
+        RefreshWorkBar();
         ScriptDebugStart.Visibility = HasLuaMod ? Visibility.Visible : Visibility.Collapsed;
-        ScriptDebugStart.ToolTip = T("Debug Runtime.lua in het geselecteerde level (F6). Zet het breakpoint met F9 op een uitvoerbare regel.",
+        ScriptDebugStart.ToolTip = usesLibraries ? LuaLibraryDebugUnavailable : T("Debug Runtime.lua in het geselecteerde level (F6). Zet het breakpoint met F9 op een uitvoerbare regel.",
             "Debug Runtime.lua in the selected level (F6). Use F9 to set a breakpoint on an executable line.");
+        LuaDebugStartMenu.ToolTip = LuaDebugBreakpointMenu.ToolTip = usesLibraries ? LuaLibraryDebugUnavailable : null;
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(ScriptDebugStart, usesLibraries);
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(LuaDebugStartMenu, usesLibraries);
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(LuaDebugBreakpointMenu, usesLibraries);
 
         LuaDebuggerPane.Visibility = scriptOutputVisible && luaDebugging ? Visibility.Visible : Visibility.Collapsed;
-        ScriptGraphPane.Visibility = scriptOutputVisible && !luaDebugging ? Visibility.Visible : Visibility.Collapsed;
+        var showGraph = scriptOutputVisible && sourcePath is { } source && IsLuaSource(source);
+        SetScriptGraphLayout(showGraph || LuaDebuggerPane.Visibility == Visibility.Visible);
+        ScriptGraphPane.Visibility = showGraph && !luaDebugging ? Visibility.Visible : Visibility.Collapsed;
         if (runtimeSourceOpen) CodeEditor.IsReadOnly = active;
         CodeEditor.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
         if (!luaDebugging) return;

@@ -84,6 +84,10 @@ void SetSwapInterval(int interval);
 // A program compiled at build time: the GLSL files and the prefix gl.cpp inserts after #version; 0 when that variant
 // does not exist here (the caller falls back as after a link failure).
 GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const char* fragmentFile, const char* prefix = "");
+#ifdef _WIN32
+// Host-compiled post effects only. Fixed scene, depth and frame layout.
+GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes);
+#endif
 // (VR) the objects the OpenXR session binds (XrGraphicsBindingVulkan2KHR)
 struct Handles { VkInstance instance; VkPhysicalDevice physicalDevice; VkDevice device; uint32_t queueFamily; uint32_t queueIndex; };
 Handles DeviceHandles();

@@ -18,6 +18,17 @@
 #error SlyForge requires a metered interpreter-only runtime
 #endif
 
+#if defined(SLY3_GUEST_IOS)
+#include <TargetConditionals.h>
+#if !TARGET_OS_IOS || TARGET_OS_SIMULATOR || TARGET_OS_MACCATALYST || !defined(__aarch64__) \
+    || !defined(BH_PLATFORM_DARWIN) || !defined(BUILD_TARGET_AARCH64)
+#error The iOS guest host requires a physical arm64 iPhone or iPad target
+#endif
+#if WASM_ENABLE_INTERP != 1 || WASM_ENABLE_FAST_INTERP || WASM_ENABLE_SHARED_MEMORY || WASM_DISABLE_HW_BOUND_CHECK != 1
+#error The iOS guest host requires the classic interpreter with explicit memory bounds checks
+#endif
+#endif
+
 namespace slyforge {
 namespace {
 constexpr int InitBudget = 1000000;

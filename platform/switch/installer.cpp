@@ -7,6 +7,7 @@
 //   Complete  keep or delete the disc image: Left / Right, A confirms (B keeps it)
 //   Error     what stopped it: A or B back to the list (or into the game, when it is installed after all)
 #include "installer.h"
+#include "image_storage.h"
 #include "runtime.h"
 #include "switch_ui.h"
 #include "switch_assets.h"
@@ -389,6 +390,11 @@ private:
     // A disc image chosen: checked, then converted.
     void Begin(const fs::path& iso)
     {
+        if (ImageStorage::SourceInInstallTree(iso, GetPaths().data))
+        {
+            ShowError("Move the source image and all its parts outside the game folder and its .partial folder, then retry.");
+            return;
+        }
         m_iso = iso;
         std::string error;
         auto image = cane::DiscImage::open(iso, &error);

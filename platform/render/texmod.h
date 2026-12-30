@@ -47,6 +47,9 @@ bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vect
 unsigned GlTexFromMod(const std::vector<uint8_t>& rgba, int dx, int dy);
 // True for a texture GlTexFromMod made (the renderer then samples it with the mipmapped samplers).
 bool FTextureIsMod(unsigned tex);
+// Only opaque colour replacements from the selected pack can inherit its surface rules.
+void EnablePackSurfaces(bool enabled);
+bool FTextureIsPackSurface(unsigned tex);
 // The renderer deleted it (render.cpp ResetTextureCache).
 void ForgetModTexture(unsigned tex);
 // SLY2N_TEXSTATS=1 (notes/TEXCACHE_2026-11-10.md): where the textures' time goes. Each world's summary is printed when

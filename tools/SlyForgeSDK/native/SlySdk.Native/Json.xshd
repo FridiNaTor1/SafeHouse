@@ -1,0 +1,12 @@
+<SyntaxDefinition name="JSON" extensions=".json" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Property" foreground="#A9CFFF" />
+  <Color name="String" foreground="#EAB493" />
+  <Color name="Value" foreground="#AEDDC0" />
+  <Color name="Literal" foreground="#CBAAFF" />
+  <RuleSet>
+    <Rule color="Property">&quot;(?:[^&quot;\\]|\\.)*&quot;(?=\s*:)</Rule>
+    <Rule color="String">&quot;(?:[^&quot;\\]|\\.)*&quot;</Rule>
+    <Rule color="Value">-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?</Rule>
+    <Keywords color="Literal"><Word>true</Word><Word>false</Word><Word>null</Word></Keywords>
+  </RuleSet>
+</SyntaxDefinition>

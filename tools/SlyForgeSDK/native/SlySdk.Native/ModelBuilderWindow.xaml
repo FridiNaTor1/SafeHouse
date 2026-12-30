@@ -1,0 +1,640 @@
+<Window x:Class="SlySdk.Native.ModelBuilderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:helix="http://helix-toolkit.org/wpf"
+        Title="SlyForge SDK · Modelbouwer" Width="1280" Height="800" MinWidth="860" MinHeight="565"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <Style x:Key="ModelCommand" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,4,0"/><Setter Property="Padding" Value="6,2"/>
+        </Style>
+        <Style x:Key="ModelCaption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Margin" Value="0,5,0,2"/>
+        </Style>
+        <Style x:Key="InspectorTab" TargetType="Button" BasedOn="{StaticResource ToolbarIcon}">
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="180"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Tile" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="0,0,0,2" Padding="0,2,0,0">
+                            <Grid>
+                                <Path x:Name="Icon" Style="{StaticResource Glyph}" Width="17" Height="17" StrokeThickness="1.5"/>
+                                <Border x:Name="FocusRing" BorderBrush="{StaticResource Text}" BorderThickness="1" CornerRadius="2" Margin="2,0,2,1" Visibility="Collapsed"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="part">
+                                <Setter TargetName="Icon" Property="Data" Value="M10 1 L18 5 18 15 10 19 2 15 2 5Z M2 5 L10 9 18 5 M10 9 V19"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="vertex">
+                                <Setter TargetName="Icon" Property="Data" Value="M8 1 H12 V5 H8Z M1 15 H5 V19 H1Z M15 15 H19 V19 H15Z M9 5 L3 15 M11 5 L17 15 M5 17 H15"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="face">
+                                <Setter TargetName="Icon" Property="Data" Value="M2 4 L18 1 16 16 4 19Z M5 10 L10 5 M6 15 L15 5 M11 15 L14 12"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="surface">
+                                <Setter TargetName="Icon" Property="Data" Value="M19 10 A9 9 0 1 1 1 10 A9 9 0 1 1 19 10Z M1 10 H19 M10 1 V19 M4 4 H10 M2 7 H10 M10 13 H18 M10 16 H16"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="attachment">
+                                <Setter TargetName="Icon" Property="Data" Value="M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10Z M1 10 H6 M14 10 H19 M10 1 V6 M10 14 V19 M12 10 A2 2 0 1 1 8 10 A2 2 0 1 1 12 10Z"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="door-motion">
+                                <Setter TargetName="Icon" Property="Data" Value="M2 17 V2 H13 V6 M2 2 L10 5 V19 L2 17 M7 11 V12 M13 12 H20 M17 9 L20 12 17 15"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tile" Property="Background" Value="#393847"/>
+                                <Setter TargetName="Icon" Property="Stroke" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tile" Property="Background" Value="{StaticResource Selected}"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="InspectorSection" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="InspectorDivider" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Line}"/>
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Margin" Value="0,10,0,9"/>
+        </Style>
+        <DataTemplate x:Key="InspectorAction">
+            <TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" TextAlignment="Center" TextWrapping="Wrap"/>
+        </DataTemplate>
+        <Style x:Key="InspectorPrimary" TargetType="Button" BasedOn="{StaticResource Primary}">
+            <Setter Property="ContentTemplate" Value="{StaticResource InspectorAction}"/>
+        </Style>
+        <Style x:Key="ModelInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Margin" Value="0,1,3,1"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3">
+                            <DockPanel VerticalAlignment="Center" Margin="4,2,3,2">
+                                <TextBlock x:Name="Axis" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="#FF858A" FontWeight="SemiBold" Margin="0,0,4,0"/>
+                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="Y"><Setter TargetName="Axis" Property="Foreground" Value="#86E4AD"/></Trigger>
+                            <Trigger Property="Tag" Value="Z"><Setter TargetName="Axis" Property="Foreground" Value="#8ABFFF"/></Trigger>
+                            <Trigger Property="Tag" Value="U"><Setter TargetName="Axis" Property="Foreground" Value="#C5AEFF"/></Trigger>
+                            <Trigger Property="Tag" Value="V"><Setter TargetName="Axis" Property="Foreground" Value="#79DFCF"/></Trigger>
+                            <Trigger Property="IsReadOnly" Value="True"><Setter TargetName="Field" Property="Opacity" Value=".6"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#686D83"/></Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{StaticResource AccentHover}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ColorChannel" TargetType="Slider">
+            <Setter Property="Minimum" Value="0"/><Setter Property="Maximum" Value="255"/>
+            <Setter Property="IsSnapToTickEnabled" Value="True"/><Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Margin" Value="6,3"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="16" Background="Transparent">
+                            <Border x:Name="Ramp" Height="9" CornerRadius="2" VerticalAlignment="Center"
+                                    Background="{TemplateBinding Background}" BorderBrush="{StaticResource Line}" BorderThickness="1"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource ScrollTrackButton}"/></Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="8" Height="16" Cursor="Hand">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border BorderBrush="#DB111218" BorderThickness="1" CornerRadius="2">
+                                                    <Border BorderBrush="White" BorderThickness="2" CornerRadius="1" Background="Transparent"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource ScrollTrackButton}"/></Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Ramp" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="6">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border Grid.Row="0" Style="{StaticResource Dock}" Margin="0,0,0,4">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock x:Name="MeshBudget" DockPanel.Dock="Right" FontFamily="Consolas" Foreground="{StaticResource Muted}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Image Source="{StaticResource BrandMark}" Width="16" Height="14" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="BuilderTitle" Text="Modelbouwer" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <WrapPanel Margin="5,4">
+                    <Button x:Name="AddBox" Content="＋ Blok" Tag="Box" Click="AddPrimitive" Style="{StaticResource ModelCommand}"/>
+                    <Button x:Name="AddWedge" Content="＋ Wig" Tag="Wedge" Click="AddPrimitive" Style="{StaticResource ModelCommand}"/>
+                    <Button x:Name="AddCylinder" Content="＋ Cilinder" Tag="Cylinder" Click="AddPrimitive" Style="{StaticResource ModelCommand}"/>
+                    <Button x:Name="AddPlane" Content="＋ Vlak" Tag="Plane" Click="AddPrimitive" Style="{StaticResource ModelCommand}"/>
+                    <Button x:Name="AddJetpack" Content="Jetpack" Click="AddJetpackClick" Style="{StaticResource ModelCommand}"/>
+                    <Button x:Name="PartLibrary" Content="Modelbibliotheek…" Click="OpenPartLibrary" Style="{StaticResource ModelCommand}"/>
+                    <Border Background="{StaticResource Line}" Width="1" Margin="4,2,7,2"/>
+                    <Button x:Name="UndoEdit" Content="↶" Click="UndoEditClick" Style="{StaticResource ModelCommand}" MinWidth="26"/>
+                    <Button x:Name="RedoEdit" Content="↷" Click="RedoEditClick" Style="{StaticResource ModelCommand}" MinWidth="26"/>
+                    <Button x:Name="FrameAll" Content="Kader alles" Click="FrameModelClick" Style="{StaticResource ModelCommand}" Margin="6,0,5,0"/>
+                    <Button x:Name="FramePart" Click="FramePartClick" Style="{StaticResource ModelCommand}"/>
+                    <CheckBox x:Name="IsolatePart" Click="IsolatePartClick" VerticalAlignment="Center" Margin="4,0,6,0"/>
+                    <CheckBox x:Name="MeshSnap" VerticalAlignment="Center" Margin="4,0,6,0"/>
+                    <ComboBox x:Name="MeshStep" SelectedIndex="1" MinWidth="84" VerticalAlignment="Center">
+                        <ComboBoxItem>1 mm</ComboBoxItem>
+                        <ComboBoxItem>1 cm</ComboBoxItem>
+                        <ComboBoxItem>5 cm</ComboBoxItem>
+                        <ComboBoxItem>10 cm</ComboBoxItem>
+                        <ComboBoxItem>50 cm</ComboBoxItem>
+                    </ComboBox>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="186" MinWidth="130"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*" MinWidth="290"/>
+                <ColumnDefinition Width="4"/><ColumnDefinition Width="280" MinWidth="217"/></Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Style="{StaticResource Dock}">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
+                        <TextBlock x:Name="PartsTitle" Text="Onderdelen" FontWeight="SemiBold"/>
+                    </Border>
+                    <StackPanel DockPanel.Dock="Top" Margin="6,4">
+                        <TextBlock x:Name="ModelNameLabel" Text="Modelnaam" Style="{StaticResource ModelCaption}"/>
+                        <TextBox x:Name="ModelName" MaxLength="90" TextChanged="OnModelNameChanged"/>
+                        <TextBlock x:Name="FindPartLabel" Text="Zoek onderdeel" Style="{StaticResource ModelCaption}"/>
+                        <TextBox x:Name="FindPart" TextChanged="FindPartChanged"/>
+                    </StackPanel>
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="5">
+                        <Button x:Name="DuplicatePart" Content="Kopieer" Click="DuplicatePartClick" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="RemovePart" Content="Wis" Click="RemovePartClick" Style="{StaticResource ModelCommand}"/>
+                    </WrapPanel>
+                    <Button DockPanel.Dock="Bottom" x:Name="ResetGamePart" Click="ResetGamePartClick"
+                            Visibility="Collapsed" Style="{StaticResource ModelCommand}" Margin="6,2" Padding="4,2"/>
+                    <ListBox x:Name="PartList" Margin="4" SelectionChanged="OnPartChanged" MouseDoubleClick="PartListDoubleClick"
+                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel ToolTip="{Binding Name}">
+                                    <Border Width="10" Height="10" Margin="0,0,7,0" CornerRadius="2" Background="{Binding Hex}"
+                                            VerticalAlignment="Center" BorderBrush="#55FFFFFF" BorderThickness="1"/>
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" ResizeDirection="Columns"/>
+            <Border Grid.Column="2" Style="{StaticResource Dock}">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
+                        <DockPanel>
+                            <CheckBox x:Name="ShowEdges" DockPanel.Dock="Right" Content="Randen" IsChecked="True" Click="OnEdgesChanged" Margin="6,0,0,0"/>
+                            <CheckBox x:Name="ShowSlyReference" DockPanel.Dock="Right" Content="Sly-referentie" Click="OnSlyReferenceClick" Margin="6,0,0,0"/>
+                            <TextBlock x:Name="ViewportCaption" TextTrimming="CharacterEllipsis" Text="3D-weergave" FontWeight="SemiBold"/>
+                        </DockPanel>
+                    </Border>
+                    <WrapPanel x:Name="MeshTools" DockPanel.Dock="Top" Margin="5,4,1,1">
+                        <Button x:Name="MeshPickMode" Content="Selecteer" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="MeshMoveMode" Content="Verplaats" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="MeshRotateMode" Content="Draai" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="MeshPivotMode" Content="Pivot" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="MeshScaleMode" Content="Schaal" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Border Background="{StaticResource Line}" Width="1" Margin="1,3,5,3"/>
+                        <Button x:Name="MeshVertexMode" Content="Punt" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="MeshEdgeMode" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="MeshFaceMode" Click="SelectMeshTool" Style="{StaticResource ModelCommand}"/>
+                        <Button x:Name="UvMode" Content="UV" Click="ToggleUvClick" Style="{StaticResource ModelCommand}"/>
+                        <StackPanel x:Name="MeshScaleAxes" Orientation="Horizontal" Visibility="Collapsed">
+                            <Button x:Name="MeshScaleAll" Content="XYZ" Click="SelectMeshScaleAxis" Style="{StaticResource ModelCommand}"/>
+                            <Button x:Name="MeshScaleX" Foreground="#FF858A" Content="X" Click="SelectMeshScaleAxis" Style="{StaticResource ModelCommand}"/>
+                            <Button x:Name="MeshScaleY" Foreground="#86E4AD" Content="Y" Click="SelectMeshScaleAxis" Style="{StaticResource ModelCommand}"/>
+                            <Button x:Name="MeshScaleZ" Foreground="#8ABFFF" Content="Z" Click="SelectMeshScaleAxis" Style="{StaticResource ModelCommand}"/>
+                            <CheckBox x:Name="LocalAxes" Click="LocalAxesChanged" VerticalAlignment="Center" Margin="4,0,6,0"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <Grid x:Name="ModelPanes" SizeChanged="ResizeModelPanes">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="UvColumn" Width="0"/></Grid.ColumnDefinitions>
+                    <Grid x:Name="ViewportGrid" ClipToBounds="True">
+                        <helix:HelixViewport3D x:Name="ModelViewport" Background="{StaticResource Viewport}" ModelUpDirection="0,1,0" Focusable="True"
+                                              ShowCoordinateSystem="True" ShowViewCube="True" MouseLeftButtonUp="SelectMesh"
+                                              PreviewMouseLeftButtonDown="BeginMeshDrag" PreviewMouseMove="MoveMeshDrag"
+                                              PreviewMouseLeftButtonUp="EndMeshDrag" LostMouseCapture="LoseMeshDrag">
+                            <ModelVisual3D><ModelVisual3D.Content><Model3DGroup>
+                                <AmbientLight Color="#9294AF"/><DirectionalLight Color="#FFF0CF" Direction="-3,-4,-1"/>
+                                <DirectionalLight Color="#809BD9" Direction="4,-1,3"/>
+                            </Model3DGroup></ModelVisual3D.Content></ModelVisual3D>
+                            <helix:GridLinesVisual3D Width="20" Length="20" MajorDistance="1" MinorDistance=".5" Thickness=".011"
+                                                     Normal="0,1,0" LengthDirection="1,0,0" Fill="#3A3B54" Center="0,-.013,0"/>
+                            <ModelVisual3D x:Name="MeshVisual"/>
+                            <ModelVisual3D x:Name="SlyReferenceVisual"/>
+                            <helix:LinesVisual3D x:Name="SelectedEdges" Thickness="1.1" Color="#A391FF"/>
+                            <helix:PointsVisual3D x:Name="MeshCornerHandles" Size="5" Color="#57C9B9"/>
+                            <helix:PointsVisual3D x:Name="SelectedVertex" Size="6" Color="#79F1DF"/>
+                            <helix:PointsVisual3D x:Name="AttachmentMarkers" Size="8" Color="#FFC671"/>
+                            <helix:LinesVisual3D x:Name="AttachmentAxisX" Thickness="2.6" Color="#FF767F"/>
+                            <helix:LinesVisual3D x:Name="AttachmentAxisY" Thickness="2.6" Color="#83DB97"/>
+                            <helix:LinesVisual3D x:Name="AttachmentAxisZ" Thickness="2.6" Color="#78ABFA"/>
+                        </helix:HelixViewport3D>
+                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="7" Orientation="Horizontal">
+                            <Button x:Name="ViewFront" Content="Z" Foreground="#8ABFFF" Tag="Front" Click="ViewPreset" Style="{StaticResource ModelCommand}"/>
+                            <Button x:Name="ViewSide" Content="X" Foreground="#FF858A" Tag="Side" Click="ViewPreset" Style="{StaticResource ModelCommand}"/>
+                            <Button x:Name="ViewTop" Content="Y" Foreground="#86E4AD" Tag="Top" Click="ViewPreset" Style="{StaticResource ModelCommand}"/>
+                            <Button x:Name="ViewThreeQuarter" Content="3D" Tag="ThreeQuarter" Click="ViewPreset" Style="{StaticResource ModelCommand}"/>
+                        </StackPanel>
+                        <Border x:Name="DragReadout" Background="#EB161821" CornerRadius="4" Padding="8,4"
+                                VerticalAlignment="Top" HorizontalAlignment="Center" Margin="5,8" IsHitTestVisible="False"
+                                Visibility="Collapsed" Panel.ZIndex="1">
+                            <TextBlock x:Name="DragValue" FontFamily="Consolas" TextWrapping="Wrap" Foreground="#F6FAFF"/>
+                        </Border>
+                        <Border x:Name="EmptyMesh" Background="#CC191B23" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6"
+                                Padding="14,8" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <TextBlock x:Name="EmptyMeshCaption" Text="Voeg een vorm toe om te beginnen." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                        </Border>
+                    </Grid>
+                    <Border x:Name="UvPane" Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0"
+                            Background="{StaticResource Input}" Padding="8,5" Visibility="Collapsed">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
+                                <Button x:Name="UvClose" Content="×" Click="ToggleUvClick" DockPanel.Dock="Right" Style="{StaticResource ModelCommand}"/>
+                                <TextBlock x:Name="UvTitle" Text="UV" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <WrapPanel DockPanel.Dock="Top" Margin="0,4,0,0">
+                                <Button x:Name="UvUnwrap" Click="UnwrapUvClick" Style="{StaticResource ModelCommand}"/>
+                                <Button x:Name="UvProject" Click="ProjectUvClick" Style="{StaticResource ModelCommand}"/>
+                            </WrapPanel>
+                            <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,1">
+                                <Button x:Name="UvShrink" Content="−" Click="TransformUvClick" Style="{StaticResource ModelCommand}"/>
+                                <Button x:Name="UvGrow" Content="+" Click="TransformUvClick" Style="{StaticResource ModelCommand}"/>
+                                <Button x:Name="UvTurn" Content="↻ 90°" Click="TransformUvClick" Style="{StaticResource ModelCommand}"/>
+                                <Button x:Name="UvMirror" Click="TransformUvClick" Style="{StaticResource ModelCommand}"/>
+                                <CheckBox x:Name="UvChecker" Click="UvCheckerClick" Margin="3,0,0,0" VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <Image x:Name="UvAtlas" Margin="1,5,1,1" Stretch="Uniform" Cursor="Hand" Focusable="True"
+                                   MouseLeftButtonDown="UvPress" MouseMove="UvMove" MouseLeftButtonUp="UvRelease"
+                                   MouseWheel="UvWheel" LostMouseCapture="UvLostCapture"/>
+                        </DockPanel>
+                    </Border>
+                    </Grid>
+                </DockPanel>
+            </Border>
+            <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Stretch" ResizeDirection="Columns"/>
+            <Border x:Name="InspectorDock" Grid.Column="4" Style="{StaticResource Dock}">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
+                        <DockPanel>
+                            <TextBlock x:Name="InspectorCaption" Text="Inspector" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                            <Path Data="M0 0 L4 4 0 8" Stroke="{StaticResource Muted}" Margin="8,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="InspectorMode" Style="{StaticResource InspectorSection}" AutomationProperties.LiveSetting="Polite"/>
+                        </DockPanel>
+                    </Border>
+                    <UniformGrid x:Name="InspectorTabs" DockPanel.Dock="Top" Rows="1" KeyboardNavigation.TabNavigation="Once">
+                        <Button x:Name="TransformTab" Tag="part" Click="SelectInspectorTab" Style="{StaticResource InspectorTab}"/>
+                        <Button x:Name="VertexTab" Tag="vertex" Click="SelectInspectorTab" Style="{StaticResource InspectorTab}"/>
+                        <Button x:Name="FaceTab" Tag="face" Click="SelectInspectorTab" Style="{StaticResource InspectorTab}"/>
+                        <Button x:Name="MaterialTab" Tag="surface" Click="SelectInspectorTab" Style="{StaticResource InspectorTab}"/>
+                        <Button x:Name="AttachmentTab" Tag="attachment" Click="SelectInspectorTab" Style="{StaticResource InspectorTab}"/>
+                        <Button x:Name="DoorMotionTab" Tag="door-motion" Click="SelectInspectorTab" Style="{StaticResource InspectorTab}"/>
+                    </UniformGrid>
+                    <Border x:Name="SelectionBar" DockPanel.Dock="Top" Background="{StaticResource Input}" Padding="10,6"
+                            BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}">
+                        <DockPanel>
+                            <TextBlock x:Name="SelectionIndex" DockPanel.Dock="Right" FontFamily="Consolas" Foreground="{StaticResource Muted}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            <Border x:Name="SelectionColor" Width="12" Height="12" CornerRadius="2" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="SelectionName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+                        </DockPanel>
+                    </Border>
+                    <Button DockPanel.Dock="Bottom" x:Name="ApplySurface" Visibility="Collapsed" Content="Pas materiaal toe"
+                            Click="ApplySurfaceClick" Style="{StaticResource InspectorPrimary}" Margin="10,5,10,9"/>
+                    <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ScrollViewer.Resources>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="ContentTemplate" Value="{StaticResource InspectorAction}"/>
+                                <Setter Property="Padding" Value="5,3"/>
+                            </Style>
+                        </ScrollViewer.Resources>
+                        <StackPanel x:Name="InspectorBody" Margin="10,9,10,10">
+                        <StackPanel x:Name="InspectorEmpty" Visibility="Collapsed" Margin="4,16">
+                            <Path Data="M10 1 L18 5 18 15 10 19 2 15 2 5Z M2 5 L10 9 18 5 M10 9 V19"
+                                  Style="{StaticResource Glyph}" Stroke="{StaticResource AccentHover}" Width="29" Height="29" Margin="0,0,0,10"/>
+                            <TextBlock x:Name="EmptyPartTitle" TextAlignment="Center" Style="{StaticResource InspectorSection}" FontSize="14"/>
+                            <TextBlock x:Name="EmptyPartHelp" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,5,0,12"/>
+                            <Button x:Name="SelectOrCreatePart" Click="SelectOrCreatePartClick" Style="{StaticResource InspectorPrimary}"/>
+                            <Button x:Name="CreateJetpack" Click="AddJetpackClick" Margin="0,5,0,0"/>
+                            <Button x:Name="BrowseModelParts" Click="OpenPartLibrary" Margin="0,5,0,0"/>
+                        </StackPanel>
+                        <StackPanel x:Name="PartFields">
+                            <StackPanel x:Name="FaceFields" Visibility="Collapsed">
+                                <TextBlock x:Name="FaceSelectionHeading" Style="{StaticResource InspectorSection}"/>
+                                <TextBlock x:Name="FaceStatus" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                <StackPanel x:Name="FaceActions">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <Trigger Property="IsEnabled" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock x:Name="ExtrudeLabel" Style="{StaticResource ModelCaption}"/>
+                                    <DockPanel>
+                                        <Button x:Name="ExtrudeFace" Tag="ExtrudeFace" DockPanel.Dock="Right" MinWidth="94" Click="EditFaceClick" Margin="5,0,0,0"/>
+                                        <TextBox x:Name="ExtrudeDistance" Text="0.05"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="InsetLabel" Style="{StaticResource ModelCaption}"/>
+                                    <DockPanel>
+                                        <Button x:Name="InsetFace" Tag="InsetFace" DockPanel.Dock="Right" MinWidth="94" Click="EditFaceClick" Margin="5,0,0,0"/>
+                                        <TextBox x:Name="InsetAmount" Text="20"/>
+                                    </DockPanel>
+                                    <Button x:Name="AddFacePoint" Tag="AddVertex" Click="EditFaceClick" Margin="0,10,0,4"/>
+                                    <Button x:Name="SelectFacePoints" Click="SelectFacePointsClick" Margin="0,0,0,4"/>
+                                    <Button x:Name="SplitFaceEdge" Tag="SplitEdge" Click="EditFaceClick"/>
+                                </StackPanel>
+                                <Border Style="{StaticResource InspectorDivider}"/>
+                                <TextBlock x:Name="FacePartHeading" Style="{StaticResource InspectorSection}"/>
+                                <TextBlock x:Name="MirrorLabel" Style="{StaticResource ModelCaption}" TextWrapping="Wrap"/>
+                                <UniformGrid Columns="3">
+                                    <Button Content="X" Tag="MirrorX" Click="EditFaceClick" Foreground="#FF858A"/>
+                                    <Button Content="Y" Tag="MirrorY" Click="EditFaceClick" Foreground="#86E4AD" Margin="4,0"/>
+                                    <Button Content="Z" Tag="MirrorZ" Click="EditFaceClick" Foreground="#8ABFFF"/>
+                                </UniformGrid>
+                                <Button x:Name="FlipNormal" Tag="FlipNormals" Click="EditFaceClick" Margin="0,4,0,0"/>
+                            </StackPanel>
+                            <StackPanel x:Name="TransformFields">
+                            <TextBlock x:Name="PartNameLabel" Text="Onderdeelnaam" Style="{StaticResource InspectorSection}" Margin="0,0,0,4"/>
+                            <TextBox x:Name="PartName" MaxLength="90"/>
+                            <Border Style="{StaticResource InspectorDivider}"/>
+                            <TextBlock x:Name="TransformHeading" Style="{StaticResource InspectorSection}"/>
+                            <TextBlock x:Name="PositionLabel" Text="Positie · X / Y / Z" Style="{StaticResource ModelCaption}"/>
+                            <UniformGrid Columns="3">
+                                <TextBox x:Name="PosX" Style="{StaticResource ModelInput}"/><TextBox x:Name="PosY" Style="{StaticResource ModelInput}"/><TextBox x:Name="PosZ"/>
+                            </UniformGrid>
+                            <TextBlock x:Name="RotationLabel" Text="Rotatie (graden) · X / Y / Z" Style="{StaticResource ModelCaption}"/>
+                            <UniformGrid Columns="3">
+                                <TextBox x:Name="RotX" Style="{StaticResource ModelInput}"/><TextBox x:Name="RotY" Style="{StaticResource ModelInput}"/><TextBox x:Name="RotZ"/>
+                            </UniformGrid>
+                            <TextBlock x:Name="ScaleLabel" Text="Schaalfactor · X / Y / Z" Style="{StaticResource ModelCaption}"/>
+                            <UniformGrid Columns="3">
+                                <TextBox x:Name="ScaleX" Style="{StaticResource ModelInput}"/><TextBox x:Name="ScaleY" Style="{StaticResource ModelInput}"/><TextBox x:Name="ScaleZ"/>
+                            </UniformGrid>
+                            <Button x:Name="ApplyPart" Content="Pas onderdeel toe" Click="ApplyPartClick" Style="{StaticResource InspectorPrimary}" Margin="0,7,0,0"/>
+                            <Border Style="{StaticResource InspectorDivider}"/>
+                            <TextBlock x:Name="DimensionsLabel" Style="{StaticResource InspectorSection}" Margin="0,0,0,4"/>
+                            <UniformGrid Columns="3">
+                                <TextBox x:Name="DimensionX" Style="{StaticResource ModelInput}"/>
+                                <TextBox x:Name="DimensionY" Style="{StaticResource ModelInput}"/>
+                                <TextBox x:Name="DimensionZ"/>
+                            </UniformGrid>
+                            <CheckBox x:Name="CornerResize" IsChecked="True" Visibility="Collapsed" Click="LocalAxesChanged" Margin="0,6,0,0"/>
+                            <CheckBox x:Name="LockProportions" Margin="0,5,0,0"/>
+                            <Button x:Name="ApplyDimensions" Content="Pas afmetingen toe" Click="ApplyDimensionsClick" Margin="0,7,0,1"/>
+                            <StackPanel x:Name="PivotFields" Visibility="Collapsed">
+                                <Border Style="{StaticResource InspectorDivider}"/>
+                                <TextBlock x:Name="PivotLabel" Style="{StaticResource InspectorSection}" Margin="0,0,0,4"/>
+                                <UniformGrid Columns="3">
+                                    <TextBox x:Name="PartPivotX" Style="{StaticResource ModelInput}"/>
+                                    <TextBox x:Name="PartPivotY" Style="{StaticResource ModelInput}"/>
+                                    <TextBox x:Name="PartPivotZ"/>
+                                </UniformGrid>
+                                <Button x:Name="PivotToHinge" Click="PivotToHingeClick" Margin="0,5,0,0" Visibility="Collapsed"/>
+                                <Button x:Name="PivotToVertex" Click="PivotToVertexClick" Margin="0,5,0,0"/>
+                                <WrapPanel Margin="0,5,0,5">
+                                    <Button x:Name="ApplyPartPivot" Content="Pas toe" Click="ApplyPartPivotClick" Style="{StaticResource ModelCommand}"/>
+                                    <Button x:Name="ResetPartPivot" Content="Centreer" Click="ResetPartPivotClick" Style="{StaticResource ModelCommand}"/>
+                                </WrapPanel>
+                            </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="VertexFields" Visibility="Collapsed">
+                            <TextBlock x:Name="VertexTitle" Text="Meshpunten" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="PointSummary" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,3,0,4"/>
+                            <StackPanel x:Name="EdgeActions" Visibility="Collapsed">
+                                <DockPanel Margin="0,2,0,4">
+                                    <Button x:Name="SetEdgeLength" Click="SetEdgeLengthClick" DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                                    <TextBox x:Name="EdgeLength"/>
+                                </DockPanel>
+                                <Button x:Name="DivideEdge" Click="DivideEdgeClick" Style="{StaticResource Primary}" Margin="0,0,0,5"/>
+                            </StackPanel>
+                            <UniformGrid Columns="2">
+                                <Button x:Name="AllVertices" Click="SelectPointsClick" Tag="all" Margin="0,0,3,0"/>
+                                <Button x:Name="OneVertex" Click="SelectPointsClick" Tag="one"/>
+                            </UniformGrid>
+                            <TextBlock x:Name="PointLabel" Style="{StaticResource ModelCaption}" TextWrapping="Wrap"/>
+                            <ComboBox x:Name="VertexList" SelectionChanged="OnVertexChanged" Margin="0,4,0,2"/>
+                            <UniformGrid Columns="3">
+                                <TextBox x:Name="VertexX" Style="{StaticResource ModelInput}"/><TextBox x:Name="VertexY" Style="{StaticResource ModelInput}"/><TextBox x:Name="VertexZ"/>
+                            </UniformGrid>
+                            <Button x:Name="ApplyVertex" Content="Pas meshpunt toe" Click="ApplyVertexClick" Style="{StaticResource InspectorPrimary}" Margin="0,5,0,8"/>
+                            <StackPanel x:Name="GroupActions">
+                                <TextBlock x:Name="PointScaleLabel" Style="{StaticResource ModelCaption}" TextWrapping="Wrap"/>
+                                <DockPanel>
+                                    <Button x:Name="ScalePoints" Click="ScalePointsClick" DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                                    <TextBox x:Name="PointScale" Text="110"/>
+                                </DockPanel>
+                                <TextBlock x:Name="AlignLabel" Style="{StaticResource ModelCaption}" TextWrapping="Wrap"/>
+                                <UniformGrid Columns="3" Margin="0,0,0,6">
+                                    <Button Click="AlignPointsClick" Tag="X" Content="X" Foreground="#FF858A"/>
+                                    <Button Click="AlignPointsClick" Tag="Y" Content="Y" Margin="4,0" Foreground="#86E4AD"/>
+                                    <Button Click="AlignPointsClick" Tag="Z" Content="Z" Foreground="#8ABFFF"/>
+                                </UniformGrid>
+                            </StackPanel>
+                            <Button x:Name="PivotToSelection" Click="PivotToSelectionClick" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="PointGuide" Style="{StaticResource ModelCaption}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel x:Name="MaterialFields" Visibility="Collapsed">
+                            <TextBlock x:Name="SurfaceTitle" Style="{StaticResource InspectorSection}"/>
+                            <DockPanel Margin="0,5,0,0">
+                                <Button x:Name="PickColor" Click="PickColorClick" Margin="0,0,6,0" Padding="3" Style="{StaticResource ModelCommand}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border x:Name="ColorSwatch" Width="46" Height="22" CornerRadius="2" BorderThickness="1" BorderBrush="#50FFFFFF"/>
+                                        <Path x:Name="PickerArrow" Data="M0 0 L4 4 8 0" Stroke="{StaticResource Text}" VerticalAlignment="Center"
+                                              Margin="6,0,3,0" RenderTransformOrigin=".5,.5"/>
+                                    </StackPanel>
+                                </Button>
+                                <TextBox x:Name="ColorHex" MaxLength="7" FontFamily="Consolas" FontSize="13" VerticalContentAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="ColorError" Foreground="{StaticResource Failure}" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                            <UniformGrid x:Name="ColorPalette" Rows="1" Margin="0,6,0,2"/>
+                            <CheckBox x:Name="MatchFinish" Visibility="Collapsed" Margin="0,4,0,4">
+                                <TextBlock x:Name="MatchFinishLabel" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <UniformGrid Columns="2" Margin="0,3,0,0">
+                                <Button x:Name="CopyFinish" Click="CopyFinishClick" Margin="0,0,3,0"/>
+                                <Button x:Name="PasteFinish" Click="PasteFinishClick" IsEnabled="False"/>
+                            </UniformGrid>
+                            <Border x:Name="ColorMixer" Background="{StaticResource Input}" CornerRadius="3" Padding="7,4" Visibility="Collapsed" Margin="0,4,0,0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="R" Foreground="#FF858A" VerticalAlignment="Center" Width="10"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value,ElementName=RedChannel}" VerticalAlignment="Center" Width="24" TextAlignment="Right"/>
+                                        <Slider x:Name="RedChannel" Style="{StaticResource ColorChannel}"/>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="G" Foreground="#86E4AD" VerticalAlignment="Center" Width="10"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value,ElementName=GreenChannel}" VerticalAlignment="Center" Width="24" TextAlignment="Right"/>
+                                        <Slider x:Name="GreenChannel" Style="{StaticResource ColorChannel}"/>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="B" Foreground="#8ABFFF" VerticalAlignment="Center" Width="10"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value,ElementName=BlueChannel}" VerticalAlignment="Center" Width="24" TextAlignment="Right"/>
+                                        <Slider x:Name="BlueChannel" Style="{StaticResource ColorChannel}"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource InspectorDivider}"/>
+                            <DockPanel>
+                                <TextBlock x:Name="TextureSize" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                <TextBlock x:Name="TextureHeading" Style="{StaticResource InspectorSection}"/>
+                            </DockPanel>
+                            <TextBlock x:Name="TextureLibraryLabel" Margin="0,2,0,4" Style="{StaticResource ModelCaption}" TextWrapping="Wrap"/>
+                            <ComboBox x:Name="TextureLibrary" HorizontalContentAlignment="Stretch" Margin="0,2,0,4" MaxDropDownHeight="260">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel ToolTip="{Binding Label}">
+                                            <Image Source="{Binding Image}" Width="26" Height="26" Stretch="Uniform" Margin="0,0,6,0"/>
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button x:Name="UseTexture" Click="UseTextureClick" Margin="0,0,0,4"/>
+                            <WrapPanel Margin="0,0,0,-4">
+                                <Button x:Name="AddTexture" Content="Koppel PNG…" Click="AddTextureClick" Margin="0,0,4,4"/>
+                                <Button x:Name="RemoveTexture" Content="Wis PNG" Click="RemoveTextureClick" Margin="0,0,4,4"/>
+                                <Button x:Name="RestoreTexture" Click="RestoreTextureClick" Visibility="Collapsed" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <Border Style="{StaticResource InspectorDivider}"/>
+                            <Button x:Name="OpenUv" Click="ToggleUvClick" Margin="0,0,0,5"/>
+                            <DockPanel Margin="0,0,0,5">
+                                <Button x:Name="ResetUv" Click="ResetUvClick" DockPanel.Dock="Right" Style="{StaticResource ModelCommand}" Margin="4,0,0,0"/>
+                                <TextBlock x:Name="UvHeading" Style="{StaticResource InspectorSection}"/>
+                            </DockPanel>
+                            <Border x:Name="UvThumbnail" Background="{StaticResource Input}" BorderThickness="1" BorderBrush="{StaticResource Line}" CornerRadius="4" Padding="5">
+                                <Image x:Name="UvMaterialPreview" Stretch="Uniform" Height="120"/>
+                            </Border>
+                            <TextBlock x:Name="UvScaleLabel" Style="{StaticResource ModelCaption}"/>
+                            <UniformGrid Columns="2"><TextBox x:Name="UvScaleU"/><TextBox x:Name="UvScaleV"/></UniformGrid>
+                            <TextBlock x:Name="UvOffsetLabel" Style="{StaticResource ModelCaption}"/>
+                            <UniformGrid Columns="2"><TextBox x:Name="UvOffsetU"/><TextBox x:Name="UvOffsetV"/></UniformGrid>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel x:Name="AttachmentFields" Visibility="Collapsed">
+                            <TextBlock x:Name="MountHeading" Style="{StaticResource InspectorSection}" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="AttachmentList" DisplayMemberPath="Name" SelectionChanged="OnAttachmentChanged" Margin="0,3,0,4"/>
+                            <WrapPanel Margin="0,0,0,4">
+                                <Button x:Name="AddAttachment" Content="＋ Punt" Click="AddAttachmentClick" Style="{StaticResource ModelCommand}"/>
+                                <Button x:Name="RemoveAttachment" Content="Wis punt" Click="RemoveAttachmentClick" Style="{StaticResource ModelCommand}"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="AttachmentHint" Text="Voeg een punt toe voor een stoel, instap of scharnier." TextWrapping="Wrap" Style="{StaticResource ModelCaption}"/>
+                            <StackPanel x:Name="AttachmentInputs">
+                                <TextBlock x:Name="AttachmentNameLabel" Text="Naam" Style="{StaticResource ModelCaption}"/>
+                                <TextBox x:Name="AttachmentName" MaxLength="60" TextChanged="OnAttachmentInputChanged"/>
+                                <TextBlock x:Name="AttachmentKindLabel" Text="Type" Style="{StaticResource ModelCaption}"/>
+                                <ComboBox x:Name="AttachmentKind" DisplayMemberPath="Label" SelectionChanged="OnAttachmentInputChanged"/>
+                                <Border Style="{StaticResource InspectorDivider}"/>
+                                <TextBlock x:Name="AttachmentPositionLabel" Style="{StaticResource ModelCaption}"/>
+                                <UniformGrid Columns="3">
+                                    <TextBox x:Name="AttachmentPosX" Style="{StaticResource ModelInput}" TextChanged="OnAttachmentInputChanged"/>
+                                    <TextBox x:Name="AttachmentPosY" Style="{StaticResource ModelInput}" TextChanged="OnAttachmentInputChanged"/>
+                                    <TextBox x:Name="AttachmentPosZ" TextChanged="OnAttachmentInputChanged"/>
+                                </UniformGrid>
+                                <TextBlock x:Name="AttachmentRotationLabel" Text="Lokale rotatie (°) · X / Y / Z" Style="{StaticResource ModelCaption}"/>
+                                <UniformGrid Columns="3">
+                                    <TextBox x:Name="AttachmentRotX" Style="{StaticResource ModelInput}" TextChanged="OnAttachmentInputChanged"/>
+                                    <TextBox x:Name="AttachmentRotY" Style="{StaticResource ModelInput}" TextChanged="OnAttachmentInputChanged"/>
+                                    <TextBox x:Name="AttachmentRotZ" TextChanged="OnAttachmentInputChanged"/>
+                                </UniformGrid>
+                                <CheckBox x:Name="MatchPartRotation" Margin="0,5,0,0"/>
+                                <Button x:Name="UseAttachmentVertex" Content="Neem gekozen meshpunt" Click="UseAttachmentVertexClick" Margin="0,5,0,4"/>
+                                <Button x:Name="UseAttachmentPivot" Click="UseAttachmentPivotClick" Margin="0,0,0,4"/>
+                                <Button x:Name="ApplyAttachment" Content="Pas koppelpunt toe" Click="ApplyAttachmentClick" Style="{StaticResource InspectorPrimary}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel x:Name="DoorMotionFields" Visibility="Collapsed">
+                            <StackPanel x:Name="MotionControls">
+                            <TextBlock x:Name="MotionHeading" Style="{StaticResource InspectorSection}" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="DoorMotionList" DisplayMemberPath="Name" SelectionChanged="OnDoorMotionChanged" Margin="0,3,0,4"/>
+                            <WrapPanel Margin="0,0,0,4">
+                                <Button x:Name="AddDoorMotion" Content="＋ Deurbeweging" Click="AddDoorMotionClick" Style="{StaticResource ModelCommand}"/>
+                                <Button x:Name="RemoveDoorMotion" Content="Wis" Click="RemoveDoorMotionClick" Style="{StaticResource ModelCommand}"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="DoorMotionHint" TextWrapping="Wrap" Style="{StaticResource ModelCaption}"/>
+                            <Button x:Name="GoToMounts" Tag="attachment" Click="SelectInspectorTab" Margin="0,6,0,0" Style="{StaticResource InspectorPrimary}" Visibility="Collapsed"/>
+                            <StackPanel x:Name="DoorMotionInputs">
+                                <DockPanel Margin="0,3,0,2">
+                                    <TextBlock x:Name="DoorMotionTime" Text="0,00 s" DockPanel.Dock="Right" Margin="6,0,0,0" Foreground="{StaticResource Muted}"/>
+                                    <ComboBox x:Name="DoorMotionDirection" SelectionChanged="OnDoorPreviewChanged"/>
+                                </DockPanel>
+                                <Slider x:Name="DoorMotionScrub" Minimum="0" Maximum="1" ValueChanged="OnDoorPreviewChanged"
+                                        Margin="0,4,0,3" SmallChange=".025" LargeChange=".1"/>
+                                <UniformGrid Columns="2" Margin="0,0,0,4">
+                                    <Button x:Name="ViewDoor" Click="ViewDoorClick" Style="{StaticResource ModelCommand}"/>
+                                    <Button x:Name="EditMount" Click="EditMountClick" Style="{StaticResource ModelCommand}"/>
+                                </UniformGrid>
+                                <Border Style="{StaticResource InspectorDivider}"/>
+                                <TextBlock x:Name="DoorMotionNameLabel" Text="Clipnaam" Style="{StaticResource ModelCaption}"/>
+                                <TextBox x:Name="DoorMotionName" MaxLength="60" TextChanged="OnDoorMotionInputChanged"/>
+                                <TextBlock x:Name="DoorMotionPartLabel" Text="Deuronderdeel" Style="{StaticResource ModelCaption}"/>
+                                <ComboBox x:Name="DoorMotionPart" SelectionChanged="OnDoorMotionInputChanged"/>
+                                <TextBlock x:Name="DoorMotionHingeLabel" Text="Scharnierpunt" Style="{StaticResource ModelCaption}"/>
+                                <ComboBox x:Name="DoorMotionHinge" SelectionChanged="OnDoorMotionInputChanged"/>
+                                <UniformGrid Columns="3">
+                                    <StackPanel Margin="0,0,3,0">
+                                        <TextBlock x:Name="DoorMotionAxisLabel" Text="As" Style="{StaticResource ModelCaption}"/>
+                                        <ComboBox x:Name="DoorMotionAxis" SelectionChanged="OnDoorMotionInputChanged"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,3,0">
+                                        <TextBlock x:Name="DoorMotionAngleLabel" Text="Hoek (°)" Style="{StaticResource ModelCaption}"/>
+                                        <TextBox x:Name="DoorMotionAngle" TextChanged="OnDoorMotionInputChanged"/>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock x:Name="DoorMotionSecondsLabel" Text="Duur (s)" Style="{StaticResource ModelCaption}"/>
+                                        <TextBox x:Name="DoorMotionSeconds" TextChanged="OnDoorMotionInputChanged"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock x:Name="DoorMotionLinkedLabel" Text="Beweegt mee" Style="{StaticResource ModelCaption}"/>
+                                <ListBox x:Name="DoorMotionLinkedParts" SelectionMode="Multiple" MaxHeight="76"
+                                         SelectionChanged="OnDoorMotionInputChanged"/>
+                                <Button x:Name="ApplyDoorMotion" Content="Pas beweging toe" Click="ApplyDoorMotionClick"
+                                        Style="{StaticResource InspectorPrimary}" Margin="0,6,0,1"/>
+                            </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <Border Grid.Row="2" Style="{StaticResource Dock}" Margin="0,4,0,0" Padding="6,4">
+            <DockPanel>
+                <WrapPanel DockPanel.Dock="Right">
+                    <CheckBox x:Name="PreservePartPivots" Content="Behoud onderdelen en draaipunten" Click="ChangeExportLayout"
+                              VerticalAlignment="Center" Margin="4,0,9,0"/>
+                    <CheckBox x:Name="PlaceInScene" Content="Plaats in scène" VerticalAlignment="Center" Margin="4,0,7,0"/>
+                    <Button x:Name="ExportGlb" Content="Exporteer GLB…" Click="ExportGlbClick" Style="{StaticResource ModelCommand}"/>
+                    <Button x:Name="SaveModel" Content="Bewaar in project" Click="SaveModelClick" Style="{StaticResource Primary}" Margin="3,0,0,0" Padding="7,2"/>
+                </WrapPanel>
+                <TextBlock x:Name="BuilderStatus" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="1,0,6,0"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

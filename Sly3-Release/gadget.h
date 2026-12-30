@@ -40,10 +40,9 @@ bool FShadowPower2(ACTOR* pa);
 bool FShieldBlocks3(ACTOR* pa, int kind);   // (Sly 3) the shield up: this damage blocked (damage.cpp FSlyImmune)  // (Sly 3) Shadow Power Level 2 held: unseen (detect.cpp) and faded (sly.cpp)  // debug / Extras: every named power-up of Sly 3's character chr3 (24 Sly, 25 Bentley, 26 Murray; -1 all) owned                         // orig 0x001DAEA8 (the progress "powerUps mppukfAcquired <id>")
 void StartActorAbility(ACTOR* pa, int id);          // the players' vt slot 100 (Sly 0x18DA48, Bentley 0x136A90, Murray 0x1B9A08)
 bool ReleaseSmokeBomb(ACTOR* pa);                   // orig 0x00140F90 event 0x27C; caller checks ASEGA owner
-bool ReleaseTimeLock(ACTOR* pa);                    // orig 0x00140F90 event 0x27C case 0xE (Temporal Lock)
+bool ReleaseTimeLock(ACTOR* pa);                    // Sly 3 event 0x2E9, Murray (Temporal Lock)
 bool ReleaseRoar(ACTOR* pa);                        // orig 0x00140F90 event 0x27C case 0x15 (Guttural Roar)
 void SetGuardsFrozen(bool f);                       // orig 0x0019F170
-void UpdateGuardsFrozen();                          // orig 0x0019F120
 bool ReleaseCaneAbility(ACTOR* pa);                 // orig 0x00140F90 event 0x27C; caller checks ASEGA owner
 struct SW;
 void RemoveMegaJump(SW* psw);                       // orig 0x0014C258 (the current player's Mega Jump slot emptied, not owned)

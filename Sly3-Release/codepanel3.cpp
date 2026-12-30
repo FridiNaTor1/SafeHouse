@@ -527,6 +527,11 @@ void PostLoadCodePanel3(SW* psw, LO* plo)
 // gives the pad back to its activator first)
 void ReleaseCodePanel3(LO* plo) { SetPanelMode(plo, -1); }
 
+bool FCodePanelInputActive3()
+{
+    return g_psw && FCodePanelCharacter3(PloPoCurrent(g_psw));
+}
+
 bool FCodePanelCharacter3(const LO* plo)
 {
     if (!g_psw || s_serial != g_psw->serial) return false;

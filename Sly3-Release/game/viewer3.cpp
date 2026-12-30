@@ -16,6 +16,7 @@
 // Its camera (slot 82 0x1E8E08: the base policy 0x169C90 (vtable 0x355D90) on it while it has the pad: the view saved
 // and held where it was, its update none) (s3fix-modes3). Debug: SLY3_VIEWERPRINT=1.
 
+#include "viewer3.h"
 #include "../clock.h"
 #include "../cm.h"
 #include "../cplcy.h"
@@ -217,6 +218,13 @@ struct INITVIEWER3
 NATIVEFN3(0x1E8D20, ResetViewer);
 NATIVEFN3(0x1E8D50, ReleaseViewer);
 }  // namespace
+
+bool sly3::FViewerInputActive3()
+{
+    if (!g_psw || s_viewerWorld != g_psw->serial) return false;
+    const auto it = s_mpviewer.find(PloPoCurrent(g_psw));
+    return it != s_mpviewer.end() && it->second.fCharacter && it->second.state == 0;
+}
 
 // SCPT 0x12 on a 0x47 object (game/scptgame3.cpp ActivateLo)
 void ActivateViewer3(LO* plo, LO* ploActor) { ActivateViewer(plo, ploActor); }

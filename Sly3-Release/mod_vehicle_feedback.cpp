@@ -10,6 +10,7 @@
 #include "../tools/SlyForgeSDK/guest/include/sly/vehicle.h"
 #endif
 #include "cm.h"
+#include "game/sly3.h"
 #include "guard.h"
 #include "hud.h"
 #include "po.h"
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -59,6 +61,15 @@ struct VehicleFeedback
         glm::vec3 point, direction;
     };
     std::vector<ActorContact> guardContacts, propContacts;
+    bool coasting = false;
+    struct Deflection
+    {
+        int oid;
+        std::uintptr_t identity;
+        glm::vec3 origin, direction;
+        float speed, start, duration;
+    };
+    std::vector<Deflection> deflections;
 };
 
 VehicleFeedback feedback;
@@ -109,6 +120,11 @@ bool DeliverContact(ALO* car, const VehicleFeedback::ActorContact& contact, int 
     return PaloAcceptContact(&hit) == contact.actor;
 }
 
+bool DriverOrCoasting(SW* world, ALO* car)
+{
+    return PloPoCurrent(world) == car || feedback.coasting;
+}
+
 void ApplyPropContacts(SW* world, ALO* car)
 {
     // Never run an object's script while the physics solver is walking its
@@ -117,7 +133,7 @@ void ApplyPropContacts(SW* world, ALO* car)
     auto contacts = std::exchange(feedback.propContacts, {});
     for (const auto& contact : contacts)
     {
-        if (!SameWorld(world) || feedback.car != car || PloPoCurrent(world) != car) break;
+        if (!SameWorld(world) || feedback.car != car || !DriverOrCoasting(world, car)) break;
         auto* prop = FindContactActor(world, contact);
         if (!prop || !FBreakableIntact(prop) || !(GrfAloXpBytes(prop, contact.kind) & 2)) continue;
         if (DeliverContact(car, contact, 1) && TraceVehicleFeedback())
@@ -126,16 +142,83 @@ void ApplyPropContacts(SW* world, ALO* car)
     }
 }
 
+// Native step friction brakes a guard to rest in roughly a tenth of a second.
+// Spread the sideways impulse over the contact interval while still using the
+// solver for every displacement. A wall always wins and the timer cannot be
+// refreshed by a succession of points from the same bumper.
+void FinishPatrolDeflections(SW* world)
+{
+    auto done = [&](const VehicleFeedback::Deflection& hit) {
+        const float u = (g_clock.t - hit.start) / hit.duration;
+        if (!(u >= 0.f && u < 1.f)) return true;
+        const auto& group = AploOfOid(world, hit.oid);
+        const auto found = std::find_if(group.begin(), group.end(), [&](LO* actor) {
+            return reinterpret_cast<std::uintptr_t>(actor) == hit.identity;
+        });
+        if (found == group.end() || (*found)->Cid() != CID_GUARD || !(*found)->fInWorld) return true;
+        auto* actor = static_cast<ALO*>(*found);
+        auto* guard = PguardFromLo(actor);
+        if (!guard || guard->n33C <= 0 || actor->paloParent || FAloStill(actor)
+            || FGuardBusy76(guard) || FGuardState(guard, 7)) return true;
+        if (glm::length(PosAloCenter(actor) - hit.origin) > 200.f) return true;
+        const glm::vec3 velocity = VelAloPos(actor);
+        const float old = glm::dot(velocity, hit.direction);
+        if (!std::isfinite(old)) return true;
+        const float target = hit.speed * (1.f - glm::smoothstep(.52f, 1.f, u));
+        const float delta = std::clamp(target - old, 0.f, 650.f * std::min(1.f, 18.f * g_clock.dt));
+        if (delta > 0.f) SetAloVelocityTo(actor, velocity + delta * hit.direction);
+        return false;
+    };
+    auto& slides = feedback.deflections;
+    slides.erase(std::remove_if(slides.begin(), slides.end(), done), slides.end());
+}
+
+// A push is a bounded change of horizontal velocity, not an attack. Preserve
+// the native vertical velocity, guard task, health, drops and scripted actors.
+void PushPatrol(ALO* car, GUARD* guard, const VehicleFeedback::ActorContact& contact)
+{
+    auto* actor = contact.actor;
+    if (actor->Cid() != CID_GUARD || actor->paloParent || FAloStill(actor)
+        || FGuardBusy76(guard) || FGuardState(guard, 7)) return;
+    const auto identity = reinterpret_cast<std::uintptr_t>(actor);
+    if (std::any_of(feedback.deflections.begin(), feedback.deflections.end(),
+                    [&](const auto& live) { return live.identity == identity; })) return;
+    glm::vec3 away(contact.direction.x, contact.direction.y, 0.f);
+    const float length = glm::length(away);
+    if (!(length > 0.01f) || !std::isfinite(length)) return;
+    away /= length;
+    // Let the patrol slide around the nearer side of the bumper. A straight
+    // shove would leave the guard directly in the path of the next wheel.
+    const glm::vec3 across(-away.y, away.x, 0.f);
+    const float side = glm::dot(PosAloCenter(actor) - PosAloCenter(car), across);
+    away = .6f * away + std::copysign(.8f, side) * across;
+    const auto velocity = VelAloPos(actor);
+    const float old = glm::dot(velocity, away);
+    if (!std::isfinite(old)) return;
+    const int health = guard->n33C;
+    const float target = std::min(550.f, .60f * contact.speedKmh / kUnitsPerSecondToKmh);
+    const float delta = std::clamp(target - old, 0.f, 650.f);
+    if (delta > 0.f) SetAloVelocityTo(actor, velocity + delta * away);
+    const auto slide = .28f * away + std::copysign(.74f, side) * across;
+    if (feedback.deflections.size() < 8)
+        feedback.deflections.push_back({contact.oid, identity, PosAloCenter(actor), glm::normalize(slide),
+                                         target, float(g_clock.t), .12f + target * .00043f});
+    if (TraceVehicleFeedback())
+        std::printf("vehicle guard push: t %.3f guard %d actor %p speed %.2f km/h hp %d -> %d planar %.2f -> %.2f car %d\n",
+                    g_clock.t, contact.oid, static_cast<void*>(actor), contact.speedKmh, health, guard->n33C,
+                    old, glm::dot(VelAloPos(actor), away), NSoHealth3(car));
+}
+
 void ApplyGuardContacts(SW* world, ALO* car)
 {
     auto contacts = std::exchange(feedback.guardContacts, {});
-    if (PloPoCurrent(world) != car) return;
+    if (!DriverOrCoasting(world, car)) return;
 #ifdef SLY_RUNTIME_BEHAVIOR
     // Reserve room in the per-step call budget for water, impact, interactions
     // and driving. Never carry contact pointers into a later simulation step.
     constexpr size_t maxGuestHits = 2;
     if (const auto* mod = SpawnSourceForVehicle(world, car);
-        contacts.size() > maxGuestHits && mod && mod->addon &&
+        !feedback.options.pushGuards && contacts.size() > maxGuestHits && mod && mod->addon &&
         slyforge::behavior::Scope::extended(slyforge::behavior::Vehicle, mod->id))
     {
         std::stable_sort(contacts.begin(), contacts.end(), [](const auto& a, const auto& b) {
@@ -146,9 +229,14 @@ void ApplyGuardContacts(SW* world, ALO* car)
 #endif
     for (const auto& contact : contacts)
     {
-        if (!SameWorld(world) || feedback.car != car || PloPoCurrent(world) != car) break;
+        if (!SameWorld(world) || feedback.car != car || !DriverOrCoasting(world, car)) break;
         auto* guard = PguardFromLo(FindContactActor(world, contact));
         if (!guard || guard->n33C <= 0) continue;
+        if (feedback.options.pushGuards)
+        {
+            PushPatrol(car, guard, contact);
+            continue;
+        }
         const int before = guard->n33C;
         int damage;
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -225,6 +313,12 @@ void EndModVehicleFeedback(const SW* world, const LO* car)
     if (SameWorld(world) && car == feedback.car) feedback = {};
 }
 
+bool FModVehicleDeflectsPatrol(const ALO* car, const LO* other)
+{
+    return feedback.car == car && feedback.options.pushGuards && other && other->Cid() == CID_GUARD
+        && SameWorld(g_psw) && DriverOrCoasting(g_psw, feedback.car);
+}
+
 void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
 {
     if (feedback.car != car || carSide < 0 || carSide > 1) return;
@@ -241,8 +335,27 @@ void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
     const auto relative = carVelocity - VelXfPoint(other.pxf, nullptr, other.pos);
     const float impactKmh = -glm::dot(relative, normal) * kUnitsPerSecondToKmh;
     if (!std::isfinite(impactKmh)) return;
-    if (bodyDamage && impactKmh > std::max(feedback.options.impactThresholdKmh, feedback.impact.speedKmh))
-        feedback.impact = {impactKmh, other.paloRoot->oid};
+    // Choose the strongest qualifying wall impact, not the strongest contact
+    // followed by a filter. A crate and its backing wall can touch on one tick.
+    const auto travel = VelAloPos(car);
+    const float approach = -(travel.x * normal.x + travel.y * normal.y) * kUnitsPerSecondToKmh;
+    float chassisKmh = impactKmh;
+    if (bodyDamage && feedback.options.hardImpactsOnly)
+    {
+        const auto soft = [](ALO* actor) {
+            // Classify even a prop already broken earlier this frame.
+            return actor && (FLoGuard(actor) || FCidDerivedFrom(actor->Cid(), S3CID(0x62)));
+        };
+        const bool hard = std::fabs(normal.z) < .7f && std::isfinite(approach)
+            && !soft(other.paloRoot) && !soft(other.palo) && FAloStill(other.paloRoot);
+        chassisKmh = hard ? std::min(impactKmh, approach) : 0.f;
+        if (TraceVehicleFeedback() && impactKmh > feedback.options.impactThresholdKmh)
+            std::printf("vehicle chassis: t %.3f oid %d cid %d relative %.2f approach %.2f nz %.3f hard %d effective %.2f\n",
+                        g_clock.t, other.paloRoot->oid, int(other.paloRoot->Cid()), impactKmh, approach,
+                        normal.z, hard, chassisKmh);
+    }
+    if (bodyDamage && chassisKmh > std::max(feedback.options.impactThresholdKmh, feedback.impact.speedKmh))
+        feedback.impact = {chassisKmh, other.paloRoot->oid};
 
     // Ram only a contacted breakable, never a nearby object, floor landing
     // or a stationary car pushed by another actor. Use the chassis threshold
@@ -250,20 +363,18 @@ void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
     const float carClosingKmh = -glm::dot(carVelocity, normal) * kUnitsPerSecondToKmh;
     const float closingKmh = std::min(impactKmh, carClosingKmh);
     if (closingKmh > feedback.options.impactThresholdKmh && std::fabs(normal.z) < 0.7f &&
-        PloPoCurrent(g_psw) == car)
+        DriverOrCoasting(g_psw, car))
     {
         auto* prop = FBreakableIntact(other.paloRoot) ? other.paloRoot : other.palo;
         if (prop && FBreakableIntact(prop))
         {
-            const auto travel = VelAloPos(car);
-            const float approach = -(travel.x * normal.x + travel.y * normal.y) * kUnitsPerSecondToKmh;
             if (approach > feedback.options.impactThresholdKmh)
                 RecordContact(feedback.propContacts, {prop, prop->oid, std::min(closingKmh, approach),
                               kTruckRamContact, other.pos, carVelocity});
             return;
         }
     }
-    if (!guardDamage) return;
+    if (!guardDamage && !feedback.options.pushGuards) return;
     auto* guard = other.paloRoot;
     if (!PguardFromLo(guard)) guard = other.palo;
     if (!PguardFromLo(guard)) return;
@@ -277,6 +388,15 @@ void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
         std::printf("vehicle guard contact: t %.3f guard %d actor %p driving %d closing %.2f relative %.2f threshold %.2f flags 0x%X\n",
                     g_clock.t, guard->oid, static_cast<void*>(guard), PloPoCurrent(g_psw) == car, carClosingKmh, impactKmh,
                     feedback.options.guardImpactThresholdKmh, flags);
+    if (feedback.options.pushGuards)
+    {
+        if (guard->Cid() != CID_GUARD || !(flags & (kDamagingGuardContact | 4)) ||
+            !DriverOrCoasting(g_psw, car) || !(std::fabs(normal.z) < .7f) || !std::isfinite(approach)) return;
+        const float shoveKmh = std::min(closingKmh, approach);
+        if (shoveKmh > feedback.options.guardImpactThresholdKmh)
+            RecordContact(feedback.guardContacts, {guard, guard->oid, shoveKmh, kind, other.pos, -normal});
+        return;
+    }
     if (closingKmh <= feedback.options.guardImpactThresholdKmh || !(flags & kDamagingGuardContact)
         || PloPoCurrent(g_psw) != car) return;
     RecordContact(feedback.guardContacts, {guard, guard->oid, closingKmh, kind, other.pos, carVelocity});
@@ -299,17 +419,21 @@ bool UpdateModVehicleFeedback(SW* world)
         feedback.propContacts.clear();
         return true;
     }
-    // Keep ordinary contact while parked without charging driving damage for boarding bumps or the following bounce.
-    if (PloPoCurrent(world) != car)
+    // Retain already queued impacts through the step that stops a free-running
+    // chassis. Never enable ram logic on a parked car bumped by a pedestrian.
+    if (!DriverOrCoasting(world, car))
     {
+        feedback.deflections.clear();
         feedback.guardContacts.clear();
         feedback.propContacts.clear();
         return false;
     }
     if (!feedback.propContacts.empty()) ApplyPropContacts(world, car);
     if (!SameWorld(world) || feedback.car != car || !car->fInWorld) return false;
+    if (!feedback.deflections.empty()) FinishPatrolDeflections(world);
     if (!feedback.guardContacts.empty()) ApplyGuardContacts(world, car);
     if (!SameWorld(world) || feedback.car != car || !car->fInWorld) return false;
+    feedback.coasting = feedback.options.hardImpactsOnly && SpeedKmh(car) > 1.f;
     const int health = NSoHealth3(car);
     if (health <= 0) return true;
     if (impact.speedKmh <= feedback.options.impactThresholdKmh) return false;
@@ -403,6 +527,7 @@ namespace sly3
 {
 void BeginModVehicleFeedback(const SW*, ALO*, const ModVehicleFeedbackSettings&) {}
 void EndModVehicleFeedback(const SW*, const LO*) {}
+bool FModVehicleDeflectsPatrol(const ALO*, const LO*) { return false; }
 void ObserveModVehicleImpact(ALO*, const XP&, int) {}
 bool UpdateModVehicleFeedback(SW*) { return false; }
 void DrawModVehicleFeedback(SW*) {}

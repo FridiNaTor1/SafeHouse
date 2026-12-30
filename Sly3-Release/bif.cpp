@@ -557,7 +557,7 @@ CRef RefOpVector(int, CRef* a, CFrame*)
         v = glm::vec3(G(aref[0]), G(aref[1]), G(aref[2]));
     return RefVector(v);
 }
-// orig: 0x00121F00 RefOpMatrix (0: identity; 1 matrix: a copy; 3 or 4 vectors: the columns; 16 numbers)
+// orig: 0x00121F00 RefOpMatrix (0: identity; 1 matrix: a copy; 3 or 4 vectors: the columns; 9 or 16 numbers)
 CRef RefOpMatrix(int, CRef* a, CFrame*)
 {
     std::vector<CRef> aref = AListElements(a[0]);
@@ -569,10 +569,12 @@ CRef RefOpMatrix(int, CRef* a, CFrame*)
         for (std::size_t i = 0; i < aref.size(); i++)
             m[static_cast<int>(i)] = glm::vec4(aref[i].GetVector(), i == 3 ? 1.0f : 0.0f);
     }
-    else if (aref.size() == 16)
+    else if (aref.size() == 9 || aref.size() == 16)
     {
-        for (int i = 0; i < 16; i++)
-            m[i / 4][i % 4] = G(aref[static_cast<std::size_t>(i)]);
+        // Sly 3's 2D screen transforms store translation in the third column.
+        const int n = aref.size() == 9 ? 3 : 4;
+        for (int i = 0; i < n * n; i++)
+            m[i / n][i % n] = G(aref[static_cast<std::size_t>(i)]);
     }
     return RefMatrix(m);
 }

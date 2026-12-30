@@ -420,6 +420,49 @@ bool FindParkingPosition(const SW* world, const glm::vec3& around, const glm::ma
 
 bool Park(SW* world, LO* previous, const glm::vec3& position, const glm::mat3& rotation);
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+// Use the same collision query when reserving walking space, reaching the
+// handle and handing control back on foot. Only the car and driver are exempt.
+bool DriverSpaceClear(LO* actor, const glm::vec3& floor, const glm::vec3& center)
+{
+    namespace geo = slyforge::spatialApi;
+    const glm::vec3 bottom = floor + glm::vec3(0, 0, 32);
+    const glm::vec3 top = center + glm::vec3(0, 0, 40);
+    return geo::entries(bottom, top, 26.f, false, [&](const SOE& part) {
+        if (FLoInParentChain(part.palo, s_spawn.car) || FLoInParentChain(part.palo, actor))
+            return slyforge::Status::Ok;
+        geo::Contact contact{};
+        for (const auto& point : {bottom, center, top})
+            if (geo::contact(part, point, 26.f, contact)) return slyforge::Status::Conflict;
+        return slyforge::Status::Ok;
+    }) == slyforge::Status::Ok;
+}
+
+bool ParkingDoorClear(SW* world, ALO* player, const glm::vec3& position, const glm::mat3& rotation)
+{
+    const auto* step = PstepFromLo(player);
+    if (!step) return false;
+    const auto& size = s_spawn.size;
+    const glm::vec3 origin = position - glm::vec3(0, 0, 20);
+    const auto start = origin + rotation * size.driverApproach;
+    const auto end = origin + rotation * size.driverEntry;
+    const float length = glm::length(glm::vec2(end - start));
+    if (!std::isfinite(length) || length > 900.f) return false;
+    const int count = std::max(1, int(std::ceil(length / 36.f)));
+    float previous = origin.z - size.groundClearance;
+    for (int i = 0; i <= count; ++i)
+    {
+        const auto sample = glm::mix(start, end, float(i) / float(count));
+        glm::vec3 floor;
+        if (!FloorNear(world, sample, floor, true) || std::abs(previous - floor.z) > (i ? 30.f : 50.f)
+            || std::abs(sample.z - floor.z) > kDoorHeight ||
+            !DriverSpaceClear(player, floor, floor - glm::vec3(0, 0, step->vecBase.z))) return false;
+        previous = floor.z;
+    }
+    return true;
+}
+#endif
+
 void Spawn(SW* world)
 {
     LO* previous = PloPoCurrent(world);
@@ -452,9 +495,32 @@ void Spawn(SW* world)
     const float left = clearance + std::max(0.0f, -s_spawn.size.bodyMin.y);
     const float right = clearance + std::max(0.0f, s_spawn.size.bodyMax.y);
     glm::vec3 position;
-    if (!(ahead && FindParkingPosition(world, playerPosition + forward * rotation[0], rotation, position))
-        && !(toLeft && FindParkingPosition(world, playerPosition + left * rotation[1], rotation, position))
-        && !(toRight && FindParkingPosition(world, playerPosition - right * rotation[1], rotation, position)))
+    auto trySite = [&](const glm::vec3& site) {
+        if (!FindParkingPosition(world, site, rotation, position)) return false;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (s_spawn.size.reserveDoor)
+        {
+            const bool clear = ParkingDoorClear(world, player, position, rotation);
+            if (std::getenv("SLY3_VEHICLE_SPAWN_TRACE"))
+                std::printf("vehicle spawn: access %s at %.1f %.1f %.1f\n",
+                            clear ? "clear" : "blocked", position.x, position.y, position.z);
+            return clear;
+        }
+#endif
+        return true;
+    };
+    const auto front = playerPosition + forward * rotation[0];
+    bool found = ahead && trySite(front);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // If the curb blocks the driver's walkway, offset the forward parking
+    // site toward the permitted side. Still check wheels and the entire body.
+    const float shift = -s_spawn.size.driverEntry.y;
+    if (!found && ahead && s_spawn.size.reserveDoor && std::abs(shift) <= 300.f
+        && (shift > 0 ? toLeft : toRight))
+        found = trySite(front + .5f * shift * rotation[1]) || trySite(front + shift * rotation[1]);
+#endif
+    if (!found && !(toLeft && trySite(playerPosition + left * rotation[1]))
+        && !(toRight && trySite(playerPosition - right * rotation[1])))
     {
         std::fprintf(stderr, "vehicle spawn: no safe solid surface around the player\n");
         s_spawn.parkingNoticeUntil = g_clock.t + 3.0f;
@@ -514,7 +580,7 @@ void StartDoorReach(SW* world, LO* player)
 {
     s_spawn.walkingToDoor = false;
     const float reach = BeginModVehicleDoorReach(world, s_spawn.source, s_spawn.car, player);
-    const float wait = std::max(reach, PlayVehicleDoor(world, s_spawn.car, "left_door_hinge", true));
+    const float wait = std::max(reach, PlayVehicleDoor(world, s_spawn.car, "left_door_hinge", true, reach));
     if (wait <= 0)
     {
         s_spawn.approaching = nullptr;
@@ -555,17 +621,7 @@ bool AuthoredDoorLanding(SW* world, LO* actor, glm::vec3& landing)
         BodyDistance(s_spawn.size, PosConvertXfs(nullptr, PxfObj(car), entry)) < 22.f) return false;
     landing = floor - glm::vec3(0, 0, step->vecBase.z);
     if (!geo::finite(landing)) return false;
-    // Sample the lower body, torso and head, excluding the moving door
-    // and the character whose departure or return we are validating.
-    const glm::vec3 bottom = floor + glm::vec3(0, 0, 32);
-    const glm::vec3 top = landing + glm::vec3(0, 0, 40);
-    return geo::entries(bottom, top, 26.f, false, [&](const SOE& part) {
-        if (FLoInParentChain(part.palo, car) || FLoInParentChain(part.palo, actor)) return slyforge::Status::Ok;
-        geo::Contact contact{};
-        for (const auto& point : {bottom, landing, top})
-            if (geo::contact(part, point, 26.f, contact)) return slyforge::Status::Conflict;
-        return slyforge::Status::Ok;
-    }) == slyforge::Status::Ok;
+    return DriverSpaceClear(actor, floor, landing);
 }
 #endif
 
@@ -848,6 +904,19 @@ void StopGuestVehicle(SW* world, const std::string& id)
 
 static void BeginLeaving(SW* world, bool checked = false)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (s_spawn.size.reserveDoor && !checked)
+    {
+        glm::vec3 landing;
+        if (!AuthoredDoorLanding(world, s_spawn.previous, landing))
+        {
+            if (std::getenv("SLY3_VEHICLE_SPAWN_TRACE"))
+                std::printf("vehicle spawn: door blocked action=exit\n");
+            return;
+        }
+        checked = true;
+    }
+#endif
     // Release the pedals. Parked traction starts now, not at the
     // end of the animation or after forcing the chassis to rest.
     if (auto* controller = Pvehicle(s_spawn.car))
@@ -874,6 +943,18 @@ static void BeginLeaving(SW* world, bool checked = false)
 
 static void BeginBoarding(SW* world, LO* current)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (s_spawn.size.reserveDoor)
+    {
+        glm::vec3 landing;
+        if (!AuthoredDoorLanding(world, current, landing))
+        {
+            if (std::getenv("SLY3_VEHICLE_SPAWN_TRACE"))
+                std::printf("vehicle spawn: door blocked action=enter\n");
+            return;
+        }
+    }
+#endif
     const auto door = DriverDoor(static_cast<ALO*>(s_spawn.car));
     if (AtHandle(current, door)) StartDoorReach(world, current);
     else
@@ -1296,6 +1377,27 @@ bool FModVehicleDriverActive(const SW* world, const LO* vehicle)
     return SpawnSourceForVehicle(world, vehicle) && s_spawn.previous && PloPoCurrent(const_cast<SW*>(world)) == vehicle;
 }
 
+bool FModVehicleParkingBrake(LO* vehicle, LO* other)
+{
+    if (vehicle != s_spawn.car || !other || !s_spawn.size.reserveDoor ||
+        s_spawn.previous || s_spawn.exiting || s_spawn.sinkUntil > 0.f ||
+        !SpawnSourceForVehicle(g_psw, vehicle) || other != PloPoCurrent(g_psw) ||
+        !dynamic_cast<const ACTOR*>(PstepFromLo(other))) return false;
+    const auto* actor = Psost(static_cast<ALO*>(other));
+    const auto* car = Pvehicle(vehicle);
+    if (!actor || actor->cnstrLin.kind != 0 || !(actor->m > 0.f) ||
+        !car || !car->rc.on || car->rc.mode != 0 || car->drive != 0.f) return false;
+
+    // Match the solver's sleep tolerances using the velocity before contact.
+    // The parking brake must never arrest a moving exit or a falling chassis.
+    const auto* state = Psost(static_cast<ALO*>(vehicle));
+    if (!state || glm::dot(state->v, state->v) > 25.f || glm::dot(state->w, state->w) > .0025f) return false;
+    int grounded = 0;
+    for (const auto& wheel : car->wheels)
+        if (BestVehicleContact(wheel) && ++grounded >= 2) return true;
+    return false;
+}
+
 bool FModVehicleTouchesCoin(const SW* world, LO* vehicle, const glm::vec3& center, float radius)
 {
     if (!FModVehicleDriverActive(world, vehicle)) return false;
@@ -1432,6 +1534,7 @@ const ModVehicleSpawnSource* SpawnSourceForVehicle(const SW*, const LO*) { retur
 LO* PloModVehicleSpawned(const SW*) { return nullptr; }
 LO* PloModVehicleDriver(const SW*) { return nullptr; }
 bool FModVehicleDriverActive(const SW*, const LO*) { return false; }
+bool FModVehicleParkingBrake(LO*, LO*) { return false; }
 bool FModVehicleTouchesCoin(const SW*, LO*, const glm::vec3&, float) { return false; }
 bool FModVehicleExitPosition(SW*, LO*, glm::vec3&) { return false; }
 }

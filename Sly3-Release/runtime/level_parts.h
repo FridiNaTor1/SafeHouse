@@ -23,24 +23,27 @@ inline std::string foldedPath(std::string path) {
     return path;
 }
 
-// Paths here are always relative to files/. Both the leading directory and
+// Logical paths are always relative to the disc. Both the leading directory and
 // the index filename must name the same world, with the original spelling.
-inline void parseLevelParts(Package& pkg, const Json& list) {
+inline void parseLevelSet(Package& pkg, const Json& list, const std::string& edition) {
     auto check = preflight::Reader::require;
-    check(list.is_array() && !list.empty() && list.size() <= 16, "invalid level part count");
+    const size_t first = pkg.levelParts.size();
+    check(list.is_array() && !list.empty() && first + list.size() <= 16, "invalid level part count");
     std::set<std::string> paths;
     for (const auto& entry : list) {
         check(entry.is_object() && entry.size() == 5 && entry.at("format").is_number_integer() &&
               entry.at("format") == 3 && entry.at("record").is_number_integer() &&
               entry.at("record") >= 1 && entry.at("record") <= 999, "invalid level part metadata");
         LevelPart part;
+        part.edition = edition;
         part.record = entry.at("record").get<int>();
         part.index = entry.at("index").get<std::string>();
         part.path = entry.at("path").get<std::string>();
         part.fnv64 = entry.at("fnv64").get<std::string>();
         check(part.fnv64.size() == 16 && part.fnv64.find_first_not_of("0123456789abcdef") == std::string::npos,
               "invalid level fingerprint");
-        check(part.path.size() <= 240 && part.index.size() <= 240 && part.path.starts_with("Worlds/") &&
+        check(part.path.size() <= 240 && part.index.size() <= 240 && part.packagePath().size() <= 256 &&
+              part.path.starts_with("Worlds/") &&
               (part.path.ends_with("/Objects.bin") || part.path.ends_with("/World/Groups.bin")), "invalid level path");
         const auto slash = part.path.find('/', 7);
         const auto code = part.path.substr(7, slash-7);
@@ -62,27 +65,37 @@ inline void parseLevelParts(Package& pkg, const Json& list) {
                   "invalid level group");
             part.group = (folder[0]-'0')*100 + (folder[1]-'0')*10 + (folder[2]-'0');
         }
-        check((pkg.levelParts.empty() || pkg.levelParts.back().path < part.path) &&
+        check((pkg.levelParts.size() == first || pkg.levelParts.back().path < part.path) &&
               paths.insert(foldedPath(part.path)).second, "duplicate or unordered level path");
-        for (const auto& other : pkg.levelParts) {
+        for (size_t i = first; i < pkg.levelParts.size(); ++i) {
+            const auto& other = pkg.levelParts[i];
             if (other.record == part.record || foldedPath(other.index) == foldedPath(part.index))
                 check(other.record == part.record && other.index == part.index && other.fnv64 == part.fnv64,
                       "inconsistent level source");
         }
         pkg.levelParts.push_back(std::move(part));
     }
-    for (const auto& table : pkg.levelParts) {
+    for (size_t i = first; i < pkg.levelParts.size(); ++i) {
+        const auto& table = pkg.levelParts[i];
         if (table.group != -1) continue;
-        check(std::count_if(pkg.levelParts.begin(),pkg.levelParts.end(),
+        check(std::count_if(pkg.levelParts.begin()+first,pkg.levelParts.end(),
                   [&](const auto& part) { return part.index == table.index && part.group >= 0; }) == 1,
               "Groups.bin requires exactly one matching Objects.bin");
     }
 }
 
+inline void parseLevelParts(Package& pkg, const Json& parts) {
+    if (!parts.is_object()) return parseLevelSet(pkg,parts,{});
+    preflight::Reader::require(parts.size() == 2 && parts.contains("Europe") && parts.contains("USA"),
+                               "expected Europe and USA level parts");
+    // Keep the order of the physical filenames, regardless of JSON property order.
+    for (const char* edition : {"Europe","USA"}) parseLevelSet(pkg,parts.at(edition),edition);
+}
+
 inline size_t levelReadLimit(const Package& pkg, const LevelPart& part) {
     if (part.group == -1) return groupTableLimit;
     for (const auto& table : pkg.levelParts)
-        if (table.group == -1 && table.index == part.index) return placementFileLimit;
+        if (table.group == -1 && table.edition == part.edition && table.index == part.index) return placementFileLimit;
     return levelFileLimit;
 }
 
@@ -226,7 +239,10 @@ inline void checkLevelSource(const Package& pkg, const char* region, const Level
           manifest.at("region") == region && manifest.at("worlds").is_array() && manifest.at("files").is_array(),
           "incompatible level installation");
     std::set<std::string> pending;
-    for (const auto& part : pkg.levelParts) pending.insert(part.index);
+    for (const auto& part : pkg.levelParts) {
+        check(part.edition.empty() || part.edition == region, "wrong level edition");
+        pending.insert(part.index);
+    }
     for (const auto& file : manifest.at("files")) {
         if (file.value("kind", "") == "world" && file.value("layout", "") == "parts")
             pending.erase(file.at("path").get_ref<const std::string&>());

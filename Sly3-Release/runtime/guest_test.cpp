@@ -30,19 +30,20 @@ const Bytes success{0x41, 0};
 const Bytes loop{0x03, 0x40, 0x0c, 0, 0x0b};
 Bytes fixture(Bytes init = success, Bytes update = {}, Bytes shutdown = {}, bool world = false, const Bytes* event = nullptr,
               const Bytes* service = nullptr, bool caller = false, uint8_t maxPages = 1,
-              const Bytes* canvas = nullptr, bool input = false)
+              const Bytes* canvas = nullptr, bool input = false, bool camera = false)
 {
     Bytes result{0,97,115,109,1,0,0,0};
     auto section = [&](uint8_t id, Bytes data) { result.push_back(id); block(result, data); };
     Bytes types{5, 96,1,127,1,127, 96,2,127,127,1,127, 96,0,1,127, 96,1,125,0, 96,0,0};
+    if (camera) { ++types[0]; append(types, {96,2,126,125,1,127}); } // (i64, f32) -> i32
     if (event) { ++types[0]; append(types, {96,3,127,127,127,0}); }
     if (caller) { ++types[0]; append(types, {96,5,127,127,127,127,127,1,127}); }
     section(1, types);
     Bytes imports{2};
-    name(imports, "sly"); name(imports, input ? "sly_ui_input" : world ? "sly_world_get_current" : "sly_runtime_get_api_version");
+    name(imports, "sly"); name(imports, camera ? "sly_camera_acquire" : input ? "sly_ui_input" : world ? "sly_world_get_current" : "sly_runtime_get_api_version");
     append(imports, {0,uint8_t(input)});
-    name(imports, "sly"); name(imports, canvas ? "sly_ui_submit" : caller ? "sly_mod_call" : "sly_hud_set_message");
-    append(imports, {0, uint8_t(caller ? types[0]-1 : 1)});
+    name(imports, "sly"); name(imports, camera ? "sly_camera_set_fov" : canvas ? "sly_ui_submit" : caller ? "sly_mod_call" : "sly_hud_set_message");
+    append(imports, {0, uint8_t((caller || camera) ? types[0]-1 : 1)});
     section(2, imports);
     Bytes functionTypes = event ? Bytes{4,2,3,4,5} : Bytes{3,2,3,4};
     if (service) { ++functionTypes[0]; functionTypes.push_back(1); }
@@ -248,6 +249,22 @@ int main(int argc, char** argv)
     constexpr auto grants = Basic | HudWrite;
     CHECK(host.start() == Status::Ok && host.loadWorld(4) == Status::Ok);
     CHECK(host.beginFrame() == Status::Ok);
+    {
+        // A real host import with a 64-bit lease followed by a float. Windows
+        // ARM64 uses x1 and s0 here, while Windows x64 uses rdx and xmm2.
+        CameraView view{{0,0,20},{1,0,0},{0,0,1},50};
+        host.sampleCamera(view);
+        const Bytes fov{
+            65,16,16,0,4,64,0,11,           // acquire(&lease), trap on error
+            65,16,41,3,0,                   // i64.load lease
+            67,0,0,0x87,0x42,16,1,4,64,0,11 // set_fov(lease, 67.5f), trap on error
+        };
+        constexpr auto rights = Basic | CameraWrite;
+        auto camera = fixture(success, fov, {}, false, nullptr, nullptr, false, 1, nullptr, false, true);
+        CHECK(guest.load(std::move(camera), rights, rights) && guest.update(.016f));
+        CHECK(host.applyCamera(view) && view.fovY == 67.5f);
+        CHECK(guest.shutdown() && !host.applyCamera(view));
+    }
     const auto hello = fixture({65,16,65,2,16,1});
     CHECK(!guest.load({}, grants, grants));
     CHECK(!guest.load(hello, grants, Basic));

@@ -1,0 +1,7 @@
+after-warp 0
+# Move Bentley to the edge before using R3. From the spawn point the
+# camera can see over the lip of the rock but the dart launcher cannot.
+waittask 2890 1 2700 -
+aim 65 680 -1860 walk -
+input 87 R3@20+6
+point 2250 0 0 0 R1@110+6 lo=28:130 every=126

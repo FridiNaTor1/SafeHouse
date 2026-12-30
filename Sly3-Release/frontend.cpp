@@ -5,6 +5,9 @@
 // func_0015DA88.c (the episode menu), func_00228358.c / func_002283D0.c / func_00228538.c (the exits),
 // func_001880D8.c / func_00187E88.c (the pad's steps).
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/voyage.h"
+#endif
 #include "rumble.h"
 #include "game/sly3.h"
 #include "frontend.h"
@@ -781,6 +784,9 @@ bool FWriteSaveSlot(int islot)
     if (islot < 0 || islot >= kSlotMax) return false;
     // Checkpoint cheat replays use scratch task state even during a job's autosave.
     if (FCheatReplay3()) return false;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::voyage::active()) return slyforge::voyage::save();
+#endif
     SAVESLOT& s = g_aslot[islot];
     if (s.path.empty()) s.path = cane::utf8(cane::userDirectory() / "Saves" / ("save" + std::to_string(islot + 1)));   // (a run without the boot)
     std::error_code ec;

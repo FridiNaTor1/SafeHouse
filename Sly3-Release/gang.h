@@ -83,6 +83,11 @@ struct BENTLEY : ACTOR
     LO* ploGrappleCam = nullptr;   // (s3-gadgets) Sly 3 +0x19B8: the placed Grapple-Cam (class 0x56; orig3 0x1404D8)
     ASEG* paseg1878 = nullptr;     // +0x1878 (state 14's; else +0x1374 at 1.5)
     sly3::FISH3 fish;              // (s3-gadgets) Sly 3 +0x1830: the Fishing Pole's controller (state 16, game/fishing3.cpp)
+    // Sly 3 jump +0x194..+0x1A0. Only Bentley owns the nozzles and the boost loop.
+    enum class HoverPhase { Off, Held, Released };
+    HoverPhase hover = HoverPhase::Off;
+    LO* aploHover3[3]{};
+    CSndRef sndHover3;
 };
 
 struct MURRAY : ACTOR
@@ -150,6 +155,8 @@ struct MURRAY : ACTOR
     int nRow1C64 = -1;
     float tRow1C68 = 0.0f;
     LO* pboat1C90 = nullptr;
+    bool fTimeLock = false;        // +0x1C9C, active until the effect ends or Murray loses control
+    ASEGA* pasegaTimeLock = nullptr;  // +0x1CA8
 };
 
 BENTLEY* PbentleyFromLo(LO* plo);  // null outside 0x37
@@ -166,6 +173,7 @@ void InitWorldGang(SW* psw);
 void SetBentleyState(BENTLEY* p, int n);
 // orig: 0x001B6078 (Murray's)
 void SetMurrayState(MURRAY* p, int n);
+void SetMurrayTimeLock(MURRAY* p, bool f);  // orig3 0x1E4E98
 void SetMurrayBerserk(MURRAY* p, int st);  // orig 0x1B8D30 (state 12's phase)
 // orig: 0x001B9C00 (SCPT 0x4F): Murray holds the object of psmaObj (state 6, kind k); both state machines to oid
 // (fSnap: at once, 0x1F0948; else 0x1F0660)
@@ -175,6 +183,7 @@ void StartMurrayHold(MURRAY* p, SMA* psmaObj, int oid, int k, int fSnap);
 // the pickup kind 0, his state 4, facing the object's owner (+0x180)
 void MurrayTakeObject(ACTOR* pa, LO* puse);
 bool FStartMurrayCarrySlam(MURRAY* p);
+void PlayMurrayBlast(LO* owner, bool thrown, const glm::vec3& pos);
 
 // orig: 0x00136530 (Bentley's carried controller +0x1800: -1 none, 0 held by Murray's +0x1910, 1 thrown)
 void SetBentleyCarried(BENTLEY* p, int k);

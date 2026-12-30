@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections;
 using System.IO;
 using System.Text.Json;
 using System.Windows.Media.Media3D;
@@ -20,23 +21,43 @@ internal sealed class GltfSkinning
             var values = Values.Row(vertex, 4 * WeightWidth);
             for (int channel = 0; channel < 4; channel++)
             {
-                var weight = WeightWidth switch
-                {
-                    1 => values[channel] / 255.0,
-                    2 => BinaryPrimitives.ReadUInt16LittleEndian(values[(channel * 2)..]) / 65535.0,
-                    _ => BinaryPrimitives.ReadSingleLittleEndian(values[(channel * 4)..])
-                };
-                if (!double.IsFinite(weight) || weight < 0)
-                    throw new InvalidDataException("A skin weight is not a finite nonnegative number.");
+                var weight = ReadWeight(values, channel);
                 if (weight == 0) continue;
-                var joint = JointWidth == 1 ? joints[channel] : BinaryPrimitives.ReadUInt16LittleEndian(joints[(channel * 2)..]);
-                if (joint >= palette.Length) throw new InvalidDataException("A skin weight uses a joint outside its palette.");
+                var joint = ReadJoint(joints, channel, palette.Length);
                 var posed = palette[joint].Transform(local);
                 position.X += posed.X * weight;
                 position.Y += posed.Y * weight;
                 position.Z += posed.Z * weight;
                 total += weight;
             }
+        }
+
+        internal void AddInfluences(int vertex, int[] palette, HashSet<int> result)
+        {
+            var joints = Joints.Row(vertex, 4 * JointWidth);
+            var values = Values.Row(vertex, 4 * WeightWidth);
+            for (int channel = 0; channel < 4; channel++)
+                if (ReadWeight(values, channel) > 0) result.Add(palette[ReadJoint(joints, channel, palette.Length)]);
+        }
+
+        private double ReadWeight(ReadOnlySpan<byte> values, int channel)
+        {
+            var weight = WeightWidth switch
+            {
+                1 => values[channel] / 255.0,
+                2 => BinaryPrimitives.ReadUInt16LittleEndian(values[(channel * 2)..]) / 65535.0,
+                _ => BinaryPrimitives.ReadSingleLittleEndian(values[(channel * 4)..])
+            };
+            if (!double.IsFinite(weight) || weight < 0)
+                throw new InvalidDataException("A skin weight is not a finite nonnegative number.");
+            return weight;
+        }
+
+        private int ReadJoint(ReadOnlySpan<byte> joints, int channel, int paletteSize)
+        {
+            var joint = JointWidth == 1 ? joints[channel] : BinaryPrimitives.ReadUInt16LittleEndian(joints[(channel * 2)..]);
+            if (joint >= paletteSize) throw new InvalidDataException("A skin weight uses a joint outside its palette.");
+            return joint;
         }
     }
 
@@ -168,6 +189,32 @@ internal sealed class GltfSkinning
         if (joints.Count != vertices || weights.Count != vertices)
             throw new InvalidDataException("Skin weights and joint indices must match the vertex count.");
         return new Weights(joints, weights, jointWidth, weightWidth);
+    }
+
+    internal int[]? ReadInfluences(JsonElement node, JsonElement attributes, int vertexCount, IEnumerable<int> renderedIndices)
+    {
+        try
+        {
+            if (Binding(node) is not { } binding) return [];
+            if (ReadWeights(attributes, 0, vertexCount) is not { } first) return [];
+            var second = ReadWeights(attributes, 1, vertexCount);
+            var visited = new BitArray(vertexCount);
+            var result = new HashSet<int>();
+            foreach (var vertex in renderedIndices)
+            {
+                if (visited[vertex]) continue;
+                visited[vertex] = true;
+                first.AddInfluences(vertex, binding.Joints, result);
+                second?.AddInfluences(vertex, binding.Joints, result);
+            }
+            return result.ToArray();
+        }
+        catch (Exception issue) when (issue is InvalidDataException or KeyNotFoundException
+            or ArgumentOutOfRangeException or IndexOutOfRangeException or InvalidOperationException)
+        {
+            // Some models can still render without decoding their skin attributes.
+            return null;
+        }
     }
 
     private Matrix3D World(int index, int depth)

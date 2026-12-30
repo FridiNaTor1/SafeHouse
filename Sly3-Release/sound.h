@@ -306,6 +306,8 @@ void OnAmbientUnregistered(LO* plo);
 // a clone's records: the original's CloneLo (0x1A6730) copies the object, its records (+0xE8 / +0xF4) included
 void CloneAmbientSoundRecords(const LO* source, LO* target);
 void ResetAmbientSounds();  // StartupSound + the object model's hooks + the gait's footsteps (soundglue.cpp)
+struct SW;
+void UnlinkScenerySounds(const SW& world);
 void ShutdownSound();
 void ResetSoundMgr();                                   // 0x1FD700
 void ResetSoundMgrInPlace3();                           // orig3 0x247588 (the in-place world reset)

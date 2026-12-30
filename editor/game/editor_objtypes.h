@@ -38,6 +38,10 @@ enum OBJTYPE : int
     OT_Scene, OT_Logic, OT_Animation, OT_Interest, OT_Ui, OT_Mesh, OT_Prop, OT_Breakable, OT_Proxy, OT_Grouper, OT_Other,
     OT_Max
 };
+inline bool IsNonPlayerActor(OBJTYPE type)
+{
+    return type == OT_Guard || type == OT_Swarmer || type == OT_Npc || type == OT_Boss;
+}
 struct OBJTYPEINFO
 {
     const char* name;       // (English; T() at the drawing)

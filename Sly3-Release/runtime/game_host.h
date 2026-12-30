@@ -37,6 +37,8 @@ public:
     void applyCamera(CAMERA&) const;
     static void acceptedGadget(uint32_t item);
     static bool uiEnabled();
+    static bool activePackage(std::string_view id, bool requireMap = false);
+    bool preloadSea();
     static bool uiModal();
     static void sampleUi(const ui::Input& input);
     static void drawUi(void (*draw)(const ui::Canvas&));

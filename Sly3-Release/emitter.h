@@ -102,6 +102,7 @@ struct SCENE;
 struct SCENEGLOBSET;
 struct ALO;
 struct EXTRADRAW;
+void PlaceHudCoinLights(SCENE& scene, const std::vector<ALO*>& apalo);
 const SCENEGLOBSET* PsgsOfAlo(const SCENE& scene, const ALO* palo);
 void AppendAloExtraDraws(const SCENE& scene, const ALO* palo, const glm::mat4& mat, float alpha, std::vector<EXTRADRAW>& aextra);
 // orig: 0x001CE888(G, 4, 0) + 0x1D0108 / 0x1D0158 / 0x1D0190 (a pickup's glint, 0x1C6308: pmodel drawn at ploAt's point

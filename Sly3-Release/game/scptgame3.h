@@ -146,6 +146,7 @@ bool FPlayerSeatPaused3(int seat);
 // orig3 0x1A93C8 / 0x1A9420 called by the player code (the talk's binocucom, 0x1BDBB0): the selected players' records'
 // +0x1180 up / down. The AI's and the pads' pauses are the caller's (ai.cpp PauseGame).
 void HoldPlayersPaused3(int sel, bool fHold);
+void PausePlayers3(int sel, int kind, bool fPause);   // orig3 0x1A93C8 / 0x1A9420, as the game scripts' 0x1F
 
 // The record of a SCPT object (null: not one)
 SCPT3* PscptOfLo3(LO* plo);

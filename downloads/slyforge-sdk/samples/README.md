@@ -1,5 +1,9 @@
 # Editable Sly 3 mods
 
+[Five projects for both PAL and USA](../universal/README.md) include their C++ sources, editable Studio projects and ready-to-import packages.
+
+**New on main** · [Astra Jetpack Pro](astra-jetpack-pro) ships as [one package for PAL and USA](astra-jetpack-pro/dist/astra-jetpack-pro.sly3mod). Open its [Studio project](astra-jetpack-pro/Astra%20Jetpack%20Pro.slyn) or edit the C++, Blender model and effects separately. Download it directly here. The older R2 archive below predates this sample.
+
 [Illustrated SlyForge guide](https://github.com/Mr-Shakos/SafeHouse/tree/main/downloads/slyforge-sdk) · [Build Harbor Light from scratch](https://github.com/Mr-Shakos/SafeHouse/blob/main/downloads/slyforge-sdk/guide/Harbor-Light.md)
 
 Download the [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip) and the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip). Extract both ZIPs into one folder. You should see `GuestKit` and `Samples` side by side. [Install the matching SafeHouse Windows preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2) and use your own Sly 3 data.

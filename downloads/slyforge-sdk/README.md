@@ -1,30 +1,48 @@
 # SlyForge SDK for Sly 3
 
-[Install a mod](#install-a-mod) · [Drive or fly](#drive-or-fly) · [Write your first C++ mod](guide/Harbor-Light.md) · [Find a function](guide/Function-Index.md) · [Studio v1.0.0](Studio.md)
+[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Install a mod](#install-a-mod) · [Drive or fly](#drive-or-fly) · [Write your first C++ mod](guide/Harbor-Light.md) · [Search all headers and functions](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/) · [Studio 1.1.0](Studio.md)
 
 SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the Canal Coupe, changing the Jetpack's fuel capacity or writing a mod that lights up the player.
 
-[Compare four shader profiles in Shader Studio](https://mr-shakos.github.io/SafeHouse/shader-studio/) · [Download the editable examples and check compatibility](shader-studio/README.md)
+[Get one package per mod for both PAL and USA](universal/README.md) · [Astra Jetpack Pro model, animation, audio and C++](samples/astra-jetpack-pro/README.md)
+
+[Write a shader in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [Open the GLSL sample](samples/shader-studio/README.md) · [Compare four shader profiles in Shader Studio](https://mr-shakos.github.io/SafeHouse/shader-studio/) · [Download the editable examples and check compatibility](shader-studio/README.md)
+
+**Bundled starter** · On supported new SafeHouse installations, open **Sly 3 → Mods → Astra Jetpack Pro**. Review its permissions to enable it. [Controls, removal and restore](../../docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro).
 
 ## Downloads
 
-| I want to… | Get this for Windows x64 |
+**Canal Coupé GT** · [Try the interactive garage](https://mr-shakos.github.io/SafeHouse/slyforge/garage/) or [get the mod, editable Studio project and Blender source](samples/canal-coupe-gt/). The four headlights and revised driving contacts use the [GT preview for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-canal-gt-1.0.0). This additional project ships separately from the six Studio examples.
+
+**[SafeHouse](https://github.com/FridiNaTor1/SafeHouse/releases/latest)** · Choose **Setup.exe** for an installation or **Portable.zip** for a separate folder. Import your own Sly 3 disc. You only need Studio if you want to edit a mod.
+
+| I want to… | Choose a download |
 | --- | --- |
-| Edit levels, models and code visually | [SlyForge Studio v1.0.0 Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) includes the editor, compiler, examples and Playtest. [Start here](Studio.md). |
+| Edit levels, models and code visually on Windows x64 | [Studio 1.1.0 offline ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Studio-1.1.0-Windows-x64.zip) includes the editor, Blender, C++ tools, six sample projects and the playtest runtime. [Install or update](Studio.md) · [Windows signature](Windows-signatures.md) |
+| Play with the sample mods | [Five mods with C++ source](universal/README.md) plus [Studio Look](samples/shader-studio/README.md) and [two Venice Canal looks with projects](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/Venice-Canal-1.0.0.zip). Each playable file supports both Europe and USA. Use a game build that supports the features in your mod. |
+| Use the portable command line | [Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Portable-win-x64.zip) · [Linux x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Portable-linux-x64.zip) · [Toolchain and Linux requirements](../../tools/SlyForgeSDK/portable/README.md) |
+
+Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Studio and SafeHouse use separate version numbers. The [Studio release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0) includes a test runtime. The [SafeHouse releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest) have the builds for every platform.
+
+### Older Windows R2 downloads
+
+These packages belong to the [1.0.0 R2 preview](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2). Keep them together when working with that revision. The newer visual editor and atmosphere examples are above.
+
+| Older task | Windows x64 archive |
+| --- | --- |
+| Reinstall the previous editor | [Studio 1.0.0 R2 Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) |
 | Play with mods | [SafeHouse Setup](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-Launcher-Windows-x86_64-Setup.exe) or [portable ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-Launcher-Windows-x86_64-Portable.zip), then [choose a mod for my disc](../../docs/SLY3-MODS.md#choose-a-package) |
 | Play and build from the command line | [Combined ZIP](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SafeHouse-SlyForge-Windows-x86_64.zip) with portable SafeHouse, the compiler, SDK headers, editable examples and playable packages |
 | Download just the command-line tools | [Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) and [C++ samples](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). Extract both into the same folder. |
 
-Use your own Sly 3 disc image. Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Keep the launcher, game and tools from [one preview release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2) together. Install Studio separately for the visual editor. The Studio version number applies to the authoring tools. SafeHouse maintains its own game version.
-
 ## Install a mod
 
 1. Run Setup or extract the entire portable ZIP. Open **SafeHouse.exe** and install Sly 3. Use the same installation each time. Portable and installed copies have separate profiles.
-2. Choose **Sly 3 → Mods → Import mod…**. Select one `.sly3mod` for your region. In the combined ZIP, look under `Packages/PAL` or `Packages/USA`. Leave the file packed.
-3. Review the name, edition and permissions. If you trust the mod, choose **Install → Grant and enable**. Close the reviewer and check **Enabled** in the launcher.
+2. Choose **Sly 3 → Mods → Import mod…**. Pick a [dual-region package](universal/README.md) or one for your disc edition. In the older combined ZIP, look under `Packages/PAL` or `Packages/USA`. Leave the `.sly3mod` packed.
+3. Review the name, edition and permissions. If you trust the mod, approve the requested permissions. Select **Allow and turn on** in the launcher or **Grant and enable** in the desktop reviewer. Check **Enabled** in the mod list.
 4. Restart Sly 3. Wait until you can walk freely. Each example works on its own. Enable both cars for the two choices shown below.
 
-![English SafeHouse launcher with Canal Coupe, Canal Taxi and Outback Survey Jetpack enabled. Each has an Edit config button.](media/installed-mods.png)
+![Astra Jetpack Pro enabled in SafeHouse with Edit config and Remove controls](media/sly3-mods.png)
 
 ## Drive or fly
 

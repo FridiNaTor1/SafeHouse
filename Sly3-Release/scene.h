@@ -28,6 +28,7 @@ struct SCENEGLOBSET
     glm::vec3 posBounds{0.0f};
     float sBoundsRadius = 0.0f, sMRD = 1e10f;
     bool fMrdOriginal = false;              // (QoL draw distance above 1x: a character's tree, its whole fade the original's)
+    bool fGuardMrd = false;                 // The guard's groups share the camera distance of its model bounds.
     uint32_t vaGlob = 0;                    // where the reference keeps this glob (ALO+0x80)
     std::vector<glm::mat4> amatGlob;        // per GLOB: its world matrix
     std::vector<uint8_t> afVisible;         // per GLOB: not hidden in the reference's RAM
@@ -69,6 +70,8 @@ struct SCENEGLOBSET
     // The light context's radius (orig3 +0x10, 0x23B3A8 at the load: the largest distance from the context's position
     // plus model radius of the lit objects sharing it); the selection takes the lights' strength at the distance less it
     float sRadiusLight = 0.0f;
+    // Last floor of an airborne actor, shared by every piece of its shadow volume.
+    float zJumpFloor = 1e30f;
     // The object's draw alphas (RenderGlob 0x168638's gAlpha / gAlpha2: the default ALO draw 0x1F3C10 passes its
     // fade +0x12C twice, an actor's 0x1425B0 the fade times its +0x10D4 / +0x10D8): the meshes' vertex alpha (qw8.x)
     // and the cel borders' (qw8.y).

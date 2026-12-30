@@ -1,7 +1,8 @@
 # SafeHouse for Android
 
 The Android app (application id `org.safehouse.android`) packages the SafeHouse launcher, the extractor, Sly 1, Sly 2
-and Sly 3 as native libraries on SDL 2.30.11 and OpenGL ES 3.2 (Sly 2 also on Vulkan, Sly 1 on Vulkan only). It is built from the same sources as the desktop programs
+and Sly 3 as native libraries on SDL 2.30.11. Sly 2 and Sly 3 support Vulkan and OpenGL ES 3.2.
+Sly 1 requires Vulkan. The app builds from the same sources as the desktop programs
 (`cmake/android.cmake`); its Java side and the GLFW-on-SDL layer come from ThiefRush's Android port, without the chat
 key (SafeHouse is single-player).
 
@@ -11,16 +12,17 @@ does.
 
 ## Requirements
 
-- Android 5.0 (API 21) or newer, 64-bit (arm64-v8a; x86_64 for the emulator). The launcher and the installs run on
-  every one of them; the games need Vulkan 1.3 (Android 7+ with a recent driver) or OpenGL ES 3.2 with vertex-stage
-  storage buffers (Adreno 6xx/7xx: Quest 3/3S, AYN Thor/Odin 2, AYANEO Pocket series, Retroid Pocket 5/Mini; recent
-  Mali/Immortalis). A device with less says so when the game starts ("This device cannot run the game: ... OpenGL ES
-  3.0 ..."). The launcher alone also runs on ES 3.0.
+- Android 5.0 (API 21) or newer, 64-bit (arm64-v8a or x86_64 for the emulator). The launcher supports OpenGL ES 3.0.
+- For Vulkan, use a recent driver. The renderer checks for Vulkan 1.1 or later and required features including
+  dynamic rendering, synchronization2, extended dynamic state, timeline semaphores and descriptor indexing.
+  Some drivers expose the features through extensions. A Vulkan version alone cannot establish compatibility.
+- Sly 2 and Sly 3 can also use OpenGL ES 3.2. The vertex stage needs sufficient storage blocks or compatible
+  texture buffers. If the driver cannot run the selected renderer, check the error shown when the game starts.
 - About 3 GB for the copied disc image and 5-8 GB for the installed game.
 
 ### Older Android (API 21-25, since 2026-11-24)
 
-- No Vulkan before Android 7 (no system loader): the games use OpenGL ES, which old GPUs rarely have at 3.2.
+- Android versions before 7 lack a system Vulkan loader. Sly 1 needs Vulkan. Sly 2 and Sly 3 need OpenGL ES 3.2 on these versions.
 - Java APIs of newer versions are guarded (`Build.VERSION.SDK_INT`; `gradle lintDebug` reports no NewApi issue left in
   SafeHouse's own classes, SDL's API-level classes are only created on their versions); no `java.nio.file`.
 - Audio: SDL picks AAudio on Android 8.1+ and OpenSL ES before.
@@ -128,14 +130,15 @@ when the app moves between the phone and the external display.
 
 ## Renderer
 
-Sly 2's renderer is desktop OpenGL 4.3+ (GLSL 4.30, storage buffers, a geometry stage, multi-draw-indirect, clip
-control). On Android (`platform/android/gles_sly2.cpp`, `Sly2-Release/gl.cpp`, `render.cpp`):
+Sly 2 and Sly 3 share the OpenGL ES adapter in `platform/android/gles_sly2.cpp`.
+It translates the desktop shaders and adapts rendering to Android.
 
 - shaders are translated at load: `#version 320 es`, precision qualifiers, `GL_NV_shader_noperspective_interpolation`
   where present (else perspective-correct colours);
 - `glClipControl` is `GL_EXT_clip_control`, `glClearDepth` is `glClearDepthf`;
-- without `EXT_base_instance` / `EXT_multi_draw_indirect` (Adreno has neither) each draw is issued on its own with
-  the draw index as a uniform (`g_fDrawUniform`, glob.vert `CANE_DRAW_UNIFORM`);
+- the adapter uses vertex pulling (`CANE_PULL`) in place of desktop base-instance draws.
+  When vertex storage blocks are limited, `platform/render/gl_vertex_storage.cpp` checks whether texture buffers
+  can provide the same data (`CANE_VTXTEX`).
 - bindless textures and the persistent ring stay off (they are optional on the desktop too).
 
 ### Mali-G615 MC6 / r44p1
@@ -145,7 +148,7 @@ vertex pulling combined with the near-plane geometry stage can fault this GPU. O
 optimizations remain enabled, and `SLY2N_VKPULL=1` can explicitly retest the pulled path. The geometry
 shader keeps near-plane clipping and affine color/fog interpolation, using one emission loop to avoid
 a separate shader-compiler crash. This is a workaround for the tested GPU/driver, not a claim that all
-Mali drivers need it. The OpenGL ES fallback still requires vertex-stage storage buffers.
+Mali drivers need it.
 
 ## Building
 
@@ -160,8 +163,8 @@ python3 scripts/android/build-package.py \
 It builds the locked dependencies once (`scripts/android/bootstrap-dependencies.py`: SDL2, FAudio, FFmpeg from
 `dependencies.json`, checksums verified; `--cache DIR` reuses already-downloaded archives), then the native libraries
 (`build/android-arm64/`), stages them under `build/android-package/<abi>/` and runs Gradle's `assembleDebug`. The APK
-lands in `dist/android/SafeHouse-Android-arm64-v8a-debug.apk`. Everything runs at low priority (`nice`, idle I/O,
-`--parallel 4` by default).
+lands in `dist/android/SafeHouse-Android-arm64-v8a-debug.apk`. The build uses `nice` and defaults to `--parallel 4`.
+On Linux it also uses idle I/O priority when `ionice` is available.
 
 Install and start on a device:
 
@@ -208,8 +211,10 @@ other games here.
 
 `libSly3-Release.so` is built from `Sly3-Release/` the same way as Sly 2's library (`cmake/android.cmake`,
 `-DCANE_BUILD_SLY3=OFF` leaves it out; +6.7 MB APK, +14 MB installed). The launcher starts it like Sly 2 (the intent's
-`program` names the library GameActivity / RuntimeToolService load). It renders on OpenGL ES 3.2; its Vulkan renderer
-on Android comes with the Sly 3 Vulkan work. It has the same on-screen pad (layouts from its menus, movies and
+`program` names the library GameActivity / RuntimeToolService load). For Vulkan, install `glslangValidator` or
+`glslang` on the build host and check for `Sly 3: Vulkan renderer on` during CMake configuration. Without the
+shader compiler or Python 3, Sly 3 builds with OpenGL ES only.
+It has the same on-screen pad (layouts from its menus, movies and
 scenes, hold the screen to skip a scene), vibration and controller prompts as Sly 2.
 
 On a Meta Quest Sly 3 is a flat 2D panel (`FlatGameActivity`, declared without the VR category), not the immersive

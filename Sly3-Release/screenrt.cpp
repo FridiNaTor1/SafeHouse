@@ -25,6 +25,7 @@
 #include "po.h"
 #include "marker.h"
 #include "sound.h"
+#include "skipcut.h"
 #include "photo.h"
 #include "ai.h"
 #include "joy.h"
@@ -33,6 +34,7 @@
 
 #include "clock.h"
 #include "cm.h"
+#include "cmworld.h"
 #include "cplcy.h"
 #include "activate.h"
 #include "disc.h"
@@ -80,6 +82,8 @@ struct SCREENRT
     bool fListed = false;       // +0xAC (in the shown list 0x3E1060 while it plays)
     bool fInList = false;       // +0xA8 == 0
     LO* follow = nullptr;       // +0xF4 (the world object whose screen position anchors the root)
+    LO* followCamera = nullptr; // The script can attach a marker to a specific camera.
+    bool followVisible = true;
     bool fXY = false;           // (Sly 3) +0xEC set (0x262848): the root scaled and moved (e.g. the 2P gauges, 0x21E588)
     std::array<float, 6> mXY{1, 0, 0, 1, 0, 0};
     int aarg[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};   // +0xCC
@@ -226,6 +230,31 @@ void SetState(SCREENRT* p, int s)
 
 bool FBusy(SCREENRT* p, int k) { return p->fPlayer && p->id7C != -1 && p->player.FGroupBusy(k); }
 
+// Hangar C assigns the target and camera only when the player changes sides.
+// The viewport keeps animating, so project into the current rectangle each frame.
+bool ProjectScreenAnchor3(SCREENRT& p)
+{
+    const glm::vec3 pos = PosLoWorld(p.follow);
+    CMINSET3 view;
+    if (p.followCamera && FGetCmInset3(&view, p.followCamera))
+    {
+        const float width = float(view.right - view.left), height = float(view.bottom - view.top);
+        const DISPPROJ proj = ProjectionForDisplay(glm::radians(view.camera.fovY));
+        view.camera.fovY = glm::degrees(proj.radFovY);
+        const bool ps2 = g_display.aspect == DISPASPECT_PS2_4_3 || g_display.aspect == DISPASPECT_PS2_16_9;
+        const glm::vec4 clip = view.camera.MatWorldToClip(ps2 ? proj.rAspect : width / height) * glm::vec4(pos, 1.0f);
+        if (!(clip.w > 0.0001f && std::abs(clip.x) <= clip.w && std::abs(clip.y) <= clip.w)) return false;
+        p.player.mRoot[4] = float(view.left) + (1.0f + clip.x / clip.w) * (width * 0.5f);
+        p.player.mRoot[5] = float(view.top) + (1.0f - clip.y / clip.w) * (height * 0.5f);
+        return true;
+    }
+    const glm::vec3 screen = ConvertCmWorldToScreen(&g_cm, pos);
+    if (p.followCamera && !(screen.z > 0.0001f && std::abs(screen.x) <= 1.0f && std::abs(screen.y) <= 1.0f)) return false;
+    p.player.mRoot[4] = screen.x * 320.0f + 320.0f;
+    p.player.mRoot[5] = screen.y * -246.40000915527344f + 246.40000915527344f;
+    return true;
+}
+
 // orig: 0x00212C50
 void Update(SCREENRT* p)
 {
@@ -272,10 +301,8 @@ void Update(SCREENRT* p)
         p->player.mRoot = p->fXY ? p->mXY : std::array<float, 6>{1, 0, 0, 1, 0, 0};
         if (p->follow)
         {
-            const glm::vec3 screen = ConvertCmWorldToScreen(&g_cm, PosLoWorld(p->follow));
-            p->player.mRoot[4] = screen.x * 320.0f + 320.0f;
-            p->player.mRoot[5] = screen.y * -246.40000915527344f + 246.40000915527344f;
-            if (std::getenv("SLY2N_SCREENFOLLOW"))
+            p->followVisible = ProjectScreenAnchor3(*p);
+            if (p->followVisible && std::getenv("SLY2N_SCREENFOLLOW"))
                 std::printf("screen follow: frame %lld screen %d target %d at %.9g %.9g\n",
                             static_cast<long long>(g_cframeScreen), p->pss->oid, p->follow->oid,
                             p->player.mRoot[4], p->player.mRoot[5]);
@@ -308,7 +335,12 @@ void SetScreenObjRootRect3(LO* plo, int x0, int y0, int x1, int y1)
 // orig: SCREENOBJ +0xF4 (0x202768 assigns the selected photo subject).
 void SetScreenObjFollow(LO* plo, LO* target)
 {
-    if (SCREENRT* p = Psrt(plo)) p->follow = target;
+    if (SCREENRT* p = Psrt(plo))
+    {
+        p->follow = target;
+        p->followCamera = nullptr;
+        p->followVisible = true;
+    }
 }
 
 static void ShowScreenObjBase(LO* plo, int k);
@@ -828,7 +860,7 @@ void PlaceHudObj(const LO* plo, const CHud::MARK& mark, float dx)
     if (!g_hud.FBoundsSince(mark, lo, hi)) return;
     const int side = DirHudPlacement(plo, lo, hi);
     if (s_fDbg) std::printf("hudplace: %d x %.0f..%.0f y %.0f..%.0f side %d\n", plo->oid, double(lo.x), double(hi.x), double(lo.y), double(hi.y), side);
-    g_hud.ShiftSince(mark, float(side) * dx);
+    g_hud.ShiftSince(mark, {float(side) * dx, 0.0f});
 }
 }  // namespace
 
@@ -839,6 +871,44 @@ bool FGuideGroupActive(const CScreenPlayer& player, size_t group)
     if (group >= player.agroup.size()) return false;
     const auto& entries = player.agroup[group].aentry;
     return std::any_of(entries.begin(), entries.end(), [](const SENTRYRT& entry) { return entry.ipart > 0; });
+}
+
+// Hangar C's controller points all four trap buttons at an off-screen marker
+// in the neutral view. Show movement bindings below the two idle monitors only.
+void DrawHangarDirections3(const FONTBRX* icons)
+{
+    if (!icons || FPcMenuMode() || g_fMoviePlaying || FCutsceneActive() || FDialogPlaying(-1)) return;
+    if (NTaskStateOid(3116, nullptr) != 1 && NTaskStateOid(3121, nullptr) != 1 &&
+        NTaskStateOid(3124, nullptr) != 1) return;
+    CMINSET3 views[2];
+    if (!FGetCmInset3(&views[0], 0) || !FGetCmInset3(&views[1], 1)) return;
+    // The idle screens are 182 by 128 in the script. Wait for the zoom to finish.
+    if (views[0].bottom > 129 || views[1].bottom > 129) return;
+    const auto family = PromptFamily();
+    for (const CMINSET3& view : views)
+    {
+        const float x = 0.5f * float(view.left + view.right);
+        const float y = (float(view.bottom) + 56.0f) * (448.0f / 480.0f);
+        const int action = x < 320.0f ? PCA_Left : PCA_Right;
+        const int key = sly2actions::Binding(action, false);
+        const int pad = sly2actions::Binding(action, true);
+        if (family == cane::input::Family::Keyboard && key < 0) continue;
+        // The original icon font contains a single D-pad glyph. Its direction is
+        // shown by a chevron even when the device has no direction-specific asset.
+        const char ch = pad < 0 ? '(' : '+';
+        const PROMPTKEYGLYPH cue(ch, key, pad, family);
+        const float depth = g_zScreenBase + 32.0f;
+        g_hud.DrawIconGlyph(*icons, ch, x, y, 23.0f, depth);
+        const float sign = action == PCA_Left ? -1.0f : 1.0f;
+        const glm::vec2 tip(x + sign * 24.0f, y);
+        const float z = depth / 16777216.0f;
+        for (float dy : {-5.0f, 5.0f})
+        {
+            const glm::vec2 tail(x + sign * 18.0f, y + dy);
+            g_hud.FillScreenLine(tail, tip, 5.0f, glm::vec4(0, 0, 0, 110), z - 1e-4f);
+            g_hud.FillScreenLine(tail, tip, 2.5f, glm::vec4(128, 113, 46, 128), z);
+        }
+    }
 }
 
 void DrawAlternateControllerGuide(const CScreenPlayer& player, const FONTBRX* icons, cane::input::Family family)
@@ -936,6 +1006,7 @@ void DrawScreenObjs(SW* psw)
     // in the world's order (the objects' draw: 0x212C50's 0x218220 queues each at its depth)
     // the visible ones (0x213300's test) at their depths (+0xA4 << 18: the higher on top)
     std::vector<std::pair<LO*, SCREENRT*>> adraw;
+    bool hangarDirections = false;
     const OID oidControllerGuide = sly3::OidFromUsa(88055);
     for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
     {
@@ -952,6 +1023,13 @@ void DrawScreenObjs(SW* psw)
         if (static const bool s_fWhy = std::getenv("SLY3_SCREENWHY") != nullptr; s_fWhy && p->state >= 2 && (!p->fPlayer || !FVisible(p) || !plo->fInWorld))
             std::printf("screen %d: state %d player %d part %d in world %d not drawn\n", plo->oid, p->state, int(p->fPlayer), p->id7C, int(plo->fInWorld));
         if (!p->fPlayer || !FVisible(p)) continue;
+        if (!p->followVisible)
+        {
+            const OID oidControls = sly3::OidFromUsa(93752);
+            if (plo->oid == oidControls && plo->fInWorld && p->followCamera && p->follow &&
+                p->follow->oid == sly3::OidFromUsa(101454)) hangarDirections = true;
+            continue;
+        }
         // (removed from the world: not in its draw list, e.g. a PO's 50724 at its init; debug SLY3_SCREEN_ANYWORLD=1 draws
         // them: the binocucom's windows under a player who is not in the world yet)
         static const bool s_fAnyWorld = std::getenv("SLY3_SCREEN_ANYWORLD") != nullptr;
@@ -992,7 +1070,19 @@ void DrawScreenObjs(SW* psw)
         g_hud.fWideRectsOnlyObj = plo->oid == 0x30A && !NoWipeMaskFix();   // (the wipe's Sly mask)
         const CHud::MARK mark = g_hud.Mark();
         p->player.Draw(pfont, picons, psw);
-        PlaceHudObj(plo, mark, dxPlace);
+        if (!p->followCamera) PlaceHudObj(plo, mark, dxPlace);
+        else
+        {
+            // The camera zoom begins with a small inset. Keep the entire prompt and its
+            // recharge bar visible, measuring the actual keyboard/gamepad artwork in frame pixels.
+            glm::vec2 lo, hi;
+            if (g_hud.FBoundsSince(mark, lo, hi))
+            {
+                const glm::vec2 delta = glm::max(glm::vec2(1.0f) - lo, glm::vec2(0.0f)) +
+                    glm::min(glm::vec2(639.0f, 447.0f) - hi, glm::vec2(0.0f));
+                g_hud.ShiftSince(mark, delta);
+            }
+        }
         if (fFourThree) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);   // (over the world, under higher priorities)
         g_hud.fWideRectsOnlyObj = false;
         g_hud.fWideEdgesObj = false;
@@ -1013,6 +1103,7 @@ void DrawScreenObjs(SW* psw)
         g_pfnScriptString = pfnOld;
         return;
     }
+    if (hangarDirections) DrawHangarDirections3(picons);
     DrawGadgetIcons(pfont, picons);   // (the gadget widget's draw, 0x1DAC58)
     DrawMarkerLabels(pfont, picons);  // (the job markers' names, 0x1CD780: marker.cpp)
     DrawDancePrompts(pfont, picons);  // (the dance director's buttons, 0x152C58: dance.cpp)
@@ -1276,6 +1367,16 @@ struct INITSCREENMETHODS
         RegisterObjectMethod(0x10DE58, [](LO* plo, const std::vector<CRef>& a) {   // 0x212828: the arguments (+0xCC), shown
             const std::vector<int> an = AnArgList(a, 0);
             ShowScreenObjArgs(plo, int(std::min<size_t>(an.size(), 10)), an.data());
+            return RefVoid();
+        });
+        // Sly 3 SCREENOBJ method 1156 (PAL 1158): follow a world marker in the named camera.
+        RegisterObjectMethod3(0x10CCB8, [](LO* plo, const std::vector<CRef>& a) {
+            if (SCREENRT* p = Psrt(plo))
+            {
+                p->follow = PloArg(a, 0);
+                p->followCamera = p->follow ? PloArg(a, 1) : nullptr;
+                p->followVisible = true;
+            }
             return RefVoid();
         });
         // The controller tutorial polls its current part before starting the next demonstration.

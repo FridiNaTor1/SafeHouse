@@ -190,9 +190,8 @@ bool FTrajectoryEntry(OXA* poxaOwn, SOE* psoe)
 bool FJumpPathEntry(OXA* poxaOwn, SOE* psoe) { return FTrajectoryEntry(poxaOwn, psoe); }  // (0x20F948, for interact.cpp)
 namespace
 {
-// orig: 0x0019AE00 (the Hermite path pos0 (vel0) -> pos1 (vel1) over t, in steps of 0.1 s, through the solid entries
-// of its box (0x20FAA0 with 0x20F948): a hit farther than 100 from pos1 blocks it; then pos1 -> *pposEnd: a hit
-// before its end farther than 50 from it)
+// PAL 0x1BBBB8: test the flight in 0.1 s steps. Hooks and pipes have a second segment
+// from the fitted landing point to the grip. The other targets require the full flight.
 bool FJumpPathBlocked(ACTOR* pa, float t, const glm::vec3& pos0, const glm::vec3& vel0, const glm::vec3& pos1,
                       const glm::vec3& vel1, const glm::vec3* pposEnd, const std::vector<OXA*>* papoxaSkip = nullptr)
 {
@@ -225,12 +224,16 @@ bool FJumpPathBlocked(ACTOR* pa, float t, const glm::vec3& pos0, const glm::vec3
         glm::vec3 p(0.0f);
         EvalHermiteVector(pos0, vel0, pos1, vel1, &p, nullptr, nullptr, t, u, 1.0f);  // 0x117120
         if (u != 0.0f && hit(prev, p) && 100.0f < Len(lsg.pos0 - pos1)) return true;
-        if (u == t) break;
+        // PAL 0x1BBD40..0x1BBE44 tests the grip as soon as the cane can reach it,
+        // including at takeoff. A later obstruction cannot undo a clear grab.
+        if (pposEnd && (u == t || Len(*pposEnd - p) < pa->g1020))
+        {
+            if (!hit(pos1, *pposEnd) || lsg.t1 == 1.0f || Len(lsg.pos0 - *pposEnd) < 50.0f) return false;
+        }
+        if (u == t) return pposEnd != nullptr;
         prev = p;
         u = std::min(t, u + F32(0x3DCCCCCD));
     }
-    if (pposEnd && hit(pos1, *pposEnd) && lsg.t1 != 1.0f && 50.0f < Len(lsg.pos0 - *pposEnd)) return true;
-    return false;
 }
 
 // orig: 0x0019A400 (the time the launch velocity's rise takes to bring the actor to the target's height: the later

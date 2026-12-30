@@ -143,7 +143,7 @@ internal sealed class GltfAnimation
                     }
 
                     duration = Math.Max(duration, times[^1]);
-                    var original = path == ChannelPath.Translation ? ReadOriginal(channel, output, times.Length) : null;
+                    var original = ReadOriginal(channel, output, path, interpolation == "STEP", times);
                     channels.Add(new Channel(node, path, interpolation == "STEP", output, times, values, original?.Accessor, original?.Values));
                 }
                 if (channels.Count == 0 || duration <= 0) throw new InvalidDataException("This clip has no playable duration.");
@@ -156,29 +156,53 @@ internal sealed class GltfAnimation
             }
         }
 
-        (int Accessor, Vector4[] Values)? ReadOriginal(JsonElement channel, int output, int keys)
+        (int Accessor, Vector4[] Values)? ReadOriginal(JsonElement channel, int output, ChannelPath path, bool step, double[] times)
         {
             if (!channel.TryGetProperty("extras", out var extra) || extra.ValueKind != JsonValueKind.Object
-                || !extra.TryGetProperty(GltfAnimationKeyEdit.OriginalAccessorProperty, out var accessor)
+                || !extra.TryGetProperty(GltfAnimationKeyEdit.OriginalAccessorProperty(path), out var accessor)
                 || accessor.ValueKind != JsonValueKind.Number || !accessor.TryGetInt32(out var ordinal)
                 || ordinal < 0 || ordinal >= accessors.GetArrayLength() || ordinal == output)
                 return null;
             try
             {
-                if (accessors[ordinal].GetProperty("type").GetString() != "VEC3") return null;
-                var source = getAccessor(ordinal, 12, 5126);
-                if (source.Count != keys) return null;
-                var original = new Vector4[keys];
-                for (int key = 0; key < keys; key++)
+                var rotation = path == ChannelPath.Rotation;
+                var width = rotation ? 16 : 12;
+                if (accessors[ordinal].GetProperty("type").GetString() != (rotation ? "VEC4" : "VEC3")) return null;
+                var source = getAccessor(ordinal, width, 5126);
+                double[] originalTimes = times;
+                if (extra.TryGetProperty(GltfAnimationKeyEdit.OriginalTimeAccessorProperty, out var input))
                 {
-                    var sample = source.Row(key, 12);
-                    var x = Float(sample);
-                    var y = Float(sample[4..]);
-                    var z = Float(sample[8..]);
-                    if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z)) return null;
-                    original[key] = new Vector4(x, y, z, 0);
+                    if (!input.TryGetInt32(out var inputOrdinal) || inputOrdinal < 0 || inputOrdinal >= accessors.GetArrayLength()
+                        || accessors[inputOrdinal].GetProperty("type").GetString() != "SCALAR") return null;
+                    var originalInput = getAccessor(inputOrdinal, 4, 5126);
+                    if (originalInput.Count != source.Count || originalInput.Count is < 1 or > 500_000) return null;
+                    originalTimes = new double[source.Count];
+                    for (int key = 0; key < originalTimes.Length; key++)
+                    {
+                        var time = Float(originalInput.Row(key, 4));
+                        if (!float.IsFinite(time) || time < 0 || (key > 0 && originalTimes[key - 1] >= time)) return null;
+                        originalTimes[key] = time;
+                    }
                 }
-                return (ordinal, original);
+                if (source.Count != originalTimes.Length) return null;
+                var original = new Vector4[source.Count];
+                for (int key = 0; key < original.Length; key++)
+                {
+                    var sample = source.Row(key, width);
+                    var value = new Vector4(Float(sample), Float(sample[4..]), Float(sample[8..]), rotation ? Float(sample[12..]) : 0);
+                    if (!float.IsFinite(value.X) || !float.IsFinite(value.Y) || !float.IsFinite(value.Z) || !float.IsFinite(value.W))
+                        return null;
+                    if (rotation)
+                    {
+                        var length = value.Length();
+                        if (!float.IsFinite(length) || length < 1E-8f) return null;
+                        value /= length;
+                    }
+                    original[key] = value;
+                }
+                if (ReferenceEquals(originalTimes, times)) return (ordinal, original);
+                var originalTrack = new Channel(0, path, step, ordinal, originalTimes, original, null, null);
+                return (ordinal, times.Select(originalTrack.At).ToArray());
             }
             catch (Exception issue) when (issue is InvalidDataException or ArgumentException or IndexOutOfRangeException
                 or InvalidOperationException or KeyNotFoundException or OverflowException) { return null; }
@@ -188,13 +212,14 @@ internal sealed class GltfAnimation
     internal void AddMesh(GltfModels.Part part, int node, Point3D[] positions, GltfSkinning.SkinBinding? binding,
         GltfSkinning.Weights? first, GltfSkinning.Weights? second) => meshes.Add(new Mesh(part, node, positions, binding, first, second));
 
-    internal Frame Sample(Clip clip, double time)
+    internal Frame Sample(Clip clip, double time, Channel? preview = null, Vector4 previewValue = default,
+        bool transformsOnly = false)
     {
         var local = (Transform[])transforms.Clone();
         time = Math.Clamp(time, 0, clip.Duration);
         foreach (var channel in clip.Channels)
         {
-            var value = channel.At(time);
+            var value = ReferenceEquals(channel, preview) ? previewValue : channel.At(time);
             var transform = local[channel.Node];
             local[channel.Node] = channel.Path switch
             {
@@ -208,6 +233,7 @@ internal sealed class GltfAnimation
         var world = new Matrix3D[local.Length];
         var computed = new bool[local.Length];
         for (int node = 0; node < local.Length; node++) ResolveWorld(node, 0);
+        if (transformsOnly) return new Frame([], world);
         var palettes = new Dictionary<GltfSkinning.SkinBinding, Matrix3D[]>();
         var geometry = new Point3DCollection[meshes.Count];
         for (int index = 0; index < meshes.Count; index++)

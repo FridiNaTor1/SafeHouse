@@ -10,6 +10,9 @@
 #include "editor_impl.h"
 
 #include <regex>
+#if EDGAME_SLY3
+#include "physworld.h"
+#endif
 
 #if CANE_EDITOR_3D && EDFEAT_STRUCT
 
@@ -198,9 +201,11 @@ int CEditor::CopyRecord(int iobjrec, int igrpDest, const glm::vec3* ppos, bool f
             if (ppos) m[3] = glm::vec4(*ppos, 1.0f);
             else m[3] += glm::vec4(250.0f, 0.0f, 0.0f, 0.0f);
             float a[12];
-            if (FBytesFromMat(m, a)) m_proj.patch(relDest, ibMat, a, 48);
+            if (!FBytesFromMat(m, a) || !m_proj.patch(relDest, ibMat, a, 48)) { error = "invalid placement transform"; fOk = false; }
         }
+        else { error = "matrix outside destination record"; fOk = false; }
     }
+    else if (fOk && ppos) { error = "no stored placement matrix"; fOk = false; }
     m_proj.end();
     m_proj.end();
     if (!fOk) { if (m_proj.canUndo() && m_proj.history().back().label == label) m_proj.undo(); return 0; }
@@ -332,6 +337,10 @@ int CEditor::DuplicateNested(int iobjrec, std::string& error)
     if (!fOk) { error = "the copy could not be inserted"; return 0; }
     return oidNew;
 }
+
+#if EDGAME_SLY3
+#include "editor_scene_palette.inc"
+#endif
 
 void CEditor::DrawCreate()
 {

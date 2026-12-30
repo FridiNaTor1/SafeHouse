@@ -11,6 +11,21 @@ internal static class GltfMaterialEdit
     internal static byte[] Update(byte[] document, int materialIndex, Color? color, byte[]? png)
     {
         var root = ReadDocument(document, out var oldJsonSize);
+        EditMaterial(root, materialIndex, color, png);
+        return WriteDocument(document, oldJsonSize, root);
+    }
+
+    internal static byte[] AttachPngs(byte[] document, IReadOnlyList<ModelBuilderPart> parts)
+    {
+        if (!parts.Any(part => part.Png is not null)) return document;
+        var root = ReadDocument(document, out var oldJsonSize);
+        for (int index = 0; index < parts.Count; index++)
+            if (parts[index].Png is { } png) EditMaterial(root, index, null, png);
+        return WriteDocument(document, oldJsonSize, root);
+    }
+
+    private static void EditMaterial(JsonObject root, int materialIndex, Color? color, byte[]? png)
+    {
         var definition = root["materials"]![materialIndex]!.AsObject();
         if (definition["pbrMetallicRoughness"] is null) definition["pbrMetallicRoughness"] = new JsonObject();
         var pbr = definition["pbrMetallicRoughness"]!.AsObject();
@@ -51,8 +66,6 @@ internal static class GltfMaterialEdit
             }
             binding["index"] = slot;
         }
-
-        return WriteDocument(document, oldJsonSize, root);
     }
 
     internal static byte[] MoveJoint(byte[] document, int nodeIndex, System.Windows.Media.Media3D.Point3D position)
@@ -66,6 +79,29 @@ internal static class GltfMaterialEdit
             matrix[14] = position.Z;
         }
         else node["translation"] = new JsonArray(position.X, position.Y, position.Z);
+        return WritePose(document, oldJsonSize, root);
+    }
+
+    // Sample exactly the same TRS channels as the editor. No key buffers or inverse binds are changed.
+    internal static byte[] FreezeFrame(byte[] document, GltfAnimation.Clip clip, double seconds)
+    {
+        if (clip.Error is not null || !double.IsFinite(seconds) || seconds < 0 || seconds > clip.Duration)
+            throw new InvalidDataException("Select a valid clip frame.");
+        var root = ReadDocument(document, out var oldJsonSize);
+        foreach (var channel in clip.Channels)
+        {
+            var node = root["nodes"]![channel.Node]!.AsObject();
+            var value = channel.At(seconds);
+            var key = channel.Path.ToString().ToLowerInvariant();
+            node[key] = channel.Path == GltfAnimation.ChannelPath.Rotation
+                ? new JsonArray(value.X, value.Y, value.Z, value.W)
+                : new JsonArray(value.X, value.Y, value.Z);
+        }
+        return WritePose(document, oldJsonSize, root);
+    }
+
+    private static byte[] WritePose(byte[] document, int oldJsonSize, JsonObject root)
+    {
         if (root["extras"] is null) root["extras"] = new JsonObject();
         if (root["extras"] is not JsonObject extras) throw new InvalidDataException("The GLB has unsupported root extras.");
         extras["slySdkRigPose"] = true;

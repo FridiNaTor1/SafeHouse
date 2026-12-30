@@ -93,7 +93,7 @@ shot nav-nintendo-enter nintendo --game sly1 --installed-fixture --nav b,down,a,
 shot nav-keyboard-down keyboard --game sly1 --installed-fixture --nav b,down,down
 shot nav-settings-row xbox --game sly1 --installed-fixture --nav b,down,down,down,down,down
 shot install-path steamdeck --game sly2 --screen install --installed-fixture --nav x
-shot binding-capture ps --screen settings:controls --installed-fixture --nav right,down,down,down,down,down,down,a
+shot binding-capture ps --screen settings:controls --installed-fixture --nav right,down,down,down,down,down,down,down,down,down,a
 # The last selected game is remembered (launcher.json "last_game").
 mkdir -p "$XDG_CONFIG_HOME/SafeHouse"
 printf '{"last_game": "sly3"}\n' > "$XDG_CONFIG_HOME/SafeHouse/launcher.json"

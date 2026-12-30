@@ -13,6 +13,7 @@
 
 #include "../platform/brx_decompress.h"
 #include "../platform/mod_package.h"
+#include "modmotion_load.h"
 #include "../platform/platform.h"
 
 #include <algorithm>
@@ -432,6 +433,7 @@ void CDisc::ResolveModFiles()
     m_mpCustomTask.clear();
     m_adirModRoots.clear();
     if (this == &g_disc) sly3::ClearGadgetDefinitions();
+    if (this == &g_disc) sly3::motion::active.clear();
     auto addTasks = [&](const cane::mods::Manifest& pkg) {
         for (const cane::mods::CustomTasks& ct : cane::mods::customTasks(pkg))
             for (int oid : ct.tasks) m_mpCustomTask[{ct.world, oid}] = pkg.id;   // (a later package's listing wins)
@@ -458,6 +460,7 @@ void CDisc::ResolveModFiles()
     auto addPackage = [&](const cane::mods::Manifest& pkg) {
         addRoot(pkg.filesDir());
         if (this == &g_disc) sly3::LoadGadgetDefinitions(pkg.filesDir(), pkg.id);
+        if (this == &g_disc) sly3::motion::load(pkg, SzRegion());
         m_aidPackage.push_back(pkg.id);
         addTasks(pkg);
         std::erase_if(m_modLuaSources, [&](const auto& source) { return source.first == pkg.id; });

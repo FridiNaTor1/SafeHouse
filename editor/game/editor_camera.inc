@@ -371,6 +371,20 @@ void CEditor::DrawCameraFrusta()
             if (LO* pt = PloOid(oidTarget); pt && FHasMatrix(pt))
                 if (ImVec2 st2; FProject(PosWorld(pt), st2)) dl->AddLine(s0, st2, st::u32(st::cta, 0.5f), 1.0f);
     };
+#if EDGAME_SLY3
+    if (m_fLibraryRun)
+    {
+        // Keep the overlay in step with the pins. Do not draw every
+        // camera's frustum through a level while editing unrelated objects.
+        if (m_sceneMarkers == SceneMarkers::All)
+        {
+            for (const auto& mark : SceneMarkerList())
+                if (TypeOfLo(mark.object) == OT_Camera) draw(mark.object,mark.selected);
+        }
+        else if (m_sceneMarkers != SceneMarkers::None && TypeOfLo(m_plSel) == OT_Camera) draw(m_plSel,true);
+        return;
+    }
+#endif
     for (const auto& up : m_psw->aploAll)
         if (TypeOfLo(up.get()) == OT_Camera) draw(up.get(), FSelected(up.get()));
 }
@@ -382,10 +396,11 @@ void CEditor::DrawCameraPanel()
     if (!m_plSel || !FCameraView(m_plSel, cam)) { m_fLookThrough = false; return; }
     LO* plo = m_plSel;
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float top = m_fLibraryRun ? 0.0f : ImGui::GetFrameHeight();
-    const float wRight = st::sidePanelWidth(size.x, m_fLibraryRun);
-    const float w = m_fLibraryRun ? std::clamp(size.x - wRight - 24.0f, 100.0f, 500.0f) : 500.0f;
-    ImGui::SetNextWindowPos(ImVec2(size.x - wRight - 12 - w, top + 6), ImGuiCond_Always);
+    const st::forge::Pane& view = m_forgeLayout.viewport;
+    const float right = m_fLibraryRun ? view.max.x - 6.0f : size.x - st::sidePanelWidth(size.x, false) - 12.0f;
+    const float top = m_fLibraryRun ? view.min.y + 6.0f : ImGui::GetFrameHeight() + 6.0f;
+    const float w = m_fLibraryRun ? std::clamp(view.size().x - 12.0f, 100.0f, 500.0f) : 500.0f;
+    ImGui::SetNextWindowPos(ImVec2(right - w, top), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, 0), ImGuiCond_Always);
     ImGui::Begin((std::string(T("Camera preview")) + ": " + NameOfObject(plo) + "###campreview").c_str(), nullptr,
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);

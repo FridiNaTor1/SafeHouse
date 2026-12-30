@@ -278,17 +278,25 @@ jobs:
           SIGNPATH: ${{ needs.version.outputs.signpath }}
         run: |
           set -euo pipefail
+          compiler=()
+          if [ "${{ matrix.arch }}" = x86_64 ]; then
+            compiler+=(--windows-shaderc)
+          fi
           if [ "$SIGNPATH" = true ]; then
             # The windows-sign job has the programs signed, then makes the zip and the setup from this folder
             # (scripts/package.py --windows-stage reuse; the setup's version comes from the CMake cache).
-            python3 scripts/package.py --build build/windows-cross --output dist --windows --arch ${{ matrix.arch }} --windows-stage only
+            python3 scripts/package.py --build build/windows-cross --output dist --windows --arch ${{ matrix.arch }} --windows-stage only "${compiler[@]}"
             mkdir -p signing/build-${{ matrix.arch }}
             mv dist/SafeHouse-Launcher-Windows-${{ matrix.arch }} signing/
             cp build/windows-cross/CMakeCache.txt signing/build-${{ matrix.arch }}/
             package=signing/SafeHouse-Launcher-Windows-${{ matrix.arch }}
           else
-            python3 scripts/package.py --build build/windows-cross --output dist --windows --arch ${{ matrix.arch }}
+            python3 scripts/package.py --build build/windows-cross --output dist --windows --arch ${{ matrix.arch }} "${compiler[@]}"
             package=dist/SafeHouse-Launcher-Windows-${{ matrix.arch }}
+          fi
+          if [ "${{ matrix.arch }}" = arm64 ] && [ -f "$package/bin/shaderc_shared.dll" ]; then
+            echo "::error::unexpected shaderc library in the Windows ARM64 bundle"
+            exit 1
           fi
           # (Sly 2's VR: the OpenXR loader beside the game, cmake/openxr-loader.cmake)
           test -f "$package/bin/openxr_loader.dll" || { echo "::error::the package has no openxr_loader.dll"; exit 1; }
@@ -338,6 +346,7 @@ jobs:
           sparse-checkout: |
             scripts
             launcher/assets/safehouse.ico
+            recomplauncher.json
           sparse-checkout-cone-mode: false
       - name: Build tools (NSIS, osslsigncode)
         run: sudo apt-get update && sudo apt-get install -y nsis osslsigncode
@@ -459,6 +468,7 @@ jobs:
         with:
           sparse-checkout: |
             scripts/windows
+            scripts/slyforge-full/stage_shaderc.py
             scripts/release-manifest.py
             scripts/test-launcher-update.py
           sparse-checkout-cone-mode: false
@@ -474,7 +484,7 @@ jobs:
           7z x "$env:RUNNER_TEMP\mesa.7z" "-o$env:RUNNER_TEMP\mesa" 'x64\*' -y | Out-Null
       - name: Install, start, update, uninstall
         shell: pwsh
-        run: scripts/windows/smoke.ps1 -Dist dist -Mesa "$env:RUNNER_TEMP\mesa\x64" -Shots "$env:RUNNER_TEMP\smoke" -UpdateTest
+        run: scripts/windows/smoke.ps1 -Dist dist -Mesa "$env:RUNNER_TEMP\mesa\x64" -Shots "$env:RUNNER_TEMP\smoke" -UpdateTest -CheckShaderc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:

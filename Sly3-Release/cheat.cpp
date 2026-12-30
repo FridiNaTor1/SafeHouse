@@ -17,6 +17,9 @@
 #include "game/cond3.h"
 #include "game/sly3.h"
 #include "game/task3.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/port_arrival.h"
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -141,6 +144,12 @@ RESULT RunCheat(SW* psw, const CHEAT& c)
     case CK_Episode:
         // orig3 0x00164170: the episode menu's start of the episode (0x289198)
         if (FCheatReplay3()) AbortChallenge3();
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (const auto jump=slyforge::port::episodeCheat(psw,c.arg)) {
+            if (!*jump) return {"Episode unavailable", 0x6A};
+            return {};
+        }
+#endif
         StartEpisode3(psw, c.arg);
         if (!g_transition.fPending) return {"Episode unavailable", 0x6A};
         return {};
@@ -209,7 +218,7 @@ int CCheatCodes() { return CCHEAT; }
 CHEATDESC CheatCodeDesc(int i)
 {
     const CHEAT& c = s_acheat[i];
-    return {c.pchzName, c.an, false};
+    return {c.pchzName, c.an, false, c.ck == CK_Job ? c.arg : -1};
 }
 const char* RunCheatCode(SW* psw, int i)
 {

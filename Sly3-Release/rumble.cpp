@@ -503,7 +503,7 @@ void StartPadRumble()
             // GLFW handles hotplug events. Poll state directly without accumulating a second event queue.
             SDL_JoystickEventState(SDL_IGNORE);
             SDL_GameControllerEventState(SDL_IGNORE);
-            cane::input::readGamepadState = ReadGamepadState;
+            cane::input::readRawGamepadState = ReadGamepadState;
         }
 #else
         // Bluetooth lightbars require extended reports. Honour SDL overrides supplied by the user.
@@ -537,7 +537,7 @@ void ShutdownPadRumble()
 #ifdef CANE_SDL_RUMBLE
     SelectSonyPad(nullptr);
 #ifdef _WIN32
-    cane::input::readGamepadState = glfwGetGamepadState;
+    cane::input::readRawGamepadState = glfwGetGamepadState;
 #endif
     s_sdl.shutdown();
     s_fSdlTried = false;

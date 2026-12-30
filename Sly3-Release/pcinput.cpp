@@ -14,7 +14,9 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 
 #include "display.h"
 #include "frontend.h"
+#include "codepanel3.h"
 #include "game/dial3.h"
+#include "game/viewer3.h"
 #include "hackmouse.h"
 #include "joy.h"
 #include "menu.h"
@@ -22,6 +24,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "mod_vehicle_menu.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_inventory.h"
+#include "game/ship3.h"
 #endif
 #include "shop.h"
 #include "debugmenu.h"
@@ -38,6 +41,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -507,6 +511,24 @@ bool FKeyHeld(GLFWwindow* window, int key)
     return key >= GLFW_KEY_SPACE && key <= GLFW_KEY_LAST && (glfwGetKey(window, key) == GLFW_PRESS || FTestKeyHeld(key));
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+static bool FSeaChartShortcut(GLFWwindow* window)
+{
+    // GLFW reports physical US positions. The labelled M on French and
+    // Belgian AZERTY occupies the US semicolon key. Preserve the existing
+    // shortcut and give explicit movement/action bindings priority.
+    for (const int key : {GLFW_KEY_M, GLFW_KEY_SEMICOLON}) {
+        if (!FKeyHeld(window, key)) continue;
+        if (key != GLFW_KEY_M && std::string_view(PchzKeyName(key)) != "M") continue;
+        const auto& keys = g_pcinput.keyboard;
+        const auto& camera = g_pcinput.cameraKeys;
+        if (std::find(keys.begin(), keys.end(), key) == keys.end() &&
+            std::find(camera.begin(), camera.end(), key) == camera.end()) return true;
+    }
+    return false;
+}
+#endif
+
 bool FBindingHeld(GLFWwindow* window, int binding)
 {
     return st::mouseBinding(binding) ? FMouseBindingHeld(binding) : FKeyHeld(window, binding);
@@ -532,7 +554,7 @@ constexpr uint16_t s_abtnAction[PCA_Max] = {
     BTN_Start, BTN_Select, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_L3, BTN_R3,
 };
 
-float Deadzone(float g) { return std::fabs(g) < 0.15f ? 0.0f : g; }
+float Deadzone(float g) { return std::fabs(g) < std::min(0.15f, g_pcinput.deadZone) ? 0.0f : g; }
 int s_jidPad = -1;
 int s_safeDialKeyboardTurn = 0;
 bool s_fVrPadLast = false;   // (the VR controllers were the pad last step)
@@ -571,10 +593,22 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // changes. A skippable scene (a binocucom talk, a cinematic, as Sly 2's): the pad is hidden and holding the screen
     // skips; a scene that waits for a button keeps the pad
     if (!g_fMovieTouchContext)
-        cane::mobile::setTouchContext(FCutsceneActive() && !FSkipCutWaitsForButton() && !FMouseMenuUp()
-                                          ? cane::mobile::TouchContext::Cinematic   // (a talk also locks the pad: before fMenu)
-                                      : fMenu ? cane::mobile::TouchContext::Menu
-                                      : cane::mobile::TouchContext::Gameplay);
+    {
+        using cane::mobile::TouchContext;
+        TouchContext context = fMenu ? TouchContext::Menu : TouchContext::Gameplay;
+        if (!FMouseMenuUp())
+        {
+            if (sly3::FViewerInputActive3()) context = TouchContext::Gameplay;
+#if defined(__ANDROID__)
+            else if (sly3::FCodePanelInputActive3()) context = TouchContext::CodePanel;
+            else if (sly3::FSafeDialInputActive3()) context = TouchContext::SafeDial;
+#else
+            else if (sly3::FCodePanelInputActive3()) context = TouchContext::Menu;
+#endif
+            else if (FCutsceneActive() && !FSkipCutWaitsForButton()) context = TouchContext::Cinematic;
+        }
+        cane::mobile::setTouchContext(context);
+    }
 #endif
     const bool fGadgetMenuBindings = sly2actions::profile.enabled && FGadgetMenuShown();
     auto isMenuGadgetSlot = [&](int button) {
@@ -701,6 +735,13 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // A held movement binding turns the safe instead of holding the stick at one angle.
     const bool fDial = sly3::FSafeDialInputActive3() && !fMenu && !FDebugMenuOpen();
     s_safeDialKeyboardTurn = fDial ? int(afKey[PCA_Right]) - int(afKey[PCA_Left]) : 0;
+#if defined(__ANDROID__)
+    // Touch arrows turn continuously at the same speed as keyboard input.
+    // Regular controllers still turn by moving the stick around its gate.
+    if (fDial && FTouchPadActive())
+        s_safeDialKeyboardTurn = int(gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] == GLFW_PRESS)
+                              - int(gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] == GLFW_PRESS);
+#endif
     if (!fDial)
     {
         if (afKey[PCA_Left] && !afKey[PCA_Right]) xl = -1.0f;
@@ -776,6 +817,19 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         if (fCamD) grf |= BTN_Down;
         fCamL = fCamR = fCamU = fCamD = false;
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    else if (!sly3::FModVehicleMenuOpen() && FSeaTrialControls3())
+    {
+        // Keep the ship actions on the d-pad. Mouse and the actual right stick still orbit.
+        if (fCamL) grf |= BTN_Left;
+        if (fCamR) grf |= BTN_Right;
+        if (fCamU) grf |= BTN_Up;
+        if (fCamD || FSeaChartShortcut(window)) grf |= BTN_Down;
+        if (FKeyHeld(window, GLFW_KEY_1)) grf |= BTN_L1;
+        if (FKeyHeld(window, GLFW_KEY_4)) grf |= BTN_R1;
+        fCamL = fCamR = fCamU = fCamD = false;
+    }
+#endif
     else if (sly3::FModVehicleMenuOpen())
     {
         // The vehicle overlay keeps gameplay input for its opening chord. Only its

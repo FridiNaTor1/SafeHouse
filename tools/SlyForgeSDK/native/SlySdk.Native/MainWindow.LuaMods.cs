@@ -1,7 +1,6 @@
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Threading;
-using Microsoft.Win32;
 
 namespace SlySdk.Native;
 
@@ -40,15 +39,13 @@ public partial class MainWindow
             if (worldEdits.Count > 0 && drafts.Length == 0)
                 throw new InvalidOperationException(T("Kies op Start de editie van de wereldwijzigingen.",
                     "Choose the edition of the world edits on Welcome."));
-            var picker = new SaveFileDialog { FileName = SafeName(archive.Name) + ".sly3mod",
-                Filter = "SafeHouse mod|*.sly3mod", DefaultExt = ".sly3mod" };
-            if (picker.ShowDialog(this) != true) return;
+            if (ChooseModExportPath(archive) is not { } destination) return;
             buildingLuaMod = true;
             UpdateExportControl();
             var replacements = GetTextureReplacements(archive);
-            await SafeHouseLuaMods.Build(archive, game, drafts, replacements, picker.FileName);
-            RecordPackageExport(picker.FileName, archive);
-            LogBuild(T($"Lua-mod geëxporteerd · {picker.FileName}", $"Lua mod exported · {picker.FileName}"));
+            await SafeHouseLuaMods.Build(archive, game, drafts, replacements, destination);
+            RecordPackageExport(destination, archive);
+            LogBuild(T($"Lua-mod geëxporteerd · {destination}", $"Lua mod exported · {destination}"));
         }
         catch (Exception issue) { LogBuild(issue.Message, OutputLevel.Error); }
         finally
@@ -60,22 +57,33 @@ public partial class MainWindow
 
     private static bool IsLuaRuntimeOutput(string line) => line.StartsWith(LuaOutputPrefix, StringComparison.Ordinal);
 
-    private void QueueLuaRuntimeOutput(ProjectArchive? source, string line)
+    private void QueueLuaRuntimeOutput(ProjectArchive? source, string line, SafeHouseLuaLibraries.SourceMap? sourceMap)
     {
         if (!IsLuaRuntimeOutput(line) || Dispatcher.HasShutdownStarted) return;
-        Dispatcher.InvokeAsync(() => ShowLuaRuntimeOutput(source, line), DispatcherPriority.Background);
+        Dispatcher.InvokeAsync(() => ShowLuaRuntimeOutput(source, line, sourceMap), DispatcherPriority.Background);
     }
 
-    private void ShowLuaRuntimeOutput(ProjectArchive? source, string line)
+    private void ShowLuaRuntimeOutput(ProjectArchive? source, string line, SafeHouseLuaLibraries.SourceMap? sourceMap = null)
     {
         var detail = line.IndexOf(' ', LuaOutputPrefix.Length);
         var fault = detail >= 0 && line.AsSpan(detail + 1).StartsWith("disabled: ", StringComparison.Ordinal);
         OutputLocation? location = null;
-        if (fault && source is not null && ReferenceEquals(project, source))
+        if (fault && source is not null && ReferenceEquals(project, source) && detail > LuaOutputPrefix.Length
+            && line[LuaOutputPrefix.Length..detail] == source.Manifest["id"]?.GetValue<string>())
         {
             var match = LuaErrorLine.Match(line);
             if (match.Success && int.TryParse(match.Groups[1].Value, out var number) && number > 0)
-                location = new OutputLocation(SafeHouseLuaMods.ProjectSource, number, projectSession);
+            {
+                if (sourceMap?.Find(number) is { } mapped)
+                {
+                    if (source.ReadText(mapped.Path) == mapped.Source)
+                        location = new OutputLocation(mapped.Path, mapped.Line, projectSession);
+                    if (sourceMap.HasLibraries)
+                        line = line[..match.Index] + $"{mapped.Path}:{mapped.Line}:" + line[(match.Index + match.Length)..];
+                }
+                else if (sourceMap is null && !HasLuaLibraries)
+                    location = new OutputLocation(SafeHouseLuaMods.ProjectSource, number, projectSession);
+            }
         }
         OutputPane.Append(line, fault ? OutputLevel.Error : OutputLevel.Info, build: true, location: location);
     }

@@ -355,6 +355,9 @@ inline Resolved discover(const std::filesystem::path& packagesDir, const std::st
             if (!separateGuestReader || m.formatVersion != 3) r.messages.push_back(error);
             continue;
         }
+        // Studio levels run only when selected. Keep their files and IDs
+        // out of normal campaign overlays and dependency resolution.
+        if (game == "sly3" && m.extra.contains("level_design")) continue;
         if (const std::string why = mismatch(m, game, region, filesFormat); !why.empty()) {
             r.messages.push_back(m.id + ": skipped, " + why);
             continue;

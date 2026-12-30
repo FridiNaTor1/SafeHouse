@@ -1,17 +1,19 @@
 """Verify native discovery against an isolated SDK library. Use SDK-built Europe packages.
 
 Compile from the repository root with LLVM-MinGW
-clang++ -std=c++20 -static -ILibraries/include Sly3-Release/runtime/tests/library_reader_test.cpp -o reader.exe
+clang++ -std=c++20 -static -DSLY_RUNTIME_BEHAVIOR=1 -ILibraries/include Sly3-Release/runtime/tests/library_reader_test.cpp -o reader.exe
 """
 import argparse
 from contextlib import contextmanager, ExitStack
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import wave
 import zipfile
 
 
@@ -64,10 +66,10 @@ def exercise(work):
     packages, grants = root / "Packages", root / ".slyforge" / "grants"
     enabled = {}
 
-    def expect(*excluded, region="Europe", expected=None):
+    def expect(*excluded, region="Europe", expected=None, sea=None):
         global checks
         checks += 1
-        found = invoke(args.reader, root, region)
+        found = invoke(args.reader, root, region, *([sea] if sea else []))
         records = enabled if expected is None else expected
         wanted = [records[k] for k in sorted(records) if k not in excluded]
         assert found == wanted, (checks, found, wanted)
@@ -152,6 +154,40 @@ def exercise(work):
             expect(expected={**enabled, hud: allowed})
     print("Malformed ABI, region, version, dependency, duplicate keys and module rejected with matching digest.")
 
+    # Recompute the approval after each change. Size, count and permission
+    # failures must be rejected independently of the digest and other guests.
+    def private_audio(sizes, accepted, permission=True):
+        private = folder / "files/assets/mod"
+        assets = {f"clip{i}": "wav" for i in range(len(sizes))}
+        rights = doc["permissions"] + (["assets.read"] if permission else [])
+        with ExitStack() as edits:
+            for path in (folder / "files", folder / "files/assets", private):
+                if not path.exists():
+                    path.mkdir()
+                    edits.callback(path.rmdir)
+            for name, size in zip(assets, sizes):
+                data = io.BytesIO()
+                with wave.open(data, "wb") as audio:
+                    audio.setparams((1, 2, 22050, 0, "NONE", ""))
+                    audio.writeframes(bytes(size - 44))
+                assert data.tell() == size
+                edits.enter_context(change(private / (name + ".wav"), data.getvalue()))
+            edits.enter_context(change(folder / "mod.json", encoded(dict(doc, assets=assets, permissions=rights))))
+            edits.enter_context(change(grant, encoded(dict(base, digest=recompute(folder), permissions=rights))))
+            if accepted:
+                expect()  # Private names must stay out of the game overlay.
+            else:
+                expect(hud)
+
+    mib = 1024 * 1024
+    private_audio([mib // 4] * 32, True)
+    private_audio([46] * 33, False)
+    private_audio([mib] * 8, True)
+    private_audio([mib] * 8 + [46], False)
+    private_audio([mib + 2], False)
+    private_audio([46], False, permission=False)
+    print("Private asset count, byte budgets, overlay isolation and permission checks passed.")
+
     # Simulate another local manager granting a second HUD. Lexicographically first wins.
     other = "another-hud" if hud != "another-hud" else "backup-hud"
     second = packages / other
@@ -209,6 +245,27 @@ def exercise(work):
         checks += 1
         found = invoke(args.reader, root, "Europe")
         assert [p["id"] for p in found] == list(ids), (checks, found, ids)
+
+    with configure(hud, launch="sea"):
+        expect(hud)
+        expect(hud, sea="other")
+        expect(sea=hud)
+        with configure(coupe, dependencies=[{"id": hud}]):
+            expect(hud, coupe)
+    for bad in ("campaign", True, {"mode": "sea"}, None):
+        with configure(hud, launch=bad):
+            expect(hud, sea=hud)
+    with configure(coupe, launch="sea"):
+        expect(coupe, sea=coupe)
+    print("Explicit sea launch, campaign isolation, dependency and ABI checks passed.")
+
+    fields = {f"option{i}": {"type": "boolean", "default": True} for i in range(47)}
+    fields["sf_bloom"] = {"type": "number", "default": 0.6, "min": 0, "max": 2, "step": 0.05}
+    with configure(hud, settings=fields):
+        expect()
+    with configure(hud, settings=dict(fields, extra={"type": "boolean", "default": False})):
+        expect(hud)
+    print("Approved guest accepted 48 settings and rejected 49.")
 
     # Ordinal order would put the car first. The graph requires the reverse.
     with configure(coupe, dependencies=[{"id":hud, "version":">=1.0.0"}]), \

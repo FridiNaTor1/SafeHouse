@@ -1,11 +1,14 @@
 #pragma once
 
 #include "../../platform/mod_package.h"
+#include "../../Sly3-Release/runtime/level_package.h"
 
 #include <miniz.h>
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string_view>
 
@@ -113,7 +116,7 @@ struct Contents {
     Archive archive;   // (reads from input: declared after it)
     std::vector<Entry> entries;
     mz_uint64 total = 0;
-    bool hasPayload = false, hasLuaEntry = false;
+    bool hasPayload = false, hasLuaEntry = false, hasLevel = false;
     std::string manifest;
 };
 
@@ -131,6 +134,15 @@ inline void open(Contents& contents, const fs::path& source) {
     contents.input.reset(std::fopen(source.c_str(), "rb"));
 #endif
     auto* reader = &contents.archive.reader;
+    // miniz reads the central directory before the entry count is available.
+    // Bound a hostile directory allocation independently of the payload size.
+    reader->m_pAlloc = [](void*, size_t n, size_t width) -> void* {
+        return width && n <= (64u << 20) / width ? std::malloc(n * width) : nullptr;
+    };
+    reader->m_pRealloc = [](void*, void* p, size_t n, size_t width) -> void* {
+        return width && n <= (64u << 20) / width ? std::realloc(p, n * width) : nullptr;
+    };
+    reader->m_pFree = [](void*, void* p) { std::free(p); };
     if (!contents.input || !mz_zip_reader_init_cfile(reader, contents.input.get(), 0, MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
         throw std::runtime_error("Cannot read the mod ZIP archive.");
 
@@ -163,19 +175,24 @@ inline void open(Contents& contents, const fs::path& source) {
                 throw std::runtime_error("Cannot read mod.json from the archive.");
         }
         contents.hasPayload |= name.starts_with("files/");
+        contents.hasLevel |= asciiLower(std::string(name)).starts_with("files/slyforge/levels/");
         if (name == kLuaEntry) contents.hasLuaEntry = stat.m_uncomp_size > 0 && stat.m_uncomp_size <= kMaxLuaSourceBytes;
         contents.entries.push_back({i, pathOf(std::string(name))});
     }
     if (contents.manifest.empty()) throw std::runtime_error("The archive has no mod.json at its root.");
 }
 
-inline void unpack(Contents& contents, const fs::path& folder) {
+inline void unpack(Contents& contents, const fs::path& folder, const std::string& levelBytes = {},
+                   const std::string& atmosphereBytes = {}) {
     for (const auto& entry : contents.entries) {
         const auto output = folder / entry.path;
         fs::create_directories(output.parent_path());
         if (fs::exists(output)) throw std::runtime_error("Two mod archive paths refer to the same file.");
         std::ofstream out(output, std::ios::binary);
-        if (!out || !mz_zip_reader_extract_to_callback(&contents.archive.reader, entry.index, writeArchiveFile, &out, 0))
+        if (!levelBytes.empty())
+            out << (entry.path == kManifestName ? contents.manifest :
+                    entry.path.filename() == "atmosphere.json" ? atmosphereBytes : levelBytes);
+        else if (!out || !mz_zip_reader_extract_to_callback(&contents.archive.reader, entry.index, writeArchiveFile, &out, 0))
             throw std::runtime_error("Cannot unpack " + utf8Of(entry.path) + ".");
         out.close();
         if (!out) throw std::runtime_error("Cannot write " + utf8Of(entry.path) + ".");
@@ -185,7 +202,8 @@ inline void unpack(Contents& contents, const fs::path& folder) {
 
 // An archive is published only after extracting all files to a private directory on the same filesystem.
 inline Manifest importArchive(const std::filesystem::path& source, const std::filesystem::path& modsDir,
-                              const std::string& game, const std::string& region, int filesFormat) {
+                              const std::string& game, const std::string& region, int filesFormat,
+                              const std::function<void(archive_detail::Contents&)>& reviewResources = {}) {
     namespace fs = std::filesystem;
     using namespace archive_detail;
     Contents contents;
@@ -194,6 +212,12 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
     std::string error;
     const auto json = nlohmann::json::parse(contents.manifest, nullptr, false);
     if (!json.is_object()) throw std::runtime_error("The archive's mod.json is invalid.");
+    if (json.contains("resource_pack")) {
+        // A resource pack has its own allowlist and confirmation. Never fall
+        // through to installing an overlay or approving a guest module.
+        if (game == "sly3" && reviewResources) reviewResources(contents);
+        throw std::runtime_error("This launcher cannot install this Sly 3 resource pack.");
+    }
     if (game == "sly3" && json.contains("format") && json["format"] == kFormat &&
         json.contains("format_version") && json["format_version"].is_number_integer() && json["format_version"] == 3 &&
         json.contains("game") && json["game"] == "sly3")
@@ -204,15 +228,45 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
     if (!contents.hasPayload && !manifest.hasLua()) throw std::runtime_error("The package has no game files under files/.");
     if (!safeComponent(manifest.id) || asciiLower(manifest.id).ends_with(".disabled"))
         throw std::runtime_error("The package ID is not a usable folder name.");
-    if (const auto reason = mismatch(manifest, game, region, filesFormat); !reason.empty())
+    const bool level = game == "sly3" && (json.contains("level_design") || contents.hasLevel);
+    const std::string levelRegion = level && region.starts_with("Europe v") ? "Europe" : region;
+    if (const auto reason = mismatch(manifest, game, levelRegion, filesFormat); !reason.empty())
         throw std::runtime_error(reason);
+
+    // Validate before creating a staging directory. Write these exact bytes,
+    // even if the source archive changes between inspection and extraction.
+    std::string levelBytes, atmosphereBytes;
+    if (level) {
+        const auto id = levels::validateManifest(contents.manifest, levelRegion);
+        auto* reader = &contents.archive.reader;
+        const auto& entries = contents.entries;
+        if (mz_zip_reader_get_num_files(reader) != entries.size() || entries.size() < 2 || entries.size() > 3)
+            throw std::runtime_error("A SlyForge level requires mod.json, LevelDesign.json and optional atmosphere.json.");
+        for (const auto& file : entries) {
+            if (file.path == kManifestName) continue;
+            const bool atmosphere = file.path == pathOf(levels::atmospherePath(id));
+            const auto limit = atmosphere ? levels::atmosphereLimit : levels::levelLimit;
+            mz_zip_archive_file_stat stat{};
+            if ((!atmosphere && file.path != pathOf(levels::payload(id))) ||
+                !mz_zip_reader_file_stat(reader, file.index, &stat) ||
+                stat.m_uncomp_size == 0 || stat.m_uncomp_size > limit)
+                throw std::runtime_error("Invalid SlyForge level path or size.");
+            auto& target = atmosphere ? atmosphereBytes : levelBytes;
+            target.resize(size_t(stat.m_uncomp_size));
+            if (!mz_zip_reader_extract_to_mem(reader, file.index, target.data(), target.size(), 0))
+                throw std::runtime_error("Cannot read SlyForge level from the archive.");
+        }
+        levels::decode(levelBytes);
+        if (!atmosphereBytes.empty()) levels::decodeAtmosphere(atmosphereBytes);
+    }
 
     const auto requested = modsDir / kPackagesFolder;
     fs::create_directories(requested);
+    if (!levelBytes.empty()) config::safePath(fs::absolute(requested));
     const auto packages = fs::canonical(requested);
     if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
     Stage staging{packages, stagingDirectory(packages)};
-    unpack(contents, staging.path);
+    unpack(contents, staging.path, levelBytes, atmosphereBytes);
     if (idInstalled(packages, manifest.id)) throw std::runtime_error("A mod package with ID " + manifest.id + " is already installed.");
     manifest.dir = packages / pathOf(manifest.id);
     fs::rename(staging.path, manifest.dir);

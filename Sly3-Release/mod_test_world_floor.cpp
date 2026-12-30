@@ -1,6 +1,9 @@
 #include "mod_test_world.h"
 #include "mod_test_object.h"
 #include "mod_test_water.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "level_floor.h"
+#endif
 #include "runtime/scene_api_box.h"
 
 #include "activate.h"
@@ -83,18 +86,63 @@ std::shared_ptr<GLOBSET> BuildFloorModel(ALO* floor)
     surface.indexCount = uint32_t(glob.aindex.size());
     return model;
 }
+#ifdef SLY_RUNTIME_BEHAVIOR
+ALO* CreateDesignedLevel(SW* world)
+{
+    using namespace level_floor;
+    OID oid = 0x7fff0000;
+    auto newBody = [&] {
+        while (PloFindSwObjectByOid(world, oid)) ++oid;
+        auto* body = static_cast<ALO*>(PloNew(S3CID(0x30), world, nullptr, oid++, -1));
+        if (body) InitAloPhys(body);
+        return body;
+    };
+    ALO* first = nullptr;
+    for (int y = 0; y < side; y += block)
+        for (int x = 0; x < side; x += block) {
+            ALO* body = nullptr;
+            bool failed = false;
+            spans(x, y, [&](glm::vec3 low, glm::vec3 high) {
+                if (failed) return;
+                if (!body) {
+                    body = newBody();
+                    if (!body) { failed = true; return; }
+                    body->asoe.reserve(block * block);
+                }
+                slyforge::commands::sceneApi::buildBox(body->asoe.emplace_back(), low, high);
+            });
+            if (failed) return nullptr;
+            if (!body) continue;
+            // Publish only after every SOE has its final address.
+            LoadAloPhysEntries(body);
+            body->pglobset = model(body, x, y);
+            SetLoVisible(world, body, true);
+            if (FLoActive(body)) OnAloEnterWorldPhys(body);
+            SetLoSt(world, body, 1);
+            CheckLoRootNow(world, body);
+            if (!first) first = body;
+        }
+    // A genuinely empty level is valid. The loader expects a non-null
+    // handle, so return an inert owner without a mesh or physical entries.
+    return first ? first : newBody();
+}
+#endif
+
 } // namespace
 
 bool FModTestFloor(const SW* world)
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
-    if (slyforge::requestedObjectMode == slyforge::behavior::ObjectWater) return false;
+    if (level_design::active() || slyforge::requestedObjectMode == slyforge::behavior::ObjectWater) return false;
 #endif
     return FModTestWorld(world) && world->serial == s_floorSerial && world == s_floorWorld;
 }
 
 ALO* CreateModTestWorldFloor(SW* world)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (level_design::active()) return CreateDesignedLevel(world);
+#endif
     OID oid = 0x7fff0000;
     while (PloFindSwObjectByOid(world, oid)) ++oid;
     auto* floor = static_cast<ALO*>(PloNew(S3CID(0x30), world, nullptr, oid, -1));

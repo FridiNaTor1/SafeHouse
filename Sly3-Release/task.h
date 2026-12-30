@@ -129,6 +129,9 @@ void RestartJobAtCheckpoint(SW* psw, JOB* pjob);  // orig 0x00162DF8
 void StartTask(SW* psw, TASK* ptask);        // orig 0x001638F8 (vt slot 15)
 void BroadcastTaskEvent(SW* psw, int n, LO* plo);  // orig 0x001619A0
 bool FRequestTaskStateOid(int oid, int n);  // (debug: SLY2N_TASKREQ)
+struct JOB3;
+JOB3* PjobDebugCurrent3();
+const char* SzDebugSkipBlocked3();
 bool FDebugCompleteJob();  // (debug key F9: the current job completed through the task manager; false: no job)
 float GSuck();  // orig 0x00154C90: the dynamic difficulty (0 .. 1), task.cpp
 void ApplyCheckpointTasks(SW* psw, LO* pchk, const std::vector<std::pair<OID, int>>& aent);  // orig 0x00161F48

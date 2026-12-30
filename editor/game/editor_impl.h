@@ -6,6 +6,9 @@
 // Sly 3's editor_game3.cpp answers "not yet" for the features it does not have. Sly2-Release/notes/EDITOR_2026-11-12.md.
 #include "editor.h"
 #include "editor_game.h"
+#if EDGAME_SLY3
+#include "mod_atmosphere_settings.h"
+#endif
 
 #if CANE_EDITOR_3D
 
@@ -190,6 +193,7 @@ struct PROBLEM
 {
     int oid = 0;          // the object it is about (0: none)
     std::string text;
+    bool presentOnOpen = false;
 };
 
 const char* SzClass(int cid);
@@ -347,9 +351,13 @@ private:
     bool FRecordPlace(const PLACE& pl, const std::string& label);
     void Duplicate();
     void Delete();
+    bool DeletePlacedRecord(int record, const std::string& rel, std::size_t offset, std::string& error);
     void Undo();
     void Redo();
     bool FSave();
+#if EDFEAT_CUSTOMTASKS
+    void PopulateCustomTasks(cane::mods::Manifest& manifest, bool log);
+#endif
     void PlayTest() { PlayTestAt(-1, nullptr, 0.0f); }
     // the game with the project: at a task (its job started there: --world W:TASK) and / or Sly at a point (--start-pos)
     void PlayTestAt(int oidTask, const glm::vec3* ppos, float heading);
@@ -369,11 +377,17 @@ private:
     void DrawWorldPanel();
     void DrawGizmo();
     void DrawMarkers();
+    LO* ObjectAt(float x, float y) const;
+    LO* SceneModelOwner(LO* part) const;
+    void SelectSceneRow(LO* part);
     void Pick(float x, float y);
     void CameraInput(float dt);
     void FrameSelected();
+    void LayoutForgeView(int framebufferWidth, int framebufferHeight);
+    bool FViewContains(const ImVec2& point) const { return !m_fLibraryRun || m_forgeLayout.viewport.contains(point); }
     bool FProject(const glm::vec3& p, ImVec2& s) const;
     glm::vec3 RayDir(float x, float y) const;
+    glm::vec3 RayOrigin(float x, float y) const;
     void Select(LO* plo) { if (plo != m_plSel) { m_ipoint = -1; m_fCurveMode = false; } m_plSel = plo; m_fScrollTree = true; }
     bool FRunScript();
     void Status(const std::string& s) { m_status = s; std::printf("editor: %s\n", s.c_str()); }
@@ -384,10 +398,18 @@ private:
     std::string GroupNameOf(const LO* plo) const;      // its group's name (an instance: the shared group's)
     bool FHidden(const LO* plo) const;                 // hidden by its type, vis group, own flag or the isolation
     void InvalidateVis() { ++m_visVersion; }
+    bool FUnplacedTemplate(const LO* object) const;
+#if EDGAME_SLY3
+    bool FActorTemplate(const LO* object) const;
+#endif
     void ApplyVisibility();                            // every frame, before the render
     void DrawOutliner();
     void DrawOutlinerRow(LO* plo, const char* idPrefix);
     void OutlinerContextMenu(LO* plo);
+#if defined(_WIN32) && EDGAME_SLY3
+    void DrawActorMenu(LO* plo);
+    void RequestActorTest(LO* actor, int row);
+#endif
     void HideSelection(bool fHide);
     void IsolateSelection();
     void ShowAll();
@@ -407,7 +429,7 @@ private:
     void DuplicateSelection();
     void DeleteSelection();
     void CopySelection();
-    void Paste(bool fInPlace);
+    void Paste(bool fInPlace, const glm::vec3* target = nullptr);
     std::vector<uint64_t> KeysOfSelection() const;
     void SelectKeys(const std::vector<uint64_t>& akey);
     LO* PloOfKey(uint64_t key) const;
@@ -429,6 +451,7 @@ private:
     bool FOptionInt(LO* plo, int eopid, int& n) const;           // a recorded option's integer value
     int IfieldOption(LO* plo, int eopid) const;                   // its field (-1: none)
     std::vector<PROBLEM> Validate();
+    std::string ProblemSummary() const;
     int OidNew();                                                 // a free oid (every recorded oid, nested ones too)
     std::vector<std::size_t> EnclosingSizeFields(const std::string& rel, std::size_t ibFile) const;
     bool FRecordRange(int iobjrec, std::string& rel, std::size_t& ib, std::size_t& cb) const;
@@ -442,12 +465,34 @@ private:
     bool FAddLink(LO* plo, int kind, const int an[3], std::string& error);   // kind: 0 a task's state, 1 a script, 2 a state machine
     void DrawLinks(LO* plo, const EDOBJ* po);
     bool FSetListElement(int ifield, int iel, double v, std::string& error);
+#if EDGAME_SLY3
+    // True when a control may have reloaded the level and invalidated selection pointers.
+    bool DrawWaterTab(ALO* inspected = nullptr);
+    slyforge::Atmosphere m_atmosphere, m_savedAtmosphere, m_stagedAtmosphere;
+    bool m_atmosphereWriteFailed = false;
+    void LoadAtmosphere();
+    bool SaveAtmosphere(bool apply = true);
+    bool SetWaterAnchor(ALO* water, bool all = false);
+    void DrawEnvironment(int section, ALO* water=nullptr);
+    // Loaded instances may be used for visuals, but only level-owned records can be patched.
+    std::vector<ALO*> m_waterSurfaces, m_ownedWater;
+    void SelectAllWater(ALO* primary);
+    bool AllWaterSelected() const;
+    void SyncWaterCurrent();
+    void FRunWaterOptionCommand(const SCRIPTCMD& command);
+    bool FOwnWater(const LO* object) const;
+    ALO* PwaterOwned(int oid, int group = -1) const;
+    bool FSetWaterFlow(ALO* water, const glm::vec3& flow, bool all = false);
+#endif
     // ---- editor_path.cpp: curves
     bool FPathRead(const LO* plo, PATHDATA& pd) const;
     bool FPathWrite(LO* plo, const PATHDATA& pd, const std::string& label);
     void PathLive(LO* plo, const PATHDATA& pd);
     glm::mat4 MatPathSpace(const LO* plo) const;                  // path space -> world
     glm::vec3 PathPivot(const LO* plo, const PATHDATA& pd) const; // in path space
+#if EDGAME_SLY3 && EDFEAT_CURVES
+    bool FrameSelectedPath();
+#endif
     void DrawPaths();
     void DrawPathInspector(LO* plo);
     bool FSnapDown(const glm::vec3& w, glm::vec3& hit);
@@ -458,6 +503,9 @@ private:
     bool FTaskLinks(const LO* plo, TASKLINKS& tl) const;
     bool FSetTaskLinks(LO* ploTask, const std::vector<int>& aoidPre, const std::vector<int>& aoidPost, const std::string& label);
     void DrawMissions();
+#if defined(_WIN32) && EDGAME_SLY3 && EDFEAT_MISSIONS
+    void PumpSdkMissions(const cane::fs::path& directory);
+#endif
     int CreateJob(int oidJobSrc, std::string& error);             // the new job's oid (0: failed)
     int CopyIntoJob(int oidSrc, int oidJob, std::string& error);  // an object copied with its task references moved to oidJob's
     LO* PloOid(int oid, int cid = -1) const;
@@ -581,6 +629,20 @@ private:
     std::string m_shotPending;
     bool m_fQuit = false;
     bool m_fLibraryRun = false;
+    bool m_fLibraryViewOnly = false;
+    bool m_fLibraryFlying = false;
+    st::forge::WorldLayout m_forgeLayout;
+    bool m_fSdkSceneHierarchy = false;
+    bool m_fSdkSceneFilters = false;
+#if defined(_WIN32) && EDGAME_SLY3
+    void PumpSdkSceneHierarchy(const cane::fs::path& directory);
+    unsigned m_sdkSceneEpoch = 0;
+    unsigned m_sdkScenePublished = 0;
+    std::string m_sdkSceneLanguage;
+    std::unordered_map<const LO*, int> m_sdkSceneIds;
+    std::vector<int> m_sdkSceneSelection;
+    int m_sdkScenePrimary = -1;
+#endif
     std::vector<ce::TextString> m_atext;
     std::string m_textLanguage;
     int m_igroupScript = -1;
@@ -601,8 +663,10 @@ private:
     bool m_fScriptDirty = false;
     int m_ojobActive = 0;         // the Missions tab's job
     std::vector<PROBLEM> m_aproblem;
+    std::multiset<std::pair<int, std::string>> m_problemsOnOpen;
     bool m_fProblemsOpen = false;
     bool m_fSaveAnyway = false;
+    bool m_requestSaveAfterReview = false;
     int m_igrpCreate = -1;
     char m_filterCreate[64] = "";
     std::string m_note;           // the last edit's note (live or after reload)
@@ -613,6 +677,92 @@ private:
     char m_linkPre[256] = "", m_linkPost[256] = "";
     int m_tabRight = 0;
     int m_iobjPalette = -1;
+#if EDGAME_SLY3
+    struct PaletteItem { int record, oid; GAMEAREA area; std::string name, search; int live, points; OBJTYPE type; };
+    std::vector<PaletteItem> m_palette;
+    LO* ScenePaletteSource(const PaletteItem& item) const;
+    void RenderPalettePreview();
+    struct PalettePreview {
+        std::vector<int> entries;
+        TEXSEL texture{};
+        unsigned tex = 0;
+        bool tried = false;
+        int frame = -1;
+    };
+    struct PaletteSurface {
+        int image, sceneIndex, id;
+        bool material;
+        std::string name, search;
+    };
+    void IndexPalettePreviews();
+    std::vector<PalettePreview> m_paletteImages;
+    std::vector<PaletteSurface> m_paletteSurfaces;
+    std::vector<int> m_paletteWanted;
+    int m_paletteSource = 0, m_paletteSelection = -1, m_paletteMaxOid = 0;
+    int m_paletteMatches = 0, m_paletteShown = 0;
+    bool m_paletteList = false;
+    bool m_paletteHasImage = false;
+    ImVec2 m_paletteTestRow{}, m_paletteTestFind{};
+    std::map<std::string, ImVec2> m_paletteControls;
+    int m_paletteArea = -1, m_paletteDrag = -1;
+    bool m_paletteAdvanced = false, m_overlayInspector = true;
+    float m_inventoryShare = .409f;
+    bool m_sceneTree = true;
+    bool DrawSceneTools();   // Returns a single request to play through the Studio host.
+    enum class SceneMarkers { None, Selection, Auto, Lights, Guards, Triggers, Sound, Water, All };
+    SceneMarkers m_sceneMarkers = SceneMarkers::Selection;
+    struct SceneMarker { LO* object; ImVec2 screen; int icon; bool selected; };
+    std::vector<SceneMarker> SceneMarkerList() const;
+    void DrawSceneMarkers();
+    struct OutlineCache;
+    std::shared_ptr<OutlineCache> m_outlineCache;
+    void DrawSelectionOutline();
+    void DrawSceneDetails(LO* plo);
+    bool DrawBreakDetails(LO* plo, const PLACE& pl, const EDOBJ* po);
+    void DrawTransformDetails(const PLACE& pl);
+    void DrawLightDetails(LO* plo, const EDOBJ* po);
+    bool DetailMatch(const char* localized, const char* original = nullptr) const;
+    char m_detailSearch[96]{};
+    bool m_detailUniform = false, m_detailWorld = false;
+    LO* m_detailPrevious = nullptr;
+    std::map<std::size_t, glm::mat4> m_loadedTransform;
+    std::map<std::string, ImVec2> m_detailTestPoints;
+    void InspectorGesture(const std::string& action);
+    // A right press becomes either camera navigation or one scene menu, never both.
+    bool m_scenePress = false, m_sceneOpen = false;
+    ImVec2 m_scenePressPoint{};
+    glm::vec3 m_sceneTarget{};
+    bool m_sceneHasTarget = false;
+    void DrawSceneContext();
+    void SceneGesture(const std::string& action);
+    std::map<std::string, ImVec2> m_sceneTestPoints;
+    void BuildScenePalette();
+    void DrawScenePalette();
+    void DrawPrefabPalette();
+    enum class Arrangement { Move, Align, Distribute, Mirror };
+    void ArrangeSelection(Arrangement action, int axis, glm::vec3 offset = glm::vec3(0));
+    void DrawArrangement();
+    int FinishPaletteDrag(int& drag, glm::vec3& point, std::vector<glm::vec3>* stroke = nullptr);
+    char m_prefabTitle[96]{}, m_findPrefab[96]{};
+    int m_prefabDrag = -1;
+    std::string m_prefabSelection;
+    glm::vec3 m_prefabTarget{};
+    bool m_prefabCoordinates = false;
+    struct ScatterBrush {
+        int count = 6, radius = 600, spacing = 140, seed = 123, lift = 0;
+        bool ground = true;
+    } m_scatterBrush;
+    bool m_scatterOpen = false;
+    bool ScatterPoints(const ScatterBrush& brush, glm::vec3 origin, std::vector<glm::vec3>& points);
+    void DrawScatterPreview(const glm::vec3& origin, const std::vector<glm::vec3>& points, bool valid);
+    void ScatterCommand(const std::string& arg);
+    void DrawScatterSettings();
+    // Local editor automation only. These coordinates never cross the SDK link.
+    ImVec2 m_prefabRow{};
+    struct { int frame = 0; bool cancel = false; ImVec2 start{}, end{}; bool right = false; } m_gesture;
+    bool AimPlacement(float x, float y, glm::vec3& point);
+    int PlaceFromScene(int record, glm::vec3 point);
+#endif
     glm::mat4 m_matDragCur{1.0f};
     PATHDATA m_pdDrag;
     int m_tabCur = 0;             // the World panel's tab shown (wider for scripts / dialogue)
@@ -651,7 +801,7 @@ private:
     mutable std::unordered_map<const LO*, bool> m_mphidden;   // (FHidden's answers for m_visVersion)
     mutable int m_visCached = 0;
     std::vector<int> m_aiHiddenEntries;             // scene entries hidden at the last ApplyVisibility
-    std::vector<int> m_aiSceneHidden;               // (Sly 2's cutscene preview) entries the game has out of the world at the playhead
+    std::vector<int> m_aiSceneHidden;               // Sly 2 cutscene exclusions or Sly 3 unplaced templates, in scene order
     char m_outFilter[96] = "";
     int m_outType = -1;                             // the outliner's type filter (-1: all)
     int m_outMode = 0;                              // 0 by type, 1 by group (hierarchy), 2 flat list
@@ -678,6 +828,11 @@ private:
     void LayOutCurve(LO* plo, float length);
     int BuildFromPalette(int cid2, bool fCurve, std::string& error);
     void DrawBuildPalette();
+#if EDGAME_SLY3
+    int IobjQuickPreset(int cid, int* landing = nullptr) const;
+    int PlaceQuickPreset(int cid, std::string& error);
+    void DrawQuickPresets();
+#endif
     std::string StrWhoUses(LO* plo) const;
     void DrawBuildSection(LO* plo);
     float m_buildLength = 800.0f;
@@ -785,6 +940,7 @@ private:
     bool FSavePrefab(const std::string& name, std::string& path, std::string& error);
     bool FModuleInner(const std::string& text, int n, std::string& inner) const;
     int PlacePrefab(const std::string& path, const glm::vec3& pos, std::string& error);
+    int PlacePrefabBatch(const std::string& path, const std::vector<glm::vec3>& points, std::string& error);
     void ListPrefabs();
     void DrawPrefabs(float tile, int ccol, const std::function<bool(const std::string&, const std::string&)>& match);
     bool FPrefabVerb(const std::string& verb, const std::string& arg);
@@ -926,6 +1082,35 @@ private:
     bool FTimelineOpen() const;
     bool FCutsceneLooking() const;             // the timeline looks through the scene's camera (its picture: no markers)
     bool FCutsceneVerb(const SCRIPTCMD& c);    // --editor-do cut...
+#if EDGAME_SLY3
+    // The map shares the loaded scene, selection, tools and undo history.
+    // The camera is per editor, including across reloads after structural edits.
+    struct TopView
+    {
+        CAMERA previous{};
+        bool active = false;
+        bool fit = false;
+        bool pending = false;
+        glm::vec2 center{};
+        glm::vec2 extent{};
+        float ceiling = 0.f;
+        float bottom = 0.f;
+        bool hidTree = false;
+        bool hidInventory = false;
+    } m_top;
+    void SetTopView(bool active, bool fit = false);
+    void FitTopView();
+    void FrameTopSelection();
+    void TopInput(float dt, bool overView, bool pan);
+    void DrawTopToolbar();
+    void DrawTopScale();
+    void TopZoom(float wheel, ImVec2 at);
+    bool TopLayer(ImVec2 at, int direction);
+    bool TopNpcLayer(ImVec2 lo, ImVec2 hi, bool pick, ImVec2 at = ImVec2());
+    bool TopScript(const SCRIPTCMD& c);
+    std::vector<float> TopSurfaces(ImVec2 at);
+    float TopScale() const;
+#endif
 };
 
 }  // namespace edimpl

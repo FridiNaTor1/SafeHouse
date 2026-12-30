@@ -11,6 +11,7 @@
 // pulse, the orange (playable) and red (not) borders, the status lines under the covers and the detail line at the
 // top; drawn here with Dear ImGui on the GL layer (switch_ui.h), as the installer is.
 #include "update.h"
+#include "mods.h"
 #include "../runtime.h"
 #include "../switch_ui.h"
 #include "../../games.h"
@@ -27,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
 // The games (Sly1-Release/main.cpp, Sly2-Release/main.cpp, Sly3-Release/main.cpp). CANE_SWITCH_NO_SLY1 (cmake/Switch.cmake
@@ -74,12 +76,17 @@ struct GameSlot
     std::string status, detail;
 };
 
+bool IsDirectory(const std::string& p)
+{
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 // What the SD card says about a game: its installation (the game's own check), its PS3 HD textures.
-bool Scan(GameSlot& g)
+void Scan(GameSlot& g)
 {
     g.game = FindGame(g.info->key);
     const bool installed = g.game && g.game->installed && g.game->installed(GetPaths().base + "/" + g.game->key);
-    if (g.info->id == cane::GameId::Hackpack && !installed) return false;
     const bool ported = g.game && g.game->run;
     g.active = g.game && (ported || !installed);
     g.toInstall = g.game && g.game->install && !installed;
@@ -93,7 +100,13 @@ bool Scan(GameSlot& g)
     else if (!installed)
     {
         g.status = "NOT INSTALLED";
-        g.detail = g.game->install ? g.info->title : "Copy the installed game folder from SafeHouse on your computer.";
+        // (no installer here: the Hackpack, installed on a computer and copied over)
+        std::string folder = GetPaths().base + "/" + g.game->key;
+        const bool there = IsDirectory(folder);
+        if (folder.rfind("sdmc:", 0) == 0) folder.erase(0, 5);
+        g.detail = g.game->install ? g.info->title
+                   : there         ? "No installed game in " + folder + ": copy the folder again"
+                                   : "Install it on a computer, then copy its folder to " + folder;
     }
     else if (ported)
     {
@@ -105,7 +118,6 @@ bool Scan(GameSlot& g)
         g.status = "INSTALLED";
         g.detail = "INSTALLED: NOT PORTED TO THE SWITCH YET";
     }
-    return true;
 }
 
 std::string Upper(std::string s)
@@ -166,7 +178,10 @@ public:
         {
             GameSlot g;
             g.info = &cane::game(c.id);
-            if (!Scan(g)) continue;
+            Scan(g);
+#ifdef CANE_BUNDLED_JETPACK
+            if (HasMods(g)) Mods::Menu::SeedInstalledJetpack(GetPaths().base);
+#endif
             g.cover = Ui::Texture(c.bytes, c.size);
             m_games.push_back(g);
         }
@@ -201,7 +216,11 @@ public:
             if (panel) DrawUpdate(ImGui::GetForegroundDrawList(), update);
             m_ui.End();
             if (result < 0) return nullptr;
-            if (result > 0) return m_games[size_t(m_selected)].game;
+            if (result == 2)
+            {
+                if (!Mods::Menu().Run(m_ui, GetPaths().base)) return nullptr;
+            }
+            else if (result > 0) return m_games[size_t(m_selected)].game;
         }
     }
 
@@ -230,13 +249,19 @@ private:
     }
 
 
-    // 1: a game chosen; -1: quit; 0: go on
+    bool HasMods(const GameSlot& slot) const
+    {
+        return slot.info->id == cane::GameId::Sly3 && slot.active && !slot.toInstall;
+    }
+
+    // 2: open Sly 3 mods; 1: a game chosen; -1: quit; 0: go on
     int InputMain()
     {
         const u64 pressed = m_ui.Pressed();
         if (pressed & (HidNpadButton_Plus | HidNpadButton_B)) return -1;
         if (pressed & HidNpadButton_AnyLeft) Move(-1);
         if (pressed & HidNpadButton_AnyRight) Move(1);
+        if ((pressed & HidNpadButton_X) && HasMods(m_games[size_t(m_selected)])) return 2;
         if (pressed & HidNpadButton_A) return Choose(size_t(m_selected));
         // touch: a cover starts its game
         if (ImGui::IsMouseClicked(0))
@@ -245,6 +270,11 @@ private:
             for (size_t i = 0; i < m_games.size(); ++i)
             {
                 const ImVec2 p = CoverPos(i);
+                if (HasMods(m_games[i]) && Mods::LauncherButton(p.x, CoverWidth()).Touched())
+                {
+                    m_selected = int(i);
+                    return 2;
+                }
                 if (!Inside(m, p, ImVec2(p.x + CoverWidth(), p.y + CoverHeight()))) continue;
                 m_selected = int(i);
                 m_pulse = 0.0f;
@@ -397,13 +427,16 @@ private:
             if (!g.active) dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, 115));
             if (g.hd) HdMark(dl, a, b, selected);
             const ImVec2 base = CoverPos(i);
+            if (HasMods(g))
+                Mods::LauncherButton(base.x, CoverWidth()).Draw(selected ? "(X)  SLY 3 MODS" : "SLY 3 MODS", selected);
             const ImU32 red = IM_COL32(235, 95, 75, 255);
             const ImU32 statusColor = g.toInstall || !g.active ? red : IM_COL32(255, 185, 80, 255);
             if (!g.status.empty() && (!g.toInstall || selected))
                 Text(dl, 21.0f, ImVec2(base.x + CoverWidth() * 0.5f, 720.0f - 42.0f), statusColor, g.status, true);
         }
         // the selected game's detail at the top
-        Text(dl, 21.0f, ImVec2(640.0f, 22.0f), IM_COL32(255, 185, 80, 255), Upper(m_games[size_t(m_selected)].detail), true);
+        Text(dl, 21.0f, ImVec2(640.0f, 22.0f), IM_COL32(255, 185, 80, 255),
+             Fit(21.0f, Upper(m_games[size_t(m_selected)].detail), 1240.0f), true);
     }
 
     Ui m_ui;
@@ -463,5 +496,11 @@ int main(int argc, char** argv)
     }
     // (the launcher's screen stays up: the game takes its window over, as after its installer; a game with its own
     // graphics backend closes it, RunGame)
+#ifdef CANE_BUNDLED_JETPACK
+    // A first install can restart directly into --game and skip the launcher.
+    // Wait for Startup to resolve the SD path and check installation in both cases.
+    if (game == &cane_game_sly3)
+        return RunGame(*game, argc, argv, [] { Mods::Menu::SeedInstalledJetpack(GetPaths().base); });
+#endif
     return RunGame(*game, argc, argv);
 }

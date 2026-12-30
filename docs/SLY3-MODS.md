@@ -1,17 +1,57 @@
 # Install Sly 3 mods
 
-Get SafeHouse from [this repository's releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
+Get SafeHouse from the [Releases page](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
 
 | Kind of mod | Runs on |
 | --- | --- |
-| Mods with program code (C++, the samples below) | Windows x86_64. The launcher's Mods page says so on other computers and leaves them switched off. |
+| Mods with program code (WebAssembly, including the C++ samples) | A game and launcher built with the Sly 3 behavior runtime for your platform. Check **Mods** for availability. |
 | Script mods (Lua) and replacement files (textures, text, music, dialog, levels) | Every platform, see [MODDING.md](MODDING.md) |
 
 A mod with program code runs inside a sandbox: it can only do what you allowed in the review, and it cannot reach your files, other programs or the internet. Its own progress is kept apart from your saved games, which still load without the mod.
 
-**The sample mods and the SlyForge tools below are made and published by [Mr Shakos](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2)**, not by this repository's releases.
+Mr-Shakos publishes [SlyForge Studio and its sample mods](https://mr-shakos.github.io/SafeHouse/slyforge/) separately from the game. [Download the editor](https://mr-shakos.github.io/SafeHouse/slyforge/#download) or [pick a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods).
+
+## Try the included Astra Jetpack Pro
+
+On a fresh European or USA installation, a launcher with the sample enabled adds **Astra Jetpack Pro** to **Sly 3 → Mods** once. The sample starts **off**. Select it, review the permissions and choose whether to enable it. The PAL and USA campaigns use the same [Astra package and project](../downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md).
+
+| Review the requested permissions | Configure or remove the enabled mod |
+| :---: | :---: |
+| ![Permissions requested by Astra Jetpack Pro](../downloads/slyforge-sdk/media/sly3-permissions.png) | ![Astra Jetpack Pro in the SafeHouse launcher](../downloads/slyforge-sdk/media/sly3-mods.png) |
+
+1. Start Sly 3 as Sly and wait until you can move freely. Open the gadget menu with **Select**. Equip the Jetpack on a gadget button and close the menu.
+2. Jump, then hold the assigned button for thrust. With the full package, release to cool down and land to refill. If the engines overheat, let them cool before taking off again.
+3. To stop using the mod, disable it in **Mods**. To delete it, choose **Uninstall** or **Remove** and confirm. Removing it affects both regions. A restart will keep it removed.
+
+A previous Survey Jetpack installation or offer also counts as a choice. SafeHouse leaves it alone. To add Astra later, use **Restore Jetpack** or **Reinstall Jetpack** in the mod list. The restored sample starts off. If your build has no bundled sample, import the package on a compatible host.
+
+![Astra Jetpack Pro in flight over Venice in the PAL game](../downloads/slyforge-sdk/media/sly3-astra-flight.png)
+
+A launcher built with only native gadget support can include a simpler version of Astra. This version uses native flight and does not run the WebAssembly program. That option is specific to the bundled sample. A third-party mod that requires program code still needs the behavior runtime.
 
 ## Choose a package
+
+[Get the five dual-region samples](../downloads/slyforge-sdk/universal/README.md) for Astra Jetpack Pro, Survey Jetpack, Canal Coupe, Canal Taxi and NPC Arena. Each mod uses one file for Europe and USA. Enable just one jetpack at a time. Check that the game supports the features your mod uses, especially WebAssembly on mobile devices and consoles.
+
+[Studio 1.1.0 for Windows and the Venice Canal examples](../downloads/slyforge-sdk/Studio.md) include editable projects. For a canal look, enable only Blue Hour or Afterglow and enter **04 · v_canal**. The Venice hub is a different level. You need a game build with level atmosphere support.
+
+**Custom GLSL** · Open [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), choose an example and select **Get mod**. Import and enable the package. In a compatible Windows x64 game, choose **Shaders → Studio Look**. The project occupies the `shader-engine` slot. Keep a copy of your previous package before replacing it. [Edit the source in Studio](../downloads/slyforge-sdk/samples/shader-studio/README.md).
+
+### Install HD textures and an optional shader
+
+Use the desktop launcher with resource pack import support. Close Sly 3 first. In **Sly 3 → Mods**, drop your `.sly3mod` files onto the window or choose **Import mod…**. Leave the packages compressed.
+
+1. For the lighting preset on Windows, review and enable **Shader Engine** first. If you drop both files together, the launcher offers the loader first. This occupies the same slot as a custom Shader Studio loader.
+2. Select **Use these textures** and check the disk space shown. To use the preset as well, select **Use the included shader**. Confirm and wait for the installation to finish.
+3. Start Sly 3. **Resource packs** controls textures for both disc editions. **Shaders** controls the preset. Save your selection and restart the game after changing either one.
+
+Textures also work without Shader Engine. On builds with material support the game applies the pack's surface maps directly. The Metal and Switch renderers keep the diffuse textures and skip these maps. A custom lighting preset needs the Windows game with shader support and an enabled loader. On Vulkan, the game also needs the bundled shader compiler. Only enable shaders from a source you trust.
+
+Import a higher version of the same pack to update it. An unchanged, active shader stays selected in the review. Changed shader code requires a new opt-in. Under **Resource packs**, select the installed pack to restore the previous version or remove the pack and its backup. Removing the pack leaves the separate loader installed. If SafeHouse reports a changed file or a folder conflict, keep a copy of your edits before resolving it. The launcher leaves unrecognised files in place.
+
+Creators can [build a resource package](SLY3-RESOURCE-PACKS.md) from their own checked source archive.
+
+### Earlier packages by disc edition
 
 | Mod | PAL disc | USA disc |
 | --- | --- | --- |
@@ -20,7 +60,7 @@ A mod with program code runs inside a sandbox: it can only do what you allowed i
 | Canal Taxi | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Taxi-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/Canal-Taxi-USA.sly3mod) |
 | NPC Arena (Test World) | [PAL](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/NPC-Arena-PAL.sly3mod) | [USA](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/NPC-Arena-USA.sly3mod) |
 
-The PAL and the USA package of a sample hold the same program and files. A package that lists both `Europe` and `USA` and changes no levels runs on every edition, also the Korean one. A package for a single edition runs only there. Mod authors need separate packages only for changed levels, and for object numbers written into the code (see [below](#editions-and-object-numbers)).
+Check the editions on the review screen before installing. The older downloads in the table are region-specific. A single newer package may list both Europe and USA, including separate level data for each edition. See [Editions and object numbers](#editions-and-object-numbers) for details.
 
 Install one region per mod. Each package works independently. Try NPC Arena in [Studio](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) by opening the matching sample and pressing **F5** in Test World. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
 
@@ -51,11 +91,13 @@ A direct collision above 16 km/h knocks back an ordinary patrol guard. A gentle 
 
 ## Use the Jetpack
 
+For the bundled version, see [Astra Jetpack Pro](#try-the-included-astra-jetpack-pro). The following instructions cover the older Survey download.
+
 As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or **R2**. Close with **Triangle**. Jump, then hold the assigned button for thrust. The game can reject activation while standing still. Release it to cool down and land to refill. Clear the assignment in the gadget menu to unequip it.
 
 ## Troubleshooting
 
-- **Unsupported SafeHouse manifest format 3** comes from an older SafeHouse. **Mods with program code do not run on this device** means the computer is not one of those in the table above. Check the installation you actually launched. On Windows keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` from the same SafeHouse release.
+- **Unsupported SafeHouse manifest format 3** comes from an older SafeHouse. **Mods with program code do not run on this device** means this build lacks the required runtime. Check the installation you actually launched. On Windows keep `bin/SlyForge`, `bin/safehouse.exe` and `bin/Sly3-Release.exe` from the same SafeHouse release.
 - **No checkbox or permission request** can indicate an old launcher. Open the mod details with the new launcher. Review any new runtime permissions before enabling.
 - **Does not run: another mod is missing, or does the same** means the mod needs a mod that is not installed or not turned on, or that two mods claim the same single place in the game.
 - When a package with the same ID has local edits, save the original project and move the conflicting folder outside Mods. Automatic Alpha replacement accepts only unchanged, recognized samples for the same region.
@@ -63,7 +105,7 @@ As Sly, press **Select**, choose **Survey Jetpack** and assign **L1**, **L2** or
 
 ## Editions and object numbers
 
-The API reports objects by the numbers (`oid`) of the inserted disc. Above 51503 the European and Korean discs number most objects 1 to 9 higher than the USA disc (`Sly3-Release/regionids.cpp` has the steps). Find objects by class, position or a field where you can: then one package with both `Europe` and `USA` works everywhere. The API gives no option numbers. Level parts hold the disc's own data, so a package that replaces some lists exactly one edition.
+The API reports object numbers (`oid`) from the inserted disc. Above 51503, most European and Korean object numbers are 1 to 9 higher than their USA equivalents. See `Sly3-Release/regionids.cpp` for the steps. Prefer looking up objects by class, position or a field. For level replacements, provide matching parts for each supported edition and keep region-specific numbers in the appropriate entries.
 
 ## Build your own
 
@@ -100,7 +142,7 @@ The loader verifies the package digest and stages private resources before the s
 
 The Guest Kit linked above predates the new diagnostic and controlled-entity calls. For these imports, build the matching host, validator and SDK from the same commit. Existing packages keep their original ABI.
 
-A fresh Windows x64 MinGW **game** configuration enables SLY_RUNTIME, SLY_RUNTIME_WASM and SLY_RUNTIME_BEHAVIOR. Linux (x86_64, arm64) can build them too, for testing: `-DSLY_RUNTIME=ON -DSLY_RUNTIME_WASM=ON -DSLY_RUNTIME_BEHAVIOR=ON` (`cmake/sly3-guest-platform.cmake`). The live editor connection (`--dev-inspect`) is Windows only. The in-process editor module and other targets keep their existing defaults. The game loads approved format 3 packages and uses the metered WAMR interpreter. With behavior enabled, SLY_LEGACY_GADGETS defaults to OFF. The old data-only Jetpack requires explicit compatibility support.
+This source tree selects the metered WAMR interpreter for supported game targets in `cmake/sly3-guest-platform.cmake`. The targets include Windows (MinGW), Linux, macOS and Android on x86_64 or ARM64, physical iOS on ARM64, and Switch on ARM64. Available features depend on the target, build flags and package requirements. A successful build alone does not establish device compatibility. The live editor connection (`--dev-inspect`) requires Windows. Use `-DCANE_BUNDLE_SLY3_JETPACK=OFF` to omit the starter while keeping mod support.
 
 - Configure the repository with its normal Windows toolchain. Git fetches WAMR 2.4.6 at commit 0fa421193212b3fb45c7f59ec53662cc2851fcc7. To build offline, set SLY_WAMR_ROOT to a clean local Git checkout of that revision using a CMake argument or environment variable.
 - The launcher reviews mods itself. On Windows it uses the SlyForge reviewer where that is bundled or installed. Install the .NET 9 SDK on the build machine to bundle it. CMake detects it automatically. Set SLY_BUNDLE_MOD_REVIEW=ON to require bundling for distribution. OFF skips it. AUTO falls back to installed SlyForge if a suitable SDK is missing. Players using the bundle do not need .NET or a compiler.

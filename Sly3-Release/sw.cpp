@@ -9,6 +9,7 @@
 #include "gauge3.h"
 #include "duel3.h"
 #include "galleon3.h"
+#include "runtime/crew.h"
 #include "game/task3.h"
 #include "game/items3.h"
 #include "worldparts.h"
@@ -416,6 +417,11 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
     int iblock = 0;
     for (int i = 0; i < n3; ++i)
         if (int32_t(psw->aidOptset[std::size_t(i)]) == value) { iblock = i; break; }
+    // orig3: 0x25C2A8 resets the static camera (0x168FE0) before each world: a block without the colour transform's
+    // options (all but c_ext's and c_flashback's) leaves these
+    g_condset3.gLightness = 1.5f;
+    g_condset3.gContrast = 1.2f;
+    g_condset3.gSaturation = 1.4f;
     psw->ioptsetChosen = n3 > 0 ? iblock : -1;
     g_condset3.cond = n3 > 0 ? int32_t(psw->aidOptset[std::size_t(iblock)]) : value;  // CM +0x10
     g_condset3.acond.clear();
@@ -441,6 +447,12 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
             for (WE& we : psw->awe)
                 if (we.x10 == o.aval[0].n) we.cinst = o.aval[1].n;
     galleon3::AdjustGroupInstances(psw);   // (galleon3.h: the Galleon Duel's free-for-all: players 3 / 4's ships and characters)
+    // m_ext contains Murray's original group. Its intro options normally
+    // skip that group, including its mesh and the actor's native gait.
+    if (slyforge::crew::loadMurrayAtPrologue && psw->filter == sly3::WORLD_PROLOGUE)
+        for (WE& we : psw->awe)
+            if (we.x10 == slyforge::crew::murray && we.cinst == 0 && we.StrName() == "FK$Xmurray")
+                we.cinst = 1;
     if (value != -1 && !FConditionMatches3(value)) g_condset3.acond.push_back(value);  // 0x1694D8
     // (debug: SLY3_CMOPTPRINT=1: the keys, the blocks and the chosen block's options with their descriptors, orig3 0x32CA80)
     if (std::getenv("SLY3_CMOPTPRINT"))

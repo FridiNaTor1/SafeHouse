@@ -26,6 +26,10 @@
 #include "trail.h"
 #include "splitscreen3.h"
 #include "vehiclehooks.h"
+#include "asega.h"
+#include "sm.h"
+#include "xf.h"
+#include "modmotion_draw.h"
 #include "cplcy.h"
 #include "spliceglue.h"
 #include <cmath>
@@ -229,6 +233,7 @@ void PlaceGlobsetEntry(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
                                                 glm::dot(glm::vec3(dmat[2]), glm::vec3(dmat[2]))}));
     }
     // the draw alphas (0x1F3C10: gFade, gFade; 0x1425B0: gFade x +0x10D4, gFade x +0x10D8)
+    sgs.zJumpFloor = 1e30f;
     sgs.gAlpha = sgs.gAlpha2 = palo->gFade;
     if (FIsLoDerivedFrom(palo, S3CID(0x34)))   // (PactorFromLo would make a missing actor: only an existing one)
         if (const ACTOR* pa = dynamic_cast<const ACTOR*>(PstepFromLo(palo)))
@@ -236,6 +241,15 @@ void PlaceGlobsetEntry(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
             sgs.gAlpha *= pa->g10D4;
             sgs.gAlpha2 *= pa->g10D8;
             sgs.gFlash = pa->dmg.gFlash;
+            // Keep the receiver at takeoff height while the feet rise. A moving or newly
+            // placed actor may have no recent contact. Never extend across a whole storey.
+            if (pa->jump.state >= 0 && !pa->pxpFloor && pa->posFloor.w > 0.0f &&
+                pa->tFloor > 0.0f && pa->tFloor <= g_clock.t && g_clock.t - pa->tFloor < 2.0f)
+            {
+                const float zFoot = matBounds[3].z + pa->vecBase.z;
+                if (pa->posFloor.z < zFoot)
+                    sgs.zJumpFloor = std::max(pa->posFloor.z, zFoot - 400.0f);
+            }
             static const char* s_szFlash = std::getenv("SLY2N_FLASHTEST");   // debugging: every actor's damage flash
             if (s_szFlash) sgs.gFlash = float(std::atof(s_szFlash));
             static const char* s_test = std::getenv("SLY2_FADETEST");   // debugging: every actor drawn at this alpha
@@ -247,8 +261,10 @@ void PlaceGlobsetEntry(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
     sgs.fTransform = true;
 }
 
-void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs)
+void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
 {
+    if (!sly3::motion::active.empty() && g_psw)
+        sly3::motion::apply(g_psw->serial, g_psw->filter, palo, sgs, delta.f ? &delta.dmat : nullptr);
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
     // Rigid groups can move away from the object's own bounds, as on the rising firework wheel in China.
@@ -316,7 +332,7 @@ void PlaceGlobset(ALO* palo, SCENEGLOBSET& sgs)
     const PLACEDELTA delta = PlaceGlobsetPrepare(palo, sgs);
     PlaceGlobsetRange(palo, sgs, delta, 0, sgs.pglobset->aglob.size());
     PlaceGlobsetEntry(palo, sgs, delta);
-    PlaceGlobsetFinish(palo, sgs);
+    PlaceGlobsetFinish(palo, sgs, delta);
 }
 
 // a run of an entry's groups for the helpers: at most CGLOB_PLACE groups, the entry's own part with its first
@@ -325,6 +341,14 @@ struct PLACEITEM
     uint32_t ientry, iglobFirst, iglobLim;
 };
 constexpr uint32_t CGLOB_PLACE = 64;
+
+// A seated driver is removed from world simulation but still has a render pose.
+// The parallel 1x prepass must honour the same override as placement and drawing.
+int CharacterDrawOverride(const ALO* actor)
+{
+    const int driver = sly3::NModVehicleDriverDrawOverride(actor);
+    return driver >= 0 ? driver : NPcCharDrawOverride(actor);
+}
 
 // FAloDrawn's answers of UpdateSceneFromSw's tests, per entry (1 drawn, 0 not, -1 not asked), for the frame's
 // ApplyDrawPass right after (game.cpp: nothing between them changes what the test reads), so each entry is asked once
@@ -380,7 +404,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
                 SCENEGLOBSET& sgs = scene.aglobset[i];
                 s_afDrawnAhead[i] = sgs.fTransform && FAloDrawn(pswDrawn, apalo[i]) ? 1 : 0;
                 // (most of a world: hidden here, as the loop below and ApplyDrawPass hide it, which then pass it over)
-                if (s_afDrawnAhead[i] || !sgs.fTransform || s_fForced || NPcCharDrawOverride(apalo[i]) >= 0) continue;
+                if (s_afDrawnAhead[i] || !sgs.fTransform || s_fForced || CharacterDrawOverride(apalo[i]) >= 0) continue;
                 s_drawn.an[i] = 0;
                 s_drawn.afHidden[i] = 1;
                 if (sgs.fVisibleCleared) continue;
@@ -410,8 +434,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
         // done first; the original places only what it draws)
         static const char* s_szForce = std::getenv("SLY2_FORCEDRAW");
         const bool fForce = s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str());
-        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
-        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
+        const int nPc = CharacterDrawOverride(apalo[i]);
 #if SLY2_FASTPATHS
         const bool fNotDrawn = nPc < 0 && pswDrawn && sgs.fTransform && !fForce &&
                                !(s_drawn.an[i] = (fDrawnAhead ? s_afDrawnAhead[i] != 0 : FAloDrawn(pswDrawn, apalo[i])) ? 1 : 0);
@@ -453,7 +476,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
         }
     });
     for (size_t i = 0; i < c; ++i)
-        if (s_afPlace[i]) PlaceGlobsetFinish(apalo[i], scene.aglobset[i]);
+        if (s_afPlace[i]) PlaceGlobsetFinish(apalo[i], scene.aglobset[i], s_adelta[i]);
 }
 
 void InvalidateSceneDrawnTests() { s_drawn.fValid = false; }
@@ -475,8 +498,7 @@ void ApplyDrawPass(const SW* psw, SCENE& scene, const std::vector<ALO*>& apalo)
     {
         if (fCache && !s_fDrawDbg && i < s_drawn.afHidden.size() && s_drawn.afHidden[i]) continue;   // (hidden by UpdateSceneFromSw)
         if (s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str())) continue;
-        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
-        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
+        const int nPc = CharacterDrawOverride(apalo[i]);
         if (nPc == 1) continue;
         const int8_t nCached = fCache && i < s_drawn.an.size() ? s_drawn.an[i] : int8_t(-1);
         const bool fDrawn = !(nPc == 0 || !(nCached >= 0 ? nCached != 0 : FAloDrawn(psw, apalo[i])));
@@ -545,6 +567,7 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
             if (!palo->pglobset || palo->pglobset->aglob.empty()) continue;
             if (psetHave && psetHave->count(palo)) continue;
             SCENEGLOBSET sgs;
+            sgs.fGuardMrd = palo->Cid() == S3CID(0x38);   // Sly 3 STEPGUARD, ordinary guards only
             // A glob set shared by clones is shared by their placements too, unless the lighting bakes into its
             // vertices per placement (lit or unbaked groups): then each placement gets its own copy.
             bool fLit = false;

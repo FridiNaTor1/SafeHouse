@@ -1,0 +1,123 @@
+name: SlyForge Studio full preview
+
+on:
+  workflow_call:
+    inputs:
+      workbench_run:
+        type: string
+        required: true
+      host_run:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      workbench_run:
+        description: Workbench run ID, or leave empty for a successful run of this commit
+        required: false
+        type: string
+      host_run:
+        description: Host run ID, or leave empty for a successful run of this commit
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: slyforge-full-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  assemble:
+    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update')
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      NUGET_XMLDOC_MODE: skip
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/slyforge/
+            /scripts/slyforge-full/
+            /tools/SlyForgeSDK/native/SlySdk.Native/
+            /tools/SlyForgeSDK/native/MotionReader/test_motion_reader.py
+            /tools/SlyForgeSDK/guest/Guest.targets
+            /tools/SlyForgeSDK/guest/include/
+            /tools/SlyForgeSDK/guest/starter/
+            /tools/SlyForgeSDK/guest/samples/
+            /tools/SlyForgeSDK/src/help/*.md
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/models/*.glb
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/textures/*.png
+            /downloads/slyforge-sdk/samples/sdk/*.md
+            /downloads/slyforge-sdk/samples/sdk/API-CATALOG.json
+            /downloads/slyforge-sdk/samples/sdk/Shader-preview.py
+            /downloads/slyforge-sdk/samples/shader-studio/
+            /tools/SlyForgeSDK/src/media/harbor-night.png
+            /tools/SlyForgeSDK/src/media/slyforge-logo.png
+            /tools/SlyForgeSDK/src/media/slyforge-*.ico
+            /tools/SlyForgeSDK/blender/slyforge_bridge.py
+            /tools/SlyForgeSDK/blender/AstraJetpack.glb
+            /tools/SlyForgeSDK/blender/AstraJetpack.builder.json
+            /tools/SlyForgeSDK/samples/runtime/VeniceWatch.lua
+            /tools/SlyForgeSDK/samples/gadgets/Survey-Jetpack.glb
+            /tools/SlyForgeSDK/samples/gadgets/Survey-*.wav
+            /tools/SlyForgeSDK/samples/vehicles/CanalCoupe.model.json
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/art/*.glb
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/*.slyn
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/*.json
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/cover.png
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/files/
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/include/
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/src/
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/.gitattributes
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/dist/astra-jetpack-pro.sly3mod
+            /downloads/slyforge-sdk/universal/.gitattributes
+            /downloads/slyforge-sdk/universal/SHA256SUMS.txt
+            /downloads/slyforge-sdk/universal/Samples/canal-coupe/
+            /downloads/slyforge-sdk/universal/Samples/canal-taxi/
+            /downloads/slyforge-sdk/universal/Samples/jetpack/
+            /downloads/slyforge-sdk/universal/Samples/npc-arena/
+            /downloads/slyforge-sdk/universal/Packages/
+            /docs/sly-runtime/API-CATALOG.json
+            /Sly3-Release/gadget.cpp
+            /Sly3-Release/vehicle_host.cpp
+            /Sly3-Release/mod_vehicle_driver.cpp
+            /Sly3-Release/mod_vehicle_appearance.cpp
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '9.0.321'
+
+      - name: Fetch and authenticate existing artifacts for the checked-out revision
+        env:
+          GH_READ: ${{ github.token }}
+          WORKBENCH_RUN: ${{ inputs.workbench_run }}
+          HOST_RUN: ${{ inputs.host_run }}
+        run: python -I scripts/slyforge-full/trusted.py
+      - name: Verify the offline components and publish the editor with both host fingerprints
+        run: python -B scripts/slyforge-full/assemble.py
+      - name: Preview the installer at three display scales
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: SlyForge-Setup-Views
+          path: ${{ runner.temp }}/workbench/setup-views/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload the checked offline installer and matching source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/workbench/dist/SlyForge-Studio-Full-win-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

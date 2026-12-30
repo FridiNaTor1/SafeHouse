@@ -501,7 +501,10 @@ inline std::array<CachedPad, GLFW_JOYSTICK_LAST + 1>& padCache() {
     return cache;
 }
 inline void forgetPad(int jid) {
-    if (jid >= 0 && jid <= GLFW_JOYSTICK_LAST) padCache()[jid] = {};
+    if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST) return;
+    padCache()[jid] = {};
+    // The same GUID can return to this slot before the next poll.
+    fallbackState().forget(jid);
 }
 inline GLFWjoystickfun& previousJoystickCallback() {
     static GLFWjoystickfun callback = nullptr;
@@ -601,15 +604,14 @@ inline void installJoystickCallback() {
 
 // Activity score used to pick the pad in use (moved from Input.cpp): 2 for a
 // held button, otherwise the largest stick deflection or trigger travel.
-// jid >= 0: a fallback-mapped pad's sticks count from their rest position (restAxis), so a wheel pedal or slider
-// pinned at -1 does not look held.
+// Ignore an initial endpoint on a fallback device. Subtracting it would score a centred stick as held.
 inline float gamepadActivity(const GLFWgamepadstate& state, int jid = -1) {
     float activity = 0.0f;
     for (int button = 0; button <= GLFW_GAMEPAD_BUTTON_LAST; ++button)
         if (state.buttons[button] == GLFW_PRESS) activity = (std::max)(activity, 2.0f);
     for (int axis : { GLFW_GAMEPAD_AXIS_LEFT_X, GLFW_GAMEPAD_AXIS_LEFT_Y, GLFW_GAMEPAD_AXIS_RIGHT_X,
                       GLFW_GAMEPAD_AXIS_RIGHT_Y })
-        activity = (std::max)(activity, std::abs(state.axes[axis] - restAxis(jid, axis)));
+        if (restAxis(jid, axis) == 0.0f) activity = (std::max)(activity, std::abs(state.axes[axis]));
     // GLFW trigger axes rest at -1. Convert them to a zero-to-one range so
     // an untouched trigger does not make every connected pad look active.
     activity = (std::max)(activity, (state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] + 1.0f) * 0.5f);
@@ -638,7 +640,14 @@ inline bool ignoredSteamDuplicate(int jid) {
 }
 
 // A game may need to supply a reading when its controller effects change the input report format.
-inline auto readGamepadState = &glfwGetGamepadState;
+inline auto readRawGamepadState = &glfwGetGamepadState;
+
+// Apply the same rule to the selected pad, split-screen seats, button capture and input prompts.
+inline int readGamepadState(int jid, GLFWgamepadstate* state) {
+    if (!readRawGamepadState(jid, state)) return GLFW_FALSE;
+    detail::filterFallbackSticks(jid, *state);
+    return GLFW_TRUE;
+}
 
 // Picks the mapped gamepad that is receiving the most input, preferring
 // previousJid on ties (+0.01), exactly as the game has done since Steam may
@@ -700,7 +709,7 @@ public:
                 m_previous[jid] = 0;
                 continue;
             }
-            const uint32_t mask = activityMask(state, jid);
+            const uint32_t mask = activityMask(state);
             const uint32_t pressed = mask & ~m_previous[jid];
             m_previous[jid] = mask;
             if (pressed || m_device == Device::None) activate(jid);
@@ -737,14 +746,14 @@ public:
 
 private:
     enum class Device { None, Keyboard, Mouse, Gamepad, Vr };
-    static uint32_t activityMask(const GLFWgamepadstate& state, int jid) {
+    static uint32_t activityMask(const GLFWgamepadstate& state) {
         uint32_t mask = 0;
         for (int button = 0; button <= GLFW_GAMEPAD_BUTTON_LAST; ++button)
             if (state.buttons[button] == GLFW_PRESS) mask |= 1u << button;
         int bit = GLFW_GAMEPAD_BUTTON_LAST + 1;
         for (int axis : { GLFW_GAMEPAD_AXIS_LEFT_X, GLFW_GAMEPAD_AXIS_LEFT_Y, GLFW_GAMEPAD_AXIS_RIGHT_X,
                           GLFW_GAMEPAD_AXIS_RIGHT_Y }) {
-            const float value = state.axes[axis] - restAxis(jid, axis);
+            const float value = state.axes[axis];
             if (value > 0.5f) mask |= 1u << bit;
             if (value < -0.5f) mask |= 1u << (bit + 1);
             bit += 2;

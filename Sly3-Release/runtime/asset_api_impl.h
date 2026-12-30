@@ -1,5 +1,6 @@
 #pragma once
 #include "asset_api.h"
+#include "asset_limits.h"
 #include "../../Libraries/cgltf/cgltf.h"
 #include "animation_cook.h"
 #include "story_wave.h"
@@ -23,22 +24,25 @@ inline bool validName(std::string_view id) {
 
 inline bool Store::bind(const Files& files) {
     clear();
-    if (files.size() > 4) return false;
+    if (files.size() > assetLimits::privateCount + 1) return false;
     std::vector<Entry> next;
+    next.reserve(files.size());
+    size_t remaining = assetLimits::privateBytes;
     unsigned custom = 0, builtIn = 0;
     for (const auto& [key, bytes] : files) {
-        if (bytes.empty() || bytes.size() > 1024 * 1024) return false;
+        if (bytes.empty() || bytes.size() > assetLimits::fileBytes) return false;
         std::string_view id(key);
         auto role = sdk::Model;
         if (id == "attachment" || id == "body") {
             if (++builtIn > 1) return false;
         } else {
-            if (++custom > 3) return false;
+            if (++custom > assetLimits::privateCount || bytes.size() > remaining) return false;
+            remaining -= bytes.size();
             if (id.ends_with(".png")) role = sdk::Image;
             else if (id.ends_with(".wav")) role = sdk::Audio;
             else if (!id.ends_with(".glb")) return false;
             id.remove_suffix(4);
-            if (!validName(id) || id == "attachment" || id == "body") return false;
+            if (!assetLimits::privateId(id)) return false;
         }
         for (const auto& e : next) if (e.id == id) return false;
         auto& e = next.emplace_back();
@@ -129,6 +133,13 @@ inline Status Store::load(const Bytes& request) {
     auto info = entry->info;
     auto status = decodeAsset(entry->source, data, info);
     if (status != Status::Ok) return status;
+    if (info.role == sdk::Image) {
+        // Compressed PNG size is a poor bound on resident pixels. Released
+        // images immediately make room for a different scene's textures.
+        size_t remaining = assetLimits::residentImageBytes;
+        for (const auto& e : entries) remaining -= e.data.rgba.size();
+        if (data.rgba.size() > remaining) return Status::Limit;
+    }
     info.ready = 1;
     entry->data = std::move(data);
     entry->info = info;

@@ -5,6 +5,7 @@
 #include <cstdio>
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "library.h"
+#include "world_map.h"
 #include "panel_draw.h"
 #include "cmworld.h"
 #include "cplcy.h"
@@ -498,6 +499,60 @@ void GameHost::beginSimulation(int frame)
 }
 
 #ifdef SLY_RUNTIME_BEHAVIOR
+bool GameHost::preloadSea()
+{
+#ifdef SLY_RUNTIME_WASM
+    // Keep game state and WASM on the game thread while the movie plays.
+    // No synthetic input, elapsed game time, provider callbacks or AI ticks.
+    if (simulation || library::testProject.empty() || !library::replay.empty()) return true;
+    // The launcher shares this library with ordinary mods. Only the requested
+    // standalone voyage may run during loading. Match by ID because a failed
+    // provider can leave the live slots in a different order from the library.
+    const auto pkg = std::find_if(library::enabled.begin(), library::enabled.end(),
+        [](const auto& p) { return p.id == library::testProject; });
+    if (pkg == library::enabled.end() || !pkg->seaLaunch || pkg->loadingMovie.empty() ||
+        !pkg->dependencies.empty()) return true;
+    const auto target = std::find_if(slots.begin(), slots.end(),
+        [&](const auto& s) { return s->id == pkg->id; });
+    if (target == slots.end()) return true;
+    auto& slot = **target;
+    if (!slot.usable() || !slot.guest.listens() || slot.guest.debugPaused()) return true;
+    unsigned steps=0;
+    for (; steps<64; ++steps) {
+        if (host.beginFrame()!=Status::Ok) break;
+        const auto result=budget.run(slot.index,[&] {
+            return slot.guest.signal(sly::atlas::Preload,steps,0);
+        });
+        const bool more=result==WorkBudget::Result::Ok && slot.commands.flushSeaSetup();
+        host.endFrame();
+        const auto used=slot.guest.takeTraffic();
+        budget.traffic(slot.index,used.imports,used.services);
+        budget.finish(0,false);
+        if (result==WorkBudget::Result::Failed) {
+            slot.active=false;
+            std::fprintf(stderr,"sly-runtime: sea setup failed: %s\n",slot.guest.error().c_str());
+            return false;
+        }
+        if (!more) break;
+    }
+    if (steps) {
+        std::printf("atlas: preloaded %u package requests before simulation\n",steps);
+        commands::atlasApi::preload(&slot.commands.levels);
+    }
+#endif
+    return true;
+}
+
+bool GameHost::activePackage(std::string_view id, bool requireMap)
+{
+    if (!current || id.empty()) return false;
+    for (const auto& owner : current->slots)
+        if (owner->id == id)
+            return owner->active && owner->guest.alive() &&
+                   (!requireMap || commands::atlasApi::ownsMap(&owner->commands.levels));
+    return false;
+}
+
 // An input lease lives for one simulation step. A mod earns it on a mapped
 // Toggle press and renews it by submitting a new modal canvas. The next open
 // cycles to the next enabled input owner in library order.

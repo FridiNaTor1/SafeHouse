@@ -1,12 +1,22 @@
 """Run a Kaine finale controller replay with PAL or a supported USA checkpoint."""
 
 from pathlib import Path
+import re
 import runpy
 
 
 HERE = Path(__file__).resolve().parent
 replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
 check_inputs = replay["check_inputs"]
+
+
+def survive_revisit(lines):
+    # A fatal reaction can begin after the last input, before the death
+    # animation finishes and the mission script notices the loss.
+    for line in lines:
+        if line.startswith("damage state:") and re.match(r"damage state: t \S+ 25 -> (?:8|9|10|11|12) ", line):
+            raise ValueError(f"Bentley died during the vault replay: {line.strip()}")
+        yield line
 
 
 def verify(lines, expected, *, save_loaded=False, usa=False):
@@ -16,6 +26,7 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
         reject = ("booty: 25 uses stand 24740 (id 4): carried -1, on it 10069 ",)
         if expected is VAULT_REVISIT:
             reject += ("task3: state 4536 -> 2 ", "task3: state 4538 -> 1 ")
+            lines = survive_revisit(lines)
     if expected is TUNNEL:
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
     if expected is BOSS or expected is CREDITS:
@@ -343,6 +354,8 @@ THREE_KEYS = (
 VAULT_REVISIT = (
     *THREE_KEYS,
     "booty: vault key awaiting removal on stand 4 ",
+    "interact 25 starts kind 7 on 24740",
+    "booty: vault key awaiting removal on stand 4 ",
     "booty: stand 24740 set to -1 ",
     "route: completed at frame ",
 )
@@ -384,7 +397,8 @@ SCENARIOS = {
     "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
     "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
-    "vault-revisit": ("37:4523", 9110, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_REVISIT),
+    "vault-revisit": ("37:4523", 9110, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1",
+                                         SLY2N_INTERPRINT="1", SLY2N_HITDEBUG="1"), VAULT_REVISIT),
     "vault-return": ("37:4523", 5400, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), OUTER_RETURN),
     "vault-first": ("37:4523", 5700, dict(SLY2_LANGUAGE="dutch", SLY2N_BOOTYPRINT="1"), VAULT_FIRST),
     "gauntlet-ninth": ("38:4497", 3960, dict(SLY3_BCASTPRINT="1"), NINTH),
@@ -399,9 +413,15 @@ SCENARIOS = {
 }
 
 
+# Keep each original recording as a control. Only the waits before the cycling hooks differ.
+for chapter in ("gauntlet-ninth", "gauntlet-tenth"):
+    SCENARIOS[chapter + "-hooks"] = SCENARIOS[chapter]
+
+
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
                   usa_scenarios={"gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
+                                 "gauntlet-ninth-hooks", "gauntlet-tenth-hooks",
                                  "vault-delivery", "vault-first", "vault-return", "vault-revisit", "vault-keys",
                                  "vault-exit", "boss", "credits"},
                   route_aliases={"credits": "boss"},

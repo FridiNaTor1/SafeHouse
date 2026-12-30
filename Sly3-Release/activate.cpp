@@ -1,7 +1,9 @@
 #include "../platform/switch/xf_links.h"
 #include "pickup.h"
 #include "game/sly3.h"
+#include "game/treasuremap3.h"
 #include "actor.h"
+#include "gang.h"
 #include "damage.h"
 #include "breakable.h"
 #include "step.h"
@@ -117,6 +119,8 @@ void OnRemove(LO* plo)
         std::fprintf(stderr, "out of world %d t %.3f:\n", plo->oid, g_clock.t);
         backtrace_symbols_fd(apv, backtrace(apv, 24), 2);
     }
+    // A removed Murray no longer gets UpdateMurray to end his guard freeze.
+    if (MURRAY* pm = PmurrayFromLo(plo); pm && pm->fTimeLock) SetMurrayTimeLock(pm, false);
     plo->fInWorld = false;
     if (plo->grf & (1ull << 59)) RemoveSafeGroundReferences(plo, nullptr);  // 0x1A5848 -> 0x1A00D0
     OnLoRemovePhys(plo);  // the ALO's 0x1F2D48 physics part (physworld.cpp)
@@ -228,6 +232,9 @@ int StInit(CID cid3)
 {
     // (s3-player) the path racer 0x98 (no Sly 2 twin): its init 0x183D80 calls 0x1C9118(this, 1): always active (game/racer3.cpp)
     if (cid3 == 0x98) return 1;
+    // The map's timer and its prints must keep updating off camera while the task owns them
+    // (PAL 0x279478, 0x279DC8). The map has no position and otherwise defaults to never active.
+    if (cid3 == 0x99 || cid3 == 0x7F) return 1;
     const int cid = sly3::Cid2FromCid3(cid3);
     if (cid < 0) return FCidDerivedFrom(cid3, S3CID(0x30)) ? 0 : 2;
     switch (cid)
@@ -262,6 +269,7 @@ uint32_t GrfUpdInit(CID cid3)
     if (cid3 == 0x58) return 0x21 | 2;
     // (s3-player) the path racer 0x98 (no Sly 2 twin): its init 0x183D80 sets the update flags 0xA (game/racer3.cpp)
     if (cid3 == 0x98) return 0x21 | 0xA;
+    if (cid3 == 0x99) return 0x21 | GRFUPD_Update;   // PAL 0x279144 / 0x279150: treasure map
     const int cid = sly3::Cid2FromCid3(cid3);
     switch (cid)
     {
@@ -640,6 +648,8 @@ bool FAloDrawn(const SW* psw, const ALO* palo)
     // update 0x169868 works only while both players (+0x130 / +0x134) are set. Natively it was drawn always (the turf
     // war's single-player Carmelita had both arrows on her): drawn only in a two-player game.
     if (palo->Cid() == 0x7D && !split3::FActive()) return false;
+    // The map's print models have their own draw slot (PAL 0x279E90). A placed model alone is not a print.
+    if (palo->Cid() == 0x7F && !FTreasurePrintDrawn3(psw, palo)) return false;
     // orig: 0x001425B0 (the actors' draw, also under Sly's 0x18A238): an actor using its binocucom (+0xF04 1, on)
     // is not drawn, but in the binocucom view 2 (U19: Sly / Bentley / Murray hidden while looking through it)
     if (pfnDraw == 0x1425B0 || pfnDraw == 0x18A238)

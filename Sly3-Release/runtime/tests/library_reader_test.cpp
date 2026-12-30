@@ -3,10 +3,10 @@
 #include <iostream>
 
 int main(int argc, char** argv) {
-    if (argc != 3) return 2;
+    if (argc != 3 && argc != 4) return 2;
     namespace lib = slyforge::library;
     const auto root = std::filesystem::path(argv[1]);
-    const auto packages = lib::discover(root, argv[2]);
+    const auto packages = lib::discover(root, argv[2], {}, argc == 4 ? argv[3] : "");
     auto results = lib::Json::array();
     for (const auto& pkg : packages) {
 #ifdef _WIN32

@@ -49,6 +49,7 @@ public final class NativeBridge {
     private static volatile ImportState iso = new ImportState();
     private static volatile ImportState hackpack = new ImportState();
     private static volatile ImportState mod = new ImportState();
+    private static volatile ArchiveRequest sly3Archive = new ArchiveRequest(0);
     private static volatile ImportState driver = new ImportState();
 
     // This process's token: the process that started it watches the token's death (startChild).
@@ -105,16 +106,51 @@ public final class NativeBridge {
             input = output = null;
         }
     }
-    private static final class ImportState {
-        volatile boolean pending;
+    private static class ImportState {
+        volatile boolean pending, cancelled;
         volatile double progress;
         volatile String path = "", error = "";
         String[] fields() { return new String[] {pending ? "1" : "0", Double.toString(progress), path, error}; }
     }
 
+    // A provider can finish copying after Cancel, or return an old choice after a new picker opens.
+    // Only the app-created temp file changes ownership, once, on a completed poll from the launcher.
+    static final class ArchiveRequest extends ImportState {
+        // Keep dynamic codes disjoint from the fixed launcher's codes and below 16 bits.
+        static final int FIRST = 0x4300, LAST = 0x4fff;
+        final int request;
+        private File ready;
+
+        ArchiveRequest(int code) { request = code; }
+        ArchiveRequest next() {
+            cancel();
+            return new ArchiveRequest(request < FIRST || request >= LAST ? FIRST : request + 1);
+        }
+        synchronized void publish(File temporary) throws IOException {
+            if (cancelled) throw new IOException("Cancelled");
+            ready = temporary;
+        }
+        synchronized String[] take() {
+            String[] result = fields();
+            if (!pending && ready != null) {
+                result[2] = ready.getAbsolutePath();
+                ready = null;
+            }
+            return result;
+        }
+        synchronized void cancel() {
+            cancelled = true;
+            if (ready != null) {
+                ready.delete();
+                ready = null;
+            }
+        }
+    }
+
     static native void nativeInitialize(String files, String libraries);
     static native void nativeAttachPipes(int input, int output);
-    static native void nativeTouch(boolean active, float[] axes, boolean[] buttons);
+    // A negative context cancels touches immediately, including any unsampled panel tap.
+    static native void nativeTouch(boolean active, float[] axes, boolean[] buttons, int context);
     static native void nativeThermalStatus(int status);
     static native int nativeRunExtractor(String[] arguments);
     static native int nativeRunRuntime(String program, String[] arguments);
@@ -548,13 +584,20 @@ public final class NativeBridge {
         if (current instanceof GameActivity) ((GameActivity)current).prepareNativeShutdown();
         org.libsdl.app.SDLActivity.nativeResume();
     }
+    private static volatile int touchDeviceRevision;
+    // The UI thread owns device notifications. A queued SDL visibility request can predate a USB change.
+    static void touchDevicesChanged() { ++touchDeviceRevision; }
     public static void setTouchControlsVisible(boolean visible) {
         Activity current = activity;
         if (current instanceof GameActivity) {
-            UI.post(() -> ((GameActivity)current).setTouchControlsVisible(visible));
+            final int revision = touchDeviceRevision;
+            UI.post(() -> {
+                if (current == activity && revision == touchDeviceRevision)
+                    ((GameActivity)current).setTouchControlsVisible(visible);
+            });
         }
     }
-    /** TouchLayout.CONTEXT_*: gameplay, menu or cinematic. Sent only on change. */
+    /** TouchLayout.CONTEXT_* for gameplay, menus, films and interactive controls. Sent only on change. */
     public static void setTouchContext(int context) {
         Activity current = activity;
         if (current instanceof GameActivity) UI.post(() -> ((GameActivity)current).setTouchContext(context));
@@ -574,6 +617,24 @@ public final class NativeBridge {
             } catch (Exception error) { iso.error = "No document picker is available"; iso.pending = false; }
         });
     }
+    /** Pick just the archive. The existing folder import still uses PICK_MOD. */
+    public static synchronized void selectSly3Archive() {
+        ArchiveRequest state = sly3Archive.next();
+        state.pending = true;
+        sly3Archive = state;
+        Activity current = activity;
+        if (current == null) { state.error = "Android launcher is unavailable"; state.pending = false; return; }
+        UI.post(() -> {
+            if (state.cancelled) return;
+            try {
+                // Providers often advertise .sly3mod as an unknown type. Verify the name and archive separately.
+                current.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), state.request);
+            } catch (Exception error) { state.error = "No document picker is available"; state.pending = false; }
+        });
+    }
+    public static String[] sly3ArchiveStatus() { return sly3Archive.take(); }
+    public static void cancelSly3Archive() { sly3Archive.cancel(); }
     public static void importMod() {
         mod = new ImportState(); mod.pending = true;
         Activity current = activity;
@@ -679,8 +740,10 @@ public final class NativeBridge {
     }
     static void selectionResult(int request, int result, Intent data) {
         if (request == PICK_HACKPACK_FILES || request == PICK_HACKPACK_TREE) { hackpackResult(request, result, data); return; }
-        if (request != PICK_ISO && request != PICK_MOD && request != PICK_DRIVER) return;
-        ImportState state = request == PICK_ISO ? iso : request == PICK_DRIVER ? driver : mod;
+        ArchiveRequest archive = sly3Archive;
+        boolean isArchive = request != 0 && request == archive.request && !archive.cancelled && archive.pending;
+        if (request != PICK_ISO && request != PICK_MOD && request != PICK_DRIVER && !isArchive) return;
+        ImportState state = request == PICK_ISO ? iso : request == PICK_DRIVER ? driver : isArchive ? archive : mod;
         Activity current = activity;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null || current == null) {
             state.pending = false; return;
@@ -693,7 +756,29 @@ public final class NativeBridge {
         new Thread(() -> {
             File staging = null;
             try {
-                if (request == PICK_DRIVER) {
+                if (isArchive) {
+                    String name = "";
+                    long size = -1;
+                    try (Cursor cursor = current.getContentResolver().query(uri,
+                            new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            if (!cursor.isNull(0)) name = cursor.getString(0).toLowerCase(java.util.Locale.ROOT);
+                            if (!cursor.isNull(1)) size = cursor.getLong(1);
+                        }
+                    }
+                    if (!name.endsWith(".sly3mod") && !name.endsWith(".zip"))
+                        throw new IOException("Choose a .sly3mod or .zip mod package.");
+                    final long limit = 4L << 30;
+                    if (size > limit) throw new IOException("Selected content exceeds the import size limit");
+                    File cache = current.getCacheDir();
+                    long available = new StatFs(cache.getAbsolutePath()).getAvailableBytes() - (32L << 20);
+                    if (available <= 0 || size > available) throw new IOException("Not enough free storage to import selected content");
+                    staging = File.createTempFile("sly3-", name.endsWith(".zip") ? ".zip" : ".sly3mod", cache);
+                    // copyFile also checks bytes read when the provider omits or misreports the size.
+                    copyFile(current, uri, staging, state, size, Math.min(available, limit));
+                    archive.publish(staging);
+                    staging = null;
+                } else if (request == PICK_DRIVER) {
                     File drivers = new File(current.getFilesDir(), "drivers");
                     if (!drivers.isDirectory() && !drivers.mkdirs()) throw new IOException("Cannot create the drivers folder");
                     staging = new File(drivers, "import-" + System.nanoTime() + ".zip");
@@ -803,6 +888,7 @@ public final class NativeBridge {
             if (input == null) throw new IOException("Cannot read selected document");
             byte[] bytes = new byte[1 << 20]; long copied = 0; int count;
             while ((count = input.read(bytes)) != -1) {
+                if (state.cancelled) throw new IOException("Cancelled");
                 if (copied > maximumBytes - count) throw new IOException("Selected content exceeds the import size limit");
                 if ((copied & ((64L << 20) - 1)) < bytes.length &&
                     new StatFs(destination.getParent()).getAvailableBytes() < count + (32L << 20))
@@ -1028,7 +1114,7 @@ public final class NativeBridge {
         if (current != null) UI.post(() -> {
             try {
                 String id = SafeHouseDocumentsProvider.documentId(current.getFilesDir(), new File(path));
-                Uri folder = DocumentsContract.buildDocumentUri(SafeHouseDocumentsProvider.AUTHORITY, id);
+                Uri folder = DocumentsContract.buildDocumentUri(SafeHouseDocumentsProvider.authority(current), id);
                 Intent browse = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     .putExtra(DocumentsContract.EXTRA_INITIAL_URI, folder);

@@ -100,7 +100,7 @@ uint32_t Ib3Projectile(const LO* plo, uint32_t ib)
     case 0x16C: return 0xFFFF;     // (Sly 3's EOPID 432 has no field: the default)
     case 0x1E0: case 0x1E4: case 0x1EC: case 0x1F0: case 0x1F4: return ib - 0x1C;
     case 0x260: case 0x264: case 0x26C: case 0x270: case 0x274: return ib - 0x20;
-    default: return ib;
+    default: return ib >= 0x238 && ib < 0x260 ? ib - 0x20 : ib;   // the missiles' two lists (OverlapKindMissile)
     }
 }
 // (a translated offset is the original's: read where the option is stored, brx.h OptionFieldKey; natively the load
@@ -508,6 +508,15 @@ void ResetProjectileInstance(LO* plo, LO*)
 }
 NATIVEFN(0x13BB80, ResetProjectileInstance);
 
+// orig3: 0x1D6ED8 / 0x1D6F00 (a count at ib, then the four entries)
+void AddMissilePass(LO* plo, uint32_t ib, int n)
+{
+    const uint32_t c = plo->U32Field3(0, ib, 0);
+    if (c >= 4) return;
+    plo->SetField3(0, ib + 4 + 4 * c, static_cast<uint32_t>(n));
+    plo->SetField3(0, ib, c + 1);
+}
+
 struct INITPROJECTILE
 {
     INITPROJECTILE()
@@ -558,6 +567,11 @@ struct INITPROJECTILE
             if (FCidDerivedFrom(plo->Cid(), S3CID(0x4F))) ExpireIn(static_cast<ALO*>(plo), GArg(a, 0));
             return CRef(TAGK_Void);
         });
+        // orig3: 0x00105B18 / 0x00105BA0 (EOPIDs 449 / 450): 0x1D6ED8 / 0x1D6F00 each add an oid / a class, four at most,
+        // to the lists OverlapKindMissile passes through, e.g. the Panda King's rockets 35210 one another. Both lists
+        // stayed empty: the rockets of a volley blew each other up in the air
+        RegisterObjectMethod3(0x105B18, [](LO* plo, const std::vector<CRef>& a) { AddMissilePass(plo, 0x218, NArg(a, 0)); return CRef(TAGK_Void); });
+        RegisterObjectMethod3(0x105BA0, [](LO* plo, const std::vector<CRef>& a) { AddMissilePass(plo, 0x22C, NArg(a, 0)); return CRef(TAGK_Void); });
         // orig: 0x00104CF8 (EOPID 390, option 493's thunk): 0x13B860, the end now (the blast's hits, its event 5), e.g.
         // the Ep3 TNT barrel's charge 18407 (cid 0x4F): the barrel's fuse clip (ASEG 98049's start event: block 95845
         // module 2) sets it off; its event 5 (module 3) then has the dispenser 95844 drop the next barrel (1311)
@@ -761,7 +775,7 @@ int OverlapKindProjectile(ALO* pa, ALO* pb)
     return r;
 }
 // orig: 0x001B1F40 (classes 0x50..0x52, vt slot 61): 0x13BBF8, and at least 1 with the objects of the oid list
-// (+0x238 count, +0x23C) and of the class list (+0x24C count, +0x250)
+// (+0x238 count, +0x23C) and of the class list (+0x24C count, +0x250) (Sly 3: +0x218 and +0x22C)
 int OverlapKindMissile(ALO* pa, ALO* pb)
 {
     int r = OverlapKindProjectile(pa, pb);

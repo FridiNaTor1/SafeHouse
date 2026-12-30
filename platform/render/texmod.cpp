@@ -397,7 +397,7 @@ std::string SzTextureModName(const std::vector<uint8_t>& rgba, int dx, int dy)
     return sz;
 }
 
-bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vector<uint8_t>& out, int* pw, int* ph)
+static bool LoadTextureReplacement(const std::vector<uint8_t>& rgba, int dx, int dy, std::vector<uint8_t>& out, int* pw, int* ph, bool* fromPack)
 {
     CModStore& mods = Mods();
     if (mods.FEmpty()) return false;
@@ -406,16 +406,23 @@ bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vect
     const std::string name = SzTextureModName(rgba, dx, dy);
     const MODSRC* psrc = mods.Find(name);
     if (fStats) TexStatsAdd(TEXSTATK_Hash, MsTexStatsNow() - t0);
+    if (fromPack) *fromPack = psrc && psrc->isrc == 1;
     return psrc && mods.Load(name, *psrc, out, pw, ph);
+}
+bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vector<uint8_t>& out, int* pw, int* ph)
+{
+    return LoadTextureReplacement(rgba, dx, dy, out, pw, ph, nullptr);
 }
 
 namespace
 {
-std::unordered_map<unsigned, double> s_settexMod;   // a texture mod's GL texture: its GPU bytes (with mips)
+struct ReplacementInfo { double bytes; bool surface; };
+std::unordered_map<unsigned, ReplacementInfo> s_settexMod;
+bool s_enablePackSurfaces = false;
 double s_cbMods = 0;
 
 // The replacement's texels as a GL texture with its mip chain, or 0 (over the GPU's limit)
-unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, int dy)
+unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, int dy, bool fromPack)
 {
     GLint cMax = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &cMax);
@@ -455,7 +462,11 @@ unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, i
     if (clevel > 1) { if (pk) pk->generateMipmaps(tex); else glGenerateMipmap(GL_TEXTURE_2D); }
     if (fStats) { glFinish(); TexStatsAdd(TEXSTATK_Mips, MsTexStatsNow() - t0); }
     const double cb = double(w) * h * 4 * (clevel > 1 ? 4.0 / 3.0 : 1.0);
-    s_settexMod[tex] = cb;
+    bool surface = s_enablePackSurfaces && fromPack;
+    if (surface)
+        for (size_t i = 3; i < ab.size(); i += 4)
+            if (ab[i] < 128) { surface = false; break; }
+    s_settexMod[tex] = {cb, surface};
     s_cbMods += cb;
     // (SLY2N_MODSTATS=1: each replacement's upload, with the live count and GPU memory; MODDING.md "Limits")
     static const bool s_fStats = std::getenv("SLY2N_MODSTATS") != nullptr;
@@ -470,8 +481,9 @@ unsigned GlTexFromMod(const std::vector<uint8_t>& rgba, int dx, int dy)
 {
     std::vector<uint8_t> ab;
     int w = 0, h = 0;
-    if (!FLoadTextureMod(rgba, dx, dy, ab, &w, &h)) return 0;
-    return GlTexFromTexels(ab, w, h, dx, dy);
+    bool fromPack = false;
+    if (!LoadTextureReplacement(rgba, dx, dy, ab, &w, &h, &fromPack)) return 0;
+    return GlTexFromTexels(ab, w, h, dx, dy, fromPack);
 }
 
 // ---- The texture mods streamed (texmod.h)
@@ -484,6 +496,7 @@ struct STREAMED
     uint32_t gen;
     int dx, dy, w = 0, h = 0;
     std::vector<uint8_t> texels;
+    bool fromPack = false;
 };
 struct STREAM
 {
@@ -553,6 +566,7 @@ void RequestTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, const v
             const std::string name = SzTextureModName(rgba, dx, dy);
             const MODSRC* psrc = mods.Find(name);
             fLoaded = psrc && mods.Load(name, *psrc, s.texels, &s.w, &s.h);
+            s.fromPack = fLoaded && psrc->isrc == 1;
         }
         --st.crunning;
         std::lock_guard<std::mutex> lock(st.mutex);
@@ -575,7 +589,7 @@ void TakeTextureMods(std::vector<TEXMODREADY>& aready, size_t cbBudget)
     }
     for (const STREAMED& s : a)
         if (s.gen == st.gen.load())
-            if (const GLuint tex = GlTexFromTexels(s.texels, s.w, s.h, s.dx, s.dy)) aready.push_back({{s.key[0], s.key[1]}, tex});
+            if (const GLuint tex = GlTexFromTexels(s.texels, s.w, s.h, s.dx, s.dy, s.fromPack)) aready.push_back({{s.key[0], s.key[1]}, tex});
 }
 
 bool WaitTextureMods(double ms)
@@ -722,11 +736,17 @@ void TexStatsWorld()
 }
 
 bool FTextureIsMod(unsigned tex) { return tex != 0 && s_settexMod.count(tex) != 0; }
+void EnablePackSurfaces(bool enabled) { s_enablePackSurfaces = enabled; }
+bool FTextureIsPackSurface(unsigned tex)
+{
+    const auto it = s_settexMod.find(tex);
+    return it != s_settexMod.end() && it->second.surface;
+}
 void ForgetModTexture(unsigned tex)
 {
     const auto it = s_settexMod.find(tex);
     if (it == s_settexMod.end()) return;
-    s_cbMods -= it->second;
+    s_cbMods -= it->second.bytes;
     s_settexMod.erase(it);
 }
 

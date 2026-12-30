@@ -2210,6 +2210,7 @@ void JOBSLEEP::Exit()
     JOBMOVE::Exit();
     SetSleepState(-1);
     SetHeldNoise(&pnoise, nullptr, glm::vec3(0.0f), nullptr);  // 0x156BE0
+    pguard->nE88 = pguard->nE84;  // (Sly 3: the darts' count full again)
 }
 // orig: 0x0017A5B0: 0 asleep (the entry's state machine to 0x44) for GRandInRange(+0xE7C, +0xE80); 1 waking (0x43)
 void JOBSLEEP::SetSleepState(int n)

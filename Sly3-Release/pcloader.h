@@ -64,6 +64,10 @@ enum PCKWS
 
 void RequestPcKeptWorld(int iwrec);
 PCKWS PckwsKeptWorld(int iwrec);
+// Full local scenery for the atlas. Never add its inert actors to the live SW.
+PCKWS PcGeometrySource(int iwrec, SW*& source, bool request, bool canAttach);
+// Call on the game thread after detaching all graphics and physics users.
+void ReleasePcGeometrySource(int iwrec);
 bool FPcKeptWorldsLoading();   // any request not Ready / Failed yet
 // Test replays can exhaust their scripted input before background startup reads finish.
 bool FWaitForPcKeptReads();

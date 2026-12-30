@@ -9,6 +9,20 @@ namespace SlySdk.Native;
 
 public partial class MainWindow
 {
+    private static async Task SmokeLuaLibraryBundle(string output)
+    {
+        var lua=ProjectArchive.Create("Module probe","SlyForge","");
+        lua.Manifest["regions"]=new JsonArray("Europe");
+        lua.SetText(SafeHouseLuaMods.ProjectSource,
+            "local hud=require('dashboard')\nreturn { on_world_ready=function(ctx) return hud.show(ctx.world) end }");
+        lua.SetText(SafeHouseLuaLibraries.PathFor("dashboard"),
+            "local fmt=require('fmt')\nreturn { show=function(name) return fmt.wrap(name) end }");
+        lua.SetText(SafeHouseLuaLibraries.PathFor("fmt"),
+            "return { wrap=function(name) return 'Module test '..name end }");
+        var map=await SafeHouseLuaMods.Build(lua,null,[],new Dictionary<string,byte[]>(),Path.Combine(output,"modules.sly3mod"));
+        if (!map.HasLibraries) throw new InvalidOperationException("Missing Lua libraries.");
+    }
+
     private async Task SmokeLuaMod(string output, string executable, string coverFile)
     {
         Run("language-en");

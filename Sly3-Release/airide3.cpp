@@ -22,7 +22,11 @@
 #include "vecmat.h"
 #include "game/sly3.h"
 #include "game/task3.h"
+#include "game/suck3.h"
+#include "jt.h"
+#include "vtnative.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -77,6 +81,61 @@ JOBRIDE3* PjobRide(GUARD* pg)
     for (const auto& pj : pg->stack.ajob)
         if (pj->cid == CID_JOBRIDE3) return static_cast<JOBRIDE3*>(pj.get());
     return nullptr;
+}
+
+// USA 0x1F60E8 / PAL 0x1F6560. Dispatch after the ride job has finished updating.
+// The guard's own damage table and reaction decide whether to end the ride.
+void RideWallHit(void* object, int)
+{
+    ALO* guard = static_cast<ALO*>(object);
+    GUARD* pg = PguardFromLo(guard);
+    if (!pg || !FGuardState(pg, IstateGuard2FromIstate3(0x41))) return;
+    const int entry = St(pg).isoeCustom;
+    if (entry < 0 || size_t(entry) >= guard->asoe.size()) return;
+    CTMSG hit;
+    hit.ploSender = hit.ploReceiver = guard;
+    hit.pvOther = &guard->asoe[entry];
+    hit.grfFilter = 0x200;
+    hit.nState = 10;
+    PaloAcceptContact(&hit);
+}
+
+// USA 0x1F6300 / PAL 0x1F6778. While the Guru is aboard, only a head-on
+// collision with a stationary obstacle counts. Use the actual guard pose.
+bool FPostRideWallHit(const GUARD* pg, bool ridden)
+{
+    // A mode-1 ride keeps its rider through hits (USA 0x1F5BF8). Its
+    // state 6 still uses the mount clip, so it cannot recoil from this contact.
+    // Leave the scripted ride in control until that hit job is implemented.
+    if (NMode(pg) == 1) return false;
+    OXA* attachment = Poxa(pg->palo);
+    if (!attachment) return false;
+    for (OX* ox = attachment->pox; ox; ox = ox->poxNext)
+        for (XP* xp = ox->pxp; xp; xp = xp->pxpNext)
+        {
+            if (xp->xpk == 10 || xp->xpk == 14 || std::fabs(xp->normal.z) > 0.7f) continue;
+            if (ridden)
+            {
+                // Both overlap records share this contact. Its normal points toward end zero.
+                const int side = xp->axpd[1].paloRoot == pg->palo ? 1 : 0;
+                const glm::vec2 facing(MatJtLo(pg->palo)[0]), normal(side == 0 ? xp->normal : -xp->normal);
+                const float f = glm::length(facing), n = glm::length(normal);
+                if (f < 0.0001f || n < 0.0001f) continue;
+                const float cosine = glm::dot(facing, normal) / (f * n);
+                // USA 0x325500 / PAL 0x325E50. As difficulty eases the hit has to be more direct.
+                const float limit = std::clamp(-0.7f - 0.2f * GSuck3(), -0.9f, -0.7f);
+                if (FPrint()) std::printf("ride3: guard %d wall cosine %.4f limit %.4f (t %.3f)\n",
+                                          pg->palo->oid, cosine, limit, g_clock.t);
+                if (cosine > limit) continue;
+                ALO* other = xp->axpd[1 - side].palo;
+                if (!other) continue;
+                auto still = reinterpret_cast<bool (*)(ALO*)>(PvNativeVt(other, 62));
+                if (!(still ? still(other) : FAloStill(other))) continue;
+            }
+            PostDeferredCall(pg->palo, FN3_TAG | 0x1F60E8, RideWallHit);
+            return true;
+        }
+    return false;
 }
 
 // the position record's world place (kind2.cpp PosRecord: the kind-2 player's frame), else the object's
@@ -321,7 +380,7 @@ void JOBRIDE3::Update()
             break;
         case 1: case 2:
         {
-            // (0x1F6300: a wall ahead -> the deferred call D_00325490: not ported)
+            if (FPostRideWallHit(pg, ploRider != nullptr)) break;
             if (!ploRider && PloGuardRider3(pg))
             {
                 ploRider = PloGuardRider3(pg);
@@ -354,10 +413,12 @@ void JOBRIDE3::Update()
             // orig3 0x132A50 state 1 (kind 5: no fall state, gE4 FLT_MAX): on the ground 0.15 s after the take-off ->
             // 0x132BC0 (kinds 3..6: 4, the end: 0x131610(1), the job done) -> 0x1F6148(2); (5 s in the air: the same)
             if ((g_clock.t - tSt > 0.15f && FGuardFloor(pg)) || g_clock.t - tSt > 5.0f) SetState(2);
+            else if (FPostRideWallHit(pg, ploRider != nullptr)) break;
             else if (NMode(pg) != 1 && ppc && GrfPadctlTakePressed(ppc, BTN3_Triangle, 0.15f)) RiderOff();
             break;
         case 4:
             if (FChildDone(pchild)) SetState(2);
+            else if (FPostRideWallHit(pg, ploRider != nullptr)) break;
             else if (NMode(pg) != 1 && ppc && GrfPadctlTakePressed(ppc, BTN3_Triangle, 0.15f)) RiderOff();
             break;
         case 5: case 6:

@@ -10,8 +10,12 @@ internal static class SafeHouseWorldPreview
 {
     internal static async Task<BitmapSource> Render(
         SafeHouseInstallations.Installation installation, SafeHouseInstallations.World world,
-        CancellationToken cancellationToken, string? modDirectory = null)
+        CancellationToken cancellationToken, string? modDirectory = null,
+        byte[]? atmosphere = null, ProjectArchive.LevelPackage? level = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (level != null && (modDirectory != null || atmosphere != null))
+            throw new InvalidOperationException("The generated map must carry its own environment.");
         var executable = installation.RuntimePath;
         if (!File.Exists(executable)) throw new InvalidOperationException("SafeHouse is needed to render this level.");
 
@@ -27,11 +31,26 @@ internal static class SafeHouseWorldPreview
                 WorkingDirectory = Path.GetDirectoryName(executable)!,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
+            SafeHousePlaytest.ApplyRuntimeDependencyPath(start, installation);
             foreach (var argument in new[] {
                 "--data-dir", installation.DataDirectory, "--user-dir", profile, "--mods", Path.Combine(profile, "Mods"),
-                "--world", world.Record.ToString(CultureInfo.InvariantCulture), "--frames", "120", "--screenshot", output })
+                "--fixed-dt", "--frames", "120", "--screenshot", output })
                 start.ArgumentList.Add(argument);
-            ConfigureRenderer(start, world, "1200x720");
+            if (level != null)
+            {
+                start.ArgumentList.Add("--mod-test-world");
+                start.ArgumentList.Add("--mod-level-package");
+                start.ArgumentList.Add(level.Stage(scratch, true));
+            }
+            else
+            {
+                start.ArgumentList.Add("--world");
+                start.ArgumentList.Add(world.Record.ToString(CultureInfo.InvariantCulture));
+                if (atmosphere != null)
+                    await SafeHousePlaytest.StageAtmosphere(start, scratch, world, atmosphere,
+                        "This player cannot preview this environment. Update the SlyForge runtime.").ConfigureAwait(false);
+            }
+            ConfigureRenderer(start, world, "1200x720", level != null);
             if (modDirectory is null) start.ArgumentList.Add("--no-mod-packages");
             else
             {
@@ -62,6 +81,17 @@ internal static class SafeHouseWorldPreview
                 throw new InvalidDataException(error ?? $"SafeHouse exited with code {process.ExitCode}.");
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            if (level != null && !stderr.Result.Contains("level design: base=", StringComparison.Ordinal) &&
+                !stdout.Result.Contains("level design: base=", StringComparison.Ordinal))
+                throw new InvalidDataException("The selected player did not load the generated level.");
+            if (atmosphere != null || level?.HasAtmosphere == true)
+            {
+                var source = level == null ? "preview" : "package";
+                var applied = $"atmosphere applied world={world.Record} source={source} ";
+                if (!stderr.Result.Contains(applied, StringComparison.Ordinal) && !stdout.Result.Contains(applied, StringComparison.Ordinal))
+                    throw new InvalidDataException("SafeHouse did not apply this environment to the requested map.");
+            }
             using var imageFile = File.OpenRead(output);
             var image = BitmapFrame.Create(imageFile, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
             if (image.PixelWidth != 1200 || image.PixelHeight != 720 || !HasVisibleScene(image))
@@ -74,14 +104,14 @@ internal static class SafeHouseWorldPreview
         finally { CleanScratch(scratch); }
     }
 
-    internal static void ConfigureRenderer(ProcessStartInfo start, SafeHouseInstallations.World world, string size)
+    internal static void ConfigureRenderer(ProcessStartInfo start, SafeHouseInstallations.World world, string size, bool generated = false)
     {
         start.ArgumentList.Add("--headless");
         start.ArgumentList.Add("--renderer");
         start.ArgumentList.Add("opengl");
         start.ArgumentList.Add("--size");
         start.ArgumentList.Add(size);
-        if (world.Code != "v_ext") return;
+        if (generated || world.Code != "v_ext") return;
         start.ArgumentList.Add("--camera");
         start.ArgumentList.Add("-3000,0,1800,0,-25");
     }

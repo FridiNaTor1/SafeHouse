@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
@@ -16,6 +17,9 @@ public partial class MainWindow
     private SafeHouseInstallations.World? activeWorld;
     private bool updatingInstallations;
     private SafeHouseWorldBridge.World? openWorld;
+    private WorldObjectRow[] indexedWorldObjects = [];
+    private ILookup<int, WorldObjectRow>? worldObjectsByGroup;
+    private HashSet<int> sharedWorldObjectIds = [];
     private int worldLoadVersion;
     private bool showingWorldMap = true;
     private CancellationTokenSource? worldRender;
@@ -29,11 +33,13 @@ public partial class MainWindow
         if (!CanCloseNativeWorld()) return;
         installedGames = SafeHouseInstallations.Discover(settings.GameManifest, settings.GameExecutable);
         activeInstallation = installedGames.FirstOrDefault();
+        if (project != null) activeInstallation = ProjectInstallation(project, activeInstallation) ?? activeInstallation;
         ResetWorldSelection();
         indexedTextureDirectory = null;
         UpdateInstallationControls();
         UpdateTree();
         if (current == "worlds") RefreshBrowser();
+        else RefreshLinkedVehicleAssets();
     }
 
     private string GameLabel(SafeHouseInstallations.Installation game) => game.Region == "Europe" ? "Sly 3 PAL" : "Sly 3 USA";
@@ -63,18 +69,26 @@ public partial class MainWindow
         BottomTarget.Text = activeInstallation is { } target
             ? T($"Game · {GameLabel(target)}", $"Game · {GameLabel(target)}")
             : T("Game · Nog te koppelen", "Game · Not connected");
-        HubWorlds.Content = T("▦  Werelden", "▦  Worlds");
+        HubWorldsText.Text = T("Level bewerken", "Edit level");
         WorldMapTab.Content = T("Kaartweergave", "Map preview");
+        WorldTopTab.Content = T("Van boven","Top view");
+        WorldTopTab.ToolTip = T("Bewerk de echte spelkaart recht van boven.", "Edit the game's original terrain from directly above.");
         WorldObjectsTab.Content = T("Objecten", "Objects");
         UpdateNativeWorldControls();
         WorldRefreshPreview.Content = T("Vernieuw preview", "Refresh preview");
-        WorldGroupsTitle.Text = T("Wereldgroepen", "World groups");
+        WorldGroupsTitle.Text = T("Objectgroepen", "Object groups");
         WorldObjectsTitle.Text = T("Objecten", "Objects");
         WorldObjectPlaceholder.Text = T("Doorzoek de wereld…", "Search the whole world…");
         WorldObjectQuery.ToolTip = T("Zoek op klasse, groep of object-ID", "Search by class, group, or object ID");
         WorldSearchEmpty.Text = T("Geen objecten gevonden.", "No matching objects.");
         UpdateSpliceGroupControl();
         System.Windows.Automation.AutomationProperties.SetName(WorldObjectQuery, (string)WorldObjectQuery.ToolTip);
+        if (openWorld is { } opened)
+        {
+            IndexWorldObjectRows(opened);
+            ShowWorldObjects();
+        }
+        UpdateWorldObjectFocus();
         if (current == "scripts") RefreshScriptPreviewWorlds();
     }
 
@@ -95,6 +109,7 @@ public partial class MainWindow
         UpdateInstallationControls();
         UpdateTree();
         if (current == "worlds") RefreshBrowser();
+        else RefreshLinkedVehicleAssets();
         Log(T($"{GameLabel(installation)} gekoppeld · {installation.Worlds.Count} werelden",
             $"{GameLabel(installation)} connected · {installation.Worlds.Count} worlds"));
     }
@@ -131,13 +146,14 @@ public partial class MainWindow
             ? $"{GameLabel(installation)} · {T("wereld", "world")} {item.Record}"
             : activeInstallation is null
                 ? T("Kies een SafeHouse-installatie om de originele werelden te zien.", "Choose a SafeHouse installation to see its original worlds.")
-                : T("Selecteer een wereld uit de lijst.", "Select a world from the list.");
+                : T("Kies een level onder Werelden in de Project Explorer.", "Choose a level under Worlds in Project Explorer.");
         WorldObjectsTab.IsEnabled = world is not null;
         WorldMapTab.IsEnabled = world is not null && File.Exists(activeInstallation?.RuntimePath);
         UpdateNativeWorldControls();
         WorldRefreshPreview.IsEnabled = world is { Code: not "dvd_menu" } && worldRender is null;
         InspectorName.Text = world?.Code ?? "";
         InspectorDetails.Text = world is null ? "" : WorldDetails.Text;
+        RefreshLevelChooser();
         if (openWorld is { } opened) SetWorldSummary(opened);
         UpdateActiveWorldTree();
     }
@@ -149,6 +165,9 @@ public partial class MainWindow
         worldIndexTask = worldPreviewTask = Task.CompletedTask;
         CancelWorldRender();
         openWorld = null;
+        indexedWorldObjects = [];
+        worldObjectsByGroup = null;
+        sharedWorldObjectIds.Clear();
         WorldPreviewImage.Source = null;
         WorldPreviewStatus.Text = "";
         WorldPreviewHint.Text = T("Kies een level in de wereldlijst.", "Select a level in the world list.");
@@ -157,9 +176,11 @@ public partial class MainWindow
         WorldGroups.ItemsSource = null;
         WorldObjects.ItemsSource = null;
         WorldObjectQuery.Clear();
+        WorldObjectCount.Text = "";
+        UpdateWorldObjectFocus();
     }
 
-    private void OpenWorldSelection(SafeHouseInstallations.World? world, string? automatedCheck = null)
+    private void OpenWorldSelection(SafeHouseInstallations.World? world, string? automatedCheck = null, bool preferEditor = false)
     {
         if (world is null || world == activeWorld) return;
         if (!CanCloseNativeWorld())
@@ -170,7 +191,7 @@ public partial class MainWindow
             return;
         }
         DisplayWorld(world);
-        if (WorldLiveTab.IsEnabled && (!IsSmokeTest() || automatedCheck is not null))
+        if (WorldLiveTab.IsEnabled && (preferEditor || !IsSmokeTest() || automatedCheck is not null))
         {
             StartNativeWorld(activeInstallation!, world, automatedCheck);
             return;
@@ -197,9 +218,12 @@ public partial class MainWindow
         WorldContents.Visibility = !map && openWorld is not null ? Visibility.Visible : Visibility.Collapsed;
         WorldMapTab.Style = (Style)FindResource(map ? "Primary" : typeof(Button));
         WorldObjectsTab.Style = (Style)FindResource(!map ? "Primary" : typeof(Button));
-        WorldLiveTab.Style = (Style)FindResource(typeof(Button));
+        WorldTopTab.Style = WorldLiveTab.Style = (Style)FindResource(typeof(Button));
         if (current == "worlds")
         {
+            Grid.SetColumn(PreviewDock, 2);
+            Grid.SetColumnSpan(PreviewDock, 3);
+            BrowserDock.Visibility = BrowserSplit.Visibility = Visibility.Collapsed;
             SelectWorkspaceInTree(current);
             if (!map && openWorld is null && worldIndexTask.IsCompleted) worldIndexTask = LoadSelectedWorld();
         }
@@ -218,6 +242,13 @@ public partial class MainWindow
     {
         CancelWorldRender();
         if (activeInstallation is not { } installation || activeWorld is not { } world) return;
+        if (withEdits)
+        {
+            try { SyncNativeAtmosphere(); }
+            catch (Exception issue) { LogBuild(issue.Message, OutputLevel.Error); return; }
+            if (SafeHouseNativeWorldProject.HasAtmosphere(project, installation, world))
+                installation = PlaytestInstallation(installation, false, world);
+        }
         if (world.Code == "dvd_menu")
         {
             WorldPreviewHint.Text = T("Dit is het DVD-menu. Kies een speelbaar level of bekijk de menu-objecten.", "This is the DVD menu. Choose a playable level or inspect its menu objects.");
@@ -263,7 +294,8 @@ public partial class MainWindow
                 var scripts = SafeHouseSpliceScripts.Changed(archive).Where(script =>
                     script.Origin.Region == installation.Region && script.Origin.Record == world.Record).ToArray();
                 var snapshots = SafeHouseNativeWorldProject.Read(archive, installation, world);
-                if (drafts.Length == 0 && scripts.Length == 0 && snapshots.Length == 0) return;
+                if (drafts.Length == 0 && scripts.Length == 0 && snapshots.Length == 0
+                    && !SafeHouseNativeWorldProject.HasAtmosphere(archive, installation, world)) return;
                 var replacements = GetTextureReplacements(archive);
                 staging = Directory.CreateTempSubdirectory("sly-sdk-playtest-");
                 var path = Path.Combine(staging.FullName, "preview.sly3mod");
@@ -329,6 +361,7 @@ public partial class MainWindow
             var result = await Task.Run(() => SafeHouseWorldBridge.ReadWorld(installation.DataDirectory, selected.Record));
             if (version != worldLoadVersion || current != "worlds") return;
             openWorld = result;
+            IndexWorldObjectRows(result);
             if (!showingWorldMap) WorldContents.Visibility = Visibility.Visible;
             WorldGroups.ItemsSource = result.Groups;
             WorldGroups.SelectedItem = result.Groups.FirstOrDefault(group => group.Level && group.ObjectCount > 0)
@@ -373,41 +406,139 @@ public partial class MainWindow
 
     private void FilterWorldObjects(object sender, TextChangedEventArgs e) { if (ready) ShowWorldObjects(); }
 
+    private void IndexWorldObjectRows(SafeHouseWorldBridge.World world)
+    {
+        indexedWorldObjects = world.Groups.SelectMany(group =>
+        {
+            var groupName = WorldGroupLabel(group);
+            var instance = 0;
+            var dome = 0;
+            return group.Objects.Select(item =>
+            {
+                var type = string.IsNullOrWhiteSpace(item.ClassName) ? $"0x{item.ClassId:X2}" : item.ClassName;
+                var name = item.ClassId switch
+                {
+                    0x08 => $"{groupName} · {T("Exemplaar", "Instance")} {++instance}",
+                    0x6E => $"{T("Luchtkoepel", "Sky dome")} {++dome}",
+                    _ => type
+                };
+                return new WorldObjectRow(group, item, name, type);
+            });
+        }).ToArray();
+        worldObjectsByGroup = indexedWorldObjects.ToLookup(row => row.Group.Index);
+        sharedWorldObjectIds = indexedWorldObjects.GroupBy(row => row.Object.Oid)
+            .Where(items => items.Skip(1).Any()).Select(items => items.Key).ToHashSet();
+    }
+
+    private static string WorldGroupLabel(SafeHouseWorldBridge.Group group)
+    {
+        var source = group.DisplayName;
+        if (source.Length > 2 && source[1] == '_' && source[0] is 'c' or 'h' or 'i' or 'm' or 'o' or 'p' or 'v')
+            source = source[2..];
+        var label = source.Replace('_', ' ').Trim();
+        return label.Length == 0 ? group.DisplayName : char.ToUpperInvariant(label[0]) + label[1..];
+    }
+
     private void ShowWorldObjects()
     {
-        if (openWorld is null)
+        if (worldObjectsByGroup is null)
         {
             WorldObjects.ItemsSource = null;
+            WorldObjectCount.Text = "";
             WorldSearchEmpty.Visibility = Visibility.Collapsed;
             return;
         }
+        var previous = WorldObjects.SelectedItem as WorldObjectRow;
         var query = WorldObjectQuery.Text.Trim();
         IEnumerable<WorldObjectRow> rows;
         if (query.Length == 0)
             rows = WorldGroups.SelectedItem is SafeHouseWorldBridge.Group group
-                ? group.Objects.Select(item => new WorldObjectRow(group, item))
+                ? worldObjectsByGroup[group.Index]
                 : [];
         else
-            rows = openWorld.Groups.SelectMany(group => group.Objects.Select(item => new WorldObjectRow(group, item)))
+            rows = indexedWorldObjects
                 .Where(row => row.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || row.Metadata.Contains(query, StringComparison.OrdinalIgnoreCase)
                     || row.Group.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || row.Object.Oid.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal));
+                    || row.Object.Oid.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal))
+                .Select(row => row with { IncludeGroup = true });
         var matches = rows.ToArray();
         WorldObjects.ItemsSource = matches;
+        if (previous is not null)
+            WorldObjects.SelectedItem = matches.FirstOrDefault(row => row.Group.Index == previous.Group.Index
+                && row.Object == previous.Object);
+        WorldObjectCount.Text = matches.Length.ToString("N0", CultureInfo.CurrentCulture);
         WorldSearchEmpty.Visibility = matches.Length == 0 && query.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateWorldObjectFocus();
     }
 
     private void SelectWorldObject(object sender, SelectionChangedEventArgs e) { if (ready) UpdateWorldInspector(); }
 
+    private bool IsAddressableWorldObject(WorldObjectRow row) =>
+        row.Object is { Oid: > 0, ClassId: not 0x6E } && !sharedWorldObjectIds.Contains(row.Object.Oid);
+
+    private void UpdateWorldObjectFocus()
+    {
+        var row = WorldObjects.SelectedItem as WorldObjectRow;
+        var shared = row is not null && sharedWorldObjectIds.Contains(row.Object.Oid);
+        var sky = row?.Object.ClassId == 0x6E;
+        var unavailable = row is not null && !WorldLiveTab.IsEnabled;
+        WorldShowObject3D.Content = sky
+            ? T("Bekijk lucht", "View sky")
+            : row is not null && !IsAddressableWorldObject(row)
+                ? T("Open 3D-editor", "Open 3D editor") : T("Toon in 3D", "Show in 3D");
+        WorldShowObject3D.IsEnabled = row is not null && WorldLiveTab.IsEnabled;
+        WorldShowObject3D.ToolTip = row is null
+            ? T("Selecteer een object", "Select an object")
+            : T("Dubbelklik op het object of druk op Enter om dit ook te openen.",
+                "Double-click the object or press Enter to open it here too.");
+        WorldObjectFocusHint.Text = unavailable
+            ? T("De ingebouwde 3D-editor is voor dit level niet beschikbaar.", "The built-in 3D editor is unavailable for this level.")
+            : sky
+                ? T("De luchtkoepel volgt de camera. Bekijk de lucht in het level.",
+                    "The sky dome follows the camera. View the sky in the level.")
+                : shared
+                    ? T("Dit OID komt vaker voor. Kies het juiste exemplaar in het level.",
+                        "This OID is shared. Choose the correct instance in the level.")
+                    : "";
+        WorldObjectFocusHint.Visibility = WorldObjectFocusHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OpenWorldObjectRow(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || e.OriginalSource is not DependencyObject source
+            || ItemsControl.ContainerFromElement(WorldObjects, source) is not ListBoxItem) return;
+        ShowSelectedWorldObject(sender, e);
+    }
+
+    private void OpenWorldObjectFromKeyboard(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !WorldShowObject3D.IsEnabled) return;
+        e.Handled = true;
+        ShowSelectedWorldObject(sender, e);
+    }
+
+    private void ShowSelectedWorldObject(object sender, RoutedEventArgs e)
+    {
+        if (!WorldShowObject3D.IsEnabled || activeInstallation is not { } game || activeWorld is not { } world
+            || openWorld?.Record != world.Record || openWorld.Code != world.Code
+            || WorldObjects.SelectedItem is not WorldObjectRow row) return;
+        ShowNativeWorldTab();
+        if (IsAddressableWorldObject(row)
+            && nativeWorldSession is { } session && session.Game == game && session.World == world)
+            session.Commands = FocusNativeCharacter(session, session.Commands, row.Object.Oid);
+    }
+
     private void UpdateWorldInspector()
     {
         UpdateWorldEditControls();
+        UpdateWorldObjectFocus();
         if (current != "worlds" || openWorld is null) return;
         if (WorldObjects.SelectedItem is WorldObjectRow row)
         {
             var item = row.Object;
-            InspectorName.Text = $"{row.Name} · {item.Oid}";
-            InspectorDetails.Text = $"{row.Group.DisplayName}\nOID {item.Oid} · 0x{item.ClassId:X2}\nOffset {item.Offset:N0} · {item.Size:N0} bytes";
+            InspectorName.Text = row.Name;
+            InspectorDetails.Text = $"{row.Group.DisplayName}\n{row.MetadataWithoutGroup}\nOID {item.Oid}\nOffset {item.Offset:N0} · {item.Size:N0} bytes";
             return;
         }
         if (WorldGroups.SelectedItem is SafeHouseWorldBridge.Group group)
@@ -422,8 +553,11 @@ public partial class MainWindow
     }
 
     private sealed record GameInstallChoice(SafeHouseInstallations.Installation Game, string Label, string Subtitle, string Path);
-    private sealed record WorldObjectRow(SafeHouseWorldBridge.Group Group, SafeHouseWorldBridge.WorldObject Object)
+    private sealed record WorldObjectRow(SafeHouseWorldBridge.Group Group, SafeHouseWorldBridge.WorldObject Object,
+        string Name, string Type, bool IncludeGroup = false)
     {
-        public string Name => string.IsNullOrWhiteSpace(Object.ClassName) ? $"0x{Object.ClassId:X2}" : Object.ClassName;
+        public string MetadataWithoutGroup => Type == $"0x{Object.ClassId:X2}" ? Type : $"{Type} · 0x{Object.ClassId:X2}";
+        public string Metadata => IncludeGroup ? $"{MetadataWithoutGroup} · {Group.DisplayName}" : MetadataWithoutGroup;
+        public string ToolTip => $"{Group.DisplayName}\n{MetadataWithoutGroup} · OID {Object.Oid}";
     }
 }

@@ -6,7 +6,7 @@ using World = SlySdk.Native.SafeHouseInstallations.World;
 
 namespace SlySdk.Native;
 
-internal static class SafeHouseNativeWorldProject
+internal static partial class SafeHouseNativeWorldProject
 {
     private const string Root = "editor/native-worlds/";
     private const string Manifest = "mod.json";
@@ -32,22 +32,68 @@ internal static class SafeHouseNativeWorldProject
     {
         CheckRegion(archive, game);
         var directory = CheckProjectDirectory(game, projectDirectory);
+        var atmosphere = ReadEditorAtmosphere(game, world, directory);
+        Dictionary<string, byte[]>? previous = null;
+        if (HasPrefabData(archive, game, world))
+        {
+            // Validate the old authoring data before publishing a replacement from a fresh workspace.
+            var prior = Read(archive, game, world).SingleOrDefault();
+            previous = LoadPrefabs(archive, game, world, ref prior);
+        }
         var manifestPath = Path.Combine(directory, Manifest);
-        if (!File.Exists(manifestPath)) return false;
+        if (!File.Exists(manifestPath))
+        {
+            if (previous != null || HasProjectDirectory(Path.Combine(directory, "prefabs"))
+                || Count(archive, game, world) > 0 || ReadParts(Path.Combine(directory, Files)).Count > 0)
+                throw new InvalidDataException($"Missing Map Editor manifest for {world.Code}.");
+            return atmosphere != null && CaptureAtmosphere(archive, game, world, atmosphere);
+        }
         var manifest = ReadFile(manifestPath, ProjectArchive.MaxManifestSize);
         var parts = ReadParts(Path.Combine(directory, Files));
-        CheckSnapshot(game, world, manifest, parts);
+        var snapshot = CheckSnapshot(game, world, manifest, parts);
         var folder = Folder(game, world);
         var entries = parts.ToDictionary(part => folder + Files + part.Key, part => part.Value, StringComparer.Ordinal);
         if (entries.Count > 0) entries.Add(folder + Manifest, manifest);
-        return archive.ReplaceEntries(folder, entries);
+        var prefabs = PrefabFolder(game, world);
+        var templates = ReadPrefabFiles(directory, world, parts.Values.Sum(bytes => bytes.LongLength));
+        if (previous != null) PreservePrefabs(previous, templates);
+        if (templates.Count == 0 && atmosphere == null) return archive.ReplaceEntries(folder, entries);
+        if (templates.Count > 0)
+        {
+            entries.Add(prefabs + Source, PrefabSource(game, snapshot, templates));
+            if (parts.Count == 0) entries.Add(prefabs + Manifest, manifest);
+            foreach (var (name, bytes) in templates) entries.Add(prefabs + name, bytes);
+        }
+        var skyKey = AtmosphereKey(game, world);
+        if (atmosphere != null) entries.Add(skyKey, atmosphere);
+        // Validate the entire change before replacing any entries. A checkpoint
+        // without an atmosphere file must preserve the last applied settings.
+        foreach (var (path, bytes) in archive.Entries)
+            if (path.StartsWith("editor/", StringComparison.Ordinal) && !path.StartsWith(folder, StringComparison.Ordinal)
+                && !path.StartsWith(prefabs, StringComparison.Ordinal)
+                && (atmosphere == null || path != skyKey)) entries.Add(path, bytes);
+        return archive.ReplaceEntries("editor/", entries);
     }
 
     internal static void Restore(ProjectArchive archive, Game game, World world, string projectDirectory)
     {
         var directory = CheckProjectDirectory(game, projectDirectory);
-        if (Read(archive, game, world).SingleOrDefault() is { } snapshot)
-            Write(snapshot, directory);
+        var snapshot = Read(archive, game, world).SingleOrDefault();
+        var templates = LoadPrefabs(archive, game, world, ref snapshot);
+        var atmosphere = LoadAtmosphere(archive, game, world);
+        // Only a known world of the same installation can be offered as a sky source.
+        // Capture and F5 continue to read the current world's file exclusively.
+        var sources = game.Worlds.Where(source => source.Record != world.Record && HasAtmosphere(archive, game, source))
+            .Select(source => (source, bytes: LoadAtmosphere(archive, game, source)!)).ToArray();
+        if (snapshot != null) Write(snapshot, directory);
+        else if ((atmosphere != null || sources.Length != 0) && Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
+            throw new InvalidDataException("The Map Editor needs an empty staging directory to restore a project.");
+        if (atmosphere != null) WriteAtmosphere(directory, world, atmosphere);
+        foreach (var (source, bytes) in sources) WriteAtmosphere(directory, source, bytes);
+        if (templates.Count == 0) return;
+        var destination = Directory.CreateDirectory(Path.Combine(directory, "prefabs"));
+        foreach (var (name, bytes) in templates)
+            File.WriteAllBytes(Path.Combine(destination.FullName, name), bytes);
     }
 
     internal static Snapshot[] Read(ProjectArchive archive, Game game, World? selection = null)
@@ -96,6 +142,15 @@ internal static class SafeHouseNativeWorldProject
 
     private static Snapshot CheckSnapshot(Game game, World world, byte[] bytes, IReadOnlyDictionary<string, byte[]> parts)
     {
+        try { return ParseSnapshot(game, world, bytes, parts); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new InvalidDataException($"Invalid Map Editor manifest or source index for {world.Code}: {ex.Message}", ex);
+        }
+    }
+
+    private static Snapshot ParseSnapshot(Game game, World world, byte[] bytes, IReadOnlyDictionary<string, byte[]> parts)
+    {
         if (!game.Worlds.Contains(world) || bytes.Length is 0 or > ProjectArchive.MaxManifestSize)
             throw new InvalidDataException("The saved Map Editor manifest is invalid for this installation.");
 
@@ -110,6 +165,8 @@ internal static class SafeHouseNativeWorldProject
 
         using var metadata = JsonDocument.Parse(bytes);
         var manifest = metadata.RootElement;
+        if (manifest.EnumerateObject().GroupBy(p => p.Name, StringComparer.Ordinal).Any(group => group.Count() > 1))
+            throw new InvalidDataException($"Duplicate field in the Map Editor manifest for {world.Code}.");
         var regions = manifest.GetProperty("regions");
         if (manifest.GetProperty("format").GetString() != "safehouse-mod"
             || manifest.GetProperty("format_version").GetInt32() != 1
@@ -124,10 +181,8 @@ internal static class SafeHouseNativeWorldProject
         if (parts.Count == 0 || sources.GetArrayLength() != 1 || sources[0].GetProperty("record").GetInt32() != world.Record
             || sources[0].GetProperty("path").GetString() != indexPath)
             throw new InvalidDataException($"The Map Editor save must target only the original world {world.Code}.");
-        using var index = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(game.DataDirectory, indexPath)));
-        var hash = index.RootElement.GetProperty("fnv64").GetString();
-        if (hash is not { Length: 16 } || !hash.All(Uri.IsHexDigit)
-            || !string.Equals(hash, sources[0].GetProperty("fnv64").GetString(), StringComparison.OrdinalIgnoreCase))
+        var hash = OriginalHash(game, indexPath);
+        if (!string.Equals(hash, sources[0].GetProperty("fnv64").GetString(), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"The original world {world.Code} differs from the saved Map Editor world's source.");
         foreach (var (part, _) in parts)
         {
@@ -136,13 +191,22 @@ internal static class SafeHouseNativeWorldProject
                 || part.Contains("..", StringComparison.Ordinal))
                 throw new InvalidDataException($"The Map Editor save contains a file outside the selected world: {part}.");
         }
-        return new Snapshot(world, format, indexPath, hash.ToLowerInvariant(), bytes, parts);
+        return new Snapshot(world, format, indexPath, hash, bytes, parts);
+    }
+
+    private static string OriginalHash(Game game, string indexPath)
+    {
+        using var index = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(game.DataDirectory, indexPath)));
+        var hash = index.RootElement.GetProperty("fnv64").GetString();
+        if (hash is not { Length: 16 } || !hash.All(Uri.IsHexDigit))
+            throw new InvalidDataException($"Invalid source world hash in {indexPath}.");
+        return hash.ToLowerInvariant();
     }
 
     private static Dictionary<string, byte[]> ReadParts(string root)
     {
         var parts = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        if (!Directory.Exists(root)) return parts;
+        if (!HasProjectDirectory(root)) return parts;
         var directories = new Stack<string>();
         directories.Push(root);
         long total = 0;
@@ -186,6 +250,19 @@ internal static class SafeHouseNativeWorldProject
             throw new InvalidDataException($"A Map Editor project path is a symbolic link: {path}.");
     }
 
+    // Directory.Exists also returns false for a file or an access failure. Never interpret
+    // these as an intentional removal of all previously saved parts or templates.
+    private static bool HasProjectDirectory(string path)
+    {
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(Path.TrimEndingDirectorySeparator(path)); }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new InvalidDataException($"Expected an unlinked Map Editor directory at '{path}'.");
+        return true;
+    }
+
     private static string CheckProjectDirectory(Game game, string directory)
     {
         var target = Path.GetFullPath(directory);
@@ -193,7 +270,8 @@ internal static class SafeHouseNativeWorldProject
         if (!Path.IsPathRooted(relative) && relative != ".."
             && !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             throw new InvalidDataException("The Map Editor project must be stored outside the original game installation.");
-        if (Directory.Exists(target)) CheckLink(target);
+        for (var parent = new DirectoryInfo(target); parent != null; parent = parent.Parent)
+            if (parent.Exists) CheckLink(parent.FullName);
         return target;
     }
 

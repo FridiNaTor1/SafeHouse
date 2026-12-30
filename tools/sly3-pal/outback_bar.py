@@ -30,15 +30,18 @@ def route():
 
 def assist_route():
     # Lure the boss through Bentley's trap, then back toward Murray. Sly never attacks.
-    circle = ("input 480 R1@0+480,LX=255@0+120,LY=255@120+120,LX=0@240+120,LY=0@360+120,"
-              "CROSS@60+3,CROSS@169+3,CROSS@295+3,CROSS@401+3")
     return "\n".join([
         "after-warp 0",
         "waitcmd 2772 200 4000 ever",
         "waitcmd 2772 296 1600 ever",
         "aim 240 270 -470 run CROSS@15+4,CROSS@77+4,CROSS@149+4,CROSS@220+4",
         "aim 220 0 1010 run CROSS@20+4,CROSS@92+4,CROSS@171+4",
-        circle, circle, "",
+        # Aim in world space so the turning camera cannot steer Sly into the wall.
+        # Cross Murray's throwing lane and retreat along the back of the bar.
+        "aim 360 900 340 run CROSS@20+4,CROSS@110+4,CROSS@200+4,CROSS@290+4",
+        "aim 300 650 1010 run CROSS@15+4,CROSS@100+4,CROSS@190+4,CROSS@265+4",
+        "aim 300 -300 900 run CROSS@15+4,CROSS@100+4,CROSS@190+4,CROSS@265+4",
+        "",
     ])
 
 

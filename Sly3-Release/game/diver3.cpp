@@ -422,6 +422,8 @@ void UpdateDiverLook(DIVER3& d, PADCTL* ppad)
         d.rateTilt = std::clamp(d.rateTilt, d.lmRateTilt.gMin, std::max(d.lmRateTilt.gMin, d.lmRateTilt.gMin + (d.lmRateTilt.gMax - d.lmRateTilt.gMin) * std::fabs(ly)));
         // (0x1A7B38(input, 5): the stick as the look reads it: left turns left, up looks up)
         float vx = -lx * d.ratePan, vy = ly * d.rateTilt;
+        if (FCamReverse3(5, false)) vx = -vx;
+        if (FCamReverse3(5, true)) vy = -vy;
         const float ax = std::fabs(vx * d.rateTilt), ay = std::fabs(vy * d.ratePan);
         const float len = std::sqrt(ax * ax + ay * ay);
         if (len > 0.0001f) { vx *= ax / len; vy *= ay / len; }
@@ -1212,6 +1214,8 @@ NATIVEFN3(0x2323C8, ResetCreature);
 NATIVEFN3(0x232440, ReleaseCreature);
 NATIVEFN3(0x232670, FAcceptCreatureContact);
 }  // namespace
+
+int NDiverMode3(LO* plo) { const DIVER3* pd = Pdiver(plo); return pd ? pd->mode : 0; }
 
 // orig3 0x26C8F8 (vt slot 83, po.cpp's enable): the current player's: swimming (1), else off (0)
 void OnDiverEnable3(LO* plo, int n)

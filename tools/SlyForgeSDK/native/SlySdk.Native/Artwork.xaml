@@ -28,6 +28,9 @@
     <Geometry x:Key="CopyIcon">M8 8 H21 V21 H8 Z M3 16 V3 H16 V5</Geometry>
     <Geometry x:Key="PasteIcon">M8 5 H4 V21 H20 V5 H16 M8 3 H16 V7 H8 Z M8 12 H16 M8 16 H16</Geometry>
     <Geometry x:Key="HelpIcon">M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z M8.5 9 Q8.5 6 12 6 Q16 6 16 9 Q16 11 13 12 Q12 13 12 15 M12 18 V19</Geometry>
+    <Geometry x:Key="AddIcon">M12 4 V20 M4 12 H20</Geometry>
+    <Geometry x:Key="LightIcon">M12 7 A5 5 0 1 1 12 17 A5 5 0 1 1 12 7 Z M12 2 V4 M12 20 V22 M2 12 H4 M20 12 H22 M5 5 L6.5 6.5 M17.5 17.5 L19 19 M5 19 L6.5 17.5 M17.5 6.5 L19 5</Geometry>
+    <Geometry x:Key="WaterIcon">M2 9 C5 9 5 6 8 6 C11 6 11 9 14 9 C17 9 17 6 20 6 H22 M2 16 C5 16 5 13 8 13 C11 13 11 16 14 16 C17 16 17 13 20 13 H22</Geometry>
     <Geometry x:Key="SaveIcon">M 4,3 H 17 L 21,7 V 21 H 4 Z M 8,3 V 10 H 17 V 3 M 8,21 V 14 H 17 V 21</Geometry>
     <Geometry x:Key="UndoIcon">M 8,4 L 3,9 8,14 M 3,9 H 14 Q 21,9 21,15 Q 21,20 16,20 H 10</Geometry>
     <Geometry x:Key="RedoIcon">M 16,4 L 21,9 16,14 M 21,9 H 10 Q 3,9 3,15 Q 3,20 8,20 H 14</Geometry>

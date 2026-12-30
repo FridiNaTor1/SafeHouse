@@ -66,7 +66,52 @@ int main(int argc, char** argv) {
     assert(!a.bind({{"body.png", encoded}}));
     assert(!a.bind({{"../badge.png", encoded}}));
     assert(!a.bind({{"large.glb", api::Bytes(1024 * 1024 + 1)}}));
-    assert(!a.bind({{"a.png", encoded}, {"b.png", encoded}, {"c.png", encoded}, {"d.png", encoded}}));
+    assert(!a.bind({{"body", encoded}, {"attachment", encoded}}));
+    assert(!a.bind({{"com9.png", encoded}}));
+    {
+        api::Files files;
+        for (int i = 0; i < 32; ++i) files.emplace_back("tile" + std::to_string(i) + ".png", encoded);
+        assert(a.bind(files));
+        auto staged = api::Store::stageReload(files);
+        assert(staged);
+        Handle last{};
+        api::Bytes request;
+        assert(resolve(*staged, "tile31", Image, last) == Status::Ok);
+        assert(staged->prepare(&last, sizeof last, 8, request) == Status::Ok);
+        assert(staged->load(request) == Status::Ok);
+        assert(info(*staged, last, image) == Status::Ok && image.ready);
+        files.emplace_back("tile32.png", encoded);
+        assert(!a.bind(files) && !api::Store::stageReload(files));
+        files.back().first = "body"; // One built-in model gets its own slot and byte allowance.
+        assert(a.bind(files));
+        files.front().second.back() ^= 1;
+        assert(!api::Store::stageReload(files));
+        assert(info(*staged, last, image) == Status::Ok && image.ready);
+    }
+    {
+        api::Files files;
+        for (int i = 0; i < 8; ++i) files.emplace_back("clip" + std::to_string(i) + ".wav", api::Bytes(1024 * 1024));
+        files.emplace_back("attachment", api::Bytes(1024 * 1024));
+        assert(a.bind(files));
+        files.emplace_back("extra.glb", api::Bytes(1));
+        assert(!a.bind(files));
+    }
+    {
+        const auto texture = cane::editor::model::pngBytes({"solid", 1024, 1024, api::Bytes(4 * 1024 * 1024)});
+        api::Files files;
+        Handle handles[9]{};
+        for (int i = 0; i < 9; ++i) files.emplace_back("tex" + std::to_string(i) + ".png", texture);
+        assert(a.bind(files));
+        api::Bytes request;
+        for (int i = 0; i < 9; ++i) {
+            assert(resolve(a, "tex" + std::to_string(i), Image, handles[i]) == Status::Ok);
+            assert(a.prepare(&handles[i], sizeof(Handle), 8, request) == Status::Ok);
+            assert(a.load(request) == (i < 8 ? Status::Ok : Status::Limit));
+        }
+        assert(info(a, handles[8], image) == Status::Ok && !image.ready);
+        assert(a.dispatch(Release, &handles[0], sizeof(Handle), nullptr, 0) == Status::Ok);
+        assert(a.load(request) == Status::Ok);
+    }
     const std::string full(MaxId, 'a');
     assert(a.bind({{full + ".png", encoded}}));
     Handle h = 21;

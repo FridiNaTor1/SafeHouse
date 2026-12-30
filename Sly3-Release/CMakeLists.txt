@@ -50,17 +50,24 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
                            "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(Sly3-Release PRIVATE _CRT_SECURE_NO_WARNINGS "CANE_TEXMOD_CACHE_GAME=\"sly3\"")
 option(SLY3_SDK_EDITOR_MODULE "Build the in-process SlyForge Windows Map Editor module" OFF)
-# Ship the metered guest host in Windows x64 game builds; Linux can build it with -DSLY_RUNTIME=ON. Keep the SDK module
-# opt-in and retain cached choices when a parent feature is toggled off and on.
+# Desktop and physical iOS game builds can ship the metered host. Android and
+# Switch set their defaults in sly3-mobile.cmake. Each mod still needs approval.
 include("${CANE_ROOT}/cmake/sly3-guest-platform.cmake")
 set(sly3_guest_default OFF)
-if(SLY3_GUEST_PLATFORM STREQUAL "windows" AND NOT SLY3_SDK_EDITOR_MODULE)
+if((SLY3_GUEST_PLATFORM STREQUAL "windows" OR SLY3_GUEST_PLATFORM STREQUAL "darwin" OR
+    SLY3_GUEST_PLATFORM STREQUAL "linux")
+   AND NOT SLY3_SDK_EDITOR_MODULE)
   set(sly3_guest_default ON)
 endif()
 include(CMakeDependentOption)
 option(SLY_RUNTIME "Build the Sly 3 native service host" ${sly3_guest_default})
 cmake_dependent_option(SLY_RUNTIME_WASM "Build the metered WAMR adapter for Sly 3" ${sly3_guest_default} "SLY_RUNTIME" OFF)
 cmake_dependent_option(SLY_RUNTIME_BEHAVIOR "Enable scoped guest behavior and approved v3 libraries" ${sly3_guest_default} "SLY_RUNTIME_WASM" OFF)
+if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  # A disabled dependency can retain an earlier ON in the cache. The launcher's
+  # review path and bundled sample must follow the game's effective setting.
+  set(SLY_RUNTIME_BEHAVIOR "${SLY_RUNTIME_BEHAVIOR}" PARENT_SCOPE)
+endif()
 # Classic builds have no WASM ability host. Avoid caching their compatibility
 # default so switching an existing build to behavior.2 excludes Alpha flight.
 if(SLY_RUNTIME_BEHAVIOR)
@@ -87,15 +94,13 @@ if(SLY_RUNTIME)
     set_property(SOURCE main.cpp game.cpp modlua.cpp modloader.cpp runtime/game_host.cpp APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_WASM=1)
   endif()
   if(SLY_RUNTIME_BEHAVIOR)
-    set(sly3_command_sources runtime/lighting_api.cpp runtime/scene_api.cpp runtime/material_api.cpp
-        runtime/animation_api.cpp runtime/environment_api.cpp runtime/gameplay_api.cpp runtime/story_api.cpp
-        runtime/level_api.cpp)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/runtime/command_sources.cmake")
     target_sources(Sly3-Release PRIVATE ${sly3_command_sources})
-    set(sly3_behavior_sources ${sly3_command_sources} render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp mod_vehicle_appearance.cpp
+    set(sly3_behavior_sources ${sly3_command_sources} po.cpp cheat.cpp frontend.cpp game/task3.cpp hudwidget.cpp render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp game/ship3.cpp mod_vehicle_appearance.cpp
         mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
-        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world_floor.cpp mod_test_water.cpp
+        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world.cpp mod_test_world_floor.cpp mod_test_water.cpp
         mod_test_objects.cpp mod_test_inventory.cpp pcinput.cpp hudwidget.cpp)
-    set_property(SOURCE main.cpp disc.cpp game.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
+    set_property(SOURCE main.cpp disc.cpp game.cpp mark.cpp debugmenu.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
                  APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
   endif()
 endif()
@@ -195,7 +200,8 @@ if(SLY3_VULKAN)
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders.cpp"
       COMMAND ${Python3_EXECUTABLE} ${CANE_ROOT}/cmake/vulkan_shaders.py --source ${CANE_ROOT} --output ${CMAKE_CURRENT_BINARY_DIR}/generated
               --glslang ${SLY3N_GLSLANG} --game Sly3-Release
-      DEPENDS ${sly2n_shaders} ${sly3n_vk_native_shaders} ${CANE_ROOT}/cmake/vulkan_shaders.py ${CANE_ROOT}/cmake/switch_shaders.py VERBATIM)
+      DEPENDS ${sly2n_shaders} ${sly3n_vk_native_shaders} mod_atmosphere.h mod_surface_water.h
+              ${CANE_ROOT}/cmake/vulkan_shaders.py ${CANE_ROOT}/cmake/switch_shaders.py VERBATIM)
     target_sources(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT}/platform/vulkan/vk_loader.cpp"
                    "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders.cpp")
     target_include_directories(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan")
@@ -310,6 +316,9 @@ if(SLY_RUNTIME_BEHAVIOR AND NOT SLY3_EDITOR)
   # Avoid propagating the editor's public include directory to unrelated engine sources.
   add_dependencies(Sly3-Release cane_editor_model)
   target_link_libraries(Sly3-Release PRIVATE "$<TARGET_FILE:cane_editor_model>" m)
+elseif(NOT SLY3_EDITOR AND (NOT DEFINED SLY_LEGACY_GADGETS OR SLY_LEGACY_GADGETS))
+  include("${CANE_ROOT}/cmake/sly3-gadget-model.cmake")
+  cane_sly3_gadget_model(Sly3-Release "${CANE_ROOT}")
 endif()
 if(SLY3_EDITOR)
   if(NOT TARGET cane_editor_core)

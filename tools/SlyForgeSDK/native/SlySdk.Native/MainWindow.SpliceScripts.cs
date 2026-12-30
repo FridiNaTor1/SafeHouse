@@ -26,6 +26,12 @@ public partial class MainWindow
     {
         if (activeInstallation is not { } game || activeWorld is not { } world || openWorld is not { } index
             || WorldGroups.SelectedItem is not SafeHouseWorldBridge.Group { ScriptsPart.Length: > 0 } group) return;
+        OpenOriginalSplice(game, world, index, group);
+    }
+
+    private void OpenOriginalSplice(SafeHouseInstallations.Installation game, SafeHouseInstallations.World world,
+        SafeHouseWorldBridge.World index, SafeHouseWorldBridge.Group group)
+    {
         EnsureAssetProject();
         CheckWorldEditRegion(game);
         var archive = project!;
@@ -39,6 +45,8 @@ public partial class MainWindow
 
     private void UpdateSpliceEditorControl()
     {
+        RefreshSpliceContext();
+        UpdateSpliceCppAction();
         SpliceCheckButton.Content = checkingSplice
             ? T("Splice controleren…", "Checking Splice…") : T("Controleer Splice", "Check Splice");
         SpliceCheckButton.ToolTip = T("Laat de gekoppelde SafeHouse-editor dit originele script controleren.",

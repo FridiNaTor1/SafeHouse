@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);SLYFORGE_PORTABLE</DefineConstants>
+    <StudioSources>../native/SlySdk.Native</StudioSources>
+    <StudioRoot Condition="'$(StudioRoot)'==''">$(LocalAppData)/Programs/SlyForge Studio</StudioRoot>
+    <GuestValidatorPath Condition="'$(GuestValidatorPath)'=='' and '$(OS)'=='Windows_NT' and !$(RuntimeIdentifier.StartsWith('linux-'))">$(StudioRoot)/GuestSDK/sly-validate.exe</GuestValidatorPath>
+    <UseSharedCompilation>false</UseSharedCompilation>
+  </PropertyGroup>
+  <!-- Compile the same parser, archive, v3 builder, validation and recovery code as Studio.
+       No WPF, editor bridge or launcher is required. -->
+  <ItemGroup>
+    <Compile Include="$(StudioSources)/Guest*.cs" Exclude="$(StudioSources)/GuestDoctor.cs;$(StudioSources)/GuestDebugClient.cs;$(StudioSources)/GuestReload.cs" />
+    <Compile Include="$(StudioSources)/ProjectArchive.cs;$(StudioSources)/ProjectSession.cs;$(StudioSources)/ModelBindings.cs" />
+  </ItemGroup>
+  <Import Project="../guest/Guest.targets" />
+  <PropertyGroup>
+    <_LinuxValidator Condition="'$(GuestValidatorPath)'=='' and '$(OS)'!='Windows_NT'">$(IntermediateOutputPath)sly-validate</_LinuxValidator>
+    <_LinuxValidator Condition="'$(LinuxValidatorPath)'!=''">$(LinuxValidatorPath)</_LinuxValidator>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_LinuxValidator)'!=''">
+    <Content Include="$(_LinuxValidator)" Link="GuestSDK/sly-validate" CopyToOutputDirectory="PreserveNewest" />
+    <_GuestInputs Include="$(_LinuxValidator)" KitPath="sly-validate" />
+  </ItemGroup>
+  <Target Name="BuildLinuxValidator" BeforeTargets="FingerprintGuestInputs" Condition="'$(OS)'!='Windows_NT' and '$(GuestValidatorPath)'=='' and '$(LinuxValidatorPath)'==''"
+          Inputs="../guest/validate.cpp;../guest/include-host/guest_preflight.h" Outputs="$(IntermediateOutputPath)sly-validate">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="c++ -std=c++20 -O2 ../guest/validate.cpp -o &quot;$(IntermediateOutputPath)sly-validate&quot;" />
+  </Target>
+  <!-- During a Windows-to-Linux cross publish we have no host C++ compiler. -->
+  <ItemGroup Condition="'$(OS)'=='Windows_NT' and $(RuntimeIdentifier.StartsWith('linux-')) and '$(LinuxValidatorPath)'==''">
+    <EmbeddedResource Include="../guest/validate.cpp" LogicalName="validate.cpp" />
+    <EmbeddedResource Include="../guest/include-host/guest_preflight.h" LogicalName="include-host/guest_preflight.h" />
+  </ItemGroup>
+  <Target Name="CheckValidator" BeforeTargets="FingerprintGuestInputs" Condition="'$(GuestValidatorPath)'!=''">
+    <Error Condition="!Exists('$(GuestValidatorPath)')" Text="Supply -p:GuestValidatorPath=.../sly-validate.exe from your SlyForge Studio kit." />
+  </Target>
+</Project>

@@ -10,6 +10,10 @@
 #include <string_view>
 #include <vector>
 #include <stdexcept>
+#ifdef __SWITCH__
+#include "switch/file_io.h"
+#include "switch/mod_path.h"
+#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -40,8 +44,15 @@ inline bool validKey(std::string_view key) {
         key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==key.npos;
 }
 inline void safePath(const fs::path& path) {
+#ifdef __SWITCH__
+    require(cane::sly3mods::sdPath(path),"Invalid local settings path.");
+#else
     require(path.is_absolute() && path.lexically_normal()==path,"Invalid local settings path.");
+#endif
     for (auto p=path; !p.empty(); p=p.parent_path()) {
+#ifdef __SWITCH__
+        if (p=="sdmc:") break;
+#endif
 #ifdef _WIN32
         auto attrs = GetFileAttributesW(p.c_str());
         require(attrs!=INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT),"Missing or linked settings path.");
@@ -54,7 +65,7 @@ inline void safePath(const fs::path& path) {
 // Links inside the mod library are refused. One above it (a home folder or a data folder on another drive) is normal
 // outside Windows, so the library is looked up at its real place there.
 inline fs::path realFolder(const fs::path& folder) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__SWITCH__)
     return folder;
 #else
     std::error_code ec;
@@ -110,7 +121,7 @@ inline Json value(const Field& f) {
     return f.value;
 }
 inline void customFields(Config& config,const Json& schema) {
-    require(schema.is_object() && !schema.empty() && schema.size()<=32,"Expected 1–32 settings.");
+    require(schema.is_object() && !schema.empty() && schema.size()<=48,"Expected 1–48 settings.");
     for (const auto& [key,def] : schema.items()) {
         require(validKey(key) && def.is_object(),"Invalid setting key.");
         auto type=def.at("type").get<std::string>();
@@ -164,7 +175,9 @@ inline void builtins(Config& config,const Json& data,bool vehicle) {
         add("drive.accelerationMps2",N_("Acceleration (m/s²)"),.1,40,.5);
         add("drive.brakeMps2",N_("Braking (m/s²)"),.1,60,.5);
         add("guardImpact.impactThresholdKmh",N_("Guard collision threshold (km/h)"),0,250);
-        add("guardImpact.damagePerKmh",N_("Guard impact damage per km/h"),0,100,.1);
+        if (!data.contains("guardImpact") || !data.at("guardImpact").is_object() ||
+            !data.at("guardImpact").value("pushOnly",false))
+            add("guardImpact.damagePerKmh",N_("Guard impact damage per km/h"),0,100,.1);
         add("health.maximum",N_("Vehicle durability"),1,5000,1,Kind::Integer);
         add("health.impactThresholdKmh",N_("Vehicle damage threshold (km/h)"),0,250);
         add("health.impactDamagePerKmh",N_("Vehicle damage per km/h"),0,100,.05);
@@ -237,7 +250,7 @@ inline bool load(const fs::path& mods,const fs::path& folder,const std::string& 
         return true;
     } catch(const std::exception& e) { error=e.what(); return false; }
 }
-inline void writeAtomic(const fs::path& path,std::string_view bytes) {
+inline void writeAtomic(const fs::path& path,std::string_view bytes, bool callerHoldsLibraryLock=false) {
     safePath(path.parent_path());
     if(fs::exists(path)) {
         safePath(path);
@@ -245,6 +258,16 @@ inline void writeAtomic(const fs::path& path,std::string_view bytes) {
     }
     auto tmp=path;
     tmp+=".new";
+    // A previous process may have stopped between flushing a journal and
+    // renaming it. While holding the exclusive library lock we can choose a
+    // fresh temporary name, leaving any unrecognised file untouched.
+    if (callerHoldsLibraryLock) {
+        for (unsigned i=1;fs::exists(fs::symlink_status(tmp));++i) {
+            require(i<=1024,"Too many pending writes.");
+            tmp=path;
+            tmp+=".new."+std::to_string(i);
+        }
+    }
 #ifdef _WIN32
     HANDLE h=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     require(h!=INVALID_HANDLE_VALUE,"Another write is pending.");
@@ -261,7 +284,11 @@ inline void writeAtomic(const fs::path& path,std::string_view bytes) {
     out.write(bytes.data(),std::streamsize(bytes.size()));
     out.close();
     require(out.good(),"Could not write settings.");
+#ifdef __SWITCH__
+    require(CaneIo::AtomicReplace(tmp,path),"Could not save settings.");
+#else
     fs::rename(tmp,path);
+#endif
 #endif
 }
 inline void ensureDirectory(const fs::path& dir) {

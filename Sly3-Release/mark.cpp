@@ -11,6 +11,9 @@
 #include "mat.h"
 #include "vtnative.h"
 #include "xfphys.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/world_map.h"
+#endif
 
 #include <algorithm>
 #include <cfloat>
@@ -85,6 +88,14 @@ void UpdateXpWorldPositions(int n, XP** apxp)
 XP* PxpAddSw(SOE* a, SOE* b, const glm::vec3& pos, const glm::vec3& dir, int xpk, const void* pv0, const void* pv1,
              XP** ppxp, float g)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Only the BSP contacts with a cut doorway can be absent. Keep support,
+    // step, projectile and actor contacts on their usual paths.
+    if (xpk>=1 && xpk<=3 && a && b && a->palo && b->palo &&
+        (a->palo->oid==1 || b->palo->oid==1) &&
+        slyforge::commands::atlasApi::openPassage(a->palo->oid==1 ? b->palo : a->palo,pos,dir))
+        return nullptr;
+#endif
     XP* pxp = g_physw.PxpNew();
     pxp->axpd[0].pos = pos;
     pxp->axpd[1].pos = pos + dir * -g;

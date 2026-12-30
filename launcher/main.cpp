@@ -38,7 +38,12 @@
 #ifdef CANE_LAUNCHER_EDITOR
 #include "editor/editor_page.h"
 #include "editor/loc_page.h"
+#else
+#include "ui/sly3_mod_page.h"
 #endif
+#include "gpu_choice.h"
+#include "startup_log.h"
+#include "window_picture.h"
 #include "update.h"
 #include "launcher_game_sly1.h"
 #include "launcher_game_sly2.h"
@@ -211,8 +216,8 @@ void replayNav(const ui::fixtures::Options& options, int frame, cane::launcher::
     if (token == "select") pad.select = true;
 }
 // The drop target and router: main() installs one per window.
-std::function<void(std::string)>& dropHandler() {
-    static std::function<void(std::string)> handler;
+std::function<void(std::vector<std::string>)>& dropHandler() {
+    static std::function<void(std::vector<std::string>)> handler;
     return handler;
 }
 
@@ -274,12 +279,34 @@ void rememberMonitor(cane::LauncherBackend& backend, GLFWwindow* window) {
     try { backend.saveConfig(); } catch (...) {}
 }
 
+// Both launcher windows rely on these backends from the very first NewFrame.
+// On Windows the ImGui GL loader can fail even when GLAD initialized successfully.
+void initLauncherGui(GLFWwindow* window) {
+#if defined(CANE_ANDROID) || defined(CANE_IOS)
+    constexpr auto glsl = "#version 300 es";
+#else
+    constexpr auto glsl = "#version 330";
+#endif
+    const bool ready = ImGui_ImplGlfw_InitForOpenGL(window, true);
+    if (ready && ImGui_ImplOpenGL3_Init(glsl)) return;
+    if (ready) ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    throw std::runtime_error(ready ? "Cannot initialize OpenGL for the SafeHouse interface."
+                                   : "Cannot initialize window input for the SafeHouse interface.");
+}
+
 // `safehouse --collection` without the imported menu (there is no Collection style then): the SafeHouse launcher opens
 // instead, on the rows that import it.
 bool collectionMissing = false;
 void replayPointer(const ui::fixtures::Options& options, int frame);
 int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture, const cane::fs::path& screenshotPath) {
-    glfwSetErrorCallback([](int code, const char* message) { std::cerr << "GLFW " << code << ": " << message << '\n'; });
+    glfwSetErrorCallback([](int code, const char* message) {
+        std::cerr << "GLFW " << code << ": " << message << '\n';
+        cane::startup::note("GLFW error %d: %s", code, message);
+    });
+    cane::startup::step("starting the window system");
     if (!cane::initGlfw()) throw std::runtime_error("Cannot initialize desktop display");
     cane::input::installJoystickCallback();
     cane::input::applyBundledMappings();
@@ -289,6 +316,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     glfwWindowHintString(GLFW_WAYLAND_APP_ID, cane::brand::appId);
     if (fixture) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     const int width0 = fixture ? fixture->width : 1280, height0 = fixture ? fixture->height : 800;
+    cane::startup::step("creating the window");
     auto window = glfwCreateWindow(width0, height0, cane::brand::windowTitle, nullptr, nullptr);
     if (!window) {
         glfwTerminate();
@@ -296,10 +324,13 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     }
     glfwSetWindowSizeLimits(window, 960, 600, GLFW_DONT_CARE, GLFW_DONT_CARE);
     windowIcon(window);
+    cane::startup::step("starting OpenGL");
     glfwMakeContextCurrent(window);
     glfwSwapInterval(fixture ? 0 : 1);
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)))
         throw std::runtime_error("Cannot initialize launcher graphics");
+    cane::startup::describeGraphics(window);
+    cane::startup::step("loading fonts and pictures");
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
@@ -317,12 +348,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     float scale = std::clamp(userScale * windowScale(width0, height0), 1.0f, 3.0f);
     ui::loadFonts(scale);
     ui::applyStyle(scale);
-    ImGui_ImplGlfw_InitForOpenGL(window, true);
-#if defined(CANE_ANDROID) || defined(CANE_IOS)
-    ImGui_ImplOpenGL3_Init("#version 300 es");  // (OpenGL ES 3.x: platform/android/glfw_sdl.cpp)
-#else
-    ImGui_ImplOpenGL3_Init("#version 330");
-#endif
+    initLauncherGui(window);
     cane::launcher::GamepadNav nav;
     nav.init(window);
     ui::FaceButtonSwap faceSwap;
@@ -345,6 +371,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         ui::images().developers.push_back(developerPictures.back()->imgui());
     }
 
+    cane::startup::step("preparing the pages");
     // Declared before the job so its worker is joined before these go away.
     ui::SessionLog sessionLog(backend.locations.logs);
     std::atomic<bool> logging{backend.loggingEnabled()};
@@ -395,6 +422,16 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::EditorPage editorPage(backend);
     // A separate instance keeps pending file selections and imports bound to the right game.
     ui::EditorPage sly3Mods(backend, ui::EditorPage::Mode::Sly3Mods);
+    sly3Mods.playLevel = [&](ui::modsdk::LevelLaunch selected) {
+        page.playSly3Mod([&backend, selected = std::move(selected)](const auto& cancel, const auto& log) {
+            ui::modsdk::playLevel(backend, selected, cancel, log);
+        });
+    };
+    sly3Mods.playSea = [&](ui::modsdk::SeaLaunch selected) {
+        page.playSly3Mod([&backend, selected = std::move(selected)](const auto& cancel, const auto& log) {
+            ui::modsdk::playSea(backend, selected, cancel, log);
+        });
+    };
     page.openSly3Mods = [&] {
         sly3Mods.open();
         shell.open(ui::View::Mods);
@@ -408,6 +445,16 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         locPage.open();
         shell.open(ui::View::Localisation);
     };
+#else
+    ui::Sly3ModPage sly3Mods(backend, job, shell, fixture && !fixture->live);
+    page.openSly3Mods = [&] {
+        sly3Mods.open();
+        shell.open(ui::View::Mods);
+    };
+#endif
+#ifdef CANE_BUNDLED_JETPACK
+    // First present the library, then offer the sample once per profile when the installer is idle.
+    bool offerJetpack = !fixture;
 #endif
     // "Re-extract" with the remembered disc image: the install page, already installing.
     page.reextract = [&](GameId game, std::string iso) {
@@ -425,12 +472,33 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         shell.open(ui::View::Settings);
         settings.selectCategory("games");
     };
-    // Drag and drop: the image goes to the page of the game it is.
-    dropHandler() = [&](std::string file) {
-        if (job.busy) {
+    // Drop and file-dialog imports use the same review, grant and install path.
+    dropHandler() = [&](std::vector<std::string> files) {
+        if (files.empty()) return;
+        if (job.busy || !GImGui->OpenPopupStack.empty()
+#ifdef CANE_LAUNCHER_EDITOR
+            || sly3Mods.importing() || editorPage.importing()
+#endif
+        ) {
             shell.toast(cane::tr("Wait for the current task to finish first."), false);
             return;
         }
+#ifdef CANE_LAUNCHER_EDITOR
+        auto mod=[](const auto& file) {
+            return cane::mods::archive_detail::asciiLower(cane::utf8(cane::path(file).extension()))==".sly3mod";
+        };
+        if (std::any_of(files.begin(),files.end(),mod)) {
+            if (files.size()>16 || !std::all_of(files.begin(),files.end(),mod)) {
+                shell.toast(ui::EditorPage::dropHint(),false);
+                return;
+            }
+            if (shell.game!=GameId::Sly3) shell.selectGame(GameId::Sly3);
+            page.openSly3Mods();
+            sly3Mods.queueDrops(std::move(files));
+            return;
+        }
+#endif
+        const auto& file=files.front();
         // (the install page shows the region and any problem with the image)
         const auto check = cane::checkDisc(cane::path(file));
         if (check.game && cane::installable(*check.game) && check.status != cane::DiscCheck::Status::NotSupportedYet) {
@@ -440,9 +508,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         shell.toast(check.message.empty() ? std::string(cane::tr("That disc image cannot be installed.")) : check.message, false);
     };
     glfwSetDropCallback(window, [](GLFWwindow*, int count, const char** paths) {
-        if (count && dropHandler()) dropHandler()(paths[0]);
+        if (count>0 && dropHandler()) dropHandler()(std::vector<std::string>(paths,paths+count));
     });
 
+    cane::startup::step("placing the window");
     std::unique_ptr<Offscreen> offscreen;
     if (fixture && fixture->live) {
         // --live: the screens read the (private, XDG) profile as it is; only the screen and the nav are scripted.
@@ -453,7 +522,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         else if (s == "reextract") page.showReextract(shell.game);
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
         else if (s == "editor" && page.openEditor) page.openEditor();
-        else if (s == "mods" && page.openSly3Mods) page.openSly3Mods();
+        else if (s == "mods" && page.openSly3Mods) {
+            if (!fixture->dropMods.empty()) dropHandler()(fixture->dropMods);
+            else page.openSly3Mods();
+        }
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s.rfind("settings", 0) == 0) {
             shell.open(ui::View::Settings);
@@ -532,7 +604,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     else if (!fixture) updates.startup(shell);
     ui::requestFocus();
 
+    cane::startup::step("drawing the first frame");
     int frames = 0, languageGeneration = cane::l10n::generation();
+    bool waitingForImport = false;
+    cane::WindowPicture picture;
     ui::TouchScroll touchScroll;  // (a finger drags the page it is on)
     bool blockedLastFrame = false, wasBusy = false, windowHidden = false, wasFocused = false;
     std::string lastLabel;
@@ -599,8 +674,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         if (fixture) {
             io.DisplaySize = {static_cast<float>(fixture->width), static_cast<float>(fixture->height)};
             io.DisplayFramebufferScale = {1, 1};
-            replayNav(*fixture, frames, pad);
-            replayPointer(*fixture, frames);
+            if (!waitingForImport) {
+                replayNav(*fixture, frames, pad);
+                replayPointer(*fixture, frames);
+            }
         }
         faceSwap.end();
         ImGui::NewFrame();
@@ -633,6 +710,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             install.invalidate();
             if (installed >= 0 && message == "Completed") {
                 const GameId id = static_cast<GameId>(installed);
+#ifdef CANE_BUNDLED_JETPACK
+                if (id == GameId::Sly3 && !fixture) offerJetpack = true;
+#endif
                 shell.toast(cane::trf("%s is installed.", cane::game(id).title));
                 if (shell.view == ui::View::Install && shell.game == id) shell.open(ui::View::Game);
             } else if (message == "Completed" && lastLabel == "Verification")
@@ -747,9 +827,11 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::Settings: settings.draw(gameRunning || busy); break;
             case ui::View::About: ui::aboutPage(); break;
 #ifdef CANE_LAUNCHER_EDITOR
-            case ui::View::Editor: editorPage.draw(); break;
-            case ui::View::Mods: sly3Mods.draw(); break;
+            case ui::View::Editor: editorPage.draw(busy); break;
+            case ui::View::Mods: sly3Mods.draw(busy); break;
             case ui::View::Localisation: locPage.draw(); break;
+#else
+            case ui::View::Mods: sly3Mods.draw(gameRunning || busy); break;
 #endif
             default: break;
             }
@@ -758,16 +840,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         const ImGuiWindow* pageWindow = ImGui::GetCurrentWindow();
         ImGui::EndChild();
         ImGui::PopStyleColor();
-        // Left from a game page's leftmost control goes to the rail: ImGui's own scoring may pick a control above or
-        // below it that starts no further left, depending on the window's size.
-        if (auto& context = *GImGui; shell.view == ui::View::Game && context.NavMoveScoringItems && context.NavMoveDir == ImGuiDir_Left &&
-                                  context.NavWindow == pageWindow && !shell.railFocused()) {
-            const auto& result = context.NavMoveResultLocal;
-            if (!result.ID || ImGui::WindowRectRelToAbs(result.Window, result.RectRel).Max.x > context.NavScoringRect.Min.x) {
-                ImGui::NavMoveRequestCancel();
-                shell.focusRail();
-            }
-        }
+        // Left from a game page's leftmost control or the settings' categories goes to the rail.
+        const bool leftColumn = (shell.view == ui::View::Game && GImGui->NavWindow == pageWindow) || (shell.view == ui::View::Settings && settings.categoriesFocused());
+        if (leftColumn && !shell.railFocused() && ui::navLeavesLeft()) shell.focusRail();
         shell.rail(size);
         shell.quitDialog([&] {
             if (!fixture) glfwSetWindowShouldClose(window, true);
@@ -832,16 +907,34 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         if (offscreen) glBindFramebuffer(GL_FRAMEBUFFER, offscreen->fbo);
         int fw = width, fh = height;
         if (!fixture) glfwGetFramebufferSize(window, &fw, &fh);
+        if (!fixture) picture.bind(fw, fh);
         glViewport(0, 0, fw, fh);
         glClearColor(ui::vec(ui::color::bg).x, ui::vec(ui::color::bg).y, ui::vec(ui::color::bg).z, 1);
         glClear(GL_COLOR_BUFFER_BIT);
+        if (!fixture) picture.cleared(window, fw, fh, ui::vec(ui::color::bg).x, ui::vec(ui::color::bg).y, ui::vec(ui::color::bg).z);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        if (fixture && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay) {
+        // A live drop fixture should finish at the next user decision, or
+        // after the transaction, never by cancelling a large import on exit.
+        bool processing = false;
+#ifdef CANE_LAUNCHER_EDITOR
+        processing = fixture && fixture->live && shell.view == ui::View::Mods && sly3Mods.processingImport();
+        if (processing) glfwWaitEventsTimeout(0.01);
+#endif
+        waitingForImport = processing && !fixture->dropMods.empty();
+        if (fixture && !waitingForImport && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay && !processing) {
             screenshot(fw, fh, screenshotPath);
             if (!fixture->layoutPath.empty()) dumpLayout(cane::path(fixture->layoutPath), focus, shell);
             glfwSetWindowShouldClose(window, true);
         }
-        if (!fixture) glfwSwapBuffers(window);
+        if (!fixture) picture.show(window);
+#ifdef CANE_BUNDLED_JETPACK
+        if (offerJetpack && !job.busy && !glfwWindowShouldClose(window)) {
+            offerJetpack = false;
+            cane::startup::step("offering the example mod");
+            sly3Mods.seedInstalledJetpack();
+            cane::startup::step("running");
+        }
+#endif
     }
     dropHandler() = nullptr;
     if (!fixture) rememberMonitor(backend, window);
@@ -858,6 +951,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     editorPage.releaseGraphics();
     sly3Mods.releaseGraphics();
 #endif
+    picture.release();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
@@ -908,7 +1002,11 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
         }
         return desktop(backend, nullptr, screenshotPath);
     }
-    glfwSetErrorCallback([](int code, const char* message) { std::cerr << "GLFW " << code << ": " << message << '\n'; });
+    glfwSetErrorCallback([](int code, const char* message) {
+        std::cerr << "GLFW " << code << ": " << message << '\n';
+        cane::startup::note("GLFW error %d: %s", code, message);
+    });
+    cane::startup::step("starting the window system");
     if (!cane::initGlfw()) throw std::runtime_error("Cannot initialize desktop display");
     cane::input::installJoystickCallback();
     cane::input::applyBundledMappings();
@@ -922,6 +1020,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
     // desktop)
     glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
     const int width0 = fixture ? fixture->width : 1280, height0 = fixture ? fixture->height : 720;
+    cane::startup::step("creating the window");
     auto window = glfwCreateWindow(width0, height0, "SafeHouse Collection", nullptr, nullptr);
     if (!window) {
         glfwTerminate();
@@ -929,9 +1028,12 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
     }
     glfwSetWindowSizeLimits(window, 640, 360, GLFW_DONT_CARE, GLFW_DONT_CARE);
     windowIcon(window);
+    cane::startup::step("starting OpenGL");
     glfwMakeContextCurrent(window);
     glfwSwapInterval(fixture ? 0 : 1);
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) throw std::runtime_error("Cannot initialize launcher graphics");
+    cane::startup::describeGraphics(window);
+    cane::startup::step("loading the Collection menu");
     const bool fullscreen = !fixture && backend.config.contains("collection") && backend.config["collection"].is_object()
                                 ? backend.config["collection"].value("fullscreen", true)
                                 : !fixture;
@@ -949,12 +1051,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
     float scale = scaleFor(height0);
     ui::loadFonts(scale);
     ui::applyStyle(scale);
-    ImGui_ImplGlfw_InitForOpenGL(window, true);
-#if defined(CANE_ANDROID) || defined(CANE_IOS)
-    ImGui_ImplOpenGL3_Init("#version 300 es");
-#else
-    ImGui_ImplOpenGL3_Init("#version 330");
-#endif
+    initLauncherGui(window);
     cane::launcher::GamepadNav nav;
     nav.init(window);
     ui::FaceButtonSwap faceSwap;
@@ -1137,7 +1234,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
             }
             glfwSetWindowShouldClose(window, true);
         }
-        if (!fixture) glfwSwapBuffers(window);
+        if (!fixture) cane::startup::present(window, [&] { glfwSwapBuffers(window); });
     }
     try {
         if (!fixture) rememberMonitor(backend, window);
@@ -1200,6 +1297,7 @@ bool screenshotOptions(const std::vector<std::string>& args, ui::fixtures::Optio
             while (list >> token) options.pointer.push_back(token);
         }
         else if (a == "--iso" && i + 1 < args.size()) options.iso = args[++i];
+        else if (a == "--drop-mod" && i + 1 < args.size()) options.dropMods.push_back(args[++i]);
         else if (a == "--language" && i + 1 < args.size()) options.language = args[++i];
         else if (a == "--delay" && i + 1 < args.size()) options.delay = std::atof(args[++i].c_str());
         else if (a == "--frame-rate" && i + 1 < args.size()) {
@@ -1247,6 +1345,51 @@ std::optional<GameId> gameArgument(std::vector<std::string> args, std::string* r
     if (args.size() == 1) return GameId::Sly1;
     if (args.size() == 2) return cane::gameFromKey(args[1]);
     return std::nullopt;
+}
+// --install-sly1=ISO --install-sly2=ISO --install-sly3=ISO (any of them): RecompLauncher's setup step
+// (recomplauncher.json "prepare"). Each disc image installs for the game its flag names, unless that region is
+// installed and current already (the step runs again after every update): then it is only selected, as Install does.
+// Prints "progress F TEXT" lines for RecompLauncher, and "wrong-input KEY REASON" for a disc image that is not that
+// game's or does not install. nullopt: the arguments are not this form.
+std::optional<int> setupStep(cane::LauncherBackend& backend, const std::vector<std::string>& args, const std::atomic<bool>& cancel) {
+    std::vector<std::pair<GameId, std::string>> discs;
+    for (const auto& a : args) {
+        const auto eq = a.find('=');
+        const auto game = a.rfind("--install-", 0) == 0 && eq != std::string::npos ? cane::gameFromKey(std::string_view(a).substr(10, eq - 10))
+                                                                                   : std::nullopt;
+        if (!game || !cane::installable(*game)) return std::nullopt;
+        discs.emplace_back(*game, a.substr(eq + 1));
+    }
+    if (discs.empty()) return std::nullopt;
+    for (size_t i = 0; i < discs.size(); ++i) {
+        const auto& [game, iso] = discs[i];
+        const auto check = cane::checkDisc(cane::path(iso), game);
+        if (!check.ok()) {
+            std::cout << "wrong-input " << cane::game(game).key << " " << check.message << std::endl;
+            return 1;
+        }
+        const double start = double(i) / double(discs.size()), share = 1.0 / double(discs.size());
+        if (const auto in = backend.installation(game, check.region->key); in && in->current) {
+            backend.setSelectedRegion(game, check.region->key);
+            std::cout << "progress " << start + share << " " << check.label() << " is installed" << std::endl;
+            continue;
+        }
+        std::cout << "progress " << start << " Installing " << check.label() << std::endl;
+        backend.install(iso, game, cancel, [&](const std::string& line) {
+            if (line.empty() || line.front() != '{') {
+                std::cout << line << std::endl;
+                return;
+            }
+            // (the extractor's progress events: {"stage", "completed", "total", "item"})
+            const auto event = cane::json::parse(line, nullptr, false);
+            const double total = event.is_object() && event.contains("total") && event.at("total").is_number() ? event.at("total").get<double>() : 0;
+            const double done = total > 0 && event.contains("completed") && event.at("completed").is_number() ? event.at("completed").get<double>() : 0;
+            if (total > 0)
+                std::cout << "progress " << start + share * std::min(1.0, done / total) << " Installing " << check.label() << std::endl;
+        });
+    }
+    std::cout << "progress 1 Ready to play" << std::endl;
+    return 0;
 }
 }  // namespace
 // iOS: the SafeHouse launcher and the Collection Style Launcher take turns in the app's one process (collection.h
@@ -1298,7 +1441,15 @@ int main(int argc, char** argv) {
             if (early.size() == 1 && early[0] == "--loc-selftest") return cane::loc::selfTest() | ui::LocalisationPage::recordSelfTest() | cane::loc::exportSelfTest();
 #endif
         }
+        const auto given = cane::arguments(argc, argv);
+        const bool window = given.empty() || (given.size() == 1 && given[0] == "--collection");
+        if (window) {
+            cane::startup::begin(cane::update::describe(cane::update::current()));
+            cane::startup::describeSystem();
+            cane::startup::step("reading the settings and installed games");
+        }
         cane::LauncherBackend backend;
+        if (window) cane::startup::open(backend.locations.logs);
         // (crash_report.h: the games' and tools' crash reports, and the launcher's own, go to the log folder)
         cane::crash::setDirectory(cane::utf8(backend.locations.logs).c_str());
         cane::crash::install("safehouse", false);
@@ -1317,6 +1468,7 @@ int main(int argc, char** argv) {
                 backend.install(args[1], game, cancel, log);
                 return 0;
             }
+            if (const auto code = setupStep(backend, args, cancel)) return *code;
 #if defined(CANE_HACKPACK)
             // --install-hackpack [SOURCE] [--keys FILE]: the Hackpack page's Install without the window (SOURCE: a .pkg,
             // the folder with the .pkg and .rap, an RPCS3 game folder; none: RPCS3's, found). --keys saves the PS3 key
@@ -1545,6 +1697,7 @@ int main(int argc, char** argv) {
             // swap after this program exited).
             if ((args[0] == "--check-update" || args[0] == "--update") && args.size() == 1) {
                 namespace up = cane::update;
+                if (args[0] == "--update" && up::underRecompLauncher()) throw std::runtime_error("RecompLauncher keeps this copy up to date");
                 const auto build = up::current();
                 const auto install = up::detectInstall();
                 std::cout << "current " << up::describe(build) << "\ninstall " << (install.kind == up::Kind::Unsupported ? "unsupported" : up::kindKey(install.kind))
@@ -1664,7 +1817,8 @@ int main(int argc, char** argv) {
             // --collection: the Collection Style Launcher (collection/collection.h); the SafeHouse launcher when the menu
             // is not imported.
             if (args[0] == "--collection" && args.size() == 1) return takeTurns(backend, collectionDesktop(backend, nullptr, {}), true);
-            std::cout << "safehouse [--install ISO | --verify [GAME] [--region R] | --play [GAME] [--region R] | --play-vr sly2 | --installs |\n"
+            std::cout << "safehouse [--install ISO | --install-GAME=ISO... | --verify [GAME] [--region R] | --play [GAME] [--region R] | --play-vr sly2 |\n"
+                         "           --installs |\n"
                          "           --add-to-steam GAME | --steam-status | --add-desktop-shortcut GAME [--menu] | --desktop-shortcut-status |\n"
                          "           --install-dir [FOLDER|default] | --move-install GAME FOLDER [--region R] |\n"
 #ifdef CANE_LAUNCHER_SOURCE_BUILD
@@ -1678,9 +1832,11 @@ int main(int argc, char** argv) {
             return args[0] == "--help" ? 0 : 1;
         }
         const int code = takeTurns(backend, desktop(backend, nullptr, {}), false);
+        cane::startup::finish("the launcher closed");
         finishUpdate(backend);
         return code;
     } catch (const std::exception& e) {
+        cane::startup::finish((std::string("FAILED: ") + e.what()).c_str());
         std::cerr << cane::brand::launcherDescription << ": " << e.what() << std::endl;
 #ifdef _WIN32
         if (interactive)

@@ -1,5 +1,8 @@
 // Sly 3's tasks and jobs (task3.h).
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "../runtime/voyage.h"
+#endif
 #include "../copsmap3.h"
 #include "../duel3.h"
 #include "../galleon3.h"
@@ -681,6 +684,9 @@ void TaskRefused3(TASK3* p, int n)
 // orig3: 0x188658: the task becomes the active one
 void ActivateTaskNow3(TASK3* p)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::voyage::exploring()) return;
+#endif
     Log("activate", p, 4);
     SetTaskActive3(p);
     // (0x2845B0(0x4BC230, task, 4): a chooser's game that ends when this task becomes active, challenge3.h)
@@ -804,6 +810,9 @@ void RunTaskQueue3()
 // orig3: 0x189240
 void QueueTaskRequest3(int kind, TASK3* ptask, int n, int nMode, void* ploContext)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::voyage::exploring()) return;
+#endif
     if (!ptask) return;
     TASKS3::REQ r{kind, ptask, n, nMode, ploContext};
     if (g_tasks3.fRunningQueue)
@@ -1051,6 +1060,11 @@ void RestoreTask3(TASK3* p)
             if (px->nState < 2) { n = 0; break; }
     }
     if (n == 0) n = p->aprereq.empty() ? 1 : 0;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Keep passive object groups, guards and trigger listeners alive.
+    // No available job, marker or opening scene in a future episode.
+    if (slyforge::voyage::exploring() && n==1) n=0;
+#endif
     // (orig3 0x188CB0 reads only the state +0xE8 and the abandoned flag +0xF0: the counts +0x54 / +0x58 start at 0 in
     // every world load; the progress keeps them for the save only. Restored, v_ext's chase 2123 (activated once in
     // v_interpol when its exit fired) counted 2 at its world start activation and 2124 skipped the chase scene.)
@@ -1341,6 +1355,9 @@ bool FTaskStartInPlace3(OID oidTask)
 
 bool FRequestTaskStartByOid3(OID oidTask)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::voyage::exploring()) return false;
+#endif
     // the start goes through the world's (re)load in both cases (0x189F38 ends in a checkpoint transition too): the keys
     // name the task, the next world start takes it. 0x189F38: a task of another job than the current one (SW +0x4044)
     // stops a running challenge silently (0x284568; natively the current job is left by a restart: the challenge's then)

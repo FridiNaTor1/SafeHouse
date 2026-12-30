@@ -6,6 +6,8 @@
 #include "actor_binding_impl.h"
 #include "../../platform/mod_config.h"
 #include "../joy.h"
+#include "../pcinput.h"
+#include "world_map.h"
 #include "../promptglyph.h"
 #include "../region.h"
 #include "../langstore.h"
@@ -107,6 +109,26 @@ inline void Session::cancelDrive() {
     }
 }
 
+// A loading callback cannot advance the simulation, fire, move a player,
+// save progress or perform an arbitrary queued action before the first tick.
+inline bool Session::flushSeaSetup() {
+    if (!pending.ticket) return false;
+    bool setup=pending.op==sly::assets::Request || pending.op==sly::atlas::Mount;
+    if (pending.op==sly::ship::Control && pending.bytes.size()>=sizeof(sly::ship::Request)) {
+        sly::ship::Request request{};
+        std::memcpy(&request,pending.bytes.data(),sizeof request);
+        setup=request.deck==0 || request.deck==9;
+    }
+    if (!setup) {
+        replies[cursor++ % replies.size()]={pending.ticket,Status::NotReady};
+        pending={};
+        return false;
+    }
+    bool moved=false;
+    flush(false,moved);
+    return true;
+}
+
 inline void Session::flush(bool allowDrive, bool& moved) {
     if (!allowDrive) cancelDrive();
     if (!host || !pending.ticket) return;
@@ -190,8 +212,20 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
     }
     if (op==20 || op==21) {
         if (!(rights&InputRead)) return Status::Denied;
-        if (n!=4 || u32()>=20) return Status::Invalid;
+        if (n!=4) return Status::Invalid;
         const auto action=u32();
+        // Private sea camera sample. Standard pad actions and glyphs keep
+        // their original range and layout, including on a normal campaign.
+        if (op==20 && action==20 && m==4*sizeof(float)) {
+            if (!(base&CameraWrite) || !atlasApi::ownsMap(&levels)) return Status::Denied;
+            struct { float pan, tilt, x, y; } sample{};
+            // MouseOrbitDelta reads this tick without consuming the input.
+            if (g_pcinput.fMouseCamera) MouseOrbitDelta(&sample.pan,&sample.tilt);
+            sample.x=g_pcinput.fPadInvertCameraX ? -g_joy.xRight : g_joy.xRight;
+            sample.y=g_pcinput.fPadInvertCameraY ? -g_joy.yRight : g_joy.yRight;
+            return send(sample);
+        }
+        if (action>=20) return Status::Invalid;
         if (op==20) {
             struct { float value; uint32_t pressed,released; } data{};
             if (action<16) {
@@ -208,7 +242,15 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
         struct { uint32_t family; char label[60]; } glyph{uint32_t(PromptFamily()),{}};
         static constexpr char codes[]="_{}!++++lrLRTOXS()";
         std::string text=PromptLabelFor(codes[action<16?action:16+(action-16)/2]);
-        if (action>=4 && action<=7) {
+        if ((action==16 || action==17) && PromptKeyboardActive()) {
+            // Left stick axes normally have no text glyph. Match the physical
+            // movement bindings, including remaps and non-US keyboard layouts.
+            // PchzKeyName may reuse one buffer, so copy the first name now.
+            const auto& keys=g_pcinput.keyboard;
+            text=PchzKeyName(keys[action==16 ? PCA_Left : PCA_Up]);
+            text+=' ';
+            text+=PchzKeyName(keys[action==16 ? PCA_Right : PCA_Down]);
+        } else if (action>=4 && action<=7) {
             constexpr const char* names[]={"Up","Right","Down","Left"};
             text=names[action-4];
         }
@@ -223,6 +265,7 @@ inline Status Session::dispatch(Context who,uint32_t op,const void* in,uint32_t 
         static constexpr const char* codes[]={"en","fr","it","de","es","nl","pt","da","fi","no","sv","ja","ko","zh"};
         const int language=LangText();
         const char* code=FStoreTextShown()?SzLangStoreCode(g_nLang):nullptr;
+        if (!g_seaLocale.empty()) code=g_seaLocale.c_str();
         if (!code && language>=0 && language<LANG_Max) code=codes[language];
         if (!code || !*code || std::strlen(code)>=32) return Status::NotReady;
         char locale[32]{};

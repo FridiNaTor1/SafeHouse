@@ -26,6 +26,9 @@ enum LANGUAGE : int
 extern int g_nLang;
 // orig (Europe) 0x2CA958: the language chosen on the title's menu this session, or -1. It wins over a save's.
 extern int g_nLangChosen;
+// Set only by a standalone sea launch. Package speech can be localized
+// even when the disc lacks the matching native movie or dialogue track.
+inline std::string g_seaLocale;
 
 // orig 0x1A2C48: the disc's languages (its region's list in the executable); orig 0x1A2C98: their count.
 int CLanguagesDisc();

@@ -8,19 +8,23 @@ namespace SlySdk.Native;
 
 internal static class GltfModels
 {
-    internal sealed record Part(MeshGeometry3D Geometry, Color Color, int Triangles, int? MaterialIndex, string? MaterialName, GltfBaseColor.Texture? BaseColor);
+    internal sealed record Part(MeshGeometry3D Geometry, Color Color, int Triangles, int? MaterialIndex, string? MaterialName, GltfBaseColor.Texture? BaseColor)
+    {
+        internal int NodeOrdinal { get; init; } = -1;
+        internal int[]? WeightedJoints { get; init; }
+    }
 
-    internal static IReadOnlyList<Part> Read(byte[] data, Func<string, byte[]>? sidecar = null) =>
-        Read(data, sidecar, prepareAnimation: false, out _);
+    internal static IReadOnlyList<Part> Read(byte[] data, Func<string, byte[]>? sidecar = null, bool collectInfluences = false) =>
+        Read(data, sidecar, prepareAnimation: false, collectInfluences, out _);
 
     internal static GltfAnimation ReadAnimation(byte[] data, Func<string, byte[]>? sidecar = null)
     {
-        Read(data, sidecar, prepareAnimation: true, out var animation);
+        Read(data, sidecar, prepareAnimation: true, collectInfluences: false, out var animation);
         return animation ?? throw new InvalidDataException("This model contains no animation clips.");
     }
 
     private static IReadOnlyList<Part> Read(byte[] data, Func<string, byte[]>? sidecar,
-        bool prepareAnimation, out GltfAnimation? animation)
+        bool prepareAnimation, bool collectInfluences, out GltfAnimation? animation)
     {
         ReadOnlyMemory<byte> json = data;
         byte[]? binary = null;
@@ -65,9 +69,17 @@ internal static class GltfModels
             && extras.TryGetProperty("slySdkRigPose", out var posed) && posed.ValueKind == JsonValueKind.True;
         var skinning = (useRestPose || prepared is not null) && root.TryGetProperty("skins", out _)
             ? new GltfSkinning(root, GetAccessor) : null;
+        var skinInspection = collectInfluences ? TryInspectSkin() : null;
         var result = new List<Part>();
         var path = new HashSet<int>();
         var totalVertices = 0;
+
+        GltfSkinning? TryInspectSkin()
+        {
+            if (!root.TryGetProperty("skins", out _)) return null;
+            try { return skinning ?? new GltfSkinning(root, GetAccessor); }
+            catch (InvalidDataException) { return null; }
+        }
 
         void Visit(int ordinal, Matrix3D parent, int depth)
         {
@@ -164,7 +176,11 @@ internal static class GltfModels
                     var baseColor = binding.ValueKind == JsonValueKind.Object && geometry.TextureCoordinates.Count == points.Count
                         ? baseColors.Read(binding, color, alpha, cutoff)
                         : null;
-                    var part = new Part(geometry, color, triangles.Count / 3, materialIndex, materialName, baseColor);
+                    var part = new Part(geometry, color, triangles.Count / 3, materialIndex, materialName, baseColor)
+                    {
+                        NodeOrdinal = ordinal,
+                        WeightedJoints = skinInspection?.ReadInfluences(node, attributes, points.Count, triangles)
+                    };
                     result.Add(part);
                     if (original is not null)
                         prepared!.AddMesh(part, ordinal, original, skinBinding, weights, extraWeights);

@@ -247,8 +247,8 @@ void PostLoadBinoc(ACTOR* pa)
         w.ploWindowDefault = PloFindSwObjectByOid(g_psw, oidWindow);
     }
     w.ploWindow = w.ploWindowDefault;  // 0x19DCA0
-    pa->binoc.pasegOpen = PasegPart(pa->palo, 0xF0C);
-    pa->binoc.pasegClose = PasegPart(pa->palo, 0xF10);
+    pa->binoc.pasegOpen = PasegPart(pa->palo, FN3_TAG | 0xF6Cu);   // (parts.inc pairs Murray's with other Sly 2 fields)
+    pa->binoc.pasegClose = PasegPart(pa->palo, FN3_TAG | 0xF70u);
     w.pprompt = PostLoadPhotoPrompt(pa);  // orig0x201DC8 (Sly's photo helper)
 }
 

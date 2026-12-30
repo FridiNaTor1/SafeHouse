@@ -17,6 +17,7 @@
 #include "ainoise.h"
 
 #include "aijobs.h"
+#include "airide3.h"
 #include "animfind.h"
 #include "bsp.h"
 #include "clock.h"
@@ -712,6 +713,10 @@ void JOBPURSUE::Update()
         case 0: case 3:
         {
             if (FJobDone(this)) break;
+            // The child runs first. Give the parent one turn to take the rider who landed
+            // during an attack before a new pursuit attack locks the same guard again.
+            if (auto* reaction = dynamic_cast<JOBREACT*>(pparent);
+                reaction && reaction->msg.k == 4 && PloGuardRider3(pg)) break;
             if (FGuardStill(pg)) { SetPursueState(5); break; }
             if (FLost()) { SetPursueState(4); break; }
             if (FTryAction()) { SetPursueState(1); break; }

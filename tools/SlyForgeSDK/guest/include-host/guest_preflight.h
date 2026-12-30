@@ -77,7 +77,7 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
     uint32_t imported = 0, count = 0, exports = 0, imports = 0;
     uint8_t previous = 0;
     unsigned sections = 0;
-    bool memory = false, code = false;
+    bool memory = false, code = false, shaderSources = false;
     while (all.left) {
         require(++sections <= 64, "too many sections");
         auto id = all.byte();
@@ -87,6 +87,15 @@ inline Imports check(Reader all, bool behavior, bool provide, bool call, bool ca
         switch (id) {
         case 0: {
             auto key = s.name();
+            if (key == "slyforge.shaders.1") {
+                // Inert source data covered by the same approval as the module.
+                // The renderer validates the chosen pack before compiling it.
+                require(!behavior && !shaderSources && s.left && s.left <= 65536,
+                        "invalid shader source section");
+                shaderSources = true;
+                s.take(s.left);
+                break;
+            }
             require(key == "name" || key == "producers" || key == "target_features"
                     || key.substr(0, 7) == ".debug_", "unsupported custom section");
             s.take(s.left);

@@ -6,7 +6,7 @@ Een campagne combineert een startpunt, werelden, missies, personages, dialogen, 
 
 1. Kies op **Start** PAL of USA en maak een nieuw project. Geef het een eigen naam, auteur, versie en omslag onder **Projectgegevens**.
 2. Selecteer een speelbaar level onder **Werelden**. Open **Objecten** om de oorspronkelijke groep, objectklasse en OID te zien. Leg vast welk geplaatst object je wilt aanpassen en gebruik het wereldrecord uit dezelfde editie tijdens Playtest.
-3. Begin bijvoorbeeld in `v_ext`. Voeg via **Tools → Lua-wereldhook toevoegen** het Venice Watch-voorbeeld toe. Wijzig de teruggegeven tekst, kies dit level onder **Live preview** en start **Playtest (F5)**. Het voorbeeld draait in het spel en laat na het laden een korte aanwijzing zien.
+3. Begin bijvoorbeeld in `v_ext`. Voeg via **Tools → Gameplay en HUD → Lua-wereldhook toevoegen** het Venice Watch-voorbeeld toe. Wijzig de teruggegeven tekst, kies dit level onder **Live preview** en start **Playtest (F5)**. Het voorbeeld draait in het spel en laat na het laden een korte aanwijzing zien.
 4. Open **Textures**, kies een speltexture en maak een projectvervanging. Gebruik de lijst met gekoppelde textures om origineel en vervanging te vergelijken. De renderer koppelt een vervanging aan de exacte bestandsnaam uit de gekozen editie.
 5. Sla de `.slyn` op. Exporteer het speelbare pakket en controleer dezelfde scène met het pakket aan en uit. Zodra je ook een tweede geschikte installatie ondersteunt, herhaal je de test in die editie.
 

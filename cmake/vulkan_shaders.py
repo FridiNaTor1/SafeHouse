@@ -106,6 +106,13 @@ PROGRAMS += [
     ('fsreasu_array', 'vrfull.vert', None, 'fsreasu.frag', {'CANE_ARRAY': '1'}, SLY2_SHARED),
     ('fsrrcas', 'vrfull.vert', None, 'fsrrcas.frag', {}, SLY2_SHARED),
 ]
+def material_programs(table):
+    """Sly 3's glob programs for the runs with a mod's material (gl.cpp FBuildGlobMaterial): their cutout discards."""
+    return [(key + '_material', vert, geom, frag, dict(defines, SLY_MATERIAL='1'), directory)
+            for key, vert, geom, frag, defines, directory in table
+            if frag == 'glob.frag' and 'NOKILL' not in defines and 'CANE_FP16' not in defines]
+
+
 # Sly 1 (--game Sly1/Sly1-Release: the submodule's game folder): its GLSHADER programs (gl.cpp GL::InitGL) and the
 # shadow layers' copy (shadow.cpp). Their std140 uniform blocks (the camera CMGL, blip's BlipGroup) are read as storage
 # blocks in set 1 at UBO_SLOT + their binding: the layer binds GL_UNIFORM_BUFFER index i there.
@@ -364,13 +371,33 @@ def input_kind(kind):
     return INPUT_KIND['float']
 
 
+def atmosphere_sources(game_dir):
+    """Assemble exactly the same embedded stages as slyforge::atmosphere_detail::makeProgram."""
+    def stage(header, variable):
+        source = (game_dir / header).read_text(encoding='utf-8-sig')
+        found = re.search(r'\b' + variable + r'(?:\[\])?\s*=\s*R"GLSL\((.*?)\)GLSL"', source, re.S)
+        if not found:
+            fail(f'{header}: missing atmosphere shader {variable}')
+        return found.group(1)
+
+    header = 'mod_atmosphere.h'
+    return {'atmosphere.vert': stage(header, 'vertex'),
+            'atmosphere.frag': stage(header, 'common') + stage(header, 'fogShader')
+                               + stage('mod_surface_water.h', 'fragment') + stage(header, 'composite')}
+
+
 def build_program(root, key, files, defines, directory, out_dir, glslang):
+    embedded = atmosphere_sources(root / directory) if key == 'atmosphere' else {}
+
+    def source(name):
+        return embedded[name] if name in embedded else (root / directory / name).read_text(encoding='utf-8-sig')
+
     sources = {}
     stage_defines = dict(defines, VULKAN='1')
     for stage, name in zip(STAGES, files):
         if name is None:
             continue
-        text = (root / directory / name).read_text(encoding='utf-8-sig')
+        text = source(name)
         sources[stage] = sw.preprocess(sw.strip_comments(text), stage_defines)
     structs = {}
     for src in sources.values():
@@ -420,6 +447,8 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
                              'count': fcount, 'stride': fstride})
         offset += size
     push_size = base + sw.align(offset, 16) if fields else base
+    if key == 'atmosphere' and push_size > 2048:
+        fail(f'{key}: {push_size} bytes exceed the Vulkan uniform buffer limit')
 
     # stage interface locations (switch_shaders.py's rule: the GLSL's own first, the rest matched by name)
     occupied, locations = set(), {}
@@ -529,9 +558,10 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
                 b = s['binding']
                 decl.append(f'#define {name} {s["type"]}({array}[caneTex_{b}.x], caneSamplers[caneTex_{b}.y])')
         if 'BINDLESS' in defines:
-            # (the layer's texture handles: x the image's slot, y the sampler's)
+            # Keep both slot indices non-uniform. The sampled image operand itself also
+            # needs NonUniform when a merged draw uses different texture/sampler pairs.
             src = re.sub(r'\bsampler2D\(\s*(\w+)\s*\)',
-                         r'sampler2D(caneTex2D[nonuniformEXT(\1.x)], caneSamplers[nonuniformEXT(\1.y)])', src)
+                         r'nonuniformEXT(sampler2D(caneTex2D[nonuniformEXT(\1.x)], caneSamplers[nonuniformEXT(\1.y)]))', src)
         if 'CANE_FETCH' in defines and stage == 'frag':
             decl.append(f'layout(input_attachment_index = 0, set = {SET_BUFFERS}, binding = 16) uniform subpassInput caneFbFetch;')
         if spec_here:
@@ -542,7 +572,7 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
                 decl.append(f'layout(constant_id = {i + 1}) const {f["type"]} caneS_{f["name"]} = {zero};')
                 decl.append(f'{f["type"]} {f["name"]};')
             spec_used.update(SPEC.index(f['name']) for f in spec_here)
-        decl.append(glsl_fuse.fma_helpers() + HELPERS + (HELPER_MAT2 if 'caneMulMV(mat2' in src else ''))
+        decl.append(glsl_fuse.fma_helpers() + HELPERS + (HELPER_MAT2 if re.search(r'\bmat2\b', src) else ''))
         if decl:
             func = re.search(r'^[ \t]*(?:void|bool|float|int|uint|vec[234]|ivec[234]|uvec[234]|mat[34]|\w+)\s+\w+\s*\([^;{]*\)\s*\{',
                              src, re.M)
@@ -569,7 +599,7 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
     def view_source(stage, name):
         """The stage's two-view source (None: the same as the one view's): preprocessed with CANE_MULTIVIEW, the eye's
         values from CaneViews."""
-        text = (root / directory / name).read_text(encoding='utf-8-sig')
+        text = source(name)
         src = sw.preprocess(sw.strip_comments(text), dict(stage_defines, CANE_MULTIVIEW='1'))
         changed = src != sources[stage]
         if sorted(sw.UNIFORM.findall(src)) != sorted(sw.UNIFORM.findall(sources[stage])):
@@ -650,7 +680,10 @@ def main():
         table = [(k, v, g, f, d, args.game if dr in (SLY2, SLY2_ONLY) else SLY2 if dr == SLY2_SHARED else dr) for k, v, g, f, d, dr in PROGRAMS
                  if dr != SLY2_ONLY or args.game == SLY2]
         if args.game == 'Sly3-Release':
+            table += material_programs(table)
             table.append(('shader_api', 'shader_api.vert', None, 'shader_api.frag', {}, args.game))
+            table.append(('atmosphere', 'atmosphere.vert', None, 'atmosphere.frag', {}, args.game))
+            table.append(('brightness', 'shader_api.vert', None, 'brightness.frag', {}, args.game))
     programs = [build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.glslang)
                 for key, vert, geom, frag, defines, directory in table]
 

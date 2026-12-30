@@ -4,6 +4,8 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace SlySdk.Native;
 
@@ -37,7 +39,17 @@ public partial class MainWindow
             WorldGroups.SelectedItem = group;
             if (!WorldOpenSplice.IsEnabled) throw new InvalidOperationException("A real Splice group did not enable the world action.");
             await Capture(Path.Combine(output, $"splice-{edition}-world-group.png"));
-            OpenWorldSplice(WorldOpenSplice, new RoutedEventArgs());
+            var levelScripts = activeLevelScripts ?? throw new InvalidOperationException("The level Explorer has no Scripts section.");
+            levelScripts.IsSelected = true;
+            await WaitForScriptPanel(() => activeLevelScripts?.Items.OfType<TreeViewItem>().Any(item =>
+                item.ToolTip is string tip && tip.Contains(group.ScriptsPart, StringComparison.Ordinal)) == true,
+                12, "Original Splice sources did not populate in the level Explorer.");
+            var scriptNode = activeLevelScripts!.Items.OfType<TreeViewItem>().Single(item =>
+                item.ToolTip is string tip && tip.Contains(group.ScriptsPart, StringComparison.Ordinal));
+            scriptNode.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = Control.MouseDoubleClickEvent
+            });
             if (!IsSpliceDocument || SpliceCheckButton.Visibility != Visibility.Visible || CodeSourceLanguage.Text != "Splice · Sly 3")
                 throw new InvalidOperationException($"The original group's Splice project copy did not open: {Status.Text}");
             var path = sourcePath!;
@@ -101,6 +113,25 @@ public partial class MainWindow
     {
         WorldGroups.SelectedItem = guardGroup;
         OpenWorldSplice(WorldOpenSplice, new RoutedEventArgs());
+        if (SpliceContext.Visibility != Visibility.Visible || !SpliceLevel.IsEnabled
+            || BrowserDock.Visibility != Visibility.Collapsed || !SpliceScope.Text.Contains("v_ext"))
+            throw new InvalidOperationException("The level context or Splice search layout is missing.");
+        GuestSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (BrowserDock.Visibility != Visibility.Visible) throw new InvalidOperationException("Search did not open.");
+        GuestSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var state = SpliceState.Text;
+        var source = CodeEditor.Text;
+        CodeEditor.AppendText("\n; Temporary test\n");
+        UpdateSpliceEditorControl();
+        if (state == SpliceState.Text) throw new InvalidOperationException("Missing Splice change indicator.");
+        SpliceOriginal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (spliceComparison?.Content is not DockPanel dock ||
+            dock.Children.OfType<ICSharpCode.AvalonEdit.TextEditor>().Single() is not { IsReadOnly: true } copy || copy.Text != source)
+            throw new InvalidOperationException("The original is missing or not protected.");
+        spliceComparison.Close();
+        CodeEditor.Undo();
+        UpdateSpliceEditorControl();
+        if (state != SpliceState.Text || CodeEditor.Text != source) throw new InvalidOperationException("Original not restored.");
         SymbolQuery.Text = "Module 18";
         if (SymbolRows.Items.OfType<CodeSymbol>().SingleOrDefault(item => item.Native is { Module: 18, Symbol: null })
             is not { Line: 440 } module)
@@ -124,6 +155,10 @@ public partial class MainWindow
         Width = 1280;
         Height = 820;
         await Capture(Path.Combine(output, $"splice-{edition}-symbols.png"));
+        SpliceLevel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await worldIndexTask;
+        if (current != "worlds" || WorldGroups.SelectedItem is not SafeHouseWorldBridge.Group selected || selected.Index != guardGroup.Index)
+            throw new InvalidOperationException("The source group did not reopen.");
         var index = SpliceSourceIndex.Read("""
             (debug-info 1)
             (module 0 ((@(0 0 0 0 0 0 0) define @(0 0 0 0 0 0 0) sym9 sym9)

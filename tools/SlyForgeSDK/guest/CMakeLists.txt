@@ -35,7 +35,11 @@ set(stamp "${CMAKE_CURRENT_BINARY_DIR}/review.stamp")
 set(cli "${CMAKE_CURRENT_SOURCE_DIR}/cli/SlyForge.Cli.csproj")
 set(gui "${CMAKE_CURRENT_SOURCE_DIR}/review/SlyForge.Review.csproj")
 file(GLOB sources CONFIGURE_DEPENDS managed/*.cs managed/*.xaml cli/*.cs)
-set(publish_args --configuration Release --runtime win-x64 --self-contained true
+set(reviewer_rid win-x64)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+  set(reviewer_rid win-arm64)
+endif()
+set(publish_args --configuration Release --runtime ${reviewer_rid} --self-contained true
     --output "${reviewer}" --artifacts-path "${CMAKE_CURRENT_BINARY_DIR}/artifacts"
     -p:EnableWindowsTargeting=true -p:SlyReviewBundle=true -p:DebugType=None
     "-p:GuestValidatorPath=$<TARGET_FILE:sly-validate>")
@@ -55,7 +59,7 @@ add_custom_command(
   COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
   DEPENDS sly-validate ${sources} "${cli}" "${gui}" Guest.targets ../src/media/slyforge-app.ico
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-  COMMENT "Publishing the self-contained SlyForge mod reviewer for Windows x64"
+  COMMENT "Publishing the self-contained SlyForge mod reviewer for ${reviewer_rid}"
   VERBATIM)
 add_custom_target(slyforge-review DEPENDS "${stamp}")
 add_dependencies(cane-launcher slyforge-review)

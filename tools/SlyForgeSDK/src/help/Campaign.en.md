@@ -6,7 +6,7 @@ A campaign combines an entry point, worlds, missions, characters, dialogue, cuts
 
 1. Choose PAL or USA on **Welcome** and create a project. Set its name, author, version and cover under **Project details**.
 2. Select a playable level in **Worlds**. Open **Objects** to inspect the installed group's name, object class and OID. Record which placed object you intend to change and use the world record from the same edition for Playtest.
-3. Start in `v_ext`, for example. Choose **Tools → Add Lua world hook** to add Venice Watch. Edit the returned text, pick this level in **Live preview** and press **Playtest (F5)**. The actual game calls the hook and displays your reminder after the load.
+3. Start in `v_ext`, for example. Choose **Tools → Gameplay and HUD → Add Lua world hook** to add Venice Watch. Edit the returned text, pick this level in **Live preview** and press **Playtest (F5)**. The actual game calls the hook and displays your reminder after the load.
 4. Open **Textures**, choose a game texture and create a project replacement. Use the mapped textures list to compare the original and your version. The renderer matches the exact texture filename from the connected edition.
 5. Save the `.slyn`. Export the playable package and try the same scene with it enabled and disabled. Repeat in each supported edition as you add more targets.
 

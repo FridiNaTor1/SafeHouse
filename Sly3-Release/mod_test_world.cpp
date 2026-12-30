@@ -1,4 +1,7 @@
 #include "mod_test_world.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "level_design.h"
+#endif
 
 #include "activate.h"
 #include "cm.h"
@@ -95,7 +98,11 @@ bool StartModTestWorld(SW* world)
     if (!CreateModTestWorldFloor(world)) return false;
     if (player->fRemoved) AddLo(world, player);
     SetStepRotation(step, glm::mat3(1.0f));
-    SetStepPos(step, glm::vec3(0, 0, 100));
+    glm::vec3 spawn(0, 0, 100);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (level_design::active()) spawn = level_design::spawn();
+#endif
+    SetStepPos(step, spawn);
     EnablePo(world, player, 1);
     g_cm.fCut = 2;
     g_cm.radCutPan = -1.5707963f;

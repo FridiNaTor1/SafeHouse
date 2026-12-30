@@ -1,4 +1,5 @@
 #include "level_api.h"
+#include "world_map.h"
 #include "level_api_payload.h"
 #include "command_session.h"
 #include "scene_api_box.h"
@@ -276,10 +277,12 @@ struct State {
 Store::Store()=default;
 Store::~Store() { clear(); }
 void Store::clear() {
+    atlasApi::release(this);
     if (state) state->release();
     state.reset();
 }
 void Store::tick(Session& s, float) {
+    atlasApi::tick(this);
     if (!state) return;
     if (!state->validWorld()) { clear(); return; }
     if (state->current.inside) {
@@ -292,6 +295,7 @@ void Store::tick(Session& s, float) {
 
 Status Store::query(Session& s,uint32_t op,const void* in,uint32_t n,void* out,uint32_t m) {
     if (!(s.rights&LevelWrite)) return Status::Denied;
+    if (op==sly::atlas::Inspect || op==sly::ship::Inspect) return atlasApi::inspect(this,s,op,in,n,out,m);
     if (op!=api::Inspect) return Status::Unsupported;
     if (n!=sizeof(api::Handle) || m!=sizeof(api::State)) return Status::Invalid;
     api::Handle h;
@@ -305,6 +309,7 @@ Status Store::prepare(Session& s,uint32_t op,const void* in,uint32_t n,uint32_t 
     if (!(s.rights&LevelWrite)) return Status::Denied;
     if (!g_psw) return Status::NotReady;
     if (m!=sizeof(uint64_t)) return Status::Invalid;
+    if (op==sly::atlas::Mount || op==sly::atlas::Unmount || op==sly::atlas::Draw || op==sly::ship::Control) return atlasApi::prepare(this,s,op,in,n,bytes);
     if (op==api::Register) {
         if (state && state->validWorld()) return Status::Conflict;
         api::Descriptor map;
@@ -350,6 +355,7 @@ Status Store::prepare(Session& s,uint32_t op,const void* in,uint32_t n,uint32_t 
 }
 Status Store::commit(Session& s,uint32_t op,const std::vector<uint8_t>& bytes,uint64_t ticket) {
     if (!g_psw) return Status::Stale;
+    if (op==sly::atlas::Mount || op==sly::atlas::Unmount || op==sly::atlas::Draw || op==sly::ship::Control) return atlasApi::commit(this,s,op,bytes,ticket);
     if (op==api::Register) {
         auto level=std::make_unique<State>();
         level->handle=ticket;
@@ -413,6 +419,7 @@ Status Store::commit(Session& s,uint32_t op,const std::vector<uint8_t>& bytes,ui
 }
 
 DrawScope::DrawScope(SCENE& scene,SW* world) : scene(scene),initial(scene.aglobset.size()) {
+    atlasApi::append(scene,world);
     if (!active || active->world!=world || !active->validWorld()) return;
     for (const auto& model:active->tiles) {
         if (!model) continue;

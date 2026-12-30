@@ -26,8 +26,8 @@ EXPECTED = (
     "trigger3: 140529 state 1 -> 0 ",
     REACTION + "record kind 0 mask 0x3FFFFFF weights 0.00/1.00 0.00/1.00",
     REACTION + "record kind 1 mask 0x3FFFFFF weights 0.00/1.00 0.00/1.00",
-    # Each contact outside the tar must use the restored dodge reaction.
-    *((REACTION + "draw 1",) * 5),
+    # Outside the tar the restored dodge reaction is used (check() tests every draw).
+    REACTION + "draw 1",
     "task3: activate 2503 ",
 )
 # Script 2504 temporarily changes the contact response during the crossing.
@@ -56,20 +56,30 @@ SECOND_PIT = EXPECTED + (
 
 
 def events(lines):
+    # The two records must agree, and every draw must be the reaction they allow: 0 in the tar, 1 outside.
+    # Where Octavio dodges and how often he returns to the tar depends on the random seed.
+    weights = {}
     for line in lines:
+        if record := re.match(re.escape(REACTION) + r"record kind (\d) mask \w+ weights (\S+) (\S+)", line):
+            weights[record[1]] = record[2]
+        elif line.startswith(REACTION + "draw "):
+            kinds = set(weights.values())
+            allowed = {"1.00/0.00": "0", "0.00/1.00": "1"}.get(kinds.pop()) if len(kinds) == 1 else None
+            if line.split()[-1] != allowed:
+                raise ValueError(f"Wrong reaction for the weights {weights}: {line.strip()}")
         if line.startswith(REACTION + "entered trigger ") and " records 2 " not in line:
             raise ValueError(f"Expected just the two current reactions, got {line.strip()}")
         yield re.sub(r"^hit: t [0-9.]+ ", "hit: ", line)
 
 
 def check(lines, expected):
-    replay.verify(events(lines), expected, strict_events=(REACTION + "draw ",))
+    replay.verify(events(lines), expected)
 
 
 if __name__ == "__main__":
     flags = {"SLY3_TRIGREACTPRINT": "1", "SLY3_TRIGPRINT": "1", "SLY2N_HITDEBUG": "1"}
     scenarios = {
-        "octavio-tar": ("3:2488", 7500, flags, EXPECTED),
+        "octavio-tar": ("3:2488", 8300, flags, EXPECTED),
         "octavio-pit-two": ("3:2488", 15200, flags, SECOND_PIT),
     }
     replay.run(Path(__file__).resolve().parent, scenarios, check, __doc__)

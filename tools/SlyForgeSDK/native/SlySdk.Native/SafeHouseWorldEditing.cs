@@ -71,6 +71,7 @@ internal static class SafeHouseWorldEditing
             var modelCommands = SafeHouseWorldMeshes.Stage(models, world.Code, session.FullName);
             var start = EditorStart(installation.RuntimePath!, installation.DataDirectory, world.Record, session.FullName,
                 profile, mods, MakeCommands(changes, modelCommands, package));
+            SafeHousePlaytest.ApplyRuntimeDependencyPath(start, installation);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(90));
             using var process = Process.Start(start) ?? throw new InvalidOperationException("The SafeHouse editor could not start.");

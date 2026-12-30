@@ -431,6 +431,7 @@ void SetScptAlarm3(SCPT3* ps, int n, bool fSet);
 extern bool (*g_pfnScptAlarmHold3)(SCPT3* ps, int n);
 bool FScptAlarm3(const SCPT3* ps, int n);
 
+bool FRunCrawlAim3(RUN3* p, float pos[3], float* speed);  // current 0x35 target in world space
 void StartScpt3(SCPT3* ps, void* ploStarter);  // orig3: 0x225EE8
 bool FRunFaceHeading3(RUN3* p, float* pang);    // orig3: 0x22A7F8 case 47 (the pending 0x2F's object heading)
 void StopScpt3(SCPT3* ps);                     // orig3: 0x226050

@@ -622,7 +622,9 @@ void UpdateDial(LO* plo)
 void ActivateDial(LO* plo, LO* ploActor)
 {
     DIAL3* pd = Pdial(plo);
-    if (!pd || !ploActor || ploActor == plo || pd->fCharacter) return;
+    // The truck exit crosses the use trigger again. An opened dial must not
+    // reclaim the pad or parent the actor to the truck during job cleanup.
+    if (!pd || pd->state != 0 || !ploActor || ploActor == plo || pd->fCharacter) return;
     if (FPrint()) std::printf("dial3: %d activated by %d (t %.2f)\n", plo->oid, ploActor ? ploActor->oid : -1, g_clock.t);
     pd->ploActor = ploActor;
     SetDialState(*pd, 1);

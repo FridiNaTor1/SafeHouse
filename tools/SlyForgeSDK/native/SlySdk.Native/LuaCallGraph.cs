@@ -138,7 +138,8 @@ internal sealed class LuaCallGraph
         return ReadName(tokens, start, end);
     }
 
-    private static List<Token> Tokenize(string source, CancellationToken cancellation, out int line)
+    internal static List<Token> Tokenize(string source, CancellationToken cancellation, out int line,
+        List<(int Start, int End)>? nonCode = null)
     {
         var tokens = new List<Token>();
         line = 1;
@@ -161,33 +162,36 @@ internal sealed class LuaCallGraph
                     afterComment = end < 0 ? source.Length : position + end;
                 }
                 position = afterComment;
+                nonCode?.Add((start, position));
             }
             else if (current is '\'' or '"')
             {
                 position = AfterQuotedString(source, position);
-                tokens.Add(new Token("", line, TokenKind.String));
+                tokens.Add(new Token("", line, TokenKind.String, start, position));
+                nonCode?.Add((start, position));
             }
             else if (current == '[' && TryReadLongBracket(source, position, out int afterString))
             {
                 position = afterString;
-                tokens.Add(new Token("", line, TokenKind.String));
+                tokens.Add(new Token("", line, TokenKind.String, start, position));
+                nonCode?.Add((start, position));
             }
             else if (char.IsAsciiDigit(current) || current == '.' && position + 1 < source.Length && char.IsAsciiDigit(source[position + 1]))
             {
                 position += Number.Match(source, position).Length;
-                tokens.Add(new Token("", line, TokenKind.Symbol));
+                tokens.Add(new Token("", line, TokenKind.Symbol, start, position));
             }
             else if (char.IsLetter(current) || current == '_')
             {
                 position++;
                 while (position < source.Length && (char.IsLetterOrDigit(source[position]) || source[position] == '_')) position++;
                 var name = source[start..position];
-                tokens.Add(new Token(name, line, Keywords.Contains(name) ? TokenKind.Keyword : TokenKind.Name));
+                tokens.Add(new Token(name, line, Keywords.Contains(name) ? TokenKind.Keyword : TokenKind.Name, start, position));
             }
             else
             {
                 position = AfterOperator(source, position);
-                tokens.Add(new Token(source[start..position], line, TokenKind.Symbol));
+                tokens.Add(new Token(source[start..position], line, TokenKind.Symbol, start, position));
             }
 
             for (int index = start; index < position; index++)
@@ -243,9 +247,9 @@ internal sealed class LuaCallGraph
     }
 
     private enum BlockKind { End, LoopHeader, Until }
-    private enum TokenKind { Name, Keyword, String, Symbol }
+    internal enum TokenKind { Name, Keyword, String, Symbol }
     private readonly record struct Block(BlockKind Kind, FunctionBuilder? Parent = null);
-    private readonly record struct Token(string Text, int Line, TokenKind Kind);
+    internal readonly record struct Token(string Text, int Line, TokenKind Kind, int Start, int End);
 
     private sealed class FunctionBuilder(string? name, int line, int endLine)
     {

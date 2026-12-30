@@ -304,6 +304,21 @@ void detectPhysical() {
     if (!found) wantVisible = true;
     applyVisibility();
 }
+// SDL 2.30.11 maps UIKit Select/Menu presses to Return/Escape in SDL_uikitview.m.
+// Keep gamepad input on SDL's GameController path. Real keyboard events stay intact.
+void routeGamepad(UIView* view) {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
+    if (@available(iOS 18.0, *)) {
+        for (id<UIInteraction> item in view.interactions) {
+            if (![item isKindOfClass:GCEventInteraction.class]) continue;
+            if (((GCEventInteraction*)item).handledEventTypes & GCUIEventTypeGamepad) return;
+        }
+        GCEventInteraction* gamepad = [GCEventInteraction new];
+        gamepad.handledEventTypes = GCUIEventTypeGamepad;
+        [view addInteraction:gamepad];
+    }
+#endif
+}
 void onMain(void (^block)(void)) {
     if (NSThread.isMainThread) block();
     else dispatch_async(dispatch_get_main_queue(), block);
@@ -332,6 +347,38 @@ void setTouchContext(TouchContext context) {
     onMain(^{
       [overlay setContext:int(context)];
     });
+}
+void routeGamepadToController() {
+    // The overlay may be hidden. The Metal view beneath it remains the root view.
+    UIView* view = overlay.window.rootViewController.view;
+    if (view) routeGamepad(view);
+    else log("iOS: missing game view for gamepad routing");
+}
+bool gamepadRoutingSelfTest() {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
+    if (@available(iOS 18.0, *)) {
+        UIView* view = [UIView new];
+        const NSUInteger before = view.interactions.count;
+        routeGamepad(view);
+        routeGamepad(view);
+        if (view.interactions.count != before + 1) return false;
+        for (id<UIInteraction> item in view.interactions) {
+            if (![item isKindOfClass:GCEventInteraction.class]) continue;
+            GCEventInteraction* gamepad = (GCEventInteraction*)item;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+            if (@available(iOS 26.0, *)) {
+                if (gamepad.receivesEventsInView) return false;
+            }
+#endif
+            if (gamepad.handledEventTypes != GCUIEventTypeGamepad) return false;
+            log("selftest Sly 3 gamepad routing: passed");
+            return true;
+        }
+        return false;
+    }
+#endif
+    log("selftest: gamepad routing requires iOS 18 and SDK 18, skipped");
+    return true;
 }
 void attachTouchOverlay(void* uiWindow) {
     onMain(^{

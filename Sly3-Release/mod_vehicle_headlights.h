@@ -1,4 +1,5 @@
 #pragma once
+#include <glm/vec3.hpp>
 
 struct SW;
 struct SCENE;
@@ -11,7 +12,7 @@ void UpdateModVehicleHeadlightDraw(const SW* world);
 class ModVehicleHeadlightDrawScope
 {
 public:
-    ModVehicleHeadlightDrawScope(SCENE& scene, const SW* world);
+    ModVehicleHeadlightDrawScope(SCENE& scene, const SW* world, const glm::vec3& eye);
     ~ModVehicleHeadlightDrawScope();
     ModVehicleHeadlightDrawScope(const ModVehicleHeadlightDrawScope&) = delete;
     ModVehicleHeadlightDrawScope& operator=(const ModVehicleHeadlightDrawScope&) = delete;

@@ -1,0 +1,82 @@
+<Window x:Class="SlySdk.Native.RuntimeAssistWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avalon="http://icsharpcode.net/sharpdevelop/avalonedit"
+        Icon="{StaticResource BrandMark}" Width="945" Height="610" MinWidth="670" MinHeight="410"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}">
+    <Window.Resources>
+        <Style x:Key="Help" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,4,0,9"/>
+        </Style>
+        <Style x:Key="Choice" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Setter Property="Margin" Value="0,6,0,1"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".64"/></Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Border x:Name="Surface" Background="{StaticResource WindowBackground}" Padding="16">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="0,0,0,12">
+                <TextBlock Text="src/main.cpp" DockPanel.Dock="Right" FontFamily="Consolas"
+                           Foreground="{StaticResource AccentHover}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="19" TextWrapping="Wrap"/>
+            </DockPanel>
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="36*" MinWidth="252"/><ColumnDefinition Width="64*"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Dock}" Padding="12,8" Margin="0,0,12,0">
+                    <ScrollViewer x:Name="Choices" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,5,0">
+                            <CheckBox x:Name="World" Style="{StaticResource Choice}"/>
+                            <TextBlock x:Name="WorldInfo" Style="{StaticResource Help}"/>
+                            <CheckBox x:Name="Tick" Style="{StaticResource Choice}" Content="Tick"/>
+                            <TextBlock x:Name="TickInfo" Style="{StaticResource Help}"/>
+                            <ComboBox x:Name="Trigger" IsEnabled="{Binding IsChecked, ElementName=Tick}"
+                                      Margin="0,0,0,7" MinHeight="28" VerticalContentAlignment="Center"/>
+                            <CheckBox x:Name="Gadget" Style="{StaticResource Choice}" Content="GadgetChanged"/>
+                            <TextBlock x:Name="GadgetInfo" Style="{StaticResource Help}"/>
+                            <CheckBox x:Name="Vehicle" Style="{StaticResource Choice}" Content="VehicleChanged"/>
+                            <TextBlock x:Name="VehicleInfo" Style="{StaticResource Help}"/>
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,5"/>
+                            <CheckBox x:Name="Hud" Style="{StaticResource Choice}">
+                                <TextBlock x:Name="HudLabel" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <TextBlock x:Name="FeedbackInfo" Style="{StaticResource Help}"/>
+                            <TextBlock x:Name="GrantsLabel" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4,0,3"/>
+                            <TextBlock x:Name="Grants" TextWrapping="Wrap" FontFamily="Consolas"
+                                       Foreground="{StaticResource AccentHover}" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource Dock}" Padding="0">
+                    <DockPanel>
+                        <TextBlock x:Name="PreviewHeading" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="12,9"/>
+                        <TextBlock x:Name="Notice" DockPanel.Dock="Bottom" Margin="12,10" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <avalon:TextEditor x:Name="Snippet" FontFamily="Consolas" FontSize="13" Padding="9"
+                               IsReadOnly="True" WordWrap="True" VerticalScrollBarVisibility="Auto"
+                               HorizontalScrollBarVisibility="Disabled" Foreground="{StaticResource Text}"
+                               Background="{StaticResource Input}"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+            <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                <Button x:Name="Insert" DockPanel.Dock="Right" Style="{StaticResource Primary}" Padding="15,6"
+                        Margin="8,0,0,0" Click="Confirm"/>
+                <Button x:Name="Cancel" IsCancel="True" DockPanel.Dock="Right" Padding="12,6"/>
+                <TextBlock x:Name="UndoHint" Margin="0,0,10,0" Foreground="{StaticResource Muted}"
+                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

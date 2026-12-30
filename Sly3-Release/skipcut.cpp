@@ -2,7 +2,9 @@
 
 #include "skipcut.h"
 #include "binoc3.h"
+#include "codepanel3.h"
 #include "game/dial3.h"
+#include "game/viewer3.h"
 #include "game/director3.h"
 #include "game/sly3.h"
 
@@ -100,8 +102,10 @@ uint64_t IdScptCamera3()
 
 uint64_t IdCutscene()
 {
-    // The safe keeps its scripted camera while the player is turning the dial.
-    if (FMenuShown() || !g_psw || sly3::FSafeDialActive3()) return 0;
+    // A scripted camera can stay active while the player pans a painting, edits
+    // a combination or turns a dial. A held Circle here must not skip the job.
+    if (FMenuShown() || !g_psw || sly3::FSafeDialActive3() ||
+        sly3::FCodePanelInputActive3() || sly3::FViewerInputActive3()) return 0;
     uint64_t id = IdScptCutscene();
     if (const uint64_t idCam = IdScptCamera3(); idCam && (!id || idCam < id)) id = idCam;
     if (const uint64_t idTalk = IdBinocTalk3(); idTalk && (!id || idTalk < id)) id = idTalk;

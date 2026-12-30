@@ -59,6 +59,10 @@ void PrintRef(const CRef& ref, std::string* ps);  // bif.cpp (debug)
 #include "frontend.h"
 #include "menu.h"
 #include "shop.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/crew.h"
+#include "runtime/world_map.h"
+#endif
 
 #include <algorithm>
 #include <cfloat>
@@ -142,8 +146,19 @@ std::unordered_map<const LO*, SAFEHOUSE> s_mpsh;
 std::vector<OID> AoidOptionStates(const LO* plo);
 std::vector<OID> AoidAllowed(const LO* plo)
 {
-    if (auto it = s_mpsh.find(plo); it != s_mpsh.end() && it->second.fAllowedSet) return it->second.aoidAllowed;
-    return AoidOptionStates(plo);
+    const auto it = s_mpsh.find(plo);
+    bool useScript = it != s_mpsh.end() && it->second.fAllowedSet;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // At sea the stock pirate script offers only Sly and ThiefNet. The
+    // trial cabin uses its full machine, while shore hubs keep local gates.
+    if (slyforge::commands::atlasApi::inCabin(plo)) useScript = false;
+#endif
+    auto states = useScript ? it->second.aoidAllowed : AoidOptionStates(plo);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::voyage::active())
+        std::erase_if(states, [](OID id) { return slyforge::crew::member(id) && !slyforge::crew::available(id); });
+#endif
+    return states;
 }
 void StepSafeHouse(LO* plo, SAFEHOUSE& sh, int d)
 {
@@ -287,6 +302,13 @@ void SetSafeHouseState(SW* psw, LO* plo, int n)
         const CRef ref = RefGetProgress({"oidPoCurrent"});
         const int v = g_gametasks3.aoidPlayer[0] != -1 ? int(g_gametasks3.aoidPlayer[0]) : ref.m_tagk == TAGK_S32 ? ref.m_n : -1;
         oidState = IsmsFindSm(psm, v) == -1 ? OidFromSmIsms(psm, 0) : v;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // A mission may have handed control to a guest. Avoid opening on a
+        // locked portrait while the machine is still moving to its goal.
+        if (slyforge::crew::member(oidState) && !slyforge::crew::available(oidState) &&
+            IsmsFindSm(psm, slyforge::crew::sly) >= 0)
+            oidState = slyforge::crew::sly;
+#endif
     }
     if (std::getenv("SLY2N_POPRINT"))
         std::printf("safe house %d: sm %d (%s) state %d\n", plo->oid, oidSm, psm ? "found" : "none", oidState);
@@ -345,6 +367,9 @@ void UpdatePadctl(PADCTL* ppc)
         ppc->grfbtn = (j.grfbtn & ~j.grfbtnHandled) | (ppd ? ppd->grfbtnForced : 0);
         ppc->grfbtn = sly2actions::HeldButtons(ppc, ppc->grfbtn, ppd ? ppd->grfbtnForced : 0);
         cmm::DecomposeRotateMatrixPanTilt(pcmView->mat, &radPan, &radTilt);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (!pjoySeat) slyforge::commands::atlasApi::deckInput(ppc->plo,radPan,ppc->grfbtn);
+#endif
     }
     ppc->matCam = cmm::BuildPanTiltMatrix(radPan, radTilt);
     TurnPadctlStick(radPan, &ppc->x, &ppc->y, &ppc->radJoy, &ppc->uJoy, &ppc->uJoyDecay);
@@ -620,6 +645,16 @@ void UpdateSafeHouse(LO* plo)
         if (!GrfbtnTakePressed(FCircleConfirms() ? BtnMenuConfirm() : uint32_t(o.aval[1].n))) continue;
         const OID oidTarget = o.aval[2].n;
         if (oidTarget == -1) continue;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // Check the actual state on Cross too. A queued animation can still
+        // be leaving a character that the hub script just removed.
+        if (slyforge::voyage::active() && slyforge::crew::member(oidCur))
+        {
+            const auto allowed = AoidAllowed(plo);
+            if (std::find(allowed.begin(), allowed.end(), oidCur) == allowed.end()) return;
+        }
+        if (slyforge::commands::atlasApi::chooseCabinCrew(plo,oidCur)) return;
+#endif
         if (oidTarget == 0x429 || oidTarget == 0x378) SetShopPage(0);   // (Sly 3's ThiefNet 0x429 = 1065; Sly 2's 0x378)
         else
         {

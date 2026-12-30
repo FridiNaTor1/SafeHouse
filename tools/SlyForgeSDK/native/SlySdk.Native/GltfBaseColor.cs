@@ -75,18 +75,20 @@ internal sealed class GltfBaseColor(JsonElement root, JsonElement views, byte[][
             stream = new MemoryStream(data, offset, length, writable: false);
         }
 
-        using (stream)
-        {
-            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None);
-            if (decoder is not (PngBitmapDecoder or JpegBitmapDecoder))
-                throw new InvalidDataException("Gebruik een PNG- of JPEG-texture in glTF.");
-            var frame = decoder.Frames[0];
-            if ((long)frame.PixelWidth * frame.PixelHeight > MaxImagePixels)
-                throw new InvalidDataException("Deze texture overschrijdt 16 megapixels.");
-            var bitmap = new CachedBitmap(frame, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            bitmap.Freeze();
-            return bitmap;
-        }
+        using (stream) return DecodeImage(stream);
+    }
+
+    internal static BitmapSource DecodeImage(Stream stream)
+    {
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None);
+        if (decoder is not (PngBitmapDecoder or JpegBitmapDecoder))
+            throw new InvalidDataException("Gebruik een PNG- of JPEG-texture in glTF.");
+        var frame = decoder.Frames[0];
+        if ((long)frame.PixelWidth * frame.PixelHeight > MaxImagePixels)
+            throw new InvalidDataException("Deze texture overschrijdt 16 megapixels.");
+        var bitmap = new CachedBitmap(frame, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private byte[] ReadUri(string uri)
@@ -100,7 +102,7 @@ internal sealed class GltfBaseColor(JsonElement root, JsonElement views, byte[][
         return Convert.FromBase64String(uri[(separator + 1)..]);
     }
 
-    private static BitmapSource StyleImage(BitmapSource input, Color color, string alpha, double cutoff)
+    internal static BitmapSource StyleImage(BitmapSource input, Color color, string alpha, double cutoff)
     {
         bool white = color.ScR == 1 && color.ScG == 1 && color.ScB == 1;
         bool noSourceAlpha = input.Format == PixelFormats.Bgr24 || input.Format == PixelFormats.Bgr32;

@@ -15,7 +15,8 @@ final class TouchLayout {
     static final int CONTEXT_GAMEPLAY = 0, CONTEXT_MENU = 1, CONTEXT_CINEMATIC = 2,
         // The game draws and reads its own touch controls (Bentley's Hackpack, Bentley-Release/game/touch.cpp): this
         // overlay shows nothing and lets every touch through to the game's surface.
-        CONTEXT_NATIVE = 3;
+        CONTEXT_NATIVE = 3,
+        CONTEXT_CODE_PANEL = 4, CONTEXT_SAFE_DIAL = 5;
     // Elements. FACE and DPAD are four-button clusters.
     static final int STICK = 0, CAMERA = 1, FACE = 2, DPAD = 3, L1 = 4, L2 = 5, R1 = 6, R2 = 7,
         SELECT = 8, START_KEY = 9, CHAT = 10, EDIT = 11, L3 = 12, R3 = 13,
@@ -66,8 +67,10 @@ final class TouchLayout {
     int context() { return context; }
     /** Changes the visible set; fingers on elements that disappear are released. */
     void setContext(int value) {
-        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_NATIVE) value = CONTEXT_GAMEPLAY;
+        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_SAFE_DIAL) value = CONTEXT_GAMEPLAY;
         if (value == context) return;
+        // Never carry a held skip, pan, turn or confirm into the next control surface.
+        if (isLock() || value == CONTEXT_CODE_PANEL || value == CONTEXT_SAFE_DIAL) cancelAll();
         context = value;
         for (int i = 0; i < MAX_POINTERS; ++i)
             if (pointerId[i] >= 0 && target[i] != NO_TARGET && !usable(target[i])) target[i] = NO_TARGET;
@@ -76,6 +79,9 @@ final class TouchLayout {
         // SafeHouse is single-player: ThiefRush's chat key (CHAT) is never shown or pressed.
         if (element == CHAT || element == HOLD) return false;
         switch (context) {
+        case CONTEXT_CODE_PANEL:
+        case CONTEXT_SAFE_DIAL:
+            return element == DPAD || element == FACE || element == START_KEY;
         case CONTEXT_MENU:
             return element != STICK && element != CAMERA && element != L3 && element != R3;
         case CONTEXT_CINEMATIC:
@@ -86,10 +92,12 @@ final class TouchLayout {
             return element != DPAD && element != EDIT;
         }
     }
+    private boolean isLock() { return context == CONTEXT_CODE_PANEL || context == CONTEXT_SAFE_DIAL; }
+    boolean showDirection(int d) { return context != CONTEXT_SAFE_DIAL || d == 1 || d == 3; }
     // The stick also works invisibly around the menu D-pad for analog menus.
     private boolean usable(int element) {
         if (element == HOLD) return context == CONTEXT_CINEMATIC;
-        if (element == STICK) return context != CONTEXT_CINEMATIC && context != CONTEXT_NATIVE;
+        if (element == STICK) return !isLock() && context != CONTEXT_CINEMATIC && context != CONTEXT_NATIVE;
         return visible(element);
     }
 
@@ -106,7 +114,20 @@ final class TouchLayout {
     void layout(float w, float h, float left, float top, float right, float bottom) {
         width = w; height = h; insetLeft = left; insetTop = top; insetRight = right; insetBottom = bottom;
         unit = Math.max(1, Math.min(w, h));
-        final float u = unit * scale;
+        // A cutout or waterfall edge can consume the last space between the
+        // thumbs on a tablet. Fit only the automatic layout and keep the saved
+        // scale so a wider window immediately restores the selected size.
+        float size = Float.isNaN(scale) ? DEFAULT_SCALE : scale;
+        while (size > MIN_SCALE) {
+            arrange(w, h, left, top, right, bottom, unit * size);
+            if (offsetX[G_STICK] != 0 || offsetY[G_STICK] != 0 ||
+                offsetX[G_FACE] != 0 || offsetY[G_FACE] != 0 ||
+                groupX[G_STICK] + groupExtent[G_STICK][2] <= groupX[G_FACE] - groupExtent[G_FACE][0]) return;
+            size -= .025f;
+        }
+        arrange(w, h, left, top, right, bottom, unit * MIN_SCALE);
+    }
+    private void arrange(float w, float h, float left, float top, float right, float bottom, float u) {
         stickRadius = .15f * u; knobRadius = .066f * u; cameraRadius = .105f * u;
         faceSpacing = .118f * u; faceRadius = .066f * u;
         dpadArm = .1f * u; dpadHalf = .052f * u; clickRadius = .05f * u;
@@ -116,7 +137,8 @@ final class TouchLayout {
         final float face = faceSpacing + faceRadius;
         // The stick-click buttons sit inward of the stick and of the face buttons, low, and move with them.
         final float click = .025f * u + 2 * clickRadius;
-        setExtent(G_STICK, stickRadius, stickRadius, stickRadius + click, stickRadius);
+        final float stick = Math.max(stickRadius, dpadArm + dpadHalf);
+        setExtent(G_STICK, stick, stick, stickRadius + click, stick);
         setExtent(G_FACE, face + click, face, face, face);
         // The menu-only Layout pill hangs below L1, in the free space above the
         // D-pad and clear of the game's top-center pause counters.
@@ -127,18 +149,21 @@ final class TouchLayout {
         setExtent(G_RIGHT, pillWidth / 2, pillHeight + gap / 2, pillWidth / 2, pillHeight + gap / 2);
         setExtent(G_CENTER, centerSpacing + smallWidth / 2, smallHeight / 2, centerSpacing + smallWidth / 2, smallHeight / 2);
         final float m = unit;
-        place(G_STICK, left + .12f * m + stickRadius, h - bottom - .1f * m - stickRadius);
+        // On 4:3 tablets, use the outer margins before sacrificing the space
+        // between L3 and R3. Keep the requested button size.
+        final float thumbWidth = stick + stickRadius + 2 * click + 2 * face;
+        final float margin = clamp((w - left - right - thumbWidth - .02f * m) / .19f, 0, m);
+        place(G_STICK, left + .12f * margin + stickRadius, h - bottom - .1f * m - stickRadius);
         // Raised off the bottom edge: the thumb rests below it and the game's
         // bottom-right HUD (room code, hints) stays readable.
-        place(G_FACE, w - right - .07f * m - face, h - bottom - .12f * m - face);
+        place(G_FACE, w - right - .07f * margin - face, h - bottom - .12f * m - face);
         // Shoulders start below the game's top-left button-hint panel.
         place(G_LEFT, left + .05f * m + pillWidth / 2, top + .14f * m + pillHeight + gap / 2);
         place(G_RIGHT, w - right - .05f * m - pillWidth / 2, top + .14f * m + pillHeight + gap / 2);
         place(G_CENTER, w / 2, top + .035f * m + smallHeight / 2);
         for (int group = 0; group < GROUPS; ++group) avoidCutouts(group);
         // Large sizes on squarer screens (or a shoulder group lowered under a
-        // cutout) can stack a shoulder column onto the thumb control below it:
-        // slide the thumb control inward instead.
+        // cutout) can stack a shoulder column onto the thumb control below it.
         lower(G_LEFT, G_CENTER); lower(G_RIGHT, G_CENTER);
         separate(G_STICK, G_LEFT, 1); separate(G_FACE, G_RIGHT, -1);
 
@@ -183,6 +208,16 @@ final class TouchLayout {
         final float[] e = groupExtent[group], f = groupExtent[fixed];
         final float gap = .02f * unit;
         if (groupY[group] - e[1] >= groupY[fixed] + f[3] + gap || groupY[group] + e[3] <= groupY[fixed] - f[1] - gap) return;
+        if (groupX[group] - e[0] >= groupX[fixed] + f[2] + gap || groupX[group] + e[2] <= groupX[fixed] - f[0] - gap) return;
+        // Moving both thumb groups inward can put L3 on top of R3. Use
+        // space below the shoulders first, without changing a dragged row.
+        final float below = groupY[fixed] + f[3] + e[1];
+        final float last = height - insetBottom - e[3];
+        if (offsetY[group] == 0 && below + .005f * unit <= last) {
+            groupY[group] = Math.min(below + gap, last);
+            avoidCutouts(group);
+            if (groupY[group] >= below) return;
+        }
         if (direction > 0) groupX[group] = Math.max(groupX[group], groupX[fixed] + f[2] + gap + e[0]);
         else groupX[group] = Math.min(groupX[group], groupX[fixed] - f[0] - gap - e[2]);
     }
@@ -311,6 +346,11 @@ final class TouchLayout {
         if (ox * ox + oy * oy > reach * reach) return;
         // The center of the cluster selects nothing rather than a random button.
         if (ox * ox + oy * oy < (spacing * .3f) * (spacing * .3f)) return;
+        // A diagonal touch must not move to a new digit and edit it in the same step.
+        if (ids == DPAD_BUTTONS && isLock()) {
+            if (showDirection(best)) buttons[ids[best]] = true;
+            return;
+        }
         buttons[ids[best]] = true;
         final float chord = radius * 1.4f;
         if (second >= 0 && secondDistance <= chord * chord) buttons[ids[second]] = true;

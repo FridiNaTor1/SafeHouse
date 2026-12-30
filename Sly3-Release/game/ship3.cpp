@@ -21,9 +21,15 @@
 // Debug: SLY3_SHIPPRINT=1 (options, modes, hits, shots), =2 (each ship every second).
 
 #include "ship3.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "../runtime/sea_navigation.h"
+#include "../sidebag.h"
+#endif
 #include "../aicarm3.h"
 
 #include "../activate.h"
+#include "../actor.h"
+#include "../asega.h"
 #include "../alo.h"
 #include "../brx.h"
 #include "../bsp.h"
@@ -35,6 +41,8 @@
 #include "../disc.h"
 #include "../frontend.h"
 #include "../animfind.h"
+#include "../jump.h"
+#include "../joy.h"
 #include "../lo.h"
 #include "../nav.h"
 #include "../bif.h"
@@ -43,9 +51,14 @@
 #include "../savedata.h"
 #include "../screen3.h"
 #include "../screenrt.h"
+#include "../mod_test_world.h"
+#include "../player3.h"
 #include "../po.h"
 #include "../projectile.h"
 #include "../ref.h"
+#include "../rumble.h"
+#include "../runtime/crew.h"
+#include "../sly.h"
 #include "../sm.h"
 #include "../smrun.h"
 #include "../so.h"
@@ -78,9 +91,9 @@
 #include <vector>
 
 void VehicleAccelRotation(ALO* palo, const glm::vec3& v);   // vehicle.cpp (orig3 0x244890)
+void ApplyAloDisplacement(ALO* palo);   // solve.cpp, slot 67
 int NRandInRange(int nLow, int nHigh);   // 0x11D3F8
 void UseObjectBy(LO* puse, struct ACTOR* pa);   // interact.cpp (the use's vt slot 55: its Sly 3 script)
-struct ACTOR* PactorFromLo(LO* plo);            // actor.h
 float GRandInRange(float gLow, float gHigh);   // 0x11D448
 void FadeAloOut(ALO* palo, float dt);   // asegevent.cpp (orig3 0x2412C8)
 void UpdateShipBattle3();
@@ -219,6 +232,17 @@ struct SHIP3
     unsigned grfAuto = 0;                     // (the harness: SLY3_GALLEONAUTO's steering for this ship's seat)
     bool fAuto = false;
     bool fSeaTrial = false;                   // No active mission owns a deck character in free sailing.
+#ifdef SLY_RUNTIME_BEHAVIOR
+    bool fAtlasPatrol{};
+    float patrolReady{}, patrolSight{-1.f}, patrolAlertUntil{-1.f};
+    slyforge::commands::atlasApi::Lookout lookout{};
+#endif
+    bool fTrialHelmPrepared = false;           // Only the initial hidden owner can enter from outside the deck.
+    unsigned trialGunsHeld = 0xCu;            // L1 / R1 must be released before the first broadside.
+    float nextTrialRepair = 0.f;
+    float trialDeckRoll = 0.0f;
+    float trialJumpStart = -1.0f;
+    bool trialGrounded = false;
  bool fCannonsRow = false;                 // (UpdateShip: a copy's cannons resolved to its own row)
     LO* ploHitBy = nullptr;                   // (galleon3.cpp's free-for-all: the ship whose ball hit it last, and when)
     float tHitBy = -100.0f;
@@ -312,7 +336,7 @@ SHIP3* PshipFind(const LO* plo)
 }
 SHIP3* Pship(LO* plo);
 PADCTL* PpadOf(LO* plo);
-void SetMode(SHIP3& s, int mode);
+void SetMode(SHIP3& s, int mode, bool trialSwap = false);
 SHIP3* PshipOf(LO* plo) { return plo && FShip3(plo) ? Pship(plo) : nullptr; }
 
 GOAL3* Pgoal(SHIP3& s) { return s.igoal >= 0 && s.igoal < int(s.agoal.size()) ? &s.agoal[size_t(s.igoal)] : nullptr; }
@@ -336,7 +360,6 @@ std::vector<SHIP3*> AshipWorld()
     return a;
 }
 
-void SetMode(SHIP3& s, int mode);
 void SetPhase(SHIP3& s, int phase);
 void SetSubmode(SHIP3& s, int sub);
 void SetCannonState(CANNON3& c, int state, float g)   // orig3 0x217D50
@@ -848,7 +871,7 @@ void ShowShipMap(SHIP3& s)
         SetScreenObjPartMatrix(s.mapScreen, markerParts[index], {});
 }
 
-void SetMode(SHIP3& s, int mode)
+void SetMode(SHIP3& s, int mode, bool trialSwap)
 {
     if (s.mode == mode) return;
     ALO* palo = s.palo;
@@ -903,9 +926,15 @@ void SetMode(SHIP3& s, int mode)
         SetAloCnstrLin(palo, 1);
         break;
     }
+    // Keep the normal sail rig and manual pad hand-off in a free trial. The
+    // narrative transition to 1949 would stage a crew and move the hero to
+    // 44236 instead of releasing the wheel at the actor's current position.
+    if (trialSwap) return;
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < s.ccannon[size_t(i)]; ++j)
         {
+            // Opening or closing the chart must not reset a trial's reload timers.
+            if (s.fSeaTrial && s.fTrialHelmPrepared && (mode == 2 || mode == 3)) continue;
             CANNON3& c = s.acannon[size_t(i)][size_t(j)];
             if (mode == 1 || mode == 4) { if (c.state == 0) SetCannonState(c, 1, 3.4028235e38f); }
             else if (c.state != 4) SetCannonState(c, 0, 3.4028235e38f);
@@ -1018,10 +1047,37 @@ float SpeedFactor(const SHIP3& s, float angle)
 void StartBattleNear(SHIP3& s);   // 0x21A068 (the manager)
 bool FBattleOn();
 
+// Only the free-sailing player owns this helm. Keep native mission controls and AI independent.
+bool FManualHelm(const SHIP3& s)
+{
+    return s.fSeaTrial && !s.fAuto && s.mode == 2 && s.phase == 0 &&
+           sly3::FModTestWorld(g_psw) && PloPoCurrent(g_psw) == s.palo;
+}
+
+float HelmAxis(float axis)
+{
+    // Match the camera-independent stick and keyboard axes, allowing for stick drift.
+    return std::copysign(std::clamp((std::abs(axis) - 0.13f) / 0.87f, 0.0f, 1.0f), axis);
+}
+
 // orig3 0x216350: the pad's steering (mode 2: the ship's input; mode 4: its character's)
 void SteerByPad(SHIP3& s)
 {
     PADCTL* ppad = PpadSteer(s);
+    if (FManualHelm(s))
+    {
+        // The native map consumes several face buttons and both clicks. The mod owns its chart.
+        float dir = 0.0f;
+        if (ppad)
+        {
+            const unsigned shoulders = ppad->grfbtn & 3u;
+            dir = shoulders ? float(int(shoulders & 1u) - int(shoulders >> 1)) : -HelmAxis(g_joy.xLeft);
+        }
+        const float response = !dir || dir * s.rudder < 0.0f ? 9.0f : 5.5f;
+        s.rudder += (dir - s.rudder) * (1.0f - std::exp(-response * g_clock.dt));
+        if (s.type != -1 && s.durType >= 0.0f && g_clock.t - s.tType > s.durType) SetType(s, -1);
+        return;
+    }
     if (s.mode == 2)
     {
         if (ppad && GrfPadctlTakePressed(ppad, 0x6D0, 0.1f) && s.mapScreen)
@@ -1142,6 +1198,9 @@ SHIP3* PshipNearest(SHIP3& s)
 }
 
 void ArmBroadsides(SHIP3& s);   // 0x217650
+#ifdef SLY_RUNTIME_BEHAVIOR
+void UpdatePatrolGuns(SHIP3& s, float dist, float& angle);
+#endif
 
 // orig3 0x216680: the computer's sailing (phase 2)
 void SailByComputer(SHIP3& s)
@@ -1155,6 +1214,18 @@ void SailByComputer(SHIP3& s)
         tpos = PosOf(s.ptarget->palo);
         dist = LenXY(tpos - pos);
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    glm::vec2 along{};
+    bool onLane=false;
+    if (s.fAtlasPatrol && s.mode==2) {
+        namespace sea=slyforge::commands::atlasApi;
+        if (s.ptarget && !sea::patrolChase(glm::vec2(pos),glm::vec2(tpos))) s.ptarget=nullptr;
+        if (!s.ptarget || dist>=s.ptarget->outer) {
+            onLane=sea::patrolCourse(s.lookout,glm::vec2(pos),along);
+            if (onLane) SetSubmode(s,0);
+        }
+    }
+#endif
     for (int guard = 0; guard < 8; ++guard)
     {
         const int sub = s.submode;
@@ -1199,7 +1270,11 @@ void SailByComputer(SHIP3& s)
     float angle = 0.0f;
     switch (s.submode)
     {
-    case 0: angle = SteerAlongCurve(s, s.patrol, s.patrolDir); break;
+    case 0:
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (onLane) { angle=RadNormalize(std::atan2(along.y,along.x)-Heading(s.palo)); break; }
+#endif
+        angle = SteerAlongCurve(s, s.patrol, s.patrolDir); break;
     case 1: angle = SteerAlongPoints(s, s.route, 1); break;
     case 2: case 4:
     {
@@ -1219,6 +1294,9 @@ void SailByComputer(SHIP3& s)
         break;
     default: break;
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (s.fAtlasPatrol && s.mode==2) UpdatePatrolGuns(s,dist,angle);
+#endif
     // the avoidance of the other computer's ships 0.5 s ahead
     glm::vec3 avoid(0.0f);
     const glm::vec3 ahead = pos + VelAloPos(s.palo) * 0.5f;
@@ -1271,6 +1349,11 @@ void SailByComputer(SHIP3& s)
         const glm::vec3 w = VecToLocal(s.palo, AngVelAlo(s.palo));
         if (w.z * angle < 0.0f) smp.svFast *= 2.5f;
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // The turn rate is proportional to sin(rudder), so commanding pi
+    // after a chase would leave a ship sailing away from its route.
+    if (s.fAtlasPatrol && s.mode==2) angle=std::clamp(angle,-1.34f,1.34f);
+#endif
     s.rudder = GSmooth(s.rudder, GLimitAbs(angle, gain), g_clock.dt, &smp, nullptr);
     if (s.mode == 4 && g_clock.t - s.tMode > 5.0f) ArmBroadsides(s);
 }
@@ -1302,6 +1385,30 @@ void UpdateMotion(SHIP3& s)   // orig3 0x216020
     switch (s.mode)
     {
     case 2:
+        if (FManualHelm(s))
+        {
+            // Use actual forward motion after a collision. Releasing the stick coasts to rest.
+            const float throttle = PpadSteer(s) ? HelmAxis(g_joy.yLeft) : 0.0f;
+            const float current = VecToLocal(s.palo, VelAloPos(s.palo)).x;
+#ifdef SLY_RUNTIME_BEHAVIOR
+            const auto& tune = slyforge::commands::atlasApi::handling();
+            const float speedScale = tune.speed / 20.f, reverse = 100.f*tune.reverse;
+            const float drag = tune.drag, brake = tune.brake, accel = tune.acceleration, helm = tune.helm;
+#else
+            constexpr float speedScale = 1.f, reverse = 620.f, drag = 1.f, brake = 1.f, accel = 1.f, helm = 1.f;
+#endif
+            const float cruise = std::clamp(speedGoal * scale * 0.21f, 1550.0f, 2000.0f) * speedScale;
+            const float target = throttle * (throttle >= 0.0f ? cruise : reverse);
+            // The sails fill progressively over the first 8 m/s. Opposing input brakes first.
+            const float underway = std::min(std::abs(current) / 800.0f, 1.0f);
+            const float rate = throttle == 0.0f ? drag * (175.0f + 0.85f * std::abs(current))
+                             : throttle * current < 0.0f ? brake * 3900.0f
+                             : accel * (throttle > 0.0f ? 410.0f + 370.0f * underway : 390.0f);
+            const float step = rate * g_clock.dt;
+            s.speed = current + std::clamp(target - current, -step, step);
+            s.yawRate = helm * s.rudder * (0.23f + 0.36f * std::min(std::abs(s.speed) / 1760.0f, 1.0f));
+            break;
+        }
         if (s.windOwn) s.speed = GSmooth(s.speed, 2000.0f, g_clock.dt, nullptr, nullptr);
         else s.speed = speedGoal * scale;
         s.yawRate = turnRate((s.phase == 2 && s.submode == 4) || s.windOwn ? speedGoal : speedGoal * std::min(1.0f, scale));
@@ -1372,6 +1479,8 @@ LO* PloAimTarget(SHIP3& s, int side)
 }
 void RestartSide(SHIP3& s, CANNON3* pfirst, int side)   // 0x2183F8
 {
+    // A deck interaction and a shoulder press may arrive on the same frame.
+    if (s.fSeaTrial && s.fTrialHelmPrepared && pfirst->state != 1) return;
     std::vector<CANNON3*> a{pfirst};
     for (int j = 0; j < s.ccannon[size_t(side)]; ++j)
     {
@@ -1392,6 +1501,101 @@ void RestartSide(SHIP3& s, CANNON3* pfirst, int side)   // 0x2183F8
     }
     s.aimTarget[size_t(side)] = PloAimTarget(s, side);
 }
+
+// The trial skips the story battle that enables the cannons. Use the same
+// stagger, aim, projectile pool, animations and per-gun reload as a deck use.
+void UpdateTrialGuns(SHIP3& s)
+{
+    constexpr unsigned port = 0x4u, starboard = 0x8u;
+    PADCTL* pad = PpadSteer(s);
+    if (!pad || !sly3::FModTestWorld(g_psw) || !s.palo->fInWorld || s.palo->fRemoved || !s.owner ||
+        !((s.mode == 2 && s.phase == 0 && PloPoCurrent(g_psw) == s.palo) ||
+          (s.mode == 4 && s.phase == 1 && PloPoCurrent(g_psw) == s.owner && s.owner->fInWorld)))
+    {
+        s.trialGunsHeld = port | starboard;
+        return;
+    }
+
+    // The deck actor can already have consumed its button presses. Track
+    // held edges on the vessel so a hand-off cannot cause a second volley.
+    const unsigned held = pad->grfbtn & (port | starboard);
+    const unsigned pressed = held & ~s.trialGunsHeld;
+    s.trialGunsHeld = held;
+    for (int side = 0; side < 2; ++side)
+    {
+        CANNON3* first = nullptr;
+        int ready = 0;
+        for (int i = 0; i < s.ccannon[size_t(side)]; ++i)
+        {
+            CANNON3& gun = s.acannon[size_t(side)][size_t(i)];
+            if (!gun.active || !gun.cannon || !gun.muzzle) continue;
+            if (gun.state == 0) SetCannonState(gun, 1, 3.4028235e38f);
+            if (gun.state != 1) continue;
+            if (!first) first = &gun;
+            ++ready;
+        }
+        if (!(pressed & (side == 0 ? port : starboard))) continue;
+        if (first && s.balls) RestartSide(s, first, side);
+        std::printf("mod sea: broadside ship=%d mode=%d side=%d ready=%d t=%.2f\n",
+                    s.palo->oid, s.mode, side, s.balls ? ready : 0, g_clock.t);
+    }
+}
+#ifdef SLY_RUNTIME_BEHAVIOR
+// Free sailing never enters a story battle. SailByComputer has already
+// checked the water corridor, departure, docking and cabin for this frame.
+void UpdatePatrolGuns(SHIP3& s, float dist, float& angle)
+{
+    SHIP3* target=s.ptarget;
+    const bool alert=g_clock.t < s.patrolAlertUntil ||
+        (target && s.ploHitBy==target->palo && g_clock.t-s.tHitBy<12.f);
+    const bool visible=target && target->fSeaTrial && target->fTrialHelmPrepared &&
+        target->palo->fInWorld && !target->palo->fRemoved && !target->busy &&
+        ((target->mode==2 && target->phase==0 && PloPoCurrent(g_psw)==target->palo) ||
+         (target->mode==4 && target->phase==1 && target->owner && PloPoCurrent(g_psw)==target->owner)) &&
+        dist <= (alert ? s.range : std::min(s.outer,s.range)) && sly3::FModTestWorld(g_psw);
+    int beam=-1;
+    if (!visible) s.patrolSight=-1.f;
+    else {
+        if (s.patrolSight<0.f) s.patrolSight=g_clock.t;
+        const float flight=s.flight.x+dist*(s.flight.y+dist*s.flight.z);
+        const auto lead=PosOf(target->palo)+VelAloPos(target->palo)*flight;
+        const auto local=ToLocal(s.palo,lead);
+        const int side=local.y>0.f ? 0 : 1;
+        angle=RadNormalize(Atan2Of(local)+(side==0 ? -kHalfPi : kHalfPi));
+        // Present the nearest broadside. Require clear water to the lead
+        // point too, then leave the individual firing arcs to FFireCannon.
+        const float reaction = slyforge::commands::atlasApi::handling().reaction;
+        if (g_clock.t>=s.patrolReady && g_clock.t-s.patrolSight >= reaction * (alert ? .15f : .45f) &&
+            LenXY(local)<=s.range && std::fabs(local.y)>.5f*s.length &&
+            std::fabs(local.x)<=.5f*target->length+std::tan(s.yawB)*std::fabs(local.y) &&
+            slyforge::commands::atlasApi::patrolChase(glm::vec2(PosOf(s.palo)),glm::vec2(lead))) beam=side;
+    }
+    for (int side=0;side<2;++side) {
+        CANNON3* first=nullptr;
+        bool reloading=false;
+        for (int i=0;i<s.ccannon[size_t(side)];++i) {
+            CANNON3& gun=s.acannon[size_t(side)][size_t(i)];
+            if (side!=beam) {
+                // Cancel only the unlaunched shots, never repairs or reloads.
+                if (gun.state==2) SetCannonState(gun,1,3.4028235e38f);
+                continue;
+            }
+            if (!gun.active || !gun.cannon || !gun.muzzle) continue;
+            if (gun.state==0) SetCannonState(gun,1,3.4028235e38f);
+            if (gun.state==2 || gun.state==3) reloading=true;
+            if (!first && gun.state==1) first=&gun;
+        }
+        if (side!=beam) { s.aimTarget[size_t(side)]=nullptr; continue; }
+        if (!first || reloading || !s.balls) continue;
+        RestartSide(s,first,side);
+        LO*& aim=s.aimTarget[size_t(side)];
+        if (!aim || aim->paloParent!=target->palo) aim=target->palo;
+        if (NPrint()) std::printf("mod sea: patrol broadside ship=%d/%d side=%d target=%d range=%.0f alert=%d t=%.2f\n",
+                                  s.palo->oid,s.palo->iclone,side,target->palo->oid,dist,int(alert),g_clock.t);
+    }
+}
+#endif
+
 // orig3 0x217650: a broadside at the nearest ship on each side within the range and the guns' cone
 void ArmBroadsides(SHIP3& s)
 {
@@ -1503,6 +1707,26 @@ bool FFireCannon(SHIP3& s, CANNON3& c, int side)
     glm::vec3 grav(0.0f, 0.0f, -2275.0f);
     if (SOST* pst = Psost(pb)) grav = pst->dvGravity;
     SetAloVelocityTo(pb, VelLaunch(PosOf(pball), world, grav, dt));
+    if (s.fSeaTrial && s.fTrialHelmPrepared && sly3::FModTestWorld(g_psw))
+    {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // Free aim can have no target object. Alert only patrols near the
+        // actual shot segment, still requiring a clear channel and range.
+        const glm::vec2 origin(mpos), path(world-mpos);
+        const float span=glm::dot(path,path);
+        if (span>1.f) for (SHIP3* patrol : AshipWorld()) {
+            if (!patrol->fAtlasPatrol || patrol->phase!=2 || patrol->mode!=2) continue;
+            const glm::vec2 p(PosOf(patrol->palo));
+            const float u=glm::dot(p-origin,path)/span;
+            if (u<=0.f || u>1.f || glm::length(p-origin-path*u)>.75f*patrol->length ||
+                !slyforge::commands::atlasApi::patrolChase(p,origin)) continue;
+            patrol->patrolAlertUntil=g_clock.t+12.f;
+        }
+#endif
+        TriggerJoyRumbleRumk(3, 0.075f, "trial cannon");
+        std::printf("mod sea: shot ship=%d side=%d cannon=%d ball=%d reload=%.2f t=%.2f\n",
+                    s.palo->oid, side, c.cannon->oidInstance, pball->oid, c.delay, g_clock.t);
+    }
     if (NPrint() >= 3) g_aballTrace3.emplace_back(pb, g_clock.t);
     if (NPrint())
         std::printf("ship3: %d/%d fires side %d from %d at %d (parent clone %d) (%.0f %.0f %.0f) d %.0f dt %.2f t %.2f\n", s.palo->oid, s.palo->iclone, side, c.cannon->oid,
@@ -1616,6 +1840,66 @@ void UpdateShipGauge(SHIP3& s)
     if (g.mode == 2 && std::fabs(g.cur[0] - g.tgt[0]) < 1e-3f && std::fabs(g.cur[1] - g.tgt[1]) < 1e-3f) g.mode = 1;
 }
 
+// The trial changes sail trim while its owner is already standing on the
+// deck. STEP carries the hull's velocity and resolves floor height, but
+// the animated heel joint adds lateral travel of its own.
+float TrialDeckRoll(const SHIP3& s, const glm::mat4& ship)
+{
+    if (!s.heelController || !s.heelController->pxf) return 0.0f;
+    const glm::vec3 side(s.heelController->pxf->matWorld[1]);
+    return std::atan2(glm::dot(side, glm::vec3(ship[2])), glm::dot(side, glm::vec3(ship[1])));
+}
+
+void DisplaceTrialOwner(STEP* actor, const glm::vec3& offset)
+{
+    if (!Psost(actor->palo) || !PxfPos(actor->palo)) return;
+    // Keep floor contact and pending solver impulses intact.
+    SORT& motion = Sort(actor->palo);
+    const glm::vec3 dpos = motion.dpos, drot = motion.drot;
+    motion.dpos = offset;
+    motion.drot = glm::vec3(0.0f);
+    ApplyAloDisplacement(actor->palo);
+    motion.dpos = dpos;
+    motion.drot = drot;
+    actor->posFloor += glm::vec4(offset, 0.0f);
+}
+
+void CarryTrialRoll(SHIP3& s, const glm::mat4& ship)
+{
+    const float roll = TrialDeckRoll(s, ship);
+    const float delta = roll - s.trialDeckRoll;
+    s.trialDeckRoll = roll;
+    if (!s.owner || s.owner->paloParent || !s.owner->fInWorld || PloPoCurrent(g_psw) != s.owner) return;
+    if (s.owner != slyforge::crew::resolve(g_psw, s.owner->oid)) return;
+    auto* actor = dynamic_cast<ACTOR*>(PstepFromLo(s.owner));
+    if (!actor) return;
+    // A native jump starts with deck-relative horizontal velocity. During
+    // flight the floor solver no longer adds the ship's translation. Only
+    // compensate a jump which actually started on this trial ship.
+    const bool lifted = s.trialGrounded;
+    s.trialGrounded = actor->pxpFloor && FLoInTree(actor->pxpFloor->axpd[1].palo, s.palo);
+    if (!actor->pxpFloor && ActorJumpKind(actor) == 1)
+    {
+        if (lifted) s.trialJumpStart = g_clock.t;
+        if (s.trialJumpStart >= 0.0f && g_clock.t - s.trialJumpStart <= 2.0f && s.matPrev[3][3] != 0.0f)
+        {
+            const glm::vec3 shift(ship[3] - s.matPrev[3]);
+            if (shift.x*shift.x + shift.y*shift.y < 500.0f*500.0f)
+                DisplaceTrialOwner(actor, {shift.x, shift.y, 0.0f});
+        }
+        return;
+    }
+    s.trialJumpStart = -1.0f;
+    if (!s.trialGrounded || !s.heelController || !s.heelController->pxf || std::fabs(delta) < 1e-6f) return;
+
+    // Rotate the support point by the change in roll. Preserve all motion
+    // along the deck including the player's own movement away from the helm.
+    const glm::vec3 side(ship[1]), up(ship[2]);
+    const glm::vec3 r = actor->pxpFloor->axpd[1].pos - glm::vec3(s.heelController->pxf->matWorld[3]);
+    const float dy = (std::cos(delta) - 1.0f) * glm::dot(r, side) - std::sin(delta) * glm::dot(r, up);
+    if (std::isfinite(dy)) DisplaceTrialOwner(actor, side * dy);
+}
+
 // The characters a ship's scripts parent to its spots (method 35 = 0x1A58D0 with the flags 0): the battle script 44240 puts
 // the character on the deck spot 44236 (for 1.4 s, then 51658 lets him go with the flags 15) and the helmsman at the helm
 // 44234 (for the whole battle). Natively a character parented to an object that moves does not follow it (its STEP
@@ -1653,7 +1937,12 @@ void CarryDeck(SHIP3& s)
         }
     }
     if (std::getenv("SLY3_SHIPNOCARRY")) return;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (s.fSeaTrial && slyforge::commands::atlasApi::disembarking(s.palo)) return;
+#endif
     const glm::mat4 m = MatWorld(s.palo);
+    if (s.fSeaTrial && s.fTrialHelmPrepared && s.mode == 4 && s.phase == 1 && sly3::FModTestWorld(g_psw))
+        CarryTrialRoll(s, m);
     if ((s.mode == 2 || s.mode == 4 || s.mode == 5) && s.matPrev[3][3] != 0.0f && g_psw)
     {
         const glm::mat4 d = m * glm::inverse(s.matPrev);
@@ -1695,6 +1984,29 @@ void TraceBalls()
 void UpdateShipHeel(SHIP3& s)
 {
     if (!s.heelController) return;
+    if (s.fSeaTrial && sly3::FModTestWorld(g_psw)) {
+        // The battle controller banks up to 0.5 radians even at zero
+        // speed. Trim from the hull's actual motion in the sailing trial.
+        // A gust can roll a moving boat but a moored deck settles level.
+        const float u=std::clamp(LenXY(VelAloPos(s.palo))/7200.f,0.f,1.f);
+        float load=u*u*(3.f-2.f*u);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        load *= slyforge::commands::atlasApi::handling().roll;
+#endif
+        const float sea=.008f*std::sin(1.34f*g_clock.t)+.003f*std::sin(2.13f*g_clock.t);
+        const float heel=load*(-.044f*std::sin(s.windAngle) + sea -
+                             .023f*std::clamp(s.yawRate,-1.f,1.f));
+        s.heel+=(heel-s.heel)*(1.f-std::exp(-std::clamp(g_clock.dt,0.f,.1f)*(u+.05f<.25f?6.f:2.8f)));
+        SetCtrlPos(s.heelController,glm::vec4(s.heel,0,0,0));
+        if (std::getenv("SLY3_PORT_TRACE") && !load && std::abs(s.heel)<.001f && s.fTrialHelmPrepared) {
+            static float last=-1.f;
+            if (g_clock.t<last || g_clock.t-last>.5f) {
+                last=g_clock.t;
+                std::printf("atlas: moored roll=%.3f degrees t=%.2f\n",TrialDeckRoll(s,MatWorld(s.palo))*(180.f/kPi),g_clock.t);
+            }
+        }
+        return;
+    }
     if (const GOAL3* goal = Pgoal(s))
     {
         const float wind = std::fabs(s.windAngle);
@@ -1712,7 +2024,24 @@ void UpdateShipHeel(SHIP3& s)
             s.gust = GSmooth(s.gust, s.gustTarget, g_clock.dt, &gustSmoothing, nullptr);
             target *= s.gust;
         }
-        s.heel = GSmooth(s.heel, s.windAngle > 0.0f ? -target : target, g_clock.dt, &goal->smpSway, nullptr);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (s.fAtlasPatrol && s.phase == 2 && (s.mode == 2 || s.mode == 4) && sly3::FModTestWorld(g_psw))
+        {
+            // Keep the authored gust timing and the original hull joint. Bank
+            // with actual headway and yaw, including turns near an island.
+            const float u = std::clamp(LenXY(VelAloPos(s.palo)) / std::max(goal->speed, 1.0f), 0.0f, 1.0f);
+            const float load = u * u * (3.0f - 2.0f * u);
+            const float yaw = std::clamp(VecToLocal(s.palo, AngVelAlo(s.palo)).z, -0.6f, 0.6f);
+            const float windRoll = -0.072f * std::clamp(target, -0.625f, 0.625f) * std::sin(s.windAngle);
+            const glm::vec3 p = PosOf(s.palo);
+            const float swell = 0.008f * std::sin(1.34f * g_clock.t + p.x * 0.00015f)
+                              + 0.003f * std::sin(2.13f * g_clock.t + p.y * 0.00025f);
+            const float trim = swell + load * (windRoll - 0.032f * yaw);
+            s.heel += (trim - s.heel) * (1.0f - std::exp(-2.8f * std::clamp(g_clock.dt, 0.0f, 0.1f)));
+        }
+        else
+#endif
+            s.heel = GSmooth(s.heel, s.windAngle > 0.0f ? -target : target, g_clock.dt, &goal->smpSway, nullptr);
     }
     else if (s.mode != 7)
         s.heel = 0.0f;
@@ -1750,6 +2079,15 @@ void UpdateShip(LO* plo)
     static float s_tBattle = -1.0f;
     if (g_clock.t != s_tBattle) { s_tBattle = g_clock.t; UpdateShipBattle3(); UpdateGalleonAuto3(); if (NPrint() >= 3) TraceBalls(); }
     UpdateMotion(s);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (s.fAtlasPatrol && s.phase==2 && (s.mode==2 || s.mode==4)) WakeAlo(s.palo);
+#endif
+    if (s.fSeaTrial && s.fTrialHelmPrepared) {
+        // A hull held against a quay can fall asleep after several frames.
+        // Keep the steering solver available to turn away or reverse.
+        if (s.mode == 2 || s.mode == 4) WakeAlo(s.palo);
+        UpdateTrialGuns(s);
+    }
     UpdateCannons(s);
     UpdateShipHeel(s);
     UpdateShipGauge(s);
@@ -1790,13 +2128,34 @@ void ShipForces(ALO* palo)
     if (position->mode == XFM_Rest) SetXfMode(palo, position, XFM_MovingHold);
     if (rotation->mode == XFM_Rest) SetXfMode(palo, rotation, XFM_MovingHold);
     const glm::vec3 wLocal = glm::transpose(glm::mat3(rotation->mat)) * glm::vec3(rotation->vel);
-    const float lift = (s.yawRate - wLocal.z) / dt;
+    float yaw = s.yawRate;
+    bool controlled = false;
+    glm::vec2 helmVelocity{};
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (((s.fSeaTrial && s.fTrialHelmPrepared) || (s.fAtlasPatrol && s.phase==2)) &&
+        (s.mode==2 || s.mode==4)) {
+        const auto m=MatWorld(palo);
+        const glm::vec2 bow(m[0]);
+        if (glm::length(bow)>.001f) {
+            const auto forward=glm::normalize(bow);
+            helmVelocity=forward*s.speed;
+            if (s.fAtlasPatrol)
+                controlled=slyforge::commands::atlasApi::avoidShore(s.lookout,glm::vec2(m[3]),forward,
+                                                                     s.length,dt,helmVelocity,yaw);
+            else
+                controlled=slyforge::commands::atlasApi::pilot(palo,glm::vec2(m[3]),forward,dt,helmVelocity,yaw);
+            if (controlled) s.speed=glm::dot(helmVelocity,forward);
+        }
+    }
+#endif
+    const float lift = (yaw - wLocal.z) / dt;
     VehicleAccelRotation(palo, glm::mat3(rotation->matWorld) * glm::vec3(0.0f, 0.0f, lift));   // 0x244890
     const glm::mat3 phase = cmm::BuildRotateMatrixAxis((wLocal.z + lift * (dt * 0.5f)) * dt, glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::vec3 want = phase * glm::vec3(s.speed, 0.0f, 0.0f);
+    const glm::vec3 want = controlled ? VecConvertXfs(nullptr, rotation, glm::vec3(helmVelocity,0.f))
+                                      : phase * glm::vec3(s.speed, 0.0f, 0.0f);
     const glm::vec3 velocity = VecConvertXfs(position->pxfRef, rotation, glm::vec3(position->vel) + glm::vec3(position->aseg[3]) * dt);
     glm::vec3 drive = (want - velocity) / dt;
-    if (GOAL3* pg = Pgoal(s); pg && pg->accel > 0.0f) drive = cmm::LimitVectorLength(drive, pg->accel);   // 0x1205F0
+    if (GOAL3* pg = Pgoal(s); !controlled && pg && pg->accel > 0.0f) drive = cmm::LimitVectorLength(drive, pg->accel);   // 0x1205F0
     drive.z = 0.0f;
     AccelAloPos(palo, VecConvertXfs(rotation, nullptr, drive));   // 0x244828
     // the height spring (D_00325BA8 {50, 0, 0.5}) toward +0x248 (+ +0x24C while sinking)
@@ -2287,6 +2646,21 @@ void OnShipEnable3(LO* plo, int n)
     SetMode(*ps, 2);
 }
 
+bool FSeaTrialControls3()
+{
+    if (!g_psw || !sly3::FModTestWorld(g_psw)) return false;
+    LO* player = PloPoCurrent(g_psw);
+    if (!player) return false;
+    if (SHIP3* ship = PshipFind(player); ship && FManualHelm(*ship)) return true;
+    for (const auto& entry : s_mpship)
+    {
+        const auto& ship = entry.second;
+        if (ship.psw == g_psw && ship.serial == g_psw->serial && ship.fInit && ship.fSeaTrial &&
+            ship.fTrialHelmPrepared && ship.mode == 4 && ship.phase == 1 && ship.owner == player) return true;
+    }
+    return false;
+}
+
 unsigned GrfShipSteer3(LO* plo)
 {
     SHIP3* ps = PshipFind(plo);
@@ -2627,22 +3001,22 @@ void SetBattleState(BATTLE3& b, int st)
         {
             SHIP3* ps = PshipFind(b.aslot[size_t(b.index)].item);
             const int kind = ps ? std::clamp(ps->busy, 0, 3) : 0;
-            if (b.panel && s_alabel[kind] != -1) StartScreenObjPart(b.panel, s_alabel[kind]);
-            if (kind == 2) { AddProgressCount("cSunk"); if (b.panel) StartScreenObjPart(b.panel, 0x7AD); }
-            if (kind == 3) { AddProgressCount("cCaptured"); if (b.panel) StartScreenObjPart(b.panel, 0x7AE); }
+            if (b.panel && s_alabel[kind] != -1) SelectScreenObjPartAt(b.panel, s_alabel[kind], 0x356 + b.index);   // (the ship's row: D_00349DF0)
+            if (kind == 2) { AddProgressCount("cSunk"); if (b.panel) SelectScreenObjPart(b.panel, 0x7AD); }
+            if (kind == 3) { AddProgressCount("cCaptured"); if (b.panel) SelectScreenObjPart(b.panel, 0x7AE); }
         }
         break;
     case 4:
         if (b.index < int(b.aslot.size()))
         {
-            if (b.panel) StartScreenObjPart(b.panel, s_atitle[std::min(b.index, 3)]);
+            if (b.panel) SelectScreenObjPart(b.panel, s_atitle[std::min(b.index, 3)]);
             const int gain = b.aslot[size_t(b.index)].value;
             if (gain > 0)
             {
                 CRef r;
                 r.SetS32(std::min(CCoinsNow() + gain, 9999));
                 FSetProgress({"loot", "ccoin"}, r);
-                if (b.panel) StartScreenObjPart(b.panel, s_areward[std::min(b.counter, 3)]);
+                if (b.panel) SelectScreenObjPart(b.panel, s_areward[std::min(b.counter, 3)]);
                 ++b.counter;
             }
         }
@@ -2666,7 +3040,7 @@ void SetBattleState(BATTLE3& b, int st)
         {
         case -1: case 0: case 1: case 7: case 8: HideScreenObj(b.panel); break;
         default:
-            if (old < 2 || old > 6) { ShowScreenObj(b.panel, -1); StartScreenObjPart(b.panel, 0x7A3); }
+            if (old < 2 || old > 6) { ShowScreenObj(b.panel, -1); SelectScreenObjPart(b.panel, 0x7A3); }
             break;
         }
     }
@@ -2923,7 +3297,7 @@ int CShipsLeftHud3() { BATTLE3& b = Battle(); return b.state > 0 ? CItemsLeft(b)
 // FInsideCmPlanes on the drawn ship) differs there is open.
 namespace
 {
-struct SPAWNREC3 { LO* plo = nullptr; float t = 0.0f; int ientry = -1; };
+struct SPAWNREC3 { LO* plo = nullptr; float t = 0.0f; int ientry = -1; int lane = -1; };
 struct SHIPSPAWNER3
 {
     SW* psw = nullptr;
@@ -2982,7 +3356,7 @@ void ReleaseSpawnRec3(SHIPSPAWNER3& sp, SPAWNREC3& r)
 
 // orig3 0x21AF38: the nearest usable sample of the paths (see above); -1 none
 int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3* pmat, int* pfDir,
-                      const SHIP3* trial = nullptr)
+                      const SHIP3* trial = nullptr, bool ambient = false)
 {
     const glm::mat4 matShip = MatOf(ploShip);
     const glm::mat4 matInv = glm::inverse(matShip);
@@ -2991,6 +3365,7 @@ int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3*
     float best;
     std::memcpy(&best, &uBest, 4);
     if (trial) best = 40000.0f;
+    if (ambient) best = 80000.0f;
     int ibest = -1;
     for (size_t i = 0; i < sp.apath.size(); ++i)
     {
@@ -3001,16 +3376,43 @@ int IentrySpawnPoint3(SHIPSPAWNER3& sp, LO* ploShip, glm::vec3* ppos, glm::mat3*
         glm::vec3 posNear(0.0f), dirNear(0.0f);
         float gNear = 0.0f, sNear = 0.0f;
         NearestCrvAll(pcrv, posShip, &posNear, &dirNear, &gNear, &sNear, nullptr);   // (0x22EA88)
-        if (40000.0f < glm::length(glm::vec2(posShip - posNear))) continue;
+        if ((ambient ? best : 40000.0f) < glm::length(glm::vec2(posShip - posNear))) continue;
         const float sLen = SLengthCrv(pcrv);
         const int c = std::max(1, static_cast<int>(sLen * 0.0005f));
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (ambient) {
+            bool usable=true;
+            for (float sample=0;sample<sLen;sample+=2000.f) {
+                glm::vec3 at{}, tangent{};
+                EvalCrvS(pcrv,sample,&at,&tangent);
+                if (!slyforge::commands::atlasApi::patrolRouteClear(glm::vec2(at))) {
+                    usable=false;
+                    break;
+                }
+            }
+            if (!usable) continue;
+        }
+#endif
         for (int k = 0; k < c; ++k)
         {
             const float s = (float(k) + 0.5f) * 2000.0f;
             glm::vec3 pos(0.0f), dir(1.0f, 0.0f, 0.0f);
             EvalCrvS(pcrv, s, &pos, &dir);   // (0x22E330)
             const float d = glm::length(glm::vec2(posShip - pos));
-            if (trial)
+            if (ambient)
+            {
+#ifdef SLY_RUNTIME_BEHAVIOR
+                if (d>best || d<19000.f || (d<32000.f && FInsideCmPlanes(&g_cm,pos,4000.f))) continue;
+                if (!slyforge::commands::atlasApi::clearPatrolStart(glm::vec2(pos),glm::vec2(dir))) continue;
+                bool crowded=false;
+                for (const auto& rec : sp.arec)
+                    if (rec.plo && glm::length(glm::vec2(pos-PosOf(rec.plo)))<13000.f) { crowded=true; break; }
+                if (crowded) continue;
+#else
+                continue;
+#endif
+            }
+            else if (trial)
             {
                 // The camera is not live during startup. Leave room for both hulls to turn.
                 if (d < trial->inner + trial->length) continue;
@@ -3085,7 +3487,7 @@ LO* PloSpawnShip3(SHIPSPAWNER3& sp, LO* path, const glm::vec3& pos, const glm::m
 }
 
 // orig3 0x21ABA8 (vt slot 18)
-void UpdateShipSpawner3(LO* plo)
+void TickShipSpawner3(LO* plo,bool ambient)
 {
     SHIPSPAWNER3* psp = Pspawner3(plo);
     if (!psp) return;
@@ -3095,7 +3497,9 @@ void UpdateShipSpawner3(LO* plo)
     {
         if (!r.plo) continue;
         LO* path = r.ientry >= 0 ? sp.apath[size_t(r.ientry)] : nullptr;
-        if (!FLoActive3(r.plo) || !FLoActive3(path)) ReleaseSpawnRec3(sp, r);
+        if (!FLoActive3(r.plo) || (r.lane<0 && !FLoActive3(path)) ||
+            (ambient && PloPoCurrent(g_psw) && glm::length(glm::vec2(PosOf(r.plo)-PosOf(PloPoCurrent(g_psw))))>110000.f))
+            ReleaseSpawnRec3(sp, r);
         else if (SHIP3* ps = PshipOf(r.plo))
         {
             // (orig3 0x214858, the ship's draw: seen by a camera (0x18E500, its sphere of the length +0x220) -> +0x458 now)
@@ -3109,7 +3513,7 @@ void UpdateShipSpawner3(LO* plo)
     if (FSpawnerPrint() && ++s_cUpd % 600 == 1)
         std::printf("shipspawn3: %d update: player %d (cid 0x%X) ship mode %d active %d t %.2f\n", plo->oid, ploPlayer ? ploPlayer->oid : -1,
                     ploPlayer ? ploPlayer->Cid() : -1, pship ? pship->mode : -9, sp.cActive, g_clock.t);
-    if (!pship || pship->mode != 2)
+    if (!pship || pship->mode != 2 || (ambient && (!pship->fSeaTrial || !pship->fTrialHelmPrepared)))
     {
         sp.tNext = g_clock.t + 5.0f;
         return;
@@ -3122,6 +3526,7 @@ void UpdateShipSpawner3(LO* plo)
     for (SPAWNREC3& r : sp.arec)
     {
         if (!r.plo) { prec = &r; break; }
+        if (ambient) continue; // An on-screen turn must not recycle a nearby ship.
         if (prec && !prec->plo) continue;
         if (tOldest <= r.t) continue;
         tOldest = r.t;
@@ -3131,11 +3536,41 @@ void UpdateShipSpawner3(LO* plo)
     glm::vec3 pos(0.0f);
     glm::mat3 mat(1.0f);
     int fDir = 0;
-    const int ientry = IentrySpawnPoint3(sp, ploPlayer, &pos, &mat, &fDir);
-    if (ientry < 0) return;
+    int lane=-1;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    slyforge::commands::atlasApi::Lookout lookout{};
+    if (ambient) {
+        unsigned taken=0;
+        for (const auto& r:sp.arec) if (r.plo && r.lane>=0) taken|=1u<<r.lane;
+        glm::vec2 start{},heading{};
+        if (slyforge::commands::atlasApi::patrolSpawn(glm::vec2(PosOf(ploPlayer)),taken,start,heading,lookout)) {
+            lane=lookout.route;
+            pos=glm::vec3(start,0.f);
+            mat=glm::mat3(glm::vec3(heading,0.f),glm::vec3(-heading.y,heading.x,0.f),glm::vec3(0,0,1));
+            fDir=1;
+        }
+    }
+#endif
+    const int ientry=lane>=0 ? -1 : IentrySpawnPoint3(sp, ploPlayer, &pos, &mat, &fDir,nullptr,ambient);
+    if (ientry<0 && lane<0) return;
+    // The chosen tangent is increasing arc length. A reverse patrol
+    // otherwise starts with the rudder hard over at pi and sails backwards.
+    if (ambient && !fDir) { mat[0]=-mat[0]; mat[1]=-mat[1]; }
     if (prec->plo) ReleaseSpawnRec3(sp, *prec);
-    LO* plo2 = PloSpawnShip3(sp, sp.apath[size_t(ientry)], pos, mat, fDir);
+    LO* path=ientry>=0 ? sp.apath[size_t(ientry)] : nullptr;
+    LO* plo2 = PloSpawnShip3(sp,path,pos,mat,fDir);
     if (!plo2) return;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (ambient) {
+        auto* ai=PshipOf(plo2);
+        if (!ai || ai->phase!=2 || ai->mode!=2 || (lane<0 && !ai->patrol)) { RemoveLo(g_psw,plo2); return; }
+        ai->fAtlasPatrol=true;
+        ai->patrolReady=g_clock.t+3.f;
+        ai->patrolSight=ai->patrolAlertUntil=-1.f;
+        ai->lookout=lookout;
+        if (lane>=0) SetSubmode(*ai,0);
+    }
+#endif
     if (FIsLoDerivedFrom(plo2, S3CID(0x30)))
     {
         ALO* palo = static_cast<ALO*>(plo2);
@@ -3145,19 +3580,358 @@ void UpdateShipSpawner3(LO* plo)
     }
     prec->plo = plo2;
     prec->ientry = ientry;
+    prec->lane = lane;
     ++sp.cActive;
-    sp.afClaimed[size_t(ientry)] = 1;
+    if (ientry>=0) sp.afClaimed[size_t(ientry)] = 1;
     sp.tNext = g_clock.t + sp.interval;
     if (FSpawnerPrint())
-        std::printf("shipspawn3: %d spawned %d on path %d at %.0f %.0f %.0f (dir %d, active %d, t %.2f)\n", plo->oid, plo2->oid,
-                    sp.apath[size_t(ientry)] ? sp.apath[size_t(ientry)]->oid : -1, pos.x, pos.y, pos.z, fDir, sp.cActive, g_clock.t);
+        std::printf("shipspawn3: %d spawned %d on %s %d at %.0f %.0f %.0f (dir %d, active %d, t %.2f)\n", plo->oid, plo2->oid,
+                    path?"path":"lane",path?int(path->oid):lane, pos.x, pos.y, pos.z, fDir, sp.cActive, g_clock.t);
 }
 
+void UpdateShipSpawner3(LO* plo) { TickShipSpawner3(plo,false); }
 struct INITSHIPSPAWNER3
 {
     INITSHIPSPAWNER3() { RegisterLoUpdate(FN3_TAG | 0x21ABA8, UpdateShipSpawner3); }
 } s_initshipspawner3;
 }  // namespace
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+void UpdateTrialPatrols3(SW* world,bool release)
+{
+    if (!world || world!=g_psw || !sly3::FModTestWorld(world)) return;
+    for (LO* object : world->mpcidaplo[0x9A]) {
+        if (!FLoActive3(object)) continue;
+        if (!release) TickShipSpawner3(object,true);
+        else if (auto* sp=Pspawner3(object)) {
+            for (auto& r : sp->arec) if (r.plo) ReleaseSpawnRec3(*sp,r);
+        }
+    }
+}
+#endif
+
+namespace
+{
+struct TrialHelm
+{
+    SHIP3* ship;
+    ACTOR* owner;
+    ALO* wheel;
+    glm::vec3 position, forward;
+};
+
+// Resolve against the live ship tree, never the first copy of a marker in
+// the world. The original owner is outside the active world on trial entry.
+bool ResolveTrialHelm(LO* ship, TrialHelm& out)
+{
+    SHIP3* s = PshipFind(ship);
+    if (!s || !s->fSeaTrial || !sly3::FModTestWorld(g_psw) || !ship->fInWorld || ship->fRemoved ||
+        !s->owner || s->owner != slyforge::crew::resolve(g_psw, s->owner->oid) || !PpadSteer(*s)) return false;
+    LO* active = PloPoCurrent(g_psw);
+    if (!((s->mode == 2 && s->phase == 0 && active == ship) ||
+          (s->mode == 4 && s->phase == 1 && active == s->owner && s->owner->fInWorld && !s->owner->fRemoved))) return false;
+    auto* owner = dynamic_cast<ACTOR*>(PstepFromLo(s->owner));
+    auto* wheel = dynamic_cast<ALO*>(PloInTree(ship, 44234));
+    if (!owner || owner->palo != s->owner || !PxfObj(owner->palo) || !PxfPos(owner->palo) ||
+        !wheel || !wheel->fInWorld || wheel->fRemoved || !PxfObj(wheel) ||
+        !PxfObj(s->palo) || !FLoInTree(wheel, ship)) return false;
+    const glm::vec3 position = PosOf(wheel);
+    glm::vec3 forward(MatWorld(s->palo)[0]);
+    forward.z = 0.0f;
+    float length = LenXY(forward);
+    if (!(length > 0.001f) || !std::isfinite(length) || !std::isfinite(position.x) ||
+        !std::isfinite(position.y) || !std::isfinite(position.z)) return false;
+    out = {s, owner, wheel, position, forward / length};
+    return true;
+}
+
+bool AtTrialHelm(const TrialHelm& helm)
+{
+    const glm::vec3 d = PosOf(helm.owner->palo) - helm.position;
+    // Deck collision can settle a released skipper just over 2 m behind the wheel.
+    constexpr float reach = 235.0f;
+    return d.x*d.x + d.y*d.y <= reach*reach && std::fabs(d.z) <= 125.0f;
+}
+
+void HoldTrialHelm(const TrialHelm& helm)
+{
+    ALO* actor = helm.owner->palo;
+    // SCPT 44238 (Sly and Bentley) and 44240 (Murray), command 0x16.
+    // The trial bypasses the story sequence that starts this looping clip.
+    const int clip = actor->oid == slyforge::crew::sly ? 217 :
+                     actor->oid == slyforge::crew::bentley ? 485 : 6428;
+    LO* animation = PloFindSwChild(actor, clip);
+    if (animation && animation->Cid() == sly3::CID_ASEG && FLoInParentChain(animation, actor) &&
+        g_scpthooks3.pfnPlayActorScriptAnim)
+    {
+        // The script usually seeks in while the player approaches. In a
+        // trial the wheel takes control immediately, including after a jump.
+        g_scpthooks3.pfnPlayActorScriptAnim(actor, clip, 12, 5);
+        if (helm.owner->pasega && helm.owner->pasega->paseg == animation)
+            SnapAsegaXfs(helm.owner->pasega, true);
+    }
+    else if (ActorJumpKind(helm.owner) != 4)
+        NotifyActorJumpKind(helm.owner, 4);
+    if (actor->paloParent != helm.wheel) SetAloParent(actor, helm.wheel, nullptr, 0);
+    SetStepPos(helm.owner, helm.position);
+    SetStepRotation(helm.owner, glm::mat3(MatWorld(helm.wheel)));
+    SetAloVelocityTo(actor, VelAloPos(helm.ship->palo));
+    WakeAlo(actor);
+    helm.ship->fTrialHelmPrepared = true;
+}
+
+void RetireTrialSkipper(ACTOR* owner)
+{
+    ALO* actor = owner->palo;
+    if (actor->paloParent) SetAloParent(actor, nullptr, nullptr, 15);
+    ReleaseActorForTeleport3(owner);
+    DetachAloContactsAll(actor);
+    const int stance = ActorJumpKind(owner);
+    if (stance == 4 || stance == 5) NotifyActorJumpKind(owner, 0);
+    RemoveLo(g_psw, actor);
+}
+}
+
+bool GetShipHelm3(LO* ship, float position[3], float forward[3])
+{
+    TrialHelm helm{};
+    if (!position || !forward || !ResolveTrialHelm(ship, helm)) return false;
+    for (int i = 0; i < 3; ++i)
+    {
+        position[i] = helm.position[i];
+        forward[i] = helm.forward[i];
+    }
+    return true;
+}
+
+bool NearShipHelm3(LO* ship)
+{
+    TrialHelm helm{};
+    return ResolveTrialHelm(ship, helm) && AtTrialHelm(helm);
+}
+
+bool FireTrialBroadside3(LO* ship, unsigned side, bool apply)
+{
+    TrialHelm helm{};
+    if (side > 1 || !ResolveTrialHelm(ship, helm)) return false;
+    auto& s = *helm.ship;
+    if (!s.fTrialHelmPrepared || !FManualHelm(s) || !s.balls || s.hp[side] <= 0) return false;
+    // A native shoulder press may already have consumed every ready cannon.
+    for (int i = 0; i < s.ccannon[side]; ++i)
+    {
+        auto& gun = s.acannon[side][size_t(i)];
+        if (!gun.active || !gun.cannon || !gun.muzzle || gun.state != 1) continue;
+        if (apply) RestartSide(s, &gun, int(side));
+        return true;
+    }
+    return false;
+}
+
+bool RepairTrialShip3(LO* ship, bool apply)
+{
+    TrialHelm helm{};
+    if (!ResolveTrialHelm(ship, helm)) return false;
+    auto& s = *helm.ship;
+    if (s.mode != 4 || s.phase != 1 || g_clock.t < s.nextTrialRepair ||
+        s.hpMax[0] <= 0 || s.hpMax[1] <= 0 || (s.hp[0] <= 0 && s.hp[1] <= 0)) return false;
+    const size_t side = int64_t(s.hp[0])*s.hpMax[1] <= int64_t(s.hp[1])*s.hpMax[0] ? 0u : 1u;
+    if (s.hp[side] >= s.hpMax[side]) return false;
+    if (!apply) return true;
+    const int amount = std::min(s.hpMax[side] - s.hp[side], std::max(1, s.hpMax[side]/5));
+    s.hp[side] += amount;
+    s.hpSave[side] = std::min(s.hpMax[side], s.hpSave[side] + amount);
+    UpdateBrokenCannons(s, int(side));
+    s.nextTrialRepair = g_clock.t + 1.f;
+    if (NPrint()) std::printf("ship3: deck repair side=%u hp=%d/%d\n", unsigned(side), s.hp[0], s.hp[1]);
+    return true;
+}
+
+bool PrepareShipHelm3(LO* ship)
+{
+    TrialHelm helm{};
+    if (!ResolveTrialHelm(ship, helm) || helm.ship->mode != 2) return false;
+    ALO* actor = helm.owner->palo;
+    if (actor->paloParent && actor->paloParent != helm.wheel) return false;
+    if (actor->fInWorld && !actor->fRemoved && actor->paloParent == helm.wheel && helm.ship->fTrialHelmPrepared) return true;
+    if ((actor->fInWorld || helm.ship->fTrialHelmPrepared) && !AtTrialHelm(helm)) return false;
+    if (actor->fRemoved) AddLo(g_psw, actor);
+    if (!actor->fInWorld || actor->fRemoved) return false;
+    HoldTrialHelm(helm);
+    return actor->paloParent == helm.wheel && actor->fInWorld;
+}
+
+bool SwitchTrialHelm3(LO* ship, int oid)
+{
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!slyforge::crew::available(oid)) return false;
+#endif
+    TrialHelm helm{};
+    if (!ResolveTrialHelm(ship, helm) || helm.ship->mode != 2 || NPoEnabled(ship) != 1) return false;
+    auto* next = slyforge::crew::resolve(g_psw, oid);
+    if (!next) return false;
+    if (next == helm.ship->owner) return PrepareShipHelm3(ship);
+
+    // The ship keeps the controller throughout the exchange. Only a dormant
+    // native crew member may replace the actor attached to this wheel.
+    ALO* previous = helm.owner->palo;
+    if ((previous->fInWorld && previous->paloParent != helm.wheel) ||
+        (!previous->fInWorld && (!previous->fRemoved || helm.ship->fTrialHelmPrepared)) ||
+        !next->fRemoved || next->fInWorld || next->paloParent || NPoEnabled(next) == 1) return false;
+    auto* replacement = dynamic_cast<ACTOR*>(PstepFromLo(next));
+    if (!replacement || replacement->palo != next || !PxfObj(replacement->palo) ||
+        !PxfPos(replacement->palo)) return false;
+
+    // Validate the new attachment before retiring the old one. This also
+    // covers the initial selection, before the default owner entered play.
+    AddLo(g_psw, next);
+    if (!next->fInWorld || next->fRemoved) {
+        RemoveLo(g_psw, next);
+        return false;
+    }
+    TrialHelm pending = helm;
+    pending.owner = replacement;
+    const bool prepared = helm.ship->fTrialHelmPrepared;
+    HoldTrialHelm(pending);
+    if (!next->fInWorld || next->fRemoved || next->paloParent != helm.wheel ||
+        PloPoCurrent(g_psw) != ship || !PpadSteer(*helm.ship)) {
+        RetireTrialSkipper(replacement);
+        helm.ship->fTrialHelmPrepared = prepared;
+        return false;
+    }
+    helm.ship->owner = next;
+    if (previous->fInWorld) RetireTrialSkipper(helm.owner);
+    helm.ship->trialGrounded = false;
+    helm.ship->trialJumpStart = -1.f;
+    if (NPrint() || std::getenv("SLY3_PORT_TRACE"))
+        std::printf("mod sea: helm ship=%d previous=%d skipper=%d\n", ship->oid, previous->oid, oid);
+    return true;
+}
+
+bool SetShipDeckControl3(LO* ship, bool enabled)
+{
+    TrialHelm helm{};
+    if (!ResolveTrialHelm(ship, helm)) return false;
+    SHIP3& s = *helm.ship;
+    ALO* actor = helm.owner->palo;
+    if (enabled == (s.mode == 4)) return enabled || PrepareShipHelm3(ship);
+    const int next = enabled ? 4 : 2;
+    if (IgoalForMode(s, next) < 0) return false;
+    if (enabled)
+    {
+        if (!PrepareShipHelm3(ship)) return false;
+    }
+    else if (!s.fTrialHelmPrepared || actor->paloParent || !AtTrialHelm(helm)) return false;
+
+    // SetPhase transfers the actual PO. The native mode 4 steering still reads
+    // the owner's L2/R2 while normal movement on the ship uses the same pad.
+    const int previous = s.mode;
+    SetMode(s, next, true);
+    if (PloPoCurrent(g_psw) != (enabled ? s.owner : ship) || !PpadSteer(s))
+    {
+        SetMode(s, previous, true);
+        return false;
+    }
+    if (enabled)
+    {
+        // Use the native deck release flags before yielding the helm.
+        s.trialDeckRoll = TrialDeckRoll(s, MatWorld(s.palo));
+        s.trialJumpStart = -1.0f;
+        s.trialGrounded = false;
+        SetAloParent(actor, nullptr, nullptr, 15);
+        // Release both the native helm clip and the scripted fallback so
+        // the normal deck gait and jump can start on the very next input.
+        const int stance = ActorJumpKind(helm.owner);
+        if (s.fTrialHelmPrepared && (stance == 4 || stance == 5))
+            NotifyActorJumpKind(helm.owner, 0);
+        // The pedestal pushes an actor released at the pivot off the upper
+        // deck. Let STEP acquire the clear planking a stride aft instead.
+        DetachAloContactsAll(actor);
+        SetStepPos(helm.owner, helm.position - helm.forward * 98.f + glm::vec3(0, 0, 86));
+        SetAloVelocityTo(actor, VelAloPos(s.palo));
+        WakeAlo(actor);
+    }
+    else
+    {
+        HoldTrialHelm(helm);
+    }
+    return true;
+}
+
+LO* TrialCabin3(LO* ship)
+{
+    if (!ship || !sly3::FModTestWorld(g_psw)) return nullptr;
+    // The hub also has a shore copy with the same OID. Only use the
+    // SAFEHOUSE and its native camera below this vessel's own stern.
+    auto* room = PloInTree(ship, 15065);
+    if (!room || !room->fInWorld || room->fRemoved || !FIsLoDerivedFrom(room,S3CID(0x46))
+        || !PloInTree(ship,44677)) return nullptr;
+    return room;
+}
+
+bool EnterTrialCabin3(LO* ship, LO* room)
+{
+    TrialHelm helm{};
+    if (!room || TrialCabin3(ship)!=room || !ResolveTrialHelm(ship,helm) ||
+        !AtTrialHelm(helm) || g_psw->tasks.pjobCur) return false;
+    // The room script positions all three actors before adding its seated
+    // list. Don't borrow active NPCs from elsewhere.
+    ALO* crew[3]{};
+    for (int i=0;i<3;++i) {
+        auto* p=dynamic_cast<ALO*>(slyforge::crew::resolve(g_psw,slyforge::crew::sly+i));
+        if (!p || !PactorFromLo(p) || (p!=helm.owner->palo && (p->fInWorld || !p->fRemoved))) return false;
+        crew[i]=p;
+    }
+    if (!SetShipDeckControl3(ship,false)) return false;
+    for (auto* p:crew) if (p->fRemoved) AddLo(g_psw,p);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // The safe house's own setter controls who appears after its scheduled
+    // callback. As in Venice, Bentley can be seated before he is playable.
+    if (slyforge::voyage::active() && room->psidebag) {
+        CRef setSeats;
+        const int binding = g_disc.Region() == DISCREGION::Europe ? 2154 : 2152;
+        if (room->psidebag->FFindBinding(binding, &setSeats) && setSeats.m_tagk == TAGK_Proc && setSeats.m_pproc) {
+            CRef seats[4], list;
+            seats[0].SetS32(27);  // ThiefNet
+            int count = 1;
+            for (auto* p : crew)
+                if (slyforge::crew::seated(p->oid)) seats[count++].SetS32(p->oid);
+            list.SetBifk(BIFK_List);
+            CRef visible = RefApply(list, count, seats, nullptr);
+            RefApply(setSeats, 1, &visible, room->pframe.get());
+        }
+    }
+#endif
+    EnablePo(g_psw,room,1);
+    if (PloPoCurrent(g_psw)==room) return true;
+    for (auto* p:crew) if (p!=helm.owner->palo && p->fInWorld) RetireTrialSkipper(PactorFromLo(p));
+    return false;
+}
+
+bool LeaveTrialCabin3(LO* ship, LO* room, int skipper)
+{
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!slyforge::crew::available(skipper)) return false;
+#endif
+    auto* next=slyforge::crew::resolve(g_psw,skipper);
+    if (!room || !next || !PactorFromLo(next) || TrialCabin3(ship)!=room ||
+        PloPoCurrent(g_psw)!=room) return false;
+    // Run the room's normal exit event (cameras, attachments, timers)
+    // before rebinding the chosen captain. No campaign warp or save.
+    SetShipOwner3(ship,next);
+    EnablePo(g_psw,ship,1);
+    TrialHelm helm{};
+    if (!ResolveTrialHelm(ship,helm)) return false;
+    for (int id : {slyforge::crew::sly,slyforge::crew::bentley,slyforge::crew::murray}) {
+        auto* p=slyforge::crew::resolve(g_psw,id);
+        if (p && p->fInWorld && p!=next && PactorFromLo(p)) RetireTrialSkipper(PactorFromLo(p));
+    }
+    if (next->fRemoved) AddLo(g_psw,next);
+    if (!next->fInWorld) return false;
+    ReleaseActorForTeleport3(helm.owner);
+    DetachAloContactsAll(helm.owner->palo);
+    HoldTrialHelm(helm);
+    return SetShipDeckControl3(ship,true);
+}
 
 bool SetSeaTrialTraffic3(LO* player, bool enabled, int patrolOid)
 {

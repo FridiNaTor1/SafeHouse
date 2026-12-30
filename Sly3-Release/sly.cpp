@@ -834,10 +834,15 @@ void InitWorldActors(SW* psw)
         }
 }
 
-// orig: 0x001440D0 (the players' start: the counters are the progress "<player>.hpCur" (+0xE00, the damage's) and
-// "mpCur" (+0x12FC, the gadgets' power), the player's name by vt slot 103 (0x18DE08 sly / 0x136CB0 bentley / 0x1B9B60
-// murray); at 0 health (a death: the job restarted at its checkpoint) or fReset: the health to the capacity (0x144188:
-// min(n, +0xDFC)) and the power to its maximum (0x1441C0: min(n, +0x1300 = 100)), +0x1308 = 0)
+// Sly 3 stores gadget power on the actor. Retries and debug refills must use
+// the same counter as gadget use and the HUD, including its per-actor maximum.
+static void RefillPlayerCounters(ACTOR* pa)
+{
+    if (int* hp = DmgCounterOf(pa)) *hp = DmgCapacityOf(pa);
+    SetActorPower(pa, pa->n1300);
+}
+
+// orig3 0x156768: restore both counters on death or an explicit reset.
 unsigned UOffsetInGameSave(const void* pv);   // (savedata.cpp: debug)
 void StartPlayerCounters(ACTOR* pa, bool fReset)
 {
@@ -845,19 +850,16 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
                     : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
     if (!psz) return;
     if (int32_t* pn = PnProgressSlot({psz, "hpCur"})) SetDmgCounter(pa, pn);
-    int32_t* pnMp = PnProgressSlot({psz, "mpCur"});
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
     {
-        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1);
+        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), NActorPower(pa));
         if (pc == &pa->dmg.cLocalHealth) std::printf(" (actor-local)\n");
         else std::printf(" (save +0x%X)\n", UOffsetInGameSave(pc));
     }
-    if (!pc || !(*pc == 0 || fReset)) return;
-    *pc = DmgCapacityOf(pa);                // 0x144188(capacity)
-    const int nMpMax = pa->n1300;           // orig 0x1440D0 reads the actor's actual maximum
-    if (pnMp) *pnMp = nMpMax;               // 0x1441C0(+0x1300)
-    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, pnMp ? *pnMp : -1);
+    if (!pc || (*pc != 0 && !fReset)) return;
+    RefillPlayerCounters(pa);
+    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, NActorPower(pa));
 }
 
 // Debug (F7, not in the original): full health and power for the three players.
@@ -870,8 +872,7 @@ void CheatRefillPlayers(SW* psw)
         const char* psz = FIsLoDerivedFrom(pa->palo, S3CID(0x35)) ? "sly" : FIsLoDerivedFrom(pa->palo, S3CID(0x37)) ? "bentley"
                         : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
         if (!psz) continue;
-        if (int* pc = DmgCounterOf(pa)) *pc = DmgCapacityOf(pa);
-        if (int32_t* pnMp = PnProgressSlot({psz, "mpCur"})) *pnMp = 100;
+        RefillPlayerCounters(pa);
     }
 }
 
@@ -1536,12 +1537,27 @@ void UpdateSlyTransitions(SLY* p)
         bool fFall = false;
         switch (jtsOld)
         {
-        case Interact: fFall = !(p->n4C8 == 12 || (p->n4C8 < 5 && (p->n4C8 >= 3 || p->n4C8 == 1))); break;
+        case Interact:
+            fFall = !(p->n4C8 == 12 || (p->n4C8 < 5 && (p->n4C8 >= 3 || p->n4C8 == 1)));
+            // A scripted entry skips the step-in clip. Its first floor contact
+            // can arrive after the usual 0.1 s (v_interpol starts 13 units up).
+            // Only allow the initial settling, never a later drop under cover.
+            if (p->n4C8 == 8 && p->tFloor == p->inter.tBegin &&
+                g_clock.t - p->inter.tBegin < 0.25f && IdActorRunCmd3(p) == 0x35)
+                fFall = false;
+            break;
         case Attack: fFall = sly3::FCombo3DefMoves(p); break;   // (TODO(player): or Sly 3's JT +0x10F8, whose writer is not found)
         case Stand: case Run: case Walk: case Target: case Sneak: case Pickpocket: case Throw: fFall = true; break;
         default: break;
         }
-        if (fFall && 0.1f < g_clock.t - p->tFloor) SetJumpKind(&p->jump, 0, 0, 0);
+        if (fFall && 0.1f < g_clock.t - p->tFloor)
+        {
+            // A script can fix Sly to a moving parent instead of a floor (the Holland
+            // truck lock and the handoff to the truck). Falling would cancel his
+            // reach and let air control brake the parent's motion in world space.
+            const SOST* body = p->palo->paloParent ? Psost(p->palo) : nullptr;
+            if (!body || body->cnstrLin.kind != 3) SetJumpKind(&p->jump, 0, 0, 0);
+        }
         switch (p->jts)
         {
         case Jump: UpdateJumpTransitions(&p->jump); break;     // 0x1B9020
@@ -2107,7 +2123,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
                 if (const ASEGCHN* pchn = PchnFindAseg(pasega->paseg, pa->palo, 1, true))
                     if (pchn->ptrkp) pchn->ptrkp->Eval(nullptr, &v, pmsg->t, pasega->svt);
             pa->vecVel = -glm::vec3(v);
-            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v));
+            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v) + VelJumpSupport(&pa->jump));   // (+0x438 / +0x440)
             break;
         }
         case 0x182: pa->f1044 = 1; break;   // (orig3 0x153738 -> 0x153EA0(p, 1); Sly 2's 0x161)
@@ -2379,6 +2395,7 @@ void UpdateActor(ACTOR* pa)
             {
                 if (!pa->stack.ajob.empty()) pa->stack.ajob.back()->Drive(pc);
                 else if (pa->prunScript) DriveScptActor(pa->prunScript, pc);
+                else if (FDriveActorCrawl3(pa, pc)) {}        // SCPT 0x35 controls the crawl during the script's pad pause.
                 else if (sly3::FDriveActorFace2F(pa, pc)) {}    // (Sly 3: SCPT 0x2F's turn to an object, player3.cpp)
                 else if (sly3::FDriveActorWalk30(pa, pc)) {}   // (Sly 3: SCPT 0x30's walk, player3.cpp)
                 else if (sly3::FDriveActorClimb26(pa, pc)) {}   // (Sly 3: SCPT 0x26's climb, player3.cpp)

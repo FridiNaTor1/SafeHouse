@@ -22,8 +22,8 @@
 // as aicarm3's) and the attack (state 5: Sly 3's job 0xCC 0x1A3860: the guard action +0x11D0's kind entry (+0xB0) played
 // by a move, the guard state 3 and +0x107C held meanwhile; an action with +0x68 is the guard's response 0x256828
 // instead). Mode 3 uses the authored move for forward speed and the horizontal stick for swim yaw (0x257D78).
-// Not yet: the hit's launch (state 4, 0xCB kind 4), the wall test 0x1F6300 and its deferred call D_00325490,
-// the copied +0x164, the detector target 0x170360.
+// A wall impact (0x1F6300) defers the guard's self-contact (0x1F60E8).
+// Not yet: the hit's launch (state 4, 0xCB kind 4), the copied +0x164, the detector target 0x170360.
 
 #include "ai.h"
 

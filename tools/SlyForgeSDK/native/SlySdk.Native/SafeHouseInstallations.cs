@@ -13,10 +13,32 @@ internal static class SafeHouseInstallations
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
     internal static readonly string BundledRuntimePath = Path.Combine(AppContext.BaseDirectory, "WorldEditor", RuntimeName);
 
+    internal static readonly string GuestRuntimePath = Path.Combine(AppContext.BaseDirectory, "GuestRuntime", RuntimeName);
+
+    // Keep the map editor and classic package exporter on the original desktop build.
+    internal static Installation GuestRuntime(Installation game) => File.Exists(GuestRuntimePath)
+        ? game with { RuntimePath = GuestRuntimePath, RuntimeDependencyDirectories = null } : game;
+
+    // Test one supported edition at a time. Never persist an automatic fallback as a preference.
+    internal static Installation? ForPlaytest(IReadOnlyList<string> regions, Installation? selected,
+        IReadOnlyList<Installation> installed, bool guest)
+    {
+        bool Supports(Installation game) => regions.Contains(game.Region, StringComparer.OrdinalIgnoreCase);
+        bool Runnable(Installation game) => File.Exists((guest ? GuestRuntime(game) : game).RuntimePath);
+        var current = selected != null && Supports(selected) ? selected : null;
+        if (current != null && Runnable(current)) return current;
+        return installed.FirstOrDefault(game => Supports(game) && Runnable(game))
+            ?? current ?? installed.FirstOrDefault(Supports);
+    }
+
     internal sealed record World(int Record, string Code);
 
     internal sealed record Installation(
-        string ManifestPath, string DataDirectory, string Region, string? RuntimePath, IReadOnlyList<World> Worlds);
+        string ManifestPath, string DataDirectory, string Region, string? RuntimePath, IReadOnlyList<World> Worlds,
+        string? SettingsPath = null)
+    {
+        internal IReadOnlyList<string>? RuntimeDependencyDirectories { get; init; }
+    }
 
     public static IReadOnlyList<Installation> Discover(string? linkedManifest = null, string? linkedRuntime = null)
     {
@@ -42,9 +64,13 @@ internal static class SafeHouseInstallations
             else if (TryParse(saved, linkedRuntime) is { } manual)
                 installed.Insert(0, manual with { RuntimePath = manual.RuntimePath ?? LauncherRuntime(launcher) });
         }
+        return PreferBundledRuntime(installed.DistinctBy(entry => entry.Region, StringComparer.OrdinalIgnoreCase));
+    }
+
+    internal static IReadOnlyList<Installation> PreferBundledRuntime(IEnumerable<Installation> installed)
+    {
         var bundled = ExistingRuntime(BundledRuntimePath);
-        return installed.DistinctBy(entry => entry.Region, StringComparer.OrdinalIgnoreCase)
-            .Select(entry => bundled is null ? entry : entry with { RuntimePath = bundled }).ToArray();
+        return installed.Select(entry => bundled is null ? entry : entry with { RuntimePath = bundled }).ToArray();
     }
 
     internal static IReadOnlyList<Installation> DiscoverProfile(string profileDirectory, string? launcherDirectory)
@@ -57,6 +83,7 @@ internal static class SafeHouseInstallations
             ? Path.Combine(profileDirectory, "user", "runtime", "bin") : configuredRuntime;
         var runtimeOverride = RuntimeIn(tools);
         var launcher = LauncherRuntime(launcherDirectory);
+        var settings = FindGameSettings(profileDirectory, preferences) ?? SharedGameSettings();
         var defaultRoot = Path.Combine(profileDirectory, "installations");
         var customRoot = AbsolutePath(StringProperty(preferences, "install_dir"));
         var remembered = Property(Property(preferences, "install_paths"), "sly3");
@@ -71,6 +98,7 @@ internal static class SafeHouseInstallations
             .Select(directory => TryParse(Path.Combine(directory, ManifestName),
                 runtimeOverride ?? PortableRuntime(PortableRoot(directory)) ?? launcher))
             .OfType<Installation>()
+            .Select(entry => entry with { SettingsPath = settings })
             .DistinctBy(entry => entry.Region, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(entry => entry.Region == lastRegion)
             .ToArray();
@@ -115,7 +143,9 @@ internal static class SafeHouseInstallations
 
         var runtime = ExistingRuntime(runtimePath) ?? ExistingRuntime(BundledRuntimePath)
             ?? PortableRuntime(PortableRoot(manifest)) ?? LauncherRuntime(directory);
-        return new Installation(manifest, directory, region, runtime, worlds.AsReadOnly());
+        var portable = PortableRoot(manifest) ?? PortableRoot(runtime);
+        var settings = (portable is null ? null : ReadGameSettings(Path.Combine(portable, "data"))) ?? SharedGameSettings();
+        return new Installation(manifest, directory, region, runtime, worlds.AsReadOnly(), settings);
     }
 
     private static bool ExistingWorld(string directory, string? relative)
@@ -217,6 +247,26 @@ internal static class SafeHouseInstallations
 
     private static string? RuntimeIn(string? directory) => AbsolutePath(directory) is string path
         ? ExistingRuntime(Path.Combine(path, RuntimeName)) : null;
+
+    private static string? SharedGameSettings()
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return local.Length == 0 ? null : ReadGameSettings(Path.Combine(local, "SafeHouse"));
+    }
+
+    private static string? ReadGameSettings(string profile)
+    {
+        using var config = TryReadConfig(Path.Combine(profile, "config", "launcher.json"));
+        return FindGameSettings(profile, config?.RootElement ?? default);
+    }
+
+    private static string? FindGameSettings(string profile, JsonElement config)
+    {
+        var user = AbsolutePath(StringProperty(config, "user_dir")) is string custom && Directory.Exists(custom)
+            ? custom : Path.Combine(profile, "user");
+        var file = Path.Combine(user, "sly3", "Settings.ini");
+        return File.Exists(file) ? file : null;
+    }
 
     private static string? LauncherRuntime(string? directory) => AbsolutePath(directory) is string path
         ? RuntimeIn(Path.Combine(path, "bin")) ?? RuntimeIn(path) : null;

@@ -294,6 +294,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
             const size_t n = std::min<size_t>(s_apos.size(), size_t(std::max(cvtxLeft, 0)));
             cvtxLeft -= int(s_apos.size());
             if (n < 3) continue;
+            OpenTriBatch();
             const size_t ivtx = m_atri.size();
             m_atri.resize(ivtx + 3 * (n - 2));
             VTX* pvtx = m_atri.data() + ivtx;
@@ -424,6 +425,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
         }
         const size_t n = std::min<size_t>(av.size(), size_t(std::max(cvtxLeft, 0)));
         cvtxLeft -= int(av.size());
+        if (poly.primitive != 3) OpenTriBatch();
         for (size_t i = 0; i < n; ++i)
         {
             // the vertex byte's bit 7: no kick (the vertex still advances the fan / strip)
@@ -925,13 +927,13 @@ bool CHud::FBoundsSince(const MARK& mark, glm::vec2& lo, glm::vec2& hi) const
     return lo.x <= hi.x;
 }
 
-void CHud::ShiftSince(const MARK& mark, float dx)
+void CHud::ShiftSince(const MARK& mark, glm::vec2 delta)
 {
-    if (dx == 0.0f) return;
-    for (size_t i = mark.ctri; i < m_atri.size(); ++i) m_atri[i].pos.x += dx;
-    for (size_t i = mark.cline; i < m_aline.size(); ++i) m_aline[i].pos.x += dx;
+    if (delta.x == 0.0f && delta.y == 0.0f) return;
+    for (size_t i = mark.ctri; i < m_atri.size(); ++i) m_atri[i].pos += delta;
+    for (size_t i = mark.cline; i < m_aline.size(); ++i) m_aline[i].pos += delta;
     for (size_t i = mark.cquad; i < m_aquad.size(); ++i)
-        for (VTX& v : m_aquad[i].av) v.pos.x += dx;
+        for (VTX& v : m_aquad[i].av) v.pos += delta;
 }
 
 void CHud::Fade(glm::vec4 rgba)
@@ -974,6 +976,15 @@ void CHud::CloseBatch()
     if (m_abatch.empty()) return;
     m_abatch.back().ctri = m_atri.size() - m_abatch.back().itri;
     m_abatch.back().cline = m_aline.size() - m_abatch.back().iline;
+}
+
+// A batch draws its triangles, then its lines: a triangle after a line starts the next batch, so that a sprite's outline
+// is not hidden by what the original draws over it later (the gauge's 1/4 black shade).
+void CHud::OpenTriBatch()
+{
+    if (m_aline.size() == m_abatch.back().iline) return;
+    CloseBatch();
+    m_abatch.push_back({m_mode, m_atri.size(), 0, m_aline.size(), 0});
 }
 
 // orig: 0x002166B0 + 0x002162D8 + 0x00216750 (one box; no wrapping / clipping box)

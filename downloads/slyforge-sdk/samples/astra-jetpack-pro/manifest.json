@@ -1,0 +1,15 @@
+{
+  "id": "astra-jetpack-pro",
+  "version": "1.0.0",
+  "runtime": {
+    "abi": "behavior.2",
+    "entrypoint": "binaries/main.wasm",
+    "behavior": "ability",
+    "key": "astra-jetpack-pro:ability"
+  },
+  "permissions": [
+    "runtime.basic",
+    "behavior.ability",
+    "hud.panel"
+  ]
+}

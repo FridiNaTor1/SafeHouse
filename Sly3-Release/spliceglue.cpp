@@ -40,6 +40,8 @@
 #include "crv.h"
 #include "disc.h"
 #include "lo.h"
+#include "nav.h"
+#include "pe.h"
 #include "sidebag.h"
 #include "smrun.h"
 #include "spliceobj.h"
@@ -51,6 +53,7 @@
 #include "aijobs.h"
 
 #include <algorithm>
+#include <bit>
 #include <set>
 #include <cstring>
 #include "guard.h"
@@ -59,6 +62,7 @@
 #include "game/task3.h"
 #include <functional>
 #include <map>
+#include <cmath>
 
 void PrintRef(const CRef& ref, std::string* ps);  // bif.cpp (debug)
 int CClueNeededCur();     // vault.cpp, orig 0x1C7D00
@@ -331,6 +335,8 @@ CRef RefFromOptval(const OPTVAL& v)
     case TAGK_F32: ref.SetF32(v.ag[0]); return ref;
     case TAGK_Bool: ref.SetBool(v.n); return ref;
     case TAGK_Vector: case TAGK_Clq: ref.SetVector(glm::vec3(v.ag[0], v.ag[1], v.ag[2])); return ref;
+    // Keep authored and script-written ranges intact across save/set/restore.
+    case TAGK_Lm: ref.SetLm({v.ag[0], v.ag[1]}); return ref;
     case TAGK_Basic: ref.SetBasic(v.pbasic); return ref;
     default: break;
     }
@@ -339,6 +345,7 @@ CRef RefFromOptval(const OPTVAL& v)
     {
     case 0: ref.SetBool(v.n); break;
     case 1: ref.SetF32(v.ag[0]); break;
+    case 10: ref.SetLm({v.ag[0], v.ag[1]}); break;
     case 2: case 9: case 11: case 4: ref.SetVector(glm::vec3(v.ag[0], v.ag[1], v.ag[2])); break;
     default: ref.SetS32(v.n); break;
     }
@@ -488,11 +495,41 @@ struct SOEBASIC : BASIC
     uint32_t worldSerial = 0;
 };
 
-// Retail class 0xBC holds the result of a path query. Option 36 reads its world position.
+// orig3: classes 0xBF / 0xC0, a component of a particle effect (pe.h): option 629's result (0x107410)
+struct PECOMPBASIC : BASIC
+{
+    LO* ppe = nullptr;
+    int oidComp = 0;
+    uint32_t worldSerial = 0;
+};
+
+// Retail curve point, class 0xBC (USA 0x22F2E0, 0x22F350, 0x22F380).
 struct CURVEPOINTBASIC : BASIC
 {
-    glm::vec3 pos{0.0f};
+    glm::vec3 pos{0.0f}, dir{0.0f};   // +0x20 / +0x30
+    float s = 0.0f, g = 0.0f;         // +0x40 / +0x44: the distance along the path, the parameter
+    LO* ploCurve = nullptr;           // +0x48
+    uint32_t worldSerial = 0;
 };
+
+CRef RefCurvePoint(LO* plo, const std::vector<CRef>& a, bool fDistance)
+{
+    CRef ref;
+    if (a.empty()) return ref;
+    const CRV* curve = PcrvFromLo(plo);
+    if (!curve || curve->ag.size() != curve->apos.size() || curve->as.size() < 2) return ref;
+    const float x = GArg(a, 0);
+    if (!std::isfinite(x)) return ref;
+    auto point = std::make_shared<CURVEPOINTBASIC>();
+    point->g = fDistance ? GFromCrvS(curve, x) : x;
+    if (!std::isfinite(point->g)) return ref;
+    point->s = SFromCrvG(curve, point->g);
+    EvalCrv(curve, point->g, &point->pos, &point->dir);
+    point->ploCurve = plo;
+    point->worldSerial = s_psw ? s_psw->serial : 0;
+    ref.SetOwnedBasic(std::move(point));
+    return ref;
+}
 
 // orig: 0x00101588 -> 0x001F85E0 / 0x001F6030 (option 195: the first entry with this tag). (orig3: 0x101710, the same C in the Sly 3 decomp)
 CRef RefSoeHandle(LO* plo, const std::vector<CRef>& args)
@@ -742,9 +779,12 @@ CRef RefCameraOption(int bifk, int optid, const CRef* value)
 }
 
 template<bool Pause>
-CRef RefHackPadPause(BASIC*, int count, CRef* args)
+CRef RefPadPause(BASIC*, int count, CRef* args)
 {
-    if (count == 2) hackgame3::ChangePadPause(args[0].RefCoerceS32().m_n, Pause);
+    if (count != 2) return CRef(TAGK_Void);
+    const int sel = args[0].RefCoerceS32().m_n;
+    if (hackgame3::FActive(s_psw)) hackgame3::ChangePadPause(sel, Pause);
+    else PausePlayers3(sel, args[1].RefCoerceS32().m_n, Pause);   // (e.g. the poles that bend, then throw Sly)
     return CRef(TAGK_Void);
 }
 
@@ -987,6 +1027,51 @@ CRef RefWorldOption(int bifk, int optid, const CRef* pref)
     return ref;
 }
 
+// A guard script saves these fields before changing them and restores them on exit.
+// Read live native fields first, otherwise use their constructor values (USA 0x2509E8..0x250B08,
+// PAL 0x251050..0x251170). In particular -1 means the default coin payout, unlike zero.
+bool FReadFieldDefault3(LO* plo, int eopid, CRef& ref)
+{
+    // Other explicitly documented constructor values in PR 135. Leave unlisted
+    // fields alone, especially computed values such as EOPID 69.
+    constexpr float maxFloat = std::bit_cast<float>(uint32_t(0x7F7FFFFF));
+    switch (eopid)
+    {
+    case 166: ref.SetF32(-1.0f); return true;
+    case 292: ref.SetLm({maxFloat, maxFloat}); return true;
+    case 452: ref.SetF32(800.0f); return true;
+    case 522: case 1888: ref.SetF32(0.5f); return true;
+    case 782: ref.SetLm({1.5f, 2.5f}); return true;
+    case 783: ref.SetLm({3.0f, 5.0f}); return true;
+    case 798: case 1511: ref.SetBool(true); return true;
+    case 861: case 895: case 904: case 918: case 1113: case 1173: case 1292: ref.SetF32(maxFloat); return true;
+    case 914: ref.SetF32(1.0f); return true;
+    case 1068: ref.SetS32(-1); return true;
+    case 1185: ref.SetF32(1500.0f); return true;
+    case 1507: ref.SetF32(30.0f); return true;
+    case 1508: ref.SetF32(50.0f); return true;
+    default: break;
+    }
+    if (eopid < 294 || eopid > 355 || !FIsLoDerivedFrom(plo, S3CID(0x38))) return false;
+    const auto number = [plo](uint32_t ib, float fallback) {
+        return std::bit_cast<float>(plo->U32Field3(0, ib, std::bit_cast<uint32_t>(fallback)));
+    };
+    switch (eopid)
+    {
+    case 294: ref.SetS32(std::bit_cast<int32_t>(plo->U32Field3(0, 0x3E4, 0xFFFFFFFFu))); break;
+    case 301: ref.SetBool(plo->U32Field3(0, 0x384, 1) != 0); break;
+    case 302: ref.SetLm({number(0x390, -100.0f), number(0x394, 350.0f)}); break;
+    case 303: ref.SetF32(number(0x398, 1000.0f)); break;
+    case 304: ref.SetBool(plo->U32Field3(0, 0x39C, 1) != 0); break;
+    case 305: ref.SetLm({number(0x3A0, -800.0f), number(0x3A4, 800.0f)}); break;
+    case 306: ref.SetF32(number(0x3A8, 3000.0f)); break;
+    case 307: ref.SetLm({number(0x388, 0.0f), number(0x38C, 0.0f)}); break;
+    case 355: ref.SetS32(std::bit_cast<int32_t>(plo->U32Field3(0, 0x400, uint32_t(-200)))); break;
+    default: return false;
+    }
+    return true;
+}
+
 CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref);
 // (debug: SLY2N_OPTWATCH=id[,id..]: those options' reads / calls and their results)
 CRef RefOption(int bifk, BASIC* pbasic, int optid, const CRef* pref)
@@ -1079,12 +1164,12 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         return ref;
     }
     const int worldOption = pbasic == &s_swbasic && bifk == 111 ? EopidFromOptid(S3CID(0x01), optid) : -1;
-    if ((worldOption == 999 || worldOption == 1000) && hackgame3::FActive(s_psw))
+    if (worldOption == 999 || worldOption == 1000)
     {
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pbasic;
         pm->m_crefReq = 2;
-        pm->m_pfnthunk = worldOption == 999 ? RefHackPadPause<true> : RefHackPadPause<false>;
+        pm->m_pfnthunk = worldOption == 999 ? RefPadPause<true> : RefPadPause<false>;
         CRef ref;
         ref.SetMethod(pm);
         return ref;
@@ -1110,8 +1195,43 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         }
     }
     s_optid3Cur = optid;
+    if (const auto* handle = dynamic_cast<const PECOMPBASIC*>(pbasic))
+    {
+        CRef ref;
+        if (!s_psw || handle->worldSerial != s_psw->serial || !FBasicLive(handle->ppe)) return ref;
+        const int eopid = EopidFromOptid(0xBF, optid);
+        glm::vec3 v;
+        if (bifk == 111 && FGetPeCompVec(handle->ppe, handle->oidComp, eopid, &v)) ref.SetVector(v);
+        if (bifk == 110 && pref && pref->m_tagk == TAGK_Vector) SetPeCompVec(handle->ppe, handle->oidComp, eopid, pref->GetVector());
+        return ref;
+    }
+    if (const auto* point = dynamic_cast<const CURVEPOINTBASIC*>(pbasic))
+    {
+        CRef ref;
+        if (bifk != 111) return ref;
+        switch (optid)
+        {
+        case 36: ref.SetVector(point->pos); break;
+        case 644: ref.SetVector(point->dir); break;
+        case 1249: ref.SetF32(point->s); break;
+        case 1250: ref.SetF32(point->g); break;
+        case 1251:
+            if (s_psw && s_psw->serial == point->worldSerial && FBasicLive(point->ploCurve))
+                ref.SetBasic(point->ploCurve);
+            break;
+        }
+        return ref;
+    }
     // Sly 3's BIF 125 uses the challenge manager's class 0xC6 option table.
     const int challengeOption = pbasic == &s_cmbasic && bifk == 111 ? EopidFromOptid(0xC6, optid) : -1;
+    // EOPID 1459 is the manager's float at +0x1C. Air Time reads it on each
+    // reservoir break before resetting the clock for the next one.
+    if (challengeOption == 1459)
+    {
+        CRef r;
+        r.SetF32(GChallengeValue3());
+        return r;
+    }
     if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 &&
         optid != 759 && challengeOption != 1458 && challengeOption != 1465)
     {
@@ -1121,12 +1241,6 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     if (SOEBASIC* handle = dynamic_cast<SOEBASIC*>(pbasic)) return RefSoeOption(bifk, handle, optid2, pref);
     if (XFBASIC* handle = dynamic_cast<XFBASIC*>(pbasic)) return RefXfHandleOption(bifk, handle, optid2, pref);
-    if (const auto* point = dynamic_cast<const CURVEPOINTBASIC*>(pbasic))
-    {
-        CRef ref;
-        if (bifk == 111 && optid == 36) ref.SetVector(point->pos);
-        return ref;
-    }
     if (CSnd* psnd = dynamic_cast<CSnd*>(pbasic)) return RefSoundObjectOption(psnd, bifk, optid2, pref);
     if (auto* attachment = dynamic_cast<VEHICLEATTACH*>(pbasic)) return RefVehicleAttachmentOption(attachment, bifk, optid2, pref);
     // EOPID 1458 (field +0x14): the running game's node, read by the jobs' end scripts.
@@ -1237,8 +1351,10 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     // (Sly 3, s3-player: the camera is the class 0x05 object (bif 127 gives the first one: orig3 0x126708 / 0x165B28);
     // natively it is a static LOX and g_cm is its runtime, so its position / rotation reads (Sly 3 options 36 / 37 / 38
     // = Sly 2's 34 / 35 / 36) are the live camera's. E.g. i_trainer's look tutorial (LO 4581) compares option 38 with the
-    // direction to its target: with the LOX's load rotation it never matched.)
-    if (bifk == 111 && optid2 >= 34 && optid2 <= 36)
+    // direction to its target: with the LOX's load rotation it never matched.) So are its shake, its cut and its field
+    // of view (options 245 / 304 / 305 = 233 / 292 / 293), which the scripts ask of a player's camera (option 946): a ship
+    // that is hit, a change of ship.
+    if (bifk == 111 && ((optid2 >= 34 && optid2 <= 36) || optid2 == 233 || optid2 == 292 || optid2 == 293))
         if (LO* ploCm = dynamic_cast<LO*>(pbasic); ploCm && ploCm->Cid() == 0x05) return RefCameraOption(bifk, optid2, pref);
     if (pbasic == &s_sndbasic) return RefSoundOption(bifk, optid2, pref);
     if (pjob)
@@ -1512,7 +1628,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             const OID oid = static_cast<OID>(plo->U32Field(key.pfnGet, key.ib, 0xFFFFFFFFu));
             if (oid != -1) ref.SetBasic(PloFindSwNearest(plo, oid));
         }
-        else if (!popt && (grf & 0x80) && eopid != S3EOPID(15) && eopid != S3EOPID(13) && eopid != S3EOPID(14) && eopid != S3EOPID(255))
+        else if (!popt && (grf & 0x80) && eopid != S3EOPID(15) && eopid != S3EOPID(13) && eopid != S3EOPID(14) &&
+                 eopid != S3EOPID(255) && !FReadFieldDefault3(plo, eopid, ref))
             // (debug, audit 2026-11-b: a field getter of a field no loaded option set, which the native code may keep
             // elsewhere (as N21's clip length, EOPID 114): its value is the field's stored word, or nothing)
             NoteUnbound("field", eopid, optid, plo, g_disc.U32Elf(vaEopid + 0x18));
@@ -1680,6 +1797,18 @@ struct INITENSURE
     INITENSURE()
     {
         RegisterObjectMethod(0x101588, RefSoeHandle);
+        RegisterObjectMethod3(0x107410, [](LO* plo, const std::vector<CRef>& a) {
+            CRef ref;
+            ref.SetBasic(nullptr);
+            glm::vec3 v;
+            if (!s_psw || !FGetPeCompVec(plo, NArg(a, 0), 572, &v)) return ref;
+            auto handle = std::make_shared<PECOMPBASIC>();
+            handle->ppe = plo;
+            handle->oidComp = NArg(a, 0);
+            handle->worldSerial = s_psw->serial;
+            ref.SetOwnedBasic(std::move(handle));
+            return ref;
+        });
         // option 90 of an ALO (EOPID 38): its attachment's contacts off (getter 0x1F6838: +0xEC's +0x70 bit 2, 1 without
         // an attachment; setter 0x1F6860), e.g. the Ep1 heist harpoon on the sign (block 123952's s2247)
         RegisterObjectGetter(38, [](LO* plo) {
@@ -1753,11 +1882,55 @@ struct INITENSURE
             CRef ref;
             if (a.empty() || a[0].m_tagk != TAGK_Vector) return ref;
             const CRV* curve = PcrvFromLo(plo);
-            if (!curve) return ref;
+            if (!curve || curve->ag.size() != curve->apos.size() || curve->as.size() < 2) return ref;
             auto point = std::make_shared<CURVEPOINTBASIC>();
-            NearestCrvAll(curve, a[0].GetVector(), &point->pos, nullptr, nullptr, nullptr);
+            NearestCrvAll(curve, a[0].GetVector(), &point->pos, &point->dir, &point->g, &point->s);
+            point->ploCurve = plo;
+            point->worldSerial = s_psw ? s_psw->serial : 0;
             ref.SetOwnedBasic(std::move(point));
             return ref;
+        });
+        // Position along a path by distance and by parameter, then the distances at its two ends.
+        RegisterObjectMethod3(0x10D660, [](LO* plo, const std::vector<CRef>& a) { return RefCurvePoint(plo, a, true); });
+        RegisterObjectMethod3(0x10D6E0, [](LO* plo, const std::vector<CRef>& a) { return RefCurvePoint(plo, a, false); });
+        RegisterObjectGetter3(1333, [](LO* plo) {
+            CRef r;
+            if (const CRV* p = PcrvFromLo(plo); p && !p->as.empty()) r.SetF32(p->as.front());
+            return r;
+        });
+        RegisterObjectGetter3(1334, [](LO* plo) {
+            CRef r;
+            if (const CRV* p = PcrvFromLo(plo); p && !p->as.empty()) r.SetF32(p->as.back());
+            return r;
+        });
+        // Sly 3 EOPID 1480 (0x1ED798). Script 3967 chooses its routed walk only
+        // when both ends lie in the same walkable mesh. The optional second
+        // argument excludes points inside a blocking polygon.
+        // EOPID 43 (0x100CF8, vt slot 77 0x240EB8): is the point inside the object. The dragon's, the ships' and Dr. M's
+        // scripts ask it; unbound, it was never inside
+        RegisterObjectMethod3(0x100CF8, [](LO* plo, const std::vector<CRef>& a) {
+            ALO* palo = dynamic_cast<ALO*>(plo);
+            CRef r;
+            r.SetBool(palo && !a.empty() && a[0].m_tagk == TAGK_Vector && FAloContainsPoint(palo, a[0].GetVector()));
+            return r;
+        });
+        RegisterObjectMethod3(0x10EBC8, [](LO* plo, const std::vector<CRef>& a) {
+            CRef result;
+            result.SetBool(false);
+            auto* mesh = dynamic_cast<LOXMESH*>(plo);
+            if (!mesh || a.empty() || a[0].m_tagk != TAGK_Vector) return result;
+            const NAVREGION* region = PregionOfMesh(mesh);
+            const glm::vec3 point = a[0].GetVector();
+            if (!region || ItriNav(region, point, 0) < 0) return result;
+            if (a.size() > 1 && a[1].m_tagk == TAGK_Bool && a[1].m_bool)
+            {
+                NAVPOLY* near[129];  // CpolyNear includes the entry at the supplied maximum index.
+                const int count = CpolyNear(region, point, point, 128, near);
+                for (int i = 0; i < count; ++i)
+                    if (FPolyContains(near[i], point)) return result;
+            }
+            result.SetBool(true);
+            return result;
         });
         // 0x1013E8 (option 182 of an ALO: its ASEGA of the ASEG with this oid; 0x1F6788 walks the ASEGA list
         // 0x3E1218), e.g. the boot world's skip of the intro ((s4059 123962 123963): ((alo 182) aseg) then 237)

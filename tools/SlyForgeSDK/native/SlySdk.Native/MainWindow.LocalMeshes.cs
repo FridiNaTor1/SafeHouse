@@ -103,10 +103,28 @@ public partial class MainWindow
 
     private byte[] ReadPortableModel(BrowserItem model)
     {
+        RequirePortableAsset(model);
         if (model.FromProject) return project!.Entries[model.Value];
         if (IsPalObj(model)) return GltfStaticMeshExport.Write(ReadAsset(model), model.Label);
         var source = File.ReadAllBytes(model.Value);
         return IsGltf(model) ? GltfMaterialEdit.EmbedGltf(source,
             file => GltfModels.ReadSidecar(Path.GetDirectoryName(model.Value)!, file)) : source;
+    }
+
+    private void MakeEditablePalModelCopy(BrowserItem model)
+    {
+        var destination = StoreModelEdit(model, ReadPortableModel(model));
+        SetSurfaceTools(true);
+        if (MaterialSwatches.Items.OfType<MaterialSwatch>().FirstOrDefault(slot => slot.HasUv) is { } mappedSlot)
+        {
+            MaterialSwatches.SelectedItem = mappedSlot;
+            Log(T($"Bewerkbare geometriekopie · {Path.GetFileName(destination)} · Gebruik ‘Vervang PNG…’ om je eigen albedo toe te wijzen.",
+                $"Editable geometry copy · {Path.GetFileName(destination)} · Use ‘Replace PNG…’ to assign your own albedo."));
+        }
+        else
+        {
+            Log(T($"Bewerkbare geometriekopie · {Path.GetFileName(destination)} · Dit model heeft geen UV-coördinaten.",
+                $"Editable geometry copy · {Path.GetFileName(destination)} · This model has no UV coordinates."));
+        }
     }
 }

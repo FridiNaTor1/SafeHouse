@@ -13,6 +13,61 @@ namespace SlySdk.Native;
 
 public partial class MainWindow
 {
+    private async Task SmokeSceneTools(string output, string edition)
+    {
+        static string? ReadMarker(NativeWorldSession session, string name) => ReadNativeIndicator(session.Link(name));
+        Run(edition == "Europe" ? "language-en" : "language-nl");
+        var game = installedGames.Single(item => item.Region == edition) with { RuntimePath = null };
+        UseInstallation(game);
+        Width = edition == "Europe" ? 1660 : 1130;
+        Height = edition == "Europe" ? 950 : 725;
+        StartProject("Scene tools", "SlyForge", demo: false, includeSourceExamples: false);
+        Run("worlds");
+        var level = game.Worlds.Single(item => item.Code == "m_ext");
+        var commands = $"dock:1;tab:create;wait:8;shot:{output}/place.png;palette:guards;wait:4;shot:{output}/guards.png;tab:lighting;wait:5;shot:{output}/lights.png;select:8683;wait:4;shot:{output}/lamp.png;tab:water;wait:6;shot:{output}/water.png;dock:0;wait:3;shot:{output}/scene.png";
+        OpenWorldSelection(level, preferEditor: true);
+        var cancelled = nativeWorldSession ?? throw new InvalidOperationException("The level did not start loading.");
+        await WaitForNativeWorld(cancelled, () => cancelled.Execution != null, TimeSpan.FromSeconds(110));
+        UpdateLayout();
+        if (!WorldLoadingPanel.IsVisible || !WorldLoadingLevel.Text.Contains(level.Code) || !CancelWorldLoading.IsVisible ||
+            IsWindowVisible(WorldEditorSurface.Handle) || WorldEditorSurface.IsVisible ||
+            !GetClientRect(WorldEditorSurface.Handle, out var prepared) || prepared.Right < 320 || prepared.Bottom < 180)
+            throw new InvalidOperationException($"Expected a hidden, full-sized viewport and visible loading controls ({WorldEditorSurface.ActualWidth} x {WorldEditorSurface.ActualHeight}).");
+        var dpi = VisualTreeHelper.GetDpi(Shell);
+        var image = new RenderTargetBitmap((int)Math.Ceiling(Shell.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(Shell.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        image.Render(Shell);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using (var stream = File.Create(Path.Combine(output, "loading.png"))) encoder.Save(stream);
+        CancelWorldLoading.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        if (nativeWorldSession != null || activeWorld != null || WorldLoadingPanel.IsVisible || IsWindowVisible(WorldEditorSurface.Handle))
+            throw new InvalidOperationException("Cancelling left the level attached.");
+        OpenWorldSelection(level, commands);
+        var session = nativeWorldSession ?? throw new InvalidOperationException("Could not reopen the level after cancelling.");
+        if (session == cancelled || !WorldLoadingPanel.IsVisible || IsWindowVisible(WorldEditorSurface.Handle))
+            throw new InvalidOperationException("The cancelled viewport was reused before the replacement frame was ready.");
+        await WaitForNativeWorld(session, () =>
+        {
+            if (!session.Ready && (!WorldLoadingPanel.IsVisible || IsWindowVisible(WorldEditorSurface.Handle)))
+                throw new InvalidOperationException("The level viewport became visible before the first frame.");
+            return session.Ready && File.Exists(Path.Combine(output,"scene.png"));
+        }, TimeSpan.FromSeconds(155));
+        var child = RequireSdkEditorWindow(session);
+        if (!IsWindowVisible(child) || !IsWindowVisible(WorldEditorSurface.Handle) || !WorldEditorSurface.IsVisible ||
+            WorldLoadingPanel.IsVisible || cancelled.Ready || Directory.Exists(cancelled.Scratch.FullName))
+            throw new InvalidOperationException("The first native frame did not replace the loading view cleanly.");
+        File.WriteAllText(Path.Combine(output, "loading-pass.txt"), $"{edition} {level.Code} · hidden host {prepared.Right} x {prepared.Bottom} · cancelled and reopened · first frame shown");
+        if (CompactLevel) LevelHeaderPanels.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        await WaitForNativeWorld(session, () => ReadMarker(session, "canvas.txt") == "docked", TimeSpan.FromSeconds(12));
+        Run("focus-editor");
+        RunNativeWorldTool(session,"world-water");
+        await WaitForNativeWorld(session, () => ReadMarker(session,"canvas.txt") == "full" && ReadMarker(session,"panel.txt") == "world-water",TimeSpan.FromSeconds(12));
+        Run("focus-editor");
+        await WaitForNativeWorld(session, () => ReadMarker(session,"canvas.txt") == "docked" && ReadMarker(session,"panel.txt") == "world-water",TimeSpan.FromSeconds(12));
+        File.WriteAllText(Path.Combine(output,"scene-tools-pass.txt"),"m_ext: native module, tools, expanded and restored with water visible.");
+    }
+
     private async Task SmokeNativeWorldView(string output, string executable)
     {
         Run("language-en");
@@ -43,9 +98,13 @@ public partial class MainWindow
         if (openWorld is not null || worldRender is not null || !worldIndexTask.IsCompleted)
             throw new InvalidOperationException("The 3D viewport started a redundant index or screenshot renderer.");
         GetClientRect(child, out var client);
+        var missions = await RequestNativeMissions(session, "list", 0, null, null, null);
+        if (missions.Missions is not { Length: > 0 })
+            throw new InvalidOperationException("The built-in mission workspace did not read any live Outback missions.");
         Run("browse-worlds");
-        if (BrowserDock.Visibility != System.Windows.Visibility.Visible)
-            throw new InvalidOperationException("The level chooser cannot be opened from the workspace.");
+        if (BrowserDock.IsVisible || gameLevelsTree is not { IsExpanded: true }
+            || gameLevelsTree.Items.Count != pal.Worlds.Count)
+            throw new InvalidOperationException("The level chooser is not in Project Explorer.");
         await WaitForNativeWorld(session, () => ReadMarker(session, "ui-language.txt") == "en", TimeSpan.FromSeconds(10));
         Run("language-nl");
         await WaitForNativeWorld(session, () => ReadMarker(session, "ui-language.txt") == "nl", TimeSpan.FromSeconds(10));
@@ -54,6 +113,17 @@ public partial class MainWindow
         var rotate = WorldEditorTools.Children.OfType<Button>().Single(button => (string)button.Tag == "rotate");
         rotate.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
         await WaitForNativeWorld(session, () => ReadMarker(session, "tool.txt") == "rotate", TimeSpan.FromSeconds(10));
+        var place = WorldEditorTools.Children.OfType<Button>().Single(button => (string)button.Tag == "world-create");
+        place.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        await WaitForNativeWorld(session, () => ReadMarker(session, "panel.txt") == "world-create", TimeSpan.FromSeconds(10));
+        Run("focus-editor");
+        await WaitForNativeWorld(session, () => ReadMarker(session, "canvas.txt") == "full"
+            && ReadMarker(session, "panel.txt") == "world-create", TimeSpan.FromSeconds(10));
+        Run("focus-editor");
+        await WaitForNativeWorld(session, () => ReadMarker(session, "canvas.txt") == "docked"
+            && ReadMarker(session, "panel.txt") == "world-create", TimeSpan.FromSeconds(10));
+        if (RequireSdkEditorWindow(session) != child)
+            throw new InvalidOperationException("The level viewport restarted while toggling focus.");
         BrowserQuery.Text = "does-not-match-a-world";
         if (BrowserRows.Items.Count != 0 || nativeWorldSession != session || !session.Dirty)
             throw new InvalidOperationException("Filtering the level list closed the active editor or lost unsaved work.");
@@ -102,10 +172,11 @@ public partial class MainWindow
         await stopped.WaitAsync(TimeSpan.FromSeconds(15));
         var usaCave = usa.Worlds.Single(item => item.Code == cave.Code);
         Run("worlds");
-        var usaImage = Path.Combine(output, "outback-cave-usa-editor.png");
-        OpenWorldSelection(usaCave, $"shot:{usaImage}");
-        var usaSession = nativeWorldSession!;
-        await WaitForNativeWorld(usaSession, () => usaSession.Ready && File.Exists(usaImage), TimeSpan.FromSeconds(110));
+        var usaLevel = gameLevelsTree?.Items.OfType<TreeViewItem>().Single(item => Equals(item.Tag, usaCave))
+            ?? throw new InvalidOperationException("The selected USA edition has no Cave entry in Project Explorer.");
+        usaLevel.IsSelected = true;
+        var usaSession = nativeWorldSession ?? throw new InvalidOperationException("Selecting a level in Project Explorer did not open the editor.");
+        await WaitForNativeWorld(usaSession, () => usaSession.Ready, TimeSpan.FromSeconds(110));
         RequireSdkEditorWindow(usaSession);
 
         UseInstallation(pal);
@@ -142,21 +213,116 @@ public partial class MainWindow
         finally { SafeHousePlaytest.RemoveSession(packed); }
         if (!SHA256.HashData(File.ReadAllBytes(original)).AsSpan().SequenceEqual(hash))
             throw new InvalidOperationException("The original Cave object part changed.");
+        await SmokeWorldObjectBrowser(output, pal, usa);
         File.WriteAllText(Path.Combine(output, "native-world-view-pass.txt"),
-            "PASS · PAL → USA → PAL in the SDK process with no linked executable · live English/Dutch · WPF gizmo toolbar · search preserves edits · tabs reuse viewport · duplicate and recolour a real Cave light · saved edits restored · original logo · .slyn/.sly3mod with cover · game playtest · extraction unchanged");
+            "PASS · PAL → USA → PAL in the SDK process with no linked executable · live missions in SlyForge · live English/Dutch · WPF gizmo and Place toolbars · full viewport focus preserves docks · search preserves edits · tabs reuse viewport · duplicate and recolour a real Cave light · saved edits restored · original logo · .slyn/.sly3mod with cover · game playtest · extraction unchanged · real v_canal object browser in both releases");
 
         static string ReadMarker(NativeWorldSession session, string name) =>
             File.Exists(session.Link(name)) ? File.ReadAllText(session.Link(name)).Trim() : "";
     }
 
-    private nint RequireSdkEditorWindow(NativeWorldSession session)
+    private async Task SmokeWorldObjectBrowser(string output, SafeHouseInstallations.Installation pal,
+        SafeHouseInstallations.Installation usa)
+    {
+        Run("language-en");
+        var width = Width;
+        var height = Height;
+        Width = 1280;
+        Height = 720;
+        try
+        {
+            foreach (var (game, targetOid) in new[] { (pal, 149400), (usa, 149392) })
+            {
+                UseInstallation(game);
+                var world = game.Worlds.Single(item => item.Code == "v_canal");
+                Run("worlds");
+                DisplayWorld(world);
+                Run("world-objects");
+                await worldIndexTask;
+                var groups = openWorld?.Groups ?? throw new InvalidOperationException("The canal object index is missing.");
+                WorldGroups.SelectedItem = groups.Single(group => group.Index == 4);
+                var proxies = WorldObjects.Items.OfType<WorldObjectRow>().ToArray();
+                if (proxies is not [_, _, _, _] || proxies.Any(row => row.Object.ClassId != 0x08
+                    || !row.Name.StartsWith("Canal tile slide right · Instance ", StringComparison.Ordinal))
+                    || proxies.Select(row => row.Name).Distinct().Count() != 4)
+                    throw new InvalidOperationException("The Canal slide group did not expose identifiable PROXY instances.");
+                WorldObjects.SelectedItem = proxies[0];
+                Run("language-nl");
+                if (WorldObjects.SelectedItem is not WorldObjectRow translated || translated.Object.Oid != proxies[0].Object.Oid
+                    || !translated.Name.Contains("Exemplaar ", StringComparison.Ordinal)
+                    || !Equals(WorldShowObject3D.Content, "Open 3D-editor") || WorldEditFields.IsVisible)
+                    throw new InvalidOperationException("Switching language lost the selected instance or the shared OID action.");
+                Run("language-en");
+                if (game == pal) await Capture(Path.Combine(output, "canal-proxy-instances-1280.png"));
+                var console = Shell.RowDefinitions[4].Height;
+                WorldShowObject3D.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                var session = nativeWorldSession ?? throw new InvalidOperationException("The shared PROXY did not open the editor.");
+                await WaitForNativeWorld(session, () => session.Ready, TimeSpan.FromSeconds(110));
+                var viewport = RequireSdkEditorWindow(session);
+                await SmokeLiveSceneHierarchy(output, session);
+                Run("world-objects");
+                if (Shell.RowDefinitions[4].Height != console || !OutputWorkspace.IsVisible)
+                    throw new InvalidOperationException("Returning to objects did not restore the normal output panel.");
+                if ((WorldObjects.SelectedItem as WorldObjectRow)?.Object.Oid != proxies[0].Object.Oid)
+                    throw new InvalidOperationException("Returning to Objects lost the selected instance.");
+
+                WorldObjectQuery.Text = targetOid.ToString(CultureInfo.InvariantCulture);
+                WorldObjects.SelectedItem = WorldObjects.Items.OfType<WorldObjectRow>().Single(row => row.Object.Oid == targetOid);
+                if (!Equals(WorldShowObject3D.Content, "Show in 3D") || !InspectorDetails.Text.Contains($"OID {targetOid}"))
+                    throw new InvalidOperationException("Searching by a unique object ID did not expose the selected record.");
+                var unblockFocus = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                session.Commands = unblockFocus.Task;
+                WorldShowObject3D.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                var focusQueued = session.Commands != unblockFocus.Task;
+                unblockFocus.SetResult();
+                if (!focusQueued || RequireSdkEditorWindow(session) != viewport)
+                    throw new InvalidOperationException("The unique PROXY did not queue focus in the same viewport.");
+                await session.Commands.WaitAsync(TimeSpan.FromSeconds(15));
+                await WaitForNativeWorld(session, () => !File.Exists(session.Link("action.txt")), TimeSpan.FromSeconds(15));
+
+                Run("world-objects");
+                WorldObjectQuery.Clear();
+                WorldGroups.SelectedItem = groups.Single(group => group.Index == 5);
+                var sky = WorldObjects.Items.OfType<WorldObjectRow>().ToArray();
+                if (sky.Length != 2 || sky.Any(row => row.Object.ClassId != 0x6E)
+                    || !sky.Select(row => row.Object.Oid).ToHashSet().SetEquals([43391, 43386]))
+                    throw new InvalidOperationException("The SKY records are missing or grouped incorrectly.");
+                WorldObjects.SelectedItem = sky.Single(row => row.Object.Oid == 43386);
+                if (!Equals(WorldShowObject3D.Content, "View sky") || !InspectorDetails.Text.Contains("OID 43386")
+                    || WorldEditFields.IsVisible)
+                    throw new InvalidOperationException("Choosing the second SKY record did not show its exact metadata.");
+                if (game == pal) await Capture(Path.Combine(output, "canal-sky-dome-1280.png"));
+                var previous = session.Commands;
+                WorldShowObject3D.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                if (nativeWorldSession != session || RequireSdkEditorWindow(session) != viewport
+                    || session.Commands != previous || session.Dirty)
+                    throw new InvalidOperationException("Viewing the sky replaced or edited the active original world.");
+                Run("world-objects");
+                if ((WorldObjects.SelectedItem as WorldObjectRow)?.Object.Oid != 43386)
+                    throw new InvalidOperationException("Returning from the level lost the selected SKY record.");
+                await SmokeLevelPlacement(output, session);
+                var closed = nativeWorldTask;
+                StopNativeWorld();
+                await closed.WaitAsync(TimeSpan.FromSeconds(15));
+            }
+        }
+        finally
+        {
+            Width = width;
+            Height = height;
+        }
+    }
+
+    private nint RequireSdkEditorWindow(NativeWorldSession session, bool dataOnly = true)
     {
         if (!long.TryParse(File.ReadAllText(session.Link("ready.txt")).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var handle))
             throw new InvalidOperationException("The editor did not return a Win32 child handle.");
         var child = new IntPtr(handle);
         if (GetParent(child) != WorldEditorSurface.Handle || GetWindowThreadProcessId(child, out uint process) == 0
-            || process != Environment.ProcessId || !LiveWorldVisible || session.Game.RuntimePath is not null)
-            throw new InvalidOperationException("The World Editor is not running inside the SDK with only extracted data.");
+            || process != Environment.ProcessId || !LiveWorldVisible)
+            throw new InvalidOperationException("The World Editor is not running inside the SDK.");
+        if (dataOnly && session.Game.RuntimePath is not null)
+            throw new InvalidOperationException("Expected only extracted data for this editor check.");
         return child;
     }
 
@@ -168,7 +334,7 @@ public partial class MainWindow
         {
             var start = SafeHousePlaytest.Prepare(game, null, scratch, null, new Dictionary<string, byte[]>());
             foreach (var argument in new[] { "--editor", world.Record.ToString(CultureInfo.InvariantCulture),
-                "--editor-size", FormattableString.Invariant($"{width}x{height}"), "--editor-do", "quit" })
+                "--editor-size", FormattableString.Invariant($"{width}x{height}"), "--editor-hidden", "--editor-do", "quit" })
                 start.ArgumentList.Add(argument);
             start.Environment["CANE_GL_PRESENT"] = "native";
             start.Environment["SLY2N_EDFRAMES"] = "1";
@@ -201,6 +367,10 @@ public partial class MainWindow
 
     [DllImport("user32.dll")]
     private static extern nint GetParent(nint window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint window);
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint window, out uint process);

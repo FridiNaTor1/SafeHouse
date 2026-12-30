@@ -4,14 +4,16 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace SlySdk.Native;
 
-public sealed class ProjectArchive
+public sealed partial class ProjectArchive
 {
     private const string ManifestPath = "mod.json";
     internal const int MaxManifestSize = 512 * 1024;
@@ -44,6 +46,7 @@ public sealed class ProjectArchive
 
     public JsonObject Manifest { get; }
     public Dictionary<string, byte[]> Entries { get; }
+    internal ProjectArchive Snapshot() => new((JsonObject)Manifest.DeepClone(), new Dictionary<string, byte[]>(Entries, Entries.Comparer));
     public string Name => Text(Manifest["name"]) ?? string.Empty;
     public string Author => Text(Manifest["author"]) ?? string.Empty;
     public string Version => Text(Manifest["version"]) ?? string.Empty;
@@ -58,13 +61,14 @@ public sealed class ProjectArchive
     public bool UpdateMetadata(string name, string author, string version, string description)
         => UpdateMetadata(name, author, version, description, null);
 
-    internal bool UpdateMetadata(string name, string author, string version, string description, CoverChange? cover, string? category = null)
+    internal bool UpdateMetadata(string name, string author, string version, string description, CoverChange? cover,
+        string? category = null, bool validateOnly = false)
     {
         var proposed = (JsonObject)Manifest.DeepClone();
         AssignMetadata(proposed, name.Trim(), author.Trim(), version.Trim(), description);
         if (category is not null) proposed["category"] = category;
         ValidateEditableMetadata(proposed);
-        return ApplyChanges(proposed, cover);
+        return ApplyChanges(proposed, cover, validateOnly);
     }
 
     public bool SetCover(string path, byte[] bytes)
@@ -78,7 +82,7 @@ public sealed class ProjectArchive
 
     internal sealed record CoverChange(string? Path, byte[]? Bytes);
 
-    private bool ApplyChanges(JsonObject proposed, CoverChange? cover)
+    private bool ApplyChanges(JsonObject proposed, CoverChange? cover, bool validateOnly = false)
     {
         var previousPath = Cover;
         var newPath = cover?.Path;
@@ -107,6 +111,7 @@ public sealed class ProjectArchive
         if (discardPrevious) entries = entries.Where(entry => entry.Key != previousPath);
         if (newPath is not null && newBytes is not null) entries = entries.Append(KeyValuePair.Create(newPath, newBytes));
         ValidateEntries(entries, EncodeManifest(proposed).Length);
+        if (validateOnly) return true;
 
         if (newPath is not null && newBytes is not null) Entries.Add(newPath, (byte[])newBytes.Clone());
         if (discardPrevious) Entries.Remove(previousPath);
@@ -146,12 +151,17 @@ public sealed class ProjectArchive
             ["description"] = description,
             ["version"] = "1.0.0",
             ["game"] = "sly3",
-            ["regions"] = new JsonArray("Europe"),
+            // The test installation is a preview choice. Only edition-bound assets narrow an export.
+            ["regions"] = new JsonArray("Europe", "USA"),
             ["changes"] = new JsonArray()
         };
         ValidateManifest(manifest);
         return new ProjectArchive(manifest, new Dictionary<string, byte[]>(StringComparer.Ordinal));
     }
+
+    // The WPF editor can also import standalone worlds. Review-only tools
+    // link this file without the level editor and keep their original path.
+    static partial void ReadLevelPackage(ZipArchive archive, long length, JsonObject manifest, ref ProjectArchive? level);
 
     public static ProjectArchive Load(string file)
     {
@@ -202,6 +212,10 @@ public sealed class ProjectArchive
         {
             throw new InvalidDataException("Ongeldig UTF-8- of JSON-manifest in mod.json.", error);
         }
+        ProjectArchive? level = null;
+        if (Path.GetExtension(file).Equals(".sly3mod", StringComparison.OrdinalIgnoreCase))
+            ReadLevelPackage(archive, source.Length, manifest, ref level);
+        if (level != null) return level;
         ValidateManifest(manifest);
 
         var contents = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -241,7 +255,20 @@ public sealed class ProjectArchive
         return true;
     }
 
-    public void Save(string file, bool includeEditor = true)
+    public void Save(string file, bool includeEditor = true) => SaveCore(file, includeEditor, null, false);
+
+    // Check once more after compression. A slow save must not overwrite edits made while it ran.
+    internal string SaveChecked(string file, string? expectedHash)
+        => SaveCore(file, true, expectedHash, true)!;
+
+    internal static string FileHash(string file)
+    {
+        using var input = File.OpenRead(file);
+        if (input.Length > MaxArchiveSize) throw new InvalidDataException("Project archive exceeds 512 MiB.");
+        return Convert.ToHexString(SHA256.HashData(input));
+    }
+
+    private string? SaveCore(string file, bool includeEditor, string? expectedHash, bool checkDisk)
     {
         ValidateManifest(Manifest);
         var metadata = EncodeManifest(Manifest);
@@ -270,7 +297,30 @@ public sealed class ProjectArchive
                     throw new InvalidDataException("Het projectarchief overschrijdt 512 MiB.");
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, destination, overwrite: true);
+            if (!checkDisk)
+            {
+                File.Move(temporary, destination, overwrite: true);
+                return null;
+            }
+            var hash = FileHash(temporary);
+            if (expectedHash is null) File.Move(temporary, destination, overwrite: false);
+            else
+            {
+                // Serialize SDK writers to this path, even between independent editor processes.
+                var key = Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(destination.ToUpperInvariant())));
+                using var gate = new Mutex(false, "SlyForgeSave-" + key);
+                try { if (!gate.WaitOne(TimeSpan.FromSeconds(3))) throw new IOException("Project is being saved."); }
+                catch (AbandonedMutexException) { /* Check the file left by the previous writer. */ }
+                try
+                {
+                    using var original = File.Open(destination, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                    if (original.Length > MaxArchiveSize || Convert.ToHexString(SHA256.HashData(original)) != expectedHash)
+                        throw new IOException("External change to the project. Save a copy or reopen it.");
+                    File.Replace(temporary, destination, null);
+                }
+                finally { gate.ReleaseMutex(); }
+            }
+            return hash;
         }
         finally
         {

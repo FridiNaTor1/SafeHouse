@@ -4,6 +4,7 @@
 // mod-packages-tests SCRATCH_FOLDER SAMPLE.sly3mod (the scratch folder is emptied first)
 #include "../mod_archive.h"
 #include "../mod_guest.h"
+#include "../resource_store.h"
 
 #include <cstdio>
 #include <functional>
@@ -143,6 +144,9 @@ struct World {
     }
 };
 
+#include "resource_packages_test.h"
+#include "mod_guest_update_test.h"
+
 void archives(const World& w) {
     // The player's own files next to the packages.
     write(w.root / "save.dat", "save");
@@ -223,6 +227,7 @@ void programs(const World& w, const std::string& sample) {
         w.refused("program code, not here", sample, [&] { guest::reviewArchive(w.archive, w.mods, "USA"); });
         return;
     }
+    guestUpdateTests(w, sample);
     // (created by the first review and kept)
     for (const char* folder : {"Packages", ".slyforge/stage"}) fs::create_directories(w.mods / folder);
     const auto review = [&](const char* what, const std::string& bytes) {
@@ -307,6 +312,36 @@ void programs(const World& w, const std::string& sample) {
         write(w.archive, json([&](auto& m) { m["regions"] = regions; }));
         check(guest::reviewArchive(w.archive, w.mods, region)->runsHere == runs, "regions of " + region);
     }
+
+    // Both editions edit the same logical file. One approval covers every
+    // byte, including the edition that is not selected in the launcher.
+    const std::string path = "Worlds/demo/World/000 Level/Objects.bin";
+    auto regional = unzip(json([&](auto& m) {
+        m["regions"] = {"Europe","USA"};
+        m["permissions"].push_back("level.patch");
+        for (const std::string region : {"Europe","USA"}) {
+            nlohmann::json part = {{"record",3},{"format",3},{"index","Worlds/demo/demo.world.json"},
+                {"fnv64",region=="Europe" ? "0123456789abcdef" : "fedcba9876543210"},{"path",path}};
+            m["levelParts"][region] = nlohmann::json::array({part});
+        }
+    }));
+    regional.push_back({"files/Regional/Europe/" + path,std::string(2,0)});
+    review("missing regional part", zipOf(regional));
+    regional.push_back({"files/Regional/USA/" + path,std::string(3,0)});
+    write(w.archive,zipOf(regional));
+    r = guest::reviewArchive(w.archive,w.mods,"Europe");
+    check(r->runsHere && r->levels == std::vector<std::string>{"demo (Europe)","demo (USA)"}, "regional level labels");
+    guest::approve(w.mods,*r);
+    for (const auto* region : {"Europe","USA"}) {
+        const auto info = guest::reviewInstalled(w.mods,id,region);
+        const auto flags = guest::list(w.mods,region).at(id);
+        check(info->digest == r->digest && info->runsHere && flags.approved && flags.runs, "shared regional approval");
+    }
+    check(!guest::reviewInstalled(w.mods,id,"Korea")->runsHere && !guest::list(w.mods,"Korea").at(id).approved,
+          "regional level package on another disc");
+    write(w.mods/"Packages"/id/"files/Regional/USA"/path,std::string(4,0));
+    check(!guest::list(w.mods,"Europe").at(id).approved, "changed USA bytes invalidate the European approval");
+
     check(read(w.root / "save.dat") == "save" && read(w.mods / "loose.txt") == "loose"
           && read(w.mods / "Packages/good/files/Worlds/a.txt") == "data", "other files changed");
 }
@@ -323,6 +358,7 @@ int main(int argc, char** argv) try {
     fs::create_directories(w.mods);
     archives(w);
     programs(w, read(argv[2]));
+    resourcePackages(w);
     if (!failures) fs::remove_all(w.root);
     std::printf(failures ? "%d failed\n" : "mod packages: all passed\n", failures);
     return failures ? 1 : 0;

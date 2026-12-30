@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const moduleBytes = fs.readFileSync(process.argv[2] || "canal-coupe.wasm");
 const vehicle = process.argv[3] && JSON.parse(fs.readFileSync(process.argv[3], "utf8")).vehicles[0];
+const gt = vehicle?.id === "canal-coupe-gt";
 const tuning = vehicle ? vehicle.drive : {
     speedKmh: 40, reverseKmh: 18, steerDegrees: 20, accelerationMps2: 12, brakeMps2: 18
 };
@@ -12,11 +13,16 @@ const top = tuning.speedKmh / .036, back = tuning.reverseKmh / .036;
 const accelLimit = 100*tuning.accelerationMps2, brakeLimit = 100*tuning.brakeMps2;
 if (vehicle) {
     const taxi = vehicle.id === "canal-taxi";
-    assert.ok(taxi || vehicle.id === "canal-coupe");
+    assert.ok(taxi || gt || vehicle.id === "canal-coupe");
     assert.equal(tuning.speedKmh, taxi ? 32 : 40);
     assert.equal(tuning.reverseKmh, taxi ? 14 : 18);
     assert.ok(tuning.brakeMps2 > (taxi ? 15 : 18) && tuning.brakeMps2 <= 60);
-    assert.deepEqual(vehicle.guardImpact, {impactThresholdKmh: 16, damagePerKmh: 1.5});
+    if (gt) {
+        assert.deepEqual(vehicle.guardImpact, {impactThresholdKmh: 6, damagePerKmh: 0, pushOnly: true});
+        assert.deepEqual(vehicle.health, {maximum: 100, impactThresholdKmh: 12, impactDamagePerKmh: 1.25, hardImpactsOnly: true});
+    } else {
+        assert.deepEqual(vehicle.guardImpact, {impactThresholdKmh: 16, damagePerKmh: 1.5});
+    }
 }
 const input = Buffer.alloc(76);
 let reply;
@@ -138,12 +144,18 @@ function impact(phase, flags, kmh, hp = 100, multiplier = 1.5) {
 }
 assert.equal(impact(6, driving | canKnockOut, 16), 0);
 assert.equal(impact(6, parked | canKnockOut, 30), 0);
-assert.equal(impact(6, driving | canKnockOut, tuning.speedKmh), 100);
+assert.equal(impact(6, driving | canKnockOut, tuning.speedKmh), gt ? 0 : 100);
 assert.equal(impact(6, driving | canKnockOut, 9.7), 0);
-assert.equal(impact(6, driving | canKnockOut, 35.9), 100);
-assert.equal(impact(6, driving | canKnockOut, 17, 47), 47);
+assert.equal(impact(6, driving | canKnockOut, 35.9), gt ? 0 : 100);
+assert.equal(impact(6, driving | canKnockOut, 17, 47), gt ? 0 : 47);
 assert.equal(impact(6, driving | canKnockOut, 30, 55, 0), 0);
-assert.equal(impact(6, driving, 36), 30); // Normal damage to other actors.
+assert.equal(impact(6, driving, 36), gt ? 0 : 30);
+if (gt) {
+    for (const speed of [0, 5, 6, 8, 24, 40, 100]) {
+        for (const flags of [driving, driving | canKnockOut, parked, 0])
+            assert.equal(impact(6, flags, speed, 38, 100), 0);
+    }
+}
 assert.equal(impact(5, driving | canKnockOut, 36), 30); // Chassis damage.
 mod.exports.sly_mod_shutdown();
 console.log("Guest guard impact and chassis damage passed");

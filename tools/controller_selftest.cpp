@@ -189,7 +189,38 @@ static void mappingTests() {
         sensors.countFromEvdev();
         check(fallbackMapping(sensors, db).empty(), "motion sensors are not a pad");
         RawJoystick wheel = xpadPad(0x046d, 0xc24f, 0x0111, "Logitech G29 Driving Force Racing Wheel");
-        check(!fallbackMapping(wheel, db).empty(), "a wheel with pad buttons still gets a mapping (its pedals' rest is subtracted)");
+        check(!fallbackMapping(wheel, db).empty(), "a wheel with pad buttons still gets a mapping");
+    }
+    // A fallback stick that begins at a trigger's rest position must not steer, capture a binding or
+    // displace another pad. Once centred it must have the same range as every other stick.
+    {
+        constexpr int jid = GLFW_JOYSTICK_1, ry = GLFW_GAMEPAD_AXIS_RIGHT_Y;
+        GLFWgamepadstate initial{};
+        initial.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = initial.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
+        initial.axes[ry] = -1.0f;
+        detail::noteFallbackRest(jid, initial);
+        auto state = initial;
+        detail::filterFallbackSticks(jid, state);
+        check(state.axes[ry] == 0.0f && gamepadActivity(state, jid) == 0.0f, "fallback endpoint is idle");
+        state = initial;
+        state.buttons[GLFW_GAMEPAD_BUTTON_A] = GLFW_PRESS;
+        state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 1.0f;
+        detail::filterFallbackSticks(jid, state);
+        check(state.axes[ry] == 0.0f && state.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS &&
+              state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] == 1.0f &&
+              state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] == -1.0f, "fallback filtering preserves buttons and triggers");
+        for (float value : {0.0f, 0.05f, 1.0f, -1.0f}) {
+            state = initial;
+            state.axes[ry] = value;
+            detail::filterFallbackSticks(jid, state);
+            check(state.axes[ry] == value && gamepadActivity(state, jid) == std::fabs(value),
+                  "fallback stick range and priority after centring: " + std::to_string(value));
+        }
+        detail::noteFallbackRest(jid, initial);
+        detail::fallbackState().seen[jid] = "synthetic";
+        detail::forgetPad(jid);
+        check(restAxis(jid, ry) == 0.0f && detail::fallbackState().seen[jid].empty(),
+              "a reconnect in the same slot forgets the previous endpoint and mapping lookup");
     }
     // An output modifier line (GLFW cannot parse it) never counts as fitting.
     check(!mappingFits("030000007e0500001920000011810000,NSO N64 Controller,+rightx:b2,a:b0,", 6, 20, 1),

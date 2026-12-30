@@ -84,6 +84,12 @@ public:
     // folder, the command line's packages): world parts, Textures/, Text/ and Languages/ are read from each (a later
     // one's file or string winning).
     [[nodiscard]] const std::vector<std::string>& AdirModRoots() const { return m_adirModRoots; }
+    // Same priority as world parts. Only files from resolved, enabled packages
+    // and the selected mods folder can participate.
+    [[nodiscard]] std::string ResolvedModFile(const std::string& relative) const {
+        const auto it = m_mpModPath.find(relative);
+        return it == m_mpModPath.end() ? std::string{} : it->second;
+    }
     // (Sly 3) a disc-image installation's world parts (<dir>/Worlds/worlds.json, ConvertWorldsCommand): the worlds read
     // from their parts, the mods folder's over them
     void OpenWorldParts(const std::string& dir);

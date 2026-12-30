@@ -1,0 +1,46 @@
+<Window x:Class="SlySdk.Native.ExplorerClassWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Icon="{StaticResource BrandMark}" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        SizeToContent="Height" MinWidth="340" MinHeight="264" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}">
+    <DockPanel Margin="18,16">
+        <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" HorizontalAlignment="Right">
+            <Button x:Name="Cancel" IsCancel="True" MinHeight="30" Padding="12,5" Margin="0,6,0,0"/>
+            <Button x:Name="Create" IsDefault="True" IsEnabled="False" Style="{StaticResource Primary}"
+                    MinHeight="30" Padding="12,5" Margin="8,6,0,0"/>
+        </WrapPanel>
+        <ScrollViewer x:Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,6,0">
+                <DockPanel Margin="0,0,0,8">
+                    <Path Style="{StaticResource Glyph}" Data="{StaticResource CodeIcon}" Width="20" Height="20"
+                          Stroke="{StaticResource AccentHover}" Margin="0,0,9,0"/>
+                    <TextBlock x:Name="NameLabel" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                </DockPanel>
+                <TextBox x:Name="ClassName" FontFamily="Consolas" FontSize="15" MinHeight="32" Padding="8,5"
+                         AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}"/>
+                <TextBlock x:Name="Feedback" TextWrapping="Wrap" Margin="0,5,0,14" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="FilesLabel" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <Border Style="{StaticResource Dock}" Padding="11,9">
+                    <StackPanel>
+                        <DockPanel>
+                            <Path Style="{StaticResource Glyph}" Data="{StaticResource BookIcon}" VerticalAlignment="Top"
+                                  Stroke="{StaticResource Muted}" Margin="0,0,10,0"/>
+                            <TextBlock x:Name="HeaderFile" FontFamily="Consolas" TextWrapping="Wrap"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,7,0,0">
+                            <Path Style="{StaticResource Glyph}" Data="{StaticResource CodeIcon}" VerticalAlignment="Top"
+                                  Stroke="{StaticResource AccentHover}" Margin="0,0,10,0"/>
+                            <TextBlock x:Name="SourceFile" FontFamily="Consolas" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock x:Name="UsageLabel" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,15,0,6"/>
+                <TextBox x:Name="Usage" FontFamily="Consolas" TextWrapping="Wrap" IsReadOnly="True" Padding="10,8" MinHeight="112"
+                         AutomationProperties.LabeledBy="{Binding ElementName=UsageLabel}"/>
+                <TextBlock x:Name="Hint" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,7,0,0"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

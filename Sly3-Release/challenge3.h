@@ -114,6 +114,7 @@ void SaveChallengeBest3();
 void ChallengeJobFailed3();
 // the manager's state (0x7CD4; 0 none) and the running game's node (null: none)
 int NChallengeState3();
+float GChallengeValue3();   // the live fraction (+0x1C) before the HUD easing
 const NODE3* PnodeChallenge3();
 LO* PloChallengeNode3();   // the manager's +0x14 (splice option 1344): the running game's node object in this world
 // orig3: 0x00284828: an item count of an object of the node's group scaled by its factor

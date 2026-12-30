@@ -33,6 +33,8 @@ public partial class MainWindow
 
     private void BeginTextureEdit(BrowserItem item, MaterialSwatch? material = null)
     {
+        if (item.Usage != null) throw new InvalidOperationException(LinkedModelHint);
+        RequirePortableAsset(item);
         if (material is null && IsGameTexture(item) && textureMappings.TryGetValue(Path.GetFileName(item.Value), out var mapped)
             && project?.Entries.ContainsKey(mapped) == true)
             item = ShowMappedTexture(mapped);
@@ -116,9 +118,23 @@ public partial class MainWindow
 
     private void UpdateTextureEditControls()
     {
-        TextureEditButton.IsEnabled = textureAsset is not null;
+        TextureAdjustButton.Content = AdjustTextureLabel;
+        TextureAdjustButton.Visibility = AdjustmentSource(textureAsset) == null ? Visibility.Collapsed : Visibility.Visible;
+        TextureAdjustButton.ToolTip = T("Pas de kleurkanalen en dekking aan en bewaar een nieuwe PNG in Mod.",
+            "Adjust color channels and opacity and save a new PNG in Mod.");
+        AssignModLabel.Text = T("Gebruik op model…", "Use on model…");
+        AssignModButton.ToolTip = T("Kies een onderdeel en klik in Materiaal op Gebruik op onderdeel.",
+            "Choose a part and click Assign to part in Material.");
+        AssignModButton.Visibility = (textureAsset is { FromProject:true, Usage:null } or { Usage.OwnedPng:not null }) && EditableTextureModels().Any()
+            ? Visibility.Visible : Visibility.Collapsed;
+        var virtualImage = textureAsset?.Usage != null;
+        TexturePartButton.Visibility = TextureUsers.Visibility = virtualImage ? Visibility.Visible : Visibility.Collapsed;
+        TextureMapButton.Visibility = TextureEditButton.Visibility = TextureApplyButton.Visibility =
+            virtualImage ? Visibility.Collapsed : Visibility.Visible;
+        if (!virtualImage) TextureUsers.ItemsSource = null;
+        TextureEditButton.IsEnabled = textureAsset is not null && !virtualImage;
         TextureApplyButton.IsEnabled = GetTextureEdit() is not null;
-        TextureMapButton.IsEnabled = textureAsset is not null;
+        TextureMapButton.IsEnabled = textureAsset is not null && !virtualImage;
         TextureMapButton.Content = IsGameTexture(textureAsset)
             ? T("Kies een vervangende PNG…", "Choose replacement PNG…")
             : T("Koppel als vervanging…", "Map as replacement…");
@@ -146,6 +162,7 @@ public partial class MainWindow
         else
         {
             destination = item.FromProject ? item.Value : $"assets/textures/{SafeName(item.Label)}-edit-{Guid.NewGuid():N}.png";
+            ValidatePrivateAssetEdit(destination, replacement);
             project!.Entries[destination] = replacement;
             thumbnails.Remove(destination);
             modified = true;
@@ -168,6 +185,11 @@ public partial class MainWindow
     private void ImportTexture()
     {
         if (OpenFile(T("Importeer PNG in je modproject", "Import PNG into your mod project"), "PNG|*.png") is not string file) return;
+        AddModTexture(file);
+    }
+
+    private void AddModTexture(string file)
+    {
         var pixels = ReadEditPng(file);
         EnsureAssetProject();
         var asset = $"assets/textures/{SafeName(Path.GetFileNameWithoutExtension(file))}-{Guid.NewGuid():N}.png";
@@ -258,6 +280,7 @@ public partial class MainWindow
         bool Matches(BrowserItem item) => item.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
             || item.Source.Contains(query, StringComparison.OrdinalIgnoreCase)
             || Path.GetFileName(item.Value).Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (item.Usage != null && item.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
             || (item.Actor is { } actor && actor.Group.Contains(query, StringComparison.OrdinalIgnoreCase));
 
         if (!PagedAssetSource)
@@ -283,6 +306,7 @@ public partial class MainWindow
         var filtered = (BrowsingPalMeshes ? browser.Concat(linkedPalMeshes) : browser).Where(Matches).ToArray();
         total = filtered.Length;
         var first = SetGameAssetPage(total);
+        if (BrowsingOriginalCharacters) return filtered.Skip(first).Take(GameTexturePageSize).ToArray();
         return filtered.Skip(first).Take(GameTexturePageSize)
             .Select(item => IsPalObj(item) || item.Actor is not null ? item : item with { Thumbnail = AssetThumbnail(item) }).ToArray();
     }
@@ -301,6 +325,15 @@ public partial class MainWindow
         if (sender is not ListBoxItem { DataContext: BrowserItem item } row) return;
         if (current != "textures") { e.Handled = true; return; }
         var menu = new ContextMenu();
+        if (AdjustmentSource(item) != null)
+            AddMenuAction(menu, AdjustTextureLabel, () => AdjustTexture(item));
+        if (item.Usage != null)
+        {
+            row.IsSelected = true;
+            AddMenuAction(menu, TexturePartButton.Content.ToString()!, () => GoToTexturePart(this, new RoutedEventArgs()));
+            row.ContextMenu = menu;
+            return;
+        }
         AddMenuAction(menu, T("Bewerk in foto-editor…", "Edit in image editor…"), () => BeginTextureEdit(item));
         AddMenuAction(menu, T("Neem bewerking over", "Apply saved edit"), () => ApplySavedTexture(GetTextureEdit()),
             textureEdit is { Material: null } edit && ReferenceEquals(project, edit.Project) && edit.Source.Value == item.Value);

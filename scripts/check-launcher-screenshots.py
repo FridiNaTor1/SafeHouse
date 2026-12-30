@@ -45,7 +45,7 @@ FOCUSED = {
     "nav-rail-down": "Sly 2: Band of Thieves", "nav-right-page": "Play",
     "nav-left-rail": "Sly Cooper and the Thievius Raccoonus", "nav-enter-page": "Install",
     "nav-keyboard-down": "Sly 3: Honor Among Thieves", "nav-settings-rows": "Game",
-    "binding-capture": "Move up",
+    "binding-capture": "Move forward",
     # The community links under About: down from About, right to Patreon (right stays in the rail there).
     "nav-rail-discord": "rail-discord", "nav-rail-patreon": "rail-patreon",
     "nav-rail-quit": "rail-quit", "game-sly2-vr": "Play", "quit-confirm": "Cancel",
@@ -64,7 +64,7 @@ LABELS = {
     "quit-confirm": ({"Cancel", "Quit"}, set()),
     "game-sly3": ({"Install"}, {"Play"}), "game-sly3-pal": ({"Play"}, {"Install"}), "game-sly3-usa": ({"Play"}, {"Install"}),
     "game-sly4": (set(), {"Play", "Install"}),
-    "game-hackpack": (set(), {"Play", "Install"}),
+    "game-hackpack": ({"Install"}, {"Play"}),
     "install-path": ({"Search"}, set()),
     # (the developers and the full credits of launcher/credits.h; scripts/test-collection-launcher.py checks every one)
     "about": ({"Join us on Discord (ThiefRush)", "Support us on Patreon", "rail-discord", "rail-patreon", "credits-developers",

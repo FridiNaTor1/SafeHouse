@@ -27,12 +27,42 @@ int main(int argc, char** argv) {
     };
     auto parsed = parse(Json::array({part}));
     verify(parsed.size()==1 && parsed[0].record==11 && parsed[0].group==166);
+    verify(parsed[0].edition.empty() && parsed[0].packagePath()=="files/"+parsed[0].path);
+    auto usa = part;
+    usa["fnv64"]="aaaaaaaaaaaaaaaa";
+    auto table = part;
+    table["path"]="Worlds/o_cave_a/World/Groups.bin";
+    Json dual = {{"USA",Json::array({usa})},{"Europe",Json::array({part,table})}};
+    lib::Package pair;
+    lib::parseLevelParts(pair,dual);
+    verify(pair.levelParts.size()==3);
+    const auto& eu=pair.levelParts[0];
+    const auto& us=pair.levelParts[2];
+    verify(eu.path==us.path && eu.fnv64!=us.fnv64);
+    verify(eu.packagePath()=="files/Regional/Europe/"+eu.path && us.packagePath()=="files/Regional/USA/"+us.path);
+    verify(lib::levelReadLimit(pair,eu)==lib::placementFileLimit && lib::levelReadLimit(pair,us)==lib::levelFileLimit);
+    auto badPair=dual;
+    badPair["Europe"]=Json::array({table}); // USA cannot supply a missing partner.
+    denied([&]{parse(badPair);});
+    badPair=dual;
+    badPair["Korea"]=Json::array({usa});
+    denied([&]{parse(badPair);});
+    badPair=dual;
+    badPair["USA"]=Json::array();
+    denied([&]{parse(badPair);});
+    badPair.erase("USA");
+    denied([&]{parse(badPair);});
     auto many = Json::array();
     for (int i=100; i<116; ++i) {
         many.push_back(part);
         many.back()["path"]="Worlds/o_cave_a/World/"+std::to_string(i)+" a_b-1/Objects.bin";
     }
     verify(parse(many).size()==16);
+    badPair=dual;
+    badPair["Europe"]=many;
+    denied([&]{parse(badPair);});
+    badPair["Europe"].erase(15);
+    verify(parse(badPair).size()==16);
     many.push_back(part);
     denied([&]{parse(many);});
     denied([&]{parse(Json::array());});

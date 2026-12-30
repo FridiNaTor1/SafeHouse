@@ -60,9 +60,9 @@ internal static class LocalPalMeshes
             {
                 Positions = new Point3DCollection(mesh.Positions.Select(point =>
                     new Point3D(point.X * 0.01, point.Z * 0.01, -point.Y * 0.01))),
-                Normals = new Vector3DCollection(mesh.Normals.Select(normal =>
-                    new Vector3D(normal.X, normal.Z, -normal.Y))),
-                TextureCoordinates = mesh.TextureCoordinates,
+                Normals = mesh.Normals == null ? new Vector3DCollection() :
+                    new Vector3DCollection(mesh.Normals.Select(normal => new Vector3D(normal.X, normal.Z, -normal.Y))),
+                TextureCoordinates = mesh.TextureCoordinates ?? new PointCollection(),
                 TriangleIndices = mesh.TriangleIndices
             };
             geometry.Freeze();

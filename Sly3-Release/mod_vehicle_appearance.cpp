@@ -65,6 +65,7 @@ struct Appearance
     float waterDepthMetres = 0.5f;
     bool headlightsEnabledAtSpawn = false;
     float headlightsRangeMetres = 0.0f;
+    float beamIntensity = 0.f;
     float cameraPitchOffsetDegrees = 18.0f;
     float cameraDistanceScale = 1.10f;
     ModVehicleFeedbackSettings feedback;
@@ -95,11 +96,13 @@ std::map<std::string, VehicleAddon> addons;
 struct DoorPlayback
 {
     float time = 0, from = 0, to = 0, seconds = 0;
+    bool eased = false;
 
     float Value(float now) const
     {
         if (seconds <= 0.f) return to;
-        return std::lerp(from, to, std::clamp((now - time) / seconds, 0.f, 1.f));
+        const float u = std::clamp((now - time) / seconds, 0.f, 1.f);
+        return std::lerp(from, to, eased ? u * u * (3.f - 2.f * u) : u);
     }
 };
 
@@ -322,6 +325,9 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
     {
         result.headlightsEnabledAtSpawn = lights->at("enabledAtSpawn").get<bool>();
         result.headlightsRangeMetres = lights->at("rangeMetres").get<float>();
+        result.beamIntensity = lights->value("beamIntensity", 0.f);
+        if (!std::isfinite(result.beamIntensity) || result.beamIntensity < 0.f || result.beamIntensity > 2.f)
+            throw std::runtime_error("Headlight beam intensity must be between 0 and 2");
         if (!std::isfinite(result.headlightsRangeMetres) || result.headlightsRangeMetres < 2 || result.headlightsRangeMetres > 40)
             throw std::runtime_error("Headlight range must be between 2 and 40 metres");
     }
@@ -342,6 +348,7 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
         result.feedback.maximum = maximum.get<int>();
         result.feedback.impactThresholdKmh = health->at("impactThresholdKmh").get<float>();
         result.feedback.impactDamagePerKmh = health->at("impactDamagePerKmh").get<float>();
+        result.feedback.hardImpactsOnly = health->value("hardImpactsOnly", false);
         if (!std::isfinite(result.feedback.impactThresholdKmh) || result.feedback.impactThresholdKmh < 0
             || result.feedback.impactThresholdKmh > 250 || !std::isfinite(result.feedback.impactDamagePerKmh)
             || result.feedback.impactDamagePerKmh < 0 || result.feedback.impactDamagePerKmh > 100)
@@ -351,6 +358,7 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
     {
         result.feedback.guardImpactThresholdKmh = guard->at("impactThresholdKmh").get<float>();
         result.feedback.guardImpactDamagePerKmh = guard->at("damagePerKmh").get<float>();
+        result.feedback.pushGuards = guard->value("pushOnly", false);
         if (!std::isfinite(result.feedback.guardImpactThresholdKmh) || result.feedback.guardImpactThresholdKmh < 0
             || result.feedback.guardImpactThresholdKmh > 250 || !std::isfinite(result.feedback.guardImpactDamagePerKmh)
             || result.feedback.guardImpactDamagePerKmh < 0 || result.feedback.guardImpactDamagePerKmh > 100)
@@ -412,6 +420,16 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
             body.Extend(result.model->geometry->aglob[glob]);
     result.authoredSize.bodyMin = body.lo;
     result.authoredSize.bodyMax = body.hi;
+    if (const auto lane = result.mounts.find("driver_approach"); lane != result.mounts.end())
+    {
+        const auto door = result.mounts.find("driver_entry");
+        if (door == result.mounts.end())
+            throw std::runtime_error("A driver_approach mount needs a driver_entry mount");
+        auto& size = result.authoredSize;
+        size.driverApproach = glm::vec3(lane->second[3]);
+        size.driverEntry = glm::vec3(door->second[3]);
+        size.reserveDoor = true;
+    }
     result.authoredSize.groundClearance = -body.lo.z;
     for (std::size_t wheel = 0; wheel < p.size(); ++wheel)
         result.authoredSize.groundClearance = std::max(result.authoredSize.groundClearance,
@@ -587,7 +605,7 @@ bool ReadGuestVehicle(const std::string& id, ModVehicleSpawnSource& source)
     const auto& [key, a, guest] = it->second;
     source = {id, key.first, key.second, a.waterBehavior, a.waterDepthMetres, a.displayName,
               a.headlightsEnabledAtSpawn, a.headlightsRangeMetres, a.cameraPitchOffsetDegrees,
-              a.cameraDistanceScale, true, a.feedback, a.drive};
+              a.cameraDistanceScale, true, a.feedback, a.drive, a.beamIntensity};
     return true;
 }
 
@@ -641,7 +659,7 @@ void LoadModVehicleAppearances(const std::vector<std::string>& roots)
     }
 }
 
-float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool open)
+float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool open, float gripSeconds)
 {
     if (!world || !vehicle || !g_transition.fWorldDataLoaded || g_transition.iwrecCur <= 0 || !FIsRcCar3(vehicle)) return 0;
     const auto* entry = FindVehicleAppearance(world, vehicle);
@@ -670,8 +688,12 @@ float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool o
     // Freeze the accepted segment so a reload cannot teleport the hinge or
     // desynchronize the animation and entry wait during a reversal.
     const float to = open ? swing : 0.f;
-    motion = {g_clock.t, from, to, duration * std::min(1.f, std::abs(to - from) / swing)};
-    return motion.seconds;
+    // Let the actor take the handle before a closed door begins to swing.
+    // Never hold a partially open door when a transaction is interrupted.
+    const bool staged = data.authoredSize.reserveDoor;
+    const float lead = staged && open && from == 0.f ? std::min(.23f, gripSeconds * .23f) : 0.f;
+    motion = {g_clock.t + lead, from, to, duration * std::min(1.f, std::abs(to - from) / swing), staged};
+    return lead + motion.seconds;
 }
 
 bool StartModVehicleAppearancePlaytest(SW* world, std::string& error)
@@ -732,7 +754,8 @@ bool FReadModVehicleSpawnSource(ModVehicleSpawnSource& source, std::string& erro
     const auto& appearance = addon ? addons.begin()->second.appearance : appearances.begin()->second;
     source = {appearance.id, key.first, key.second, appearance.waterBehavior, appearance.waterDepthMetres, appearance.displayName,
               appearance.headlightsEnabledAtSpawn, appearance.headlightsRangeMetres,
-              appearance.cameraPitchOffsetDegrees, appearance.cameraDistanceScale, addon, appearance.feedback, appearance.drive};
+              appearance.cameraPitchOffsetDegrees, appearance.cameraDistanceScale, addon, appearance.feedback, appearance.drive,
+              appearance.beamIntensity};
     if (addonOnly && addons.size() > 1)
         std::printf("vehicle spawn: %zu addons registered; this menu uses %s\n", addons.size(), appearance.id.c_str());
     return true;
@@ -870,7 +893,7 @@ bool FReadModVehicleSpawnSource(ModVehicleSpawnSource&, std::string&, bool) { re
 bool FModVehicleAppearanceFits(const ModVehicleSpawnSource&, LO*) { return false; }
 bool FModVehicleMountTransform(const ModVehicleSpawnSource&, LO*, std::string_view, glm::mat4&) { return false; }
 bool FModVehicleDoorMountTransform(const ModVehicleSpawnSource&, LO*, std::string_view, std::string_view, glm::mat4&) { return false; }
-float PlayVehicleDoor(SW*, LO*, std::string_view, bool) { return 0; }
+float PlayVehicleDoor(SW*, LO*, std::string_view, bool, float) { return 0; }
 ModVehicleAppearanceDrawScope::ModVehicleAppearanceDrawScope(SCENE& scene, const std::vector<ALO*>&, SW*) : m_scene(scene) {}
 ModVehicleAppearanceDrawScope::~ModVehicleAppearanceDrawScope() = default;
 #endif

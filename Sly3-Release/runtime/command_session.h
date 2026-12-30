@@ -44,6 +44,7 @@ struct Session {
     static int32_t run(void*, Context, uint32_t, const void*, uint32_t, void*, uint32_t);
     bool event(uint32_t topic, uint32_t& value, uint32_t& detail);
     void flush(bool allowDrive, bool& moved);
+    bool flushSeaSetup();
     void cancelDrive();
     bool committingPlacement() const { return inCommit && pending.op==71; }
     // Code reload keeps the approved inputs and disk limits. Handles,

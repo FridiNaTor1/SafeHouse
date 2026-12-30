@@ -785,14 +785,6 @@ void UpdateBootyStand3(LO* plo)
         if (!fInRange || (s_pfnDamage && s_pfnDamage(pp) != 0)) continue;
         // The source stand is still marked as held by this player when the pickup finishes in its radius.
         if (standRecord && *standRecord == pp->oid) continue;
-        // The vault's centre socket consumes each key a few seconds after
-        // crediting it. Crossing back into its radius during that animation
-        // must not give Bentley the same key for the next objective.
-        if (ps->pbooty && g_transition.iwrecCur == 37 && plo->oid == 24740 && IdBooty(ps->pbooty) == 10069)
-        {
-            if (FPrint()) std::printf("booty: vault key awaiting removal on stand %d t %.3f\n", ps->id, g_clock.t);
-            return;
-        }
         if (FPrint()) std::printf("booty: player %d (%d) at stand %d t %.3f\n", i, pp->oid, plo->oid, g_clock.t);
         FUseBootyStand(plo, pa);   // (vt slot 55: 0x14EB40)
         return;
@@ -1040,6 +1032,13 @@ bool FUseBootyStand(LO* pstand, ACTOR* pa)
     if (!pa || !FIsLoDerivedFrom(pa->palo, S3CID(0x34))) return true;  // 0x132B10(q, 0x34)
     LO* pqa = PlootCarriedBy(pa);
     LO* ppa = ps->pbooty;
+    // The vault script consumes the delivered key after a delay. Block both
+    // proximity pickup and Circle here, before either can update the save.
+    if (ppa && g_transition.iwrecCur == 37 && pstand->oid == 24740 && IdBooty(ppa) == 10069)
+    {
+        if (FPrint()) std::printf("booty: vault key awaiting removal on stand %d t %.3f\n", ps->id, g_clock.t);
+        return true;
+    }
     if (FPrint())
         std::printf("booty: %d uses stand %d (id %d): carried %d, on it %d t %.3f\n", pa->palo->oid, pstand->oid, ps->id, pqa ? IdBooty(pqa) : -1,
                     ppa ? IdBooty(ppa) : -1, g_clock.t);

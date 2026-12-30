@@ -19,7 +19,7 @@ bool FCheatAllEpisodes();
 // (tests / the debug menu) the code index last run, -1 none
 int IcheatLast();
 // (the debug menu) the table, and a code's effect run now (with its sound, as entered)
-struct CHEATDESC { const char* pchzName; const uint32_t* an; bool fSave; };
+struct CHEATDESC { const char* pchzName; const uint32_t* an; bool fSave; int oidReplayTask = -1; };
 int CCheatCodes();
 CHEATDESC CheatCodeDesc(int i);
 // Null on success, otherwise a short reason for the debug menu.

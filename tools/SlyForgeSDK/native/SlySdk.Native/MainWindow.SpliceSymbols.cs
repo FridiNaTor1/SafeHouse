@@ -49,7 +49,7 @@ public partial class MainWindow
         updatingSymbols = true;
         try
         {
-            CodeEditor.CaretOffset = offset;
+            CodeEditor.Select(offset, 0);
             CodeEditor.Focus();
             CodeEditor.TextArea.Caret.BringCaretToView();
         }

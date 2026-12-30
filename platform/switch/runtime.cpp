@@ -306,7 +306,7 @@ void CancelAtGameEnd(int id)
     std::erase_if(g_gameEnd, [id](const auto& e) { return e.first == id; });
 }
 
-int RunGame(const Game& game, int argc, char** argv)
+int RunGame(const Game& game, int argc, char** argv, void (*beforePlay)())
 {
     // (a game without its main: its installer only)
     if (!Startup(argc, argv, game) || !game.run)
@@ -315,6 +315,7 @@ int RunGame(const Game& game, int argc, char** argv)
         Shutdown();
         return 0;
     }
+    if (beforePlay) beforePlay();
     // (a game with its own graphics backend: the launcher's or the installer's window closed, the screen its own)
     UseGraphics(game.graphics);
     SetGameConfiguration(true);

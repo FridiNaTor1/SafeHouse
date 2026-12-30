@@ -17,6 +17,7 @@ extern int g_iframeMain;  // (game.cpp: debug prints)
 #include "spiop.h"
 #include "langstore.h"
 #include "splicetypes.h"
+#include "sw.h"
 
 #include <unordered_set>
 #include <algorithm>
@@ -888,6 +889,33 @@ CSnd::~CSnd()
     auto& live = LiveSounds();
     std::lock_guard<std::recursive_mutex> lock(live.mutex);
     live.sounds.erase(this);
+}
+
+// Unlike a level change, retiring a scenery source must leave the active
+// world's voices intact. Look up addresses before the source frees its LOs.
+void UnlinkScenerySounds(const SW& world)
+{
+    std::unordered_set<const void*> objects;
+    objects.reserve(world.aploAll.size());
+    for (const auto& lo : world.aploAll)
+        if (lo) objects.insert(lo.get());
+    if (objects.empty()) return;
+    std::lock_guard<std::recursive_mutex> audio(g_mtxSound);
+    auto& live = LiveSounds();
+    std::lock_guard<std::recursive_mutex> lock(live.mutex);
+    for (auto& source : g_sndhooks.apsrcMusic)
+        if (objects.contains(source)) source = nullptr;
+    for (auto* sound : live.sounds)
+    {
+        if (objects.contains(sound->m_psrc))
+        {
+            sound->m_psrc = nullptr;
+            sound->Stop();
+        }
+        if (auto* voice = dynamic_cast<CSndVoice*>(sound))
+            for (auto& group : voice->m_aafalloff)
+                std::erase_if(group, [&](const auto& item) { return objects.contains(item.psrc); });
+    }
 }
 
 // A movie that leads to a world change plays after the old world's sounds are gone (the original plays it inside

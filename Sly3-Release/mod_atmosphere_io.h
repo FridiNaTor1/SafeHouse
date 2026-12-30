@@ -31,6 +31,10 @@ inline void fields(Atmosphere& v, Visit apply)
     apply("moonElevation", v.moonElevation, -5, 90);
     apply("moonSize", v.moonSize, .25f, 20);
     apply("moonLight", v.moonLight, 0, 2);
+    apply("exposure", v.post.exposure, -1, 1);
+    apply("contrast", v.post.contrast, .5f, 1.5f);
+    apply("saturation", v.post.saturation, 0, 2);
+    apply("warmth", v.post.warmth, -1, 1);
     apply("fogColor", v.fogColor, 0, 1);
     apply("fogNear", v.fogNear, 0, 99000);
     apply("fogFar", v.fogFar, 1, 150000);
@@ -60,6 +64,15 @@ inline Json encode(Atmosphere env, int record)
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) data[key] = value;
         else for (int i = 0; i < value.length(); ++i) data[key].push_back(value[i]);
     });
+    if (!env.waterAreas.empty()) {
+        // Keep the compact, flat v1 profile. A five-number record is a
+        // centre (world XYZ) plus two half extents, all in centimetres.
+        auto& areas = data["waterAreas"] = Json::array();
+        for (const auto& a : env.waterAreas) {
+            for (float v : {a.center.x,a.center.y,a.center.z,a.halfSize.x,a.halfSize.y})
+                areas.push_back(v);
+        }
+    }
     return data;
 }
 
@@ -91,28 +104,49 @@ inline bool decode(const Json& data, int record, Atmosphere& target)
         }
     });
     if (!ok || !(env.fogFar > env.fogNear)) return false;
+    if (data.contains("waterAreas")) {
+        const auto& areas = data.at("waterAreas");
+        if (!areas.is_array() || areas.size() > 5 * MaxWaterAreas || areas.size() % 5) return false;
+        env.waterAreas.reserve(areas.size() / 5);
+        for (size_t i = 0; i < areas.size(); i += 5) {
+            float v[5];
+            for (unsigned j = 0; j < 5; ++j) {
+                if (!areas[i+j].is_number()) return false;
+                const double n = areas[i+j].get<double>();
+                if (!std::isfinite(n) || (j < 3 ? std::abs(n) > 500000 : n < 25 || n > 100000)) return false;
+                v[j] = static_cast<float>(n);
+            }
+            env.waterAreas.push_back({{v[0],v[1],v[2]}, {v[3],v[4]}});
+        }
+    }
     target = env;
     return true;
 }
 
-inline bool load(const std::filesystem::path& path, int record, Atmosphere& target)
+inline Json readProfile(const std::filesystem::path& path)
 {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec) || std::filesystem::file_size(path,ec)>16384 || ec) return false;
+    if (!std::filesystem::is_regular_file(path, ec) || std::filesystem::file_size(path,ec)>16384 || ec) return {};
     std::ifstream stream(path, std::ios::binary);
-    if (!stream) return false;
+    if (!stream) return {};
     std::string bytes(16385, '\0');
     stream.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
     bytes.resize(static_cast<std::size_t>(stream.gcount()));
-    if (bytes.size()>16384 || stream.bad() || bytes.find('\0')!=std::string::npos) return false;
+    if (bytes.size()>16384 || stream.bad() || bytes.find('\0')!=std::string::npos) return {};
     // The Studio profile is flat. Nested objects and arrays are never valid settings.
     int depth = 0;
     for (char c : bytes) {
-        if (c=='{' || c=='[') { if (++depth>2) return false; }
-        else if (c=='}' || c==']') { if (--depth<0) return false; }
-        else if (c=='\\') return false;
+        if (c=='{' || c=='[') { if (++depth>2) return {}; }
+        else if (c=='}' || c==']') { if (--depth<0) return {}; }
+        else if (c=='\\') return {};
     }
-    return depth==0 && decode(Json::parse(bytes,nullptr,false), record, target);
+    if (depth != 0) return {};
+    return Json::parse(bytes,nullptr,false);
+}
+
+inline bool load(const std::filesystem::path& path, int record, Atmosphere& target)
+{
+    return decode(readProfile(path), record, target);
 }
 }
 }

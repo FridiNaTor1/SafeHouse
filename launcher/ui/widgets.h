@@ -142,10 +142,44 @@ inline void setFocus(ImGuiID id, ImGuiWindow* window, bool highlight) {
 // a list into the panel beside it is done by hand: ImGui 1.90 does not move
 // from a window into a nav-flattened child beside it.
 inline bool navRightPressed() {
-    for (ImGuiKey key : { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight })
+    for (ImGuiKey key : { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight })
         if (ImGui::IsKeyPressed(key, false)) return true;
     return false;
 }
+// Left with nothing further left in the focused window: the caller moves the focus to the column on the left. (ImGui's
+// own scoring may pick an item above or below that starts no further left.)
+inline bool navLeavesLeft() {
+    ImGuiContext& g = *GImGui;
+    if (!g.NavMoveScoringItems || g.NavMoveDir != ImGuiDir_Left) return false;
+    const auto& result = g.NavMoveResultLocal;
+    if (result.ID && ImGui::WindowRectRelToAbs(result.Window, result.RectRel).Max.x <= g.NavScoringRect.Min.x) return false;
+    ImGui::NavMoveRequestCancel();
+    return true;
+}
+// Up and Down stay in the column they start in (the rail, the settings' categories, their rows): ImGui scores the items
+// of all flattened windows, so Up from the top row jumped to the rail. Create it before the column's items, and call
+// end() after them with whether the focus is in this column.
+class NavColumn {
+public:
+    NavColumn() {
+        ImGuiContext& g = *GImGui;
+        m_vertical = g.NavMoveScoringItems && (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down);
+        if (!m_vertical) return;
+        m_local = g.NavMoveResultLocal;
+        m_other = g.NavMoveResultOther;
+        g.NavMoveResultLocal.Clear();
+        g.NavMoveResultOther.Clear();
+    }
+    void end(bool inside) const {
+        if (!m_vertical || inside) return;
+        GImGui->NavMoveResultLocal = m_local;
+        GImGui->NavMoveResultOther = m_other;
+    }
+
+private:
+    bool m_vertical = false;
+    ImGuiNavItemData m_local, m_other;
+};
 
 // ---------------------------------------------------------------- icons
 enum class Icon {
@@ -604,11 +638,13 @@ inline Row rowBehavior(const char* strId, float height, bool horizontal, float c
     }
     r.focused = g.NavId == r.id && g.NavWindow == window;
     if (horizontal && r.focused && !r.disabled) {
-        for (ImGuiKey key : { ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
-                              ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight }) {
-            ImGui::SetKeyOwner(key, r.id);
-            if (ImGui::IsKeyPressed(key, r.id, ImGuiInputFlags_Repeat))
-                r.step += (key == ImGuiKey_LeftArrow || key == ImGuiKey_GamepadDpadLeft || key == ImGuiKey_GamepadLStickLeft) ? -1 : 1;
+        // (not ImGui's left stick keys: gamepad_nav.h gives them the right stick, which scrolls, and the left stick is the D-pad)
+        for (ImGuiKey key : { ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight }) {
+            // (a press that began before the row had the focus, e.g. Right held into the page, changes nothing)
+            const bool ours = !ImGui::IsKeyDown(key) || ImGui::GetKeyOwner(key) == r.id;
+            ImGui::SetKeyOwner(key, ours ? r.id : window->ID);
+            if (ours && ImGui::IsKeyPressed(key, r.id, ImGuiInputFlags_Repeat))
+                r.step += (key == ImGuiKey_LeftArrow || key == ImGuiKey_GamepadDpadLeft) ? -1 : 1;
         }
         r.step = std::clamp(r.step, -1, 1);
     }
@@ -663,9 +699,25 @@ inline bool toggleRow(const char* label, bool* value, const char* sub = nullptr,
 }
 // "‹ value ›" stepper over a list of labels. Wraps around. Returns true on change.
 inline bool stepperRow(const char* label, int* index, std::span<const std::string> values, const char* sub = nullptr,
-                       const char* overrideValue = nullptr, float height = 0) {
-    const Row r = rowBehavior(label, height > 0 ? height : px(sub ? 64 : 56), true);
+                       const char* overrideValue = nullptr, float height = 0, bool stackNarrow = false) {
+    const float available = ImGui::GetContentRegionAvail().x;
+    const bool stacked = stackNarrow && !sub && available < px(380);
+    const float wrap = std::max(1.f, available - px(16));
+    const auto caption = fonts().caption;
+    const ImVec2 title = stacked ? caption->CalcTextSizeA(caption->FontSize, FLT_MAX, wrap, label) : ImVec2{};
+    const float titleHeight = std::max(px(18), title.y + px(4));
+    Row r = rowBehavior(label, height > 0 ? height : stacked ? titleHeight + px(58) : px(sub ? 64 : 56), true);
     if (!r.visible || values.empty()) return false;
+    if (stacked) {
+        r.control.Min.x = r.bb.Min.x + px(16);
+        r.control.Min.y += titleHeight;
+        ImGui::GetWindowDrawList()->AddText(caption, caption->FontSize,
+            { std::round(r.bb.GetCenter().x - title.x * .5f), r.bb.Min.y + px(7) },
+            ink(color::text), label, nullptr, wrap);
+        recordLayout(label, r.bb);
+    } else {
+        rowLabel(r, label, sub);
+    }
     const int count = static_cast<int>(values.size());
     int step = r.step;
     const float arrow = px(36);
@@ -679,9 +731,8 @@ inline bool stepperRow(const char* label, int* index, std::span<const std::strin
         *index = ((*index < 0 ? 0 : *index + step) % count + count) % count;
         changed = true;
     }
-    rowLabel(r, label, sub);
     auto* dl = ImGui::GetWindowDrawList();
-    const float cy = r.bb.GetCenter().y;
+    const float cy = r.control.GetCenter().y;
     const bool lit = r.hovered || r.focused;
     const auto arrowColor = [&](const ImRect& box) {
         return ink(r.hovered && box.Contains(mouse) ? color::accent : lit ? color::text2 : color::muted);

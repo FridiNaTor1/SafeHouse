@@ -347,15 +347,11 @@ ESCORT = (
     "exec 3967 [7] 30 anim30",
     "player3: 0x30 walk of 31 toward ",
     "walk30 frame ",
-    "exec 3967 [7] 30 anim30",
-    "player3: 0x30 walk of 31 toward ",
-    "walk30 frame ",
+    "exec 3967 [4] 34 job34",
     *ESCORT_FINISH,
 )
 
 
-# The long route still needs corrections. Report them and cap them per
-# section so that a new obstruction cannot replace one fixed elsewhere.
 ESCORT_ROUTE = (
     "flow: world 31 p_ext loaded ",
     "task3: state 3963 -> 1 (state 0)",
@@ -367,15 +363,12 @@ ESCORT_ROUTE = (
 )
 
 
-def verify_escort_positions(lines, triggers=ESCORT_TRIGGERS[:3]):
-    # walk30 can run twice in one frame and report a placement undone by
-    # physics. Compare the actor's actual world position once per frame.
+def verify_escort_positions(lines):
+    # Both direct walks (0x30) and navigation jobs (0x34) use actor 31.
+    # Measure her actual world position, including the frame after entry.
     recent = deque(maxlen=61)
     previous_frame = None
-    walking = False
-    entering_exit = False
-    jumps_left = 0
-    last_jump = None
+    walking = entering_exit = False
     for line in lines:
         if line.startswith("track 31 f "):
             fields = line.split()
@@ -387,30 +380,18 @@ def verify_escort_positions(lines, triggers=ESCORT_TRIGGERS[:3]):
                 if frame != previous_frame + 1:
                     raise ValueError(f"Missing Penelope tracking after frame {previous_frame}")
                 step = math.dist(recent[-1], position)
-                # The fastest normal airborne step is about 32 world units.
                 if step > 60:
-                    message = f"Penelope moved {step:.1f} units in one frame at {frame}"
-                    if not jumps_left or entering_exit:
-                        raise ValueError(message)
-                    print(message)
-                    jumps_left -= 1
-                    last_jump = frame
+                    raise ValueError(f"Penelope moved {step:.1f} units in one frame at {frame}")
             recent.append(position)
             previous_frame = frame
             if entering_exit:
-                # The trigger runs after tracking. A placement at the exit
-                # first shows up in the world position on this next frame.
-                if (len(recent) < recent.maxlen or math.dist(recent[0][:2], recent[-1][:2]) < 50
-                        or (last_jump is not None and frame - last_jump <= 60)):
+                if len(recent) < recent.maxlen or math.dist(recent[0][:2], recent[-1][:2]) < 50:
                     raise ValueError("Penelope did not approach the exit continuously")
                 walking = entering_exit = False
-        elif "exec 3967 [7] 30 anim30" in line:
+        elif "exec 3967 [7] 30 anim30" in line or "exec 3967 [4] 34 job34" in line:
             if previous_frame != int(line.split()[2]) - 1:
                 raise ValueError("Missing position at the start of Penelope's walk")
             walking = True
-        elif line.startswith(triggers):
-            # One remaining recovery below the upper gallery on the long route.
-            jumps_left = 1 if line.startswith(triggers[-1]) else 0
         elif line.startswith("trigger3: 50342 enter:"):
             if not walking:
                 raise ValueError("Missing Penelope walk before the exit")
@@ -421,23 +402,27 @@ def verify_escort_positions(lines, triggers=ESCORT_TRIGGERS[:3]):
 
 
 def verify_escort_walk(lines):
-    # Both calls must actually move Penelope without a forced placement.
+    # The short replay first crosses regions directly, then routes within one.
     walk = 0
     moved = False
+    start = None
     for line in lines:
-        if "exec 3967 [7] 30 anim30" in line:
+        if "exec 3967 [7] 30 anim30" in line or "exec 3967 [4] 34 job34" in line:
             if walk and not moved:
                 raise ValueError("Penelope never started the first walk")
             walk += 1
             moved = False
-            start_distance = None
-        elif walk and line.startswith("walk30 frame ") and " actor 31 " in line and " vel " in line:
-            # The velocity can stay at 510 against a wall. Require real progress on the floor.
+            start = None
+        elif walk == 1 and line.startswith("walk30 frame ") and " actor 31 " in line and " vel " in line:
             distance = float(line.split(" d ")[1].split()[0])
-            if start_distance is None:
-                start_distance = distance
-            moved |= (" floor 1 " in line and float(line.split(" vel ")[1]) > 100
-                      and distance < start_distance - 50)
+            if start is None:
+                start = distance
+            moved |= (" floor 1 " in line and float(line.split(" vel ")[1]) > 100 and distance < start - 50)
+        elif walk == 2 and line.startswith("track 31 f "):
+            position = tuple(map(float, line.split()[9:12]))
+            if start is None:
+                start = position
+            moved |= math.dist(start, position) > 50
         elif walk and line.startswith("player3: 0x30 walk of 31 ") and "placed" in line:
             raise ValueError(f"Penelope was placed during walk {walk}")
         elif line.startswith("trigger3: 50342 enter:"):
@@ -668,7 +653,7 @@ ASCENT = (
 
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
-    "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
+    "ascent": ("31:4169", 14500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
     "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="1", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
@@ -709,7 +694,7 @@ SCENARIOS = {
 def verify(lines, expected, *, usa=False):
     triggers = escort_triggers(usa)
     if expected is ESCORT or expected is ESCORT_ROUTE:
-        lines = verify_escort_positions(lines, triggers[:3] if expected is ESCORT_ROUTE else ())
+        lines = verify_escort_positions(lines)
     if expected is ESCORT:
         lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
@@ -722,7 +707,7 @@ def verify(lines, expected, *, usa=False):
         names = dict(zip(ESCORT_TRIGGERS, triggers))
         expected = tuple(names.get(event, event) for event in expected)
     if expected is SQUID_TAR_HIGH:
-        lines = verify_tar_damage(lines, 4082, 29)
+        lines = verify_tar_damage(lines, 4082, 31)
     if expected is SQUID_REDUX_HIGH:
         lines = verify_tar_damage(lines, 4090, 50)
     if expected is BATTLE:

@@ -6,16 +6,20 @@
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
+#ifndef CANE_GADGET_GLB_ONLY
 #include <ufbx.h>
+#endif
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #include <stb/stb_image.h>
+#ifndef CANE_GADGET_GLB_ONLY
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
+#endif
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -567,6 +571,27 @@ bool loadGltf(const fs::path& path, Scene& sc, std::string& error, std::size_t m
     return true;
 }
 
+}  // namespace
+
+bool loadEmbeddedImage(const uint8_t* bytes, std::size_t size, int maxDimension, Image& img)
+{
+    int w, h, channels;
+    return bytes && size > 0 && size <= std::size_t(INT_MAX)
+        && stbi_info_from_memory(bytes, int(size), &w, &h, &channels)
+        && w > 0 && h > 0 && w <= maxDimension && h <= maxDimension
+        && decodeImage(bytes, size, img);
+}
+
+bool loadOpaqueStaticGlb(const fs::path& path, std::size_t maxTriangles, std::size_t maxParts, Scene& scene, std::string& error)
+{
+    scene = Scene();
+    if (!maxTriangles || !maxParts) { error = "positive static triangle and part limits are required"; return false; }
+    return loadGltf(path, scene, error, maxTriangles, maxParts);
+}
+
+#ifndef CANE_GADGET_GLB_ONLY
+namespace {
+
 // ---- FBX
 
 glm::mat4 matOf(const ufbx_matrix& m)
@@ -792,15 +817,6 @@ bool loadImage(const fs::path& path, Image& img, std::string& error)
     return true;
 }
 
-bool loadEmbeddedImage(const uint8_t* bytes, std::size_t size, int maxDimension, Image& img)
-{
-    int w, h, channels;
-    return bytes && size > 0 && size <= std::size_t(INT_MAX)
-        && stbi_info_from_memory(bytes, int(size), &w, &h, &channels)
-        && w > 0 && h > 0 && w <= maxDimension && h <= maxDimension
-        && decodeImage(bytes, size, img);
-}
-
 std::vector<uint8_t> pngBytes(const Image& img)
 {
     std::vector<uint8_t> out;
@@ -837,13 +853,6 @@ bool loadStaticGlb(const fs::path& path, std::size_t maxTriangles, Scene& scene,
     scene = Scene();
     if (maxTriangles == 0) { error = "a positive static triangle limit is required"; return false; }
     return loadGltf(path, scene, error, maxTriangles);
-}
-
-bool loadOpaqueStaticGlb(const fs::path& path, std::size_t maxTriangles, std::size_t maxParts, Scene& scene, std::string& error)
-{
-    scene = Scene();
-    if (!maxTriangles || !maxParts) { error = "positive static triangle and part limits are required"; return false; }
-    return loadGltf(path, scene, error, maxTriangles, maxParts);
 }
 
 bool loadOpaquePreviewGlb(const fs::path& path, Scene& scene, std::string& error)
@@ -1006,4 +1015,5 @@ bool saveGlb(const fs::path& path, const Scene& sc, std::string& error)
     return true;
 }
 
+#endif  // !CANE_GADGET_GLB_ONLY
 }  // namespace cane::editor::model

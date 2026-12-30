@@ -1,6 +1,6 @@
 #include "gadget_attachment.h"
 
-#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR) || defined(CANE_GADGET_GLB_ONLY)
 #include "actor.h"
 #include "bone.h"
 #include "core/model.h"
@@ -29,7 +29,7 @@ extern int g_iframeMain;
 
 namespace sly3
 {
-#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR) || defined(CANE_GADGET_GLB_ONLY)
 struct MODGADGETATTACHMENT : MODRIGIDMODEL
 {
     int joint = 0;
@@ -40,7 +40,6 @@ namespace
 {
 namespace model = cane::editor::model;
 constexpr std::size_t kMaxGadgetTriangles = 16384, kMaxGadgetParts = 64;
-constexpr std::size_t kMaxVehicleTriangles = 131072, kMaxVehicleParts = 2048;
 
 template<glm::length_t n>
 bool Finite(const glm::vec<n, float>& v)
@@ -209,11 +208,13 @@ glm::mat4 DrawnJoint(const ALO* player, const XF* joint, const SCENEGLOBSET& own
 }
 }
 
+#ifndef CANE_GADGET_GLB_ONLY
 std::shared_ptr<MODRIGIDMODEL> ReadVehicleModModel(const std::filesystem::path& path, std::string& error)
 {
     try
     {
         model::Scene glb;
+        constexpr std::size_t kMaxVehicleTriangles = 131072, kMaxVehicleParts = 2048;
         std::vector<model::VehicleDoorClip> doors;
         if (!model::loadVehicleGlb(path, kMaxVehicleTriangles, kMaxVehicleParts, glb, doors, error)) return {};
         auto result = std::make_shared<MODRIGIDMODEL>();
@@ -233,6 +234,7 @@ std::shared_ptr<MODRIGIDMODEL> ReadVehicleModModel(const std::filesystem::path& 
         return {};
     }
 }
+#endif
 
 std::shared_ptr<const MODGADGETATTACHMENT> ReadGadgetAttachment(const std::filesystem::path& path, int joint,
     const std::array<float, 3>& offset, const std::array<float, 3>& rotation, float scale, std::string& error)

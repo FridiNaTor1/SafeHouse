@@ -15,6 +15,7 @@
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
+  <a href="https://mr-shakos.github.io/SafeHouse/slyforge/">SlyForge Studio</a> ·
   <a href="docs/BUILDING.md">Building</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
   <a href="https://discord.com/invite/SfvzvMg7Mk">Discord</a>
@@ -65,13 +66,45 @@ the USA version (NPUA80882) in RPCS3. You can also choose a folder or ZIP
 containing the game .pkg, unlock .pkg and full-game .rap license. After
 installing, **Reinstall** opens the same source choices. On Nintendo Switch and Switch 2,
 install the game on your computer, then copy the installed `hackpack` folder
-next to the SafeHouse `.nro` on the SD card. Its cover appears when the launcher
-finds `hackpack/data/index.hpi`.
+next to the SafeHouse `.nro` on the SD card, so that the card has
+`hackpack/data/index.hpi` there. Until then its cover is dimmed and says "Not installed".
 
 The launcher keeps itself up to date: it checks for a new release at startup and updates in place, leaving your saves
 and games alone ([details](docs/FAQ.md#how-do-i-update)).
 On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the game's page. More help:
 [FAQ and troubleshooting](docs/FAQ.md).
+
+## SlyForge Studio for Sly 3
+
+[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Get started](https://mr-shakos.github.io/SafeHouse/slyforge/#start) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/)
+
+**Astra Jetpack Pro** is an example mod that comes with SafeHouse, switched off. To try it, open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the gadget menu, jump and hold its assigned button. You can [remove or restore it](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) at any time.
+
+| [Fly over Venice with Astra](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) | [Plan a patrol in the original level](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) |
+| :---: | :---: |
+| ![In-game flight over a Venetian canal with the jetpack's fuel gauge visible](downloads/slyforge-sdk/media/sly3-astra-flight.png) | ![The Venice hub from above with a guard selected in SlyForge](downloads/slyforge-sdk/media/sly3-level-top.png) |
+
+| What you want to do | Where to start |
+| --- | --- |
+| Make your first mod | [Install Studio on Windows x64](downloads/slyforge-sdk/Studio.md), open a sample and press **F5** to playtest using your own game files. |
+| Build a car | [Explore the Canal Coupé GT in 3D](https://mr-shakos.github.io/SafeHouse/slyforge/garage/), [compare its headlights in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/garage/#road) or [get the Blender file, Studio project and matching Windows preview](downloads/slyforge-sdk/samples/canal-coupe-gt/). |
+| Design a level or gadget | [Draw patrols and edit lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) or [edit Astra’s model, animation and effects](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md) with the included tools. |
+| Write a shader | [Try GLSL in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), open [Studio Look](downloads/slyforge-sdk/samples/shader-studio/README.md) or [compare POM and PBR in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/#materials). |
+| Write a C++ mod | Follow [Harbor Light](downloads/slyforge-sdk/guide/Harbor-Light.md), then [search the API and browse the headers](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/#headers). |
+| Share your work | Keep the editable `.slyn` project. Export one [`.sly3mod` for PAL and USA](downloads/slyforge-sdk/universal/README.md) and check the target build supports the APIs you use. |
+
+<details>
+<summary><b>Inside SlyForge</b> · Models, lighting, shaders and the mod manager</summary>
+
+| [Model Studio](downloads/slyforge-sdk/Studio.md#try-astra-jetpack-pro) | [Water and lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) |
+| :---: | :---: |
+| ![Astra's individual parts and boost timeline](downloads/slyforge-sdk/media/studio-model-11.png) | ![Exposure and moonlight controls with an in-game shot of Venice Canal](downloads/slyforge-sdk/media/sly3-lighting.png) |
+| **[Shader Studio](downloads/slyforge-sdk/Studio.md#write-a-shader)** | **[SafeHouse Mods](docs/SLY3-MODS.md)** |
+| ![Editing a GLSL shader in the desktop editor](downloads/slyforge-sdk/media/sly3-shader-studio.png) | ![Astra enabled in the launcher with controls to configure or remove it](downloads/slyforge-sdk/media/sly3-mods.png) |
+
+[Explore the editor gallery in English or Dutch](https://mr-shakos.github.io/SafeHouse/slyforge/#tools)
+
+</details>
 
 ## PC features
 
@@ -96,6 +129,7 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 - **A debug menu with PC extras:** play as Carmelita, guards and bosses, fly Bentley's RC chopper anywhere, noclip,
   a free camera and warps.
 - **Replay Jobs:** jump back into your favourite jobs.
+- **Astra Jetpack Pro** is an optional, removable starter mod for Sly 3. [Controls and source](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md).
 - **Every region:** USA (NTSC), both PAL versions in every language, the Japanese Kaitou Sly Cooper 2 and the Korean
   release.
 - **Mod support:** texture, music, dialog, text and movie replacements, texture packs, and a built-in import of the
@@ -121,7 +155,7 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
     <td><img src="docs/images/regions.jpg" alt="Sly 2's title screen in every region"><br><sub>Every region and language</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/ps3-hd-textures.jpg" alt="PS2 and PS3 HD textures side by side"><br><sub>PS3 HD texture import (Sly 2 and Sly 1)</sub></td>
+    <td><img src="docs/images/ps3-hd-textures.jpg" alt="PS2 and PS3 HD textures side by side"><br><sub>PS3 HD texture import (Sly 1, Sly 2 and Sly 3)</sub></td>
     <td><img src="docs/images/platforms.jpg" alt="SafeHouse on Linux, Windows and the Steam Deck"><br><sub>Windows, Linux and the Steam Deck</sub></td>
   </tr>
 </table>
@@ -171,6 +205,12 @@ cmake --build --preset linux-release --parallel 4
 - **cooperbooperscooper:** the First Person VR mode.
 - **fyrnas:** the Mali GPU shader fix on Android.
 - **maxigasparini:** configurable game and disc image folders.
+- **eliasm4r:** many Sly 3 fixes, Android and launcher improvements.
+- **ridwanc12:** PS3 HD textures for Sly 3.
+- **borjavelez:** the fix for the crash at the end of Sly 2's prologue.
+- **Xarishark:** RecompLauncher support.
+- **LittleSixfie:** the fix for Sly 2 installs on the Switch.
+- **hchalin:** the fix for Sly 1's shadow on macOS.
 - **HoshiYumeHime** (DeviantArt): the SafeHouse logo and the app icon.
 - **SteamGridDB artists** (ctwoafiveb, Benuno, AnimeFan69, Spaghetti Overlord, Pedrogon18, RealSayakaMaizono, Nuke,
   simenfje, FrostWolf): the Steam library artwork (`launcher/assets/steam/CREDITS.md`).

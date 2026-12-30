@@ -1,4 +1,7 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using HelixToolkit.Wpf;
@@ -49,8 +52,15 @@ public partial class MainWindow
             if (!BrowsingOriginalCharacters || BrowserQuery.Text.Length != 0 || !AuthoritativeSource(CharacterAssetChoice.Content, game))
                 throw new InvalidOperationException("The Characters action did not open the correct original source.");
             var characterCount = assetMatchTotal;
+            if (isPal)
+            {
+                var readyUntil = DateTime.UtcNow.AddSeconds(60);
+                while (characterPreviewCount < 4 && !pendingCharacterGrid.IsCompleted && DateTime.UtcNow < readyUntil)
+                    await Task.WhenAny(pendingCharacterGrid, Task.Delay(100));
+            }
             var previewCount = characterPreviewCount;
-            if (characterCount != 41 || (isPal && previewCount < 4))
+            if (characterCount != 41 || previewCount != browser.Count(item => item.Actor is null && item.Thumbnail is not null)
+                || (isPal && previewCount < 4))
                 throw new InvalidOperationException("The selected edition's actor records or the verified preview count is incorrect.");
             if (isPal)
             {
@@ -70,12 +80,17 @@ public partial class MainWindow
             }
             else
             {
-                var actor = AssetTiles.Items.Cast<BrowserItem>().Single(item => item.Actor is { Group: "ecto_swarmer", Oid: 56250 });
+                var actor = AssetTiles.Items.Cast<BrowserItem>().Single(item => CharacterSource(item) is { Group: "ecto_swarmer", Oid: 56250 });
                 AssetTiles.SelectedItem = actor;
                 AssetTiles.ScrollIntoView(actor);
-                if (SceneVisual.Content is not null || !InspectorDetails.Text.Contains("OID 56250", StringComparison.Ordinal)
-                    || GalleryAdd.IsEnabled || SceneWorkspace.IsVisible || !CharacterSourcePreview.IsVisible)
-                    throw new InvalidOperationException("A USA source record masqueraded as an editable renderable model.");
+                if (actor.Actor is not null)
+                {
+                    if (SceneVisual.Content is not null || !InspectorDetails.Text.Contains("OID 56250", StringComparison.Ordinal)
+                        || GalleryAdd.IsEnabled || SceneWorkspace.IsVisible || !CharacterSourcePreview.IsVisible)
+                        throw new InvalidOperationException("A USA source record masqueraded as an editable renderable model.");
+                }
+                else if (actor.Thumbnail is null || SceneVisual.Content?.Bounds.IsEmpty != false || !File.Exists(actor.Value))
+                    throw new InvalidOperationException("A USA cached character has no valid preview.");
                 await Capture(Path.Combine(output, "usa-character-sources.png"));
 
                 if (File.Exists(Path.Combine(Local, "USA Catalog", "npc-bunny-swarmer.gltf")))
@@ -122,7 +137,48 @@ public partial class MainWindow
         if (!((string)GameAssetChoice.Content).StartsWith("Speltexturen", StringComparison.Ordinal)
             || !AssetCount.Text.EndsWith("texturen", StringComparison.Ordinal))
             throw new InvalidOperationException("The asset source and count did not switch to Dutch.");
+        await SmokeEditablePalModel(output);
+        counts.Add("PAL China door · created an editable model through its context menu, assigned and saved a replacement PNG.");
         File.WriteAllLines(Path.Combine(output, "asset-inventory-pass.txt"), counts);
+    }
+
+    private async Task SmokeEditablePalModel(string output)
+    {
+        UseInstallation(installedGames.Single(game => game.Region == "Europe"));
+        StartProject("China door UV check", "Sly Forge", demo: false, includeSourceExamples: false);
+        Show("assets");
+        BrowserQuery.Text = "c_door_square";
+        var source = AssetTiles.Items.Cast<BrowserItem>().Single(item => IsPalObj(item) && item.Source == "PAL OBJ · c_ext");
+        AssetTiles.SelectedItem = source;
+        var originalHash = SHA256.HashData(File.ReadAllBytes(source.Value));
+        var original = ReadAsset(source);
+        AssetTiles.ScrollIntoView(source);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        if (AssetTiles.ItemContainerGenerator.ContainerFromItem(source) is not ListBoxItem row)
+            throw new InvalidOperationException("The original China door does not have a model tile.");
+        OpenAssetTileContextMenu(row, null!);
+        var copy = row.ContextMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "Maak bewerkbare modelkopie");
+        copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if (AssetTiles.SelectedItem is not BrowserItem { FromProject: true } editable || AssetSource.SelectedIndex != 0
+            || SceneVisual.Content?.Bounds.IsEmpty != false || !MaterialReplaceButton.IsEnabled
+            || MaterialSwatches.SelectedItem is not MaterialSwatch { Index: int material, Albedo: null })
+            throw new InvalidOperationException("Creating an editable copy did not open the project mesh and its texture assignment.");
+        var initial = ReadAsset(editable);
+        if (initial.Count != original.Count || initial.Sum(part => part.Triangles) != original.Sum(part => part.Triangles)
+            || initial.Sum(part => part.Geometry.TextureCoordinates.Count) != original.Sum(part => part.Geometry.TextureCoordinates.Count)
+            || initial.Any(part => part.BaseColor is not null))
+            throw new InvalidOperationException("The geometry-only copy lost shapes/UVs or claimed a source texture.");
+        var png = File.ReadAllBytes(Path.Combine(Assets, "Textures", "dark-wood-albedo.png"));
+        var destination = ApplyMaterial(editable, material, null, png);
+        if (destination != editable.Value || shapes[destination].All(part => part.BaseColor is null))
+            throw new InvalidOperationException("The new texture did not reach the editable project model.");
+        await Capture(Path.Combine(output, "pal-china-door-editable.png"));
+        var saved = Path.Combine(output, "china-door-editable.slyn");
+        WriteProject(saved, export: false);
+        var reloaded = ProjectArchive.Load(saved).Entries[destination];
+        if (GltfModels.Read(reloaded).All(part => part.BaseColor is null)
+            || !originalHash.AsSpan().SequenceEqual(SHA256.HashData(File.ReadAllBytes(source.Value))))
+            throw new InvalidOperationException("The assigned texture was not persisted or the original OBJ changed.");
     }
 
     private bool AuthoritativeSource(object caption, SafeHouseInstallations.Installation game) =>

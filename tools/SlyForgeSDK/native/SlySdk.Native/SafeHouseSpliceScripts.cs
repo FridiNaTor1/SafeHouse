@@ -67,7 +67,7 @@ internal static class SafeHouseSpliceScripts
 
     internal static Draft[] Changed(ProjectArchive archive) => Origins(archive)
         .Select(origin => new Draft(origin, archive.ReadText(origin.SourcePath)))
-        .Where(draft => !string.Equals(Hash(draft.Source), draft.Origin.BaseHash, StringComparison.Ordinal))
+        .Where(draft => IsChanged(draft.Origin, draft.Source))
         .ToArray();
 
     internal static async Task<IReadOnlyList<Overlay>> PrepareOverlays(SafeHouseInstallations.Installation game,
@@ -154,6 +154,7 @@ internal static class SafeHouseSpliceScripts
             commands.Add("quit");
             var start = SafeHouseWorldEditing.EditorStart(game.RuntimePath!, game.DataDirectory, world.Record, session.FullName,
                 profile.FullName, mods.FullName, string.Join(';', commands));
+            SafeHousePlaytest.ApplyRuntimeDependencyPath(start, game);
             var report = new List<Problem>();
             var script = -1;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -199,6 +200,21 @@ internal static class SafeHouseSpliceScripts
         if (input.Length is 0 or > SourceLimit) throw new InvalidDataException("The installed Splice source is empty or over 2 MiB.");
         using var reader = new StreamReader(input, Utf8, detectEncodingFromByteOrderMarks: false);
         return reader.ReadToEnd();
+    }
+
+    internal static bool IsChanged(Origin origin, string source) => Hash(source) != origin.BaseHash;
+
+    internal static string VerifiedOriginal(SafeHouseInstallations.Installation game, SafeHouseInstallations.World world, Origin origin)
+    {
+        if (game.Region != origin.Region || world.Record != origin.Record)
+            throw new InvalidDataException("This level does not match the project copy.");
+        var index = SafeHouseWorldBridge.ReadWorld(game.DataDirectory, world.Record);
+        if (!index.Groups.Any(g => g.Index == origin.GroupIndex && g.ScriptsPart == origin.PartPath)
+            || GetWorldHash(game, world, index.IndexFile) != origin.WorldHash)
+            throw new InvalidDataException("The level no longer matches the imported Splice source.");
+        var source = ReadOriginal(CheckedPath(game, world, origin.PartPath));
+        if (IsChanged(origin, source)) throw new InvalidDataException("The original Splice source has changed.");
+        return source;
     }
 
     private static string Hash(string source) => Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(source)));

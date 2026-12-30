@@ -71,7 +71,8 @@ std::string Ps3HdTexturePack(const Game& game);
 bool Startup(int& argc, char**& argv, const Game& game);
 // A game, from its Startup to its end, in this process: its main with the installation and the user folder, an error
 // screen when it fails; then Shutdown (back to the launcher). Returns the game's exit code.
-int RunGame(const Game& game, int argc, char** argv);
+// beforePlay runs after a successful install or chainload, with the final paths ready.
+int RunGame(const Game& game, int argc, char** argv, void (*beforePlay)() = nullptr);
 // Runs `stop` once the game has returned, the last one given first. For what ends a game's threads: the Homebrew loader
 // aborts when one outlives the program, and destructors are not enough (newlib keeps only 32 exit handlers).
 // Returns what CancelAtGameEnd takes.

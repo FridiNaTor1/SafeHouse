@@ -11,6 +11,7 @@ internal sealed class SpliceSourceIndex
     internal sealed record Entry(int Module, uint? Symbol, int Offset);
 
     internal List<Entry> Entries { get; } = [];
+    internal List<(int Oid, int Offset)> ObjectLookups { get; } = [];
     private readonly Dictionary<(int Module, uint Symbol), List<int>> occurrences = [];
 
     internal IEnumerable<int> Locations(Entry entry) => entry.Symbol is { } id
@@ -63,6 +64,7 @@ internal sealed class SpliceSourceIndex
             {
                 "module" => FormKind.Module,
                 "define" => FormKind.Define,
+                "<find-object>" => FormKind.FindObject,
                 "quote" => FormKind.Quote,
                 _ => FormKind.Other
             };
@@ -73,6 +75,10 @@ internal sealed class SpliceSourceIndex
                 index.Entries.Add(new Entry(module, null, form.Offset));
             }
             forms[^1] = form;
+
+            if (module >= 0 && form is { Cells: 2, Kind: FormKind.FindObject, Quoted: false } &&
+                int.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out var oid) && oid > 0)
+                index.ObjectLookups.Add((oid, token.Index));
 
             if (module < 0 || !word.StartsWith("sym", StringComparison.Ordinal)
                 || !uint.TryParse(word[3..], NumberStyles.None, CultureInfo.InvariantCulture, out var symbol)) continue;
@@ -85,7 +91,7 @@ internal sealed class SpliceSourceIndex
         return index;
     }
 
-    private enum FormKind { Other, Module, Define, Quote }
+    private enum FormKind { Other, Module, Define, Quote, FindObject }
 
     private struct Form(int offset, bool quoted, bool debugPrefix)
     {

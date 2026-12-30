@@ -31,6 +31,11 @@ public partial class MainWindow
     private void SetRecentProjectMenu(object sender, ContextMenuEventArgs e)
     {
         if (sender is not ListBoxItem { DataContext: Recent item } row) return;
+        PrepareRecentProjectMenu(row, item);
+    }
+
+    private ContextMenu PrepareRecentProjectMenu(ListBoxItem row, Recent item)
+    {
         row.IsSelected = true;
         var exists = File.Exists(item.Path);
         var folder = Path.GetDirectoryName(item.Path);
@@ -48,6 +53,7 @@ public partial class MainWindow
         AddMenuAction(menu, T("Verplaats projectbestand naar Prullenbak…", "Move project file to Recycle Bin…"),
             () => TrashRecent(item), exists && Path.GetExtension(item.Path).Equals(".slyn", StringComparison.OrdinalIgnoreCase));
         row.ContextMenu = menu;
+        return menu;
     }
 
     private void ForgetRecent(Recent item)

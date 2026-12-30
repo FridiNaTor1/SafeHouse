@@ -2,10 +2,12 @@
 
 #include "mod_archive.h"
 #include "mod_guest.h"
+#include "../../platform/shader_packs.h"
 #include "core/spawn.h"
 #include <atomic>
 #include <future>
 #include <map>
+#include <set>
 #include <thread>
 
 namespace cane::ui::modsdk {
@@ -37,7 +39,17 @@ inline fs::path sidecarCover(const fs::path& package, const std::string& id) {
     return plainPath(library, true) && plainPath(covers, true) && plainPath(png, false) ? png : fs::path{};
 }
 
-enum class Action { List, Import, Manage, Disable, Approve };
+inline bool validDigest(const std::string& value) {
+    return value.size() == 64 && value.find_first_not_of("0123456789ABCDEF") == std::string::npos;
+}
+
+// This is a routing hint only. The selected reader validates the complete package before any grant.
+inline bool regionalManifest(const nlohmann::json& manifest) {
+    return manifest.contains("launch") || manifest.contains("atmospheres") ||
+           (manifest.contains("levelParts") && manifest["levelParts"].is_object());
+}
+
+enum class Action { List, Import, Manage, Disable, Approve, Remove, OpenSdk };
 enum class Status { Failed, Missing, Cancelled, Done, Review };
 struct Request {
     Action action;
@@ -46,6 +58,8 @@ struct Request {
     std::string id;
     fs::path archive;
     std::shared_ptr<modguest::Review> review;   // Approve
+    std::string digest;
+    bool regionalLibrary = false;
 };
 struct Result {
     Status status = Status::Failed;
@@ -53,6 +67,9 @@ struct Result {
     std::vector<std::string> blocked;           // approved, but something they need is missing
     std::shared_ptr<modguest::Review> review;   // Status::Review: the player decides
     std::string error;
+    std::map<std::string, std::string> digests, dependents;
+    bool cleanupPending = false;
+    std::set<std::string> sea;
 };
 
 inline Result readList(const std::string& output, const std::string& region) {
@@ -69,10 +86,41 @@ inline Result readList(const std::string& output, const std::string& region) {
         const auto& active = entry["ActiveRegions"];
         const bool granted = entry["Enabled"].get<bool>();
         const bool running = std::find(active.begin(), active.end(), region) != active.end();
-        // A grant can be blocked in one region. Offer management in that case.
-        if (!validId(id) || std::find(regions.begin(), regions.end(), region) == regions.end() || granted != running) continue;
-        if (!result.enabled.emplace(id, running).second) return {};
+        if (!validId(id)) continue;
+        // Removal affects all regions. Remember the reviewed digest even for
+        // a disabled package or one which cannot run in the current region.
+        if (entry.contains("Digest")) {
+            if (!entry["Digest"].is_string()) return {};
+            auto digest = entry["Digest"].get<std::string>();
+            if (!validDigest(digest) || !result.digests.emplace(id, std::move(digest)).second) return {};
+        }
+        if (granted && entry.contains("Dependencies")) {
+            if (!entry["Dependencies"].is_array()) return {};
+            for (const auto& dep : entry["Dependencies"]) {
+                if (!dep.is_object() || !dep.contains("Id") || !dep["Id"].is_string()) return {};
+                result.dependents.emplace(dep["Id"].get<std::string>(), id);
+            }
+        }
+        if (std::find(regions.begin(), regions.end(), region) == regions.end()) continue;
+        if (running && !granted) return {};
+        // As in runNative, allow a blocked grant to be switched off without opening the SDK.
+        if (!result.enabled.emplace(id, granted).second) return {};
+        if (granted && !running) result.blocked.push_back(id);
+        if (running && (region == "Europe" || region == "USA") && result.digests.contains(id) &&
+            entry.contains("Launch") && entry["Launch"] == "sea" &&
+            entry.contains("Abi") && entry["Abi"] == "0.1") result.sea.insert(id);
     }
+    return result;
+}
+
+inline Result readRemoval(const std::string& output, const Request& request) {
+    const auto reply = nlohmann::json::parse(output, nullptr, false);
+    if (!reply.is_object() || !reply.contains("Id") || reply["Id"] != request.id ||
+        !reply.contains("Digest") || reply["Digest"] != request.digest ||
+        !reply.contains("Removed") || reply["Removed"] != true ||
+        !reply.contains("CleanupPending") || !reply["CleanupPending"].is_boolean()) return {};
+    Result result{Status::Done};
+    result.cleanupPending = reply["CleanupPending"].get<bool>();
     return result;
 }
 
@@ -153,9 +201,10 @@ struct CliOutput {
 
 inline Result run(const Request& request, const std::atomic<bool>& stop) {
     const auto action = request.action;
-    const bool cli = action == Action::List || action == Action::Disable;
+    const bool cli = action == Action::List || action == Action::Disable || action == Action::Remove;
     if (request.region != "Europe" && request.region != "USA") return {};
-    if ((action == Action::Disable || action == Action::Manage) && !validId(request.id)) return {};
+    if ((action == Action::Disable || action == Action::Manage || action == Action::OpenSdk) && !validId(request.id)) return {};
+    if (action == Action::Remove && (!validId(request.id) || !validDigest(request.digest))) return {};
     const auto sdk = findSdk();
     if (sdk.empty()) return {Status::Missing};
     const auto program = cli ? sdk.parent_path() / "SlyForge.Cli.exe" : sdk;
@@ -166,8 +215,11 @@ inline Result run(const Request& request, const std::atomic<bool>& stop) {
     std::wstring line = quoteArg(program.native());
     switch (action) {
         case Action::Import: line += L" --review-mod " + quoteArg(fs::absolute(request.archive).native()) + L" " + root + L" " + region; break;
+        case Action::OpenSdk:
         case Action::Manage: line += L" --review-library " + root + L" " + region + L" " + quoteArg(mods::pathOf(request.id).native()); break;
         case Action::Disable: line += L" library disable " + root + L" " + quoteArg(mods::pathOf(request.id).native()); break;
+        case Action::Remove: line += L" library remove " + root + L" " + quoteArg(mods::pathOf(request.id).native())
+                                     + L" " + mods::pathOf(request.digest).native(); break;
         case Action::List: line += L" library list " + root; break;
         case Action::Approve: return {};
     }
@@ -195,7 +247,9 @@ inline Result run(const Request& request, const std::atomic<bool>& stop) {
         if (state != WAIT_OBJECT_0 || !GetExitCodeProcess(child.get(), &code)) return {};
         if (!cli && code == 2) return {Status::Cancelled};
         if (code != 0) return {};
-        return action == Action::List ? readList(data, request.region) : Result{Status::Done};
+        if (action == Action::List) return readList(data, request.region);
+        if (action == Action::Remove) return readRemoval(data, request);
+        return {Status::Done};
     }
     return {};
 }
@@ -211,18 +265,31 @@ inline Result runNative(const Request& request) {
                 for (const auto& [id, state] : modguest::list(request.mods, request.region)) {
                     result.enabled[id] = state.approved;
                     if (state.approved && !state.runs) result.blocked.push_back(id);
+                    if (validDigest(state.digest)) {
+                        result.digests.emplace(id, state.digest);
+                        if (state.sea) result.sea.insert(id);
+                    }
+                    for (const auto& dependency : state.dependencies) result.dependents.emplace(dependency, id);
                 }
                 break;
             case Action::Import:
                 result = {Status::Review};
                 result.review = modguest::reviewArchive(request.archive, request.mods, request.region);
                 break;
+            case Action::OpenSdk:
             case Action::Manage:
                 result = {Status::Review};
                 result.review = modguest::reviewInstalled(request.mods, request.id, request.region);
                 break;
-            case Action::Approve: modguest::approve(request.mods, *request.review); break;
+            case Action::Approve:
+                if (!request.review) return {};
+                modguest::approve(request.mods, *request.review);
+                break;
             case Action::Disable: modguest::disable(request.mods, request.id); break;
+            case Action::Remove:
+                if (!validId(request.id) || !validDigest(request.digest)) return {};
+                result.cleanupPending = modguest::retire(request.mods, request.id, request.digest);
+                break;
         }
         return result;
     } catch (const std::exception& e) {
@@ -230,6 +297,30 @@ inline Result runNative(const Request& request) {
         failed.error = e.what();
         return failed;
     }
+}
+
+// Review and removal use the same verified package inventory.
+inline Result dispatch(const Request& request, const std::atomic<bool>& stop) {
+#ifdef _WIN32
+    if (request.action != Action::Approve && (request.region == "Europe" || request.region == "USA") && !findSdk().empty()) {
+        // Older SDKs can reject an inventory containing regional files or a standalone launch.
+        // Keep the explicit SlyForge button and use the game's reader for regional libraries.
+        if (request.action == Action::OpenSdk || !modguest::supported()) return run(request, stop);
+        // Keep the Shader Engine review in the same window as the pending
+        // resource pack. The native reviewer still validates all grants,
+        // dependencies and guest code, even when Studio is installed.
+        bool native = request.regionalLibrary || request.id == slyforge::packs::engine;
+        if (!native && request.action == Action::Import) {
+            mods::archive_detail::Contents archive;
+            mods::archive_detail::open(archive, request.archive);
+            const auto mod = nlohmann::json::parse(archive.manifest, nullptr, false);
+            native = regionalManifest(mod) || (mod.contains("id") && mod["id"] == slyforge::packs::engine);
+        }
+        if (!native) return run(request, stop);
+    }
+#endif
+    if (stop) return {Status::Cancelled};
+    return runNative(request);
 }
 
 // The worker owns its arguments and all OS handles. Closing the launcher stops
@@ -247,12 +338,7 @@ public:
         finish();
         m_stop = false;
         std::packaged_task<Result()> task([this, request = std::move(request)]() -> Result {
-#ifdef _WIN32
-            // (the SlyForge programs know the European and USA editions)
-            if (request.action != Action::Approve && (request.region == "Europe" || request.region == "USA") && !findSdk().empty())
-                return run(request, m_stop);
-#endif
-            return runNative(request);
+            return dispatch(request, m_stop);
         });
         m_result = task.get_future();
         m_worker = std::thread(std::move(task));

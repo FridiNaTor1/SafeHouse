@@ -64,7 +64,7 @@
                 <ColumnDefinition x:Name="OverviewInspectorColumn" Width="224"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <StackPanel>
+            <StackPanel x:Name="OverviewMainContent">
             <Border BorderBrush="#594975" BorderThickness="1" CornerRadius="5" ClipToBounds="True" Margin="3,3,3,5">
                 <Grid MinHeight="108">
                     <Grid.Background><ImageBrush ImageSource="pack://application:,,,/Assets/harbor-night.png" Stretch="UniformToFill"
@@ -106,7 +106,8 @@
                     </Grid>
                 </Grid>
             </Border>
-                    <Border Style="{StaticResource OverviewPanel}">
+            <WrapPanel x:Name="DevelopmentStrip" Margin="0,0,0,8" Visibility="Collapsed"/>
+                    <Border x:Name="ModulePanel" Style="{StaticResource OverviewPanel}">
                         <DockPanel>
                             <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
                                 <TextBlock x:Name="ModuleHeading" FontWeight="SemiBold"/>
@@ -116,7 +117,7 @@
                                     <UniformGrid Columns="{Binding Tag, RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type ItemsControl}}}"/>
                                 </ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate><DataTemplate>
-                                    <Button Style="{StaticResource OverviewCard}" Tag="{Binding Action}" Click="SendAction"
+                                    <Button Style="{StaticResource OverviewCard}" Tag="{Binding Action}" Click="SendAction" IsEnabled="{Binding Enabled}"
                                             AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Subtitle}">
                                         <DockPanel>
                                             <Path DockPanel.Dock="Left" Style="{StaticResource Glyph}" Data="{Binding Icon}" Stroke="#C7A7FF"
@@ -133,21 +134,25 @@
                             </ItemsControl>
                         </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource OverviewPanel}">
+                    <Border x:Name="BuildPanel" Style="{StaticResource OverviewPanel}">
                         <DockPanel>
                             <Border DockPanel.Dock="Top" Style="{StaticResource Heading}"><TextBlock x:Name="BuildHeading" FontWeight="SemiBold"/></Border>
                             <StackPanel Margin="8,5,8,7">
+                                <TextBlock x:Name="BuildTarget" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,3" Visibility="Collapsed"/>
+                                <TextBlock x:Name="BuildPayload" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
+                                <TextBlock x:Name="BuildSource" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
+                                <TextBlock x:Name="BuildIssue" Foreground="{StaticResource Failure}" TextWrapping="Wrap" Margin="0,0,0,4" Visibility="Collapsed"/>
                                 <DockPanel Margin="0,2,0,4">
                                     <Border x:Name="ValidationDot" DockPanel.Dock="Left" Width="8" Height="8" CornerRadius="4"
                                             Background="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                     <TextBlock x:Name="ValidationState" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,2,0,0">
+                                <DockPanel x:Name="PackageLine" Margin="0,2,0,0">
                                     <Path DockPanel.Dock="Left" Style="{StaticResource Glyph}" Data="{StaticResource MeshIcon}"
                                           Width="12" Height="12" Margin="0,0,6,0" Stroke="{StaticResource Muted}"/>
                                     <TextBlock x:Name="PackageFile" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
                                 </DockPanel>
-                                <WrapPanel Margin="0,8,0,0">
+                                <WrapPanel x:Name="BuildActions" Margin="0,8,0,0">
                                     <Button x:Name="ValidateAction" Tag="validate" Click="SendAction" Margin="0,0,4,0"/>
                                     <Button x:Name="PlaytestAction" Tag="playtest" Click="SendAction" Margin="0,0,4,0"/>
                                     <Button x:Name="ExportAction" Tag="export" Click="SendAction" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
