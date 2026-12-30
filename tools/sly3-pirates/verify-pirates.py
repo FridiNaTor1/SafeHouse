@@ -63,6 +63,45 @@ JOLLY_BOARD = (
 SEA_CHART = (SEA, "task3: state 4014 -> 1 ", "ship3: 44092 mode 2 -> 3 ", "ship3: 44092 map ")
 
 
+SEA_CHEST = (
+    SEA,
+    "task3: state 4014 -> 1 ",
+    "pickup 44111 (cid 0x6C): first move at ",
+    "ship3: 44092 took pickup 44111: ",
+    "pickup 44111: given to 44092 (cid 0x58)",
+    "pickup 44111: collected (cid 0x6C)",
+    "pickup 44111 (cid 0x6C): state 0 -> 2 ",
+)
+
+
+def verify_sea_chest(lines):
+    # The first crate appears ahead of the fully repaired ship. Require actual
+    # proximity, a single cash payout and one HUD counter tick per earned coin.
+    positions = {}
+    reward = 0
+    ticks = []
+    for line in lines:
+        if line.startswith(("track 44092 f ", "track 44111 f ")):
+            words = line.split()
+            positions[words[1]] = (int(words[3]), tuple(map(float, words[9:12])))
+        elif line.startswith(SEA_CHEST[3]):
+            match = re.fullmatch(r"ship3: 44092 took pickup 44111: (\d+) coins", line.strip())
+            if not match or reward or not 5 <= int(match[1]) <= 10:
+                raise ValueError(f"Unexpected sea chest reward: {line.strip()}")
+            reward = int(match[1])
+            if len(positions) != 2:
+                raise ValueError("Missing ship or crate position")
+            (frame, ship), (other, crate) = positions["44092"], positions["44111"]
+            if frame != other or not math.dist(ship, crate) <= 3000:
+                raise ValueError(f"No ship contact with the sea chest at frame {frame}")
+        elif line.startswith("sound: sfx 150 ") and reward:
+            # UpdateCoins3 (gauge3.cpp) reads the progress balance independently.
+            ticks.append(int(line.split()[-1]))
+        yield line
+    if not reward or len(ticks) != reward or ticks != sorted(set(ticks)) or not 0 <= ticks[0] - frame <= 1:
+        raise ValueError(f"Sea chest paid {reward} coins, observed HUD ticks at {ticks}")
+
+
 def verify_boarding(lines):
     takeoff = None
     seated = False
@@ -747,6 +786,8 @@ SCENARIOS = {
     "jolly-wheels": ("31:4044", 5300, dict(SLY3_ROWPRINT="1", SLY2N_BRKDEBUG="2",
                                            SLY2N_EVENTPRINT="1"), JOLLY_WHEELS),
     "jolly-board": ("31:4039", 7100, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1"), JOLLY_BOARD),
+    "sea-chest": ("32:4012", 1100, dict(SLY3_SHIPPRINT="1", SLY2N_PICKUPPRINT="1", SLY2N_SNDLOG="1",
+                                      SLY2N_TRACKOID="44111,44092:1", SLY2_LANGUAGE="dutch"), SEA_CHEST),
     "sea-chart": ("32:4012", 1000, dict(SLY3_SHIPPRINT="1"), SEA_CHART),
     "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
@@ -790,6 +831,8 @@ SCENARIOS = {
 def verify(lines, expected, *, usa=False):
     if expected is JOLLY_BOARD:
         lines = verify_boarding(lines)
+    if expected is SEA_CHEST:
+        lines = verify_sea_chest(lines)
     if expected is SEA_CHART:
         lines = verify_chart(lines)
     if expected is RC_MARKER:
@@ -803,6 +846,8 @@ def verify(lines, expected, *, usa=False):
         lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
     strict_events = pickups if expected is RINGS or expected is DIVE_RETRY else ()
+    if expected is SEA_CHEST:
+        strict_events = SEA_CHEST[3:]
     if expected is JOLLY_WHEELS:
         strict_events = ("event 5 of 45199 ", *(f"task3: state {n} -> 2 " for n in range(4044, 4048)))
         if usa:
