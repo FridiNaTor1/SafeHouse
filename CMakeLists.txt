@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
 project(ProjectCane VERSION 0.5.0 LANGUAGES C CXX)
+# Workflow run numbers belong to a repository. Keep the two release
+# channels separate even if an upstream run has a higher patch number.
+set(SAFEHOUSE_SHAKOS_CHANNEL OFF)
+if("$ENV{GITHUB_REPOSITORY}" STREQUAL "Mr-Shakos/SafeHouse")
+ set(SAFEHOUSE_SHAKOS_CHANNEL ON)
+endif()
 # Configure these before entering a platform's standalone build.
 set(cane_bentley_default OFF)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Bentley-Release/CMakeLists.txt")

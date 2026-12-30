@@ -179,7 +179,7 @@ private:
             std::string error;
             try {
                 release = update::fetchLatest(&shared->cancel);
-                result = update::compareVersions(release.version, update::current().version) > 0 ? Phase::Available : Phase::UpToDate;
+                result = update::isUpgrade(release.version, update::current().version) ? Phase::Available : Phase::UpToDate;
             } catch (const std::exception& e) {
                 error = e.what();
             }

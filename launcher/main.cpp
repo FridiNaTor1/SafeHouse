@@ -1674,7 +1674,7 @@ int main(int argc, char** argv) {
                           << (install.target.empty() ? "" : " " + cane::utf8(install.target)) << "\n";
                 if (!install.reason.empty()) std::cout << "reason " << install.reason << "\n";
                 const auto release = up::fetchLatest();
-                const bool newer = up::compareVersions(release.version, build.version) > 0;
+                const bool newer = up::isUpgrade(release.version, build.version);
                 std::cout << "latest " << release.version << " " << release.tag << " " << release.date << "\n"
                           << (newer ? "newer" : "up to date") << ", " << up::daysBehind(build.date, release.date) << " days\n";
                 const auto package = up::packageFor(release, install);
