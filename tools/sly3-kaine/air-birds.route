@@ -1,0 +1,6 @@
+after-warp 0
+waittask 4459 1 800
+waitpo 16018 240
+point 7600 -4296 7839 7093 SQUARE@1+46,L1@1+43,R1@4+5 obj=0x52:37415:0 every=46
+waitcmd 4462 57 3000 ever
+wait 10
