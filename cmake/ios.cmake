@@ -133,6 +133,8 @@ function(cane_ios_embed_image target source symbol header)
  target_sources(${target} PRIVATE "${header}")
 endfunction()
 target_link_libraries(cane-launcher PRIVATE cane_shadownet)
+include(${CMAKE_CURRENT_LIST_DIR}/trophies.cmake)
+cane_trophy_sets(cane-launcher sly1 sly2 sly3)
 foreach(image logo icon)
  cane_ios_embed_image(cane-launcher "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/safehouse-${image}.png" cane_${image}
   "${CMAKE_BINARY_DIR}/generated/launcher_${image}.h")

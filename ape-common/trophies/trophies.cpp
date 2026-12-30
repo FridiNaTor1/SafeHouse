@@ -2,9 +2,11 @@
 #include "trophies.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <mutex>
+#include <thread>
 
 #include "shadownet/tasks.h"
 #include "shadownet/trophies.h"
@@ -25,9 +27,13 @@ struct State {
     bool haveData = false;
     std::map<std::string, std::string> title;
     std::string iconFile;
-    // the earned set (a copy of the file's, refreshed after every write)
+    // the earned set: the file's, and what is on its way there
     std::mutex mutex;
     st::Set earned;
+    // The file is written by a worker: a write waits for the disk (and for the launcher, when it has the file), which
+    // may take longer than a frame.
+    st::Set unwritten;
+    shadownet::Task<st::Local> writer;
     // sync
     std::unique_ptr<shadownet::Client> client;
     shadownet::Task<shadownet::Result<st::Set>> task;
@@ -55,8 +61,9 @@ void loadSet() {
     s.iconFile.clear();
     s.haveData = false;
     const std::filesystem::path dir = s.cfg.dataDir / "trophies";
-    std::ifstream f(dir / "trophies.json", std::ios::binary);
-    const json j = f ? json::parse(f, nullptr, false) : json();
+    json j;
+    if (!s.cfg.setText.empty()) j = json::parse(s.cfg.setText, nullptr, false);
+    else if (std::ifstream f(dir / "trophies.json", std::ios::binary); f) j = json::parse(f, nullptr, false);
     if (j.is_object() && j.contains("trophies") && j["trophies"].is_array() && (!s.set || j.value("npcommid", "") == s.set->npcommid)) {
         for (const auto& e : j["trophies"]) {
             if (!e.is_object() || !e.contains("id") || !e["id"].is_number_integer()) continue;
@@ -111,7 +118,36 @@ void refreshEarned() {
     State& s = S();
     const st::Local l = st::load(s.file);
     std::lock_guard g(s.mutex);
-    s.earned = l.unlocked;
+    s.earned = st::merge(s.earned, l.unlocked);
+}
+
+// (the game's thread: Frame, Shutdown)
+void write() {
+    State& s = S();
+    if (!s.writer.idle()) return;
+    st::Set ids;
+    {
+        std::lock_guard g(s.mutex);
+        ids.swap(s.unwritten);
+    }
+    if (ids.empty()) return;
+    s.writer.start([file = s.file, game = s.cfg.game, ids] {
+        return st::update(file, [&](st::Local& l) {
+            if (l.game.empty()) l.game = game;
+            for (const auto& [id, at] : ids) l.dirty |= l.unlocked.emplace(id, at).second;
+        });
+    });
+}
+// a finished write: what the file holds now (the launcher may have added to it), then the next one
+void written() {
+    State& s = S();
+    if (!s.writer.ready()) return;
+    const st::Local l = s.writer.take();
+    {
+        std::lock_guard g(s.mutex);
+        s.earned = st::merge(s.earned, l.unlocked);
+    }
+    write();
 }
 
 bool canSync() {
@@ -150,6 +186,8 @@ void Init(const Config& c) {
     s.set = st::gameSet(c.game);
     s.file = st::file(st::directory(c.userDir));
     loadSet();
+    s.earned.clear();
+    s.unwritten.clear();
     refreshEarned();
     detail::SetFonts(c.fonts);
     s.client = std::make_unique<shadownet::Client>(c.component.empty() ? c.game : c.component);
@@ -166,6 +204,7 @@ void Init(const Config& c) {
 void Shutdown() {
     State& s = S();
     detail::ReleaseUi();
+    Flush();
     s.task.cancel();
     s.init = false;
 }
@@ -179,16 +218,38 @@ bool Unlock(int id) {
         std::lock_guard g(s.mutex);
         if (s.earned.count(id)) return false;
     }
-    const bool added = st::unlock(s.file, s.cfg.game, id);
-    refreshEarned();
-    if (!added) return false;
-    const Trophy* t = Find(id);
-    std::printf("trophies: earned %d (%s)\n", id, t ? GradeName(t->grade) : "?");
+    return !UnlockAll({id}).empty();
+}
+std::vector<int> UnlockAll(const std::vector<int>& ids) {
+    State& s = S();
+    std::vector<int> added;
+    if (!s.init) return added;
+    const int64_t at = shadownet::now();
+    {
+        std::lock_guard g(s.mutex);
+        for (int id : ids) {
+            if (id < 0 || id >= (s.set ? s.set->count : 256) || !s.earned.emplace(id, at).second) continue;
+            s.unwritten.emplace(id, at);
+            added.push_back(id);
+        }
+    }
+    if (added.empty()) return added;
+    for (int id : added) {
+        const Trophy* t = Find(id);
+        std::printf("trophies: earned %d (%s)\n", id, t ? GradeName(t->grade) : "?");
+        detail::QueuePopup(id);
+    }
     std::fflush(stdout);
-    detail::QueuePopup(id);
     checkPlatinum();
-    SyncNow();
-    return true;
+    return added;   // (Frame writes them, and the sync follows)
+}
+void Flush() {
+    State& s = S();
+    write();
+    while (!s.writer.idle()) {
+        while (s.writer.running()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        written();
+    }
 }
 bool Unlocked(int id) {
     State& s = S();
@@ -260,6 +321,11 @@ void Frame(float dt) {
     State& s = S();
     if (!s.init) return;
     detail::PopupFrame(dt);
+    if (s.writer.ready()) {
+        written();
+        if (s.writer.idle()) SyncNow();
+    }
+    write();
     if (s.task.ready()) {
         auto r = s.task.take();
         if (r.ok()) {
@@ -322,6 +388,7 @@ bool SelfTest(const std::filesystem::path& scratch) {
     check(!Unlock(50) && !Unlock(-1), "ids outside the set");
     check(Unlock(2) && !Unlocked(0), "no platinum yet");
     check(Unlock(3) && Unlocked(0) && EarnedCount() == 4, "the platinum with the last one");
+    Flush();
     const st::Local l = st::load(st::file(st::directory(c.userDir)));
     check(l.game == "sly4" && l.dirty && l.unlocked.size() == 4, "the local file");
     Shutdown();

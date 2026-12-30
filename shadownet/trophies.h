@@ -28,6 +28,9 @@ struct GameSet {
     int platinum;
 };
 inline constexpr GameSet kGameSets[] = {
+    {"sly1", "NPWR01435_00", 36, 0},
+    {"sly2", "NPWR01433_00", 36, 0},
+    {"sly3", "NPWR01490_00", 36, 0},
     {"hackpack", "NPWR04194_00", 15, -1},
     {"sly4", "NPWR03581_00", 50, 0},
 };
