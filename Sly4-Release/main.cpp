@@ -2,6 +2,7 @@
 // user's installed copy (installations/sly4, installed by the launcher from the user's disc). main() reads the command
 // line (Bentley-Release's conventions), opens the window and the renderer, mounts the installation and runs GameApp
 // (game/) one frame at a time. The structure and the milestones: notes/PLAN.md.
+#include "../platform/gpu_choice.h"
 #include "game/data.h"
 #include "game/game.h"
 #include "game/input.h"
