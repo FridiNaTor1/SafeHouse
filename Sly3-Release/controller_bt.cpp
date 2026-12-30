@@ -78,8 +78,8 @@ std::array<uint8_t, 462> DS4Audio(const AudioBytes& audio, uint16_t frame)
     return packet;
 }
 
-// The shipped FFmpeg libraries contain both encoders. Check actual frame sizes and
-// headers before opening a controller, as minimal FFmpeg builds can omit either.
+// The Windows package enables SBC. DualSense also needs a build with libopus.
+// Check actual frame sizes and headers before opening a controller.
 struct Encoder
 {
     AVCodecContext* context = nullptr;
@@ -100,10 +100,18 @@ struct Encoder
 
     int Samples() const { return sense ? kSenseSamples : kDS4Samples; }
 
+    static const AVCodec* Codec(bool dualSense)
+    {
+        // The loaded FFmpeg build cannot gain a codec on a controller reconnect.
+        static const AVCodec* const codecs[] = {avcodec_find_encoder_by_name("sbc"),
+                                                avcodec_find_encoder_by_name("libopus")};
+        return codecs[dualSense];
+    }
+
     bool Init(bool dualSense)
     {
         sense = dualSense;
-        const AVCodec* codec = avcodec_find_encoder_by_name(sense ? "libopus" : "sbc");
+        const AVCodec* codec = Codec(sense);
         if (!codec) return false;
         context = avcodec_alloc_context3(codec);
         frame = av_frame_alloc();
@@ -316,13 +324,22 @@ BluetoothSpeakerDevice FindBluetoothDialogueDevice(const std::string& activePath
 bool OpenBluetoothSpeaker(const std::string& path, unsigned short product)
 {
     if (s_speaker || !IsBluetoothPad(path.c_str(), product)) return false;
+    const bool sense = IsSense(product);
+    // Audio device polling runs every two seconds. Avoid allocating the queue
+    // for a missing codec. Retry transient init, transport and reconnect failures.
+    static bool reported[2]{};
+    const bool available = Encoder::Codec(sense) != nullptr;
+    if (!available && reported[sense]) return false;
     auto speaker = std::make_unique<Speaker>();
-    if (!speaker->encoder.Init(IsSense(product)))
+    if (!speaker->encoder.Init(sense))
     {
-        std::fprintf(stderr, "audio: Bluetooth speaker encoder unavailable (%s)\n",
-                     IsSense(product) ? "libopus" : "sbc");
+        if (!reported[sense])
+            std::fprintf(stderr, "audio: Bluetooth speaker encoder %s (%s), using game audio\n",
+                         available ? "initialization failed" : "unavailable", sense ? "libopus" : "sbc");
+        reported[sense] = true;
         return false;
     }
+    reported[sense] = false;
     speaker->hid = SDL_hid_open_path(path.c_str(), 0);
     speaker->wake = SDL_CreateSemaphore(0);
     if (!speaker->hid || !speaker->wake) return false;
@@ -357,18 +374,18 @@ bool BluetoothSpeakerSelfTest()
         if (!queue.Queue(stereo.data(), 480)) return false;
     if (queue.Queue(stereo.data(), 480) || queue.ready.load()) return false;
     Encoder ds4, sense;
-    if (!ds4.Init(false) || !sense.Init(true) || !DualSenseBtSelfTest()) return false;
     AudioBytes bytes{};
     std::array<float, kDS4Samples> test{};
     for (size_t i = 0; i < test.size(); ++i) test[i] = i % 64 < 32 ? 0.05f : -0.05f;
-    if (!sense.Encode(test.data(), bytes) || !ds4.Encode(test.data(), bytes)) return false;
+    const bool opus = DualSenseBtSelfTest() && sense.Init(true) && sense.Encode(test.data(), bytes);
+    const bool sbc = ds4.Init(false) && ds4.Encode(test.data(), bytes);
     const auto packet = DS4Audio(bytes, 0xfffc);
     const auto control = DS4Control(true);
     // Independent zlib.crc32 vectors, including the 0xA2 prefix and all padding.
     constexpr uint8_t controlCrc[] = {0x4c, 0x4e, 0xfe, 0x8c};
     constexpr uint8_t reportCrc[] = {0xb8, 0xf4, 0x4e, 0x2f};
     const auto emptyPacket = DS4Audio({}, 0xfffc);
-    return packet[0] == 0x17 && packet[1] == 0x44 && packet[2] == 0xa0 &&
+    const bool ds4Ready = sbc && packet[0] == 0x17 && packet[1] == 0x44 && packet[2] == 0xa0 &&
            packet[3] == 0xfc && packet[4] == 0xff && packet[5] == 2 &&
            std::equal(bytes.begin(), bytes.end(), packet.begin() + 6) &&
            std::equal(emptyPacket.begin() + 458, emptyPacket.end(), reportCrc) &&
@@ -376,5 +393,8 @@ bool BluetoothSpeakerSelfTest()
            control[0] == 0x11 && control[3] == 0x80 && control[24] == 0x4f &&
            IsBluetoothPad(kBluetoothHid, kDualShock4V2) && !IsBluetoothPad(kBluetoothHid, 0) &&
            DS4Control(false)[24] == 0 && !IsBluetoothPad(R"(\\?\hid#vid_054c&pid_09cc)", kDualShock4V2);
+    std::printf("audio: offline Bluetooth framing, DS4 SBC %s, DualSense libopus %s\n",
+                ds4Ready ? "PASS" : "FAIL", opus ? "PASS" : "FAIL");
+    return ds4Ready && opus;
 }
 #endif

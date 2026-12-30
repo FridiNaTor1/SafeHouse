@@ -5,6 +5,7 @@
 #     its .m2v cutscenes through libavformat);
 #   - FLAC (European dialog and movie sound; the converter also writes it);
 #   - MP3 (decoder + parser: Bentley's Hackpack's XVAG streams, MPEG-1 layer III frames; Bentley-Release/audio).
+#   - SBC (Windows only, Sly 3's Bluetooth DualShock 4 dialogue).
 # A system or full FFmpeg pulls in dozens of codec libraries (x265, aom, vpx, codec2, ...), most of the packages' size.
 # macOS builds its own copy with scripts/macos/ffmpeg.sh (no libavformat there: Sly 1 isn't built on macOS).
 #
@@ -50,7 +51,7 @@ case "$TARGET" in
     if [ "$TARGET" = windows ]; then MINGW_ARCH=x86_64; else MINGW_ARCH=aarch64; fi
     if [ -n "${CANE_MINGW_ROOT:-}" ]; then export PATH="$CANE_MINGW_ROOT/bin:$PATH"; fi
     command -v $MINGW_ARCH-w64-mingw32-clang >/dev/null || { echo "ffmpeg: $MINGW_ARCH-w64-mingw32-clang not found (set CANE_MINGW_ROOT)" >&2; exit 1; }
-    CONFIGURE_ARGS+=(--enable-cross-compile --target-os=mingw32 --arch=$MINGW_ARCH --cross-prefix=$MINGW_ARCH-w64-mingw32-
+    CONFIGURE_ARGS+=(--enable-encoder=sbc --enable-cross-compile --target-os=mingw32 --arch=$MINGW_ARCH --cross-prefix=$MINGW_ARCH-w64-mingw32-
       --cc=$MINGW_ARCH-w64-mingw32-clang --cxx=$MINGW_ARCH-w64-mingw32-clang++ --ar=llvm-ar --ranlib=llvm-ranlib --nm=llvm-nm
       --strip=llvm-strip)
     CHECK="$PREFIX/bin/avcodec-61.dll" ;;
