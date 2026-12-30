@@ -13,6 +13,7 @@
 #include "asega.h"
 #include "guard.h"
 #include "lo.h"
+#include "marker.h"
 #include "po.h"
 #include "step.h"
 #include "stepphys.h"
@@ -48,7 +49,7 @@ struct RIDE3LINK
 };
 std::unordered_map<const LO*, RIDE3LINK> s_mprider;
 
-constexpr uint32_t BTN3_Triangle = 0x10, BTN3_Cross = 0x40, BTN3_Square = 0x80;
+constexpr uint32_t BTN3_Triangle = 0x10, BTN3_Cross = 0x40, BTN3_Square = 0x80, BTN3_L3 = 0x200;
 
 // orig3 D_00317530: the feet's forward in the heading's frame (aicarm3.cpp's)
 glm::vec3 VecForward()
@@ -241,6 +242,7 @@ void JOBRIDE3::Init()
     AIJOB::Init();
     st = -1;
     ploRider = nullptr;
+    waypointTask = -1;
     if (!pguard) return;
     AddGuardState(pguard, IstateGuard2FromIstate3(0x41));
     u164 = pguard->palo->U32Field3(0, 0x164, 0);
@@ -277,6 +279,7 @@ void JOBRIDE3::Exit()
 void JOBRIDE3::GiveRiderPad()
 {
     if (!pguard || !ploRider || !g_psw) return;
+    waypointTask = -1;
     ALO* palo = pguard->palo;
     palo->SetField3(0, 0x130, ploRider->U32Field3(0, 0x130, 0));
     if (PloPoCurrent(g_psw) == ploRider) SetPoCurrent(g_psw, palo);
@@ -373,7 +376,18 @@ void JOBRIDE3::Update()
     GUARD* pg = pguard;
     if (!pg) return;
     PADCTL* ppc = Ppad();
-    // (0x200 (L3 / select): 0x1528E0 on the rider: a line and the camera's reset; not ported)
+    if (ploRider && ppc && ppc->nControl == 1 && g_psw && PloPoCurrent(g_psw) == pg->palo)
+    {
+        // USA 0x1F5D90: the mount owns the pad, but L3 belongs to its rider.
+        // Kaine's m_macro 58 swaps the outgoing and returning waypoints on a
+        // task change. Give one quiet cue for the new leg, even after remount.
+        const TASK3* task = g_tasks3.ptaskActive;
+        const bool cue = pg->palo->oid == 15763 && NMode(pg) == 3 && ploRider->oid == 29 &&
+                         task && task->oid != waypointTask && task->nState == 1;
+        if (cue) waypointTask = task->oid;
+        if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.0f)) ShowWorldStats(ploRider);
+        else if (cue) RevealWorldMarkers(ploRider);
+    }
     int old;
     int cguard = 0;
     do

@@ -9,8 +9,15 @@ HERE = Path(__file__).resolve().parent
 replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
 WORLD = "flow: world 35 m_ext loaded "
 BUMP = (WORLD, "task3: state 4418 -> 1 ")
+RIDE = "ride3: guard 15763 ridden by 29 (mode 3,"
+SHARK = (WORLD, "task3: state 4383 -> 1 ", RIDE,
+         "markers: mounted waypoint 15762", "markers: mounted waypoint 15762",
+         "task3: state 4384 -> 1 ", RIDE,
+         "markers: mounted waypoint 15760", "markers: mounted waypoint 15760",
+         "task3: state 4384 -> 2 ")
 SCENARIOS = {
     "bump-charge": ("35:4418", 900, dict(SLY3_RCPRINT="1", SLY2N_ASEGATRACE="38566,38555"), BUMP),
+    "shark-marker": ("35:4381", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK),
 }
 
 
@@ -36,11 +43,31 @@ def verify_bump(lines):
         raise ValueError(f"Missing L2/R2 collision animations, observed {sorted(sides)}")
 
 
+def marker_events(lines):
+    for line in lines:
+        match = re.match(r"markers: L3 at \S+ waypoint (\d+)", line)
+        if match:
+            yield "markers: mounted waypoint " + match[1]
+        yield line
+
+
+def controls(route, usa):
+    # Keep the original shark route's inputs and timing. Click the left stick
+    # on each leg after the automatic ping has disappeared.
+    for length in (730, 667):
+        prefix = f"input {length} CROSS@"
+        route = route.replace(prefix, f"input {length} L3@100+3,CROSS@")
+    return route
+
+
 def verify(lines, expected, *, usa=False):
     if expected is BUMP:
         lines = verify_bump(lines)
+    if expected is SHARK:
+        lines = marker_events(lines)
     replay["verify"](lines, expected, usa=usa)
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, usa_scenarios=SCENARIOS)
+    replay["run"](HERE, SCENARIOS, verify, __doc__, usa_scenarios=SCENARIOS,
+                  route_aliases={"shark-marker": "shark-second"}, translate_inputs=controls)

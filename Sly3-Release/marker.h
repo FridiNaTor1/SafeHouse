@@ -11,8 +11,8 @@ struct SW;
 // orig: 0x00229EF0 + 0x00229F88 (the post-load of a 0x6B object: its parts found, drawn by the marker only)
 void PostLoadMarker(SW* psw, LO* plo);
 // orig: 0x00140338 (L3 pressed by the current player, from 0x1403D0)
-void ShowWorldStats();
-void RevealWorldMarkers();
+void ShowWorldStats(LO* rider = nullptr);
+void RevealWorldMarkers(LO* rider = nullptr);
 void UpdateMarkerPing(SW* psw);
 // orig: 0x00150160's SW +0x4750 = t (each frame of the binocucom's view)
 void NoteBinocView();
