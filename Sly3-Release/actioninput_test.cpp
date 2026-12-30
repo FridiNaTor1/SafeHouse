@@ -1,5 +1,6 @@
 #include "actioninput.h"
 #include "activate.h"
+#include "damage.h"
 #include "update.h"
 #include "aihit.h"
 #include "airide3.h"
@@ -486,6 +487,10 @@ int sly2actions::SelfTest() {
     auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
     check(murray != nullptr, "native Murray created for ball checks");
     if (murray) {
+        InitActorFields(murray);
+        check(GrfAloXpBytes(&murrayObject, 0x100) == 2 && GrfAloXpBytes(&murrayObject, 0x800) == 2 &&
+              GrfAloXpBytes(&murrayObject, 0x4000) == 2 && GrfAloXpBytes(&murrayObject, 1) == 0,
+              "native actor accepts ordinary hits, darts and pits using Sly 3 contact bits");
         const auto accept = reinterpret_cast<bool (*)(ALO*, CTMSG*)>(PvNativeFn(0x140F50));
         check(accept != nullptr, "actor contact receiver registered");
         if (accept) {
@@ -497,6 +502,23 @@ int sly2actions::SelfTest() {
             msg.grfFilter = 0x200;
             msg.grfAccepted = 0x10;
             check(!accept(&murrayObject, &msg), "reaction-only contact does not lower ordinary health");
+        }
+        {
+            murrayObject.oid = 26;
+            murrayObject.SetField(0, 0x170, 60);
+            JOB3 van;
+            van.oid = 3509;
+            JOB3* prior = g_tasks3.pjobCur;
+            int playerHP = 40;
+            int* previous = DmgCounterOf(murray);
+            SetDmgCounter(murray, &playerHP);
+            g_tasks3.pjobCur = &van;
+            SetSoHealth3(&murrayObject, 50);
+            check(*DmgCounterOf(murray) == 50 && playerHP == 40, "escort consumes the hit only once");
+            SetSoHealth3(&murrayObject, 0);
+            check(*DmgCounterOf(murray) == 0 && playerHP == 40, "last hit ends escort without altering player HP");
+            g_tasks3.pjobCur = prior;
+            SetDmgCounter(murray, previous);
         }
         XF root;
         const glm::vec3 center(300, -550, 170);

@@ -738,6 +738,15 @@ void SetSoHealth(LO* plo, int n)   // orig3: 0x1F43D0 (clamped to 0..max)
 {
     n = std::max(std::min(n, NSoHealthField(plo, 0x170, 937)), 0);
     plo->SetField(0, 0x16C, static_cast<uint32_t>(n));
+    // The bridge handler consumes nonlethal hits and passes the last one
+    // to the actor. Both read the same HP (USA 0x1C3770). Keep the escort
+    // on local HP until StartPlayerCounters binds the playable actor again.
+    if (FVanEscortMeter3(plo))
+        if (ACTOR* actor = PactorFromLo(plo))
+        {
+            actor->dmg.cLocalHealth = n;
+            SetDmgCounter(actor, &actor->dmg.cLocalHealth);
+        }
 }
 
 struct INITPOSETTERS

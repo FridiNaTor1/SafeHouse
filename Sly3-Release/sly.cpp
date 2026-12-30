@@ -417,12 +417,12 @@ void InitActorFields(ACTOR* pa)
     InitJtThrow(pa);    // 0x21F2E0 (+0x11B0)
     // TODO(actors): the other sub-objects' inits (0x191090 +0x4C0, 0x19F3E8 +0x9E0, 0x1A0B18 +0xDF0, 0x19CBF8 +0xF00,
     // 0x144638 +0xFD0)
-    // the contact bytes (0x1F7918): all 0, then 8 for the filters 0x10FF00 (bits 8..15 and 20: the hits, the kill
-    // volumes 0x4000, ...); the sensors whose filter matches them post their contacts to the actor's slot 75
+    // USA 0x156A08, PAL 0x156A00. Sly 3 uses bit 1 for actor hits. Mission
+    // scripts can clear the bit before the physical contact reaches slot 75.
     if (pa->palo)
     {
         SetAloXpBytes(pa->palo, 0x3FFFFFF, 0);
-        SetAloXpBytes(pa->palo, 0x10FF00, 8);
+        SetAloXpBytes(pa->palo, 0x10FF00, 2);
     }
 }
 
