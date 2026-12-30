@@ -14,6 +14,7 @@
 // Debug: SLY3_RCPRINT=1 (mode, drive, steering, position, shots).
 
 #include "vehicle.h"
+#include "xfmath.h"
 #include "mod_vehicle_feedback.h"
 #include "vehicle_host.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -56,8 +57,6 @@ void SetLauncherAim(LO* plaunch, LO* ptarget, const glm::vec3& offset);   // lau
 void LaunchFrom(LO* plaunch, LO* po);                                     // launcher.cpp
 bool FPointInVolume(LO* plo, const glm::vec3& pos);                       // trigger.cpp
 glm::mat3 LevelMatrix3(const glm::mat3&, glm::mat3*);                      // mat.cpp
-void EvalHermiteVector(const glm::vec4& p0, const glm::vec4& v0, const glm::vec4& p1, const glm::vec4& v1, glm::vec4* ppos,
-                       glm::vec4* pvel, glm::vec4* paccel, float dt, float t, float dtScale);   // xfmath.cpp
 
 namespace
 {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "smoothing.h"
+
 // The game's own math helpers that animation and the transform records need (Sly 1's mat.c / util.c names; Sly 2
 // addresses). Plain IEEE floats on the host. The original's MATRIX3/MATRIX4 are row-vector matrices (v' = v M); here
 // they are glm matrices whose columns are the original's rows (as everywhere in Sly2-Release), so the original's
@@ -54,12 +56,6 @@ int NRandom();
 float GRandInRange(float gLow, float gHigh);
 
 // orig: 0x0011D018 GSmooth (SMP: the fast speed, the slow speed, the slow-down time)
-struct SMP
-{
-    float svFast;
-    float svSlow;
-    float dtFast;
-};
 float GSmooth(float gCur, float gTarget, float dt, const SMP* psmp, float* pdgNext);
 
 // orig: 0x00117030 EvalHermite (the value / derivative (times dtScale) at t of [0, dt] of the curve g0 (slope dg0)
