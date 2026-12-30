@@ -559,7 +559,9 @@ uint64_t GrfKeyboardHeld(GLFWwindow* window)
         if (FKeyHeld(window, g_pcinput.cameraKeys[size_t(i)])) grf |= 1ull << (PCA_Max + i);
     for (int i = 0; i < 2; ++i)
         if (FKeyHeld(window, g_pcinput.tankKeys[size_t(i)])) grf |= 1ull << (PCA_Max + 6 + i);
+#if !defined(__ANDROID__)   // (there it is Android's Back: no keyboard, so the prompts stay)
     if (!s_fSplitNoKeys && glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) grf |= 1ull << (PCA_Max + 4);
+#endif
     if (!s_fSplitNoKeys && glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS) grf |= 1ull << (PCA_Max + 5);
     return grf;
 }
