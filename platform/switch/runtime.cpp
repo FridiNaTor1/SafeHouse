@@ -11,6 +11,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +20,7 @@ extern "C" {
 #include <filesystem>
 #include <mutex>
 #include <new>
+#include <pthread.h>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -133,7 +135,38 @@ void* ThreadEntry(void* p)
     }
     return t.func(t.arg);
 }
+
+// The detached threads (__syscall_thread_detach below) that were not joined yet
+std::mutex g_detachedLock;
+std::vector<pthread_t> g_detached;
+// (libnx's struct __pthread_t begins with its Thread)
+bool Ended(pthread_t thread) { return R_SUCCEEDED(waitSingleHandle(reinterpret_cast<Thread*>(thread)->handle, 0)); }
+void JoinEndedThreads()
+{
+    std::vector<pthread_t> ended;
+    {
+        std::lock_guard lock(g_detachedLock);
+        const auto keep = std::partition(g_detached.begin(), g_detached.end(), [](pthread_t t) { return !Ended(t); });
+        ended.assign(keep, g_detached.end());
+        g_detached.erase(keep, g_detached.end());
+    }
+    for (pthread_t t : ended) pthread_join(t, nullptr);
+}
 }  // namespace
+
+void JoinDetachedThreads()
+{
+    for (;;)
+    {
+        std::vector<pthread_t> all;
+        {
+            std::lock_guard lock(g_detachedLock);
+            all.swap(g_detached);
+        }
+        if (all.empty()) return;
+        for (pthread_t t : all) pthread_join(t, nullptr);   // (which may have started others)
+    }
+}
 
 const Paths& GetPaths() { return g_paths; }
 
@@ -349,6 +382,7 @@ int RunGame(const Game& game, int argc, char** argv, void (*beforePlay)())
 
 void Shutdown()
 {
+    JoinDetachedThreads();
     StopAudio();
     EndLoadingBoost();
     SetGameConfiguration(false);   // (the next program, the launcher or the Homebrew Menu, with the launcher's configuration)
@@ -436,10 +470,20 @@ extern "C" int __wrap_avformat_open_input(AVFormatContext** context, const char*
 extern "C" int __real___syscall_thread_create(struct __pthread_t** thread, void* (*func)(void*), void* arg, void* stack_addr, size_t stack_size);
 extern "C" int __wrap___syscall_thread_create(struct __pthread_t** thread, void* (*func)(void*), void* arg, void* stack_addr, size_t stack_size)
 {
+    CaneSwitch::JoinEndedThreads();
     auto* t = new CaneSwitch::Trampoline{func, arg};
     // (at least 256 KB of stack: the sound and decoder threads go deeper than libnx's default)
     if (!stack_addr && stack_size < (256u << 10)) stack_size = 256u << 10;
     const int r = __real___syscall_thread_create(thread, CaneSwitch::ThreadEntry, t, stack_addr, stack_size);
     if (r) delete t;
     return r;
+}
+
+// pthread_detach: libnx has none, newlib's then fails, and std::thread::detach ends the program for it. A detached thread
+// is kept here and joined once it has ended: when the next one starts, or at the end (JoinDetachedThreads).
+extern "C" int __syscall_thread_detach(struct __pthread_t* thread)
+{
+    std::lock_guard lock(CaneSwitch::g_detachedLock);
+    CaneSwitch::g_detached.push_back(thread);
+    return 0;
 }
