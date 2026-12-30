@@ -16,6 +16,7 @@
 #endif
 #include <windows.h>
 #endif
+#include "../platform/shader_packs.h"
 
 namespace slyforge {
 inline void SafeGuestPath(const std::filesystem::path& path) {
@@ -199,6 +200,15 @@ inline bool ReadStagedGuest(const std::filesystem::path& stagedDir, std::vector<
         preflight::Imports imports;
         if (!ValidateGuest(module.data(), module.size(), error, imports, behavior != nullptr, provide, call,
                            cameraRead, cameraWrite, uiDraw, uiInput, gadgetRead)) return false;
+        // The shared launcher and game reader must reject a malformed v2
+        // before any install, replacement or consent is applied. ABI validation
+        // itself remains standalone and does not depend on a JSON library.
+        if (imports.shaderPipeline) {
+            check(!behavior && id==packs::engine && requested.size()==3 && requested.back()=="world.read",
+                  "Shader pipelines require shader-engine, HUD and world.read");
+            try { (void)packs::embedded(module.data(),module.size()); }
+            catch (const std::exception&) { throw "invalid shader pipeline"; }
+        }
         if (independentUi) *independentUi = imports.independentUi;
         if (behavior) { *behavior = kind; *key = target; }
         if (worldRequested) *worldRequested = !behavior && requested.size() == 3 && requested.back()=="world.read";

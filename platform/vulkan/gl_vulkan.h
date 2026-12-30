@@ -87,6 +87,27 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
 #if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 // Host-compiled post effects only. Fixed scene, depth and frame layout.
 GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes);
+// Version 2 extends the same 400-byte prefix with a private std140 block.
+GLuint CreatePostEffectV2(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes);
+// Optional host-only ray-query variant. Keep the software program ready.
+// The layout adds a fragment-stage TLAS at set 3, binding 0. Preflight can
+// precede scene upload. Supply 9 world-space floats per triangle in atlas
+// order, already quantised to match the software path. False selects software.
+bool RayQuerySupported();
+GLuint CreatePostEffectV2Ray(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes);
+bool SetPostEffectRayScene(GLuint program, const float* xyz, unsigned triangles);
+// Stage the actual full-screen triangle pipeline before accepting a new
+// effect. Needs a complete destination, no GL binds or draw. Returns false
+// for incompatible attachments or a rejected driver pipeline.
+bool PreflightPostEffectV2(GLuint program, GLuint framebuffer);
+// Call after binding this program, draw framebuffer, scene (unit 0), depth (1)
+// and up to six additional inputs (2..7), immediately before the draw.
+// Use GL_TRIANGLES, fill, no blend and a full colour mask.
+// Copies 6416 bytes of light records and masks, optionally followed by 1792
+// bytes of pass data. Rejected uploads leave the previous block unchanged.
+bool SetPostEffectDataV2(GLuint program, const void* data, size_t bytes, unsigned extraInputs = 0);
+// Single-sampled, one-level GL_RGBA16F render targets through TexStorage2D.
+bool PostEffectFloatSupported();
 #endif
 // (VR) the objects the OpenXR session binds (XrGraphicsBindingVulkan2KHR)
 struct Handles { VkInstance instance; VkPhysicalDevice physicalDevice; VkDevice device; uint32_t queueFamily; uint32_t queueIndex; };
@@ -175,6 +196,20 @@ Stats TakeStats();
 // rings, the objects waiting for their frame to retire
 struct MemStats { size_t blocks = 0, blockBytes = 0, usedBytes = 0, ringBytes = 0, garbage = 0; };
 MemStats MemoryStats();
+
+// Flat Sly 3 scene targets. Probe the actual attachment formats, including
+// sparse MSAA support. The heap size is an upper bound, not free memory.
+struct SceneLimits {
+    uint32_t width = 0, height = 0, samples = 0;
+    uint64_t heap = 0;
+    bool budgetKnown = false;
+    uint64_t freeBytes = 0;
+};
+SceneLimits QuerySceneLimits();
+struct SceneStorage { GLuint colour = 0, depth = 0, msColour = 0, msDepth = 0; };
+// No descriptor or command is recorded until every new attachment exists.
+// The returned names are owned by the caller and use the normal deletion path.
+bool TrySceneStorage(int width, int height, int samples, SceneStorage& out);
 // (measurement: SLY2N_VKGPUTIME=N with SLY2N_VKGPUMARKS=1) a GPU timestamp in the frame's command stream; every N frames
 // the average GPU ms between each mark and the next, by the earlier mark's label (a string that outlives the run), stderr.
 bool GpuMarksOn();

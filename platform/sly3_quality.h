@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <utility>
 #include <string_view>
 #include <optional>
 
@@ -43,6 +44,7 @@ struct Policy {
     int anisotropy, parallax, pbr, reflections, fog, clouds, foam, mesh;
     int pomRange = 0, pomFade = 35; // world units, then percentage of the range used for fading
     int scale = 100, mipFilter = 1, mipBias = 0, maxMip = 12; // percent, trilinear, quarters, 12 = full chain
+    int lamps = 32, water = 1, v2Limits = 0, ao = 100, ssr = 100;
 };
 
 inline constexpr Policy policy(Mode mode) {
@@ -50,11 +52,11 @@ inline constexpr Policy policy(Mode mode) {
     // Material values are upper bounds on the selected pack's percentages.
     // Ultra and Cinematic preserve the whole range of the material sliders.
     switch (mode) {
-    case Mode::Low:       return { 720, UpscalePreset_Balanced,     0, .75f, false, true,   1,   0,   0,   0,  50,  25,   0, 0};
-    case Mode::Medium:    return {1080, UpscalePreset_UltraQuality, 0, 1.0f, true,  false,  4,  25,  75,  50,  75,  50,  50, 1, 800};
-    case Mode::High:      return {   0, -1,                         2, 1.5f, true,  false,  8,  50, 100,  75, 100, 100, 100, 2, 1600};
-    case Mode::Ultra:     return {   0, -1,                         4, 2.0f, true,  false, 16, 200, 200, 150, 150, 150, 150, 3};
-    case Mode::Cinematic: return {   0, -1,                         4, 2.0f, true,  false, 16, 200, 200, 150, 150, 150, 150, 4};
+    case Mode::Low:       return { 720, UpscalePreset_Balanced,     0, .75f, false, true,   1,   0,   0,   0,  50,  25,   0, 0, 0, 35, 100, 1, 0, 12, 8};
+    case Mode::Medium:    return {1080, UpscalePreset_UltraQuality, 0, 1.0f, true,  false,  4,  25,  75,  50,  75,  50,  50, 1, 800, 35, 100, 1, 0, 12, 16};
+    case Mode::High:      return {   0, -1,                         2, 1.5f, true,  false,  8,  50, 100,  75, 100, 100, 100, 2, 1600, 35, 100, 1, 0, 12, 32};
+    case Mode::Ultra:     return {   0, -1,                         4, 2.0f, true,  false, 16, 200, 200, 150, 150, 150, 150, 3, 0, 35, 100, 1, 0, 12, 64};
+    case Mode::Cinematic: return {   0, -1,                         4, 2.0f, true,  false, 16, 200, 200, 150, 150, 150, 150, 4, 0, 35, 100, 1, 0, 12, 128};
     default:              return {   0, -1,                         0, 1.0f, true,  false,  8, 200, 200, 150, 150, 150, 150, 2};
     }
 }
@@ -156,6 +158,18 @@ inline bool readLimits(const cane::ini::Document& doc, const char* group, Policy
             continue;
         }
         out.*field.value = n;
+    }
+    if (const auto* v=doc.find(group, "Lamp Budget")) {
+        int n{};
+        if (cane::settings::names::parseInt(*v,n) && n>=8 && n<=128 && !(n&(n-1))) out.lamps=n;
+    }
+    for (const auto& entry : {std::pair{"Water", &out.water}, {"Studio Limits", &out.v2Limits},
+                              {"Ambient Occlusion", &out.ao}, {"Screen Reflections", &out.ssr}}) {
+        if (const auto* v=doc.find(group,entry.first)) {
+            int n{};
+            if (cane::settings::names::parseInt(*v,n) && n>=0 &&
+                n<=((entry.second==&out.water || entry.second==&out.v2Limits) ? 1:100)) *entry.second=n;
+        }
     }
     return complete;
 }

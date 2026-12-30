@@ -34,7 +34,7 @@ noperspective in float vFog;
 #ifdef SLY_MATERIAL
 flat in vec4 vSfLayout; // tile half-texel, normal scale, native vertex color scale
 flat in vec4 vSfColor;
-flat in vec4 vSfParams; // metallic, roughness, pass + height in [0,.05], emission
+flat in vec4 vSfParams; // metallic, roughness, pass + height in [0,.12], emission
 in vec3 vSfNormal;
 in vec3 vSfEye;
 flat in uint vSfDistance;
@@ -148,8 +148,16 @@ vec2 SfPaletteTile(vec2 uv) {
 float SfReliefZ(vec2 uv) {
     return 1.0-SfSample(SfPaletteTile(uv)+vec2(.5,0.)).a;
 }
-vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV) {
+vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV,float refinement) {
     vec2 shift=viewDir.xy*depthUV/max(.14,viewDir.z);
+    // Cap the height ray at oblique angles. Both palette draws share the
+    // undistorted derivatives, source cell and same displaced hit.
+    if(refinement>0.) {
+        // A continuous knee keeps shallow detail, but a tall edge seen
+        // almost side-on cannot displace the entire neighbouring joint.
+        float limit=mix(.018,.040,smoothstep(.12,.52,viewDir.z));
+        shift*=mix(1.,limit*inversesqrt(limit*limit+dot(shift,shift)),refinement);
+    }
     if(dot(shift,shift)<1e-10)return uv;
     float steps=ceil(mix(46.,17.,clamp(viewDir.z,0.,1.)));
     if (vSfDistance != 0u && fract(vSfParams.z) <= .03) steps = min(steps, 20.);
@@ -173,7 +181,13 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV) {
         if(t>=SfReliefZ(uv-t*shift))hi=t;
         else lo=t;
     }
-    return uv-shift*(.5*(lo+hi));
+    float hit=.5*(lo+hi);
+    if(refinement>0.) {
+        float a=max(0.,SfReliefZ(uv-lo*shift)-lo);
+        float b=max(0.,hi-SfReliefZ(uv-hi*shift));
+        if(a+b>1.e-6) hit=mix(hit,mix(lo,hi,clamp(a/(a+b),0.,1.)),refinement);
+    }
+    return uv-shift*hit;
 }
 float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
     if(depth<.02 || dir.z<.02 || max(depthUV.x,depthUV.y)<.00015) return 1.;
@@ -200,7 +214,37 @@ float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
     }
     return 1.-.89*cover;
 }
+// Untagged pairs retain the title's two exact colour contributions.
+// Tagged pairs have a fixed 1/128 multiplier. Paired-only control bits
+// never occupy the lamp position, normal, guest flags or base alpha.
+vec3 SfEncode(vec3 c) {
+    c=max(c,vec3(0));
+    return mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,greaterThan(c,vec3(.0031308)));
+}
 vec4 SfPairedSurface() {
+    bool enhanced=vSfLayout.w<0.;
+    uint lights=enhanced?uint(-vSfLayout.w-1.):0u;
+    uint detail=enhanced?uint(fract(abs(vSfParams.w))*4194304.):0u;
+    float ggx=float(lights&255u)*(1./255.);
+    float oren=float((lights>>8u)&255u)*(1./255.);
+    float dielectric=float(lights>>16u)*(1./255.);
+    float relief=float(detail&255u)*(1./255.);
+    float horizon=float((detail>>8u)&255u)*(1./255.);
+    float wet=float(detail>>16u)*(1./63.);
+    vec2 factors=vSfParams.xy;
+    vec3 sky=normalize(vec3(.48,-.64,.52));
+    float keyFactor=0.;
+    bool moon=false;
+    // Match the linear moon source of caneAirSource, before extinction.
+    const vec3 moonlight=vec3(.085,.12,.19);
+    if(enhanced && factors.x<0.) {
+        uvec2 bits=uvec2(-factors.x-1.,factors.y);
+        moon=(bits.x&(1u<<21u))!=0u;
+        vec2 a=radians(vec2(float((bits.x>>12u)&511u)-180.,float((bits.y>>12u)&127u)-12.));
+        sky=vec3(cos(a.x)*cos(a.y),sin(a.x)*cos(a.y),sin(a.y));
+        keyFactor=float(bits.y>>19u)/31.;
+        factors=vec2(bits & uvec2(4095u))*(1./4095.);
+    }
     vec3 dpdx=-dFdx(vSfEye),dpdy=-dFdy(vSfEye);
     vec2 ux=dFdx(vUv),uy=dFdy(vUv);
     float det=ux.x*uy.y-ux.y*uy.x;
@@ -219,7 +263,8 @@ vec4 SfPairedSurface() {
     ratio=min(ratio.x,ratio.y)/ratio;
     float texel=max(length(ux),length(uy));
     float fade=valid ? (1.-smoothstep(.006,.025,texel))*smoothstep(.035,.145,eye.z) : 0.;
-    vec2 depthUV=ratio*fract(vSfParams.z)*(fade*SfPomVisibility());
+    float distanceFade=SfPomVisibility();
+    vec2 depthUV=ratio*fract(vSfParams.z)*fade*distanceFade;
     if (vSfParams.w<0.) {
         // Ease the whole ray (not just one component) into the UV boundary
         // so an oblique view cannot stretch a door frame across the panel.
@@ -229,21 +274,38 @@ vec4 SfPairedSurface() {
         vec2 taper=smoothstep(vec2(0.),max(vec2(.0001),travel*1.25),room);
         depthUV*=min((mask&1)!=0?taper.x:1., (mask&2)!=0?taper.y:1.);
     }
-    vec2 coord=SfReliefUV(vUv,eye,depthUV);
+    vec2 coord=SfReliefUV(vUv,eye,depthUV,relief);
     vec2 uv=SfPaletteTile(coord);
     bool added=vSfParams.z>=.5;
     vec3 pigment=SfSample(uv+(added?vec2(.5):vec2(0.))).rgb;
-    vec3 color=clamp(pigment*vColor.rgb*vSfLayout.w,0.,1.);
+    vec3 color=clamp(pigment*vColor.rgb*(enhanced ? 1./128.:vSfLayout.w),0.,1.);
     vec3 unlit=color;
     float pbr=SfPbrWeight();
     if(pbr<=0. || fade<=0.) return vec4(color*255.,vColor.a);
     vec4 normalHeight=SfSample(uv+vec2(.5,0.));
-    vec3 orm=SfSample(uv+vec2(0.,.5)).rgb;
+    vec4 stored=SfSample(uv+vec2(0.,.5));
+    vec3 orm=stored.rgb;
     vec3 bump=normalHeight.xyz*2.-1.;
     bump.y=-bump.y;
-    vec3 mapped=SfUnit(vec3(bump.xy*SfNormalWeight()*fade,max(.12,bump.z)));
+    float damp=0.;
+    if(wet>0.) {
+        // A thinner film adheres to vertical faces. Modulate by the authored
+        // height and open area so wood grain and stone joints stay distinct.
+        float exposure=smoothstep(-.4,0.,n.z)*mix(.34,1.,smoothstep(.08,.90,n.z));
+        damp=wet*exposure*mix(.84,1.,orm.r)*mix(1.,.84,normalHeight.a)*fade;
+    }
+    float response=1.-(1.-ggx)*(1.-horizon)*(1.-damp);
+    vec3 mapped=vec3(bump.xy*SfNormalWeight()*fade,max(.12,bump.z));
+    if(response>0.) {
+        // Limit slopes, not normal components. Preserve the azimuth and
+        // small gradients on both passes, including mirrored UV islands.
+        float cap=mapped.z*mix(.87,.52,damp);
+        mapped.xy*=mix(1.,cap*inversesqrt(cap*cap+dot(mapped.xy,mapped.xy)),response);
+    }
+    mapped=SfUnit(mapped);
     vec3 worldN=SfUnit(t*mapped.x+b*mapped.y+n*mapped.z);
     vec3 key=normalize(vec3(.48,-.64,.52));
+    if(keyFactor>0.) key=SfUnit(mix(key,sky,keyFactor));
     vec3 lampVector=vSfEye+vSfColor.xyz;
     float radius=max(1.,-vSfColor.w-1.);
     float att=1.-smoothstep(.08,1.,length(lampVector)/radius);
@@ -251,6 +313,16 @@ vec4 SfPairedSurface() {
     vec3 l=SfUnit(mix(key,lamp,att));
     vec3 ls=vec3(dot(l,t),dot(l,b),dot(l,n));
     float visibility=SfReliefHorizon(coord,ls,depthUV,1.-normalHeight.a);
+    if(horizon>0. && visibility<1.) {
+        // Fade the self shadow towards the contact instead of painting the
+        // full depth ray black. Smooth shallow creases with two lateral taps.
+        vec2 dv=vec2(-ls.y,ls.x)*vSfLayout.xy;
+        float a=SfReliefHorizon(coord+dv,ls,depthUV,1.-normalHeight.a);
+        float b2=SfReliefHorizon(coord-dv,ls,depthUV,1.-normalHeight.a);
+        float penumbra=.5*visibility+.25*(a+b2);
+        visibility=mix(visibility,pow(max(.08,penumbra),.72),horizon);
+    }
+    if(distanceFade<1.) visibility=mix(1.,visibility,distanceFade);
     float nl=max(dot(worldN,l),0.);
     float shade=clamp(visibility*orm.r*(.64+.79*nl),.12,1.45);
     if (vSfParams.w<0.) {
@@ -258,33 +330,170 @@ vec4 SfPairedSurface() {
         float fill=.72+.074*max(0.,worldN.z);
         shade=clamp(orm.r*(fill*mix(.58,1.,visibility)+.74*nl*visibility),.36,1.45);
     }
+    float metal=clamp(orm.b*factors.x,0.,1.);
+    float rough=clamp(orm.g*factors.y,.15,.97);
+    if(enhanced) {
+        rough=mix(rough,max(min(rough,.235),rough*.54),damp);
+        float sigma=rough*rough;
+        float projected=max(0.,dot(l,v)-nl*max(dot(worldN,v),0.));
+        float a=1.-.5*sigma/(sigma+.33);
+        float b2=.45*sigma/(sigma+.09);
+        float diffuse=mix(1.,a+b2*projected/max(.065,max(nl,dot(worldN,v))),oren*nl);
+        // Paired pigment already carries baked contrast. Height occludes the
+        // key, not the whole sky. AO modulates the indirect component once.
+        // Use the same approximate SDR gain for both additive palette draws.
+        float indirect=(.62+.14*max(worldN.z,0.))*mix(.56,1.,orm.r);
+        float direct=.85*nl*visibility*diffuse;
+        shade=mix(shade*diffuse,sqrt(indirect+direct),response);
+        shade*=sqrt(1.-ggx*mix(.045,.22,metal));
+        // A damp porous substrate returns less diffuse energy. Preserve more
+        // of the dry colour on sealed metal and on vertical trim.
+        float porosity=clamp(orm.g*(1.-metal),0.,1.);
+        shade*=sqrt(max(0.,1.-damp*mix(.19,.62,porosity)));
+    }
     color*=mix(1.,shade,fade);
     if(!added && fade>.001){
         // Cook-Torrance / GGX highlights. The red channel is occlusion,
         // green is the material's relative roughness, blue is its metal mask.
         vec3 h=SfUnit(l+v);
         float nv=clamp(dot(worldN,v),.025,1.),nh=clamp(dot(worldN,h),0.,1.);
-        float rough=clamp(orm.g*vSfParams.y,.15,.97);
         float k=(1.+rough)*(1.+rough)*.125;
         float a2=rough*rough*rough*rough;
         float q=nh*nh*(a2-1.)+1.;
         float d=a2/max(3.14159265*q*q,1e-6);
         float g=.25/max(mix(nv,1.,k)*mix(nl,1.,k),.001);
-        vec3 f0=mix(vec3(.046),SfLinear(pigment),orm.b*vSfParams.x);
+        vec3 f0=mix(vec3(.046*mix(1.,stored.a,dielectric)),SfLinear(pigment),metal);
         vec3 f=f0+(1.-f0)*pow(1.-clamp(dot(h,v),0.,1.),5.);
         float cavity=visibility*orm.r*fade;
         vec3 directColor=mix(vec3(.57,.76,1.),vec3(1.,.51,.19),att);
         vec3 spec=nl*f*d*g*cavity;
         // A broad cool reflection in upward facing, smoothly worn patches.
         float sheen=pow(1.-nv,3.)*max(worldN.z,0.)*(1.-rough)*cavity;
-        color+=directColor*(spec/(.40+spec)*.59+nl*att*.3*pigment*cavity)
-             +vec3(.11,.18,.26)*sheen;
+        vec3 local=nl*att*.3*pigment*cavity;
+        vec3 legacy=directColor*(spec/(.40+spec)*.59+local)+vec3(.11,.18,.26)*sheen;
+        if(ggx>0.) {
+            float gv=nl*sqrt(a2+(1.-a2)*nv*nv);
+            float gl=nv*sqrt(a2+(1.-a2)*nl*nl);
+            float smith=.5/max(gv+gl,1.e-6);
+            vec3 radiance=nl*f*d*smith*cavity;
+            vec3 celestial=mix(vec3(.70,.80,.98),moon?moonlight:vec3(1.,.76,.49),keyFactor);
+            vec3 incident=mix(celestial,vec3(1.,.48,.16),att);
+            vec3 lobe=radiance/(1.+radiance);
+            // The liquid coat below supplies its own reflected key. Share
+            // the incident energy instead of placing two bright lobes on
+            // the same wet paving stone.
+            float baseShare=1.-.72*damp;
+            vec3 glint=incident*(.78*baseShare*lobe+local*SfLinear(pigment));
+            glint+=vec3(.085,.124,.185)*sheen*mix(.21,1.,damp);
+            vec3 matte=SfLinear(max(vec3(0.),color));
+            vec3 combined=SfEncode(matte+glint*max(vec3(0.),1.-matte));
+            color=mix(color+legacy,combined,ggx);
+        } else color+=legacy;
+        if(damp>0.) {
+            // Reflect the sky hemisphere and active light once on the base
+            // draw. The thin film is dielectric even over metallic pigment.
+            vec3 coat=SfUnit(mix(worldN,n,.38*damp));
+            vec3 r=reflect(-v,coat);
+            float facing=dot(coat,v);
+            float fresnel=.0204+.9796*pow(1.-clamp(facing,0.,1.),5.);
+            float skyView=smoothstep(-.40,.56,r.z);
+            vec3 field=mix(vec3(.075,.070,.062),vec3(.36,.48,.62),skyView);
+            float glimmer=pow(clamp(dot(r,l),0.,1.),mix(88.,16.,rough));
+            vec3 source=mix(mix(vec3(.68,.77,.94),moon?moonlight:vec3(1.,.81,.58),keyFactor),
+                            vec3(1.,.56,.23),att);
+            float filmVisibility=visibility*smoothstep(.0,.25,dot(coat,l));
+            field+=source*glimmer*filmVisibility*mix(.80,.45,rough);
+            float weight=damp*fresnel*smoothstep(-.18,.06,facing)*
+                         mix(.36,1.,orm.r)*(1.-.55*rough);
+            color=SfEncode(mix(SfLinear(clamp(color,0.,1.)),field,weight));
+        }
     }
     return vec4(clamp(mix(unlit,color,pbr),0.,1.)*255.,vColor.a);
 }
+// Shader Studio v2, single-layer resource atlases only. A packed float
+// carries two unorm10 controls (shader_studio_material.h).
+vec2 SfStudioPair(float packedValue)
+{
+    float code = packedValue * 1048576.0;
+    return vec2(mod(code, 1024.0), floor(code / 1024.0)) / 1023.0;
+}
+
+vec2 SfStudioRelief(vec2 uv, vec3 eye, vec2 depthUV)
+{
+    vec2 shift = eye.xy * depthUV * (smoothstep(0.07, 0.25, eye.z) / max(eye.z, 0.20));
+    // Keep an isolated panel in its original cell. Taper both components
+    // together so a glancing ray never bends along a tile boundary.
+    vec2 room = min(fract(uv), 1.0 - fract(uv)) - vSfLayout.xy;
+    vec2 reach = room / max(abs(shift), vec2(1e-8));
+    shift *= smoothstep(0.0, 2.0, min(reach.x, reach.y));
+    // A flat or absent map intersects at zero. Returning the first finite
+    // bisection midpoint here would move even an unraised surface.
+    if (dot(shift, shift) < 1e-10 || SfLayerDepth(uv) <= 1e-6) return uv;
+    float count = ceil(mix(24.0, 8.0, clamp(eye.z, 0.0, 1.0)));
+    float lo = 0.0, hi = 1.0;
+    for (int i = 1; i <= 24; ++i)
+    {
+        float z = float(i) / count;
+        if (z >= 1.0 || z >= SfLayerDepth(uv - shift * z)) { hi = min(z, 1.0); break; }
+        lo = z;
+    }
+    for (int i = 0; i < 5; ++i)
+    {
+        float z = (lo + hi) * 0.5;
+        if (z >= SfLayerDepth(uv - shift * z)) hi = z;
+        else lo = z;
+    }
+    return uv - shift * (0.5 * (lo + hi));
+}
+
+// Horizon of the authored height field in the existing sky-key direction.
+// Neither the baked colour nor the emissive tile receives this shadow.
+float SfStudioHorizon(vec2 uv, vec3 dir, vec2 depthUV, float depth)
+{
+    if (depth <= 0.01 || dir.z <= 0.02 || max(depthUV.x, depthUV.y) <= 1e-5) return 1.0;
+    vec2 ray = dir.xy * depthUV / max(dir.z, 0.20);
+    float cover = 0.0;
+    for (int i = 1; i <= 8; ++i)
+    {
+        float t = float(i) / 9.0;
+        float rise = depth * t;
+        vec2 tap = uv + ray * rise;
+        vec2 cell = tap - floor(uv);
+        if (any(lessThan(cell, vSfLayout.xy)) || any(greaterThan(cell, 1.0 - vSfLayout.xy))) break;
+        float blocker = depth - rise - SfLayerDepth(tap);
+        cover = max(cover, smoothstep(0.02, 0.13, blocker) * (1.0 - 0.55 * t));
+    }
+    return 1.0 - cover * smoothstep(0.02, 0.25, dir.z);
+}
+
+// Share the existing GGX distribution and Schlick Fresnel. At full GGX
+// the sky key supplies one irradiance to both lobes, with height-correlated
+// Smith visibility. Split diffuse energy by (1 - F) and (1 - metal).
+vec3 SfStudioKey(vec3 diffuse, vec3 f, float d, float legacyVisibility,
+                 float nv, float nl, float lv, float r, float a2, float ggx, float oren)
+{
+    // Oren-Nayar rough diffuse. The projected azimuth term cancels the
+    // sine denominators, including at a perpendicular view.
+    float sigma2 = r * r;
+    float a = 1.0 - 0.5 * sigma2 / (sigma2 + 0.33);
+    float b = 0.45 * sigma2 / (sigma2 + 0.09);
+    float projected = max(0.0, lv - nl * nv) / max(nl, nv);
+    vec3 matte = 0.12 * diffuse * mix(1.0, a + b * projected, oren);
+    float gv = nl * sqrt(a2 + (1.0 - a2) * nv * nv);
+    float gl = nv * sqrt(a2 + (1.0 - a2) * nl * nl);
+    float smith = 0.5 / max(gv + gl, 1e-6);
+    vec3 legacy = matte + f * d * legacyVisibility;
+    vec3 corrected = matte * (1.0 - f) + (0.12 * 3.14159265) * f * d * smith;
+    return nl * mix(legacy, corrected, ggx);
+}
+
 vec4 SfSurface()
 {
     if(vSfLayout.x>0. && vSfColor.a<0.)return SfPairedSurface();
+    bool studio = vSfLayout.x > 0.0 && vSfLayout.z < 0.0 && vSfColor.x >= -3.0 && vSfColor.x <= -2.0;
+    vec2 mode = studio ? SfStudioPair(vSfColor.y) : vec2(0.0); // rough diffuse, refined relief
+    vec2 maps = studio ? SfStudioPair(vSfColor.z) : vec2(0.0); // horizon, dielectric mask
+    float dielectric = 1.0, contact = 1.0;
     vec4 albedo = vec4(1.0);
     vec3 orm = vec3(1.0), emission = vec3(0.0);
     vec3 n = SfUnit(vSfNormal);
@@ -295,7 +504,7 @@ vec4 SfSurface()
         vec3 dx = -dFdx(vSfEye), dy = -dFdy(vSfEye);
         vec2 stx = dFdx(vUv), sty = dFdy(vUv);
         float det = stx.x * sty.y - stx.y * sty.x;
-        float scale = fract(vSfParams.z) * SfPomVisibility();
+        float scale = fract(vSfParams.z);
         vec2 coord = vUv;
         bool relief = scale > 0.0 || vSfLayout.x < 0.0;
         if (relief && dot(n,n) < 0.5) n = SfUnit(cross(dx,dy));
@@ -306,6 +515,8 @@ vec4 SfSurface()
         vec3 b = vec3(0.0);
         float footprint = max(length(stx),length(sty));
         float fade = 1.0 - smoothstep(0.012, 0.045, footprint);
+        vec2 depthUV = vec2(0.0);
+        float horizonFade = 0.0;
         if (validBasis)
         {
             t = SfUnit(t);
@@ -315,7 +526,19 @@ vec4 SfSurface()
                 // Account for mirrored UVs and the two viewport Y conventions.
                 if (dot(b, (dy * stx.x - dx * sty.x) * sign(det)) < 0.0) b = -b;
                 vec3 v = SfUnit(vSfEye);
-                coord = SfParallax(vUv, vec3(dot(t,v),dot(b,v),dot(n,v)), scale * fade);
+                vec3 eye = vec3(dot(t,v),dot(b,v),dot(n,v));
+                float distanceFade = SfPomVisibility();
+                scale *= distanceFade;
+                if (mode.y < 1.0) coord = SfParallax(vUv, eye, scale * fade);
+                if (mode.y > 0.0 || maps.x > 0.0)
+                {
+                    vec2 axes = max(vec2(length(dx * sty.y - dy * stx.y),
+                                         length(dy * stx.x - dx * sty.x)), vec2(1e-8));
+                    depthUV = min(axes.x, axes.y) / axes * (scale * fade);
+                    horizonFade = fade * smoothstep(0.07, 0.25, eye.z) * distanceFade;
+                    if (mode.y > 0.0)
+                        coord = mix(coord, SfStudioRelief(vUv, eye, depthUV), mode.y);
+                }
             }
         }
         vec3 delta = vec3(0.0, 0.0, 1.0);
@@ -348,8 +571,17 @@ vec4 SfSurface()
         {
             vec2 uv = SfTile(coord);
             albedo = SfSample(uv);
-            delta = SfSample(uv + vec2(0.5, 0.0)).xyz * 2.0 - 1.0;
-            orm = SfSample(uv + vec2(0.0, 0.5)).rgb;
+            vec4 normalHeight = SfSample(uv + vec2(0.5, 0.0));
+            delta = normalHeight.xyz * 2.0 - 1.0;
+            vec4 ormMask = SfSample(uv + vec2(0.0, 0.5));
+            orm = ormMask.rgb;
+            dielectric = mix(1.0, ormMask.a, maps.y);
+            if (maps.x > 0.0 && horizonFade > 0.0 && vSfParams.z < 0.5)
+            {
+                vec3 key = normalize(vec3(0.45, -0.5, 1.0));
+                vec3 direction = vec3(dot(t,key), dot(b,key), dot(n,key));
+                contact = mix(1.0, SfStudioHorizon(coord, direction, depthUV, 1.0 - normalHeight.a), maps.x * horizonFade);
+            }
             emission = SfLinear(SfSample(uv + vec2(0.5, 0.5)).rgb) * vSfParams.w;
         }
         if (validBasis)
@@ -367,7 +599,7 @@ vec4 SfSurface()
     if (albedo.a * vSfColor.a < 0.5) discard;
     // Preserve native forward lighting and its additive pass. A fixed sky
     // direction contributes a GGX highlight once, alongside the first pass.
-    vec3 base = SfLinear(albedo.rgb) * (vSfLayout.x < 0.0 ? vec3(1.0) : vSfColor.rgb);
+    vec3 base = SfLinear(albedo.rgb) * (vSfLayout.x < 0.0 || studio ? vec3(1.0) : vSfColor.rgb);
     float metal = orm.b * vSfParams.x;
     vec3 light = SfLinear(clamp(vColor.rgb * vSfLayout.w, 0.0, 1.0));
     vec3 rgb = base * light * orm.r * (1.0 - 0.8 * metal);
@@ -381,9 +613,13 @@ vec4 SfSurface()
         float d = a2 / max(3.14159265 * q*q, 1e-8);
         float k = (r+1.0)*(r+1.0) * 0.125;
         float visibility = 0.25 / (mix(nv, 1.0, k) * mix(nl, 1.0, k));
-        vec3 f0 = mix(vec3(0.04), base, metal);
+        vec3 f0 = mix(vec3(0.04 * dielectric), base, metal);
         vec3 fresnel = mix(f0, vec3(1.0), pow(1.0 - clamp(dot(v,h), 0.0, 1.0), 5.0));
-        rgb += emission + nl * (0.12 * base * (1.0-metal) + fresnel * d * visibility);
+        if (studio)
+            rgb += emission + contact * SfStudioKey(base * (1.0 - metal), fresnel, d, visibility,
+                nv, nl, dot(l,v), r, a2, -vSfColor.x - 2.0, mode.x);
+        else
+            rgb += emission + nl * (0.12 * base * (1.0-metal) + fresnel * d * visibility);
     }
     rgb = clamp(mix(base*light,rgb,SfPbrWeight()), 0.0, 1.0);
     rgb = mix(rgb * 12.92, 1.055 * pow(rgb, vec3(1.0/2.4)) - 0.055, greaterThan(rgb, vec3(0.0031308)));

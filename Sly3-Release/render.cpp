@@ -13,10 +13,13 @@
 #include "runtime/library.h"
 #include "runtime/pack_materials.h"
 #include "optics3.h"
-#include "shader_menu.h"
-#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
+#include "shader_studio_material.h"
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+#include "shader_studio_projection.h"
 #include "shader_water_mask.h"
+#include "shader_studio_weather.h"
 #endif
+#include "shader_menu.h"
 void slyforge::packs::configureMaterials(const std::filesystem::path& pack) { materials.configure(pack); }
 #endif
 #include "drawdist.h"
@@ -1311,6 +1314,11 @@ struct CMD
     uint8_t fAlphaKept = 0;     // (CMDK_ShadowBegin) nothing in the phase writes the frame's alpha (ShadowFetchMode)
     uint8_t fClipFixed = 0;     // (SLY2N_SORTJOIN) fNoClip is its run's in the order as recorded: runs join only draws of one choice
     uint32_t irect = UINT32_MAX;   // (the sorted kinds' pass draws) its screen rectangles (SortJoinSegment); none: the frame
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    // Remember the source pass even if the cached state has had its alpha
+    // test folded away. This fits the existing padding on 64-bit hosts.
+    bool foldedSkyOver = false;
+#endif
     const DRAWREC* prec = nullptr;
     const SUBGLOB* psub = nullptr;
 };
@@ -5251,12 +5259,47 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     if (fFadeSkyOpen)
     {
         g_fFadeSkyPass = true;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+        slyforge::packs::weather::frame.inSky = !pv.pstereo;
+#endif
         s_cFadeSky = CFadesSky3(s_argbaFadeSky, 8);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+        slyforge::packs::weather::frame.inSky = false;
+#endif
         fFadeSkyOpen = s_cFadeSky > 0;
 #ifdef SLY_RUNTIME_BEHAVIOR
         fFadeSkyOpen |= slyforge::commands::environmentApi::hasSky();
 #endif
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    bool materialSkyReady=false;
+#endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    // Separate the actual SKY prefix from any later kind-1 screen layers.
+    // Reuse an existing command barrier without drawing a fade or modifying
+    // scene colour, depth, stencil or alpha. A foreign prefix fails closed.
+    auto& skyView=slyforge::packs::projection::mainView;
+    bool skyOpen=skyView.valid && skyView.sky.target && skyView.sky.actors &&
+        pv.irtgt<0 && !pv.fForeground && !pv.pstereo && !g_fMultiviewPass;
+    auto endSkySnapshot=[&]() {
+        skyOpen=false;
+        for(const auto& item:s_acmd) {
+            if(item.cmdk!=CMDK_Pass || !item.count) continue;
+            if(item.prec && item.prec->kind<=1 && skyView.ownsSky(item.prec->psgs))
+                ++skyView.sky.draws;
+            else ++skyView.sky.foreign;
+        }
+        if(!skyView.sky.draws || skyView.sky.foreign) return;
+        endSegment(!s_fNoRegroup && kindSeg>=0 && !fSortedKind(kindSeg));
+        CMD snapshot;
+        snapshot.cmdk=CMDK_FadeSky;
+        snapshot.order=1; // An observation only. Real fade commands use order zero.
+        s_acmd.push_back(snapshot);
+        endSegment(false);
+        // Only subsequent materials have a verified SKY prefix in this view.
+        materialSkyReady=true;
+    };
+#endif
     auto addFadeSky = [&]() {
         fFadeSkyOpen = false;
         endSegment(!s_fNoRegroup && kindSeg >= 0 && !fSortedKind(kindSeg));
@@ -5440,6 +5483,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         if (s_grfSkipKinds && rec.kind >= 0 && rec.kind < 64 && ((s_grfSkipKinds >> rec.kind) & 1)) continue;
         const GLOB& glob = *rec.pglob;
         const GLOB& geom = *rec.pglobGeom;
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+        if(skyOpen && !s_acmd.empty() && (rec.kind>1 || !skyView.ownsSky(rec.psgs))) endSkySnapshot();
+#endif
         if (fFadeSkyOpen && rec.kind > 1) addFadeSky();
         if (rec.kind != kindSeg) shadowPhase(rec.kind);
         if (rec.kind == 7 && icmdShPhase >= 0)
@@ -5605,6 +5651,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                 const slyforge::packs::Surface* localMaterial=nullptr;
                 GLuint localTex=0, addTex=0;
                 uint32_t localRec=irec;
+                bool studioTagged=false;
                 const auto& overrides=slyforge::packs::materials.byTexture;
                 if (!material && !overrides.empty() && !rec.pamatBone && !sub.psaa && rec.alpha==1.f && geom.iSpec==-1) {
                     for (const auto& pass:passes) {
@@ -5648,23 +5695,29 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             auto r=s_arecgpu[irec];
                             const auto& f=localMaterial->factors;
                             // Keep spec1.z clear for the native specular path.
-                            // One flag bit and a fixed-point displacement in tile units.
+                            // REC.bone.w carries height and the optional POM distance limit.
                             const auto& tuning = slyforge::packs::browser.applied;
+                            const auto& quality = sly3::quality::limits;
                             const bool hasTuning = slyforge::packs::browser.available();
                             const int parallax = std::min(hasTuning ? tuning.parallax : 100, sly3::quality::limits.parallax);
                             const int pbr = std::min(hasTuning ? tuning.pbr : 100, sly3::quality::limits.pbr);
                             static const bool traceQuality = std::getenv("SLY3_QUALITY_TRACE") != nullptr;
                             if (traceQuality) {
-                                static int previous = -1;
-                                const int applied = parallax * 256 + pbr;
+                                static std::array<int,4> previous{-1};
+                                const std::array<int,4> applied{parallax, pbr, quality.pomRange, quality.pomFade};
                                 if (previous != applied) {
                                     std::printf("quality: material-draw parallax=%d pbr=%d\n", parallax, pbr);
+                                    std::printf("quality: pom-range-cm=%d fade-percent=%d\n",
+                                                quality.pomRange, quality.pomFade);
                                     previous = applied;
                                 }
                             }
+                            const bool allowStudio = localMaterial->atlas && pv.irtgt < 0 &&
+                                !pv.fForeground && !pv.pstereo && !g_fMultiviewPass;
                             const float depth = std::min(localMaterial->layered ? .12f : .05f,
-                                localMaterial->heightScale * (.01f * float(parallax)));
-                            r.bone.w = sly3::quality::materialWord(depth, sly3::quality::limits);
+                                localMaterial->heightScale * (.01f * float(parallax))) *
+                                (allowStudio?slyforge::packs::studioMaterial::active.scale:1.f);
+                            r.bone.w = sly3::quality::materialWord(depth, quality);
                             r.spec0=glm::vec4(1.f);
                             if(addTex) {
                                 // The paired tile has no base-colour multiplier.
@@ -5701,6 +5754,13 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             const float normalAndPbr = -(4.f * float(pbr+1) + f.normalScale);
                             r.specPos={localMaterial->width ? halfX/localMaterial->width : 0.f,
                                        localMaterial->height ? .5f/localMaterial->height : 0.f,normalAndPbr,1.f/128.f};
+                            if (allowStudio) {
+                                if (localMaterial->layered && addTex)
+                                    studioTagged=slyforge::packs::studioMaterial::applyPair(
+                                        r.specPos,r.spec1,pbr,depth,materialSkyReady);
+                                else if (!localMaterial->layered)
+                                    studioTagged=slyforge::packs::studioMaterial::apply(r.spec0,pbr,depth);
+                            }
                             localRec=uint32_t(s_arecgpu.size());
                             s_arecgpu.push_back(r);
                             break;
@@ -5709,8 +5769,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                 }
 #if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
                 auto& waterMask = slyforge::packs::water::frame;
-                bool captureWater = waterMask.active && pv.irtgt < 0 && !pv.fForeground && !pv.pstereo &&
-                    rec.kind > 1 && !rec.pamatBone && rec.pmat && rec.alpha > 0.f && waterMask.matches(sub.pshd);
+                const auto* captureWater = waterMask.active && pv.irtgt < 0 && !pv.fForeground && !pv.pstereo &&
+                    rec.kind > 1 && !rec.pamatBone && rec.pmat && rec.alpha > 0.f ? waterMask.find(sub.pshd) : nullptr;
+                uint32_t waterPass=UINT32_MAX;
+                bool waterSolid=true, waterCull=false;
 #endif
                 const auto originalId=base.idraw;
 #endif
@@ -5747,6 +5809,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                         istate = IstateOf(state);
                     }
 #endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                    base.foldedSkyOver = false;
+#endif
                     if (s_astate[istate].ate)
                     {
                         const ALLPASS ap = AllPassOf(istate);
@@ -5758,18 +5823,29 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                         else if ((fSingleSample || vMin == vMax) && vMax <= ap.vFail)
                         {
                             if (ap.istateAltFail == UINT32_MAX) { ++g_renderstats.cfailAll; continue; }   // (the passing sub-draw: keeps nothing)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                            const DSTATE& src = s_astate[istate];
+                            base.foldedSkyOver = src.atst==5 && src.aref==126 && src.afailMode==2;
+#endif
                             istate = ap.istateAltFail;
                         }
                     }
                     base.istate = fFbaPass && (rec.kind == 4 || rec.kind == 6) ? IstateFba(istate) : istate;
                     base.order = pc.order;
 #if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
-                    // Draw and coverage share the same LOD, template and transform.
-                    // A second CLUT or blend pass must not emit duplicate triangles.
+                    // EmitPass splits an alpha test into passing and failing
+                    // draws. FB_ONLY and RGB_ONLY still colour the background
+                    // without writing depth. Aggregate surviving subdraws of
+                    // the first colour pass only, ignoring later CLUT layers.
                     if (captureWater && (s_astate[base.istate].colorMask & 1)) {
-                        waterMask.capture(geom, sub, *rec.pmat, pv.matWorldToClip, pv.pos,
-                                          s_astate[base.istate].depthMask != 0);
-                        captureWater = false;
+                        const uint32_t pass=pc.order/4;
+                        if (waterPass==UINT32_MAX) {
+                            waterPass=pass;
+                            waterCull=s_astate[base.istate].fCull!=0;
+                            waterSolid=s_astate[base.istate].depthMask!=0;
+                        } else if (pass==waterPass && captureWater->flow!=slyforge::packs::water::Flow::Flat) {
+                            waterSolid=waterSolid && s_astate[base.istate].depthMask!=0;
+                        }
                     }
 #endif
                     // (bindless / arrays: each pass draw its own draw entry, for its texture handle or layer: s_atexh)
@@ -5779,7 +5855,45 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                         s_adrawgpu.push_back(drawgpu);
                     }
                     s_acmd.push_back(base);
+#ifdef SLY_RUNTIME_BEHAVIOR
+                    // Report the first tagged pass actually queued for this texture.
+                    // This is CPU draw evidence, not a count of visible fragments.
+                    if (studioTagged && drawMaterial==localMaterial && drawgpu.irec==localRec &&
+                        !slyforge::packs::materials.studioTrace.empty()) {
+                        auto& pending=slyforge::packs::materials.studioTrace;
+                        const auto it=pending.find(pc.istate<s_astate.size() &&
+                            s_astate[pc.istate].tex==addTex && addTex ? addTex:localTex);
+                        const auto& state=s_astate[base.istate];
+                        const auto& r=s_arecgpu[localRec];
+                        const bool bound=it!=pending.end() && state.fMaterial &&
+                            state.tex==localMaterial->atlas && r.specPos.x>0.f && r.specPos.z<0.f;
+                        if (bound && localMaterial->layered && r.specPos.w<0.f && r.spec0.w<0.f) {
+                            const unsigned lights=unsigned(-r.specPos.w)-1u;
+                            const float value=std::abs(r.spec1.w);
+                            const unsigned surface=unsigned((value-std::floor(value))*4194304.f);
+                            std::printf("resource-packs: studio-v2 %s pair=%u pbr=%u height16=%u ggx8=%u "
+                                        "oren8=%u relief8=%u shadow8=%u specular8=%u wet6=%u key=%d\n",
+                                        it->second.c_str(),unsigned(state.icolor),unsigned(-r.specPos.z*.25f)-1u,
+                                        ((r.bone.w>>1u)&65535u),lights&255u,(lights>>8u)&255u,surface&255u,
+                                        (surface>>8u)&255u,lights>>16u,surface>>16u,r.spec1.x<0.f?1:0);
+                            pending.erase(it);
+                        } else if (bound && !localMaterial->layered && r.spec0.x>=-3.f && r.spec0.x<=-2.f) {
+                            const auto surface=unsigned(r.spec0.y*1048576.f);
+                            const auto light=unsigned(r.spec0.z*1048576.f);
+                            std::printf("resource-packs: studio-v2 %s pbr=%u height16=%u ggx=%.6f "
+                                        "oren10=%u relief10=%u shadow10=%u specular10=%u\n",
+                                        it->second.c_str(),unsigned(-r.specPos.z*.25f)-1u,((r.bone.w>>1u)&65535u),
+                                        double(-2.f-r.spec0.x),surface&1023u,surface>>10u,light&1023u,light>>10u);
+                            pending.erase(it);
+                        }
+                    }
+#endif
                 }
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+                if (captureWater && waterPass!=UINT32_MAX)
+                    waterMask.capture(*captureWater, geom, sub, *rec.pmat, pv.matWorldToClip, pv.pos, waterSolid, waterCull,
+                        slyforge::packs::water::Warp::drawn(s_arecgpu[irec].warp, geom.avtx.size(), s_awarpst, s_amatWarp));
+#endif
             }
         }
         else if (geom.meshk == MESHK_Indexed && opts.fShadows && geom.pgl->cindex > 0 && !geom.asubfx.empty() && geom.asubfx[0].pshd)
@@ -5809,6 +5923,28 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             endSegment(false);
         }
     }
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    if(skyOpen) endSkySnapshot();
+    // Read the same warp matrices and state that glob.vert will see, only
+    // after warpOf has staged them. No writes or second warp evaluation.
+    if(skyView.valid && skyView.objectMotion && pv.irtgt<0 && !pv.fForeground &&
+       !pv.pstereo && !g_fMultiviewPass) {
+        auto warp=[](const GLOB& geom) -> slyforge::packs::motion::Warp {
+            const auto* pw=geom.pwrbg.get();
+            if(!pw || !pw->pwr || !pw->fDpos) return {};
+            const auto si=s_mpwrbgist.find(pw);
+            const auto mi=s_mpwrimat.find(AmatWrDpos(pw->pwr,pw));
+            const auto count=unsigned(std::clamp(pw->cmat,0,4));
+            if(!count || si==s_mpwrbgist.end() || mi==s_mpwrimat.end() || !si->second ||
+               si->second-1u>s_awarpst.size() || mi->second>s_amatWarp.size() ||
+               geom.avtx.size()>(s_awarpst.size()-(si->second-1u))/count ||
+               count>s_amatWarp.size()-mi->second) return {};
+            return {s_awarpst.data()+(si->second-1u),s_amatWarp.data()+mi->second,count};
+        };
+        skyView.objectMotion->capture(scene,arec,pv.matWorldToClip,pv.dx,pv.dy,warp);
+        skyView.objectMotion=nullptr;
+    }
+#endif
     if (fFadeSkyOpen) addFadeSky();
     shadowPhase(-1);
     addParticles();
@@ -6570,6 +6706,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         return true;
     };
 #endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    SkyParticleReplay skyParticles;
+    const auto& skyCoverage=slyforge::packs::projection::skyCoverage();
+#endif
     for (const RUN& run : s_arun)
     {
         const CMD& cmd = s_acmd[run.icmd];
@@ -6854,6 +6994,28 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             sc.Invalidate();
             break;
         case CMDK_FadeSky:
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            if(cmd.order==1) {
+                // Same formats, size and sample resolve as the final scene pair.
+                // Keep all game draws in their existing framebuffer.
+                GLint rd=0, wr=0;
+                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&rd);
+                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&wr);
+                const bool scissor=glIsEnabled(GL_SCISSOR_TEST);
+                if(scissor) glDisable(GL_SCISSOR_TEST);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,fboEye);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,skyView.sky.target);
+                glBlitFramebuffer(0,0,pv.dx,pv.dy,0,0,pv.dx,pv.dy,
+                                  GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(wr));
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(rd));
+                if(scissor) glEnable(GL_SCISSOR_TEST);
+                skyView.sky.clear=glm::vec3(clear);
+                skyView.sky.copied=true;
+                sc.Invalidate();
+                break;
+            }
+#endif
             DrawSkyFades(s_argbaFadeSky, s_cFadeSky, &matWorldToClip);
             otherProgram();
             sc.Invalidate();
@@ -6881,8 +7043,20 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             break;
         }
         case CMDK_Particles:
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            slyforge::packs::weather::frame.inParticles = pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
+                !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1;
+            if (opts.fMeshes && skyCoverage.particles && skyView.sky.stars && skyView.sky.layers && skyView.sky.copied &&
+                g_gl.msaa<=1 && pv.irtgt<0 && !pv.fForeground && !pv.pstereo &&
+                !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1)
+                DrawParticles(matWorldToClip, cam.pos, aspect, nullptr, nullptr, true, &skyParticles);
+            else
+#endif
             if (opts.fMeshes) DrawParticles(matWorldToClip, cam.pos, aspect, nullptr, nullptr, true);
             else glDisable(GL_STENCIL_TEST);
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+            slyforge::packs::weather::frame.inParticles = false;
+#endif
             otherProgram();
             sc.Invalidate();
             ++g_renderstats.cbatch;
@@ -6989,6 +7163,223 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     {
         DrawSkyFades(nullptr, 0);
         ++g_renderstats.cbatch;
+    }
+#endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    // The optional late SKY replay has its own target, switched by group.
+    // The native scene, its depth and its alpha channel stay untouched.
+    if(skyView.sky.layers && skyView.sky.copied && pv.irtgt<0 && !pv.fForeground &&
+       (g_gl.msaa<=1 || (g_gl.msaa==4 && fboEye==g_gl.fboMsaa &&
+                         pv.dx==g_gl.renderWidth && pv.dy==g_gl.renderHeight)) &&
+       !pv.pstereo && !g_fMultiviewPass && !g_fDrawUniform && !g_fBlend1)
+    {
+        bool afterSky=false;
+        bool writingStars=false;
+        GLint programBefore=0,unitBefore=0,vaoBefore=0,textureBefore=0,pageBefore=0,samplerBefore=0;
+        GLint depthBefore=0,windingBefore=0,blendBefore[6]{};
+        const bool depthEnabled=glIsEnabled(GL_DEPTH_TEST);
+        const int globBefore=s_iprogGlob;
+        const auto* uniformsBefore=s_pu;
+        const auto inherited=s_globinhLast;
+        const bool scissor=glIsEnabled(GL_SCISSOR_TEST);
+        for(const auto& part:s_arun)
+        {
+            const auto& item=s_acmd[part.icmd];
+            if(item.cmdk==CMDK_FadeSky && item.order==1) afterSky=true;
+            // One optional colour target. Never mix native star and
+            // additive particle proofs in a frame, regardless of sorting.
+            const bool particle=item.cmdk==CMDK_Particles && skyParticles.ready() &&
+                skyView.sky.stars && !skyView.sky.starRuns && !skyView.sky.rainDraws;
+            if(!afterSky || (!particle && (item.cmdk!=CMDK_Pass || !part.cdei))) continue;
+            auto st=particle ? DSTATE{} : s_astate[item.istate];
+            // Native type-1 CLUT passes, plus separately proven late SKY.
+            // shd.cpp BuildShdPasses: FB_ONLY below the alpha cutoff,
+            // then the additive companion. Never infer ownership by tint,
+            // object number or geographic region, even in a merged run.
+            if(!particle && (!st.fTextured || !st.fBlend || st.depthMask || st.colorMask!=3)) continue;
+            const int mode=Blend1Mode(st.alpha);
+            const bool folded=mode==1 && st.depthFunc==2 && !st.ate && !st.atst && !st.aref &&
+                              !st.afailMode && item.foldedSkyOver;
+            const bool over=folded || (mode==1 && st.depthFunc==2 && st.ate &&
+                            st.atst==5 && st.aref==126 && st.afailMode==2);
+            const bool light=mode==2 && st.depthFunc==1 && !st.ate;
+            // The late star layer belongs to the same verified SKY actor
+            // as the dome. AllPassOf may have folded its failing alpha test.
+            const bool star=skyCoverage.stars && skyView.sky.stars && !skyView.sky.rainDraws &&
+                g_gl.msaa<=1 && mode==1 &&
+                st.depthFunc==2 && !st.fFba && !st.fMaterial && st.icolor==0 &&
+                (over || (!st.ate && !st.atst && !st.aref && !st.afailMode)) &&
+                item.psub && item.psub->pshd && item.psub->pshd->shdk==0 &&
+                item.prec && item.prec->kind==10 && skyView.ownsSky(item.prec->psgs);
+            if(!particle && !over && !light && !star) continue;
+            bool nativePair=true;
+            for(uint32_t j=0;!particle && j<part.cdei;++j)
+            {
+                const auto& member=s_acmd[part.icmd+j];
+                const auto* shader=member.psub ? member.psub->pshd : nullptr;
+                if(star && shader && shader->shdk==0 && shader->grfshd==2 && member.order==1u &&
+                   member.prec && member.prec->kind==10 && skyView.ownsSky(member.prec->psgs))
+                    continue;
+                if(star || (folded && !member.foldedSkyOver) || !shader || shader->shdk!=1 ||
+                   (shader->grfshd&0x21) || member.order!=(over?1u:5u))
+                {
+                    nativePair=false;
+                    break;
+                }
+            }
+            if(!nativePair) continue;
+            if(!skyView.sky.layerRuns)
+            {
+                GLfloat savedClear[4];
+                glGetIntegerv(GL_CURRENT_PROGRAM,&programBefore);
+                glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vaoBefore);
+                glGetIntegerv(GL_ACTIVE_TEXTURE,&unitBefore);
+                glGetIntegerv(GL_DEPTH_FUNC,&depthBefore);
+                glGetIntegerv(GL_FRONT_FACE,&windingBefore);
+                glGetIntegerv(GL_BLEND_SRC_RGB,&blendBefore[0]);
+                glGetIntegerv(GL_BLEND_DST_RGB,&blendBefore[1]);
+                glGetIntegerv(GL_BLEND_SRC_ALPHA,&blendBefore[2]);
+                glGetIntegerv(GL_BLEND_DST_ALPHA,&blendBefore[3]);
+                glGetIntegerv(GL_BLEND_EQUATION_RGB,&blendBefore[4]);
+                glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&blendBefore[5]);
+                glGetFloatv(GL_COLOR_CLEAR_VALUE,savedClear);
+                if(g_fGlobArrays)
+                {
+                    glActiveTexture(GL_TEXTURE2);
+                    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY,&pageBefore);
+                }
+                glActiveTexture(GL_TEXTURE0);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D,&textureBefore);
+                glGetIntegerv(GL_SAMPLER_BINDING,&samplerBefore);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,skyView.sky.layers);
+                if(g_gl.msaa==4) {
+                    // Read-only native depth. The filter and Apply below also
+                    // require depthMask=0 and suppress all stencil writes.
+                    glDepthMask(GL_FALSE);
+                    glDisable(GL_STENCIL_TEST);
+                }
+                if(scissor) glDisable(GL_SCISSOR_TEST);
+                glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+                glClearColor(0.f,0.f,0.f,0.f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glClearColor(savedClear[0],savedClear[1],savedClear[2],savedClear[3]);
+                if(!g_fDirectRuns)
+                {
+                    glBindBuffer(GL_DRAW_INDIRECT_BUFFER,brIndirect.buf);
+                    fIndirectAny=true;
+                }
+                texArrBound=0;
+                samplerArrBound=-1;
+                otherProgram();
+                sc.Invalidate();
+            }
+            const bool extra=star || particle;
+            if(extra!=writingStars)
+            {
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,extra?skyView.sky.stars:skyView.sky.layers);
+                if(extra && !skyView.sky.starRuns && !skyView.sky.rainDraws)
+                {
+                    GLfloat clear[4]{};
+                    glGetFloatv(GL_COLOR_CLEAR_VALUE,clear);
+                    glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+                    glClearColor(0.f,0.f,0.f,0.f);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glClearColor(clear[0],clear[1],clear[2],clear[3]);
+                    sc.Invalidate();
+                }
+                writingStars=extra;
+            }
+            if(particle)
+            {
+                // Native blending rounds each drop into an RGBA8 destination.
+                // Start from the captured sky, just as the real emitter did.
+                // Replaying on black and adding the two rounded images later
+                // creates one-code disagreements on overlapping rain edges.
+                GLint rd=0;
+                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&rd);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,skyView.sky.target);
+                glBlitFramebuffer(0,0,pv.dx,pv.dy,0,0,pv.dx,pv.dy,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(rd));
+                skyParticles.draw();
+                skyView.sky.rainDraws=unsigned(skyParticles.batches.size());
+                otherProgram();
+                sc.Invalidate();
+                ++skyView.sky.layerRuns;
+                skyView.sky.layerDraws+=unsigned(skyParticles.batches.size());
+                continue;
+            }
+            // Reuse the actual draw index, shader variant, sampler, material,
+            // alpha test and vertex data. Only destination alpha differs.
+            useGlob((FStateNeedsKill(st)?0:1)|(part.fNoClip?2:0));
+            FlushProgramPending();
+            st.fNoStencil=1;
+            st.colorMask=3;
+            const auto ref=g_fGlobArrays ? LayerRefOfIstate(item.istate) : LAYERREF_NONE;
+            if(ref!=LAYERREF_NONE)
+            {
+                const GLuint page=s_atexpage[ref>>16].tex;
+                if(page!=texArrBound)
+                {
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_2D_ARRAY,page);
+                    glActiveTexture(GL_TEXTURE0);
+                    texArrBound=page;
+                }
+                if(st.sampler!=samplerArrBound)
+                {
+                    glBindSampler(2,s_asampler[st.sampler&15u]);
+                    samplerArrBound=st.sampler;
+                }
+            }
+            sc.Apply(st,ref==LAYERREF_NONE && (!g_fGlobBindless || !HandleOfIstate(item.istate)));
+            // Source-over accumulates opacity. An additive companion changes
+            // colour only. It never replaces the opacity from the first draw.
+            if(mode==1)
+                glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+            else
+                glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE,GL_ZERO,GL_ONE);
+            if(g_fDirectRuns)
+                for(uint32_t i=part.ideiFirst;i<part.ideiFirst+part.cdei;++i)
+                {
+                    const auto& d=s_adei[i];
+                    DrawIndexed(d.count,d.firstIndex,d.baseVertex,d.baseInstance,st.vao);
+                }
+            else
+                glMultiDrawElementsIndirect(GL_TRIANGLES,GL_UNSIGNED_INT,
+                    reinterpret_cast<void*>(offIndirect+size_t(part.ideiFirst)*sizeof(DEICMD)),GLsizei(part.cdei),0);
+            ++skyView.sky.layerRuns;
+            skyView.sky.layerDraws+=part.cdei;
+            if(star) {
+                ++skyView.sky.starRuns;
+                skyView.sky.starDraws+=part.cdei;
+            }
+        }
+        if(skyView.sky.layerRuns)
+        {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fboEye);
+            glUseProgram(GLuint(programBefore));
+            glBindVertexArray(GLuint(vaoBefore));
+            glBindTexture(GL_TEXTURE_2D,GLuint(textureBefore));
+            glBindSampler(0,GLuint(samplerBefore));
+            if(g_fGlobArrays)
+            {
+                glActiveTexture(GL_TEXTURE2);
+                glBindTexture(GL_TEXTURE_2D_ARRAY,GLuint(pageBefore));
+            }
+            glActiveTexture(GLenum(unitBefore));
+            glBlendFuncSeparate(GLenum(blendBefore[0]),GLenum(blendBefore[1]),
+                                GLenum(blendBefore[2]),GLenum(blendBefore[3]));
+            glBlendEquationSeparate(GLenum(blendBefore[4]),GLenum(blendBefore[5]));
+            glDepthFunc(GLenum(depthBefore));
+            glFrontFace(GLenum(windingBefore));
+            if(!depthEnabled) glDisable(GL_DEPTH_TEST);
+            if(scissor) glEnable(GL_SCISSOR_TEST);
+            s_iprogGlob=globBefore;
+            s_pu=uniformsBefore;
+            s_globinhLast=inherited;
+            // Normal pass cleanup below resets masks, blend, cull, VAO and
+            // indirect bindings for both the native and replay paths.
+        }
     }
 #endif
     // (VR) an eye's depth and stencil are not read after its pass (the foreground pass clears them first): a tile GPU
@@ -7149,6 +7540,9 @@ void RenderScene(const SCENE& scene, const CAMERA& cam, const RENDEROPTS& opts)
     pv.matWorldToClip = camDisplay.MatWorldToClip(proj.rAspect);
 #if SLY3_EDITOR
     if (map) pv.matWorldToClip = cam.MatWorldToClip(g_display.rAspectPicture);
+#endif
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
+    slyforge::packs::projection::apply(pv.matWorldToClip);
 #endif
     pv.rMRDAdjust = cam.rMRDAdjust;
     pv.grfChannels = cam.grfChannels;

@@ -69,6 +69,13 @@ bool FHaveWorldLights();
 uint32_t WorldLightsVersion();      // changes whenever a light, the world shader or the set changes
 const LIGHTSET& WorldLights();      // the active lights in the order they were first set
 
+// Read-only game-thread traversal for the optional tiled post pass. The registration
+// slot identifies a source until the next reset, including across transform updates.
+// Each enabled point is reported once, before the independent bake/context limits.
+uint32_t WorldLightsGeneration();
+using WorldPointVisitor = void (*)(void*, uint32_t slot, const LIGHTREC&, bool baked, bool context);
+void VisitWorldPointLights(void* user, WorldPointVisitor visit);
+
 // P_M for one static group: colours of every vertex the light bake owns (VTXGLOB::fUnbaked).
 // matWorld: the group's world matrix; posSphere/sRadius: its bounding sphere in world space.
 // What a bake at this place depends on (the matrix, the lights that reach the sphere, the world shader colour): equal

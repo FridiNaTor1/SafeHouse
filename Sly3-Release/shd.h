@@ -17,6 +17,7 @@
 #include <vector>
 
 struct SW;
+namespace sly3::inventory { struct Cache; }
 
 // Where a CLUT's / BMP's data lives (+4 of the record; Sly 1's grfzon-like "kind").
 enum TEXK : uint8_t
@@ -202,6 +203,10 @@ struct SHDS
     int32_t keyBulk = -1;
     bool fLoadBulk = false;
     std::map<int32_t, std::shared_ptr<const std::vector<uint8_t>>> mpkeybulk;
+
+    // Per world, including kept worlds. Linked props have independent texture
+    // tables and must never leak shader IDs into another group or world.
+    std::shared_ptr<sly3::inventory::Cache> inventory;
 };
 
 extern SHDS g_shds;

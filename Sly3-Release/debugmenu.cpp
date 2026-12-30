@@ -1397,6 +1397,7 @@ void ApplyDebugFreezeCam(CAMERA& cam)
 }
 
 bool FDebugTimeFrozen() { return g_pcinput.fDebugKeys && s_fTimeFrozen; }
+bool FDebugFreezeCamera() { return g_pcinput.fDebugKeys && s_freeze != Freeze::Off; }
 
 bool FDebugHudHidden() { return g_pcinput.fDebugKeys && s_fHudHidden; }
 

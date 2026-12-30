@@ -40,6 +40,8 @@ struct Browser {
     std::string active, message;
     bool refresh{}, persist{};
     bool available() const { return !library.stock.empty(); }
+    bool canWatch() const { return active==requested.id && library.canWatch(active); }
+    bool watching() const { return requested.watch && canWatch(); }
     void select(std::string id, bool watch) {
         requested.id = std::move(id);
         requested.watch = watch;

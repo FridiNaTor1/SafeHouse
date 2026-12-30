@@ -19,7 +19,6 @@ class PackPicker {
     bool shaderChanged = false;
     bool shaderReadable = true;
     bool engineInstalled = false;
-    std::string packageName;
     std::map<std::string,std::string> included;
     void readOrigins() {
         included.clear();
@@ -40,15 +39,9 @@ class PackPicker {
         }
     }
     std::string display(const std::string& id,const slyforge::packs::Labels& lang) const {
-        if (lib.stock.size()==1 && lib.stock.count(id) && packageName.size()<=64 &&
-            packageName.find("##")==std::string::npos &&
-            std::none_of(packageName.begin(),packageName.end(),[](unsigned char c){ return c<32 || c==127; })) {
-            const auto first=packageName.find_first_not_of(' ');
-            if (first!=std::string::npos)
-                return packageName.substr(first,packageName.find_last_not_of(' ')-first+1);
-        }
+        if (const auto it=lib.stock.find(id);it!=lib.stock.end())
+            return lib.displayTitle(id,it->second.pipeline.empty() ? 0u : 2u);
         auto label=slyforge::packs::title(id);
-        if (lib.stock.count(id)) return label;
         const auto origin=included.find(id);
         return label+"  ·  "+(origin!=included.end()?origin->second:std::string(lang.local));
     }
@@ -102,7 +95,7 @@ class PackPicker {
         lib.root=mods;
         lib.resources=resources;
         engineInstalled=!pkg.empty();
-        packageName=manifestName;
+        lib.manifestName=manifestName;
         included.clear();
         ready=false;
         pending=true;
@@ -227,10 +220,13 @@ class PackPicker {
             caption(lang.scope,color::text2);
             gap(10);
             ImGui::Separator();
-            ImGui::BeginDisabled(lib.stock.count(draft.id)!=0);
-            toggleRow(lang.watch,&draft.watch);
+            // Embedded profiles have no files to watch. Retain the loose profile preference.
+            const bool canWatch=lib.canWatch(draft.id);
+            bool watch=canWatch && draft.watch;
+            ImGui::BeginDisabled(!canWatch);
+            if(toggleRow(lang.watch,&watch) && canWatch) draft.watch=watch;
             ImGui::EndDisabled();
-            if(!disabled && !lib.stock.count(draft.id))
+            if(canWatch)
                 textWrapped(cane::utf8(lib.folder()/draft.id).c_str(),fonts().caption,color::text2);
         }
         ImGui::EndDisabled();

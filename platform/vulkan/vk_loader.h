@@ -61,12 +61,26 @@ namespace cane::vk {
     X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) X(vkCmdSetColorBlendEnableEXT) X(vkCmdSetColorBlendEquationEXT) \
     X(vkCmdSetColorWriteMaskEXT)
 
+// No new mandatory entry points. Even on Windows, resolve these only
+// after explicitly enabling the feature chain on this particular device.
+#if defined(_WIN64) && defined(VK_KHR_ray_query) && defined(VK_KHR_acceleration_structure) && defined(VK_KHR_deferred_host_operations)
+#define CANE_VK_POST_RAYS 1
+#define CANE_VK_POST_RAY_DEVICE(X) \
+    X(vkGetBufferDeviceAddress) X(vkCreateAccelerationStructureKHR) X(vkDestroyAccelerationStructureKHR) \
+    X(vkGetAccelerationStructureDeviceAddressKHR) X(vkGetAccelerationStructureBuildSizesKHR) \
+    X(vkCmdBuildAccelerationStructuresKHR)
+bool LoadPostRayDevice(VkDevice device);
+#endif
+
 #define CANE_VK_DECLARE(name) extern PFN_##name name;
 CANE_VK_GLOBAL(CANE_VK_DECLARE)
 CANE_VK_INSTANCE(CANE_VK_DECLARE)
 CANE_VK_INSTANCE_OPTIONAL(CANE_VK_DECLARE)
 CANE_VK_DEVICE(CANE_VK_DECLARE)
 CANE_VK_DEVICE_OPTIONAL(CANE_VK_DECLARE)
+#ifdef CANE_VK_POST_RAYS
+CANE_VK_POST_RAY_DEVICE(CANE_VK_DECLARE)
+#endif
 extern PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
 #undef CANE_VK_DECLARE
 

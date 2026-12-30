@@ -252,6 +252,7 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
     check(title.find_first_not_of(' ')!=title.npos && !std::any_of(title.begin(),title.end(),control)
           && !std::any_of(author.begin(),author.end(),control)
           && doc.at("description").get_ref<const std::string&>().find('\0')==std::string::npos,"invalid metadata");
+    pkg.manifestName=title;
     const auto& regions=doc.at("regions");
     check(regions.is_array() && !regions.empty() && regions.size() <= 3, "invalid regions");
     if (contents.patchesLevels)

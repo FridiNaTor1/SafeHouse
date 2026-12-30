@@ -3,12 +3,16 @@
 // a single Mods directory. User files never change an approved package.
 #include <nlohmann/json.hpp>
 #include "../tools/SlyForgeSDK/guest/include-host/guest_preflight.h"
+#include "shader_source.h"
+#include "shader_pipeline.h"
+#include "shader_libraries.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,10 +24,13 @@ namespace slyforge::packs {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 constexpr auto engine = "shader-engine";
-constexpr auto section = "slyforge.shaders.1";
+constexpr auto section = preflight::shaderV1Name;
 constexpr auto stockVertex = "vec2 sfVertex(vec2 uv) { return uv; }\n";
 struct Sources {
     std::string vertex, common, fragment;
+    std::string pipeline{}; // Nonempty only for explicitly selected, validated v2.
+    // Optional v2 images, top row first, packed sRGB RGB8. Empty means absent.
+    std::vector<uint8_t> skyRgb{}, waterRgb{};
     bool operator==(const Sources&) const = default;
 };
 struct Choice {
@@ -74,23 +81,112 @@ inline std::string read(const fs::path& path, size_t limit) {
     require(bool(in.read(out.data(), std::streamsize(n))), "Read failed");
     return out;
 }
+inline void validatePipelineSources(const Sources& files) {
+    require(!files.pipeline.empty(),"pipeline.json:1: Empty v2 pipeline");
+    require(files.skyRgb.empty() || files.skyRgb.size()==preflight::shaderSkyBytes,
+            "images/sky.rgb: Expected 512 x 256 RGB8");
+    require(files.waterRgb.empty() || files.waterRgb.size()==preflight::shaderWaterBytes,
+            "images/water.rgb: Expected 256 x 256 RGB8");
+    auto pipeline=parsePipeline(files.pipeline);
+    require(files.vertex.find_first_not_of(" \t\r\n")!=std::string::npos,"screen.vert:1: Empty shader stage");
+    require(files.fragment.find_first_not_of(" \t\r\n")!=std::string::npos,"post.frag:1: Empty shader stage");
+    // Inactive stages are editable fallbacks, never a way to bypass policy.
+    if (pipeline.libraries) {
+        (void)bounded::prepare(files.vertex,files.common,files.fragment,pipeline);
+        return;
+    }
+    LoopSite fragment;
+    source(files.vertex,"screen.vert",nullptr,true);
+    source(files.common,"common.glsl",&fragment,true);
+    source(files.fragment,"post.frag",&fragment,true);
+}
+inline Sources loadSources(const fs::path& dir, bool requireAll=false) {
+    require(plain(dir,true), "Pack folder missing");
+    auto present=[&](const char* name) {
+        return fs::symlink_status(dir/name).type()!=fs::file_type::not_found;
+    };
+    auto stage=[&](const char* name, const char* fallback=nullptr) {
+        if (fallback && !requireAll && !present(name)) return std::string(fallback);
+        auto raw=read(dir/name,maxSourceBytes);
+        return std::string(sourceFile(raw,name));
+    };
+    Sources files{stage("screen.vert",stockVertex),stage("common.glsl",""),stage("post.frag")};
+    if (present("pipeline.json")) {
+        files.pipeline=stage("pipeline.json");
+        if (present("images")) {
+            require(plain(dir/"images",true),"Expected a regular images directory");
+            auto image=[&](const char* path,size_t bytes,std::vector<uint8_t>& dest) {
+                if (!present(path)) return;
+                const auto raw=read(dir/path,bytes);
+                require(raw.size()==bytes,"Invalid shader image byte count");
+                dest.assign(raw.begin(),raw.end());
+            };
+            image("images/sky.rgb",preflight::shaderSkyBytes,files.skyRgb);
+            image("images/water.rgb",preflight::shaderWaterBytes,files.waterRgb);
+        }
+        validatePipelineSources(files);
+    }
+    return files;
+}
 inline std::map<std::string,Sources> embedded(const uint8_t* bytes, size_t size) {
     std::map<std::string,Sources> result;
+    require(bytes && size<=8*1024*1024,"Invalid shader module size");
     preflight::Reader all{bytes,size};
     try {
-        all.take(8);
+        constexpr uint8_t header[]{0,97,115,109,1,0,0,0};
+        for (auto v:header) require(all.byte()==v,"Expected WebAssembly v1");
+        unsigned count=0;
+        bool haveImages=false;
         while (all.left) {
+            require(++count<=64,"Too many shader module sections");
             auto type = all.byte();
             auto s = all.take(all.number());
-            if (type || s.name()!=section) continue;
-            require(s.left && s.left<=65536 && result.empty(), "Invalid shader section");
+            if (type) continue;
+            const auto payload=s.left;
+            auto key=s.name();
+            if (key==preflight::shaderImagesName) {
+                require(!haveImages && result.size()==1 && !result.begin()->second.pipeline.empty(),
+                        "Shader images require one preceding v2 profile");
+                const auto images=preflight::readShaderImages(s);
+                auto& files=result.begin()->second;
+                files.skyRgb.assign(images.sky.p,images.sky.p+images.sky.left);
+                files.waterRgb.assign(images.water.p,images.water.p+images.water.left);
+                haveImages=true;
+                continue;
+            }
+            const bool v2=key==preflight::shaderV2Name;
+            if (key!=section && !v2) {
+                require(!key.starts_with("slyforge.shaders."), "Unsupported shader section version");
+                require(!key.starts_with("slyforge.images."), "Unsupported shader image section version");
+                continue;
+            }
+            require(result.empty() && preflight::shaderSize(key,payload,s.left)!=preflight::ShaderSize::Invalid,
+                    "Invalid shader section");
+            // A last-wins parser could display different sources from another
+            // reader. Reject duplicate pack/stage names and trailing NUL bytes.
+            require(std::find(s.p,s.p+s.left,uint8_t(0))==s.p+s.left, "Invalid shader JSON");
+            std::array<std::set<std::string>,5> seen;
             const auto doc = Json::parse(s.p,s.p+s.left,
-                [](int depth, auto, auto&){require(depth < 5, "Shader nesting"); return true;});
+                [&](int depth, Json::parse_event_t event, Json& value) {
+                    require(depth>=0 && depth<5,"Shader nesting");
+                    if (event==Json::parse_event_t::object_start && depth<4) seen[depth+1].clear();
+                    if (event==Json::parse_event_t::key)
+                        require(seen[depth].insert(value.get<std::string>()).second,"Duplicate shader key");
+                    return true;
+                });
             require(doc.is_object() && !doc.empty() && doc.size()<=16, "Invalid pack count");
             for (const auto& [id,data]:doc.items()) {
-                require(valid(id) && data.is_object() && data.size()==3, "Invalid pack");
-                result.emplace(id,Sources{data.at("screen.vert").get<std::string>(),
-                    data.at("common.glsl").get<std::string>(), data.at("post.frag").get<std::string>()});
+                require(valid(id) && data.is_object() && data.size()==(v2 ? 4u : 3u), "Invalid pack");
+                auto stage=[&](const char* name) {
+                    const auto& text=data.at(name).get_ref<const std::string&>();
+                    return std::string(sourceFile(text,name));
+                };
+                Sources files{stage("screen.vert"),stage("common.glsl"),stage("post.frag")};
+                if (v2) {
+                    files.pipeline=stage("pipeline.json");
+                    validatePipelineSources(files);
+                }
+                result.emplace(id,std::move(files));
             }
         }
     } catch (const char*) { throw std::runtime_error("Invalid shader module"); }
@@ -102,6 +198,29 @@ struct Library {
     std::map<std::string,Sources> stock;
     std::vector<std::string> ids;
     bool resources = false;
+    // Keep the approved name separate from style IDs and the on-disk selection.
+    std::string manifestName{};
+    std::string displayTitle(const std::string& id, unsigned schema = 0) const {
+        auto label = title(id);
+        if (!resources && stock.size()==1 && stock.count(id) && manifestName.size()<=64 &&
+            manifestName.find("##")==std::string::npos &&
+            std::none_of(manifestName.begin(),manifestName.end(),[](unsigned char c){ return c<32 || c==127; })) {
+            // Both callers supply UTF-8 from a parsed JSON string. ImGui treats
+            // "##" as a hidden suffix. Never use a hidden or empty button label.
+            const auto first=manifestName.find_first_not_of(' ');
+            if (first!=std::string::npos)
+                label=manifestName.substr(first,manifestName.find_last_not_of(' ')-first+1);
+        }
+        if (!id.empty() && (schema==1 || schema==2)) {
+            const auto suffix=schema==2 ? " v2" : " v1";
+            if (!label.ends_with(suffix)) label+=suffix;
+        }
+        return label;
+    }
+    bool canWatch(const std::string& id) const {
+        return !resources && !id.empty() && !stock.count(id) &&
+               std::find(ids.begin(),ids.end(),id)!=ids.end();
+    }
     fs::path folder() const { return root / (resources ? "ResourcePacks" : "ShaderPacks"); }
     fs::path preferences() const { return root / ".slyforge" / (resources ? "resource-pack.json" : "shader-engine.json"); }
     bool present(const fs::path& p) const {
@@ -126,11 +245,8 @@ struct Library {
         require(valid(id), "Invalid pack name");
         if (auto it=stock.find(id);it!=stock.end()) return it->second;
         auto dir = folder()/id;
-        require(plain(folder(),true) && plain(dir,true), "Pack folder missing");
-        auto optional = [&](const char* file, const char* fallback) {
-            return fs::exists(dir/file) ? read(dir/file,16384) : std::string(fallback);
-        };
-        return {optional("screen.vert",stockVertex), optional("common.glsl",""),read(dir/"post.frag",16384)};
+        require(plain(folder(),true), "Pack folder missing");
+        return loadSources(dir);
     }
     Choice selection() const {
         auto cfg=preferences();

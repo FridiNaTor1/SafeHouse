@@ -24,6 +24,9 @@ void LeaveTwoPlayerGame3(SW* psw);   // (PC) out of a two-player game as by its 
 void DrainMenu3();
 bool FMenuShown();             // orig 0x001D9880 on 0x3D9ED0 / 0x2E6550 / 0x3DA4F0 (the episode menu waits)
 bool FMenuActive();            // the menu is in the HUD's list (the game paused under it)
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+void DrawShaderStudioOverlay(int width, int height);
+#endif
 int NMenuState();              // the menu's state (MENU +0x1FC): 0 none; the cheat codes (cheat.h) read it
 bool FCardMessageActive();     // orig 0x001D9880 on the card widget 0x2E6550
 // orig3 0x001D48D0: the pause menu (false when it cannot open now)
