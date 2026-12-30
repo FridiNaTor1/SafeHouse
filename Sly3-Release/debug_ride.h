@@ -4,6 +4,10 @@
 // simultaneously. Only the exact live copy owned by the menu gets free flight
 // and local damage feedback. The world serial guards against address reuse.
 #include "sw.h"
+#include "cm.h"
+#include "dance.h"
+#include "frontend.h"
+#include "skipcut.h"
 #include <string_view>
 
 namespace sly3::debugprops
@@ -21,6 +25,16 @@ inline bool needsGroup(int world, std::string_view group)
     return world == 23 && (group == "FK$Xc_rccar" || group == "FK$Xthrow_rock"
         || group == "FK$Xc_fb_vase" || group == "FK$Xc_lamp_post" || group == "FK$Xc_banner"
         || group == "FK$Xc_powder_keg_cart" || group == "FK$Xc_boat");
+}
+
+// A film or a scripted scene has the player and the camera: nobody may be taken
+// out of it, neither into a vehicle nor into another character. The cameras the
+// scripts set (a camera object, their keys) have the priorities from 10 on; those
+// of the players, their gadgets and vehicles are lower.
+inline bool sceneRunning()
+{
+    return g_fMoviePlaying || FMoviesQueued() || FCutsceneActive() || FDanceActive() ||
+           (g_cm.ccpr > 0 && g_cm.acpr[0].cpp >= 10);
 }
 
 struct Ride {

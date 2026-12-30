@@ -65,6 +65,7 @@ struct Sly2GameOptions {
     // (Sly 3 only, sly3_settings.h) the original's Camera Options per camera kind (the save's flags joyLeft
     // mpcamprefkfReverseHorizontal / Vertical [kind]): [kind][0] Left/Right, [kind][1] Up/Down reversed
     int camReverse[8][2] = {};
+    int tunnelStick = 0;   // (Sly 3 only) the dive tunnel at Kaine Island: the left stick swims, the right one aims
     // (Sly 3 only, sly3_settings.h [Graphics] 3D Mode) the original's red / cyan 3-D (anaglyph) mode offered: on, the 3-D
     // question is asked and the job chooser offers its "... in 3-D" start (Sly3-Release gauge3.h FAsk3d3); off (the
     // default), never asked (answered No) and not offered

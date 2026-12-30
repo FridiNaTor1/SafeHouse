@@ -22,6 +22,7 @@
 
 #include "hud.h"
 #include "sw.h"
+#include "clock.h"
 #include "sound.h"
 extern int g_iframeMain;  // (game.cpp: debug prints)
 
@@ -892,6 +893,22 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 logo.m[9] += 44.0f * UI_KY;
                 g_hud.DrawQuad(el, logo);
             }
+            // The disc's logo lies on the pause wheel's two entries below the chosen
+            // one. It keeps its size where those stand above it too (a page of up to
+            // three entries goes round), and gives way where they are seen nowhere
+            // else: two thirds of the size, on the same bottom edge, is clear.
+            else if (pso && pso->oid == 1056)   // (its only picture; another element on the PAL disc)
+            {
+                static float size = 0.0f;
+                const float to = CMenuWheelEntries3() > 3 ? 0.66f : 1.0f, d = 2.0f * g_clock.dtReal;
+                size = size ? std::clamp(to, size - d, size + d) : to;
+                HUDSTATE logo = st;
+                const float x = (el.x0 + el.x1) / 32.0f, y = std::max(el.y0, el.y1) / 16.0f;
+                logo.m[8] += (1.0f - size) * (st.m[0] * x + st.m[4] * y);
+                logo.m[9] += (1.0f - size) * (st.m[1] * x + st.m[5] * y);
+                for (int i : {0, 1, 4, 5}) logo.m[i] *= size;
+                g_hud.DrawQuad(el, logo);
+            }
             else g_hud.DrawQuad(el, st);
             break;
         case SELEMK_Image:
@@ -1081,11 +1098,8 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 td.ptext = &text;
                 if (g_pfnTextDrawHook(td)) break;
             }
-            // Keep the five animated Test World wheel entries above the logo.
-            // Retain the native horizontal box and the disc's font and highlight.
-            const bool sandboxWheel = scriptText && el.n3 >= 815 && el.n3 <= 824 && sly3::FModTestWorld(psw);
-            float top = sandboxWheel ? .72f * yText - 14.f : yText;
-            float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            float top = yText;
+            float size = el.ag3[0];
             // The Grapple-Cam's four control hints share the lower left
             // corner with a round charge indicator. Fit translated bindings
             // inside that column, including the keyboard and mouse glyphs.

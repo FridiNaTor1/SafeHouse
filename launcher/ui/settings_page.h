@@ -994,6 +994,7 @@ private:
             m_sly2.game.invertBinocucom = settings::Sly2GameOptions{}.invertBinocucom;
             m_sly2.game.invertTurret = settings::Sly2GameOptions{}.invertTurret;
             if (m_game == GameId::Sly1 || m_game == GameId::Sly3) m_sly2.sly1.deadZone = settings::Sly1Options{}.deadZone;
+            if (m_game == GameId::Sly3) m_sly2.game.tunnelStick = settings::Sly2GameOptions{}.tunnelStick;
             if (m_game == GameId::Sly1) m_sly2.sly1.rhythmKeys = settings::Sly1Options{}.rhythmKeys;
             if (m_game == GameId::Sly1) m_sly2.sly1.skipKey = settings::Sly1Options{}.skipKey, m_sly2.sly1.skipPad = settings::Sly1Options{}.skipPad;
             break;
@@ -2220,6 +2221,8 @@ private:
                         describe(canFollow ? followHelp.c_str() :
                                  tr("The original's Camera Options for each kind of camera. The same as the in-game Camera Options."));
                     }
+                toggle(tr("Swim with the left stick in the dive tunnel"), m_sly2.game.tunnelStick,
+                       tr("Dimitri's dive through the tunnel at Kaine Island. Off: as on the PS2, the left stick aims and each button press is one stroke. On: the left stick swims, the right stick aims and held buttons keep swimming."));
             }
         }
         if (!advanced) for (int i = 0; i < settings::kBindingCount; ++i) bindingRow(i, true, family);

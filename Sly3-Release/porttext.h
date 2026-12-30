@@ -52,7 +52,7 @@ enum PTX : int
     // mouse in each view (the controller's binocucom / turret rows are the game's own options 0x51 / 0x53)
     PTX_InvertControlsPage, PTX_PadInvertCameraX, PTX_PadInvertCameraY, PTX_MouseInvertCameraX, PTX_MouseInvertCameraY,
     PTX_MouseInvertBinocX, PTX_MouseInvertBinocY, PTX_MouseInvertTurretX, PTX_MouseInvertTurretY,
-    PTX_AutoCameraRotation,
+    PTX_AutoCameraRotation, PTX_TunnelStick,
     PTX_AdvancedBindings, PTX_ActionBindings, PTX_ActionKeyboard, PTX_ActionController,
     PTX_ResetAdvancedBindings, PTX_CaptureAction,
     // the Remap page (remappage.h): its entry, title, column heads, last rows, hints and capture lines

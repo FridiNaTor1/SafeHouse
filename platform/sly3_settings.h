@@ -29,17 +29,10 @@ inline bool sly3HasKey(std::string_view section, std::string_view key) {
 // and Up/Down Default / Reversed (0x8F..0x92). The game resolves linked axes before mirroring them into a save.
 inline constexpr const char* kSly3CameraKinds[7] = { "Camera", "Binocucom", "Grapple-Cam", "Turret", "Strafe", "Swimming", "Harpoon" };
 
-// Keep explicit PS2 choices (0/1) independent. Only missing axes inherit
-// the normal view, so changing one axis does not disconnect the other.
+// The PS2's own choices per axis are 0 and 1; "Camera" (2) follows the normal view on that axis. The default is the
+// PS2's (0), for new profiles too.
 inline constexpr int kSly3FollowCamera = 2;
 inline constexpr bool sly3CanFollowCamera(int kind) { return kind == 1 || kind == 4; }
-
-inline Sly2Settings sly3Defaults() {
-    Sly2Settings s;
-    for (int kind : {1, 4})
-        for (int& axis : s.game.camReverse[kind]) axis = kSly3FollowCamera;
-    return s;
-}
 
 inline bool sly3CameraReversed(const int prefs[8][2], int kind, int axis, bool padInvert) {
     if (prefs[kind][axis] != kSly3FollowCamera || !sly3CanFollowCamera(kind)) return prefs[kind][axis] == 1;
@@ -93,6 +86,10 @@ inline const std::vector<Sly2Key>& sly3Schema() {
                                   return false;
                               } });
             }
+        k.push_back(detail::gameBoolKey("Controller", "Tunnel Left Stick Swims",
+                                        "The dive through the tunnel at Kaine Island. Off: as on the PS2 (the left stick aims, a button press is one stroke).\n"
+                                        "On: the left stick swims, the right stick aims, held buttons go on swimming",
+                                        &Sly2GameOptions::tunnelStick));
         k.push_back(detail::sly1PercentKey("Controller", "Dead Zone", "5 to 50 (%): how far a stick moves before it counts",
                                            &Sly1Options::deadZone, 5, 50));
         k.push_back(detail::sly1PercentKey("Graphics", "Brightness", "50 to 150 (%): the picture's gamma; 100 is the original's",
@@ -128,7 +125,7 @@ inline const std::vector<std::pair<const char*, const char*>>& sly3Sections() {
 }
 
 inline const GameIniLayout& sly3Layout() {
-    static const GameIniLayout layout{ sly3Schema, sly3Sections, "SafeHouse - Sly 3: Honor Among Thieves settings.", false, sly3Defaults };
+    static const GameIniLayout layout{ sly3Schema, sly3Sections, "SafeHouse - Sly 3: Honor Among Thieves settings.", false };
     return layout;
 }
 

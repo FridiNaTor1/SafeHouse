@@ -29,7 +29,7 @@ bool Has(const std::string& text, const char* what) { return text.find(what) != 
 int SettingsSelfTest()
 {
     // defaults: the file's first line, its sections, no Sly 2-only key
-    const st::Sly3Settings d = st::sly3Defaults();
+    const st::Sly3Settings d;
     const std::string td = st::sly3ToIni(d);
     Check(Has(td, "Sly 3: Honor Among Thieves"), "the title line");
     for (const char* section : {"[Display]", "[Graphics]", "[Audio]", "[Controls]", "[Controller]", "[Mouse]", "[Keyboard]", "[SafeHouse]"})
@@ -42,19 +42,20 @@ int SettingsSelfTest()
     Check(st::sly2ToIni(d) != td, "Sly 2's file differs");
     Check(Has(td, "Camera Left/Right = Default") && Has(td, "Harpoon Up/Down = Default"), "the camera options' keys");
     Check(!Has(st::sly2ToIni(d), "Camera Left/Right"), "no camera options in Sly 2's file");
-    Check(Has(td, "Binocucom Left/Right = Camera") && Has(td, "Strafe Up/Down = Camera"), "new profiles follow Camera");
+    Check(Has(td, "Binocucom Left/Right = Default") && Has(td, "Strafe Up/Down = Default"), "new profiles keep the PS2's directions");
     const auto separate = st::sly3FromIni("[Controller]\nCamera Left/Right = Reversed\nStrafe Left/Right = Default\n"
-                                           "Binocucom Up/Down = Reversed\nBinocucom Left/Right = Default\n");
+                                           "Strafe Up/Down = Camera\nBinocucom Up/Down = Reversed\n");
     const auto restored = st::sly3FromIni(st::sly3ToIni(separate));
     Check(restored.game.camReverse[1][0] == 0 && restored.game.camReverse[1][1] == 1 &&
           restored.game.camReverse[4][0] == 0 && restored.game.camReverse[4][1] == st::kSly3FollowCamera,
-          "explicit axes stay independent and a missing axis stays linked");
+          "the axes stay independent and a missing axis has the PS2's direction");
     for (int axis : {0, 1})
         for (bool reverse : {false, true})
             for (bool invert : {false, true})
             {
                 auto linked = st::sly3FromIni(td);
                 linked.game.camReverse[0][axis] = reverse;
+                for (int kind : {1, 4}) linked.game.camReverse[kind][axis] = st::kSly3FollowCamera;
                 const auto& prefs = linked.game.camReverse;
                 const bool follow = reverse != invert;
                 Check((st::sly3CameraReversed(prefs, 4, axis, invert) != invert) == follow, "linked strafe orbit");

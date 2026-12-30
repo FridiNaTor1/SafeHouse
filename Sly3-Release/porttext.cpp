@@ -308,6 +308,11 @@ constexpr ROW s_arow[] = {
         "Automatische Kameradrehung", "Giro automático de cámara", "Automatische camerarotatie",
         "Rotação automática da câmara", "Automatisk kamerarotation", "Kameran automaattikääntö",
         "Automatisk kamerarotasjon", "Automatisk kamerarotation", "カメラ自動回転", "카메라 자동 회전"}},
+    // P: display.h fTunnelStick (the dive tunnel at Kaine Island)
+    {PTX_TunnelStick, {"Dive Tunnel: Left Stick Swims", "Tunnel : nager au stick gauche", "Tunnel: nuoto con stick sinistro",
+        "Tauchtunnel: linker Stick schwimmt", "Túnel: nadar con stick izquierdo", "Duiktunnel: zwemmen met linkerstick",
+        "Túnel: nadar com stick esquerdo", "Dykketunnel: venstre stik svømmer", "Tunneli: vasen tatti ui",
+        "Dykketunnel: venstre stikke svømmer", "Dyktunnel: vänster spak simmar", "トンネル: 左スティックでおよぐ", "터널: 왼쪽 스틱으로 이동"}},
     {PTX_AdvancedBindings, {"Advanced Input Mapping", "Attribution avancée des commandes", "Assegnazione avanzata comandi",
         "Erweiterte Tastenbelegung", "Asignación avanzada de controles", "Geavanceerde knoptoewijzing",
         "Mapeamento avançado de controlos", "Avanceret knaptildeling", "Laajennettu näppäinkartoitus",

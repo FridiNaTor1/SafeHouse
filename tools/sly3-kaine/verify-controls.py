@@ -17,10 +17,10 @@ SHARK_FIRST = (
     "task3: state 1842 -> 2 (state 1)",
     "task3: state 4377 -> 1 (state 0)",
     "exec 4378 [3] 0E blockE",
-    RIDE, "markers: mounted waypoint 15762", "ride3: guard 15763 released by 29",
+    RIDE, "ride3: guard 15763 released by 29",
     "task3: state 4377 -> 2 (state 1)",
     "task3: state 4379 -> 1 (state 0)",
-    RIDE, "markers: mounted waypoint 15760", "markers: mounted waypoint 15760",
+    RIDE, "markers: mounted waypoint 15760",
     "ride3: guard 15763 released by 29",
     "exec 36945 [1] 1F x1F",
     "exec 36945 [5] 29 interact5",
@@ -30,15 +30,16 @@ SHARK_FIRST = (
     "task3: state 4383 -> 1 (state 0)",
 )
 SHARK = (WORLD, "task3: state 4383 -> 1 ", RIDE,
-         "markers: mounted waypoint 15762", "markers: mounted waypoint 15762",
+         "markers: mounted waypoint 15762",
          "task3: state 4384 -> 1 ", RIDE,
-         "markers: mounted waypoint 15760", "markers: mounted waypoint 15760",
+         "markers: mounted waypoint 15760",
          "task3: state 4384 -> 2 ")
 SCENARIOS = {
     "bump-charge": ("35:4418", 900, dict(SLY3_RCPRINT="1", SLY2N_ASEGATRACE="38566,38555"), BUMP),
     "shark-first": ("35:1842", 6890, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK_FIRST),
     "shark-marker": ("35:4381", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK),
-    "tunnel-stick": kaine["SCENARIOS"]["tunnel"],
+    "tunnel-stick": (*kaine["SCENARIOS"]["tunnel"][:2],   # the option on (off: the PS2's sticks)
+                     {**kaine["SCENARIOS"]["tunnel"][2], "SLY2N_PCOPT": "tunnelstick=1"}, kaine["TUNNEL"]),
 }
 
 
@@ -66,7 +67,7 @@ def verify_bump(lines):
 
 def marker_events(lines):
     # Both the rider and the mount can report one L3 press in the same frame.
-    # Require two distinct reveal times on each leg (automatic and manual).
+    # Count one reveal for one time.
     seen = set()
     for line in lines:
         match = re.match(r"markers: L3 at (\S+) waypoint (\d+)", line)
@@ -89,7 +90,7 @@ def controls(route, usa):
             tunnel = tunnel.replace(button + "@", axis + "@")
         return tunnel + end + boss
     # Keep the original shark route's inputs and timing. Click the left stick
-    # on each leg after the automatic ping has disappeared.
+    # on each leg.
     for length in (730, 667):
         prefix = f"input {length} CROSS@"
         route = route.replace(prefix, f"input {length} L3@100+3,CROSS@")

@@ -544,7 +544,6 @@ void PlaySound(CSndRef& ref, int id, ALO* palo, bool trackOneShot = false)
     {
         psnd->m_trackOneShot = trackOneShot;
         psnd->SetSource(palo);
-        psnd->SetFalloff(150.0f, 1000.0f);
         ref = CSndRef(psnd);
     }
 }
@@ -575,24 +574,24 @@ void UpdateEngine(VEHICLE& v)
     if (!fRev) StopSound(rc.rev);
     // Use the accepted drive request, including mod pedals and brake vetoes.
     const bool fDrive = v.drive != 0.0f;
-    // 989snd squares this factor. Reserve about 6 dB for the rest of the
-    // effects mix, and a further 3 dB during the gun's shot interval.
-    const float gain = rc.resource && rc.nextShot > g_clock.t ? 0.60f : 0.71f;
     if (fRev || !fDrive) StopEngine(rc);
     if (fRev)
     {
         // The airborne rev is a finite cue with an internal looping tone.
         // Retain its handle so landing or parking can end it immediately.
         PlaySound(rc.rev, rc.revId, v.owner, true);
-        if (rc.rev) rc.rev->SetVolume(gain);
     }
     else if (fDrive)
     {
-        PlaySound(rc.engine, rc.engineId, v.owner);
+        if (!rc.engine)
+        {
+            PlaySound(rc.engine, rc.engineId, v.owner);
+            if (rc.engine) rc.engine->SetFalloff(150.0f, 1000.0f);   // PAL 0x20549C, the engine only
+        }
         if (!rc.engine) return;
         static const cmm::SMP s_smp{1.0f, 0.0f, 0.15f};   // D_00325728
         rc.load = Clamp(cmm::GSmooth(rc.load, std::fabs(v.drive * 0.00125f), g_clock.dt, &s_smp, nullptr), 0.0f, 1.0f);
-        rc.engine->SetVolume(rc.load * gain);
+        rc.engine->SetVolume(rc.load);   // PAL 0x205520: the load as it is
         const bool fForward = rc.mode == 2 || (rc.mode == 1 && v.drive > 0);
         rc.engine->SetPitch(Poly({-0.2f, fForward ? 0.2f : 0.1f, 0.0f}, rc.load));   // D_00325740 / D_00325750
     }

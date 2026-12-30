@@ -61,6 +61,7 @@
 #include "../platform/debug_freeze.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -113,6 +114,7 @@ struct ITEM
     bool fDim = false;          // informational / not available
     std::function<void()> pfn;  // null: nothing to do
     std::function<void(int)> pfnAdjust;   // a slider: left / right step it (-1 / +1) instead of paging
+    float fraction = -1.0f;     // the slider's place on its bar, 0..1 (below 0: a choice without a bar)
 };
 
 bool s_fOpen = false;
@@ -161,7 +163,8 @@ std::string TrKit(const std::string& raw) { return debugstrings::translate(raw);
 void Status(const std::string& s)
 {
     s_strStatus = s;
-    if (!s_fOpen && !s.empty()) s_note.show(TrKit(s));
+    // (an action closes the menu: its answer has to stay long enough to be read)
+    if (!s_fOpen && !s.empty()) s_note.show(TrKit(s), "debug menu", 3.0f);
     s_cframeStatus = 240;
     std::printf("debug menu: %s\n", s.c_str());
 }
@@ -471,17 +474,16 @@ int IStop(const float (&ag)[N], float g)
     return ibest;
 }
 
-// "|----+-----|  0.5x" (the bar's notch at the value, 1x a tick)
-template <size_t N>
-std::string StrSlider(const float (&ag)[N], float g)
+std::string StrTimes(float g)
 {
-    const int i = IStop(ag, g);
-    std::string s = "<";
-    for (int k = 0; k < int(N); ++k) s += k == i ? "O" : ag[k] == 1.0f ? "|" : "-";
     char ach[24];
-    std::snprintf(ach, sizeof ach, ">  %gx", g);
-    return s + ach;
+    std::snprintf(ach, sizeof ach, "%gx", g);
+    return ach;
 }
+
+// the value's stop as a place on the bar
+template <size_t N>
+float FractionStop(const float (&ag)[N], float g) { return float(IStop(ag, g)) / float(N - 1); }
 
 template <size_t N>
 float GStep(const float (&ag)[N], float g, int dir) { return ag[std::clamp(IStop(ag, g) + dir, 0, int(N) - 1)]; }
@@ -778,7 +780,9 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         }, std::to_string(n));
         defeat->hint = "Nearby patrols";
         if (!n) { defeat->fDim = true; defeat->pfn = nullptr; }
-        item("Radius", [] { s_radius = 20; }, std::to_string(s_radius) + " m")->pfnAdjust = [](int dir) {
+        auto* reach = item("Radius", [] { s_radius = 20; }, std::to_string(s_radius) + " m");
+        reach->fraction = float(s_radius - 5) / 95.0f;
+        reach->pfnAdjust = [](int dir) {
             s_radius = std::clamp(s_radius + 5*dir, 5, 100);
         };
         item(debug_encounters::paused() ? "Resume spawning" : "Pause spawning", [] {
@@ -944,17 +948,22 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         break;
     }
     case PK_Player:
+    {
         *pstrTitle = "Player";
         item("Infinite Health and Power", [] { g_fDebugInfinite = !g_fDebugInfinite; }, StrOnOff(g_fDebugInfinite));
         // (debugphys.h) sliders: left / right; Cross back to 1x
-        item("Gravity", [] { SetDebugGravity(s_psw, 1.0f); Status("gravity 1x"); }, StrSlider(s_agGravity, GDebugGravity()))->pfnAdjust = [](int dir) {
+        auto* gravity = item("Gravity", [] { SetDebugGravity(s_psw, 1.0f); Status("gravity 1x"); }, StrTimes(GDebugGravity()));
+        gravity->fraction = FractionStop(s_agGravity, GDebugGravity());
+        gravity->pfnAdjust = [](int dir) {
             const float g = GStep(s_agGravity, GDebugGravity(), dir);
             SetDebugGravity(s_psw, g);
             char ach[64];
             std::snprintf(ach, sizeof ach, "gravity %gx (Sly, Bentley, Murray)", g);
             Status(ach);
         };
-        item("Character Scale", [] { SetDebugCharScale(1.0f); Status("character scale 1x"); }, StrSlider(s_asScale, SDebugCharScale()))->pfnAdjust = [](int dir) {
+        auto* scale = item("Character Scale", [] { SetDebugCharScale(1.0f); Status("character scale 1x"); }, StrTimes(SDebugCharScale()));
+        scale->fraction = FractionStop(s_asScale, SDebugCharScale());
+        scale->pfnAdjust = [](int dir) {
             const float s = GStep(s_asScale, SDebugCharScale(), dir);
             SetDebugCharScale(s);
             char ach[64];
@@ -974,12 +983,14 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
             });
         }, "slot " + std::to_string((g_islotChosen >= 0 ? g_islotChosen : 0) + 1), true);
         break;
+    }
     case PK_Speed:
     {
         *pstrTitle = "Time and light";
         auto* light = item("Brightness", [] { g_debugWorldBrightness = 1.f; },
             std::to_string(int(std::lround(100.f * g_debugWorldBrightness))) + "%");
         light->hint = "Reset";
+        light->fraction = (g_debugWorldBrightness - 0.25f) / 1.75f;
         light->pfnAdjust = [](int dir) {
             const int percent = int(std::lround(100.f * g_debugWorldBrightness));
             g_debugWorldBrightness = float(std::clamp(percent + 5 * dir, 25, 200)) / 100.f;
@@ -1074,6 +1085,7 @@ struct LAYOUT
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // the panel
     float yFirst = 0;                        // the first row's top
     int crow = 0;
+    std::array<float, CROW_SHOWN> axAdjust{};   // each row's adjustable value: its left edge (its right one is the rail's)
 };
 LAYOUT s_layout;
 
@@ -1397,8 +1409,9 @@ void UpdateDebugMenu(SW* psw)
                 if (i >= 0 && i < c) {
                     page.isel = i;
                     onRow = true;
-                    if (mouseClick && aitem[size_t(i)].pfnAdjust && xc > l.x1 - 84)
-                        mouseAdjust = xc < l.x1 - 44 ? -1 : 1;
+                    if (const float xAdjust = l.axAdjust[size_t(i - page.itop)];
+                        mouseClick && aitem[size_t(i)].pfnAdjust && xc > xAdjust)
+                        mouseAdjust = xc < (xAdjust + l.x1) * 0.5f ? -1 : 1;
                 }
             }
         }
@@ -1572,7 +1585,7 @@ void DrawDebugMenu()
     const ITEM empty{};
     const ITEM& sel = count ? aitem[size_t(index)] : empty;
     constexpr float first = 62.f, footer = 363.f;
-    s_layout = LAYOUT{x0,Y_TOP,split,footer,first,crow};
+    s_layout = LAYOUT{x0,Y_TOP,split,footer,first,crow,{}};
     float z = .910f;
     auto box = [&](float xa,float ya,float xb,float yb,glm::vec4 fill) {
         if (xa < xb && ya < yb) g_hud.FillScreenRect(xa,ya,xb,yb,fill,z+=.00007f);
@@ -1586,6 +1599,12 @@ void DrawDebugMenu()
         const float fit = actual > avail ? size * avail / actual : size;
         if (align) px += (avail-width(str,fit)) * (align == 1 ? .5f : 1.f);
         DrawLine(*pfont,picons,str,px,py+(size-fit)*.45f,fit,color);
+    };
+    // (the game's fonts have no "<" and ">")
+    auto arrow = [&](float px, float cy, float dir, glm::vec4 color, float size = 4.f) {
+        const float dx = dir * size * .55f;
+        const glm::vec2 mark[3] = {{px-dx,cy-size},{px-dx,cy+size},{px+dx,cy}};
+        g_hud.FillScreenTris(mark,3,glm::vec4(glm::vec3(color),128.f),z+=.00007f);
     };
     auto localized = [](const std::string& src) {
         const auto sep = src.find("  /  ");
@@ -1613,15 +1632,29 @@ void DrawDebugMenu()
             box(x0+5,y,split-7,y+DY_ROW-1,{23,70,105,127});
             box(x0+5,y,x0+8,y+DY_ROW-1,{255,199,80,128});
         }
-        auto value = TrKit(it.value);
-        if (it.pfnAdjust) value = "< " + value + " >";
+        const auto value = TrKit(it.value);
+        if (it.pfnAdjust) {
+            // the arrows at both ends of the value, its place on the bar underneath
+            const float room = std::clamp(width(value,14)+22.f,68.f,w*.45f), vx = x+w-room;
+            s_layout.axAdjust[size_t(r)] = vx-4.f;
+            line(TrKit(it.label),x,y+3,w-room-9.f,SIZE_ITEM,it.fDim ? disabled : active ? gold : ink);
+            line(value,vx+9.f,y+4,room-18.f,14,active ? ink : muted,1);
+            for (float dir : {-1.f,1.f})
+                arrow(dir < 0 ? vx+3.f : vx+room-3.f,y+DY_ROW*.5f-1.f,dir,active ? gold : muted);
+            if (it.fraction >= 0.f) {
+                const float bx = vx+9.f, bw = room-18.f, by = y+DY_ROW-5.f;
+                box(bx,by,bx+bw,by+1.5f,{58,91,122,128});
+                box(bx,by,bx+bw*std::min(it.fraction,1.f),by+1.5f,active ? glm::vec4{255,199,80,128} : glm::vec4{68,193,233,128});
+            }
+            continue;
+        }
         const float available = w - (it.fSave ? 13.f : 0.f);
         const float valWidth = std::min(width(value,14),available*.37f);
         const float labelWidth = available - (value.empty() ? 0.f : valWidth+7.f);
-        line(TrKit(it.label),x,y+1,labelWidth,SIZE_ITEM,it.fDim ? disabled : active ? gold : ink);
+        line(TrKit(it.label),x,y+3,labelWidth,SIZE_ITEM,it.fDim ? disabled : active ? gold : ink);
         if (width(value,14) < valWidth*1.6f || value.empty())
-            line(value,x+available-valWidth,y+3,valWidth,14,active ? ink : muted,2);
-        else line("...",x+available-valWidth,y+1,valWidth,16,ice,2);
+            line(value,x+available-valWidth,y+5,valWidth,14,active ? ink : muted,2);
+        else line("...",x+available-valWidth,y+3,valWidth,16,ice,2);
         if (it.fSave) box(split-pad-6,y+8,split-pad,y+14,{255,200,90,128});
     }
     if (count > crow) {
@@ -1652,9 +1685,12 @@ void DrawDebugMenu()
         }
         model = s_preview.draw(sel.preview,mid,191,rw-12,173,s_spin);
         if (!model) {
-            const bool loading = sel.value == "Loading" || sel.value == "Load" || FPcKeptWorldsLoading();
-            g_hud.DrawRing(mid,177,20,18,1,{53,93,119,128},.935f);
-            g_hud.DrawRing(mid,177,20,18,loading ? .68f : .25f,{107,223,248,128},.94f);
+            const bool loading = sel.value == "Loading" || sel.value == "Load" || FPcKeptWorldsLoading() ||
+                                 s_previewTicks < 12;   // (not asked for yet)
+            if (loading) {
+                g_hud.DrawRing(mid,177,20,18,1,{53,93,119,128},.935f);
+                g_hud.DrawRing(mid,177,20,18,.68f,{107,223,248,128},.94f);
+            }
             line(TrKit(loading ? "Loading" : "Not available"),rx+5,210,rw-10,17,muted,1);
         }
         line(TrKit(sel.hint),rx,296,rw,17,ice);
@@ -1664,11 +1700,7 @@ void DrawDebugMenu()
         const bool guards = page.pagek == PK_Threats;
         line(TrKit(sel.value),rx,102,rw,22,gold);
         if (slider) {
-            float t = -1.f;
-            if (page.pagek == PK_Speed) t = (g_debugWorldBrightness-.25f)/1.75f;
-            if (guards) t = float(s_radius-5)/95.f;
-            if (page.pagek == PK_Player && sel.label == "Gravity") t = float(IStop(s_agGravity,GDebugGravity()))/float(std::size(s_agGravity)-1);
-            if (page.pagek == PK_Player && sel.label == "Character Scale") t = float(IStop(s_asScale,SDebugCharScale()))/float(std::size(s_asScale)-1);
+            const float t = sel.fraction;
             if (t >= 0.f) {
                 float tx = rx + 4 + (rw-8)*std::min(t,1.f);
                 box(rx,146,rx+rw,150,{42,74,108,128});
@@ -1705,15 +1737,24 @@ void DrawDebugMenu()
     }
     const bool keyboard = picons && PromptKeyboardActive() && !g_pcinput.fAlwaysOriginalPs;
     const PROMPTKEYGLYPH shortcut('!',GLFW_KEY_F10);
-    std::string help = picons ? "&2X&. " : "X ";
+    std::string help = picons ? "&2X&. " : "X ", rotate;
     help += TrKit("Select") + (picons ? "    &2O&. " : "    O ") + TrKit("Back");
-    if (sel.pfnAdjust || count > crow)
-        help += "    <  >  " + TrKit(sel.pfnAdjust ? "Adjust" : "Page");
-    if (model) help += (picons && !keyboard ? "    &2l&. / &2r&. " : "    L2 / R2 ") + TrKit("Rotate");
+    // (left / right are drawn as arrows, after the text in front of them)
+    float helpEnd = x + std::min(width(help,15),frame*.70f);
+    if (sel.pfnAdjust || count > crow) {
+        const auto what = TrKit(sel.pfnAdjust ? "Adjust" : "Page");
+        const float ax = helpEnd + 18.f, tx = ax + 17.f, room = x + frame*.70f - tx;
+        arrow(ax,383.f,-1.f,ink);
+        arrow(ax+8.f,383.f,1.f,ink);
+        line(what,tx,371,room,15,ink);
+        helpEnd = tx + std::min(width(what,15),room);
+    }
+    if (model) rotate = (picons ? "    &2l&. / &2r&. " : "    L2 / R2 ") + TrKit("Rotate");
     std::string exit = !picons ? "F10 / R1 + Select  " : keyboard ? "&2!&. " : "&2R&.+&2_&. ";
     exit += TrKit("Close");
     box(x0+9,footer,x1-9,footer+1,{49,85,118,128});
     line(help,x,371,frame*.70f,15,ink);
+    if (!rotate.empty()) line(rotate,helpEnd,371,x+frame*.70f-helpEnd,15,ink);
     line(exit,x1-pad-frame*.25f,371,frame*.25f,15,muted,2);
     if (s_cframeStatus > 0 && !s_strStatus.empty())
         line(TrKit(s_strStatus),x,399,frame-2*pad,15,ice);
