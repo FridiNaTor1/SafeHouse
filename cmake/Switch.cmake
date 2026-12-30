@@ -292,6 +292,7 @@ if(SLY_RUNTIME)
 endif()
 cane_switch_game(sly3_game sly3 ${sly3_archives})
 target_link_libraries(sly3_game PRIVATE cane_shadownet)
+cane_trophies(sly3_game sly3)
 target_include_directories(sly3_game PRIVATE "${root}/Sly3-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"
   "${root}/assets/prompts" "${gen}/prompts" "${gen}/sly3")
 target_compile_definitions(sly3_game PRIVATE "SLY2N_DEV_ROOT=\"sdmc:/switch/SafeHouse\"" "CANE_TEXMOD_CACHE_GAME=\"sly3\"" CANE_HAVE_PROMPT_ATLAS=1 CANE_HAVE_GAMECONTROLLERDB=1)

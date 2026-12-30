@@ -67,6 +67,10 @@ void SetScreenObjTimers(LO* plo, int timers);
 bool FScreenObjVisible(LO* plo);
 // G_GAME +0x3BEC (0x212A70's count): the world's shown screen objects (state >= 2) of priority >= 16
 int CBigScreenObjsShown(const SW* psw);
+// (trophies.h) while kept: the boxes (canvas pixels) of what the last DrawScreenObjs drew, each screen object's; one of
+// them reaches into lo..hi
+void KeepHudBoxes(bool fKeep);
+bool FHudBoxIn(glm::vec2 lo, glm::vec2 hi);
 // orig: 0x002121C8: gone (no part shown, the timers below 2)
 bool FScreenObjDone(LO* plo);
 // +0x58: 0 not loaded, 1 stopped, 2 idle part, 3 show part, 4 hide part

@@ -2,6 +2,7 @@
 // Development commands for now; the game loop comes with milestone M2/M3.
 
 #include "speedrun.h"
+#include "trophies.h"
 #include "../platform/gpu_choice.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
@@ -1693,7 +1694,10 @@ int main(int argc, char** argv)
         go.loadmaps = vo.loadmaps;
         for (JOYPRESS& press : go.apress) press.frame -= go.vbBase;  // (--press-vblank-base: the reference's vblanks)
         SpeedrunInit();   // (speedrun.h: the launcher's speedrunner mode)
-        return RunGame(go);
+        TrophiesStart();
+        const int nExit = RunGame(go);
+        TrophiesStop();
+        return nExit;
     }
     std::fprintf(stderr,
                  "usage: Sly2-Release [--disc disc.iso | --data-dir dir] --list-keys | --dump-world VA|SECTOR:CB [--out file]\n"
