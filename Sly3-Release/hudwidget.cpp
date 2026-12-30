@@ -20,6 +20,7 @@
 #include "screen3.h"
 #include "game/sly3.h"
 #include "cheat.h"
+#include "challenge3.h"
 #include "actioninput.h"
 #include "skipcut.h"
 #include "debugmenu.h"
@@ -839,8 +840,8 @@ void HudAutoSave(bool fForce)
         std::printf("autosave? force %d slot %d pending %d episode %d\n", (int)fForce, g_islotChosen, (int)g_transition.fPending, IepisodeCur());
     // orig3 0x001CFE08 (Sly 2 0x1ABD98): no slot chosen (card +0x13950), nothing to save to; no save while a world
     // change is under way (FTransitionBusy 0x25AE28: a request pending, an exit fired (SW +0x4424), the wipe going
-    // out); none in the prologue (the episode 0x4798A0 Intro in m_ext, world 0x47989C 35). (The card's own busy flag
-    // +0x1395C and 0x36DBA8: TODO(sly3).) fForce (the copied front end's) skips only the prologue rule.
+    // out); none in the prologue (the episode 0x4798A0 Intro in m_ext, world 0x47989C 35). (0x36DBA8:
+    // TODO(sly3).) fForce (the copied front end's) skips only the prologue rule.
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (slyforge::voyage::active()) {
         if (!slyforge::voyage::exploring() && !g_transition.fPending && g_transition.wipes!=WIPES_Out &&
@@ -850,6 +851,7 @@ void HudAutoSave(bool fForce)
     }
 #endif
     if (g_islotChosen < 0) return;
+    if (FChallengeRunning3()) return;   // (the card's flag +0x1395C, 0x1CFDF8: a game of the chooser's lists runs)
     if (g_transition.fPending || g_transition.wipes == WIPES_Out || (g_psw && g_psw->ploExitPending)) return;
     if (IepisodeCur() == sly3::EP_Intro && g_transition.iwrecCur == sly3::WORLD_PROLOGUE && !fForce) return;
     const CRef ref = RefGetProgress({"flags", "fAutosaveWarned"});

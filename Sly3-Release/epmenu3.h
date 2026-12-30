@@ -27,6 +27,8 @@ bool FStrEpMenu3(int id, std::string* pstr);
 // orig3: 0x001D5598's first half (the pause menu's Exit to Game Menu): unless a return is set already, the chooser
 // comes back on episode iep's page (the Hazard Room's: the wheel) (GAME +0x1488 / +0x148C / +0x1490)
 void SetEpMenuReturn3(int iep);
+// orig3: 0x00185638 (the title's reset 0x184968): no return set, the chooser opens on its wheel
+void ResetEpMenuReturn3();
 
 // orig3: 0x0025E4A0: the episode's jobs all complete (0x349B20: {count, names}; each "<job>" "is_complete")
 // an episode's jobs (their progress keys, in order: the last is the episode's final job)
