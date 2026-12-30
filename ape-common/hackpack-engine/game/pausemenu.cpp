@@ -99,6 +99,7 @@ gui::Widget* menuFrame() {
 }
 
 constexpr float kRowStep = 60;
+constexpr float kExitWidth = 520;
 
 // The menu's board: the original's, which holds five short rows (0, 0), or the original's own next size, wider and
 // taller (its clips PauseMenu_XExpandA, XYExpandA and the Contract ones), for a sixth row and long translations.
@@ -148,6 +149,13 @@ void layout(gui::Widget* m) {
         w->SetVisible(on);
         if (on && m->rowSpacing == 0) w->position[1] = y, y += kRowStep;
     }
+    // (a long translation of the last row, "Tillbaka till startprogrammet", stays between the board's corners)
+    if (gui::Widget* exit = m->Child("ExitGame"))
+        if (const gui::Widget* row = m->Child("Options")) {
+            float width = 0, height = 0;
+            gui::Label_Measure(*exit, &width, &height);
+            exit->scale[0] = exit->scale[1] = std::min(row->scale[0], kExitWidth / std::max(1.0f, width));
+        }
     if (trophies) setBoard(1, stage ? 1 : 0);   // (a stage's six rows: taller too)
 }
 
