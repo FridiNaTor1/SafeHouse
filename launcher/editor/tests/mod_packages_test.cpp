@@ -228,7 +228,6 @@ void programs(const World& w, const std::string& sample) {
         w.refused("program code, not here", sample, [&] { guest::reviewArchive(w.archive, w.mods, "USA"); });
         return;
     }
-    guestUpdateTests(w, sample);
     // (created by the first review and kept)
     for (const char* folder : {"Packages", ".slyforge/stage"}) fs::create_directories(w.mods / folder);
     {
@@ -262,7 +261,11 @@ void programs(const World& w, const std::string& sample) {
             entry.data += char(payload.size());
             entry.data += payload;
         }
-        inspect(zipOf(shader), sdk::Status::Review, "shader under a generic filename");
+        const auto engine = zipOf(shader);
+        inspect(engine, sdk::Status::Review, "shader under a generic filename");
+        // Exercise the real reserved ID through the general importer as well.
+        // Updates require both its capabilities and its embedded shader section.
+        guestUpdateTests(w, engine);
     }
     const auto review = [&](const char* what, const std::string& bytes) {
         w.refused(what, bytes, [&] { guest::reviewArchive(w.archive, w.mods, "USA"); });
