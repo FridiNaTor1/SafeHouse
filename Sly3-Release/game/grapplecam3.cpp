@@ -389,16 +389,16 @@ void ShowLo(LO* plo, bool f)
 }
 
 // ---------------------------------------------------------------- the probes
+bool FPlacementSolid(const SOE* psoe, const GRAPPLE3* pg);
+
 // orig3 0x212FA0 with no object: the segment a-b through the world's solids, the first hit or b
-glm::vec3 PosProbe(const glm::vec3& a, const glm::vec3& b, LO* ploSkip = nullptr, LO* ploSkip2 = nullptr, SOE** ppsoe = nullptr)
+glm::vec3 PosProbe(const GRAPPLE3& g, const glm::vec3& a, const glm::vec3& b, SOE** ppsoe = nullptr)
 {
+    // Both the sight ray and the flying hook must ignore the camera's
+    // barrier, trigger volumes and inactive solids just as placement does.
     std::vector<SOE*> asoe;
     for (SOE* psoe : AsolidWithTree(a, b))
-    {
-        if (psoe->palo && (psoe->palo == ploSkip || psoe->palo == ploSkip2)) continue;
-        if (psoe->f50) continue;
-        asoe.push_back(psoe);
-    }
+        if (FPlacementSolid(psoe, &g)) asoe.push_back(psoe);
     LSG lsg;
     SOE* psoe = PsoeHitTestLineObjects(0, a, b, asoe, &lsg);
     if (ppsoe) *ppsoe = psoe;
@@ -416,9 +416,10 @@ float GPlaneMargin(CM*, const glm::vec3& pos, const glm::vec3&, const CMHIT& hit
 // entries (+0x18 bit 17), none of a removed object (bit 16) or a phantom's (+0xDC's +0x70 bit 2))
 bool FPlacementSolid(const SOE* psoe, const GRAPPLE3* pg)
 {
-    if (!psoe || !psoe->palo) return true;
+    if (!psoe) return false;
+    if (!psoe->palo) return !psoe->f48 && !psoe->f50;
     LO* plo = psoe->palo;
-    if (pg && (plo == pg->palo || plo == pg->hook || plo == pg->barrier)) return false;
+    if (pg && (plo == pg->palo || plo == pg->hook || plo == pg->muzzle || plo == pg->barrier)) return false;
     if (psoe->f48) return false;
     if (FIsLoDerivedFrom(plo, 0x65)) return true;
     if (psoe->f50) return false;
@@ -547,7 +548,7 @@ void UpdateHookFlight(GRAPPLE3& g)
     const glm::vec3 a = Pos(g.hook);
     const glm::vec3 b = a + g.hookVel * g_clock.dt;
     SOE* psoe = nullptr;
-    const glm::vec3 hit = PosProbe(a, b, g.palo, g.hook, &psoe);
+    const glm::vec3 hit = PosProbe(g, a, b, &psoe);
     if (!psoe)
     {
         SetAloPos(g.hook, b);
@@ -777,7 +778,7 @@ void SetHookState(GRAPPLE3& g, int st)
         SetRopeF(g.rope, 1210, 50.0f);
         SetRopeN(g.rope, 1212, 2);
         // the aim: the view's centre from 100 to 5000 (0x212FA0), the hook at 10000 toward it
-        const glm::vec3 goal = PosProbe(PosScreen(0.0f, 0.0f, 100.0f), PosScreen(0.0f, 0.0f, 5000.0f), g.palo, g.hook);
+        const glm::vec3 goal = PosProbe(g, PosScreen(0.0f, 0.0f, 100.0f), PosScreen(0.0f, 0.0f, 5000.0f));
         const glm::vec3 posHook = Pos(g.muzzle ? g.muzzle : g.palo);
         glm::vec3 d = goal - posHook;
         const float l = glm::length(d);
@@ -968,7 +969,7 @@ void Fire(GRAPPLE3& g)
     {
         auto jitter = [] { return (float(std::rand()) / float(RAND_MAX)) * 0.01f - 0.005f; };
         const float x = jitter(), y = jitter();
-        const glm::vec3 aim = PosProbe(PosScreen(0.0f, 0.0f, 75.0f), PosScreen(x, y, 50000.0f), g.palo, g.hook);
+        const glm::vec3 aim = PosProbe(g, PosScreen(0.0f, 0.0f, 75.0f), PosScreen(x, y, 50000.0f));
         if (g.launcher)
         {
             SetLauncherAim(g.launcher, nullptr, aim);
@@ -990,10 +991,9 @@ bool FScanHit(GRAPPLE3& g)
     for (SOE* psoe : AsolidWithTree(pos - glm::vec3(50.0f), pos + glm::vec3(50.0f)))
     {
         LO* plo = psoe->palo;
-        if (!plo || plo == g.palo || plo == g.hook || plo == g.muzzle || plo == g.barrier) continue;
-        if (psoe->f48) continue;
+        if (!plo || !FPlacementSolid(psoe, &g)) continue;
         const bool fWater = FIsLoDerivedFrom(plo, 0x65);
-        if (!fWater && (psoe->f50 || FIsLoDerivedFrom(plo, 0x31) || FIsLoDerivedFrom(plo, 0x59))) continue;
+        if (!fWater && (FIsLoDerivedFrom(plo, 0x31) || FIsLoDerivedFrom(plo, 0x59))) continue;
         std::vector<glm::vec3> apos;
         std::vector<glm::vec4> aplane;
         std::vector<int> akind;

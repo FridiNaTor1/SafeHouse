@@ -421,7 +421,13 @@ void FireBentleyDart(BENTLEY* p, uint32_t grf)
     const glm::vec3 b = ConvertCmScreenToWorld(&g_cm, glm::vec3(0.0f, 0.0f, 40000.0f));   // D_002BC980
     std::vector<SOE*> apsoe;
     for (SOE* pe : AsolidWithTree(a, b))
-        if (pe->palo != palo) apsoe.push_back(pe);
+    {
+        // The dart leaves an offset muzzle. A sensor or inactive wall near
+        // the eye must not pull the muzzle off the reticle's line of sight.
+        if (pe->palo == palo || pe->f48 || pe->f50) continue;
+        if (const OXA* attachment = pe->palo ? Poxa(pe->palo) : nullptr; attachment && (attachment->grf & 4)) continue;
+        apsoe.push_back(pe);
+    }
     LSG lsg;
     glm::vec3 posAim = PsoeHitTestLineObjects(1, a, b, apsoe, &lsg) ? lsg.pos0 : b;
     // (debug: SLY2N_DARTAT=oid aims at that object's centre instead of the screen's)
