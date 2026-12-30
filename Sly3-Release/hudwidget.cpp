@@ -4,7 +4,7 @@
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/voyage.h"
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "shader_studio_weather.h"
 #endif
 #endif
