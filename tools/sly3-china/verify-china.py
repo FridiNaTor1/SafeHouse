@@ -373,21 +373,18 @@ MAZE = (
     *(f"task3: state {task} -> 1 (state 0)" for task in range(3723, 3753)),
 )
 
-# The controller replay clears the alarm targets in this order. A last-second
-# hit can still fail before script 3755 stops the timer and hands off to Murray.
-ALARM_ORDER = (
-    3750, 3752, 3746, 3727, 3747, 3739, 3733, 3728, 3726, 3725,
-    3724, 3723, 3732, 3731, 3743, 3751, 3748, 3742, 3737, 3736,
-    3735, 3734, 3744, 3730, 3745, 3729, 3738, 3741, 3740, 3749,
-)
+# The car can hit a neighbouring alarm before the one being pursued.
+# Validate all 30 distinct tasks against the live display, irrespective
+# of order, and require the timer to stop before handing off to Murray.
+ALARM_TASKS = frozenset(range(3723, 3753))
+ALARM_CLEAR = "task3: state 3754 -> 1 (state 0)"
 
 ALARMS = (
     MAZE[0],
     "task3: state 3721 -> 1 (state -1)",
     "exec 3722 [47] 1E chkptasks",
     "task3: state 3721 -> 2 (state 1)",
-    *(f"task3: state {task} -> 2 (state 1)" for task in ALARM_ORDER),
-    "task3: state 3754 -> 1 (state 0)",
+    ALARM_CLEAR,
     "exec 3755 [8] 11 stopscpt",
     "exec 3755 [20] 1E chkptasks",
     "task3: state 3754 -> 2 (state 1)",
@@ -581,6 +578,13 @@ def dragon_route(tape, usa):
     return re.sub(r"(?m)^([ \t]*chase[ \t]+0x2F[ \t]+)(\d+)(?=[ \t])", target, tape)
 
 
+def alarm_route(tape, usa):
+    """The tapes use PAL vase IDs. Leave timing and task IDs alone."""
+    check_inputs(tape)
+    return re.sub(r"(?m)^([ \t]*chase[ \t]+0x6F[ \t]+)(\d+)(?=[ \t])",
+                  lambda m: m[1] + str(object_id(int(m[2]), usa)), tape)
+
+
 def race_route(tape, usa, retry=False):
     """Translate only the steering curve. The car, checkpoints and inputs are shared."""
     steering = "drivepath 69430 915 160 "
@@ -632,6 +636,7 @@ def verify(lines, expected, *, usa=False):
     hits = 40 if expected is DRAGON else 9 if expected is DRAGON_BOARD else 0
     race = expected in (RACE, RACE_RETRY)
     counters = set() if expected is ALARMS else None
+    broken = set()
     handoff = None
     receiver = f"task3: broadcast 0x1D object {object_id(74254, usa)} "
     if usa:
@@ -677,15 +682,24 @@ def verify(lines, expected, *, usa=False):
         event = re.sub(r"^route: step \d+'s player (\d+) current ", r"route: player \1 current ", event)
         if race and goal == "route: player 26 current " and event.startswith(goal):
             handoff = int(re.search(r"\(frame (\d+) ", event)[1])
-        if counters is not None and event.startswith("taskcounter ") and "(first 3723)" in event:
-            counter = re.search(r"lists \d+ / (\d+) .*\(shown list (\d+)\), open (\d+)", event)
-            if not counter or int(counter[1]) != 30:
-                raise ValueError(f"Truncated alarm counter: {event.strip()}")
-            shown, remaining = map(int, counter.group(2, 3))
-            if remaining or shown:
-                if shown + remaining != 30:
-                    raise ValueError(f"Alarm tasks out of sync: {event.strip()}")
-                counters.add(shown)
+        if counters is not None:
+            completed = re.match(r"task3: state (\d+) -> 2 \(state 1\)", event)
+            if completed and int(completed[1]) in ALARM_TASKS:
+                task = int(completed[1])
+                if task in broken or goal != ALARM_CLEAR:
+                    raise ValueError(f"Unexpected alarm completion: {event.strip()}")
+                broken.add(task)
+            if event.startswith(ALARM_CLEAR) and broken != ALARM_TASKS:
+                raise ValueError(f"Unbroken alarms: {sorted(ALARM_TASKS - broken)}")
+            if event.startswith("taskcounter 3753:"):
+                counter = re.search(r"lists 0 / 30 \(first 3723\), done (\d+) \(shown list (\d+)\), open (\d+)", event)
+                if not counter:
+                    raise ValueError(f"Truncated alarm counter: {event.strip()}")
+                done, shown, remaining = map(int, counter.groups())
+                if done or shown or remaining or counters or broken:
+                    if done != shown or shown + remaining != 30 or shown != len(broken):
+                        raise ValueError(f"Alarm tasks out of sync: {event.strip()}")
+                    counters.add(shown)
         if health is not None and event.startswith(DRAGON_HIT):
             callback = next(health, None)
             if not callback or not event.startswith(callback):
@@ -714,7 +728,7 @@ def verify(lines, expected, *, usa=False):
         raise ValueError(f"Missing event: {goal}")
     if health is not None and next(health, None):
         raise ValueError(f"Expected the initial health display and {hits} dragon hit/update pairs")
-    if counters is not None and not {0, 15, 16, 29, 30}.issubset(counters):
+    if counters is not None and counters != set(range(31)):
         raise ValueError(f"Incomplete alarm counter progression: {sorted(counters)}")
     return handoff
 
@@ -747,14 +761,20 @@ def main():
             # the same post-route margin, with the local fireball timing.
             frames += 197
             route = HERE / f"{args.scenario}-usa.route"
+        elif usa and args.scenario == "alarms":
+            # The US car is released 12 frames earlier. It needs a shorter
+            # approach to the southwest vase and different final turns.
+            route = HERE / "alarms-usa.route"
         if args.scenario == "race-retry":
             route = HERE / "race.route"
-        if (usa and args.scenario != "crypt") or args.scenario in ("dragon", "dragon-board", "race", "race-retry"):
+        if (usa and args.scenario != "crypt") or args.scenario in ("dragon", "dragon-board", "race", "race-retry", "alarms"):
             tape = route.read_text(encoding="ascii")
             if args.scenario in ("race", "race-retry"):
                 targets = race_route(tape, usa, retry=args.scenario == "race-retry")
             elif args.scenario in ("dragon", "dragon-board"):
                 targets = dragon_route(tape, usa)
+            elif args.scenario == "alarms":
+                targets = alarm_route(tape, usa)
             else:
                 targets = fire_targets(tape, usa)
             route = root / route.name
