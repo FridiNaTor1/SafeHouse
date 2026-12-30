@@ -1,5 +1,8 @@
 // Run against generated guest and native sample objects. Use an isolated, empty scratch folder.
 #include "sly3_mod_library.h"
+#ifdef CANE_MOBILE_GUEST
+#include "../../Sly3-Release/runtime/library_reader.h"
+#endif
 #include <iostream>
 
 namespace fs = std::filesystem;
@@ -32,6 +35,64 @@ int main(int argc, char** argv) try {
     check(filesFormat(data)==3, "bounded manifest read");
     file(data / "extraction_manifest.json", "{\"nested\":{\"format_version\":7}}");
     check(filesFormat(data)==0 && filesFormat({})==0, "nested or missing format");
+#ifdef CANE_MOBILE_GUEST
+    // Exercise the non-editor launcher with the actual review, grant and game discovery code.
+    const auto root = base / "mobile" / "sly3" / "Mods";
+    const auto installed = root / "Packages" / package;
+    const auto grant = root / ".slyforge" / "grants" / (package + ".json");
+    const auto settings = root / ".slyforge" / "settings" / (package + ".json");
+    const auto save = root.parent_path() / "Saves" / "slot1.sav";
+    file(settings, R"({"schema":1,"id":"astra-jetpack-pro","version":"1.0.0","values":{}})");
+    file(save, "keep save");
+    const auto originalSettings = get(settings);
+    Library pal(root, "Europe v1.00", 3);
+    check(pal.seed(err), "install bundled guest");
+    const auto state = [&](const char* region, bool enabled) {
+        const auto items = Library(root, region, 3).list(err);
+        check(err.empty() && items.size() == 1 && items.front().id == package && items.front().guest &&
+              items.front().compatible && items.front().enabled == enabled && items.front().digest &&
+              !items.front().digest->empty(), "reopened launcher state");
+        const auto guests = slyforge::library::discover(fs::canonical(root), region);
+        check(fs::exists(grant) == enabled && (enabled ?
+              guests.size() == 1 && guests.front().id == package && guests.front().kind == "ability" &&
+              guests.front().digest == *items.front().digest && !guests.front().module.empty() :
+              guests.empty()), "game and launcher agree on approved package");
+        return *items.front().digest;
+    };
+    const auto digest = state("Europe", false);
+    check(!pal.setEnabled(package, true, err), "no approval through the data-only toggle");
+    Review review;
+    check(pal.prepareEnable(package, review, err) && review && review->runsHere && review->staged.empty() &&
+          review->digest == digest && !review->permissions.empty(), "review installed Astra");
+    review.reset(); // Closing the permission dialog must keep the package off.
+    state("Europe", false);
+    check(pal.prepareEnable(package, review, err) && pal.approve(review, err), "approve on PAL");
+    check(state("Europe", true) == digest && state("USA", true) == digest, "same approval across regions");
+    Library usa(root, "USA", 3);
+    check(usa.setEnabled(package, false, err) && fs::is_regular_file(installed / "mod.json"), "disable on USA");
+    state("USA", false);
+    state("Europe", false);
+    check(!usa.uninstall(package, err, "stale") && fs::exists(installed), "reject stale removal");
+    check(usa.uninstall(package, err, digest) && !fs::exists(installed) && pal.seed(err) &&
+          pal.list(err).empty() && err.empty(), "removed sample stays absent");
+
+    check(usa.prepareImport(guestFile, review, err) && review && !review->staged.empty(), "review archive");
+    const auto stage = review->staged;
+    review.reset();
+    check(!fs::exists(stage) && !fs::exists(installed) && !fs::exists(grant), "cancel staged import");
+    check(usa.prepareImport(guestFile, review, err) && usa.approve(review, err), "approve imported Astra");
+    check(state("Europe", true) == digest, "imported and bundled copies agree");
+    check(pal.uninstall(package, err, digest) && !fs::exists(grant) && !fs::exists(installed),
+          "remove approved copy and grant");
+    check(pal.prepareImport(nativeFile, review, err) && !review, "data-only import needs no guest approval");
+    const auto disabled = root / "Packages" / (package + ".disabled");
+    check(fs::exists(disabled) && pal.setEnabled(package, true, err) && fs::exists(installed), "turn on data package");
+    const auto dataItems = usa.list(err);
+    check(dataItems.size() == 1 && !dataItems.front().guest && dataItems.front().enabled &&
+          usa.setEnabled(package, false, err) && fs::exists(disabled) && !fs::exists(grant), "turn off data package");
+    check(usa.uninstall(package, err) && !fs::exists(disabled) && get(settings) == originalSettings &&
+          get(save) == "keep save", "removal preserves settings and saves");
+#else
     for (const std::string region : {"Europe v1.00", "USA"}) {
         const auto root = base / region / "sly3" / "Mods";
         const auto packages = root / "Packages";
@@ -149,6 +210,7 @@ int main(int argc, char** argv) try {
         fs::create_directory_symlink(original, installed/"linked");
         check(!nested.uninstall(package,err) && fs::is_directory(original), "preserve linked children");
     } else std::cout << "Directory link test unavailable on this host. ";
+#endif
     std::cout << checks << " passed\n";
     return 0;
 } catch(const std::exception& e) {
