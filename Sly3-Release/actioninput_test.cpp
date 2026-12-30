@@ -462,32 +462,6 @@ int sly2actions::SelfTest() {
     }
     ALO murrayObject;
     murrayObject.pcls = &g_acls[S3CID(0x36)];
-    {
-        // The escort's objective lives on Murray even while another character
-        // holds the controller. Check the same getters the mission calls.
-        ALO escort;
-        escort.pcls = murrayObject.pcls;
-        escort.oid = 26;
-        escort.SetField(0, 0x170, 60);
-        JOB3 van;
-        van.oid = 3509;
-        JOB3* prior = g_tasks3.pjobCur;
-        g_tasks3.pjobCur = &van;
-        const auto capacity = PfnObjectGetter(937);
-        const auto health = PfnObjectGetter(938);
-        check(capacity && health, "the escort health script properties are bound");
-        if (capacity && health) {
-            SetSoHealth3(&escort, 70);
-            check(capacity(&escort).m_n == 60 && health(&escort).m_n == 60, "the escort starts at its own maximum");
-            SetSoHealth3(&escort, 43);
-            check(health(&escort).m_n == 43, "the escort reads its remaining health after a hit");
-            SetSoHealth3(&escort, -8);
-            check(health(&escort).m_tagk == TAGK_S32 && health(&escort).m_n == 0, "the escort can still lose all health");
-            g_tasks3.pjobCur = nullptr;
-            check(capacity(&escort).m_tagk != TAGK_S32, "Murray has no escort objective outside the job");
-        }
-        g_tasks3.pjobCur = prior;
-    }
     auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
     check(murray != nullptr, "native Murray created for ball checks");
     if (murray) {
@@ -509,6 +483,7 @@ int sly2actions::SelfTest() {
             check(!accept(&murrayObject, &msg), "reaction-only contact does not lower ordinary health");
         }
         {
+            // Keep the registered actor alive through ResetSteps, including Bentley's checks.
             murrayObject.oid = 26;
             murrayObject.SetField(0, 0x170, 60);
             JOB3 van;
@@ -518,10 +493,23 @@ int sly2actions::SelfTest() {
             int* previous = DmgCounterOf(murray);
             SetDmgCounter(murray, &playerHP);
             g_tasks3.pjobCur = &van;
+            const auto capacity = PfnObjectGetter(937);
+            const auto health = PfnObjectGetter(938);
+            check(capacity && health, "the escort health script properties are bound");
+            if (capacity && health) {
+                SetSoHealth3(&murrayObject, 70);
+                check(capacity(&murrayObject).m_n == 60 && health(&murrayObject).m_n == 60, "the escort starts at its own maximum");
+                SetSoHealth3(&murrayObject, 43);
+                check(health(&murrayObject).m_n == 43, "the escort reads its remaining health after a hit");
+                SetSoHealth3(&murrayObject, -8);
+                check(health(&murrayObject).m_tagk == TAGK_S32 && health(&murrayObject).m_n == 0, "the escort can still lose all health");
+            }
             SetSoHealth3(&murrayObject, 50);
             check(*DmgCounterOf(murray) == 50 && playerHP == 40, "escort consumes the hit only once");
             SetSoHealth3(&murrayObject, 0);
             check(*DmgCounterOf(murray) == 0 && playerHP == 40, "last hit ends escort without altering player HP");
+            g_tasks3.pjobCur = nullptr;
+            if (capacity) check(capacity(&murrayObject).m_tagk != TAGK_S32, "Murray has no escort objective outside the job");
             g_tasks3.pjobCur = prior;
             SetDmgCounter(murray, previous);
         }
