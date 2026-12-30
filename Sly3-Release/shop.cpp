@@ -85,7 +85,7 @@ float DyRowShop() { const uint32_t u = g_disc.U32Elf(0x349398); float g; std::me
 
 // orig 0x00161798 / 0x001617E0: the coins (orig3: 0x1852E0, the same C in the Sly 3 decomp)
 int CCoins() { return NRef(RefGetProgress({"loot", "ccoin"})); }
-void SetCoins(int n) { CRef r; r.SetS32(n); FSetProgress({"loot", "ccoin"}, r); }
+void SetCoins(int n) { CRef r; r.SetS32(std::clamp(n, 0, 999999)); FSetProgress({"loot", "ccoin"}, r); }   // (0x185328's limits)
 // orig 0x001DAE58 / 0x001DAEA8 / 0x001DAF38: an item open, owned, bought
 bool FItemOwned(int i) { return NRef(RefGetProgress({"powerUps", "mppukfAcquired", std::to_string(sly3::Item3FromItem2(i))})) != 0; }
 // orig3 0x21F350: open when its episode (+0x14) is before the progress's episode (taken here as "episodeBest"); in
