@@ -115,6 +115,10 @@ extern GLSHADER glGlobShaderNoKill;
 extern GLSHADER glGlobShaderVol, glGlobShaderVolNoGeom;   // (render.cpp DrawProjVolume: the pulled no-discard program without CANE_BLEND1, with / without the near-clip stage; ID 0 elsewhere)
 // (perf-4) both without the near-clip geometry stage (ID 0: not built); g_fGlobNoGeom: render.cpp may use them
 extern GLSHADER glGlobShaderNoGeom, glGlobShaderNoKillNoGeom;
+// glGlobShader for the runs with a mod's material (SLY_MATERIAL), with / without the near-clip stage (without: also ID 0
+// when the first has none). Both ID 0 until FBuildGlobMaterial made them: players without such a mod never pay for them.
+extern GLSHADER glGlobShaderMaterial, glGlobShaderMaterialNoGeom;
+bool FBuildGlobMaterial();   // (once; false: this renderer has no material program)
 extern bool g_fGlobNoGeom;
 // (perf-3) glGlobShader built with ARB_bindless_texture (the pass draws' textures per draw: render.cpp)
 extern bool g_fGlobBindless;

@@ -294,7 +294,7 @@ void install(const fs::path& root, Review& review) {
             const auto cover = metadata / "covers" / (review.id + ".png");
             prepare(cover.parent_path());
             if (fs::exists(fs::symlink_status(cover))) {
-                checked([&] { config::require(validCover(slyforge::ReadGuestFile(cover, kCoverLimit)), "Invalid mod picture."); });
+                checked([&] { slyforge::ReadGuestFile(cover, kCoverLimit); });   // (an earlier version kept pictures it did not check)
                 moves.emplace_back(cover, backup / kCover);
             }
             config::writeAtomic(backup / "new.png", {review.cover.data(), review.cover.size()});
@@ -460,7 +460,7 @@ bool retire(const fs::path& mods, const std::string& id, const std::string& dige
     }
     const auto cover = metadata / "covers" / (id + ".png");
     if (fs::exists(fs::symlink_status(cover))) {
-        checked([&] { config::require(validCover(slyforge::ReadGuestFile(cover, kCoverLimit)), "Invalid mod picture."); });
+        checked([&] { slyforge::ReadGuestFile(cover, kCoverLimit); });   // (an earlier version kept pictures it did not check)
         moves.emplace_back(cover, kCover);
     }
     for (const auto* bucket : {"rollback", "pending"}) {

@@ -37,17 +37,18 @@ def main():
     args = parser.parse_args()
     if not args.glslang:
         parser.error('specify --glslang or put glslangValidator on PATH')
-    cases = ['glob_bindless', 'glob_bindless_pull', 'glob_geom_nokill_bindless_pullvol']
-    programs = {key: (v, g, f, defs) for key, v, g, f, defs, _ in vk.PROGRAMS}
+    cases = ['glob_bindless', 'glob_bindless_pull', 'glob_geom_nokill_bindless_pullvol',
+             'glob_bindless_material', 'glob_geom_bindless_pull_material']
+    programs = {key: (v, g, f, defs) for key, v, g, f, defs, _ in vk.PROGRAMS + vk.material_programs(vk.PROGRAMS)}
     failures = []
     with tempfile.TemporaryDirectory() as work:
         for key in cases:
             v, g, f, defs = programs[key]
             result = vk.build_program(ROOT, key, (v, g, f), defs, 'Sly3-Release', Path(work), args.glslang)
             # Every texture lookup has one varying handle and one ordinary bound fallback.
-            # The material-enabled variants also sample a fixed LOD.
+            # Only the mod materials' own variants also sample a fixed LOD: the others must not carry that code.
             expected = [(87, False), (87, True)]
-            if 'NOKILL' not in defs:
+            if 'SLY_MATERIAL' in defs:
                 expected += [(88, False), (88, True)]
             for variant in ('data', 'ubo', 'mv'):
                 binary = result['stages']['frag'][variant]

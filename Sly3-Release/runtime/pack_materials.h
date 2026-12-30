@@ -96,7 +96,7 @@ struct MaterialSet {
         }
     }
     void match(unsigned tex,const std::vector<uint8_t>& rgba,int w,int h,bool replacement=false) {
-        if(definitions.empty() || !tex || !commands::materialApi::rendererReady) return;
+        if(definitions.empty() || !tex || !commands::materialApi::prepareRenderer()) return;
         auto name=SzTextureModName(rgba,w,h);
         auto def=definitions.find(name);
         if(def==definitions.end()) return;

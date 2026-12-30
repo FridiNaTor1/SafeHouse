@@ -1,14 +1,9 @@
 #version 430 core
-#ifdef VULKAN
-#define SLY_MATERIAL 1
-#endif
-#ifdef NOKILL
-#undef SLY_MATERIAL  // (a material's cutout discards: its runs draw with the program that may)
-#endif
 // Sly 2 glob fragments: the GS's texture function (MODULATE, TCC 1) and alpha test, for one pass of a shader.
 // The pass's ALPHA blend and depth test are GL state (render.cpp).
 // NOKILL: the variant without the alpha test and DATE (no discard), for the draws that use neither, so the GPU tests
 // depth and stencil before the fragments (render.cpp picks the program per run). The uniforms stay declared in both.
+// SLY_MATERIAL: the variant for the runs with a mod's material (gl.cpp FBuildGlobMaterial), made only when a mod has one.
 
 uniform sampler2D tex;
 uniform int  fTextured;

@@ -4,17 +4,17 @@
     tools/make-developer-pictures.py NAME=PICTURE ... [--out launcher/assets/developers]
 
 For each developer (fridinator, mrshakos, theclub654, menaman123, thematuu, nagaa95, cooperbooperscooper, fyrnas,
-maxigasparini, razziedazzel)
-and the picture its owner supplied:
+maxigasparini, razziedazzel, eliasm4r, ridwanc12, borjavelez, xarishark, littlesixfie, hchalin)
+and the picture its owner supplied (the last six: their GitHub profile pictures):
   <name>.png             the picture, square, 512 x 512
   <name>-silhouette.png  its subject as a black shape with alpha (cut out of the picture itself, so it lines up with
                          the picture when the page cross-fades between the two), with a few plain prop shapes around it
                          that hint at what the person did (drawn here: gears and a spanner, stars, a laptop, a puzzle
                          piece and a branch line, a handheld and a chip, a VR headset, a chip and a spanner, a folder
-                         and a disc, music notes)
+                         and a disc, music notes, a gamepad, a picture, a film strip, a rocket)
 
 How each subject is told from its background is written per picture below (a plain wall, a flat grey, the picture's
-own alpha, a starry sky, a pale square, a dark red wall). Needs Pillow and NumPy.
+own alpha, a starry sky, a pale square, a dark red wall, or an outline drawn by hand). Needs Pillow and NumPy.
 """
 import argparse
 import math
@@ -25,6 +25,44 @@ from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = 512
 SCALE = 4  # the props are drawn larger and reduced, for smooth edges
+
+# The outlines drawn by hand, in the 512 x 512 picture: subjects that no colour tells from what is behind them.
+OUTLINES = {
+    "eliasm4r": [
+        (183, 120), (195, 95), (215, 70), (240, 45), (270, 25), (305, 22), (325, 50), (330, 90), (325, 150),
+        (330, 200), (345, 225), (370, 250), (410, 270), (435, 290), (445, 380), (430, 450), (415, 512), (0, 512),
+        (0, 345), (30, 330), (60, 300), (95, 270), (130, 248), (175, 243), (215, 265), (205, 235), (190, 215),
+        (188, 190), (192, 165), (185, 145)],
+    "ridwanc12": [
+        (338, 63), (321, 63), (302, 74), (298, 74), (288, 84), (282, 86), (281, 91), (283, 94), (278, 98),
+        (280, 106), (272, 122), (265, 128), (262, 141), (251, 151), (249, 156), (249, 187), (246, 188), (246, 191),
+        (249, 195), (250, 218), (195, 169), (191, 170), (186, 176), (164, 170), (136, 171), (117, 177), (91, 200),
+        (78, 224), (61, 241), (48, 240), (45, 245), (46, 256), (42, 258), (43, 264), (51, 272), (76, 285),
+        (89, 287), (110, 278), (115, 278), (127, 266), (168, 257), (209, 257), (220, 266), (219, 288), (233, 302),
+        (240, 305), (241, 318), (245, 316), (250, 319), (248, 311), (260, 295), (262, 286), (271, 278), (275, 280),
+        (276, 289), (293, 308), (296, 317), (294, 396), (289, 398), (286, 408), (258, 414), (247, 419), (237, 431),
+        (230, 433), (230, 511), (411, 511), (411, 495), (398, 468), (402, 459), (394, 461), (379, 443), (378, 437),
+        (377, 442), (354, 430), (351, 421), (346, 421), (340, 416), (309, 409), (306, 398), (302, 396), (302, 378),
+        (297, 375), (297, 364), (299, 363), (299, 324), (297, 319), (304, 318), (305, 310), (315, 301), (323, 301),
+        (329, 309), (339, 304), (355, 315), (371, 295), (385, 307), (398, 330), (402, 354), (394, 356), (374, 343),
+        (409, 373), (405, 330), (400, 325), (390, 305), (370, 285), (369, 271), (373, 261), (407, 237), (406, 231),
+        (412, 233), (413, 231), (404, 218), (374, 215), (371, 211), (366, 177), (372, 138), (364, 112), (364, 103),
+        (367, 93), (373, 89), (376, 80), (372, 83), (359, 84)],
+    "borjavelez": [
+        (215, 128), (205, 140), (204, 160), (197, 166), (195, 186), (205, 215), (207, 255), (203, 271), (203, 288),
+        (181, 296), (146, 317), (128, 324), (108, 343), (107, 350), (89, 381), (71, 429), (69, 458), (65, 463),
+        (60, 483), (61, 511), (462, 511), (462, 494), (466, 489), (467, 479), (466, 463), (454, 426), (450, 396),
+        (434, 357), (423, 343), (379, 310), (331, 288), (313, 262), (313, 256), (323, 242), (319, 220), (325, 215),
+        (327, 201), (332, 195), (332, 182), (328, 175), (340, 169), (340, 159), (332, 152), (319, 151), (317, 145),
+        (305, 135), (284, 125), (259, 123), (247, 127)],
+    "hchalin": [
+        (276, 97), (256, 103), (240, 120), (236, 155), (233, 168), (236, 190), (243, 200), (245, 223), (249, 229),
+        (249, 238), (239, 250), (219, 258), (197, 272), (170, 286), (159, 299), (151, 322), (145, 350), (142, 380),
+        (127, 414), (102, 470), (96, 511), (150, 511), (170, 440), (190, 400), (192, 440), (176, 511), (369, 511),
+        (367, 460), (378, 425), (384, 402), (407, 445), (417, 511), (477, 511), (466, 499), (456, 468), (444, 440),
+        (442, 390), (429, 356), (424, 324), (412, 299), (397, 285), (368, 267), (331, 249), (322, 236), (321, 222),
+        (326, 203), (333, 184), (333, 166), (326, 158), (319, 140), (316, 118), (301, 103)],
+}
 
 
 def largest(mask):
@@ -117,7 +155,7 @@ def subject(name, picture):
     if name == "cooperbooperscooper":
         # a drawn figure with its own alpha (the cane and the figure apart): what is not see-through
         return alpha > 128
-    if name in ("fyrnas", "maxigasparini"):
+    if name in ("fyrnas", "maxigasparini", "littlesixfie"):
         # a pattern of coloured squares on a pale grey square: what has colour
         return spread > 40
     if name == "razziedazzel":
@@ -126,6 +164,19 @@ def subject(name, picture):
         grey = np.median(a[:30, :30, :3].reshape(-1, 3), axis=0)
         far = np.abs(a[..., :3] - grey).sum(axis=2) > 70
         return largest(far)
+    if name == "xarishark":
+        # a cross with its own alpha
+        return alpha > 128
+    if name in OUTLINES:
+        shape = Image.new("L", (SIZE, SIZE), 0)
+        ImageDraw.Draw(shape).polygon(OUTLINES[name], fill=255)
+        shape = np.asarray(shape) > 128
+        rows, columns = np.mgrid[0:SIZE, 0:SIZE]
+        if name == "eliasm4r":  # the lit half of the face is left open, so the profile reads
+            shape = shape & ~((top > 120) & (rows > 150) & (rows < 285) & (columns < 262))
+        if name == "ridwanc12":  # the eyes
+            shape = shape & ~((top > 190) & (rows > 98) & (rows < 130) & (columns > 295) & (columns < 356))
+        return shape
     raise SystemExit(f"no rule for {name}")
 
 
@@ -232,6 +283,47 @@ def note(d, x, y, h):
                (x + r * 1.0, y + h * 0.28)], fill=255)
 
 
+def gamepad(d, x, y, w):
+    h = w * 0.5
+    d.rounded_rectangle((x, y, x + w, y + h), radius=h * 0.48, fill=255)
+    for cx in (x + w * 0.15, x + w * 0.85):
+        d.ellipse((cx - h * 0.33, y + h * 0.5, cx + h * 0.33, y + h * 1.25), fill=255)
+    t = h * 0.07
+    d.rectangle((x + w * 0.14, y + h * 0.42 - t, x + w * 0.34, y + h * 0.42 + t), fill=0)
+    d.rectangle((x + w * 0.24 - t, y + h * 0.42 - w * 0.1, x + w * 0.24 + t, y + h * 0.42 + w * 0.1), fill=0)
+    for cx, cy in ((0.70, 0.42), (0.82, 0.42), (0.76, 0.30), (0.76, 0.54)):
+        d.ellipse((x + w * cx - t, y + h * cy - t, x + w * cx + t, y + h * cy + t), fill=0)
+
+
+def framed(d, x, y, w):
+    """A framed picture: hills and a sun."""
+    h = w * 0.76
+    d.rounded_rectangle((x, y, x + w, y + h), radius=w * 0.06, fill=255)
+    d.rectangle((x + w * 0.09, y + w * 0.09, x + w * 0.91, y + h - w * 0.09), fill=0)
+    d.polygon([(x + w * 0.09, y + h - w * 0.09), (x + w * 0.38, y + h * 0.42), (x + w * 0.56, y + h * 0.66), (x + w * 0.68, y + h * 0.52),
+               (x + w * 0.91, y + h - w * 0.09)], fill=255)
+    d.ellipse((x + w * 0.66, y + h * 0.2, x + w * 0.8, y + h * 0.2 + w * 0.14), fill=255)
+
+
+def film(d, x, y, w):
+    """A strip of film: three pictures between two rows of holes."""
+    h = w * 0.5
+    d.rectangle((x, y, x + w, y + h), fill=255)
+    for i in range(3):
+        d.rectangle((x + w * (0.05 + 0.315 * i), y + h * 0.26, x + w * (0.32 + 0.315 * i), y + h * 0.74), fill=0)
+    for i in range(8):
+        for top in (0.07, 0.81):
+            d.rectangle((x + w * (0.035 + 0.122 * i), y + h * top, x + w * (0.095 + 0.122 * i), y + h * (top + 0.12)), fill=0)
+
+
+def rocket(d, x, y, s):
+    d.polygon([(x + s * 0.5, y), (x + s * 0.68, y + s * 0.26), (x + s * 0.68, y + s * 0.72), (x + s * 0.32, y + s * 0.72), (x + s * 0.32, y + s * 0.26)], fill=255)
+    for a, b in ((0.32, 0.1), (0.68, 0.9)):
+        d.polygon([(x + s * a, y + s * 0.48), (x + s * b, y + s * 0.8), (x + s * a, y + s * 0.72)], fill=255)
+    d.polygon([(x + s * 0.4, y + s * 0.77), (x + s * 0.6, y + s * 0.77), (x + s * 0.5, y + s)], fill=255)
+    d.ellipse((x + s * 0.42, y + s * 0.3, x + s * 0.58, y + s * 0.46), fill=0)
+
+
 def props(name):
     """The prop shapes of a developer, as an 8-bit mask of the full square."""
     big = Image.new("L", (SIZE * SCALE, SIZE * SCALE), 0)
@@ -267,6 +359,21 @@ def props(name):
     elif name == "razziedazzel":  # a contributor who put Sly 1's sounds right: music notes and a branch line
         note(d, 78 * u, 74 * u, 18 * u)
         branch(d, 8 * u, 4 * u, 20 * u)
+    elif name == "eliasm4r":  # the many Sly 3 fixes: a gamepad and a spanner
+        gamepad(d, 70 * u, 5 * u, 26 * u)
+        spanner(d, 5 * u, 6 * u, 22 * u, 26 * u, 3.0 * u)
+    elif name == "ridwanc12":  # the HD textures: a framed picture
+        framed(d, 4 * u, 74 * u, 26 * u)
+    elif name == "borjavelez":  # the prologue's movie: a strip of film
+        film(d, 3 * u, 6 * u, 32 * u)
+    elif name == "xarishark":  # another launcher starts SafeHouse: a rocket
+        rocket(d, 76 * u, 74 * u, 24 * u)
+    elif name == "littlesixfie":  # the installs on the Switch: a handheld and a disc
+        handheld(d, 3 * u, 80 * u, 36 * u)
+        disc(d, 88 * u, 14 * u, 10 * u)
+    elif name == "hchalin":  # the shadow on macOS: a laptop and a chip
+        laptop(d, 72 * u, 12 * u, 24 * u)
+        chip(d, 7 * u, 10 * u, 14 * u)
     return big.resize((SIZE, SIZE), Image.LANCZOS)
 
 

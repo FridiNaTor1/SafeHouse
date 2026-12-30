@@ -1257,6 +1257,13 @@ int IdControlHelpText(LO* player, int k)
     }
     return -1;
 }
+// orig3 0x001D5598: the game menu (world 0, dvd_menu)
+void ExitToGameMenu()
+{
+    SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
+    RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
+    if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+}
 LO* PloMenuPlayer() { return s_psw ? PloPoCurrent(s_psw) : nullptr; }   // (orig3 the menu +0x18: the pad's player)
 
 // ------------------------------------------------------------ the pages' tables
@@ -2101,9 +2108,7 @@ void SelectEntry(MENUENT& e)
         e.grf |= 2;
         break;
     case m3::FN_YES_EXIT:                                                // orig3 0x001D5598: the game menu (world 0, dvd_menu)
-        SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
-        RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
-        if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+        ExitToGameMenu();
         e.grf |= 2;
         break;
     case m3::FN_CYCLE: CycleOption(e); break;
@@ -2388,6 +2393,14 @@ void OpenLanguageMenu(SW* psw)
 }
 
 bool FCardSettled() { return FCardSettled3(); }
+
+// (PC) the pause menu's own way out of a two-player game, for the split screen's controller page (splitscreen3.cpp)
+void LeaveTwoPlayerGame3(SW* psw)
+{
+    s_psw = psw;
+    if (NChallengeMode3() == 2) EndChallenge3(psw);
+    else ExitToGameMenu();
+}
 
 // orig3 0x001D3288
 void UpdateMenu(SW* psw)

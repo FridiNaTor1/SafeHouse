@@ -118,7 +118,7 @@ Status change(Session& s, Store* owner, uint32_t op, const void* input, size_t s
     if (op == 220) {
         auto factors = read<api::Factors>(input);
         if (!valid(factors)) return Status::Invalid;
-        if (!rendererReady) return Status::Unsupported;
+        if (!prepareRenderer()) return Status::Unsupported;
         Material* slot{};
         unsigned owned = 0;
         for (auto& m : materials) {

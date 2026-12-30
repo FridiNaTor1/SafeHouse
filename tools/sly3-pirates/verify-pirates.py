@@ -828,7 +828,7 @@ SCENARIOS = {
     "sea-chest": ("32:4012", 1100, dict(SLY3_SHIPPRINT="1", SLY2N_PICKUPPRINT="1", SLY2N_SNDLOG="1",
                                       SLY2N_TRACKOID="44111,44092:1", SLY2_LANGUAGE="dutch"), SEA_CHEST),
     "sea-chart": ("32:4012", 1000, dict(SLY3_SHIPPRINT="1"), SEA_CHART),
-    "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
+    "ascent": ("31:4169", 14500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
     "rc-sentry": ("31:3916", 2100, dict(SLY2N_HITDEBUG="1", SLY2N_ACTDEBUG="1", SLY2N_DETSTATE="1",

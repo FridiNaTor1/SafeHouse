@@ -6,6 +6,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -74,6 +75,7 @@ public:
     // LB/RB: previous/next game.
     void cycleGame(int direction) {
         selectGame(static_cast<GameId>((static_cast<int>(game) + direction + kGameCount) % kGameCount));
+        m_chosen = game;
         m_focusRail = true;
     }
     // Puts the pad/keyboard focus on the rail item of the current page.
@@ -89,6 +91,7 @@ public:
     // The rail, drawn straight into the launcher window so pad and keyboard
     // navigation move between it and the page.
     void rail(ImVec2 size) {
+        const NavColumn column;
         auto* dl = ImGui::GetWindowDrawList();
         const ImVec2 o = ImGui::GetWindowPos();
         const float w = railWidth(size.x), bottom = o.y + size.y - footerHeight();
@@ -148,7 +151,10 @@ public:
         };
         const auto row = [&](const char* id, const char* label, Icon icon, View target) {
             item(id, { o.x + pad * 0.5f, ry }, { o.x + w - pad * 0.5f, ry + rowH }, view == target, drawRow(label, icon),
-                 [&, target] { open(target, false); }, nullptr);
+                 [&, target] {
+                     game = m_chosen.value_or(game);
+                     open(target, false);
+                 }, nullptr);
             ry += rowH + px(4);
         };
         row("rail-settings", tr("Settings"), Icon::Cog, View::Settings);
@@ -169,6 +175,8 @@ public:
         m_focusRail = false;
         // Right (or confirm) on the rail enters the page (on the Discord link, right moves to Patreon).
         const bool inRail = railFocused();
+        column.end(inRail);
+        if (!inRail || !m_chosen || input::tracker().lastWasMouse()) m_chosen = game;
         if (inRail && navRightPressed() && !input::tracker().lastWasMouse() && GImGui->NavId != discord) requestFocus();
         // Coming back from the page (left), land on the selected item rather
         // than whichever rail item is nearest.
@@ -355,6 +363,9 @@ private:
         return false;
     }
     bool m_navKey = false, m_wasInRail = false;
+    // The game whose page was last used. Moving down the rail to Settings passes over the other games' tiles, which
+    // selects them: Settings then showed the last tile's game.
+    std::optional<GameId> m_chosen;
     struct Toast {
         std::string text;
         double shown;
@@ -416,14 +427,19 @@ inline void creditLink(const char* label, const char* url, float width) {
 }
 // The developers (launcher/credits.h): each one's picture in a round frame, the name and the role. The frame takes
 // the developer's colour under the pointer.
+// (drawn on the page itself, not as a child card: a child grows at most to the window's height, which the list exceeds)
 inline void developersCard(float width) {
-    beginCard("about-developers", { width, 0 }, 24);
-    const ImVec2 cardTop = ImGui::GetCursorScreenPos();
+    auto* dl = ImGui::GetWindowDrawList();
+    const float pad = px(24);
+    const ImVec2 cardMin = ImGui::GetCursorScreenPos(), cardTop{ cardMin.x + pad, cardMin.y + pad };
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    ImGui::SetCursorScreenPos(cardTop);
+    ImGui::BeginGroup();
     heading(tr("Developers"));
     gap(4);
-    auto* dl = ImGui::GetWindowDrawList();
     const float d = px(64), r = d * 0.5f;
-    const float avail = ImGui::GetContentRegionAvail().x;
+    const float avail = width - pad * 2;
     // two columns when each still has room for a role on two lines
     const int columns = avail >= px(640) ? 2 : 1;
     const float colW = (avail - px(16) * float(columns - 1)) / float(columns);
@@ -457,10 +473,15 @@ inline void developersCard(float width) {
         ++i;
     }
     y += rowH;
-    ImGui::SetCursorScreenPos(origin);
-    ImGui::Dummy({ avail, y - origin.y });
+    ImGui::EndGroup();
     recordLayout("credits-developers", ImRect(cardTop, { cardTop.x + avail, y }));
-    endCard();
+    const ImVec2 cardMax{ cardMin.x + width, y + pad };
+    dl->ChannelsSetCurrent(0);
+    dl->AddRectFilled(cardMin, cardMax, ink(color::surface), px(12));
+    dl->AddRect(cardMin, cardMax, ink(color::border), px(12), 0, px(1));
+    dl->ChannelsMerge();
+    ImGui::SetCursorScreenPos(cardMin);
+    ImGui::Dummy({ width, cardMax.y - cardMin.y });
 }
 inline void aboutPage() {
     ImGuiWindow* page = ImGui::GetCurrentWindow();

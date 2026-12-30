@@ -289,7 +289,8 @@ void GetJoyXYDeflection(const JOYPS2* pjoy, uint8_t bx, uint8_t by, float* px, f
         const float r = d / den;
         if (gMax < r) gMax = r;
     }
-    const float g = (gMax - 0x1.666666p-2f) + (gMax - 0x1.666666p-2f);  // (0x3EB33333 0.35)
+    // (0x3EB33333 0.35, unless Settings.ini's Dead Zone says otherwise: the stick still counts in full from 0.85)
+    const float gDead = g_pcinput.deadZone, d = gMax - gDead, g = gDead == 0x1.666666p-2f ? d + d : d / (0.85f - gDead);
     float u = 0.0f;
     if (!(g < 0.0f)) u = 1.0f < g ? 1.0f : g;
     *pu = u;

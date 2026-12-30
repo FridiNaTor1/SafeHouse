@@ -142,10 +142,44 @@ inline void setFocus(ImGuiID id, ImGuiWindow* window, bool highlight) {
 // a list into the panel beside it is done by hand: ImGui 1.90 does not move
 // from a window into a nav-flattened child beside it.
 inline bool navRightPressed() {
-    for (ImGuiKey key : { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight })
+    for (ImGuiKey key : { ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight })
         if (ImGui::IsKeyPressed(key, false)) return true;
     return false;
 }
+// Left with nothing further left in the focused window: the caller moves the focus to the column on the left. (ImGui's
+// own scoring may pick an item above or below that starts no further left.)
+inline bool navLeavesLeft() {
+    ImGuiContext& g = *GImGui;
+    if (!g.NavMoveScoringItems || g.NavMoveDir != ImGuiDir_Left) return false;
+    const auto& result = g.NavMoveResultLocal;
+    if (result.ID && ImGui::WindowRectRelToAbs(result.Window, result.RectRel).Max.x <= g.NavScoringRect.Min.x) return false;
+    ImGui::NavMoveRequestCancel();
+    return true;
+}
+// Up and Down stay in the column they start in (the rail, the settings' categories, their rows): ImGui scores the items
+// of all flattened windows, so Up from the top row jumped to the rail. Create it before the column's items, and call
+// end() after them with whether the focus is in this column.
+class NavColumn {
+public:
+    NavColumn() {
+        ImGuiContext& g = *GImGui;
+        m_vertical = g.NavMoveScoringItems && (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down);
+        if (!m_vertical) return;
+        m_local = g.NavMoveResultLocal;
+        m_other = g.NavMoveResultOther;
+        g.NavMoveResultLocal.Clear();
+        g.NavMoveResultOther.Clear();
+    }
+    void end(bool inside) const {
+        if (!m_vertical || inside) return;
+        GImGui->NavMoveResultLocal = m_local;
+        GImGui->NavMoveResultOther = m_other;
+    }
+
+private:
+    bool m_vertical = false;
+    ImGuiNavItemData m_local, m_other;
+};
 
 // ---------------------------------------------------------------- icons
 enum class Icon {
@@ -604,11 +638,13 @@ inline Row rowBehavior(const char* strId, float height, bool horizontal, float c
     }
     r.focused = g.NavId == r.id && g.NavWindow == window;
     if (horizontal && r.focused && !r.disabled) {
-        for (ImGuiKey key : { ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
-                              ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight }) {
-            ImGui::SetKeyOwner(key, r.id);
-            if (ImGui::IsKeyPressed(key, r.id, ImGuiInputFlags_Repeat))
-                r.step += (key == ImGuiKey_LeftArrow || key == ImGuiKey_GamepadDpadLeft || key == ImGuiKey_GamepadLStickLeft) ? -1 : 1;
+        // (not ImGui's left stick keys: gamepad_nav.h gives them the right stick, which scrolls, and the left stick is the D-pad)
+        for (ImGuiKey key : { ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight }) {
+            // (a press that began before the row had the focus, e.g. Right held into the page, changes nothing)
+            const bool ours = !ImGui::IsKeyDown(key) || ImGui::GetKeyOwner(key) == r.id;
+            ImGui::SetKeyOwner(key, ours ? r.id : window->ID);
+            if (ours && ImGui::IsKeyPressed(key, r.id, ImGuiInputFlags_Repeat))
+                r.step += (key == ImGuiKey_LeftArrow || key == ImGuiKey_GamepadDpadLeft) ? -1 : 1;
         }
         r.step = std::clamp(r.step, -1, 1);
     }

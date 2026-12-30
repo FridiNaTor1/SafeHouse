@@ -7,8 +7,10 @@
 #include "render.h"
 #include "simdmat.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/command_rights.h"
 #include "runtime/material_api.h"
 #include "runtime/world_tile.h"
+#include "runtime/library.h"
 #include "runtime/pack_materials.h"
 #include "shader_menu.h"
 #ifdef _WIN32
@@ -319,7 +321,16 @@ void ForgetTexHandles(const std::vector<GLuint>& atex)
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 } // namespace
+static void QueryGlobUniforms();
 namespace slyforge::commands::materialApi {
+bool prepareRenderer()
+{
+    if (!rendererReady || !g_gl.window) return false;
+    if (glGlobShaderMaterial.ID) return true;
+    rendererReady = FBuildGlobMaterial();
+    if (rendererReady) QueryGlobUniforms();
+    return rendererReady;
+}
 uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
 {
     if (!rendererReady || !g_gl.window || !rgba) return 0;
@@ -1041,11 +1052,13 @@ struct UNIFORMS
 // The glob programs: 0 glGlobShader, 1 glGlobShaderNoKill (no discards: the runs without alpha test and DATE); 2 / 3 the
 // same without the near-clip geometry stage (perf-4: the runs whose draws cannot reach the near plane). Each has its own
 // uniform locations and values; s_pu is the bound one's (RenderPass's useGlob).
-constexpr int CPROGGLOB = 4;
+// 4 glGlobShaderMaterial / 5 glGlobShaderMaterialNoGeom: only the runs with a mod's material (DSTATE::fMaterial).
+constexpr int CPROGGLOB = 6;
 UNIFORMS s_au[CPROGGLOB];
 const UNIFORMS* s_pu = &s_au[0];
 int s_iprogGlob = 0;
-GLSHADER* const s_apshGlob[CPROGGLOB] = {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom};
+GLSHADER* const s_apshGlob[CPROGGLOB] = {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom,
+                                         &glGlobShaderMaterial, &glGlobShaderMaterialNoGeom};
 // The glob uniforms outside DSTATE that a draw inherits from whatever set them last (rgbaConst: the volumes and hulls;
 // fFogBlack: the passes): kept per program, brought to the last value set when it is bound (SyncGlobInherited).
 struct GLOBINHERIT { glm::vec4 rgbaConst{0.0f}; int fFogBlack = 0; };
@@ -1081,7 +1094,7 @@ struct DSTATE
     uint8_t fFogBlack = 0;      // FOGCOL 0 (0x1EB960: the additive passes of kinds 1 / 7)
     uint8_t fFba = 0;           // FBA 1 (kinds 4 / 6: 0x16E3C8's GS block 0x2DF700): the alpha's bit 7 (stencil STENCIL_FBA)
     uint8_t fNoStencil = 0;     // (vkalpha) before anything in the pass sets the stencil's FBA bit: no stencil test / write
-    uint8_t fMaterial = 0;      // (a mod's material, glob.frag SfSurface: its cutout discards, so not the NOKILL program)
+    uint8_t fMaterial = 0;      // (a mod's material, glob.frag SfSurface: the glob programs with SLY_MATERIAL)
 };
 static_assert(sizeof(DSTATE) == 32);
 bool operator==(const DSTATE& a, const DSTATE& b) { return std::memcmp(&a, &b, sizeof(DSTATE)) == 0; }
@@ -1578,6 +1591,11 @@ struct STATECACHE
 };
 // a run's state draws with the program without discards (glGlobShaderNoKill) unless it alpha-tests or has a mod's material
 inline bool FStateNeedsKill(const DSTATE& st) { return (st.ate && st.afailMode) || st.fMaterial; }
+// useGlob's program for a run: bit 0 without discards, bit 1 without the near-clip stage, bit 2 a mod's material
+inline int IprogOfRun(const DSTATE& st, bool fKeepKill, bool fNoClip)
+{
+    return (st.fMaterial ? 4 : FStateNeedsKill(st) || fKeepKill ? 0 : 1) | (fNoClip ? 2 : 0);
+}
 
 // The bound glob program's inherited uniforms brought to the last values set (GLOBINHERIT); a changed fFogBlack makes
 // sc set that program's uniforms again at its next run.
@@ -3929,16 +3947,20 @@ void PrewarmRenderer(int scope)
 
 void BuildSceneGpu(SCENE& scene)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // A mod that may set materials, or a texture pack with some: their program while the world loads, before its first
+    // draw and before PrewarmRenderer.
+    if (!slyforge::packs::materials.definitions.empty() ||
+        std::any_of(slyforge::library::enabled.begin(), slyforge::library::enabled.end(),
+                    [](const auto& pkg) { return (pkg.commandRights & slyforge::commands::MaterialWrite) != 0; }))
+        slyforge::commands::materialApi::prepareRenderer();
+#endif
     UploadSceneGpu(scene, s_aglglob, nullptr);
 }
 
-static void UploadSceneGpu(SCENE& scene, GLOBUPLOADS& uploads, ARENABUFFERS* owner)
+// The uniform locations of the glob programs built so far.
+static void QueryGlobUniforms()
 {
-    InitCommon();
-    for (SCENEGLOBSET& sgs : scene.aglobset)
-        for (GLOB& glob : sgs.pglobset->aglob)
-            BuildGlobGpu(glob, uploads);
-    FlushArena(owner);
     for (int iprog = 0; iprog <= CPROGGLOB + 1; ++iprog)
     {
         const GLSHADER& sh = iprog < CPROGGLOB ? *s_apshGlob[iprog] : iprog == CPROGGLOB ? glGlobShaderVol : glGlobShaderVolNoGeom;   // (s_auVol)
@@ -3966,6 +3988,16 @@ static void UploadSceneGpu(SCENE& scene, GLOBUPLOADS& uploads, ARENABUFFERS* own
         u.caneVertexBase = g_fDrawUniform ? sh.Loc("caneVertexBase") : -1;
         u.caneBlend1 = g_fBlend1 ? sh.Loc("caneBlend1") : -1;
     }
+}
+
+static void UploadSceneGpu(SCENE& scene, GLOBUPLOADS& uploads, ARENABUFFERS* owner)
+{
+    InitCommon();
+    for (SCENEGLOBSET& sgs : scene.aglobset)
+        for (GLOB& glob : sgs.pglobset->aglob)
+            BuildGlobGpu(glob, uploads);
+    FlushArena(owner);
+    QueryGlobUniforms();
     s_pu = &s_au[0];
     s_uc.matWorldToClip = glCelBorderShader.Loc("matWorldToClip");
     s_uc.matModel = glCelBorderShader.Loc("matModel");
@@ -6291,7 +6323,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         // (Android with an OpenXR session: every run without the near-clip stage, gl.cpp; flat: only the provable ones)
         if (vr::FActive()) iprog |= 2;
 #endif
-        if ((iprog & 2) && !s_apshGlob[iprog]->ID) iprog &= 1;   // (not built: with the geometry stage)
+        if (iprog & 4) iprog = (iprog & 2) && glGlobShaderMaterialNoGeom.ID ? 5 : 4;   // (built: a material exists only then)
+        else if ((iprog & 2) && !s_apshGlob[iprog]->ID) iprog &= 1;   // (not built: with the geometry stage)
         if (iprog == 1 && !glGlobShaderNoKill.ID) iprog = 0;
         if (iprog == iprogGlob) return;
         const bool fFromOther = iprogGlob < 0;
@@ -6471,7 +6504,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         {
             const CMD& c = s_acmd[p->icmd];
             const DSTATE& st = s_astate[c.istate];
-            useGlob((FStateNeedsKill(st) || (c.prec && fSortedKind(c.prec->kind)) ? 0 : 1) | (p->fNoClip ? 2 : 0));
+            useGlob(IprogOfRun(st, c.prec && fSortedKind(c.prec->kind), p->fNoClip));
             const uint32_t id = PacketStateOf(*CaneDeko::DrawPackets(), c.istate, iprogGlob);
             if (!id) return false;
             s_arunDeko.push_back({id, st.vao, st.fTextured ? st.tex : 0, s_asampler[st.sampler],
@@ -6535,7 +6568,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                 {
                     const bool fForce = k == 1;
                     if (fForce && FStateNeedsKill(s)) continue;   // (its own alpha test: both counts the same)
-                    useGlob((FStateNeedsKill(s) || fForce ? 0 : 1) | (run.fNoClip ? 2 : 0));
+                    useGlob(IprogOfRun(s, fForce, run.fNoClip));
                     sc.Apply(s, !g_fGlobBindless || !HandleOfIstate(c.istate));
                     if (fForce)
                     {
@@ -6575,7 +6608,6 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         case CMDK_Pass:
         {
             const DSTATE& st = s_astate[cmd.istate];
-            const bool fKill = FStateNeedsKill(st);
             bool fPacketDrawn = false;
 #if SLY2_FASTPATHS
             // (the Switch: the blended kinds' runs keep the program with discards, which would otherwise change nearly
@@ -6584,7 +6616,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
 #else
             constexpr bool fKeepKill = false;
 #endif
-            useGlob((fKill || fKeepKill ? 0 : 1) | (run.fNoClip ? 2 : 0));
+            useGlob(IprogOfRun(st, fKeepKill, run.fNoClip));
             // (bindless: a run with handles leaves the texture unit alone; one without, a single state, binds it)
             if (const uint32_t ref = g_fGlobArrays ? LayerRefOfIstate(cmd.istate) : LAYERREF_NONE; ref != LAYERREF_NONE)
             {

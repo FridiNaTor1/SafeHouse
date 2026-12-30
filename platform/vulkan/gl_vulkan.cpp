@@ -132,7 +132,7 @@ struct Features
     bool dualSrcBlend = false;
     bool depthBounds = false;      // (GL_EXT_depth_bounds_test: glEnable(GL_DEPTH_BOUNDS_TEST_EXT), glDepthBoundsEXT)
     bool msrtss = false;   // (VK_EXT_multisampled_render_to_single_sampled, tile GPUs: MSAA resolved on the tile)
-    bool avoidVertexPulling = false; // Mali-G615 r44p1: pulled draws with the near-clip stage fault the GPU
+    bool avoidVertexPulling = false; // Mali-G615 r44p1, Mali-G720 r49p1: pulled draws with the near-clip stage fault the GPU
     bool tiler = false;    // a tile-based GPU (TileGpuOf): the tilers' paths (in-place reads, D24S8, MSAA on the tile, ...)
     bool fdm = false;      // (VK_EXT_fragment_density_map with non-subsampled images: VR's fixed foveation)
     VkExtent2D fdmTexel{32, 32};   // (GL_SRC1_* factors: Sly 2's glob CANE_BLEND1 on Android)
@@ -4015,9 +4015,11 @@ int Fp16Level()
     return s_level;
 }
 // (a table program the run can use: the float16 variants only at their level, so with the switch off the prewarm's
-// look-ups never hash them)
+// look-ups never hash them; Sly 3's mod material programs only when the game made them, which it does before the load's
+// prewarm when a mod may use them)
 bool FProgramInUse(const Shaders::Program& p)
 {
+    if (std::strstr(p.defines, "SLY_MATERIAL=")) return false;
     const char* f = std::strstr(p.defines, "CANE_FP16=");
     if (!f) return true;
     const int level = Fp16Level();
@@ -7161,14 +7163,16 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     // (core 1.2: a 1.1 device's driver name stays empty)
     VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
     vkGetPhysicalDeviceProperties2(g_phys, &p2);
-    // Keep the attribute-based draw path on this tested driver. With the near-clip geometry stage,
+    // Keep the attribute-based draw path on these tested drivers. With the near-clip geometry stage,
     // pulled draws fault the GPU even after the geometry compiler issue is avoided. Other tiler
     // optimizations stay enabled; SLY2N_VKPULL still permits explicit retesting on driver updates.
-    g_feat.avoidVertexPulling = g_props.vendorID == 0x13B5 &&
-        std::strcmp(g_props.deviceName, "Mali-G615 MC6") == 0 &&
-        driver.driverID == VK_DRIVER_ID_ARM_PROPRIETARY && std::strstr(driver.driverInfo, "r44p1-") != nullptr;
+    const auto isDriver = [&](const char* szDevice, const char* szRelease) {
+        return std::strcmp(g_props.deviceName, szDevice) == 0 && std::strstr(driver.driverInfo, szRelease) != nullptr;
+    };
+    g_feat.avoidVertexPulling = g_props.vendorID == 0x13B5 && driver.driverID == VK_DRIVER_ID_ARM_PROPRIETARY &&
+        (isDriver("Mali-G615 MC6", "r44p1-") || isDriver("Mali-G720 MC8", "r49p1-"));
     if (g_feat.avoidVertexPulling)
-        std::printf("Vulkan: Mali-G615 r44p1: using vertex attributes for near-clip compatibility\n");
+        std::printf("Vulkan: %s: using vertex attributes for near-clip compatibility\n", g_props.deviceName);
     g_deviceName = g_props.deviceName;
     char sz[512];
     char szUsed[48] = "";
@@ -7883,7 +7887,8 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
         s_fLogged = true;
         std::printf("Vulkan: glob fragment maths in float16 (level %d)%s\n", s_fp16, g_feat.float16 ? "" : ": no shaderFloat16 on this device, fp32");
     }
-    if ((s_fp16 == 1 || s_fp16 == 2) && g_feat.float16 && !std::strcmp(fragmentFile, "glob.frag"))
+    const bool material = std::find(defines.begin(), defines.end(), "SLY_MATERIAL=1") != defines.end();   // (no float16 form)
+    if ((s_fp16 == 1 || s_fp16 == 2) && g_feat.float16 && !material && !std::strcmp(fragmentFile, "glob.frag"))
         defines.push_back(std::string("CANE_FP16=") + char('0' + s_fp16));
     std::sort(defines.begin(), defines.end());
     std::string key;

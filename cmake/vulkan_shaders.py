@@ -106,6 +106,13 @@ PROGRAMS += [
     ('fsreasu_array', 'vrfull.vert', None, 'fsreasu.frag', {'CANE_ARRAY': '1'}, SLY2_SHARED),
     ('fsrrcas', 'vrfull.vert', None, 'fsrrcas.frag', {}, SLY2_SHARED),
 ]
+def material_programs(table):
+    """Sly 3's glob programs for the runs with a mod's material (gl.cpp FBuildGlobMaterial): their cutout discards."""
+    return [(key + '_material', vert, geom, frag, dict(defines, SLY_MATERIAL='1'), directory)
+            for key, vert, geom, frag, defines, directory in table
+            if frag == 'glob.frag' and 'NOKILL' not in defines and 'CANE_FP16' not in defines]
+
+
 # Sly 1 (--game Sly1/Sly1-Release: the submodule's game folder): its GLSHADER programs (gl.cpp GL::InitGL) and the
 # shadow layers' copy (shadow.cpp). Their std140 uniform blocks (the camera CMGL, blip's BlipGroup) are read as storage
 # blocks in set 1 at UBO_SLOT + their binding: the layer binds GL_UNIFORM_BUFFER index i there.
@@ -673,8 +680,10 @@ def main():
         table = [(k, v, g, f, d, args.game if dr in (SLY2, SLY2_ONLY) else SLY2 if dr == SLY2_SHARED else dr) for k, v, g, f, d, dr in PROGRAMS
                  if dr != SLY2_ONLY or args.game == SLY2]
         if args.game == 'Sly3-Release':
+            table += material_programs(table)
             table.append(('shader_api', 'shader_api.vert', None, 'shader_api.frag', {}, args.game))
             table.append(('atmosphere', 'atmosphere.vert', None, 'atmosphere.frag', {}, args.game))
+            table.append(('brightness', 'shader_api.vert', None, 'brightness.frag', {}, args.game))
     programs = [build_program(args.source, key, (vert, geom, frag), defines, directory, work, args.glslang)
                 for key, vert, geom, frag, defines, directory in table]
 

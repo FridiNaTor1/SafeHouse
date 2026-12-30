@@ -87,9 +87,12 @@ inline std::string describe(const BuildInfo& b) {
     if (b.date.size() >= 10) text += ", " + trf("built %s", b.date.substr(0, 10).c_str());
     return text;
 }
+// Started by RecompLauncher (RECOMPLAUNCHER=1): it installs and updates SafeHouse itself.
+inline bool underRecompLauncher() { return environment("RECOMPLAUNCHER") == "1"; }
 // Release builds with a version check for updates; debug and development builds never do (unless a test points
-// the check at its own server).
+// the check at its own server), nor does a copy RecompLauncher keeps up to date.
 inline bool checksAllowed() {
+    if (underRecompLauncher()) return false;
     const bool test = !environment(apiUrlEnv).empty();
 #ifndef NDEBUG
     if (!test) return false;

@@ -420,6 +420,11 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
     int iblock = 0;
     for (int i = 0; i < n3; ++i)
         if (int32_t(psw->aidOptset[std::size_t(i)]) == value) { iblock = i; break; }
+    // orig3: 0x25C2A8 resets the static camera (0x168FE0) before each world: a block without the colour transform's
+    // options (all but c_ext's and c_flashback's) leaves these
+    g_condset3.gLightness = 1.5f;
+    g_condset3.gContrast = 1.2f;
+    g_condset3.gSaturation = 1.4f;
     psw->ioptsetChosen = n3 > 0 ? iblock : -1;
     // The chosen block only writes the colour options it actually contains.
     // A previous world's palette (notably c_flashback) must not change the

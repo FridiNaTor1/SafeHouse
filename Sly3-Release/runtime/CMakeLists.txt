@@ -184,6 +184,17 @@ if(BUILD_TESTING)
         add_test(NAME sly3-scene-objects COMMAND sly3_scene_tests
           "${samples}/jetpack/PAL/files/Gadgets/Definitions/outback-survey-jetpack/Models/attachment.glb"
           "${samples}/canal-coupe/PAL/files/assets/models/vehicles/body.glb")
+        # Damaged and hostile mod files against every reader of them (models, pictures, sounds, levels, program code, archives).
+        # The archive readers come from the launcher.
+        if(TARGET cane_editor_core AND UNIX AND NOT ANDROID)
+          add_executable(sly3_damaged_files_tests tests/damaged_files_test.cpp "${CANE_ROOT}/Libraries/miniz/miniz.c")
+          target_compile_features(sly3_damaged_files_tests PRIVATE cxx_std_20)
+          target_compile_definitions(sly3_damaged_files_tests PRIVATE SLY_RUNTIME_BEHAVIOR=1)
+          target_include_directories(sly3_damaged_files_tests PRIVATE "${CANE_ROOT}/Libraries/miniz")
+          target_link_libraries(sly3_damaged_files_tests PRIVATE sly3_runtime cane_editor_core cane_editor_model)
+          add_test(NAME sly3-damaged-files COMMAND sly3_damaged_files_tests "${CMAKE_CURRENT_BINARY_DIR}" "${samples}")
+          set_tests_properties(sly3-damaged-files PROPERTIES TIMEOUT 120)
+        endif()
         add_executable(sly3_gadget_slots_tests tests/native_gadget_slots.cpp ../modsave.cpp)
         target_compile_features(sly3_gadget_slots_tests PRIVATE cxx_std_20)
         target_include_directories(sly3_gadget_slots_tests PRIVATE "${CANE_ROOT}/Libraries/include")

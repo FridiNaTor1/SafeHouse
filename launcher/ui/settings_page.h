@@ -174,10 +174,7 @@ public:
     }
     // The tab was opened: show what is on disk now (for the selected game,
     // when it has settings; otherwise the page keeps the game it shows).
-    void open() {
-        load();
-        m_focusRail = true;
-    }
+    void open() { load(); }
     void open(GameId game) {
         if (hasSettings(game) && (game != GameId::Hackpack || hackpackShown())) m_game = game;
         if (!shown(category)) category = Display;
@@ -284,10 +281,12 @@ public:
         const ImVec2 area = ImGui::GetContentRegionAvail();
         const float railW = std::min(px(220), std::floor(area.x * 0.24f));
         rail(railW, area.y);
+        m_focusRail = false;
         ImGui::SameLine(0, px(18));
         pane(area.x - railW - px(24), area.y, gameRunning);
-        m_focusRail = false;
     }
+    // Whether the pad/keyboard focus is on the categories (Left from there leaves the page).
+    bool categoriesFocused() const { return m_railFocused; }
     void drawDialogs() {
         if (auto r = m_installDialog.poll()) {  // "Choose a folder…" (Games: where games install)
             if (r->status == filedialog::Status::Chosen) setInstallRoot(path(r->path));
@@ -742,12 +741,18 @@ private:
             ImGuiWindow* window = ImGui::GetCurrentWindow();
             const ImGuiID id = window->GetID(names[static_cast<size_t>(i)]);
             const bool materialPage = m_game == GameId::Sly3 && category == Graphics;
-            const float available = materialPage ? std::min(width, ImGui::GetContentRegionAvail().x) : width;
+            // (beside the scroll bar of a small screen: ImGui drops the focus of an item under it when a direction is pressed)
+            const float available = ImGui::GetContentRegionAvail().x;
+            const bool scrolls = available < width - px(2);
             const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + available, window->DC.CursorPos.y + px(48) });
             ImGui::ItemSize(bb.GetSize());
             if (!ImGui::ItemAdd(bb, id)) continue;
             bool hovered = false, held = false;
-            if (ImGui::ButtonBehavior(bb, id, &hovered, &held) && category != i) selectCategory(i);
+            if (ImGui::ButtonBehavior(bb, id, &hovered, &held)) {
+                if (category != i) selectCategory(i);
+                // A or Enter moves into the category's rows, like Right.
+                if (!input::tracker().lastWasMouse()) m_focusRows = true;
+            }
             // Pad and keyboard focus selects (console style).
             if (ImGui::IsItemFocused() && !input::tracker().lastWasMouse() && category != i && !m_focusRail) selectCategory(i);
             if ((m_focusRail || (focusRequested() && GImGui->FrameCount != focusRequestFrame())) && category == i) {
@@ -770,13 +775,14 @@ private:
                 dl->AddRectFilled(bb.Min, bb.Max, ink(color::surface), px(8));
             ImFont* font = selected ? fonts().tab : fonts().body;
             const char* label = tr(names[static_cast<size_t>(i)]);
-            const float inset = available < width ? px(10) : px(18);
-            if (available < width && measure(font, label).x > available - inset - px(4)) font = fonts().caption;
+            const float inset = scrolls ? px(10) : px(18);
+            if (scrolls && measure(font, label).x > available - inset - px(4)) font = fonts().caption;
             dl->AddText(font, font->FontSize, { bb.Min.x + inset, std::round(bb.GetCenter().y - font->FontSize * 0.5f) },
                         ink(selected ? color::text : hovered ? color::text : color::text2), label);
             focusRing(bb, id, px(8));
             recordLayout(names[static_cast<size_t>(i)], bb);
         }
+        m_railFocused = ImGui::IsWindowFocused();
         ImGui::EndChild();
     }
     float m_helpWidth = 0;
@@ -799,6 +805,9 @@ private:
     }
     void pane(float width, float height, bool gameRunning) {
         beginCard("settings-pane", { width, height }, 0);
+        const NavColumn column;
+        const bool paneWasFocused = m_paneFocused;
+        m_paneFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
         // With a large UI scale the repeated category heading can leave less
         // than a full row in view. Keep the selected category in the rail.
         const bool graphics = m_game == GameId::Sly3 && category == Graphics;
@@ -838,8 +847,6 @@ private:
         ImGui::PopStyleVar();
         if (m_scrollTop) ImGui::SetScrollY(0), m_scrollTop = false;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { px(12), px(4) });
-        const bool paneWasFocused = m_paneFocused;
-        m_paneFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
         firstRow() = {};
         if (systemCategory) gameRow(locked);
         ImGui::BeginDisabled(locked || readOnly);
@@ -884,6 +891,9 @@ private:
             : button(tr("Restore defaults"), Tone::Quiet, { restoreW, 0 }, Icon::Refresh);
         if (reset) restoreDefaults();
         ImGui::EndDisabled();
+        column.end(m_paneFocused);
+        // Left from the leftmost control goes back to the category.
+        if (m_paneFocused && navLeavesLeft()) m_focusRail = true;
         endCard();
     }
     void restoreDefaults() {
@@ -920,6 +930,7 @@ private:
             s.drawDistance = d.drawDistance, s.fogType = d.fogType, s.longShadows = d.longShadows, s.fastShadows = d.fastShadows;
             s.renderer = d.renderer;
             if (iniGame()) m_sly2.outlineThickness = settings::Sly2Settings{}.outlineThickness;
+            if (m_game == GameId::Sly3) m_sly2.sly1.gamma = settings::Sly1Options{}.gamma;
             if (hackpack()) setUnknown("Graphics", "Edge Smoothing", "Morphological"), setUnknown("Graphics", "Brightness", "50");
             if (m_game == GameId::Sly1) {
                 const settings::Sly1Options o;
@@ -957,7 +968,7 @@ private:
             std::copy(std::begin(d.tankKeyBindings), std::end(d.tankKeyBindings), s.tankKeyBindings);
             m_sly2.game.invertBinocucom = settings::Sly2GameOptions{}.invertBinocucom;
             m_sly2.game.invertTurret = settings::Sly2GameOptions{}.invertTurret;
-            if (m_game == GameId::Sly1) m_sly2.sly1.deadZone = settings::Sly1Options{}.deadZone;
+            if (m_game == GameId::Sly1 || m_game == GameId::Sly3) m_sly2.sly1.deadZone = settings::Sly1Options{}.deadZone;
             if (m_game == GameId::Sly1) m_sly2.sly1.rhythmKeys = settings::Sly1Options{}.rhythmKeys;
             break;
         case Interface: s.guiStyle = d.guiStyle, s.guiScale = d.guiScale; break;
@@ -1585,6 +1596,14 @@ private:
             describe(tr("Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game."));
         }
 #endif
+        const auto brightnessRow = [&] {
+            int brightness = int(std::lround(m_sly2.sly1.gamma * 100.0f));
+            if (rangeRow(tr("Brightness"), brightness, 50, 150, 5, tr("The picture's gamma. The original's is 100%."), percent))
+                m_sly2.sly1.gamma = float(brightness) / 100.0f, commit();
+        };
+#if !defined(__APPLE__)
+        if (m_game == GameId::Sly3) brightnessRow();   // (Sly3-Release gl.cpp FDrawBrightness; no Metal program for it)
+#endif
         if (m_game == GameId::Sly3) {
 #ifdef _WIN32
             gap(6);
@@ -1603,11 +1622,7 @@ private:
             rangeRow(tr("Resolution scale"), m_sly2.sly1.resolutionScale, 50, 200, 25,
                      tr("With Internal resolution Native: the 3D scene's size against the window. Lower is faster, higher is "
                         "sharper."), percent);
-        {
-            int brightness = int(std::lround(m_sly2.sly1.gamma * 100.0f));
-            if (rangeRow(tr("Brightness"), brightness, 50, 150, 5, tr("The picture's gamma. The original's is 100%."), percent))
-                m_sly2.sly1.gamma = float(brightness) / 100.0f, commit();
-        }
+        brightnessRow();
         const std::vector<std::string> filters{ tr("Trilinear"), tr("Bilinear") };
         int filter = m_sly2.sly1.textureFiltering ? 0 : 1;
         if (stepperRow(tr("Texture filtering"), &filter, filters)) m_sly2.sly1.textureFiltering = filter == 0, commit();
@@ -2039,8 +2054,8 @@ private:
         if (m_game == GameId::Sly1)
             toggle(tr("Controller vibration"), m_settings.controllerVibration,
                    tr("The game's rumble on hits, explosions and scripted moments. The in-game Vibration option must also be on."));
-        // (Sly 1, Settings.ini [Controller] Dead Zone: the sticks')
-        if (m_game == GameId::Sly1) {
+        // (Sly 1 and Sly 3, Settings.ini [Controller] Dead Zone: the sticks')
+        if (m_game == GameId::Sly1 || m_game == GameId::Sly3) {
             int deadZone = int(std::lround(m_sly2.sly1.deadZone * 100.0f));
             if (rangeRow(tr("Stick dead zone"), deadZone, 5, 50, 5,
                          tr("How far a stick moves before it counts. Raise it if the character or camera drifts by itself."), percent))
@@ -2985,7 +3000,7 @@ private:
         if (linkRow(pack.installed ? tr("Import again from a disc image…") : tr("Import PS3 HD textures (The Sly Collection)…"), tr(".iso / .zip"), nullptr, Icon::Disc))
             startPs3Pick(g, false);
         describe(tr("Choose The Sly Collection (PS3): its disc image (.iso) or a .zip of it, read as it is, nothing is unpacked. "
-                 "SafeHouse then matches its textures to your installed game: Sly 1 about 2 minutes, Sly 2 about 6."));
+                 "SafeHouse then matches its textures to your installed game: Sly 1 about 2 minutes, Sly 2 about 6, Sly 3 about 2."));
         if (linkRow(tr("Import from the extracted disc…"), "folder", nullptr, Icon::Folder)) startPs3Pick(g, true);
         describe(tr("Choose the extracted disc: the folder with PS3_GAME in it, PS3_GAME, or PS3_GAME/USRDIR."));
         if (pack.installed) {
@@ -3431,6 +3446,7 @@ private:
     bool m_captureController = false, m_captureArmed = false, m_saveOk = true, m_volumeDirty = false, m_debug = false;
     bool m_focusRows = false;
     bool m_paneFocused = false, m_focusRail = false, m_scrollTop = false, m_fixture = false;
+    bool m_railFocused = false;
     std::string m_help, m_captureNote, m_saveFolderHelp, m_logFolderText;
     GameId m_game = GameId::Sly1;
     // (the Hackpack's own keys, kept in the file's unknown keys: set again after commit() re-reads them from disk)

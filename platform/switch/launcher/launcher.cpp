@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
 // The games (Sly1-Release/main.cpp, Sly2-Release/main.cpp, Sly3-Release/main.cpp). CANE_SWITCH_NO_SLY1 (cmake/Switch.cmake
@@ -75,12 +76,17 @@ struct GameSlot
     std::string status, detail;
 };
 
+bool IsDirectory(const std::string& p)
+{
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 // What the SD card says about a game: its installation (the game's own check), its PS3 HD textures.
-bool Scan(GameSlot& g)
+void Scan(GameSlot& g)
 {
     g.game = FindGame(g.info->key);
     const bool installed = g.game && g.game->installed && g.game->installed(GetPaths().base + "/" + g.game->key);
-    if (g.info->id == cane::GameId::Hackpack && !installed) return false;
     const bool ported = g.game && g.game->run;
     g.active = g.game && (ported || !installed);
     g.toInstall = g.game && g.game->install && !installed;
@@ -94,7 +100,13 @@ bool Scan(GameSlot& g)
     else if (!installed)
     {
         g.status = "NOT INSTALLED";
-        g.detail = g.game->install ? g.info->title : "Copy the installed game folder from SafeHouse on your computer.";
+        // (no installer here: the Hackpack, installed on a computer and copied over)
+        std::string folder = GetPaths().base + "/" + g.game->key;
+        const bool there = IsDirectory(folder);
+        if (folder.rfind("sdmc:", 0) == 0) folder.erase(0, 5);
+        g.detail = g.game->install ? g.info->title
+                   : there         ? "No installed game in " + folder + ": copy the folder again"
+                                   : "Install it on a computer, then copy its folder to " + folder;
     }
     else if (ported)
     {
@@ -106,7 +118,6 @@ bool Scan(GameSlot& g)
         g.status = "INSTALLED";
         g.detail = "INSTALLED: NOT PORTED TO THE SWITCH YET";
     }
-    return true;
 }
 
 std::string Upper(std::string s)
@@ -167,7 +178,7 @@ public:
         {
             GameSlot g;
             g.info = &cane::game(c.id);
-            if (!Scan(g)) continue;
+            Scan(g);
 #ifdef CANE_BUNDLED_JETPACK
             if (HasMods(g)) Mods::Menu::SeedInstalledJetpack(GetPaths().base);
 #endif
@@ -424,7 +435,8 @@ private:
                 Text(dl, 21.0f, ImVec2(base.x + CoverWidth() * 0.5f, 720.0f - 42.0f), statusColor, g.status, true);
         }
         // the selected game's detail at the top
-        Text(dl, 21.0f, ImVec2(640.0f, 22.0f), IM_COL32(255, 185, 80, 255), Upper(m_games[size_t(m_selected)].detail), true);
+        Text(dl, 21.0f, ImVec2(640.0f, 22.0f), IM_COL32(255, 185, 80, 255),
+             Fit(21.0f, Upper(m_games[size_t(m_selected)].detail), 1240.0f), true);
     }
 
     Ui m_ui;
