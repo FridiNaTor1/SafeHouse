@@ -16,6 +16,8 @@ Each game has its own folder. Its regions share the slots. The importer checks t
 | PS4 or PS5 | A readable PS2 virtual card or a ZIP that already contains one, for example `VMC0.card`. A console backup, an account-bound container and the HD Collection have different formats. |
 | SafeHouse | A single plain `saveN` file from the same game. |
 
+A damaged save on a memory card is left out; the good ones beside it are offered.
+
 A save state includes emulator memory. Load it in its original emulator first and save through the game's menu. A state, an encrypted container or a file renamed to `.ps2` cannot be used as a memory card. [Sony describes the different storage options for PS4 and PS5](https://www.playstation.com/en-us/support/hardware/ps5-manage-storage-space/).
 
 ## Sharing and limits

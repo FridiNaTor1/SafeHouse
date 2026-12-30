@@ -27,7 +27,7 @@ class Launcher:
         (path / "portable.txt").touch()
         self.exe = path / "bin" / source.name
         self.exe.parent.mkdir()
-        shutil.copyfile(source, self.exe)
+        shutil.copy(source, self.exe)
         for lib in source.parent.glob("*.dll"):
             shutil.copyfile(lib, self.exe.parent / lib.name)
         self.strings = json.loads((Path(__file__).resolve().parents[1] / "lang" / (lang + ".json")).read_text("utf-8"))["strings"]
@@ -99,7 +99,7 @@ def run(r, game, path, other):
         f.write_bytes(b)
     prefix = r.game + "-"
     sample = files["raw"].read_bytes()
-    for key in ("raw", "folder", "ps2", "ps2_no_spare", "card", "psu", "psv", "zip"):
+    for key in ("raw", "folder", "ps2", "ps2_no_spare", "card", "beside", "psu", "psv", "zip"):
         rows = r.shot(prefix + key, files[key])
         assert r.preview(rows) and not slot.exists(), key
     r.shot(prefix + "cancel", files["zip"], r.point(rows, "Cancel"))
