@@ -51,6 +51,7 @@ struct Situation {
 };
 Situation situation() {
     Situation s;
+    s.page = ape::trophies::List_IsOpen();   // (from the main menu or a pause menu)
     dbg::MinigameInfo i;
     const bool pause = PauseMenu_IsOpen() || CabinetGrid_IsOpen();
     if (sc::Debug_Info(i)) {
@@ -63,7 +64,6 @@ Situation situation() {
         s.info = i;
         if ((i.playing || i.countdown) && !pause) s.ctx = Ctx::SR;
     } else {
-        s.page = ape::trophies::List_IsOpen();
         s.hub = !pause && !s.page && !sc::Active() && !sr::Active() && !ae::Active();
         if (GameApp* app = TheGame().app)
             s.hubCanPause = !s.page && !PauseMenu_IsOpen() && FrontEnd_CanPause(*app);

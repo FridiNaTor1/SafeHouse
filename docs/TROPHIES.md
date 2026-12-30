@@ -184,6 +184,11 @@ text frame's scale), stored in `Hud::sizeFor` and used by the 3D layer's `stateS
 (1.68 world units) get `B` `B` like Options_Game; Options and back keep it. Before / after:
 `build/qol-shots/trophies/menufit_BEFORE_*.png`, `menufit_*.png` (16:9, 32:9, 4:3, every language).
 
+The pause menu (HUDMenu `PauseMenu`, `pausemenu.cpp`; a stage's and the hub's) has Trophies above Exit / Exit Game. Its
+board gets the original's next size: a stage's six rows 60 apart `A` `A`, the hub's four `A` `Default` (long translations
+of the last row). A page turn first goes back to the original's size, where every size's clip starts. The page opens over
+the paused menu, which only hides; as Sly 4's guest the minigames have no such row.
+
 ## Unlock logic (the original's call sites)
 
 The original gives a trophy only from the game's own trophy thread, fed by a queue.

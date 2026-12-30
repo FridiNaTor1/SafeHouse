@@ -1,6 +1,7 @@
 // The minigames' pause menu (notes/GUI.md "The pause menu"): GameApp's HUD state 4 (FUN_00332df0: the level's HUD menu
 // "PauseMenu", STATIC_PauseMenu, state "Main"; the pause blur and tint FUN_00332c14) with Common.3DElements.Pause.Menu:
 // Restart (Reset, $STR_RESTART_CHECKPOINT) / Options / Challenges (Progress) / Exit (Quit). Load is available in the hub.
+// (QoL) Trophies above Exit, Exit Game under it.
 // Save and More Sly are hidden (the original's fifth stage row, RPCS3 gui3_b "pause_*": the CrossSellMenu ad for the PSN store,
 // whose × opens the store: dead for the port; user decision 2026-11-25: the row removed, the others moved up as the
 // original's FUN_003438a0 does when it hides MoreSly -- Quit takes the hidden row's place, the same spacing). Options opens the Game page (the main menu's
@@ -25,6 +26,7 @@
 #include "hackpack_guest.h"
 #include "minigame_mission.h"
 #include "qol.h"
+#include "trophies/trophies.h"
 #if BENTLEY_AGL
 #include "../world/hud3d.h"
 #endif
@@ -51,8 +53,8 @@ void hideGameHuds(std::vector<std::string>& hidden) {
             if (std::find(hidden.begin(), hidden.end(), n) == hidden.end()) hidden.push_back(n);
         }
 }
-enum class Page { Main, Options, Load, Challenges, Confirm, ClosingMenu, ClosingPrompt };
-enum class PageTurn { None, FadeOut, Resize, FadeIn };
+enum class Page { Main, Options, Load, Challenges, Trophies, Confirm, ClosingMenu, ClosingPrompt };
+enum class PageTurn { None, FadeOut, Contract, Resize, FadeIn };
 struct State {
     std::vector<std::string> hidden;
     bool open = false;
@@ -96,6 +98,36 @@ gui::Widget* menuFrame() {
     return nullptr;
 }
 
+constexpr float kRowStep = 60;
+
+// The menu's board: the original's, which holds five short rows (0, 0), or the original's own next size, wider and
+// taller (its clips PauseMenu_XExpandA, XYExpandA and the Contract ones), for a sixth row and long translations.
+void setBoard(int x, int y) {
+    Hud* hud = Hud_Find(kHud);
+    if (!hud) return;
+    if (x || y) hud->sizeFor["Main"] = {x, y};
+    else hud->sizeFor.erase("Main");
+#if BENTLEY_AGL
+    if (hud->shown) world::Hud3D_ResizeMenu(kHud, "Main");
+#endif
+}
+
+// (QoL) the Trophies row (ape-common/trophies), as in the main menu: not in Sly 4's hacking missions, whose trophies
+// are Sly 4's
+bool trophiesRow(gui::Widget* m) {
+    if (mission::Current() || !ape::trophies::Initialized()) return false;
+    gui::Widget* w = m->Child("Trophies");
+    if (!w) {
+        gui::Widget* t = m->Child("Options");
+        if (!t) return false;
+        w = gui::Gui_CloneChild(*t, m, "Trophies");
+        w->wrap = std::max(w->wrap, 1000.0f);   // (one line, as the other rows)
+        w->focused = false;
+    }
+    w->SetString(ape::trophies::MenuLabel());
+    return true;
+}
+
 void layout(gui::Widget* m) {
     if (!m) return;
     for (const char* hide : {"SaveGame", "MoreSly"})
@@ -105,16 +137,18 @@ void layout(gui::Widget* m) {
             if (gui::Widget* w = m->Child(hide)) w->SetVisible(false);
     }
     qol::EnsureExitRow(m, "Quit", 0);   // (QoL, game/qol.h: Exit Game after Exit)
+    const bool trophies = trophiesRow(m);
     float y = 0;
     const bool stage = g.scope == PauseScope::Stage;
-    for (const std::string_view n : {"Reset", "Options", "Progress", "LoadGame", "Quit", "ExitGame"}) {
+    for (const std::string_view n : {"Reset", "Options", "Progress", "LoadGame", "Trophies", "Quit", "ExitGame"}) {
         gui::Widget* w = m->Child(n.data());
         if (!w) continue;
-        const bool on = n == "Options" || n == "ExitGame" ||
-                        (n == "LoadGame" ? !stage : stage && (n != "Progress" || Hud_Find(kChallenges)));
+        const bool on = n == "Options" || n == "ExitGame" || (n == "Trophies" && trophies) ||
+                        (n == "LoadGame" ? !stage : stage && n != "Trophies" && (n != "Progress" || Hud_Find(kChallenges)));
         w->SetVisible(on);
-        if (on && m->rowSpacing == 0) w->position[1] = y, y += 60;
+        if (on && m->rowSpacing == 0) w->position[1] = y, y += kRowStep;
     }
+    if (trophies) setBoard(1, stage ? 1 : 0);   // (a stage's six rows: taller too)
 }
 
 void showMain(const char* frameScript = nullptr) {
@@ -210,6 +244,17 @@ void showConfirm(PauseAction action) {
     ape::TraceCall("PauseMenu", "confirm %d @%d", int(action), ape::Frame());
 }
 
+// (QoL) the Trophies page over the pause menu, which waits as it is (as under the challenges' page)
+void showTrophies(bool on) {
+#if BENTLEY_AGL
+    for (const char* n : {kHud, "LeftButton", "RightButton"}) world::Hud3D_SetVisible(n, !on);
+#endif
+    if (on) ape::trophies::List_Open();
+    else if (ape::trophies::List_IsOpen()) ape::trophies::List_Close();
+    g.page = on ? Page::Trophies : Page::Main;
+    ape::TraceCall("PauseMenu", "trophies %s @%d", on ? "open" : "close", ape::Frame());
+}
+
 void setPauseBlur(bool on) {
     if (on == g.blur) return;
     if (on) ScreenFx_PauseOn();
@@ -268,7 +313,12 @@ void updatePageTurn() {
             PauseLoad_Close();
             g.loadOpen = false;
         }
+        setBoard(0, 0);   // (each size's clip starts at the original's board)
+        g.pageTurn = PageTurn::Contract;
+        [[fallthrough]];
+    case PageTurn::Contract:
 #if BENTLEY_AGL
+        if (g.page != Page::Main && world::Hud3D_MenuResizing(kHud)) break;
         world::Hud3D_ResizeMenu(kHud, state);
 #endif
         g.pageTurn = PageTurn::Resize;
@@ -347,6 +397,7 @@ void PauseMenu_Close(bool restoreHuds) {
     if (g.host) g.host->close();
     else if (!g.exitPlayed) snd::SoundMgr_Play(".PauseMenu_Exit");
     if (g.page == Page::Challenges) hideChallenges();
+    if (g.page == Page::Trophies) showTrophies(false);
     if (g.page == Page::Confirm) Hud_Hide("Prompt");
     if (g.loadOpen) PauseLoad_Close();
     g.open = false;
@@ -415,6 +466,12 @@ PauseAction PauseMenu_Update(float dt, uint32_t pressed, uint32_t held) {
             g.page = Page::Main;
         }
         return PauseAction::None;
+    case Page::Trophies:
+        if (!ape::trophies::List_Update(dt, pressed, held, &ape::Mouse())) {
+            snd::SoundMgr_Play(".PauseMenu_Back");
+            showTrophies(false);
+        }
+        return PauseAction::None;
     case Page::Confirm:
         if (pressed & (ape::Pad_Cross | ape::Pad_Circle)) promptSound((pressed & ape::Pad_Cross) != 0);
         if (g.exitGame) {
@@ -454,6 +511,10 @@ PauseAction PauseMenu_Update(float dt, uint32_t pressed, uint32_t held) {
     if (item == "LoadGame") {
         snd::SoundMgr_Play(".TurnPage");
         turnPage(Page::Load);
+        return PauseAction::None;
+    }
+    if (item == "Trophies") {
+        showTrophies(true);
         return PauseAction::None;
     }
     if (item == "ExitGame") {   // (QoL: the same Prompt as Exit's, the game's quit question)
