@@ -296,6 +296,8 @@ void EndProjectile(ALO* palo)
             ctm.grfFilter = p.grfFilterSet ? p.grfFilterSet : UField(palo, 0x1EC, 0x100);  // (0x13A9E8 defaults: 0x100, -10)
             // (orig3 0x14CE20 sends +0x1D4 as it is, positive; the receivers here take Sly 2's negative amounts)
             ctm.nState = -std::abs(static_cast<int>(UField(palo, 0x1F0, static_cast<uint32_t>(-10))));
+            // PAL/USA 0x14CF68: the sixth contact argument is EOPID 440 (+0x1D8).
+            ctm.nKill3 = static_cast<int>(palo->U32Field3(0, 0x1D8, 0));
             ctm.pos = p.posHit;
             ctm.vec = Normal(PosAi(po) - p.posHit, AXIS_Z) * 500.0f;  // (D_002BC9E0)
             if (std::getenv("SLY2N_HITDEBUG"))
@@ -392,10 +394,13 @@ void SweepProjectile(ALO* palo)
     }
 }
 
+// PAL/USA 0x14C1E4 and 0x14C42C both check the separate sweep option (EOPID 436).
+bool FProjectileSweep(const ALO* palo) { return palo->U32Field3(0, 0x1DC, 0) != 0; }
+
 // orig: 0x0013ADE8 (slot 60; its base 0x1F5990 is empty, and the other tree arguments are unused here) (orig3: 0x14C408, the same C in the Sly 3 decomp)
 void MarkProjectileSweep(ALO* palo, SOE* entry, int, const BSPREF&, int, XP** contacts)
 {
-    if (!UField(palo, 0x1F4, 0) || !entry || !entry->palo || palo->asoe.empty()) return;
+    if (!FProjectileSweep(palo) || !entry || !entry->palo || palo->asoe.empty()) return;
     OXA* other = Poxa(entry->palo);
     for (const PROJ::SWEEP& hit : Proj(palo).sweep)
         if (other && hit.owner == other->pso)
@@ -419,7 +424,7 @@ void UpdateProjectile(LO* plo)
     }
     if (Proj(palo).tEnd <= g_clock.t || glm::length(VelAloPos(palo)) < GField(palo, 0x158, 0.0f))
         EndProjectile(palo);
-    else if (UField(palo, 0x1F4, 0)) SweepProjectile(palo);
+    else if (FProjectileSweep(palo)) SweepProjectile(palo);
 }
 
 // orig: 0x0013B1C8 (excluded attachment classes and their descendants, through the candidate's ancestor chain)
