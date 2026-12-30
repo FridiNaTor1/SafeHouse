@@ -11,7 +11,9 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,8 +21,10 @@ extern "C" {
 #include <filesystem>
 #include <mutex>
 #include <new>
+#include <pthread.h>
 #include <string>
 #include <sys/stat.h>
+#include <time.h>
 #include <vector>
 
 #if !defined(__SWITCH2__)
@@ -111,6 +115,19 @@ void SetLanguageFromSystem()
     setenv("LANG", iso, 1);
 }
 
+// The console's time zone for localtime (newlib reads TZ and knows no other; without it every time is shown in UTC).
+void SetTimeZoneFromSystem()
+{
+    TimeCalendarTime calendar{};
+    TimeCalendarAdditionalInfo info{};
+    if (R_FAILED(timeToCalendarTimeWithMyRule(u64(std::time(nullptr)), &calendar, &info))) return;
+    char zone[32];
+    const int east = info.offset, apart = east < 0 ? -east : east;
+    std::snprintf(zone, sizeof(zone), "LOC%c%02d:%02d", east < 0 ? '+' : '-', apart / 3600, apart / 60 % 60);   // (POSIX counts westwards)
+    setenv("TZ", zone, 1);
+    tzset();
+}
+
 // Every pthread (std::thread, FFmpeg's, std::async) starts in ThreadEntry, on the worker cores in turn, leaving core 0
 // to the game.
 struct Trampoline
@@ -133,7 +150,38 @@ void* ThreadEntry(void* p)
     }
     return t.func(t.arg);
 }
+
+// The detached threads (__syscall_thread_detach below) that were not joined yet
+std::mutex g_detachedLock;
+std::vector<pthread_t> g_detached;
+// (libnx's struct __pthread_t begins with its Thread)
+bool Ended(pthread_t thread) { return R_SUCCEEDED(waitSingleHandle(reinterpret_cast<Thread*>(thread)->handle, 0)); }
+void JoinEndedThreads()
+{
+    std::vector<pthread_t> ended;
+    {
+        std::lock_guard lock(g_detachedLock);
+        const auto keep = std::partition(g_detached.begin(), g_detached.end(), [](pthread_t t) { return !Ended(t); });
+        ended.assign(keep, g_detached.end());
+        g_detached.erase(keep, g_detached.end());
+    }
+    for (pthread_t t : ended) pthread_join(t, nullptr);
+}
 }  // namespace
+
+void JoinDetachedThreads()
+{
+    for (;;)
+    {
+        std::vector<pthread_t> all;
+        {
+            std::lock_guard lock(g_detachedLock);
+            all.swap(g_detached);
+        }
+        if (all.empty()) return;
+        for (pthread_t t : all) pthread_join(t, nullptr);   // (which may have started others)
+    }
+}
 
 const Paths& GetPaths() { return g_paths; }
 
@@ -234,6 +282,7 @@ bool Startup(int& argc, char**& argv, const Game& game)
             g_allowedCores = cores & kUsableCores;
         PinGameThread();
         SetLanguageFromSystem();
+        SetTimeZoneFromSystem();
     }
     CaneDeko::SetShaderSet(game.key);
     g_started = true;
@@ -276,6 +325,21 @@ bool Startup(int& argc, char**& argv, const Game& game)
 // (here and not in a header: each game's object has its own copy of what a header defines)
 namespace
 {
+// A file that was being replaced when the console went off (__wrap_rename): the old one back.
+void RecoverFiles(const std::string& folder)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<fs::path> found;
+    for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (it->path().extension() == ".previous") found.push_back(it->path());
+    for (const fs::path& previous : found)
+    {
+        const std::string file = previous.string().substr(0, previous.string().size() - std::strlen(".previous"));
+        if (!IsFile(file)) std::rename(previous.c_str(), file.c_str());
+    }
+}
+
 std::mutex g_gameEndLock;
 std::vector<std::pair<int, std::function<void()>>> g_gameEnd;
 void EndGameThreads()
@@ -315,6 +379,7 @@ int RunGame(const Game& game, int argc, char** argv, void (*beforePlay)())
         Shutdown();
         return 0;
     }
+    RecoverFiles(g_paths.user + "/Saves");
     if (beforePlay) beforePlay();
     // (a game with its own graphics backend: the launcher's or the installer's window closed, the screen its own)
     UseGraphics(game.graphics);
@@ -349,6 +414,7 @@ int RunGame(const Game& game, int argc, char** argv, void (*beforePlay)())
 
 void Shutdown()
 {
+    JoinDetachedThreads();
     StopAudio();
     EndLoadingBoost();
     SetGameConfiguration(false);   // (the next program, the launcher or the Homebrew Menu, with the launcher's configuration)
@@ -436,10 +502,51 @@ extern "C" int __wrap_avformat_open_input(AVFormatContext** context, const char*
 extern "C" int __real___syscall_thread_create(struct __pthread_t** thread, void* (*func)(void*), void* arg, void* stack_addr, size_t stack_size);
 extern "C" int __wrap___syscall_thread_create(struct __pthread_t** thread, void* (*func)(void*), void* arg, void* stack_addr, size_t stack_size)
 {
+    CaneSwitch::JoinEndedThreads();
     auto* t = new CaneSwitch::Trampoline{func, arg};
     // (at least 256 KB of stack: the sound and decoder threads go deeper than libnx's default)
     if (!stack_addr && stack_size < (256u << 10)) stack_size = 256u << 10;
     const int r = __real___syscall_thread_create(thread, CaneSwitch::ThreadEntry, t, stack_addr, stack_size);
     if (r) delete t;
     return r;
+}
+
+// pthread_detach: libnx has none, newlib's then fails, and std::thread::detach ends the program for it. A detached thread
+// is kept here and joined once it has ended: when the next one starts, or at the end (JoinDetachedThreads).
+extern "C" int __syscall_thread_detach(struct __pthread_t* thread)
+{
+    std::lock_guard lock(CaneSwitch::g_detachedLock);
+    CaneSwitch::g_detached.push_back(thread);
+    return 0;
+}
+
+// The SD card has no permissions, and libnx refuses to set any: std::filesystem::copy_file then fails for every file (a
+// save's backup, the import of an older save).
+extern "C" int __wrap_chmod(const char*, mode_t) { return 0; }
+extern "C" int __wrap_fchmod(int, mode_t) { return 0; }
+
+// rename over a file, as everywhere else: the SD card's file system refuses it. The old file is <file>.previous until
+// the new one is in place (platform/switch/file_io.h, which some of the games' files have of their own).
+extern "C" int __real_rename(const char* from, const char* to);
+extern "C" int __wrap_rename(const char* from, const char* to)
+{
+    if (__real_rename(from, to) == 0) return 0;
+    const int refused = errno;
+    if (!CaneSwitch::IsFile(from) || !CaneSwitch::IsFile(to))
+    {
+        errno = refused;
+        return -1;
+    }
+    const std::string previous = std::string(to) + ".previous";
+    std::remove(previous.c_str());
+    if (__real_rename(to, previous.c_str()) != 0) return -1;
+    if (__real_rename(from, to) != 0)
+    {
+        const int failed = errno;
+        __real_rename(previous.c_str(), to);
+        errno = failed;
+        return -1;
+    }
+    std::remove(previous.c_str());
+    return 0;
 }

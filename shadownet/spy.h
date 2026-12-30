@@ -61,6 +61,10 @@ private:
     std::unique_ptr<Channel> m;
 };
 
+// On: the requests under way fail within a moment, and new ones at once, until it is off again. For a program whose
+// threads must have ended before it does (the Switch's), or before another part of it goes on.
+void refuse(bool on);
+
 std::string sha256(std::string_view data);   // 32 bytes
 std::string hex(std::string_view bytes);
 std::string unhex(std::string_view text);    // "" when it is not hexadecimal

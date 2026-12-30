@@ -78,6 +78,8 @@ int RunGame(const Game& game, int argc, char** argv, void (*beforePlay)() = null
 // Returns what CancelAtGameEnd takes.
 int AtGameEnd(std::function<void()> stop);
 void CancelAtGameEnd(int id);
+// Waits until every detached thread has ended (Shutdown does, too: none may outlive the program).
+void JoinDetachedThreads();
 // The end of the process: after a game, the launcher next (SafeHouse.nro again, unless the game chose its next program).
 void Shutdown();
 // A full-screen text message (the console), until + is pressed. Safe once the graphics are shut down.
