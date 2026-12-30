@@ -1,10 +1,10 @@
 #pragma once
-// Trophies (server/shadownet/API.md "Trophies"): the local trophy file every trophy game keeps next to its saves, the
+// Trophies: the local trophy file every trophy game keeps next to its saves, the
 // union merge, and the sync of that file with the ShadowNet account. Shared by the games (ape-common/trophies) and the
 // launcher (its Trophies tab); header-only like the rest of shadownet/.
 //
 // Local first: a game unlocks into <saves>/trophies.json and works fully offline without an account. Signed in, the
-// whole local set is PUT to the account, which merges it into its own (union by id, the earliest unlock time) and
+// whole local set goes to the account, which merges it into its own (union by id, the earliest unlock time) and
 // answers the union; that answer is merged back into the file under its lock (a trophy earned meanwhile stays). The
 // file's "dirty" flag means "earned since the last successful sync": the next start / unlock / sign-in retries. Merging
 // is commutative and idempotent, so any order of devices, retries and processes ends with every earned trophy kept.
@@ -168,52 +168,17 @@ inline bool unlock(const fs::path& path, const std::string& game, int id, int64_
     return added;
 }
 
-// ------------------------------------------------------------------------------------------------ the API
-inline Set setFromJson(const json& j) {
-    Set s;
-    if (j.is_object() && j.contains("trophies") && j["trophies"].is_array())
-        for (const auto& e : j["trophies"])
-            if (e.is_object() && e.contains("id") && e["id"].is_number_integer())
-                s = merge(s, Set{{e["id"].get<int>(), e.value("unlocked_at", int64_t(0))}});
-    return s;
-}
-inline Result<json> getAll(Client& c) { return c.call("GET", "/v1/trophies", {}, true); }
-inline Result<Set> get(Client& c, const std::string& game) {
-    Result<Set> out;
-    auto r = c.call("GET", "/v1/trophies/" + game, {}, true);
-    if (!r.ok()) out.error = r.error;
-    else out.value = setFromJson(r.value);
-    return out;
-}
-// Merges `s` into the account's set; the answer is the union.
-inline Result<Set> put(Client& c, const std::string& game, const Set& s) {
-    json list = json::array();
-    for (const auto& [id, at] : s) list.push_back({{"id", id}, {"unlocked_at", at > 0 ? at : now()}});
-    Result<Set> out;
-    auto r = c.call("PUT", "/v1/trophies/" + game, {{"trophies", list}, {"safehouse_version", version()}, {"platform", platform()}}, true);
-    if (!r.ok()) out.error = r.error;
-    else out.value = setFromJson(r.value);
-    return out;
-}
+// ------------------------------------------------------------------------------------------------ the account
+// Can this process sync now (signed in)? No request.
+inline bool canSync(const Client& c) { return c.signedIn(); }
 
-// Can this process sync now (an official build with a transport, signed in)? No request.
-inline bool canSync(const Client& c) { return availability() == Availability::Available && c.hasSessionStore() && c.signedIn(); }
-
-// The sync: the local set PUT to the account, the union merged back into the file. Blocking (run it on a worker:
-// tasks.h). Error "signed_out" / "unavailable" without a request when it cannot run; the file keeps "dirty" on any
+// The sync: the local set sent to the account, the union merged back into the file. Blocking (run it on a worker:
+// tasks.h). Error "signed_out" without a request when it cannot run; the file keeps "dirty" on any
 // failure, so the next sync retries.
 inline Result<Set> sync(Client& c, const fs::path& path, const std::string& game) {
     Result<Set> out;
-    if (availability() != Availability::Available) {
-        out.error = {0, "unavailable", "ShadowNet is not available in this build", {}};
-        return out;
-    }
-    if (!c.hasSessionStore() || !c.signedIn()) {
-        out.error = {0, "signed_out", "Not signed in", {}};
-        return out;
-    }
     const Local snapshot = load(path);
-    auto r = put(c, game, snapshot.unlocked);
+    const auto r = c.trophies(game, snapshot.unlocked);
     if (!r.ok()) {
         out.error = r.error;
         return out;

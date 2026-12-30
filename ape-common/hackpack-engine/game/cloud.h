@@ -1,5 +1,5 @@
 #pragma once
-// ShadowNet in Bentley's Hackpack (shadownet/, server/shadownet/API.md): the Load screen's Cross-Saves (game/frontend.cpp:
+// ShadowNet in Bentley's Hackpack (shadownet/): the Load screen's Cross-Saves (game/frontend.cpp:
 // Triangle uploads the selected save, Select opens the cloud save and downloads it into a free slot), the online stage
 // boards hackpack.<Arcade>.<level> that replace the PSN boards (game/arcade.cpp), and the startup notice that the
 // original showed for PSN, now when the player is not signed in to ShadowNet.
@@ -10,7 +10,7 @@
 
 namespace game::cloud {
 
-// "" when Cross-Saves / boards can be used, else the reason in the game's language (sign in, verify, ...)
+// "" when Cross-Saves and handing in scores work, else the reason in the game's language (sign in)
 std::string Unavailable();
 bool Ready();
 
@@ -39,11 +39,14 @@ bool Poll(Result& out);                       // true once when the running requ
 // ---- the online stage boards
 void SubmitScore(const std::string& arcade, const std::string& level, uint32_t score);   // fire and forget
 struct Row {
+    int rank = 0;
     std::string name;
     uint32_t score = 0;
+    bool me = false;
 };
-void FetchBoard(const std::string& arcade, const std::string& level);
-// the fetched board's first rows; loading: still waiting; message: why it is empty (offline, signed out)
+enum class View { Global, Friends, Around };   // the best, the player and their friends, the ranks around the player
+void FetchBoard(const std::string& arcade, const std::string& level, View view);
+// up to 100 rows of the fetched board; loading: still waiting; message: why it is empty (no connection, signed out)
 const std::vector<Row>& BoardRows(bool* loading, std::string* message);
 
 // ---- the startup notice (the original's PSN sign-in notice): true once per run when the player is not signed in

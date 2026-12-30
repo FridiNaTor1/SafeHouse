@@ -63,7 +63,6 @@
 extern "C" void cane_glfw_safe_area(GLFWwindow* window, float* left, float* top, float* right, float* bottom);
 #endif
 #include "launcher_logo.h"
-#include "launcher_flags.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb/stb_image.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -374,8 +373,6 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::images().logo = logo.imgui();
     ui::images().logoAspect = logo.aspect();
     ui::images().icon = icon.imgui();
-    Texture flags(cane_flags, sizeof(cane_flags), "flags");
-    ui::images().flags = {flags.imgui(), flags.aspect()};
     std::vector<std::unique_ptr<Texture>> gameLogos;
     for (int i = 0; i < cane::kGameCount; ++i) {
         gameLogos.push_back(std::make_unique<Texture>(cane_game_logos[i].data, cane_game_logos[i].size, "game logo"));

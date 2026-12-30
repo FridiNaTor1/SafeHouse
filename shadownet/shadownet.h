@@ -1,23 +1,22 @@
 #pragma once
-// ShadowNet client library (server/shadownet/API.md): shared by the launcher and every game.
+// ShadowNet's client library: shared by the launcher and every game. ShadowNet is powered by WarriorSpy, whose accounts,
+// cloud saves, achievements and score boards it uses (that project's docs/PROTOCOL.md).
 //
-//   shadownet/http.h      the HTTPS transport per platform
-//   shadownet/shadownet.h this file: build state (app key), platform/version, the session store, the API client
+//   shadownet/spy.h       the connection to the server (spy.cpp; the same on every platform)
+//   shadownet/shadownet.h this file: platform/version, the session store, the client
 //   shadownet/tasks.h     a small background-task helper for game loops and the launcher's UI thread
 //
 // Sessions: the launcher signs in and keeps the session in <config>/shadownet/session.json (0600, the folder 0700;
 // Android: the app's private storage, whose config dir this is). It exports the folder to the games it starts as
 // SAFEHOUSE_SHADOWNET_DIR; a game started without it (standalone) has no session and tells the player to sign in
 // through the SafeHouse launcher (Android computes the same folder from XDG_CONFIG_HOME, which every process of the
-// app sets). The refresh token is single-use, so every process refreshes under an exclusive lock on
-// <dir>/session.lock and re-reads the file first: whoever refreshes writes the new pair (and the access token, shared
-// for its 15 minutes) back atomically, and the others use it.
+// app sets). The session is a device key: the server made it at the sign-in, it stands for the password on this device
+// and ends when the player signs out, changes the password, or does not use it for 180 days. The launcher and the
+// games use the same one, also at the same time.
 //
-// Never log tokens, the password or the app key.
+// Never log the key or the password. Nothing here starts by itself: whoever calls decides when the network is used.
 #include <algorithm>
-#include <atomic>
 #include <cctype>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -25,27 +24,24 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
-#include "shadownet/http.h"
-#if __has_include("shadownet/app_key.h")
-#include "shadownet/app_key.h"
-#endif
-#ifndef SHADOWNET_ENABLED
-#define SHADOWNET_ENABLED 0
-#endif
+#include "shadownet/spy.h"
 #if __has_include("safehouse_version.h")
 #include "safehouse_version.h"
 #endif
 
 #if defined(_WIN32)
-#include <io.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #else
 #include <fcntl.h>
 #if !defined(__SWITCH__)
@@ -57,6 +53,9 @@
 #if defined(__ANDROID__)
 #include <sys/system_properties.h>
 #endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 #ifndef O_CLOEXEC   // (the Switch's newlib: no other program is started from here)
 #define O_CLOEXEC 0
 #endif
@@ -65,42 +64,13 @@ namespace shadownet {
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
-inline constexpr const char* kDefaultBaseUrl = "https://master.thiefrush.fo/shadownet";
 inline constexpr const char* kDirEnv = "SAFEHOUSE_SHADOWNET_DIR";
 inline constexpr const char* kGames[] = {"sly1", "sly2", "sly3", "hackpack", "sly4"};
 
-// ------------------------------------------------------------------------------------------------ build state
-// true in official builds (the app key was in the environment at configure time; cmake/shadownet.cmake)
-inline constexpr bool kOfficialBuild = SHADOWNET_ENABLED != 0;
-inline std::string appKey() {
-#if SHADOWNET_ENABLED
-    std::string key(detail::kKeyLength, '\0');
-    for (unsigned i = 0; i < detail::kKeyLength; ++i) key[i] = static_cast<char>(detail::kKeyA[i] ^ detail::kKeyB[i]);
-    return key;
-#else
-    return {};
-#endif
-}
 inline std::string env(const char* name) {
     const char* v = std::getenv(name);
     return v ? v : "";
 }
-// The server's address. SHADOWNET_URL may point a test at a local server (http://127.0.0.1:PORT) or another path on
-// the official host; anything else is ignored, so a build never sends its key elsewhere.
-inline std::string baseUrl() {
-    std::string u = env("SHADOWNET_URL");
-    while (!u.empty() && u.back() == '/') u.pop_back();
-    if (u.rfind("http://127.0.0.1:", 0) == 0 || u.rfind("https://master.thiefrush.fo/", 0) == 0) return u;
-    return kDefaultBaseUrl;
-}
-// Why ShadowNet cannot be used in this build / on this platform ("" when it can).
-enum class Availability { Available, UnofficialBuild, NoTransport };
-inline Availability availability() {
-    if (!http::transportAvailable()) return Availability::NoTransport;
-    if (!kOfficialBuild) return Availability::UnofficialBuild;
-    return Availability::Available;
-}
-
 // ------------------------------------------------------------------------------------------------ this client
 inline std::string version() {
 #ifdef SAFEHOUSE_VERSION
@@ -120,7 +90,7 @@ inline std::string readSmallFile(const fs::path& p) {
     while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
     return s;
 }
-// The API's platform names: linux | windows | macos | android | ios | switch | quest | steamframe | steamdeck | other
+// The platforms' names in saves and scores: linux | windows | macos | android | ios | switch | quest | steamframe | steamdeck | other
 inline std::string platform() {
 #if defined(_WIN32)
     return "windows";
@@ -147,16 +117,18 @@ inline std::string platform() {
     return "linux";
 #endif
 }
-inline std::string clientHeader(const std::string& component) {
-    return "SafeHouse/" + version() + " (" + platform() + "; " + component + ")";
+// The version as the server compares it: numbers first
+inline std::string wireVersion() {
+    const std::string v = version();
+    return (std::isdigit(static_cast<unsigned char>(v[0])) ? v : "0.0.0-" + v).substr(0, 32);
 }
 
 // ------------------------------------------------------------------------------------------------ errors
 struct Error {
-    int status = 0;          // HTTP status; 0: no answer
-    std::string code;        // the API's code, or "network", "unavailable", "signed_out", "bad_answer"
-    std::string message;     // English (the server's message or the transport's reason)
-    json data;               // the error object (extra fields: attempts_left, current, reason, banned_until, fields ...)
+    int status = 0;          // the server's status; 0: no answer, or nothing was asked
+    std::string code;        // "network", "signed_out", "invalid_credentials", "no_save", "save_conflict", ... (Client::errorOf)
+    std::string message;     // English, for the log
+    json data;               // "save_conflict": {"current": the save that is there now, or null}
     explicit operator bool() const { return !code.empty(); }
 };
 template <class T>
@@ -166,64 +138,7 @@ struct Result {
     bool ok() const { return !error; }
 };
 
-// ------------------------------------------------------------------------------------------------ base64 / sha256
-inline std::string base64(const std::string& in) {
-    static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve((in.size() + 2) / 3 * 4);
-    size_t i = 0;
-    for (; i + 2 < in.size(); i += 3) {
-        const uint32_t v = (uint8_t(in[i]) << 16) | (uint8_t(in[i + 1]) << 8) | uint8_t(in[i + 2]);
-        out += t[v >> 18], out += t[(v >> 12) & 63], out += t[(v >> 6) & 63], out += t[v & 63];
-    }
-    if (i + 1 == in.size()) {
-        const uint32_t v = uint8_t(in[i]) << 16;
-        out += t[v >> 18], out += t[(v >> 12) & 63], out += "==";
-    } else if (i + 2 == in.size()) {
-        const uint32_t v = (uint8_t(in[i]) << 16) | (uint8_t(in[i + 1]) << 8);
-        out += t[v >> 18], out += t[(v >> 12) & 63], out += t[(v >> 6) & 63], out += '=';
-    }
-    return out;
-}
-// (a small SHA-256: the games do not all have platform/sha256.h's include path set up the same way)
-inline std::string sha256Hex(const std::string& data) {
-    static const uint32_t k[64] = {
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
-        0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
-        0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
-        0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
-        0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
-        0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
-    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    auto rotr = [](uint32_t x, int n) { return (x >> n) | (x << (32 - n)); };
-    std::string m = data;
-    const uint64_t bits = uint64_t(data.size()) * 8;
-    m += char(0x80);
-    while (m.size() % 64 != 56) m += char(0);
-    for (int i = 7; i >= 0; --i) m += char((bits >> (i * 8)) & 0xff);
-    for (size_t off = 0; off < m.size(); off += 64) {
-        uint32_t w[64];
-        for (int i = 0; i < 16; ++i)
-            w[i] = (uint8_t(m[off + i * 4]) << 24) | (uint8_t(m[off + i * 4 + 1]) << 16) | (uint8_t(m[off + i * 4 + 2]) << 8) | uint8_t(m[off + i * 4 + 3]);
-        for (int i = 16; i < 64; ++i) {
-            const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-            const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-        }
-        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-        for (int i = 0; i < 64; ++i) {
-            const uint32_t t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
-            const uint32_t t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-            hh = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
-        }
-        h[0] += a, h[1] += b, h[2] += c, h[3] += d, h[4] += e, h[5] += f, h[6] += g, h[7] += hh;
-    }
-    static const char* hex = "0123456789abcdef";
-    std::string out;
-    for (uint32_t v : h)
-        for (int i = 28; i >= 0; i -= 4) out += hex[(v >> i) & 15];
-    return out;
-}
+inline std::string sha256Hex(const std::string& data) { return spy::hex(spy::sha256(data)); }
 
 // ------------------------------------------------------------------------------------------------ the session store
 // The folder: SAFEHOUSE_SHADOWNET_DIR (set by the launcher for itself and the games it starts); on Android the app's
@@ -297,10 +212,9 @@ private:
 };
 
 struct Session {
-    std::string refreshToken, accessToken;
-    int64_t accessExpires = 0;   // UNIX seconds
-    json account;                // the API's Account object
-    bool valid() const { return !refreshToken.empty(); }
+    std::string key;   // the device key, 32 bytes
+    json account = json::object();   // {"id", "thieftag"}, or nothing: always an object
+    bool valid() const { return key.size() == 32; }
 };
 
 inline int64_t now() { return static_cast<int64_t>(std::time(nullptr)); }
@@ -329,17 +243,17 @@ public:
         if (!f) return s;
         const json j = json::parse(f, nullptr, false);
         if (!j.is_object()) return s;
-        s.refreshToken = j.value("refresh_token", "");
-        s.accessToken = j.value("access_token", "");
-        s.accessExpires = j.value("access_expires_at", int64_t(0));
-        if (j.contains("account") && j["account"].is_object()) s.account = j["account"];
+        // (a file of the first ShadowNet has none: signed out)
+        if (j.contains("device_key") && j["device_key"].is_string()) s.key = spy::unhex(j["device_key"].get<std::string>());
+        if (const json a = j.value("account", json()); a.is_object() && a.value("id", json()).is_number_integer() && a.value("thieftag", json()).is_string())
+            s.account = {{"id", a["id"]}, {"thieftag", a["thieftag"]}};
+        else s.key.clear();
         return s;
     }
     // Atomically replaces the file (0600). Call with the lock held.
     bool write(const Session& s) const {
         if (!ensureDir()) return false;
-        const json j = {{"refresh_token", s.refreshToken}, {"access_token", s.accessToken}, {"access_expires_at", s.accessExpires},
-                        {"account", s.account.is_object() ? s.account : json::object()}};
+        const json j = {{"device_key", spy::hex(s.key)}, {"account", s.account.is_object() ? s.account : json::object()}};
         const std::string text = j.dump();
         const fs::path tmp = m_dir / ("session.json.tmp" + std::to_string(processId()));
 #if defined(_WIN32)
@@ -385,65 +299,99 @@ private:
     fs::path m_dir;
 };
 
-// ------------------------------------------------------------------------------------------------ the API client
-// Thread-safe; every call blocks (run it on a worker: tasks.h). `component`: "launcher", "sly2", ...
+// ------------------------------------------------------------------------------------------------ the client
+// The score boards: Bentley's Hackpack has one for each stage, 20 in each arcade. A board's id is
+// "hackpack.<arcade>.<stage>", its name on the server the stage's.
+inline constexpr const char* kArcades[] = {"SparkRunner", "SystemCracker", "AlterEgo"};
+inline constexpr int kStages = 20;
+inline std::string stageBoard(const std::string& id) {   // the stage of an id; "" when there is no such board
+    for (const std::string arcade : kArcades) {
+        const std::string head = "hackpack." + arcade + "." + arcade;
+        if (id.size() == head.size() + 1 && id.rfind(head, 0) == 0 && id.back() >= 'A' && id.back() < 'A' + kStages) return arcade + id.back();
+    }
+    return {};
+}
+// Which part of a board: from a rank on, the lines around the player, the player's friends
+enum class View { Global, Friends, Around };
+
+// Thread-safe; every call that asks the server blocks (run it on a worker: tasks.h). `component`: "launcher", "sly2", ...
 class Client {
 public:
     explicit Client(std::string component, fs::path dir = sessionDir()) : m_component(std::move(component)), m_store(std::move(dir)) {}
 
-    Availability availability() const { return shadownet::availability(); }
     bool hasSessionStore() const { return m_store.usable(); }
     const SessionStore& store() const { return m_store; }
 
-    // The stored account (no request): signed in when it has a refresh token.
-    bool signedIn() const {
-        std::lock_guard g(m_mutex);
-        if (!m_store.usable()) return false;
-        FileLock lock(m_store.lockFile());
-        return m_store.read().valid();
-    }
-    json account() const {
-        std::lock_guard g(m_mutex);
-        if (!m_store.usable()) return {};
-        FileLock lock(m_store.lockFile());
-        return m_store.read().account;
-    }
+    // The stored account (nothing is asked): signed in when there is a device key.
+    bool signedIn() const { return session().valid(); }
+    json account() const { return session().account; }
 
-    // ---- accounts
-    Result<json> registerAccount(const std::string& thieftag, const std::string& email, const std::string& password, const std::string& country,
-                                 const std::string& device = {}) {
-        json body = {{"thieftag", thieftag}, {"email", email}, {"password", password}, {"country", country}};
-        if (!device.empty()) body["device"] = device;
-        return startSession(call("POST", "/v1/auth/register", body, false));
+    // ---- the account: a ThiefTag of 3 to 16 letters and digits, and a password of 8 to 30 characters
+    Result<json> registerAccount(const std::string& thieftag, const std::string& password) {
+        if (!validThieftag(thieftag)) return {{}, {0, "invalid_thieftag", "Not a ThiefTag", {}}};
+        if (!validPassword(password)) return {{}, {0, "weak_password", "Not a password", {}}};
+        const auto r = ask(spy::Create, home(), {thieftag, password, wireVersion(), platform()});
+        if (!r.ok()) return {{}, r.error};
+        if (r.value.status != spy::Ok && r.value.status != spy::Taken) return {{}, errorOf(r.value)};
+        auto signedIn = login(thieftag, password);
+        // Taken: by this player, when the answer to an earlier try was lost
+        if (r.value.status == spy::Taken && !signedIn.ok() && signedIn.error.code == "invalid_credentials") signedIn.error = errorOf(r.value);
+        return signedIn;
     }
-    Result<json> login(const std::string& login, const std::string& password, const std::string& device = {}) {
-        json body = {{"login", login}, {"password", password}};
-        if (!device.empty()) body["device"] = device;
-        return startSession(call("POST", "/v1/auth/login", body, false));
+    Result<json> login(const std::string& thieftag, const std::string& password) {
+        if (thieftag.empty() || thieftag.size() > 30 || password.empty() || password.size() > 30) return {{}, wrongPassword("invalid_credentials")};
+        const auto r = ask(spy::GetKey, home(), {thieftag, password, wireVersion(), platform(), "SafeHouse on " + platform()});
+        if (!r.ok()) return {{}, r.error};
+        if (r.value.status == spy::Denied || r.value.status == spy::BadRequest) return {{}, wrongPassword("invalid_credentials")};
+        if (r.value.status != spy::Ok) return {{}, errorOf(r.value)};
+        Session s;
+        s.key = r.value.at(3);
+        if (!s.valid()) return {{}, badAnswer()};
+        s.account = {{"id", number(r.value.at(0))}, {"thieftag", line(r.value.at(1), 30)}};
+        std::lock_guard g(m_mutex);
+        if (!m_store.usable() || !m_store.ensureDir()) return {{}, {0, "storage", "Cannot store the ShadowNet session", {}}};
+        FileLock lock(m_store.lockFile());
+        if (!m_store.write(s)) return {{}, {0, "storage", "Cannot store the ShadowNet session", {}}};
+        return {{{"account", s.account}}, {}};
     }
-    Result<json> verifyEmail(const std::string& code) { return keepAccount(call("POST", "/v1/auth/verify-email", {{"code", code}}, true)); }
-    Result<json> resendVerification() { return call("POST", "/v1/auth/resend-verification", json::object(), true); }
-    Result<json> forgotPassword(const std::string& email) { return call("POST", "/v1/auth/forgot-password", {{"email", email}}, false); }
-    Result<json> resetPassword(const std::string& email, const std::string& code, const std::string& newPassword) {
-        return call("POST", "/v1/auth/reset-password", {{"email", email}, {"code", code}, {"new_password", newPassword}}, false);
+    // Asks whether the session still counts, and for the ThiefTag as it is now.
+    Result<json> refreshAccount() {
+        const auto r = signedAsk(spy::SignIn, home(), {});
+        if (!r.ok()) return {{}, r.error};
+        std::lock_guard g(m_mutex);
+        FileLock lock(m_store.lockFile());
+        Session s = m_store.read();
+        const json account = {{"id", number(r.value.at(0))}, {"thieftag", line(r.value.at(1), 30)}};
+        if (s.valid() && s.account != account) {
+            s.account = account;
+            m_store.write(s);
+        }
+        return {{{"account", account}}, {}};
     }
-    Result<json> refreshAccount() { return keepAccount(call("GET", "/v1/account", {}, true)); }
-    Result<json> updateAccount(const json& changes) { return keepAccount(call("PATCH", "/v1/account", changes, true)); }
+    // These need the password, not only the session.
     Result<json> changePassword(const std::string& current, const std::string& next) {
-        auto r = call("POST", "/v1/account/password", {{"current_password", current}, {"new_password", next}}, true);
-        return r;
+        if (!validPassword(next)) return {{}, {0, "weak_password", "Not a password", {}}};
+        const std::string tag = account().value("thieftag", "");
+        const auto r = manage(current, "password", next);
+        // (every session ended with the old password, this one too)
+        return r.ok() ? login(tag, next) : r;
     }
     Result<json> deleteAccount(const std::string& password) {
-        auto r = call("POST", "/v1/account/delete", {{"password", password}}, true);
+        auto r = manage(password, "delete", {});
         if (r.ok()) forget();
         return r;
     }
-    // Ends this session on the server (best effort) and always deletes the stored tokens.
-    Result<json> logout(bool everywhere = false) {
-        Result<json> r;
-        if (signedIn()) r = call("POST", everywhere ? "/v1/auth/logout-all" : "/v1/auth/logout", json::object(), true);
-        forget();
+    Result<json> signOutEverywhere(const std::string& password) {
+        auto r = manage(password, "signout", {});
+        if (r.ok()) forget();
         return r;
+    }
+    // Ends the session on the server when it can be reached, and always on this device.
+    Result<json> logout() {
+        const std::string key = session().key;
+        forget();
+        if (!key.empty()) ask(spy::EndKey, home(), {key});
+        return {json::object(), {}};
     }
     void forget() {
         std::lock_guard g(m_mutex);
@@ -452,243 +400,412 @@ public:
         m_store.erase();
     }
 
-    // ---- reference data
-    Result<json> countries() { return call("GET", "/v1/countries", {}, false); }
-    Result<json> games() { return call("GET", "/v1/games", {}, false); }
-
-    // ---- Cross-Saves
-    Result<json> saves() { return call("GET", "/v1/saves", {}, true); }
-    // {"save": SaveMeta}; error code "no_save" when the game has none
-    Result<json> saveMeta(const std::string& game) { return call("GET", "/v1/saves/" + game, {}, true); }
+    // ---- Cross-Saves: one save for each game. A save is described by {"game", "revision", "summary", "progress",
+    // "safehouse_version", "platform", "uploaded_at", "client_saved_at", "size", "sha256"}.
+    Result<json> saves() { return savesOf("sly1 sly2 sly3 hackpack sly4"); }   // {"saves": [...]}
+    // {"save": {...}}; error code "no_save" when the game has none
+    Result<json> saveMeta(const std::string& game) {
+        auto r = savesOf(game);
+        if (!r.ok()) return r;
+        if (r.value["saves"].empty()) return {{}, {spy::Empty, "no_save", "There is no cloud save", {}}};
+        return {{{"save", r.value["saves"][0]}}, {}};
+    }
     struct Download {
         std::string data;
         int revision = 0;
         std::string sha256;
     };
-    // The raw save bytes, checked against the server's SHA-256 (error "checksum_mismatch" otherwise).
+    // The save's bytes, checked against their SHA-256 (error "checksum_mismatch" otherwise).
     Result<Download> downloadSave(const std::string& game) {
         Result<Download> out;
-        http::Response resp;
-        out.error = raw("GET", "/v1/saves/" + game + "/data", nullptr, true, resp);
-        if (out.error) return out;
-        out.value.data = std::move(resp.body);
-        out.value.sha256 = resp.headers.count("x-shadownet-sha256") ? resp.headers["x-shadownet-sha256"] : "";
-        out.value.revision = resp.headers.count("x-shadownet-revision") ? std::atoi(resp.headers["x-shadownet-revision"].c_str()) : 0;
-        if (!out.value.sha256.empty() && sha256Hex(out.value.data) != out.value.sha256)
-            out.error = {resp.status, "checksum_mismatch", "The downloaded save does not match its checksum", {}};
+        out.error = withKey([&](const std::string& key) {
+            spy::Connection c;
+            auto r = c.request(spy::Download, game, {"", key});
+            if (r.status != spy::Ok) return r;
+            const int64_t size = number(r.at(0));
+            if (size <= 0 || size > kMaxSave) throw spy::Failure("The answer was damaged");
+            std::string data;
+            while (int64_t(data.size()) < size) {
+                const std::string part = c.receive();
+                if (part.empty() || int64_t(data.size() + part.size()) > size) throw spy::Failure("The answer was damaged");
+                data += part;
+            }
+            out.value = {std::move(data), revisionOf(r.at(1)), spy::hex(r.at(1))};
+            return r;
+        }).error;
+        if (!out.error && sha256Hex(out.value.data) != out.value.sha256)
+            out.error = {0, "checksum_mismatch", "The downloaded save does not match its checksum", {}};
         return out;
     }
-    // replaceRevision: the revision the player saw (0 = there was no cloud save); -1 overwrites unconditionally.
+    // replaceRevision: the revision the player saw (0 = there was no cloud save); -1 overwrites whatever is there. When
+    // another save is there: "save_conflict" with it as data.current, and nothing was changed.
     Result<json> uploadSave(const std::string& game, const std::string& data, const std::string& summary, const json& progress,
                             int64_t clientSavedAt, int replaceRevision) {
-        json body = {{"data_base64", base64(data)}, {"sha256", sha256Hex(data)}, {"summary", summary.substr(0, 200)},
-                     {"progress", progress.is_object() ? progress : json::object()}, {"safehouse_version", version()}, {"platform", platform()},
-                     {"client_saved_at", clientSavedAt}};
-        if (replaceRevision >= 0) body["replace_revision"] = replaceRevision;
-        return call("PUT", "/v1/saves/" + game, body, true);
-    }
-    Result<json> deleteSave(const std::string& game) { return call("DELETE", "/v1/saves/" + game, {}, true); }
-
-    // ---- leaderboards
-    Result<json> boards(const std::string& game) { return call("GET", "/v1/boards?game=" + game, {}, false); }
-    Result<json> board(const std::string& id, int offset = 0, int limit = 50, const std::string& platformFilter = {},
-                       const std::string& versionFilter = {}) {
-        std::string q = "/v1/boards/" + id + "?offset=" + std::to_string(offset) + "&limit=" + std::to_string(limit);
-        if (!platformFilter.empty()) q += "&platform=" + urlEncode(platformFilter);
-        if (!versionFilter.empty()) q += "&version=" + urlEncode(versionFilter);
-        return call("GET", q, {}, false);
-    }
-    Result<json> myBest(const std::string& id) { return call("GET", "/v1/boards/" + id + "/me", {}, true); }
-    // debugMode / mods: reported truthfully (the server refuses them: cheat_flags); callers should not even offer it.
-    Result<json> submit(const std::string& id, int64_t value, bool debugMode, const std::vector<std::string>& mods, const json& details = {},
-                        const std::string& proofUrl = {}) {
-        json body = {{"value", value}, {"safehouse_version", version()}, {"platform", platform()}, {"debug_mode", debugMode},
-                     {"mods_active", !mods.empty()}, {"mods", mods}};
-        if (details.is_object()) body["details"] = details;
-        if (!proofUrl.empty()) body["proof_url"] = proofUrl;
-        return call("POST", "/v1/boards/" + id + "/entries", body, true);
-    }
-
-    // ---- admin (admin role)
-    Result<json> adminAccounts(const std::string& query, int offset = 0) {
-        return call("GET", "/v1/admin/accounts?q=" + urlEncode(query) + "&offset=" + std::to_string(offset) + "&limit=50", {}, true);
-    }
-    Result<json> adminBan(int64_t id, const std::string& reason, int days) {
-        json body = {{"reason", reason}};
-        if (days > 0) body["days"] = days;
-        return call("POST", "/v1/admin/accounts/" + std::to_string(id) + "/ban", body, true);
-    }
-    Result<json> adminUnban(int64_t id) { return call("POST", "/v1/admin/accounts/" + std::to_string(id) + "/unban", json::object(), true); }
-    Result<json> adminSetEmail(int64_t id, const std::string& email, bool verified) {
-        return call("PUT", "/v1/admin/accounts/" + std::to_string(id) + "/email", {{"email", email}, {"verified", verified}}, true);
-    }
-    Result<json> adminDeleteEntry(int64_t entry) { return call("DELETE", "/v1/admin/entries/" + std::to_string(entry), {}, true); }
-
-    static std::string urlEncode(const std::string& s) {
-        static const char* hex = "0123456789ABCDEF";
-        std::string out;
-        for (unsigned char c : s) {
-            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out += char(c);
-            else out += '%', out += hex[c >> 4], out += hex[c & 15];
+        if (int64_t(data.size()) > kMaxSave) return {{}, {spy::TooLarge, "save_too_large", "The save is too large", {}}};
+        std::string replaces = replaceRevision < 0 ? "*" : "";
+        if (replaceRevision > 0) {
+            replaces = shaOf(game, replaceRevision);
+            if (replaces.empty()) {   // (not seen by this process: ask what is there)
+                auto now = saveMeta(game);
+                if (!now.ok() && now.error.code != "no_save") return now;
+                replaces = shaOf(game, replaceRevision);
+                if (replaces.empty()) return {{}, conflict(now.ok() ? now.value["save"] : json())};
+            }
         }
+        json told = {{"summary", shortened(summary, 200)}, {"progress", progress.is_object() ? progress : json::object()}};
+        std::string described = told.dump(-1, ' ', false, json::error_handler_t::replace);
+        if (described.size() > 5120) {
+            told["progress"] = json::object();
+            described = told.dump(-1, ' ', false, json::error_handler_t::replace);
+        }
+        const auto r = withKey([&](const std::string& key) {
+            spy::Connection c;
+            auto first = c.request(spy::Upload, game, {"", key, std::to_string(data.size()), spy::sha256(data), platform(), version().substr(0, 32),
+                                                       "SafeHouse", std::to_string(std::clamp<int64_t>(clientSavedAt, 0, now())),
+                                                       std::to_string(described.size()), replaces});
+            if (first.status != spy::Ok) return first;
+            c.send(described);
+            for (size_t at = 0; at < data.size(); at += spy::kRecord) c.send(std::string_view(data).substr(at, spy::kRecord));
+            return c.reply();
+        });
+        if (r.error.code == "save_conflict") {
+            size_t at = 1;
+            return {{}, conflict(r.value.at(0) == "1" ? metaOf(game, r.value.fields, at) : json())};
+        }
+        if (!r.ok()) return {{}, r.error};
+        auto fields = r.value.fields;
+        fields.push_back("0");   // (the answer has no description)
+        size_t at = 0;
+        json meta = metaOf(game, fields, at);
+        meta["summary"] = told["summary"], meta["progress"] = told["progress"];
+        return {{{"save", meta}}, {}};
+    }
+    Result<json> deleteSave(const std::string& game) {
+        const auto r = signedAsk(spy::DeleteSave, game, {});
+        return {json::object(), r.error};
+    }
+
+    // ---- leaderboards: each player's best score, the highest first
+    // {"boards": [{"id", "title", "kind": "score"}]}; the list is known here.
+    Result<json> boards(const std::string& game) const {
+        json list = json::array();
+        if (game == "hackpack")
+            for (const std::string arcade : kArcades)
+                for (int i = 0; i < kStages; ++i) {
+                    const std::string stage = arcade + char('A' + i);
+                    list.push_back({{"id", "hackpack." + arcade + "." + stage}, {"title", stage}, {"kind", "score"}});
+                }
+        return {{{"boards", list}}, {}};
+    }
+    // {"total", "entries": [{"rank", "account_id", "thieftag", "value", "safehouse_version", "platform", "created_at"}]}.
+    // Global needs no account; offset only counts there. Friends: the player and their friends; Around: the player in
+    // the middle (no entries without an own score).
+    Result<json> board(const std::string& id, int offset = 0, int limit = 50, View view = View::Global) {
+        const std::string stage = stageBoard(id);
+        if (stage.empty()) return {{}, unknownBoard()};
+        static constexpr const char* names[] = {"rank", "friends", "around"};
+        const std::vector<std::string> fields = {wireVersion(), stage, names[int(view)], view == View::Around ? "" : std::to_string(offset + 1),
+                                                 std::to_string(std::clamp(limit, 1, 100))};
+        auto r = view == View::Global ? anonymousAsk(spy::Scores, "hackpack", fields) : signedAsk(spy::Scores, "hackpack", fields);
+        if (!r.ok()) return {{}, r.error};
+        return {{{"board", {{"id", id}, {"title", stage}, {"kind", "score"}}}, {"offset", offset}, {"total", number(r.value.at(0))},
+                 {"entries", entriesOf(r.value)}}, {}};
+    }
+    // {"best": the player's entry, or null}
+    Result<json> myBest(const std::string& id) {
+        const std::string stage = stageBoard(id);
+        if (stage.empty()) return {{}, unknownBoard()};
+        const auto r = signedAsk(spy::Scores, "hackpack", {wireVersion(), stage, "player", "", "1"});
+        if (!r.ok()) return {{}, r.error};
+        const json entries = entriesOf(r.value);
+        return {{{"best", entries.empty() ? json() : entries[0]}}, {}};
+    }
+    // Hands in a score, and those that could not be handed in before. debugMode / mods: reported truthfully; such a
+    // score is refused (cheat_flags), and callers should not even offer it. {"personal_best", "best": {"value", "rank"}}
+    Result<json> submit(const std::string& id, int64_t value, bool debugMode, const std::vector<std::string>& mods) {
+        if (debugMode || !mods.empty()) return {{}, {0, "cheat_flags", "Not with Debug mode or mods", {}}};
+        const std::string stage = stageBoard(id);
+        if (stage.empty()) return {{}, unknownBoard()};
+        const Session s = session();
+        if (!s.valid()) return {{}, signedOut()};
+        const std::string owner = std::to_string(s.account.value("id", int64_t(0)));
+        updateScores([&](json& all) {
+            json& best = all[owner][stage];
+            if (!best.is_number_integer() || best.get<int64_t>() < value) best = value;
+        });
+        return handIn(owner, stage);
+    }
+    // Hands in the scores of this account that wait on this device (nothing is asked when there are none). The error of
+    // the last one tried: "network" says that nothing else will come through now either.
+    Error handInWaitingScores() {
+        const Session s = session();
+        return s.valid() ? handIn(std::to_string(s.account.value("id", int64_t(0))), {}).error : Error();
+    }
+
+    // ---- trophies: id -> the time it was earned (UNIX seconds). Merges `earned` into the account's; the answer is all.
+    Result<std::map<int, int64_t>> trophies(const std::string& game, const std::map<int, int64_t>& earned) {
+        std::vector<std::string> parts(1);
+        for (const auto& [id, at] : earned) {
+            if (id < 0 || id > 255) continue;
+            if (parts.back().size() == 19 * 13) parts.emplace_back();
+            std::string& p = parts.back();
+            p += char(uint8_t(id));
+            for (int i = 56; i >= 0; i -= 8) p += char(uint8_t(uint64_t(at > 0 ? at : now()) >> i));
+            p.append({0, 0, 0, 1});
+        }
+        Result<std::map<int, int64_t>> out;
+        spy::Reply all;
+        for (const auto& p : parts) {
+            auto r = signedAsk(spy::Achievements, game, p.empty() ? std::vector<std::string>{} : std::vector<std::string>{p});
+            if (!r.ok()) {
+                out.error = r.error;
+                return out;
+            }
+            all = std::move(r.value);
+        }
+        for (const auto& field : all.fields)
+            for (size_t at = 0; at + 13 <= field.size(); at += 13) {
+                uint64_t when = 0;
+                for (size_t i = 1; i < 9; ++i) when = when << 8 | uint8_t(field[at + i]);
+                if (when) out.value[uint8_t(field[at])] = int64_t(when);
+            }
         return out;
     }
 
-    // One JSON request. auth: with the session's access token (refreshed once on 401 token_invalid).
-    Result<json> call(const std::string& method, const std::string& path, const json& body, bool auth) {
-        Result<json> out;
-        http::Response resp;
-        std::string text;
-        const bool hasBody = !body.is_null();
-        if (hasBody) text = body.dump();
-        out.error = raw(method, path, hasBody ? &text : nullptr, auth, resp);
-        if (out.error) return out;
-        if (resp.body.empty()) {
-            out.value = json::object();
-            return out;
-        }
-        out.value = json::parse(resp.body, nullptr, false);
-        if (out.value.is_discarded()) out.error = {resp.status, "bad_answer", "The server sent something unexpected", {}};
-        return out;
+    static bool validThieftag(const std::string& s) {
+        const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+        return s.size() >= 3 && s.size() <= 16 && letter(s[0]) &&
+               std::all_of(s.begin(), s.end(), [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
+    }
+    static bool validPassword(const std::string& s) {
+        return s.size() >= 8 && s.size() <= 30 && std::all_of(s.begin(), s.end(), [](char c) { return c >= 32 && c < 127; });
     }
 
 private:
-    Error raw(const std::string& method, const std::string& path, const std::string* body, bool auth, http::Response& resp) {
-        switch (shadownet::availability()) {
-        case Availability::UnofficialBuild: return {0, "unavailable", "ShadowNet is only available in official SafeHouse builds", {}};
-        case Availability::NoTransport: return {0, "unavailable", "ShadowNet is not available on this platform yet", {}};
-        default: break;
-        }
-        std::string token;
-        if (auth) {
-            Error e;
-            token = accessToken(false, {}, e);
-            if (e) return e;
-        }
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            http::Request q;
-            q.method = method;
-            q.url = baseUrl() + path;
-            q.headers = {"X-ShadowNet-App-Key: " + appKey(), "X-ShadowNet-Client: " + clientHeader(m_component), "Accept: application/json"};
-            if (body) {
-                q.body = *body;
-                q.hasBody = true;
-                q.headers.push_back("Content-Type: application/json");
-            }
-            if (auth) q.headers.push_back("Authorization: Bearer " + token);
-            resp = http::send(q);
-            if (resp.status == 0) return {0, "network", "Cannot reach ShadowNet: " + resp.error, {}};
-            if (resp.status >= 200 && resp.status < 300) return {};
-            Error e = parseError(resp);
-            if (auth && attempt == 0 && resp.status == 401 && (e.code == "token_invalid" || e.code == "unauthorized")) {
-                Error re;
-                token = accessToken(true, token, re);
-                if (re) return re;
-                continue;
-            }
-            return e;
-        }
-        return {401, "signed_out", "Signed out", {}};
+    using Answer = Result<spy::Reply>;
+    static constexpr int64_t kMaxSave = 4 << 20;
+
+    // The title that account requests name; every game shares the accounts.
+    std::string home() const {
+        for (const std::string g : kGames)
+            if (g == m_component) return g;
+        return "sly1";
     }
-    static Error parseError(const http::Response& resp) {
-        Error e;
-        e.status = resp.status;
-        const json j = json::parse(resp.body, nullptr, false);
-        if (j.is_object() && j.contains("error") && j["error"].is_object()) {
-            e.data = j["error"];
-            e.code = e.data.value("code", "");
-            e.message = e.data.value("message", "");
-        }
-        if (e.code.empty()) e.code = resp.status == 429 ? "rate_limited" : "http_" + std::to_string(resp.status);
-        if (e.message.empty()) e.message = "ShadowNet answered " + std::to_string(resp.status);
-        if (resp.status == 429 && resp.headers.count("retry-after")) e.data["retry_after"] = resp.headers.at("retry-after");
-        return e;
-    }
-    // The access token: the stored one while it is fresh (and not the one the server just refused), else a refresh
-    // under the lock. A refused refresh (refresh_invalid / refresh_reused / banned) signs out.
-    std::string accessToken(bool force, const std::string& refused, Error& e) {
+    Session session() const {
         std::lock_guard g(m_mutex);
-        if (!m_store.usable()) {
-            e = {0, "signed_out", "Sign in through the SafeHouse launcher", {}};
-            return {};
-        }
-        m_store.ensureDir();
+        if (!m_store.usable()) return {};
+        std::error_code ec;
+        if (!fs::exists(m_store.file(), ec)) return {};
         FileLock lock(m_store.lockFile());
-        Session s = m_store.read();
-        if (!s.valid()) {
-            e = {0, "signed_out", "Not signed in", {}};
-            return {};
-        }
-        if (!s.accessToken.empty() && s.accessExpires > now() + 30 && !(force && s.accessToken == refused)) return s.accessToken;
-        http::Request q;
-        q.method = "POST";
-        q.url = baseUrl() + "/v1/auth/refresh";
-        q.headers = {"X-ShadowNet-App-Key: " + appKey(), "X-ShadowNet-Client: " + clientHeader(m_component), "Accept: application/json",
-                     "Content-Type: application/json"};
-        q.body = json({{"refresh_token", s.refreshToken}}).dump();
-        q.hasBody = true;
-        const http::Response resp = http::send(q);
-        if (resp.status == 0) {
-            e = {0, "network", "Cannot reach ShadowNet: " + resp.error, {}};
-            return {};
-        }
-        if (resp.status >= 200 && resp.status < 300) {
-            const json j = json::parse(resp.body, nullptr, false);
-            if (!adopt(j, s)) {
-                e = {resp.status, "bad_answer", "The server sent something unexpected", {}};
-                return {};
-            }
-            m_store.write(s);
-            return s.accessToken;
-        }
-        e = parseError(resp);
-        if (resp.status == 401 || resp.status == 403) {
-            m_store.erase();
-            if (e.code != "banned") e.code = "signed_out", e.message = "Your ShadowNet session ended. Sign in again";
-        }
-        return {};
+        return m_store.read();
     }
-    static bool adopt(const json& j, Session& s) {
-        if (!j.is_object() || !j.contains("access_token") || !j.contains("refresh_token")) return false;
-        s.accessToken = j.value("access_token", "");
-        s.refreshToken = j.value("refresh_token", "");
-        s.accessExpires = now() + j.value("expires_in", int64_t(900));
-        if (j.contains("account") && j["account"].is_object()) s.account = j["account"];
-        return !s.accessToken.empty() && !s.refreshToken.empty();
+
+    static Error signedOut() { return {0, "signed_out", "Not signed in", {}}; }
+    static Error badAnswer() { return {0, "bad_answer", "The server sent something unexpected", {}}; }
+    static Error unknownBoard() { return {0, "unknown_board", "There is no such leaderboard", {}}; }
+    static Error wrongPassword(const char* code) { return {spy::Denied, code, "Wrong ThiefTag or password", {}}; }
+    static Error conflict(json current) { return {spy::Changed, "save_conflict", "Another cloud save is there now", {{"current", std::move(current)}}}; }
+    static Error errorOf(const spy::Reply& r) {
+        struct Word {
+            const char *code, *message;
+        };
+        static constexpr Word words[] = {
+            {"", ""}, {"bad_request", "The server did not understand the request"}, {"signed_out", "The ShadowNet session ended"},
+            {"thieftag_taken", "The ThiefTag is taken"}, {"rate_limited", "Too many requests"}, {"server_full", "The server cannot store anything now"},
+            {"not_served", "The server does not serve this game"}, {"save_too_large", "The save is too large"}, {"no_save", "There is nothing"},
+            {"banned", "The account is suspended"}, {"update_required", "This version of SafeHouse is too old"},
+            {"implausible", "The server does not believe this score"}, {"unknown_board", "There is no such leaderboard"},
+            {"save_conflict", "Another cloud save is there now"}};
+        if (r.status == spy::Ok) return {};
+        if (r.status < 0 || r.status >= int(std::size(words))) return badAnswer();
+        return {r.status, words[r.status].code, words[r.status].message, {}};
     }
-    Result<json> startSession(Result<json> r) {
-        if (!r.ok()) return r;
-        std::lock_guard g(m_mutex);
-        if (!m_store.usable()) return r;
-        Session s;
-        if (!adopt(r.value, s)) {
-            r.error = {0, "bad_answer", "The server sent something unexpected", {}};
-            return r;
+
+    // One request on a connection of its own; the answer may have any status.
+    static Answer ask(spy::Op op, const std::string& title, const std::vector<std::string>& fields) {
+        try {
+            return {spy::Connection().request(op, title, fields), {}};
+        } catch (const std::exception& e) {
+            return {{}, {0, "network", std::string("Cannot reach ShadowNet: ") + e.what(), {}}};
         }
-        m_store.ensureDir();
-        FileLock lock(m_store.lockFile());
-        if (!m_store.write(s)) r.error = {0, "storage", "Cannot store the ShadowNet session", {}};
-        // (the tokens are not handed back to the caller)
-        json account = r.value.value("account", json::object());
-        r.value = {{"account", account}};
+    }
+    // Something done with the session's key. When the server does not take it any more, the player is signed out.
+    template <class F>
+    Answer withKey(F&& fn) {
+        const std::string key = session().key;
+        if (key.empty()) return {{}, signedOut()};
+        Answer out;
+        try {
+            out.value = fn(key);
+        } catch (const std::exception& e) {
+            out.error = {0, "network", std::string("Cannot reach ShadowNet: ") + e.what(), {}};
+            return out;
+        }
+        out.error = errorOf(out.value);
+        if (out.value.status == spy::Denied || out.value.status == spy::Suspended) {
+            std::lock_guard g(m_mutex);
+            FileLock lock(m_store.lockFile());
+            if (m_store.read().key == key) m_store.erase();   // (unless the player signed in again meanwhile)
+        }
+        return out;
+    }
+    Answer signedAsk(spy::Op op, const std::string& title, const std::vector<std::string>& fields) {
+        return withKey([&](const std::string& key) {
+            std::vector<std::string> all = {"", key};
+            all.insert(all.end(), fields.begin(), fields.end());
+            return spy::Connection().request(op, title, all);
+        });
+    }
+    static Answer anonymousAsk(spy::Op op, const std::string& title, const std::vector<std::string>& fields) {
+        std::vector<std::string> all = {"", ""};
+        all.insert(all.end(), fields.begin(), fields.end());
+        Answer r = ask(op, title, all);
+        if (r.ok()) r.error = errorOf(r.value);
         return r;
     }
-    Result<json> keepAccount(Result<json> r) {
-        if (!r.ok() || !r.value.contains("account")) return r;
-        std::lock_guard g(m_mutex);
-        if (!m_store.usable()) return r;
-        FileLock lock(m_store.lockFile());
-        Session s = m_store.read();
-        if (s.valid()) {
-            s.account = r.value["account"];
-            m_store.write(s);
+    Result<json> manage(const std::string& password, const char* what, const std::string& value) {
+        const Session s = session();
+        if (!s.valid()) return {{}, signedOut()};
+        if (password.empty() || password.size() > 30) return {{}, wrongPassword("wrong_password")};
+        const auto r = ask(spy::Manage, home(), {s.account.value("thieftag", ""), password, what, value});
+        if (!r.ok()) return {{}, r.error};
+        if (r.value.status == spy::Denied) return {{}, wrongPassword("wrong_password")};
+        return {json::object(), errorOf(r.value)};
+    }
+
+    // ---- what the answers say. Words come from other players' programs too: only plain text gets through.
+    static int64_t number(const std::string& s) {
+        int64_t v = 0;
+        for (char c : s) {
+            if (c < '0' || c > '9' || v > (INT64_MAX - 9) / 10) return 0;
+            v = v * 10 + (c - '0');
         }
-        return r;
+        return v;
+    }
+    static std::string shortened(const std::string& s, size_t most) {   // (UTF-8: whole characters)
+        size_t n = std::min(s.size(), most);
+        while (n > 0 && n < s.size() && (uint8_t(s[n]) & 0xc0) == 0x80) --n;
+        return s.substr(0, n);
+    }
+    static std::string line(const std::string& s, size_t most) {
+        std::string out;
+        for (char c : s)
+            if (c >= 32 && c < 127 && out.size() < most) out += c;
+        return out;
+    }
+    // The games tell saves apart by a number: the beginning of the save's SHA-256, never 0.
+    static int revisionOf(const std::string& sha) {
+        uint32_t v = 0;
+        for (size_t i = 0; i < 4 && i < sha.size(); ++i) v = v << 8 | uint8_t(sha[i]);
+        return int(std::max(v & 0x7fffffffu, 1u));
+    }
+    std::string shaOf(const std::string& game, int revision) const {
+        std::lock_guard g(m_mutex);
+        const auto it = m_seen.find(game);
+        return it != m_seen.end() && revisionOf(it->second) == revision ? it->second : std::string();
+    }
+    // Seven fields of the save, the number of parts of its description, and those
+    json metaOf(const std::string& game, const std::vector<std::string>& f, size_t& at) {
+        const auto next = [&] { return at < f.size() ? f[at++] : std::string(); };
+        const int64_t size = number(next());
+        const std::string sha = next();
+        json m = {{"game", game}, {"size", size}, {"sha256", spy::hex(sha)}, {"revision", revisionOf(sha)}, {"summary", ""}, {"progress", json::object()}};
+        m["uploaded_at"] = number(next());
+        m["platform"] = line(next(), 32);
+        m["safehouse_version"] = line(next(), 32);
+        next();   // (the profile)
+        m["client_saved_at"] = number(next());
+        std::string described;
+        for (int64_t parts = number(next()); parts > 0 && at < f.size(); --parts) described += next();
+        const json told = json::parse(described, nullptr, false);
+        if (told.is_object()) {
+            if (told.contains("summary") && told["summary"].is_string()) m["summary"] = told["summary"];
+            if (told.contains("progress") && told["progress"].is_object()) m["progress"] = told["progress"];
+        }
+        std::lock_guard g(m_mutex);
+        m_seen[game] = sha;
+        return m;
+    }
+    Result<json> savesOf(const std::string& games) {
+        const auto r = signedAsk(spy::Saves, home(), {games});
+        if (!r.ok()) return {{}, r.error};
+        json list = json::array();
+        for (size_t at = 0; at + 9 <= r.value.fields.size();) {
+            const std::string game = line(r.value.fields[at++], 32);
+            list.push_back(metaOf(game, r.value.fields, at));
+        }
+        return {{{"saves", list}}, {}};
+    }
+    static json entriesOf(const spy::Reply& r) {
+        json entries = json::array();
+        const int64_t width = number(r.at(1));
+        if (width < 7 || width > 100) return entries;
+        for (size_t at = 2; at + size_t(width) <= r.fields.size(); at += size_t(width))
+            entries.push_back({{"rank", number(r.fields[at])}, {"account_id", number(r.fields[at + 1])}, {"thieftag", line(r.fields[at + 2], 30)},
+                               {"value", number(r.fields[at + 3])}, {"safehouse_version", line(r.fields[at + 4], 32)},
+                               {"platform", line(r.fields[at + 5], 32)}, {"created_at", number(r.fields[at + 6])}});
+        return entries;
+    }
+
+    // ---- scores that wait: <dir>/scores.json, {account id: {stage: the best score not handed in yet}}
+    json updateScores(const std::function<void(json&)>& fn) const {
+        std::lock_guard g(m_mutex);
+        if (!m_store.ensureDir()) return json::object();
+        FileLock lock(m_store.dir() / "scores.lock");
+        const fs::path file = m_store.dir() / "scores.json";
+        json all;
+        {
+            std::ifstream f(file, std::ios::binary);
+            if (f) all = json::parse(f, nullptr, false);
+        }
+        if (!all.is_object()) all = json::object();
+        for (auto& [owner, waiting] : all.items()) {
+            json kept = json::object();   // (the file may have been damaged)
+            if (waiting.is_object())
+                for (const auto& [stage, best] : waiting.items())
+                    if (best.is_number_integer()) kept[stage] = best;
+            waiting = kept;
+        }
+        const json before = all;
+        fn(all);
+        if (all != before) std::ofstream(file, std::ios::binary | std::ios::trunc) << all.dump();
+        return all;
+    }
+    // Hands in what waits for `owner`, the wanted stage first; its answer is the result. Stops at the first silence.
+    Result<json> handIn(const std::string& owner, const std::string& wanted) {
+        const json all = updateScores([](json&) {});
+        const json waiting = all.contains(owner) ? all[owner] : json::object();
+        std::vector<std::string> stages;
+        if (!wanted.empty()) stages.push_back(wanted);
+        for (const auto& [stage, value] : waiting.items())
+            if (stage != wanted) stages.push_back(stage);
+        Result<json> out;
+        for (const auto& stage : stages) {
+            if (!waiting.contains(stage) || !waiting[stage].is_number_integer()) continue;
+            const int64_t value = waiting[stage].get<int64_t>();
+            const auto r = signedAsk(spy::HandIn, "hackpack", {wireVersion(), platform(), stage, std::to_string(value)});
+            if (wanted.empty()) out.error = r.error;
+            if (stage == wanted) {
+                out.error = r.error;
+                if (r.ok())
+                    out.value = {{"personal_best", r.value.at(0) == "1"}, {"total", number(r.value.at(3))},
+                                 {"best", {{"value", number(r.value.at(1))}, {"rank", number(r.value.at(2))}}}};
+            }
+            // Until the server has it, or says that it never will
+            if (r.value.status == spy::Ok || r.value.status == spy::Implausible)
+                updateScores([&](json& now) {
+                    if (now.contains(owner) && now[owner].value(stage, int64_t(-1)) == value) now[owner].erase(stage);
+                    if (now.contains(owner) && now[owner].empty()) now.erase(owner);
+                });
+            else if (r.value.status != spy::NotCounted) break;
+        }
+        return out;
     }
 
     std::string m_component;
     SessionStore m_store;
     mutable std::mutex m_mutex;
+    std::map<std::string, std::string> m_seen;   // game -> the SHA-256 of the cloud save last told of
 };
 
 // ------------------------------------------------------------------------------------------------ helpers for screens

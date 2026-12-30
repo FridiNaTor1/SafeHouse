@@ -24,8 +24,6 @@ shadownet::Client& client() {
 std::string errorText(const shadownet::Error& e) {
     if (e.code == "network") return text::kCloudNetwork;
     if (e.code == "signed_out") return text::kCloudSignIn;
-    if (e.code == "email_unverified") return text::kCloudVerify;
-    if (e.code == "unavailable") return text::kCloudOfficial;
     if (e.code == "no_save") return text::kCloudNoSave;
     return std::string(text::kCloudFailed) + (e.message.empty() ? "" : "\n" + e.message);
 }
@@ -45,13 +43,7 @@ json g_lastMeta;   // (a download writes its summary next to the slot)
 }  // namespace
 
 std::string Unavailable() {
-    switch (shadownet::game::accountState(client())) {
-    case shadownet::game::Account::Ready: return {};
-    case shadownet::game::Account::Unverified: return text::kCloudVerify;
-    case shadownet::game::Account::Unofficial:
-    case shadownet::game::Account::NoTransport: return text::kCloudOfficial;
-    default: return text::kCloudSignIn;
-    }
+    return shadownet::game::accountState(client()) == shadownet::game::Account::Ready ? "" : text::kCloudSignIn;
 }
 
 bool Busy() { return g_task.running(); }

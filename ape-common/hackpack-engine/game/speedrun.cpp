@@ -80,8 +80,6 @@ void finish() {
     switch (shadownet::speedrun::blocked(DebugMenu_On(), {}, client())) {
     case B::None: break;
     case B::DebugMode: g_status = qol::Text(qol::Txt::ScoresNoDebug); return;
-    case B::Unverified: g_status = qol::Text(qol::Txt::CloudVerify); return;
-    case B::Unavailable: g_status = qol::Text(qol::Txt::CloudOfficial); return;
     default: g_status = qol::Text(qol::Txt::CloudSignIn); return;
     }
     g_status = qol::Text(qol::Txt::CloudWait);

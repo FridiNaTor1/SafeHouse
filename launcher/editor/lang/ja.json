@@ -6,6 +6,7 @@
   "script": "japanese"
  },
  "strings": {
+  "Code": "コード",
   "Review mod permissions in SlyForge.": "SlyForge で MOD の許可設定を確認してください。",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "すべての地域でMODと許可設定、以前のバージョンを削除します。セーブデータと設定は残ります。",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "すべての地域でMODをMods/Removedに移動します。セーブデータと設定は残ります。",

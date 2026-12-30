@@ -23,7 +23,5 @@ inline constexpr const char* kCloudDownloaded = "Downloaded into %s.";
 inline constexpr const char* kCloudNetwork = "Cannot reach ShadowNet.";
 inline constexpr const char* kCloudFailed = "ShadowNet refused the request.";
 inline constexpr const char* kCloudSignIn = "Sign in to ShadowNet through the SafeHouse launcher.";
-inline constexpr const char* kCloudVerify = "Verify your email address in the SafeHouse launcher first.";
-inline constexpr const char* kCloudOfficial = "ShadowNet is only available in official SafeHouse builds.";
 
 }  // namespace cane::sly4::text

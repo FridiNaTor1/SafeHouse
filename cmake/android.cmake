@@ -102,11 +102,6 @@ add_library(cane-launcher SHARED launcher/main.cpp platform/android/native_entry
 set_target_properties(cane-launcher PROPERTIES OUTPUT_NAME safehouse)
 set_source_files_properties(launcher/main.cpp PROPERTIES COMPILE_DEFINITIONS main=cane_launcher_main)
 target_compile_definitions(cane-launcher PRIVATE CANE_ANDROID_LAUNCHER_ENTRY)
-# ShadowNet's country flags (tools/make-flag-atlas.py)
-add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/launcher_flags.h" COMMAND ${CMAKE_COMMAND}
- -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/flags.png -DOUTPUT=${CMAKE_BINARY_DIR}/generated/launcher_flags.h
- -DSYMBOL=cane_flags -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-image.cmake DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/flags.png" cmake/embed-image.cmake VERBATIM)
-target_sources(cane-launcher PRIVATE "${CMAKE_BINARY_DIR}/generated/launcher_flags.h")
 target_link_libraries(cane-launcher PRIVATE cane_shadownet)
 foreach(image logo icon)
  set(image_header "${CMAKE_BINARY_DIR}/generated/launcher_${image}.h")

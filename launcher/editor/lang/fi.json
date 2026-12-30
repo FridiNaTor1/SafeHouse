@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Code": "Koodi",
   "Review mod permissions in SlyForge.": "Tarkista modin käyttöoikeudet SlyForgessa.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Modi, käyttöoikeudet ja aiemmat versiot poistetaan kaikilta alueilta. Tallennukset ja asetukset säilyvät.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Modi siirretään kaikkien alueiden osalta kansioon Mods/Removed. Tallennukset ja asetukset säilyvät.",

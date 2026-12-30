@@ -1,7 +1,6 @@
 #pragma once
 
-// ShadowNet Cross-Saves on the data access pages (PC addition, not in the original; shadownet/crosssave.h,
-// server/shadownet/API.md): on the New / Load / Save Game pages Select opens "Cross-Saves" (the help's second line
+// ShadowNet Cross-Saves on the data access pages (PC addition, not in the original; shadownet/crosssave.h): on the New / Load / Save Game pages Select opens "Cross-Saves" (the help's second line
 // says so, as the save page's Erase line): the player's cloud save with its progress and date, which Square (Yes)
 // downloads into the first empty slot (all 30 in use: over Save 1, after the warning; the replaced file is kept as a
 // backup), and "Upload to Cloud" (Select again) for the selected slot's game, which warns with the cloud save it

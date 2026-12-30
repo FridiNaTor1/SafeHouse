@@ -6,6 +6,7 @@
   "script": "cyrillic"
  },
  "strings": {
+  "Code": "Код",
   "Review mod permissions in SlyForge.": "Проверьте разрешения мода в SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Мод, его разрешения и прошлые версии будут удалены для всех регионов. Сохранения и настройки останутся.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Мод будет перемещён в Mods/Removed для всех регионов. Сохранения и настройки останутся.",

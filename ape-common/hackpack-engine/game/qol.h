@@ -29,8 +29,8 @@ enum class Txt {
     VideoSettings, AudioSettings, Controls, ControllerControls, AlwaysShowLod0, PressStart, Language,
     // ShadowNet (game/cloud.h): the Load screen's Cross-Saves, the online boards, the startup notice
     UploadToCloud, CrossSaves, CloudWait, CloudUploadAsk, CloudReplace, CloudNoSave, CloudDownloadAsk, CloudSlotsFull,
-    CloudUploaded, CloudDownloaded, CloudNetwork, CloudFailed, CloudSignIn, CloudVerify, CloudOfficial, ShadowNetNotice,
-    ScoresLocal, ScoresOnline, ScoresLoading, ScoresNoDebug, SpeedrunSent,
+    CloudUploaded, CloudDownloaded, CloudNetwork, CloudFailed, CloudSignIn, ShadowNetNotice,
+    ScoresLocal, ScoresAround, ScoresLoading, ScoresNone, ScoresNoDebug, SpeedrunSent,
     MotionControls,   // (Sly 4: the tilt row's label, Host::motionRow)
     Count
 };

@@ -122,7 +122,6 @@ void updateIdleState() {
     State& s = S();
     if (s.task.running()) return;
     if (!s.cfg.sync) s.state = SyncState::Off;
-    else if (shadownet::availability() != shadownet::Availability::Available) s.state = SyncState::Unofficial;
     else if (!s.client || !st::canSync(*s.client)) s.state = SyncState::SignedOut;
 }
 
@@ -272,7 +271,7 @@ void Frame(float dt) {
                         s.earned.size() > before ? s.earned.size() - before : size_t(0));
             checkPlatinum();
         } else {
-            s.state = r.error.code == "signed_out" ? SyncState::SignedOut : r.error.code == "unavailable" ? SyncState::Unofficial : SyncState::Failed;
+            s.state = r.error.code == "signed_out" ? SyncState::SignedOut : SyncState::Failed;
             s.message = r.error.message;
             std::printf("trophies: sync failed (%s); kept for the next try\n", r.error.code.c_str());
             s.retry = 180;   // (offline: again in a few minutes)
