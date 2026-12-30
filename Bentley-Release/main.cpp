@@ -15,6 +15,7 @@
 
 #include <GLFW/glfw3.h>
 
+#include "../platform/gpu_choice.h"
 #include "game/save.h"
 #include "../ape-common/agl/render2d.h"
 #if BENTLEY_AGL

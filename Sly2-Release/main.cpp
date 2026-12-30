@@ -2,6 +2,7 @@
 // Development commands for now; the game loop comes with milestone M2/M3.
 
 #include "coop.h"
+#include "../platform/gpu_choice.h"
 #include "mapstates.h"
 #include "speedrun.h"
 #include "cutscene.h"

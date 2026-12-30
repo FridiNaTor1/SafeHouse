@@ -2,6 +2,7 @@
 // Development commands for now; the game loop comes with milestone M2/M3.
 
 #include "speedrun.h"
+#include "../platform/gpu_choice.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
 #include "level_design.h"
