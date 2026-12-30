@@ -729,8 +729,31 @@ void PlaceHudObj(const LO* plo, const CHud::MARK& mark, float dx)
     g_hud.ShiftSince(mark, float(side) * dx);
 }
 
+namespace
+{
+bool s_fKeepBoxes = false;
+std::vector<std::pair<glm::vec2, glm::vec2>> s_abox;   // (KeepHudBoxes)
+void KeepBox(const CHud::MARK& mark)
+{
+    glm::vec2 lo, hi;
+    if (s_fKeepBoxes && g_hud.FBoundsSince(mark, lo, hi)) s_abox.emplace_back(lo, hi);
+}
+}  // namespace
+void KeepHudBoxes(bool fKeep)
+{
+    s_fKeepBoxes = fKeep;
+    if (!fKeep) s_abox.clear();
+}
+bool FHudBoxIn(glm::vec2 lo, glm::vec2 hi)
+{
+    return std::any_of(s_abox.begin(), s_abox.end(), [&](const auto& b) {
+        return b.first.x < hi.x && b.second.x > lo.x && b.first.y < hi.y && b.second.y > lo.y;
+    });
+}
+
 void DrawScreenObjs(SW* psw)
 {
+    s_abox.clear();
     if (!psw) return;
     std::vector<std::shared_ptr<SCREENOBJ>> aso;
     for (LO* plo : AploOfClass(psw, 0x7E))
@@ -800,6 +823,7 @@ void DrawScreenObjs(SW* psw)
         const CHud::MARK mark = g_hud.Mark();
         p->player.Draw(pfont, picons, psw);
         PlaceHudObj(plo, mark, dxPlace);
+        KeepBox(mark);
         if (coop::FBarHud())
         {
             glm::vec2 lo, hi;

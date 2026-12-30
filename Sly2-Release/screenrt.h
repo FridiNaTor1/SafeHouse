@@ -72,6 +72,10 @@ void UpdateScreenObjOne(LO* plo);
 void DrawScreenObjs(SW* psw);
 // (VR: game.cpp's binocucom talks) the last DrawScreenObjs drew a binocucom frame (0x35F..0x361: Sly's, Bentley's, Murray's)
 bool FBinocFrameDrawn();
+// (trophies.h) while kept: the boxes (canvas pixels) of what the last DrawScreenObjs drew, each screen object's; one of
+// them reaches into lo..hi
+void KeepHudBoxes(bool fKeep);
+bool FHudBoxIn(glm::vec2 lo, glm::vec2 hi);
 // A world loaded: the run-time states of the objects not in it dropped.
 void ResetScreenObjs(SW* psw);
 // orig: 0x001D9408: clear the shown-screen count, including the restart hold.

@@ -67,6 +67,8 @@ int LangStoreTextFallback(int lang);
 bool FStoreTextShown();
 int LangStoreTextLanguage();
 bool FStoreTextWide();
+// The text's language as a code ("en", "fr", "nb", "ja", a custom language's own): the names of the trophies.
+std::string StrIsoLanguageText();
 
 // (LoadTextFromBrx) g_nLang's store strings over the world's (USA ids mapped to the disc's: region.h IdText): a
 // language the disc lacks (fDiscMods false), or the mods folder's Mods/Languages/<key>/Text.json over a disc language

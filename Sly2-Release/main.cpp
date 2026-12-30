@@ -5,6 +5,7 @@
 #include "../platform/gpu_choice.h"
 #include "mapstates.h"
 #include "speedrun.h"
+#include "trophies.h"
 #include "cutscene.h"
 #include "editor_newworld.h"
 #include "renderer.h"
@@ -1066,9 +1067,12 @@ int main(int argc, char** argv)
         // (disc.h: an installed level that cannot be read back. Caught here as well as by the terminate handler: on
         // Windows an uncaught C++ exception goes to the unhandled-exception filter (exit 0x20474343), not std::terminate)
         SpeedrunInit();   // (speedrun.h: the launcher's speedrunner mode)
+        TrophiesStart();
         try
         {
-            return RunGame(go);
+            const int nExit = RunGame(go);
+            TrophiesStop();
+            return nExit;
         }
         catch (const DAMAGEDINSTALL& e)
         {

@@ -23,6 +23,7 @@
 #include "debugvis.h"
 #include "modnotice.h"
 #include "speedrun.h"
+#include "trophies.h"
 #include "remappage.h"
 #include "pccharacter.h"
 #include "glob.h"
@@ -601,6 +602,7 @@ int RunGame(const GAMEOPTS& goIn)
         {
             std::printf("save: %s\n", path.c_str());
             ReadModSave(path);   // (mod packages' custom tasks, modsave.h)
+            TrophiesSaveLoaded();
         }
         else std::printf("save: none (%s)\n", error.c_str());
     }
@@ -2229,6 +2231,7 @@ int RunGame(const GAMEOPTS& goIn)
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 DrawModNotices(g_gl.renderWidth, g_gl.renderHeight);     // (modnotice.h: a mod that could not be used, a few seconds)
                 DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
+                DrawTrophyMessage(psw.get(), g_gl.renderWidth, g_gl.renderHeight);   // (trophies.h: a new trophy's line)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
                 g_gl.RememberOverlaySourceFrame(FAnimatedOverlayNeedsFrame());
