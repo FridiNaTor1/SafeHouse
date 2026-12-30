@@ -2703,10 +2703,15 @@ std::string StrMenuScript(int id)
     return "";
 }
 
-int CMenuWheelEntries3()
+bool FMenuLogoSmall3()
 {
     const PAGE* pe = PpageCur();
-    return pe ? int(pe->aent.size()) : 0;
+    if (!pe) return false;
+    if (pe->aent.size() > 3) return true;   // an entry behind the logo is seen nowhere else
+    // the PC's own pages (Audio Devices...): no picture of the disc to match
+    for (const MENUENT& e : pe->aent)
+        if (e.id >= NID_Base) return true;
+    return false;
 }
 
 // The menu's script strings (screen3.cpp): 815..824 the wheel (0x25F440), 917..929 Control Help (0x1F58E8),

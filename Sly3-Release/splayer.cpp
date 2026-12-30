@@ -896,11 +896,12 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             // The disc's logo lies on the pause wheel's two entries below the chosen
             // one. It keeps its size where those stand above it too (a page of up to
             // three entries goes round), and gives way where they are seen nowhere
-            // else: two thirds of the size, on the same bottom edge, is clear.
+            // else and on the PC's own pages: two thirds of the size, on the same
+            // bottom edge, is clear.
             else if (pso && pso->oid == 1056)   // (its only picture; another element on the PAL disc)
             {
                 static float size = 0.0f;
-                const float to = CMenuWheelEntries3() > 3 ? 0.66f : 1.0f, d = 2.0f * g_clock.dtReal;
+                const float to = FMenuLogoSmall3() ? 0.66f : 1.0f, d = 2.0f * g_clock.dtReal;
                 size = size ? std::clamp(to, size - d, size + d) : to;
                 HUDSTATE logo = st;
                 const float x = (el.x0 + el.x1) / 32.0f, y = std::max(el.y0, el.y1) / 16.0f;
