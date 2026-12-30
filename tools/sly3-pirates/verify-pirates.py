@@ -86,6 +86,14 @@ DECK = (
     *("ship3: 44092/0 fires side 0 from 44908 at 19322 " for _ in range(6)),
 )
 
+RC_MARKER = (
+    "flow: world 31 p_ext loaded ",
+    "route: step 1's player 38546 current ",
+    "route: step 3 at frame ",
+    "markers: L3 at ",  # The same action as the on-foot stick reveal.
+    "active objective marker",
+)
+
 ISLAND = (
     SEA,
     "exec 4013 [8] 1E chkptasks",
@@ -726,6 +734,7 @@ SCENARIOS = {
     "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
+    "rc-marker": ("31:3916", 3500, dict(SLY2N_MARKERPRINT="1"), RC_MARKER),
     "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="1", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
     "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
     "squid-intro": ("32:4074", 10620, dict(SLY2N_OPTWATCH="2119"), SQUID_INTRO),
@@ -766,6 +775,10 @@ def verify(lines, expected, *, usa=False):
         lines = verify_boarding(lines)
     if expected is SEA_CHART:
         lines = verify_chart(lines)
+    if expected is RC_MARKER:
+        # A stick click alone is insufficient if no job objective is live.
+        lines = ("active objective marker" if line.startswith("  marker ") and
+                 " kind 1 inworld 1 removed 0 " in line else line for line in lines)
     triggers = escort_triggers(usa)
     if expected is ESCORT or expected is ESCORT_ROUTE:
         lines = verify_escort_positions(lines)
@@ -794,4 +807,4 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "sea-chart"})
+                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "sea-chart", "rc-marker"})
