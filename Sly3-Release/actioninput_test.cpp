@@ -266,6 +266,34 @@ int sly2actions::SelfTest() {
         check(!position.pctrlFirst && !rotation.pctrlFirst, "world destruction unlinks active float controllers");
     }
 
+    // c_oil_drum switches off its PE for the player pass, then reuses that
+    // same charge for the guard pass. Replay the two field writes in each region.
+    const auto effectOid = PfnObjectGetter(437);
+    const auto setAmount = PfnObjectSetter(439);
+    const auto amount = PfnObjectGetter(439);
+    check(effectOid && setAmount && amount && PfnObjectMethod(0x105AA0), "projectile blast properties registered");
+    if (effectOid && setAmount && amount) {
+        const int cid = S3CID(0x4F);
+        g_acls[cid].cid = cid;
+        g_acls[cid].cidLast = cid + 1;
+        ALO charge;
+        charge.pcls = &g_acls[cid];
+        auto pass = [&](int oid, int damage) {
+            CRef effect, hit;
+            effect.SetS32(oid);
+            hit.SetS32(damage);
+            charge.SetField3(0, 0x148, static_cast<uint32_t>(oid));
+            if (const auto setter = PfnObjectSetter(437)) setter(&charge, effect);
+            setAmount(&charge, hit);
+            const CRef value = effectOid(&charge);
+            return value.m_tagk == TAGK_S32 && value.m_n == oid && amount(&charge).m_n == damage;
+        };
+        for (int oid : {78278, 78284}) {
+            check(pass(-1, 20), "the first blast suppresses the effect and retains its player damage");
+            check(pass(oid, 60), "the second blast retrieves the instance effect ID and guard damage");
+        }
+    }
+
     // PAL Venice guard 56253 has distinct knockout entries for fire and lasers.
     // Drive the actual contact receiver and job stack without loading animation assets.
     const auto takeHit = reinterpret_cast<bool (*)(ALO*, CTMSG*)>(PvNativeFn(0x207468));

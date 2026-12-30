@@ -74,8 +74,6 @@ struct PROJ
     CTRL* motionController = nullptr;  // +0x268
     float arrivalTime = 0.0f;      // homing missile +0x278
     ALO* attachment = nullptr;    // +0x1E8, the entry owner to which a sticky projectile attached
-    LO* owner = nullptr;          // +0x168, when assigned by a script
-    bool ownerAssigned = false;
     std::vector<SWEEP> sweep;     // +0x1F8 / +0x1FC, at most four authored sweep entries
 };
 std::unordered_map<const LO*, PROJ>& MpProj()
@@ -120,11 +118,16 @@ float GField(const LO* plo, uint32_t ib, float gDefault)
     return g;
 }
 
-LO* ProjectileOwner(LO* plo)
+// Sly 3 0x14D008 passes the numeric effect OID to the lookup at impact.
+// The China oil drum reuses one charge, first with -1 and then with its local PE.
+OID OidImpactEffect(const LO* plo)
 {
-    PROJ& p = Proj(plo);
-    if (p.ownerAssigned) return p.owner;
-    const OID oid = static_cast<OID>(UField(plo, 0x168, 0xFFFFFFFFu));
+    return static_cast<OID>(UField(plo, 0x168, 0xFFFFFFFFu));
+}
+
+LO* ProjectileEffect(LO* plo)
+{
+    const OID oid = OidImpactEffect(plo);
     if (oid == -1 || oid == 0) return nullptr;
     // Loaded object options resolve in the projectile's instance namespace.
     if (g_splicegame.pfnFindObject)
@@ -305,7 +308,7 @@ void EndProjectile(ALO* palo)
     SetAloRotation(palo, p.matHit);
     SetAloVelocityTo(palo, p.vHit);
     SetAloAngVelocityTo(palo, p.wHit);
-    LO* owner = ProjectileOwner(palo);
+    LO* owner = ProjectileEffect(palo);
     if (owner && FCidDerivedFrom(owner->Cid(), sly3::CID_PE))
     {
         // PAL 0x14D020 -> 0x25DFB0 starts a PE on its own emission frame before removal.
@@ -553,17 +556,13 @@ struct INITPROJECTILE
             result.SetBasic(Proj(plo).waterImpact);
             return result;
         });
-        RegisterObjectGetter(394, [](LO* plo) { CRef r; r.SetBasic(ProjectileOwner(plo)); return r; });
+        // EOPID 437 is a plain integer field. The normal seto! path writes +0x148.
+        RegisterObjectGetter3(437, [](LO* plo) { CRef r; r.SetS32(OidImpactEffect(plo)); return r; });
         // Sly 2's EOPID 397 = Sly 3's 442 (option 552): the launcher that threw it (+0x200, Sly 3 +0x1E8: 0x14D1F0 from the
         // launch 0x212770). E.g. the turf war's wave guards' s12 (job 2139's s6087): a hit from a projectile (class 0x59)
         // whose launcher belongs to the jet-pack cop (s6046) counts 0; unset, every one of 36093's bursts took 5 off the
         // wave guards' health (2163: ~90 such hits a fight natively; the reference's wave guards keep 200)
         RegisterObjectGetter(397, [](LO* plo) { CRef r; r.SetBasic(PloProjectileLauncher(plo)); return r; });
-        RegisterObjectSetter(394, [](LO* plo, const CRef& r) {
-            PROJ& p = Proj(plo);
-            p.owner = dynamic_cast<LO*>(r.m_pbasic);
-            p.ownerAssigned = true;
-        });
         // Sly 3's EOPID 439 (option 549, the hit's amount): its setter 0x14D228 stores +0x1D4 (Sly 2's +0x1F0 here, the
         // default 10 from 0x14BFB0), its getter reads the field. It was dropped: every projectile hit for 10 (e.g. the turf
         // war's wave guards' and Carmelita's shots, whose ammo sets its own amount)
@@ -819,8 +818,7 @@ NATIVEFN(0x13B2F0, FAcceptContactProjectile);
 void ExpireProjectileIn(ALO* palo, float g) { ExpireIn(palo, g); }
 void SetProjectileFilter(ALO* palo, uint32_t grf) { Proj(palo).grfFilterSet = grf; }
 
-// orig: 0x1A6730 (CloneLo copies the object): a copy keeps what the load's options set in the class's state (e.g.
-// setter 394, the owner); natively it lives in MpProj, so a copied projectile had none
+// orig: 0x1A6730 (CloneLo copies the object): copy the class state stored outside the option fields.
 void CloneProjectileData(const LO* source, LO* target)
 {
     auto& mp = MpProj();
