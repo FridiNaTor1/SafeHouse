@@ -24,7 +24,9 @@ struct RestoreState {
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
         glGetIntegerv(GL_VIEWPORT,viewport);
+#ifndef __ANDROID__
         glGetIntegerv(GL_POLYGON_MODE,polygon);
+#endif
         for(int i=0;i<3;++i){
             glActiveTexture(GL_TEXTURE0+i);
             glGetIntegerv(GL_TEXTURE_BINDING_2D,&tex[i]);
@@ -39,7 +41,9 @@ struct RestoreState {
         glGetBooleanv(GL_DEPTH_WRITEMASK,&depth);
         glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
         glDepthMask(GL_FALSE);
+#ifndef __ANDROID__
         glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
+#endif
     }
     ~RestoreState(){
         glUseProgram(p);
@@ -47,7 +51,9 @@ struct RestoreState {
         glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
         glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
+#ifndef __ANDROID__
         glPolygonMode(GL_FRONT_AND_BACK,polygon[0]);
+#endif
         for(int i=0;i<3;++i){
             glActiveTexture(GL_TEXTURE0+i);
             glBindTexture(GL_TEXTURE_2D,tex[i]);

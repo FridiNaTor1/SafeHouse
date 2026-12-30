@@ -73,7 +73,7 @@ constexpr uint32_t kPushBytes = 256;
 constexpr uint32_t kUniformBlockBytes = 2048;
 // Windows also builds post effects at runtime. Their layout is not in the
 // precompiled shader table scanned at startup (see CreatePostEffect).
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 constexpr uint32_t kPostFrameBytes = 416 + 16;
 #else
 constexpr uint32_t kPostFrameBytes = 0;
@@ -7801,7 +7801,7 @@ void FrameTimes(double* pmsGpu, uint32_t* pframesGpu, double* pmsWait)
     *pmsWait = g_gpuWaitMs;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes)
 {
     if (!g_device || !g_setLayoutUniforms || !vertex || !fragment || !vsBytes || !fsBytes || vsBytes % 4 || fsBytes % 4) return 0;

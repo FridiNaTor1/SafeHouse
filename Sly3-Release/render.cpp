@@ -14,7 +14,7 @@
 #include "runtime/pack_materials.h"
 #include "optics3.h"
 #include "shader_menu.h"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "shader_water_mask.h"
 #endif
 void slyforge::packs::configureMaterials(const std::filesystem::path& pack) { materials.configure(pack); }
@@ -5706,7 +5706,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                         }
                     }
                 }
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
                 auto& waterMask = slyforge::packs::water::frame;
                 bool captureWater = waterMask.active && pv.irtgt < 0 && !pv.fForeground && !pv.pstereo &&
                     rec.kind > 1 && !rec.pamatBone && rec.pmat && rec.alpha > 0.f && waterMask.matches(sub.pshd);
@@ -5762,7 +5762,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                     }
                     base.istate = fFbaPass && (rec.kind == 4 || rec.kind == 6) ? IstateFba(istate) : istate;
                     base.order = pc.order;
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
                     // Draw and coverage share the same LOD, template and transform.
                     // A second CLUT or blend pass must not emit duplicate triangles.
                     if (captureWater && (s_astate[base.istate].colorMask & 1)) {

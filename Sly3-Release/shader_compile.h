@@ -4,8 +4,14 @@
 #include "shader_canal_glsl.h"
 #include "../platform/shader_packs.h"
 #include "../platform/shader_source.h"
+#ifdef __ANDROID__
+#include "gles_sly2.h"
+#endif
 #ifdef CANE_VULKAN
 #include "../platform/vulkan/gl_vulkan.h"
+#ifdef SLY3_ANDROID_SHADERC
+#include <shaderc/shaderc.h>
+#endif
 #endif
 #include <algorithm>
 #include <cstring>
@@ -153,6 +159,35 @@ inline std::runtime_error shaderDiagnostic(const char* log, bool fragment) {
 }
 
 #ifdef CANE_VULKAN
+inline std::vector<uint32_t> spirvWords(const char* bytes, size_t n) {
+    require(bytes && n>=20 && n<=1048576 && !(n%4),"Invalid SPIR-V size");
+    std::vector<uint32_t> data(n/4);
+    std::memcpy(data.data(),bytes,n);
+    require(data.front()==0x07230203u,"Invalid SPIR-V header");
+    return data;
+}
+
+#if defined(SLY3_ANDROID_SHADERC)
+// The APK links the NDK's C API. Compile only the stages assembled by prepare():
+// no include resolver, external executables, mod libraries or prebuilt SPIR-V.
+struct Compiler {
+    template<class T> static auto own(T* handle, void (*release)(T*)) {
+        require(handle!=nullptr,"Shader compiler unavailable");
+        return std::unique_ptr<T,decltype(release)>(handle,release);
+    }
+    std::vector<uint32_t> build(const std::string& code, int kind) {
+        auto compiler=own(shaderc_compiler_initialize(),shaderc_compiler_release);
+        auto options=own(shaderc_compile_options_initialize(),shaderc_compile_options_release);
+        shaderc_compile_options_set_target_env(options.get(),shaderc_target_env_vulkan,shaderc_env_version_vulkan_1_1);
+        auto result=own(shaderc_compile_into_spv(compiler.get(),code.data(),code.size(),
+            kind?shaderc_fragment_shader:shaderc_vertex_shader,kind?"post.frag":"screen.vert","main",options.get()),
+            shaderc_result_release);
+        if(shaderc_result_get_compilation_status(result.get())!=shaderc_compilation_status_success)
+            throw shaderDiagnostic(shaderc_result_get_error_message(result.get()),kind!=0);
+        return spirvWords(shaderc_result_get_bytes(result.get()),shaderc_result_get_length(result.get()));
+    }
+};
+#elif defined(_WIN32)
 // Resolve the shaderc C API next to the executable only, never from a mod directory.
 struct Compiler {
     HMODULE dll{};
@@ -187,25 +222,28 @@ struct Compiler {
         std::unique_ptr<void,decltype(freeResult)> result(ptr,freeResult);
         require(ptr,"Compilation failed");
         if(status(ptr)) throw shaderDiagnostic(error(ptr),kind!=0);
-        auto n=length(ptr);
-        require(n>0 && n<=1048576 && !(n%4),"Invalid SPIR-V size");
-        std::vector<uint32_t> data(n/4);
-        std::memcpy(data.data(),bytes(ptr),n);
-        return data;
+        return spirvWords(bytes(ptr),length(ptr));
     }
 };
 #endif
+#endif
 inline GLuint compile(const Sources& files, bool vk) {
     auto code=prepare(files,vk);
-#ifdef CANE_VULKAN
     if(vk) {
+#if defined(CANE_VULKAN) && (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC))
         static Compiler compiler;
         auto vs=compiler.build(code.vs,0);
         auto fs=compiler.build(code.fs,1);
         auto p=CaneVk::CreatePostEffect(vs.data(),vs.size()*4,fs.data(),fs.size()*4);
         require(p,"Vulkan shader module rejected");
         return p;
+#else
+        throw std::runtime_error("Vulkan shader compiler unavailable");
+#endif
     }
+#ifdef __ANDROID__
+    code.vs=cane::gles::TranslateShader(code.vs);
+    code.fs=cane::gles::TranslateShader(code.fs);
 #endif
     GLuint p=glCreateProgram();
     require(p,"Could not create GL program");

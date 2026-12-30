@@ -66,6 +66,29 @@ def game_enabled(cache, option, library):
     return value not in ('', '0', 'FALSE', 'OFF', 'NO', 'N', 'IGNORE', 'NOTFOUND') and not value.endswith('-NOTFOUND')
 
 
+def stage_shaderc(ndk, tools, game, notices):
+    """Verify that Sly 3 actually linked the compiler and package the matching NDK notices offline."""
+    # Inspect the build output before stripping. Linking an unused static archive
+    # can succeed even when a platform guard compiled the entire effect path out.
+    symbols = subprocess.check_output([tools / 'bin/llvm-nm', '--defined-only', '-j', game])
+    if b'shaderc_compile_into_spv' not in symbols.splitlines():
+        raise SystemExit('Sly 3 is missing the Android shaderc compiler entry point')
+    folder = notices / 'android-shaderc'
+    folder.mkdir(parents=True, exist_ok=True)
+    # NDK r29 aggregates shaderc, glslang and SPIRV-Tools in NOTICE.toolchain.
+    for name in ('NOTICE.toolchain', 'NOTICE', 'source.properties'):
+        source = ndk / name
+        if not source.is_file() or not source.stat().st_size:
+            raise SystemExit('Missing Android NDK notice or version: ' + str(source))
+        shutil.copy2(source, folder / name)
+    (folder / 'SOURCE.txt').write_text(
+        f'Sly 3 uses the Vulkan shader compiler from Android NDK {NDK_VERSION} (sources/third_party/shaderc).\n'
+        'The combined static archive includes glslang and SPIRV-Tools. See NOTICE.toolchain and NOTICE.\n'
+        'https://developer.android.com/ndk/guides/graphics/shader-compilers\n', encoding='utf-8')
+    print('Verified Android shaderc in ' + game.name + ' and staged offline NDK notices')
+    return {'assets/licenses/android-shaderc/' + path.name: path for path in folder.iterdir()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--sdk', type=Path, default=Path(os.environ.get('ANDROID_HOME', Path.home() / 'Android/Sdk')))
@@ -150,6 +173,10 @@ def main():
         source = install / 'licenses' / name
         if source.is_dir():
             shutil.copytree(source, notices / ('android-' + name), dirs_exist_ok=True)
+    shader_notices = {}
+    sly3 = native / 'lib/libSly3-Release.so'
+    if sly3 in libraries and 'SLY3_ANDROID_SHADERC:INTERNAL=ON' in cache.splitlines():
+        shader_notices = stage_shaderc(ndk, tools, sly3, notices)
     print('Staged native libraries: ' + str(jni))
     if args.native_only:
         return
@@ -192,6 +219,9 @@ def main():
         names = set(package.namelist())
         missing = ['lib/' + args.abi + '/' + library.name for library in libraries
                    if 'lib/' + args.abi + '/' + library.name not in names]
+        for name, path in shader_notices.items():
+            if name not in names or package.read(name) != path.read_bytes():
+                raise SystemExit('Android shaderc notice missing or changed in APK: ' + name)
         code = b''.join(package.read(name) for name in names if re.fullmatch(r'classes\d*\.dex', name))
     missing += [name for name in ('GameActivity', 'FlatGameActivity') if ('Lorg/safehouse/android/' + name + ';').encode() not in code]
     if missing:

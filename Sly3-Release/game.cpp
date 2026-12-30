@@ -122,7 +122,7 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #include "mod_atmosphere_native_water.h"
 #include "runtime/guest_atmosphere.h"
 #include <optional>
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "shader_engine.h"
 #endif
 #endif
@@ -1209,7 +1209,7 @@ int RunGame(const GAMEOPTS& go)
     AllowTextureModStreaming(fWindow && !embeddedTest);
     bool needsAtmosphere = false;
 #ifdef SLY_RUNTIME_BEHAVIOR
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     slyforge::packs::Effect shaderPacks;
     shaderPacks.start();
     const int canalRecord = g_disc.IworldFromName("v_canal");
@@ -3207,13 +3207,13 @@ int RunGame(const GAMEOPTS& go)
                             psw ? psw->serial : 0, scene, apalo, cam, profiles.specified[record] || guestProfile);
                     }
 #endif
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
                     shaderPacks.prepare();
 #endif
                     {
 #ifdef SLY_RUNTIME_BEHAVIOR
                         const slyforge::native_water::Pass::Mask mask{guestWater, scene};
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
                         const int current = g_transition.iwrecCur;
                         shaderPacks.beginSurfaces(!fModPlaytest && !g_transition.fPending &&
                             g_transition.fWorldDataLoaded && current > 0 && current < sly3::CWORLD &&
@@ -3222,7 +3222,7 @@ int RunGame(const GAMEOPTS& go)
 #endif
 #endif
                         RenderScene(scene, cam, opts);
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
                         slyforge::packs::water::frame.active = false;
 #endif
                     }
@@ -3240,7 +3240,7 @@ int RunGame(const GAMEOPTS& go)
                                         int(effect->sky), int(effect->water), int(effect->moon), int(effect->fog), effect->post.exposure);
                     }
                     lastAtmosphere = record;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
                     if (!g_transition.fPending) {
                         // Explicit Studio settings, including a disabled effect, override
                         // the optional Canal preset. Never reuse that preset on another map.
@@ -3425,7 +3425,7 @@ int RunGame(const GAMEOPTS& go)
     vr::Shutdown();
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (fDraws && needsAtmosphere) slyforge::ReleaseAtmosphere();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     if (fDraws) shaderPacks.release();
 #endif
 #endif
