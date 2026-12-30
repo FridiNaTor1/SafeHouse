@@ -170,50 +170,49 @@ text frame's scale), stored in `Hud::sizeFor` and used by the 3D layer's `stateS
 
 ## Unlock logic (the original's call sites)
 
-PS3 API: `sceNpTrophyUnlockTrophy` (NID 0x8ceedd21) is called only from each game's trophy thread, fed by a queue.
+The original gives a trophy only from the game's own trophy thread, fed by a queue.
 
 ### Bentley's Hackpack
 
-`GiveAward(name)` (FUN_00434a28) -> Awards.xmb `Number` -> trophy id, called from the save block's checks
-(FUN_0007ec00 / 7edf0 / 7eff0 / 7f6c8 / 7f8b8 / 7f3a0 against `Game.Awards.*`) and the FrontEnd director's GiveAward
-(the basement band). These were already ported (game/progress.cpp `CheckAwards`, world_game.cpp); the port's
+`GiveAward(name)` -> Awards.xmb `Number` -> trophy id, called from the save block's checks (against `Game.Awards.*`)
+and the FrontEnd director's GiveAward (the basement band). These were already ported (game/progress.cpp `CheckAwards`, world_game.cpp); the port's
 `Achievements_Unlock` (which wrote `achievements.txt`) now unlocks into the shared store (an old achievements.txt is
 imported once). Only Bentley-Release's `Game_Init` turns it on: as Sly 4's hacking-mission guest the same checks run
 against the Hackpack's save block and must not touch Sly 4's set. The trophy titles were removed from the source.
 
-### Sly 4 (US EBOOT, its Ghidra export)
+### Sly 4
 
-Queue push FUN_004fb520; callers: FUN_000b27b4 (by award name hash -> Awards.xmb map), FUN_000b277c (by number),
-FUN_000b2ae0 (SpecialWeaponHit), FUN_000b0ff8 (TUS cross-platform restore: replaced by our ShadowNet sync).
+An award is given by its name's hash (through Awards.xmb's map), by its number, by a hit with a special weapon, or by
+the original's cross-platform restore (here: the ShadowNet sync).
 
-Director action GiveAward (FUN_0007c8c8: `AwardName` hash, else `AwardNum`) -> ported in game/job.cpp: 20 awards in the
+Director action GiveAward (`AwardName` hash, else `AwardNum`) -> ported in game/job.cpp: 20 awards in the
 job scripts (the five "meet the ancestor", the five episode completes, CostumeFirst / CostumeAll, EnglandBossReveal,
 JapanBossNoDamage, ArabiaCopterNoDamage, WestBeerNoFail, ArabiaDanceNoFail, EnglandClimbFast, EnglandArcheryNoFail,
 EpilogueComplete). Checked: Breakout's "Free Rioichi!" -> JapanMeetRioichi (ctest sly4-trophy-award).
 
-Code-side awards (FUN_000b27b4 with a constant), status:
+Awards given by the game's code, status:
 
-| Award (id) | Original | Condition | Port |
+| Award (id) | When | Condition | Port |
 |---|---|---|---|
-| ThiefNetBuyFirst (17), ThiefNetBuyAll (42) | FUN_0049e15c (purchase) | bought >= 1; bought == upgrades on sale | progress::Buy |
-| MaskFirst (21), MaskAll (47) | FUN_002e58c8 (mask collected) | masks of every episode >= 1; >= Game.Episode.MaxMasks (50) | progress::CollectMask |
-| Treasures (26) | FUN_002e6320 (treasure stolen) | treasure bits of every episode >= Game.Episode.TreasureAwardNumTreasures (20) | progress::CollectTreasure |
-| HighScoreFirst (23), HighScoreAll (48) | FUN_002e6a88 | arcade top scores beaten >= 1; > 5 | open: hideout arcades not ported |
-| ArcadeFirst (25), ArcadeAll (46) | FUN_002e619c | arcades repaired == 1; > 5 | open |
-| CostumeDoorFirst (24) | FUN_002e2b34 | first costume gate | open |
-| IceAgePenguins (35) | FUN_002e5180 | block +0x197 counter >= PenguinAwardNumPenguins | open |
-| Compass (18) | FUN_0029a978 | block +0x192 counter >= tune | open |
-| Slam (33) | FUN_00146230 | +0x196 counter >= tune | open |
-| PocketBomb (34) | FUN_002bcadc | +0x195 counter (saturating at 255) >= EntityComp.Wheelchair.Remote.BombPocket.AwardNumBombs (60) | Actors::countPocketBomb (progress value PocketBombs) |
-| StealthTakedown (41) | FUN_0013d530 | +0x194 counter >= tune | open |
-| PickpocketA (22), PickpocketB (45) | FUN_00268158 | unique items == tune values | open |
-| SuperShot (37) | FUN_002caa90 | hits in window >= tune | open |
-| Glider (36) | FUN_0014de88 | glide time >= tune | open |
-| AlterEgoNoFail (40) | FUN_00175cf0 | Alter Ego done without level-up | open |
-| IceAgeMontageNoFail (27) | FUN_00339998 | montage state 5 without fail | open |
-| PingPong (29) | FUN_003ce128 | a rally of Mechanic.PingPong.Award.NumHits (10) human hits sets the hideout's bit in profile +400 (6 hideouts: Arabia, England, IceAge, Japan, West, Paris); all NumLevels (6) bits | done: game/pingpong.cpp `rallied`; the bits in the progress value "PingPongHideouts"; unchecked in a real 10-hit rally |
-| Maps (31) | FUN_0048bf48 | maps seen > 0x22 | open |
-| SpecialWeaponHit (43) | FUN_000b2ae0 | special weapon hit flags 0x400 / 0x800 | open |
+| ThiefNetBuyFirst (17), ThiefNetBuyAll (42) | purchase | bought >= 1; bought == upgrades on sale | progress::Buy |
+| MaskFirst (21), MaskAll (47) | mask collected | masks of every episode >= 1; >= Game.Episode.MaxMasks (50) | progress::CollectMask |
+| Treasures (26) | treasure stolen | treasure bits of every episode >= Game.Episode.TreasureAwardNumTreasures (20) | progress::CollectTreasure |
+| HighScoreFirst (23), HighScoreAll (48) | a hideout arcade's score | arcade top scores beaten >= 1; > 5 | open: hideout arcades not ported |
+| ArcadeFirst (25), ArcadeAll (46) | an arcade repaired | arcades repaired == 1; > 5 | open |
+| CostumeDoorFirst (24) | a costume gate | first costume gate | open |
+| IceAgePenguins (35) | penguins | the save's counter >= PenguinAwardNumPenguins | open |
+| Compass (18) | compass | the save's counter >= tune | open |
+| Slam (33) | slam | the save's counter >= tune | open |
+| PocketBomb (34) | a pocket bomb | the save's counter (saturating at 255) >= EntityComp.Wheelchair.Remote.BombPocket.AwardNumBombs (60) | Actors::countPocketBomb (progress value PocketBombs) |
+| StealthTakedown (41) | a stealth takedown | the save's counter >= tune | open |
+| PickpocketA (22), PickpocketB (45) | an item picked from a pocket | unique items == tune values | open |
+| SuperShot (37) | shots that hit | hits in window >= tune | open |
+| Glider (36) | gliding | glide time >= tune | open |
+| AlterEgoNoFail (40) | Alter Ego | Alter Ego done without level-up | open |
+| IceAgeMontageNoFail (27) | montage | montage state 5 without fail | open |
+| PingPong (29) | table tennis | a rally of Mechanic.PingPong.Award.NumHits (10) human hits sets the hideout's bit in the profile (6 hideouts: Arabia, England, IceAge, Japan, West, Paris); all NumLevels (6) bits | done: game/pingpong.cpp `rallied`; the bits in the progress value "PingPongHideouts"; unchecked in a real 10-hit rally |
+| Maps (31) | maps | maps seen > 0x22 | open |
+| SpecialWeaponHit (43) | special weapon | a special weapon hit, of two kinds | open |
 | JapanSafe .. ArabiaSafe (3, 6, 9, 12, 16) | director GiveAward in the hub levels | the safe instance's open script h_675c8395 (`<Episode>_OpenSafe`, state "open"); the hub's StartLevel when the episode's safe state reads "disabled" | game/job.cpp openSafe / StateVar h_cfc9ee8e |
 
 "open": that gameplay is not in the port yet; whoever ports it calls `cane::sly4::awards::Give("<name>")` at the same
@@ -223,9 +222,8 @@ unlocked"), done by the store.
 **The safes**: the award is data, in the hub levels' cooked directors (not in
 the loose Scripts XMBs the first search covered): Japan Village's safe instance `INST_Safe1` carries `h_675c8395="Japan_OpenSafe"`
 (also England / West / IceAge / Arabia), whose state "open" runs `GiveAward AwardName="JapanSafe"`; the Village's StartLevel
-reads the episode's safe state (`h_cfc9ee8e StateVar`, FUN_0007c40c: the 3-bit state through the table 0xac4e50 available /
-0x9f632718 / active / disabled / inactive) and gives the award again on "disabled" (opened). Ported: Job::Impl::openSafe
-(the episode's safe state 3, then the instance's open script) and the StateVar action. The safe's own play (Entity.Safe:
+reads the episode's safe state (`h_cfc9ee8e StateVar`: available, one without a known name, active, disabled, inactive)
+and gives the award again on "disabled" (opened). Ported: Job::Impl::openSafe (the episode's safe state 3, then the instance's open script) and the StateVar action. The safe's own play (Entity.Safe:
 the bottle code, the dial) is not ported yet, so nothing opens a safe in play; `SLY4_OPEN_SAFE=FRAME:INSTANCE` (developers)
 opens one.
 
