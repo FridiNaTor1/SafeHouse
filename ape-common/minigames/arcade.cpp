@@ -593,6 +593,9 @@ void Arcade::scoresHud() {
                 } else if (board.empty() && row == 2 && t.textFrame == "PlayerIDs") {
                     text = onlineNote;   // (why there is nothing, in the middle of the panel)
                     child->wrap = 1000;
+                } else if (row == 7 && t.textFrame == "PlayerIDs" && m_board != Board::Local && DebugMenu_On()) {
+                    text = qol::Text(qol::Txt::ScoresNoDebug);   // (under the five rows: this run's score won't be here)
+                    child->wrap = 780;
                 }
                 child->SetString(text);
                 // (the player's own line stands out; the save slot's board, always the first one shown, has none)

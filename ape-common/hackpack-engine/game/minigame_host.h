@@ -18,6 +18,7 @@
 #include "freezescreen.h"
 #include "director.h"
 #include "debris.h"
+#include "debugmenu.h"
 #include "leakcheck.h"
 #include "game.h"
 #include "gui.h"
