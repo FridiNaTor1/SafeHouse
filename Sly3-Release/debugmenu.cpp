@@ -1687,8 +1687,10 @@ void DrawDebugMenu()
         if (!model) {
             const bool loading = sel.value == "Loading" || sel.value == "Load" || FPcKeptWorldsLoading() ||
                                  s_previewTicks < 12;   // (not asked for yet)
-            g_hud.DrawRing(mid,177,20,18,1,{53,93,119,128},.935f);
-            g_hud.DrawRing(mid,177,20,18,loading ? .68f : .25f,{107,223,248,128},.94f);
+            if (loading) {
+                g_hud.DrawRing(mid,177,20,18,1,{53,93,119,128},.935f);
+                g_hud.DrawRing(mid,177,20,18,.68f,{107,223,248,128},.94f);
+            }
             line(TrKit(loading ? "Loading" : "Not available"),rx+5,210,rw-10,17,muted,1);
         }
         line(TrKit(sel.hint),rx,296,rw,17,ice);
@@ -1747,7 +1749,7 @@ void DrawDebugMenu()
         line(what,tx,371,room,15,ink);
         helpEnd = tx + std::min(width(what,15),room);
     }
-    if (model) rotate = (picons && !keyboard ? "    &2l&. / &2r&. " : "    L2 / R2 ") + TrKit("Rotate");
+    if (model) rotate = (picons ? "    &2l&. / &2r&. " : "    L2 / R2 ") + TrKit("Rotate");
     std::string exit = !picons ? "F10 / R1 + Select  " : keyboard ? "&2!&. " : "&2R&.+&2_&. ";
     exit += TrKit("Close");
     box(x0+9,footer,x1-9,footer+1,{49,85,118,128});
