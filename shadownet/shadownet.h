@@ -356,13 +356,17 @@ public:
     }
     // Asks whether the session still counts, and for the ThiefTag as it is now.
     Result<json> refreshAccount() {
-        const auto r = signedAsk(spy::SignIn, home(), {});
+        std::string asked;
+        const auto r = withKey([&](const std::string& key) {
+            asked = key;
+            return spy::Connection().request(spy::SignIn, home(), {"", key});
+        });
         if (!r.ok()) return {{}, r.error};
         std::lock_guard g(m_mutex);
         FileLock lock(m_store.lockFile());
         Session s = m_store.read();
         const json account = {{"id", number(r.value.at(0))}, {"thieftag", line(r.value.at(1), 30)}};
-        if (s.valid() && s.account != account) {
+        if (s.key == asked && s.account != account) {   // (another account may be signed in by now)
             s.account = account;
             m_store.write(s);
         }

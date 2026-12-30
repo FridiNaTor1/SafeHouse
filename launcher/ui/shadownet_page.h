@@ -60,7 +60,7 @@ public:
         loadLocal();
         if (m_signedIn && (m_lastCheck == 0 || ImGui::GetTime() - m_lastCheck > 60)) {
             m_lastCheck = ImGui::GetTime();
-            run(Op::CheckAccount, [this] { return m_client.refreshAccount(); });
+            m_checkTask.start([this] { return m_client.refreshAccount(); });
         }
         if (m_section == Saves) loadSaves();
         if (m_section == Boards) loadBoard();
@@ -179,7 +179,7 @@ public:
 private:
     enum class Form { SignIn, Register };
     enum Section { Account, Saves, Boards, Trophies };
-    enum class Op { None, CheckAccount, SignIn, Register, SignOut, SignOutAll, ChangePassword, DeleteAccount, Upload, Download, DeleteSave };
+    enum class Op { None, SignIn, Register, SignOut, SignOutAll, ChangePassword, DeleteAccount, Upload, Download, DeleteSave };
     enum class Dialog { None, ChangePassword, DeleteAccount, Upload, Download, DeleteSave, SignOutAll };
     struct GameRow {
         const char* key;
@@ -211,6 +211,13 @@ private:
             const Op op = m_op;
             m_op = Op::None;
             finish(op, m_task.take());
+        }
+        // (does the session still count? On its own: nothing waits for it, and offline the stored account stays)
+        if (m_checkTask.ready()) {
+            auto r = m_checkTask.take();
+            const bool current = m_signedIn && !busy();   // (not signed out, or about to be, meanwhile)
+            if (current && r.ok()) m_account = r.value.value("account", json::object());
+            else if (current && (r.error.code == "signed_out" || r.error.code == "banned")) failed(r.error);
         }
         if (m_savesTask.ready()) {
             auto r = m_savesTask.take();
@@ -250,7 +257,6 @@ private:
                 m_dialog = Dialog::Upload;
                 return;
             }
-            if (op == Op::CheckAccount && r.error.code == "network") return;   // (offline: keep the stored account)
             failed(r.error);
             return;
         }
@@ -259,14 +265,12 @@ private:
         case Op::Register:
             m_signedIn = true;
             m_account = r.value.value("account", json::object());
+            m_checkTask.cancel();
             m_trophies.load(true);   // (the trophies of every game synced with the account at once)
             m_password[0] = m_password2[0] = 0;
             m_section = Account;
             m_notice = op == Op::Register ? trf("Welcome, %s!", m_account.value("thieftag", "").c_str())
                                           : trf("Signed in as %s.", m_account.value("thieftag", "").c_str());
-            break;
-        case Op::CheckAccount:
-            m_account = r.value.value("account", json::object());
             break;
         case Op::SignOut:
         case Op::SignOutAll:
@@ -665,7 +669,8 @@ private:
                 case Dialog::SignOutAll: close = signOutAllDialog(); break;
                 case Dialog::None: break;
                 }
-                if (close || (!busy() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+                // (also while the server is asked: its answer is then shown on the page)
+                if (close || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
                     m_dialog = Dialog::None;
                     ImGui::CloseCurrentPopup();
                 }
@@ -679,10 +684,8 @@ private:
         gap(10);
         const float bw = std::floor((ImGui::GetContentRegionAvail().x - px(12)) * 0.5f);
         int result = 0;
-        ImGui::BeginDisabled(busy());
         if (button(tr("Cancel"), Tone::Secondary, { bw, 0 }) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) result = -1;
         if (ImGui::IsWindowAppearing() && !m_fixture) setFocus(GImGui->LastItemData.ID, ImGui::GetCurrentWindow(), !input::tracker().lastWasMouse());
-        ImGui::EndDisabled();
         ImGui::SameLine(0, px(12));
         ImGui::BeginDisabled(!enabled || busy());
         if (button(action, tone, { bw, 0 })) result = 1;
@@ -806,7 +809,7 @@ private:
 
     LauncherBackend& m_backend;
     shadownet::Client m_client;
-    shadownet::Task<R> m_task, m_savesTask, m_boardTask, m_bestTask;
+    shadownet::Task<R> m_task, m_checkTask, m_savesTask, m_boardTask, m_bestTask;
     Op m_op = Op::None;
     bool m_fixture = false, m_gameRunning = false;
     std::string m_fixtureScreen;

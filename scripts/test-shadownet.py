@@ -7,6 +7,7 @@ CANE_SHADOWNET_TESTS is the built bin/cane-shadownet-tests, WARRIORSPY the progr
 (1.4.0 or newer). Every call is a process of its own, as the launcher and the games are. Nothing but 127.0.0.1 is
 asked: the client is told of the private server by SHADOWNET_SERVER, which names no other machine.
 """
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -240,6 +241,24 @@ def boards(one, two, three, server):
     ok(two('login', 'Raccoon', 'Better horse'), 'in')
 
 
+def together(one, two, work):
+    """The launcher and the game with one session, at the same time."""
+    data = work / 'together'
+    data.write_bytes(os.urandom(300000))
+    calls = [(c, *call) for call in (('account',), ('saves',), ('board', BOARDS[5], 'around'), ('upload', 'sly2', data, 'together', -1))
+             for c in ('launcher', 'hackpack')]
+    calls += [('hackpack' if n % 2 else 'launcher', 'submit', BOARDS[40 + n], 700000 + n) for n in range(8)]
+    with concurrent.futures.ThreadPoolExecutor(len(calls)) as pool:
+        for call, answer in zip(calls, pool.map(lambda c: one(*c[1:], component=c[0]), calls)):
+            ok(answer, f'at the same time: {call}')
+    check((one.folder / 'shadownet/scores.json').read_text() == '{}', 'no score is left behind')
+    check(all(ok(one('me', BOARDS[40 + n]), 'its best')['best']['value'] == 700000 + n for n in range(8)), 'every score is there')
+    # A password changed in the launcher while the game goes on: the game takes the new session
+    ok(one('password', 'Better horse', 'Better horse'), 'a new session')
+    ok(one('saves', component='sly2'), 'the game has it, too')
+    ok(two('login', 'Raccoon', 'Better horse'), 'the other device signs in again')
+
+
 def trophies(one, two, work):
     a, b = work / 'a.json', work / 'b.json'
     for number in range(50):
@@ -316,7 +335,8 @@ def main():
             one, two, three = (Device(tests, work / n, server) for n in ('one', 'two', 'three'))
             ok(three('register', 'Badger', 'Honey badger'), 'the other player')
             parts = {'accounts': lambda: accounts(one, two, server), 'saves': lambda: saves(one, two, work),
-                     'boards': lambda: boards(one, two, three, server), 'trophies': lambda: trophies(one, two, work),
+                     'boards': lambda: boards(one, two, three, server), 'together': lambda: together(one, two, work),
+                     'trophies': lambda: trophies(one, two, work),
                      'the server goes': lambda: gone(one, server, work), 'the end': lambda: end(one, two)}
             for part, run in parts.items():
                 before, bad, start = checks, failed, time.time()
