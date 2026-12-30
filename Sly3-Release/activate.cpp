@@ -983,8 +983,18 @@ int AttachProxy(SW* psw, LO* pproxy, int nMin)
             slot26(plo);
         }
         // CID24 references after the instance's binding options and placement, including owned child uses.
+        std::vector<LO*> boundBreakables;
         std::function<void(LO*)> postCarryUse = [&](LO* p) {
             PostLoadCarryUse(p);
+            // A streamed row can bind a placed child, not just its root. The
+            // Jollyboat galleons each give their rudder a different event 17
+            // that resolves its task for event 5. The world-start pass skips
+            // spare rows, so run that bind after placement and reset here.
+            if (p != plo && p->pframe && FIsLoDerivedFrom(p, S3CID(0x62)) &&
+                std::any_of(ps.abind.begin(), ps.abind.end(), [p](const PROXYBIND& bind) {
+                    return bind.ploBound == p && bind.pframe == p->pframe;
+                }))
+                boundBreakables.push_back(p);
             for (LO* child : p->aploOwned) postCarryUse(child);
         };
         postCarryUse(plo);
@@ -999,6 +1009,8 @@ int AttachProxy(SW* psw, LO* pproxy, int nMin)
         {
             CRef refProxy;
             refProxy.SetBasic(pproxy);
+            for (LO* child : boundBreakables)
+                HandleLoSpliceEvent(child, SPLICEEV3_ATTACH, false, 1, &refProxy);
             HandleLoSpliceEvent(plo, SPLICEEV3_ATTACH, false, 1, &refProxy);
             CRef refObj;
             refObj.SetBasic(plo);
