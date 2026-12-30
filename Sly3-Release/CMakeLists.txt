@@ -96,7 +96,7 @@ if(SLY_RUNTIME)
   if(SLY_RUNTIME_BEHAVIOR)
     include("${CMAKE_CURRENT_SOURCE_DIR}/runtime/command_sources.cmake")
     target_sources(Sly3-Release PRIVATE ${sly3_command_sources})
-    set(sly3_behavior_sources ${sly3_command_sources} po.cpp cheat.cpp frontend.cpp game/task3.cpp hudwidget.cpp render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp game/ship3.cpp mod_vehicle_appearance.cpp
+    set(sly3_behavior_sources ${sly3_command_sources} po.cpp cheat.cpp frontend.cpp game/task3.cpp hudwidget.cpp screenrt.cpp render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp game/ship3.cpp mod_vehicle_appearance.cpp
         mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
         mod_vehicle_ragdoll.cpp
         mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world.cpp mod_test_world_floor.cpp mod_test_water.cpp

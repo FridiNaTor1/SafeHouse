@@ -908,7 +908,6 @@ void PictureExtent(float& x0, float& x1, float& y0, float& y1)
 }
 }
 
-#ifdef SLY_RUNTIME_BEHAVIOR
 namespace
 {
 // Six samples through a drifting volume in lens coordinates. Integrate on a
@@ -951,6 +950,57 @@ void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float d
     PictureExtent(l,r,t,b);
     if (!(l < r && t < b)) return;
     const float w = r-l, h = b-t;
+    if (!texture)
+    {
+        // Original Binocucom. The authored centre never changes size. The
+        // extra width is a shaded continuation of the housing with curved
+        // eye cups at its ends. Their radius follows height, even at 32:9.
+        glm::vec2 lo, hi;
+        if (!FWideExtent(lo,hi) || lo.x >= 0.0f || hi.x <= 640.0f) return;
+        const float span = std::min(-lo.x, hi.x-640.0f);
+        if (span < 1.0f) return;
+        const float radius = std::min(120.0f,span);
+        const float strength = glm::smoothstep(0.0f, 64.0f,span);
+        glm::vec3 enamel(0,49,94), trim(13,116,194);
+        if (talk) enamel={18,35,60}, trim={78,119,164};
+        else if (owner == 25) enamel={14,54,37}, trim={75,165,94};
+        else if (owner == 26) enamel={72,15,28}, trim={190,53,66};
+        else if (owner == 29) enamel={34,37,65}, trim={138,148,210};
+        else if (owner != 24) enamel={31,39,48}, trim={138,154,168};
+        CloseBatch();
+        m_abatch.push_back({0,m_atri.size(),0,m_aline.size(),0});
+        m_fBreakBatch = false;
+        for (int sign : {1,-1})
+        {
+            using Row = std::array<VTX,6>;
+            Row prev{};
+            const float edge = sign > 0 ? l : r;
+            for (int j=0; j<=48; ++j)
+            {
+                const float v = j/48.0f, y = t+h*v;
+                const float a = std::fabs(v*2-1);
+                const float arc = 1.0f - std::sqrt(std::max(0.0f,1.0f-a*a));
+                const float cup = radius*(0.12f+0.76f*arc);
+                const float bevel = std::min(2.0f, 0.045f*radius);
+                const auto vertex = [&](float offset,glm::vec3 rgb,float alpha) {
+                    return VTX{{edge+sign*offset,y},glm::vec4(rgb,alpha*strength),depth};
+                };
+                const Row row{vertex(0,enamel*0.36f,128),vertex(cup-2*bevel,enamel,128),
+                              vertex(cup-bevel,trim,128),vertex(cup,{2,9,16},128),
+                              vertex(cup+2*bevel,{0,3,7},85),vertex(span,{0,3,7},0)};
+                if (j)
+                    for (size_t i=1;i<row.size();++i)
+                    {
+                        m_atri.insert(m_atri.end(),{prev[i-1],prev[i],row[i-1],row[i-1],prev[i],row[i]});
+                        ctri+=2;
+                    }
+                prev=row;
+            }
+        }
+        CloseBatch();
+        m_fBreakBatch = true;
+        return;
+    }
     // 640x448 logical pixels map to 640x480 square pixels. Never use a
     // horizontal stretch to fill the sides of an ultrawide view.
     const float rim = h*(480.0f/448.0f)*(1024.0f/1536.0f);
@@ -1021,7 +1071,6 @@ void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float d
     }
     m_mode = oldMode;
 }
-#endif
 
 void CHud::Pillarbox(glm::vec4 rgba, float z)
 {
