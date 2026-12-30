@@ -1641,7 +1641,9 @@ bool g_instanceClassic = false;
 struct ClassicKey
 {
     VkFormat color = VK_FORMAT_UNDEFINED, depth = VK_FORMAT_UNDEFINED;
-    uint8_t ops[6] = {};   // colour load / store, depth load / store, stencil load / store
+    // Extension enum values (e.g. VK_ATTACHMENT_STORE_OP_NONE) need their full width.
+    VkAttachmentLoadOp colorLoad{}, depthLoad{}, stencilLoad{};
+    VkAttachmentStoreOp colorStore{}, depthStore{}, stencilStore{};
     bool fdm = false;      // a fragment density map attachment after them
     uint8_t viewMask = 0;  // (multiview) the subpass's views
     bool operator==(const ClassicKey&) const = default;
@@ -1662,17 +1664,17 @@ VkRenderPass ClassicRenderPass(const ClassicKey& k)
                                    {VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2}};
     at[0].format = k.color;
     at[0].samples = VK_SAMPLE_COUNT_1_BIT;
-    at[0].loadOp = VkAttachmentLoadOp(k.ops[0]);
-    at[0].storeOp = VkAttachmentStoreOp(k.ops[1]);
+    at[0].loadOp = k.colorLoad;
+    at[0].storeOp = k.colorStore;
     at[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     at[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     at[0].initialLayout = at[0].finalLayout = VK_IMAGE_LAYOUT_GENERAL;
     at[1].format = k.depth;
     at[1].samples = VK_SAMPLE_COUNT_1_BIT;
-    at[1].loadOp = VkAttachmentLoadOp(k.ops[2]);
-    at[1].storeOp = VkAttachmentStoreOp(k.ops[3]);
-    at[1].stencilLoadOp = VkAttachmentLoadOp(k.ops[4]);
-    at[1].stencilStoreOp = VkAttachmentStoreOp(k.ops[5]);
+    at[1].loadOp = k.depthLoad;
+    at[1].storeOp = k.depthStore;
+    at[1].stencilLoadOp = k.stencilLoad;
+    at[1].stencilStoreOp = k.stencilStore;
     at[1].initialLayout = at[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     VkAttachmentReference2 cref{VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 0, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_ASPECT_COLOR_BIT};
     VkAttachmentReference2 iref = cref;
@@ -1911,12 +1913,12 @@ void BeginRenderingNow()
     {
         ClassicKey ck;
         ck.color = g_target.color->format;
-        ck.ops[0] = uint8_t(color.loadOp), ck.ops[1] = uint8_t(color.storeOp);
+        ck.colorLoad = color.loadOp, ck.colorStore = color.storeOp;
         if (g_target.depth)
         {
             ck.depth = g_target.depth->format;
-            ck.ops[2] = uint8_t(depth.loadOp), ck.ops[3] = uint8_t(depth.storeOp);
-            ck.ops[4] = uint8_t(stencil.loadOp), ck.ops[5] = uint8_t(stencil.storeOp);
+            ck.depthLoad = depth.loadOp, ck.depthStore = depth.storeOp;
+            ck.stencilLoad = stencil.loadOp, ck.stencilStore = stencil.storeOp;
         }
         ck.fdm = fdmImage != nullptr;
         ck.viewMask = uint8_t(ri.viewMask);
@@ -1983,9 +1985,9 @@ void StoreNoneUnwritten()
     {
         ClassicKey& ck = g_instanceClassicKey;
         bool changed = false;
-        if (color && ck.ops[1] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE)) ck.ops[1] = uint8_t(VK_ATTACHMENT_STORE_OP_NONE), changed = true, ++g_storesNone;
-        if (depth && ck.depth != VK_FORMAT_UNDEFINED && ck.ops[3] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE) && ck.ops[5] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE))
-            ck.ops[3] = ck.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_NONE), changed = true, ++g_storesNone;
+        if (color && ck.colorStore == VK_ATTACHMENT_STORE_OP_STORE) ck.colorStore = VK_ATTACHMENT_STORE_OP_NONE, changed = true, ++g_storesNone;
+        if (depth && ck.depth != VK_FORMAT_UNDEFINED && ck.depthStore == VK_ATTACHMENT_STORE_OP_STORE && ck.stencilStore == VK_ATTACHMENT_STORE_OP_STORE)
+            ck.depthStore = ck.stencilStore = VK_ATTACHMENT_STORE_OP_NONE, changed = true, ++g_storesNone;
         if (changed) g_recClassic->renderPass = ClassicRenderPass(ck);
     }
 }
@@ -3228,8 +3230,8 @@ void RestoreInvalidatedStores()
     if (g_invalidatedDepth && g_recStencil) g_recStencil->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     if (g_recClassic && (g_invalidatedColor || g_invalidatedDepth))
     {
-        if (g_invalidatedColor) g_instanceClassicKey.ops[1] = uint8_t(VK_ATTACHMENT_STORE_OP_STORE);
-        if (g_invalidatedDepth) g_instanceClassicKey.ops[3] = g_instanceClassicKey.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_STORE);
+        if (g_invalidatedColor) g_instanceClassicKey.colorStore = VK_ATTACHMENT_STORE_OP_STORE;
+        if (g_invalidatedDepth) g_instanceClassicKey.depthStore = g_instanceClassicKey.stencilStore = VK_ATTACHMENT_STORE_OP_STORE;
         g_recClassic->renderPass = ClassicRenderPass(g_instanceClassicKey);
     }
     g_invalidatedColor = g_invalidatedDepth = false;
@@ -3255,9 +3257,9 @@ void APIENTRY InvalidateFramebuffer(GLenum target, GLsizei n, const GLenum* atta
         if (g_ended.classic)
         {
             ClassicKey ck = g_ended.key;
-            if (ck.ops[3] != uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE) || ck.ops[5] != uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE))
+            if (ck.depthStore != VK_ATTACHMENT_STORE_OP_DONT_CARE || ck.stencilStore != VK_ATTACHMENT_STORE_OP_DONT_CARE)
             {
-                ck.ops[3] = ck.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE);
+                ck.depthStore = ck.stencilStore = VK_ATTACHMENT_STORE_OP_DONT_CARE;
                 g_ended.classic->renderPass = ClassicRenderPass(ck);
                 ++g_storesDropped;
             }
@@ -3296,14 +3298,14 @@ void APIENTRY InvalidateFramebuffer(GLenum target, GLsizei n, const GLenum* atta
     {
         ClassicKey& ck = g_instanceClassicKey;
         bool changed = false;
-        if (depth && stencil && ck.depth != VK_FORMAT_UNDEFINED && ck.ops[3] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE))
+        if (depth && stencil && ck.depth != VK_FORMAT_UNDEFINED && ck.depthStore == VK_ATTACHMENT_STORE_OP_STORE)
         {
-            ck.ops[3] = ck.ops[5] = uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE);
+            ck.depthStore = ck.stencilStore = VK_ATTACHMENT_STORE_OP_DONT_CARE;
             g_invalidatedDepth = changed = true;
         }
-        if (color && g_target.color && !g_target.color->external && ck.ops[1] == uint8_t(VK_ATTACHMENT_STORE_OP_STORE))
+        if (color && g_target.color && !g_target.color->external && ck.colorStore == VK_ATTACHMENT_STORE_OP_STORE)
         {
-            ck.ops[1] = uint8_t(VK_ATTACHMENT_STORE_OP_DONT_CARE);
+            ck.colorStore = VK_ATTACHMENT_STORE_OP_DONT_CARE;
             g_invalidatedColor = changed = true;
         }
         if (changed) g_recClassic->renderPass = ClassicRenderPass(ck), ++g_storesDropped;
