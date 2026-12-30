@@ -62,7 +62,7 @@ the same names of missions, the same flags. A mission counts from the moment whe
 |---|---|
 | 12 / 16 / 26 / 31 | 100 / 500 / 1,000 / 1,500 coins in the purse now (not over the whole game) |
 | 2 / 3 / 4 | 15 / 20 / 30 clue bottles of one episode |
-| 5, 6, 7, 8, 18, 19, 20, 30, 33, 34 | the item is owned: Diablo Fire Slam, Hover Pack, Raging Inferno Flop, Paraglider, Fists of Flame, Snooze Bomb, Combat Dodge, Alarm Clock, Trigger Bomb, Silent Obliteration |
+| 5, 6, 7, 8, 18, 19, 20, 30, 33, 34 | the item is owned (its number in the save's list of items): 5 Diablo Fire Slam 0x13, 6 Hover Pack 0x0C, 7 Raging Inferno Flop 0x16, 8 Paraglider 0x1B, 18 Fists of Flame 0x0F, 19 Snooze Bomb 0x09, 20 Combat Dodge 0x18, 30 Alarm Clock 0x1A, 33 Trigger Bomb 0x07, 34 Silent Obliteration 0x1C |
 | the others | a task of a mission is solved, below |
 
 | Trophy | Task | Trophy | Task |
@@ -83,7 +83,7 @@ the same names of missions, the same flags. A mission counts from the moment whe
 |---|---|
 | 15 / 27 / 32 | 500 / 1,000 / 2,500 coins in the purse now |
 | 29 / 28 / 35 | the game's own percentage is 50 / 75 / 100 |
-| 13, 16, 18, 30, 31, 33, 34 | the item is owned: Alarm Clock, Paraglider, Shadow Power 2, Spin Attack 3, Jump Attack 3, Diablo Fire Slam, Hover Pack. For an item that the running mission is about to hand out, the mission's state counts |
+| 13, 16, 18, 30, 31, 33, 34 | the item is owned: 13 Alarm Clock 0x08, 16 Paraglider 0x1B, 18 Shadow Power 2 0x22, 30 Spin Attack 3 0x2B, 31 Jump Attack 3 0x2E, 33 Diablo Fire Slam 0x18, 34 Hover Pack 0x0B. For an item that the running mission is about to hand out, the mission's state counts |
 | the others | a task of a mission is solved, below |
 
 | Trophy | Task | Trophy | Task |

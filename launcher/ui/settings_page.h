@@ -931,6 +931,7 @@ private:
             if (m_game == GameId::Sly2) m_sly2.vr.worldScale = settings::Sly2VrOptions{}.worldScale;
             if (iniGame() || m_game == GameId::Sly1)
                 m_sly2.hudPlacement = apeGame() ? settings::hackpackDefaults().hudPlacement : settings::Sly2Settings{}.hudPlacement;
+            m_sly2.trophyMessages = settings::Sly2Settings{}.trophyMessages;
             if (m_game == GameId::Sly1) m_sly2.sly1.autoIconify = settings::Sly1Options{}.autoIconify;
             break;
         case Graphics:
@@ -1141,6 +1142,11 @@ private:
             if (stepperRow(tr("HUD placement"), &placement, placements)) m_sly2.hudPlacement = placement, commit();
             describe(tr("Where the health, coins, meters and counters sit on wide screens. 4:3 is the original's layout, 16:9 "
                         "matches the PS3 version and Match screen moves them out to the edges of any window."));
+            if (!apeGame()) {   // (Settings.ini [Display] Trophy Messages; docs/TROPHIES.md)
+                bool messages = m_sly2.trophyMessages != 0;
+                if (toggleRow(tr("Trophy messages"), &messages)) m_sly2.trophyMessages = messages, commit();
+                describe(tr("A small message in the game when you earn a trophy. It makes no sound."));
+            }
         }
         const auto rates = frameRates();
         std::vector<std::string> labels;

@@ -1301,6 +1301,8 @@
   "Speedrunner mode": "スピードランモード",
   "Start run": "スタート",
   "The game starts from scratch in a temporary save folder for this session only, with a timer on screen. Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard.": "このセッション専用の一時セーブフォルダーで最初から始まり、画面にタイマーが表示されます。あなたのセーブはそのまま残ります。最後にタイムを ShadowNet のランキングに送れます。",
+  "Trophy messages": "トロフィーのお知らせ",
+  "A small message in the game when you earn a trophy. It makes no sound.": "トロフィーを獲得すると、ゲーム中に小さなメッセージが出ます。音は鳴りません。",
   "Trophies": "トロフィー",
   "Trophies on this device": "このデバイスのトロフィー",
   "%d of %d trophies": "トロフィー %d / %d",

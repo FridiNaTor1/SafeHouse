@@ -378,14 +378,20 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         gameLogos.push_back(std::make_unique<Texture>(cane_game_logos[i].data, cane_game_logos[i].size, "game logo"));
         ui::images().games[i] = {gameLogos.back()->imgui(), gameLogos.back()->aspect()};
     }
-    // The trophy icons of the installed games (ui/trophies_view.h): read from the install on first use, kept for the run.
+    // The trophies' pictures (ui/trophies_view.h): read on first use, kept for the run.
     std::map<std::string, std::unique_ptr<Texture>> trophyIcons;
     ui::trophyIconLoader() = [&trophyIcons](const std::string& file) -> ImTextureID {
         auto it = trophyIcons.find(file);
         if (it == trophyIcons.end()) {
             std::unique_ptr<Texture> t;
-            std::ifstream in(cane::path(file), std::ios::binary);
-            const std::string bytes((std::istreambuf_iterator<char>(in)), {});
+            std::string bytes;
+            if (file.rfind("sheet:", 0) == 0) {   // (Sly 1, 2 and 3: the set that comes with the launcher)
+                const cane::trophies::Set set = cane::trophies::SetOf(file.substr(6));
+                bytes.assign(reinterpret_cast<const char*>(set.sheet), set.sheetSize);
+            } else {
+                std::ifstream in(cane::path(file), std::ios::binary);
+                bytes.assign(std::istreambuf_iterator<char>(in), {});
+            }
             try {
                 if (!bytes.empty() && bytes.size() < (8u << 20))
                     t = std::make_unique<Texture>(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), "trophy icon");
@@ -1488,6 +1494,7 @@ int main(int argc, char** argv) {
                 std::cout << cane::l10n::current() << "\n";
                 return 0;
             }
+            cane::l10n::moreText = ui::trophyTexts;
             if (early.size() == 1 && early[0] == "--l10n-check") return l10nCheck();
 #ifdef CANE_LAUNCHER_EDITOR
             // --loc-selftest: the translation tool's checks (launcher/editor/loc_core.h)

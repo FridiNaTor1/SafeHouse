@@ -1301,6 +1301,8 @@
   "Speedrunner mode": "스피드런 모드",
   "Start run": "시작",
   "The game starts from scratch in a temporary save folder for this session only, with a timer on screen. Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard.": "이 세션 전용 임시 저장 폴더에서 처음부터 시작하며 화면에 타이머가 표시됩니다. 기존 저장은 그대로 유지됩니다. 끝나면 기록을 ShadowNet 순위표에 보낼 수 있습니다.",
+  "Trophy messages": "트로피 알림",
+  "A small message in the game when you earn a trophy. It makes no sound.": "트로피를 획득하면 게임 화면에 작은 알림이 표시됩니다. 소리는 나지 않습니다.",
   "Trophies": "트로피",
   "Trophies on this device": "이 기기의 트로피",
   "%d of %d trophies": "트로피 %d / %d",

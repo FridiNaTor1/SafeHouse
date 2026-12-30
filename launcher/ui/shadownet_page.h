@@ -2,7 +2,7 @@
 // The ShadowNet page (the rail's "ShadowNet"; shadownet/): the account (a ThiefTag and a password; sign in / out, change
 // the password, delete), each game's Cross-Save (view, upload a local slot with the overwrite warning, download into a
 // free slot, delete), the leaderboards of Bentley's Hackpack's stages (everybody, friends, around the player), and the
-// trophies of Bentley's Hackpack and Sly 4 (trophies_view.h: the local files, synced with the account when signed in).
+// trophies of Sly 1, 2 and 3 and of Bentley's Hackpack (trophies_view.h: the local files, synced with the account when signed in).
 //
 // Every request runs on a worker (shadownet/tasks.h); the page polls. The session lives in
 // <config>/shadownet/session.json (shadownet.h SessionStore), which the games read through SAFEHOUSE_SHADOWNET_DIR.

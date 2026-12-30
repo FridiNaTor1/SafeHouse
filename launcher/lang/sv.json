@@ -1301,6 +1301,8 @@
   "Speedrunner mode": "Speedrunläge",
   "Start run": "Starta försök",
   "The game starts from scratch in a temporary save folder for this session only, with a timer on screen. Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard.": "Spelet börjar om i en tillfällig sparmapp bara för den här sessionen, med en klocka på skärmen. Dina egna sparfiler förblir orörda. På slutet kan du skicka din tid till ShadowNets topplista.",
+  "Trophy messages": "Trofémeddelanden",
+  "A small message in the game when you earn a trophy. It makes no sound.": "Ett litet meddelande i spelet när du får en trofé. Det har inget ljud.",
   "Trophies": "Troféer",
   "Trophies on this device": "Troféer på den här enheten",
   "%d of %d trophies": "%d av %d troféer",

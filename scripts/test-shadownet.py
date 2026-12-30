@@ -274,6 +274,16 @@ def trophies(one, two, work):
     check(ok(one('trophy-sync', c, 'hackpack'), 'none yet')['unlocked'] == [], 'none')
     one('trophy-unlock', c, 'hackpack', 14, 1700000000)
     check(ok(one('trophy-sync', c, 'hackpack'), 'Hackpack')['unlocked'] == [{'id': 14, 'at': 1700000000}], 'the last one')
+    # Sly 1, 2 and 3: 36 each, on two devices, in the launcher and from the game itself
+    for game in ('sly1', 'sly2', 'sly3'):
+        a, b = work / f'{game}-a.json', work / f'{game}-b.json'
+        for number in range(36):
+            (one if number < 20 else two)('trophy-unlock', a if number < 20 else b, game, number, 1700000000 + number)
+        two('trophy-unlock', b, game, 5, 1600000005)
+        ok(one('trophy-sync', a, game, component=game), f'{game}: one device')
+        both = ok(two('trophy-sync', b, game, component=game), f'{game}: the other')
+        check([t['id'] for t in both['unlocked']] == list(range(36)) and both['unlocked'][5]['at'] == 1600000005 and not both['dirty'], f'{game}: all 36', both)
+        check(ok(one('trophy-sync', a, game), 'again')['unlocked'] == both['unlocked'], f'{game}: on both')
 
 
 def gone(one, server, work):

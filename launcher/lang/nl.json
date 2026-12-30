@@ -1301,6 +1301,8 @@
   "Speedrunner mode": "Speedrunmodus",
   "Start run": "Run starten",
   "The game starts from scratch in a temporary save folder for this session only, with a timer on screen. Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard.": "Het spel begint opnieuw in een tijdelijke opslagmap voor alleen deze sessie, met een timer in beeld. Je eigen opslag blijft zoals hij is. Aan het eind kun je je tijd naar het ShadowNet-klassement sturen.",
+  "Trophy messages": "Trofeemeldingen",
+  "A small message in the game when you earn a trophy. It makes no sound.": "Een kleine melding in het spel als je een trofee verdient. Er is geen geluid bij.",
   "Trophies": "Trofeeën",
   "Trophies on this device": "Trofeeën op dit apparaat",
   "%d of %d trophies": "%d van %d trofeeën",

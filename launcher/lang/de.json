@@ -1301,6 +1301,8 @@
   "Speedrunner mode": "Speedrunner-Modus",
   "Start run": "Lauf starten",
   "The game starts from scratch in a temporary save folder for this session only, with a timer on screen. Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard.": "Das Spiel beginnt von vorn in einem temporären Speicherordner nur für diese Sitzung, mit einem Timer auf dem Bildschirm. Deine eigenen Spielstände bleiben, wie sie sind. Am Ende kannst du deine Zeit an die ShadowNet-Bestenliste senden.",
+  "Trophy messages": "Trophäen-Meldungen",
+  "A small message in the game when you earn a trophy. It makes no sound.": "Eine kleine Meldung im Spiel, wenn du eine Trophäe erhältst. Sie macht keinen Ton.",
   "Trophies": "Trophäen",
   "Trophies on this device": "Trophäen auf diesem Gerät",
   "%d of %d trophies": "%d von %d Trophäen",

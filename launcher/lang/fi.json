@@ -1301,6 +1301,8 @@
   "Speedrunner mode": "Speedrun-tila",
   "Start run": "Aloita suoritus",
   "The game starts from scratch in a temporary save folder for this session only, with a timer on screen. Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard.": "Peli alkaa alusta väliaikaisessa tallennuskansiossa vain tätä istuntoa varten, ja ruudulla on ajastin. Omat tallennuksesi pysyvät ennallaan. Lopuksi voit lähettää aikasi ShadowNetin tulostaulukkoon.",
+  "Trophy messages": "Palkintoilmoitukset",
+  "A small message in the game when you earn a trophy. It makes no sound.": "Pieni ilmoitus pelissä, kun ansaitset palkinnon. Siitä ei kuulu ääntä.",
   "Trophies": "Palkinnot",
   "Trophies on this device": "Palkinnot tällä laitteella",
   "%d of %d trophies": "%d/%d palkintoa",
