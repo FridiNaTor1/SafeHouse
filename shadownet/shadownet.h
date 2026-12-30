@@ -48,12 +48,17 @@
 #include <io.h>
 #else
 #include <fcntl.h>
+#if !defined(__SWITCH__)
 #include <sys/file.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 #if defined(__ANDROID__)
 #include <sys/system_properties.h>
+#endif
+#ifndef O_CLOEXEC   // (the Switch's newlib: no other program is started from here)
+#define O_CLOEXEC 0
 #endif
 
 namespace shadownet {
@@ -246,11 +251,17 @@ public:
             }
         }
 #else
+#if defined(__SWITCH__)
+        // (no flock there; the console runs one program at a time, so the lock is between its threads)
+        (void)file;
+        mutex().lock();
+#else
         m_fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
         if (m_fd >= 0 && ::flock(m_fd, LOCK_EX) != 0) {
             ::close(m_fd);
             m_fd = -1;
         }
+#endif
 #endif
     }
     ~FileLock() {
@@ -260,6 +271,8 @@ public:
             UnlockFileEx(m_h, 0, 1, 0, &o);
             CloseHandle(m_h);
         }
+#elif defined(__SWITCH__)
+        mutex().unlock();
 #else
         if (m_fd >= 0) {
             ::flock(m_fd, LOCK_UN);
@@ -273,6 +286,11 @@ public:
 private:
 #if defined(_WIN32)
     HANDLE m_h = INVALID_HANDLE_VALUE;
+#elif defined(__SWITCH__)
+    static std::mutex& mutex() {
+        static std::mutex s_mutex;
+        return s_mutex;
+    }
 #else
     int m_fd = -1;
 #endif
