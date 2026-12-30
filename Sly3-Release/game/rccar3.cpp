@@ -9,7 +9,7 @@
 // the nearest gun target (an INTEREST with flag 0x100) inside the region), the trail 0x2045B0 / 0x2047D0, the forces
 // 0x205A78, the enable 0x207E18 (vt slot 83), the mode change 0x2075E8, the messages 0x207FA0, the hit response
 // 0x207AE0 (AUDIT4 MODES-07).
-// Not ported: the clips on L2 / R2 (0x205750: no level sets them), the gun's sound gain (0x207880) and rumble, the
+// The L2 / R2 clips (0x205750) are supplied by the Kaine proxy. Not ported: the gun's sound gain (0x207880) and rumble, the
 // line-of-sight test of the aim (0x165000).
 // Debug: SLY3_RCPRINT=1 (mode, drive, steering, position, shots).
 
@@ -21,6 +21,7 @@
 #endif
 
 #include "activate.h"
+#include "asega.h"
 #include "brx.h"
 #include "clock.h"
 #include "marker.h"
@@ -477,6 +478,22 @@ void UpdateEngine(VEHICLE& v)
     }
 }
 
+// orig3 0x205750. Each bumper drives its own animation and collision sensor.
+// Leave presses on vehicles without these clips available to the job script.
+void UpdatePunchers(VEHICLE& v)
+{
+    VEHICLERC3& rc = v.rc;
+    if (!rc.punch[0] && !rc.punch[1]) return;
+    PADCTL* pad = Ppad(v);
+    for (int i = 0; i < 2; ++i)
+    {
+        ASEGA*& playing = rc.punching[i];
+        if (playing && FAsegaRetracted(playing)) RetractAsegaPp(&playing);
+        if (!rc.punch[i] || !pad || pad->nControl != 1 || !GrfPadctlTakePressed(pad, 1u << i, 0.0f)) continue;
+        ApplyAsegCur(rc.punch[i], v.owner, 0.0f, 1.0f, 0, &playing);
+    }
+}
+
 // orig3 0x203FB0
 void UpdateRcCar(LO* plo)
 {
@@ -494,6 +511,7 @@ void UpdateRcCar(LO* plo)
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
     }
     UpdateControl(v);
+    UpdatePunchers(v);
     UpdateGun(v);
     if (v.rc.hurt > 0.0f) v.rc.hurt = std::max(0.0f, v.rc.hurt - g_clock.dt);   // 0x207928 (its flashing not drawn)
     UpdateEngine(v);
@@ -748,6 +766,11 @@ struct INITRCCAR3
         RegisterObjectSetter3(1824, [](LO* plo, const CRef& r) { TraceSet(1824, plo, r); if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.rearSteer = r.GAsFloat(); });
         RegisterObjectSetter3(1833, [](LO* plo, const CRef& r) { TraceSet(1833, plo, r); if (VEHICLE* v = Pvehicle(plo); v && v->rc.on && r.GAsFloat() > 0) v->rc.rate = r.GAsFloat(); });
         RegisterObjectSetter3(1835, [](LO* plo, const CRef& r) { TraceSet(1835, plo, r); if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.offset = r.GAsFloat(); });
+        // m_macro 76 uses the struck drone's current path distance to place the
+        // energy ball. A template field cannot track movement around the loop.
+        RegisterObjectGetter3(1842, [](LO* plo) { CRef r; VEHICLE* v = Pvehicle(plo); r.SetF32(v ? v->rc.pathS : 0.0f); return r; });
+        RegisterObjectSetter3(1840, [](LO* plo, const CRef& r) { if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.realign = r.FTrue(); });
+        RegisterObjectSetter3(1846, [](LO* plo, const CRef& r) { if (VEHICLE* v = Pvehicle(plo); v && v->rc.on) v->rc.trailOn = r.FTrue(); });
     }
 } s_initrccar3;
 NATIVEFN3(0x207FA0, OnRcCarMessage);
@@ -856,10 +879,27 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
 }
 NATIVEFN3(0x207AE0, FAcceptRcCarContact);
 
+// Placement fields shared by the template and Kaine's proxy bindings. The
+// clips must resolve in this row, including when a previously used row returns.
+void ApplyRcPlacement(VEHICLE& v, const OPT& o)
+{
+    if (o.aval.empty()) return;
+    const OPTVAL& a = o.aval.front();
+    switch (o.eopid)
+    {
+    case 1814: v.rc.steerMax = a.ag[0]; break;
+    case 1815: v.maxSpeed = a.ag[0]; break;
+    case 1825: v.drive = a.ag[0]; break;
+    case 1838: case 1839: v.rc.punch[o.eopid - 1838] = dynamic_cast<ASEG*>(PloOpt(v.owner, a)); break;
+    case 1843: v.rc.steerSpeed = {a.ag[0], a.ag[1], a.ag[2]}; break;
+    case 1844: v.rc.steerLimits = {a.ag[0], a.ag[1]}; break;
+    }
+}
+
 // orig3 0x203EC8 (vt slot 31, a pool row taken again): the SO's 0x1F3C48, then 0x203F38: the hit points full, no flash
 // (+0x39C), the gun's heat / saturation / tracking cleared (+0x404..+0x414), the trail on (+0x458), the mode 0 (0x2075E8)
 // (MODES-21)
-void ResetRcCarSlot31(LO* plo, LO*)
+void ResetRcCarSlot31(LO* plo, LO* proxy)
 {
     VEHICLE* pv = Pvehicle(plo);
     if (!pv) return;
@@ -869,8 +909,14 @@ void ResetRcCarSlot31(LO* plo, LO*)
     v.rc.heat = 0.0f;
     v.rc.saturated = false;
     v.rc.tracked = 0;
+    v.rc.trail.clear();
     v.rc.trailOn = true;
     SetRcCarMode3(v, 0);
+    // AttachProxy installs the overrides after PostLoadVehicle and before
+    // this reset. In m_ext the drone's drive and the player's punchers exist
+    // only here. The following script sets mode 2 and a lookahead, no speed.
+    if (proxy && (proxy->oid == 15881 || proxy->oid == 15063))
+        for (const OPT& o : plo->aopt) ApplyRcPlacement(v, o);
 }
 NATIVEFN3(0x203EC8, ResetRcCarSlot31);
 // orig3 0x203EF8 (vt slot 32, the detach): SO's (0x1F3C80), then the clips +0x420 / +0x424 retracted and the engine
@@ -878,7 +924,11 @@ NATIVEFN3(0x203EC8, ResetRcCarSlot31);
 void DetachRcCar32(LO* plo, LO* pproxy)
 {
     DetachSoBase32(plo, pproxy);
-    if (VEHICLE* v = Pvehicle(plo)) v->rc.StopAudio();
+    if (VEHICLE* v = Pvehicle(plo))
+    {
+        for (ASEGA*& clip : v->rc.punching) RetractAsegaPp(&clip);
+        v->rc.StopAudio();
+    }
 }
 NATIVEFN3(0x203EF8, DetachRcCar32);
 }  // namespace
@@ -961,8 +1011,6 @@ void PostLoadRcCar3(VEHICLE& v)
             }
             break;
         case 1810: case 1811: case 1812: case 1813: rc.dust[o.eopid - 1810] = PloOpt(p, a); break;
-        case 1814: rc.steerMax = a.ag[0]; break;
-        case 1815: v.maxSpeed = a.ag[0]; break;
         case 1816: rc.slipReverse = a.ag[0]; break;
         case 1817: v.traction = {a.ag[0], a.ag[1], a.ag[2]}; break;
         case 1818: v.tractionLimits = {a.ag[0], a.ag[1]}; break;
@@ -971,7 +1019,6 @@ void PostLoadRcCar3(VEHICLE& v)
         case 1822: rc.path = PloOpt(p, a); break;
         case 1823: rc.lookahead = a.ag[0]; break;
         case 1824: rc.rearSteer = a.ag[0]; break;
-        case 1825: v.drive = a.ag[0]; break;
         case 1827: rc.hurtTime = a.ag[0]; break;
         case 1829: rc.resource = PloOpt(p, a); break;
         case 1830: rc.launcher = PloOpt(p, a); break;
@@ -984,10 +1031,8 @@ void PostLoadRcCar3(VEHICLE& v)
         case 1837: rc.revId = a.n; break;
         case 1840: rc.realign = a.n != 0; break;
         case 1841: rc.realignCurve = {a.ag[0], a.ag[1], a.ag[2]}; break;
-        case 1843: rc.steerSpeed = {a.ag[0], a.ag[1], a.ag[2]}; break;
-        case 1844: rc.steerLimits = {a.ag[0], a.ag[1]}; break;
         case 1846: rc.trailOn = a.n != 0; break;
-        default: break;
+        default: ApplyRcPlacement(v, o); break;
         }
     }
     if (rc.rate <= 0.0f) rc.rate = 10.0f;

@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-struct ALO; struct LO; struct XF; struct XP; struct SMA; struct SM;
+struct ALO; struct LO; struct XF; struct XP; struct SMA; struct SM; struct ASEG; struct ASEGA;
 struct CTRLPOS; struct LOXPATH; struct LOXMESH; struct SOE; struct XP; struct BSPREF;
 
 struct VEHICLEWHEEL
@@ -63,6 +63,7 @@ struct VEHICLERC3
     LO* region = nullptr; float nextShot = 0;             // +0x3E0 / +0x3E4
     float heat = 0; bool saturated = false;               // +0x404 / +0x408
     int tracked = 0;                                      // +0x414
+    ASEG* punch[2]{}; ASEGA* punching[2]{};               // +0x418..+0x424 (left / right bumpers)
     bool realign = true; glm::vec3 realignCurve{4, 0, 0.5f};    // +0x428 / +0x42C
     glm::vec3 steerSpeed{1, 0, 0}; cmm::LM steerLimits{0, 1};   // +0x440 / +0x450
     bool trailOn = true; float trailStamp = 0;            // +0x458 / +0xC60

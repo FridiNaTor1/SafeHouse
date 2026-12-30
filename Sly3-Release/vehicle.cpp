@@ -5,6 +5,7 @@
 #include "worldglobals.h"
 #include "alo.h"
 #include "animfind.h"
+#include "asega.h"
 #include "brx.h"
 #include "clock.h"
 #include "lox.h"
@@ -345,6 +346,7 @@ void ResetVehicles() {
         for (auto& attachment:v.attachments) { CTRL* control=attachment->meshBinding; DeleteCtrl(&control); attachment->meshBinding=nullptr; }
         for (auto& wheel:v.wheels) { FreeSwXpList(wheel.contacts); wheel.contacts=nullptr; }
         FreeSwXpList(v.truck.impacts); v.truck.impacts=nullptr;
+        for (auto& clip:v.rc.punching) RetractAsegaPp(&clip);
         CTRL* lean=v.rc.target; DeleteCtrl(&lean); v.rc.target=nullptr;
     }
     s_vehicles.clear(); ResetVehicleBindings();
@@ -361,6 +363,8 @@ void CloneVehicle(const LO* source,LO* destination) {
     // The source owns its suspension controller, contacts and live sound handles.
     v->rc.engine=v->rc.rev=CSndRef(); v->rc.load=0.0f; v->rc.air=false;
     v->rc.target=nullptr; v->rc.follow=nullptr; v->truck.impacts=nullptr;
+    for (auto& clip:v->rc.punching) clip=nullptr;
+    for (auto& clip:v->rc.punch) clip=nullptr;
     for (LO*& dust:v->rc.dust) dust=nullptr;
     for (auto& a:v->attachments) { a=std::make_shared<VEHICLEATTACH>(*a); a->owner=v->owner; a->meshBinding=nullptr; a->binding=nullptr; a->mesh=nullptr; a->anchor=nullptr; a->machine=nullptr; }
     for (auto& side:v->sides) { side.node=nullptr; side.controller=nullptr; }
