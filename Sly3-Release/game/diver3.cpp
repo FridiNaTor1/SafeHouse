@@ -126,6 +126,7 @@ struct DIVER3
     float stroke = 0.0f;               // +0x19C: the stroke's clip (0..1)
     glm::vec3 dirStroke{1, 0, 0};      // +0x1A0 (in the object's frame)
     bool stickStroke = false;           // native input latch, Kaine tunnel only
+    glm::vec3 stickDir{};
     int hpShown = 0;                   // +0x1B0
     float dtFlash = 2.0f;              // +0x1B4 (1932)
     float flash = 0.0f;                // +0x1B8
@@ -367,8 +368,10 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
     if (!ppad) { d.stickStroke = false; return; }
     // Both the tunnel and Dr. M can use mode 2. Only the tunnel (4403)
     // needs continuous dodging. The boss and the open dive keep their aim.
-    const TASK3* task = g_tasks3.ptaskActive;
-    const bool tunnel = d.mode == 2 && task && task->oid == 4403 && task->nState == 1;
+    // The camera task (4398) stays current until the tunnel exit. The
+    // obstacle run itself is already live while Dimitri has the controls.
+    const TASK3* task = d.mode == 2 ? PtaskFind3(4403) : nullptr;
+    const bool tunnel = task && task->pjob == g_tasks3.pjobCur && task->nState == 1;
     const bool ready = d.stroke <= 0.0001f;
     const uint32_t face = GrfPadctlPressedWithin(ppad, 0xF0, 0.0f);
     const uint32_t repeat = tunnel && ready && !face ? ppad->grfbtn & 0xF0 : 0;
@@ -386,7 +389,11 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
         const float y = std::fabs(ppad->y) < 0.05f ? 0.0f : ppad->y;
         const glm::vec3 dir = glm::normalize(glm::vec3(0, -x, y)) * std::min(ppad->uJoy, 1.0f);
         if (start) Stroke(d, dir);
-        else d.dirStroke = dir;  // steer the current impulse without starting a new one
+        // Physics tapers a vertical impulse as the camera tilts. Writing
+        // the same direction each frame would undo that taper on a hold.
+        else if (glm::dot(dir - d.stickDir, dir - d.stickDir) > 0.0001f)
+            d.dirStroke = dir;
+        d.stickDir = dir;
     }
     switch (d.mode)
     {
