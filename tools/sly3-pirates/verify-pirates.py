@@ -140,6 +140,45 @@ DECK = (
     *("ship3: 44092/0 fires side 0 from 44908 at 19322 " for _ in range(6)),
 )
 
+RC_SENTRY = (
+    PORT,
+    "route: step 1's player 38546 current ",
+    "rccar3: 38546 mode 1 drive 1050 ",
+    "route: completed at frame ",
+    "sentry: stationary RC car",
+    "sentry: clear sight",
+    "sentry: detected",
+    *(event for hp in (95, 90, 85, 80) for event in (
+        "sentry: attack", "sentry: targeted shot",
+        f"rc3: 38546 hit by 24849 (kind 0x100 amount -5): hp {hp} / 100 ",
+        "sentry: hit confirmed")),
+)
+
+
+def verify_sentry(lines):
+    # A patrol can launch the same projectile without a target. Associate each
+    # shot with its own gun and owner before counting damage on the RC car.
+    targeted = False
+    for line in lines:
+        yield line
+        if line.startswith("rccar3: 38546 mode 1 drive 0 ") and "vel 0 wheels 4" in line and "hp 100/100" in line:
+            yield "sentry: stationary RC car"
+        elif line.startswith("det 46739 k 0 ") and " in 1 in2 -1 hidden 0 blocked 0 grf 0 vol 8701" in line:
+            yield "sentry: clear sight"
+        elif re.match(r"detstate t \S+ det 648 owner 46739 target 38546 0 -> 1$", line):
+            yield "sentry: detected"
+        elif re.match(r"stack: t \S+ guard 46739 \S+ 9C A5 A4 9F\b", line):
+            yield "sentry: attack"
+        elif line.startswith("launch: "):
+            targeted = bool(re.match(r"launch: t \S+ 24849 \(cid 0x5B\) .* target 38546 ", line))
+        elif line.startswith("  target cid "):
+            if targeted and line.rstrip() == "  target cid 0x55 parent -1 in 1; launcher 8439 parent 46739":
+                yield "sentry: targeted shot"
+            targeted = False
+        elif re.match(r"act: t \S+ guard 46739: its hit on 38546 landed$", line):
+            yield "sentry: hit confirmed"
+
+
 RC_MARKER = (
     "flow: world 31 p_ext loaded ",
     "route: step 1's player 38546 current ",
@@ -792,6 +831,9 @@ SCENARIOS = {
     "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
+    "rc-sentry": ("31:3916", 2100, dict(SLY2N_HITDEBUG="1", SLY2N_ACTDEBUG="1", SLY2N_DETSTATE="1",
+                                        SLY2N_DETDEBUG="1", SLY2N_DETOID="38546", SLY3_RCPRINT="1",
+                                        SLY2_LANGUAGE="dutch"), RC_SENTRY),
     "rc-marker": ("31:3916", 3500, dict(SLY2N_MARKERPRINT="1"), RC_MARKER),
     "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="1", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
     "plank": ("31:4150", 8490, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), PLANK),
@@ -835,6 +877,8 @@ def verify(lines, expected, *, usa=False):
         lines = verify_sea_chest(lines)
     if expected is SEA_CHART:
         lines = verify_chart(lines)
+    if expected is RC_SENTRY:
+        lines = verify_sentry(lines)
     if expected is RC_MARKER:
         # A stick click alone is insufficient if no job objective is live.
         lines = ("active objective marker" if line.startswith("  marker ") and
@@ -848,6 +892,8 @@ def verify(lines, expected, *, usa=False):
     strict_events = pickups if expected is RINGS or expected is DIVE_RETRY else ()
     if expected is SEA_CHEST:
         strict_events = SEA_CHEST[3:]
+    if expected is RC_SENTRY:
+        strict_events = ("sentry: targeted shot", "rc3: 38546 hit by ", "sentry: hit confirmed")
     if expected is JOLLY_WHEELS:
         strict_events = ("event 5 of 45199 ", *(f"task3: state {n} -> 2 " for n in range(4044, 4048)))
         if usa:
@@ -873,4 +919,4 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker"})
+                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker", "rc-sentry"})
