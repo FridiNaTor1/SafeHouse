@@ -136,6 +136,7 @@ endif()
 # ---- the Switch layer, shared by the launcher and the games
 add_library(cane_switch STATIC
   "${root}/platform/switch/runtime.cpp"
+  "${root}/platform/switch/network.cpp"
   "${root}/platform/switch/glfw_switch.cpp"
   "${root}/platform/switch/audio_switch.cpp"
   "${root}/platform/switch/audio_audren.cpp"

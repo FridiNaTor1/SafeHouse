@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -30,7 +31,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #if defined(__SWITCH__)
+#include <mutex>
 #include <switch.h>
+#include "platform/switch/network.h"
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <sys/random.h>
 #endif
@@ -45,6 +48,8 @@ using Key = std::array<uint8_t, 32>;
 constexpr std::string_view kMagic = "WSA1", kInfo = "WarriorSpy account v1";
 constexpr size_t kTag = 16;
 constexpr int kConnectMs = 10000, kWaitMs = 30000;   // (the longest silence of the server)
+constexpr int kLookMs = 100;                         // (how often a wait looks whether requests are refused by now)
+std::atomic<bool> g_refused{false};
 
 // The server of WarriorSpy's games and its account key, as `warriorspy public-key` prints it
 constexpr const char* kHost = "warriorspy.fridinator.fo";
@@ -80,18 +85,24 @@ int pollSocket(Socket s, short events, int ms) {
 bool interrupted() { return errno == EINTR; }
 #endif
 
-void startNetwork() {
+// What the sockets need to work: held by a connection, and by a search for the server's address
+#if defined(__SWITCH__)
+using Network = CaneSwitch::Network;
+#else
+struct Network {
+    bool Connected() const {
 #if defined(_WIN32)
-    static const int started = [] {
-        WSADATA data;
-        return WSAStartup(MAKEWORD(2, 2), &data);
-    }();
-    require(started == 0, "No network");
-#elif defined(__SWITCH__)
-    static const Result started = socketInitializeDefault();   // (an error also when the program did so already)
-    (void)started;
+        static const int started = [] {
+            WSADATA data;
+            return WSAStartup(MAKEWORD(2, 2), &data);
+        }();
+        return started == 0;
+#else
+        return true;
 #endif
-}
+    }
+};
+#endif
 
 void randomBytes(uint8_t* out, size_t size) {
 #if defined(_WIN32)
@@ -109,15 +120,27 @@ struct Address {
     sockaddr_storage at{};
     socklen_t size = 0;
 };
+#if defined(__SWITCH__)
+// The searches under way, by the handle that ends one (refuse)
+std::mutex g_searchLock;
+std::vector<u32> g_searches;
+#endif
 // The resolver cannot be interrupted: its thread is left behind when it takes too long. (IPv6 is for networks that have
 // nothing else and translate to the server's IPv4 address, as many phones' do.)
 std::vector<Address> resolve(const std::string& host, uint16_t port) {
     std::promise<std::vector<Address>> promise;
     auto found = promise.get_future();
     std::thread([host, port, promise = std::move(promise)]() mutable {
+        [[maybe_unused]] const Network network{};
         addrinfo hints{}, *list = nullptr;
 #if defined(__SWITCH__)
         hints.ai_family = AF_INET;
+        const u32 handle = resolverGetCancelHandle();
+        {
+            std::lock_guard lock(g_searchLock);
+            if (g_refused) return;
+            g_searches.push_back(handle);
+        }
 #else
         hints.ai_family = AF_UNSPEC;
 #endif
@@ -133,9 +156,16 @@ std::vector<Address> resolve(const std::string& host, uint16_t port) {
             }
             freeaddrinfo(list);
         }
+#if defined(__SWITCH__)
+        {
+            std::lock_guard lock(g_searchLock);
+            std::erase(g_searches, handle);
+        }
+#endif
         promise.set_value(std::move(all));
     }).detach();
-    require(found.wait_for(std::chrono::milliseconds(kConnectMs)) == std::future_status::ready, "The server's address was not found in time");
+    for (int waited = 0; found.wait_for(std::chrono::milliseconds(kLookMs)) != std::future_status::ready; waited += kLookMs)
+        require(waited < kConnectMs && !g_refused, "The server's address was not found in time");
     auto all = found.get();
     require(!all.empty(), "The server's address was not found");
     return all;
@@ -144,7 +174,7 @@ std::vector<Address> resolve(const std::string& host, uint16_t port) {
 class Tcp {
 public:
     Tcp(const std::string& host, uint16_t port) {
-        startNetwork();
+        require(!g_refused && m_network.Connected(), "No network");
         const auto until = Clock::now() + std::chrono::milliseconds(kConnectMs);
         for (const Address& to : resolve(host, port)) {
             m_socket = ::socket(to.at.ss_family, SOCK_STREAM, 0);
@@ -208,11 +238,13 @@ private:
         const auto until = Clock::now() + std::chrono::milliseconds(ms);
         for (;;) {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
-            const int n = pollSocket(m_socket, events, int(std::max<long long>(left, 0)));
+            if (g_refused) return false;
+            const int n = pollSocket(m_socket, events, int(std::clamp<long long>(left, 0, kLookMs)));
             if (n > 0) return true;
-            if (n == 0 || !interrupted()) return false;
+            if (n == 0 ? left <= kLookMs : !interrupted()) return false;
         }
     }
+    const Network m_network{};
     Socket m_socket = kNone;
 };
 
@@ -306,6 +338,15 @@ std::string unhex(std::string_view text) {
         out += char(a << 4 | b);
     }
     return out;
+}
+
+void refuse(bool on) {
+    g_refused = on;
+#if defined(__SWITCH__)
+    if (!on) return;
+    std::lock_guard lock(g_searchLock);
+    for (const u32 handle : g_searches) resolverCancel(handle);
+#endif
 }
 
 Server server() {

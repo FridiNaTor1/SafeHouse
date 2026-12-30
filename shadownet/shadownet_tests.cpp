@@ -93,6 +93,20 @@ static void silentServer(const fs::path& dir) {
         if (t->ready()) t->take();   // (the two that had nothing to ask)
         else CHECK(t->running());
     quick("leaving the page", [&] { tasks.clear(); });
+    {   // refuse(): what waits ends within a moment, what is asked then fails at once, and afterwards all is as before
+        Task<std::string> waiting, late;
+        const auto asking = [&] { return launcher.saves().error.code; };
+        waiting.start(asking);
+        CHECK(::accept(listener, nullptr, nullptr) >= 0);
+        const auto start = clock::now();
+        spy::refuse(true);
+        while (waiting.running() && clock::now() - start < std::chrono::seconds(2)) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(clock::now() - start < std::chrono::milliseconds(500) && waiting.ready() && waiting.take() == "network");
+        quick("a refused request", [&] { CHECK(launcher.saves().error.code == "network"); });
+        spy::refuse(false);
+        late.start(asking);
+        CHECK(::accept(listener, nullptr, nullptr) >= 0 && late.running());
+    }
     quick("signing out here", [&] { game.forget(); });
     quick("signedIn() of the other", [&] { CHECK(!launcher.signedIn()); });
     ::unsetenv("SHADOWNET_SERVER");
