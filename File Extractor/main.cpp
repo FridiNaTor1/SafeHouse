@@ -1566,7 +1566,7 @@ static int Extract(int argc, char** argv)
             std::cout << (bad ? "MISMATCHES: " + std::to_string(bad) : std::string("every file rebuilds exactly")) << "\n";
             return bad ? 1 : 0;
         }
-        else if(option=="--game" && i+1<args.size() && args[i+1]=="sly4") {
+        else if(option=="--game" && i+1<args.size() && args[i+1]=="sly4" && cane::sly4Open()) {
             g_nonInteractive = true;
             bool reinstall = false, addTrophies = false;
             for (size_t k = i + 2; k < args.size(); ++k) {

@@ -139,8 +139,8 @@ void dumpLayout(const cane::fs::path& file, const ImRect& focus, const ui::Shell
     auto entries = cane::json::array();
     for (const auto& e : ui::layoutEntries())
         entries.push_back({{"label", e.label}, {"x", e.rect.Min.x}, {"y", e.rect.Min.y}, {"w", e.rect.GetWidth()}, {"h", e.rect.GetHeight()}});
-    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation", "mods"};
-    static_assert(std::size(views) == static_cast<size_t>(ui::View::Mods) + 1);
+    static constexpr const char* views[] = {"game", "install", "settings", "about", "editor", "localisation", "mods", "shadownet"};
+    static_assert(std::size(views) == static_cast<size_t>(ui::View::ShadowNet) + 1);
     cane::json out{{"entries", entries},
                    {"family", cane::input::familyId(cane::input::tracker().family())},
                    {"atlas", cane::input::promptAtlas().uploaded()},
@@ -415,6 +415,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     job.logging = &logging;
     ui::Shell shell;
     shell.game = fixture && fixture->game ? *fixture->game : backend.lastGame();
+    if (!(fixture && fixture->game) && !cane::listed(shell.game)) shell.game = GameId::Sly1;
     ui::GamePage page(backend, job);
     ui::InstallPage install(backend, job);
     ui::SettingsPage settings(backend, job, window);
@@ -1540,6 +1541,8 @@ int main(int argc, char** argv) {
             }
 #endif
 #if defined(CANE_PRIVATE_PS3_TOOLS)
+            if (!cane::sly4Open() && (args[0] == "--install-sly4" || (args[0] == "--play" && args.size() >= 2 && args[1] == "sly4")))
+                throw std::runtime_error(cane::trf("%s is still in development", cane::game(GameId::Sly4).title));
             if (args[0] == "--install-sly4") {
                 if (args.size() != 2) throw std::runtime_error("Usage: safehouse --install-sly4 SOURCE");
                 cane::sly4::installFromLauncher(backend, args[1], cancel, log);

@@ -11,11 +11,13 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "shadownet/saves.h"
 #include "shadownet/shadownet.h"
+#include "shadownet/speedrun.h"
 #include "shadownet/tasks.h"
 #include "../shadownet_countries.h"
 #include "trophies_view.h"
@@ -135,7 +137,7 @@ public:
                                {"platform", "windows"}, {"uploaded_at", t - 86400}, {"progress", {{"percent", 64}}}};
         m_savesLoaded = true;
         m_local.clear();
-        for (const auto& g : kGames) m_local[g.key] = {};
+        for (const auto& g : gameRows()) m_local[g.key] = {};
         for (int i : {0, 1, 4}) {
             shadownet::saves::Slot s;
             s.index = i;
@@ -163,9 +165,8 @@ public:
         if (screen == "boards") {
             m_section = Boards;
             m_boardGame = 3;  // Hackpack (index into kGames); its boards are the per-stage score boards
-            m_boardsList = json::array({{{"id", "hackpack.any"}, {"title", "Any%"}, {"kind", "speedrun"}},
-                                        {{"id", "hackpack.SparkRunner.SparkRunnerA"}, {"title", "SparkRunnerA"}, {"kind", "score"}}});
-            m_boardIndex = 1;
+            m_boardsList = json::array({{{"id", "hackpack.SparkRunner.SparkRunnerA"}, {"title", "SparkRunnerA"}, {"kind", "score"}}});
+            m_boardIndex = 0;
             json entries = json::array();
             const char* tags[] = {"Carmelita", "FridiNaTor", "Murray_", "Bentley.Hacks", "Penelope", "DimitriLousteau"};
             const char* countries[] = {"US", "FO", "AU", "CA", "GB", "FR"};
@@ -196,7 +197,7 @@ public:
     void draw(bool gameRunning) {
         poll();
         m_gameRunning = gameRunning;
-        titleBar("ShadowNet", false, tr("Your SafeHouse account: Cross-Saves between your devices and the leaderboards of every game."));
+        titleBar("ShadowNet", false, tr("Your SafeHouse account: Cross-Saves between your devices and the leaderboards of Bentley's Hackpack."));
         if (unavailable()) {
             banner("sn-unavailable", shadownetError({0, "unavailable", {}, {}}), BannerTone::Info, false);
             gap(8);
@@ -256,6 +257,8 @@ private:
     };
     static constexpr GameRow kGames[] = { { "sly1", GameId::Sly1 }, { "sly2", GameId::Sly2 }, { "sly3", GameId::Sly3 },
                                           { "hackpack", GameId::Hackpack }, { "sly4", GameId::Sly4 } };
+    // (Sly 4, the last, only with SAFEHOUSE_SLY4=1: platform/games.h sly4Open)
+    static std::span<const GameRow> gameRows() { return std::span<const GameRow>(kGames).first(sly4Open() ? 5 : 4); }
 
     // ------------------------------------------------------------------ state
     bool unavailable() const { return m_fixture ? m_fixtureUnavailable : shadownet::availability() != shadownet::Availability::Available; }
@@ -297,6 +300,9 @@ private:
         if (m_boardsTask.ready()) {
             auto r = m_boardsTask.take();
             m_boardsList = r.ok() ? r.value.value("boards", json::array()) : json::array();
+            if (!shadownet::speedrun::offered() && m_boardsList.is_array())
+                m_boardsList.erase(std::remove_if(m_boardsList.begin(), m_boardsList.end(),
+                                                  [](const json& b) { return b.value("kind", "") == "speedrun"; }), m_boardsList.end());
             if (!r.ok()) failed(r.error);
             m_boardIndex = std::clamp(m_boardIndex, 0, std::max(0, static_cast<int>(m_boardsList.size()) - 1));
             loadBoard();
@@ -659,7 +665,7 @@ private:
     void loadSaves() {
         if (m_fixture || m_savesLoading) return;
         m_local.clear();
-        for (const auto& g : kGames) m_local[g.key] = shadownet::saves::list(g.key, m_backend.userDir(g.id));
+        for (const auto& g : gameRows()) m_local[g.key] = shadownet::saves::list(g.key, m_backend.userDir(g.id));
         m_savesLoading = true;
         m_savesTask.start([this] { return m_client.saves(); });
     }
@@ -689,7 +695,7 @@ private:
         if (m_savesLoading) working();
         gap(6);
         const float w = std::min(ImGui::GetContentRegionAvail().x, px(1000));
-        for (const auto& g : kGames) {
+        for (const auto& g : gameRows()) {
             ImGui::PushID(g.key);
             beginCard("sn-game", { w, 0 }, 18);
             text(game(g.id).title, fonts().heading);
@@ -770,6 +776,7 @@ private:
     // ------------------------------------------------------------------ leaderboards
     void loadBoards() {
         if (m_fixture) return;
+        if (!shadownet::speedrun::offered()) m_boardGame = 3;   // (score boards: Bentley's Hackpack alone has them)
         const std::string g = kGames[static_cast<size_t>(std::clamp(m_boardGame, 0, 4))].key;
         m_boardsTask.start([this, g] { return m_client.boards(g); });
     }
@@ -803,13 +810,17 @@ private:
     }
     void boardsSection() {
         const float w = ImGui::GetContentRegionAvail().x;
-        const char* games[] = { "Sly 1", "Sly 2", "Sly 3", "Hackpack", "Sly 4" };
-        if (segmented("sn-board-game", &m_boardGame, games, std::min(w, px(640)))) {
-            m_boardIndex = 0;
-            m_boardOffset = 0;
-            m_boardsList = json::array();
-            m_board = json::object();
-            loadBoards();
+        if (shadownet::speedrun::offered()) {
+            const char* games[] = { "Sly 1", "Sly 2", "Sly 3", "Hackpack", "Sly 4" };
+            if (segmented("sn-board-game", &m_boardGame, std::span<const char* const>(games).first(gameRows().size()), std::min(w, px(640)))) {
+                m_boardIndex = 0;
+                m_boardOffset = 0;
+                m_boardsList = json::array();
+                m_board = json::object();
+                loadBoards();
+            }
+        } else {
+            text(game(GameId::Hackpack).title, fonts().heading);
         }
         gap(10);
         // category, version, platform

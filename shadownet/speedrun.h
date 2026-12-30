@@ -19,6 +19,14 @@
 namespace shadownet::speedrun {
 
 inline constexpr const char* kBoardEnv = "SAFEHOUSE_SPEEDRUN";
+inline constexpr const char* kOfferEnv = "SAFEHOUSE_SPEEDRUNS";
+
+// Speedrunner mode is not offered for now (a later version's feature): without SAFEHOUSE_SPEEDRUNS=1 the launcher shows
+// no way into it, no speedrun board, and a game ignores a run it is started with. A player's Speedrun folder stays.
+inline bool offered() {
+    const char* v = std::getenv(kOfferEnv);
+    return v && std::string(v) == "1";
+}
 
 // The board of this session ("" : not a speedrun): SAFEHOUSE_SPEEDRUN, else <user-dir>/speedrun.txt (the launcher
 // writes both; Android starts the games without its environment). Read once.
@@ -27,6 +35,10 @@ inline std::string& boardSetting() {
     return b;
 }
 inline void init(const std::filesystem::path& userDir) {
+    if (!offered()) {
+        boardSetting().clear();
+        return;
+    }
     const char* v = std::getenv(kBoardEnv);
     std::string b = v ? v : "";
     if (b.empty() && !userDir.empty()) b = readSmallFile(userDir / "speedrun.txt");
