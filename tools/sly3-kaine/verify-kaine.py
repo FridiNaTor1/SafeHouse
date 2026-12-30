@@ -94,6 +94,7 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
     if expected is RESCUE_TALK:
         lines = check_rescue_shots(lines)
     if expected is RESCUE:
+        reject = ("hit3: guard 28 hp 0/40 ",)
         lines = check_beast_motion(lines)
     if expected is BOSS or expected is CREDITS:
         # The USA movie table has different indices for the ending and credits.
@@ -123,6 +124,8 @@ RESCUE = (
     "flow: world 35 m_ext loaded ",
     "task3: state 1841 -> 2 (state 1)",
     "task3: state 4354 -> 1 (state 0)",
+    # Both recordings take the first real hit before the crossing.
+    "hit3: guard 28 hp 30/40 flags 0x8 -> hit",
     "exec 4355 [9] 19 dock",
     "exec 4340 [1] 52 dialog",
     "exec 4358 [12] 45 block45",
@@ -133,6 +136,7 @@ RESCUE = (
     "projectile 8464 hits 15151 (cid 0x2F): filter 0x800 state -25 launcher 28",
     "task3: state 4354 -> 2 (state 1)",
     *RESCUE_TALK[1:],
+    "jobend3: job 4327 state 1 ",
 )
 
 
@@ -487,7 +491,7 @@ TENTH = (
 SHARK_FLAGS = dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1", SLY3_RIDEPRINT="1")
 
 RESCUE_TESTS = {
-    "rescue": ("35:1841", 16500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY3_TRIGPRINT="1",
+    "rescue": ("35:1841", 17500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY3_TRIGPRINT="1",
                                       SLY2N_HITDEBUG="1", SLY2N_POSPRINT="15151:15"), RESCUE),
     "rescue-talk": ("35:4367", 6400, dict(SLY2_LANGUAGE="dutch", SLY3_DRAWMATPRINT="28", SLY2N_SCENEOID="28",
                                           SLY2N_SHOTAT="460,930,1650,2140"), RESCUE_TALK),
@@ -524,7 +528,8 @@ for chapter in ("gauntlet-ninth", "gauntlet-tenth"):
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, {**SCENARIOS, **RESCUE_TESTS}, verify, __doc__, sizes={"rescue-talk": "640x360"},
+    replay["run"](HERE, {**SCENARIOS, **RESCUE_TESTS}, verify, __doc__,
+                  sizes={"rescue": "640x360", "rescue-talk": "640x360"},
                   save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
                   usa_scenarios={"rescue", "rescue-talk", "gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
                                  "gauntlet-ninth-hooks", "gauntlet-tenth-hooks",

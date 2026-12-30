@@ -15,6 +15,8 @@ any order before 4455. This data check cannot establish playability.
 Run one scenario at a time with an extracted installation of the matching region.
 
 ```powershell
+python -B tools/sly3-kaine/verify-kaine.py $game $pal rescue
+python -B tools/sly3-kaine/verify-kaine.py $game $usa rescue
 python -B tools/sly3-kaine/verify-kaine.py $game $pal rescue-talk
 python -B tools/sly3-kaine/verify-kaine.py $game $pal gauntlet-sixth --save $palParagliderSlot
 python -B tools/sly3-kaine/verify-kaine.py $game $usa vault-keys
@@ -23,7 +25,7 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 
 | Start | Segment and next checkpoint | Scenario | Region |
 |---|---|---|---|
-| 35:1841 | Free Sly, fight 4354, then 4367 through the handoff to 1842 | `rescue` | Both, experimental |
+| 35:1841 | Free Sly, fight 4354, then 4367 through the handoff to 1842 | `rescue` | Both |
 | 35:4367 | Carmelita's four replies, release of the Dr. M proxy, 1842 | `rescue-talk` | Both |
 | 35:1842 | Shark group 1, gather 4377, attack 4379, then 4381 | — | — |
 | 35:4381 | Shark group 2 through 4385 | `shark-second` | PAL |
@@ -43,10 +45,11 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 | 37:4523 | All four keys on stand 4, 4538, then 39:1848 at 9836 | `vault-keys` | Both |
 | 39:1848 | Sly vs. Dr. M 4550, Carmelita 4560, ending, credits and menu | `credits` | Both |
 
-The experimental rescue recording still needs a successful end-to-end replay
-on each edition. It checks the crossing sensor, the beast's starting position,
-movement between platforms and landing during the fight. A teleport at the next
-cut would fail. Run it separately from the shorter dialogue test.
+The two rescue recordings use different controller timings. Both check that
+Carmelita takes damage, crosses the platforms and fires on the beast after its
+jump. The verifier checks the beast's movement and landing during the fight,
+the dialogue and the handoff to 1842. Use the separate `rescue-talk` replay
+for the camera and visibility checks.
 
 The tunnel replay deliberately checks a death and retry at 4408. The two
 Gauntlet replays needing a save copy a PAL slot with the paraglider purchased.
