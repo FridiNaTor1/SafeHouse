@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Choose %s to match the normal camera direction on this axis.": "Choose %s to match the normal camera direction on this axis.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 overrides resolution scale. Lower percentages run faster.",
   "Lower values run faster. Higher values sharpen the image.": "Lower values run faster. Higher values sharpen the image.",
   "Mip bias": "Mip bias",

@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Choose %s to match the normal camera direction on this axis.": "Kies %s om op deze as de richting van de gewone camera te volgen.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 vervangt de resolutieschaal. Een lager percentage geeft betere prestaties.",
   "Lower values run faster. Higher values sharpen the image.": "Lagere waarden zijn sneller. Hogere waarden maken het beeld scherper.",
   "Mip bias": "Mip-bias",

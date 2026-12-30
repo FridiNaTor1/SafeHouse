@@ -6,6 +6,7 @@
   "script": "japanese"
  },
  "strings": {
+  "Choose %s to match the normal camera direction on this axis.": "「%s」を選ぶと、この軸の操作方向が通常のカメラと同じになります。",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 は解像度スケールより優先されます。割合を下げると動作が速くなります。",
   "Lower values run faster. Higher values sharpen the image.": "値を下げると動作が速くなり、上げると画像がよりシャープになります。",
   "Mip bias": "ミップバイアス",

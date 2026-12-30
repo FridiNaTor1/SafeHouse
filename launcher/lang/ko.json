@@ -6,6 +6,7 @@
   "script": "korean"
  },
  "strings": {
+  "Choose %s to match the normal camera direction on this axis.": "%s 선택 시 이 축의 조작 방향이 일반 카메라와 같아집니다.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1이 해상도 배율보다 우선합니다. 비율이 낮으면 성능이 향상됩니다.",
   "Lower values run faster. Higher values sharpen the image.": "낮은 값은 성능을 높이고 높은 값은 화면을 더 선명하게 합니다.",
   "Mip bias": "밉 바이어스",

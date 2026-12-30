@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Choose %s to match the normal camera direction on this axis.": "Valitse %s, jos haluat käyttää tällä akselilla tavallisen kameran suuntaa.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 korvaa tarkkuuden skaalauksen. Pienempi prosentti parantaa suorituskykyä.",
   "Lower values run faster. Higher values sharpen the image.": "Pienet arvot parantavat suorituskykyä. Suuret arvot terävöittävät kuvaa.",
   "Mip bias": "Mip-siirtymä",

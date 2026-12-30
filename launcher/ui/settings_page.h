@@ -2087,14 +2087,16 @@ private:
                                                       N_("Swimming"), N_("Harpoon") };
                 const std::vector<std::string> values{ tr("Default"), tr("Reversed") };
                 const std::vector<std::string> linked{ values[0], values[1], tr(kinds[0]) };
+                const std::string followHelp = trf("Choose %s to match the normal camera direction on this axis.", tr(kinds[0]));
                 for (int k = 0; k < 7; ++k)
                     for (int a = 0; a < 2; ++a) {
                         int v = m_sly2.game.camReverse[k][a];
                         const std::string label = a ? trf("%s up / down", tr(kinds[k])) : trf("%s left / right", tr(kinds[k]));
-                        if (stepperRow(label.c_str(), &v, settings::sly3CanFollowCamera(k) ? linked : values))
-                            m_sly2.game.camReverse[k][a] = v, commit();
+                        const bool canFollow = settings::sly3CanFollowCamera(k);
+                        if (stepperRow(label.c_str(), &v, canFollow ? linked : values)) m_sly2.game.camReverse[k][a] = v, commit();
+                        describe(canFollow ? followHelp.c_str() :
+                                 tr("The original's Camera Options for each kind of camera. The same as the in-game Camera Options."));
                     }
-                describe(tr("The original's Camera Options for each kind of camera. The same as the in-game Camera Options."));
             }
         }
         if (!advanced) for (int i = 0; i < settings::kBindingCount; ++i) bindingRow(i, true, family);
