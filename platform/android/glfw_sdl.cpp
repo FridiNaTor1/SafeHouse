@@ -417,8 +417,12 @@ void event(const SDL_Event& ev) {
         break;
     }
     case SDL_MOUSEMOTION:
-        if(ImGui::GetCurrentContext())ImGui::GetIO().AddMouseSourceEvent(ev.motion.which==SDL_TOUCH_MOUSEID?ImGuiMouseSource_TouchScreen:ImGuiMouseSource_Mouse);
-        if(ev.motion.which!=SDL_TOUCH_MOUSEID && (ev.motion.xrel || ev.motion.yrel))useTouchControls(false);
+        // (a position that did not move, as after a return from another activity, is no mouse in use)
+        if(ev.motion.which==SDL_TOUCH_MOUSEID || ev.motion.xrel || ev.motion.yrel) {
+            const bool finger=ev.motion.which==SDL_TOUCH_MOUSEID;
+            if(ImGui::GetCurrentContext())ImGui::GetIO().AddMouseSourceEvent(finger?ImGuiMouseSource_TouchScreen:ImGuiMouseSource_Mouse);
+            if(!finger)useTouchControls(false);
+        }
         {const auto position=logicalPosition(w,float(ev.motion.x),float(ev.motion.y));w->x=position.x;w->y=position.y;}
         if(w->cursor)w->cursor(w,w->x,w->y);break;
     case SDL_MOUSEBUTTONDOWN:case SDL_MOUSEBUTTONUP: {
