@@ -972,6 +972,12 @@ bool CycleNative(int id, int direction = 1, bool wrap = true, const sly3::pauseh
     return ApplyDisplay();
 }
 
+bool FCameraOption(int kind, int axis)
+{
+    const bool invert = axis ? g_pcinput.fPadInvertCameraY : g_pcinput.fPadInvertCameraX;
+    return cane::settings::sly3CameraReversed(g_saveopts.camPreference, kind, axis, invert);
+}
+
 // orig3 0x001D3DF0 (an option entry shows the setting's value)
 // (PC, Settings.ini: display.h SAVEOPTS) the save's option flags mirror the options: every record the game keeps or
 // writes carries them (the original, or an older build, that loads the save gets the same options). The values equal
@@ -993,8 +999,8 @@ void SyncRecordOptions()
     // the Camera Options of the seven camera kinds (0x345F90)
     for (int kind = 0; kind < 7; ++kind)
         for (int a = 0; a < 2; ++a)
-            if (const CRef r = RefCamPref(kind, a != 0); r.m_tagk != TAGK_Nil && (NRef(r) != 0) != g_saveopts.afCamReverse[kind][a])
-                SetCamPref(kind, a != 0, g_saveopts.afCamReverse[kind][a]);
+            if (const CRef r = RefCamPref(kind, a != 0); r.m_tagk != TAGK_Nil && (NRef(r) != 0) != FCameraOption(kind, a))
+                SetCamPref(kind, a != 0, FCameraOption(kind, a));
 }
 
 void InitOptionText(MENUENT& e)
@@ -1005,8 +1011,8 @@ void InitOptionText(MENUENT& e)
         case 0x5C: case 0x5D: case 0x5E: e.id = g_saveopts.speakers == 1 ? 0x5C : g_saveopts.speakers == 2 ? 0x5D : 0x5E; return;
         case 0x5F: case 0x60: e.id = g_saveopts.fHeadset ? 0x5F : 0x60; return;
         case 0x58: case 0x59: e.id = g_fControllerVibration ? 0x58 : 0x59; return;
-        case 0x8F: case 0x90: e.id = g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][0] ? 0x90 : 0x8F; return;
-        case 0x91: case 0x92: e.id = g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][1] ? 0x92 : 0x91; return;
+        case 0x8F: case 0x90: e.id = FCameraOption(std::clamp(s_kindCamera, 0, 7), 0) ? 0x90 : 0x8F; return;
+        case 0x91: case 0x92: e.id = FCameraOption(std::clamp(s_kindCamera, 0, 7), 1) ? 0x92 : 0x91; return;
         default: break;
         }
     switch (e.id)
@@ -1053,8 +1059,8 @@ void ApplyOption(const MENUENT& e)
         case 0x5C: g_saveopts.speakers = cane::settings::Speakers_Mono; break;
         case 0x58: case 0x59: g_fControllerVibration = e.id == 0x58; break;
         case 0x5F: case 0x60: g_saveopts.fHeadset = e.id == 0x5F; break;
-        case 0x8F: case 0x90: g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][0] = e.id == 0x90; break;
-        case 0x91: case 0x92: g_saveopts.afCamReverse[std::clamp(s_kindCamera, 0, 7)][1] = e.id == 0x92; break;
+        case 0x8F: case 0x90: g_saveopts.camPreference[std::clamp(s_kindCamera, 0, 7)][0] = e.id == 0x90; break;
+        case 0x91: case 0x92: g_saveopts.camPreference[std::clamp(s_kindCamera, 0, 7)][1] = e.id == 0x92; break;
         case m3::TX_MUSIC: case m3::TX_EFFECTS: break;
         default: fSave = false; break;
         }
@@ -2697,7 +2703,7 @@ void ApplyGameSettings(const GAMESAVE& gs)
 // (the camera code) the Camera Options… page's setting of a camera kind: Left/Right (fVertical false) or Up/Down reversed
 bool FCamReverse3(int kind, bool fVertical)
 {
-    if (g_saveopts.fStore && kind >= 0 && kind < 8) return g_saveopts.afCamReverse[kind][fVertical ? 1 : 0];   // (PC: Settings.ini)
+    if (g_saveopts.fStore && kind >= 0 && kind < 8) return FCameraOption(kind, fVertical ? 1 : 0);
     return NRef(RefCamPref(kind, fVertical)) != 0;
 }
 

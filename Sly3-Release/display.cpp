@@ -78,7 +78,7 @@ void FromGameOptions(const st::Sly2GameOptions& o)
     g_saveopts.fTextureStreaming = o.textureStreaming != 0;
     SetTextureModStreamingEnabled(g_saveopts.fTextureStreaming);
     for (int k = 0; k < 8; ++k)
-        for (int a = 0; a < 2; ++a) g_saveopts.afCamReverse[k][a] = o.camReverse[k][a] != 0;
+        for (int a = 0; a < 2; ++a) g_saveopts.camPreference[k][a] = o.camReverse[k][a];
     g_saveopts.f3dMode = o.mode3d != 0;
     g_display.fNativeOpenGLPresentation = o.nativeOpenGLPresentation != 0;
     ApplySoundOptions();
@@ -98,7 +98,7 @@ void ToGameOptions(st::Sly2GameOptions& o)
     o.textureCache = g_saveopts.fTextureCache ? 1 : 0;
     o.textureStreaming = g_saveopts.fTextureStreaming ? 1 : 0;
     for (int k = 0; k < 8; ++k)
-        for (int a = 0; a < 2; ++a) o.camReverse[k][a] = g_saveopts.afCamReverse[k][a] ? 1 : 0;
+        for (int a = 0; a < 2; ++a) o.camReverse[k][a] = g_saveopts.camPreference[k][a];
     o.mode3d = g_saveopts.f3dMode ? 1 : 0;
 }
 

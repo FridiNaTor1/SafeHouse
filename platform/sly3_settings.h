@@ -26,8 +26,29 @@ inline bool sly3HasKey(std::string_view section, std::string_view key) {
 }
 
 // Sly 3's Camera Options pages (the menu's 0x88..0x8E, one per camera kind: orig3 0x345F90), each with Left/Right
-// and Up/Down Default / Reversed (0x8F..0x92). The PS2 kept them in each save; here in [Controller].
+// and Up/Down Default / Reversed (0x8F..0x92). The game resolves linked axes before mirroring them into a save.
 inline constexpr const char* kSly3CameraKinds[7] = { "Camera", "Binocucom", "Grapple-Cam", "Turret", "Strafe", "Swimming", "Harpoon" };
+
+// Keep explicit PS2 choices (0/1) independent. Only missing axes inherit
+// the normal view, so changing one axis does not disconnect the other.
+inline constexpr int kSly3FollowCamera = 2;
+inline constexpr bool sly3CanFollowCamera(int kind) { return kind == 1 || kind == 4; }
+
+inline Sly2Settings sly3Defaults() {
+    Sly2Settings s;
+    for (int kind : {1, 4})
+        for (int& axis : s.game.camReverse[kind]) axis = kSly3FollowCamera;
+    return s;
+}
+
+inline bool sly3CameraReversed(const int prefs[8][2], int kind, int axis, bool padInvert) {
+    if (prefs[kind][axis] != kSly3FollowCamera || !sly3CanFollowCamera(kind)) return prefs[kind][axis] == 1;
+    const bool reversed = prefs[0][axis] == 1;
+    // Strafe shares the follow camera's orbit and stick inversion. Binocucom
+    // uses the left stick directly and pans the view instead of orbiting it.
+    if (kind == 4) return reversed;
+    return (reversed != padInvert) != (axis == 0);
+}
 
 // Sly 3 can skip the cel pass entirely. Keep the Sly 2 minimum unchanged.
 inline constexpr int kSly3OutlineThicknessMin = 0;
@@ -59,10 +80,14 @@ inline const std::vector<Sly2Key>& sly3Schema() {
             for (int axis = 0; axis < 2; ++axis) {
                 names.push_back(std::string(kSly3CameraKinds[kind]) + (axis ? " Up/Down" : " Left/Right"));
                 k.push_back({ "Controller", names.back().c_str(),
-                              kind == 0 && axis == 0 ? "The original's Camera Options for each camera: Default or Reversed" : nullptr,
-                              [kind, axis](const Sly2Settings& s) { return std::string(s.game.camReverse[kind][axis] ? "Reversed" : "Default"); },
+                              kind == 0 && axis == 0 ? "Default or Reversed. Use Camera for Binocucom or Strafe to follow the normal view per axis." : nullptr,
+                              [kind, axis](const Sly2Settings& s) {
+                                  const int choice = s.game.camReverse[kind][axis];
+                                  return std::string(choice == kSly3FollowCamera ? "Camera" : choice ? "Reversed" : "Default");
+                              },
                               [kind, axis](Sly2Settings& s, const std::string& v) {
                                   const std::string f = ini::keyForm(v);
+                                  if (sly3CanFollowCamera(kind) && f == "camera") return s.game.camReverse[kind][axis] = kSly3FollowCamera, true;
                                   if (f == "reversed" || f == "on") return s.game.camReverse[kind][axis] = 1, true;
                                   if (f == "default" || f == "off") return s.game.camReverse[kind][axis] = 0, true;
                                   return false;
@@ -99,7 +124,7 @@ inline const std::vector<std::pair<const char*, const char*>>& sly3Sections() {
 }
 
 inline const GameIniLayout& sly3Layout() {
-    static const GameIniLayout layout{ sly3Schema, sly3Sections, "SafeHouse - Sly 3: Honor Among Thieves settings.", false };
+    static const GameIniLayout layout{ sly3Schema, sly3Sections, "SafeHouse - Sly 3: Honor Among Thieves settings.", false, sly3Defaults };
     return layout;
 }
 

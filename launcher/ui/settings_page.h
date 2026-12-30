@@ -2086,11 +2086,13 @@ private:
                 static const char* const kinds[7] = { N_("Camera"), N_("Binocucom"), N_("Grapple-Cam"), N_("Turret"), N_("Strafe"),
                                                       N_("Swimming"), N_("Harpoon") };
                 const std::vector<std::string> values{ tr("Default"), tr("Reversed") };
+                const std::vector<std::string> linked{ values[0], values[1], tr(kinds[0]) };
                 for (int k = 0; k < 7; ++k)
                     for (int a = 0; a < 2; ++a) {
-                        int v = m_sly2.game.camReverse[k][a] ? 1 : 0;
+                        int v = m_sly2.game.camReverse[k][a];
                         const std::string label = a ? trf("%s up / down", tr(kinds[k])) : trf("%s left / right", tr(kinds[k]));
-                        if (stepperRow(label.c_str(), &v, values)) m_sly2.game.camReverse[k][a] = v, commit();
+                        if (stepperRow(label.c_str(), &v, settings::sly3CanFollowCamera(k) ? linked : values))
+                            m_sly2.game.camReverse[k][a] = v, commit();
                     }
                 describe(tr("The original's Camera Options for each kind of camera. The same as the in-game Camera Options."));
             }
