@@ -84,6 +84,13 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
             lines = survive_revisit(lines)
     if expected is TUNNEL:
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
+        if usa:
+            # The US exit dialogue outlasts the final idle input. Require the
+            # same victory, route completion, transition and return to land.
+            order = list(expected)
+            order.remove("route: completed at frame ")
+            order.insert(order.index("jobend3: job 4396 state 1 ") + 1, "route: completed at frame ")
+            expected = tuple(order)
     if expected is RESCUE_TALK:
         lines = check_rescue_shots(lines)
     if expected is RESCUE:
@@ -491,7 +498,7 @@ SCENARIOS = {
     "shark-second": ("35:4381", 3100, SHARK_FLAGS, SHARK_SECOND),
     "shark-third": ("35:4385", 4580, SHARK_FLAGS, SHARK_THIRD),
     "shark-fourth": ("35:4389", 12440, SHARK_FLAGS, SHARK_FOURTH),
-    "tunnel": ("35:1843", 11700, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_DIVEPRINT="1"), TUNNEL),
+    "tunnel": ("35:1843", 12100, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_DIVEPRINT="1"), TUNNEL),
     "gauntlet-sixth": ("38:4480", 21200, dict(SLY3_BCASTPRINT="1"), SIXTH),
     "gauntlet-tenth": ("38:4499", 6200, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), TENTH),
     "vault-keys": ("37:4523", 12700, dict(SLY2_LANGUAGE="dutch", SLY3_GADGETSLOTS="13", SLY2N_BOOTYPRINT="1"), VAULT_KEYS),
