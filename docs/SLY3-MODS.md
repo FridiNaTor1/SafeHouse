@@ -9,7 +9,7 @@ Get [SafeHouse for Windows x64 with SlyForge support](../downloads/slyforge-sdk/
 
 A mod with program code runs inside a sandbox: it can only do what you allowed in the review, and it cannot reach your files, other programs or the internet. Its own progress is kept apart from your saved games, which still load without the mod.
 
-Mr-Shakos publishes [SlyForge Studio and its sample mods](https://mr-shakos.github.io/SafeHouse/slyforge/) separately from the game. [Download the editor](https://mr-shakos.github.io/SafeHouse/slyforge/#download) or [pick a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods).
+Use [SlyForge Studio 1.2.0](https://mr-shakos.github.io/SafeHouse/slyforge/#download) to edit `.slyn` projects and export `.sly3mod` packages. To play an existing mod, [pick a package](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) and use a compatible SafeHouse game release. Installing Studio leaves your regular game installation separate.
 
 ## Try the included Astra Jetpack Pro
 
@@ -33,13 +33,13 @@ A launcher built with only native gadget support can include a simpler version o
 
 ## Choose a package
 
-[Get the five dual-region samples](../downloads/slyforge-sdk/universal/README.md) for Astra Jetpack Pro, Survey Jetpack, Canal Coupe, Canal Taxi and NPC Arena. Each mod uses one file for Europe and USA. Enable just one jetpack at a time. Check that the game supports the features your mod uses, especially WebAssembly on mobile devices and consoles.
+[Get the six dual-region samples](../downloads/slyforge-sdk/universal/README.md) for Astra Jetpack Pro, Survey Jetpack, Canal Coupe, Canal Taxi, NPC Arena and Pip vs Cinder. Each mod uses one file for Europe and USA. Enable just one jetpack at a time. Check that the game supports the features your mod uses, especially WebAssembly on mobile devices and consoles.
 
-[Studio 1.1.0 for Windows and the Venice Canal examples](../downloads/slyforge-sdk/Studio.md) include editable projects. For a canal look, enable only Blue Hour or Afterglow and enter **04 · v_canal**. The Venice hub is a different level. You need a game build with level atmosphere support.
+**Studio projects** · The [Studio 1.2.0 guide](../downloads/slyforge-sdk/Studio.md) covers testing a project with **F5** before export. A level-specific atmosphere only takes effect when the game loads the matching level. For the older Blue Hour and Afterglow examples, enable one and enter **04 · v_canal**. The Venice hub is **03 · v_ext**.
 
-**Custom GLSL** · Open [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), choose an example and select **Get mod**. Import and enable the package. In a compatible Windows x64 game, choose **Shaders → Studio Look**. The project occupies the `shader-engine` slot. Keep a copy of your previous package before replacing it. [Edit the source in Studio](../downloads/slyforge-sdk/samples/shader-studio/README.md).
+**Shader packages** · Close the game. In a compatible Windows launcher, choose **Sly 3 → Mods → Import mod…**. Select one `.sly3mod`, review its permissions and enable it if you trust it. With **Shader Engine** enabled, open **Shaders**, choose the installed look and save. Use **Import shader…** there to replace it. Studio Look, Luna Notte, Cinematic and the Venice shader projects all use `shader-engine`. Keep a copy of the previous package and its settings before approving a replacement.
 
-**Shader versions** · For the Windows game at `94e3b92`, use [Luna Notte v1](../downloads/slyforge-sdk/samples/shader-studio/Luna-Notte.sly3mod). Multi-pass projects require the matching v2 editor and game. Test in an isolated profile before changing an installed mod. [Shader guide](../downloads/slyforge-sdk/guide/Shader-Studio.md) · [Nederlandse handleiding](../downloads/slyforge-sdk/guide/Shader-Studio.nl.md).
+**Shader versions** · Studio 1.2.0 can build v1 and v2 projects. Use a game with v2 support for multiple passes and local lights. For older v1-only game builds such as `94e3b92`, choose [Luna Notte v1](../downloads/slyforge-sdk/samples/shader-studio/Luna-Notte.sly3mod). [Shader guide](../downloads/slyforge-sdk/guide/Shader-Studio.md) · [Nederlandse handleiding](../downloads/slyforge-sdk/guide/Shader-Studio.nl.md).
 
 ### Install HD textures and an optional shader
 
@@ -87,7 +87,7 @@ Lower presets also limit reflection, fog, cloud and foam strength in authored at
 
 Check the editions on the review screen before installing. The older downloads in the table are region-specific. A single newer package may list both Europe and USA, including separate level data for each edition. See [Editions and object numbers](#editions-and-object-numbers) for details.
 
-Install one region per mod. Each package works independently. Try NPC Arena in [Studio](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) by opening the matching sample and pressing **F5** in Test World. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
+For those archived files, install one region per mod. Each package works independently. Try NPC Arena in [Studio 1.0.0 R2](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-Studio-1.0.0-Setup.exe) by opening the matching sample and pressing **F5** in Test World. The Taxi is a gold variant with different handling. Installing both cars gives you two garage cards. Only one vehicle can be placed at a time.
 
 1. Choose **Sly 3 → Mods → Import mod…** and select the downloaded `.sly3mod`. Leave it packed.
 2. The launcher lists who made the mod, its editions and what it can do. If you trust it, choose **Install and turn on**. A Windows package with the SlyForge reviewer opens that instead: select **Install**, then **Grant and enable**, and close it. When upgrading an unmodified Alpha sample there, review the backup location and choose **Back up and replace**. Keep the backup until you have tested the replacement.
@@ -136,7 +136,9 @@ The API reports object numbers (`oid`) from the inserted disc. Above 51503, most
 
 ## Build your own
 
-Download the [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) and [editable projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip). Follow the [C++ project guide](../downloads/slyforge-sdk/samples/README.md). The mod owns its C++ behavior, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample. You only need another engine build to add a capability the host does not yet expose.
+For a new project, use the [Studio 1.2.0 toolchain or portable CLI](../downloads/slyforge-sdk/README.md#downloads). Follow the [C++ project guide](../downloads/slyforge-sdk/samples/README.md). The mod owns its C++ behaviour, menu choices and settings. The game hosts WAMR, validates requests and handles rendering, input, collisions and animation. Rebuild the package after editing a sample.
+
+For the archived R2 projects, use the matching [Windows Guest Kit](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-GuestKit-Windows-x86_64.zip) and [projects and SDK headers](https://github.com/Mr-Shakos/SafeHouse/releases/download/sly3-slyforge-v1.0.0-windows-r2/SlyForge-WASM-Samples.zip).
 
 ### Show the player's button
 

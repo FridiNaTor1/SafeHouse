@@ -17,6 +17,8 @@ import stage_shaderc
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "slyforge"))
 import workbench as wb
+sys.path.insert(0, str(HERE.parent / "sly3"))
+import embed_shaders
 from bundle import BINARIES, MANAGED_NOTICES, NOTICES, authoring_files, checked, digest, verify_authoring_files
 
 WORK, TEMP = wb.WORK, wb.TEMP
@@ -264,10 +266,18 @@ def add_shader_example(root):
     project = "Studio Look.slyn"
     stages = {"screen.vert", "post.frag", "common.glsl"}
     loose = {"manifest.json", "src/main.cpp"} | {"src/" + f for f in stages}
+    # The game bundles its own loader and loose profiles. Check the same pins
+    # as the game, but package only the independently built Studio projects.
+    loader = "dist/shader-engine.sly3mod"
+    profiles = {f"profiles/{profile}/{name}": digest
+                for profile, entries in embed_shaders.PROFILES.items() for name, digest in entries.items()}
     files = list_files(sample)
     checked(all(not f.is_symlink() and f.resolve().is_relative_to(root.resolve()) for f in files.values()) and
-            files.keys() == loose | {"README.md"} | SHADERS.keys() |
+            files.keys() == loose | {"README.md", loader} | profiles.keys() | SHADERS.keys() |
             {name for name, _ in SHADERS.values() if name != GLSL}, "shader sample inventory")
+    embed_shaders.read(files[loader], embed_shaders.ENGINE)
+    for path, digest in profiles.items():
+        embed_shaders.read(files[path], digest, text=True)
     checked(set(list_files(payload)) == {GLSL, project} | {"source/" + f for f in loose},
             "unexpected GLSL sample files")
     checked(sha(payload / project) == sha(sample / project), "wrong shader project revision")
@@ -313,7 +323,14 @@ def add_shader_example(root):
                    check=True, timeout=60)
     checked(list_files(generated).keys() == VENICE.keys(), "generated shader inventory")
     for filename, (name, version) in VENICE.items():
-        stage(generated / filename, name, version)
+        snapshot = generated / filename
+        with zipfile.ZipFile(snapshot) as archive:
+            prefix = "profiles/" + Path(name).stem.lower() + "/"
+            for path in profiles:
+                if path.startswith(prefix):
+                    checked(archive.read("src/" + path[len(prefix):]) == files[path].read_bytes().replace(b"\r\n", b"\n"),
+                            "Studio and bundled shader differ " + path)
+        stage(snapshot, name, version)
 
     dest = STUDIO / "Samples/shader-studio"
     shutil.copytree(payload / "source", dest)
@@ -502,12 +519,18 @@ def payload(links):
     return records
 
 
-def bootstrap(records):
-    # Pin every input used by the installer directly in the setup program.
-    project = wb.SDK / "native/SlySdk.Native/SlySdk.Native.csproj"
-    version = ET.parse(project).findtext("PropertyGroup/Version", "")
+def studio_version():
+    project = ET.parse(wb.SDK / "native/SlySdk.Native/SlySdk.Native.csproj")
+    version = project.findtext("PropertyGroup/Version", "")
     checked(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) and
             tuple(map(int, version.split("."))) >= (1, 1, 0), "Studio version for Windows Apps")
+    checked(project.findtext("PropertyGroup/InformationalVersion") == version,
+            "The Studio build and installer must advertise the same version")
+    return version
+
+
+def bootstrap(records, version):
+    # Pin every input used by the installer directly in the setup program.
     fields = {"Version": version, "Manifest": sha(DATA / "files.tsv"), "AppHash": sha(DATA / "Studio.zip"),
               "BlenderHash": sha(DATA / (BLENDER + ".zip")), "BlenderRoot": BLENDER,
               "NetHash": sha(DATA / DOTNET), "NetFile": DOTNET, "ShortRevision": SHA[:10]}
@@ -625,12 +648,14 @@ def main():
     links = publish_editor(deps)
     origin.update({"editor": sha(STUDIO / "SlySdk.dll"), "hostExecutable": sha(HOST / "bin/Sly3-Release.exe"),
                    "assemblyRun": os.environ["GITHUB_RUN_ID"], "copies": links})
-    (STUDIO / "BUILD.txt").write_text("SlyForge Studio full preview for Windows x64\n"
+    version = studio_version()
+    origin["studioVersion"] = version
+    (STUDIO / "BUILD.txt").write_text(f"SlyForge Studio {version} for Windows x64\n"
         f"Source commit {SHA}\nNo game data is included. Use your own lawful extraction.\n", encoding="utf-8")
     for path in (KIT / "ORIGIN.json", STUDIO / "ORIGIN.json"):
         path.write_text(json.dumps(origin, indent=2) + "\n", encoding="utf-8")
     records = payload(links)
-    bootstrap(records)
+    bootstrap(records, version)
     smoke(assemble_download())
     wb.note(f"{FINAL.name} at {SHA} contains {len(records)} installed files. ZIP SHA-256 {sha(FINAL)}")
 

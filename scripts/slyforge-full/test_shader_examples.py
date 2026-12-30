@@ -153,6 +153,20 @@ class ShaderExamples(unittest.TestCase):
             self.assertEqual(entries(output)["binaries/main.wasm"], other["binaries/main.wasm"])
             self.assertEqual(json.loads(entries(output)["mod.json"]), json.loads(other["mod.json"]))
 
+    def test_bundled_shader_drift(self):
+        for name in ("dist/shader-engine.sly3mod", "profiles/venice-weather/post.frag",
+                     "profiles/venice-adaptive/post.frag"):
+            with self.subTest(name=name):
+                path = self.sample / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                with self.assertRaisesRegex(ValueError, "changed shader sample"):
+                    self.app.add_shader_example(self.root)
+                path.write_bytes(original)
+        (self.sample / "profiles/venice-weather/extra.glsl").write_text("extra")
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            self.app.add_shader_example(self.root)
+
     def test_reject_drift(self):
         project = self.sample / "Cinematic v2.slyn"
         mod = self.sample / "Cinematic-v2.sly3mod"

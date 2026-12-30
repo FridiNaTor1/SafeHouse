@@ -45,7 +45,9 @@ Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
 
 ## SlyForge Studio for Sly 3
 
-[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Get started](https://mr-shakos.github.io/SafeHouse/slyforge/#start) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/)
+[Download Studio 1.2.0 for Windows x64](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [What's new](https://mr-shakos.github.io/SafeHouse/slyforge/#studio-120) · [Setup and first project](downloads/slyforge-sdk/Studio.md) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/)
+
+**SlyForge Studio 1.2.0** lets you connect events to actions in Logic Studio, build a HUD and edit multi-pass shaders. Try the [beacon and score demo](downloads/slyforge-sdk/Studio.md#build-a-scoring-beacon-without-code) without an account. Press **F5** to test with your own extracted Sly 3 data. SafeHouse and Studio have separate releases.
 
 **Astra Jetpack Pro comes pre-installed on supported new SafeHouse installations.**
 Open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the gadget menu, jump and hold its assigned button. You can [remove or restore it](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) at any time.
@@ -62,7 +64,7 @@ Open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the g
 | Write a shader | [Try GLSL in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), open [Studio Look](downloads/slyforge-sdk/samples/shader-studio/README.md) or [compare POM and PBR in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/#materials). |
 | Test light and colour | Open [Luna Notte](downloads/slyforge-sdk/samples/shader-studio/Luna%20Notte.slyn) in Studio, [compare captures](https://mr-shakos.github.io/SafeHouse/shader-studio/) or follow the [Shader guide](downloads/slyforge-sdk/guide/Shader-Studio.md) · [Nederlandse handleiding](downloads/slyforge-sdk/guide/Shader-Studio.nl.md). |
 | Write a C++ mod | Follow [Harbor Light](downloads/slyforge-sdk/guide/Harbor-Light.md), then [search the API and browse the headers](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/#headers). |
-| Share your work | Keep the editable `.slyn` project. Export one [`.sly3mod` for PAL and USA](downloads/slyforge-sdk/universal/README.md) and check the target build supports the APIs you use. |
+| Share your work | Keep the editable `.slyn` project. Export a `.sly3mod` and check the target game version and disc region. See the [examples for both PAL and USA](downloads/slyforge-sdk/universal/README.md). |
 
 <details>
 <summary><b>Inside SlyForge</b> · Models, lighting, shaders and the mod manager</summary>

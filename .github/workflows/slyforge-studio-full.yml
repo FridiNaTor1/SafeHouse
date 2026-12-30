@@ -47,6 +47,7 @@ jobs:
           sparse-checkout: |
             /scripts/slyforge/
             /scripts/slyforge-full/
+            /scripts/sly3/embed_shaders.py
             /tools/SlyForgeSDK/native/SlySdk.Native/
             /tools/SlyForgeSDK/shaders/build_venice.py
             /tools/SlyForgeSDK/shaders/pipeline.json

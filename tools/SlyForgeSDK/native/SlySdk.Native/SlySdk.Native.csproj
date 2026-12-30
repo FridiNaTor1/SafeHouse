@@ -10,7 +10,7 @@
     <AssemblyName>SlySdk</AssemblyName>
     <ApplicationIcon>../../src/media/slyforge-app.ico</ApplicationIcon>
     <Version>1.2.0</Version>
-    <InformationalVersion>1.2.0-dev</InformationalVersion>
+    <InformationalVersion>1.2.0</InformationalVersion>
     <Product>SlyForge Studio</Product>
     <AssemblyTitle>SlyForge Studio</AssemblyTitle>
     <Description>SlyForge Studio for Sly 3</Description>

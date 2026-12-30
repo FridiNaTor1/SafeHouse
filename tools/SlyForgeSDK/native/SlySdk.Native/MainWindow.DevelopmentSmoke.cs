@@ -131,12 +131,20 @@ public partial class MainWindow
             Height = language == "nl" ? MinHeight : 900;
             FontSize = language == "nl" ? 16 : 13;
             OpenText(GuestShaders.Fragment);
+            // A shader opens in Visual. Test both views through the same buttons as the user.
+            if (language == "en") ShaderPreviewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Shot("glsl-visual-" + language);
+            CheckShaderViewBounds(language == "nl");
+            Require(ShaderStage.IsVisible && ShaderStage.ActualHeight > 60 && !CodeEditor.IsVisible,
+                "Visual shader workspace " + language);
+            ShaderCodeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Shot("glsl-" + language);
             Require(IsGuestProject && GuestShaders.Stages.All(path => VisibleScriptFiles().Contains(path)),
                 "GLSL project tabs " + string.Join(", ", VisibleScriptFiles().Take(8)));
             Require(CodeEditor.SyntaxHighlighting == glslHighlighting && !CodeEditor.IsReadOnly && CodeEditor.Text.Contains("sfShade"),
                 $"GLSL source {language} · {sourcePath} · {CodeEditor.SyntaxHighlighting?.Name} · read-only={CodeEditor.IsReadOnly}");
-            Require(CodeEditor.ActualHeight > 60, $"GLSL workspace {language} · {CodeEditor.ActualWidth} × {CodeEditor.ActualHeight}");
+            Require(CodeEditor.IsVisible && !ShaderStage.IsVisible && CodeEditor.ActualWidth > 60 &&
+                CodeEditor.ActualHeight > 60, $"GLSL workspace {language} · {CodeEditor.ActualWidth} × {CodeEditor.ActualHeight}");
             foreach (var button in new[] { CheckShaderButton, ShaderExamplesButton, ShaderHelpButton })
                 Fits(button, ShaderBar, "GLSL " + button.Content);
         }

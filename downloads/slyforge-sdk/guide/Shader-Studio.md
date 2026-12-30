@@ -1,14 +1,14 @@
 # Shader Studio for Windows and the browser
 
-[Nederlands](Shader-Studio.nl.md) · [Studio 1.1.0 setup](../Studio.md)
+[Nederlands](Shader-Studio.nl.md) · [Studio 1.2.0 setup](../Studio.md) · [Download for Windows x64](https://mr-shakos.github.io/SafeHouse/slyforge/#download)
 
 **Start with a copy.** To try a look on your own level, open [Luna Notte.slyn](../samples/shader-studio/Luna%20Notte.slyn) and follow steps 1–3. To place lights on a real canal wall, open [Cinematic v2.slyn](../samples/shader-studio/Cinematic%20v2.slyn) and follow steps 1 and 5–7. Step 3 covers testing.
 
 | What you have | What to use |
 | --- | --- |
-| Published Studio 1.1.0 and Windows game build `94e3b92` | Use v1 projects and mods. This game build rejects v2. Earlier editors may show only the source files. |
-| Local Windows x64 development kit | Use the matching editor, compiler, libraries and game runtime. For v2 playtests the game and `shaderc_shared.dll` in `WorldEditor` and `GuestRuntime` must match. |
-| Matching browser lab with WebGL 2 | Open `slyforge/lab/index.html` from the supplied site or use its hosted version if it has the same controls. Use Windows Studio for F5. |
+| Studio 1.2.0 for Windows x64 | Use v1 and v2 projects with the included compiler and F5 runtime. Keep the matching game and `shaderc_shared.dll` together in `WorldEditor` and `GuestRuntime`. |
+| A separate SafeHouse installation | Check support for v2 before replacing a shader. Older Windows builds such as `94e3b92` accept v1 only. |
+| [Browser lab](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) with WebGL 2 | Preview a saved image or work from a capture. Download the project and open it in Windows Studio to test in game. |
 
 An editor version and a game version are independent. Look for **v2 copy…** in a v1 project and **Save F5 capture…** in a v2 project. Point lights, local libraries and 3D LUTs each need a game build that understands them. Keep v1 for an older installation.
 
@@ -37,7 +37,7 @@ Studio approximates supported looks on the CPU. Check the status before comparin
 
 1. Edit `sfShade` in `src/post.frag`. Keep the `// @sf` lines for the sliders. Use `src/common.glsl` for helpers and `src/screen.vert` for screen coordinates. In the browser, **Functions** and **Suggest** help with code. **Apply** or **Ctrl+Enter** updates WebGL 2.
 2. In Studio choose **Check GLSL** or **Ctrl+Enter**. This checks source rules and compiles Vulkan GLSL 450 to SPIR-V. Click a diagnostic to jump to its line. Correct the first error, check again and save.
-3. Choose **Test renderer → OpenGL**. Press **F5** in Studio. Review the requested permissions and approve only a trusted build. **Live Game** brings up the test. Wait for the renderer confirmation and compare **Shaders → Studio Look** with **Off**. The game applies Studio Look before the HUD.
+3. Choose **Test renderer → OpenGL**. Press **F5** in Studio. Review the requested permissions and approve only a trusted build. Wait for **Live Game** and the renderer confirmation. Compare the selected look with effects off. The game applies the look before the HUD.
 4. Stop with **Shift+F5**. Repeat with **Vulkan** and check the reported renderer. **Auto** allows a fallback.
 
 ### Change a shader while playing
@@ -47,6 +47,12 @@ Studio approximates supported looks on the CPU. Check the status before comparin
 3. Choose **Package** to compare with the approved version. The editor keeps your changes. Stop the test to remove the temporary profile.
 
 Restart **F5** for intensity changes or if your host cannot confirm a live revision. Use a regular F5 test for projects with different C++ or permissions.
+
+### Compare the two Venice projects
+
+Open `Samples/shader-studio/Venice Adaptive.slyn` for the v1 look. Compare a bright exterior with a darker street. The project samples visible sky and water to adjust its colours.
+
+Open `Venice Weather.slyn` in the same folder for v2. In `lib/weather.glsl`, set `rainResponse` to `0`, save and repeat the same rainy scene with **F5**. Restore the original value after the comparison. The other controls are `cloudResponse`, `snowResponse` and `flashResponse`. Rain, snow and lightning respond to existing game events. A dry scene can show no difference.
 
 ## 4. Choose a v2 technique and passes
 
@@ -71,14 +77,14 @@ Compare **3D LUT mix** at 0 and 1, then try 0.65. Zero mix or a disabled grade l
 
 ## 5. Capture the real canal for lighting
 
-1. If you already opened Cinematic v2, continue with the level selection. Otherwise save your work, choose **Examples → Cinematic v2 · project copy…** in Studio and select a new location. If the sample is absent from the menu, open the `Cinematic v2.slyn` supplied with the development kit. The example uses Hybrid, 90% intensity, eleven passes and nine lamps in world **04 · v_canal**.
+1. If you already opened Cinematic v2, continue with the level selection. Otherwise save your work, choose **Examples → Cinematic v2 · project copy…** in Studio and select a new location. You can also open `Samples/shader-studio/Cinematic v2.slyn` from the installation. The example uses Hybrid, 90% intensity, eleven passes and nine lamps in world **04 · v_canal**.
 2. In **Levels**, search for `v_canal`, double-click **04 · v_canal** and return to `post.frag`. At the F5 start selector choose **Normal level start**. **Venice · free roam** starts in **03 · v_ext**, a different world.
 3. Choose **Save F5 capture…**. Give the `.sfcapture` a new filename in an existing local folder outside the project. **Cancel capture** cancels the request before launch.
 4. Press **F5**, review the permissions and keep the game open until Studio reports **Saved**. Check **world 4** and the dimensions. Then stop the test.
 
 This run uses native resolution with MSAA and upscaling off. The file records one pre-HUD view, depth and submitted lights at view 87 after startup or a camera cut. Keep it private. A PNG contains colour only.
 
-**Cinematic v2** works on original models. Extra geometric detail requires a compatible active mesh pack and **Cinematic** graphics quality in SafeHouse. The shader project leaves that selection unchanged.
+**Cinematic v2** works on original models. Select the same level and camera when comparing changes. The shader leaves the geometry alone.
 
 ## 6. Place one lamp in Studio
 
@@ -97,13 +103,13 @@ This run uses native resolution with MSAA and upscaling off. The file records on
 ## 8. Export, enable and restore
 
 1. Set **Game output → Final image** for v2. Select **Author** to check the name and version. Save the `.slyn`. In Studio choose **Export mod**. In the browser choose **Get mod** if available. If the lab can only save your project, build it in Studio.
-2. **Back up the active `.sly3mod` and `.slyn` first.** Record the selected look, intensity and settings. Studio Look, Luna Notte, Cinematic v2 and the Shader Engine loader all use `shader-engine`. If you cannot restore the current package, cancel replacement and test with F5.
-3. Close the game. In the intended SafeHouse profile choose **Sly 3 → Mods → Import mod** and select the new `.sly3mod`. Verify the replacement, author, version and permissions. Enable only a trusted mod. Select **Shaders → Studio Look**, save and launch. Repeat import and review after a new export.
+2. **Back up the active `.sly3mod` and `.slyn` first.** Record the selected look, intensity and settings. All seven bundled shader projects and the Shader Engine loader use `shader-engine`. If you cannot restore the current package, cancel replacement and test with F5.
+3. Close the game. In the intended SafeHouse profile choose **Sly 3 → Mods → Import mod…** and select the new `.sly3mod`. Check the author, version, replacement and permissions. Enable only a trusted package. With **Shader Engine** enabled, open **Shaders**, choose the installed look, save and launch. To replace it later, use **Import shader…** in that panel and review the new build.
 4. To revert, select **Shaders → Off**, close the game and disable the replacement. Reimport your backup, review and enable it, then restore the original shader selection and settings. Check the same level again. Installed and portable launchers use separate profiles.
 
 ## 9. Tune the image from the pause menu
 
-Use the Windows preview that includes **Pause → Shader Studio**. The panel belongs to the game. Choose an approved v2 package to use the advanced effects. Camera and display options remain available without one. A v1 look retains its original GLSL functions.
+In a compatible Windows game, open **Pause → Shader Studio**. Choose an approved v2 package for the advanced effects. Camera and display options remain available without one. A v1 look retains its original GLSL functions.
 
 Move up and down to select a row. Use left and right to adjust values. Confirm to open a group, cycle a choice or restore a number from the project. Back returns one level. Resume play to see the result in motion.
 
@@ -127,7 +133,7 @@ Use **Save and restore → Save settings** to keep changes for the next launch. 
 | --- | --- |
 | Missing slider | Open `post.frag`. Restore the unique `// @sf` line for that value. **Ctrl+Z** undoes an edit. |
 | No light on the wall | Check world 4, a depth-enabled technique, **Local lights**, **Diffuse strength**, radius and intensity. A point under the pavement may need a higher Z. |
-| Capture failed | Choose a fresh local filename outside the project. Verify the paired v2 kit and Studio Look, then start a new F5 test. |
+| Capture failed | Choose a fresh local filename outside the project. Use a v2 project and the playtest runtime supplied with Studio 1.2.0, then start a new F5 test. |
 | Compile or size error | Each shader file and `src/pipeline.json` can use up to 16 KiB of UTF-8, including any BOM. The encoded shader section has 64 KiB including its name and escaping. In v1, `common.glsl` and `post.frag` share one loop with a literal upper bound of 1–8. |
 | Need a shared function | In v2 choose **GLSL libraries… → Enable → Example**. The first application creates a copy. Call `glow(rgb)` inside `sfShade`. Up to eight local files share the pipeline limit. |
 | Need v1 again | Reopen your original v1. Alternatively save v2, remove its point lights and LUT in a working copy, and make the GLSL self-contained. **v1 copy…** keeps the three shaders and intensity, omits the pipeline and turns the GLSL look back on. |

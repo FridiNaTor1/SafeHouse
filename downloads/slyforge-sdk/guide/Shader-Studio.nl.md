@@ -1,14 +1,14 @@
 # Shader Studio voor Windows en de browser
 
-[English](Shader-Studio.md) · [Studio 1.1.0 installeren](../Studio.md)
+[English](Shader-Studio.md) · [Studio 1.2.0 installeren](../Studio.md) · [Download voor Windows x64](https://mr-shakos.github.io/SafeHouse/slyforge/#download)
 
 **Begin met een kopie.** Wil je een stijl op je eigen level zien? Open [Luna Notte.slyn](../samples/shader-studio/Luna%20Notte.slyn) en volg stap 1–3. Wil je lampen op een echte kanaalmuur plaatsen? Open [Cinematic v2.slyn](../samples/shader-studio/Cinematic%20v2.slyn) en volg stap 1 en 5–7. Stap 3 legt het testen uit.
 
 | Wat je hebt | Wat je kunt gebruiken |
 | --- | --- |
-| Gepubliceerde Studio 1.1.0 en Windows-spelversie `94e3b92` | Gebruik v1-projecten en mods. Deze spelversie weigert v2. Eerdere editors tonen soms alleen de bronbestanden. |
-| Lokale ontwikkelkit voor Windows x64 | Gebruik de bijbehorende editor, compiler, bibliotheken en spelversie. Voor v2-speltests moeten de game en `shaderc_shared.dll` in `WorldEditor` en `GuestRuntime` overeenkomen. |
-| Bijbehorend browserlab met WebGL 2 | Open `slyforge/lab/index.html` van de meegeleverde site of gebruik de online versie als die dezelfde knoppen heeft. Gebruik Windows Studio voor F5. |
+| Studio 1.2.0 voor Windows x64 | Bewerk v1- en v2-projecten met de meegeleverde compiler en test ze met F5. Houd de spelversie en `shaderc_shared.dll` in `WorldEditor` en `GuestRuntime` bij elkaar. |
+| Afzonderlijke SafeHouse-installatie | Controleer of de game v2 ondersteunt voordat je een shader vervangt. Oudere Windows-versies zoals `94e3b92` accepteren alleen v1. |
+| [Browserlab](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) met WebGL 2 | Bekijk een stilstaand beeld of gebruik een opname. Download je project en open het in Studio voor Windows om het in de game te testen. |
 
 De editor en de game hebben elk hun eigen versienummer. Zoek naar **v2-kopie…** in een v1-project en **F5-opname bewaren…** in een v2-project. Puntlichten, lokale bibliotheken en 3D-LUT’s vereisen elk een spelversie die ze herkent. Bewaar v1 voor een oudere installatie.
 
@@ -37,7 +37,7 @@ Studio benadert ondersteunde stijlen op de CPU. Lees de status voor je vergelijk
 
 1. Bewerk `sfShade` in `src/post.frag`. Behoud de regels met `// @sf` voor de schuifregelaars. Gebruik `src/common.glsl` voor hulpfuncties en `src/screen.vert` voor schermcoördinaten. In de browser helpen **Functies** en **Suggesties** bij de code. **Toepassen** of **Ctrl+Enter** ververst WebGL 2.
 2. Kies in Studio **GLSL controleren** of **Ctrl+Enter**. Dit toetst de bronregels en compileert Vulkan GLSL 450 naar SPIR-V. Klik op een melding om naar de betrokken regel te springen. Herstel de eerste fout, controleer opnieuw en sla op.
-3. Kies **Renderer voor test → OpenGL**. Druk in Studio op **F5**. Controleer de gevraagde rechten en keur alleen een vertrouwde versie goed. **Live game** brengt de test in beeld. Wacht op bevestiging van de renderer en vergelijk **Shaders → Studio Look** met **Uit**. De game past Studio Look vóór de HUD toe.
+3. Kies **Renderer voor test → OpenGL**. Druk in Studio op **F5**. Controleer de gevraagde rechten en keur alleen een vertrouwde versie goed. Wacht tot **Live game** verschijnt en de renderer de shader bevestigt. Vergelijk dezelfde stijl met de effecten aan en uit. De game past de stijl toe vóór de HUD.
 4. Stop met **Shift+F5**. Herhaal met **Vulkan** en controleer de gemelde renderer. **Auto** laat een terugval toe.
 
 ### Een shader tijdens het spelen aanpassen
@@ -47,6 +47,12 @@ Studio benadert ondersteunde stijlen op de CPU. Lees de status voor je vergelijk
 3. Kies **Pakket** om te vergelijken met de goedgekeurde versie. Je bewerkingen blijven in de editor staan. Als je de test afsluit, verdwijnt het tijdelijke profiel.
 
 Start **F5** opnieuw na een wijziging van de intensiteit of als je spelversie geen live wijziging kan bevestigen. Gebruik voor projecten met aangepaste C++ of rechten een gewone F5-test.
+
+### Vergelijk de twee projecten voor Venetië
+
+Open `Samples/shader-studio/Venice Adaptive.slyn` voor de v1-stijl. Vergelijk een zonnig plein met een donkere straat. De shader stemt de kleuren af op de zichtbare lucht en het water.
+
+Open voor v2 `Venice Weather.slyn` in dezelfde map. Zet `rainResponse` in `lib/weather.glsl` op `0`, sla op en test dezelfde regenscène opnieuw met **F5**. Herstel daarna de oorspronkelijke waarde. De andere regelaars zijn `cloudResponse`, `snowResponse` en `flashResponse`. Regen, sneeuw en bliksem reageren op gebeurtenissen in de game. Bij droog weer zie je mogelijk geen verschil.
 
 ## 4. Kies een v2-techniek en renderstappen
 
@@ -71,14 +77,14 @@ Vergelijk **3D-LUT mengen** op 0 en 1 en probeer daarna 0,65. Bij nul of uitgesc
 
 ## 5. Leg het echte kanaal vast voor de belichting
 
-1. Heb je Filmisch v2 al geopend? Ga verder met de levelkeuze. Bewaar anders je werk, kies in Studio **Voorbeelden → Filmisch v2 · projectkopie…** en selecteer een nieuwe locatie. Ontbreekt het voorbeeld in het menu? Open dan `Cinematic v2.slyn` uit de ontwikkelkit. Het voorbeeld gebruikt de hybride techniek, 90% intensiteit, elf stappen en negen lampen in wereld **04 · v_canal**.
+1. Heb je Filmisch v2 al geopend? Ga verder met de levelkeuze. Bewaar anders je werk, kies in Studio **Voorbeelden → Filmisch v2 · projectkopie…** en selecteer een nieuwe locatie. Je kunt ook `Samples/shader-studio/Cinematic v2.slyn` uit de installatie openen. Het voorbeeld gebruikt de hybride techniek, 90% intensiteit, elf stappen en negen lampen in wereld **04 · v_canal**.
 2. Zoek in **Levels** naar `v_canal`, dubbelklik op **04 · v_canal** en ga terug naar `post.frag`. Kies bij het startpunt voor F5 **Normale levelstart**. **Venetië · vrij rondlopen** start in **03 · v_ext**, een andere wereld.
 3. Kies **F5-opname bewaren…**. Geef de `.sfcapture` een nieuwe bestandsnaam in een bestaande lokale map buiten het project. Met **Opname annuleren** trek je de aanvraag vóór het starten in.
 4. Druk op **F5**, controleer de rechten en houd de game open tot Studio **Bewaard** meldt. Controleer **wereld 4** en de afmetingen. Stop daarna de test.
 
 Deze test gebruikt de eigen resolutie zonder MSAA of opschaling. Het bestand bevat één beeld vóór de HUD, diepte en ingediende lichten op beeld 87 na de start of een camerawissel. Houd het privé. Een PNG bevat alleen kleur.
 
-**Filmisch v2** werkt op de originele modellen. Extra geometrisch detail vereist een actief compatibel meshpakket en de grafische kwaliteit **Filmisch** in SafeHouse. Het shaderproject laat die keuze ongemoeid.
+**Filmisch v2** werkt op de originele modellen. Gebruik bij een vergelijking hetzelfde level en dezelfde camera. De shader laat de vorm van de modellen intact.
 
 ## 6. Plaats één lamp in Studio
 
@@ -97,13 +103,13 @@ Deze test gebruikt de eigen resolutie zonder MSAA of opschaling. Het bestand bev
 ## 8. Exporteer, activeer en herstel
 
 1. Zet voor v2 **Speluitvoer → Eindbeeld**. Kies **Auteur** om naam en versie te controleren. Bewaar de `.slyn`. Kies in Studio **Mod exporteren**. Gebruik in de browser **Mod downloaden** als die beschikbaar is. Kan het lab alleen het project opslaan? Bouw het dan in Studio.
-2. **Bewaar eerst een reservekopie van je actieve `.sly3mod` en `.slyn`.** Noteer de gekozen stijl, intensiteit en instellingen. Studio Look, Luna Notte, Filmisch v2 en de Shader Engine-loader gebruiken allemaal `shader-engine`. Kun je het huidige pakket niet herstellen? Annuleer dan de vervanging en test met F5.
-3. Sluit de game. Kies in het bedoelde SafeHouse-profiel **Sly 3 → Mods → Importeer mod** en selecteer de nieuwe `.sly3mod`. Controleer de vervanging, auteur, versie en rechten. Schakel alleen een vertrouwde mod in. Kies **Shaders → Studio Look**, sla op en start de game. Importeer en beoordeel het pakket opnieuw na een nieuwe export.
+2. **Bewaar eerst een reservekopie van je actieve `.sly3mod` en `.slyn`.** Noteer de gekozen stijl, intensiteit en instellingen. De zeven meegeleverde shaderprojecten en de Shader Engine-loader gebruiken allemaal `shader-engine`. Kun je het huidige pakket niet herstellen? Annuleer dan de vervanging en test met F5.
+3. Sluit de game. Kies in het bedoelde SafeHouse-profiel **Sly 3 → Mods → Importeer mod…** en selecteer de nieuwe `.sly3mod`. Controleer de vervanging, auteur, versie en rechten. Schakel alleen een vertrouwd pakket in. Zodra **Shader Engine** aanstaat, open je **Shaders**. Kies de geïnstalleerde stijl, sla op en start de game. Gebruik later **Shader importeren…** in dat venster om het pakket te vervangen en de nieuwe versie te beoordelen.
 4. Kies voor herstel **Shaders → Uit**, sluit de game en schakel de vervanging uit. Importeer je reservekopie opnieuw, beoordeel die en schakel die in. Herstel daarna de oorspronkelijke shaderkeuze en instellingen. Controleer hetzelfde level opnieuw. De geïnstalleerde en draagbare launcher gebruiken aparte profielen.
 
 ## 9. Pas het beeld aan via het pauzemenu
 
-Gebruik de Windows-proefversie met **Pauze → Shader Studio**. Het venster is onderdeel van de game. Voor de uitgebreide effecten kies je een goedgekeurd v2-pakket. Camera en weergave blijven bereikbaar zonder zo'n pakket. Een v1-stijl behoudt zijn eigen GLSL-functies.
+Open in een compatibele Windows-spelversie **Pauze → Shader Studio**. Voor de uitgebreide effecten kies je een goedgekeurd v2-pakket. Camera en weergave blijven bereikbaar zonder zo'n pakket. Een v1-stijl behoudt zijn eigen GLSL-functies.
 
 Ga met omhoog en omlaag naar een regel. Gebruik links en rechts voor de waarde. Bevestig om een groep te openen, een keuze te wisselen of een getal terug te zetten op de waarde uit het project. Met Terug ga je één niveau hoger. Hervat het spel om het resultaat in beweging te zien.
 
@@ -127,7 +133,7 @@ Gebruik **Opslaan en herstellen → Instellingen opslaan** voor de volgende star
 | --- | --- |
 | Regelaar ontbreekt | Open `post.frag`. Herstel de unieke regel met `// @sf` voor die waarde. **Ctrl+Z** draait een wijziging terug. |
 | Geen licht op de muur | Controleer wereld 4, een techniek met diepte, **Lokale lichten**, **Diffuse sterkte**, straal en intensiteit. Verhoog Z als het punt onder de bestrating ligt. |
-| Opname mislukt | Kies een nieuwe lokale bestandsnaam buiten het project. Controleer de bij elkaar horende v2-kit en Studio Look en start een nieuwe F5-test. |
+| Opname mislukt | Kies een nieuwe lokale bestandsnaam buiten het project. Gebruik een v2-project en de meegeleverde testomgeving van Studio 1.2.0. Start daarna een nieuwe F5-test. |
 | Compilatiefout of bestand te groot | Per shaderbestand en voor `src/pipeline.json` geldt 16 KiB UTF-8 inclusief eventuele BOM. Voor de gecodeerde shadersectie geldt 64 KiB inclusief naam en escape-tekens. In v1 delen `common.glsl` en `post.frag` één lus met een vaste bovengrens van 1–8. |
 | Gedeelde functie nodig | Kies in v2 **GLSL-bibliotheken… → Inschakelen → Voorbeeld**. De eerste toepassing maakt een kopie. Gebruik de meegeleverde `glow(rgb)` in `sfShade`. Maximaal acht lokale bestanden delen de limiet van het pipelinebestand. |
 | Terug naar v1 | Open je oorspronkelijke v1. Of bewaar v2, verwijder in een werkkopie de puntlichten en de LUT en maak de GLSL zelfstandig. **v1-kopie…** behoudt de drie shaders en de intensiteit, laat de pipeline weg en activeert de GLSL-stijl opnieuw. |

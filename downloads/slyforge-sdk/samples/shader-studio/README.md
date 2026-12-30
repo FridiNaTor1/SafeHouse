@@ -6,11 +6,15 @@
 
 | Open in Studio | Playable package | Requirements |
 | --- | --- | --- |
+| [Studio Look](Studio%20Look.slyn) | [v1](https://mr-shakos.github.io/SafeHouse/slyforge/lab/shader-engine.sly3mod) | Compatible v1 host. Start with the glow radius. |
+| [Studio Look v2](Studio%20Look%20v2.slyn) | [v2](Studio-Look-v2.sly3mod) | Studio 1.2.0 and a v2 game. Inspect the render passes. |
 | [Luna Notte](Luna%20Notte.slyn) | [v1](Luna-Notte.sly3mod) | Compatible v1 host. Adjust the light radius and compare the dark stone. |
-| [Luna Notte v2](Luna%20Notte%20v2.slyn) | [v2](Luna-Notte-v2.sly3mod) | Development kit with v2. Inspect the threshold and blur passes. |
-| [Cinematic v2](Cinematic%20v2.slyn) | [v2](Cinematic-v2.sly3mod) | Same v2 kit. Try the authored lamps in level 04, `v_canal`. |
+| [Luna Notte v2](Luna%20Notte%20v2.slyn) | [v2](Luna-Notte-v2.sly3mod) | Studio 1.2.0 and a v2 game. Inspect the threshold and blur passes. |
+| [Cinematic v2](Cinematic%20v2.slyn) | [v2](Cinematic-v2.sly3mod) | Studio 1.2.0 and a v2 game. Try the authored lamps in level 04, `v_canal`. |
 
-Choose one package at a time. The three examples use the same `shader-engine` mod ID as Studio Look. Keep the previous package before importing a replacement.
+The [Studio 1.2.0 offline ZIP](../../Studio.md#write-a-shader) also includes **Venice Adaptive** (v1) and **Venice Weather** (v2). Open the editable files in `Samples/shader-studio`. Find the playable packages in `Packages`.
+
+Use one package at a time. These projects share the `shader-engine` ID. Keep the previous package before importing a replacement.
 
 [Try GLSL in the browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [Get the editable project](https://raw.githubusercontent.com/Mr-Shakos/SafeHouse/main/downloads/slyforge-sdk/samples/shader-studio/Studio%20Look.slyn) · [Get the mod](https://mr-shakos.github.io/SafeHouse/slyforge/lab/shader-engine.sly3mod)
 
@@ -20,10 +24,10 @@ Write a full-screen colour effect for Sly 3. Studio Look runs on the rendered sc
 
 ## First edit
 
-1. Choose **New project → Advanced… → Code and HUD → Shader Studio · GLSL** in [Studio 1.1](../../Studio.md). You can also copy the entire `Samples/shader-studio` folder and open **Studio Look.slyn**.
+1. Choose **New project → Advanced… → Code and HUD → Shader Studio · GLSL** in [Studio 1.2.0](../../Studio.md). You can also copy the entire `Samples/shader-studio` folder and open **Studio Look.slyn**.
 2. Open [src/post.frag](src/post.frag). Try changing `pixel * 2.5` to `pixel * 5.0` for a wider glow. **Examples** also offers ink outlines, rippling glass and a pass-through effect.
 3. Choose **Check GLSL**. A diagnostic points to the file and line. **F5** selects Studio Look in an isolated playtest profile. Use your own PAL or USA game data.
-4. Save the project. Export **.sly3mod** and [import the package in SafeHouse](../../../../docs/SLY3-MODS.md). Review its permissions before enabling it. In game, select **Shaders → Studio Look**. Choose **Off** to return to the original image.
+4. Save the project. Export **.sly3mod** and [import the package in SafeHouse](../../../../docs/SLY3-MODS.md). Review its permissions before enabling it. In the launcher, select **Shaders → Studio Look** and save. Choose **Off** to return to the original image.
 
 The [browser editor](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) runs WebGL 2 on a saved frame. **Apply** or **Ctrl + Enter** refreshes the preview. Click an error to select the line. **Save project** downloads the three shader files and the C++ starter in a `.slyn`. **Get mod** combines your edits with the prebuilt starter. Save before closing the tab. Use Studio for live depth, world geometry and lights.
 

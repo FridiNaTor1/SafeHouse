@@ -87,4 +87,4 @@ The [GitHub Actions workflow](../../../../.github/workflows/slyforge-canal-gt.ym
 python build_archives.py . main.wasm cover.png rebuilt
 ```
 
-[SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/?lang=en#headers) · [Vehicle samples](../../universal/) · [Studio downloads](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0)
+[SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/?lang=en#headers) · [Vehicle samples](../../universal/) · [Studio 1.2.0 downloads](https://mr-shakos.github.io/SafeHouse/slyforge/#download)
