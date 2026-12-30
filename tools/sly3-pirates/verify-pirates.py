@@ -3,6 +3,7 @@
 from collections import deque
 import math
 from pathlib import Path
+import re
 import runpy
 
 
@@ -10,6 +11,71 @@ HERE = Path(__file__).resolve().parent
 replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
 check_inputs = replay["check_inputs"]
 SEA = "flow: world 32 p_at_sea loaded "
+PORT = "flow: world 31 p_ext loaded "
+
+RECON_MEET = (
+    PORT,
+    "exec 3855 [28] 33 ",
+    "exec 3855 [34] 36 ",
+    "exec 3855 [70] 1E ",
+    "task3: state 3854 -> 2 (state 1)",
+    "task3: state 3858 -> 1 ",
+)
+
+DUO_KEEP = (
+    PORT,
+    "exec 3949 [135] 62 ",
+    "exec 3949 [176] 62 ",
+    "exec 3949 [177] 0E ",
+    "scpt3: alarm 50506 set",
+    "exec 3949 [179] 0E ",
+    "scpt3: alarm 50508 set",
+    "exec 3949 [180] 19 ",
+    "exec 3949 [225] 1E ",
+    "task3: state 3938 -> 2 (state 1)",
+    "task3: state 3950 -> 1 ",
+)
+
+JOLLY_BOARD = (
+    PORT,
+    "exec 4040 [27] 36 ",
+    "exec 4040 [28] 39 ",
+    "exec 4040 [43] 36 ",
+    "task3: state 4039 -> 2 (state 1)",
+    "task3: state 4044 -> 1 ",
+)
+
+SEA_CHART = (SEA, "task3: state 4014 -> 1 ", "ship3: 44092 mode 2 -> 3 ", "ship3: 44092 map ")
+
+
+def verify_boarding(lines):
+    takeoff = None
+    seated = False
+    riding = False
+    for line in lines:
+        command = re.match(r"scpt3: frame (\d+) exec 4040 \[(27|28)\] ", line)
+        if command:
+            frame, step = map(int, command.groups())
+            if step == 27:
+                takeoff = frame
+            elif takeoff is None or frame <= takeoff + 1:
+                raise ValueError("Sly disappeared without a boarding arc")
+        if line.startswith("row3: Murray seated in 50641 ") and "(seat tag 1)" in line:
+            seated = True
+        if seated and line.startswith("row3: rower 26 in world 1 parent 50641 "):
+            riding = True
+        yield line
+    if not riding:
+        raise ValueError("Murray did not remain on the jollyboat's seat")
+
+
+def verify_chart(lines):
+    for line in lines:
+        if line.startswith("ship3: 44092 map ") and not re.search(r"with [1-3] markers \(visible 1\)", line):
+            raise ValueError(f"No mission marker on the sea chart: {line.strip()}")
+        yield line
+
+
 DECK = (
     SEA,
     "task3: state 4121 -> 2 (state 1)",
@@ -653,6 +719,10 @@ ASCENT = (
 
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
+    "recon-meet": ("31:3854", 9100, dict(SLY2_LANGUAGE="dutch"), RECON_MEET),
+    "duo-keep": ("31:3938", 9100, dict(SLY2_LANGUAGE="dutch", SLY3_ALARMPRINT="1"), DUO_KEEP),
+    "jolly-board": ("31:4039", 7100, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1"), JOLLY_BOARD),
+    "sea-chart": ("32:4012", 1000, dict(SLY3_SHIPPRINT="1"), SEA_CHART),
     "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
@@ -692,6 +762,10 @@ SCENARIOS = {
 
 
 def verify(lines, expected, *, usa=False):
+    if expected is JOLLY_BOARD:
+        lines = verify_boarding(lines)
+    if expected is SEA_CHART:
+        lines = verify_chart(lines)
     triggers = escort_triggers(usa)
     if expected is ESCORT or expected is ESCORT_ROUTE:
         lines = verify_escort_positions(lines)
@@ -720,4 +794,4 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"escort", "escort-route"})
+                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "sea-chart"})
