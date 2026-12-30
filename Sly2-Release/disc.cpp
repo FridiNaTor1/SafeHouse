@@ -35,8 +35,8 @@ namespace
 {
 constexpr uint32_t SECTOR = 2048;
 
-uint32_t Le32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
-uint16_t Le16(const uint8_t* p) { uint16_t v; std::memcpy(&v, p, 2); return v; }
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 
 #ifdef __SWITCH__
 // (the Switch) The files read in pieces (the streams' files: music, dialog, movies, banks) kept open, a

@@ -5,6 +5,7 @@
 // the decomp's inits (0x1EDD60) and Sly1-Release's updates.
 
 #include "shd.h"
+#include "../platform/le_data.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +14,7 @@
 
 namespace
 {
-float F(const SAA* p, int ib) { float f; std::memcpy(&f, p->ab + ib, 4); return f; }
+float F(const SAA* p, int ib) { float f; cane::endian::LoadLe(&f, p->ab + ib, 4); return f; }
 // orig: 0x0011D448 GRandInRange
 float GRandInRange(float lo, float hi) { return lo + (hi - lo) * (float(std::rand()) / float(RAND_MAX)); }
 
@@ -31,7 +32,7 @@ void InitLoop(SAA* p, float cRate)
 {
     for (int i = 0; i < 4; ++i) p->aflt[i] = F(p, 0xC + 4 * i);
     uint16_t c;
-    std::memcpy(&c, p->ab + 0x1C, 2);
+    cane::endian::LoadLe(&c, p->ab + 0x1C, 2);
     p->aflt[5] = float(c);
     p->aflt[4] = cRate * float(p->cframe) / std::max(GRandInRange(p->aflt[0], p->aflt[1]), 1e-6f);
     p->aflt[6] = p->aflt[7] = GRandInRange(p->aflt[2], p->aflt[3]);
@@ -67,7 +68,7 @@ bool FSaaForShader(const SAA* psaa, const SHD* pshd)
     if (psaa->cid == SAAK2_Eyes)
     {
         int32_t id2;
-        std::memcpy(&id2, psaa->ab + 0x1C, 4);
+        cane::endian::LoadLe(&id2, psaa->ab + 0x1C, 4);
         return id2 == pshd->id;
     }
     return false;

@@ -527,6 +527,7 @@ void StartupGameSound()
     g_sndhooks.pfnDialogUnbind = UnbindDialogTargets;
     g_sndhooks.pfnListener = FListener;
     g_sndhooks.pfnListenerNear = coop::NearestEar;
+    g_sndhooks.pfnEye = [] { return g_cm.pos; };
     g_sndhooks.pfnFSourceAlive = FSourceAlive;
     g_sndhooks.pfnSourcePosWorld = PosSourceWorld;
     g_sndhooks.pfnMusicStem = MusicStem;

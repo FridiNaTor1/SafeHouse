@@ -190,6 +190,7 @@ int CApplyRamTransforms(SCENE& scene, const std::string& ramPath)
         const uint32_t agrp = u32(vaGlob + 0x40);
         if (!fValid(agrp)) continue;
         sgs.amatGlob.resize(gs.aglob.size(), glm::mat4(1.0f));
+        std::fill(sgs.averPlaced.begin(), sgs.averPlaced.end(), 0u);
         sgs.afVisible.resize(gs.aglob.size(), 1);
 #if SLY2_FASTPATHS
         sgs.fVisibleCleared = false;   // (the groups' flags set below)
@@ -257,8 +258,16 @@ void ApproximateBakeLighting(SCENE& scene)
     const double ambLum = (amb[0] + amb[1] + amb[2]) / 3.0;
     for (double& c : amb) c = 0.5 * c + 0.5 * ambLum;
     const glm::vec3 dirLight = glm::normalize(glm::vec3(0.4f, -0.3f, 0.85f));
+    // (each group once: a GLOBSET may be shared; the groups on the helpers too, each its own vertices)
+    std::vector<GLOB*> apglob;
     for (SCENEGLOBSET& sgs : scene.aglobset)
-        for (GLOB& glob : sgs.pglobset->aglob)
+        for (GLOB& glob : sgs.pglobset->aglob) apglob.push_back(&glob);
+    std::sort(apglob.begin(), apglob.end());
+    apglob.erase(std::unique(apglob.begin(), apglob.end()), apglob.end());
+    PassHelpers().ForBlocks(apglob.size(), 8, [&](size_t iFirst, size_t iLim) {
+        for (size_t iglob = iFirst; iglob < iLim; ++iglob)
+        {
+            GLOB& glob = *apglob[iglob];
             for (const SUBGLOB& sub : glob.asubglob)
                 for (uint32_t k = 0; k < sub.cvtx && sub.ivtxFirst + k < glob.avtx.size(); ++k)
             {
@@ -282,6 +291,8 @@ void ApproximateBakeLighting(SCENE& scene)
                 v.rgbaB = b;
                 v.fUnbaked = 2;
             }
+        }
+    });
 }
 
 bool FLightsFromRam(const std::string& ramPath, LIGHTSET& lights)
@@ -336,12 +347,10 @@ static void ForwardGlobLightingScaled(const SCENEGLOBSET& sgs, GLOB& glob, const
     ForwardGlobLighting(glob, m, posCtx, lights, pamatBone, palLit);
 }
 
-int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, const LIGHTSET* alightsRtgt)
+void RelightPrepare(SCENE& scene)
 {
-    int c = 0;
     // The instances of a shared GLOBSET with lit (unbaked) groups get their own vertex copies: each is lit at its
     // own place (the original bakes / lights every object with its own model matrix, 0x1CD9E0 / 0x1681F8 / 0x1A4478).
-    if (fUpload)
     {
         // (entries are only added: count the GLOBSETs' entries when one has not been looked at yet)
         std::atomic<bool> fUnchecked{false};
@@ -384,21 +393,78 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
         }
         if (fNew) FlushInstanceGlobsGpu();
     }
+}
+
+namespace
+{
+struct RELIGHT
+{
+    SCENEGLOBSET* psgs;
+    uint32_t iglob;
+    bool fBake;
+    glm::vec3 pos;      // bake: the sphere's centre; forward: the light context's position
+    float sRadius;      // (bake)
+    const LIGHTSET* plights;
+    const std::vector<glm::mat4>* pamatBone;  // (forward)
+    const GLGLOB* pglInst;
+};
+std::vector<const RELIGHT*> s_apr;     // (what RelightCompute found to light, in the entries' order)
+std::vector<uint8_t> s_afDone;         // (lit by it; the others by RelightUpload)
+#if SLY2_FASTPATHS
+std::vector<GLOBCOLORS> s_acols;       // (the Switch: the colours packed on the helpers, by lighting)
+#endif
+bool FBakeDiff()
+{
+    static const bool s_f = std::getenv("SLY2N_BAKEDIFF") != nullptr;   // debugging: vs a bake at the origin
+    return s_f;
+}
+}  // namespace
+
+const std::vector<uint8_t>& HalvesOfRelight(const SCENE& scene)
+{
+    static std::vector<uint8_t> s_ahalf;
+    static const SCENEGLOBSET* s_psgs = nullptr;
+    if (s_ahalf.size() == scene.aglobset.size() && s_psgs == scene.aglobset.data()) return s_ahalf;
+    s_psgs = scene.aglobset.data();
+    s_ahalf.assign(scene.aglobset.size(), 0);
+    std::unordered_map<const GLOBSET*, uint8_t> mphalf;   // (a glob set's entries light the same vertices: one half)
+    size_t ac[2] = {};
+    for (size_t k = 0; k < scene.aglobset.size(); ++k)
+    {
+        const GLOBSET* pgs = scene.aglobset[k].pglobset.get();
+        const auto [it, fNew] = mphalf.try_emplace(pgs, uint8_t(ac[1] < ac[0]));
+        if (fNew && pgs && scene.aglobset[k].fTransform)
+            for (const GLOB& g : pgs->aglob)
+                if (g.meshk == MESHK_Strips && (g.grfMesh & 1)) ac[it->second] += g.avtx.size();
+        s_ahalf[k] = it->second;
+    }
+    return s_ahalf;
+}
+
+#ifdef __WIIU__
+RELIGHTVIEW g_relightview;
+static std::atomic<unsigned> s_centryOut{0};
+static bool FOutOfRelightView(const RELIGHTVIEW& rv, const SCENEGLOBSET& sgs)
+{
+    if (!sgs.fBounds || sgs.irtgt >= 0 || sgs.fForeground || sgs.amatLit.empty()) return false;
+    const glm::vec3 d = sgs.posBounds - rv.pos;
+    const float x = glm::dot(d, rv.dir), y = std::fabs(glm::dot(d, rv.left)), z = std::fabs(glm::dot(d, rv.up));
+    // (room for the frames until its next turn: what a quick turn of the view uncovers, and the object's own way)
+    const float s = sgs.sBoundsRadius + 200.0f + 0.15f * (std::fabs(x) + y + z);
+    return y - x * rv.xTan > s * std::sqrt(1.0f + rv.xTan * rv.xTan) || z - x * rv.yTan > s * std::sqrt(1.0f + rv.yTan * rv.yTan);
+}
+#endif
+
+void RelightCompute(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, const LIGHTSET* alightsRtgt, int ihalf)
+{
+#ifdef __WIIU__
+    const RELIGHTVIEW rv = g_relightview;
+#endif
+    const std::vector<uint8_t>& ahalf = HalvesOfRelight(scene);
     // The entries' checks on the pass helpers (passhelpers.h), in blocks of entries: they are memory bound (each group
     // reads its entry's records of what it was last lit with, scattered across the scene). They read the world's lights
     // and write only their entry's records; what they find to light (the bakes and the forward lightings, which write
     // the groups' vertices, shared by the entries of a glob set, and upload them) is kept per block and done below.
-    struct RELIGHT
-    {
-        SCENEGLOBSET* psgs;
-        uint32_t iglob;
-        bool fBake;
-        glm::vec3 pos;      // bake: the sphere's centre; forward: the light context's position
-        float sRadius;      // (bake)
-        const LIGHTSET* plights;
-        const std::vector<glm::mat4>* pamatBone;  // (forward)
-        const GLGLOB* pglInst;
-    };
     constexpr size_t CENTRY_BLOCK = 16;
     const size_t centryAll = scene.aglobset.size();
     const size_t cblock = (centryAll + CENTRY_BLOCK - 1) / CENTRY_BLOCK;
@@ -431,6 +497,7 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
             __builtin_prefetch(sn.aiglobLit.data());
         }
 #endif
+        if (ihalf >= 0 && ahalf[ientry] != ihalf) continue;
         SCENEGLOBSET& sgs = scene.aglobset[ientry];
         if (!sgs.fTransform) continue;
         GLOBSET& gs = *sgs.pglobset;
@@ -449,6 +516,10 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
             sgs.cglobLitKey = gs.aglob.size();
         }
         if (sgs.aiglobLit.empty()) continue;
+#ifdef __WIIU__
+        sgs.fRelightSkipped = rv.fOn && FOutOfRelightView(rv, sgs);
+        if (sgs.fRelightSkipped) { s_centryOut.fetch_add(1, std::memory_order_relaxed); continue; }
+#endif
         const int irtgt = alightsRtgt && sgs.irtgt >= 0 && !alightsRtgt[sgs.irtgt].actx.empty() ? sgs.irtgt : -1;
         const LIGHTSET& lights = irtgt >= 0 ? alightsRtgt[irtgt] : lightsFrame;
         const bool fNewSet = sgs.irtgtLit != irtgt;
@@ -559,7 +630,6 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
     }
     });
     // what the checks found to light, in the entries' order (the blocks hold consecutive entries)
-    static std::vector<const RELIGHT*> s_apr;
     s_apr.clear();
     for (size_t iblock = 0; iblock < cblock; ++iblock)
         for (const RELIGHT& r : s_aarelight[iblock]) s_apr.push_back(&r);
@@ -567,12 +637,19 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
     // vertices. A group two entries light (a shared glob set's, lit at each entry's place into the same vertices) stays
     // on the game thread below, in the entries' order with its upload after each; so does every group with
     // SLY2N_BAKEDIFF (its debug bakes). The uploads follow in the entries' order.
-    static std::vector<uint8_t> s_afDone;
     s_afDone.assign(s_apr.size(), 0);
-#if SLY2_FASTPATHS
-    static std::vector<GLOBCOLORS> s_acols;   // (the Switch: the colours packed on the helpers, by lighting)
+#ifdef __WIIU__
+    {
+        static unsigned s_ccall = 0, s_cgroup = 0, s_cvtx = 0;
+        for (const RELIGHT* pr : s_apr) ++s_cgroup, s_cvtx += unsigned(pr->psgs->pglobset->aglob[pr->iglob].avtx.size());
+        if (++s_ccall == 300)
+        {
+            std::printf("relit a frame: %u groups, %u vertices; %u lit objects passed over out of the picture\n", s_cgroup / 300, s_cvtx / 300, s_centryOut.exchange(0) / 300);
+            s_ccall = s_cgroup = s_cvtx = 0;
+        }
+    }
 #endif
-    static const bool s_fBakeDiff = std::getenv("SLY2N_BAKEDIFF") != nullptr;   // debugging: vs a bake at the origin
+    const bool s_fBakeDiff = FBakeDiff();
     if (!s_fBakeDiff && s_apr.size() > 1)
     {
         static std::vector<uint8_t> s_afAlone;
@@ -618,6 +695,12 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
             }
         });
     }
+}
+
+int RelightUpload(bool fUpload)
+{
+    int c = 0;
+    const bool s_fBakeDiff = FBakeDiff();
     for (size_t k = 0; k < s_apr.size(); ++k)
     {
         const RELIGHT& r = *s_apr[k];
@@ -684,7 +767,15 @@ int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, cons
         }
         ++c;
     }
+    s_apr.clear();
     return c;
+}
+
+int RelightForward(SCENE& scene, const LIGHTSET& lightsFrame, bool fUpload, const LIGHTSET* alightsRtgt)
+{
+    if (fUpload) RelightPrepare(scene);
+    RelightCompute(scene, lightsFrame, fUpload, alightsRtgt, -1);
+    return RelightUpload(fUpload);
 }
 
 void ApplyLighting(SCENE& scene, const LIGHTSET& lights)

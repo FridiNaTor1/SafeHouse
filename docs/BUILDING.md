@@ -83,6 +83,21 @@ cmake --build --preset macos-release --parallel 4
 On macOS the games' OpenGL runs on Metal (`platform/metal`). The macOS build has the launcher, Sly 1 (the `Sly1/`
 submodule), Sly 2 and Sly 3.
 
+## Wii U
+
+Sly 2 only, with [devkitPro](https://devkitpro.org) (devkitPPC, wut and the Wii U portlibs) and Python 3. It has its own
+makefile, `wiiu/Makefile`; CMake is not used. The movies need FFmpeg 7.1's MPEG-2 decoder, built once from its sources:
+
+```sh
+export DEVKITPRO=/path/to/devkitPro
+wiiu/ffmpeg.sh /path/to/ffmpeg-7.1 /path/to/ffmpeg-wiiu
+wiiu/build.sh FFMPEG=/path/to/ffmpeg-wiiu/prefix
+```
+
+`wiiu/out/sly2.wuhb` starts from the Homebrew Launcher in Aroma, with the disc's files on the SD card. `wiiu/builder` is a
+Windows program that makes an installable title from the player's own disc image. The Wii U's code is in
+`platform/wiiu`; in the shared files it is inside `#ifdef __WIIU__`.
+
 ## Options
 
 | Option | Default | What it does |

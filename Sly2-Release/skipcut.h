@@ -44,6 +44,8 @@ uint64_t NewSkipCutScene();
 void UpdateSkipCut(float dtReal, uint16_t grfHeld, uint16_t grfPressed);
 // The game loop runs more steps this frame (the cutscene is being skipped).
 bool FSkipCutFastForward();
+// (the Wii U) this frame shows only the skip's black picture: the world need not be drawn
+bool FSkipCutHidesWorld();
 // One fast-forward step ran: false when the skip is over (the cutscene ended, or it waits for input).
 bool FSkipCutStep();
 // The buttons the game must not see (Circle held from a skip until it is released).

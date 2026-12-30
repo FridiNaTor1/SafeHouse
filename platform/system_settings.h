@@ -106,7 +106,8 @@ enum PromptStyleValue : int { Prompt_Auto = 0, Prompt_PlayStation = 1, Prompt_Xb
                               Prompt_GameCube = 9, Prompt_Switch2 = 10, Prompt_Wii = 11, Prompt_WiiU = 12,
                               // (VR controllers: controller_family.h isVrFamily)
                               Prompt_MetaQuest = 13, Prompt_ValveIndex = 14, Prompt_SteamFrame = 15, Prompt_ViveWand = 16,
-                              Prompt_Pico = 17, Prompt_Last = Prompt_Pico };
+                              Prompt_Pico = 17,
+                              Prompt_WiiUGamePad = 18, Prompt_Last = Prompt_WiiUGamePad };
 inline constexpr int kInternalResolutions[] = { 0, 360, 480, 720, 1080, 1440, 2160 };
 // v11 video options (ThiefRush's layout; Sly2-Release does not read them yet).
 enum UpscalerValue : int { Upscale_Bilinear = 0, Upscale_Fsr1 = 1 };
@@ -438,11 +439,15 @@ inline SystemSettings defaults() {
     s.hackMouseAim = 1;
     s.debugKeys = 0;
     s.controllerVibration = 1;
+#ifdef __WIIU__
+    s.longShadows = 0;   // (as the PS2: the Wii U is CPU-bound, and these are extra shadow draws)
+#else
     s.longShadows = 1;
+#endif
     s.autoCameraRotation = 1;
     std::copy(std::begin(kDefaultTankKeys), std::end(kDefaultTankKeys), s.tankKeyBindings);
-#ifdef CANE_ANDROID
-    s.fastShadows = 1;   // (the Quest / phones: GPU-bound; perf-5)
+#if defined(CANE_ANDROID) || defined(__WIIU__)
+    s.fastShadows = 1;   // (the Quest / phones: GPU-bound; perf-5. The Wii U: less shadow work)
 #else
     s.fastShadows = 0;
 #endif

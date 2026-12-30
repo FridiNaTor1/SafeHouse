@@ -53,6 +53,7 @@ struct SGROUPRT
     bool fMat = false;              // +0x2C: a transform the group's entries are drawn through (0x213CD8)
     std::array<float, 6> mat{1, 0, 0, 1, 0, 0};
 };
+extern bool g_fScreenKeysQuiet;     // (Wii U, shop.cpp's GamePad panel) the keys' sounds and dialogs not started
 extern int64_t g_cframeScreen;      // the screen objects' frame count (orig 0x2DDF18)
 
 class CScreenPlayer

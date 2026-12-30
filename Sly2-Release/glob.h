@@ -122,51 +122,56 @@ struct WRBG
     uint32_t nGen = 0;               // (native) bumped when astate changes
 };
 
-struct GLOB
+struct alignas(32) GLOB
 {
+    // What the frame's walks over all groups read (their placement, their culling, their records), side by side: on the
+    // Wii U each cache line is a wait for memory, and the fields were spread over nine of them.
     MESHK meshk = MESHK_Strips;     // hdr+3
     int8_t rp = 0;                  // hdr+0 (the RPL kind, 5 bits)
-    int8_t cbone = 0;               // hdr+1
     uint8_t grfMesh = 0;            // hdr+2 (type 0): 1 lit/bake, 2, 4 warp block, 8, 0x10 double-sided
-    float gZOrder = 0;              // hdr+4 (g * |g|, or the "none" value)
-    float uFog = 0;                 // passed to CM_BuildFogRecip
-    int8_t rtck = 0;                // 0/1/2: billboard modes
+    int8_t iSpec = -1;
+    bool fHidden = false;
+    bool fDraw = false;
+    bool fMatrix = false;           // instance: dmat holds its matrix (owner x dmat when baked, 0x1000)
+    bool fHistoryWorld = false;   // CID 0x69: positions and live material alpha come from its history
     int32_t n0 = 0;                 // group+0
     uint32_t grfGroup = 0;          // group+0xC (0x800 hidden, 0x400 gZOrder, 0x1000 matrix baked, ...)
-    bool fHidden = false;
-    int16_t oidOwner = -1;          // S16 id looked up through the owner's vtable slot 51
-    // Draw record (absent when the glob's first byte is non-zero).
-    bool fDraw = false;
+    int iglobTemplate = -1;
+    struct GLGLOB* pgl = nullptr;
+    std::vector<GLOBBONE> abone;
     glm::vec3 posCenter{0.0f};
     float sRadius = 0;
-    uint32_t u14 = 0;
     float sMRD = 0;
+    float gZOrder = 0;              // hdr+4 (g * |g|, or the "none" value)
+    float uFog = 0;                 // passed to CM_BuildFogRecip
+    std::vector<SUBGLOB> asubglob;
+    std::vector<VTXGLOB> avtx;
+
+    int8_t cbone = 0;               // hdr+1
+    int8_t rtck = 0;                // 0/1/2: billboard modes
+    int16_t oidOwner = -1;          // S16 id looked up through the owner's vtable slot 51
+    // Draw record (absent when the glob's first byte is non-zero).
+    uint32_t u14 = 0;
     // A group without a draw record (the level's static geometry) is culled and sorted by its sphere in the glob set's
     // sphere sets (0x167870 kind 0; the volume tree 0x1D5808 keys its render record by the camera-to-sphere distance)
     bool fSphere = false;
     glm::vec3 posSphere{0.0f};
     float sRadiusSphere = 0;
     SAA* psaa = nullptr;            // group+0x20 (type 0: S16 index into the glob's SAAs)
-    std::vector<GLOBBONE> abone;
     int8_t nAlphaCtl = 0;           // type 0: the S8 per batch (last)
     // Type 0's view-angle alpha (0x16A000 SPECPARAMS, P_G 638): iSpec -1 none, 0 the camera's direction, 1 the direction
     // from posSpec to the camera, 2 from each vertex to the camera; gain = ag[0] + ag[1] x + ag[2] x^2 (x = that unit
     // direction . the S8 normal, n x 127; ag[1] / ag[2] already x 1/127, 1/16129), clamped to [agClamp[0], agClamp[1]],
     // scales each vertex's colour-A alpha (rounded)
-    int8_t iSpec = -1;
     float agSpec[3] = {};
     float agClamp[2] = {};
     glm::vec3 posSpec{0.0f};
 
     // Instance data: template index (-1 for a template), own matrix.
-    int iglobTemplate = -1;
-    bool fMatrix = false;           // instance: dmat holds its matrix (owner x dmat when baked, 0x1000)
     glm::mat4 dmat{1.0f};
 
     // Type 0 geometry: strip vertices (in emission order) and triangle indices.
-    std::vector<VTXGLOB> avtx;
     std::vector<uint32_t> aindex;
-    std::vector<SUBGLOB> asubglob;
     std::shared_ptr<WRBG> pwrbg;        // the warp block (mesh flag 4)
     std::shared_ptr<IDXTAB> pidxtab;    // the colour sets this GLOB was coloured from
     // Type 1
@@ -175,8 +180,6 @@ struct GLOB
     std::vector<SUBFX> asubfx;
 
     // Renderer cache (gl objects; owned by render.cpp).
-    struct GLGLOB* pgl = nullptr;
-    bool fHistoryWorld = false;   // CID 0x69: positions and live material alpha come from its history
 
     // FGlobLit's answer and the vertex array it was found for
     mutable const VTXGLOB* pvtxLitKey = nullptr;

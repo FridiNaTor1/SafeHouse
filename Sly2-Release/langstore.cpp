@@ -330,6 +330,12 @@ void MenuButtonGlyphs(int idUsa, std::string& str, bool fToJapan)
 }
 }  // namespace
 
+std::string StrMenuButtons(int id, std::string str)
+{
+    if (FMenuCircleConfirms() && !g_disc.FJapaneseBuild()) MenuButtonGlyphs(IdTextUsa(id), str, true);
+    return str;
+}
+
 namespace
 {
 // a store string in this disc's text encoding

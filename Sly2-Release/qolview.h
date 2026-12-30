@@ -18,4 +18,7 @@ bool FFourThreeMenuObj(const LO* plo);
 // rectangle of the quad (u0, v0, u1, v1 in the quad's 0..1 display space, top-left origin) the new logo takes: the
 // old logo's body (without its "TM"), the new one's aspect kept. display.h fHqLogo / --hq-logo 0 / SLY2N_HQLOGO=0: off.
 struct SHD;
+#ifdef __WIIU__
+bool FTexLogoKnown(const SHD* pshd);   // (GlTexLogoOverride only looks up: no picture to decode or load)
+#endif
 unsigned GlTexLogoOverride(const SHD* pshd, float arect[4]);

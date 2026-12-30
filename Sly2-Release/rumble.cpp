@@ -65,6 +65,12 @@ void CaneSwitchRumble(float low, float high);   // platform/switch/glfw_switch.c
 namespace
 {
 #endif
+#ifdef __WIIU__
+}  // namespace
+namespace CaneWiiU { void Rumble(int nBig, bool fSmall, int ms); }   // platform/wiiu/glfw_wiiu.cpp
+namespace
+{
+#endif
 void SendMotors(uint8_t bSmall, uint8_t bBig)
 {
     // (VR, vr.h: the headset's controllers are the pad (pcinput: no joystick chosen): both hands vibrate, the big motor as
@@ -82,6 +88,13 @@ void SendMotors(uint8_t bSmall, uint8_t bBig)
     if (!s_fWindow || s_jid < 0) return;
     if (!g_fControllerVibration) bSmall = bBig = 0;
     CaneSwitchRumble(float(bBig) / 255.0f, bSmall ? 1.0f : 0.0f);
+#elif defined(__WIIU__)
+    if (!s_fWindow || s_jid < 0) bSmall = bBig = 0;
+    if (!g_fControllerVibration) bSmall = bBig = 0;
+    // (the step's length, no longer than what is left of the whole)
+    const RUMPAT* const ppat = g_rumble.prumpat;
+    const float dt = ppat ? std::min(ppat->arumins[g_rumble.irumins].dt, g_rumble.dtRumble) : 0.0f;
+    CaneWiiU::Rumble(bBig, bSmall != 0, int(dt * 1000.0f + 0.5f));
 #elif defined(CANE_SDL_RUMBLE)
     if (!s_fWindow || s_jid < 0) return;   // (headless, the keyboard and mouse: nothing to drive)
 #if defined(__ANDROID__) || defined(CANE_IOS)
@@ -260,6 +273,9 @@ void SetVibrationOption(bool fOff)
     CRef r;
     r.SetBool(fOff ? 1 : 0);
     FSetProgress({"flags", "fNoVibration"}, r);
+#ifdef __WIIU__
+    if (!fOff) TriggerJoyRumbleRumk(3, 0.5f, "turned on in the menu");   // (felt when it is turned on)
+#endif
 }
 
 // orig 0x00187E28 (JOY +0x10E8 fRumbleEnabled: always 1, set by InitJoy 0x187150; +0x1010 joyk >= 3 a DualShock;
@@ -297,6 +313,9 @@ void SetRumblePad(int jid, bool fWindow)
 
 void ShutdownPadRumble()
 {
+#ifdef __WIIU__
+    CaneWiiU::Rumble(-1, false, 0);
+#endif
 #ifdef CANE_SDL_RUMBLE
     s_sdl.shutdown();
 #endif

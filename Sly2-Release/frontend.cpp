@@ -241,6 +241,24 @@ void StartEpMenu(EPMENU& p, LO* plo)
     ClearJoySteps();
 }
 
+#ifdef __WIIU__
+}   // namespace
+// (Replay Jobs, replay.cpp: the last episode the menu will open with, before its world is loaded: from the save that
+// waits for the load, else the progress; as StartEpMenu)
+int IepEpisodesOpen()
+{
+    if (FAllEpisodesOpen()) return 8;
+    auto ref = [](int iep, const char* psz) {
+        return s_fPending ? RefProgressOfSave(s_gsPending, {"episode", s_aszEpisode[iep], psz}) : RefGetProgress({"episode", s_aszEpisode[iep], psz});
+    };
+    int iep = 8;
+    for (; iep > 1; --iep)
+        if (GRef(ref(iep, "dt")) != 0.0f || NRef(ref(iep - 1, "percent_complete")) >= 100) break;
+    return iep;
+}
+namespace
+{
+#endif
 void RequestReload(SW* psw) { RequestTransition(psw, nullptr, 0x189, -1, 0, -1); }
 
 // orig 0x0015CF30 (vt slot 16, after the screen object's own update)
@@ -675,8 +693,24 @@ void ChooseNewestSlot()
     {
         if (!g_aslot[i].fFile) continue;
         if (GRef(RefProgressOfSave(g_aslot[i].save, {"dt"})) == 0.0f) continue;
-        if (g_aslot[g_islotCur].tWrite < g_aslot[i].tWrite || !g_aslot[g_islotCur].fFile) g_islotCur = i;
+#ifdef __WIIU__
+        // (a slot with a game always before an empty one: the Wii U's file times may be the same for all)
+        const bool fEmpty = !g_aslot[g_islotCur].fFile || GRef(RefProgressOfSave(g_aslot[g_islotCur].save, {"dt"})) == 0.0f;
+#else
+        const bool fEmpty = !g_aslot[g_islotCur].fFile;
+#endif
+        if (g_aslot[g_islotCur].tWrite < g_aslot[i].tWrite || fEmpty) g_islotCur = i;
+#ifdef __WIIU__
+        std::printf("save %d: a game of %.0f s, written %lld\n", i + 1, GRef(RefProgressOfSave(g_aslot[i].save, {"dt"})), (long long)g_aslot[i].tWrite);
+#endif
     }
+#ifdef __WIIU__
+    // (the files' times are all the same there: the slot saved last is kept in a file of its own, SaveToSlot)
+    int islotLast = -1;
+    if (std::ifstream in(cane::userDirectory() / "Saves" / "newest.txt"); in && in >> islotLast && islotLast >= 0 && islotLast < kSlotMax &&
+        g_aslot[islotLast].fFile && GRef(RefProgressOfSave(g_aslot[islotLast].save, {"dt"})) != 0.0f)
+        g_islotCur = islotLast;
+#endif
     MigrateSaveOptionsFromNewestSlot();
 }
 
@@ -747,6 +781,9 @@ bool FWriteSaveSlot(int islot)
     s.fFile = true;
     s.tWrite = std::filesystem::last_write_time(cane::path(s.path), ec).time_since_epoch().count();
     g_islotCur = islot;
+#ifdef __WIIU__
+    if (std::ofstream out(cane::userDirectory() / "Saves" / "newest.txt"); out) out << islot << '\n';   // (ChooseNewestSlot)
+#endif
     void AutoplayNoteSave(const std::string& path);   // (debug: SLY2N_AUTOSAVEDIR, autoplay.cpp)
     AutoplayNoteSave(s.path);
     return true;
@@ -791,6 +828,16 @@ bool FMoviesQueued() { return !s_aabMovie.empty(); }
 
 bool g_fMoviePlaying = false;
 
+#ifdef __WIIU__
+// The movies whose 16:9 picture has black bars above and below on the disc: all but the legal text, the credits (and
+// the look back at the first game, whose key is a world's: not found here) (the keys' addresses are the same for every region, disc.h)
+static bool FMovieWide(const FK& fk)
+{
+    for (const auto& [va, fkKey] : g_disc.ElfKeys())
+        if (fkKey.isector == fk.isector && fkKey.id == fk.id) return va != 0x2A3868 && va != 0x2A3768 && va != 0x2A37A8;
+    return false;
+}
+#endif
 void PlayQueuedMovies(bool fWindow)
 {
     const auto aab = std::move(s_aabMovie);
@@ -809,6 +856,9 @@ void PlayQueuedMovies(bool fWindow)
         if (!fk.cb) continue;
         MOVIEGL m;
         m.fWindowed = true;
+#ifdef __WIIU__
+        m.fWide = FMovieWide(fk);
+#endif
         BeginMoviePresentation(m);
         std::printf("movie %u\n", fk.id);
         cane::crash::note("movie %u", fk.id);   // (crash_context.h)
@@ -831,6 +881,12 @@ void OnGameRecordEvent(int grfReq)
         ValidateGameSave();
         ClearModSave();
         g_islotChosen = -1;
+#ifdef __WIIU__
+        // (the title over a game left in a job: that job must not go on behind the title (its talk played over it) when the
+        // title's world is also the job's, the museum; as StartGameFromSave)
+        std::printf("title: the job %d, task %d, %d let go\n", g_taskmgr.oidJob, g_taskmgr.oidTask, g_taskmgr.oidQueued);
+        if (!SLY2N_ENV("SLY2N_KEEPJOB")) g_taskmgr.oidJob = g_taskmgr.oidTask = g_taskmgr.oidQueued = -1;
+#endif
     }
     else if ((grfReq & 0x40) && s_fPending)
     {
@@ -959,8 +1015,26 @@ void StartGameFromSave(SW* psw, const GAMESAVE* pgs)
     const int iep = NRef(RefProgressOfSave(*pgs, {"episodeCurrent"}));
     const WREC* pw = iep >= 0 && iep < 9 ? PwrecEpisodeMain(iep) : nullptr;
     const int pct = iep >= 0 && iep < 9 ? NRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[iep], "percent_complete"})) : 100;
-    const uint8_t* pb = pw && pct < 100 ? pw->abRecord : g_disc.PbElf(0x2A3828, 64);   // (else the front end)
+    std::printf("game: the save's episode %d, %d %% done; episodes:", iep, pct);
+    for (int i = 0; i < 9; ++i)
+        std::printf(" %d (%.0f s, %d %%)", i, GRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[i], "dt"})),
+                    NRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[i], "percent_complete"})));
+    std::printf("\n");
+    bool fMain = pw && pct < 100;
+#ifdef __WIIU__
+    // (the episode menu's world is episode 0's too: a save made there with the museum not finished, which only a game begun
+    // in a later episode has, went to the museum and its intro; such a save goes on in the episode menu)
+    if (iep == 0)
+        for (int i = 1; i < 9; ++i)
+            if (GRef(RefProgressOfSave(*pgs, {"episode", s_aszEpisode[i], "dt"})) > 0.0f) fMain = false;
+#endif
+    const uint8_t* pb = fMain ? pw->abRecord : g_disc.PbElf(0x2A3828, 64);   // (else the front end)
+#ifdef __WIIU__
+    // (with the wipe the other world changes have (0x30A): the load takes seconds here, and the title stood still meanwhile)
+    RequestTransition(psw, pb, 0x189, -1, 0x40, 0x30A);
+#else
     RequestTransition(psw, pb, 0x189, -1, 0x40, -1);
+#endif
 }
 
 // orig 0x001DDB08: a new game (dt 0) from the current record. TODO: 0x1440D0(po, 1) on Sly / Bentley / Murray
@@ -982,7 +1056,8 @@ void UpdateFrontEnd(SW* psw)
         if (g_islotCur >= 0) StartGameFromSave(psw, &g_aslot[g_islotCur].save);   // (0x1ACC38(1) first)
         else StartNewGameFromTitle(psw);
     };
-    if (s_fTitle && !FMenuShown() && s_fTitleCardWait)
+    if (g_transition.fWipeReq) {}   // (the game starts already, the wipe over the title: no more input for it)
+    else if (s_fTitle && !FMenuShown() && s_fTitleCardWait)
     {
         // (the European title's first Start turned the card on: once its messages are answered, that Start's game)
         if (FCardSettled())
@@ -1033,6 +1108,21 @@ void UpdateFrontEnd(SW* psw)
                             pbCredits && FkFromRecord(px->aabKey[i].data()).id == FkFromRecord(pbCredits).id ? " (the credits)" : "");
         }
     }
+    // (test: SLY2N_QUITNOW=t: "Yes, Quit" t s into the first world that is not the title's)
+    if (static bool s_fQuit = false; SLY2N_ENV("SLY2N_QUITNOW") && !s_fQuit && !s_ploTitle && g_clock.t > std::strtof(SLY2N_ENV("SLY2N_QUITNOW"), nullptr))
+    {
+        s_fQuit = true;
+        std::printf("test: quit at t %.2f: job %d, task %d\n", g_clock.t, psw && psw->tasks.pjobCur ? psw->tasks.pjobCur->oid : -1,
+                    psw && psw->tasks.ptaskCur ? psw->tasks.ptaskCur->oid : -1);
+        StartBootSequence(false);
+    }
+    // (test: SLY2N_EXITNOW=t: the world's first exit taken t s into it)
+    if (static SW* s_pswTaken = nullptr; SLY2N_ENV("SLY2N_EXITNOW") && psw && psw != s_pswTaken && !s_ploTitle
+        && g_clock.t > std::strtof(SLY2N_ENV("SLY2N_EXITNOW"), nullptr))
+    {
+        s_pswTaken = psw;
+        for (LO* plo : AploOfClass(psw, 0x1A)) { TriggerExit(plo); break; }
+    }
     for (LO* plo : AploOfClass(psw, 0x1A))
         if (plo->nState == 4 || (plo->fInWorld && (plo->nState == 0 || plo->nState == 1 || plo->nState == 3))) UpdateExit(plo, psw);
 }
@@ -1059,7 +1149,7 @@ std::string StrFrontEndScript(int id)
             std::string label = fLabels ? StrLanguageHelpLabel(g_clock.t - s_tTitleShown) : StrLocalized(s_pswText, IdText(0x56));
             // (the Japanese / Korean disc's text 0x56 names Cross, its menus' back button; the title's language menu
             // opens with Triangle on every disc, above)
-            if (!fLabels && g_disc.FJapaneseBuild())
+            if (!fLabels && FMenuCircleConfirms())
                 if (const auto at = label.find("&2X&."); at != std::string::npos) label.replace(at, 5, "&2T&.");
             if (!label.empty()) str += "\n" + label;
         }

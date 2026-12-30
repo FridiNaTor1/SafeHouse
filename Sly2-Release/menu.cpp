@@ -9,6 +9,9 @@
 
 #include "rumble.h"
 #include "menu.h"
+#ifdef __WIIU__
+#include "talkwiiu.h"
+#endif
 #include "langstore.h"
 #include "textmod.h"
 #include "pcinput.h"
@@ -90,6 +93,7 @@ enum NATIVEID : int
     NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation,
     NID_RemapPage,   // (2026-11-10) Remap Controls...: the Remap page (remappage.h)
     // (audio, notes/AUDIO_2026-11-10.md) Audio Devices...: the output, the microphone, the headset's speaker
+    NID_PlaySubtitles, NID_RadioOnPad,   // (the Wii U, talkwiiu.h)
     NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput,
     // (lang) Language...: the text's and the voices' languages apart (region.h g_nLangVoice)
     NID_LanguagePage, NID_TextLanguage, NID_VoiceLanguage,
@@ -533,6 +537,9 @@ std::string StrNative(int id)
         std::snprintf(ach, sizeof(ach), g_display.internalHeight == 0 ? " (%d x %d)" : "%d x %d", g_display.renderWidth, g_display.renderHeight);
         return StrPortValue(PTX_Resolution, g_display.internalHeight == 0 ? StrPort(PTX_Native) + ach : std::string(ach));
     case NID_Msaa:
+#ifdef __WIIU__
+        return onOff(PTX_AntiAliasing, g_display.msaaSamples > 1);
+#endif
         if (g_display.msaaSamples > 1) std::snprintf(ach, sizeof(ach), "%dx", g_display.msaaSamples);
         return StrToGameText("MSAA") + StrPort(PTX_Sep) + (g_display.msaaSamples > 1 ? std::string(ach) : StrPort(PTX_Off));
     case NID_FrameRate:
@@ -580,6 +587,10 @@ std::string StrNative(int id)
         return StrPortValue(PTX_ButtonIcons, i == 0 ? StrPort(PTX_Auto) : std::string(cane::input::promptStyleName(i)));
     }
     case NID_AlwaysPs: return onOff(PTX_OriginalPsIcons, g_pcinput.fAlwaysOriginalPs);
+#ifdef __WIIU__
+    case NID_PlaySubtitles: return onOff(PTX_PlaySubtitles, FPlaySubtitles());
+    case NID_RadioOnPad: return onOff(PTX_RadioOnPad, FRadioOnPad());
+#endif
     case NID_InstantSkip: return onOff(PTX_InstantSkip, g_pcinput.fInstantSkipCutscenes);
     case NID_MouseCamera: return onOff(PTX_MouseCamera, g_pcinput.fMouseCamera);
     case NID_AutoCameraRotation: return onOff(PTX_AutoCameraRotation, g_pcinput.fAutoCameraRotation);
@@ -763,8 +774,12 @@ void CycleControls(MENUENT& e)
             sly2actions::Save(cane::userDirectory());
         }
         return;
-    case NID_PromptStyle: o.promptStyle = (o.promptStyle + 1) % (cane::input::kPromptStyleLast + 1); break;
+    case NID_PromptStyle: o.promptStyle = cane::input::nextPromptStyle(o.promptStyle); break;
     case NID_AlwaysPs: o.fAlwaysOriginalPs = !o.fAlwaysOriginalPs; break;
+#ifdef __WIIU__
+    case NID_PlaySubtitles: TogglePlaySubtitles(); break;
+    case NID_RadioOnPad: ToggleRadioOnPad(); break;
+#endif
     case NID_InstantSkip: o.fInstantSkipCutscenes = !o.fInstantSkipCutscenes; break;
     case NID_MouseCamera: o.fMouseCamera = !o.fMouseCamera; break;
     case NID_AutoCameraRotation: o.fAutoCameraRotation = !o.fAutoCameraRotation; break;
@@ -820,6 +835,9 @@ void BindKey(int i, int key)
 // where FSR 1 cannot run (fsr.h FAvailable)
 bool FUpscaleRowsShown()
 {
+#ifdef __WIIU__
+    return false;   // (the console: no room for an upscaling pass)
+#endif
     if (vr::FActive() && vr::FCompositorUpscaling()) return false;
     return g_gl.window && fsr::FAvailable();
 }
@@ -878,7 +896,11 @@ void CycleNative(MENUENT& e)
     }
     case NID_Msaa:
     {
+#ifdef __WIIU__
+        static const int an[] = {0, 4};   // (off, on: display.cpp)
+#else
         static const int an[] = {0, 2, 4, 8};
+#endif
         const int* p = std::find(std::begin(an), std::end(an), g_display.msaaSamples > 1 ? g_display.msaaSamples : 0);
         g_display.msaaSamples = (p == std::end(an) || p + 1 == std::end(an)) ? an[0] : p[1];
         break;
@@ -887,8 +909,8 @@ void CycleNative(MENUENT& e)
     {
 #if defined(__SWITCH2__)
         std::vector<int> an = {30, 60, 120};   // (the Switch 2: 120 where the display allows it)
-#elif defined(__SWITCH__)
-        std::vector<int> an = {30, 60};   // (the Switch: its display's 60 Hz and half of it)
+#elif defined(__SWITCH__) || defined(__WIIU__)
+        std::vector<int> an = {30, 60};   // (the Switch, the Wii U: the display's 60 Hz and half of it)
 #elif defined(CANE_IOS)
         std::vector<int> an = {30, 60};   // (iOS: and the display's own rate, 120 on ProMotion: the rates it paces, display.cpp)
 #else
@@ -1174,11 +1196,13 @@ std::vector<MENUENT> AentPause()
         v.pfnSelect = PFN_NativeVrPage;
         a.push_back(v);
     }
+#ifndef __WIIU__   // (the Wii U: the HOME menu's exit)
     // (native) Exit to Desktop, as Sly1-Release's pause menu
     MENUENT ex;
     ex.id = NID_ExitToDesktop;
     ex.pfnSelect = PFN_NativeExit;
     a.push_back(ex);
+#endif
     return a;
 }
 
@@ -1391,11 +1415,16 @@ std::vector<MENUENT> AentDisplayOptions()
 #if defined(CANE_IOS)
         if (id == NID_Vsync) continue;   // (iOS: always in step with the display: display.cpp ApplyDisplaySettings)
 #endif
+#ifdef __WIIU__
+        // (the Wii U: the system's TV and GamePad, always in step with the display; the console has no room for a
+        // larger internal picture or upscaling; Anti-Aliasing is a light one of its own)
+        if (id == NID_Window || id == NID_Vsync || id == NID_Resolution) continue;
+#endif
         MENUENT e;
         e.id = id <= NID_DrawDistance ? id : NID_LongShadows;   // (then Long Shadows, settings v16)
         e.pfnSelect = PFN_NativeDisplay;
         a.push_back(e);
-#if !defined(__SWITCH__) && !defined(__ANDROID__) && !defined(CANE_IOS)
+#if !defined(__SWITCH__) && !defined(__ANDROID__) && !defined(CANE_IOS) && !defined(__WIIU__)
         if (id == NID_Window && !vr::FActive())   // (then Monitor, settings v22: a desktop's monitors; not in a headset)
         {
             e.id = NID_Monitor;
@@ -1438,6 +1467,19 @@ std::vector<MENUENT> AentOptions()
         bool f = true;
         if (e.id == 0x3C) f = fTitle;          // New Game... only at the title
         else if (e.id == 0x3E) f = !fTitle;    // Save Game... only in a game
+#ifdef __WIIU__
+        else if (e.id >= 76 && e.id <= 78) f = false;   // Speakers: the console's own sound setting (audio_wiiu.cpp)
+        else if (e.id == 79 || e.id == 80)   // USB Headset: the talk's own options in its place (talkwiiu.h)
+        {
+            MENUENT talk;
+            talk.pfnSelect = PFN_NativeControls;
+            talk.id = NID_PlaySubtitles;
+            a.push_back(talk);
+            talk.id = NID_RadioOnPad;
+            a.push_back(talk);
+            f = false;
+        }
+#endif
         else if (e.id == 0x3F) f = false;      // Center Screen... (the PS2's video position): HUD Placement instead (display options)
         if (f) a.push_back(e);
     }
@@ -1470,7 +1512,11 @@ std::vector<MENUENT> AentOptions()
     }
     // (native) Exit to Desktop on the title's data access menu (Select) too, as the pause menu has it (in a game this
     // page is reached from the pause menu, which has it)
+#ifdef __WIIU__
+    if (false)   // (the HOME menu's exit)
+#else
     if (fTitle)
+#endif
     {
         MENUENT ex;
         ex.id = NID_ExitToDesktop;
@@ -1495,6 +1541,12 @@ std::vector<MENUENT> AentControls()
     for (int id = NID_PromptStyle; id <= NID_KeyboardPage; ++id)
     {
         if (id == NID_InvertY) continue;
+#ifdef __WIIU__
+        // (the Wii U: no mouse or keyboard)
+        if (id == NID_MouseCamera || id == NID_MouseSens || id == NID_AimSens || id == NID_WheelZoom || id == NID_MouseMenus ||
+            id == NID_HackMouse || id == NID_KeyboardPage)
+            continue;
+#endif
         // (the keys are bound on the Remap page; this row is the advanced mapping's devices, only while that is on)
         if (id == NID_KeyboardPage && !sly2actions::profile.enabled) continue;
         MENUENT e;
@@ -1572,9 +1624,11 @@ std::vector<MENUENT> AentInvert()
     add(NID_PadInvertY);
     for (const MENUENT& e : AentFromElf(0x2BFEC8, 11))
         if (e.id == 0x51 || e.id == 0x53) a.push_back(e);   // (Invert Binocucom / Turret Controls: 0x1AFFC0 cycles them)
+#ifndef __WIIU__   // (the mouse's: no mouse on the Wii U)
     for (int id : {int(NID_InvertX), int(NID_InvertY), int(NID_BinocInvertX), int(NID_BinocInvertY), int(NID_TurretInvertX),
                    int(NID_TurretInvertY)})
         add(id);
+#endif
     return a;
 }
 std::vector<MENUENT> AentKeyboard()
@@ -2020,6 +2074,15 @@ void UpdateCard()
         return;
     }
     const int r = NCardPrompt(s_card.msg);
+#ifdef __WIIU__
+    // (A and B answer too)
+    if (r == 1 && GrfbtnTakePressed(BtnMenuConfirm())) { CardNo(); return; }
+    if (r == 2)
+    {
+        if (GrfbtnTakePressed(BtnMenuConfirm())) { CardYes(); return; }
+        if (GrfbtnTakePressed(BtnMenuBack())) { CardNo(); return; }
+    }
+#endif
     if (r == 1 && GrfbtnTakePressed(0x80)) { CardNo(); return; }
     if (r == 2)
     {

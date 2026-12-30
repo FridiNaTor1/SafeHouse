@@ -1,6 +1,7 @@
 // See render.h.
 
 #include "fastpaths.h"
+#include "../platform/cane_tls.h"
 #include "texmod.h"
 #include "render.h"
 #include "rtgtdiag.h"
@@ -20,7 +21,12 @@ void CollectHackSwarmDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra); 
 #include "rtgt.h"
 #include "renderer.h"
 #include "wr.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/depth_grid.h"
+#include "../platform/wiiu/wiiu_runtime.h"
+#endif
 #include "passhelpers.h"
+#include "streamcopy_wiiu.h"
 #include "gl_backend.h"
 #include "hudwidget.h"
 
@@ -46,6 +52,10 @@ void CollectHackSwarmDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra); 
 
 RENDERSTATS g_renderstats;
 constinit PFNEXTRADRAWS g_pfnExtraDraws = nullptr;
+constinit void (*g_pfnSceneGathered)() = nullptr;
+#ifdef __WIIU__
+constinit bool (*g_pfnSceneCover)(int width, int height) = nullptr;   // (game.cpp: hudwidget.cpp DrawHudCover, for a frame whose list is ready)
+#endif
 
 struct GLGLOB
 {
@@ -58,6 +68,7 @@ struct GLGLOB
     GLuint ssboEdgeSkin = 0;   // per edge vertex: bone weights and indices (skinned cel borders)
     glm::vec3 posCenter{0.0f};  // the geometry's bounding sphere (for globs without a draw record)
     float sRadius = -1.0f;
+    glm::vec3 vecHalf{0.0f};    // (while fBoundsExact) the box about posCenter that holds them, half its sides
     bool fBoundsExact = false;  // (perf-4) the sphere holds the uploaded vertices (SetBounds; not once they move)
     std::vector<glm::vec4> asphereSub;   // per GLOB::asubglob entry its triangles' sphere (centre, radius; -1: none), while fBoundsExact
     GLsizei cedge = 0;
@@ -67,6 +78,10 @@ struct GLGLOB
     mutable uint8_t aMinA = 0;
     // ... and the highest (255: not known): with the texture's highest, the alpha tests no fragment passes (AllPassOf)
     mutable uint8_t aMaxA = 255;
+#ifdef __WIIU__
+    std::vector<uint8_t> afTwin;   // (BuildStripsGpu) per GLOB::asubglob entry: another part lies on it
+    mutable std::unique_ptr<uint32_t[]> pflat;   // (FLATSUBS: RenderPass's makeChunk)
+#endif
 };
 
 // A SUBGLOB's commands, cached: per pass sub-draw its state and order.
@@ -119,6 +134,12 @@ struct GPUCOL
     uint8_t rgbaB[4];
 };
 static_assert(sizeof(GPUCOL) == 8);
+// A colour word (R in the low byte, A in the high byte) as its RGBA bytes, R first, on any byte order
+// (a memcpy of the word is R first only on a little-endian CPU; the Wii U's is big-endian).
+inline void PutRgbaBytes(uint8_t* pb, uint32_t rgba)
+{
+    pb[0] = uint8_t(rgba), pb[1] = uint8_t(rgba >> 8), pb[2] = uint8_t(rgba >> 16), pb[3] = uint8_t(rgba >> 24);
+}
 inline GPUCOL ColOfGpuVtx(const GPUVTX& v)
 {
     GPUCOL c;
@@ -176,12 +197,22 @@ struct ALLPASS
     bool fKnown = false;
 };
 std::vector<ALLPASS> s_aallpass;
+#ifdef __WIIU__
+// FLATSUBS (GLGLOB::pflat): what the commands of a group's parts are made of, in one run of words. The head: s_genFlat, the
+// parts' address and count, the culling, the parts kept; a part: number << 16 | passes << 1 | slow (animated or a volume:
+// taken the long way), index count, first index; a pass: state, order | 0x10000 with an alpha test, and then AllPassOf's
+// two bounds and two states, and 0x20000 for a first pass that can be drawn with the second (IstatePairOf): the least
+// vertex alpha for that, the state of the two and the words left of the part. Made on the game thread only; everything kept goes stale at once with s_genFlat.
+constexpr size_t CWFLAT_HEAD = 5;
+uint32_t s_genFlat = 1;
+#endif
+void ForgetAllPassOfTex(GLuint tex);   // (only the states with that texture: the others' answers do not read it)
 void NoteTexMinAlpha(GLuint tex, uint8_t aMin, int aMax = -1)
 {
     s_mptexMinA[tex] = aMin;
     if (aMax >= 0) s_mptexMaxA[tex] = uint8_t(aMax);
     else s_mptexMaxA.erase(tex);
-    s_aallpass.clear();
+    ForgetAllPassOfTex(tex);
 }
 
 // (perf-5, g_fGlobArrays: GL / GLES without bindless textures) the pass draws' textures copied into layers of 2D array
@@ -396,6 +427,7 @@ template <class F> void SetBounds(GLGLOB* pgl, size_t c, F posOf)
     glm::vec3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());
     for (size_t i = 0; i < c; ++i) { const glm::vec3 p = posOf(i); lo = glm::min(lo, p); hi = glm::max(hi, p); }
     pgl->posCenter = (lo + hi) * 0.5f;
+    pgl->vecHalf = (hi - lo) * 0.5f;
     float r2 = 0;
     for (size_t i = 0; i < c; ++i) { const glm::vec3 d = posOf(i) - pgl->posCenter; r2 = std::max(r2, glm::dot(d, d)); }
     pgl->sRadius = std::sqrt(r2);
@@ -504,7 +536,13 @@ void FlushArena()
         const size_t cbCol = s_avtxArena.size() * sizeof(GPUCOL);
         vboColor = pkb->createBuffer(cbCol, nullptr, cane::draw::kBufferDynamic);
         if (GPUCOL* acol = cbCol ? static_cast<GPUCOL*>(pkb->mapRange(vboColor, 0, cbCol)) : nullptr)
+#ifdef __WIIU__
+            PassHelpers().ForBlocks(s_avtxArena.size(), 4096, [&](size_t iFirst, size_t iLim) {
+                for (size_t i = iFirst; i < iLim; ++i) acol[i] = ColOfGpuVtx(s_avtxArena[i]);
+            });
+#else
             for (size_t i = 0; i < s_avtxArena.size(); ++i) acol[i] = ColOfGpuVtx(s_avtxArena[i]);
+#endif
         ebo = pkb->createBuffer(s_aindexArena.size() * 4, s_aindexArena.data(), cane::draw::kBufferStatic);
     }
     else
@@ -592,8 +630,8 @@ void GpuVerticesInto(const GLOB& glob, GPUVTX* av)
         GPUVTX g;
         std::memcpy(g.pos, &v.pos, 12);
         std::memcpy(g.uv, &v.uv, 8);
-        std::memcpy(g.rgbaA, &v.rgbaA, 4);
-        std::memcpy(g.rgbaB, &v.rgbaB, 4);
+        PutRgbaBytes(g.rgbaA, v.rgbaA);
+        PutRgbaBytes(g.rgbaB, v.rgbaB);
         std::memcpy(g.normal, &v.normal, 12);
         std::memcpy(g.abone, v.abone, 4);  // (skinning, animation code)
         std::memcpy(g.aw, v.aw, 4);
@@ -821,6 +859,9 @@ struct DRAWREC
 // pointers: the groups six records ahead, their entries four ahead, what those point to two ahead, the passes one.
 void PrefetchRecordsAhead(const std::vector<DRAWREC>& arec, size_t irec)
 {
+#ifdef __WIIU__
+    if (CaneWiiU::g_fPrefetchOff) return;   // (cane_wiiu_prelude.h)
+#endif
     constexpr size_t CSUB = 4;   // (the entries looked at per group)
     const size_t crec = arec.size();
     if (irec + 6 < crec)
@@ -874,11 +915,19 @@ struct UNIFORMS
 // The glob programs: 0 glGlobShader, 1 glGlobShaderNoKill (no discards: the runs without alpha test and DATE); 2 / 3 the
 // same without the near-clip geometry stage (perf-4: the runs whose draws cannot reach the near plane). Each has its own
 // uniform locations and values; s_pu is the bound one's (RenderPass's useGlob).
+#ifdef __WIIU__
+constexpr int CPROGGLOB = 5;   // (4: glGlobShaderPair, DSTATE::fPair)
+#else
 constexpr int CPROGGLOB = 4;
+#endif
 UNIFORMS s_au[CPROGGLOB];
 const UNIFORMS* s_pu = &s_au[0];
 int s_iprogGlob = 0;
-GLSHADER* const s_apshGlob[CPROGGLOB] = {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom};
+GLSHADER* const s_apshGlob[CPROGGLOB] = {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom
+#ifdef __WIIU__
+                                          , &glGlobShaderPair
+#endif
+};
 // The glob uniforms outside DSTATE that a draw inherits from whatever set them last (rgbaConst: the volumes and hulls;
 // fFogBlack: the passes): kept per program, brought to the last value set when it is bound (SyncGlobInherited).
 struct GLOBINHERIT { glm::vec4 rgbaConst{0.0f}; int fFogBlack = 0; };
@@ -914,7 +963,9 @@ struct DSTATE
     uint8_t fFogBlack = 0;      // FOGCOL 0 (0x1EB960: the additive passes of kinds 1 / 7)
     uint8_t fFba = 0;           // FBA 1 (kinds 4 / 6: 0x16E3C8's GS block 0x2DF700): the alpha's bit 7 (stencil STENCIL_FBA)
     uint8_t fNoStencil = 0;     // (vkalpha) before anything in the pass sets the stencil's FBA bit: no stencil test / write
-    uint8_t pad[1] = {};
+    uint8_t fPair = 0;          // (the Wii U) two passes as one draw without blending; alpha: the second's texture | sampler << 32
+    GLuint Tex2() const { return GLuint(alpha); }
+    uint8_t Sampler2() const { return uint8_t(alpha >> 32); }
 };
 static_assert(sizeof(DSTATE) == 32);
 bool operator==(const DSTATE& a, const DSTATE& b) { return std::memcmp(&a, &b, sizeof(DSTATE)) == 0; }
@@ -1036,9 +1087,36 @@ ALLPASS AllPassOf(uint32_t istate)
     s_aallpass[istate] = ap;
     return ap;
 }
+void ForgetAllPassOfTex(GLuint tex)
+{
+    for (size_t i = 0; i < s_aallpass.size() && i < s_astate.size(); ++i)
+#ifdef __WIIU__
+        if (s_astate[i].tex == tex && s_aallpass[i].fKnown) s_aallpass[i].fKnown = false, ++s_genFlat;
+#else
+        if (s_astate[i].tex == tex) s_aallpass[i].fKnown = false;
+#endif
+}
 
 std::deque<SUBGLOBGPU> s_asubgpu;
 
+#ifdef __WIIU__
+// (the same fields in 40 bytes instead of 48: a pass walks and moves thousands of these, mostly outside its small cache)
+struct CMD
+{
+    uint32_t istate = 0;
+    uint32_t count = 0, firstIndex = 0;
+    int32_t baseVertex = 0;
+    uint32_t idraw = 0;
+    uint16_t order = 0;
+    CMDK cmdk = CMDK_Pass;
+    uint8_t fNoClip : 1 = 0, fAlphaKept : 1 = 0, fClipFixed : 1 = 0;
+    uint32_t irect = UINT32_MAX;
+    const DRAWREC* prec = nullptr;
+    const SUBGLOB* psub = nullptr;
+    GLuint vao = 0;
+};
+static_assert(sizeof(CMD) == 40);
+#else
 struct CMD
 {
     uint32_t istate = 0;
@@ -1055,6 +1133,7 @@ struct CMD
     const DRAWREC* prec = nullptr;
     const SUBGLOB* psub = nullptr;
 };
+#endif
 struct DEICMD { uint32_t count, instanceCount, firstIndex; int32_t baseVertex; uint32_t baseInstance; };
 
 GLuint s_ssboRec = 0, s_ssboDraw = 0, s_bufIndirect = 0, s_ssboBone = 0, s_ssboWarp = 0, s_ssboWarpMat = 0, s_ssboTexh = 0;
@@ -1317,6 +1396,15 @@ struct STATECACHE
         if (!g_fDrawUniform && (f || st.vao != cur.vao)) glBindVertexArray(st.vao);
         if (fBindTexture && st.fTextured && (f || !cur.fTextured || st.tex != cur.tex || !fTexBound)) glBindTexture(GL_TEXTURE_2D, st.tex);
         if (fBindTexture && st.fTextured && (f || !cur.fTextured || st.sampler != cur.sampler || !fTexBound)) glBindSampler(0, s_asampler[st.sampler]);
+#ifdef __WIIU__
+        if (st.fPair && (f || !cur.fPair || st.alpha != cur.alpha))
+        {
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, st.Tex2());
+            glActiveTexture(GL_TEXTURE0);
+            glBindSampler(3, s_asampler[st.Sampler2()]);
+        }
+#endif
         if (fu || st.fTextured != ucur.fTextured) glUniform1i(s_pu->fTextured, st.fTextured);
         if (fu || st.icolor != ucur.icolor) glUniform1i(s_pu->icolor, st.icolor);
         if (f || st.fBlend != cur.fBlend) { if (st.fBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
@@ -1545,7 +1633,13 @@ const SUBGLOBGPU& SubgpuOf(const SUBGLOB& sub, GLuint vao, uint8_t fCull)
         sub.pgpu = p;
     }
     // (one cache per arena: the instances' own vertex copies live in other arenas)
+    // (the Wii U: one per frame of an animated surface too: they come back in turn, and the helpers find them made)
+#ifdef __WIIU__
+    const int iframeKey = sub.psaa ? sub.psaa->iframe : 0;
+    while (p->vao != 0 && (p->vao != vao || p->iframe != iframeKey))
+#else
     while (p->vao != vao && p->vao != 0)
+#endif
     {
         if (!p->pnextVao)
         {
@@ -1574,6 +1668,61 @@ const SUBGLOBGPU& SubgpuOf(const SUBGLOB& sub, GLuint vao, uint8_t fCull)
     }
     return *p;
 }
+
+#ifdef __WIIU__
+// The state that draws a part's two passes in one (glob.frag CANE_PAIR), or UINT32_MAX: the picture blended by its alpha
+// where that alpha is full everywhere (the texture's least alpha times the vertices', vSolid's bits: the least vertex
+// alpha for it), and a second texture added where the first is seen. Four of five of a level's parts are made so, and
+// their vertices went through the GPU twice. Only for the solid kinds, whose parts all write the depth: what lies on
+// top in the end is what the second pass was added to. onepasses.txt on the SD card or SLY2N_NOPAIRS: as two draws.
+uint32_t IstatePairOf(const std::vector<PASSCMD>& a, uint32_t& vSolid)
+{
+    static const bool s_fOff = std::getenv("SLY2N_NOPAIRS") || CaneWiiU::SwitchOn("onepasses.txt");
+    if (s_fOff || !glGlobShaderPair.ID || a.size() < 2 || a.size() > 3 || a[0].order != 0 || a.back().order / 4 != 1) return UINT32_MAX;
+    // (the first pass with an alpha test, drawn as its passing and its failing pixels: without the test where all pass)
+    float vNeed = 0.0f;
+    uint32_t istate0 = a[0].istate;
+    const ALLPASS ap = AllPassOf(istate0);   // (known: ForgetAllPassOfTex then makes the lists stale when the texture changes)
+    if (s_astate[istate0].ate)
+    {
+        if (a.size() != 3 || a[1].order != 1 || s_astate[istate0].afailMode != 1 || s_astate[a[1].istate].afailMode != 2 || ap.istateAlt == UINT32_MAX) return UINT32_MAX;
+        const ALLPASS ap1 = AllPassOf(a[1].istate);
+        if (ap1.istateAlt != UINT32_MAX) return UINT32_MAX;
+        vNeed = std::max(ap.vNeed, ap1.vNeed), istate0 = ap.istateAlt;
+    }
+    else if (a.size() != 2) return UINT32_MAX;
+    const DSTATE s0 = s_astate[istate0], s1 = s_astate[a.back().istate];
+    if (!s0.fTextured || !s0.fBlend || (s0.alpha & 0xFF) != 0x44 || s0.icolor != 0 || s0.fFogBlack || s0.ate || s0.depthFunc != 2 || !s0.depthMask || s0.colorMask != 3)
+        return UINT32_MAX;
+    if (!s1.fTextured || !s1.fBlend || (s1.alpha & 0xFF) != 0x48 || s1.icolor != 1 || !s1.fFogBlack || s1.ate || s1.depthFunc != 1 || s1.depthMask || s1.colorMask != 3)
+        return UINT32_MAX;
+    if (s0.vao != s1.vao || s0.fCull != s1.fCull || s0.fFba != s1.fFba || s0.fNoStencil != s1.fNoStencil) return UINT32_MAX;
+    const auto it = s_mptexMinA.find(s0.tex);
+    if (it == s_mptexMinA.end() || it->second == 0) return UINT32_MAX;
+    const float v = std::max(vNeed, 128.0f * 128.0f / float(it->second));
+    std::memcpy(&vSolid, &v, 4);
+    DSTATE st = s0;
+    st.fBlend = 0;
+    st.fPair = 1;
+    st.alpha = uint64_t(s1.tex) | uint64_t(s1.sampler) << 32;
+    return IstateOf(st);
+}
+// (why runs of records were made again, for the log: no passes yet, another shader, culling, textures; a state's alpha test, FBA)
+std::atomic<uint32_t> g_acAgain[6];
+// SubgpuOf's answer when it is there and current (null: it must be made, on the game thread): the helpers' look-up
+const SUBGLOBGPU* PsubgpuReady(const SUBGLOB& sub, GLuint vao, uint8_t fCull)
+{
+    const SUBGLOBGPU* p = sub.pgpu;
+    if (!p || p->powner != &sub) { ++g_acAgain[0]; return nullptr; }
+    const int iframe = sub.psaa ? sub.psaa->iframe : 0;
+    while (p && (p->vao != vao || p->iframe != iframe)) p = p->vao != 0 ? p->pnextVao : nullptr;
+    if (!p) { ++g_acAgain[0]; return nullptr; }
+    if (p->pshd != sub.pshd) { ++g_acAgain[1]; return nullptr; }
+    if (p->fCull != fCull) { ++g_acAgain[2]; return nullptr; }
+    if (p->genTex != s_genTexCache) { ++g_acAgain[3]; return nullptr; }
+    return p;
+}
+#endif
 
 // ------------------------------------------------------------ cast shadows (mesh type 2)
 // What its VU1 program draws, reconstructed from the data and 0x1A4478's shadow quadwords (ShadowOfLightContext):
@@ -1647,12 +1796,27 @@ GLuint s_vaoShadowVol = 0, s_vboShadowVol = 0;
 // - fClosed: the numbered surface is closed and consistently oriented (each directed edge met by its reverse as often,
 //   per piece). Then the positions are too (FClosedOriented is true); if not, the positions may still be: ask it.
 // - avDistinct: each piece's distinct vertex positions, so ZRangeOfCaster over them is the range over every vertex.
+#ifdef __WIIU__
+// (the pass's volumes made on the helpers while the passes before them are drawn: RenderPass addShadow2, finishShadow2;
+// earlyshadows.txt on the SD card, SLY2N_EARLYSHADOWS=1: made at once, as before)
+size_t s_clatecaster = 0;     // (this pass's)
+size_t s_icmdLateShadow = 0;  // (its command, filled in by finishShadow2)
+bool s_fLateShadow = false, s_fLateBoxes = false;
+#endif
 struct SH2INFO { bool fIds = true, fClosed = true; std::vector<glm::vec3> avDistinct; };
+#ifdef __WIIU__
+struct LATECASTER { const struct DRAWREC* prec = nullptr; std::vector<glm::vec3> avtx, avUsed; CMD cmd; bool f = false, fClosed = false; SH2INFO info; };
+std::vector<LATECASTER> s_alatecaster;
+std::vector<const glm::vec3*> s_apvtxShadow2;   // (the late casters: each one's own vertices, not joined in s_avtxShadow2)
+std::vector<const std::vector<glm::vec3>*> s_apavUsedShadow2;   // (per caster of s_acvtxShadow2Caster: its positions, each once; empty: not known)
+#endif
 
 // (the volume's vertices appended to avtxOut, cmd's range in it; any thread: the scratch is the thread's own)
 bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, const glm::vec3& posCamera, float sNear,
-                   std::vector<glm::vec3>& avtxOut, CMD& cmd, SH2INFO* pinfo = nullptr, bool fRange = true)
+                   std::vector<glm::vec3>& avtxOut, CMD& cmd, SH2INFO* pinfo = nullptr, bool fRange = true, std::vector<glm::vec3>* pavUsed = nullptr)
 {
+    // (pavUsed: every position among the volume's vertices, each once a piece: for its screen box)
+    if (pavUsed) pavUsed->clear();
     if (pinfo) pinfo->fIds = pinfo->fClosed = true, pinfo->avDistinct.clear();
     static const bool s_fDbg = std::getenv("SLY2_SH2DBG") != nullptr;
     static const char* const s_szOnly = std::getenv("SLY2_SH2ONLY");
@@ -1663,7 +1827,7 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
     const glm::mat4& mat = sgs.amatGlob[iglob];
     const std::vector<glm::mat4>* pamatBone = iglob < sgs.aamatBone.size() && !sgs.aamatBone[iglob].empty() ? &sgs.aamatBone[iglob] : nullptr;
     // the world positions (skinned by the weights' bones)
-    static thread_local std::vector<std::vector<glm::vec3>> s_aav;
+    CANE_TLS(s_aav, {}, std::vector<std::vector<glm::vec3>>);
 #if SLY2_FASTPATHS
     // (the Switch: never shrunk, so the pieces' vectors keep their storage from one caster to the next)
     if (s_aav.size() < glob.asubfx.size()) s_aav.resize(glob.asubfx.size());
@@ -1743,10 +1907,10 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
     glm::vec3* pout = nullptr;
     // (pinfo: per piece, each vertex number's position (number = record vertex << 1 | projected) and each unordered
     // pair's count of one direction minus the other's)
-    static thread_local std::array<glm::vec3, 256> s_aposId;
-    static thread_local std::array<uint64_t, 4> s_abId;
-    static thread_local std::vector<int16_t> s_adEdge(size_t(1) << 16, 0);
-    static thread_local std::vector<uint16_t> s_akEdge;
+    CANE_TLS(s_aposId, {}, std::array<glm::vec3, 256>);
+    CANE_TLS(s_abId, {}, std::array<uint64_t, 4>);
+    CANE_TLS(s_adEdge, (size_t(1) << 16, 0), std::vector<int16_t>);
+    CANE_TLS(s_akEdge, {}, std::vector<uint16_t>);
     // Each id pair addresses a single skinned vertex and its projection. Reuse
     // both across incident faces, so equal ids always have equal positions.
     auto projected = [&](uint8_t u, const glm::vec3& v) {
@@ -1794,8 +1958,8 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
         // between faces toward and away from the centre are the silhouette of a closed mesh; the hulls are not
         // all closed: a silhouette-only volume leaks there)
         // (each face once: a bit per sorted vertex triple; the records index at most 128 vertices x 2)
-        static thread_local std::vector<uint64_t> s_abDone((size_t(1) << 21) / 64, 0);
-        static thread_local std::vector<uint32_t> s_akDone;
+        CANE_TLS(s_abDone, ((size_t(1) << 21) / 64, 0), std::vector<uint64_t>);
+        CANE_TLS(s_akDone, {}, std::vector<uint32_t>);
         for (uint32_t k : s_akDone) s_abDone[k >> 6] = 0;
         s_akDone.clear();
         // (display.h fFastShadows, the Switch always)
@@ -1811,14 +1975,14 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
         // corners, one counting +1 where the other counts -1 in z-pass and z-fail alike, so the pair counts nothing.
         // Only a hairline along the wall's diagonal, which each prism split its own way, can count differently.)
         struct PRISM { glm::vec3 av[6]; glm::vec3 m; uint8_t grfWall; uint8_t aid[6]; };
-        static thread_local std::vector<PRISM> s_aprism;
+        CANE_TLS(s_aprism, {}, std::vector<PRISM>);
         // Seven-bit vertex indices give a bounded edge table. Keep the two
         // candidate walls per edge and reset only touched slots each piece.
         // A third wall disqualifies the whole edge, as in the sorted scan.
         constexpr uint32_t empty = UINT32_MAX, many = UINT32_MAX - 1;
         struct WALLPAIR { uint32_t first = empty, second = empty; };
-        static thread_local std::vector<WALLPAIR> s_awall(128 * 128);
-        static thread_local std::vector<uint16_t> s_aedge;
+        CANE_TLS(s_awall, (128 * 128), std::vector<WALLPAIR>);
+        CANE_TLS(s_aedge, {}, std::vector<uint16_t>);
         s_aprism.clear();
         s_aedge.clear();
         auto prism = [&](uint8_t ia, uint8_t ib, uint8_t ic) {
@@ -1898,6 +2062,7 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
         }
         else
         {
+        uint64_t abUsed[2] = {};
         auto prism = [&](uint8_t ia, uint8_t ib, uint8_t ic) {
             std::array<uint8_t, 3> key{ia, ib, ic};
             // (sorted: a three-element network, the same order as std::sort)
@@ -1912,6 +2077,7 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
             const glm::vec3 a = P(ia), b = P(ib), c = P(ic);
             if (!lit(a, b, c) && !lit(a, c, b)) return;   // (edge-on)
             const glm::vec3 af = projected(ia, a), bf = projected(ib, b), cf = projected(ic, c);
+            for (const uint8_t u : {ia, ib, ic}) abUsed[u >> 7] |= uint64_t(1) << ((u >> 1) & 63);
             const glm::vec3 m = (a + b + c + af + bf + cf) / 6.0f;
             const size_t ivtx = avtxOut.size();
             avtxOut.resize(ivtx + 24);
@@ -1932,6 +2098,14 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
             prism(oa, e0, e1);
             prism(e1, e0, ob);
         }
+        if (pavUsed)
+            for (uint32_t w = 0; w < 2; ++w)
+                for (uint64_t b = abUsed[w]; b; b &= b - 1)
+                {
+                    const uint8_t u = uint8_t((w * 64 + uint32_t(std::countr_zero(b))) << 1);
+                    pavUsed->push_back(P(u));
+                    pavUsed->push_back(projected(u | 1, P(u)));
+                }
         }
         if (pinfo)
         {
@@ -1975,7 +2149,8 @@ bool FFastShadowsNow()
 bool FClosedOriented(const glm::vec3* av, uint32_t cvtx)
 {
     struct EDGE { std::array<uint32_t, 6> a; bool operator<(const EDGE& o) const { return a < o.a; } bool operator==(const EDGE& o) const { return a == o.a; } };
-    static thread_local std::vector<EDGE> s_aedge, s_arev;
+    CANE_TLS(s_aedge, {}, std::vector<EDGE>);
+    CANE_TLS(s_arev, {}, std::vector<EDGE>);
     s_aedge.clear();
     s_arev.clear();
     auto bits = [](const glm::vec3& p, uint32_t* pu) { std::memcpy(pu, &p, sizeof(glm::vec3)); };
@@ -2058,10 +2233,7 @@ void ShInfoCheck(const SH2INFO& info, bool fClosed, bool fRange, const std::arra
                     (unsigned long long)s_cids.load(), (unsigned long long)s_cidsClosed.load(), (unsigned long long)s_cdiff.load());
 }
 
-// pplaneNear (the Switch): the plane past which a vertex lies in front of the drawn near plane (n . p + d > 0).
-// pplaneNear1 (two views): the second eye's plane: a caster counts z-pass only in front of both.
-void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMarked, const glm::vec4* pplaneNear = nullptr,
-                 const glm::vec4* pplaneNear1 = nullptr)
+void InitShadowVol()
 {
     if (!s_shShadowVol.ID)
     {
@@ -2083,6 +2255,14 @@ void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMark
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
         }
     }
+}
+
+// pplaneNear (the Switch): the plane past which a vertex lies in front of the drawn near plane (n . p + d > 0).
+// pplaneNear1 (two views): the second eye's plane: a caster counts z-pass only in front of both.
+void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMarked, const glm::vec4* pplaneNear = nullptr,
+                 const glm::vec4* pplaneNear1 = nullptr)
+{
+    InitShadowVol();
     const bool fDate = !(cmd.order & 8);   // (the shader's flag 8: no DATE)
     const GLSHADER& sh = (!fDate || fDateMarked) && s_shShadowVolNoKill.ID ? s_shShadowVolNoKill : s_shShadowVol;
     // (draw packets: the z-pass and z-fail counts and the GL state left after them as packet states)
@@ -2170,6 +2350,33 @@ void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMark
             i += d.count;
         }
     }
+    // (the late casters' vertices are not joined: each caster's written from its own list to its place in the GPU's buffer)
+    bool fDirect = false, fMappedGL = false;
+    glm::vec3* pvtxGpu = nullptr;
+#ifdef __WIIU__
+    fDirect = s_fLateBoxes && s_apvtxShadow2.size() == s_acvtxShadow2Caster.size() && cvtxCasters == cmd.count;
+    if (fDirect && !ppk && cmd.count)
+    {
+        pvtxGpu = static_cast<glm::vec3*>(CaneWiiU::StreamBegin(s_vboShadowVol, size_t(cmd.count) * sizeof(glm::vec3)));
+        fMappedGL = pvtxGpu != nullptr;
+    }
+    // (into the GPU's buffer: noted here, copied by the helpers too at the end)
+    static STREAMCOPIES s_copiesSh;
+    const auto copyVtx = [&](glm::vec3* pvDst, const glm::vec3* pvSrc, size_t cvtx) {
+        if (fMappedGL) s_copiesSh.Add(pvDst, pvSrc, cvtx * sizeof(glm::vec3));
+        else std::memcpy(pvDst, pvSrc, cvtx * sizeof(glm::vec3));
+    };
+    if (fDirect && !(fFastShadows && pplaneNear))
+    {
+        glm::vec3* pv = pvtxGpu;
+        if (!pv) s_avtxSplit.resize(cmd.count), pvtx = pv = s_avtxSplit.data();
+        for (size_t ic = 0; ic < s_apvtxShadow2.size(); pv += s_acvtxShadow2Caster[ic], ++ic)
+            copyVtx(pv, s_apvtxShadow2[ic], s_acvtxShadow2Caster[ic]);
+        fMapped = fMappedGL;
+    }
+#else
+    const auto copyVtx = [](glm::vec3* pvDst, const glm::vec3* pvSrc, size_t cvtx) { std::memcpy(pvDst, pvSrc, cvtx * sizeof(glm::vec3)); };
+#endif
 #ifdef __SWITCH__
     // (the volumes from where the helpers built them straight into the vertex buffer, the z-pass casters first, the
     // others from the end: as the split below lays them out)
@@ -2198,7 +2405,7 @@ void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMark
 #endif
     if (!fMapped && fFastShadows && pplaneNear && cvtxCasters == cmd.count)
     {
-        glm::vec3* pvtxSplit = nullptr;
+        glm::vec3* pvtxSplit = pvtxGpu;
         if (ppk && ppk->mapStream && cmd.count)
             pvtxSplit = static_cast<glm::vec3*>(ppk->mapStream(s_vboShadowVol, size_t(cmd.count) * sizeof(glm::vec3)));
         fMapped = pvtxSplit != nullptr;
@@ -2209,23 +2416,41 @@ void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMark
         for (const uint32_t c : s_acvtxShadow2Caster)
         {
             const bool fClosed = icaster < s_afClosedShadow2Caster.size() && s_afClosedShadow2Caster[icaster];
+#ifdef __WIIU__
+            const glm::vec3* const pc = fDirect ? s_apvtxShadow2[icaster] : pvtx + i;
+#else
+            const glm::vec3* const pc = pvtx + i;
+#endif
             ++icaster;
             bool fFront = true;
-            for (uint32_t k = 0; k < c && fFront; ++k) fFront = glm::dot(n, pvtx[i + k]) + pplaneNear->w > 0.0f;
+#ifdef __WIIU__
+            // (the caster's positions, each once, answer for all its vertices)
+            if (const std::vector<glm::vec3>* pav = s_fLateBoxes && icaster <= s_apavUsedShadow2.size() ? s_apavUsedShadow2[icaster - 1] : nullptr; pav && !pav->empty())
+            {
+                for (size_t k = 0; k < pav->size() && fFront; ++k) fFront = glm::dot(n, (*pav)[k]) + pplaneNear->w > 0.0f;
+            }
+            else
+#endif
+            for (uint32_t k = 0; k < c && fFront; ++k) fFront = glm::dot(n, pc[k]) + pplaneNear->w > 0.0f;
             if (pplaneNear1)
-                for (uint32_t k = 0; k < c && fFront; ++k) fFront = glm::dot(glm::vec3(*pplaneNear1), pvtx[i + k]) + pplaneNear1->w > 0.0f;
+                for (uint32_t k = 0; k < c && fFront; ++k) fFront = glm::dot(glm::vec3(*pplaneNear1), pc[k]) + pplaneNear1->w > 0.0f;
             // (perf-5) and only a consistently oriented closed surface: every directed edge met by its reverse as often.
             // Then z-pass counts as z-fail does; a caster whose prism faces the outward test turned the wrong way (the
             // long shadows' twisted prisms) keeps z-fail (the extra dark quad at the Ep8 roof chase's start)
             if (fFront) fFront = fClosed;
             if (fBounds) s_ash2draw[icaster - 1].fPass = fFront, s_ash2draw[icaster - 1].first = fFront ? cpass : cfail - c;
-            if (fFront) { std::copy(pvtx + i, pvtx + i + c, pvtxSplit + cpass); cpass += c; }
-            else { cfail -= c; std::copy(pvtx + i, pvtx + i + c, pvtxSplit + cfail); }
+            if (fFront) { copyVtx(pvtxSplit + cpass, pc, c); cpass += c; }
+            else { cfail -= c; copyVtx(pvtxSplit + cfail, pc, c); }
             i += c;
         }
         pvtx = fMapped ? nullptr : s_avtxSplit.data();
     }
-    if (fMapped) {}
+#ifdef __WIIU__
+    if (fMappedGL) s_copiesSh.Run(), CaneWiiU::StreamDone(s_vboShadowVol);
+#else
+    if (fMappedGL) glUnmapBuffer(GL_ARRAY_BUFFER);
+#endif
+    else if (fMapped) {}
     else if (ppk) UploadStream(GL_ARRAY_BUFFER, s_vboShadowVol, pvtx, size_t(cmd.count) * sizeof(glm::vec3), size_t(cmd.count) * sizeof(glm::vec3));
     else glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(size_t(cmd.count) * sizeof(glm::vec3)), pvtx, GL_STREAM_DRAW);
     if (ppk && fBounds)
@@ -2649,9 +2874,26 @@ bool FSegmentHitsTriangle(const glm::vec3& a, const glm::vec3& b, const glm::vec
 bool FNearPlaneInHull(const GLOB& glob, const std::array<glm::vec3, 4>& apos)
 {
     const std::vector<glm::vec3>& atri = HullTriangles(glob);
+#ifdef __WIIU__
+    // (the triangles whose box does not meet the rectangle's, with a margin well above the rounding, cut nothing)
+    glm::vec3 posMin = apos[0], posMax = apos[0];
+    for (const glm::vec3& pos : apos) posMin = glm::min(posMin, pos), posMax = glm::max(posMax, pos);
+    {
+        const glm::vec3 a = glm::max(glm::abs(posMin), glm::abs(posMax));
+        const float d = 1e-2f * (posMax.x - posMin.x + posMax.y - posMin.y + posMax.z - posMin.z) + 1e-4f * (a.x + a.y + a.z) + 1e-4f;
+        posMin -= glm::vec3(d);
+        posMax += glm::vec3(d);
+    }
+#endif
     for (size_t i = 0; i + 2 < atri.size(); i += 3)
     {
         const glm::vec3* pt = &atri[i];
+#ifdef __WIIU__
+        if ((pt[0].x < posMin.x && pt[1].x < posMin.x && pt[2].x < posMin.x) || (pt[0].x > posMax.x && pt[1].x > posMax.x && pt[2].x > posMax.x) ||
+            (pt[0].y < posMin.y && pt[1].y < posMin.y && pt[2].y < posMin.y) || (pt[0].y > posMax.y && pt[1].y > posMax.y && pt[2].y > posMax.y) ||
+            (pt[0].z < posMin.z && pt[1].z < posMin.z && pt[2].z < posMin.z) || (pt[0].z > posMax.z && pt[1].z > posMax.z && pt[2].z > posMax.z))
+            continue;
+#endif
         for (int k = 0; k < 3; ++k)
             if (FSegmentHitsTriangle(pt[k], pt[(k + 1) % 3], apos[0], apos[1], apos[2]) ||
                 FSegmentHitsTriangle(pt[k], pt[(k + 1) % 3], apos[0], apos[2], apos[3]))
@@ -2678,7 +2920,7 @@ bool FHullDate(const CMD& cmd) { return !(cmd.prec->pglobGeom->asubfx[0].pshd->g
 // fDateMarked: the stencil's STENCIL_FBA holds the phase's DATE (FMarkDate), so the program need not test it.
 // pposCamera1 / paposNear1 (two views): the second eye's: z-fail when either eye's near plane reaches the hull.
 void DrawShadow(const CMD& cmd, const glm::vec3& posCamera0, float sNearClip, const std::array<glm::vec3, 4>& aposNear0, bool fDateMarked,
-                const glm::vec3* pposCamera1 = nullptr, const std::array<glm::vec3, 4>* paposNear1 = nullptr)
+                const glm::vec3* pposCamera1 = nullptr, const std::array<glm::vec3, 4>* paposNear1 = nullptr, const glm::mat4* pmatClipPlain = nullptr)
 {
     const GLOB& geom = *cmd.prec->pglobGeom;
     const GLuint maskCount = cmd.prec->kind == 8 ? STENCIL_COUNT8 : STENCIL_COUNT7;
@@ -2748,6 +2990,23 @@ void DrawShadow(const CMD& cmd, const glm::vec3& posCamera0, float sNearClip, co
             return;
         }
     }
+    if (pmatClipPlain)
+    {
+        // (the Wii U: the hull writes the stencil alone, and one matrix places it: the cast shadows' small program instead
+        // of the glob program, which reads the record's matrix, fog and bone words from textures for every vertex)
+        s_shShadowVolNoKill.Use();
+        static GLuint s_prog = 0;
+        static GLint s_locMat = -1, s_locRgba = -1;
+        if (s_prog != s_shShadowVolNoKill.ID)
+            s_prog = s_shShadowVolNoKill.ID, s_locMat = s_shShadowVolNoKill.Loc("matWorldToClip"), s_locRgba = s_shShadowVolNoKill.Loc("rgba");
+        const glm::mat4 m = *pmatClipPlain * *cmd.prec->pmat;
+        glUniformMatrix4fv(s_locMat, 1, GL_FALSE, glm::value_ptr(m));
+        glUniform4f(s_locRgba, 0, 0, 0, 0);
+        glBindVertexArray(cmd.vao);
+        s_globinhLast.rgbaConst = glm::vec4(0.0f);   // (what the glob program would have been left with)
+    }
+    else
+    {
     FlushProgramPending();
     glBindVertexArray(cmd.vao);
     glUniform1i(s_pu->fTextured, 0);
@@ -2757,6 +3016,7 @@ void DrawShadow(const CMD& cmd, const glm::vec3& posCamera0, float sNearClip, co
     glUniform1i(s_pu->icolor, 2);
     // (DATE: the alpha's bit 7 clear: the FBA bit, or alpha >= 0x80; with the mark, the stencil bit alone)
     glUniform1i(s_pu->fDate, fDate && !fDateMarked ? 1 : 0);
+    }
     glEnable(GL_STENCIL_TEST);
     glStencilMask(maskCount);
     glStencilFunc(GL_EQUAL, 0, fDate ? STENCIL_FBA : 0);
@@ -2778,7 +3038,7 @@ void DrawShadow(const CMD& cmd, const glm::vec3& posCamera0, float sNearClip, co
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     DrawOne(cmd);
-    glUniform1i(s_pu->fDate, 0);
+    if (!pmatClipPlain) glUniform1i(s_pu->fDate, 0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_STENCIL_TEST);
     glStencilMask(0xFF);
@@ -3498,8 +3758,8 @@ void UpdateGlobColorsGpu(const GLOB& glob, const GLGLOB* pgl)
     for (size_t i = 0; i < glob.avtx.size(); ++i)
     {
         GPUCOL c;
-        std::memcpy(c.rgbaA, &glob.avtx[i].rgbaA, 4);
-        std::memcpy(c.rgbaB, &glob.avtx[i].rgbaB, 4);
+        PutRgbaBytes(c.rgbaA, glob.avtx[i].rgbaA);
+        PutRgbaBytes(c.rgbaB, glob.avtx[i].rgbaB);
         aMin = std::min(aMin, c.rgbaA[3]);
         aMax = std::max(aMax, c.rgbaA[3]);
         acol[i] = c;
@@ -3518,8 +3778,8 @@ void PackGlobColors(const GLOB& glob, GLOBCOLORS& cols)
     uint8_t aMin = 255, aMax = 0;
     for (size_t i = 0; i < glob.avtx.size(); ++i)
     {
-        std::memcpy(acol[i].rgbaA, &glob.avtx[i].rgbaA, 4);
-        std::memcpy(acol[i].rgbaB, &glob.avtx[i].rgbaB, 4);
+        PutRgbaBytes(acol[i].rgbaA, glob.avtx[i].rgbaA);
+        PutRgbaBytes(acol[i].rgbaB, glob.avtx[i].rgbaB);
         aMin = std::min(aMin, acol[i].rgbaA[3]);
         aMax = std::max(aMax, acol[i].rgbaA[3]);
     }
@@ -3583,6 +3843,9 @@ void ResetTextureCache()
     TexStatsWorld();
     FlushTextureCache();
     ++s_genTexCache;
+#ifdef __WIIU__
+    ++s_genFlat;
+#endif
     // (g_fGlobArrays) the pages go with the textures (deleted with them at the next TexFromSel)
     for (const TEXPAGE& page : s_atexpage) s_atexFreed.push_back(page.tex);
     s_atexpage.clear();
@@ -3643,6 +3906,9 @@ void TakeStreamedTextureMods()
         if (const auto itsub = s_mptexapsub.find(texOld); itsub != s_mptexapsub.end())
         {
             for (SUBGLOBGPU* p : itsub->second) p->genTex = 0;
+#ifdef __WIIU__
+            ++s_genFlat;
+#endif
             s_mptexapsub.erase(itsub);
         }
         if (texOld && texOld != s_texWhite)
@@ -3713,13 +3979,158 @@ void PrewarmRenderer(int scope)
     if (const cane::gl::Backend* pb = cane::gl::ActiveBackend(); pb && pb->prewarm) pb->prewarm(scope, 1000);
 }
 
+#ifdef __WIIU__
+// The scene's strip groups into the arena with the helpers: their places first, then each group's vertices, indices and
+// bounds on whichever thread is free (as BuildGlobGpu does one by one)
+static void BuildStripsGpu(SCENE& scene)
+{
+    std::vector<GLOB*> apglob;
+    std::vector<uint64_t> ahashMat;   // (where each group stands: its matrix)
+    size_t cvtx = s_avtxArena.size(), cindex = s_aindexArena.size();
+    for (SCENEGLOBSET& sgs : scene.aglobset)
+        for (GLOB& glob : sgs.pglobset->aglob)
+        {
+            if (glob.pgl || glob.meshk != MESHK_Strips || glob.avtx.empty() || glob.aindex.empty()) continue;
+            auto pgl = std::make_unique<GLGLOB>();
+            pgl->baseVertex = int32_t(cvtx);
+            pgl->firstIndex = uint32_t(cindex);
+            cvtx += glob.avtx.size();
+            cindex += glob.aindex.size();
+            glob.pgl = pgl.get();
+            s_apglArena.push_back(pgl.get());
+            s_aglglob.push_back(std::move(pgl));
+            uint64_t h = 0;
+            if (const size_t iglob = size_t(&glob - sgs.pglobset->aglob.data()); iglob < sgs.amatGlob.size())
+            {
+                const glm::mat4 mat = sgs.amatGlob[iglob] + glm::mat4(0.0f);   // (-0 as 0)
+                uint32_t a[16];
+                std::memcpy(a, &mat, 64);
+                for (uint32_t u : a) h = (h ^ u) * 0x9E3779B97F4A7C15ull, h ^= h >> 32;
+            }
+            ahashMat.push_back(h);
+            apglob.push_back(&glob);
+        }
+    s_avtxArena.reserve(cvtx + cvtx / 8);   // (the other kinds' groups come after)
+    s_aindexArena.reserve(cindex + cindex / 8);
+    s_avtxArena.resize(cvtx);
+    s_aindexArena.resize(cindex);
+    CaneWiiU::LoadTick("geometry: arena");
+    // (in shares, for the pictures between)
+    for (size_t iShare = 0; iShare < apglob.size(); iShare += 128, CaneWiiU::LoadTick("geometry: strips"))
+    PassHelpers().ForBlocks(std::min<size_t>(apglob.size() - iShare, 128), 4, [&](size_t iFirst, size_t iLim) {
+        for (size_t i = iShare + iFirst; i < iShare + iLim; ++i)
+        {
+            const GLOB& glob = *apglob[i];
+            GLGLOB* const pgl = glob.pgl;
+            GPUVTX* const av = s_avtxArena.data() + pgl->baseVertex;
+            GpuVerticesInto(glob, av);
+            std::memcpy(s_aindexArena.data() + pgl->firstIndex, glob.aindex.data(), glob.aindex.size() * 4);
+            SetBounds(pgl, glob.avtx.size(), [&](size_t k) { return glob.avtx[k].pos; });
+            uint8_t aMin = 255, aMax = 0;
+            for (size_t k = 0; k < glob.avtx.size(); ++k) aMin = std::min(aMin, av[k].rgbaA[3]), aMax = std::max(aMax, av[k].rgbaA[3]);
+            pgl->aMinA = aMin;
+            pgl->aMaxA = aMax;
+            SetSubBounds(pgl, glob);
+        }
+    });
+    // The parts with a triangle that another part has too, corner for corner and in the same place: a lit window laid on itself. Both add their
+    // second pass to what is seen, so neither may be drawn as one (IstatePairOf): the one behind would then add nothing.
+    struct TRIKEY { uint64_t key; uint32_t iglob, isub; };
+    std::vector<uint32_t> aiFirst(apglob.size() + 1);
+    for (size_t i = 0; i < apglob.size(); ++i) aiFirst[i + 1] = aiFirst[i] + uint32_t(apglob[i]->aindex.size() / 3);
+    std::vector<TRIKEY> akey(aiFirst.back(), TRIKEY{0, UINT32_MAX, 0});
+    PassHelpers().ForBlocks(apglob.size(), 8, [&](size_t iFirst, size_t iLim) {
+        for (size_t i = iFirst; i < iLim; ++i)
+        {
+            const GLOB& glob = *apglob[i];
+            const auto hashPos = [&](uint32_t ivtx) {
+                const glm::vec3 pos = glob.avtx[ivtx].pos + glm::vec3(0.0f);   // (-0 as 0)
+                uint32_t a[3];
+                std::memcpy(a, &pos, 12);
+                uint64_t h = (uint64_t(a[0]) << 32 | a[1]) * 0x9E3779B97F4A7C15ull;
+                h = (h ^ h >> 29 ^ a[2]) * 0xBF58476D1CE4E5B9ull;
+                return h ^ h >> 32;
+            };
+            TRIKEY* pk = akey.data() + aiFirst[i];
+            const TRIKEY* const pkLim = akey.data() + aiFirst[i + 1];
+            for (size_t isub = 0; isub < glob.asubglob.size(); ++isub)
+            {
+                const SUBGLOB& sub = glob.asubglob[isub];
+                for (uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount && k + 2 < glob.aindex.size() && pk < pkLim; k += 3)
+                {
+                    uint64_t a = hashPos(glob.aindex[k]), b = hashPos(glob.aindex[k + 1]), c = hashPos(glob.aindex[k + 2]);
+                    if (a == b || b == c || a == c) continue;   // (no area: a strip's joints)
+                    // (the smallest first, the order round the triangle kept: the back of a wall is not its twin)
+                    if (b < a && b < c) { const uint64_t t = a; a = b, b = c, c = t; }
+                    else if (c < a && c < b) { const uint64_t t = c; c = b, b = a, a = t; }
+                    if ((glob.grfMesh & 0x10) && c < b) std::swap(b, c);
+                    *pk++ = {(a * 3 ^ b * 0x100000001B3ull) + c * 0x9E3779B97F4A7C15ull + ahashMat[i], uint32_t(i), uint32_t(isub)};
+                }
+            }
+        }
+    });
+    CaneWiiU::LoadTick("geometry: triangles");
+    // (a table for each eighth of the keys, on whichever thread is free)
+    for (GLOB* p : apglob) p->pgl->afTwin.assign(p->asubglob.size(), 0);
+    size_t cslot = 256;
+    while (cslot * 8 < akey.size() * 2) cslot *= 2;
+    std::atomic<uint32_t> ctwinOther{0};
+    PassHelpers().ForBlocks(8, 1, [&](size_t iFirst, size_t iLim) {
+        for (size_t ipart = iFirst; ipart < iLim; ++ipart)
+        {
+            std::vector<uint32_t> aslot(cslot, 0u);   // (the first triangle with a key, + 1)
+            uint32_t cother = 0, cused = 0;
+            for (size_t i = 0; i < akey.size(); ++i)
+            {
+                const TRIKEY& k = akey[i];
+                if ((k.key >> 61) != ipart || k.iglob == UINT32_MAX) continue;
+                size_t h = size_t(k.key ^ k.key >> 32) & (cslot - 1);
+                for (; aslot[h] && akey[aslot[h] - 1].key != k.key; h = (h + 1) & (cslot - 1)) {}
+                if (!aslot[h])
+                {
+                    if (++cused < cslot) aslot[h] = uint32_t(i + 1);   // (one place always left: the search ends)
+                    continue;
+                }
+                const TRIKEY& k0 = akey[aslot[h] - 1];
+                cother += k0.iglob != k.iglob;
+                // (bytes, only ever set to 1)
+                reinterpret_cast<std::atomic<uint8_t>&>(apglob[k0.iglob]->pgl->afTwin[k0.isub]).store(1, std::memory_order_relaxed);
+                reinterpret_cast<std::atomic<uint8_t>&>(apglob[k.iglob]->pgl->afTwin[k.isub]).store(1, std::memory_order_relaxed);
+            }
+            ctwinOther += cother;
+        }
+    });
+    uint32_t ctwin = 0, csub = 0;
+    for (const GLOB* p : apglob)
+    {
+        csub += uint32_t(p->asubglob.size());
+        for (uint8_t f : p->pgl->afTwin) ctwin += f;
+    }
+    std::printf("parts that lie on another: %u of %u (%u triangles on another group's), %u triangles\n", unsigned(ctwin), unsigned(csub), unsigned(ctwinOther.load()), unsigned(akey.size()));
+    CaneWiiU::LoadTick("geometry: twins");
+}
+#endif
+
 void BuildSceneGpu(SCENE& scene)
 {
     InitCommon();
+#ifdef __WIIU__
+    CaneWiiU::LoadTick("lighting");
+    BuildStripsGpu(scene);
+    CaneWiiU::LoadTick("geometry: strips");
+#endif
     for (SCENEGLOBSET& sgs : scene.aglobset)
         for (GLOB& glob : sgs.pglobset->aglob)
+        {
             BuildGlobGpu(glob);
+#ifdef __WIIU__
+            CaneWiiU::LoadTick("geometry: the rest");
+#endif
+        }
     FlushArena();
+#ifdef __WIIU__
+    CaneWiiU::LoadTick("geometry: buffers");
+#endif
     for (int iprog = 0; iprog <= CPROGGLOB + 1; ++iprog)
     {
         const GLSHADER& sh = iprog < CPROGGLOB ? *s_apshGlob[iprog] : iprog == CPROGGLOB ? glGlobShaderVol : glGlobShaderVolNoGeom;   // (s_auVol)
@@ -3791,15 +4202,13 @@ const int8_t s_amapkindRtgt[2][26] = {
 // The regroup keys (order << 52 | state << 28 | index) ascending. The keys are distinct (the index), so any
 // sort gives the same order: a stable LSD radix sort on bits 28..63 (the index part is already ascending)
 // for the long segments, std::sort for the short ones.
-void SortKeysUnique(std::vector<uint64_t>& akey)
+void SortKeysUnique(std::vector<uint64_t>& akey, std::vector<uint64_t>& s_atmp, std::array<uint32_t, 4096>& s_ac)
 {
     if (akey.size() < 512)
     {
         std::sort(akey.begin(), akey.end());
         return;
     }
-    static thread_local std::vector<uint64_t> s_atmp;   // (segments sort on several threads)
-    static thread_local uint32_t s_ac[4096];
     s_atmp.resize(akey.size());
     std::vector<uint64_t>* psrc = &akey;
     std::vector<uint64_t>* pdst = &s_atmp;
@@ -3817,6 +4226,12 @@ void SortKeysUnique(std::vector<uint64_t>& akey)
         std::swap(psrc, pdst);
     }
     if (psrc != &akey) akey.swap(*psrc);   // (an odd number of passes: the result is in the other buffer)
+}
+void SortKeysUnique(std::vector<uint64_t>& akey)
+{
+    CANE_TLS(s_atmp, {}, std::vector<uint64_t>);   // (segments sort on several threads)
+    CANE_TLS(s_ac, {}, std::array<uint32_t, 4096>);
+    SortKeysUnique(akey, s_atmp, s_ac);
 }
 
 // orig: VU1 P_G 14-82 (the billboard modes: LoadGlob 0x167320 passes the group's S8 rtck to the type-0 loader, which
@@ -3906,23 +4321,42 @@ PIXRECT PixelRectOfSphere(const glm::mat4& matClip, const glm::mat4& model, cons
 // (fJoin: the state rule the runs below use) when every run after that one cannot meet it, else it starts a new run at
 // the end. Any two draws that can meet keep their order (a draw only moves back past runs it cannot meet). arect: by
 // draw (CMD::irect; none: srFull).
+struct SJRUN { uint32_t istate, ifirst, ilast; int c; SORTRECT rcUnion; uint8_t fNoClip; };
+// (a vector whose resize leaves new elements unwritten: for plain data that the helpers fill in place at once)
+template <class T>
+struct NOINITALLOC : std::allocator<T>
+{
+    template <class U> struct rebind { using other = NOINITALLOC<U>; };
+    NOINITALLOC() = default;
+    template <class U> NOINITALLOC(const NOINITALLOC<U>&) noexcept {}
+#ifdef __WIIU__   // (whole cache lines from the start, for the ones claimed with dcbz)
+    T* allocate(size_t c) { return static_cast<T*>(::operator new(c * sizeof(T), std::align_val_t(64))); }
+    void deallocate(T* p, size_t) noexcept { ::operator delete(static_cast<void*>(p), std::align_val_t(64)); }
+#endif
+    template <class U> void construct(U*) noexcept {}
+    template <class U, class... A> void construct(U* p, A&&... a) { ::new (static_cast<void*>(p)) U(std::forward<A>(a)...); }
+};
+#ifdef __WIIU__
+template <class T> using PASSVECTOR = std::vector<T, NOINITALLOC<T>>;
+#else
+template <class T> using PASSVECTOR = std::vector<T>;
+#endif
 template <class FJOIN>
 // (the order goes into aiorder[first, lim): the commands' places; any thread)
-void SortJoinSegment(const std::vector<CMD>& acmd, size_t first, size_t lim, const std::vector<SORTRECT>& arect, const SORTRECT& srFull, FJOIN fJoin,
+void SortJoinSegment(const PASSVECTOR<CMD>& acmd, size_t first, size_t lim, const PASSVECTOR<SORTRECT>& arect, const SORTRECT& srFull, FJOIN fJoin,
                      std::vector<uint32_t>& aiorder)
 {
     constexpr size_t CRUN_BACK = 64;     // (the runs looked back over: a bound on the work)
     constexpr int CMEMBER_CHECK = 48;    // (a run's draws tested one by one when its union meets; more: taken as meeting)
-    struct SJRUN { uint32_t istate, ifirst, ilast; int c; SORTRECT rcUnion; uint8_t fNoClip; };
-    static thread_local std::vector<SJRUN> s_arun;
-    static thread_local std::vector<uint32_t> s_anext;
+    CANE_TLS(s_arun, {}, std::vector<SJRUN>);
+    CANE_TLS(s_anext, {}, std::vector<uint32_t>);
     const size_t c = lim - first;
     s_arun.clear();
     s_anext.assign(c, UINT32_MAX);
     // Bound textures with native clipping can join only an identical state. Find the
     // most recent candidate first, then test just the intervening runs for overlap.
     // Other backends can join distinct states through texture handles or array layers.
-    static thread_local std::vector<uint32_t> s_lastRun;
+    CANE_TLS(s_lastRun, {}, std::vector<uint32_t>);
     const bool direct = !g_fGlobNoGeom && !g_fGlobBindless && !g_fGlobArrays && !FDrawStateOn();
     if (direct && s_lastRun.size() < s_astate.size()) s_lastRun.resize(s_astate.size());
     auto rectOf = [&](size_t i) -> const SORTRECT& {
@@ -3978,7 +4412,7 @@ void SortJoinSegment(const std::vector<CMD>& acmd, size_t first, size_t lim, con
     if (s_arun.size() == c) return;   // (nothing joined: the order as it was)
     // (debug: SLY2N_SORTCHECK=1: every two draws whose rectangles meet checked to keep their order; a failure printed)
     static const bool s_fCheck = std::getenv("SLY2N_SORTCHECK") != nullptr;
-    static thread_local std::vector<uint32_t> s_aiOut;
+    CANE_TLS(s_aiOut, {}, std::vector<uint32_t>);
     s_aiOut.clear();
     size_t iout = first;
     for (const SJRUN& run : s_arun)
@@ -4158,6 +4592,86 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             if (glm::dot(glm::vec3(aplane[i]), pos) + aplane[i].w <= -radius) return true;
         return false;
     };
+#ifdef __WIIU__
+    // (HIDDENTEST) The objects behind solid ones left out: a sphere against the depths of a picture or two ago
+    // (depth_grid.h), as that picture's camera saw it. Its rectangle there, two tiles wider for what moves, and wider by
+    // what the camera's own way since then shifts the nearest thing in front of it, must be nearer than the sphere's nearest
+    // point in every tile. What lies outside that picture is never hidden, but where this picture has no view beyond that
+    // edge it does not count.
+    static const bool s_fNoHidden = CaneWiiU::SwitchOn("nohidden.txt") || std::getenv("SLY2N_NOHIDDEN") != nullptr;
+    const bool fMainView = pv.irtgt < 0 && !pv.fForeground && !pv.pstereo;
+    const CaneWiiU::DEPTHGRID* const pgrid = fMainView && !s_fNoHidden && !CaneWiiU::g_nLookFrame ? CaneWiiU::DepthGridNewest() : nullptr;
+    struct { glm::vec4 x, y, z, w; float lx, ly, lz, lw, dpos; bool afClamp[4]; } hid{};
+    bool fHidden = false;
+    if (pgrid)
+    {
+        glm::mat4 mg;
+        std::memcpy(&mg, pgrid->m, 64);
+        const glm::mat4 mt = glm::transpose(mg);
+        hid.x = mt[0], hid.y = mt[1], hid.z = mt[2], hid.w = mt[3];
+        hid.lx = glm::length(glm::vec3(hid.x)), hid.ly = glm::length(glm::vec3(hid.y)), hid.lz = glm::length(glm::vec3(hid.z)), hid.lw = glm::length(glm::vec3(hid.w));
+        const glm::vec3 posGrid(pgrid->pos[0], pgrid->pos[1], pgrid->pos[2]);
+        hid.dpos = glm::distance(posGrid, cam.pos);
+        fHidden = hid.dpos < 300.0f && glm::dot(glm::vec3(hid.w), cam.Dir()) > 0.9f * hid.lw;
+        // (this view's corners as directions, in that picture: does it reach over an edge?)
+        for (bool& f : hid.afClamp) f = true;
+        for (const glm::vec3& p : aposNearPass)
+        {
+            const glm::vec3 d = p - cam.pos;
+            const float w = glm::dot(glm::vec3(hid.w), d);
+            if (w <= 0.0f) { fHidden = false; break; }
+            const float nx = glm::dot(glm::vec3(hid.x), d) / w, ny = glm::dot(glm::vec3(hid.y), d) / w;
+            constexpr float lim = 1.0005f;
+            if (nx < -lim) hid.afClamp[0] = false;
+            if (nx > lim) hid.afClamp[1] = false;
+            if (ny < -lim) hid.afClamp[2] = false;
+            if (ny > lim) hid.afClamp[3] = false;
+        }
+    }
+    static const bool s_fHidDebug = std::getenv("SLY2N_HIDDEBUG") != nullptr;
+    static std::atomic<uint32_t> s_cHidTested{0}, s_cHidden{0};
+    static std::atomic<uint32_t> s_acWhy[6];
+    // (e: how far the sphere, or a part's box, reaches along that picture's clip x, y, z and w)
+    auto hidden = [&](const glm::vec3& c, const glm::vec4& e) -> bool {
+        constexpr int DX = CaneWiiU::DEPTHGRID::DX, DY = CaneWiiU::DEPTHGRID::DY;
+        const glm::vec4 p(c, 1.0f);
+        const float w = glm::dot(hid.w, p), wNear = w - e.w, wFar = w + e.w;
+        if (!(wNear > 30.0f)) { ++s_acWhy[0]; return false; }
+        const float z = (glm::dot(hid.z, p) + e.z) / wNear * 1.0005f + 16.0f / 16777215.0f;
+        auto span = [&](const glm::vec4& row, float ext, int cd, bool fClamp0, bool fClamp1, int& i0, int& i1) -> bool {
+            const float n = glm::dot(row, p), n0 = n - ext, n1 = n + ext;
+            const float a = n0 / (n0 < 0.0f ? wNear : wFar), b = n1 / (n1 > 0.0f ? wNear : wFar);
+            if (!(b > -1.0f && a < 1.0f) || (a < -1.0f && !fClamp0) || (b > 1.0f && !fClamp1)) return false;
+            i0 = int((std::max(a, -1.0f) + 1.0f) * 0.5f * float(cd));
+            i1 = std::min(int((std::min(b, 1.0f) + 1.0f) * 0.5f * float(cd)), cd - 1);
+            return true;
+        };
+        int x0, x1, y0, y1;
+        if (!span(hid.x, e.x, DX, hid.afClamp[0], hid.afClamp[1], x0, x1) || !span(hid.y, e.y, DY, hid.afClamp[2], hid.afClamp[3], y0, y1)) { ++s_acWhy[1]; return false; }
+        float zMax = 0.0f;
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+            {
+                const float zt = pgrid->az[y][x];
+                if (zt <= z) { ++s_acWhy[2]; return false; }
+                zMax = std::max(zMax, zt);
+            }
+        // (a depth is hid.z's constant / its distance; the shift on the screen of something that near)
+        const float shift = hid.dpos * hid.lx * 0.5f * float(DX) * zMax / std::max(hid.z.w, 1e-6f);
+        if (!(shift < 6.0f)) { ++s_acWhy[3]; return false; }
+        // (large ones by one tile: what hides them is the level itself, not someone passing)
+        const int d = (x1 - x0 >= 5 || y1 - y0 >= 5 ? 1 : 2) + int(std::ceil(shift - 0.1f));
+        if ((x0 - d < 0 && !hid.afClamp[0]) || (x1 + d >= DX && !hid.afClamp[1]) || (y0 - d < 0 && !hid.afClamp[2]) || (y1 + d >= DY && !hid.afClamp[3])) return false;
+        const int xa = std::max(x0 - d, 0), xb = std::min(x1 + d, DX - 1), ya = std::max(y0 - d, 0), yb = std::min(y1 + d, DY - 1);
+        for (int y = ya; y <= yb; ++y)
+            for (int x = xa; x <= xb; ++x)
+            {
+                if (y >= y0 && y <= y1 && x == x0) { x = x1; continue; }
+                if (pgrid->az[y][x] <= z) { ++s_acWhy[4]; return false; }
+            }
+        return true;
+    };
+#endif
     static const bool s_fNoFrustum = std::getenv("SLY2_NOFRUSTUM") != nullptr;
     static const bool s_fNoFade = std::getenv("SLY2_NOFADE") != nullptr;   // debugging: no distance fade
     static const bool s_fNoTree = std::getenv("SLY2_NOTREE") != nullptr;   // debugging: the volume tree's culling off
@@ -4440,6 +4954,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         iLim = std::min(iLim, gs.aglob.size());
         for (size_t i = iFirst; i < iLim; ++i)
         {
+            // (a group its volume tree culled ends at the fade test below whatever else it is: most of a level's groups,
+            // passed over before anything of them is read)
+            if (fTree && s_agVisTree[i] == 0.0f && s_oidFade == -2) { ++blk.cmrd; continue; }
 #if SLY2_FASTPATHS
             // (the Switch: the parts of the group four ahead that the tests below read)
             if (i + 4 < iLim)
@@ -4565,7 +5082,44 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                 const glm::vec3 posC = fGeomBounds ? glm::vec3(MulMat4Vec4(mat, glm::vec4(pgeom->pgl->posCenter, 1.0f))) : posWorld;
                 const float r = fGeomBounds ? pgeom->pgl->sRadius * maxScale(mat) : radius;
                 if (outside(posC, r)) { ++blk.cculled; continue; }
+#ifdef __WIIU__
+                if (fHidden && kind >= 3 && kind <= 10 && !(glob.grfGroup & 0x400))
+                {
+                    s_cHidTested.fetch_add(1, std::memory_order_relaxed);
+                    if (hidden(posC, r * glm::vec4(hid.lx, hid.ly, hid.lz, hid.lw))) { s_cHidden.fetch_add(1, std::memory_order_relaxed); ++blk.cculled; continue; }
+                }
+#endif
             }
+#ifdef __WIIU__
+            // (the level's own parts, which the volume tree tested by spheres only: by their boxes)
+            else if (fTree && fMainView && !s_fNoHidden && glob.rtck != 0 && glob.rtck != 1 && !fSkinned && !pgeom->pwrbg && pgeom->pgl && pgeom->pgl->fBoundsExact &&
+                     pgeom->meshk != MESHK_Effect && !(glob.grfGroup & 0x400) && (kind >= 3 && kind <= 10 && kind != 7 && kind != 8))
+            {
+                const GLGLOB& gl = *pgeom->pgl;
+                const glm::vec3 posC = glm::vec3(MulMat4Vec4(mat, glm::vec4(gl.posCenter, 1.0f)));
+                const glm::vec3 ax = glm::vec3(mat[0]) * gl.vecHalf.x, ay = glm::vec3(mat[1]) * gl.vecHalf.y, az = glm::vec3(mat[2]) * gl.vecHalf.z;
+                const auto reach = [&](const glm::vec4& v) {
+                    const glm::vec3 n(v);
+                    return (std::fabs(glm::dot(n, ax)) + std::fabs(glm::dot(n, ay)) + std::fabs(glm::dot(n, az))) * 1.0001f + 0.01f * (std::fabs(n.x) + std::fabs(n.y) + std::fabs(n.z));
+                };
+                if (pgeom->meshk != MESHK_CelBorder)
+                {
+                    bool fOut = false;
+                    for (int k = 0; k < 4 && !fOut; ++k) fOut = glm::dot(glm::vec3(aplane[k]), posC) + aplane[k].w < -reach(aplane[k]) - 0.5f;
+                    if (fOut) { ++s_acWhy[5]; ++blk.cculled; continue; }
+                }
+                if (fHidden)
+                {
+                    s_cHidTested.fetch_add(1, std::memory_order_relaxed);
+                    if (hidden(posC, glm::vec4(reach(hid.x), reach(hid.y), reach(hid.z), reach(hid.w))))
+                    {
+                        s_cHidden.fetch_add(1, std::memory_order_relaxed);
+                        ++blk.cculled;
+                        continue;
+                    }
+                }
+            }
+#endif
             DRAWREC rec;
             rec.kind = kind;
             // orig: 0x168D64..0x168D94: both input alphas receive min(wholeFade, groupFade).
@@ -4633,7 +5187,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                     recordsOfGlobs(scene.aglobset[item.isgsFirst], pre, aagVis[size_t(item.isplit)], item.iglobFirst, item.iglobLim, blk);
                 return;
             }
-            thread_local std::vector<float> t_agVisTree;
+            CANE_TLS(t_agVisTree, {}, std::vector<float>);
             for (uint32_t isgs = item.isgsFirst; isgs < item.isgsLim; ++isgs)
             {
                 const SCENEGLOBSET& sgs = scene.aglobset[isgs];
@@ -4796,6 +5350,11 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     // (the Switch: the keys sorted, then the records moved once. A key is the kind, the distance's bits in float order
     // (-0 as +0; reversed for far to near) and the place: ties keep their order as in the stable sort. NaN: the sort.)
     constexpr unsigned CBIT_PLACE = 27;
+#ifdef __WIIU__
+    static std::vector<uint32_t> s_aiWarp;   // (the records with space warps, in order: the first cWarp)
+    std::atomic<uint32_t> cWarp{0};
+    bool fWarpListed = false;
+#endif
     static std::vector<uint64_t> s_akeyRec;
     static std::vector<DRAWREC> s_arecSorted;
     bool fKeys = arec.size() < (size_t(1) << CBIT_PLACE);
@@ -4820,7 +5379,20 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     {
         std::sort(s_akeyRec.begin(), s_akeyRec.end());
         s_arecSorted.resize(arec.size());
+#ifdef __WIIU__
+        if (s_aiWarp.size() < arec.size()) s_aiWarp.resize(arec.size());
+        fWarpListed = true;
+        PassHelpers().ForBlocks(arec.size(), 64, [&](size_t iFirst, size_t iLim) {
+            for (size_t i = iFirst; i < iLim; ++i)
+            {
+                DRAWREC& r = s_arecSorted[i] = arec[size_t(s_akeyRec[i] & ((uint64_t(1) << CBIT_PLACE) - 1))];
+                if (r.pglobGeom && r.pglobGeom->pwrbg) s_aiWarp[cWarp.fetch_add(1, std::memory_order_relaxed)] = uint32_t(i);
+            }
+        });
+        std::sort(s_aiWarp.begin(), s_aiWarp.begin() + std::ptrdiff_t(cWarp.load()));
+#else
         for (size_t i = 0; i < s_akeyRec.size(); ++i) s_arecSorted[i] = arec[size_t(s_akeyRec[i] & ((uint64_t(1) << CBIT_PLACE) - 1))];
+#endif
         arec.swap(s_arecSorted);
     }
     else std::stable_sort(arec.begin(), arec.end(), lessRec);
@@ -4830,9 +5402,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
 
     // The frame's draw stream: per record its matrix / fog (RECGPU), per entry its draw data (DRAWGPU), per pass
     // one or two commands with their GL state; volumes, shadows and cel borders are special commands.
-    static std::vector<RECGPU> s_arecgpu;
-    static std::vector<DRAWGPU> s_adrawgpu;
-    static std::vector<CMD> s_acmd;
+    static PASSVECTOR<RECGPU> s_arecgpu;
+    static PASSVECTOR<DRAWGPU> s_adrawgpu;
+    static PASSVECTOR<CMD> s_acmd;
     static std::vector<glm::mat4> s_amatBone;
     // (the bones: each record's place counted here; copied once, at the upload, straight into the backend's stream
     // memory where it has mapStream and the frame's ring is off; else gathered here and uploaded as before)
@@ -4845,7 +5417,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         {
             rec.iboneFirst = uint32_t(cmatBone);
             cmatBone += rec.pamatBone->size();
+#ifndef __WIIU__   // (there straight from the poses, below)
             if (!ppkStream) s_amatBone.insert(s_amatBone.end(), rec.pamatBone->begin(), rec.pamatBone->end());
+#endif
         }
     s_arecgpu.clear();
     s_adrawgpu.clear();
@@ -4877,7 +5451,36 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         }
         return glm::uvec4(itst->second, uint32_t(cvtx), itmat->second, cmat | (pw->fDpos ? 0x100u : 0u) | (pw->fDuv ? 0x200u : 0u));
     };
+    static std::unordered_map<const GLOB*, glm::uvec4> s_mpwarpAhead;
+    const bool fGatherAhead = g_pfnSceneGathered && pv.irtgt < 0 && !pv.fForeground && !pv.pstereo;
+    if (fGatherAhead)
+    {
+        s_mpwarpAhead.clear();
+#ifdef __WIIU__
+        if (fWarpListed)
+            for (uint32_t i = 0; i < cWarp.load(); ++i)
+            {
+                const DRAWREC& rec = arec[s_aiWarp[i]];
+                if (!s_mpwarpAhead.count(rec.pglobGeom)) s_mpwarpAhead.emplace(rec.pglobGeom, warpOf(*rec.pglobGeom));
+            }
+        else
+#endif
+        for (const DRAWREC& rec : arec)
+            if (rec.pglobGeom && rec.pglobGeom->pwrbg && !s_mpwarpAhead.count(rec.pglobGeom)) s_mpwarpAhead.emplace(rec.pglobGeom, warpOf(*rec.pglobGeom));
+        if (opts.fMeshes) GatherParticles(matWorldToClip, cam.pos);
+        g_pfnSceneGathered();
+    }
+    auto warpTaken = [&](const GLOB& geom) {
+        if (!fGatherAhead) return warpOf(geom);
+        if (!geom.pwrbg) return glm::uvec4(0u);
+        const auto it = s_mpwarpAhead.find(&geom);
+        return it != s_mpwarpAhead.end() ? it->second : glm::uvec4(0u);
+    };
     s_avtxShadow2.clear();
+#ifdef __WIIU__
+    PassHelpers().FinishLate();   // (never open here: every pass that starts it draws its shadow phase)
+    s_fLateShadow = false;
+#endif
     // Kinds drawn in record order with no sort (DrawRpl): their commands are regrouped by pass and state, so
     // the runs are long; the sorted (blended) kinds keep their order, merging only neighbours.
     static const bool s_fNoRegroup = std::getenv("SLY2_NOREGROUP") != nullptr;
@@ -5044,6 +5647,41 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             cmdAll.prec = &rec;
         };
 #if SLY2_FASTPATHS
+#ifdef __WIIU__
+        static const bool s_fEarlyShadows = std::getenv("SLY2N_EARLYSHADOWS") || CaneWiiU::SwitchOn("earlyshadows.txt");
+        if (fGatherAhead && !s_fEarlyShadows && !FShadowDepthBounds())
+        {
+            s_clatecaster = 0;
+            for (const DRAWREC& rec : arec)
+                if (fCaster(rec))
+                {
+                    if (s_clatecaster == s_alatecaster.size()) s_alatecaster.emplace_back();
+                    s_alatecaster[s_clatecaster++].prec = &rec;
+                }
+            if (!s_clatecaster) return;
+            endSegment(!s_fNoRegroup && kindSeg >= 0 && !fSortedKind(kindSeg));
+            cmdAll.cmdk = CMDK_Shadow2;
+            cmdAll.prec = s_alatecaster[s_clatecaster - 1].prec;
+            s_icmdLateShadow = s_acmd.size();
+            s_fLateShadow = true;
+            s_acmd.push_back(cmdAll);
+            endSegment(false);
+            PassHelpers().StartLate(s_clatecaster, [posCam = cam.pos](size_t i) {
+                LATECASTER& c = s_alatecaster[i];
+                c.avtx.clear();
+                c.cmd = CMD{};
+                const bool fFast = FFastShadowsNow();   // (the closed test and the positions as addShadow2 has them below)
+                c.f = FBuildShadow2(*c.prec->psgs, c.prec->iglob, *c.prec->pglobGeom, posCam, 52.0f, c.avtx, c.cmd, fFast ? &c.info : nullptr, true, fFast ? nullptr : &c.avUsed);
+                c.fClosed = c.f && fFast && ((c.info.fIds && c.info.fClosed) || FClosedOriented(c.avtx.data(), uint32_t(c.avtx.size())));
+                if (fFast)
+                {
+                    c.avUsed.clear();
+                    if (c.f && c.info.fIds) c.avUsed.swap(c.info.avDistinct);
+                }
+            });
+            return;
+        }
+#endif
         if (!fPrepared) prepareShadow2([] {});
         s_acvtxShadow2Caster.clear();
         s_avolShadow2.clear();
@@ -5079,6 +5717,38 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         s_acmd.push_back(cmdAll);
         endSegment(false);
     };
+#ifdef __WIIU__
+    s_fLateBoxes = false;
+    // (the late volumes waited for and joined, in order, as addShadow2 does: before the shadow phase begins)
+    auto finishShadow2 = [&]() {
+        if (!s_fLateShadow) return;
+        s_fLateShadow = false;
+        const OSTime tWait = OSGetSystemTime();
+        PassHelpers().FinishLate();
+        CaneWiiU::g_usLateWait = CaneWiiU::g_usLateWait + unsigned(OSTicksToMicroseconds(OSGetSystemTime() - tWait));
+        CMD& cmdAll = s_acmd[s_icmdLateShadow];
+        cmdAll.firstIndex = uint32_t(s_avtxShadow2.size());
+        s_acvtxShadow2Caster.clear();
+        s_afClosedShadow2Caster.clear();
+        s_azrangeShadow2Caster.clear();
+        s_apavUsedShadow2.clear();
+        s_apvtxShadow2.clear();
+        for (size_t i = 0; i < s_clatecaster; ++i)
+        {
+            const LATECASTER& c = s_alatecaster[i];
+            if (!c.f) continue;
+            s_apvtxShadow2.push_back(c.avtx.data());   // (written once, into the GPU's buffer: DrawShadow2)
+            s_acvtxShadow2Caster.push_back(uint32_t(c.avtx.size()));
+            s_afClosedShadow2Caster.push_back(c.fClosed);
+            s_apavUsedShadow2.push_back(&c.avUsed);
+            cmdAll.count += c.cmd.count;
+            cmdAll.idraw = std::max(cmdAll.idraw, c.cmd.idraw);
+            if (!(c.prec->pglobGeom->asubfx[0].pshd->grfshd & 8)) cmdAll.order = 0;
+            cmdAll.prec = c.prec;
+        }
+        s_fLateBoxes = true;
+    };
+#endif
     // A shadow phase: kinds 7 / 8 between 0x16DA48 (begin: the frame's alpha kept) and 0x16DD58 (combine: the marked
     // pixels darkened). count: bit 0 kind 7 drawn, bit 1 kind 8.
     const bool fFbaPass = pv.irtgt < 0 && !pv.fForeground;
@@ -5115,7 +5785,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     };
     // (sorted kinds: SortJoinSegment) the pass draws' screen rectangles (CMD::irect); the whole frame without one
     const STEREOVIEW* const psvRect = pv.pstereo;
-    static std::vector<SORTRECT> s_asortrect;
+    static PASSVECTOR<SORTRECT> s_asortrect;
     s_asortrect.clear();
     SORTRECT srFull;
     srFull.a[0] = PIXRECT{0, 0, pv.dx, pv.dy};
@@ -5134,6 +5804,437 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             }
         return grf;
     }();
+    bool fCmdsMade = false;
+#ifdef __WIIU__
+    // The records' commands made on the helpers: runs of records of one kind, each into buffers of its own, joined here
+    // in order, so the lists are those of the loop below (which this follows line by line). What a run finds missing
+    // from the shared tables (an entry's passes, a state's alpha test, an FBA state) it leaves: it is made again here, in
+    // its turn, by the functions that fill them. (serialcmds.txt on the SD card, SLY2N_SERIALCMDS=1: the loop below)
+    struct alignas(64) CMDCHUNK
+    {
+        size_t irecFirst = 0, irecLim = 0;
+        PASSVECTOR<CMD> acmd;
+        PASSVECTOR<DRAWGPU> adrawgpu;
+        PASSVECTOR<SORTRECT> asortrect;
+        struct FLATDUE { const GLGLOB* pgl; const GLOB* pgeom; uint8_t fCull; };
+        std::vector<FLATDUE> aflat;                    // (groups drawn without their FLATSUBS: made after)
+        std::vector<uint64_t> akey;                    // (each command's order and state as the regroup's sort takes them)
+        std::vector<std::pair<uint32_t, bool>> acut;   // (endSegment: the commands so far, its fRegroup)
+        uint32_t grfHull = 0;                          // (the shadow phase's count bits)
+        int crec = 0, cdraw = 0, cfailAll = 0;
+        bool fAgain = false;
+    };
+    static std::vector<CMDCHUNK> s_achunk;
+    struct CHUNKPLACE { uint32_t icmd, idraw, irect; };
+    static std::vector<CHUNKPLACE> s_aplace;
+    constexpr uint32_t ICMDSRC_HERE = UINT32_MAX;
+    static std::vector<uint32_t> s_aicmdSrc;    // (per command: run << 20 | its number there, or in s_acmd itself)
+    static std::vector<uint64_t> s_akeyCmd;
+    static std::vector<uint32_t> s_awClip;      // (per command as regrouped: state | drawn << 24 | near-clip choice << 25)
+    static const bool s_fSerialCmds = std::getenv("SLY2N_SERIALCMDS") || std::getenv("SLY2N_SKIPSHD") || std::getenv("SLY2N_SORTRECTCHECK") ||
+                                      CaneWiiU::SwitchOn("serialcmds.txt");
+    if (fGatherAhead && !s_fSerialCmds && !s_grfSkipKinds && !g_fGlobBindless && !g_fGlobArrays && !psvRect)
+    {
+        fCmdsMade = true;
+        constexpr size_t CREC_CHUNK = 32;
+        size_t cchunk = 0;
+        for (size_t i = 0; i < arec.size();)
+        {
+            size_t j = i + 1;
+            while (j < arec.size() && j - i < CREC_CHUNK && arec[j].kind == arec[i].kind) ++j;
+            if (cchunk == s_achunk.size()) s_achunk.emplace_back();
+            s_achunk[cchunk].irecFirst = i;
+            s_achunk[cchunk++].irecLim = j;
+            i = j;
+        }
+        s_arecgpu.resize(arec.size());   // (a record's place is its own number)
+        static const bool s_fNoFlat = std::getenv("SLY2N_NOFLAT") || CaneWiiU::SwitchOn("noflat.txt");
+        const auto makeChunk = [&](CMDCHUNK& o, bool fHere) {
+            o.acmd.clear();
+            o.adrawgpu.clear();
+            o.asortrect.clear();
+            o.acut.clear();
+            o.aflat.clear();
+            o.grfHull = 0;
+            o.crec = o.cdraw = o.cfailAll = 0;
+            o.fAgain = false;
+            auto cut = [&](bool fRegroup) { o.acut.push_back({uint32_t(o.acmd.size()), fRegroup}); };
+            for (size_t irecCur = o.irecFirst; irecCur < o.irecLim; ++irecCur)
+            {
+                const DRAWREC& rec = arec[irecCur];
+                ++o.crec;
+                const GLOB& glob = *rec.pglob;
+                const GLOB& geom = *rec.pglobGeom;
+                const uint32_t irec = uint32_t(irecCur);
+                RECGPU& rg = s_arecgpu[irecCur];
+                static_assert(sizeof(RECGPU) == 160);
+                if (!(uintptr_t(&rg) & 31))
+                    for (uintptr_t u = uintptr_t(&rg); u < uintptr_t(&rg + 1); u += 32) __asm__ volatile("dcbz 0,%0" : : "r"(u) : "memory");
+                else rg = RECGPU{};
+                if (geom.meshk == MESHK_Strips && opts.fMeshes)
+                {
+                    const GLGLOB* pglDraw = rec.psgs && rec.iglob < rec.psgs->apglInst.size() && rec.psgs->apglInst[rec.iglob] &&
+                                                    rec.psgs->apglInst[rec.iglob]->vao
+                                                ? rec.psgs->apglInst[rec.iglob]
+                                                : geom.pgl;
+                    const float uFog = glob.uFog == std::numeric_limits<float>::max() ? 1.0f : glob.uFog;
+                    rg.model = *rec.pmat;
+                    rg.fog = glm::vec4(opts.sFogNear, opts.sFogFar / std::max(opts.sFogNear, 1.0f), opts.uFogMax * uFog, opts.fFog ? 1.0f : 0.0f);
+                    rg.bone = glm::uvec4(rec.iboneFirst, rec.pamatBone ? uint32_t(rec.pamatBone->size()) : 0u, uint32_t(pglDraw->baseVertex), 0u);
+                    rg.warp = warpTaken(geom);
+                    const bool fSpec = geom.iSpec != -1 && !(geom.grfMesh & 1);
+                    if (fSpec)
+                    {
+                        rg.spec0 = glm::vec4(geom.agSpec[0], geom.agSpec[1], geom.agSpec[2], float(geom.iSpec));
+                        rg.spec1 = glm::vec4(geom.agClamp[0], geom.agClamp[1], 1.0f, 0.0f);
+                        rg.specPos = glm::vec4(geom.posSpec, 0.0f);
+                    }
+                    else rg.spec0 = rg.spec1 = rg.specPos = glm::vec4(0.0f);
+                    CMD base;
+                    base.vao = pglDraw->vao;
+                    if (g_fGlobNoGeom && !rec.pamatBone && rg.warp.x == 0 && pglDraw->fBoundsExact && pglDraw->sRadius >= 0.0f)
+                    {
+                        const glm::mat4& m = *rec.pmat;
+                        const glm::vec3 c = glm::vec3(m * glm::vec4(pglDraw->posCenter, 1.0f));
+                        const float frob = std::sqrt(glm::dot(glm::vec3(m[0]), glm::vec3(m[0])) + glm::dot(glm::vec3(m[1]), glm::vec3(m[1])) +
+                                                     glm::dot(glm::vec3(m[2]), glm::vec3(m[2])));
+                        const float r = pglDraw->sRadius * frob;
+                        const glm::mat4& mc = pv.matWorldToClip;
+                        const glm::vec4 l = glm::vec4(mc[0][3] - mc[0][2], mc[1][3] - mc[1][2], mc[2][3] - mc[2][2], mc[3][3] - mc[3][2]);
+                        const float gl = glm::length(glm::vec3(l));
+                        const float dMin = glm::dot(glm::vec3(l), c) + l.w - r * gl;
+                        const float margin = 1e-3f * (gl * (glm::length(c) + r) + std::fabs(l.w)) + 1e-3f;
+                        base.fNoClip = std::isfinite(dMin) && std::isfinite(margin) && dMin > margin;
+                    }
+                    const bool fSubRects = fSortJoin && fSortedKind(rec.kind) && !rec.pamatBone && rg.warp.x == 0 && pglDraw->fBoundsExact &&
+                                           pglDraw->asphereSub.size() == geom.asubglob.size();
+                    const float vMin = fSpec ? 0.0f : float(pglDraw->aMinA) * rec.alpha;
+                    const float vMax = fSpec ? std::numeric_limits<float>::infinity() : float(pglDraw->aMaxA) * rec.alpha;
+                    const uint8_t fCull = !(geom.grfMesh & 0x10) && !fCullNone;
+                    base.baseVertex = pglDraw->baseVertex;
+                    base.prec = &rec;
+                    const auto oneSub = [&](const SUBGLOB& sub) -> bool {
+                        if (!sub.pshd || sub.indexCount == 0) return true;
+                        ++o.cdraw;
+                        base.idraw = uint32_t(o.adrawgpu.size());
+                        base.count = sub.indexCount;
+                        base.firstIndex = pglDraw->firstIndex + sub.firstIndex;
+                        base.psub = &sub;
+                        base.irect = UINT32_MAX;
+                        if (fSubRects)
+                        {
+                            const glm::vec4& sph = pglDraw->asphereSub[size_t(&sub - geom.asubglob.data())];
+                            if (sph.w >= 0.0f)
+                            {
+                                SORTRECT sr;
+                                sr.a[0] = PixelRectOfSphere(pv.matWorldToClip, *rec.pmat, glm::vec3(sph), sph.w, pv.dx, pv.dy);
+                                base.irect = uint32_t(o.asortrect.size());
+                                o.asortrect.push_back(sr);
+                            }
+                        }
+                        if (sub.pshd->shdk == 3)
+                        {
+                            if (!o.acmd.empty())
+                            {
+                                CMD& prev = o.acmd.back();
+                                if (prev.cmdk == CMDK_Volume && prev.prec == &rec && prev.psub->pshd == sub.pshd &&
+                                    prev.psub->psaa == sub.psaa && prev.psub->ibatch == sub.ibatch &&
+                                    prev.vao == base.vao && prev.baseVertex == base.baseVertex &&
+                                    prev.firstIndex + prev.count == base.firstIndex)
+                                {
+                                    prev.count += base.count;
+                                    return true;
+                                }
+                            }
+                            o.adrawgpu.push_back({0.0f, 0.0f, 1.0f, irec});
+                            cut(!s_fNoRegroup && !fSortedKind(rec.kind));
+                            CMD cmd = base;
+                            cmd.cmdk = CMDK_Volume;
+                            o.acmd.push_back(cmd);
+                            cut(false);
+                            return true;
+                        }
+                        o.adrawgpu.push_back({sub.psaa ? sub.psaa->du / 4096.0f : 0.0f, sub.psaa ? sub.psaa->dv / 4096.0f : 0.0f, rec.alpha, irec});
+                        const SUBGLOBGPU* const psubgpu = fHere ? &SubgpuOf(sub, pglDraw->vao, fCull) : PsubgpuReady(sub, pglDraw->vao, fCull);
+                        if (!psubgpu) { o.fAgain = true; return false; }
+                        for (const PASSCMD& pc : psubgpu->apasscmd)
+                        {
+                            uint32_t istate = pc.istate;
+                            if (s_astate[istate].ate)
+                            {
+                                if (!fHere && !(istate < s_aallpass.size() && s_aallpass[istate].fKnown)) { ++g_acAgain[4]; o.fAgain = true; return false; }
+                                const ALLPASS ap = AllPassOf(istate);
+                                if (vMin > 0.0f && vMin >= ap.vNeed)
+                                {
+                                    if (ap.istateAlt == UINT32_MAX) continue;
+                                    istate = ap.istateAlt;
+                                }
+                                else if ((fSingleSample || vMin == vMax) && vMax <= ap.vFail)
+                                {
+                                    if (ap.istateAltFail == UINT32_MAX) { ++o.cfailAll; continue; }
+                                    istate = ap.istateAltFail;
+                                }
+                            }
+                            if (fFbaPass && (rec.kind == 4 || rec.kind == 6))
+                            {
+                                if (!fHere && !(istate < s_aistateFba.size() && s_aistateFba[istate] != UINT32_MAX)) { ++g_acAgain[5]; o.fAgain = true; return false; }
+                                istate = IstateFba(istate);
+                            }
+                            base.istate = istate;
+                            base.order = pc.order;
+                            o.acmd.push_back(base);
+                        }
+                        return true;
+                    };
+                    // (the parts' passes as kept in one run of memory (FLATSUBS): the walk above reads each part's shader,
+                    // cached passes, their states and alpha tests, each from a place of its own)
+                    const uint32_t* pf = s_fNoFlat ? nullptr : pglDraw->pflat.get();
+                    if (pf && !(pf[0] == s_genFlat && pf[1] == uint32_t(uintptr_t(geom.asubglob.data())) && pf[2] == uint32_t(geom.asubglob.size()) && pf[3] == fCull)) pf = nullptr;
+                    if (!pf)
+                    {
+                        if (!s_fNoFlat) o.aflat.push_back({pglDraw, &geom, fCull});
+                        for (const SUBGLOB& sub : geom.asubglob)
+                            if (!oneSub(sub)) return;
+                    }
+                    else
+                    {
+                        const bool fFba = fFbaPass && (rec.kind == 4 || rec.kind == 6);
+                        const bool fPairs = rec.kind == 3 || rec.kind == 4;   // (the solid kinds: IstatePairOf)
+                        const uint32_t csub = pf[4];
+                        pf += CWFLAT_HEAD;
+                        for (uint32_t k = 0; k < csub; ++k)
+                        {
+                            const uint32_t isub = pf[0] >> 16, cpass = (pf[0] >> 1) & 0x7FFF;
+                            const SUBGLOB& sub = geom.asubglob[isub];   // (its address only, but for the slow ones)
+                            if (pf[0] & 1)
+                            {
+                                if (!oneSub(sub)) return;
+                                pf += 3;
+                                continue;
+                            }
+                            const uint32_t count = pf[1], firstIndex = pglDraw->firstIndex + pf[2];
+                            pf += 3;
+                            ++o.cdraw;
+                            uint32_t irect = UINT32_MAX;
+                            if (fSubRects)
+                                if (const glm::vec4& sph = pglDraw->asphereSub[isub]; sph.w >= 0.0f)
+                                {
+                                    SORTRECT sr;
+                                    sr.a[0] = PixelRectOfSphere(pv.matWorldToClip, *rec.pmat, glm::vec3(sph), sph.w, pv.dx, pv.dy);
+                                    irect = uint32_t(o.asortrect.size());
+                                    o.asortrect.push_back(sr);
+                                }
+                            const uint32_t idraw = uint32_t(o.adrawgpu.size());
+                            o.adrawgpu.push_back({0.0f, 0.0f, rec.alpha, irec});
+                            for (uint32_t ipass = 0; ipass < cpass; ++ipass)
+                            {
+                                uint32_t istate = pf[0];
+                                const uint32_t w = pf[1];
+                                pf += 2;
+                                bool fTest = (w & 0x10000u) != 0;
+                                if (w & 0x20000u)
+                                {
+                                    float vSolid;
+                                    std::memcpy(&vSolid, pf, 4);
+                                    const uint32_t istatePair = pf[1], cwRest = pf[2];
+                                    pf += 3;
+                                    if (fPairs && vMin >= vSolid) istate = istatePair, pf += cwRest, ipass = cpass, fTest = false;
+                                }
+                                if (fTest)
+                                {
+                                    float vNeed, vFail;
+                                    std::memcpy(&vNeed, pf, 4), std::memcpy(&vFail, pf + 1, 4);
+                                    const uint32_t istateAlt = pf[2], istateAltFail = pf[3];
+                                    pf += 4;
+                                    if (vMin > 0.0f && vMin >= vNeed)
+                                    {
+                                        if (istateAlt == UINT32_MAX) continue;
+                                        istate = istateAlt;
+                                    }
+                                    else if ((fSingleSample || vMin == vMax) && vMax <= vFail)
+                                    {
+                                        if (istateAltFail == UINT32_MAX) { ++o.cfailAll; continue; }
+                                        istate = istateAltFail;
+                                    }
+                                }
+                                if (fFba)
+                                {
+                                    if (!fHere && !(istate < s_aistateFba.size() && s_aistateFba[istate] != UINT32_MAX)) { ++g_acAgain[5]; o.fAgain = true; return; }
+                                    istate = IstateFba(istate);
+                                }
+                                CMD c;
+                                c.istate = istate;
+                                c.count = count;
+                                c.firstIndex = firstIndex;
+                                c.baseVertex = pglDraw->baseVertex;
+                                c.idraw = idraw;
+                                c.order = uint16_t(w);
+                                c.fNoClip = base.fNoClip;
+                                c.irect = irect;
+                                c.prec = &rec;
+                                c.psub = &sub;
+                                c.vao = pglDraw->vao;
+                                o.acmd.push_back(c);
+                            }
+                        }
+                    }
+                }
+                else if (geom.meshk == MESHK_Indexed && opts.fShadows && geom.pgl->cindex > 0 && !geom.asubfx.empty() && geom.asubfx[0].pshd)
+                {
+                    rg = RECGPU{*rec.pmat, glm::vec4(1, 1, 0, 0)};
+                    cut(!s_fNoRegroup && !fSortedKind(rec.kind));
+                    CMD cmd;
+                    cmd.cmdk = CMDK_Shadow;
+                    o.grfHull |= rec.kind == 8 ? 2u : 1u;
+                    cmd.vao = geom.pgl->vao;
+                    cmd.count = uint32_t(geom.pgl->cindex);
+                    cmd.firstIndex = geom.pgl->firstIndex;
+                    cmd.baseVertex = geom.pgl->baseVertex;
+                    cmd.idraw = uint32_t(o.adrawgpu.size());
+                    cmd.prec = &rec;
+                    o.adrawgpu.push_back({0.0f, 0.0f, 1.0f, irec});
+                    o.acmd.push_back(cmd);
+                    cut(false);
+                }
+                else if (geom.meshk == MESHK_CelBorder && opts.fCelBorders && geom.pgl && geom.pgl->cedge > 0)
+                {
+                    cut(!s_fNoRegroup && !fSortedKind(rec.kind));
+                    CMD cmd;
+                    cmd.cmdk = CMDK_Cel;
+                    cmd.prec = &rec;
+                    o.acmd.push_back(cmd);
+                    cut(false);
+                }
+            }
+        };
+        const auto keyChunk = [](CMDCHUNK& o) {
+            o.akey.resize(o.acmd.size());
+            for (size_t i = 0; i < o.acmd.size(); ++i)
+                o.akey[i] = (uint64_t(std::min<uint32_t>(o.acmd[i].order, 0xFFFu)) << 52) | (uint64_t(o.acmd[i].istate & 0xFFFFFFu) << 28);
+        };
+        PassHelpers().ForBlocks(cchunk, 1, [&](size_t iFirst, size_t iLim) {
+            for (size_t i = iFirst; i < iLim; ++i)
+            {
+                makeChunk(s_achunk[i], false);
+                if (!s_achunk[i].fAgain) keyChunk(s_achunk[i]);
+            }
+        });
+        // (the places here, the copies after the loop on the helpers: nothing in between reads them)
+        s_aplace.clear();
+        static uint32_t s_cchunkAgain = 0, s_cchunkAll = 0, s_cfAgain = 0;
+        for (size_t ichunk = 0; ichunk < cchunk; ++ichunk)
+        {
+            CMDCHUNK& o = s_achunk[ichunk];
+            if (o.fAgain) { makeChunk(o, true); keyChunk(o); ++s_cchunkAgain; }
+            g_renderstats.crec += o.crec;
+            g_renderstats.cdraw += o.cdraw;
+            g_renderstats.cfailAll += o.cfailAll;
+            // (what a change of kind brings, as at the top of the loop below)
+            const int kind = arec[o.irecFirst].kind;
+            if (fFadeSkyOpen && kind > 1) addFadeSky();
+            if (kind != kindSeg) shadowPhase(kind);
+            if (kind == 7 && icmdShPhase >= 0)
+            {
+                const size_t ccmd = s_acmd.size();
+                addShadow2();
+                if (s_acmd.size() != ccmd) s_acmd[size_t(icmdShPhase)].count |= 1;
+            }
+            if (kind > 12) addParticles();
+            if (kind != kindSeg) { endSegment(!s_fNoRegroup && kindSeg >= 0 && !fSortedKind(kindSeg)); kindSeg = kind; }
+            if (s_adrawgpu.size() + o.adrawgpu.size() + 1 > CDRAW_MAX) break;
+            if (icmdShPhase >= 0) s_acmd[size_t(icmdShPhase)].count |= o.grfHull;
+            const size_t icmdBase = s_acmd.size();
+            const uint32_t idrawBase = uint32_t(s_adrawgpu.size()), irectBase = uint32_t(s_asortrect.size());
+            s_aplace.push_back({uint32_t(icmdBase), idrawBase, irectBase});
+            s_adrawgpu.resize(s_adrawgpu.size() + o.adrawgpu.size());
+            s_asortrect.resize(s_asortrect.size() + o.asortrect.size());
+            s_acmd.resize(s_acmd.size() + o.acmd.size());
+            for (const auto& [ccmd, fRegroup] : o.acut)
+            {
+                const size_t icmd = icmdBase + ccmd;
+                if (icmd > icmdSeg) aseg.push_back({icmdSeg, icmd, fRegroup});
+                icmdSeg = icmd;
+            }
+        }
+        // (the commands themselves stay in their runs until the regroup has their final places: moved once, not twice. Here
+        // only each one's key and where it is; the places of s_acmd they will have are not read before that)
+        s_aicmdSrc.assign(s_acmd.size(), ICMDSRC_HERE);
+        if (s_akeyCmd.size() < s_acmd.size()) s_akeyCmd.resize(s_acmd.size() + s_acmd.size() / 2);
+        PassHelpers().ForBlocks(s_aplace.size(), 1, [&](size_t iFirst, size_t iLim) {
+            for (size_t i = iFirst; i < iLim; ++i)
+            {
+                const CMDCHUNK& o = s_achunk[i];
+                const CHUNKPLACE& pl = s_aplace[i];
+                if (!o.adrawgpu.empty()) std::memcpy(static_cast<void*>(s_adrawgpu.data() + pl.idraw), o.adrawgpu.data(), o.adrawgpu.size() * sizeof(DRAWGPU));
+                if (!o.asortrect.empty()) std::memcpy(static_cast<void*>(s_asortrect.data() + pl.irect), o.asortrect.data(), o.asortrect.size() * sizeof(SORTRECT));
+                uint32_t* const psrc = s_aicmdSrc.data() + pl.icmd;
+                uint64_t* const pkey = s_akeyCmd.data() + pl.icmd;
+                for (size_t k = 0; k < o.acmd.size(); ++k) psrc[k] = uint32_t(i << 20 | k), pkey[k] = o.akey[k];
+            }
+        });
+        s_cchunkAll += uint32_t(cchunk);
+        // (a few of the groups met without their FLATSUBS get them now, for the next frames)
+        static uint32_t s_cflatDue = 0, s_cflatMade = 0;
+        uint32_t cflat = 0;
+        for (size_t i = 0; i < cchunk; ++i)
+        {
+            s_cflatDue += uint32_t(s_achunk[i].aflat.size());
+            for (const auto& due : s_achunk[i].aflat)
+            {
+                if (cflat >= 48) break;
+                const auto& asub = due.pgeom->asubglob;
+                const uint32_t* const pOld = due.pgl->pflat.get();
+                if (asub.size() > 0x7FFF || (pOld && pOld[0] == s_genFlat && pOld[1] == uint32_t(uintptr_t(asub.data())) && pOld[2] == uint32_t(asub.size()) && pOld[3] == due.fCull)) continue;
+                static std::vector<uint32_t> s_aw;
+                s_aw.assign({s_genFlat, uint32_t(uintptr_t(asub.data())), uint32_t(asub.size()), due.fCull, 0u});
+                bool f = true;
+                for (size_t isub = 0; isub < asub.size() && f; ++isub)
+                {
+                    const SUBGLOB& sub = asub[isub];
+                    if (!sub.pshd || sub.indexCount == 0) continue;
+                    ++s_aw[4];
+                    if (sub.psaa || sub.pshd->shdk == 3) { s_aw.insert(s_aw.end(), {uint32_t(isub) << 16 | 1u, 0u, 0u}); continue; }
+                    const SUBGLOBGPU* const p = PsubgpuReady(sub, due.pgl->vao, due.fCull);
+                    if (!p || p->apasscmd.size() > 0x7FFF) { f = false; break; }
+                    s_aw.insert(s_aw.end(), {uint32_t(isub) << 16 | uint32_t(p->apasscmd.size()) << 1, sub.indexCount, sub.firstIndex});
+                    uint32_t vSolid = 0;
+                    const bool fTwin = due.pgeom->pgl && isub < due.pgeom->pgl->afTwin.size() && due.pgeom->pgl->afTwin[isub];
+                    const uint32_t istatePair = fTwin ? UINT32_MAX : IstatePairOf(p->apasscmd, vSolid);
+                    size_t iwPair = 0;
+                    for (const PASSCMD& pc : p->apasscmd)
+                    {
+                        const bool fAte = s_astate[pc.istate].ate != 0;
+                        const bool fPair = istatePair != UINT32_MAX && &pc == p->apasscmd.data();
+                        s_aw.insert(s_aw.end(), {pc.istate, (pc.order & 0xFFFFu) | (fAte ? 0x10000u : 0u) | (fPair ? 0x20000u : 0u)});
+                        if (fPair) s_aw.insert(s_aw.end(), {vSolid, istatePair, 0u}), iwPair = s_aw.size();
+                        if (!fAte) continue;
+                        if (!(pc.istate < s_aallpass.size() && s_aallpass[pc.istate].fKnown)) { f = false; break; }
+                        const ALLPASS& ap = s_aallpass[pc.istate];
+                        uint32_t uNeed, uFail;
+                        std::memcpy(&uNeed, &ap.vNeed, 4), std::memcpy(&uFail, &ap.vFail, 4);
+                        s_aw.insert(s_aw.end(), {uNeed, uFail, ap.istateAlt, ap.istateAltFail});
+                    }
+                    if (iwPair) s_aw[iwPair - 1] = uint32_t(s_aw.size() - iwPair);   // (the words to the next part)
+                }
+                if (!f) continue;
+                due.pgl->pflat.reset(new uint32_t[s_aw.size()]);
+                std::copy(s_aw.begin(), s_aw.end(), due.pgl->pflat.get());
+                ++cflat;
+            }
+        }
+        s_cflatMade += cflat;
+        if (++s_cfAgain == 600)
+        {
+            std::printf("commands on the helpers: %u runs of records a frame, %u of %u made again in 600 frames (passes %u, shader %u, culling %u, textures %u, alpha test %u, FBA %u)\n", unsigned(s_cchunkAll / 600),
+                        unsigned(s_cchunkAgain), unsigned(s_cchunkAll), unsigned(g_acAgain[0]), unsigned(g_acAgain[1]), unsigned(g_acAgain[2]), unsigned(g_acAgain[3]),
+                        unsigned(g_acAgain[4]), unsigned(g_acAgain[5]));
+            std::printf("flat draw lists: %.1f groups a frame drawn without, %u made in 600 frames (generation %u)\n", s_cflatDue / 600.0f, unsigned(s_cflatMade), unsigned(s_genFlat));
+            s_cflatDue = s_cflatMade = 0;
+            for (auto& n : g_acAgain) n = 0;
+            s_cchunkAgain = s_cchunkAll = s_cfAgain = 0;
+        }
+    }
+#endif
     auto emitRecord = [&](const DRAWREC& rec) {
 #if SLY2_FASTPATHS
         PrefetchRecordsAhead(arec, size_t(&rec - arec.data()));
@@ -5166,7 +6267,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             s_arecgpu.push_back({*rec.pmat, glm::vec4(opts.sFogNear, opts.sFogFar / std::max(opts.sFogNear, 1.0f),
                                                       opts.uFogMax * uFog, opts.fFog ? 1.0f : 0.0f),
                                  glm::uvec4(rec.iboneFirst, rec.pamatBone ? uint32_t(rec.pamatBone->size()) : 0u, uint32_t(pglDraw->baseVertex), 0u)});
-            s_arecgpu.back().warp = warpOf(geom);
+            s_arecgpu.back().warp = warpTaken(geom);
             // orig: P_G 638 (0x16A000 SPECPARAMS): the view-angle alpha. Unlit groups only: a lit group's gain scales its
             // normals' brightness (w) for the lighting (522) instead (TODO(render): not modelled)
             if (geom.iSpec != -1 && !(geom.grfMesh & 1))
@@ -5369,13 +6470,16 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             prepareShadow2([&] { emitUntil(size_t(first - arec.begin())); });
     }
 #endif
+#ifdef __WIIU__
+    if (!fCmdsMade)
+#endif
     emitUntil(arec.size());
     if (fFadeSkyOpen) addFadeSky();
     shadowPhase(-1);
     addParticles();
     endSegment(!s_fNoRegroup && kindSeg >= 0 && !fSortedKind(kindSeg));
     // Regroup: within a segment of an unsorted kind, by (pass, sub-draw) then state (stable: record order inside).
-    static std::vector<CMD> s_acmdTmp;
+    static PASSVECTOR<CMD> s_acmdTmp;
     // (perf-5, g_fGlobArrays) the states ranked by their array class (the same but for the texture, one page) first, so
     // the states a run can join are neighbours in the regroup as they are with bindless (where any texture joins)
     static std::vector<uint32_t> s_arankIstate;
@@ -5399,16 +6503,85 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         for (uint32_t r = 0; r < s_aord.size(); ++r) s_arankIstate[s_aord[r].second] = r;
         s_genRank = s_genArray, s_cstateRank = s_astate.size();
     }
+#ifdef __WIIU__
+    bool fRegrouped = false;
+    if (fCmdsMade && !fRank)
+    {
+        // (each segment its own commands only: the segments on the helpers, the largest first)
+        fRegrouped = true;
+        // (first each command's place, then all of them moved once, in blocks, into a second list that becomes the list)
+        struct alignas(64) SORTBUF { std::vector<uint64_t> akey, akeyTmp; std::array<uint32_t, 4096> ac; };
+        static std::vector<uint32_t> s_aicmdFrom;
+        if (s_aicmdFrom.size() < s_acmd.size()) s_aicmdFrom.resize(s_acmd.size());
+        static std::vector<SEGMENT> s_asegSort;
+        static SORTBUF s_asortbuf[3];
+        s_asegSort.clear();
+        size_t iFrom = 0;   // (outside the sorted segments each command stays where it is)
+        for (const SEGMENT& seg : aseg)
+            if (seg.fRegroup && seg.icmdLim - seg.icmdFirst >= 2)
+            {
+                for (; iFrom < seg.icmdFirst; ++iFrom) s_aicmdFrom[iFrom] = uint32_t(iFrom);
+                iFrom = seg.icmdLim;
+                s_asegSort.push_back(seg);
+            }
+        for (; iFrom < s_acmd.size(); ++iFrom) s_aicmdFrom[iFrom] = uint32_t(iFrom);
+        std::sort(s_asegSort.begin(), s_asegSort.end(), [](const SEGMENT& a, const SEGMENT& b) { return a.icmdLim - a.icmdFirst > b.icmdLim - b.icmdFirst; });
+        std::atomic<size_t> iNext{0};
+        PassHelpers().Run(3, [&](int ipart) {
+            SORTBUF& buf = s_asortbuf[ipart];
+            for (size_t iseg; (iseg = iNext.fetch_add(1, std::memory_order_relaxed)) < s_asegSort.size();)
+            {
+                const SEGMENT& seg = s_asegSort[iseg];
+                buf.akey.clear();
+                for (size_t i = seg.icmdFirst; i < seg.icmdLim; ++i) buf.akey.push_back(s_akeyCmd[i] | uint64_t(i - seg.icmdFirst));   // (all of runs: the others end their segments)
+                SortKeysUnique(buf.akey, buf.akeyTmp, buf.ac);
+                for (size_t i = 0; i < buf.akey.size(); ++i) s_aicmdFrom[seg.icmdFirst + i] = uint32_t(seg.icmdFirst + size_t(buf.akey[i] & 0xFFFFFFFu));
+            }
+        });
+        {
+            s_aicmdSrc.resize(s_acmd.size(), ICMDSRC_HERE);
+            s_acmdTmp.resize(s_acmd.size());
+            if (s_awClip.size() < s_acmd.size()) s_awClip.resize(s_acmd.size() + s_acmd.size() / 2);
+            const bool fFix = fSortJoin || FDrawStateOn();
+            PassHelpers().ForBlocks(s_acmd.size(), 256, [&](size_t iFirst, size_t iLim) {
+                CMD* pd = s_acmdTmp.data() + iFirst;
+                const uintptr_t uLim = uintptr_t(s_acmdTmp.data() + iLim) & ~uintptr_t(31);
+                uintptr_t uLine = (uintptr_t(pd) + 31) & ~uintptr_t(31);
+                for (size_t i = iFirst; i < iLim; ++i, ++pd)
+                {
+                    // (the lines wholly this block's claimed as they are come to, not fetched to be overwritten)
+                    for (; uLine < uintptr_t(pd + 1) && uLine < uLim; uLine += 32) __asm__ volatile("dcbz 0,%0" : : "r"(uLine) : "memory");
+                    const uint32_t src = s_aicmdSrc[s_aicmdFrom[i]];
+                    CMD c;
+                    if (src == ICMDSRC_HERE) c = s_acmd[s_aicmdFrom[i]];
+                    else
+                    {
+                        const CHUNKPLACE& pl = s_aplace[src >> 20];
+                        c = s_achunk[src >> 20].acmd[src & 0xFFFFFu];
+                        if (c.cmdk != CMDK_Cel) c.idraw += pl.idraw;
+                        if (c.irect != UINT32_MAX) c.irect += pl.irect;
+                    }
+                    s_awClip[i] = (c.istate & 0xFFFFFFu) | (c.cmdk == CMDK_Pass ? 1u << 24 : 0u) | (c.fNoClip ? 1u << 25 : 0u);
+                    if (fFix && c.cmdk == CMDK_Pass) c.fClipFixed = 1;
+                    *pd = c;
+                }
+            });
+            s_acmd.swap(s_acmdTmp);
+        }
+    }
+#else
+    constexpr bool fRegrouped = false;
+#endif
     // (the segments' orders worked out on the pass helpers, then every command moved to its place once, in blocks)
     static std::vector<uint32_t> s_aiorder;
     auto regroupSegment = [&](const SEGMENT& seg) {
-        static thread_local std::vector<uint64_t> s_akey;
+        CANE_TLS(s_akey, {}, std::vector<uint64_t>);
         s_akey.clear();
         for (size_t i = seg.icmdFirst; i < seg.icmdLim; ++i)
         {
             const CMD& c = s_acmd[i];
             const uint32_t kState = fRank && c.istate < s_arankIstate.size() ? s_arankIstate[c.istate] : c.istate;
-            s_akey.push_back((uint64_t(std::min(c.order, 0xFFFu)) << 52) | (uint64_t(kState & 0xFFFFFFu) << 28) | uint64_t(i - seg.icmdFirst));
+            s_akey.push_back((uint64_t(std::min<uint32_t>(c.order, 0xFFFu)) << 52) | (uint64_t(kState & 0xFFFFFFu) << 28) | uint64_t(i - seg.icmdFirst));
         }
         if (std::is_sorted(s_akey.begin(), s_akey.end())) return;
         SortKeysUnique(s_akey);
@@ -5453,12 +6626,30 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     const bool fClipRuns = g_fGlobNoGeom && (fSortJoin || fDrawState) && !arec.empty();
     if (fClipRuns)
     {
+        if (!fRegrouped)
+        {
         for (const SEGMENT& seg : aseg) if (seg.fRegroup && seg.icmdLim - seg.icmdFirst >= 2) regroupSegment(seg);
         applyOrder();
         resetOrder();
+        }
         // (each draw keeps the program it had: a run draws without the near-clip stage only when all its draws may
         // (perf-4), so each draw takes the choice of its run in the order as recorded (by the rule without per-draw
         // state: the programs as before it), and runs join only draws of one choice, below and in SortJoinSegment)
+#ifdef __WIIU__
+        // (the same on one word a command, the few that change written to the commands)
+        if (fRegrouped)
+            for (size_t i = 0; i < s_acmd.size();)
+            {
+                const uint32_t w = s_awClip[i];
+                if (!(w & 1u << 24)) { ++i; continue; }
+                size_t j = i;
+                uint32_t f = 1u << 25;
+                for (; j < s_acmd.size() && !((s_awClip[j] ^ w) & 0x1FFFFFFu); ++j) f &= s_awClip[j];
+                for (; i < j; ++i)
+                    if ((s_awClip[i] & 1u << 25) != f) s_acmd[i].fNoClip = f != 0;
+            }
+        else
+#endif
         for (size_t i = 0; i < s_acmd.size();)
         {
             if (s_acmd[i].cmdk != CMDK_Pass) { ++i; continue; }
@@ -5501,6 +6692,138 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         if (!g_fGlobBindless && !g_fGlobArrays) PassHelpers().ForBlocks(aseg.size(), 1, [&](size_t iseg, size_t) { orderSegment(aseg[iseg]); });
         else for (const SEGMENT& seg : aseg) orderSegment(seg);
     }
+    // Runs of equal state -> indirect commands.
+    struct RUN { size_t icmd; uint32_t ideiFirst, cdei; bool fNoClip = false; uint32_t isegFirst = 0, cseg = 0; };
+    static std::vector<RUN> s_arun;
+#ifdef __WIIU__
+    // (the scans below on one word a command, not on the 40-byte commands: the word (state, kind, near-clip choice) and
+    // each draw's indirect command, at the command's own place, made on the helpers; SLY2N_SLOWRUNS=1: as elsewhere)
+    static const bool s_fSlowRuns = std::getenv("SLY2N_SLOWRUNS") != nullptr;
+    const bool fFastRuns = !s_fSlowRuns && !g_fGlobBindless && !g_fGlobArrays && !fDrawState && !g_fDrawUniform;
+    if (fFastRuns)
+    {
+        // (only the segments whose order changed are moved)
+        for (const SEGMENT& seg : aseg)
+        {
+            size_t i = seg.icmdFirst;
+            while (i < seg.icmdLim && s_aiorder[i] == i) ++i;
+            if (i == seg.icmdLim) continue;
+            s_acmdTmp.resize(std::max(s_acmdTmp.size(), seg.icmdLim));
+            for (size_t j = i; j < seg.icmdLim; ++j) s_acmdTmp[j] = s_acmd[s_aiorder[j]];
+            std::copy(s_acmdTmp.begin() + std::ptrdiff_t(i), s_acmdTmp.begin() + std::ptrdiff_t(seg.icmdLim), s_acmd.begin() + std::ptrdiff_t(i));
+        }
+        constexpr uint32_t K_STATE = 0xFFFFFFu, K_KIND = 0x3F000000u, K_NOCLIP = 1u << 30, K_FIXED = 1u << 31;
+        constexpr auto kKind = [](CMDK k) { return uint32_t(k) << 24; };
+        static std::vector<uint32_t> s_ak;
+        const size_t ccmd = s_acmd.size();
+        if (s_ak.size() < ccmd) s_ak.resize(ccmd + ccmd / 2);
+        if (s_adei.size() < ccmd) s_adei.resize(ccmd + ccmd / 2);
+        uint32_t* const ak = s_ak.data();
+        std::atomic<uint32_t> cindex3{0};
+        PassHelpers().ForBlocks(ccmd, 256, [&](size_t iFirst, size_t iLim) {
+            uint32_t c3 = 0;
+            DEICMD* pd = s_adei.data() + iFirst;
+            for (size_t i = iFirst; i < iLim; ++i, ++pd)
+            {
+                const CMD& c = s_acmd[i];
+                ak[i] = (c.istate & K_STATE) | kKind(c.cmdk) | (c.fNoClip ? K_NOCLIP : 0) | (c.fClipFixed ? K_FIXED : 0);
+                if (c.cmdk != CMDK_Pass) continue;
+                *pd = {c.count, 1, c.firstIndex, c.baseVertex, c.idraw};
+                c3 += c.count / 3;
+            }
+            cindex3.fetch_add(c3, std::memory_order_relaxed);
+        });
+        g_renderstats.ctri += cindex3.load();
+        // (what the scans ask of a state, kept for the last one asked)
+        uint32_t istateAsked = UINT32_MAX;
+        bool fFbaAsked = false, fAlphaAsked = false;
+        auto ask = [&](uint32_t istate) {
+            if (istate == istateAsked) return;
+            istateAsked = istate;
+            fFbaAsked = s_astate[istate].fFba, fAlphaAsked = (s_astate[istate].colorMask & 2) != 0;
+        };
+        auto noStencil = [&](size_t i) {
+            const uint32_t istate = IstateNoStencil(ak[i] & K_STATE);
+            s_acmd[i].istate = istate;
+            ak[i] = (ak[i] & ~K_STATE) | istate;
+        };
+        // (the two scans explained below, in one: a shadow phase's draws write no alpha; the draws that need no stencil)
+        bool fZero = true, fHead = true, fRead = false;
+        size_t icmdDirty = 0, icmdShadow = SIZE_MAX;
+        bool fKept = true;
+        const bool fStencil = s_fStencilHead || s_fStencilTail || s_fStencilDead;
+        auto closeDirty = [&](size_t icmdLim) {
+            if (!s_fStencilDead || fRead) return;
+            for (size_t k = icmdDirty; k < icmdLim; ++k)
+            {
+                if ((ak[k] & K_KIND) != kKind(CMDK_Pass)) continue;
+                ask(ak[k] & K_STATE);
+                if (fAlphaAsked) noStencil(k);
+            }
+        };
+        for (size_t i = 0; i < ccmd; ++i)
+        {
+            const uint32_t kind = ak[i] & K_KIND;
+            if (kind == kKind(CMDK_Pass))
+            {
+                ask(ak[i] & K_STATE);
+                if (fAlphaAsked) fKept = false;
+                if (!fStencil) continue;
+                if (fFbaAsked)
+                {
+                    if (fAlphaAsked && fZero) fZero = false, fHead = false, icmdDirty = i, fRead = false;
+                }
+                else if (fZero && fAlphaAsked && (fHead ? s_fStencilHead : s_fStencilTail)) noStencil(i);
+                continue;
+            }
+            switch (CMDK(kind >> 24))
+            {
+            case CMDK_ShadowBegin: icmdShadow = i, fKept = true; s_acmd[i].fAlphaKept = 0; break;
+            case CMDK_ShadowCombine:
+                if (icmdShadow != SIZE_MAX) s_acmd[icmdShadow].fAlphaKept = fKept, icmdShadow = SIZE_MAX;
+                break;
+            case CMDK_Shadow: case CMDK_Shadow2: case CMDK_ShadowKind8: case CMDK_FbaClear: break;
+            default: fKept = false; break;
+            }
+            if (!fStencil) continue;
+            switch (CMDK(kind >> 24))
+            {
+            case CMDK_Cel: case CMDK_Particles: case CMDK_FadeSky: break;
+            case CMDK_Volume: if (!fZero) fRead = true; break;
+            case CMDK_FbaClear: case CMDK_ShadowCombine:
+                if (!fZero) closeDirty(i);
+                fZero = true, fHead = false;
+                break;
+            default:
+                if (fZero) fZero = false, icmdDirty = i;
+                fHead = false, fRead = true;
+                break;
+            }
+        }
+        if (fStencil && !fZero) closeDirty(ccmd);
+        s_arun.clear();
+        s_arun.reserve(ccmd);
+        for (size_t i = 0; i < ccmd;)
+        {
+            const uint32_t k = ak[i];
+            if ((k & K_KIND) != kKind(CMDK_Pass)) { s_arun.push_back({i, 0, 0}); ++i; continue; }
+            uint32_t kAll = k;
+            size_t j = i + 1;
+            for (; j < ccmd; ++j)
+            {
+                const uint32_t x = ak[j] ^ k;
+                if ((x & (K_STATE | K_KIND)) || ((x & K_NOCLIP) && (ak[j] & k & K_FIXED))) break;
+                kAll &= ak[j];
+            }
+            s_arun.push_back({i, uint32_t(i), uint32_t(j - i), (kAll & K_NOCLIP) != 0});
+            i = j;
+        }
+    }
+#else
+    constexpr bool fFastRuns = false;
+#endif
+    if (!fFastRuns)
+    {
     applyOrder();
 #ifdef __SWITCH__
     // Framebuffer fetch is unavailable here. Only the optional GL statistics
@@ -5574,9 +6897,6 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         }
         if (!fZero) closeDirty(s_acmd.size());
     }
-    // Runs of equal state -> indirect commands.
-    struct RUN { size_t icmd; uint32_t ideiFirst, cdei; bool fNoClip = false; uint32_t isegFirst = 0, cseg = 0; };
-    static std::vector<RUN> s_arun;
     s_arun.clear();
     for (size_t i = 0; i < s_ascan.size();)
     {
@@ -5595,6 +6915,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         s_arun.push_back({i, uint32_t(i), uint32_t(j - i), fNoClip});
         i = j;
     }
+    }   // (!fFastRuns)
     // (g_fDrawUniform, OpenGL ES without base instance or multi-draw: glob.vert CANE_PULL) each run's sub-draws as
     // few draws of one per-pass index list: an index holds the segment's sub-draw (bits 22..31) and the vertex from the
     // segment's base (bits 0..21); the draw map turns segment base + sub-draw into the draw index. Same triangles in the
@@ -5742,6 +7063,12 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                          s_awarpst.size() * sizeof(glm::vec4) + s_amatWarp.size() * sizeof(glm::mat4) + s_adei.size() * sizeof(DEICMD) +
                          (g_fGlobBindless || g_fGlobArrays ? s_adrawgpu.size() * sizeof(GLuint64) * (FDrawStateLayout() ? 2 : 1) : 0) + 8 * (s_ring.align + 16);
     size_t offRing = s_ring.Alloc(cbAll);
+#ifdef __WIIU__
+    // (the arrays copied by the game thread and the helpers together, straight into the buffers' new memory)
+    static STREAMCOPIES s_copies;
+    GLuint abufStream[8];
+    int cbufStream = 0;
+#endif
     auto upload = [&](GLenum target, GLuint buf, const void* pv, size_t cb) -> BUFRANGE {
         // (whole 16-byte units: a texture buffer's texels where the vertex stage reads them so, gl_vertex_storage.h)
         const size_t cbBind = std::max<size_t>((cb + 15) / 16 * 16, 16);
@@ -5752,6 +7079,19 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             offRing = o + cbBind;
             return {s_ring.buf, o, cbBind};
         }
+#ifdef __WIIU__
+        if (cbufStream < 8 && buf)
+            if (void* pbDst = CaneWiiU::StreamBegin(buf, cbBind))
+            {
+                // (the bones: each record's from its pose. Told by the buffer: an empty array's pointer is null too)
+                if (buf != s_ssboBone) { if (cb) s_copies.Add(pbDst, pv, cb); }
+                else for (const DRAWREC& rec : arec)
+                    if (rec.pamatBone && !rec.pamatBone->empty())
+                        s_copies.Add(static_cast<uint8_t*>(pbDst) + size_t(rec.iboneFirst) * sizeof(glm::mat4), rec.pamatBone->data(), rec.pamatBone->size() * sizeof(glm::mat4));
+                abufStream[cbufStream++] = buf;
+                return {buf, 0, cbBind};
+            }
+#endif
         if (!PpacketsBuf()) glBindBuffer(target, buf);
         UploadStream(target, buf, pv, cb, cbBind);   // (orphaned)
         return {buf, 0, cbBind};
@@ -5772,15 +7112,27 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     }
     else
     {
+#ifdef __WIIU__
+        if (offRing != SIZE_MAX)
+#else
         if (ppkStream)   // (the ring took the pass after all: the bones gathered now)
+#endif
             for (const DRAWREC& rec : arec)
                 if (rec.pamatBone) s_amatBone.insert(s_amatBone.end(), rec.pamatBone->begin(), rec.pamatBone->end());
+#ifdef __WIIU__
+        brBone = upload(GL_SHADER_STORAGE_BUFFER, s_ssboBone, offRing != SIZE_MAX ? s_amatBone.data() : nullptr, cmatBone * sizeof(glm::mat4));
+#else
         brBone = upload(GL_SHADER_STORAGE_BUFFER, s_ssboBone, s_amatBone.data(), s_amatBone.size() * sizeof(glm::mat4));
+#endif
     }
     const BUFRANGE brDraw = upload(GL_SHADER_STORAGE_BUFFER, s_ssboDraw, s_adrawgpu.data(), s_adrawgpu.size() * sizeof(DRAWGPU));
     const BUFRANGE brWarp = upload(GL_SHADER_STORAGE_BUFFER, s_ssboWarp, s_awarpst.data(), s_awarpst.size() * sizeof(glm::vec4));
     const BUFRANGE brWarpMat = upload(GL_SHADER_STORAGE_BUFFER, s_ssboWarpMat, s_amatWarp.data(), s_amatWarp.size() * sizeof(glm::mat4));
-#ifdef __SWITCH__
+#ifdef __WIIU__
+    const BUFRANGE brIndirect{0, 0, 16};   // (DrawIndirectFrom reads s_adei itself)
+    s_copies.Run();
+    for (int i = 0; i < cbufStream; ++i) CaneWiiU::StreamDone(abufStream[i]);
+#elif defined(__SWITCH__)
     // (DrawRun reads the commands where they are: no indirect buffer)
     const BUFRANGE brIndirect{s_bufIndirect, 0, 0};
 #else
@@ -5874,6 +7226,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         glClear(pv.fForeground ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
         glDisable(GL_CULL_FACE);
     }
+#ifdef __WIIU__
+    // (what the screen objects will cover whole; the depths then are not the scene's: no grid of them)
+    const bool fCovered = g_pfnSceneCover && pv.irtgt < 0 && !pv.fForeground && !pv.pstereo && g_pfnSceneCover(pv.dx, pv.dy);
+#endif
     // (draw packets with the binding entries: the storage buffers, the frame uniforms, textures through them)
     const cane::draw::Packets* const ppkBind = ppackets && ppackets->beginPass && ppackets->bindStorage && ppackets->setConstant ? ppackets : nullptr;
 
@@ -5949,6 +7305,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             glUniform3fv(s_pu->dirCamera, 1, glm::value_ptr(cam.Dir()));
             glUniform1i(s_pu->tex, 0);
             glUniform1i(s_pu->texDate, 1);
+#ifdef __WIIU__
+            if (iprog == 4) glUniform1i(s_apshGlob[iprog]->Loc("tex2"), 3);
+#endif
             if (s_pu->texArr >= 0) glUniform1i(s_pu->texArr, 2);
             glUniform1i(s_pu->fDate, 0);
             glUniform4fv(s_pu->fogColor, 1, glm::value_ptr(Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f)));
@@ -5958,6 +7317,16 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         if (fFromOther) sc.fValid = false;   // (the GL state another program's draws changed; uniforms are per program)
     };
     auto otherProgram = [&]() { iprogGlob = -1; };
+#ifdef __WIIU__
+    GLint aalocRun[CPROGGLOB][7];
+    for (int i = 0; i < CPROGGLOB; ++i)
+    {
+        const UNIFORMS& u = s_au[i];
+        const GLint a[7] = {u.fTextured, u.icolor, u.ate, u.atst, u.aref, u.afailMode, u.fFogBlack};
+        std::copy(a, a + 7, aalocRun[i]);
+    }
+    CaneWiiU::RunLeave();
+#endif
     // the shadow phase's DATE mark (FMarkDate): open between ShadowBegin and ShadowCombine; fDateMarked while the
     // stencil holds it, cleared by a pass run that writes the frame's alpha (its stencil writes rewrite the bit)
     bool fShadowPhase = false, fDateMarked = false;
@@ -5996,14 +7365,26 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             b.x0 = std::min(b.x0, x); b.y0 = std::min(b.y0, y); b.x1 = std::max(b.x1, x); b.y1 = std::max(b.y1, y);
         };
         // an item: a type-2 caster's triangles [kFirst, kLim) (its vertex indices), or a hull (kLim 0)
-        struct SHITEM { uint32_t icmd, kFirst, kLim; };
+        // (pav: that caster's positions, each once: they give the box when all lie in front of the clip)
+        struct SHITEM { uint32_t icmd, kFirst, kLim; const std::vector<glm::vec3>* pav = nullptr; const glm::vec3* pvtx = nullptr; };
         auto addItem = [&](SHBOX& b, const SHITEM& it) {
             const CMD& c = s_acmd[it.icmd];
             if (c.cmdk == CMDK_Shadow2)
             {
+                if (it.pav && !it.pav->empty())
+                {
+                    bool fFront = true;
+                    for (const glm::vec3& p : *it.pav) fFront = fFront && sClip(p) > 0.0f;
+                    if (fFront)
+                    {
+                        for (const glm::vec3& p : *it.pav)
+                            if (!b.fFull) addPoint(b, p);
+                        return;
+                    }
+                }
                 for (uint32_t k = it.kFirst; k + 2 < it.kLim && !b.fFull; k += 3)
                 {
-                    const glm::vec3* pt = &s_avtxShadow2[c.firstIndex + k];
+                    const glm::vec3* pt = it.pvtx ? it.pvtx + (k - it.kFirst) : &s_avtxShadow2[c.firstIndex + k];
                     const float as[3] = {sClip(pt[0]), sClip(pt[1]), sClip(pt[2])};
                     for (int e = 0; e < 3; ++e)
                     {
@@ -6030,6 +7411,20 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         for (size_t i = icmdBegin + 1; i < s_acmd.size() && s_acmd[i].cmdk != CMDK_ShadowCombine; ++i)
         {
             const CMD& c = s_acmd[i];
+#ifdef __WIIU__
+            if (c.cmdk == CMDK_Shadow2 && s_fLateBoxes)
+            {
+                uint32_t k = 0;
+                for (size_t j = 0; j < s_clatecaster; ++j)
+                    if (const LATECASTER& lc = s_alatecaster[j]; lc.f)
+                    {
+                        s_aitemSh.push_back({uint32_t(i), k, k + uint32_t(lc.avtx.size()), &lc.avUsed, lc.avtx.data()});
+                        k += uint32_t(lc.avtx.size());
+                    }
+                continue;
+            }
+#endif
+            if (c.cmdk == CMDK_Shadow2)
             if (c.cmdk == CMDK_Shadow2 && !fVolumes && size_t(c.firstIndex) + c.count > s_avtxShadow2.size()) return full;   // (not joined)
             if (c.cmdk == CMDK_Shadow2 && !fVolumes)
                 for (uint32_t k = 0; k + 2 < c.count; k += CVTX_ITEM) s_aitemSh.push_back({uint32_t(i), k, std::min(c.count, k + CVTX_ITEM)});
@@ -6109,6 +7504,24 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         ++irunLrz;
     };
     auto fAlphaStatKind = [](const CMD& c) { return c.cmdk == CMDK_Pass && c.prec && (c.prec->kind == 5 || c.prec->kind == 6 || c.prec->kind == 10); };
+#ifdef __WIIU__
+    bool fGridDue = !fCovered && fMainView && !s_fNoHidden && !CaneWiiU::g_nLookFrame, fGridSolid = false;
+    static uint32_t s_cHidFrames = 0;
+    if (fMainView && ++s_cHidFrames % 300 == 0 && s_cHidTested > 0)
+    {
+        std::printf("hidden parts: %.0f of %.0f a frame left out, %.0f outside; kept: near %.0f, edge %.0f, in view %.0f, shift %.0f, around %.0f; %zu records, %zu commands now\n",
+                    double(s_cHidden.exchange(0)) / 300.0, double(s_cHidTested.exchange(0)) / 300.0, double(s_acWhy[5].exchange(0)) / 300.0,
+                    double(s_acWhy[0].exchange(0)) / 300.0, double(s_acWhy[1].exchange(0)) / 300.0, double(s_acWhy[2].exchange(0)) / 300.0,
+                    double(s_acWhy[3].exchange(0)) / 300.0, double(s_acWhy[4].exchange(0)) / 300.0, arec.size(), s_acmd.size());
+        // (now and then the grid itself, to see that the console's depths are what they should be)
+        if (pgrid && (s_cHidFrames == 900 || s_fHidDebug))
+            for (int y = 44; y >= 0; y -= 11)
+            {
+                for (int x = 0; x < 80; x += 11) std::printf(" %.0f", hid.z.w / std::max(pgrid->az[y][x], 1e-6f));
+                std::printf(" (distances in the grid's row %d)\n", y);
+            }
+    }
+#endif
 #ifdef __SWITCH__
     // (the pass draws in a row, between two special commands: recorded on the pass helpers too, CaneDeko::DrawRuns. The
     // main thread decides each run as the loop below does, in order)
@@ -6155,6 +7568,20 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
     for (const RUN& run : s_arun)
     {
         const CMD& cmd = s_acmd[run.icmd];
+#ifdef __WIIU__
+        // (the solid kinds done: their depth for the pictures to come)
+        if (fGridDue)
+        {
+            const bool fSolid = cmd.cmdk == CMDK_Pass && cmd.prec && (cmd.prec->kind == 3 || cmd.prec->kind == 4);
+            if (fSolid) fGridSolid = true;
+            else if (fGridSolid)
+            {
+                fGridDue = false;
+                CaneWiiU::RunLeave();
+                CaneWiiU::DepthGridCapture(glm::value_ptr(matWorldToClip), glm::value_ptr(cam.pos));
+            }
+        }
+#endif
 #ifdef __SWITCH__
         if (!astat.fOn && !fLrzAudit && !s_fGpuMarks)
         {
@@ -6173,6 +7600,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
         }
 #endif
         if (cmd.cmdk != CMDK_Pass) s_vaoPullCur = 0;   // (the specials bind VAOs of their own)
+#ifdef __WIIU__
+        if (cmd.cmdk != CMDK_Pass) CaneWiiU::RunLeave();
+#endif
         if (cmd.cmdk != CMDK_Pass && cmd.cmdk != CMDK_Volume && cmd.cmdk != CMDK_Shadow) FlushProgramPending();
         if (fLrzAudit) LrzAuditRun(cmd, run.cdei);
         if (astat.fOn && fAlphaStatKind(cmd) != astat.fInSeq) AlphaStatSeq(!astat.fInSeq);
@@ -6238,7 +7668,23 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
 #else
             constexpr bool fKeepKill = false;
 #endif
+#ifdef __WIIU__
+            useGlob(st.fPair ? 4 : (fKill || fKeepKill ? 0 : 1) | (run.fNoClip ? 2 : 0));
+            // (a state seen before: its kept commands, instead of Apply and the GL layer's look at everything)
+            const CaneWiiU::RUNSTATE rs{unsigned(cmd.istate * CPROGGLOB + uint32_t(iprogGlob)) * 2 + (s_fFlipFaces ? 1u : 0u), st.vao, st.fTextured ? st.tex : 0u, &aalocRun[iprogGlob][0],
+                                        !fKill && !(iprogGlob & 1) && !st.fPair ? s_apshGlob[iprogGlob | 1]->ID : 0u,
+                                        CaneWiiU::RunVals(st.fTextured, st.icolor, st.ate, st.atst, st.aref, st.afailMode, st.fFogBlack), st.fPair ? st.Tex2() : 0u};
+            if (sc.fValid && !fDrawState && CaneWiiU::RunDraw(rs, s_adei.data() + run.ideiFirst, int(run.cdei)))
+            {
+                sc.cur.vao = st.vao;                 // (GL's state otherwise as the last run set with GL calls left it)
+                sc.afuValid[sc.iprog] = false;
+                s_aglobinh[sc.iprog].fFogBlack = s_globinhLast.fFogBlack = st.fFogBlack;
+                fPacketDrawn = true;
+            }
+            else
+#else
             useGlob((fKill || fKeepKill ? 0 : 1) | (run.fNoClip ? 2 : 0));
+#endif
             // (bindless: a run with handles leaves the texture unit alone; one without, a single state, binds it)
             if (const uint32_t ref = g_fGlobArrays ? LayerRefOfIstate(cmd.istate) : LAYERREF_NONE; ref != LAYERREF_NONE)
             {
@@ -6343,9 +7789,14 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
                     DrawIndexed(s_adei[i].count, s_adei[i].firstIndex, s_adei[i].baseVertex, s_adei[i].baseInstance, st.vao);
             else
             {
+#ifdef __WIIU__
+                CaneWiiU::DrawIndirectFrom(s_adei.data() + run.ideiFirst, int(run.cdei));
+                CaneWiiU::RunNote(rs);
+#else
                 if (!fIndirectBound) glBindBuffer(GL_DRAW_INDIRECT_BUFFER, brIndirect.buf), fIndirectBound = fIndirectAny = true;
                 glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT,
                                             reinterpret_cast<void*>(offIndirect + size_t(run.ideiFirst) * sizeof(DEICMD)), GLsizei(run.cdei), 0);
+#endif
             }
             // (its alpha writes rewrite the stencil's FBA bit: the DATE mark is made again before the next DATE draw)
             if (st.colorMask & 2) fDateMarked = false;
@@ -6374,7 +7825,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             }
             s_glstats.crun += 1; s_glstats.cpass += run.cdei;
             g_renderstats.cpass += int(run.cdei);
-            for (uint32_t i = run.ideiFirst; i < run.ideiFirst + run.cdei; ++i) g_renderstats.ctri += s_adei[i].count / 3;
+            if (!fFastRuns) for (uint32_t i = run.ideiFirst; i < run.ideiFirst + run.cdei; ++i) g_renderstats.ctri += s_adei[i].count / 3;
             if (run.fNoClip) g_renderstats.cnoclip += int(run.cdei);
             ++g_renderstats.cbatch;
             break;
@@ -6394,6 +7845,22 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             // a hull's DATE from the stencil mark when the phase has one: then no discard
             const bool fDate = FHullDate(cmd);
             const bool fMarked = fDate && markDate();
+#ifdef __WIIU__
+            // (globhulls.txt on the SD card, SLY2N_GLOBHULLS=1: the hulls with the glob program, as before)
+            static const bool s_fGlobHulls = std::getenv("SLY2N_GLOBHULLS") || CaneWiiU::SwitchOn("globhulls.txt");
+            if (!s_fGlobHulls && !ppackets && !fTwoViews && (!fDate || fMarked))
+            {
+                InitShadowVol();
+                if (s_shShadowVolNoKill.ID)
+                {
+                    otherProgram();
+                    DrawShadow(cmd, cam.pos, sNearClipSh, aposNear, fMarked, nullptr, nullptr, &matWorldToClip);
+                    sc.Invalidate();
+                    ++g_renderstats.cbatch;
+                    break;
+                }
+            }
+#endif
             useGlob(!fDate || fMarked ? 1 : 0);
             DrawShadow(cmd, cam.pos, sNearClipSh, aposNear, fMarked, fTwoViews ? &psv->apos[1] : nullptr, fTwoViews ? &aposNearV[1] : nullptr);
             sc.Invalidate();
@@ -6401,6 +7868,9 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             break;
         }
         case CMDK_ShadowBegin:
+#ifdef __WIIU__
+            finishShadow2();
+#endif
 #if SLY2_FASTPATHS
             s_rectShPhase = shadowPhaseRect(run.icmd);
 #endif
@@ -6436,6 +7906,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& opts)
             break;
         case CMDK_Shadow2:
         {
+            if (!cmd.count) break;   // (every late volume turned out empty)
             const bool fMarked = !(cmd.order & 8) && markDate();
 #if SLY2_FASTPATHS
             DrawShadow2(cmd, matWorldToClip, fMarked, &planeNearSh, fTwoViews ? &planeNearSh1 : nullptr);
@@ -6596,10 +8067,20 @@ namespace
 // then the target's kinds 15..17 / 18..20 drawn into it.
 void RenderRenderTargets(const SCENE& scene, const RENDEROPTS& opts)
 {
+#ifdef __WIIU__
+    // (the log: what the speakers' windows take of the drawing before the next step can start)
+    static OSTime s_tTalk = 0;
+    static uint32_t s_cTalk = 0;
+    const OSTime tTalk0 = OSGetSystemTime();
+    bool fTalk = false;
+#endif
     for (int i = 0; i < CRTGT; ++i)
     {
         RTGT* p = PrtgtGet(i);
         if (!p || !p->powner) continue;
+#ifdef __WIIU__
+        fTalk = true;
+#endif
         GlTextureOfRtgt(i);   // (the FBO)
         PASSVIEW pv;
         pv.irtgt = i;
@@ -6637,6 +8118,15 @@ void RenderRenderTargets(const SCENE& scene, const RENDEROPTS& opts)
         }
     }
     RtgtDiagEndTargets();
+#ifdef __WIIU__
+    if (!fTalk) return;
+    s_tTalk += OSGetSystemTime() - tTalk0;
+    if (++s_cTalk == 300)
+    {
+        std::printf("speakers' windows: %.2f ms a frame (300 frames)\n", double(OSTicksToMicroseconds(s_tTalk)) / 300e3);
+        s_tTalk = 0, s_cTalk = 0;
+    }
+#endif
 }
 }  // namespace
 

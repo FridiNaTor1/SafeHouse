@@ -135,37 +135,37 @@ struct DEVLAYOUT
     float faceSpread;   // (the face buttons drawn spread out from their centre when the holes are tiny)
     // icon sizes (SVG units): face buttons, sticks, shoulders, View / Menu (Back / Start), the d-pad
     float duFace, duStick, duShoulder, duMenu, duDpad;
-    // (the VR pictures, prompt_atlas_rects.inc kPromptVrLayouts) each button's own icon size; 0 everywhere: by kind. A
+    // (the VR pictures, prompt_atlas_rects.inc kPromptVrLayouts, and a few odd-sized buttons) each button's own icon size; 0 everywhere: by kind. A
     // button placed at x < 0 has no icon (a control those controllers do not have).
     float aDu[cane::input::kButtonCount] = {};
 };
 // South East West North LB RB LT RT Back Start LS RS LSPress RSPress DpadUp DpadDown DpadLeft DpadRight Dpad Guide
 const DEVLAYOUT s_adevlayout[] = {
-    {Family::Xbox, {{42.9f, 28.9f}, {46.9f, 24.9f}, {38.9f, 24.9f}, {42.9f, 20.9f}, {17.0f, 16.4f}, {47.0f, 16.4f},
+    {Family::Xbox, {{43.0f, 29.0f}, {47.0f, 25.0f}, {39.0f, 25.0f}, {43.0f, 21.0f}, {17.0f, 16.4f}, {47.0f, 16.4f},
                     {17.0f, 12.0f}, {47.0f, 12.0f}, {28.0f, 24.8f}, {35.6f, 24.8f}, {20.4f, 23.4f}, {35.9f, 31.9f},
                     {20.4f, 23.4f}, {35.9f, 31.9f}, {25.5f, 30.0f}, {25.5f, 34.8f}, {23.1f, 32.4f}, {27.9f, 32.4f},
-                    {25.5f, 32.4f}, {31.9f, 19.9f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 5.6f},
-    {Family::Nintendo, {{44.9f, 27.9f}, {48.9f, 24.9f}, {40.9f, 24.9f}, {44.9f, 21.9f}, {17.5f, 16.1f}, {46.5f, 16.1f},
+                    {25.5f, 32.5f}, {31.9f, 19.9f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 6.6f},
+    {Family::Nintendo, {{45.0f, 28.0f}, {49.0f, 25.0f}, {41.0f, 25.0f}, {45.0f, 22.0f}, {17.5f, 16.1f}, {46.5f, 16.1f},
                         {17.5f, 11.7f}, {46.5f, 11.7f}, {28.0f, 21.5f}, {36.0f, 21.5f}, {18.9f, 23.9f}, {37.9f, 31.9f},
                         {18.9f, 23.9f}, {37.9f, 31.9f}, {24.9f, 29.5f}, {24.9f, 34.3f}, {22.5f, 31.9f}, {27.3f, 31.9f},
-                        {24.9f, 31.9f}, {32.0f, 25.0f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 5.6f},
+                        {25.0f, 32.0f}, {32.0f, 25.0f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 6.4f},
     // (composed by tools/pack_prompts.py: the real Deck's layout, its sticks and trackpads)
     {Family::SteamDeck, {{55.2f, 28.3f}, {57.2f, 26.3f}, {53.2f, 26.3f}, {55.2f, 24.3f}, {10.0f, 19.6f}, {54.0f, 19.6f},
                          {10.0f, 16.1f}, {54.0f, 16.1f}, {16.1f, 22.3f}, {47.9f, 22.3f}, {15.2f, 27.6f}, {48.8f, 27.6f},
                          {15.2f, 27.6f}, {48.8f, 27.6f}, {8.8f, 24.3f}, {8.8f, 28.3f}, {6.8f, 26.3f}, {10.8f, 26.3f},
                          {8.8f, 26.3f}, {16.2f, 41.85f}}, 1.2f, 3.2f, 5.6f, 3.6f, 4.4f, 6.4f},
-    {Family::SteamController, {{37.4f, 35.4f}, {40.4f, 32.5f}, {34.4f, 32.5f}, {37.4f, 29.4f}, {17.5f, 16.4f}, {46.5f, 16.4f},
-                               {17.5f, 12.4f}, {46.5f, 12.4f}, {28.5f, 24.0f}, {35.5f, 24.0f}, {26.4f, 32.4f}, {44.9f, 24.9f},
-                               {26.4f, 32.4f}, {44.9f, 24.9f}, {18.9f, 21.5f}, {18.9f, 28.3f}, {15.5f, 24.9f}, {22.3f, 24.9f},
-                               {18.9f, 24.9f}, {32.0f, 19.0f}}, 1.3f, 4.0f, 5.6f, 4.5f, 3.8f, 5.0f},
-    {Family::PS4, {{46.4f, 29.4f}, {49.4f, 26.4f}, {43.4f, 26.4f}, {46.4f, 23.4f}, {17.9f, 16.4f}, {46.1f, 16.4f},
+    {Family::SteamController, {{37.5f, 35.5f}, {40.5f, 32.5f}, {34.5f, 32.5f}, {37.5f, 29.5f}, {17.5f, 16.4f}, {46.5f, 16.4f},
+                               {17.5f, 12.4f}, {46.5f, 12.4f}, {28.5f, 24.0f}, {35.5f, 24.0f}, {26.4f, 32.4f}, {45.0f, 25.0f},
+                               {26.4f, 32.4f}, {45.0f, 25.0f}, {18.9f, 21.5f}, {18.9f, 28.3f}, {15.5f, 24.9f}, {22.3f, 24.9f},
+                               {19.0f, 25.0f}, {32.0f, 19.0f}}, 1.0f, 3.5f, 5.6f, 4.5f, 3.8f, 9.0f, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9.0f, 0, 9.0f}},
+    {Family::PS4, {{46.5f, 29.5f}, {49.5f, 26.5f}, {43.5f, 26.5f}, {46.5f, 23.5f}, {17.9f, 16.4f}, {46.1f, 16.4f},
                    {17.9f, 12.4f}, {46.1f, 12.4f}, {23.4f, 19.5f}, {40.6f, 19.5f}, {24.0f, 31.9f}, {40.0f, 31.9f},
                    {24.0f, 31.9f}, {40.0f, 31.9f}, {17.9f, 22.5f}, {17.9f, 29.4f}, {14.5f, 25.9f}, {21.4f, 25.9f},
-                   {17.9f, 25.9f}, {32.0f, 31.0f}}, 1.15f, 4.0f, 5.6f, 4.5f, 4.0f, 5.0f},
-    {Family::PS5, {{46.4f, 29.4f}, {49.4f, 26.4f}, {43.4f, 26.4f}, {46.4f, 23.4f}, {17.9f, 16.5f}, {46.1f, 16.5f},
+                   {18.0f, 26.0f}, {32.0f, 31.0f}}, 1.0f, 3.5f, 5.6f, 4.5f, 4.0f, 11.0f},
+    {Family::PS5, {{46.5f, 29.5f}, {49.5f, 26.5f}, {43.5f, 26.5f}, {46.5f, 23.5f}, {17.9f, 16.5f}, {46.1f, 16.5f},
                    {17.9f, 12.5f}, {46.1f, 12.5f}, {22.6f, 18.8f}, {41.4f, 18.8f}, {25.0f, 31.9f}, {39.0f, 31.9f},
                    {25.0f, 31.9f}, {39.0f, 31.9f}, {17.9f, 22.5f}, {17.9f, 29.4f}, {14.5f, 25.9f}, {21.4f, 25.9f},
-                   {17.9f, 25.9f}, {32.0f, 31.0f}}, 1.15f, 4.0f, 5.6f, 4.5f, 4.0f, 5.0f},
+                   {18.0f, 26.0f}, {32.0f, 31.0f}}, 1.0f, 3.5f, 5.6f, 4.5f, 4.0f, 11.0f},
     // (Kenney's 2026 silhouette with the sticks added: the d-pad / face buttons out at the top corners, a stick above
     // each square trackpad)
     {Family::SteamController2026, {{47.2f, 28.0f}, {50.2f, 25.0f}, {44.2f, 25.0f}, {47.2f, 22.0f}, {17.5f, 16.3f},
@@ -176,26 +176,38 @@ const DEVLAYOUT s_adevlayout[] = {
     // (Kenney's GameCube silhouette: the stick top left, A with B at its lower left, the d-pad and the C-stick below;
     // its X / Y have no holes, so their icons sit right of / above A. Z is the right bumper (outboard of R, clear of Y),
     // L / R the triggers on the shoulders; the
-    // left bumper (the Switch Online pad's ZL), Select and Home have no icon.)
-    {Family::GameCube, {{46.0f, 24.0f}, {51.6f, 22.4f}, {39.5f, 26.6f}, {44.5f, 19.6f}, {17.5f, 17.6f}, {50.0f, 16.6f},
-                        {18.0f, 12.4f}, {46.0f, 12.4f}, {28.0f, 26.0f}, {32.0f, 26.0f}, {18.0f, 25.0f}, {40.0f, 37.0f},
+    // left bumper (the Switch Online pad's ZL), Select (on the Wii U its label names Z + the d-pad: StrLabel) and Home have no icon.)
+    {Family::GameCube, {{46.0f, 24.0f}, {52.0f, 22.4f}, {39.5f, 26.5f}, {44.5f, 19.0f}, {17.5f, 17.6f}, {50.0f, 16.6f},
+                        {18.0f, 12.4f}, {46.0f, 12.4f},
+#ifdef __WIIU__
+                        {-1.0f, -1.0f},
+#else
+                        {28.0f, 26.0f},
+#endif
+                        {32.0f, 26.0f}, {18.0f, 25.0f}, {40.0f, 37.0f},
                         {18.0f, 25.0f}, {40.0f, 37.0f}, {24.0f, 34.8f}, {24.0f, 39.2f}, {21.8f, 37.0f}, {26.2f, 37.0f},
-                        {24.0f, 37.0f}, {32.0f, 30.0f}}, 1.0f, 4.4f, 6.6f, 5.0f, 3.6f, 5.6f},
+                        {24.0f, 37.0f}, {32.0f, 30.0f}}, 1.0f, 4.4f, 6.6f, 5.0f, 3.6f, 6.4f, {6.6f}},
     // (the Switch 2 Pro Controller: the Switch Pro's holes, its body one unit taller at the top)
-    {Family::Switch2, {{44.9f, 27.9f}, {48.9f, 24.9f}, {40.9f, 24.9f}, {44.9f, 21.9f}, {17.5f, 15.1f}, {46.5f, 15.1f},
+    {Family::Switch2, {{45.0f, 28.0f}, {49.0f, 25.0f}, {41.0f, 25.0f}, {45.0f, 22.0f}, {17.5f, 15.1f}, {46.5f, 15.1f},
                        {17.5f, 10.7f}, {46.5f, 10.7f}, {28.0f, 21.5f}, {36.0f, 21.5f}, {18.9f, 23.9f}, {37.9f, 31.9f},
                        {18.9f, 23.9f}, {37.9f, 31.9f}, {24.9f, 29.5f}, {24.9f, 34.3f}, {22.5f, 31.9f}, {27.3f, 31.9f},
-                       {24.9f, 31.9f}, {32.0f, 25.0f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 5.6f},
+                       {25.0f, 32.0f}, {32.0f, 25.0f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 6.4f},
     // (the Wii Classic Controller Pro: the d-pad top left, both sticks below, - / Home / + between)
     {Family::Wii, {{45.0f, 29.0f}, {49.0f, 25.0f}, {41.0f, 25.0f}, {45.0f, 21.0f}, {17.5f, 16.1f}, {46.5f, 16.1f},
                    {17.5f, 11.7f}, {46.5f, 11.7f}, {27.6f, 23.0f}, {36.4f, 23.0f}, {26.0f, 33.0f}, {38.0f, 33.0f},
                    {26.0f, 33.0f}, {38.0f, 33.0f}, {19.0f, 21.0f}, {19.0f, 27.0f}, {16.0f, 24.0f}, {22.0f, 24.0f},
-                   {19.0f, 24.0f}, {32.0f, 23.0f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 8.0f},
+                   {19.0f, 24.0f}, {32.0f, 23.0f}}, 1.0f, 4.4f, 6.2f, 5.0f, 3.6f, 10.4f},
     // (the Wii U Pro Controller: both sticks on top, the d-pad and the small face buttons below them, Home between)
     {Family::WiiU, {{40.5f, 33.5f}, {43.5f, 30.5f}, {37.5f, 30.5f}, {40.5f, 27.5f}, {17.5f, 17.1f}, {46.5f, 17.1f},
                     {17.5f, 12.7f}, {46.5f, 12.7f}, {27.4f, 26.0f}, {36.6f, 26.0f}, {18.0f, 23.0f}, {46.0f, 23.0f},
                     {18.0f, 23.0f}, {46.0f, 23.0f}, {23.0f, 28.8f}, {23.0f, 33.2f}, {20.8f, 31.0f}, {25.2f, 31.0f},
-                    {23.0f, 31.0f}, {32.0f, 26.0f}}, 1.3f, 3.4f, 6.2f, 5.0f, 3.6f, 5.6f},
+                    {23.0f, 31.0f}, {32.0f, 26.0f}}, 1.0f, 3.5f, 6.2f, 5.0f, 3.6f, 6.4f},
+    // (the Wii U GamePad: the sticks beside the screen's top, the d-pad and the face buttons below them, + and - under
+    // the face buttons, Home under the screen)
+    {Family::WiiUGamePad, {{49.0f, 38.0f}, {52.0f, 35.0f}, {46.0f, 35.0f}, {49.0f, 32.0f}, {15.5f, 18.4f}, {48.5f, 18.4f},
+                           {15.5f, 14.0f}, {48.5f, 14.0f}, {49.0f, 44.4f}, {49.0f, 41.6f}, {15.0f, 26.0f}, {49.0f, 26.0f},
+                           {15.0f, 26.0f}, {49.0f, 26.0f}, {15.0f, 32.8f}, {15.0f, 37.2f}, {12.8f, 35.0f}, {17.2f, 35.0f},
+                           {15.0f, 35.0f}, {32.0f, 43.5f}}, 1.0f, 3.5f, 6.2f, 5.0f, 2.8f, 6.4f},
 };
 // A picture's layout by its id (prompts_devices.png: a family, or cane::input::kVrPictureBase + the VR controllers'
 // vr_pad_map.h value: both hands in one picture, the buttons in the VR pad layout)
@@ -403,7 +415,13 @@ std::string StrLabel(std::string text, MODE mode, Family family, int actionLabel
 {
     if (actionLabel == ACT_CAMERA && mode == MODE_Device && FFirstPersonControls(family))
         return StrToGameText(PromptButtonName(Button::RS, family)) + StrPort(PTX_Sep) + StrPort(PTX_VrSnapTurn);
-    return StrWithBoundNames(std::move(text), mode, family, actionLabel);
+    text = StrWithBoundNames(std::move(text), mode, family, actionLabel);
+#ifdef __WIIU__
+    // (the GameCube pad has no Select: Z + the d-pad's left, promptglyph.cpp)
+    if (family == Family::GameCube && mode == MODE_Device && actionLabel == PCA_Select && BoundButton(PCA_Select) == Button::Back)
+        text = StrPromptComboIcons('_') + StrPort(PTX_GlyphSep) + text;
+#endif
+    return text;
 }
 
 // the frame-pixel width of an icon h pixels high (a canvas pixel is 448 / 480 as wide as high)
@@ -562,7 +580,7 @@ float CostOfRoute(const ROUTE& rt, size_t iSelf, const std::vector<ROUTE>& arout
     return std::isfinite(cost) ? cost : 1e9f;
 }
 // abend: the places a line may bend at besides those around its own button (a grid over the picture)
-std::vector<ROUTE> RouteLines(const std::vector<glm::vec2>& alabel, const std::vector<int>& aiobs,
+std::vector<ROUTE> RouteLinesNow(const std::vector<glm::vec2>& alabel, const std::vector<int>& aiobs,
                               const std::vector<OBSTACLE>& aobs, const std::vector<glm::vec2>& abend)
 {
     std::vector<ROUTE> aroute;
@@ -609,6 +627,31 @@ std::vector<ROUTE> RouteLines(const std::vector<glm::vec2>& alabel, const std::v
     if (arouteBest.empty() || costAll < costBestAll) { costBestAll = costAll; arouteBest = aroute; }
     }
     return arouteBest;
+}
+
+// The page asks for the same routes every picture, some 100 ms of work on the Wii U: the answers kept by what they are
+// made from, bit for bit.
+std::vector<ROUTE> RouteLines(const std::vector<glm::vec2>& alabel, const std::vector<int>& aiobs,
+                              const std::vector<OBSTACLE>& aobs, const std::vector<glm::vec2>& abend)
+{
+    struct KEPT { std::vector<float> key; std::vector<ROUTE> aroute; };
+    static std::vector<KEPT> s_akept;
+    std::vector<float> key;
+    key.reserve(4 + alabel.size() * 3 + aobs.size() * 5 + abend.size() * 2 + s_aboxRoute.size() * 4);
+    for (size_t n : {alabel.size(), aobs.size(), abend.size(), s_aboxRoute.size()}) key.push_back(float(n));
+    for (const glm::vec2& v : alabel) key.push_back(v.x), key.push_back(v.y);
+    for (int i : aiobs) key.push_back(float(i));
+    for (const OBSTACLE& o : aobs)
+        for (float v : {o.c.x, o.c.y, o.r, o.rArt, o.rim}) key.push_back(v);
+    for (const glm::vec2& v : abend) key.push_back(v.x), key.push_back(v.y);
+    for (const glm::vec4& v : s_aboxRoute)
+        for (int k = 0; k < 4; ++k) key.push_back(v[k]);
+    for (const KEPT& kept : s_akept)
+        if (kept.key.size() == key.size() && !std::memcmp(kept.key.data(), key.data(), key.size() * sizeof(float))) return kept.aroute;
+    if (s_akept.size() >= 128) s_akept.clear();
+    s_akept.push_back({std::move(key), RouteLinesNow(alabel, aiobs, aobs, abend)});
+    if (std::getenv("SLY2N_CTLPAGEDBG")) std::printf("controls page: routes worked out (%zu kept)\n", s_akept.size());
+    return s_akept.back().aroute;
 }
 
 // (the buttons shown on a device page: those the page's labels use, the shoulders and the d-pad)
@@ -668,9 +711,9 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
         if (int(b) <= int(Button::North)) u = face + (u - face) * play->faceSpread;
         const glm::vec2 p = pos(u.x, u.y);
         dev.aicon.push_back({b, p});
-        // (the icons' art fills ~85% of their square: kept clear with a margin; lines end inside the rim)
+        // (the icons' art fills ~85% of their square: kept clear with a margin; lines end at the art's edge, the dot beside the letter)
         const float h = DuIcon(*play, b) * dev.sy;
-        aobs.push_back({glm::vec2(p.x * kSq, p.y), 0.5f * h + 3.0f, 0.44f * h, 0.36f * h});
+        aobs.push_back({glm::vec2(p.x * kSq, p.y), 0.5f * h + 3.0f, 0.44f * h, (int(b) <= int(Button::North) || b == Button::Back || b == Button::Start ? 0.56f : 0.44f) * h});
     }
     dev.fValid = true;
     if (fVr)
@@ -705,9 +748,30 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
             (act == PCA_R1 || act == PCA_Triangle || act == PCA_Circle || act == PCA_Cross || act == PCA_Square || act == ACT_CAMERA))
             aislotPerm.push_back(int(i));
     }
+    // (every order is some 20 ms on the Wii U, and the page asks again each picture: the answers kept by all they are
+    // made from, bit for bit)
+    struct KEPTSLOTS { std::string key; std::vector<glm::vec4> abox; std::vector<int> atarget; };
+    static std::vector<KEPTSLOTS> s_akeptslots;
+    std::string keySlots;
+    auto keyOf = [&](const void* pv, size_t cb) { keySlots.append(static_cast<const char*>(pv), cb); };
+    auto keyFloats = [&](std::initializer_list<float> av) { for (float v : av) keyOf(&v, sizeof(v)); };
+    const FONTBRX* const apfont[2] = {pfont, pfontIcons};
+    keyOf(apfont, sizeof(apfont));
+    keyFloats({dev.o.x, dev.o.y, dev.sx, dev.sy, dev.uw, dev.uh, float(s_page.picture), float(cslot), float(aobs.size()), float(s_page.aline.size())});
+    for (const SLOT& slot : s_page.aslot)
+    {
+        keyFloats({slot.m4, slot.m5, float(slot.size), float(slot.w), float(slot.h), float(slot.align), float(slot.action), float(slot.iline), float(slot.text.size())});
+        keySlots += slot.text;
+    }
+    for (const OBSTACLE& o : aobs) keyFloats({o.c.x, o.c.y, o.r, o.rArt, o.rim});
+    for (size_t i = 0; i < s_page.aline.size(); ++i) keyFloats({s_page.aline[i].aLabel.x, s_page.aline[i].aLabel.y, float(aiobsOfLine[i])});
+    const KEPTSLOTS* pkept = nullptr;
+    for (const KEPTSLOTS& kept : s_akeptslots)
+        if (kept.key == keySlots) pkept = &kept;
     // (the box of slot s's label drawn in slot t)
     std::vector<glm::vec4> abox(cslot * cslot);
-    for (size_t i = 0; i < cslot; ++i)
+    if (pkept) abox = pkept->abox;
+    else for (size_t i = 0; i < cslot; ++i)
         for (size_t t = 0; t < cslot; ++t) abox[i * cslot + t] = BoxOfLabelIn(s_page.aslot[t], s_page.aslot[i].text, pfont, pfontIcons);
     const glm::vec4 boxDevice(pos(pdev->ux0, pdev->uy0).x, pos(pdev->ux0, pdev->uy0).y, pos(pdev->ux0 + dev.uw, 0).x,
                               pos(0, pdev->uy0 + dev.uh).y);
@@ -742,7 +806,8 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
         for (size_t i = 0; i < aroute.size(); ++i) cost += CostOfRoute(aroute[i], i, aroute, aiobs, aobs);
         return cost;
     };
-    if (!FEnvOff("SLY2N_CTLRELAY") && aislotPerm.size() >= 2 && aislotPerm.size() <= 7)
+    if (pkept) atarget = pkept->atarget;
+    else if (!FEnvOff("SLY2N_CTLRELAY") && aislotPerm.size() >= 2 && aislotPerm.size() <= 7)
     {
         std::vector<int> aperm = aislotPerm;   // (sorted: the identity first)
         std::vector<int> at = atarget;
@@ -753,6 +818,11 @@ void LayoutDevice(const FONTBRX* pfont, const FONTBRX* pfontIcons)
             const float cost = costOf(at);
             if (cost < costBest - 1.0f) { costBest = cost; atarget = at; }
         } while (std::next_permutation(aperm.begin(), aperm.end()));
+    }
+    if (!pkept)
+    {
+        if (s_akeptslots.size() >= 64) s_akeptslots.clear();
+        s_akeptslots.push_back({std::move(keySlots), abox, atarget});
     }
     s_page.aislotTarget = atarget;
 

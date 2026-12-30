@@ -21,10 +21,16 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
 
+#ifdef __WIIU__
+int IepEpisodesOpen();   // frontend.cpp: the last episode open to the save
+#endif
 int IepEpMenuShown();   // frontend.cpp: the episode shown on the "Start Episode" screen (mode 8 sub -1), else -1
 float DxTextUi(const FONTBRX& fontBase, const FONTBRX* pfontOther, const std::string& text, float k88);   // splayer.cpp
 
@@ -168,24 +174,117 @@ bool FTextHook(const TEXTDRAW& td);
 // The list's back button: the region's (region.h BtnMenuBack), but CIRCLE where that is TRIANGLE, which opens and
 // closes the list (USA / Europe: confirm CROSS, back CIRCLE; Japan: confirm CIRCLE, back CROSS, as its menus)
 uint32_t BtnReplayBack() { return BtnMenuBack() == 0x10 ? 0x20 : BtnMenuBack(); }
+
+#ifdef __WIIU__
+// An episode's job table kept in the user folder: made from the whole level, 2.5 s an episode on the console, and always
+// the same for a disc and a language. (Big-endian words, only ever read by this program; made again when anything differs)
+bool s_afIep[9] = {};   // (the episodes whose table is here)
+constexpr uint32_t REPLAYFILE = 0x524A4232;   // "RJB2"
+std::filesystem::path PathJobs(int iep)
+{
+    return cane::userDirectory() / ("replay-jobs-" + std::to_string(g_nLang) + "-" + std::to_string(iep) + ".bin");
+}
+struct JOBOUT
+{
+    std::string ab;
+    void U(uint32_t u) { ab.append(reinterpret_cast<const char*>(&u), 4); }
+    void Io(int32_t& n) { U(uint32_t(n)); }
+    void Io(int16_t& n) { ab.append(reinterpret_cast<const char*>(&n), 2); }
+    void Io(std::string& s) { U(uint32_t(s.size())); ab += s; }
+    void Io(PROGREF& r) { Io(r.akey); }
+    template <class T> void Io(std::vector<T>& a) { U(uint32_t(a.size())); for (T& t : a) Io(t); }
+};
+struct JOBIN
+{
+    const std::string& ab;
+    size_t ib = 0;
+    bool f = true;
+    void Get(void* pv, size_t cb)
+    {
+        if (!f || cb > ab.size() - ib) { f = false; return; }
+        std::memcpy(pv, ab.data() + ib, cb);
+        ib += cb;
+    }
+    uint32_t C() { uint32_t u = 0; Get(&u, 4); if (u > ab.size() - ib) f = false; return f ? u : 0; }
+    void Io(int32_t& n) { Get(&n, 4); }
+    void Io(int16_t& n) { Get(&n, 2); }
+    void Io(std::string& s) { s.resize(C()); Get(s.data(), s.size()); }
+    void Io(PROGREF& r) { Io(r.akey); }
+    template <class T> void Io(std::vector<T>& a) { a.resize(C()); for (T& t : a) Io(t); }
+};
+template <class IO> void IoJob(IO& io, JOBINFO& j)
+{
+    for (int32_t* pn : {&j.oidJob, &j.idName, &j.idDesc, &j.oidTaskFirst, &j.oidTaskLast, &j.oidTaskNext, &j.iwrecFirst}) io.Io(*pn);
+    io.Io(j.strName), io.Io(j.strDesc), io.Io(j.akeyFirst), io.Io(j.akeyLast), io.Io(j.aoidTask), io.Io(j.aprCount), io.Io(j.aprFlag);
+}
+bool FReadJobs(int iep, const FK& fk, int iwrec, std::vector<JOBINFO>& ajob)
+{
+    std::ifstream in(PathJobs(iep), std::ios::binary);
+    if (!in) return false;
+    const std::string ab((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    JOBIN io{ab};
+    int32_t an[6] = {};
+    for (int32_t& n : an) io.Io(n);
+    if (!io.f || uint32_t(an[0]) != REPLAYFILE || uint32_t(an[1]) != fk.id || uint32_t(an[2]) != fk.cb || an[3] != iwrec ||
+        uint32_t(an[4]) != ab.size() || an[5] < 1 || an[5] > 64) return false;
+    ajob.resize(size_t(an[5]));
+    for (JOBINFO& j : ajob) IoJob(io, j);
+    if (io.f && io.ib == ab.size()) return true;
+    ajob.clear();
+    return false;
+}
+void WriteJobs(int iep, const FK& fk, int iwrec, std::vector<JOBINFO>& ajob)
+{
+    if (ajob.empty()) return;
+    JOBOUT io;
+    for (uint32_t u : {REPLAYFILE, uint32_t(fk.id), uint32_t(fk.cb), uint32_t(iwrec), 0u, uint32_t(ajob.size())}) io.U(u);
+    for (JOBINFO& j : ajob) IoJob(io, j);
+    const uint32_t cb = uint32_t(io.ab.size());
+    std::memcpy(io.ab.data() + 16, &cb, 4);
+    if (std::ofstream out(PathJobs(iep), std::ios::binary); out) out.write(io.ab.data(), std::streamsize(io.ab.size()));
+}
+#endif
 }  // namespace
 
 void BuildReplayJobTables(int iwrecLoading)
 {
+#ifdef __WIIU__
+    // (only the episodes the save has open, the others when they are: every level was read here, 20 s on the console)
+    if (FOff() || iwrecLoading != 1) return;
+    if (s_nLangBuilt != g_nLang)
+    {
+        for (auto& a : s_aajob) a.clear();
+        for (auto& a : s_aaop) a.clear();
+        for (bool& f : s_afIep) f = false;
+    }
+    const int iepMax = std::clamp(IepEpisodesOpen(), 1, 8);
+#else
     if ((s_fBuilt && s_nLangBuilt == g_nLang) || FOff() || iwrecLoading != 1) return;
-    s_fBuilt = true;
-    s_nLangBuilt = g_nLang;
     for (auto& a : s_aajob) a.clear();
     for (auto& a : s_aaop) a.clear();
+    const int iepMax = 8;
+#endif
+    s_fBuilt = true;
+    s_nLangBuilt = g_nLang;
     g_pfnTextDrawHook = FTextHook;
     const auto grfjoyLoading = g_grfjoyLock;
     const std::vector<WREC>& awrec = AwrecWorlds();
-    for (int iep = 1; iep <= 8; ++iep)
+    for (int iep = 1; iep <= iepMax; ++iep)
     {
+#ifdef __WIIU__
+        if (s_afIep[iep]) continue;
+        s_afIep[iep] = true;
+#endif
         const WREC* pw = PwrecEpisodeMain(iep);
         if (!pw) continue;
         const int iwrec = int(pw - awrec.data());
         s_aiwrecMain[iep] = iwrec;
+#ifdef __WIIU__
+        const bool fKept = FReadJobs(iep, pw->fk, iwrec, s_aajob[iep]);
+        std::printf("replay: episode %d's jobs %s\n", iep, fKept ? "from the kept table" : "from its level");
+        if (!fKept)
+#endif
+        {
         auto psw = std::make_unique<SW>();   // (as the transition makes the world it loads)
         psw->filter = iwrec;
         std::size_t cbRead = 0, cbFile = 0;
@@ -207,6 +306,10 @@ void BuildReplayJobTables(int iwrecLoading)
         // Use the ordinary world teardown (20E068 / sound reset 1FD700) before
         // releasing its objects; the copied job descriptions need none of that state.
         UnloadWorld(psw, false);
+#ifdef __WIIU__
+        WriteJobs(iep, pw->fk, iwrec, s_aajob[iep]);
+#endif
+        }
         // the operations of this episode: every part found, each part's last task followed by the next part's first
         for (size_t k = 0; k < std::size(s_aop); ++k)
         {

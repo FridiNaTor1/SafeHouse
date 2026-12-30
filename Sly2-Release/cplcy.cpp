@@ -14,6 +14,10 @@
 #include "activate.h"
 #include "task.h"
 #include "clock.h"
+#include "joy.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#endif
 #include "sw.h"
 #include <cstdlib>
 #include <cstring>
@@ -1428,6 +1432,17 @@ void CPRECON::Update(CPDEFI* pcpdefi, const CMJOY* pjoy)
         else radPan = std::clamp(radPan, lmPan.gMin, lmPan.gMax);
         radTilt = std::clamp(radTilt + dTilt, lmTilt.gMin, lmTilt.gMax);
     }
+#ifdef __WIIU__
+    // (the GamePad held up as the binocucom: its turn onto the angles, one to one, slower while zoomed in, beside the stick)
+    if (float dRight = 0.0f, dUp = 0.0f; FIsLoDerivedFromCm(psoFocus, 0x34) && CaneWiiU::GamePadLook(&dRight, &dUp) && dt > 0.0f && (g_grfjoyt & 1))
+    {
+        const float k = radFOVFar > 1e-4f ? std::clamp(g_cm.radFOV / radFOVFar, 0.05f, 1.0f) : 1.0f;
+        radPan = radPan - dRight * k;
+        if (TWO_PI <= lmPan.gMax - lmPan.gMin) radPan = RadNormalize(radPan);
+        else radPan = std::clamp(radPan, lmPan.gMin, lmPan.gMax);
+        radTilt = std::clamp(radTilt + dUp * k, lmTilt.gMin, lmTilt.gMax);
+    }
+#endif
     // (PC) the mouse aims straight onto the angles, slower while zoomed in, within the limits
     if (pjoy->dradAimRight != 0.0f || pjoy->dradAimUp != 0.0f)
     {

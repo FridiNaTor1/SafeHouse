@@ -259,6 +259,17 @@ constexpr ROW s_arow[] = {
     {P(LongShadows), {"Long Shadows", "Ombres longues", "Ombre lunghe", "Lange Schatten", "Sombras largas",
         "Lange schaduwen", "Sombras longas", "Lange skygger", "Pitkät varjot", "Lange skygger", "Långa skuggor",
         "長い影", "긴 그림자"}},
+    // P: the display options' Anti-Aliasing (the Wii U's)
+    {P(AntiAliasing), {"Anti-Aliasing", "Anticrénelage", "Anti-aliasing", "Kantenglättung", "Antialiasing",
+        "Anti-aliasing", "Anti-aliasing", "Kantudjævning", "Reunanpehmennys", "Kantutjevning", "Kantutjämning",
+        "アンチエイリアス", "안티앨리어싱"}},
+    // P: the options page's talk rows on the Wii U (talkwiiu.h)
+    {P(PlaySubtitles), {"Subtitles in Play", "Sous-titres en jeu", "Sottotitoli in gioco", "Untertitel im Spiel",
+        "Subtítulos en juego", "Ondertitels in spel", "Legendas no jogo", "Undertekster i spil", "Tekstitys pelissä",
+        "Undertekster i spillet", "Undertexter i spelet", "プレイ中の字幕", "플레이 중 자막"}},
+    {P(RadioOnPad), {"Radio on GamePad", "Radio sur GamePad", "Radio sul GamePad", "Funk über GamePad",
+        "Radio en el GamePad", "Radio op GamePad", "Rádio no GamePad", "Radio på GamePad", "Radio GamePadista",
+        "Radio på GamePad", "Radio på GamePad", "GamePadから無線", "GamePad 무전"}},
     // P: the display options' Fast Shadows (the launcher's "Fast shadows"; Japanese 高速な影: the launcher's 軽 is not a
     // glyph of the game's font)
     {P(FastShadows), {"Fast Shadows", "Ombres rapides", "Ombre veloci", "Schnelle Schatten", "Sombras rápidas",

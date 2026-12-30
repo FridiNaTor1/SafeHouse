@@ -17,6 +17,11 @@
 #include "rtgt.h"
 
 #include "hud.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+extern bool g_fHudAheadNeedsGl;   // (hud.cpp DrawQuad)
+#endif
+#include "display.h"
 #include "sw.h"
 #include "sound.h"
 extern int g_iframeMain;  // (game.cpp: debug prints)
@@ -104,12 +109,12 @@ std::string StrLocalized(const SW* psw, int id)
             // (native: the PS2's memory card messages said for a PC, porttext.h; not a text mod's string, not with
             // the "Original PlayStation Icons" option)
             const bool fModded = std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) != psw->aidTextModded.end();
-            if (const char* sz = SzEpisodeMenuWording(id); sz && !fModded) return StrToGameText(sz);
+            if (const char* sz = SzEpisodeMenuWording(id); sz && !fModded) return StrMenuButtons(id, StrToGameText(sz));
             if (FPcWording())
                 if (const char* sz = SzPcWording(id);
                     sz && std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) == psw->aidTextModded.end())
-                    return StrToGameText(sz);
-            return str;
+                    return StrMenuButtons(id, StrToGameText(sz));
+            return StrMenuButtons(id, str);
         }
     return "";
 }
@@ -242,8 +247,10 @@ bool CScreenPlayer::FPartDone() const
 
 // orig: 0x00219190 (the key's events: 0 a sound (kept by the entry when it loops), 1 the entry's sound stopped,
 // 2 a dialog line, 3 the dialog stopped)
+bool g_fScreenKeysQuiet = false;
 void RunScreenKeyEvents(const SENTRYRT* pentry, const SKEY& key)
 {
+    if (g_fScreenKeysQuiet) return;
     for (const auto& [kind, n] : key.atag)
     {
         if (kind == 0)
@@ -848,6 +855,16 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         case SELEMK_Sprite: g_hud.DrawSprite(el, st); break;
         case SELEMK_Quad: g_hud.DrawQuad(el, st); break;
         case SELEMK_Image:
+#ifdef __WIIU__
+            // (on the step's thread: the target as it is; not made yet or of another size: the main thread's)
+            if (y.prtgtOwner && CaneWiiU::OnStepThread())
+            {
+                const RTGT* p = PrtgtGet(IrtgtOfOwner(y.prtgtOwner));
+                if (!p || !p->tex || p->dx != DxRtgtForDisplay()) g_fHudAheadNeedsGl = true;
+                else g_hud.DrawRtgtQuad(el, st, p->tex);
+                break;
+            }
+#endif
             if (y.prtgtOwner) g_hud.DrawRtgtQuad(el, st, GlTextureOfRtgt(IrtgtOfOwner(y.prtgtOwner)));
             break;
         case SELEMK_Sound:   // a text box (0x216BC8): a localized string (+0x14 0) or a script value (1)
@@ -957,7 +974,44 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             // orig: 0x00215BA8 / 0x002162D8: text uses the owning screen's canvas origin,
             // just like its sprites. The default frame origin is different from a 640x480 screen.
             const glm::vec2 posTextOrigin = (OriginOfScreen(pso) - glm::vec2(2048.0f)) / glm::vec2(UI_KX, UI_KY);
-            const float xText = x + posTextOrigin.x, yText = y.m[5] + posTextOrigin.y;
+            float xText = x + posTextOrigin.x;
+            const float yText = y.m[5] + posTextOrigin.y;
+            float zText = st.depth, size = el.ag3[0];
+            bool fClipKeep = g_hud.fClipCanvasObj;
+#ifdef __WIIU__
+            // The gadget grid's description, on a picture wider than 4:3: lines nearly as wide as the picture (in the 4:3
+            // box the longest ones went on below the picture), over the black side bars (screenrt.cpp Pillarbox).
+            if (scriptText && (el.n3 == 0x37A || el.n3 == 0x37B) && pso && pso->oid >= 0x375 && pso->oid <= 0x377 && g_display.uiScale.x < 1.0f && sx > 0.0f)
+            {
+                const float dxHalf = 320.0f / g_display.uiScale.x - 50.0f;
+                if (2.0f * dxHalf > wBox * sx)
+                {
+                    xText = -dxHalf;
+                    wBox = 2.0f * dxHalf / sx;
+                    zText = g_zScreenBase + 262100.0f;
+                    g_hud.fClipCanvasObj = false;
+                }
+                // (the few still too long for the room under the grid: smaller letters)
+                auto lines = [&](const std::string& s, float sz, float w) { int c = 1; for (char ch : StrWrapped(*pfont, pfontIcons, s, sz / 51.2f, w)) c += ch == '\n'; return c; };
+                const float dyRoom = 246.4f - 8.0f - yText;
+                auto fit = [&](const std::string& s) { float sz = el.ag3[0]; while (sz > 14.0f && float(lines(s, sz, wBox)) * sz * sy > dyRoom) sz -= 1.0f; return sz; };
+                size = fit(text);
+                if (static bool s_fTold = std::getenv("SLY2N_GADGETLINES") == nullptr; !s_fTold)
+                {
+                    s_fTold = true;   // (test: how many lines each gadget's text takes, and how many fit)
+                    for (int key = 0; key < 0x2B; ++key)
+                    {
+                        const std::string s = StrGadgetLongest(key);
+                        if (s.empty()) continue;
+                        const float sz = fit(s);
+                        const int c = lines(s, sz, wBox);
+                        std::printf("gadgetlines %d: %d (before %d) size %.0f%s\n", key, c, lines(s, el.ag3[0], el.ag3[1]), sz, float(c) * sz * sy > dyRoom ? " TOO LONG" : "");
+                    }
+                    std::printf("gadgetlines box %.1f x %.1f size %.1f at %.1f, %.1f scale %.2f %.2f: %.2f fit\n", el.ag3[1], el.ag3[2], el.ag3[0], x + posTextOrigin.x, yText, sx, sy,
+                                (246.4f - yText) / (el.ag3[0] * sy));
+                }
+            }
+#endif
             NoteJobHelpText(el.ab3[1], el.n3, xText, yText, el.ag3[0]);   // (PC menus: Job Help's rows for the mouse, shop.h)
             if (fCtlPage)   // (QoL: the pause Controls page for the device in use, controlspage.h)
             {
@@ -1002,8 +1056,9 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 td.ptext = &text;
                 if (g_pfnTextDrawHook(td)) break;
             }
-            g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, yText, el.ag3[0], sx, sy, wBox, el.ag3[2], el.ab3[0],
-                              0, off, sc, offIcon, st.depth, fWrap);
+            g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, yText, size, sx, sy, wBox, el.ag3[2], el.ab3[0],
+                              0, off, sc, offIcon, zText, fWrap);
+            g_hud.fClipCanvasObj = fClipKeep;
             break;
         }
         default: break;

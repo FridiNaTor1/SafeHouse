@@ -33,7 +33,7 @@ constexpr uint32_t kChunk = 0x1000;  // a VPK's interleave per channel; also wha
 constexpr uint32_t kChunkFrames = kChunk / 16 * 28;  // (a WAV: the same frames per refill, at the same boundaries)
 
 uint32_t Be32(const uint8_t* p) { return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3]; }
-uint32_t Le32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 
 struct TRACKFILE
 {
@@ -267,6 +267,9 @@ void ApplyStream(const TRACK& t, int itrack, STREAM& s)
         std::printf("spiop: track %d id %u ch %d vol %d pan %d -> %.4f %.4f %.4f %.4f\n", itrack, t.id, s.ich0, s.vol, s.pan,
                     m[0], m[1], m[2], m[3]);
     s.pcm->SetMatrix(m);
+    // (music and ambience in stereo have no direction: a part of them behind the listener too, the ambience more)
+    if (s.ich1 < 0) s.pcm->SetDirection(s.pan);
+    else s.pcm->SetSpread(itrack == 0 ? 0.4f : itrack == 1 ? 0.45f : 0.0f);
     s.pcm->SetFrequencyRatio(static_cast<float>(std::exp2(s.pm / 1536.0)));
 }
 
@@ -442,7 +445,7 @@ bool FStartStreams(TRACK& t, int itrack)
     {
         if (std::getenv("SLY2N_SNDLOG")) std::printf("spiop: track %d id %u on the USB headset\n", itrack, t.id);
         t.pos = 0;
-        for (int i = 0; i < CPcmStream::kcBuffer - 1 && t.state == 3; ++i) Refill(t);
+        for (int i = 0; i < CPcmStream::kcBufferStart && t.state == 3; ++i) Refill(t);
         t.groupPaused = snd_FGroupPaused(itrack);
         ApplyTrack(t, itrack);
         if (!t.paused && !t.groupPaused) t.streams[0].pcm->Start();
@@ -461,7 +464,7 @@ bool FStartStreams(TRACK& t, int itrack)
         t.streams.push_back(std::move(s));
     }
     t.pos = 0;
-    for (int i = 0; i < CPcmStream::kcBuffer - 1 && t.state == 3; ++i) Refill(t);
+    for (int i = 0; i < CPcmStream::kcBufferStart && t.state == 3; ++i) Refill(t);
     t.groupPaused = snd_FGroupPaused(itrack);
     ApplyTrack(t, itrack);
     if (!t.paused && !t.groupPaused)
@@ -680,6 +683,12 @@ void SpiopUpdate()
             if (t.state != 3 || t.gen != s_r.gen || t.pos != s_r.pos) break;
             ApplyRefill(t, s_r, fRead);
             if (t.state != 3) break;   // (a failed read: the end pushed, freed at a later call once drained)
+#ifdef __WIIU__
+            // (the further buffers one a tick: the effects' ticks are on this thread too)
+            bool fEnough = true;
+            for (const STREAM& s : t.streams) fEnough = fEnough && s.pcm->CBufferQueued() >= CPcmStream::kcBufferStart;
+            if (fEnough) break;
+#endif
         }
     }
 }

@@ -4,6 +4,7 @@
 // for cross-checking with the reference port's RAM. Fields not used by the loader yet are left to the
 // milestones that port the classes' behaviour.
 
+#include <cstddef>
 #include "basic.h"
 #include "cls.h"
 #include "geom.h"
@@ -125,15 +126,84 @@ struct XFJOB
     glm::vec3 vec{0.0f};
 };
 
-struct XF
+#ifdef __WIIU__
+// (the step's walk over every record, alo.cpp: which records' local matrix, reference or world were written since the walk
+// last made their world, and each world's version, in two dense tables, so the walk and the scene's placement read nothing
+// of the records that stand still. A record gets its place in them when the walk first lists it; 0: none, always looked
+// at; 1: "no reference", never written)
+constexpr uint32_t CXFSLOT = 16384;
+extern uint8_t g_afXfWritten[CXFSLOT];
+extern uint32_t g_averXf[CXFSLOT];
+extern uint32_t g_cXfRefChanges;       // (a record's reference changed: the walk's order is made anew)
+void FreeXfSlot(uint32_t i);
+struct XFSLOT
 {
+    uint32_t i = 0;
+    XFSLOT() = default;
+    XFSLOT(const XFSLOT&) {}
+    XFSLOT& operator=(const XFSLOT&) { g_averXf[i] = 0, g_afXfWritten[i] = 1; return *this; }   // (another record's world copied in)
+    ~XFSLOT() { if (i) FreeXfSlot(i); }
+};
+// XF::mat and XF::pxfRef: every way to write them notes it (only as those members: no copies are made of these types)
+struct XFMAT : glm::mat4
+{
+    XFMAT() : glm::mat4(1.0f) {}
+    XFMAT(float g) : glm::mat4(g) {}
+    explicit XFMAT(const XFMAT& m) : glm::mat4(static_cast<const glm::mat4&>(m)) {}
+    XFMAT& operator=(const XFMAT& m) { Note(); glm::mat4::operator=(static_cast<const glm::mat4&>(m)); return *this; }
+    XFMAT& operator=(const glm::mat4& m) { Note(); glm::mat4::operator=(m); return *this; }
+    const glm::vec4& operator[](int i) const { return glm::mat4::operator[](i); }
+    glm::vec4& operator[](int i) { Note(); return glm::mat4::operator[](i); }
+    const glm::mat4* operator&() const { return this; }
+    glm::mat4* operator&() { Note(); return this; }
+    glm::mat4& Written() { Note(); return *this; }
+    template <class T> void operator*=(const T&) = delete;
+    template <class T> void operator+=(const T&) = delete;
+    void Note();
+};
+struct XFREF
+{
+    struct XF* p = nullptr;
+    XFREF() = default;
+    XFREF(std::nullptr_t) {}
+    explicit XFREF(const XFREF& r) : p(r.p) {}
+    XFREF& operator=(const XFREF& r) { return *this = r.p; }
+    XFREF& operator=(XF* pNew) { if (pNew != p) p = pNew, Note(); return *this; }
+    operator XF*() const { return p; }
+    XF* operator->() const { return p; }
+    void Note();
+};
+#endif
+
+struct alignas(32) XF
+{
+    // (what the hierarchies' walks read of every record, in whole cache lines)
+#ifdef __WIIU__
+    XFMAT mat;                // orig +0: local (glm columns = the original's rows)
+#else
     glm::mat4 mat{1.0f};      // orig +0: local (glm columns = the original's rows)
+#endif
     glm::mat4 matWorld{1.0f}; // orig +0x40: world = the reference's world x local (UpdateXfWorlds)
+    ALO* palo = nullptr;      // the ALO owning the record
+#ifdef __WIIU__
+    XFREF pxfRef;             // orig +0xA0 (the S16 reference)
+#else
+    XF* pxfRef = nullptr;     // orig +0xA0 (the S16 reference)
+#endif
+    uint64_t genWorld = 0;    // (native) UpdateXfWorlds' pass stamp: 2g started, 2g + 1 done in pass g
+    // (alo.cpp's walk of the step: matWorld stands while mat, the reference and the reference's world are the same)
+    uint32_t anHashMat[2] = {0, 0};   // of mat and pxfRef when matWorld was made; 0 0: not known
+#ifdef __WIIU__
+    XFSLOT slot;                      // matWorld's version (0: not known) is g_averXf's at this place
+    uint32_t verRef = 0;              // the reference's version it was made with
+    uint32_t VerWorld() const { return g_averXf[slot.i]; }
+    void NoteWorldWritten() { anHashMat[0] = anHashMat[1] = 0; g_averXf[slot.i] = 0; g_afXfWritten[slot.i] = 1; }   // (after every other write of matWorld)
+#else
+    void NoteWorldWritten() {}
+#endif
+
     glm::mat4 matLoad{1.0f};  // (native) the local matrix as 0x22D7A0 read it (the loader's velocity options, so.cpp)
     uint32_t nLoad = 0;       // (native) the load's serial of the record (0x22D7A0: records read later did not exist yet)
-    ALO* palo = nullptr;      // the ALO owning the record
-    uint64_t genWorld = 0;    // (native) UpdateXfWorlds' pass stamp: 2g started, 2g + 1 done in pass g
-    XF* pxfRef = nullptr;     // orig +0xA0 (the S16 reference)
     int kind = 0;             // orig +0x94
     int32_t tag = 0;          // orig +0x9C..
     int lo = 1000, hi = 1000; // orig +0xAC/+0xAE: weights x1000 (the runtime's gains, read as U16)
@@ -159,6 +229,20 @@ struct XF
     float G() const { return pg ? *pg : g0; }
     float DgScale() const { return pdgScale ? *pdgScale : g1; }
 };
+#ifdef __WIIU__
+static_assert(sizeof(XFMAT) == 64 && sizeof(XFREF) == 4);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(XF, mat) == 0 && offsetof(XF, pxfRef) == 132);
+#pragma GCC diagnostic pop
+inline void XFMAT::Note() { g_afXfWritten[reinterpret_cast<const XF*>(this)->slot.i] = 1; }
+inline void XFREF::Note()
+{
+    const uint32_t i = reinterpret_cast<const XF*>(reinterpret_cast<const char*>(this) - 132)->slot.i;
+    g_afXfWritten[i] = 1;
+    if (i) ++g_cXfRefChanges;
+}
+#endif
 
 // Collision entry of an ALO (0x1F31E0: orig 0xF0 bytes each).
 struct SOE

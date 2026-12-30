@@ -38,6 +38,7 @@ struct SNDPLAYPARAMS
     int pm = 0;                                   // +0x20 (s16)
     int pb = 0;                                   // +0x22 (s16)
     std::array<int8_t, 4> areg{};                 // +0x24
+    bool fPad = false;                            // (the Wii U) heard from the GamePad only
 };
 
 // snd_SetSoundParams' mask

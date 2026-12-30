@@ -26,6 +26,9 @@ void SetOutputMute(bool fMute);
 // (PC: the original's Speakers: Mono, Settings.ini) every voice's left and right mixed together, from the next level
 // change of each voice on (SetVoiceLevels); off (Surround / Stereo, the default): the voices' own stereo
 void SetMonoOutput(bool fMono);
+// (the Wii U's surround output) where the voice is, in degrees (0 ahead, 90 right, 180 behind): the front pair, the rear pair
+// and, for a source that is one point (fPoint), the centre share it. After SetVoiceLevels, whose left / right they keep
+void SetVoiceDirection(IXAudio2SourceVoice* pvoice, int deg, bool fPoint);
 // The output level of the SPU2 mix relative to 989snd's register volumes (0x3FFF = 1.0): the banked effects
 // match the reference port's 989snd at 1.0 (a front-end menu sound in its SLY2_AUDIO_WAV: gain 0.96..1.0 against
 // the same sound rendered alone by its 989snd).
@@ -96,11 +99,18 @@ public:
     void SetLevels(float gLeft, float gRight);
     // Stereo: {left out from left, left out from right, right out from left, right out from right}.
     void SetMatrix(const float matrix[4]);
+    void SetDirection(int deg);   // (SetVoiceDirection)
+    void SetSpread(float gRear);  // (the Wii U's surround output) a stereo stream around the listener: the rear pair's gain
     void SetFrequencyRatio(float r);
 
     int m_cch = 0;
     int m_rate = 0;
+    static constexpr int kcBufferStart = 3;   // (queued before it starts)
+#ifdef __WIIU__
+    static constexpr int kcBuffer = 8;        // (the SD card may keep a read waiting)
+#else
     static constexpr int kcBuffer = 4;
+#endif
 
 private:
     IXAudio2SourceVoice* m_pvoice = nullptr;

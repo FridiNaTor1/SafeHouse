@@ -121,6 +121,8 @@ uint32_t ChDecode(const std::string& str, std::size_t ib, std::size_t* pcb = nul
 // The menus' buttons (the pad's bits). The Japanese build confirms with Circle and goes back with Cross (the menus
 // 0x1AEEE0, the episode select 0x15CF30, the shops 0x1DB870 / 0x1DAA90 / 0x1DCD30, the scripts' button wait
 // 0x1E1560), and a slot is erased with Square; gameplay keeps Cross. USA / Europe: Cross, Triangle, Circle.
+// (the Wii U: the Japanese build's buttons on every disc. Circle is the A button there and Cross is B)
+bool FMenuCircleConfirms();
 uint32_t BtnMenuConfirm();
 uint32_t BtnMenuBack();
 uint32_t BtnMenuErase();

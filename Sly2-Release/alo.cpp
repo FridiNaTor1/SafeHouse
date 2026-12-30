@@ -1,5 +1,6 @@
 #include "fastpaths.h"
 #include "editrec.h"
+#include <mutex>
 #include <execinfo.h>
 #include "simdmat.h"
 #include "clock.h"
@@ -134,6 +135,7 @@ void LoadAloXfsFromBrx(ALO* palo, CBinaryInputStream* pbis)
     const int c = pbis->S16Read();
     CaneXf::Invalidate();
     palo->axf.clear();
+    ++g_cLoParentChanges;
     for (int i = 0; i < c; ++i)
     {
         palo->axf.push_back(std::make_unique<XF>());
@@ -275,6 +277,11 @@ void LoadAloFromBrx(LO* plo, CBinaryInputStream* pbis)
     SetLoMask(g_psw, palo, palo->uMeta);  // orig 0x1A6D28(p, uMeta)
 }
 
+#ifdef __WIIU__
+uint8_t g_afXfWritten[CXFSLOT];
+uint32_t g_averXf[CXFSLOT];
+uint32_t g_cXfRefChanges = 0;
+#endif
 // The records' world matrices (orig: the transform pass, 0x22CA18 / 0x22C9xx: world = local x the reference's
 // world in the original's row-vector convention): records whose reference is none are placed by their local.
 // (Each record's state in this pass is its stamp genWorld: 2g started, 2g + 1 done; no per-call allocation or
@@ -299,10 +306,16 @@ uint64_t NextGenXfWorld()
 void UpdateXfWorld(ALO* palo, XF* pxf, uint64_t gen)
 {
     if (pxf->genWorld == 2 * gen + 1) return;
+    pxf->NoteWorldWritten();
     if (pxf->genWorld == 2 * gen) { pxf->matWorld = pxf->mat; return; }  // (a cycle: not expected)
     pxf->genWorld = 2 * gen;
     XF* pxfRef = pxf->pxfRef;
     if (pxfRef && pxfRef->palo == palo) UpdateXfWorld(palo, pxfRef, gen);
+#ifdef __WIIU__
+    // (written in place: GCC built each world on the stack and copied it, 1.5 % of a level's frame)
+    if (pxfRef && pxfRef != pxf) glm::MulInto(pxf->matWorld, pxfRef->matWorld, pxf->mat);
+    else
+#endif
     pxf->matWorld = pxfRef ? MulMat4(pxfRef->matWorld, pxf->mat) : pxf->mat;   // (simdmat.h: glm's product exactly)
     pxf->genWorld = 2 * gen + 1;
 }
@@ -389,8 +402,252 @@ void CollectHierarchyXfs(ALO* palo, std::vector<XF*>& apxf)
     for (LO* pc : palo->aploChild)
         if (FCidDerivedFrom(pc->Cid(), 0x30)) CollectHierarchyXfs(static_cast<ALO*>(pc), apxf);
 }
+#ifdef __WIIU__
+uint32_t s_verWorld = 0;   // (the step thread's walk only)
+unsigned s_cxfWalked = 0, s_cxfMade = 0;
+inline uint32_t Rotl(uint32_t u, int n) { return u << n | u >> (32 - n); }
+// the walk's own table, in its order (a reference inside the object before what refers to it)
+struct XFWALK
+{
+    uint32_t slot, slotRef;   // (lo.h)
+    uint32_t verRef;          // the reference's version the record's world was made with
+};
+// UpdateXfWorld, the product left out when nothing it takes changed
+void UpdateXfWorldIfChanged(XF* pxf, XFWALK& w)
+{
+    const XF* const pxfRef = pxf->pxfRef;
+    g_afXfWritten[w.slot] = w.slot == 0;
+    const uint32_t verRef = pxfRef ? pxfRef->VerWorld() : 0;
+    w.verRef = verRef;
+    const uint32_t* const pn = reinterpret_cast<const uint32_t*>(pxf);   // (mat, the first member)
+    uint32_t h0 = uint32_t(uintptr_t(pxfRef)) | 1u, h1 = 0x9E3779B9u;
+    for (int i = 0; i < 16; i += 2)
+    {
+        const uint32_t a = pn[i], b = pn[i + 1];
+        h0 = Rotl(h0, 5) + a;
+        h1 = Rotl(h1, 11) ^ a;
+        h0 = Rotl(h0, 5) + b;
+        h1 = Rotl(h1, 11) ^ b;
+    }
+    ++s_cxfWalked;
+    if (g_averXf[w.slot] != 0 && pxf->anHashMat[0] == h0 && pxf->anHashMat[1] == h1 && (!pxfRef || (verRef != 0 && verRef == pxf->verRef))) return;
+    ++s_cxfMade;
+    if (pxfRef) glm::MulInto(pxf->matWorld, pxfRef->matWorld, pxf->mat);
+    else pxf->matWorld = pxf->mat;
+    pxf->anHashMat[0] = h0, pxf->anHashMat[1] = h1;
+    pxf->verRef = verRef;
+    if (++s_verWorld == 0) ++s_verWorld;
+    if (w.slot) g_averXf[w.slot] = s_verWorld;
+}
+std::mutex s_mutexSlot;
+std::vector<uint32_t> s_aislotFree;
+uint32_t s_islotMac = 2;
+void GiveXfSlot(XF* pxf)
+{
+    if (pxf->slot.i) return;
+    std::lock_guard<std::mutex> lock(s_mutexSlot);
+    uint32_t i = 0;
+    if (!s_aislotFree.empty()) i = s_aislotFree.back(), s_aislotFree.pop_back();
+    else if (s_islotMac < CXFSLOT) i = s_islotMac++;
+    if (!i) return;   // (all taken: looked at every step)
+    g_averXf[i] = 0, g_afXfWritten[i] = 1;
+    pxf->slot.i = i;
+}
+// (an object's records, each after the one it refers to when that is the object's own; false: they refer in a ring)
+bool FListXf(XF* pxf, uint64_t gen, std::vector<XF*>& apxf)
+{
+    if (pxf->genWorld == 2 * gen + 1) return true;
+    if (pxf->genWorld == 2 * gen) return false;
+    pxf->genWorld = 2 * gen;
+    XF* const pxfRef = pxf->pxfRef;
+    if (pxfRef && pxfRef->palo == pxf->palo && !FListXf(pxfRef, gen, apxf)) return false;
+    apxf.push_back(pxf);
+    pxf->genWorld = 2 * gen + 1;
+    return true;
+}
+// (the records of the walk in its order, false: one whose owner is not the object holding it)
+bool FListHierarchyXfs(ALO* palo, uint64_t& gen, std::vector<XF*>& apxf)
+{
+    ++gen;
+    for (auto& pxf : palo->axf)
+        if (pxf->palo != palo || !FListXf(pxf.get(), gen, apxf)) return false;
+    for (LO* pc : palo->aploChild)
+        if (FCidDerivedFrom(pc->Cid(), 0x30) && !FListHierarchyXfs(static_cast<ALO*>(pc), gen, apxf)) return false;
+    return true;
+}
+#endif
+// (UpdateAloHierarchyWorlds with the passes' numbers from a block taken at once: NextGenXfWorld's 64-bit atomic takes a
+// lock shared by all cores on the Wii U, for each object)
+void WalkHierarchyWorlds(ALO* palo, uint64_t& gen)
+{
+    if (!palo->axf.empty())
+    {
+        ++gen;
+        for (auto& pxf : palo->axf) UpdateXfWorld(palo, pxf.get(), gen);
+    }
+    for (LO* pc : palo->aploChild)
+        if (FCidDerivedFrom(pc->Cid(), 0x30)) WalkHierarchyWorlds(static_cast<ALO*>(pc), gen);
+}
 void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
 {
+#ifdef __WIIU__
+    static const bool s_fShared = std::getenv("SLY2N_HIERSHARED") != nullptr;   // (debug: off the step's thread, the helpers' walk below)
+    if (CaneWiiU::OnStepThread() || !s_fShared)
+    {
+        // (the serial walk itself, without the look for what may go at once: most records stand still and cost nothing)
+        // (the records listed once in the walk's order, until an object, a parent or a record list changes)
+        uint64_t gen = s_genXfWorld.fetch_add(uint64_t(1) << 24, std::memory_order_relaxed) + 1;
+        static std::vector<XF*> s_apxf;
+        static bool s_fList = false;
+        static uint32_t s_serial = 0, s_cParent = 0, s_cRef = 0;
+        static size_t s_cplo = size_t(-1);
+        static std::vector<XFWALK> s_awalk;
+        static unsigned s_cList = 0;
+        g_afXfWritten[0] = 1, g_averXf[0] = 0;
+        g_afXfWritten[1] = 0, g_averXf[1] = 0;
+        bool fListNew = false;
+        if (s_serial != g_psw->serial || s_cplo != g_psw->aploAll.size() || s_cParent != g_cLoParentChanges || s_cRef != g_cXfRefChanges)
+        {
+            s_cRef = g_cXfRefChanges;
+            fListNew = true;
+            ++s_cList;
+            s_serial = g_psw->serial, s_cplo = g_psw->aploAll.size(), s_cParent = g_cLoParentChanges;
+            s_apxf.clear();
+            s_fList = true;
+            for (ALO* palo : apaloRoot) s_fList = s_fList && FListHierarchyXfs(palo, gen, s_apxf);
+            if (!s_fList) std::printf("object records: not in one list\n");
+            for (XF* pxf : s_apxf) GiveXfSlot(pxf);
+            s_awalk.resize(s_apxf.size());
+            for (size_t i = 0; i < s_apxf.size(); ++i)
+            {
+                const XF* const p = s_apxf[i];
+                const XF* const pRef = p->pxfRef;
+                s_awalk[i] = {p->slot.i, pRef ? pRef->slot.i : 1u, pRef ? p->verRef : 0u};
+            }
+        }
+        if (!s_fList)
+        {
+            for (ALO* palo : apaloRoot) WalkHierarchyWorlds(palo, gen);
+            return;
+        }
+        const size_t cpxf = s_apxf.size();
+        XFWALK* const awalk = s_awalk.data();
+        // (which records to look at: those written since the last walk, found in the flags eight at a time, and those that
+        // refer to a record placed anew. A bit a record: dependents later in the order are taken in this walk, earlier
+        // ones in the next, as the look through every record had it; that look was 7 % of the step)
+        static std::vector<uint32_t> s_agrf, s_agrfNext;       // (this walk's bits, the next one's)
+        static std::vector<uint32_t> s_aiOfSlot;                // (a slot's place in the list, + 1)
+        static std::vector<uint32_t> s_aiDepFirst, s_aiDep;     // (each record's dependents: s_aiDep from its first to the next's)
+        static bool s_fSparse = false;
+        static const bool s_fNoSparse = std::getenv("SLY2N_XFALL") != nullptr;   // (debug: the look through every record)
+        if (fListNew)
+        {
+            s_fSparse = !s_fNoSparse;
+            s_aiOfSlot.assign((size_t(s_islotMac) + 7) & ~size_t(7), 0);
+            for (size_t i = 0; i < cpxf; ++i)
+            {
+                if (awalk[i].slot < 2) s_fSparse = false;   // (a record without a slot of its own)
+                else s_aiOfSlot[awalk[i].slot] = uint32_t(i) + 1;
+            }
+            s_agrf.assign((cpxf + 31) / 32, 0);
+            s_agrfNext.assign((cpxf + 31) / 32, 0xFFFFFFFFu);   // (all of them once)
+            s_aiDepFirst.assign(cpxf + 1, 0);
+            for (size_t i = 0; i < cpxf; ++i)
+                if (awalk[i].slotRef >= 2)
+                {
+                    if (const uint32_t k = awalk[i].slotRef < s_aiOfSlot.size() ? s_aiOfSlot[awalk[i].slotRef] : 0) ++s_aiDepFirst[k];
+                    else s_fSparse = false;   // (refers to a record outside the list)
+                }
+                else if (awalk[i].slotRef == 0) s_fSparse = false;
+            for (size_t i = 0; i < cpxf; ++i) s_aiDepFirst[i + 1] += s_aiDepFirst[i];
+            s_aiDep.resize(s_aiDepFirst[cpxf]);
+            std::vector<uint32_t> aiAt(s_aiDepFirst.begin(), s_aiDepFirst.end());
+            for (size_t i = 0; i < cpxf; ++i)
+                if (awalk[i].slotRef >= 2 && awalk[i].slotRef < s_aiOfSlot.size())
+                    if (const uint32_t k = s_aiOfSlot[awalk[i].slotRef]) s_aiDep[aiAt[k - 1]++] = uint32_t(i);
+            if (!s_fSparse) std::printf("object records: every one looked at\n");
+        }
+        if (s_fSparse)
+        {
+            s_agrf.swap(s_agrfNext);
+            std::fill(s_agrfNext.begin(), s_agrfNext.end(), 0);
+            uint32_t* const agrf = s_agrf.data();
+            uint32_t* const agrfNext = s_agrfNext.data();
+            const auto markDeps = [&](size_t i, size_t iDone) {
+                for (uint32_t k = s_aiDepFirst[i]; k < s_aiDepFirst[i + 1]; ++k)
+                {
+                    const uint32_t j = s_aiDep[k];
+                    (j > iDone ? agrf : agrfNext)[j / 32] |= 1u << (j & 31);
+                }
+            };
+            const size_t cslot = s_aiOfSlot.size();
+            for (size_t k = 0; k < cslot; k += 8)
+            {
+                uint32_t a[2];
+                std::memcpy(a, &g_afXfWritten[k], 8);
+                if (!(a[0] | a[1])) continue;
+                for (size_t is = k; is < k + 8; ++is)
+                    if (g_afXfWritten[is])
+                        if (const uint32_t i1 = s_aiOfSlot[is])
+                        {
+                            const size_t i = i1 - 1;
+                            agrf[i / 32] |= 1u << (i & 31);
+                            if (!g_averXf[is])   // (its world itself written: those before it take it now, as it is)
+                                for (uint32_t q = s_aiDepFirst[i]; q < s_aiDepFirst[i + 1]; ++q) agrf[s_aiDep[q] / 32] |= 1u << (s_aiDep[q] & 31);
+                        }
+            }
+            for (size_t iw = 0; iw < s_agrf.size(); ++iw)
+                while (agrf[iw])
+                {
+                    const uint32_t ibit = uint32_t(__builtin_ctz(agrf[iw]));
+                    agrf[iw] &= agrf[iw] - 1;
+                    const size_t i = iw * 32 + ibit;
+                    if (i >= cpxf) break;
+                    XFWALK& w = awalk[i];
+                    const uint32_t ver = g_averXf[w.slot];
+                    UpdateXfWorldIfChanged(s_apxf[i], w);
+                    if (g_averXf[w.slot] != ver) markDeps(i, i);
+                }
+        }
+        else
+        for (size_t i = 0; i < cpxf; ++i)
+        {
+            XFWALK& w = awalk[i];
+            if (!(g_afXfWritten[w.slot] | g_afXfWritten[w.slotRef]) && g_averXf[w.slotRef] == w.verRef) continue;
+            UpdateXfWorldIfChanged(s_apxf[i], w);
+        }
+        if (static int s_cstep = 0; ++s_cstep % 600 == 0)
+        {
+            CaneWiiU::LogXfWorlds(unsigned(cpxf), s_cxfWalked / 600, s_cxfMade / 600, s_cList);
+            s_cList = 0;
+            s_cxfWalked = s_cxfMade = 0;
+        }
+        // (debug: SLY2N_XFCHECK=1: every kept world made again and compared)
+        if (static const bool s_fXfCheck = std::getenv("SLY2N_XFCHECK") != nullptr; s_fXfCheck)
+        {
+            static int s_cbad = 0;
+            size_t cseen = 0;
+            std::vector<XF*> apxf;
+            for (ALO* palo : apaloRoot) CollectHierarchyXfs(palo, apxf);
+            if (apxf.size() != s_apxf.size() && ++s_cbad <= 20) std::printf("xfcheck: the list differs (%zu, %zu)\n", apxf.size(), s_apxf.size());
+            std::vector<glm::mat4> amat(apxf.size());
+            for (size_t i = 0; i < apxf.size(); ++i) amat[i] = apxf[i]->matWorld;
+            for (size_t i = 0; i < apxf.size(); ++i)
+            {
+                const XF* p = apxf[i];
+                // (a reference to another hierarchy is one step old when that comes later: left out)
+                if (p->pxfRef && p->pxfRef->palo != p->palo && (!p->palo->paloParent || p->pxfRef->palo != p->palo->paloParent)) continue;
+                glm::mat4 m = p->mat;
+                if (p->pxfRef) glm::MulInto(m, p->pxfRef->matWorld, p->mat);
+                ++cseen;
+                if (std::memcmp(&m, &amat[i], sizeof(m)) != 0 && ++s_cbad <= 20) std::printf("xfcheck: ERROR object %d record %d stale\n", p->palo->oid, int(i));
+            }
+            static int s_cs = 0;
+            if (++s_cs % 100 == 0) std::printf("xfcheck: %d steps, %zu records checked, %d bad\n", s_cs, cseen, s_cbad);
+        }
+        return;
+    }
+#endif
     static std::unordered_map<const ALO*, uint32_t> s_mpiroot;
     static std::vector<ALO*> s_apaloKey;
     const bool rootsChanged = s_apaloKey != apaloRoot;
@@ -466,6 +723,15 @@ void UpdateAloRootsWorldsParallel(const std::vector<ALO*>& apaloRoot)
 #endif
 }
 }  // namespace
+
+#ifdef __WIIU__
+void FreeXfSlot(uint32_t i)
+{
+    std::lock_guard<std::mutex> lock(s_mutexSlot);
+    g_averXf[i] = 0, g_afXfWritten[i] = 1;
+    s_aislotFree.push_back(i);
+}
+#endif
 
 void UpdateAloRootsWorlds(const std::vector<ALO*>& apaloRoot)
 {
@@ -543,6 +809,7 @@ void CloneAloData(const ALO* paloSrc, ALO* paloDst)
     };
     CaneXf::Invalidate();
     paloDst->axf.clear();
+    ++g_cLoParentChanges;   // (the walk's list of records, UpdateAloRootsWorldsParallel)
     for (const auto& pxf : paloSrc->axf)
     {
         paloDst->axf.push_back(std::make_unique<XF>(*pxf));

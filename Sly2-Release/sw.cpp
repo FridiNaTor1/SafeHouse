@@ -7,6 +7,7 @@
 #include "modworld.h"
 #include "worldparts.h"
 
+#include <chrono>
 #include <algorithm>
 #include "textmod.h"
 #include "hide.h"
@@ -77,14 +78,24 @@ void ReleaseSwRuntimeTables()
     ClearDeferredSpliceEvents();
 }
 
+#ifdef __WIIU__
+namespace CaneWiiU { void LoadTick(const char* szWhere); }   // (wiiu_runtime.h: the pictures while a world loads)
+#endif
 // The world's unload: the splice runtime's frames (their bindings break the reference cycles) and tables.
 SW::~SW()
 {
     if (g_psw == this) ReleaseSwRuntimeTables();
     ReleaseMurrayScaleControllers(this);
     DeleteSwNavLinks(this);
+#ifdef __WIIU__
+    CaneWiiU::LoadTick("old world: tables");
+    for (std::unique_ptr<LO>& plo : aploAll) plo.reset(), CaneWiiU::LoadTick("old world: objects");
+#endif
     aploAll.clear();
     g_gc.ShutDown();
+#ifdef __WIIU__
+    CaneWiiU::LoadTick("old world: collected");
+#endif
     DeleteSwSplice(this);
     if (g_psw == this) g_psw = nullptr;
     InstallSpliceHooks(nullptr);
@@ -455,7 +466,26 @@ void LoadSwFromBrx(SW* psw, CBinaryInputStream* pbis)
 // Loads a world file into psw; returns false (with a message) on an error.
 bool FLoadWorldFile(SW* psw, const FK& fk, const std::string& trace, std::size_t* pcbRead, std::size_t* pcbFile)
 {
+#ifdef __WIIU__
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<uint8_t> TakeWorldFile(const FK& fk);   // (transition.cpp: read ahead)
+    void KeepWorldFile(const FK& fk, const std::vector<uint8_t>& ab);
+    std::vector<uint8_t> ab = TakeWorldFile(fk);
+    const bool fAhead = !ab.empty();
+    if (!fAhead) ab = g_disc.ReadWorld(fk);
+    // (the boot world: read for its records first, then loaded)
+    static bool s_fFirst = true;
+    if (s_fFirst) KeepWorldFile(fk, ab);
+    s_fFirst = false;
+    const auto t1 = std::chrono::steady_clock::now();
+    const size_t cb = ab.size();
+    const bool f = FLoadWorldBytes(psw, fk, std::move(ab), trace, pcbRead, pcbFile);
+    using MS = std::chrono::duration<double, std::milli>;
+    std::printf("world file: %u KB unpacked, %s %.0f ms, its objects made in %.0f\n", unsigned(cb / 1024), fAhead ? "read ahead, waited" : "read in", MS(t1 - t0).count(), MS(std::chrono::steady_clock::now() - t1).count());
+    return f;
+#else
     return FLoadWorldBytes(psw, fk, g_disc.ReadWorld(fk), trace, pcbRead, pcbFile);
+#endif
 }
 
 // (the old world's side tables the loader resets before a load: FLoadWorldFile's start; PC: also after a kept world's

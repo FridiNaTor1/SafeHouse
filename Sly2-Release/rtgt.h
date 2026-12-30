@@ -40,6 +40,7 @@ void SetRtgtCamera(int irtgt, const glm::vec3& pos, const glm::vec3& b0, const g
                    float radFovY = 1.0f, float sNear = 4.0f);
 // The target's colour texture (GL name; created on first use).
 unsigned GlTextureOfRtgt(int irtgt);
+int DxRtgtForDisplay();
 // orig: 0x001BEED8 (a kind-6 quad's id -> the object whose target it shows); set by the game, null: no object.
 extern const void* (*g_pfnRtgtOwnerOfId)(int id);
 // The owner's side of 0x1BEB28 / 0x1BED18 (its list's objects added / hidden, then restored): set by the game,

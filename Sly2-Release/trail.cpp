@@ -226,6 +226,7 @@ void PlaceTrailScene(ALO* palo, SCENEGLOBSET& sgs)
     for (size_t i = 0; i < p->samples.size(); ++i) if (!p->samples[i].empty())
     {
         sgs.amatGlob[i] = glm::mat4(1.0f);
+        sgs.NoteGlobMatWritten(i);
         sgs.aamatBone[i].clear();
         UpdateGlobVerticesGpu(p->pglobset->aglob[i]);
     }

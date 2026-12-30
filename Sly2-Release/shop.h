@@ -25,7 +25,18 @@ void SetGadgetMenu(int s);           // orig 0x001DB520: -1 closed, 0 Sly, 1 Ben
 void UpdateGadgetMenu(SW* psw, LO* ploPlayer);   // orig 0x001DAA90
 bool FGadgetMenuShown();
 std::string StrGadgetScript(int id); // 0x37A / 0x37B
+std::string StrGadgetLongest(int key);   // (test)
 struct FONTBRX;
+// (Wii U) The gadget assignment on the GamePad's screen while the game is on the TV: the current character's own grid,
+// drawn again only when something in it changes. A tap on a gadget selects it, a tap on L / ZL / ZR beside the grid puts
+// it on that button, a tap in the top left corner moves the game's picture to the GamePad (glfw_wiiu.cpp).
+void UpdatePadPanel(SW* psw, LO* ploPlayer);
+// The panel stands in for the menu: the GamePad in use, the game on the TV and the player's grid on the panel.
+bool FPadPanelForMenu();
+bool FPadPanelDue();   // (DrawPadPanel has something to draw)
+void DrawPadPanel(SW* psw, int width, int height);
+void ResetPadPanel();
+void LoadPadIdlePicture();   // (what the GamePad shows while there is no panel: loading, films, the title screen)
 void DrawGadgetIcons(const FONTBRX* pfont, const FONTBRX* picons);   // orig 0x001DAC58 (with the screen objects)
 
 // The job help (orig 0x3DA3C0 on 0x4E0): page 0 the episode's open jobs, page 1 a job's goals (the pause menu's Job

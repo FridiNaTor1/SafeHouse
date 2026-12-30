@@ -4,6 +4,10 @@
 // The 989snd / spiop commands are direct calls (snd989.h, spiop.h); their asynchronous callbacks run at once.
 
 #include "sound.h"
+#ifdef __WIIU__
+#include "talkwiiu.h"
+#endif
+#include "../platform/le_data.h"
 #include "envonce.h"
 #include "region.h"
 #include <execinfo.h>
@@ -141,7 +145,14 @@ void Attenuate(const glm::vec3& pos, float sStart, float sEnd, float* pg, int* p
     if (!ppan) return;
     if (g > 0.0f)
     {
-        const glm::vec3 r = mat * d;
+        glm::vec3 r = mat * d;
+#ifdef __WIIU__
+        // (surround: the directions from a point behind the player, as far back along the view as the camera is, 3 to 10 m.
+        // The original's, from the player's own place, are noise for the player's own sounds, 0 away: the steps came from
+        // behind. So the player is always straight ahead, also with the camera elsewhere, and behind is behind the camera)
+        if (CaneWiiU::g_nSpeakers == 0 && g_sndhooks.pfnEye)
+            r.x += std::clamp((mat * (posEar - g_sndhooks.pfnEye())).x, 300.0f, 1000.0f);
+#endif
         float ang = std::atan2(-r.y, r.x);
         if (sEnd < sStart) ang += 3.14159265f;
         *ppan = CvtW(ang * 57.29578f);
@@ -318,6 +329,20 @@ void CSnd::Update3D()
     int pan = 0;
     Attenuate(v, m_sStart, m_sEnd, &g, &pan);
     const float r = m_gVol * g;
+#ifdef __WIIU__
+    // (debug, SNDPAN: each audible sound's direction from the player, the original's, and the one used)
+    static const bool s_fLogPan = SLY2N_ENV("SLY2N_SNDPAN") != nullptr;
+    if (s_fLogPan && g > 0.0f && g_sndhooks.pfnListener)
+    {
+        glm::vec3 posEar(0.0f);
+        glm::mat3 mat(1.0f);
+        g_sndhooks.pfnListener(&posEar, &mat);
+        const glm::vec3 d = mat * (v - posEar), e = mat * (v - (g_sndhooks.pfnEye ? g_sndhooks.pfnEye() : posEar));
+        auto* plain = dynamic_cast<CSndPlain*>(this);
+        std::printf("sndpan id %d from player %.0f (%.0f away) from camera %.0f %.0f %.0f used %d gain %.2f\n",
+                    plain ? int(plain->m_sfxid) : -1, std::atan2(-d.y, d.x) * 57.29578f, glm::length(d), e.x, e.y, e.z, pan, r);
+    }
+#endif
     if (const char* selected = SLY2N_ENV("SLY2N_SNDSCRIPT"); selected && (m_grfDirty & 1))
         if (auto* plain = dynamic_cast<CSndPlain*>(this); plain && plain->m_sfxid == std::atoi(selected))
         {
@@ -464,6 +489,7 @@ void CSndPlain::StartIop()
     m.mask = 3;
     m.hbank = hbank;
     m.isound = isound;
+    m.fPad = m_fPad;
     if (m_grfDirty & 0x10)
     {
         m.mask |= SNDPPM_Vol;
@@ -586,7 +612,12 @@ void CSndVoice::StartIop()
         return;
     }
     Pause();
-    const int fHeadset = (g_sound.fEffect && n == 2) ? m_pstream->fNoHeadset == 0 : 0;
+#ifdef __WIIU__
+    const bool fHeadsetOn = FRadioOnPad();   // (talkwiiu.h: the GamePad's speakers in the headset's place)
+#else
+    const bool fHeadsetOn = g_sound.fEffect != 0;
+#endif
+    const int fHeadset = (fHeadsetOn && n == 2) ? m_pstream->fNoHeadset == 0 : 0;
     m_cbusy = 1;
     CSndRef keep(this);
     const uint32_t id = SpiopStart(m_pstream->fk.isector, CvtW(m_gVolCur * 1024.0f), m_pan, n, m_flags | 1, fHeadset != 0);
@@ -1018,8 +1049,24 @@ void LoadMusicFromBrx(CBinaryInputStream* pbis)
         const int c = pbis->S32Read();
         e.aevent.resize(std::max(c, 0));
         pbis->Read(static_cast<std::size_t>(std::max(c, 0)) * 8, e.aevent.data());  // the original reads even 0 bytes
+        for (auto& ev : e.aevent)
+            ev.dt60 = cane::endian::FromLe(ev.dt60), ev.itarget = cane::endian::FromLe(ev.itarget), ev.value = cane::endian::FromLe(ev.value);
         s.adialog.push_back(std::move(e));
     }
+#ifdef __WIIU__
+    {
+        // (talkwiiu.h) the world's lines, how many are the radio's, and the first long ones of each kind
+        int cRadio = 0, aid[2][3] = {{-1, -1, -1}, {-1, -1, -1}}, ac[2] = {};
+        for (const SNDSTREAM& e : s.adialog)
+        {
+            const int k = e.fNoHeadset == 0;
+            cRadio += k;
+            if (ac[k] < 3 && e.tLength > 4.0f) aid[k][ac[k]++] = e.id;
+        }
+        std::printf("talk: %zu lines, %d of them radio (%d %d %d); others %d %d %d\n", s.adialog.size(), cRadio, aid[1][0], aid[1][1], aid[1][2],
+                    aid[0][0], aid[0][1], aid[0][2]);
+    }
+#endif
     if (cStore) std::printf("languages: %d of %d dialog lines in %s\n", cStore, ne, SzLanguage(LangVoice()));
     else if (LangVoice() != g_nLang) std::printf("languages: %d dialog lines in %s (the disc's)\n", ne, SzLanguage(LangVoice()));
     const int no = pbis->S32Read();
@@ -1033,6 +1080,10 @@ void LoadMusicFromBrx(CBinaryInputStream* pbis)
     }
 }
 
+#ifdef __WIIU__
+namespace CaneWiiU { volatile int g_idDialogNow = -1; volatile float g_tDialogNow = 0.0f; }
+int IdDialogCur();
+#endif
 // orig: 0x1FD5E8 (the bank opened once from its key; the loopers among its sounds found)
 void LoadSoundBank()
 {
@@ -1044,10 +1095,19 @@ void LoadSoundBank()
         if (fk.cb != 0) s.hbank = snd_BankLoadByLoc(fk.isector, 0);
         snd_ResolveBankXREFS();
     }
+#ifdef __WIIU__
+    // (each step: the look at every sound left out while the last found looper keeps its mark, the same bank and table)
+    static uint32_t s_hbankSeen = 0;
+    static std::size_t s_cSeen = 0, s_iLooper = 0;
+    if (s.hbank && s_hbankSeen == s.hbank && s_cSeen == s.aflagsSound.size() && s_iLooper < s_cSeen && s.aflagsSound[s_iLooper] == 2) return;
+    s_hbankSeen = s.hbank, s_cSeen = s.aflagsSound.size(), s_iLooper = s_cSeen;
+#endif
     for (std::size_t i = 0; i < s.aflagsSound.size(); ++i)
     {
-        if (s.aflagsSound[i] == 2) continue;
-        if (snd_IsSoundALooper(s.hbank, static_cast<int>(i))) s.aflagsSound[i] = 2;
+        if (s.aflagsSound[i] != 2 && snd_IsSoundALooper(s.hbank, static_cast<int>(i))) s.aflagsSound[i] = 2;
+#ifdef __WIIU__
+        if (s.aflagsSound[i] == 2) s_iLooper = i;
+#endif
     }
 }
 
@@ -1387,6 +1447,8 @@ void StepSoundMood()
     int32_t asteps[42], arows[25];
     std::memcpy(asteps, g_disc.PbElf(0x2A82A8, sizeof(asteps)), sizeof(asteps));
     std::memcpy(arows, g_disc.PbElf(0x2A8350, sizeof(arows)), sizeof(arows));
+    for (int32_t& n : asteps) n = cane::endian::FromLe(n);
+    for (int32_t& n : arows) n = cane::endian::FromLe(n);
     const int r = g_sndhooks.pfnRandInRange ? g_sndhooks.pfnRandInRange(0, 5) : 0;
     const int irow = std::clamp(s.mood + 12, 0, 24);  // (the original indexes unchecked; the steps keep it in -12..12)
     s.mood += asteps[std::clamp(r + arows[irow] * 6, 0, 41)];
@@ -1562,7 +1624,15 @@ void UpdateSoundMgr(float dt, float dtFrame)
     else s.tClock = static_cast<double>(TickNow()) / 294912000.0 + s_dtClockOffset;
     if (g_fSkipCutFast && !(s_fFrameClockEnv || g_fSndFrameClock))
         s_dtClockOffset = s.tClock - static_cast<double>(TickNow()) / 294912000.0;
+#ifdef __WIIU__
+    SetMonoOutput(CaneWiiU::g_nSpeakers == 1);   // (the console's own sound setting)
+#endif
     LoadSoundBank();
+#ifdef __WIIU__
+    // (for DrawPlaySubtitle, skipcut.cpp: no wait for the mixer's lock on the main thread, 0.7 ms a frame)
+    CaneWiiU::g_idDialogNow = IdDialogCur();
+    CaneWiiU::g_tDialogNow = CaneWiiU::g_idDialogNow == -1 ? 0.0f : TDialog();
+#endif
     UpdateMicNoise(s);   // 0x1FDA48 (the USB headset's microphone)
     // (0x1FDBA8: 'SUKR' 12, the disc tray (UpdateCd's +0xA4); the PC has no tray)
     CSnd* top = PvoiceTop();

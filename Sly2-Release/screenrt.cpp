@@ -5,6 +5,7 @@
 #include "coop.h"
 #include <array>
 #include "screenrt.h"
+#include "transition.h"
 #include "envonce.h"
 #include "worldglobals.h"
 #include "langstore.h"
@@ -342,6 +343,12 @@ void ShowScreenObj(LO* plo, int k)
     }
 }
 
+std::shared_ptr<SCREENOBJ> PsoScreenReady(LO* plo)
+{
+    SCREENRT* p = plo ? Psrt(plo) : nullptr;
+    return p && FReady(p) ? p->pss->pso : nullptr;
+}
+
 // orig: 0x00212A30 (shown idle: its idle time starts again)
 void RefreshScreenObj(LO* plo)
 {
@@ -408,6 +415,15 @@ void SetScreenObjTime(LO* plo, int k, float t)
     SCREENRT* p = Psrt(plo);
     if (p && FReady(p)) p->player.SetPartTime(k, t);
 }
+
+#ifdef __WIIU__
+// (Wii U, transition.cpp: a part just started, played on by dt at once)
+void AdvanceScreenObj(LO* plo, float dt)
+{
+    SCREENRT* p = Psrt(plo);
+    if (p && FReady(p) && p->id7C != -1) p->player.Update(dt);
+}
+#endif
 
 void SelectScreenObjPart(LO* plo, int k)
 {
@@ -723,6 +739,11 @@ void PlaceHudObj(const LO* plo, const CHud::MARK& mark, float dx)
     static const bool s_fDbg = SLY2N_ENV("SLY2N_HUDPLACEDBG") != nullptr;
     if (dx <= 0.0f && !s_fDbg) return;
     glm::vec2 lo, hi;
+#ifdef __WIIU__
+    // (what never moves, the menus foremost: a box in the left corner moves unless its kind stays put, so the bounds of
+    // some thousand triangles are not needed)
+    if (!s_fDbg && !DirHudPlacement(plo, glm::vec2(0.0f), glm::vec2(0.0f))) return;
+#endif
     if (!g_hud.FBoundsSince(mark, lo, hi)) return;
     const int side = DirHudPlacement(plo, lo, hi);
     if (s_fDbg) std::printf("hudplace: 0x%X x %.0f..%.0f y %.0f..%.0f side %d\n", plo->oid, double(lo.x), double(hi.x), double(lo.y), double(hi.y), side);
@@ -789,6 +810,9 @@ void DrawScreenObjs(SW* psw)
         if (it == s_mpsrt.end()) continue;
         SCREENRT* p = it->second.get();
         if (!p->fPlayer || !FVisible(p)) continue;
+#ifdef __WIIU__
+        if (g_transition.wipes == WIPES_Loading && plo != g_transition.ploWipe) continue;   // (hudwidget.cpp DrawHud)
+#endif
         if (!plo->fInWorld) continue;   // (removed from the world: not in its draw list, e.g. a PO's 50724 at its init)
         adraw.emplace_back(plo, p);
     }

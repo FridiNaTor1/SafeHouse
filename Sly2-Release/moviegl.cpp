@@ -69,6 +69,12 @@ void DrawMoviePicture(MOVIEGL& m, const uint8_t* prgba, int cx, int cy)
     int vx = 0, vy = 0, vw = w, vh = h;
     if (w > h * aspect) { vw = int(h * aspect); vx = (w - vw) / 2; }
     else { vh = int(w / aspect); vy = (h - vh) / 2; }
+    if (m.fWide && w > h * aspect)
+    {
+        // (640 x 360 of the picture, 56 lines from its top and 64 from its bottom)
+        vw = w * cx / 640, vh = w * 3 / 4;
+        vx = (w - vw) / 2, vy = (h - vh) / 2 - vh * 4 / 480;
+    }
     // (draw packets, platform/draw_packet.h: the Vulkan renderer; the GL-style state after them as the GL calls below
     // leave it: the masks, depth compare, stencil and blend factors they do not set left as they are)
     const cane::draw::Packets* pk = cane::gl::ActiveBackend() ? cane::gl::ActiveBackend()->packets : nullptr;

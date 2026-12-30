@@ -192,6 +192,9 @@ uniform vec3 dirCamera;     // the camera's view direction (VU const 6)
 noperspective out vec4 vColor;   // (the GS interpolates RGBA and F affinely in screen space; only STQ is perspective)
 out vec2 vUv;
 noperspective out float vFog;
+#ifdef CANE_PAIR
+noperspective out vec4 vColorB;   // (glob.frag CANE_PAIR: the second pass's colour)
+#endif
 
 void main()
 {
@@ -249,6 +252,10 @@ void main()
         if ((recWarp.w & 0x200u) == 0u) duv = vec2(0.0);
     }
     gl_Position = matWorldToClip * posWorld;
+#ifdef CANE_PAIR
+    vec4 c = aRgbaA;
+    vColorB = vec4(aRgbaB.rgb, aRgbaB.a * d.z);
+#else
     vec4 c = icolor == 0 ? aRgbaA : (icolor == 1 ? aRgbaB : rgbaConst);
     float aA = aRgbaA.a;
     if ((icolor == 0 || icolor == 3) && REC_SPEC1(irec).z != 0.0)
@@ -273,6 +280,7 @@ void main()
         if (icolor == 0) c.a = aA;
     }
     if (icolor == 3) c.a *= aA / 128.0;   // a constant colour faded by the vertex alpha
+#endif
     c.a *= d.z;
     vColor = c;
     vUv = aUv + d.xy + duv;

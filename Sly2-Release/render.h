@@ -119,6 +119,12 @@ struct EXTRADRAW
 };
 using PFNEXTRADRAWS = void (*)(const SCENE& scene, std::vector<EXTRADRAW>& aextra);
 extern PFNEXTRADRAWS g_pfnExtraDraws;
+// (the Wii U) called once in the frame's own pass, when everything it reads of the game besides the SCENE is taken: from
+// here to RenderScene's end the game's next step may run on another core (game.cpp). Cleared by the caller.
+extern void (*g_pfnSceneGathered)();
+#ifdef __WIIU__
+extern bool (*g_pfnSceneCover)(int width, int height);   // (render.cpp)
+#endif
 
 struct RENDERSTATS
 {

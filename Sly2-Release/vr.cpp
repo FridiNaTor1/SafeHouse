@@ -8,7 +8,7 @@
 
 #include "vr.h"
 
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(__WIIU__)
 // (no OpenXR, no dlopen on the Switch: VR stays off, the hooks do nothing)
 #include <cstdio>
 namespace vr

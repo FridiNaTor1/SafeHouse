@@ -1,6 +1,9 @@
+#include <cstdio>
 // Textures and shaders: Sly 2's module 0x1EA568-0x1ED7A8 (Sly 1 shd.c) as native loaders. See shd.h.
 
 #include "shd.h"
+#include "../platform/load_tick.h"
+#include "../platform/le_data.h"
 #include "worldglobals.h"
 
 #include "loadtrace.h"
@@ -71,17 +74,18 @@ void LoadClutFromBrx(CLUT* pclut, CBinaryInputStream* pbis)
     LOAD_SCOPE(0x1EA8A8, pbis);
     uint8_t ab[0x10];
     pbis->ReadBytes(ab, sizeof(ab));
-    std::memcpy(&pclut->id, ab + 0x0, 4);
+    cane::endian::LoadLe(&pclut->id, ab + 0x0, 4);
     pclut->texk = ab[0x4];
     pclut->cfilter = static_cast<int8_t>(ab[0x5]);
-    std::memcpy(&pclut->ccolor, ab + 0x8, 2);
-    std::memcpy(&pclut->cgsbit, ab + 0xA, 2);
-    std::memcpy(&pclut->ibBulk, ab + 0xC, 4);
+    cane::endian::LoadLe(&pclut->ccolor, ab + 0x8, 2);
+    cane::endian::LoadLe(&pclut->cgsbit, ab + 0xA, 2);
+    cane::endian::LoadLe(&pclut->ibBulk, ab + 0xC, 4);
     const uint32_t cb = uint32_t(pclut->ccolor) * 4;
     if (pclut->cfilter > 0)
     {
         int16_t afilter[128];
         pbis->ReadBytes(afilter, size_t(pclut->cfilter) * 2);
+        cane::endian::FixLe16(afilter, size_t(pclut->cfilter));
         if (!FFilterMatches(pclut->cfilter, afilter))
         {
             if (pclut->texk != TEXK_Bulk) SkipBytes(pbis, cb);
@@ -103,6 +107,7 @@ void LoadClutFromBrx(CLUT* pclut, CBinaryInputStream* pbis)
         {
             auto argba = std::make_shared<std::vector<uint32_t>>(pclut->ccolor);
             pbis->ReadBytes(argba->data(), cb);
+            cane::endian::FixLe32(argba->data(), argba->size());
             for (uint32_t& rgba : *argba) AdjustRgba(&rgba);
             pclut->pargba = std::move(argba);
         }
@@ -132,20 +137,21 @@ void LoadBmpFromBrx(BMP* pbmp, CBinaryInputStream* pbis)
     LOAD_SCOPE(0x1EAF50, pbis);
     uint8_t ab[0x18];
     pbis->ReadBytes(ab, sizeof(ab));
-    std::memcpy(&pbmp->id, ab + 0x0, 4);
+    cane::endian::LoadLe(&pbmp->id, ab + 0x0, 4);
     pbmp->texk = ab[0x4];
     pbmp->cfilter = static_cast<int8_t>(ab[0x5]);
-    std::memcpy(&pbmp->dx, ab + 0x8, 2);
-    std::memcpy(&pbmp->dy, ab + 0xA, 2);
+    cane::endian::LoadLe(&pbmp->dx, ab + 0x8, 2);
+    cane::endian::LoadLe(&pbmp->dy, ab + 0xA, 2);
     pbmp->psm = ab[0xC];
     pbmp->tbw = ab[0xD];
-    std::memcpy(&pbmp->cgsbit, ab + 0xE, 2);
-    std::memcpy(&pbmp->cb, ab + 0x10, 4);
-    std::memcpy(&pbmp->ibBulk, ab + 0x14, 4);
+    cane::endian::LoadLe(&pbmp->cgsbit, ab + 0xE, 2);
+    cane::endian::LoadLe(&pbmp->cb, ab + 0x10, 4);
+    cane::endian::LoadLe(&pbmp->ibBulk, ab + 0x14, 4);
     if (pbmp->cfilter > 0)
     {
         int16_t afilter[128];
         pbis->ReadBytes(afilter, size_t(pbmp->cfilter) * 2);
+        cane::endian::FixLe16(afilter, size_t(pbmp->cfilter));
         if (!FFilterMatches(pbmp->cfilter, afilter))
         {
             if (pbmp->texk != TEXK_Bulk) SkipBytes(pbis, pbmp->cb);
@@ -194,8 +200,8 @@ void LoadTexFromBrx(TEX* ptex, CBinaryInputStream* pbis)
     LOAD_SCOPE(0x1EB1A8, pbis);
     uint8_t ab[8];
     pbis->ReadBytes(ab, sizeof(ab));
-    std::memcpy(&ptex->oid, ab + 0, 4);
-    std::memcpy(&ptex->grftex, ab + 4, 2);
+    cane::endian::LoadLe(&ptex->oid, ab + 0, 4);
+    cane::endian::LoadLe(&ptex->grftex, ab + 4, 2);
     const int cbmp = ab[6], cclut = ab[7];
     for (int i = 0; i < cbmp; ++i)
     {
@@ -292,13 +298,13 @@ void LoadShdFromBrx(SHD* pshd, CBinaryInputStream* pbis)
     LOAD_SCOPE(0x1EB2F0, pbis);
     uint8_t ab[0x18];
     pbis->ReadBytes(ab, sizeof(ab));
-    std::memcpy(&pshd->id, ab + 0, 4);
+    cane::endian::LoadLe(&pshd->id, ab + 0, 4);
     pshd->shdk = ab[4];
     pshd->grfshd = ab[5];
     pshd->b6 = ab[6];
     pshd->b7 = ab[7];
-    std::memcpy(pshd->argba, ab + 8, 12);
-    std::memcpy(&pshd->unSelfIllum, ab + 0x14, 2);
+    cane::endian::LoadLe(pshd->argba, ab + 8, 12);
+    cane::endian::LoadLe(&pshd->unSelfIllum, ab + 0x14, 2);
     pshd->b16 = ab[0x16];
     const int ctex = ab[0x17];
     for (uint32_t& rgba : pshd->argba) AdjustRgba(&rgba);
@@ -338,7 +344,7 @@ void RelocateBulkRecords(const std::shared_ptr<const std::vector<uint8_t>>& pbul
         const size_t cb = size_t(pclut->ccolor) * 4;
         if (size_t(pclut->ibBulk) + cb > ab.size()) throw std::runtime_error("CLUT outside the bulk block");
         auto argba = std::make_shared<std::vector<uint32_t>>(pclut->ccolor);
-        std::memcpy(argba->data(), ab.data() + pclut->ibBulk, cb);
+        cane::endian::LoadLe(argba->data(), ab.data() + pclut->ibBulk, cb);
         for (uint32_t& rgba : *argba) AdjustRgba(&rgba);
         pclut->pargba = std::move(argba);
         g_shds.mpidclut[pclut->id] = pclut;
@@ -405,11 +411,11 @@ SAA* PsaaLoadFromBrx(bool fOwned, CBinaryInputStream* pbis)
     psaa->fOwned = fOwned;
     pbis->ReadBytes(psaa->ab, sizeof(psaa->ab));
     // orig: 0x001ED8E0 (SAA base init from the description)
-    std::memcpy(&psaa->oid, psaa->ab + 0, 4);
-    std::memcpy(&psaa->grf, psaa->ab + 4, 4);
+    cane::endian::LoadLe(&psaa->oid, psaa->ab + 0, 4);
+    cane::endian::LoadLe(&psaa->grf, psaa->ab + 4, 4);
     uint16_t u;
-    std::memcpy(&u, psaa->ab + 8, 2); psaa->n20 = u;
-    std::memcpy(&u, psaa->ab + 0xA, 2); psaa->cframe = u;
+    cane::endian::LoadLe(&u, psaa->ab + 8, 2); psaa->n20 = u;
+    cane::endian::LoadLe(&u, psaa->ab + 0xA, 2); psaa->cframe = u;
     InitSaa(psaa.get());
     SAA* p = psaa.get();
     g_shds.asaa.push_back(std::move(psaa));
@@ -423,6 +429,7 @@ void LoadShadersFromBrx(SW* psw, CBinaryInputStream* pbis)
 {
     LOAD_SCOPE(0x1EB748, pbis);
     (void)psw;
+    LOADTICK("scripts parsed");
     LoadClutsFromBrx(pbis);
     LoadBmpsFromBrx(pbis);
     const int csaa = pbis->U16Read();
@@ -439,7 +446,9 @@ void LoadShadersFromBrx(SW* psw, CBinaryInputStream* pbis)
     }
     g_shdstats.cshd += cshd;
     LoadBulkFromBrx(pbis);
+    LOADTICK("textures");
     for (SHD* pshd : g_shds.apshdCur) BuildShdPasses(pshd);
+    LOADTICK("shaders");
 }
 
 // orig: 0x001EC8F8 (shader i of the group)
@@ -502,7 +511,9 @@ bool FDecodeTexture(const BMP* pbmp, const CLUT* pclut, std::vector<uint8_t>& rg
         uint32_t index = fT8 ? ab[size_t(i)] : (ab[size_t(i / 2)] >> ((i & 1) * 4)) & 15;
         if (fT8) index = (index & 0xE7) | ((index & 8) << 1) | ((index & 16) >> 1);
         const uint32_t color = index < pal.size() ? pal[index] : 0;
-        std::memcpy(rgba.data() + i * 4, &color, 4);
+        // (the colour's value as RGBA bytes, R first: the same bytes as a little-endian copy)
+        uint8_t* pb = rgba.data() + i * 4;
+        pb[0] = uint8_t(color); pb[1] = uint8_t(color >> 8); pb[2] = uint8_t(color >> 16); pb[3] = uint8_t(color >> 24);
     }
     return true;
 }

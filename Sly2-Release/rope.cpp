@@ -602,7 +602,7 @@ void PlaceRopeMeshScene(ALO* palo, SCENEGLOBSET& sgs)
             g.sRadius = glm::length(mx - mn) * 0.5f;
             SetGlobBoundsGpu(g, g.posCenter, g.sRadius);
         }
-        if (i < sgs.amatGlob.size()) sgs.amatGlob[i] = glm::mat4(1.0f);
+        if (i < sgs.amatGlob.size()) sgs.amatGlob[i] = glm::mat4(1.0f), sgs.NoteGlobMatWritten(i);
         if (i < sgs.aamatBone.size()) sgs.aamatBone[i].clear();
         UpdateGlobVerticesGpu(g);
     }

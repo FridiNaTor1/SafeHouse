@@ -55,6 +55,12 @@ int CModNoticesPosted()
     return s_cposted;
 }
 
+bool FModNotices()
+{
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return !s_anotice.empty();
+}
+
 void DrawModNotices(int width, int height)
 {
     std::vector<std::string> a;
