@@ -46,10 +46,14 @@ def verify_bump(lines):
 
 
 def marker_events(lines):
+    # Both the rider and the mount can report one L3 press in the same frame.
+    # Require two distinct reveal times on each leg (automatic and manual).
+    seen = set()
     for line in lines:
-        match = re.match(r"markers: L3 at \S+ waypoint (\d+)", line)
-        if match:
-            yield "markers: mounted waypoint " + match[1]
+        match = re.match(r"markers: L3 at (\S+) waypoint (\d+)", line)
+        if match and match.groups() not in seen:
+            seen.add(match.groups())
+            yield "markers: mounted waypoint " + match[2]
         yield line
 
 

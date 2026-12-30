@@ -381,10 +381,21 @@ void JOBRIDE3::Update()
         // USA 0x1F5D90: the mount owns the pad, but L3 belongs to its rider.
         // Kaine's m_macro 58 swaps the outgoing and returning waypoints on a
         // task change. Give one quiet cue for the new leg, even after remount.
-        const TASK3* task = g_tasks3.ptaskActive;
-        const bool cue = pg->palo->oid == 15763 && NMode(pg) == 3 && ploRider->oid == 29 &&
-                         task && task->oid != waypointTask && task->nState == 1;
-        if (cue) waypointTask = task->oid;
+        // ptaskActive can still be the introductory camera task. The return
+        // trip does not always claim it. Read the same eight legs as module 58.
+        int leg = -1;
+        if (pg->palo->oid == 15763 && NMode(pg) == 3 && ploRider->oid == 29 &&
+            g_tasks3.pjobCur && g_tasks3.pjobCur->oid == 4369)
+        {
+            for (int id : {4377, 4379, 4383, 4384, 4387, 4388, 4391, 4392})
+                if (const TASK3* t = PtaskFind3(id); t && t->pjob == g_tasks3.pjobCur && t->nState == 1)
+                {
+                    leg = id;
+                    break;
+                }
+        }
+        const bool cue = leg != -1 && leg != waypointTask;
+        if (cue) waypointTask = leg;
         if (GrfPadctlTakePressed(ppc, BTN3_L3, 0.0f)) ShowWorldStats(ploRider);
         else if (cue) RevealWorldMarkers(ploRider);
     }
