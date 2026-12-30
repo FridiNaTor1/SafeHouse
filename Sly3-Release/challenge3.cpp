@@ -12,6 +12,7 @@
 #include "screen3.h"
 #include "ref.h"
 #include "savedata.h"
+#include "hudwidget.h"
 #include "sw.h"
 #include "transition.h"
 #include "game/sly3.h"
@@ -26,6 +27,7 @@
 #include <cstdlib>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 float GSmooth(float gCur, float gTarget, float dt, const SMP* psmp, float* pdgNext);   // xfmath.h (0x11D018 / orig3 0x11E598)
@@ -66,6 +68,7 @@ struct CHALLENGE3
     bool fStartFlag = false;      // (the start request's flag 0x80, SW +0x4348: the job's switch 0x186338 takes it)
 };
 CHALLENGE3 s_chal;
+bool s_fSaveAtStart = false;   // (the end's request flag 0x40: the autosave at the next world start, 0x283A50)
 
 bool FPrint() { return std::getenv("SLY3_CHALPRINT") != nullptr; }
 
@@ -372,6 +375,7 @@ void EndChallenge3(SW* psw)
     if (c.ploHud) HideScreenObj(c.ploHud);
     c.ploHud = nullptr;
     c.fRunning = false;
+    s_fSaveAtStart = true;   // (0x42's 0x40)
     if (c.fCheatReplay) SetEpMenuReturn3(sly3::EP_Isle);
     if (FPrint()) std::printf("challenge3: end %d, back to world %d\n", c.oidNode, c.iworldReturn);
     // (kind 0x42: 0x289070(GAME, the record's world, 0x1A8, 0x42, -1))
@@ -391,6 +395,15 @@ void AbortChallenge3()
     c.ploHud = nullptr;
     if (c.fCheatReplay) g_gamesave = c.gsSaved;
     c.fRunning = false;
+}
+
+// orig3: 0x00284568 from the title's reset of the record (0x184968). The old world is gone by then: its node and HUD get
+// no more events
+void ResetChallengeForTitle3()
+{
+    if (FPrint() && s_chal.fRunning) std::printf("challenge3: %d stopped by the title\n", s_chal.oidNode);
+    s_chal = CHALLENGE3{};
+    s_fSaveAtStart = false;
 }
 
 // The two-player games' score board (class 0xA4, Cops and Robbers' 140111; orig3 its options 1796..1799, Sly 3 EOPIDs
@@ -574,6 +587,8 @@ void ChallengeWorldLoaded3(SW* psw)
 void ChallengeWorldStart3(SW* psw)
 {
     CHALLENGE3& c = s_chal;
+    // (the request's flag 0x40: back from a game, the chooser's save with its record is written, 0x1CFE08)
+    if (std::exchange(s_fSaveAtStart, false)) HudAutoSave(false);
     if (!c.fRunning) return;
     if (c.fResetAtStart && c.mode != 1) ResetChalValues();
     c.fResetAtStart = false;

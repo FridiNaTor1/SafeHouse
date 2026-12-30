@@ -1183,6 +1183,10 @@ void StartTasks3()
         if (px) StartQueuedTask3(px);
         else SetTaskCur3(nullptr);
     }
+    // (its other branch: a start without a queued task drops a checkpoint task that is not in this world, 0x18AAE0(0).
+    // Leaving a two-player game goes to the chooser's world this way: kept, the game's checkpoint task gave the next
+    // episode in the same world, e.g. Cops and Robbers' 1811 in v_ext, the two-player screen mode and its option set)
+    else if (!PtaskFind3(g_gametasks3.oidChk)) SetTaskCur3(nullptr);
     // 0x184B60: every task restored (mode 1). (audit 5 CORE5-06: 0x184B60 runs after the players' placement 0x25B9C0,
     // its restores 0x188CB0 included: they wait with the activation for transition.cpp's start tail, so a restore that
     // moves or adds a character is not undone by the placement. SLY3_TASKRESTORE2=1: the restores here, as before.)

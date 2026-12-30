@@ -1283,6 +1283,12 @@ int IdControlHelpText(LO* player, int k)
 void ExitToGameMenu()
 {
     SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
+    // (0x187040, the current job's end: a game of the chooser's lists ends by 0x283F70 instead)
+    if (FChallengeRunning3())
+    {
+        EndChallenge3(s_psw);
+        return;
+    }
     RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
     if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
 }
@@ -1888,7 +1894,7 @@ std::vector<MENUENT> AentOptions()
     {
         bool f = true;
         if (e.id == m3::TX_NEW) f = fTitle;          // New Game... only at the title
-        else if (e.id == m3::TX_SAVE) f = !fTitle;   // Save Game... only in a game (0x1CFDF8: the card usable)
+        else if (e.id == m3::TX_SAVE) f = !fTitle && !FChallengeRunning3();   // Save Game... only in the story (0x1CFDF8)
         else if (e.id == m3::TX_TWOPLAYER) f = false;   // (0xAA at the title: the two-player game is not ported)
         else if (e.id == m3::TX_CENTER) f = false;      // Center Screen... (the PS2's video position): HUD Placement instead (display options)
         if (f) a.push_back(e);
@@ -2100,7 +2106,7 @@ void SelectEntry(MENUENT& e)
             BroadcastTaskEvent(s_psw, m3::EV_QUIT1, nullptr);
             BroadcastTaskEvent(s_psw, m3::EV_QUIT2, nullptr);
         }
-        if (g_islotChosen >= 0)
+        if (g_islotChosen >= 0 && !FChallengeRunning3())
         {
             if (!NRef(RefSetting("fAutosaveWarned"))) ShowCard(m3::MSG_AUTOSAVE, 1);
             else
@@ -2500,8 +2506,8 @@ void UpdateMenu(SW* psw)
         if (e.pfnUpdate == m3::FN_UPD_SLOT) UpdateSlotEntry(*pe, e);
         else if (e.pfnUpdate == m3::FN_UPD_QUIT)
         {
-            // orig3 0x001D5320: Save and Quit with a slot (and the card usable), else Quit Game
-            const bool fSlot = g_islotChosen >= 0;
+            // orig3 0x001D5320: Save and Quit with a slot and no game of the chooser's lists running, else Quit Game
+            const bool fSlot = g_islotChosen >= 0 && !FChallengeRunning3();
             e.id = fSlot ? m3::TX_SAVEQUIT : m3::TX_QUIT;
             e.vaTab = fSlot ? m3::VA_SAVEQUIT : m3::VA_QUIT;
             e.n = 2;

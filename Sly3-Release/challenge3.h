@@ -83,6 +83,8 @@ const GAMESAVE* PgsChallengeSaved3();
 void EndChallenge3(SW* psw);
 // orig3: 0x00284568: the running challenge stopped silently (a task of another job started: 0x189F38)
 void AbortChallenge3();
+// orig3: 0x00184968's part (the title resets the record): nothing runs any more
+void ResetChallengeForTitle3();
 // The two-player score board (class 0xA4: options 1796..1799): the object's score on the board, -1 none
 int NScore3(const LO* pboard, const LO* plo);
 void ResetScores3();   // (a world loaded)

@@ -681,6 +681,8 @@ void SetEpMenuReturn3(int iep)
     s_ret = EPRETURN{iep == sly3::EP_Trainer ? 1 : 6, iep, 0, 0};
 }
 
+void ResetEpMenuReturn3() { s_ret = EPRETURN{}; }
+
 // (hud.h) the list pages' picture slots (dvd_menu's kind-7 elements 0x649..0x64E): the chosen row's picture, the kind-2
 // item of the list's streamed group (0x16F2B0 of the text owner +0x54: one shader per row, in the rows' order)
 // (hud.h) the Gallery's picture (state 26: the element 0x64E zoomed by +0x134 about the panned point +0x138 / +0x13C:
