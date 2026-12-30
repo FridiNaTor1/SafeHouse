@@ -71,9 +71,20 @@ class Card {
         check(length > 0 && length <= 2048 * 512);
         Bytes out;
         out.reserve(length);
+        // A damaged chain can lead into another file's clusters: it gives back what it took.
+        struct Taken {
+            std::vector<bool>& used;
+            std::vector<uint32_t> clusters;
+            bool kept = false;
+            ~Taken() {
+                if (!kept)
+                    for (const auto cluster : clusters) used[cluster] = false;
+            }
+        } taken{used, {}};
         for (;;) {
             check(c < count && !used[c]);
             used[c] = true;
+            taken.clusters.push_back(c);
             for (unsigned p = 0; p < 2 && out.size() < length; ++p) {
                 auto src = page(first + c, p);
                 out.insert(out.end(), src.data(), src.data() + std::min(size_t(512), length - out.size()));
@@ -81,6 +92,7 @@ class Card {
             const auto link = next(c);
             if (out.size() == length) {
                 check(link == 0xffffffffu);
+                taken.kept = true;
                 return out;
             }
             check((link & 0x80000000u) && link != 0xffffffffu);
@@ -108,18 +120,31 @@ public:
         const auto root = u32(image, 0x3c);
         check(root < count);
         const auto dirs = entries(root, u32(page(first + root), 4));
+        // A damaged file or folder, also another game's, does not take the good saves beside it away.
+        bool damaged = false, any = false;
+        const auto tryRead = [&](uint32_t start, uint32_t n, bool folder) -> Bytes {
+            try {
+                return folder ? entries(start, n) : read(start, n);
+            } catch (const Invalid&) {
+                damaged = true;
+                return {};
+            }
+        };
         for (size_t pos = 1024; pos < dirs.size(); pos += 512) {
             auto d = part(dirs, pos, 512);
             if (!directory(d)) continue;
             const auto folder = nameAt(d, 64);
-            const auto files = entries(u32(d, 16), u32(d, 4));
+            const auto files = tryRead(u32(d, 16), u32(d, 4), true);
             for (size_t at = 1024; at < files.size(); at += 512) {
                 auto f = part(files, at, 512);
                 if (!file(f) || !saveName(nameAt(f, 64)) || !saveSize(u32(f, 4))) continue;
-                const auto bytes = read(u32(f, 16), u32(f, 4));
+                const auto bytes = tryRead(u32(f, 16), u32(f, 4), false);
+                if (bytes.empty()) continue;
+                any = true;
                 receive(folder, nameAt(f, 64), bytes);
             }
         }
+        check(any || !damaged);
     }
 };
 
