@@ -4,6 +4,14 @@ Each replay starts at a checkpoint in a fresh temporary profile. A passing repla
 only covers its segment. The table follows the mission order shared by the retail
 PAL and USA data. A dash means this verifier has no recording for the segment.
 
+To check the extracted files without running the game, use
+`python -B tools/sly3-kaine/verify-chain.py $pal $usa`. This checks the 87 tasks
+from 1841 through 4568, their 99 links, and 39 checkpoint assignments against
+the actual checkpoint objects. Each of the five worlds carries the shared task
+graph. In particular, both vault introductions use point 16367 in world 37,
+with the Gauntlet in world 38 between them. The 14 turret tasks can finish in
+any order before 4455. This data check cannot establish playability.
+
 Run one scenario at a time with an extracted installation of the matching region.
 
 ```powershell
