@@ -16,7 +16,8 @@ SCENARIOS = {NAME: ("35:1844", 23500, OPTIONS, (WORLD, "jobend3: job 4412 state 
 SEAM = "input 24 CROSS@1+24,R2@3+3,L2@9+3,R2@15+3,L2@21+3"
 
 
-def strikes(first, *, length=2600, duration=1, centre=False, outside=False, downhill=0, overtake=()):
+def strikes(first, *, length=2600, duration=1, centre=False, outside=False, downhill=0,
+            overtake=(), inside=(), ease=(), centreline=()):
     """Overlay shoulder attacks and short steering taps on normal path steering."""
     events = []
     for i, t in enumerate(range(3, length - 2, 6)):
@@ -24,17 +25,22 @@ def strikes(first, *, length=2600, duration=1, centre=False, outside=False, down
         if (centre and 210 <= t < 480) or (downhill and t >= 1220):
             continue
         events.append(f"{'R2' if i % 2 == 0 else 'L2'}@{t}+3")
-        if downhill and 345 <= t < downhill:
+        if (downhill and 345 <= t < downhill) or t in centreline:
             continue
-        if outside and 90 <= t < 210:
+        if t in inside:
+            events.append(f"LX=4@{t}+2")
+        elif outside and 90 <= t < 210:
             events.append(f"LX=4@{t}+1")
         elif t >= first and not (outside and 780 <= t < 950 and i % 2):
-            width = 3 if t in overtake else duration
+            width = 3 if t in overtake else 1 if t in ease else duration
             events.append(f"LX=252@{t}+{width}")
     return ",".join(events)
 
 
-def second_exit():
+def second_exit(usa):
+    # The US route collects its fifth charge just before the crossing.
+    if usa:
+        return ",".join(f"LX=252@{t}+3" for t in range(3, 63, 6))
     # Overtake on the lower bend instead of sitting in the firing line.
     events = []
     for i, t in enumerate(range(315, 477, 6)):
@@ -44,7 +50,7 @@ def second_exit():
     return ",".join(events)
 
 
-def controller_route():
+def controller_route(*, usa=False):
     # Loops only watch the live task or launch script. The car steers under
     # normal acceleration, steering, shoulder attacks, damage and collisions.
     steps = ["after-warp 0", "waittask 4418 1 14000 -", "waitpo 38546 600"]
@@ -64,7 +70,14 @@ def controller_route():
             steps.append(f"move {x} {y} {radius} 360 -5500 -850 walk")
         steps.extend(["input 25 CROSS@1+25", "endloop", "holdbtn off", f"waittask {task} 2 2200 -"])
 
-    steps.extend(["loop 1 4418 -1", f"drivepath 15956 790 205 2400 {strikes(30, length=2400, duration=2)}", SEAM])
+    # The US landing closes on the first drone earlier. Shorten the
+    # steering taps at the first contact and pass left after the third crest.
+    opening = strikes(30, length=2400, duration=2, ease=range(333, 435) if usa else ())
+    steps.extend(["loop 1 4418 -1", f"drivepath 15956 790 205 2400 {opening}", SEAM])
+    if usa:
+        for inside in ((), (), range(195, 297)):
+            events = strikes(150, inside=inside)
+            steps.extend(["holdbtn off", f"drivepath 15956 640 190 2600 {events}", SEAM])
     laps(4418, 15956, strikes(150))
     ramp(4421, 4423, [(-15328, -14016), (-15276, -13080), (-15120, -12156), (-15013, -11584)],
          approach=f"drivepath 15956 640 190 2600 {strikes(3)}")
@@ -75,19 +88,28 @@ def controller_route():
     for x, y in [(-3340, 22165), (-3050, 21180), (-2300, 20385), (-1260, 20190),
                  (-230, 20700), (330, 21755), (115, 22855), (-720, 23620), (-1910, 23915)]:
         steps.append(f"move {x} {y} 490 260 -4600 -2300 walk")
-    steps.extend(["holdbtn off", "loop 1 4424 -1", f"drivepath 15970 640 190 2600 {strikes(21, centre=True)}", SEAM])
+    # Stay left of the first drone on the US entry straight.
+    crossing = SEAM + ",LX=4@1+17" if usa else SEAM
+    steps.extend(["holdbtn off", "loop 1 4424 -1", f"drivepath 15970 640 190 2600 {strikes(21, centre=True)}", crossing])
     laps(4424, 15970, strikes(150, centre=True, outside=True))
     ramp(4426, 4428, [(-6292, 24737), (-6466, 25164), (-6503, 25623), (-6355, 26233),
                       (-6091, 26618), (-5707, 26881), (-5099, 27029), (-4644, 26994),
                       (-4221, 26823), (-3790, 26250), (-3076, 25630), (-2826, 25384)],
-         approach=f"drivepath 15970 575 190 2600 {second_exit()}")
+         approach=f"drivepath 15970 575 190 2600 {second_exit(usa)}")
 
     steps.extend(["waittask 4429 1 2200 -", "waitpo 38546 600", "loop 1 4429 -1"])
-    for window in ((), range(861, 963), range(849, 921)):
-        events = strikes(150, downhill=510, overtake=window)
+    for lap, window in enumerate(((), range(861, 963), range(849, 921))):
+        # On the US entry the second drone catches us later, in the bend.
+        relax = range(1053, 1113) if usa and lap == 1 else ()
+        events = strikes(150, downhill=510, overtake=window, centreline=relax)
         steps.extend(["holdbtn off", f"drivepath 15981 640 190 2600 {events}", SEAM])
     laps(4429, 15981, strikes(150, downhill=670))
-    ramp(4431, 4433, [(20636, 9543), (20796, 10213), (21109, 10729), (21569, 11019), (22271, 11030),
+    # The US fifth pickup is at the previous hairpin. Follow the actual
+    # track around the narrow wall before aiming for the same final ramp.
+    climb = [(21200, 3520), (21726, 3807), (22226, 4178), (22472, 4768),
+             (22339, 5304), (21995, 5814), (21670, 6250), (21380, 6691),
+             (21043, 7336), (20857, 7806), (20666, 8547), (20616, 9050)] if usa else []
+    ramp(4431, 4433, climb + [(20636, 9543), (20796, 10213), (21109, 10729), (21569, 11019), (22271, 11030),
                       (22708, 10780), (22966, 10149), (22956, 9665), (23210, 9160),
                       (23200, 8580), (23080, 7780), (22910, 7040), (22752, 6431)])
     steps.extend(["waittask 4434 1 1800 -", "waittask 4434 2 4800 -"])
@@ -190,8 +212,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="sly3-bump-") as directory:
         root = Path(directory)
         (root / f"{NAME}.route").write_text(controller_route(), encoding="ascii")
+        (root / f"{NAME}-usa.route").write_text(controller_route(usa=True), encoding="ascii")
         replay["run"](root, SCENARIOS, verify, __doc__, sizes={NAME: "640x360"},
-                      usa_scenarios=SCENARIOS, rc_scenarios=SCENARIOS)
+                      usa_scenarios=SCENARIOS, usa_routes=SCENARIOS, rc_scenarios=SCENARIOS)
 
 
 if __name__ == "__main__":
