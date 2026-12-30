@@ -91,6 +91,8 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
             order.remove("route: completed at frame ")
             order.insert(order.index("jobend3: job 4396 state 1 ") + 1, "route: completed at frame ")
             expected = tuple(order)
+    if expected is EIGHTH:
+        lines = check_eighth_contacts(lines)
     if expected is RESCUE_TALK:
         lines = check_rescue_shots(lines)
     if expected is RESCUE:
@@ -312,6 +314,37 @@ def grip(oid, code="1D"):
     return f"task3: broadcast 0x{code} object {oid} "
 
 
+def check_eighth_contacts(lines):
+    # 19444 spans the entire alternating section. Its boundary overlaps the
+    # first grab and the last transfer, so neither of those pairs is ordered.
+    prior_releases = 0
+    transfers = 0
+    inside = exited = False
+    for line in lines:
+        if line.startswith(grip(19525, "1E")):
+            prior_releases += 1
+        elif line.startswith(grip(19444)):
+            if prior_releases != 3 or inside or exited or transfers:
+                raise ValueError("Unexpected entry at 19444")
+            inside = True
+        elif line.startswith(grip(19437, "1E")):
+            if not inside:
+                raise ValueError("Missing contact with 19444 during the crossing")
+        elif line.startswith(grip(19441)):
+            if not inside:
+                raise ValueError("Lost contact with 19444 during the crossing")
+            transfers += 1
+        elif line.startswith(grip(19444, "1E")):
+            if not inside or transfers != 4:
+                raise ValueError("Premature exit at 19444")
+            inside, exited = False, True
+        elif line.startswith(grip(16942, "1E")) and not exited:
+            raise ValueError("Missing exit at 19444")
+        yield line
+    if not exited:
+        raise ValueError("Incomplete crossing at 19444")
+
+
 SIXTH = (
     "flow: world 38 m_gauntlet loaded ",
     "task3: state 4480 -> 1 (state 0)",
@@ -351,9 +384,9 @@ EIGHTH = (
     "task3: state 4495 -> 1 (state 0)",
     "exec 4496 [7] 56 releasefx",
     *((grip(19525), grip(19525, "1E")) * 3),
-    grip(19437), grip(19444), grip(19437, "1E"),
+    grip(19437), grip(19437, "1E"),
     *((grip(19441), grip(19441, "1E"), grip(19437), grip(19437, "1E")) * 3),
-    grip(19441), grip(16942), grip(19444, "1E"), grip(19441, "1E"), grip(16942, "1E"),
+    grip(19441), grip(16942), grip(19441, "1E"), grip(16942, "1E"),
     grip(16950), grip(18385), grip(18385, "1E"), grip(16950, "1E"),
     "task3: state 4495 -> 2 (state 1)",
     "task3: state 4497 -> 1 (state 0)",
