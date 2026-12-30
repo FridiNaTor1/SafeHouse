@@ -415,6 +415,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     job.logging = &logging;
     ui::Shell shell;
     shell.game = fixture && fixture->game ? *fixture->game : backend.lastGame();
+    if (!(fixture && fixture->game) && !cane::listed(shell.game)) shell.game = GameId::Sly1;
     ui::GamePage page(backend, job);
     ui::InstallPage install(backend, job);
     ui::SettingsPage settings(backend, job, window);

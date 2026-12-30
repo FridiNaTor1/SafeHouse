@@ -58,7 +58,7 @@ inline std::optional<GameId> gameFromKey(std::string_view key) {
         if (key == g.key) return g.id;
     return std::nullopt;
 }
-// Sly 4 is still in development: SafeHouse shows its page and offers nothing on it. SAFEHOUSE_SLY4=1 in the environment
+// Sly 4 is still in development: SafeHouse only says so under its games. SAFEHOUSE_SLY4=1 in the environment
 // opens what a build with CANE_BUILD_SLY4 holds (install, play, settings, cloud saves, trophies). Read once.
 inline bool sly4Open() {
 #if defined(CANE_PRIVATE_PS3_TOOLS)
@@ -71,6 +71,8 @@ inline bool sly4Open() {
     return false;
 #endif
 }
+// The games the launcher lists: Sly 4 only when it is open.
+inline bool listed(GameId id) { return id != GameId::Sly4 || sly4Open(); }
 // Games that can be installed from a disc image with this launcher.
 inline bool installable(GameId id) {
     return game(id).bootFile != nullptr && (id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3);
