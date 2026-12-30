@@ -23,6 +23,7 @@
 #include "activate.h"
 #include "brx.h"
 #include "clock.h"
+#include "marker.h"
 #include "pe.h"
 #include "po.h"
 #include "projectile.h"
@@ -293,7 +294,15 @@ void UpdateControl(VEHICLE& v)
         break;
     case 1:
     {
-        const PADCTL* ppad = Ppad(v);
+        PADCTL* ppad = Ppad(v);
+        // The car is an SO, so it never runs the actor's marker shortcut.
+        // Accept either stick click on the mission car, leaving the garage
+        // chord and any add-on vehicle bindings alone.
+        constexpr uint32_t sticks = 0x200 | 0x400;
+        if (ppad && ppad->nControl == 1 && FDrivingMissionRcCar3(v.owner) &&
+            (ppad->grfbtn & sticks) != sticks &&
+            GrfPadctlTakePressed(ppad, sticks, 0.0f))
+            ShowWorldStats();
 #ifdef SLY_RUNTIME_BEHAVIOR
         if (const auto* mod = sly3::SpawnSourceForVehicle(g_psw, v.owner); mod && mod->addon)
         {
@@ -869,12 +878,20 @@ NATIVEFN3(0x203EF8, DetachRcCar32);
 
 bool FIsRcCar3(const LO* plo) { return plo && plo->pcls && FIsLoDerivedFrom(plo, 0x55); }
 
+bool FDrivingMissionRcCar3(const LO* plo)
+{
+    // Both editions use 38546. The robot cars and the garage share its class.
+    return g_psw && plo && plo->oid == 38546 && PloPoCurrent(g_psw) == plo &&
+           FIsRcCar3(plo) && !sly3::SpawnSourceForVehicle(g_psw, plo);
+}
+
 // orig3 0x00208030 (vt slot 88, a pickup collected, pickup.cpp GivePickupToCollector3): from a charm (0x69) its +0x1AC
 // more hit points (0x1F43D0: up to the most) (MODES-21)
 void TakePickupRcCar3(LO* pso, LO* ppickup)
 {
     if (!FIsRcCar3(pso) || !ppickup || !FIsLoDerivedFrom(ppickup, 0x69)) return;
-    SetSoHealth3(pso, NSoHealth3(pso) + static_cast<int32_t>(ppickup->U32Field3(0, 0x1AC, 0)));
+    // PAL 0x1F813C / 0x1F81AC gives even an unconfigured charm 10 HP.
+    SetSoHealth3(pso, NSoHealth3(pso) + static_cast<int32_t>(ppickup->U32Field3(0, 0x1AC, 10)));
 }
 
 // orig3 0x203C18: the SO's init, then the tuning

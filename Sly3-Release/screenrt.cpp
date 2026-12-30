@@ -721,13 +721,13 @@ std::unordered_map<const LO*, std::array<std::string, 3>> s_mpcounter3;
 
 
 // orig: 0x00211F90 (class 0x81's update, the task counter: e.g. the satellite dishes, the spice plants): its two task
-// lists (EOPID 1150 -> +0x110 / +0x118, 1151 -> +0x194 / +0x19C; at most 15) counted by state 1 (open) and done; while
+// lists (EOPID 1150 -> +0x110 / +0x118, 1151 -> +0x194 / +0x19C) counted by state 1 (open) and done; while
 // shown the strings 0x2FF (done of the second list), 0x300 (its count), 0x301 (left); hidden (slot 50) when every
 // task is done or none is open, else shown (slot 49, -1)
 void UpdateTaskCounter(SCREENRT* p)
 {
     Update(p);  // 0x212C50
-    auto list = [&](int eopid) {
+    auto list = [&](int eopid, size_t capacity) {
         std::vector<OID> a;
         for (const OPT& o : p->pss->aopt)
             if (o.eopid == eopid)
@@ -736,12 +736,14 @@ void UpdateTaskCounter(SCREENRT* p)
                     if (v.alist.empty()) a.push_back(OID(v.n));
                     for (const OPTVAL& w : v.alist) a.push_back(OID(w.n));
                 }
-        if (a.size() > 15) a.resize(15);
+        if (a.size() > capacity) a.resize(capacity);
         return a;
     };
     // (Sly 3: TASKCOUNTER 0x9F, 0x260398: the lists are EOPIDs 1242 / 1243 (Sly 2's 1150 / 1151), the strings the
     // object's own 864..866 (0x360..0x362 by its slot 55 0x260558: +0x2A8 / +0x2AC / +0x2B0))
-    const std::vector<OID> aA = list(S3EOPID(1150)), aB = list(S3EOPID(1151));
+    // PAL 0x2608E0 and 0x260908 admit 16 gating and 32 displayed tasks.
+    // China uses 30 separate alarm tasks on a single counter.
+    const std::vector<OID> aA = list(S3EOPID(1150), 16), aB = list(S3EOPID(1151), 32);
     int ready = 0, readyB = 0, loading = 0;
     for (OID oid : aB)
     {

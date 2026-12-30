@@ -135,6 +135,7 @@ int VehiclePickupKind(LO*);
 int VehiclePickupState(LO*);
 // Sly 3's RC car (game/rccar3.cpp)
 bool FIsRcCar3(const LO*);
+bool FDrivingMissionRcCar3(const LO*);
 void InitRcCar3(VEHICLE&);                               // orig3 0x203C18
 void PostLoadRcCar3(VEHICLE&);                           // orig3 0x203D88
 void SetRcCarMode3(VEHICLE&, int);                       // orig3 0x2075E8
