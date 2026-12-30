@@ -12,7 +12,7 @@ public partial class MainWindow
         var context=AssistantContext();
         string Plan(params object[] actions) => JsonSerializer.Serialize(new{ revision=context.Revision,summary="GLSL",actions});
         async Task<StudioAiPlan> Preview(params object[] actions) =>
-            await StudioPlanRepair.PreviewAsync(context,Plan(actions),CancellationToken.None);
+            await StudioPlanCheck.PreviewAsync(context,Plan(actions),CancellationToken.None);
         async Task Reject(object action)
         {
             try { await Preview(action); }
@@ -46,7 +46,7 @@ public partial class MainWindow
         if(next.Context.Contains(sky.body) || next.Context.Contains("lib/fx_")) throw new InvalidDataException("Source in context.");
         var replace=JsonSerializer.Serialize(new{revision=next.Revision,summary="Adjust",
             actions=new[]{new {op=sky.op,replace=1,body="return mix(rgb, vec3(0.54, 0.38, 0.61), sfSkyMask(uv) * 0.25);"}}});
-        var adjusted=await StudioPlanRepair.PreviewAsync(next,replace,CancellationToken.None);
+        var adjusted=await StudioPlanCheck.PreviewAsync(next,replace,CancellationToken.None);
         if(adjusted.Steps.Count!=1 || !SameWorkingCopy(applied,CaptureProject())) throw new InvalidDataException("Replace preview.");
         UndoAssistantChange();
         if(!SameWorkingCopy(before,CaptureProject())) throw new InvalidDataException("Shader module undo failed.");

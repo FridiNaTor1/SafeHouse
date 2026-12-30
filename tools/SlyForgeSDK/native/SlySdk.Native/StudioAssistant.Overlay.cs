@@ -16,26 +16,12 @@ internal sealed partial class StudioAssistant
     {
         CollapseChat.ToolTip=T("Compacte weergave","Compact view");
         AutomationProperties.SetName(CollapseChat,CollapseChat.ToolTip.ToString());
-        ExpandChat.Content=T("Chat openen","Open chat");
+        ExpandChat.Content=T("Venster openen","Open window");
         MiniStop.Content=T("Stoppen","Stop");
         MiniPause.Content=T("Pauzeren","Pause");
         AutoCompact.Content=T("Compact volgen","Follow in mini view");
         AutoCompact.ToolTip=T("Volg actieve stappen boven de editor.",
             "Keep the active step visible over the editor.");
-        PreviousChat.Header=T("Eerdere berichten","Earlier messages");
-    }
-    private void RememberChat()
-    {
-        ChatHistory.Children.Clear();
-        var exchanges=conversation.Take(displayed==null ? conversation.Count : Math.Max(0,conversation.Count-1));
-        foreach (var pair in exchanges)
-        {
-            ChatHistory.Children.Add(new TextBlock{Text=pair.Request,TextWrapping=TextWrapping.Wrap,
-                Margin=new Thickness(0,7,0,2),FontWeight=FontWeights.SemiBold});
-            ChatHistory.Children.Add(new TextBlock{Text=pair.Reply,TextWrapping=TextWrapping.Wrap,
-                Margin=new Thickness(0,2,0,6),Foreground=(Brush)FindResource("Muted")});
-        }
-        PreviousChat.Visibility=V(ChatTab.IsChecked==true && ChatHistory.Children.Count>0);
     }
     private void MoveOverlay(object sender,MouseButtonEventArgs e)
     {
@@ -123,16 +109,16 @@ internal sealed partial class StudioAssistant
         MiniPause.Content=PauseSteps.Content;
         int n=displayed?.Steps.Count ?? 0;
         MiniTitle.Text=walking ? (paused ? T("Gepauzeerd","Paused") : host.AssistantScope.GetType().Name.Replace("Window","").Replace("Studio"," Studio").Trim() switch {
-            "Main" or ""=>"SlyForge Studio", var name=>name }) : T("AI-assistent","AI assistant");
+            "Main" or ""=>"SlyForge Studio", var name=>name }) : T("AI koppelen (MCP)","Connect an AI (MCP)");
         MiniCount.Text=walking ? $"{Math.Min(completed+1,n)} / {n}" : "";
         ProgressScale.ScaleX=walking && n>0 ? (double)completed/n : 0;
         string text=walking && displayed!=null && completed<n ? displayed.Steps[completed].Review :
-            Reviewing ? T("Bekijk het voorstel in de chat.","Review the proposal in chat.") :
+            Reviewing ? T("Open het venster om het voorstel te bekijken.","Open the window to review the proposal.") :
             Notice.Text.Length>0 ? Notice.Text : ProjectLabel.Text;
         MiniStep.ToolTip=text;
         text=text.Replace('\r',' ').Replace('\n',' ').Trim();
         MiniStep.Text=text.Length>100 ? text[..97]+"…" : text;
-        Title=compact?"SlyForge Studio":T("AI-assistent • SlyForge Studio","AI assistant • SlyForge Studio");
+        Title=compact?"SlyForge Studio":T("AI koppelen (MCP) • SlyForge Studio","Connect an AI (MCP) • SlyForge Studio");
     }
 }
 public partial class MainWindow

@@ -13,7 +13,7 @@ namespace SlySdk.Native;
 public partial class MainWindow
 {
     // Run under --smoke-studio-assistant in a fresh test directory. No real
-    // account, prompt, existing project, profile, game, or external app is used.
+    // account, AI app, existing project, profile, game, or external app is used.
     private async Task SmokeAssistant(string output)
     {
         if (!IsSmokeTest()) throw new InvalidOperationException();
@@ -59,18 +59,16 @@ public partial class MainWindow
             using var file = new FileStream(Path.Combine(output,label+".png"),FileMode.CreateNew);
             enc.Save(file);
             Check(wnd.BodyScroll.ScrollableWidth < 1 && wnd.BodyScroll.ViewportHeight > 30, "layout "+label);
-            foreach (var b in new[]{wnd.Connect, wnd.Apply,wnd.Discard,wnd.RunExample,wnd.ContextButton,wnd.Revert,
-                wnd.CopyConfig,wnd.Prev,wnd.Play,wnd.Next,wnd.Bridge,wnd.UsePrompt,
+            foreach (var b in new[]{wnd.Apply,wnd.Discard,wnd.RunExample,wnd.ContextButton,wnd.Revert,
+                wnd.CopyConfig,wnd.Prev,wnd.Play,wnd.Next,wnd.Bridge,
                 wnd.SaveWork,wnd.TestWork,wnd.ExportWork,wnd.InstallWork})
                 Check(!b.IsVisible || b.ActualWidth >= b.DesiredSize.Width - b.Margin.Left - b.Margin.Right - 1,"control "+label+" "+b.Name);
         }
         static string Ask(StudioAiRequest c,string actions) =>
             "{\"revision\":\""+c.Revision+"\",\"summary\":\"Test\",\"actions\":"+actions+"}";
-        StudioAssistant WindowForSmoke(string id)
+        StudioAssistant WindowForSmoke()
         {
-            var client = new ChatGptPlanClient(settings.Language != "en",Path.Combine(output,id),
-                new DenyAssistantInternet(), _=>throw new InvalidOperationException("No browser in smoke."));
-            assistant = new StudioAssistant(this,settings.Language != "en",client);
+            assistant = new StudioAssistant(this,settings.Language != "en");
             assistant.Show();
             assistant.Closed += (_,_) => assistant = null;
             return assistant;
@@ -94,9 +92,9 @@ public partial class MainWindow
             modified=false;
             string file=Path.Combine(output,id+"custom.slyn");
             Check(CreateDesignedLevel(file,true),"created local level");
-            var wnd=WindowForSmoke(id+"offline");
+            var wnd=WindowForSmoke();
             await Pump();
-            Check(!wnd.Composer.IsVisible && wnd.Connect.IsVisible, "no account");
+            Check(wnd.Bridge.IsVisible && !wnd.LinkTools.IsVisible && wnd.Config.Text.Length==0, "no connection by itself");
             await Photo(wnd,id+"home");
             var original=CaptureProject();
             foreach (var target in new[]{AiTarget.Level,AiTarget.Shader,AiTarget.Model,AiTarget.Hud})
@@ -137,26 +135,24 @@ public partial class MainWindow
             Refused(()=>c.Preview(Ask(c,"[{\"op\":\"level.npc\",\"kind\":\"ecto\",\"x\":9,\"y\":9}]")));
             Refused(()=>c.Preview(Ask(c,"[{\"op\":\"level.generate\",\"layout\":\"canals\",\"seed\":42,\"guards\":17,\"crates\":1}]")));
             Check(SameWorkingCopy(original,CaptureProject()), "invalid proposals atomic");
-            int retries=0;
             var bad=Ask(c,"[{\"op\":\"level.generate\",\"layout\":\"canals\",\"seed\":42,\"guards\":17,\"crates\":1}]");
-            var fixedPlan=await StudioPlanRepair.ValidateAsync(c,bad,hint=>{
-                Check(!hint.Contains(output,StringComparison.OrdinalIgnoreCase),"no path in repair request");
-                retries++;
-                return Task.FromResult(c.Walkthrough!);
-            },_=>{},CancellationToken.None);
-            Check(retries==1 && fixedPlan.Steps.Count==3 && SameWorkingCopy(original,CaptureProject()), "repair validated and pending");
+            var checkedPlan=await StudioPlanCheck.PreviewAsync(c,c.Walkthrough!,CancellationToken.None);
+            Check(checkedPlan.Steps.Count==3 && SameWorkingCopy(original,CaptureProject()), "checked proposal pending");
             try {
-                await StudioPlanRepair.ValidateAsync(c,bad,_=>{retries++;return Task.FromResult(bad);},_=>{},CancellationToken.None);
-                throw new InvalidDataException("repair exceeded bounds");
-            } catch(StudioAiException) { Check(retries==2,"failed repair stops"); }
+                await StudioPlanCheck.PreviewAsync(c,bad,CancellationToken.None);
+                throw new InvalidDataException("accepted an invalid proposal");
+            } catch(StudioAiException issue) {
+                Check(!issue.Stale && !issue.Guidance.Contains(output,StringComparison.OrdinalIgnoreCase),"no path in the hint");
+            }
             try {
-                await StudioPlanRepair.ValidateAsync(c,bad.Replace(c.Revision,"expired"),_=>throw new InvalidDataException(),_=>{},CancellationToken.None);
-                throw new InvalidDataException("stale repair");
-            } catch(StudioAiException issue) { Check(issue.Stale,"no retry on stale revision"); }
+                await StudioPlanCheck.PreviewAsync(c,bad.Replace(c.Revision,"expired"),CancellationToken.None);
+                throw new InvalidDataException("accepted an old revision");
+            } catch(StudioAiException issue) { Check(issue.Stale,"stale revision"); }
             using(var stop=new CancellationTokenSource()) {
+                stop.Cancel();
                 try {
-                    await StudioPlanRepair.ValidateAsync(c,bad,_=>{stop.Cancel();return Task.FromResult(c.Walkthrough!);},_=>{},stop.Token);
-                    throw new InvalidDataException("cancelled repair");
+                    await StudioPlanCheck.PreviewAsync(c,c.Walkthrough!,stop.Token);
+                    throw new InvalidDataException("cancelled check");
                 } catch(OperationCanceledException) { Check(SameWorkingCopy(original,CaptureProject()),"cancellation leaves original"); }
             }
             var plan=c.Preview(c.Walkthrough!);
@@ -322,11 +318,6 @@ public partial class MainWindow
             Refused(()=>req.Preview(Ask(req,"[{\"op\":\"shader.pipeline\",\"passes\":[\"water\",\"water\"]}]")));
             Refused(()=>req.Preview(Ask(req,"[{\"op\":\"shader.point\",\"row\":[1,4,0,0,0,6,255,255,255,50]}]")));
             Refused(()=>req.Preview(Ask(req,"[{\"op\":\"shader.look\",\"values\":{\"intensity\":0.61}}]")));
-            var snapped=await StudioPlanRepair.ValidateAsync(req,Ask(req,"[{\"op\":\"shader.look\",\"values\":{\"intensity\":0.61}}]"),
-                _=>throw new InvalidDataException("unneeded retry"),local=>Check(local,"local repair"),CancellationToken.None);
-            var expectedLook=req.Preview(Ask(req,"[{\"op\":\"shader.look\",\"values\":{\"intensity\":0.60}}]"));
-            Check(SameWorkingCopy(expectedLook.Steps[0].Frame,snapped.Steps[0].Frame) &&
-                  SameWorkingCopy(prior,CaptureProject()),"local shader snap pending");
             var edits=req.Preview(Ask(req,"[{\"op\":\"shader.look\",\"values\":{\"intensity\":0.60}},{\"op\":\"shader.point\",\"row\":[214,4,0,0,0,80,255,202,144,50]}]"));
             edits.Apply();
             Check(SameWorkingCopy(edits.Steps[^1].Frame,CaptureProject()),"look and point");
@@ -352,7 +343,7 @@ public partial class MainWindow
                 StudioKnowledge.Read("shader:param:waterRain").Contains("waterRain"),"grounded SDK");
             Press(wnd.CollapseChat);
             await Pump();
-            Check(wnd.CompactPanel.IsVisible && !wnd.FullPanel.IsVisible,"mini chat");
+            Check(wnd.CompactPanel.IsVisible && !wnd.FullPanel.IsVisible,"mini view");
             Press(wnd.ExpandChat);
             wnd.Destination.SelectedIndex=(int)AiTarget.Studio;
             wnd.DemoTab.IsChecked=true;
@@ -468,19 +459,13 @@ public partial class MainWindow
         File.WriteAllLines(Path.Combine(output,"assistant-ok.txt"),checks);
     }
 
-    private sealed class DenyAssistantInternet : System.Net.Http.HttpMessageHandler
-    {
-        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
-            System.Net.Http.HttpRequestMessage request,CancellationToken token) => throw new InvalidOperationException("Network disabled.");
-    }
-
     private async Task SmokeAssistantBridge(StudioAssistant wnd,string output,Action<string> step,bool assets=false)
     {
         if (!IsSmokeTest() || project == null) throw new InvalidOperationException();
         static void Press(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         step("bridge setup");
         Press(wnd.Bridge);
-        wnd.Format.SelectedIndex = 2;
+        wnd.Format.SelectedIndex = 0;
         using var cfg=JsonDocument.Parse(wnd.Config.Text);
         var server=cfg.RootElement.GetProperty("mcpServers").EnumerateObject().Single().Value;
         var start=new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute=false,CreateNoWindow=true,

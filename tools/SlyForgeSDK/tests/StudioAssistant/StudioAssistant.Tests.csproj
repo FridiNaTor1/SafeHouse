@@ -7,8 +7,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0"/>
-    <Compile Include="McpFixture.cs;ChatGptPlanOfflineTests.cs;ChatGptResponseTests.cs"/>
-    <Compile Include="../../native/SlySdk.Native/StudioMcp*.cs;../../native/SlySdk.Native/ChatGptPlanClient*.cs"/>
+    <Compile Include="McpFixture.cs"/>
+    <Compile Include="../../native/SlySdk.Native/StudioMcp*.cs"/>
   </ItemGroup>
 </Project>

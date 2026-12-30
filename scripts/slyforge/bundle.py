@@ -29,24 +29,11 @@ NOTICES = {
                    "7CFE74F11EAEF7A239E7C63D33595F924E7922FB3E3F3651014389620B228A07"),
     "MoonSharp": ("moonsharp-devs/moonsharp/3154416e535ab96c0d52bf12e3e472985a1532f4/LICENSE",
                   "0D42AEDD4C41975A7C4E616703DB9423C4BEA0E5108E57E045809A2CB9FB386C"),
-    "Microsoft.IdentityModel": (
-        "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/"
-        "c12c2c787769479031888f48b8101186299741bd/LICENSE.txt",
-        "CBA03F5387B05405E56B688376421ACAE396136AF4B5116738DC6E5160F87DDD"),
-    "Microsoft.Bcl.Cryptography": (
-        "dotnet/dotnet/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/LICENSE.TXT",
-        "CFC21F5E8BD655AE997EEC916138B707B1D290B83272C02A95C9F821B8C87310"),
 }
-# The four IdentityModel packages declare the same MIT license and repository
-# commit in their nuspecs. Require a fresh review when a package version changes.
+# Require a fresh review when a package version changes.
 MANAGED_NOTICES = {
     "AvalonEdit": ("6.3.1.120", "AvalonEdit"),
     "MoonSharp": ("2.0.0", "MoonSharp"),
-    "Microsoft.IdentityModel.Abstractions": ("8.26.0", "Microsoft.IdentityModel"),
-    "Microsoft.IdentityModel.JsonWebTokens": ("8.26.0", "Microsoft.IdentityModel"),
-    "Microsoft.IdentityModel.Logging": ("8.26.0", "Microsoft.IdentityModel"),
-    "Microsoft.IdentityModel.Tokens": ("8.26.0", "Microsoft.IdentityModel"),
-    "Microsoft.Bcl.Cryptography": ("10.0.16", "Microsoft.Bcl.Cryptography"),
 }
 
 
