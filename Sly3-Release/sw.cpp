@@ -13,6 +13,7 @@
 #include "game/task3.h"
 #include "game/items3.h"
 #include "worldparts.h"
+#include "wr.h"
 
 #include "game/cond3.h"
 #include "game/sly3.h"
@@ -66,6 +67,7 @@ SW* g_psw = nullptr;
 // character world beside the game's, before the next world loads)
 void ReleaseSwRuntimeTables()
 {
+    ReleaseSwFloats(g_psw);
     ResetVehicles();  // unlink vehicle controllers and contacts before their XFs disappear
     // Guard animation listeners must be released before their world's objects and target records.
     ResetGuards();
@@ -92,6 +94,7 @@ void ReleaseSwRuntimeTables()
 SW::~SW()
 {
     if (g_psw == this) ReleaseSwRuntimeTables();
+    else ReleaseSwFloats(this);
     ReleaseMurrayScaleControllers(this);
     DeleteSwNavLinks(this);
     aploAll.clear();

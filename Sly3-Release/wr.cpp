@@ -807,7 +807,7 @@ struct FLOATREC
     std::unique_ptr<CTRLFLOAT> apctrl[2];          // +0x130 / +0x134
     int mode = 0;               // +0x138
 };
-std::unordered_map<ALO*, FLOATREC> s_mpfloat;
+std::unordered_map<const LO*, FLOATREC> s_mpfloat;
 WORLD_TABLE(s_mpfloat);
 
 // orig3: 0x0028A408 (the WR's displacement at a world point: no envelope, no anchor)
@@ -961,13 +961,27 @@ struct INITFLOAT
             return CRef(TAGK_Void);
         });
         RegisterObjectMethod3(0x101928, [](LO* plo, const std::vector<CRef>&) {
-            if (auto it = s_mpfloat.find(dynamic_cast<ALO*>(plo)); it != s_mpfloat.end()) StartFloat(&it->second);   // 0x14B7A8
+            if (auto it = s_mpfloat.find(plo); it != s_mpfloat.end()) StartFloat(&it->second);   // 0x14B7A8
             return CRef(TAGK_Void);
         });
         RegisterObjectMethod3(0x1019A0, [](LO* plo, const std::vector<CRef>&) {
-            if (auto it = s_mpfloat.find(dynamic_cast<ALO*>(plo)); it != s_mpfloat.end()) StopFloat(&it->second);   // 0x14B7D8
+            if (auto it = s_mpfloat.find(plo); it != s_mpfloat.end()) StopFloat(&it->second);   // 0x14B7D8
             return CRef(TAGK_Void);
         });
     }
 } s_initfloat;
 }  // namespace
+
+// WORLD_TABLE saves a running world's bindings during a kept load. At unload
+// even stopped bindings must go before a new proxy can reuse the same address.
+void ReleaseSwFloats(const SW* psw)
+{
+    if (!psw || s_mpfloat.empty()) return;
+    for (const auto& owner : psw->aploAll)
+    {
+        auto binding = s_mpfloat.extract(owner.get());
+        if (!binding) continue;
+        StopFloat(&binding.mapped());
+        if (s_mpfloat.empty()) break;
+    }
+}

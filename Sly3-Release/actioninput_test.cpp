@@ -13,6 +13,7 @@
 #include "joy.h"
 #include "lo.h"
 #include "menuwheel.h"
+#include "objmethod.h"
 #include "po.h"
 #include "pcinput.h"
 #include "pcrc.h"
@@ -20,6 +21,8 @@
 #include "step.h"
 #include "so.h"
 #include "sly.h"
+#include "sw.h"
+#include "wr.h"
 #include <cfloat>
 #include <fstream>
 #include "../platform/controller_family.h"
@@ -199,6 +202,59 @@ int sly2actions::SelfTest() {
               "reusing a hidden guard restarts its half-second fade-in");
         check(pooled.grfUpd == (flags | GRFUPD_Update),
               "a dormant guard resumes updates without losing its other flags");
+    }
+
+    // At sea, an attached proxy can still be floating when movie 368 forces a reload.
+    // Keep the transforms alive to inspect both controller chains after world teardown.
+    const auto bindFloat = PfnObjectMethod(0x101848);
+    const auto startFloat = PfnObjectMethod(0x101928);
+    const auto stopFloat = PfnObjectMethod(0x1019A0);
+    check(bindFloat && startFloat && stopFloat, "the wave binding, start and stop methods are registered");
+    if (bindFloat && startFloat && stopFloat) {
+        XF position, rotation, root;
+        position.kind = 1;
+        rotation.kind = 6;
+        position.mat[3].z = 17;
+        WR waves;
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        auto boat = std::make_unique<ALO>();
+        ALO* prop = boat.get();
+        world->aploAll.push_back(std::move(boat));
+        prop->apxfRef[0] = &position;
+        prop->apxfRef[1] = &rotation;
+        prop->apxfRef[2] = &root;
+        std::vector<CRef> args(5);
+        args[0].SetBasic(&waves);
+        args[1].SetS32(-1);
+        args[2].SetF32(10);
+        args[3].SetF32(-1);
+        args[4].SetS32(XFM_Snap);
+        CTRL* rest = PctrlNewPos(prop, &position, -1, XFM_Static, 2, glm::vec4(0));
+        bindFloat(prop, args);
+        check(position.pctrlFirst && position.pctrlFirst->pnext == rest && rotation.pctrlFirst,
+              "four-point flotation drives both transforms above the existing controller");
+        position.mat[3].z = 29;
+        stopFloat(prop, {});
+        check(position.mat[3].z == 17 && position.pctrlFirst == rest && !rotation.pctrlFirst,
+              "stopping restores the pose and the underlying controller");
+        startFloat(prop, {});
+        {
+            SW temporary;
+            temporary.aploAll.push_back(std::make_unique<ALO>());
+        }
+        check(position.pctrlFirst && position.pctrlFirst->pnext == rest && rotation.pctrlFirst,
+              "unloading another world preserves resumed flotation");
+        stopFloat(prop, {});
+        ReleaseSwRuntimeTables();
+        startFloat(prop, {});
+        check(position.pctrlFirst == rest && !rotation.pctrlFirst, "a released proxy address cannot resume old waves");
+        DeleteCtrl(&rest);
+        args[2].SetF32(0);
+        bindFloat(prop, args);
+        check(position.pctrlFirst && !rotation.pctrlFirst, "a new one-point binding drives only translation");
+        world.reset();
+        check(!position.pctrlFirst && !rotation.pctrlFirst, "world destruction unlinks active float controllers");
     }
 
     // PAL Venice guard 56253 has distinct knockout entries for fire and lasers.
