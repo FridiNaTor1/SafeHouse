@@ -1,5 +1,7 @@
 #ifdef _WIN32
 #include "controller_speaker.h"
+#include "controller_bt.h"
+#include "../platform/audio_devices.h"
 
 #include <SDL.h>
 #include <SDL_hidapi.h>
@@ -72,9 +74,15 @@ bool FSetDualSenseSpeaker(SDL_hid_device* device, bool enabled)
     report[8] = enabled ? 0x30 : 0;
     return SDL_hid_write(device, report.data(), report.size()) > 0;
 }
+
+bool WiredSpeakerCandidate(const std::string& activePath, const char* path, unsigned short product)
+{
+    return path && *path && (product == kDualShock4V2 || product == kDualSense) &&
+           !IsBluetoothPad(path, product) && (activePath.empty() || !SDL_strcasecmp(activePath.c_str(), path));
+}
 }
 
-ControllerSpeakerDevice FindControllerSpeaker(const std::vector<std::string>& outputs, unsigned short product)
+ControllerSpeakerDevice FindControllerSpeaker(const std::vector<std::string>& outputs, const std::string& activePath)
 {
     ULONG size = 0;
     if (CM_Get_Device_ID_List_SizeW(&size, kAudioEndpointClass, kAudioEndpointFilter) != CR_SUCCESS || !size)
@@ -84,10 +92,12 @@ ControllerSpeakerDevice FindControllerSpeaker(const std::vector<std::string>& ou
         return {};
 
     using HIDDevices = std::unique_ptr<SDL_hid_device_info, decltype(&SDL_hid_free_enumeration)>;
-    const HIDDevices devices(SDL_hid_enumerate(kSony, product), SDL_hid_free_enumeration);
+    const HIDDevices devices(SDL_hid_enumerate(kSony, 0), SDL_hid_free_enumeration);
+    ControllerSpeakerDevice found;
     for (const SDL_hid_device_info* pad = devices.get(); pad; pad = pad->next)
     {
-        if (!pad->path || pad->usage_page != 1 || pad->usage != 5) continue;
+        if (pad->vendor_id != kSony || pad->usage_page != 1 || pad->usage != 5 ||
+            !WiredSpeakerCandidate(activePath, pad->path, pad->product_id)) continue;
         GUID padContainer{};
         if (!FHidContainer(pad->path, padContainer)) continue;
         for (const wchar_t* id = endpoints.data(); *id; id += std::wcslen(id) + 1)
@@ -104,11 +114,25 @@ ControllerSpeakerDevice FindControllerSpeaker(const std::vector<std::string>& ou
                 CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_FriendlyName, &type,
                     reinterpret_cast<PBYTE>(name.data()), &bytes, 0) != CR_SUCCESS || type != DEVPROP_TYPE_STRING)
                 continue;
-            const std::string output = Utf8Name(name.data());
-            if (!output.empty() && std::count(outputs.begin(), outputs.end(), output) == 1) return {pad->path, output};
+            const std::string output = cane::audio::cleanName(Utf8Name(name.data()));
+            if (output.empty() || std::count(outputs.begin(), outputs.end(), output) != 1) continue;
+            // Until the playing pad is known, never pick a speaker by HID enumeration order.
+            if (!found.path.empty()) return {};
+            found = {pad->path, output, pad->product_id};
         }
     }
-    return {};
+    return found;
+}
+
+bool ControllerSpeakerSelfTest()
+{
+    // Selection only. The offline test must not open a controller or send feature reports.
+    constexpr auto wire = R"(\\?\hid#vid_054c&pid_09cc#pad1)";
+    constexpr auto radio = R"(\\?\hid#{00001124-0000-1000-8000-00805f9b34fb}#pad1)";
+    return WiredSpeakerCandidate({}, wire, kDualShock4V2) &&
+           WiredSpeakerCandidate(R"(\\?\HID#VID_054C&PID_09CC#PAD1)", wire, kDualShock4V2) &&
+           !WiredSpeakerCandidate(R"(\\?\hid#vid_054c&pid_09cc#pad2)", wire, kDualShock4V2) &&
+           !WiredSpeakerCandidate({}, radio, kDualShock4V2) && !WiredSpeakerCandidate({}, wire, 0x05c4);
 }
 
 std::string DefaultWindowsAudioOutput()
