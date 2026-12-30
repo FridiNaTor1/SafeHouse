@@ -682,6 +682,37 @@ int sly2actions::SelfTest() {
         bentley->plo10DC = nullptr;
         bentley->n10E4 = -1;
         bentley->fish.state = -1;
+        {
+            struct DetachHost : SCPTHOST3 {
+                SCPT3 script;
+                bool bound = false, detachWhenTested = false;
+                int after = 0;
+                void SetActorRun(void*, RUN3* run) override { bound = run != nullptr; }
+                void SetActorInteractObject(void*, void*) override {
+                    if (!detachWhenTested) StopScpt3(&script);
+                }
+                bool FActorCmdDone(int, void*, int) override { StopScpt3(&script); return true; }
+                void ScriptEvent(SCPT3*, int) override { ++after; }
+            } detach;
+            auto* prior = &ScptHost3();
+            SetScptHost3(&detach);
+            SCPT3& script = detach.script;
+            script.acmd = {{0, -1, false, 1, 0, {}}, {0x29, -1, true, 0, 2, {-1}}, {0x15, -1, false, 0, 0, {1}}};
+            StartScpt3(&script, &bentleyObject);
+            check(!script.fRunning && !detach.bound, "a self-detaching actor command cannot bind a retired runner");
+            detach.detachWhenTested = true;
+            StartScpt3(&script, &bentleyObject);
+            check(!script.fRunning && !detach.bound && !detach.after, "a stop inside a done test skips the next command");
+            script.acmd = {{0, -1, false, 1, 0, {}}, {0, -1, false, 2, 0, {}},
+                           {0x0E, -1, true, 0, 3, {7, 0}}, {0x4C, -1, false, 0, 0, {}}};
+            StartScpt3(&script, &bentleyObject);
+            check(script.arun.size() == 1 && !script.arun.front()->prunParent,
+                  "a waiting child releases the link to its retired parent");
+            SetScptAlarm3(&script, 7, true);
+            UpdateScpt3(&script, 0.016f);
+            check(!script.fRunning, "camera lookup after the parent has retired is safe");
+            SetScptHost3(prior);
+        }
         // Feed a real wait command to the script runner, with a controllable clock.
         struct CameraHost : SCPTHOST3 {
             float now = 5.0f;

@@ -217,6 +217,9 @@ void SetRunPending(RUN3* p, int icmd, void* ploActor)
     p->icmdPending = icmd;
     if (p->ploPending == ploActor) return;
     if (p->ploPending) s_phost->SetActorRun(p->ploPending, nullptr);
+    // An actor command can detach its own script before SetRunPending returns.
+    // DEPTH only keeps this runner alive until the outer call unwinds.
+    if (ploActor && p->fRetired && !p->fDescend) return;
     p->ploPending = ploActor;
     if (ploActor) s_phost->SetActorRun(ploActor, p);
 }
@@ -345,6 +348,9 @@ void RetireRun(RUN3* p)
         while (p->icmdCur >= 0) Exec(p);
         p->fDescend = false;
     }
+    // A spawned block can outlive its parent. PloBinoc follows this link on later ticks.
+    for (const auto& child : ps->arun)
+        if (child->prunParent == p) child->prunParent = nullptr;
     p->prunParent = nullptr;  // 0x2BF050(run +0x18, 0)
     if (p->pasega)            // 0x22B678
     {
@@ -623,7 +629,7 @@ void ExecCmd(RUN3* p)
             {
                 std::vector<RUN3*> a;
                 for (auto& up : ps->arun)
-                    if (up->prunParent) a.push_back(up.get());
+                    if (up->icmdRoot != 0) a.push_back(up.get());  // spawned, even after its parent ended
                 for (RUN3* q : a) RetireRun(q);
             }
             else
@@ -1626,11 +1632,13 @@ void RunRun(RUN3* p)
             if (buttons & consumedButtons) break;
             s_phost->Testing(*p, p->icmdCur);
             const bool fDone = FCmdDone(p, p->icmdCur);
+            if (FRunRetired(p)) return;
             s_phost->DoneTested(*p, p->icmdCur, fDone);
             if (!fDone) break;
             consumedButtons |= buttons;
         }
         FinishRunPending(p);
+        if (FRunRetired(p)) return;
     exec:
         Exec(p);
         if (FRunRetired(p)) return;
