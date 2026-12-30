@@ -119,7 +119,8 @@ inline ALO* take(SW* world, int id)
         auto*& p = pool[i];
         if (!p) {
             LO* source = modelIn(PswKeptWorld(m.world), OidFromUsa(m.oid), m.cid);
-            if (!source || source->paloParent) return nullptr;
+            // (the biplane belongs to a group object of its level: copied on its own)
+            if (!source) return nullptr;
             p = dynamic_cast<ALO*>(PloPcCloneIntoWorld(world, source, false, nullptr, detach));
             if (!p) return nullptr;
             if (id == Plane) {
@@ -315,7 +316,7 @@ inline const char* spawn(SW* world, int id)
     if (!placement(id, pilot, pos, rot)) return id == Boat ? "Nearby water required" : "No room";
     if (!modelIn(PswKeptWorld(m.world), OidFromUsa(m.oid), m.cid)) return "Not available";
     ALO* copy = take(world, id);
-    if (!copy) return "No room";
+    if (!copy) return id < FirstProp ? "Not available" : "No room";
     if (id < FirstProp && NPoEnabled(copy) < 0 && CpoRegistered() >= 16) return "No room";
     if (m.cid == 0x6f) ResetBreakable(copy);
     SetAloRotation(copy, rot);
