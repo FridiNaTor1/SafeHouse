@@ -4,6 +4,7 @@
 #include "debugmenu.h"
 #include "game/sly3.h"
 #include "game/task3.h"
+#include "game/scptgame3.h"
 #include "challenge3.h"
 #include "debugjobs3.h"
 #include "porttext.h"
@@ -251,6 +252,7 @@ const char* PchzCharacter(const LO* plo)
     if (FIsLoDerivedFrom(plo, sly3::CID_PANDA_KING)) return "Panda King";
     if (FIsLoDerivedFrom(plo, sly3::CID_PENELOPE)) return "Penelope";
     if (FIsLoDerivedFrom(plo, sly3::CID_CARMELITA)) return "Carmelita";
+    if (FIsLoDerivedFrom(plo, 0x57)) return "Dimitri";
     if (FIsLoDerivedFrom(plo, S3CID(0x37))) return "Bentley";
     if (FIsLoDerivedFrom(plo, S3CID(0x36))) return "Murray";
     if (FIsLoDerivedFrom(plo, S3CID(0x46))) return "Safe house";
@@ -289,12 +291,21 @@ void SwitchCharacter(SW* psw, LO* plo)
 {
     LO* pcur = PloPoCurrent(psw);
     if (!plo || plo == pcur) return;
+    // Only the gang shares the character reset slot. Carmelita uses a guard job
+    // and Dimitri needs his swimming state, both set by the script handoff.
+    const bool gang = FIsLoDerivedFrom(plo, sly3::CID_PLAYER);
+    const bool wasGang = pcur && FIsLoDerivedFrom(pcur, sly3::CID_PLAYER);
     if (plo->fRemoved) AddLo(psw, plo);
-    const bool fCurChar = pcur && FIsLoDerivedFrom(pcur, S3CID(0x34));
-    if (fCurChar) TeleportActor(plo, pcur);
-    if (fCurChar) RemoveLo(psw, pcur);
-    EnablePo(psw, plo, 1);
-    if (void* pv = PvNativeVt(plo, 88)) reinterpret_cast<void (*)(LO*, int)>(pv)(plo, 0);
+    if (!plo->fInWorld) { Status("Character not available in this scene"); return; }
+    if (pcur && (wasGang || FIsLoDerivedFrom(pcur, sly3::CID_CARMELITA)) && !FIsLoDerivedFrom(plo, 0x57))
+        TeleportActor(plo, pcur);
+    SetPlayer0Character3(psw, plo);
+    if (PloPoCurrent(psw) != plo) { Status("Character switch failed"); return; }
+    if (wasGang) RemoveLo(psw, pcur);
+    if (gang)
+    {
+        if (void* pv = PvNativeVt(plo, 88)) reinterpret_cast<void (*)(LO*, int)>(pv)(plo, 0);
+    }
     CutCm(&g_cm);
     Status("character: " + StrPlayer(plo) + " (was " + StrPlayer(pcur) + ")");
 }
@@ -774,9 +785,16 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         *pstrTitle = "Character";
         LO* pcur = PloPoCurrent(psw);
         std::vector<LO*> aplo;
-        for (CID cid : {S3CID(0x35), S3CID(0x37), S3CID(0x36)})
+        // Only offer real actors loaded for this world. Pool templates and
+        // detached guard proxies must never receive the controller.
+        for (CID cid : {sly3::CID_JT, sly3::CID_BENTLEY, sly3::CID_MURRAY, sly3::CID_GURU,
+                        sly3::CID_PANDA_KING, sly3::CID_PENELOPE, sly3::CID_CARMELITA, 0x57})
             for (LO* plo : AploOfClass(psw, cid))
+            {
+                if (!plo || (!plo->fInWorld && !plo->fRemoved)) continue;
+                if ((cid == sly3::CID_CARMELITA || cid == 0x57) && !plo->fInWorld) continue;
                 if (std::find(aplo.begin(), aplo.end(), plo) == aplo.end()) aplo.push_back(plo);
+            }
         const bool fSafeHouse = pcur && FIsLoDerivedFrom(pcur, S3CID(0x46));
         if (fSafeHouse)
         {
