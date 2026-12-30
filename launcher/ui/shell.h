@@ -147,7 +147,7 @@ public:
             y += tileH + tileGap;
         }
         if (!listed(GameId::Sly4)) {
-            const std::string note = std::string(cane::game(GameId::Sly4).shortName) + ": " + tr("In development");
+            const std::string note = std::string(cane::game(GameId::Sly4).shortName) + ": " + (sly4Asked() ? tr("Not in this version") : tr("In development"));
             ImFont* f = fonts().caption;
             const ImVec2 size = f->CalcTextSizeA(f->FontSize, w - pad * 2, 0, note.c_str());
             const ImVec2 at{ std::round(o.x + (w - size.x) * 0.5f), y };

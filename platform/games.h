@@ -59,14 +59,18 @@ inline std::optional<GameId> gameFromKey(std::string_view key) {
     return std::nullopt;
 }
 // Sly 4 is still in development: SafeHouse only says so under its games. SAFEHOUSE_SLY4=1 in the environment
-// opens what a build with CANE_BUILD_SLY4 holds (install, play, settings, cloud saves, trophies). Read once.
-inline bool sly4Open() {
-#if defined(CANE_PRIVATE_PS3_TOOLS)
-    static const bool open = [] {
+// opens what a build with CANE_BUILD_SLY4 holds (install, play, settings, cloud saves, trophies); any other build says
+// that it has none. Read once.
+inline bool sly4Asked() {
+    static const bool asked = [] {
         const char* v = std::getenv("SAFEHOUSE_SLY4");
         return v && std::string_view(v) == "1";
     }();
-    return open;
+    return asked;
+}
+inline bool sly4Open() {
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+    return sly4Asked();
 #else
     return false;
 #endif
