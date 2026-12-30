@@ -879,23 +879,6 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
 }
 NATIVEFN3(0x207AE0, FAcceptRcCarContact);
 
-// Placement fields shared by the template and Kaine's proxy bindings. The
-// clips must resolve in this row, including when a previously used row returns.
-void ApplyRcPlacement(VEHICLE& v, const OPT& o)
-{
-    if (o.aval.empty()) return;
-    const OPTVAL& a = o.aval.front();
-    switch (o.eopid)
-    {
-    case 1814: v.rc.steerMax = a.ag[0]; break;
-    case 1815: v.maxSpeed = a.ag[0]; break;
-    case 1825: v.drive = a.ag[0]; break;
-    case 1838: case 1839: v.rc.punch[o.eopid - 1838] = dynamic_cast<ASEG*>(PloOpt(v.owner, a)); break;
-    case 1843: v.rc.steerSpeed = {a.ag[0], a.ag[1], a.ag[2]}; break;
-    case 1844: v.rc.steerLimits = {a.ag[0], a.ag[1]}; break;
-    }
-}
-
 // orig3 0x203EC8 (vt slot 31, a pool row taken again): the SO's 0x1F3C48, then 0x203F38: the hit points full, no flash
 // (+0x39C), the gun's heat / saturation / tracking cleared (+0x404..+0x414), the trail on (+0x458), the mode 0 (0x2075E8)
 // (MODES-21)
@@ -911,12 +894,18 @@ void ResetRcCarSlot31(LO* plo, LO* proxy)
     v.rc.tracked = 0;
     v.rc.trail.clear();
     v.rc.trailOn = true;
+    for (ASEGA*& clip : v.rc.punching) RetractAsegaPp(&clip);
     SetRcCarMode3(v, 0);
-    // AttachProxy installs the overrides after PostLoadVehicle and before
-    // this reset. In m_ext the drone's drive and the player's punchers exist
-    // only here. The following script sets mode 2 and a lookahead, no speed.
-    if (proxy && (proxy->oid == 15881 || proxy->oid == 15063))
-        for (const OPT& o : plo->aopt) ApplyRcPlacement(v, o);
+    // The m_ext patrol is pooled. AttachProxy appends its drive *after*
+    // PostLoadVehicle. The job sets a path and mode 2 but never sets speed.
+    // Read the latest binding each time a drone returns to the course.
+    if (proxy && proxy->oid == 15881)
+        for (auto it = plo->aopt.rbegin(); it != plo->aopt.rend(); ++it)
+            if (it->eopid == 1825 && !it->aval.empty())
+            {
+                v.drive = it->aval.front().ag[0];
+                break;
+            }
 }
 NATIVEFN3(0x203EC8, ResetRcCarSlot31);
 // orig3 0x203EF8 (vt slot 32, the detach): SO's (0x1F3C80), then the clips +0x420 / +0x424 retracted and the engine
@@ -1011,6 +1000,8 @@ void PostLoadRcCar3(VEHICLE& v)
             }
             break;
         case 1810: case 1811: case 1812: case 1813: rc.dust[o.eopid - 1810] = PloOpt(p, a); break;
+        case 1814: rc.steerMax = a.ag[0]; break;
+        case 1815: v.maxSpeed = a.ag[0]; break;
         case 1816: rc.slipReverse = a.ag[0]; break;
         case 1817: v.traction = {a.ag[0], a.ag[1], a.ag[2]}; break;
         case 1818: v.tractionLimits = {a.ag[0], a.ag[1]}; break;
@@ -1019,6 +1010,7 @@ void PostLoadRcCar3(VEHICLE& v)
         case 1822: rc.path = PloOpt(p, a); break;
         case 1823: rc.lookahead = a.ag[0]; break;
         case 1824: rc.rearSteer = a.ag[0]; break;
+        case 1825: v.drive = a.ag[0]; break;
         case 1827: rc.hurtTime = a.ag[0]; break;
         case 1829: rc.resource = PloOpt(p, a); break;
         case 1830: rc.launcher = PloOpt(p, a); break;
@@ -1029,10 +1021,13 @@ void PostLoadRcCar3(VEHICLE& v)
         case 1835: rc.offset = a.ag[0]; break;
         case 1836: rc.engineId = a.n; break;
         case 1837: rc.revId = a.n; break;
+        case 1838: case 1839: rc.punch[o.eopid - 1838] = dynamic_cast<ASEG*>(PloOpt(p, a)); break;
         case 1840: rc.realign = a.n != 0; break;
         case 1841: rc.realignCurve = {a.ag[0], a.ag[1], a.ag[2]}; break;
+        case 1843: rc.steerSpeed = {a.ag[0], a.ag[1], a.ag[2]}; break;
+        case 1844: rc.steerLimits = {a.ag[0], a.ag[1]}; break;
         case 1846: rc.trailOn = a.n != 0; break;
-        default: ApplyRcPlacement(v, o); break;
+        default: break;
         }
     }
     if (rc.rate <= 0.0f) rc.rate = 10.0f;
