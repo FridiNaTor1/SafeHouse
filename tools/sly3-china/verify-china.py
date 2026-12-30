@@ -635,13 +635,13 @@ def verify(lines, expected, *, usa=False):
     handoff = None
     receiver = f"task3: broadcast 0x1D object {object_id(74254, usa)} "
     if usa:
-        if not hits and not race and expected not in (THIEFNET, WEBCAM, BURST, ALARMS, MAZE):
+        if not hits and not race and expected not in (THIEFNET, WEBCAM, BURST, ALARMS, MAZE, CRYPT):
             raise ValueError("This mission requires the PAL recording")
         if expected is DRAGON:
             expected = DRAGON_USA
         if race:
             expected = tuple(race_event(e, True) for e in expected)
-        elif expected not in (BURST, MAZE, ALARMS):
+        elif expected not in (BURST, MAZE, ALARMS, CRYPT):
             expected = tuple(board_event(e, True) for e in expected)
     # For the dragon, input ends during the job handoff. Require the subsequent movie and menu load.
     complete = "route: completed at frame "
@@ -730,7 +730,7 @@ def main():
     usa = (data / "SCUS_974.64").is_file()
     if usa:
         if args.scenario not in ("thiefnet", "webcam", "dragon", "dragon-board", "race",
-                                 "race-retry", "burst", "maze", "alarms") or (data / "SCES_534.09").is_file():
+                                 "race-retry", "burst", "maze", "alarms", "crypt") or (data / "SCES_534.09").is_file():
             parser.error("Use a separate USA installation for a supported route")
         if hashlib.sha1((data / "SCUS_974.64").read_bytes()).hexdigest() != "5941b7877e6bf5dfb8acb2d04a3c5059367f385b":
             parser.error("Expected the retail Sly 3 USA boot file")
@@ -749,7 +749,7 @@ def main():
             route = HERE / f"{args.scenario}-usa.route"
         if args.scenario == "race-retry":
             route = HERE / "race.route"
-        if usa or args.scenario in ("dragon", "dragon-board", "race", "race-retry"):
+        if (usa and args.scenario != "crypt") or args.scenario in ("dragon", "dragon-board", "race", "race-retry"):
             tape = route.read_text(encoding="ascii")
             if args.scenario in ("race", "race-retry"):
                 targets = race_route(tape, usa, retry=args.scenario == "race-retry")

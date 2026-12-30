@@ -1,7 +1,8 @@
 after-warp 0
 waittask 3669 1 800
 waitpo 30 180
-aim 87 11200 8100 run CROSS@15+6
+wait 10
+aim 80 11200 8100 run -
 look 396 7400 8812 3000 L1@50+301
 look 396 7400 8812 3000 L1@42+301
 look 396 7400 8812 3000 L1@42+301
