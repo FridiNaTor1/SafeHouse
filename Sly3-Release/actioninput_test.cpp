@@ -433,7 +433,11 @@ int sly2actions::SelfTest() {
     }
 
     // Minimal native actors let us check context selection without loading a level.
-    for (int cid : {S3CID(0x35), S3CID(0x36), S3CID(0x37)}) { g_acls[cid].cid = cid; g_acls[cid].cidLast = cid + 1; }   // (Sly 3's numbers)
+    // PactorFromLo checks the whole PLAYER range before looking up the step.
+    for (int cid : {S3CID(0x34), S3CID(0x35), S3CID(0x36), S3CID(0x37)}) {
+        g_acls[cid].cid = cid;
+        g_acls[cid].cidLast = sly3::gen::aclass[cid].cidLast;
+    }
     ALO slyObject, caneObject;
     XF rootPose, tipPose, handPose;
     slyObject.pcls = &g_acls[S3CID(0x35)];
@@ -487,6 +491,7 @@ int sly2actions::SelfTest() {
     auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
     check(murray != nullptr, "native Murray created for ball checks");
     if (murray) {
+        check(PactorFromLo(&murrayObject) == murray, "escort actor resolves through the PLAYER class");
         InitActorFields(murray);
         check(GrfAloXpBytes(&murrayObject, 0x100) == 2 && GrfAloXpBytes(&murrayObject, 0x800) == 2 &&
               GrfAloXpBytes(&murrayObject, 0x4000) == 2 && GrfAloXpBytes(&murrayObject, 1) == 0,
