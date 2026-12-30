@@ -13,7 +13,7 @@
 // boost (+0x1A0), Square the brake (+0x1A4), R1 the guns (+0x23C's projectiles from the muzzles +0x244 by the launcher
 // +0x240, +0x27C a second, +0x174 the ammunition unless +0x290), Circle (+ the stick) a barrel roll / U-turns (states
 // 1..4 of +0x2B8), Triangle a loop (5). Out of the player's range (XY > +0x4E2C): state 2 (the fade +0x42C, then put back
-// at the middle facing in, 0x146B80); above the ceiling: state 3 (nose down, the clip +0x2E0, level again); hit by a
+// on the recovery path facing in, 0x146B80); above the ceiling: state 3 (nose down, the clip +0x2E0, level again); hit by a
 // ram: state 4 (the crash avoidance 0x146558). The computer (0x143E50): the target picker 0x1448B0 (the smallest
 // distance, penalized out of the nose's cone, preferring its current target and the player), the chase state 0x144640
 // (0 cruise, 1 chase, 2 evade the plane chasing it), the predicted aim 4500 ahead of the player / 1500 behind a plane, the
@@ -36,6 +36,7 @@
 #include "../clock.h"
 #include "../cm.h"
 #include "../cplcy.h"
+#include "../crv.h"
 #include "../detect.h"
 #include "../lo.h"
 #include "../objmethod.h"
@@ -49,6 +50,7 @@
 #include "../routetele.h"
 #include "../screenrt.h"
 #include "../gauge3.h"
+#include "../hudwidget.h"
 #include "../rumble.h"
 #include "../smrun.h"
 #include "../so.h"
@@ -1064,13 +1066,23 @@ void SteerBack(PLANE3& p)   // 0x146AD0
     p.roll = cmm::GLimitAbs(cmm::RadNormalize(p.eul.z - p.yaw), p.rollMax);
     p.spd = SpeedBoost(p);
 }
-void PutBack(PLANE3& p)   // 0x146B80 (no 0x78B path in h_dogfight: the ring of range - 1000)
+void PutBack(PLANE3& p)   // 0x146B80
 {
     const glm::vec3 posMid = PosMiddle();
-    glm::vec3 d = posMid - PosOf(p.palo);
+    const glm::vec3 from = PosOf(p.palo);
+    glm::vec3 d = posMid - from;
     d.z = 0.0f;
-    d = cmm::LimitVectorLength(d, Bands().rangePlayer - 1000.0f);
-    const glm::vec3 pos = posMid - d;
+    const float range = Bands().rangePlayer;
+    glm::vec3 pos = posMid - cmm::LimitVectorLength(d, std::max(0.0f, range - 1000.0f));
+    // Both editions of h_dogfight have path 1931. Its nearest point puts the
+    // plane back in clear air even when the crash was inside the arena. Keep
+    // the no-path fallback if an edited curve would trigger state 2 again.
+    if (const CRV* path = PcrvFromLo(PloFindSwObjectByOid(g_psw, 0x78B)))
+    {
+        glm::vec3 nearPos = pos;
+        NearestCrvAll(path, from, &nearPos, nullptr, nullptr, nullptr);
+        if (glm::length(glm::vec2(nearPos)) < range && std::isfinite(nearPos.z)) pos = nearPos;
+    }
     SetAloPos(p.palo, pos);
     glm::mat3 m = BuildLookAtMatrixZ(posMid - pos);
     LevelMatrix3(m, &m);
@@ -1670,8 +1682,7 @@ void UpdatePlaneState(PLANE3& p)   // 0x141580
             }
             break;
         case 2:
-            // (the fade +0x42C: while it plays, wait; natively its time is not read: 1 s)
-            if (!p.ploFade || g_clock.t - p.tState > 1.0f)
+            if (!FFadePending3(p.ploFade, false))   // 0x14163C: end of the fade-in
             {
                 PutBack(p);
                 SetState(p, 1);
@@ -1684,7 +1695,13 @@ void UpdatePlaneState(PLANE3& p)   // 0x141580
         case 4:
             if (!p.mode && p.fFadeHit)
             {
-                if (g_clock.t - p.tState > 1.0f) SetState(p, 1);
+                // 0x1416E4..0x141744: move at the end of the impact fade's hold.
+                // This is a surviving plane, so keep its damage, ammo and weapon.
+                if (!FFadePending3(p.fadeHit, true))
+                {
+                    PutBack(p);
+                    SetState(p, 1);
+                }
             }
             else if (g_clock.t - p.tState > 5.0f)
             {

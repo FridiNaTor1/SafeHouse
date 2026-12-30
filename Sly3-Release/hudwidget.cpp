@@ -715,6 +715,16 @@ int g_iviewHud3 = -1;
 int g_iviewScene3 = -1;
 bool g_fFadeSkyPass = false;
 
+bool FFadePending3(LO* plo, bool fIncludeHold)
+{
+    if (!plo || !plo->fInWorld || !g_psw || s_serialFades != g_psw->serial) return false;
+    const auto it = s_mpfadeStart.find(plo);
+    if (it == s_mpfadeStart.end()) return false;
+    float dt = std::bit_cast<float>(UFadeField(plo, 0x4C));
+    if (fIncludeHold) dt += std::bit_cast<float>(UFadeField(plo, 0x50));
+    return g_clock.t - it->second < dt;
+}
+
 int CFadesSky3(glm::vec4* argba, int cmax)
 {
     if (!g_psw) return 0;

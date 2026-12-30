@@ -328,8 +328,11 @@ PICKUP& InitPickup(LO* plo)
         p.sRadius = 45.0f; p.sCollect = 75.0f; p.g1D0 = 250.0f; p.g1D4 = 50.0f; p.g1E4 = 0.2f; p.g1E0 = 0.65f; p.g1A0 = 0.25f;
         p.dtRestLow = 4.0f; p.dtRestHigh = 5.0f;
     }
-    else if (FIsLoDerivedFrom(plo, S3CID(0x5F)))  // 0x1C7E38
-        p.sCollect = 50.0f;
+    else if (plo->Cid() == 0x6B)  // 0x1F9130: the plane's ammo crate
+    {
+        p.sCollect = 450.0f;
+        p.g1A0 = 0.75f;
+    }
     else if (FIsLoDerivedFrom(plo, S3CID(0x5E)))  // 0x1C7648
     {
         p.sRadius = 35.0f; p.sCollect = 40.0f; p.g1D0 = 250.0f; p.g1D4 = 50.0f; p.g1E4 = 0.6f; p.g1E0 = 0.75f;
@@ -1413,6 +1416,15 @@ void ResetCluePlacement(LO* plo, LO* pproxy)
     p->pproxy = pproxy;
     p->fWritten = false;
     SetPickupState(plo, 0);
+    // 0x1F9188: each placement rolls the amount read by TakePickupPlane3.
+    // EOPID 976 overrides the default interval (h_dogfight sets both ends to 1000).
+    if (plo->Cid() == 0x6B)
+    {
+        const float lo = std::bit_cast<float>(plo->U32Field3(0, 0x1A0, std::bit_cast<uint32_t>(50.0f)));
+        const float hi = std::bit_cast<float>(plo->U32Field3(0, 0x1A4, std::bit_cast<uint32_t>(150.0f)));
+        const int rounds = static_cast<int>(lo == hi ? lo : GRandInRange(lo, hi));
+        plo->SetField3(0, 0x1A8, static_cast<uint32_t>(rounds));
+    }
 }
 
 // orig: 0x001C7EA8: the inherited 0x1CB5D0 resets an installed physics pose
