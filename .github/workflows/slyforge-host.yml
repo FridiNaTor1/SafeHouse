@@ -329,7 +329,7 @@ jobs:
               '--mod-level-package-support': 'slyforge-level-package/1',
               '--mod-level-design-support': 'slyforge-level-design/1',
               '--mod-test-world-support': 'slyforge-mod-test-world/1',
-              '--mod-editor-preview-support': 'slyforge-editor-preview/1',
+              '--mod-editor-preview-support': 'slyforge-editor-preview/1\nslyforge-editor-input/1',
               '--editor-skin-support': 'slyforge-skin/1',
               '--guest-dual-level-support': 'slyforge-guest-dual-level/1',
               '--mod-level-atmosphere-support': 'slyforge-level-atmosphere/1',
