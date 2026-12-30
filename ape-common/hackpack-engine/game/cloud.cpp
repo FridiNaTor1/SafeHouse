@@ -127,7 +127,7 @@ void Upload(int slot, int replaceRevision) {
             r.message = errorText(u.error);
         }
         return a;
-    });
+    }, shadownet::AtEnd::Finish);
 }
 
 int DownloadSlot() { return shadownet::saves::freeSlot("hackpack", userDir()); }
@@ -173,6 +173,15 @@ bool Poll(Result& out) {
 }
 
 // ---------------------------------------------------------------- boards
+void HandInWaitingScores() {
+    if (!Ready()) return;
+    shadownet::Task<int> t;
+    t.start([] {
+        const auto e = client().handInWaitingScores();
+        if (e) ape::Log("shadownet: scores wait: %s", e.code.c_str());
+        return 0;
+    });
+}
 void SubmitScore(const std::string& arcade, const std::string& level, uint32_t score) {
     if (score == 0 || !Ready()) return;
     if (DebugMenu_On()) {
@@ -181,7 +190,7 @@ void SubmitScore(const std::string& arcade, const std::string& level, uint32_t s
     }
     const std::string id = "hackpack." + arcade + "." + level;
     // (a detached task: the result is only logged. Without an answer the best score waits on this device, for the next
-    // one that is sent or the next look at a board)
+    // one that is sent, the next look at a board or the next start)
     shadownet::Task<int> t;
     t.start([id, score] {
         auto r = client().submit(id, score, false, {});

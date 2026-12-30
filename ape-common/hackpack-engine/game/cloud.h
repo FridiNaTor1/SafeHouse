@@ -39,6 +39,7 @@ void Cancel();                                // the running request's answer is
 bool Poll(Result& out);                       // true once when the running request finished
 
 // ---- the online stage boards
+void HandInWaitingScores();   // (at the start) what had no answer the last time, on a worker; nothing waits: no request
 void SubmitScore(const std::string& arcade, const std::string& level, uint32_t score);   // fire and forget
 struct Row {
     int rank = 0;

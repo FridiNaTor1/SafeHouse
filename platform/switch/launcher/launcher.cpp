@@ -16,7 +16,7 @@
 #include "../switch_ui.h"
 #include "../../games.h"
 #include "../../installer/view.h"
-#include "../../../shadownet/spy.h"
+#include "../../../shadownet/tasks.h"
 #include "switch_assets.h"
 #include "launcher_assets.h"
 
@@ -495,8 +495,8 @@ int main(int argc, char** argv)
             return 0;
         }
     }
-    // (what the game still asks ShadowNet when it ends does not hold the end up)
-    AtGameEnd([] { shadownet::spy::refuse(true); });
+    // (what the game still asks ShadowNet when it ends: the threads end before the program does)
+    AtGameEnd(shadownet::finishTasks);
     // (the launcher's screen stays up: the game takes its window over, as after its installer; a game with its own
     // graphics backend closes it, RunGame)
 #ifdef CANE_BUNDLED_JETPACK

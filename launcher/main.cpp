@@ -1017,6 +1017,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
+    shadownet::finishTasks();   // (the window is gone; the ShadowNet page, which its workers use, not yet)
     return 0;
 }
 // --pointer / --pointer-mouse: replay pointer events after the nav presses (fixtures.h).

@@ -207,7 +207,7 @@ private:
         if (m_fixture) return;
         m_op = op;
         m_error.clear();
-        m_task.start(std::forward<F>(fn));
+        m_task.start(std::forward<F>(fn), shadownet::AtEnd::Finish);   // (what the player asked for, also when they quit at once)
     }
     void poll() {
         if (m_task.ready()) {
