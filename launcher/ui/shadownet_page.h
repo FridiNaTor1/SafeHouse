@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -98,7 +99,7 @@ public:
                                {"platform", "windows"}, {"uploaded_at", t - 86400}, {"progress", {{"percent", 64}}}};
         m_savesLoaded = true;
         m_local.clear();
-        for (const auto& g : kGames) m_local[g.key] = {};
+        for (const auto& g : gameRows()) m_local[g.key] = {};
         for (int i : {0, 1, 4}) {
             shadownet::saves::Slot s;
             s.index = i;
@@ -146,7 +147,7 @@ public:
     void draw(bool gameRunning) {
         poll();
         m_gameRunning = gameRunning;
-        titleBar("ShadowNet", false, tr("Your SafeHouse account: Cross-Saves between your devices and the leaderboards of every game."));
+        titleBar("ShadowNet", false, tr("Your SafeHouse account: Cross-Saves between your devices and the leaderboards of Bentley's Hackpack."));
         messages();
         if (!m_signedIn) {
             if (!m_trophiesBelow) signedOutForms();
@@ -187,6 +188,8 @@ private:
     };
     static constexpr GameRow kGames[] = { { "sly1", GameId::Sly1 }, { "sly2", GameId::Sly2 }, { "sly3", GameId::Sly3 },
                                           { "hackpack", GameId::Hackpack }, { "sly4", GameId::Sly4 } };
+    // (Sly 4, the last, only with SAFEHOUSE_SLY4=1: platform/games.h sly4Open)
+    static std::span<const GameRow> gameRows() { return std::span<const GameRow>(kGames).first(sly4Open() ? 5 : 4); }
 
     // ------------------------------------------------------------------ state
     void loadLocal() {
@@ -435,7 +438,7 @@ private:
     void loadSaves() {
         if (m_fixture || m_savesLoading) return;
         m_local.clear();
-        for (const auto& g : kGames) m_local[g.key] = shadownet::saves::list(g.key, m_backend.userDir(g.id));
+        for (const auto& g : gameRows()) m_local[g.key] = shadownet::saves::list(g.key, m_backend.userDir(g.id));
         m_savesLoading = true;
         m_savesTask.start([this] { return m_client.saves(); });
     }
@@ -465,7 +468,7 @@ private:
         if (m_savesLoading) working();
         gap(6);
         const float w = std::min(ImGui::GetContentRegionAvail().x, px(1000));
-        for (const auto& g : kGames) {
+        for (const auto& g : gameRows()) {
             ImGui::PushID(g.key);
             beginCard("sn-game", { w, 0 }, 18);
             text(game(g.id).title, fonts().heading);

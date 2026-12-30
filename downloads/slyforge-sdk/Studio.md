@@ -30,22 +30,40 @@ Open an existing `.slyn` to change a sample. For a fresh project choose **New pr
 
 ## Build a scoring beacon without code
 
-Start from the main Studio window. The built-in example runs locally without a chat account.
+Start from the main Studio window. The built-in example runs locally without an AI app.
 
-1. Choose **Tools → AI assistant… → Control Studio · editors and controls**.
+1. Choose **Tools → Connect an AI (MCP)… → Control Studio · editors and controls**.
 2. Open **Local demo → Play example**. Review the steps. They open Logic Studio, place a beacon and connect a proximity event to a score change and a rotation. The HUD includes a score label and a bar.
 3. Choose **Run in Studio**. Follow the highlighted controls. **Pause** and **Resume** control the sequence. **Stop** leaves completed edits in the editor.
 4. In Logic Studio, inspect the connections and change the score increment from 10 to 5. Choose **Validate**, save a copy and press **F5**. In the temporary Test World, walk into range and check that the beacon turns and the score goes up by five. Stop the playtest before exporting.
 
 To build your own graph from scratch, choose **Logic Studio · no-code mod…**. Connect matching ports, start each action chain at an event and resolve validation errors before export.
 
-### Use a connected assistant
+### Connect an AI app (optional)
 
-For a custom request, choose **Current project**, a new level, model, HUD or shader project, or **Control Studio**. With the last option, try *“Add a beacon that rotates when I enter its radius. Award ten points and show the score on the HUD.”*
+Studio has no AI of its own and never asks for an account. Any AI app that supports [MCP](https://modelcontextprotocol.io) (Model Context Protocol) over stdio can connect to the project that is open. Nothing is connected until you start it.
 
-- **ChatGPT** uses your account and an eligible plan. Check **Shared data** before sending a request. Your prompt and the displayed project context can leave the computer. Keep private details out of the prompt.
-- **Connect apps** creates a temporary MCP connection for a client such as Codex or Claude Code. Approve only the intended client. It can search the bundled reference with `search_sdk` and `read_sdk` and check a proposal with `validate_plan`. Closing the assistant ends the connection.
-- Review each proposal in Studio. Choose the destination locally and check any file or permission prompts. Verify the playtest and export result yourself before installing the package.
+1. Choose **Tools → Connect an AI (MCP)…** and select what you are working on: **Current project**, a new level, model, HUD or shader project, or **Control Studio**.
+2. Choose **Create temporary connection** and copy the text for your app. **Any MCP app · JSON** fits most of them:
+
+   ```json
+   {
+     "mcpServers": {
+       "slyforge": {
+         "command": "C:\\...\\SlySdk.exe",
+         "args": ["--studio-mcp", "<code of this connection>"]
+       }
+     }
+   }
+   ```
+
+   **Any MCP app · command** is the same as one line, for apps that ask for a command. The other entries are ready-made examples for single apps.
+3. Your app appears in Studio with its name and process number. Approve only the app that you started yourself. Its name is not verified.
+4. Ask for a change in your app, for example *“Add a beacon that rotates when I enter its radius. Award ten points and show the score on the HUD.”* The proposal appears in Studio. Nothing changes until you choose **Apply changes** or **Run in Studio**.
+
+An approved app can read the project context (see **Shared data**), search the bundled reference with `search_sdk` and `read_sdk` and check a proposal with `validate_plan`. It cannot read files, apply a proposal or install a mod by itself. What the app does with the context is subject to its own terms. The connection works for programs of the same Windows account on this computer only and ends when you stop it, change the project or close the window.
+
+Choose the destination locally and check any file or permission prompts. Verify the playtest and export result yourself before installing the package.
 
 ## Try Astra Jetpack Pro
 

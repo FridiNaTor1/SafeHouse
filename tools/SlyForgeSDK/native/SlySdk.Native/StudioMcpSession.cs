@@ -56,6 +56,8 @@ internal sealed class StudioMcpSession : IDisposable
     private static string Ps(string value) => "'" + value.Replace("'", "''") + "'";
     private string TomlArgs => $"[{TomlString(StudioMcpWire.Switch)}, {TomlString(Endpoint)}]";
     internal string DesktopJson => Config(true);
+    // The two parts of any client's "stdio server" form: the program and its arguments.
+    internal string CommandLine => $"\"{StudioMcpWire.Executable}\" {StudioMcpWire.Switch} {Endpoint}";
     internal string CodexToml => $"[mcp_servers.slyforge]\ncommand = {TomlString(StudioMcpWire.Executable)}\nargs = {TomlArgs}\n";
     internal string ClaudePowerShell => "claude --mcp-config " + Ps(Config(false));
     internal string CodexPowerShell => "codex -c " + Ps("mcp_servers.slyforge={command=" +

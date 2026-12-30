@@ -117,18 +117,18 @@ namespace
 
 // orig 0x00161798 / 0x001617E0: the coins (as shop.cpp's); setting them shows the counter (0x161868) (orig3: 0x1852E0, the same C in the Sly 3 decomp)
 int CCoins() { CRef r = RefGetProgress({"loot", "ccoin"}); return r.m_tagk == TAGK_S32 ? r.m_n : r.m_tagk == TAGK_F32 ? int(r.m_g) : 0; }
+// (orig3 0x185328 keeps the balance within 0..999999, whatever adds to it)
 void SetCoins(int n)
 {
     CRef r;
-    r.SetS32(n);
+    r.SetS32(std::clamp(n, 0, 999999));
     FSetProgress({"loot", "ccoin"}, r);
     ShowCoinCounter();
 }
-// orig: 0x001C67A0 (a coin counted). (The reference with the 100% card stays at 9999 after a coin: the progress value's
-// limit, not in 0x1C67A0 / 0x1617E0 themselves; natively kept here.)
+// orig3 0x1F7C78 (a coin counted: 0x1852E0 + 1 through 0x185328)
 void AddCoin()
 {
-    SetCoins(std::min(CCoins() + 1, 9999));
+    SetCoins(CCoins() + 1);
     if (std::getenv("SLY2N_PICKUPPRINT")) std::printf("pickup: coin credited, balance %d\n", CCoins());
 }
 
@@ -733,7 +733,7 @@ void SetOtherPickupState(LO* plo, PICKUP& p, int n)
             if (index >= 0 && index < 64)
             {
                 const int amount = int(g_disc.U32Elf(0x349070 + 12u * static_cast<uint32_t>(index)));
-                if (amount > 0) SetCoins(std::min(CCoins() + amount, 9999));
+                if (amount > 0) SetCoins(CCoins() + amount);
             }
             StartPickupPe(p.ppeCollect);  // orig3 +0x194
             if (p.ploCollect)
@@ -1560,4 +1560,4 @@ int IlootIndexOfPickup(LO* plo)
     return p && p->iloot >= 0 && p->iloot < static_cast<int>(p->aloot.size()) ? p->aloot[p->iloot].index : -1;
 }
 
-void AddCoins3(int n) { SetCoins(std::clamp(CCoins() + n, 0, 9999)); }   // (orig3 0x185328(G, 0x1852E0(G) + n): ship3.cpp)
+void AddCoins3(int n) { SetCoins(CCoins() + n); }   // (orig3 0x185328(G, 0x1852E0(G) + n): ship3.cpp)

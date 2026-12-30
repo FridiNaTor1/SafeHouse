@@ -32,8 +32,8 @@ public partial class MainWindow
         ToolbarBuilder.ToolTip = T("Nieuw model ontwerpen","Design a new model");
         ToolbarScene.ToolTip = T("Objecten in de projectscène plaatsen","Place objects in the project scene");
         FindToolsMenu.Header = T("Zoek gereedschap…","Find tools…");
-        AssistantMenu.Header = T("AI-assistent…","AI assistant…");
-        AssistantStatus.ToolTip = T("AI-assistent openen","Open the AI assistant");
+        AssistantMenu.Header = T("AI koppelen (MCP)…","Connect an AI (MCP)…");
+        AssistantStatus.ToolTip = T("Een AI-app koppelen (MCP)","Connect an AI app (MCP)");
         ToolbarCommandsCaption.Text = ShortcutTip("Zoek  Ctrl+K", "Find  Ctrl+K");
         ToolbarCommands.ToolTip = ShortcutTip("Zoek opdrachten en editors · Ctrl+K","Find commands and editors · Ctrl+K");
         foreach (var b in new[] { ToolbarCommands, ToolbarBuilder, ToolbarScene, ToolbarWorlds })

@@ -230,6 +230,19 @@ def folder_tests(launcher, work):
         result = json.loads(result_file.read_text()) if result_file.is_file() else {}
     check(result.get('ok') is True and result.get('version') == '0.1.57', 'update: the result for the next start')
 
+    # Windows' way: a copy of the new version's program swaps the files with the plan the old version wrote
+    staging = work / 'helper' / '.update'
+    for version, wanted in (('0.1.57', True), ('0.1.58', False)):
+        shutil.rmtree(work / 'helper', ignore_errors=True)
+        target = make_folder(work / 'helper' / 'target', launcher, 'old')
+        source = make_folder(staging / 'unpacked' / LINUX_NAME, launcher, 'new')
+        (staging / 'plan.json').write_text(json.dumps({'kind': LINUX_KEY + 'tar', 'source': str(source), 'target': str(target),
+                                                       'staging': str(staging), 'version': '0.1.57', 'from_version': '0.1.45'}))
+        code, out = run(source / 'bin' / 'safehouse', ['--apply-update', str(staging / 'plan.json')],
+                        {**env, 'SAFEHOUSE_UPDATE_TEST_VERSION': version})
+        done = (target / 'share' / 'version.txt').read_text() == 'new\n'
+        check((code == 0) == wanted and done == wanted, f'helper of version {version}: ' + ('updated' if wanted else 'an older plan is refused'))
+
     # file:// and the curl program (no libcurl)
     file_api = work / 'file-api'
     file_api.mkdir()

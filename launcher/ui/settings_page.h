@@ -192,15 +192,9 @@ public:
     bool hackpack() const { return m_game == GameId::Hackpack; }
     // (Sly 4: its Settings.ini is the Hackpack's schema, platform/sly4_settings.h; the rows Sly4-Release reads: display,
     // graphics, the audio output and language, the controller bindings, Spark Runner. Its own options (brightness, the
-    // volumes, vibration, camera inversion) are the in-game Options page's sly4-options.ini. Private builds only.)
+    // volumes, vibration, camera inversion) are the in-game Options page's sly4-options.ini. Only with SAFEHOUSE_SLY4=1.)
     bool sly4() const { return m_game == GameId::Sly4; }
-    static bool sly4Shown() {
-#if defined(CANE_PRIVATE_PS3_TOOLS)
-        return true;
-#else
-        return false;
-#endif
-    }
+    static bool sly4Shown() { return sly4Open(); }   // (platform/games.h)
     bool apeGame() const { return hackpack() || sly4(); }   // (the shared engine's games: the Hackpack's schema)
     // (the Hackpack's settings only in a CANE_BUILD_BENTLEY build)
     bool hackpackShown() const {
@@ -1036,7 +1030,7 @@ private:
         std::vector<GameId> ids{ GameId::Sly1, GameId::Sly2, GameId::Sly3 };
         if (hackpackShown()) games.push_back(cane::game(GameId::Hackpack).shortName), ids.push_back(GameId::Hackpack);
         else if (hackpack()) m_game = GameId::Sly1;
-        // (Sly 4 in a private build: CANE_PRIVATE_PS3_TOOLS)
+        // (Sly 4 only with SAFEHOUSE_SLY4=1: platform/games.h sly4Open)
         if (sly4Shown()) games.push_back(cane::game(GameId::Sly4).shortName), ids.push_back(GameId::Sly4);
         else if (sly4()) m_game = GameId::Sly1;
         int index = int(std::find(ids.begin(), ids.end(), m_game) - ids.begin());

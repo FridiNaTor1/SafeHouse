@@ -11,12 +11,11 @@
 </p>
 
 <p align="center">
-  <a href="downloads/slyforge-sdk/README.md#downloads"><b>Sly 3 for Windows</b></a> ·
-  <a href="https://github.com/FridiNaTor1/SafeHouse/releases">Upstream downloads</a> ·
+  <a href="https://github.com/FridiNaTor1/SafeHouse/releases"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
-  <a href="https://mr-shakos.github.io/SafeHouse/slyforge/"><b>SlyForge Studio</b></a> ·
+  <a href="https://mr-shakos.github.io/SafeHouse/slyforge/">SlyForge Studio</a> ·
   <a href="docs/BUILDING.md">Building</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
   <a href="https://discord.com/invite/SfvzvMg7Mk">Discord</a>
@@ -43,14 +42,43 @@ Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA
 Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
 (`SCKA-20063`). Bentley's Hackpack uses the USA release (NPUA80882).
 
+## Download and play
+
+1. Get the latest package from the **[Releases page](https://github.com/FridiNaTor1/SafeHouse/releases)**:
+
+   | System | Package |
+   | --- | --- |
+   | Windows | `SafeHouse-Launcher-Windows-x86_64-Setup.exe` (installer) or `...-Portable.zip` (unzip and open `SafeHouse.exe`) |
+   | Windows on ARM | `SafeHouse-Launcher-Windows-arm64-Setup.exe` or `...-Portable.zip` |
+   | Linux / Steam Deck | `SafeHouse-Launcher-Linux-x86_64.AppImage` (make it executable and open it) or `...-Linux-x86_64.tar.gz` |
+   | Linux on ARM (Steam Frame) | `SafeHouse-Launcher-Linux-aarch64.AppImage` or `...-Linux-aarch64.tar.gz` |
+   | macOS | `SafeHouse-Launcher-macOS-arm64.dmg` (Apple Silicon) or `...-macOS-x86_64.dmg` (Intel) |
+   | Android / Meta Quest (preview) | `SafeHouse-Android-arm64-v8a.apk` |
+   | Nintendo Switch (homebrew) | `SafeHouse.nro`, copied to `sdmc:/switch/SafeHouse/` |
+   | Nintendo Switch 2 (kaiHEN homebrew) | `SafeHouse-NX2.nro`, copied to `sdmc:/switch/SafeHouse/` |
+
+2. Open **SafeHouse**, pick a game, choose **Install** and select (or drag in) your disc image (`.iso` or `.chd`).
+   The image is checked first: the game, the region, the free space and whether the image is complete.
+3. Choose **Play**.
+
+For Bentley's Hackpack, open its game page and choose **Install** to check for
+the USA version (NPUA80882) in RPCS3. You can also choose a folder or ZIP
+containing the game .pkg, unlock .pkg and full-game .rap license. After
+installing, **Reinstall** opens the same source choices. On Nintendo Switch and Switch 2,
+install the game on your computer, then copy the installed `hackpack` folder
+next to the SafeHouse `.nro` on the SD card, so that the card has
+`hackpack/data/index.hpi` there. Until then its cover is dimmed and says "Not installed".
+
+The launcher keeps itself up to date: it checks for a new release at startup and updates in place, leaving your saves
+and games alone ([details](docs/FAQ.md#how-do-i-update)).
+On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the game's page. More help:
+[FAQ and troubleshooting](docs/FAQ.md).
+
 ## SlyForge Studio for Sly 3
 
-[Download Studio 1.2.0 for Windows x64](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [What's new](https://mr-shakos.github.io/SafeHouse/slyforge/#studio-120) · [Setup and first project](downloads/slyforge-sdk/Studio.md) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/)
+[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Get started](https://mr-shakos.github.io/SafeHouse/slyforge/#start) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/)
 
-**SlyForge Studio 1.2.0** lets you connect events to actions in Logic Studio, build a HUD and edit multi-pass shaders. Try the [beacon and score demo](downloads/slyforge-sdk/Studio.md#build-a-scoring-beacon-without-code) without an account. Press **F5** to test with your own extracted Sly 3 data. SafeHouse and Studio have separate releases.
-
-**Astra Jetpack Pro comes pre-installed on supported new SafeHouse installations.**
-Open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the gadget menu, jump and hold its assigned button. You can [remove or restore it](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) at any time.
+**Astra Jetpack Pro** is an example mod that comes with SafeHouse, switched off. To try it, open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the gadget menu, jump and hold its assigned button. You can [remove or restore it](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) at any time.
 
 | [Fly over Venice with Astra](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) | [Plan a patrol in the original level](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) |
 | :---: | :---: |
@@ -78,38 +106,6 @@ Open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the g
 [Explore the editor gallery in English or Dutch](https://mr-shakos.github.io/SafeHouse/slyforge/#tools)
 
 </details>
-
-## Download and play
-
-1. For **Sly 3 with SlyForge mods** on Windows x64, see the [game and editor downloads](downloads/slyforge-sdk/README.md#downloads). For the other games and platforms, choose a package from [upstream releases](https://github.com/FridiNaTor1/SafeHouse/releases).
-
-   | System | Package |
-   | --- | --- |
-   | Windows | `SafeHouse-Launcher-Windows-x86_64-Setup.exe` (installer) or `...-Portable.zip` (unzip and open `SafeHouse.exe`) |
-   | Windows on ARM | `SafeHouse-Launcher-Windows-arm64-Setup.exe` or `...-Portable.zip` |
-   | Linux / Steam Deck | `SafeHouse-Launcher-Linux-x86_64.AppImage` (make it executable and open it) or `...-Linux-x86_64.tar.gz` |
-   | Linux on ARM (Steam Frame) | `SafeHouse-Launcher-Linux-aarch64.AppImage` or `...-Linux-aarch64.tar.gz` |
-   | macOS | `SafeHouse-Launcher-macOS-arm64.dmg` (Apple Silicon) or `...-macOS-x86_64.dmg` (Intel) |
-   | Android / Meta Quest (preview) | `SafeHouse-Android-arm64-v8a.apk` |
-   | Nintendo Switch (homebrew) | `SafeHouse.nro`, copied to `sdmc:/switch/SafeHouse/` |
-   | Nintendo Switch 2 (kaiHEN homebrew) | `SafeHouse-NX2.nro`, copied to `sdmc:/switch/SafeHouse/` |
-
-2. Open **SafeHouse**, pick a game, choose **Install** and select (or drag in) your disc image (`.iso` or `.chd`).
-   The image is checked first: the game, the region, the free space and whether the image is complete.
-3. Choose **Play**.
-
-For Bentley's Hackpack, open its game page and choose **Install** to check for
-the USA version (NPUA80882) in RPCS3. You can also choose a folder or ZIP
-containing the game .pkg, unlock .pkg and full-game .rap license. After
-installing, **Reinstall** opens the same source choices. On Nintendo Switch and Switch 2,
-install the game on your computer, then copy the installed `hackpack` folder
-next to the SafeHouse `.nro` on the SD card. Its cover appears when the launcher
-finds `hackpack/data/index.hpi`.
-
-The launcher keeps itself up to date: it checks for a new release at startup and updates in place, leaving your saves
-and games alone ([details](docs/FAQ.md#how-do-i-update)).
-On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the game's page. More help:
-[FAQ and troubleshooting](docs/FAQ.md).
 
 ## PC features
 
@@ -140,6 +136,10 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 - **Mod support:** texture, music, dialog, text and movie replacements, texture packs, and a built-in import of the
   HD textures from the PS3 Sly Collection. On Windows, Sly 3 also runs C++ mods (new vehicles, gadgets, characters and
   levels): **[docs/SLY3-MODS.md](docs/SLY3-MODS.md)**.
+- **Import your old saves** for Sly 2 and Sly 3 from PlayStation 2 memory cards and save files:
+  **[docs/SAVE-IMPORT.md](docs/SAVE-IMPORT.md)**.
+- **Optional ShadowNet account:** move saves between your devices and take part in the leaderboards of Bentley's
+  Hackpack. Everything plays offline and without an account.
 - **And more:** long shadows, 30 save slots, Add to Steam and desktop shortcuts.
 
 <table>
@@ -160,7 +160,7 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
     <td><img src="docs/images/regions.jpg" alt="Sly 2's title screen in every region"><br><sub>Every region and language</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/ps3-hd-textures.jpg" alt="PS2 and PS3 HD textures side by side"><br><sub>PS3 HD texture import (Sly 2 and Sly 1)</sub></td>
+    <td><img src="docs/images/ps3-hd-textures.jpg" alt="PS2 and PS3 HD textures side by side"><br><sub>PS3 HD texture import (Sly 1, Sly 2 and Sly 3)</sub></td>
     <td><img src="docs/images/platforms.jpg" alt="SafeHouse on Linux, Windows and the Steam Deck"><br><sub>Windows, Linux and the Steam Deck</sub></td>
   </tr>
 </table>
@@ -210,6 +210,12 @@ cmake --build --preset linux-release --parallel 4
 - **cooperbooperscooper:** the First Person VR mode.
 - **fyrnas:** the Mali GPU shader fix on Android.
 - **maxigasparini:** configurable game and disc image folders.
+- **eliasm4r:** many Sly 3 fixes, Android and launcher improvements.
+- **ridwanc12:** PS3 HD textures for Sly 3.
+- **borjavelez:** the fix for the crash at the end of Sly 2's prologue.
+- **Xarishark:** RecompLauncher support.
+- **LittleSixfie:** the fix for Sly 2 installs on the Switch.
+- **hchalin:** the fix for Sly 1's shadow on macOS.
 - **HoshiYumeHime** (DeviantArt): the SafeHouse logo and the app icon.
 - **SteamGridDB artists** (ctwoafiveb, Benuno, AnimeFan69, Spaghetti Overlord, Pedrogon18, RealSayakaMaizono, Nuke,
   simenfje, FrostWolf): the Steam library artwork (`launcher/assets/steam/CREDITS.md`).

@@ -15,6 +15,7 @@
 #endif
 #include "../steam.h"
 #include "../vr_probe.h"
+#include "shadownet/speedrun.h"
 #include "games.h"
 #include "job.h"
 #include "prompt_bar.h"
@@ -136,7 +137,7 @@ public:
         const auto& s = status(game);
         if (m_job.busy) return;
 #if defined(CANE_PRIVATE_PS3_TOOLS)
-        if (game == GameId::Sly4 && !(s.assets && s.runtime)) {
+        if (game == GameId::Sly4 && sly4Open() && !(s.assets && s.runtime)) {
             if (m_fixture) return;
             if (!sly4::assetsUpgradable(m_backend)) m_privatePs3Picker.start(false);
             else {   // (an older install: brought up to date in place from its own files)
@@ -161,7 +162,7 @@ public:
         else if (!m_job.busy && (installable(game) || hackpackOffered(game)))
             h.push_back({ Button::Start, 0, s.outdated ? N_("Re-extract") : s.repair ? N_("Repair") : s.assets ? N_("Reinstall") : N_("Install") });
 #if defined(CANE_PRIVATE_PS3_TOOLS)
-        else if (!m_job.busy && game == GameId::Sly4) h.push_back({Button::Start, 0, N_("Choose disc…")});
+        else if (!m_job.busy && game == GameId::Sly4 && sly4Open()) h.push_back({Button::Start, 0, N_("Choose disc…")});
 #endif
         h.push_back({ backButton(), GLFW_KEY_ESCAPE, N_("Back") });
         h.push_back({ confirmButton(), GLFW_KEY_ENTER, N_("Select") });
@@ -185,7 +186,7 @@ public:
         const float margin = std::round(std::clamp(size.x * 0.045f, px(24), px(56)));
         const float actionsW = narrow ? std::min(size.x - margin * 2, px(420)) : px(340);
 #if defined(CANE_PRIVATE_PS3_TOOLS)
-        const bool privateInstall = id == GameId::Sly4;
+        const bool privateInstall = id == GameId::Sly4 && sly4Open();
 #else
         constexpr bool privateInstall = false;
 #endif
@@ -593,8 +594,10 @@ public:
     // Speedrunner mode (shadownet/speedrun.h, backend.h SpeedrunScope): the category, then the game in a fresh
     // temporary save folder with the timer; Debug mode or mods: timed, not submitted.
     // the games whose timer and end triggers exist (shadownet/speedrun.h: Sly1-Release safehouse/shadownet.cpp,
-    // Sly2-Release / Sly3-Release speedrun.cpp, the Hackpack's game/speedrun.cpp); Sly 4 once it can be played through
-    static constexpr bool speedrunSupported(GameId id) {
+    // Sly2-Release / Sly3-Release speedrun.cpp, the Hackpack's game/speedrun.cpp); Sly 4 once it can be played through.
+    // Not offered for now: shadownet::speedrun::offered().
+    static bool speedrunSupported(GameId id) {
+        if (!shadownet::speedrun::offered()) return false;
         return id == GameId::Hackpack || id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3;
     }
     void openSpeedrun(GameId id) {
@@ -895,7 +898,7 @@ private:
         if (id == GameId::Hackpack) return hackpackDetail(s, installing);
 #endif
 #if defined(CANE_PRIVATE_PS3_TOOLS)
-        if (id == GameId::Sly4)
+        if (id == GameId::Sly4 && sly4Open())
             return installing ? tr("Installing your game files. Keep the launcher open until it finishes.") :
                 sly4::assetsUpgradable(m_backend) ? "Installed by an older version of SafeHouse: Start (or choosing the disc again) converts it in place." :
                 s.assets ? "Game files installed. Reinstall from a decrypted USA PS3 disc image or a game folder with BCUS98247 data." :
@@ -1066,6 +1069,7 @@ private:
         if (m_fixture) return;
 #if defined(CANE_PRIVATE_PS3_TOOLS)
         if (id == GameId::Sly4) {
+            if (!sly4Open()) return;
             playingGame = static_cast<int>(id);
             m_job.start(std::string("Playing ") + game(id).shortName,
                         [this](const auto& log) { sly4::play(m_backend, m_job.cancel, log); });
@@ -1328,7 +1332,7 @@ private:
                 ImGui::SameLine(0, px(4));
                 if (button(tr("Open game folder"), Tone::Quiet, { 0, px(30) }, Icon::Folder)) openFolderSafe(m_backend.dataDir(GameId::Hackpack));
             }
-            if (ready) {
+            if (ready && speedrunSupported(GameId::Hackpack)) {
                 ImGui::SameLine(0, px(4));
                 ImGui::BeginDisabled(busy);
                 if (button(tr("Speedrunner mode"), Tone::Quiet, { 0, px(30) }, Icon::Star)) openSpeedrun(GameId::Hackpack);
@@ -1394,11 +1398,11 @@ private:
             s.region = m_backend.selectedRegion(g.id);
             s.assets = (installable(g.id) || hackpackOffered(g.id)) && m_backend.assetsInstalled(g.id);
 #if defined(CANE_PRIVATE_PS3_TOOLS)
-            if (g.id == GameId::Sly4) s.assets = sly4::assetsInstalled(m_backend);
+            if (g.id == GameId::Sly4 && sly4Open()) s.assets = sly4::assetsInstalled(m_backend);
 #endif
             s.runtime = m_backend.runtimeAvailable(g.id);
 #if defined(CANE_PRIVATE_PS3_TOOLS)
-            if (g.id == GameId::Sly4) s.runtime = sly4::runtimeAvailable(m_backend);
+            if (g.id == GameId::Sly4 && sly4Open()) s.runtime = sly4::runtimeAvailable(m_backend);
 #endif
             s.repair = installable(g.id) && !s.assets && m_backend.needsRepair(g.id);
             s.outdated = installable(g.id) && m_backend.needsReextract(g.id);

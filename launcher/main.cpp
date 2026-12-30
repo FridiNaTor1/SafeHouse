@@ -1537,6 +1537,8 @@ int main(int argc, char** argv) {
             }
 #endif
 #if defined(CANE_PRIVATE_PS3_TOOLS)
+            if (!cane::sly4Open() && (args[0] == "--install-sly4" || (args[0] == "--play" && args.size() >= 2 && args[1] == "sly4")))
+                throw std::runtime_error(cane::trf("%s is still in development", cane::game(GameId::Sly4).title));
             if (args[0] == "--install-sly4") {
                 if (args.size() != 2) throw std::runtime_error("Usage: safehouse --install-sly4 SOURCE");
                 cane::sly4::installFromLauncher(backend, args[1], cancel, log);

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
-project(ProjectCane VERSION 0.5.0 LANGUAGES C CXX)
+project(ProjectCane VERSION 0.6.0 LANGUAGES C CXX)
 # ShadowNet: the client library (cmake/shadownet.cmake; every platform)
 include(cmake/shadownet.cmake)
 # Workflow run numbers belong to a repository. Keep the two release

@@ -798,7 +798,7 @@ void cloudStart(int slot) {
     }
     list.cloudSlot = slot;
     list.cloud = SaveList::Cloud::Wait;
-    cloudPrompt(qol::Text(qol::Txt::CloudWait), "");
+    cloudPrompt(qol::Text(qol::Txt::CloudWait), "$BUTTON_CIRCLE $STR_BACK");
     cloud::FetchMeta();
 }
 void saveListRestore();
@@ -807,7 +807,18 @@ PauseLoadAction cloudUpdate(uint32_t pressed) {
     using C = SaveList::Cloud;
     if (list.cloud == C::Wait) {
         cloud::Result r;
-        if (!cloud::Poll(r)) return PauseLoadAction::Stay;
+        if (!cloud::Poll(r)) {
+            // (Back while waiting: the request is dropped, its answer ignored; a download is let finish, it writes a slot)
+            if (cloud::Running() != cloud::Op::Download && (saveMenuPressed(pressed, ape::Pad_Circle) & ape::Pad_Circle)) {
+                promptSound(false);
+                cloud::Cancel();
+                list.cloud = C::None;
+                setMessageBox(false);
+                Hud_Hide("Prompt");
+                saveListRestore();
+            }
+            return PauseLoadAction::Stay;
+        }
         if (r.op == cloud::Op::Meta) {
             if (!r.ok) return cloudMessage(r.message), PauseLoadAction::Stay;
             if (list.cloudSlot >= 0) {
@@ -847,7 +858,7 @@ PauseLoadAction cloudUpdate(uint32_t pressed) {
     promptSound(yes);
     if (yes && list.cloud == C::AskUpload) {
         list.cloud = C::Wait;
-        cloudPrompt(qol::Text(qol::Txt::CloudWait), "");
+        cloudPrompt(qol::Text(qol::Txt::CloudWait), "$BUTTON_CIRCLE $STR_BACK");
         cloud::Upload(list.cloudSlot, list.cloudRevision);
         return PauseLoadAction::Stay;
     }
@@ -1444,17 +1455,10 @@ void FrontEnd_Update(GameApp& app, float dt) {
     if (app.State(0) == 1) {
         directorButtons(pressed);
         if (g_fe.credentialsPending && !g_fe.messageBox) {
-            if (cloud::TakeStartupNotice()) {
-                // (the original's PSN sign-in notice, now for ShadowNet: once per run, when the player is not signed
-                // in; × closes it and the director goes on as after the PSN check)
-                setMessageBox(true);
-                Hud_Show("Prompt");
-                if (gui::Widget* d = gui::Gui_Find("Common.3DElements.Prompt.Desc.Text.Msg")) d->SetString(qol::Text(qol::Txt::ShadowNetNotice));
-                if (gui::Widget* b = gui::Gui_Find("Common.3DElements.Prompt.Button.Text.Msg")) b->SetString("$BUTTON_X $STR_CONTINUE");
-            } else {
-                g_fe.credentialsPending = false;
-                if (Director* d = manager()) d->Event("CredentialsOK");
-            }
+            // (the original's PSN sign-in check and its notice: this is an offline game, nothing is asked or said here;
+            // why a leaderboard or the cloud save is not there is told where the player opens it)
+            g_fe.credentialsPending = false;
+            if (Director* d = manager()) d->Event("CredentialsOK");
         }
         if (g_fe.cameraTimer >= 0 && (g_fe.cameraTimer -= dt) < 0)
             if (Director* d = manager()) d->Event("OnCameraDone");

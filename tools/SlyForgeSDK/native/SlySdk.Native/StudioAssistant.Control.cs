@@ -128,12 +128,4 @@ internal sealed partial class StudioAssistant
             }
         });
     }
-
-    private string ReferencesFor(string prompt)
-    {
-        if (string.IsNullOrWhiteSpace(prompt)) return "";
-        string query=string.Join(' ',prompt.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
-        var sources=StudioKnowledge.Search(query[..Math.Min(query.Length,180)],5);
-        return sources[..Math.Min(sources.Length,5500)];
-    }
 }

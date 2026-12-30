@@ -1,8 +1,8 @@
 #pragma once
 // ShadowNet in Bentley's Hackpack (shadownet/): the Load screen's Cross-Saves (game/frontend.cpp:
 // Triangle uploads the selected save, Select opens the cloud save and downloads it into a free slot), the online stage
-// boards hackpack.<Arcade>.<level> that replace the PSN boards (game/arcade.cpp), and the startup notice that the
-// original showed for PSN, now when the player is not signed in to ShadowNet.
+// boards hackpack.<Arcade>.<level> that replace the PSN boards (game/arcade.cpp). The original's PSN notice at the start
+// is left out: the game says nothing about being offline by itself.
 // Every request runs on a worker; the screens poll. Nothing here blocks play or needs the network.
 #include <cstdint>
 #include <string>
@@ -34,6 +34,8 @@ void Upload(int slot, int replaceRevision);   // replaceRevision: the revision t
 void Download();                              // into the first free slot (all 30 used: slot 0, after the warning)
 int DownloadSlot();                           // where a download goes now (-1: all 30 slots used)
 bool Busy();
+Op Running();
+void Cancel();                                // the running request's answer is dropped
 bool Poll(Result& out);                       // true once when the running request finished
 
 // ---- the online stage boards
@@ -48,8 +50,5 @@ enum class View { Global, Friends, Around };   // the best, the player and their
 void FetchBoard(const std::string& arcade, const std::string& level, View view);
 // up to 100 rows of the fetched board; loading: still waiting; message: why it is empty (no connection, signed out)
 const std::vector<Row>& BoardRows(bool* loading, std::string* message);
-
-// ---- the startup notice (the original's PSN sign-in notice): true once per run when the player is not signed in
-bool TakeStartupNotice();
 
 } // namespace game::cloud

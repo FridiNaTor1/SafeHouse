@@ -2,7 +2,8 @@
 
 Sly Cooper: Thieves in Time as a native port on the shared Sanzaru engine (`ape-common`, shared with
 `Bentley-Release`), running the user's own installed copy. In development: `CANE_BUILD_SLY4` (off by default), Linux
-only for now. Milestones and the work log are kept in `notes/` (development checkouts only).
+only for now. The launcher shows its page as in development; `SAFEHOUSE_SLY4=1` in the environment opens it (install, play,
+settings, cloud saves, trophies; also needed by the commands below). Milestones and the work log are kept in `notes/` (development checkouts only).
 
 ## Layout
 

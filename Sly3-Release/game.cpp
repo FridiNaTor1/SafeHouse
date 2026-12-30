@@ -930,12 +930,13 @@ void DebugUnlockAll(SW* psw)   // (also the debug menu's Player page, debugmenu.
     refTrue.SetBool(1);
     for (int i = 0; i < 64; ++i)
         if (FSetProgress({"powerUps", "mppukfAcquired", std::to_string(i)}, refTrue)) ++c;
+    const CRef refHad = RefGetProgress({"loot", "ccoin"});
     CRef refCoins;
-    refCoins.SetS32(9999);
+    refCoins.SetS32(std::max(refHad.m_tagk == TAGK_S32 ? refHad.m_n : 0, 9999));   // (never fewer than the player had)
     FSetProgress({"loot", "ccoin"}, refCoins);
     const int csh = UnlockSafeHouseCharacters(psw);
     NotifyPlayersPowerups(psw);
-    std::printf("F6: %d powerups acquired, 9999 coins, Sly / Bentley / Murray selectable at the safe house "
+    std::printf("F6: %d powerups acquired, at least 9999 coins, Sly / Bentley / Murray selectable at the safe house "
                 "(%d safe house%s here updated; others as they load)\n", c, csh, csh == 1 ? "" : "s");
 }
 void ReportSlyHarness();
