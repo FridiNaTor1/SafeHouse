@@ -308,12 +308,15 @@ BATTERY = (
     "jobend3: job 3684 state 0 ",
 )
 
-# One short held burst exercises all eight race proxy rows, alternating the two launch points.
+# Wait for the car handoff in both editions. The same 106-frame burst must
+# still produce at least eight alternating shots before checking R3.
 BURST = (
     "flow: world 23 c_ext loaded ",
     "task3: state 3680 -> 1 (state 0)",
     "route: player 38546 current ",
-    "route: step 4 at frame 880 ",
+    "exec 3681 [65] 15 vcall15",
+    "route: step 3's script 3681 command 65 ran ",
+    "route: step 4 at frame ",
     *(f"rccar3: 38546 shot 38587 (root 38587 in world 1 active 1) from {muzzle} "
       for muzzle in (35487, 35489) * 4),
     "markers: L3 at ",  # Common marker-reveal path, requested here with R3.
@@ -547,7 +550,7 @@ SCENARIOS = {
     "battery": ("23:3697", 8450, BATTERY),
     "race": ("23:3680", 11400, RACE),
     "race-retry": ("23:3680", 13300, RACE_RETRY),
-    "burst": ("23:3680", 1010, BURST),
+    "burst": ("23:3680", 1100, BURST),
     "alarms": ("30:3721", 10700, ALARMS),
     "maze": ("30:3716", 8300, MAZE),
     "crypt": ("23:3667", 3900, CRYPT),

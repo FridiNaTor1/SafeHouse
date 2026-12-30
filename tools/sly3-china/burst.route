@@ -1,6 +1,6 @@
 after-warp 0
 waittask 3680 1 600
 waitpo 38546 900
-wait 878
+waitcmd 3681 65 1300 ever
 input 106 CROSS@0+106,R1@0+106
 input 10 R3@1+4
