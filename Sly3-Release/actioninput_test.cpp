@@ -4,6 +4,8 @@
 #include "aihit.h"
 #include "airide3.h"
 #include "binoc.h"
+#include "carry.h"
+#include "pocket.h"
 #include "binoc3.h"
 #include "vtnative.h"
 #include "asega.h"
@@ -381,6 +383,52 @@ int sly2actions::SelfTest() {
             ResetGuards();
             ResetSteps();  // the hit job also creates per-object physics state
         }
+    }
+
+    // A planted bomb is detached before contact dispatch. Its old pocket must
+    // still identify the victim, even with other guards in the blast radius.
+    if (takeHit) {
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        const int carry = S3CID(0x64), bomb = S3CID(0x65);
+        for (int c : {carry, bomb}) {
+            g_acls[c].cid = c;
+            g_acls[c].cidLast = sly3::gen::aclass[c].cidLast;
+        }
+        ALO holder, bystander, pocket, mine, other, proxy;
+        holder.pcls = bystander.pcls = &g_acls[S3CID(0x38)];
+        mine.pcls = other.pcls = &g_acls[bomb];
+        proxy.pcls = pocket.pcls = &g_acls[S3CID(0x30)];
+        holder.fInWorld = bystander.fInWorld = pocket.fInWorld = mine.fInWorld = false;
+        mine.fRemoved = true;
+        auto& socket = *pocket.axf.emplace_back(std::make_unique<XF>());
+        socket.tag = 0x255;
+        socket.kind = 0xD;
+        GUARD* guard = PguardNew(&holder);
+        guard->plo494 = &pocket;
+        guard->n338 = guard->n33C = 30;
+        guard->aakinde[2][8].k = 0;
+        PjobPush(guard, 0x9C);
+        PocketOf(&holder).nMode = 1;
+        check(FPlantPocketBomb(&holder, &mine, &proxy), "a pickable guard accepts the planted bomb");
+        SetAloParent(&mine, nullptr, nullptr, 1);
+        check(FPlantedBombOn(&holder, &mine) && !FPlantedBombOn(&bystander, &mine) &&
+              !FPlantedBombOn(&holder, &other), "a detached bomb retains only its own victim");
+        CTMSG hit{};
+        hit.ploSender = &mine;
+        hit.ploReceiver = &holder;
+        hit.grfFilter = 0x100;
+        hit.grfAccepted = 0x10;
+        hit.nState = -10;
+        check(takeHit(&holder, &hit) && guard->n33C == 0, "a pocket bomb knocks out its guard even at full health");
+        ClearJobs(guard);
+        ResetPockets();
+        check(!FPlantedBombOn(&holder, &mine), "pocket ownership ends on reset");
+        ResetCarries();
+        ResetGuards();
+        ResetSteps();
+        UnmarkAloDirty(&mine);
+        UnmarkAloDirty(&pocket);
     }
 
     // Minimal native actors let us check context selection without loading a level.
