@@ -488,6 +488,14 @@ struct PHYSPROPS
         RegisterObjectSetter(70, [](LO* plo, const CRef& r) { if (ALO* p = PaloOf(plo)) SetAloEntryMode(p, NOf(r)); });
         RegisterObjectSetter(71, [](LO* plo, const CRef& r) { if (ALO* p = PaloOf(plo)) Sort(p).s148 = int8_t(-NOf(r)); });
         RegisterObjectSetter(72, [](LO* plo, const CRef& r) { if (ALO* p = PaloOf(plo)) Sort(p).s149 = int8_t(-NOf(r)); });
+        // USA 0x241260 reads back the live unsigned damage byte. The chopper's
+        // release list saves it before arming a hit and restores it on exit.
+        RegisterObjectGetter(72, [](LO* plo) {
+            CRef r;
+            ALO* p = PaloOf(plo);
+            r.SetS32(p ? uint8_t(-Sort(p).s149) : 0);
+            return r;
+        });
         // 75 / 76: the velocity / angular velocity in the object's space (0x1F4898 / 0x1F4930)
         RegisterObjectSetter(75, [](LO* plo, const CRef& r) { if (ALO* p = PaloOf(plo)) SetAloVelocity(p, r.GetVector()); });
         RegisterObjectSetter(76, [](LO* plo, const CRef& r) { if (ALO* p = PaloOf(plo)) SetAloAngVelocity(p, r.GetVector()); });

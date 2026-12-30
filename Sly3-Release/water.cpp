@@ -37,6 +37,7 @@
 #include "lox.h"
 #include "pe.h"
 #include "projectile.h"
+#include "regionids.h"
 #include "lo.h"
 #include "mat.h"
 #include "sound.h"
@@ -367,6 +368,24 @@ void ApplyWaterToAlo(ALO* po, ALO* pw)
             clq.u0 = s_ag[0] * gNormal * gDrag;
             clq.u1 = s_ag[1] * gNormal * gDrag;
             clq.u2 = s_ag[2] * gNormal * gDrag;
+            // The China tow script enables the ice van's hook response only
+            // during free towing, including the interval after dropping it.
+            // Its depth spring has slope |gravity| * buoyancy / hull height.
+            // Dampen the downstroke critically, increasing drag if an impulse
+            // would carry the last exposed part of the ice under the surface.
+            // AccelAloTowardPosition caps drag at one velocity change per step.
+            if (d > 0.0f && normal.z > 0.9f && gBuoy > 1.0f && ps->dvGravity.z < 0.0f &&
+                ps->cnstrLin.kind == 0 && po->oid == sly3::OidFromUsa(68698) &&
+                GrfAloXpBytes(po, 0x100) == 2 && g_clock.dt > 0.0f)
+            {
+                if (const OXA* hull = Poxa(po); hull && hull->posMax.z > hull->posMin.z)
+                {
+                    const float height = hull->posMax.z - hull->posMin.z;
+                    const float critical = 2.0f * std::sqrt(-ps->dvGravity.z * gBuoy / height);
+                    const float freeboard = height * (1.0f - depth);
+                    clq.u1 = std::max({clq.u1, critical, d / std::max(freeboard, d * g_clock.dt)});
+                }
+            }
             AccelAloTowardPosition(po, glm::vec3(0.0f), nullptr, v + vPar, &clq);
             clq.u0 = s_ag[0] * depth * gDrag;
             clq.u1 = s_ag[1] * depth * gDrag;

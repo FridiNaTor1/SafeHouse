@@ -9,6 +9,7 @@
 #include "pocket.h"
 #include "gang.h"
 #include "projectile.h"
+#include "regionids.h"
 #include "game/sly3.h"
 #include "aihit.h"
 
@@ -220,10 +221,29 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     const bool fRideImpact = rideEntry >= 0 && size_t(rideEntry) < palo->asoe.size() && pctm->pvOther == &palo->asoe[rideEntry];
     // USA 0x1E04E8: a thrown guard takes the landing contact from his own body.
     // Leave the self-contact filter in place while Murray is carrying him.
-    const auto* held = kind == 0x20000 && pctm->ploSender == palo ? dynamic_cast<const JOBB0*>(PjobFind(pg, 0xB0)) : nullptr;
+    const bool fBodyImpact = kind == 0x20000 && pctm->ploSender == palo;
+    const auto* held = fBodyImpact ? dynamic_cast<const JOBB0*>(PjobFind(pg, 0xB0)) : nullptr;
     const bool fThrown = held && held->stHeld == 3;
+    // Both RC choppers run the guard's release list (PAL 68724) after a successful
+    // swing. Its delayed event arms one body impact with options 186 and 188.
+    // The tethered list is separate and must never inflict landing damage.
+    const auto* release = fBodyImpact ? dynamic_cast<const JOBSCRIPT*>(PjobFind(pg, 0xA9)) : nullptr;
+    const bool fRcImpact = release && FBasicLive(release->pcmdlist) && release->pcmdlist->oid == sly3::OidFromUsa(68718);
+    if (fRcImpact && !fSelfFromScript && !fFatal)
+    {
+        // EmitAloContact also consumes mode 1 when crossing a sensor in flight.
+        // Preserve the single armed hit until there is an actual solid contact.
+        const OXA* body = Poxa(palo);
+        const OX* overlap = body ? body->pox : nullptr;
+        while (overlap && !overlap->pxp) overlap = overlap->poxNext;
+        if (!overlap)
+        {
+            SetAloEntryMode(palo, 1);
+            return false;
+        }
+    }
     if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall &&
-        !fRideImpact && !fThrown) return false;
+        !fRideImpact && !fThrown && !fRcImpact) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
     if (!fFatal)

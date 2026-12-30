@@ -201,6 +201,24 @@ void OnProjectileWaterMessage(LO* plo, int msgk, void* pv)
 }
 NATIVEFN3(0x14C0B8, OnProjectileWaterMessage);
 
+// RC event 12 sees the entry owner before the contact climbs its parents.
+// Only the guard, the enabled turret and the towable van can accept a hook.
+// The chassis, guard equipment and breakable ice can share their collision body.
+ALO* RcHookReceiver(const OXA& body)
+{
+    ALO* root = body.pso;
+    if (!root || !root->fInWorld) return nullptr;
+    if (root->Cid() == 0x3A) return root;
+    if (root->Cid() != 0x2F) return nullptr;
+    if (root->oid == sly3::OidFromUsa(68698))
+        return GrfAloXpBytes(root, 0x100) == 2 ? root : nullptr;
+    for (const SOE* entry : body.apsoe)
+        if (!entry->f50 && entry->palo && entry->palo->oid == sly3::OidFromUsa(92371) &&
+            GrfAloXpBytes(entry->palo, 0x100) == 2)
+            return entry->palo;
+    return nullptr;
+}
+
 // orig: 0x0013B5E8: the objects near the impact the end hits: the world's entries within the larger radius (0x20FC60
 // with the filter 0x20FA10: not bit 48, not the thrown object's own), not of tag 1 nor of the thrower's attachment,
 // those with a tree touched by the sphere (0x1A93C8: a player's radius +0x160, else +0x15C); each object once
@@ -208,6 +226,7 @@ std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
 {
     const float r15C = GField(palo, 0x15C, 200.0f), r160 = GField(palo, 0x160, 200.0f);  // (0x13A9E8: D_002BC9C8)
     const float r = std::max(r15C, r160);
+    const bool rcHook = palo->oid == sly3::OidFromUsa(88859);
     std::vector<LO*> apo;
     OXA* poxaSelf = Poxa(palo);
     // (Sly 3's 0x14CBB8 asks the world's partition (0x25D0D8) for every entry in the radius, the still ones too (the
@@ -218,9 +237,11 @@ std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
         const glm::vec3 d = poxa->posCenter - pos;
         const float s = poxa->sRadius + r;
         if (glm::dot(d, d) > s * s) continue;
+        const size_t first = apo.size();
         for (SOE* psoe : poxa->apsoe)
         {
             if (psoe->f48 || psoe->tag == 1 || !psoe->palo) continue;
+            if (rcHook && psoe->f50) continue;
             ALO* po = psoe->palo;
             if (!FPcCarmShotHits(palo, po)) continue;   // (PC addition, debug menu only: Carmelita's shot spares her player)
             if (!psoe->bsp.abspn.empty())
@@ -234,6 +255,11 @@ std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
             }
             if (std::find(apo.begin(), apo.end(), po) == apo.end()) apo.push_back(po);
         }
+        // A hit on the same body is required. Keep the original radius and
+        // let the hook script reject dead guards, repeat throws and locked props.
+        if (rcHook && apo.size() != first)
+            if (ALO* receiver = RcHookReceiver(*poxa); receiver && std::find(apo.begin(), apo.end(), receiver) == apo.end())
+                apo.push_back(receiver);
     }
     return apo;
 }
@@ -762,16 +788,10 @@ int OverlapKindProjectile(ALO* pa, ALO* pb)
     const LO* plaunch = Proj(pa).plaunch;
     if (plaunch && PloRoot(pb) == PloRoot(const_cast<LO*>(plaunch))) return std::max(r, 1);  // 0x134310
 
-    // Holland's RC hook is relaunched by Splice without a proxy reset. Its
-    // fixed constraints and the tank's fixed root make the broad phase skip
-    // the pair. Only request a geometry test while npc_tank has enabled the
-    // turret's hook response (option 127). Event 12 still decides the catch.
-    // (h_ext: rc_chopper's hook, npc_tank's turret)
+    // Both choppers relaunch the hook without resetting its fixed proxy.
+    // Request a geometry test even when the target is momentarily fixed too.
     if (r == 1 && pa->oid == sly3::OidFromUsa(88859))
-        if (const OXA* other = Poxa(pb))
-            for (const SOE* entry : other->apsoe)
-                if (entry->palo && entry->palo->oid == sly3::OidFromUsa(92371) && GrfAloXpBytes(entry->palo, 0x100) == 2)
-                    return 2;
+        if (const OXA* other = Poxa(pb); other && RcHookReceiver(*other)) return 2;
     return r;
 }
 // orig: 0x001B1F40 (classes 0x50..0x52, vt slot 61): 0x13BBF8, and at least 1 with the objects of the oid list

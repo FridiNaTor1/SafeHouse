@@ -1,9 +1,10 @@
 """Replay Holland scenarios against a local Sly 3 PAL v1.00 installation.
 
-The --rowboat, --windmills and --rc-only checkpoints also accept the USA retail installation.
+The --rowboat, --windmills, --rc-only and --rc-impact checkpoints also accept the USA retail installation.
 
 By default, run the three Hangar C checkpoints and the RC regression.
 Use --rc-defense for the full tank and guard waves.
+Use --rc-impact for a guard thrown onto solid ground in the first wave.
 Use --rowboat for boarding, all nine gates and the runway handoff to h_dogfight.
 Use --ceiling for a climb, warning, stall and recovery with aircraft audio on and off.
 Use --airships for all four transmitters through the runway handoff or --first-airship for one.
@@ -359,6 +360,25 @@ def check_muggshot(lines, hotel=False):
         raise ValueError(f"Missing Muggshot event {goal.strip()}")
 
 
+def check_rc_impact(lines, region):
+    hook, guard = (88859, 96494) if region == "USA" else (88865, 96500)
+    hooked = pending = landed = False
+    for line in lines:
+        if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line):
+            raise ValueError(line.strip())
+        if line.startswith(f"projectile {hook} hits {guard} (cid 0x3A):"):
+            hooked = True
+        # A separate hit (in particular, drowning) cannot satisfy this check.
+        if line.startswith("hit: t "):
+            pending = hooked and f" guard {guard} from {guard} filter 0x20000 amount -10 " in line
+        elif pending and line.startswith("hit3: guard "):
+            if line.startswith(f"hit3: guard {guard} hp 0/") and "-> knocked out" in line:
+                landed = True
+            pending = False
+    if not landed:
+        raise ValueError(f"No RC body impact depleted guard {guard}'s health (hook contact: {hooked})")
+
+
 def check_defense(lines):
     # The last group shares its alarm. Require each turret to complete its
     # native response, then the all-clear, both live task completions and exit.
@@ -513,7 +533,7 @@ def check_final(lines, report=False, replay=False):
 
 
 def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=False, replay=False, defense=False,
-        airships=0, muted=False, region="PAL"):
+        airships=0, muted=False, region="PAL", rc_impact=False):
     with tempfile.TemporaryDirectory(prefix="sly3-holland-") as directory:
         root = Path(directory)
         profile = root / "profile"
@@ -549,6 +569,8 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1")
         if checkpoint == "15:3129":
             env.update(SLY3_SCPTPRINT="1", SLY3_ALARMPRINT="1", SLY3_JOBENDPRINT="1")
+            if rc_impact:
+                env["SLY2N_HITDEBUG"] = "1"
         command = [str(exe), "--data-dir", str(data), "--user-dir", str(profile),
                    "--frames", str(frames), "--headless", "--fixed-dt",
                    "--no-mod-packages"]
@@ -585,6 +607,8 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
             try:
                 if checkpoint == "21:1807":
                     check_ceiling(game.stdout, muted)
+                elif rc_impact:
+                    check_rc_impact(game.stdout, region)
                 elif defense:
                     check_defense(game.stdout)
                     print("All six tanks and the remaining guards cleared, job 3101 complete", flush=True)
@@ -642,12 +666,13 @@ def main():
     modes.add_argument("--windmills", nargs="?", const="all", choices=("all", "1", "2", "3", "4"),
                        help="Replay all four Windmill hacks or test a single board and its exit.")
     modes.add_argument("--rc-only", action="store_true", help="Only check the RC chopper hook regression.")
+    modes.add_argument("--rc-impact", action="store_true", help="Check a thrown guard's body impact from 15:3129.")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     data = args.data.resolve(strict=True)
     region = "PAL"
     boot, digest = data / "SCES_534.09", PAL_SHA1
-    if (args.rowboat or args.rc_only or args.windmills) and not boot.exists():
+    if (args.rowboat or args.rc_only or args.rc_impact or args.windmills) and not boot.exists():
         region = "USA"
         boot, digest = data / "SCUS_974.64", USA_SHA1
     if not boot.is_file() or hashlib.sha1(boot.read_bytes()).hexdigest() != digest:
@@ -718,6 +743,10 @@ def main():
     # wait after the grapple. A hook launch or a guard hit alone cannot pass.
     script, alarm, tape = ((113924, 93798, "rc-chopper-usa.route") if region == "USA"
                            else (113930, 93804, "rc-chopper.route"))
+    if args.rc_impact:
+        route = (HERE / tape).read_text(encoding="ascii").split("waitcmd 3132 61 ", 1)[0]
+        run(exe, data, "15:3129", 2800, route + "wait 240\n", region=region, rc_impact=True)
+        return
     tank = (f"exec {script} [1]", f"exec {script} [7]", f"alarm {alarm} set")
     run(exe, data, "15:3129", 8250, (HERE / tape).read_text(encoding="ascii"),
         ("exec 3132 [21]", "exec 3132 [28]", *tank, "exec 3132 [66]", "exec 3132 [67]",
