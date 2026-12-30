@@ -95,7 +95,7 @@ void Upload(int slot, int replaceRevision) {
             r.message = errorText(u.error);
         }
         return r;
-    });
+    }, shadownet::AtEnd::Finish);
 }
 
 int DownloadSlot() { return shadownet::saves::freeSlot(kGame, userDirectory()); }

@@ -109,6 +109,33 @@ class Cut:
             del client, server
 
 
+class Delayed:
+    """A way to the server whose answers come so many seconds late, or never (None)."""
+
+    def __init__(self, port, delay):
+        self.port, self.delay = port, delay
+        self.listener = socket.create_server(('127.0.0.1', 0))
+        self.here = self.listener.getsockname()[1]
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        def pump(a, b, delay):
+            try:
+                while data := a.recv(65536):
+                    time.sleep(delay or 0)
+                    if delay is not None:
+                        b.sendall(data)
+                b.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+        while True:
+            client, _ = self.listener.accept()
+            server = socket.create_connection(('127.0.0.1', self.port))
+            threading.Thread(target=pump, args=(client, server, 0), daemon=True).start()
+            threading.Thread(target=pump, args=(server, client, self.delay), daemon=True).start()
+
+
 class Device:
     """A computer with a session folder of its own."""
 
@@ -326,6 +353,46 @@ def gone(one, server, work):
     check(not ok(one('trophy-sync', fresh, 'hackpack'), 'the trophy')['dirty'], 'does not wait either')
 
 
+def quitting(one, server, work):
+    """The player quits while a request is under way: a save goes up if that takes a moment only, the rest waits."""
+    user = work / 'quitting'
+    slot = user / 'Saves/save1'
+    slot.parent.mkdir(parents=True)
+    slot.write_bytes(os.urandom(200000))
+    whole = slot.read_bytes()
+    for n, (name, delay) in enumerate((('a fast server', 0), ('a slow server', 0.5), ('a silent server', None))):
+        way = Delayed(server.port, delay)
+
+        def ending(*arguments):
+            start = time.time()
+            env = {**os.environ, 'SAFEHOUSE_SHADOWNET_DIR': str(one.folder / 'shadownet'), 'COMPONENT': 'sly2',
+                   'SHADOWNET_SERVER': f'127.0.0.1:{way.here}:{server.pin}'}
+            done = subprocess.run([one.tests, '--cli', 'ending', *map(str, arguments)], env=env, capture_output=True, text=True, timeout=60)
+            check(done.returncode == 0, f'{name}: {arguments[0]}: the end', (done.returncode, done.stderr))
+            return time.time() - start
+
+        one('delete-save', 'sly2')
+        took = ending('upload', 'sly2', user, 0)
+        check(took < (7 if delay is not None else 10), f'{name}: the end with an upload', took)
+        check(one('meta', 'sly2')['ok'] == (delay is not None), f'{name}: the save is there')
+        check(slot.read_bytes() == whole and [p.name for p in slot.parent.iterdir()] == ['save1'], f'{name}: the local save')
+        took = ending('meta', 'sly2', user)
+        check(took < 1.5, f'{name}: the end with a question', took)
+        board, best = BOARDS[40 + n], 2000000 + n
+        took = ending('score', board, best)
+        check(took < 1.5, f'{name}: the end with a score', took)
+        kept = json.loads((one.folder / 'shadownet/scores.json').read_text())
+        check((kept == {}) == (delay == 0), f'{name}: the score waits unless it is there', kept)
+        ok(one('waiting'), f'{name}: the next start')
+        check(ok(one('me', board), f'{name}: the score')['best']['value'] == best, f'{name}: it arrived')
+        trophy = work / f'quitting-{n}.json'
+        ok(one('trophy-unlock', trophy, 'hackpack', 3), f'{name}: a trophy')
+        took = ending('trophy', trophy, 'hackpack')
+        check(took < 1.5, f'{name}: the end with a trophy', took)
+        check(3 in [t['id'] for t in json.loads(trophy.read_text())['unlocked']], f'{name}: it is kept')
+        check(not ok(one('trophy-sync', trophy, 'hackpack'), f'{name}: the next start')['dirty'], f'{name}: the trophy arrived')
+
+
 def end(one, two):
     refused(one('delete', 'wrong'), 'wrong_password', 'delete with a wrong password')
     ok(one('delete', 'Better horse'), 'the account is deleted')
@@ -346,7 +413,8 @@ def main():
             parts = {'accounts': lambda: accounts(one, two, server), 'saves': lambda: saves(one, two, work),
                      'boards': lambda: boards(one, two, three, server), 'together': lambda: together(one, two, work),
                      'trophies': lambda: trophies(one, two, work),
-                     'the server goes': lambda: gone(one, server, work), 'the end': lambda: end(one, two)}
+                     'the server goes': lambda: gone(one, server, work), 'quitting': lambda: quitting(one, server, work),
+                     'the end': lambda: end(one, two)}
             for part, run in parts.items():
                 before, bad, start = checks, failed, time.time()
                 run()

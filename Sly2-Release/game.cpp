@@ -2227,6 +2227,7 @@ int RunGame(const GAMEOPTS& goIn)
                 }
                 if (!fEyes && !fVr) coop::DrawFrameOverlay(psw.get());   // (co-op: joining, the safe house's choices)
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
+                DrawTrophyPage(g_gl.renderWidth, g_gl.renderHeight);     // (trophies.h: the Trophies page over the pause menu)
                 NoteDebugVisCamera(cam, !fEyes && !fVr);   // (debugvis.h: the overlays' projection, this frame's camera)
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 DrawModNotices(g_gl.renderWidth, g_gl.renderHeight);     // (modnotice.h: a mod that could not be used, a few seconds)

@@ -4,6 +4,9 @@
   "pl",
   "ru"
  ],
+ "title": {
+  "default": "Sly 1"
+ },
  "trophies": [
   {
    "id": 0,

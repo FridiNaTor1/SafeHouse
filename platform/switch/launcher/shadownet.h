@@ -335,7 +335,7 @@ protected:
         m_choosing = upload;
         if (!upload) m_ask = download ? Op::Download : Op::DeleteSave;
     }
-    const char* NoCloud() const { return m_savesLoaded ? "No cloud save" : "Cloud save not checked yet"; }
+    const char* NoCloud() const { return m_savesLoading ? "Loading..." : m_savesLoaded ? "No cloud save" : "Cloud save not checked yet"; }
     static std::string Summary(const json& save)
     {
         const std::string summary = save.value("summary", "");
@@ -490,7 +490,7 @@ protected:
             for (size_t c = 0; c < std::size(columns); ++c)
                 Label(columns[c].x, y + 8, columns[c].w, 20, c == 0 && rank == 1 ? kAmber : c == 1 && me ? kGreen : c < 3 ? kInk : kMuted, texts[c]);
         }
-        if (!count && m_error.empty())
+        if (!count && (asked || m_boardLoaded))
             Label(56, 380, 1168, 21, kMuted, asked ? "Loading..." : m_boardView == int(shadownet::View::Global) ? "No entries yet. Be the first!"
                                                                                                                 : "You have no score on this board yet.", true);
         Message();

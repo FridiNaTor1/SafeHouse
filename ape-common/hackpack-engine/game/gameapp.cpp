@@ -20,6 +20,7 @@
 #include "../ui/gui_render.h"
 #include "sparkrunner.h"
 #include "systemcracker.h"
+#include "cloud.h"
 #include "debugmenu.h"
 #include "speedrun.h"
 #include "trophies/trophies.h"
@@ -143,6 +144,7 @@ bool Game_Init(Game& g) {
     DebugMenu_Init();        // (the PC debug menu: only with Debug mode on, notes/DEBUG.md)
     speedrun::Init(ape::Config().userDir);   // (ShadowNet speedrunner mode from the launcher, game/speedrun.h)
     Trophies_Init();         // (the PS3's trophies: ape-common/trophies, docs/TROPHIES.md)
+    cloud::HandInWaitingScores();
     touch::Init();           // (touch play: the on-screen controls, game/touch.h)
     // FUN_00419010(0xe000): the job heap; sceNpManagerRegisterCallback: no PSN here
     return true;

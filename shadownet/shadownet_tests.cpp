@@ -309,12 +309,32 @@ static std::string readFile(const std::string& p) {
     return std::string(std::istreambuf_iterator<char>(f), {});
 }
 
+// ending upload GAME USERDIR REVISION | meta GAME | score BOARD VALUE | trophy FILE GAME: what a game has asked on a worker
+// when the player quits: the program ends right afterwards, as the games do.
+static void ending(const std::string& what, const std::string& a, const std::string& b, const std::string& d) {
+    if (what == "upload" || what == "meta") {
+        static crosssave::Session session(a, b);
+        if (what == "upload") session.upload(0, "Slot one", {{"percent", 7}}, now(), std::atoi(d.c_str()));
+        else session.fetchMeta();
+        return;
+    }
+    static Client client("hackpack");
+    if (what == "score") {
+        Task<int> t;
+        t.start([a, b] { return client.submit(a, std::atoll(b.c_str()), false, {}).ok() ? 1 : 0; });
+    } else {
+        static Task<Result<trophies::Set>> t;
+        t.start([a, b] { return trophies::sync(client, a, b); });
+    }
+}
+
 static int cli(int argc, char** argv) {
     const std::string game = env("COMPONENT");
     Client c(game.empty() ? "launcher" : game);
     const std::string cmd = argc > 2 ? argv[2] : "";
     auto arg = [&](int i) { return argc > 2 + i ? std::string(argv[2 + i]) : std::string(); };
-    if (cmd == "register") print(c.registerAccount(arg(1), arg(2)));
+    if (cmd == "ending") ending(arg(1), arg(2), arg(3), arg(4));
+    else if (cmd == "register") print(c.registerAccount(arg(1), arg(2)));
     else if (cmd == "login") print(c.login(arg(1), arg(2)));
     else if (cmd == "account") print(c.refreshAccount());
     else if (cmd == "password") print(c.changePassword(arg(1), arg(2)));

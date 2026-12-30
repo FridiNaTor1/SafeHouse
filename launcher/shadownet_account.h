@@ -91,7 +91,7 @@ protected:
         if (m_fixture) return;
         m_op = op;
         m_error.clear();
-        m_task.start(std::forward<F>(fn));
+        m_task.start(std::forward<F>(fn), shadownet::AtEnd::Finish);   // (what the player asked for, also when they quit at once)
     }
     void poll() {
         if (m_task.ready()) {
@@ -119,6 +119,7 @@ protected:
         if (m_boardTask.ready()) {
             auto r = m_boardTask.take();
             m_board = r.ok() ? r.value : json::object();
+            m_boardLoaded = r.ok();
             if (!r.ok()) failed(r.error);
         }
         if (m_bestTask.ready()) {
@@ -129,10 +130,7 @@ protected:
     // (an error may have ended the session)
     void failed(const shadownet::Error& e) {
         m_error = shadownetError(e);
-        if (e.code == "signed_out" || e.code == "banned") {
-            m_signedIn = false;
-            m_account = json::object();
-        }
+        if (e.code == "signed_out" || e.code == "banned") signedOut();
     }
     void finish(Op op, const R& r) {
         if (!r.ok()) {
@@ -198,6 +196,7 @@ protected:
         m_local.clear();
         for (const auto& g : gameRows()) m_local[g.key] = shadownet::saves::list(g.key, m_folders.user(g.id));
         m_savesLoading = true;
+        m_savesLoaded = false;
         m_savesTask.start([this] { return m_client.saves(); });
     }
     std::string cloudLine(const json& meta) const {
@@ -267,6 +266,7 @@ protected:
         const int offset = m_boardOffset;
         const auto view = static_cast<shadownet::View>(m_boardView);
         m_board = json::object();
+        m_boardLoaded = false;
         m_boardTask.start([this, id, offset, view] { return m_client.board(id, offset, 50, view); });
         m_myBest = json();
         m_bestTask.start([this, id] { return m_client.myBest(id); });
@@ -291,6 +291,7 @@ protected:
     // leaderboards
     int m_boardArcade = 0, m_boardStage = 0, m_boardView = 0, m_boardOffset = 0;
     json m_board = json::object(), m_myBest;
+    bool m_boardLoaded = false;   // the server answered: an empty board has no entries
 };
 
 } // namespace cane

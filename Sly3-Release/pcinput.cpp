@@ -955,6 +955,7 @@ bool FMenuCursor(float* pxCanvas, float* pyCanvas)
 bool FMenuCursorMoved() { return s_fMenuCursor && s_fFreeMoved; }
 void SetMenuMouseTarget() { s_fMenuTarget = true; }
 bool FMenuClick() { return s_fMenuClick; }
+bool FMenuHeld() { return s_fMenuCursor && s_afButton[GLFW_MOUSE_BUTTON_LEFT]; }
 
 bool FCursorPicture(float* pxNdc, float* pyNdc, bool* pfLeft)
 {

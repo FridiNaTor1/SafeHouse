@@ -130,7 +130,7 @@ public:
                 if (r.outcome == Outcome::Conflict) r.meta = metaOf(u.error.data.value("current", json()));
             }
             return r;
-        });
+        }, AtEnd::Finish);
     }
     // into slot target (0-based), with the cloud save's meta as the slot's side file
     void download(int target, const Meta& meta) {

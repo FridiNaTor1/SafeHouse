@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace cane::trophies {
 
@@ -40,6 +41,7 @@ namespace detail {
 inline std::atomic<int> g_mark{0};   // 0 nothing, 1 changed, 2 a save was loaded
 void Give(Proof proof, bool fromSave);
 void Tick(float dt);
+const std::string& Game();
 }
 inline void Changed() {
     int none = 0;
@@ -70,6 +72,39 @@ struct Line {
 // during films, loading and where text or a prompt is in the way: the message waits.
 const Line* Message(float dt, int pictureHeight, int maxWidth, bool mayShow);
 bool MessageWaiting();
+
+// ---- The Trophies page (sly_page.cpp; what is on it: trophy_page.h, the same as the Hackpack's), over the game's menu,
+// which has no input while it is open. The game asks Update every frame and draws what Draw gives: rectangles out of one
+// picture, in their order. It is all made here, on a worker, when the page opens, with letters of its own.
+namespace page {
+std::string Label();   // "Trophies" in the game's language (UTF-8)
+void Open();
+void Close();
+bool IsOpen();
+struct Input {
+    int move = 0;                // rows down (up: negative)
+    bool close = false;          // the menus' back buttons
+    bool pointer = false;        // the mouse or a finger is over the picture: at (x, y), in its pixels
+    float x = 0, y = 0;
+    bool moved = false, held = false, clicked = false;
+    int wheel = 0;               // up is positive
+};
+enum class Did { Nothing, Moved, Closed };   // (for the menus' sounds)
+Did Update(float dt, const Input& input);
+struct Quad {
+    float x0, y0, x1, y1, u0, v0, u1, v1;   // pixels of the game's picture, its left top is (0, 0); the picture's place
+    uint8_t c[4];                           // the colour to multiply with, straight alpha
+    bool sign;                              // the game draws its own sign of the menus' back button in this place instead
+};
+struct Drawing {
+    std::vector<Quad> quads;
+    const uint8_t* rgba = nullptr;          // RGBA, straight alpha, top row first
+    int width = 0, height = 0;
+    unsigned serial = 0;                    // changes with the pixels: upload the texture then
+};
+// touch: a phone's on-screen buttons are shown: the page keeps out of their places. nullptr: not made yet.
+const Drawing* Draw(int pictureWidth, int pictureHeight, bool touch);
+}  // namespace page
 
 // The set as it comes with the program (also the launcher's): {} for another game.
 struct Set {
