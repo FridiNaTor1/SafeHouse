@@ -2680,6 +2680,12 @@ bool FStrMenuScript3(int id, std::string* pstr)
 {
     char ach[128];
     auto text = [&](int idText) { return StrText3(s_psw, IdText(idText)); };
+int CMenuWheelEntries3()
+{
+    const PAGE* pe = PpageCur();
+    return pe ? int(pe->aent.size()) : 0;
+}
+
     auto strEntry = [&](int idText) -> std::string {
         if (idText >= NID_Base) return StrNative(idText);
         return text(idText);
