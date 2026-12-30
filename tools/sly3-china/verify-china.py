@@ -589,7 +589,12 @@ def alarm_route(tape, usa):
 
 
 def race_route(tape, usa, retry=False):
-    """Translate only the steering curve. The car, checkpoints and inputs are shared."""
+    """Use the local start light and track curve, keeping the RC car and checkpoint IDs."""
+    if usa:
+        # The USA countdown releases control on 3681[65] at frame 901
+        # rather than 882. Take the uphill corner wide after the bridge.
+        tape = tape.replace("\nwait 878\n", "\nwait 897\n")
+        tape = tape.replace("LX=0@3500+25", "LX=0@3500+25,LX=215@4752+18")
     steering = "drivepath 69430 915 160 "
     if tape.count("\n" + steering) != 1:
         raise ValueError("Expected the powder-cart steering curve")
@@ -610,8 +615,9 @@ wait 360
 
 
 def race_event(line, usa):
-    # The length (108616), shot numbers, current player and task IDs do
-    # not change. Only the runner, its end shape and the curve do.
+    if usa and line == "route: step 4 at frame 880 ":
+        return "route: step 4 at frame 899 "
+    # The runner, its end shape and the curve have different regional IDs.
     return re.sub(r"\b(69428|69430|89076)\b", lambda m: str(object_id(int(m[1]), usa)), line)
 
 
