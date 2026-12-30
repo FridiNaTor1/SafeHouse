@@ -30,7 +30,12 @@ inline constexpr bool kQuitEntry = false;
 inline constexpr bool kQuitEntry = true;
 #endif
 // (touch screens: no bar while it would be empty; footer() decides it for the next frame)
-inline bool& footerEmpty() { static bool empty = false; return empty; }
+#if defined(CANE_ANDROID) || defined(CANE_IOS)
+inline constexpr bool kTouchDevice = true;
+#else
+inline constexpr bool kTouchDevice = false;
+#endif
+inline bool& footerEmpty() { static bool empty = kTouchDevice; return empty; }
 inline float footerHeight() { return footerEmpty() ? 0.0f : px(44); }
 // Opens a community link (brand.h) in the system browser; false when that failed.
 inline bool openLink(const char* url) {
@@ -207,7 +212,7 @@ public:
     }
     void footer(ImVec2 size, std::span<const launcher::Hint> hints, input::Family family, const std::string& activity, float progress) {
         const float h = footerHeight();
-        const bool touch = input::tracker().idle() || (input::tracker().lastWasMouse() && ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen);
+        const bool touch = kTouchDevice || input::tracker().idle() || (input::tracker().lastWasMouse() && ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen);
         footerEmpty() = touch && activity.empty() && progress < 0 && launcher::measurePromptHints(px(24), hints, family) <= 0;
         if (h <= 0) return;
         auto* dl = ImGui::GetWindowDrawList();
