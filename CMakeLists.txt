@@ -671,6 +671,7 @@ endif()
 # configuration (RECIPE: version and configure arguments, for the LGPL's "how it was built").
 if(CANE_FFMPEG_ROOT AND EXISTS "${CANE_FFMPEG_ROOT}/COPYING.LGPLv2.1")
  install(FILES "${CANE_FFMPEG_ROOT}/COPYING.LGPLv2.1" DESTINATION licenses/ffmpeg)
+ install(FILES "${CANE_FFMPEG_ROOT}/COPYING.libopus.txt" DESTINATION licenses/ffmpeg OPTIONAL)
  if(EXISTS "${CANE_FFMPEG_ROOT}/RECIPE")
   install(FILES "${CANE_FFMPEG_ROOT}/RECIPE" DESTINATION licenses/ffmpeg RENAME BUILD-CONFIGURATION.txt)
  endif()

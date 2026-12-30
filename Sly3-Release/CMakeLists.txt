@@ -396,6 +396,10 @@ if(SLY3_SDK_EDITOR_MODULE)
   set(slyforge_notice_destinations
     THIRD_PARTY_NOTICES.md ffmpeg/LICENSE.txt ffmpeg/COPYING.LGPLv2.1 ffmpeg/BUILD-CONFIGURATION.txt
     sdl2/LICENSE.txt faudio/LICENSE glfw/LICENSE.md)
+  if(EXISTS "${CANE_FFMPEG_ROOT}/COPYING.libopus.txt")
+    list(APPEND slyforge_notices "${CANE_FFMPEG_ROOT}/COPYING.libopus.txt")
+    list(APPEND slyforge_notice_destinations ffmpeg/COPYING.libopus.txt)
+  endif()
   if(CANE_MINGW_ROOT)
     list(APPEND slyforge_notices "${CANE_MINGW_ROOT}/LICENSE.TXT")
     list(APPEND slyforge_notice_destinations llvm-mingw/LICENSE.TXT)

@@ -78,7 +78,7 @@ std::array<uint8_t, 462> DS4Audio(const AudioBytes& audio, uint16_t frame)
     return packet;
 }
 
-// The Windows package enables SBC. DualSense also needs a build with libopus.
+// Windows ships SBC and libopus. Custom FFmpeg builds may lack either encoder.
 // Check actual frame sizes and headers before opening a controller.
 struct Encoder
 {
