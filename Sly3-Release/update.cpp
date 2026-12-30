@@ -485,11 +485,13 @@ void PostDeferredCall(void* object, uint32_t pfnOrig, PFNDEFERREDCALL pfn, int a
     s_adefcall.push_back({object, pfnOrig, pfn, arg});
 }
 
-// orig: 0x00149B58 with grf 1 (every pending call posted for the object removed) (orig3: 0x15DD68, the same C in the Sly 3 decomp)
-void CancelDeferredCalls(void* object)
+// orig3: 0x15DD68, grf 1 matches the object, grf 3 also matches the member.
+// As in RunDeferredSpliceEvents, the batch already being dispatched is separate.
+void CancelDeferredCalls(void* object, uint32_t pfnOrig)
 {
-    s_adefcall.erase(std::remove_if(s_adefcall.begin(), s_adefcall.end(), [object](const DEFCALL& c) { return c.object == object; }),
-                     s_adefcall.end());
+    s_adefcall.erase(std::remove_if(s_adefcall.begin(), s_adefcall.end(), [object, pfnOrig](const DEFCALL& c) {
+        return c.object == object && (!pfnOrig || c.pfnOrig == pfnOrig);
+    }), s_adefcall.end());
 }
 
 // orig: 0x00149A50 (same pending FIFO, with no duplicate search)

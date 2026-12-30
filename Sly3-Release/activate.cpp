@@ -68,6 +68,12 @@ constexpr float S_STOP = 500.0f;  // orig D_002BD450: the distance the viewpoint
 
 bool FAlo(const LO* plo) { return FCidDerivedFrom(plo->Cid(), S3CID(0x30)); }
 
+constexpr uint32_t kAttachProxyMember = 0x1CA8C0;
+bool FStreamingProxy(SW* psw, LO* plo)
+{
+    return plo->pcls && plo->pcls->PfnOrig(23) == 0x1CA8E0 && psw->mpproxy.count(plo) && plo->U32Field(0, 0xE4) == 0;
+}
+
 // The parent's list keeps its added children first, its removed ones after (orig 0x1A5448: the list +0x64 and
 // the first removed +0x70)
 void UnlinkChild(LO* plo)
@@ -350,8 +356,8 @@ void RegisterLoTree(SW* psw, LO* plo)
     // PROXY's slot 23 (0x1CA8E0): a streaming proxy (+0xE4 0) asks for an instance (0x149AB8: once, 0x1CA8C0)
     if (std::getenv("SLY3_PROXYREG") && psw->mpproxy.count(plo))
         std::fprintf(stderr, "register proxy %d: slot23 0x%X e4 %u\n", plo->oid, plo->pcls ? plo->pcls->PfnOrig(23) : 0, plo->U32Field(0, 0xE4));
-    if (plo->pcls && plo->pcls->PfnOrig(23) == 0x1CA8E0 && psw->mpproxy.count(plo) && plo->U32Field(0, 0xE4) == 0)
-        PostDeferredCall(plo, 0x1CA8C0, [](void* object, int) { PloAttachProxy(g_psw, static_cast<LO*>(object), 2); });
+    if (FStreamingProxy(psw, plo))
+        PostDeferredCall(plo, kAttachProxyMember, [](void* object, int) { PloAttachProxy(g_psw, static_cast<LO*>(object), 2); });
     if (plo->pcls && plo->pcls->PfnOrig(23) == 0x12ED20) OnAmbientRegistered(plo);  // (sound.h)
     // (Sly 3: the stand's registration 0x14EAB0 (USE's 0x1A1ED0, then the attach 0x14E9F0 posted, D_00320360) is not in
     // BOOTYSTAND's vtable slot 23 (0x1C85E8, LO's) but in the class's other table before it: by the class)
@@ -368,6 +374,9 @@ void UnregisterLoTree(SW* psw, LO* plo)
     if (plo->pcls && FIsLoDerivedFrom(plo, 0x55)) OnVehicleUnregistered(plo);
     if (plo->pcls && plo->pcls->PfnOrig(22) == 0x12EDE8) OnAmbientUnregistered(plo);  // (sound.h)
     RemoveLoFromUpdateTable(psw, plo);
+    // USA 0x1FB580 / PAL 0x1FB9E0: cancel only this pending attach (mask 3).
+    // Otherwise an inactive proxy can still spawn its object and attached waypoint.
+    if (FStreamingProxy(psw, plo)) CancelDeferredCalls(plo, kAttachProxyMember);
     if (FAlo(plo))
         for (LO* pc : std::vector<LO*>(static_cast<ALO*>(plo)->aploChild))
             if (!pc->fRemoved) UnregisterLoTree(psw, pc);

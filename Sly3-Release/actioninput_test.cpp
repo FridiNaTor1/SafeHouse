@@ -56,6 +56,24 @@ int sly2actions::SelfTest() {
         if (!ok) { ++failures; std::printf("FAIL: %s\n", message); }
     };
     {
+        auto world = std::make_unique<SW>();
+        int removed = 0, active = 0;
+        auto increment = [](void* target, int value) { *static_cast<int*>(target) += value; };
+        PostDeferredCall(&removed, 0x1CA8C0, increment, 1);
+        PostDeferredCall(&removed, 0x1CA8C0, increment, 2);
+        PostDeferredCall(&removed, 0x1CA8C1, increment, 4);
+        PostDeferredCall(&active, 0x1CA8C0, increment, 8);
+        CancelDeferredCalls(&removed, 0x1CA8C0);
+        RunDeferredSpliceEvents(world.get());
+        check(removed == 4 && active == 8, "proxy removal cancels only its own pending attach calls");
+        PostDeferredCall(&removed, 0x1CA8C0, increment, 1);
+        PostDeferredCall(&removed, 0x1CA8C1, increment, 2);
+        CancelDeferredCalls(&removed);
+        PostDeferredCall(&active, 0x1CA8C0, increment, 8);
+        RunDeferredSpliceEvents(world.get());
+        check(removed == 4 && active == 16, "object-wide cancellation still clears all its pending members");
+    }
+    {
         sly3::MenuWheel wheel;
         check(wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 &&
               wheel.step(-0.25) == -1 && wheel.step(0) == 0 && wheel.step(0) == 0,
