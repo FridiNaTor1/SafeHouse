@@ -5,9 +5,16 @@ Use the isolated fixed-step setup from verify-china.py with FASTDIALOG and seed
 for 150 frames with SLY3_SCPTPRINT and SLY3_GURUPRINT. For crypt, use 23:3667
 and crypt.route for 3900 frames with SLY3_PKPRINT, SLY3_ACQPRINT, SLY3_TASKPRINT,
 SLY3_JOBENDPRINT and SLY2N_TRANSLOG.
+
+Turret needs 23:3528 (SCPT 3529 adds the gun), 3100 frames, SLY3_GADGETS=1,
+SLY2N_TURRETPRINT=2 and SLY2N_HITDEBUG=1. Use 68813 on USA, 68819 on PAL:
+    input 180 CROSS@18+5,CROSS@45+5,CROSS@121+3
+    waitpo 68819 2350
+    input 400 R1@100+230,LX=255@100+30,LY=255@135+20
 """
 
 import argparse
+import math
 from pathlib import Path
 import re
 
@@ -60,9 +67,39 @@ def crypt(lines):
         raise ValueError(f"Expected marked targets and a full salvo, got {targets} targets and {len(markers)} marker objects")
 
 
+def turret(lines):
+    angles = {}
+    turned = raised = False
+    for line in lines:
+        angle = re.match(r"turret 6881[39] t ([\d.]+): pan ([-\d.]+) tilt ([-\d.]+) "
+                         r"\(rates ([-\d.]+) ([-\d.]+)\)", line)
+        if angle:
+            angles[angle[1]] = tuple(map(float, angle.groups()[1:]))
+        shot = re.match(r"launch: t ([\d.]+) 8867[28] \(cid 0x5B\) from (.*?) to (.*?) "
+                        r"speed [\d.]+ target 886(?:86|92) ", line)
+        if not shot or shot[1] not in angles:
+            continue
+        pan, tilt, dx, dy = angles[shot[1]]
+        turned |= abs(dx) > 0.2
+        raised |= abs(dy) > 0.2
+        # c_ext_van gun base heading. Both editions use a muzzle at
+        # (145, 0, -38) and aim LOX at (4030, 7.5, -23) in the gun frame.
+        heading = math.atan2(0.86732256, -0.49774653) + pan
+        forward = 3885 * math.cos(tilt) - 15 * math.sin(tilt)
+        actual = [float(b) - float(a) for a, b in zip(shot[2].split(), shot[3].split())]
+        expected = (forward * math.cos(heading) - 7.5 * math.sin(heading),
+                    forward * math.sin(heading) + 7.5 * math.cos(heading),
+                    3885 * math.sin(tilt) + 15 * math.cos(tilt))
+        error = math.dist(actual, expected)
+        if error > 1.0:  # Printed coordinates have 0.1 unit precision.
+            raise ValueError(f"Turret shot at {shot[1]} deviated by {error:.1f} units from the current aim")
+    if not turned or not raised:
+        raise ValueError("Missing simultaneous fire with horizontal and vertical aiming")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    checks = {"seat": seat, "crypt": crypt}
+    checks = {"seat": seat, "crypt": crypt, "turret": turret}
     parser.add_argument("scenario", choices=checks)
     parser.add_argument("logs", nargs="+", type=Path)
     args = parser.parse_args()
