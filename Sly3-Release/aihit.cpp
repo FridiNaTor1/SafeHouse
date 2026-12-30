@@ -75,11 +75,12 @@ glm::vec3 PosOfLo(LO* plo) { return PosAi(plo); }
 
 bool FTsaoTreetops3(const GUARD* pg)
 {
-    if (!pg || !pg->palo || !pg->palo->fInWorld || pg->n33C <= 0 ||
+    if (!pg || !pg->palo || !pg->palo->fInWorld || pg->palo->fRemoved || pg->n33C <= 0 ||
         pg->palo->oid != sly3::OidFromUsa(68937))
         return false;
-    const TASK3* task = PtaskFind3(3603);
-    return task && task->nState == 1 && task->pjob && task->pjob == g_tasks3.pjobCur &&
+    const TASK3* task = g_tasks3.ptaskActive;
+    return task && task->oid == 3603 && task->nState == 1 &&
+           task->pjob && task->pjob == g_tasks3.pjobCur &&
            task->pjob->oid == 3584 && task->pjob->nEnd == 0;
 }
 }  // namespace
@@ -138,7 +139,11 @@ int JOBREACT::Message(int nmsg, void* pv)
         // Reaction 21 replaces the script job. Keep only the pre-dodge HP in
         // its unused +0x54 slot, also across consecutive evasions.
         if (msg.k == 5 && FBasicLive(msg.plo) && msg.plo->oid == 3612 && FTsaoTreetops3(pguard))
-            m.n54 = pguard->n33C;
+        {
+            // StopGuardScript3 clears the list before the reaction changes.
+            if (auto* script = dynamic_cast<JOBSCRIPT*>(pchild); script && script->pcmdlist == msg.plo && !script->FDone())
+                m.n54 = pguard->n33C;
+        }
         else if (msg.k == 21)
             m.n54 = msg.n54;
         React(m);
