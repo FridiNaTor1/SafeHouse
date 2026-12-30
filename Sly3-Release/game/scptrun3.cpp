@@ -324,6 +324,11 @@ RUN3* PrunNew(SCPT3* ps, int icmdRoot, RUN3* pParent)
 // orig3: 0x22BB50
 bool FRunRetired(const RUN3* p) { return p->fRetired; }
 
+bool FWaitingOnScript(const RUN3* p)
+{
+    return p->pscptWait && p->pscptWait->fRunning && p->pscptWait->cStops == p->cStopsWait;
+}
+
 // orig3: 0x22B930 RetireRun: the root's finally block (its U16 argument: an 0x02 block executed at once, without
 // waits), then the run's state released (0x22B678.. effects, binocucom 0x22B7F0, the pending command, sound +0x114,
 // EndRunCamera 0x22BEE8) and the run freed.
@@ -363,11 +368,8 @@ void RetireRun(RUN3* p)
         s_phost->EndActorScriptAnim(p->ploAnim);
         p->ploAnim = nullptr;
     }
-    if (p->pscptWait)  // 0x22B6E0
-    {
-        StopScpt3(p->pscptWait);
-        p->pscptWait = nullptr;
-    }
+    if (FWaitingOnScript(p)) StopScpt3(p->pscptWait);  // 0x22B6E0
+    p->pscptWait = nullptr;
     // (0x22B718: run +0x60, set by no command m_ext's scripts use)
     if (p->ploScreen)  // 0x22B770
     {
@@ -654,8 +656,13 @@ void ExecCmd(RUN3* p)
                 if (c.id == 0x11) StopScpt3(pt);
                 else
                 {
+                    const auto stops = pt->cStops;  // start/stop listeners can run synchronously
                     StartScpt3(pt, p->plo28);
-                    if (c.fFlag) p->pscptWait = pt;  // (the wait flag: RetireRun stops it)
+                    if (c.fFlag)
+                    {
+                        p->pscptWait = pt;
+                        p->cStopsWait = stops;
+                    }
                 }
             }
             return;
@@ -1491,7 +1498,7 @@ bool FCmdDone(RUN3* p, int icmd)
         // SLY3_SCPT17WAIT=0 (debug): the old run-on, v_ext's title card 2081 stopped at once; a run that ends right after
         // the 0x17 still waits for the script there: see the run's end below.)
         if (!FScpt17Wait3() && !p->f17WaitNow) return true;
-        if (p->pscptWait && !p->pscptWait->fRunning) p->pscptWait = nullptr;
+        if (!FWaitingOnScript(p)) p->pscptWait = nullptr;
         return !p->pscptWait;
     case 0x38: case 0x39:
         if (p->ploAddRemove && s_phost->FAddRemoveDone(p->ploAddRemove, c.id == 0x38)) p->ploAddRemove = nullptr;
@@ -1651,7 +1658,7 @@ void RunRun(RUN3* p)
     // (the script stopped at the run's end, as the survey's recorded routes expect).)
     if (p->icmdCur < 0 && !FRunWaiting(p))
     {
-        if (!FScpt17Wait3() && p->f17Last && !p->f17WaitNow && p->icmd17 >= 0 && p->pscptWait && p->pscptWait->fRunning &&
+        if (!FScpt17Wait3() && p->f17Last && !p->f17WaitNow && p->icmd17 >= 0 && FWaitingOnScript(p) &&
             !std::getenv("SLY3_RUNENDSTOPS17"))
         {
             p->f17WaitNow = true;
@@ -1715,15 +1722,16 @@ bool FRunFaceHeading3(RUN3* p, float* pang)
 // orig3: 0x225EE8
 void StartScpt3(SCPT3* ps, void* ploStarter)
 {
-    if (ps->fRunning) return;
+    if (ps->fRunning || ps->fStopping) return;
     DEPTH depth;
+    const auto stops = ps->cStops;
     ps->ploStarter = ploStarter;
     ps->fRunning = true;
     ps->fF2 = false;
     s_phost->ScriptStarted(ps);
-    if (!ps->fRunning || ps->acmd.empty()) return;
+    if (!ps->fRunning || ps->cStops != stops || ps->acmd.empty()) return;
     RunRun(PrunNew(ps, 0, nullptr));
-    if (!ps->fRunning) return;
+    if (!ps->fRunning || ps->cStops != stops) return;
     if (ps->arun.empty())
     {
         StopScpt3(ps);
@@ -1745,6 +1753,7 @@ void StopScpt3(SCPT3* ps)
     ps->ploStarter = nullptr;
     ps->tElapsed = 0;
     ps->fRunning = false;
+    ps->fStopping = true;  // finally blocks and child stop callbacks still belong to this invocation
     while (!ps->arun.empty()) RetireRun(ps->arun.front().get());
     // 0x2263B0(scpt, 1.0): the clock factor 6 back to 1 (and the real-clock flag off): a script that stopped the game
     // gives it back when it ends, e.g. the hold-up's card script 7333 whose last ramp of Sly's copy leaves 0 (s3-ui
@@ -1758,6 +1767,8 @@ void StopScpt3(SCPT3* ps)
         // 0x1C9118(scpt, 2)
         ps->grf &= ~2u;
     }
+    ++ps->cStops;
+    ps->fStopping = false;  // the stopped listener can now start a fresh invocation
     s_phost->ScriptStopped(ps);
 }
 
@@ -1766,10 +1777,11 @@ void UpdateScpt3(SCPT3* ps, float dt)
 {
     if (!ps->fRunning) return;
     DEPTH depth;
+    const auto stops = ps->cStops;
     ps->tElapsed += dt;
     std::vector<RUN3*> a;
     for (auto& up : ps->arun) a.push_back(up.get());
     for (RUN3* p : a)
         if (!p->fRetired) RunRun(p);
-    if (ps->arun.empty()) StopScpt3(ps);
+    if (ps->cStops == stops && ps->arun.empty()) StopScpt3(ps);
 }

@@ -756,6 +756,54 @@ int sly2actions::SelfTest() {
         host.reached = true;
         UpdateScpt3(&press, 0.016f);
         check(!press.fRunning, "the script can timestamp the press when the pose settles");
+        struct StopHost : SCPTHOST3 {
+            SCPT3 child, parent;
+            bool restartChild = false, startParent = false, interruptStart = false;
+            void* PloFind(int, int oid, void*) override { return oid == 42 ? &child : nullptr; }
+            bool FDerivedFrom(void*, int cid) override { return cid == 0x87; }
+            SCPT3* PscptFromLo(void* p) override { return p == &child ? &child : nullptr; }
+            void ScriptStarted(SCPT3* ps) override {
+                if (ps == &child && interruptStart) {
+                    interruptStart = false;
+                    StopScpt3(ps);
+                }
+            }
+            void ScriptStopped(SCPT3* ps) override {
+                if (ps != &child) return;
+                if (startParent) {
+                    startParent = false;
+                    StartScpt3(&parent, this);
+                }
+                if (restartChild) {
+                    restartChild = false;
+                    StartScpt3(&child, this);
+                }
+            }
+        } stop;
+        SetScptHost3(&stop);
+        stop.child.acmd = {{0, -1, false, 1, 0, {}}, {0x0E, -1, true, 0, 0, {7, 0}}};
+        stop.parent.acmd = {{0, -1, false, 1, 0, {}}, {0x17, -1, true, 0, 0, {42}}};
+        stop.interruptStart = stop.restartChild = true;
+        StartScpt3(&stop.child, &stop);
+        check(stop.child.fRunning && stop.child.arun.size() == 1, "a stop and restart in message 5 starts only one runner");
+        StopScpt3(&stop.child);
+        StartScpt3(&stop.parent, &stop);
+        stop.startParent = true;
+        StopScpt3(&stop.parent);
+        stop.startParent = false;
+        check(!stop.parent.fRunning && !stop.child.fRunning, "a nested stop cannot restart the owner during cleanup");
+        for (bool cancel : {false, true}) {
+            StartScpt3(&stop.parent, &stop);
+            SetScptAlarm3(&stop.child, 7, true);
+            stop.restartChild = true;
+            StopScpt3(&stop.child);
+            if (cancel) StopScpt3(&stop.parent);
+            else UpdateScpt3(&stop.parent, 0.016f);
+            UpdateScpt3(&stop.child, 0.016f);
+            check(!stop.parent.fRunning && stop.child.fRunning && !FScptAlarm3(&stop.child, 7),
+                  "an old waiter neither waits for nor stops a restarted child, and its old alarm is gone");
+            StopScpt3(&stop.child);
+        }
         SetScptHost3(savedHost);
         bentley->jtthrow.state = 4;
         bentley->jtthrow.transitioning = true;
