@@ -1162,7 +1162,7 @@ struct GAMESCPTHOST3 : SCPTHOST3
         ctm.ploReceiver = Plo(pto);
         ctm.grfFilter = uint32_t(grf);
         ctm.nState = nAmount;
-        ctm.fKill3 = fKill;
+        ctm.nKill3 = fKill;
         ctm.fFromScript3 = true;
         ctm.pos = sly3::PosLoWorld3(Plo(pfrom));
         if (FPrint()) std::printf("scpt3: frame %d contact %d -> %d filter 0x%X amount %d kill %d\n", s_cframe, Plo(pfrom)->oid, Plo(pto)->oid, grf, nAmount, fKill);
@@ -1747,11 +1747,11 @@ struct INITCONTACTMETHOD3
             ctm.ploReceiver = plo;
             ctm.grfFilter = uint32_t(NArg(a, 0));
             ctm.nState = NArg(a, 1);
-            ctm.fKill3 = a.size() > 2 && (a[2].FTrue() || (a[2].m_tagk == TAGK_S32 && a[2].m_n != 0)) ? 1 : 0;
+            ctm.nKill3 = a.size() > 2 && (a[2].FTrue() || (a[2].m_tagk == TAGK_S32 && a[2].m_n != 0)) ? 1 : 0;
             ctm.fFromScript3 = true;
             ctm.pos = sly3::PosLoWorld3(pfrom ? pfrom : plo);
             if (FPrint()) std::printf("scpt3: method 130 contact %d -> %d filter 0x%X amount %d kill %d\n", pfrom ? pfrom->oid : -1, plo->oid,
-                                      ctm.grfFilter, ctm.nState, ctm.fKill3);
+                                      ctm.grfFilter, ctm.nState, ctm.nKill3);
             PaloAcceptContact(&ctm);
             return CRef(TAGK_Void);
         });

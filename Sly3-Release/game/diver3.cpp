@@ -742,7 +742,7 @@ bool FAcceptDiverContact(ALO* palo, CTMSG* pctm)
     LO* pfrom = pctm->ploSender;
     if (pfrom && FIsLoDerivedFrom(pfrom, 0x59) && PloProjectileLauncher(pfrom) == palo) return false;
     if (d.state != 1 && d.state != 4) return false;
-    if (pctm->nKill3 || pctm->fKill3) { SetSoHealth3(palo, 0); d.hpShown = 0; }
+    if (pctm->nKill3) { SetSoHealth3(palo, 0); d.hpShown = 0; }
     else SetSoHealth3(palo, NSoHealth3(palo) - pctm->nState);
     TriggerJoyRumbleRumk(4, 0.75f);
     JoltCm(&g_cm, 0);
@@ -1150,7 +1150,7 @@ bool FAcceptCreatureContact(ALO* palo, CTMSG* pctm)
 {
     CREATURE3* pc = Pcreature(palo);
     if (!pc || !pctm || !(pctm->grfAccepted & 2) || pc->state == 4) return false;
-    pc->hp -= pctm->nKill3 || pctm->fKill3 ? pc->hp : pctm->nState;
+    pc->hp -= pctm->nKill3 ? pc->hp : pctm->nState;
     if (pc->hp <= 0) SetCreatureState(palo, *pc, 4);
     else if (pc->state == 0 && pc->target)
     {

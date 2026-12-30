@@ -171,8 +171,7 @@ int NDamageDelta3(const CTMSG* pctm)
 bool FDamageFatal(ACTOR* pa, const CTMSG* pctm)
 {
     // (Sly 3's +0x28 instant kill (0x19B6E0's hit points to 0, e.g. SCPT 0x6B's A3): fatal for a hit kind)
-    const bool fKill3 = pctm->nKill3 || pctm->fKill3;
-    if (!fKill3 && -NDamageDelta3(pctm) < Dmg(pa).cCapacity) return false;
+    if (!pctm->nKill3 && -NDamageDelta3(pctm) < Dmg(pa).cCapacity) return false;
     switch (pctm->grfFilter)
     {
     case 0: case 1: case 0x80000: case 0x100000: return false;

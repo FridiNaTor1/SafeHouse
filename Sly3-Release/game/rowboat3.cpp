@@ -467,7 +467,7 @@ bool FAcceptBoatContact(ALO* palo, CTMSG* pctm)
     if (!(pctm->grfAccepted & 2)) return false;
     palo->SetField3(0, 0x184, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pfrom) & 0xFFFFFFFFu));   // 0x1F4DD8
     int hp = int(palo->U32Field3(0, 0x16C, 0));
-    hp = pctm->nKill3 || pctm->fKill3 ? 0 : std::max(0, hp - std::abs(pctm->nState));
+    hp = pctm->nKill3 ? 0 : std::max(0, hp - std::abs(pctm->nState));
     palo->SetField3(0, 0x16C, uint32_t(hp));
     if (FPrint()) std::printf("row3: %d hit by %d: %d left (t %.2f)\n", palo->oid, pfrom ? pfrom->oid : -1, hp, g_clock.t);
     if (hp <= 0) SetState(b, 3);

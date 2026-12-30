@@ -1145,8 +1145,8 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
         // Native +0x28 is a single flag. Scripted and physical senders use
         // separate fields, so a scripted clear must also clear the other one.
         case 1649:
-            if (bifk == 111) r.SetBool(pc->nKill3 || pc->fKill3);
-            else if (bifk == 110) pc->nKill3 = pc->fKill3 = n() != 0;
+            if (bifk == 111) r.SetBool(pc->nKill3);
+            else if (bifk == 110) pc->nKill3 = n() != 0;
             break;
         case 1651: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfAccepted)); else if (bifk == 110) pc->grfAccepted = static_cast<uint32_t>(n()); break;
         default:

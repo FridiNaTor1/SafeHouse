@@ -735,7 +735,7 @@ bool FHackSoHit(LO* plo, CTMSG* pctm)
 {
     if (!(pctm->grfAccepted & 2)) return false;
     HACKSO& h = Hack(plo);
-    if (pctm->fKill3) h.cHp = 0;  // (+0x28: the instant kill, e.g. SCPT 0x6B's A3)
+    if (pctm->nKill3) h.cHp = 0;  // (+0x28: the instant kill, e.g. SCPT 0x6B's A3)
     else h.cHp = std::clamp(h.cHp - NScaleHackDamage3(plo, pctm->nState), 0, std::max(h.cHpMax, 0));  // 0x1F43D0: in [0, max]
     // (debug: SLY2N_HACKNODIE=1: a ship's hits counted (printed) but its last one refills it: a route's cost measured)
     if (static const bool s_fNoDie = std::getenv("SLY2N_HACKNODIE") != nullptr; s_fNoDie && h.cHp <= 0 && FShip(plo)) h.cHp = h.cHpMax;

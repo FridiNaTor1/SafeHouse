@@ -1216,7 +1216,7 @@ bool FAcceptGrappleContact(ALO* palo, CTMSG* pctm)
     if (pfrom && pfrom == g.hook) return false;
     if (pfrom && FIsLoDerivedFrom(pfrom, 0x59) && PloProjectileLauncher(pfrom) == palo) return false;
     if (g.state == -1) return false;
-    if (pctm->fKill3 || pctm->nKill3 || (pctm->grfFilter & 0x6000) || g.state != 1)
+    if (pctm->nKill3 || (pctm->grfFilter & 0x6000) || g.state != 1)
     {
         SetSoHealth3(palo, 0);
         g.hpShown = 0.0f;

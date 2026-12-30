@@ -2201,7 +2201,7 @@ bool FAcceptShipContact(ALO* palo, CTMSG* pctm)
     if (s.phase == 2 && pown && pown->phase == s.phase) damage /= 4;
     // (test, tools/galleon3.sh: SLY3_GALLEONDMG=k, every hit k times as strong: short rounds)
     if (static const int s_k = std::getenv("SLY3_GALLEONDMG") ? std::atoi(std::getenv("SLY3_GALLEONDMG")) : 0; s_k > 1) damage *= s_k;
-    if (pctm->nKill3 || pctm->fKill3) s.hp = {0, 0};
+    if (pctm->nKill3) s.hp = {0, 0};
     else
     {
         s.side = -1;

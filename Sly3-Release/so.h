@@ -144,13 +144,12 @@ struct CTMSG
     LO* ploReceiver = nullptr;   // +0x8: where the offer starts (up its parents)
     uint32_t grfFilter = 0;      // +0xC: the contact bytes asked for
     int nState = 0;              // +0x10
-    int fKill3 = 0;              // (Sly 3 +0x28: the hit points to 0 at once, orig3 0x19B6E0; set by SCPT 0x6B's A3)
+    int nKill3 = 0;              // Sly 3 +0x28 (option 125), shared by SCPT 0x6B, projectile and ram contacts.
     glm::vec3 pos{0.0f};         // +0x20
     glm::vec3 vec{0.0f};         // +0x30
     uint32_t grfAccepted = 0;    // +0x44: the receiver's matching bytes
     ALO* paloAccepted = nullptr; // +0x48
     float t = 0.0f;              // +0x4C: when it was accepted
-    int nKill3 = 0;              // (Sly 3's hit record +0x28, 0x240CB0's sixth argument: a fatal hit, e.g. a ram into a plane)
     bool fFromScript3 = false;
     bool fGuardFall3 = false;
 };

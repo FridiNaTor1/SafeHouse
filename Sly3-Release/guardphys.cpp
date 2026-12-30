@@ -198,7 +198,7 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         (FGuardState(pg, IstateGuard2FromIstate3(5)) || FGuardState(pg, IstateGuard2FromIstate3(6)) ||
          FGuardState(pg, IstateGuard2FromIstate3(0x23)));
     bool fFatal = planted || vulnerable ||
-        ((pctm->nKill3 || pctm->fKill3) && kind > 1 && kind != 0x80000 && kind != 0x100000);
+        (pctm->nKill3 && kind > 1 && kind != 0x80000 && kind != 0x100000);
     // (s3fix-ai2, audit4 AI-14) Carmelita's slot 97 (orig3 0x15F650): the fatal hit only while she has the state 0x42
     // (a pad drives her: aicarm3.h); as a plain guard she takes it as a hit
     if (fFatal && FCidDerivedFrom(palo->Cid(), 0x3C) && !FGuardState(pg, IstateGuard2FromIstate3(0x42))) fFatal = false;
@@ -276,7 +276,7 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
             noRecovery.ploReceiver = palo;
             noRecovery.grfFilter = 0x800;
             noRecovery.nState = 10;
-            noRecovery.fKill3 = 1;
+            noRecovery.nKill3 = 1;
             noRecovery.pos = pctm->pos;
             PaloAcceptContact(&noRecovery);
         }
