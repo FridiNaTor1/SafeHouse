@@ -68,6 +68,7 @@
 #include "../trigger.h"
 #include "../sw.h"
 #include "../update.h"
+#include "../vtnative.h"
 #include "../cmworld.h"
 #include "../jtthrow.h"
 #include "../regionids.h"
@@ -1454,6 +1455,16 @@ bool FActorRunFaceHeading3(const ACTOR* pa, float* prad)
 
 namespace
 {
+
+// A pooled SCPT owns one run per attachment. Its alarm and delayed
+// commands must finish with that instance, before the next attach event.
+// USA 0x225100 / PAL 0x2255C0, slot 32: base message 3, then StopScpt.
+void DetachScpt3(LO* plo, LO*)
+{
+    NotifyLoListeners(plo, 3, plo);
+    if (SCPT3* ps = PscptOfLo3(plo)) StopScpt3(ps);
+}
+NATIVEFN3(0x225100, DetachScpt3);
 
 // ---------------------------------------------------------------- the SCPT / TASK splice methods
 // orig3: thunks 0x108918..0x108C20 (EOPIDs 747..754: RefSetArgsFromSplice, then the executor's function)
