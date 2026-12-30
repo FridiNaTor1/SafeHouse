@@ -1036,6 +1036,10 @@ void replayPointer(const ui::fixtures::Options& options, int frame) {
         }
     } else if (token[0] == 'u') {
         io.AddMouseButtonEvent(0, false);
+    } else if (token[0] == 't') {   // (typed into the field that was clicked)
+        io.AddInputCharactersUTF8(token.c_str() + 1);
+    } else if (token[0] == 'w') {   // (waits so many milliseconds: for a server's answer)
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::clamp(std::atoi(token.c_str() + 1), 0, 60000)));
     }
 }
 // The Collection Style Launcher's window (`safehouse --collection`, collection/collection.h). With a fixture: the hidden

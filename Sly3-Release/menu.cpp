@@ -20,6 +20,7 @@
 #include "game/cond3.h"
 #include "game/task3.h"
 #include "remappage.h"
+#include "trophies.h"
 #include "audio.h"
 #include "../platform/sly3_settings.h"
 #include "../platform/audio_devices.h"
@@ -185,6 +186,7 @@ enum NATIVEID : int
     NID_GraphicsPage = NID_Base + 0x3010, NID_RenderScale, NID_Aniso, NID_MipFilter, NID_MipBias, NID_MaxMip,
     NID_Pom, NID_Pbr, NID_PomRange, NID_PomFade,
     NID_Packs, NID_PackChoice, NID_Bounces, NID_ReloadPack, NID_WatchPack,
+    NID_Trophies = NID_Base + 0x0800,        // the Trophies page (trophies.h)
     NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
@@ -204,6 +206,7 @@ constexpr uint32_t PFN_NativeKey = 0xFFFF0007;           // (a key row: the next
 constexpr uint32_t PFN_NativeLanguage = 0xFFFF0008;
 constexpr uint32_t PFN_NativeInvertPage = 0xFFFF0009;    // (Invert Controls...)
 constexpr uint32_t VA_NativeInvertPage = 0xFFFF0109;
+constexpr uint32_t PFN_Trophies = 0xFFFF0015;            // (the Trophies page over the menu)
 constexpr uint32_t PFN_RemapPage = 0xFFFF0014;           // (the Remap page over the menu)
 constexpr uint32_t PFN_NativeAudioPage = 0xFFFF0022, PFN_NativeAudio = 0xFFFF0023;   // (Audio Devices: its page, its rows)     // (the invert page's identity: its rows show the controller's icons)
 
@@ -750,6 +753,7 @@ std::string StrNative(int id)
     case NID_AutoCameraRotation: return onOff(PTX_AutoCameraRotation, g_pcinput.fAutoCameraRotation);
     case NID_TunnelStick: return onOff(PTX_TunnelStick, g_saveopts.fTunnelStick);
     case NID_RemapPage: return StrPort(PTX_RemapPage);
+    case NID_Trophies: return StrPort(PTX_Trophies);
     case NID_AudioPage: return StrPort(PTX_AudioDevicesPage);
     case NID_AudioOutput: return StrPortValue(PTX_OutputDevice, StrAudioDevice(g_saveopts.outputDevice, false, PTX_SystemDefault, PTX_OutputDevice));
     case NID_AudioInput: return StrPortValue(PTX_InputDevice, StrAudioDevice(g_saveopts.inputDevice, true, PTX_SystemDefault, PTX_InputDevice));
@@ -1336,6 +1340,8 @@ std::vector<MENUENT> AentPause()
     if (slyforge::live::available() && slyforge::live::count(0) > 0)
         a.push_back({NID_ShaderStudio, PFN_ShaderStudio});
 #endif
+    // Two steps up from Keep Playing: the Trophies page (trophies.h)
+    if (FTrophiesOn()) a.push_back({NID_Trophies, PFN_Trophies});
     // One step up from Keep Playing. Preserve all original downward routes.
     a.push_back({NID_GraphicsPage, PFN_GraphicsPage});
     if (std::getenv("SLY3_MENULOG"))
@@ -1901,6 +1907,12 @@ std::vector<MENUENT> AentOptions()
         e.pfnSelect = PFN_NativeAudioPage;
         a.push_back(e);
     }
+    if (fTitle && FTrophiesOn())   // (in a game the pause menu has it)
+    {
+        e.id = NID_Trophies;
+        e.pfnSelect = PFN_Trophies;
+        a.push_back(e);
+    }
     return a;
 }
 std::vector<MENUENT> AentAudio()
@@ -2199,6 +2211,10 @@ void SelectEntry(MENUENT& e)
         else if (PAGE* pg = PpageCur()) pausegraphics::Open(pg->graphics);
         e.grf |= 2;
         break;
+    case PFN_Trophies:
+        OpenTrophyPage();
+        e.grf |= 2;
+        break;
     case PFN_RemapPage:
         OpenRemapPage();
         e.grf |= 2;
@@ -2288,14 +2304,14 @@ void DrainMenu3() { DrainMenuStack(); }   // orig3 0x1D2C90 (menu.h)
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
 void DrawShaderStudioOverlay(int width, int height)
 {
-    if (!s_menu.fShown || FCardMessageShown3() || FRemapPageOpen() || s_menu.state == 8) return;
+    if (!s_menu.fShown || FCardMessageShown3() || FRemapPageOpen() || FTrophyPageOpen() || s_menu.state == 8) return;
     if (PAGE* pg = PpageCur(); pg && pg->studio.open()) pg->studio.draw(width, height);
 }
 #endif
 
 void DrawGraphicsPause(int width, int height)
 {
-    if (!s_menu.fShown || s_menu.state != 7 || FCardMessageShown3() || FRemapPageOpen()) return;
+    if (!s_menu.fShown || s_menu.state != 7 || FCardMessageShown3() || FRemapPageOpen() || FTrophyPageOpen()) return;
     if (PAGE* pg = PpageCur(); pg && pg->graphics.open) pausegraphics::Draw(pg->graphics, width, height);
 }
 
@@ -2447,7 +2463,7 @@ void UpdateMenu(SW* psw)
 {
     s_psw = psw;
     if (FCardMessageShown3()) UpdateMenuCard3(IdCardMessage3(), DtCardMessageShown3());
-    if (!s_menu.fShown || FCardMessageShown3()) { s_ikeyCapture = -1; CloseRemapPage(); return; }
+    if (!s_menu.fShown || FCardMessageShown3()) { s_ikeyCapture = -1; CloseRemapPage(); CloseTrophyPage(); return; }
     PAGE* pe = PpageCur();
     if (!pe) return;
     // (tests) SLY2N_REMAPPAGE=1: the Remap page opens with the menu
@@ -2456,6 +2472,13 @@ void UpdateMenu(SW* psw)
         s_fTestRemap = false;
         OpenRemapPage();
     }
+    // (tests) SLY2N_TROPHYPAGE=1: the Trophies page
+    if (static bool s_fTestTrophies = std::getenv("SLY2N_TROPHYPAGE") != nullptr; s_fTestTrophies && s_menu.state == 7)
+    {
+        s_fTestTrophies = false;
+        OpenTrophyPage();
+    }
+    if (FTrophyPageOpen()) { UpdateTrophyPage(); return; }
     // the Remap page over the menu takes the input while it is open
     if (FRemapPageOpen()) { UpdateRemapPage(); return; }
     if (pe->graphics.open && s_menu.state == 7) { pausegraphics::Update(pe->graphics); return; }

@@ -12,8 +12,9 @@ TROP_nn.SFM (a language each) and TROPnnn.PNG. Written per game:
 
 --own TEXTS: a folder with own1.txt .. own3.txt, a line per trophy "id|name pl|text pl|name ru|text ru". Without it
 the own languages already in assets/trophies/slyN.json are kept.
---fonts: also assets/trophies/names-latin.ttf and names-cjk.otf, the letters that the names and the message's own words
-(ape-common/trophies/trophy_words.h) need, out of NotoSans-Bold.ttf and NotoSansCJK-Bold.ttc (SIL Open Font License 1.1).
+--fonts: also assets/trophies/names-latin.ttf and names-cjk.otf, the letters that the names, the texts and our own words
+(ape-common/trophies/trophy_words.h, trophy_text.cpp) need, out of NotoSans-Bold.ttf and NotoSansCJK-Bold.ttc (SIL Open
+Font License 1.1).
 Needs Pillow, and fontTools for --fonts.
 """
 import argparse
@@ -76,7 +77,7 @@ def make_set(source, number, own):
         with Image.open(folder / f"TROP{i:03}.PNG") as picture:
             cell = picture.convert("RGBa").resize((CELL, CELL), Image.LANCZOS).convert("RGBA")
         sheet.paste(cell, (i % ROW * CELL, i // ROW * CELL))
-    data = {"npcommid": SETS[number], "own": list(OWN), "trophies": trophies}
+    data = {"npcommid": SETS[number], "own": list(OWN), "title": {"default": f"Sly {number}"}, "trophies": trophies}
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"sly{number}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     target = OUT / f"sly{number}.png"
@@ -89,11 +90,13 @@ def make_fonts(noto, cjk):
     from fontTools.ttLib import TTCollection, TTFont
     chars = set(range(0x20, 0x7F))
     for number in SETS:
-        for t in json.loads((OUT / f"sly{number}.json").read_text(encoding="utf-8"))["trophies"]:
-            for name in t["name"].values():
-                chars.update(map(ord, name))
-    words = (ROOT / "ape-common" / "trophies" / "trophy_words.h").read_text(encoding="utf-8")
-    chars.update(ord(c) for c in words if ord(c) > 0x7E)
+        data = json.loads((OUT / f"sly{number}.json").read_text(encoding="utf-8"))
+        for texts in [data["title"], *(t[k] for t in data["trophies"] for k in ("name", "detail"))]:
+            for text in texts.values():
+                chars.update(ord(c) for c in text if ord(c) > 0x1F)
+    for source in ("trophy_words.h", "trophy_text.cpp"):
+        words = (ROOT / "ape-common" / "trophies" / source).read_text(encoding="utf-8")
+        chars.update(ord(c) for c in words if ord(c) > 0x7E)
     latin = TTFont(Path(noto) / "NotoSans-Bold.ttf")
     have = set(latin.getBestCmap())
     faces = TTCollection(Path(cjk) / "NotoSansCJK-Bold.ttc")

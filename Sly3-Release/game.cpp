@@ -3319,6 +3319,7 @@ int RunGame(const GAMEOPTS& go)
                 galleon3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (galleon3.h: the Galleon Duel's players row)
                 hackmp3::DrawMenu(g_gl.renderWidth, g_gl.renderHeight);   // (hackmp3.h: the Hackathon's players row)
                 DrawRemapOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (remappage.h: the Remap page over the pause menu)
+                DrawTrophyPage(g_gl.renderWidth, g_gl.renderHeight);     // (trophies.h: the Trophies page over the pause menu)
                 DrawGraphicsPause(g_gl.renderWidth, g_gl.renderHeight);
 #if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
                 DrawShaderStudioOverlay(g_gl.renderWidth, g_gl.renderHeight);

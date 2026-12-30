@@ -31,7 +31,8 @@ struct Options {
     // (plus keyboard pageup/pagedown), replayed one every 4 frames before the screenshot.
     std::vector<std::string> nav;
     // --pointer "d640,300 m400,300 w u": a finger replayed after the nav, one step every 2 frames: d = down at x,y,
-    // m = move to, w = wait, u = up (the Collection Style Launcher's touch checks).
+    // m = move to, w = wait (w800: so many milliseconds, for a server's answer), u = up, tNAME = typed into the field
+    // that was clicked (the Collection Style Launcher's touch checks, the runs of the ShadowNet pages).
     std::vector<std::string> pointer;
     bool pointerMouse = false;  // --pointer-mouse sends the same events with a mouse source.
     // --collection: the Collection Style Launcher instead (collection/collection.h), with --collection-games (the games

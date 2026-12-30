@@ -15,8 +15,8 @@ The three sets of The Sly Collection on the PS3, 36 trophies each (0 is the plat
 
 The installs are of the PS2 games, which have no trophy pack, so these three sets come with SafeHouse (an exception by
 the project's owner; the credit is in `assets/trophies/NOTICE.md`). `tools/make-trophy-assets.py` makes the files from
-the collection's packs. Names and texts stand as in the original, its mistakes too. The sets have 13 of our 15 languages;
-Polish and Russian (`own` in the json) are SafeHouse's own words and wait for a native speaker's look.
+the collection's packs. Names and texts stand as in the original, its mistakes too. The sets have 13 of our 15
+languages; Polish and Russian (`own` in the json) are SafeHouse's own words and wait for a native speaker's look.
 
 Earned no matter what: with cheats, mods and the debug menu too. No sound at all.
 
@@ -34,6 +34,17 @@ store's (below), the same as the Hackpack's.
   waits. `Settings.ini [Display] Trophy Messages=Off`, or the launcher's Display settings, hide it.
 - A loaded save: everything that it proves is given at once, with one line ("12 trophies from this save"). Only the save
   that becomes the running game counts, never one that a menu, the save import or a downloaded cloud save looks into.
+- The Trophies page: "Trophies" in the pause menu (Sly 1 under Options..., Sly 2 before Exit to Desktop, Sly 3 beside
+  Graphics) and in the title's options (Select) menu. It is the Hackpack's page: `trophy_page.cpp` has what is on it,
+  where it is and how it moves, for every game; `trophy_ui.cpp` draws it with ape gui, `sly_page.cpp` for the three Sly
+  games. When it opens, a worker makes one picture with every text, icon and shape that the page can show; a frame is
+  then about a hundred rectangles out of it, which each game draws in its own way (`page::Draw`). The menu under it has
+  no input and the game stays paused. Up / Down with the menus' repeat, L1 / R1 a page, Triangle, Circle or Start back;
+  mouse and touch: hover, drag, wheel, a tap on Back, the right button back. The header has the set's picture in the
+  Hackpack (from the player's install) and the platinum trophy's in the three Sly games. It is up to 1040 units wide (a
+  picture is 720 high) and keeps out of the places of a phone's on-screen buttons. Its size and place do not follow HUD
+  Placement: it is a full page in the middle. Tests: `SLY2N_TROPHYPAGE=1` (Sly 2, Sly 3), the menus' own entry in Sly 1,
+  `SLY2N_TOUCHPANEL=1` the phone's layout on a PC.
 - `cmake/trophies.cmake`: `cane_trophies(TARGET sly1)` gives a game the module and defines `CANE_TROPHIES`. The Sly 1
   fork's part (`Sly1-Release/safehouse/trophies.cpp`) is empty without it, so another project that builds the fork has
   no trophies.
@@ -146,13 +157,14 @@ trophy `id`, `grade`, `hidden`, `pid`, `icon`, `name` / `detail` per language), 
   `shadownet/trophies.h`, `Unlock(id)` (once; queues the popup; then the platinum check and a sync), the PS3 system's
   platinum rule (every trophy with `pid` = the platinum earned), the ShadowNet sync (at start, after every unlock,
   retried every 3 min while pending).
+- `trophy_page.cpp`: the Trophies list's content, layout and input, the same in every game.
 - `trophy_ui.cpp`: the popup (top right of the 16:9 picture, slides in, 4 s; icon, grade cup, "Trophy unlocked",
   name) and the Trophies list (set icon + title, progress bar, per-grade counts, one row per trophy: icon greyed when
   locked, a hidden locked trophy shows "Hidden trophy" and no detail; date or "Locked"; sync state; Back). Pad (Up /
   Down with repeat, L1 / R1 page, Circle / Triangle / Start back), mouse (wheel, hover, click Back, right click back),
   touch / drag scroll. Text: the game's list font as is; where it lacks a letter (the games' clean fonts have no
   accents) the same font with Latin accents taken off; Cyrillic etc. from another loaded font (`gui::Font_All`).
-- `trophy_text.cpp`: the UI texts in the Hackpack's 13 languages (+ en-GB, pt-BR via their base) which include Sly 4's
+- `trophy_text.cpp`: the UI texts in the Hackpack's 13 languages, Japanese and Korean (+ en-GB, pt-BR via their base) which include Sly 4's
   four; names / details come from the pack in the game's language (fallback: base language, then the pack default).
 - Speedrunner mode: the launcher writes `trophies_dir.txt` into the temporary user folder, so trophies earned in a
   speedrun land in the real `<user>/Saves/trophies.json` (or `SAFEHOUSE_TROPHIES_DIR`).

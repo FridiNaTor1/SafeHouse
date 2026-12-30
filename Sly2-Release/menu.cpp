@@ -38,6 +38,7 @@
 #include "task.h"
 #include "transition.h"
 #include "remappage.h"
+#include "trophies.h"
 #include "promptglyph.h"
 #include "cloudsave.h"
 #include "../platform/controller_family.h"
@@ -114,6 +115,7 @@ enum NATIVEID : int
     NID_AdvancedControls = NID_Base + 0x1000, NID_ActionDevices, NID_ActionKeyboard, NID_ActionController, NID_ResetActions,
     NID_ActionGroupFirst = NID_Base + 0x2000,
     NID_ActionBindingFirst = NID_Base + 0x3000,
+    NID_Trophies = NID_Base + 0x0800,        // the Trophies page (trophies.h)
     NID_LanguageFirst = NID_Base + 0x4000,   // .. + language: a custom language's name (langstore.h)
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
@@ -132,6 +134,7 @@ constexpr uint32_t PFN_NativeAudioPage = 0xFFFF0022, PFN_NativeAudio = 0xFFFF002
 constexpr uint32_t PFN_NativeLanguagePage = 0xFFFF0024, PFN_NativeLanguageRow = 0xFFFF0025;   // (Language...: page, rows)
 constexpr uint32_t PFN_ActionDevices = 0xFFFF0010, PFN_ActionGroups = 0xFFFF0011,
                    PFN_ActionRows = 0xFFFF0012, PFN_ActionCapture = 0xFFFF0013;
+constexpr uint32_t PFN_Trophies = 0xFFFF0015;            // (the Trophies page over the menu)
 constexpr uint32_t PFN_RemapPage = 0xFFFF0014;           // (the Remap page over the menu)
 std::vector<std::string> ActionGroups()
 {
@@ -584,6 +587,7 @@ std::string StrNative(int id)
     case NID_AimSens: std::snprintf(ach, sizeof(ach), "%d%%", g_pcinput.mouseAimSensitivity); return StrPortValue(PTX_MouseAimSensitivity, ach);
     case NID_InvertPage: return StrPort(PTX_InvertControlsPage);
     case NID_RemapPage: return StrPort(PTX_RemapPage);
+    case NID_Trophies: return StrPort(PTX_Trophies);
     case NID_AudioPage: return StrPort(PTX_AudioDevicesPage);
     case NID_LanguagePage: return StrPort(PTX_LanguagePage);
     case NID_TextLanguage:
@@ -1155,6 +1159,13 @@ std::vector<MENUENT> AentPause()
         }
         if (f) a.push_back(e);
     }
+    if (FTrophiesOn())   // (trophies.h)
+    {
+        MENUENT t;
+        t.id = NID_Trophies;
+        t.pfnSelect = PFN_Trophies;
+        a.push_back(t);
+    }
     // (VR, vr.h) VR Settings, with a headset only
     if (vr::FMenuShown())
     {
@@ -1449,6 +1460,12 @@ std::vector<MENUENT> AentOptions()
     {
         e.id = NID_AudioPage;
         e.pfnSelect = PFN_NativeAudioPage;
+        a.push_back(e);
+    }
+    if (fTitle && FTrophiesOn())   // (in a game the pause menu has it)
+    {
+        e.id = NID_Trophies;
+        e.pfnSelect = PFN_Trophies;
         a.push_back(e);
     }
     // (native) Exit to Desktop on the title's data access menu (Select) too, as the pause menu has it (in a game this
@@ -1761,6 +1778,10 @@ void SelectEntry(MENUENT& e)
     // (PC menus) the native pages swap in place of the current one, as the pause menu's Options... does
     // (0x1B04E0: ReplacePage, the entries' swap 0x14 / 0xC, back the same way); pushed, they replayed the whole pause
     // menu's opening (0x0) and closed it on the way back
+    case PFN_Trophies:
+        OpenTrophyPage();
+        e.grf |= 2;
+        break;
     case PFN_RemapPage:
         OpenRemapPage();
         e.grf |= 2;
@@ -2126,7 +2147,7 @@ void UpdateMenu(SW* psw)
     s_psw = psw;
     UpdateCardStatus();
     UpdateCard();
-    if (!s_menu.fShown || s_card.fShown) { s_ikeyCapture = s_iActionCapture = -1; CloseRemapPage(); return; }
+    if (!s_menu.fShown || s_card.fShown) { s_ikeyCapture = s_iActionCapture = -1; CloseRemapPage(); CloseTrophyPage(); return; }
     PAGE* pe = PpageCur();
     if (!pe) return;
     // (tests) SLY2N_REMAPPAGE=1: the Remap page opens with the menu
@@ -2142,6 +2163,13 @@ void UpdateMenu(SW* psw)
         ReplacePage(AentVr(), 0);
         return;
     }
+    // (tests) SLY2N_TROPHYPAGE=1: the Trophies page
+    if (static bool s_fTestTrophies = std::getenv("SLY2N_TROPHYPAGE") != nullptr; s_fTestTrophies && s_menu.state == 7)
+    {
+        s_fTestTrophies = false;
+        OpenTrophyPage();
+    }
+    if (FTrophyPageOpen()) { UpdateTrophyPage(); return; }
     // the Remap page over the menu takes the input while it is open
     if (FRemapPageOpen()) { UpdateRemapPage(); return; }
     if (s_iActionCapture >= 0) {

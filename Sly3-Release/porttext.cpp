@@ -338,6 +338,8 @@ constexpr ROW s_arow[] = {
         "Trykk (Esc: avbryt, Del: fjern)", "Tryck (Esc: avbryt, Del: rensa)", "ボタンをおす (Esc:やめる、Del:けす)",
         "입력하세요 (Esc: 취소, Del: 지우기)"}},
     // P: the Remap page (remappage.h; 2026-11-10)
+    {PTX_Trophies, {"Trophies", "Trophées", "Trofei", "Trophäen", "Trofeos", "Trofeeën", "Troféus", "Trofæer",
+        "Palkinnot", "Trofeer", "Troféer", "トロフィー", "트로피"}},   // (the Trophies page, trophies.h)
     {PTX_RemapPage, {"Remap Controls...", "Réattribuer les commandes...", "Riassegna i comandi...", "Steuerung belegen...",
         "Reasignar controles...", "Besturing toewijzen...", "Reatribuir controlos...", "Tildel styring...",
         "Määritä ohjaimet...", "Tilordne kontroller...", "Tilldela kontroller...", "操作のわりあて", "조작 변경..."}},
