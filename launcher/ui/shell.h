@@ -99,7 +99,8 @@ public:
         dl->AddLine({ o.x + w - px(1), o.y }, { o.x + w - px(1), bottom }, u32(color::divider), px(1));
         m_ids.clear();
         const float pad = px(14);
-        const bool compact = theme().scale > 1.0f && bottom - o.y < px(570);
+        // A short landscape display also runs at 1x. Keep room for the five game logos.
+        const bool compact = bottom - o.y < px(theme().scale > 1.0f ? 570 : 520);
         // Brand: the emblem with "SafeHouse" beside it, a size smaller when the rail is narrow.
         const float logoH = px(compact ? 40 : 60), logoTop = o.y + px(compact ? 10 : 16);
         ImFont* brandFont = brandWidth(logoH, fonts().title) <= w - pad * 2 ? fonts().title : fonts().heading;
