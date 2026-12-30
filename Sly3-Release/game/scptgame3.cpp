@@ -153,9 +153,18 @@ std::map<int, WDIALOG3> s_mpwdialog;   // the world option 508's table (cleared 
 bool s_fActive = false;
 int s_cframe = 0;   // the frames since the world start (the interim binocucom's timing, the debug requests)
 
+// Jollyboat intro, SCPT 4040 [27]: Murray owns the pad while Sly jumps
+// onto the lowered boat. [28] swaps Sly out for the on-board model.
+bool FBoardingJollyboat(const ACTOR* pa)
+{
+    if (!pa || pa != PslyGlobal() || !s_psw || pa->palo == PloPoCurrent(s_psw)) return false;
+    const TASK3* intro = PtaskFind3(4039);
+    return intro && intro->nState == 1;
+}
+
 // SCPT 0x36's leap (0x1C0538 -> jump kind 0xA) for this actor: its jump set up (InitJump) and its transitions run,
-// which end the leap: Bentley's and Murray's always (as the original), Sly's only as the current player (natively his
-// transitions run only with the pad). Else the actor is placed at the goal. SLY3_ACTORPLACE36=1: the placement for
+// which end the leap: Bentley's and Murray's always, Sly's with the pad or the scripted boarding handoff below.
+// Else the actor is placed at the goal. SLY3_ACTORPLACE36=1: the placement for
 // every actor but the current player (as before).
 bool FActorLeaps36(ACTOR* pa)
 {
@@ -163,7 +172,7 @@ bool FActorLeaps36(ACTOR* pa)
     if (pa->palo == PloPoCurrent(s_psw)) return true;
     static const bool s_fOld = std::getenv("SLY3_ACTORPLACE36") != nullptr;
     if (s_fOld) return false;
-    if (sly3::FScriptedBatteryRun3(pa)) return true;
+    if (sly3::FScriptedBatteryRun3(pa) || FBoardingJollyboat(pa)) return true;
     // The Guru leaps onto Sly's ride link and back off under script control
     // (3597 / 3600). His jump transitions also run without a player's pad.
     return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo) || pa->palo->Cid() == sly3::CID_GURU;
@@ -753,6 +762,11 @@ struct GAMESCPTHOST3 : SCPTHOST3
         // jump kind may be a stale one from before another character was played (ep1_heist_end's SCPT 2489 [80]: Sly
         // while Bentley is played, the run waited at [85] until the task was forced))
         if (pa && !FActorLeaps36(pa)) return -1;
+        // The padless Sly doesn't run UpdateSlyInput. His flight controller
+        // still follows the complete arc to the marker. At its endpoint hand
+        // off to [28] without waiting for a floor on the moving model.
+        if (FBoardingJollyboat(pa) && pa->jump.kind == 0xA && pa->jump.state == 21 && g_clock.t >= pa->jump.tEnd21)
+            NotifyActorJumpKind(pa, 0);
         return pa ? pa->jump.kind : -1;
     }
     void FaceObject(void* a, void* plo) override { if (g_scpthooks3.pfnFaceObject) g_scpthooks3.pfnFaceObject(Plo(a), Plo(plo)); }
@@ -1330,6 +1344,9 @@ struct GAMESCPTHOST3 : SCPTHOST3
         if (!p) return;
         RUN3*& pold = mpactorrun[p];
         if (pold == prun) return;
+        // A cancelled cutscene must release the controller and contacts too.
+        if (pold && !prun && p->jump.kind == 0xA && p->jump.state == 21 && FBoardingJollyboat(p))
+            NotifyActorJumpKind(p, 0);
         static const bool s_fOff = std::getenv("SLY3_RUNNOINTERACTRESET") != nullptr;
         if (pold && !s_fOff && (p->n4C8 == 5 || p->n4C8 == 6))
         {
