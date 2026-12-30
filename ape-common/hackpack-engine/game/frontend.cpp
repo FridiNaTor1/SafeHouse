@@ -798,7 +798,7 @@ void cloudStart(int slot) {
     }
     list.cloudSlot = slot;
     list.cloud = SaveList::Cloud::Wait;
-    cloudPrompt(qol::Text(qol::Txt::CloudWait), "");
+    cloudPrompt(qol::Text(qol::Txt::CloudWait), "$BUTTON_CIRCLE $STR_BACK");
     cloud::FetchMeta();
 }
 void saveListRestore();
@@ -807,7 +807,18 @@ PauseLoadAction cloudUpdate(uint32_t pressed) {
     using C = SaveList::Cloud;
     if (list.cloud == C::Wait) {
         cloud::Result r;
-        if (!cloud::Poll(r)) return PauseLoadAction::Stay;
+        if (!cloud::Poll(r)) {
+            // (Back while waiting: the request is dropped, its answer ignored; a download is let finish, it writes a slot)
+            if (cloud::Running() != cloud::Op::Download && (saveMenuPressed(pressed, ape::Pad_Circle) & ape::Pad_Circle)) {
+                promptSound(false);
+                cloud::Cancel();
+                list.cloud = C::None;
+                setMessageBox(false);
+                Hud_Hide("Prompt");
+                saveListRestore();
+            }
+            return PauseLoadAction::Stay;
+        }
         if (r.op == cloud::Op::Meta) {
             if (!r.ok) return cloudMessage(r.message), PauseLoadAction::Stay;
             if (list.cloudSlot >= 0) {
@@ -847,7 +858,7 @@ PauseLoadAction cloudUpdate(uint32_t pressed) {
     promptSound(yes);
     if (yes && list.cloud == C::AskUpload) {
         list.cloud = C::Wait;
-        cloudPrompt(qol::Text(qol::Txt::CloudWait), "");
+        cloudPrompt(qol::Text(qol::Txt::CloudWait), "$BUTTON_CIRCLE $STR_BACK");
         cloud::Upload(list.cloudSlot, list.cloudRevision);
         return PauseLoadAction::Stay;
     }

@@ -70,6 +70,11 @@ std::string Unavailable() {
 bool Ready() { return Unavailable().empty(); }
 
 bool Busy() { return g_task.running(); }
+Op Running() { return g_op; }
+void Cancel() {
+    g_task.cancel();
+    g_op = Op::None;
+}
 
 void FetchMeta() {
     g_op = Op::Meta;

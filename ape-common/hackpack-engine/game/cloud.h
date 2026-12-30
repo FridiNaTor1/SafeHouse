@@ -34,6 +34,8 @@ void Upload(int slot, int replaceRevision);   // replaceRevision: the revision t
 void Download();                              // into the first free slot (all 30 used: slot 0, after the warning)
 int DownloadSlot();                           // where a download goes now (-1: all 30 slots used)
 bool Busy();
+Op Running();
+void Cancel();                                // the running request's answer is dropped
 bool Poll(Result& out);                       // true once when the running request finished
 
 // ---- the online stage boards
