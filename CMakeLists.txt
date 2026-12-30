@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 # The CMake project keeps its old name (ProjectCane): CMAKE_PROJECT_VERSION, cache entries and existing build
 # directories depend on it. The product is called SafeHouse (platform/brand.h).
 project(ProjectCane VERSION 0.6.0 LANGUAGES C CXX)
-# ShadowNet: the client library and the official-build app key (cmake/shadownet.cmake; every platform)
+# ShadowNet: the client library (cmake/shadownet.cmake; every platform)
 include(cmake/shadownet.cmake)
 # Workflow run numbers belong to a repository. Keep the two release
 # channels separate even if an upstream run has a higher patch number.
@@ -165,9 +165,6 @@ if(CANE_BUILD_LAUNCHER)
   add_custom_command(OUTPUT "${image_header}" COMMAND ${CMAKE_COMMAND} -DSOURCE=${image_source} -DOUTPUT=${image_header} -DSYMBOL=cane_${image} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-image.cmake DEPENDS "${image_source}" cmake/embed-image.cmake VERBATIM)
   target_sources(cane-launcher PRIVATE "${image_header}")
  endforeach()
- # ShadowNet's country flags (tools/make-flag-atlas.py: flag-icons, MIT, licenses/flag-icons)
- add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/generated/launcher_flags.h" COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/flags.png -DOUTPUT=${CMAKE_BINARY_DIR}/generated/launcher_flags.h -DSYMBOL=cane_flags -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-image.cmake DEPENDS launcher/assets/flags.png cmake/embed-image.cmake VERBATIM)
- target_sources(cane-launcher PRIVATE "${CMAKE_BINARY_DIR}/generated/launcher_flags.h")
  # Game logos for the game rail (launcher/assets/games, PNG with alpha).
  foreach(game sly1 sly2 sly3 sly4 hackpack)
   set(image_header "${CMAKE_BINARY_DIR}/generated/launcher_game_${game}.h")
@@ -580,7 +577,8 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/platform/display_pacing
  add_test(NAME display-pacing COMMAND cane-display-pacing-tests)
 endif()
 if(BUILD_TESTING)
- # ShadowNet's client library (shadownet/): offline unit tests; the same program's --cli drives the live checks
+ # ShadowNet's client library (shadownet/): offline unit tests; the same program's --cli drives the checks
+ # against a private server (scripts/test-shadownet.py)
  add_executable(cane-shadownet-tests shadownet/shadownet_tests.cpp)
  target_link_libraries(cane-shadownet-tests PRIVATE cane_shadownet Threads::Threads)
  target_include_directories(cane-shadownet-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/include")

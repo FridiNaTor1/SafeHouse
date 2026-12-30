@@ -1066,7 +1066,6 @@ struct Images {
     float logoAspect = 1.04f; // width / height (launcher/assets/safehouse-logo.png)
     Image games[5];
     std::vector<ImTextureID> developers; // launcher/credits.h kDevelopers order (launcher/assets/developers)
-    Image flags; // launcher/assets/flags.png: the ShadowNet country flags (launcher/shadownet_countries.h order)
 };
 inline Images& images() {
     static Images instance;

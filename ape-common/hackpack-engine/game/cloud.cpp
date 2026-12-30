@@ -29,8 +29,6 @@ std::filesystem::path userDir() {
 std::string errorText(const shadownet::Error& e) {
     if (e.code == "network") return qol::Text(qol::Txt::CloudNetwork);
     if (e.code == "signed_out") return qol::Text(qol::Txt::CloudSignIn);
-    if (e.code == "email_unverified") return qol::Text(qol::Txt::CloudVerify);
-    if (e.code == "unavailable") return qol::Text(qol::Txt::CloudOfficial);
     if (e.code == "no_save") return qol::Text(qol::Txt::CloudNoSave);
     return std::string(qol::Text(qol::Txt::CloudFailed)) + (e.message.empty() ? "" : "\n" + e.message);
 }
@@ -46,26 +44,24 @@ Meta metaOf(const json& j) {
     return m;
 }
 
-shadownet::Task<Result> g_task;
+struct Answer {
+    Result result;
+    json meta;     // Op::Meta: the save as the server describes it
+};
+shadownet::Task<Answer> g_task;
 Op g_op = Op::None;
 json g_lastMeta;   // (the download writes its summary next to the slot)
 
 struct BoardState {
     shadownet::Task<shadownet::Result<json>> task;
-    std::string id, message;
+    std::string message;
     std::vector<Row> rows;
 };
 BoardState g_board;
 } // namespace
 
 std::string Unavailable() {
-    switch (shadownet::game::accountState(client())) {
-    case shadownet::game::Account::Ready: return {};
-    case shadownet::game::Account::Unverified: return qol::Text(qol::Txt::CloudVerify);
-    case shadownet::game::Account::Unofficial:
-    case shadownet::game::Account::NoTransport: return qol::Text(qol::Txt::CloudOfficial);
-    default: return qol::Text(qol::Txt::CloudSignIn);
-    }
+    return shadownet::game::accountState(client()) == shadownet::game::Account::Ready ? "" : qol::Text(qol::Txt::CloudSignIn);
 }
 bool Ready() { return Unavailable().empty(); }
 
@@ -79,20 +75,20 @@ void Cancel() {
 void FetchMeta() {
     g_op = Op::Meta;
     g_task.start([] {
-        Result r;
+        Answer a;
+        Result& r = a.result;
         r.op = Op::Meta;
         auto m = client().saveMeta("hackpack");
         if (m.ok()) {
             r.ok = true;
             r.meta = metaOf(m.value.value("save", json()));
-            g_lastMeta = m.value.value("save", json());
+            a.meta = m.value.value("save", json());
         } else if (m.error.code == "no_save") {
             r.ok = true;   // (no cloud save: meta.exists false)
-            g_lastMeta = json();
         } else {
             r.message = errorText(m.error);
         }
-        return r;
+        return a;
     });
 }
 
@@ -111,12 +107,13 @@ void Upload(int slot, int replaceRevision) {
     const auto file = shadownet::saves::slotFile("hackpack", userDir(), slot);
     g_op = Op::Upload;
     g_task.start([file, summary, progress, savedAt, replaceRevision] {
-        Result r;
+        Answer a;
+        Result& r = a.result;
         r.op = Op::Upload;
         std::string data;
         if (!shadownet::saves::readFile(file, data)) {
             r.message = qol::Text(qol::Txt::UnreadableSave);
-            return r;
+            return a;
         }
         auto u = client().uploadSave("hackpack", data, summary, progress, savedAt, replaceRevision);
         if (u.ok()) {
@@ -129,7 +126,7 @@ void Upload(int slot, int replaceRevision) {
         } else {
             r.message = errorText(u.error);
         }
-        return r;
+        return a;
     });
 }
 
@@ -140,12 +137,13 @@ void Download() {
     const json meta = g_lastMeta;
     g_op = Op::Download;
     g_task.start([dir, meta] {
-        Result r;
+        Answer a;
+        Result& r = a.result;
         r.op = Op::Download;
         auto d = client().downloadSave("hackpack");
         if (!d.ok()) {
             r.message = errorText(d.error);
-            return r;
+            return a;
         }
         int slot = shadownet::saves::freeSlot("hackpack", dir);
         if (slot < 0) slot = 0;   // (all 30 used: over Save File #1, as the warning said; a backup is kept)
@@ -153,18 +151,20 @@ void Download() {
         if (!shadownet::saves::writeSlot("hackpack", dir, slot, d.value.data, meta.value("summary", ""), meta.value("progress", json::object()),
                                          meta.value("client_saved_at", int64_t(0)), error)) {
             r.message = qol::Text(qol::Txt::SaveFailed);
-            return r;
+            return a;
         }
         r.ok = true;
         r.slot = slot;
-        return r;
+        return a;
     });
 }
 
 bool Poll(Result& out) {
     if (!g_task.ready()) return false;
-    out = g_task.take();
+    Answer a = g_task.take();
+    out = std::move(a.result);
     g_op = Op::None;
+    if (out.op == Op::Meta) g_lastMeta = std::move(a.meta);
     if (out.op == Op::Download && out.ok) {
         save::MarkChanged();
         ape::Log("shadownet: the cloud save downloaded into slot %d", out.slot);
@@ -180,7 +180,8 @@ void SubmitScore(const std::string& arcade, const std::string& level, uint32_t s
         return;
     }
     const std::string id = "hackpack." + arcade + "." + level;
-    // (a detached task: the result is only logged)
+    // (a detached task: the result is only logged. Without an answer the best score waits on this device, for the next
+    // one that is sent or the next look at a board)
     shadownet::Task<int> t;
     t.start([id, score] {
         auto r = client().submit(id, score, false, {});
@@ -190,18 +191,22 @@ void SubmitScore(const std::string& arcade, const std::string& level, uint32_t s
     });
 }
 
-void FetchBoard(const std::string& arcade, const std::string& level) {
+void FetchBoard(const std::string& arcade, const std::string& level, View view) {
     const std::string id = "hackpack." + arcade + "." + level;
-    g_board.id = id;
     g_board.rows.clear();
     g_board.message.clear();
-    // (reading a board needs no account, only ShadowNet itself)
-    if (shadownet::availability() != shadownet::Availability::Available) {
-        g_board.message = qol::Text(qol::Txt::CloudOfficial);
+    // (the world's list needs no account)
+    if (view != View::Global && !Ready()) {
+        g_board.message = Unavailable();
         g_board.task.cancel();
         return;
     }
-    g_board.task.start([id] { return client().board(id, 0, 10); });
+    g_board.task.start([id, view] {
+        shadownet::Result<json> r;
+        r.error = client().handInWaitingScores();
+        if (r.error.code == "network") return r;
+        return client().board(id, 0, 100, view == View::Friends ? shadownet::View::Friends : view == View::Around ? shadownet::View::Around : shadownet::View::Global);
+    });
 }
 
 const std::vector<Row>& BoardRows(bool* loading, std::string* message) {
@@ -209,10 +214,11 @@ const std::vector<Row>& BoardRows(bool* loading, std::string* message) {
         auto r = g_board.task.take();
         g_board.rows.clear();
         if (r.ok()) {
+            const int64_t me = client().account().value("id", int64_t(0));
             for (const auto& e : r.value.value("entries", json::array()))
-                g_board.rows.push_back({e.value("thieftag", ""), uint32_t(e.value("value", int64_t(0)))});
-        } else if (r.error.code == "unknown_board") {
-            g_board.message.clear();   // (no score yet: the board is made by its first)
+                g_board.rows.push_back({e.value("rank", 0), e.value("thieftag", ""), uint32_t(e.value("value", int64_t(0))),
+                                        me && e.value("account_id", int64_t(0)) == me});
+            if (g_board.rows.empty()) g_board.message = qol::Text(qol::Txt::ScoresNone);
         } else {
             g_board.message = errorText(r.error);
         }

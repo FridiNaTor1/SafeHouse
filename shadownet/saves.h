@@ -1,5 +1,5 @@
 #pragma once
-// Cross-Saves on the local side (server/shadownet/API.md "Cross-Saves"): where each game keeps its save slots, the
+// Cross-Saves on the local side (shadownet.h): where each game keeps its save slots, the
 // rule for a download (into a free slot, never over a save; with all 30 slots used: over Save 1 after a warning),
 // and the summary side files the games write so the launcher can describe a slot without the game's code.
 //

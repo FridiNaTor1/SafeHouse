@@ -88,21 +88,12 @@ enum class Block { None, DebugMode, Mods, NotSignedIn, Unverified, Unavailable }
 inline Block blocked(bool debugMode, const std::vector<std::string>& mods, const Client& c) {
     if (debugMode) return Block::DebugMode;
     if (!mods.empty()) return Block::Mods;
-    switch (availability()) {
-    case Availability::Available: break;
-    default: return Block::Unavailable;
-    }
     if (!c.hasSessionStore() || !c.signedIn()) return Block::NotSignedIn;
-    if (!c.account().value("email_verified", false)) return Block::Unverified;
     return Block::None;
 }
 
-// The submission (blocking: run it on a worker). details: the splits etc. for moderators.
-inline Result<json> submit(Client& c, int64_t ms, const json& details = json::object()) {
-    json d = details.is_object() ? details : json::object();
-    d["timing"] = "rta";
-    return c.submit(board(), ms, false, {}, d);
-}
+// The submission (blocking: run it on a worker). The server has no boards for runs yet: "unknown_board".
+inline Result<json> submit(Client& c, int64_t ms) { return c.submit(board(), ms, false, {}); }
 
 // One run as a game drives it: start() at the new game's start, finish() at the category's end trigger (the time is
 // fixed then), and poll() every frame for the submission's outcome. The game draws the timer and the status in its own
@@ -118,7 +109,7 @@ public:
         m_state = State::Running;
     }
     // debugMode / mods: the game's truthful state (a blocked run keeps its time on screen and is not sent)
-    void finish(bool debugMode, const std::vector<std::string>& mods, const json& details = json::object()) {
+    void finish(bool debugMode, const std::vector<std::string>& mods, const json& = json::object()) {
         if (m_state != State::Running) return;
         m_timer.stop();
         m_block = blocked(debugMode, mods, m_client);
@@ -129,7 +120,7 @@ public:
         m_state = State::Sending;
         const int64_t ms = m_timer.ms();
         Client* c = &m_client;
-        m_task.start([c, ms, details] { return submit(*c, ms, details); });
+        m_task.start([c, ms] { return submit(*c, ms); });
     }
     void poll() {
         if (m_state != State::Sending || !m_task.ready()) return;

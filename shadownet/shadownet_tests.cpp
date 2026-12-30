@@ -1,14 +1,24 @@
-// ShadowNet client library tests (ctest: shadownet-client) and a small command line for live checks against the
-// server (scripts/test-shadownet-live.py; never in ctest: it needs the network and an official-build key).
+// ShadowNet client library tests (ctest: shadownet-client) and a small command line for the checks against a private
+// server (scripts/test-shadownet.py; never in ctest: it needs a WarriorSpy program).
 //   cane-shadownet-tests                      the offline unit tests
-//   cane-shadownet-tests --cli COMMAND ...    one API call with the session in SAFEHOUSE_SHADOWNET_DIR; prints JSON
-#include <cassert>
+//   cane-shadownet-tests --cli COMMAND ...    one call with the session in SAFEHOUSE_SHADOWNET_DIR; prints JSON
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <thread>
+#include <vector>
+
+#if !defined(_WIN32) && !defined(__SWITCH__)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 
 #include "shadownet/shadownet.h"
 #include "shadownet/tasks.h"
+#include "shadownet/crosssave.h"
 #include "shadownet/saves.h"
 #include "shadownet/speedrun.h"
 #include "shadownet/trophies.h"
@@ -32,16 +42,75 @@ static void setVariable(const char* name, const char* value) {
         }                                                                       \
     } while (0)
 
+// (POSIX only: the private server of this test) A server that accepts and never answers. While a request waits for it,
+// nothing that a game's own thread asks may wait, too.
+static void silentServer(const fs::path& dir) {
+#if !defined(_WIN32) && !defined(__SWITCH__)
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof at;
+    CHECK(::bind(listener, reinterpret_cast<sockaddr*>(&at), size) == 0 && ::listen(listener, 16) == 0 &&
+          ::getsockname(listener, reinterpret_cast<sockaddr*>(&at), &size) == 0);
+    ::setenv("SHADOWNET_SERVER", ("127.0.0.1:" + std::to_string(ntohs(at.sin_port)) + ":" + std::string(64, '0')).c_str(), 1);
+    // The game's client and the launcher's, both signed in. (Never destroyed: requests are still under way at the end.)
+    Client& game = *new Client("hackpack", dir);
+    Client& launcher = *new Client("launcher", dir);
+    CHECK(launcher.store().write({std::string(32, 'k'), {{"id", 7}, {"thieftag", "Raccoon"}}}));
+    std::ofstream(dir / "scores.json") << "{\"7\": {\"AlterEgoC\": \"damaged\"}, \"8\": 3}";
+    using clock = std::chrono::steady_clock;
+    const auto quick = [](const char* what, auto&& fn) {
+        const auto start = clock::now();
+        fn();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - start).count();
+        if (ms > 100) std::fprintf(stderr, "FAIL %s took %d ms\n", what, int(ms)), ++failures;
+    };
+    const auto ask = [&](Client& c, auto fn) {   // one more request that waits
+        auto task = std::make_unique<Task<int>>();
+        task->start([&c, fn] { return fn(c), 0; });
+        return task;
+    };
+    std::vector<std::unique_ptr<Task<int>>> tasks;
+    const std::vector<std::function<void(Client&)>> requests = {
+        [](Client& c) { c.refreshAccount(); }, [](Client& c) { c.saves(); }, [](Client& c) { c.uploadSave("hackpack", "save", "", {}, 0, -1); },
+        [](Client& c) { c.downloadSave("hackpack"); }, [](Client& c) { c.board("hackpack.AlterEgo.AlterEgoA", 0, 5, View::Around); },
+        [](Client& c) { c.handInWaitingScores(); }, [](Client& c) { c.trophies("hackpack", {{1, 1}}); }, [](Client& c) { c.changePassword("password", "password"); }};
+    for (const auto& r : requests) quick("starting a request", [&] { tasks.push_back(ask(game, r)), tasks.push_back(ask(launcher, r)); });
+    for (size_t i = 0; i < 2 * requests.size() - 2; ++i) CHECK(::accept(listener, nullptr, nullptr) >= 0);   // (no score waits: two ask nothing)
+    for (Client* c : {&game, &launcher}) {
+        quick("signedIn()", [&] { CHECK(c->signedIn()); });
+        quick("account()", [&] { CHECK(c->account().value("thieftag", "") == "Raccoon"); });
+        quick("accountState()", [&] { CHECK(game::accountState(*c) == game::Account::Ready); });
+    }
+    quick("handing in a score", [&] { tasks.push_back(ask(game, [](Client& c) { c.submit("hackpack.AlterEgo.AlterEgoA", 500, false, {}); })); });
+    CHECK(::accept(listener, nullptr, nullptr) >= 0);
+    CHECK(fs::exists(dir / "scores.json"));   // (kept before anything was asked)
+    quick("handing in another", [&] { tasks.push_back(ask(launcher, [](Client& c) { c.submit("hackpack.AlterEgo.AlterEgoB", 500, false, {}); })); });
+    auto& menu = *new crosssave::Session("hackpack", dir / "user");
+    quick("a Load menu's request", [&] { menu.fetchMeta(); });
+    for (const auto& t : tasks)
+        if (t->ready()) t->take();   // (the two that had nothing to ask)
+        else CHECK(t->running());
+    quick("leaving the page", [&] { tasks.clear(); });
+    quick("signing out here", [&] { game.forget(); });
+    quick("signedIn() of the other", [&] { CHECK(!launcher.signedIn()); });
+    ::unsetenv("SHADOWNET_SERVER");
+#else
+    (void)dir;
+#endif
+}
+
 static int unitTests(const fs::path& scratch) {
-    CHECK(base64("") == "");
-    CHECK(base64("f") == "Zg==");
-    CHECK(base64("fo") == "Zm8=");
-    CHECK(base64("foo") == "Zm9v");
-    CHECK(base64(std::string("\x00\xff\x10", 3)) == "AP8Q");
     CHECK(sha256Hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     CHECK(sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     CHECK(sha256Hex(std::string(1000, 'a')) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
-    CHECK(Client::urlEncode("a b/ü") == "a%20b%2F%C3%BC");
+    CHECK(spy::unhex("00ff10") == std::string("\x00\xff\x10", 3) && spy::hex(spy::unhex("00ff10")) == "00ff10");
+    CHECK(spy::unhex("0").empty() && spy::unhex("0g").empty());
+    CHECK(Client::validThieftag("Sly") && Client::validThieftag("FridiNaTor") && !Client::validThieftag("7Sly") && !Client::validThieftag("Sly.C"));
+    CHECK(Client::validPassword("correct horse") && !Client::validPassword("short") && !Client::validPassword(std::string(31, 'x')));
+    CHECK(stageBoard("hackpack.AlterEgo.AlterEgoT") == "AlterEgoT" && stageBoard("hackpack.AlterEgo.AlterEgoU").empty() &&
+          stageBoard("hackpack.AlterEgo.SparkRunnerA").empty() && stageBoard("sly2.any").empty());
     CHECK(formatTimeMs(3723456) == "1:02:03.456");
     CHECK(formatTimeMs(61001) == "1:01.001");
     const std::string p = platform();
@@ -57,14 +126,12 @@ static int unitTests(const fs::path& scratch) {
         CHECK(store.ensureDir());
         FileLock lock(store.lockFile());
         Session s;
-        s.refreshToken = "r1";
-        s.accessToken = "a1";
-        s.accessExpires = now() + 100;
-        s.account = {{"thieftag", "Tester"}};
+        s.key = std::string(32, '\x81');
+        s.account = {{"id", 1}, {"thieftag", "Tester"}};
         CHECK(store.write(s));
     }
     const Session back = store.read();
-    CHECK(back.refreshToken == "r1" && back.accessToken == "a1" && back.account.value("thieftag", "") == "Tester");
+    CHECK(back.key == std::string(32, '\x81') && back.account.value("thieftag", "") == "Tester");
 #if !defined(_WIN32)
     struct stat st{};
     CHECK(::stat(store.file().c_str(), &st) == 0 && (st.st_mode & 0777) == 0600);
@@ -89,16 +156,21 @@ static int unitTests(const fs::path& scratch) {
     }
     store.erase();
     CHECK(!store.read().valid());
+    // the first ShadowNet's session file: signed out
+    std::ofstream(store.file()) << R"({"refresh_token":"r1","access_token":"a1","account":{"thieftag":"Tester"}})";
+    CHECK(!store.read().valid());
+    store.erase();
 
-    // a client without a session folder is signed out, and auth calls say so without any request
-    Client none("test", fs::path());
-    CHECK(!none.signedIn());
-    if (availability() == Availability::Available) {
-        auto r = none.saves();
-        CHECK(!r.ok() && r.error.code == "signed_out");
-    } else {
-        auto r = none.games();
-        CHECK(!r.ok() && r.error.code == "unavailable");
+    // a client without a session is signed out, and what needs one says so without any request
+    for (const fs::path& dir : {fs::path(), scratch / "sn"}) {
+        Client none("test", dir);
+        CHECK(!none.signedIn());
+        CHECK(none.saves().error.code == "signed_out");
+        CHECK(none.submit("hackpack.AlterEgo.AlterEgoA", 5, false, {}).error.code == "signed_out");
+        CHECK(none.submit("hackpack.AlterEgo.AlterEgoA", 5, true, {}).error.code == "cheat_flags");
+        CHECK(none.submit("sly2.any", 5, false, {}).error.code == "unknown_board");
+        CHECK(!none.handInWaitingScores());
+        CHECK(none.boards("hackpack").value["boards"].size() == 60 && none.boards("sly1").value["boards"].empty());
     }
 
     // tasks
@@ -144,6 +216,22 @@ static int unitTests(const fs::path& scratch) {
         t.stop();
         CHECK(t.done() && t.ms() >= 0);
     }
+    // no session, one of the first ShadowNet, and damaged files: signed out, with an account that can be asked
+    {
+        const fs::path dir = scratch / "sessions";
+        const Client c("tests", dir);
+        CHECK(!c.signedIn() && c.account().value("id", int64_t(0)) == 0);
+        fs::create_directories(dir, ec);
+        const std::string key(64, 'a');
+        for (const std::string text : {std::string("{\"refresh_token\": \"x\", \"account\": {\"id\": 1, \"thieftag\": \"Sly\"}}"), std::string("[1"), std::string("null"),
+                                       "{\"device_key\": \"" + key + "\"}", "{\"device_key\": \"" + key + "\", \"account\": {\"id\": \"1\", \"thieftag\": 2}}",
+                                       std::string("{\"device_key\": 5, \"account\": []}")}) {
+            std::ofstream(dir / "session.json") << text;
+            CHECK(!c.signedIn() && c.account().value("thieftag", "none").size() >= 3);
+        }
+        std::ofstream(dir / "session.json") << "{\"device_key\": \"" << key << "\", \"account\": {\"id\": 1, \"thieftag\": \"Sly\"}}";
+        CHECK(c.signedIn() && c.account().value("id", int64_t(0)) == 1);
+    }
     // trophies: the union merge (earliest time, nothing lost), the local file (atomic, locked, dirty until synced)
     {
         using trophies::Set;
@@ -188,13 +276,11 @@ static int unitTests(const fs::path& scratch) {
         // the sync without a session: no request, the file untouched
         Client offline("tests", scratch / "no-session");
         auto r = trophies::sync(offline, f, "hackpack");
-        CHECK(!r.ok() && (r.error.code == "signed_out" || r.error.code == "unavailable"));
+        CHECK(!r.ok() && r.error.code == "signed_out");
     }
-    // the app key: present exactly in official builds (never printed)
-    CHECK(kOfficialBuild == !appKey().empty());
+    silentServer(scratch / "silent");
     fs::remove_all(scratch, ec);
-    std::printf("shadownet: %s, platform %s, version %s, official build %s\n", failures ? "FAILED" : "ok", p.c_str(), version().c_str(),
-                kOfficialBuild ? "yes" : "no");
+    std::printf("shadownet: %s, platform %s, version %s\n", failures ? "FAILED" : "ok", p.c_str(), version().c_str());
     return failures ? 1 : 0;
 }
 
@@ -210,56 +296,50 @@ static std::string readFile(const std::string& p) {
 }
 
 static int cli(int argc, char** argv) {
-    Client c("tests");
+    const std::string game = env("COMPONENT");
+    Client c(game.empty() ? "launcher" : game);
     const std::string cmd = argc > 2 ? argv[2] : "";
     auto arg = [&](int i) { return argc > 2 + i ? std::string(argv[2 + i]) : std::string(); };
-    if (cmd == "register") print(c.registerAccount(arg(1), arg(2), arg(3), arg(4), "tests"));
-    else if (cmd == "login") print(c.login(arg(1), arg(2), "tests"));
-    else if (cmd == "verify") print(c.verifyEmail(arg(1)));
-    else if (cmd == "resend") print(c.resendVerification());
+    if (cmd == "register") print(c.registerAccount(arg(1), arg(2)));
+    else if (cmd == "login") print(c.login(arg(1), arg(2)));
     else if (cmd == "account") print(c.refreshAccount());
-    else if (cmd == "country") print(c.updateAccount({{"country", arg(1)}}));
     else if (cmd == "password") print(c.changePassword(arg(1), arg(2)));
-    else if (cmd == "forgot") print(c.forgotPassword(arg(1)));
-    else if (cmd == "reset") print(c.resetPassword(arg(1), arg(2), arg(3)));
+    else if (cmd == "everywhere") print(c.signOutEverywhere(arg(1)));
     else if (cmd == "logout") print(c.logout());
     else if (cmd == "delete") print(c.deleteAccount(arg(1)));
-    else if (cmd == "countries") print(c.countries());
-    else if (cmd == "games") print(c.games());
     else if (cmd == "saves") print(c.saves());
     else if (cmd == "meta") print(c.saveMeta(arg(1)));
-    else if (cmd == "upload") print(c.uploadSave(arg(1), readFile(arg(2)), arg(3), {{"percent", 5}}, now(), std::atoi(arg(4).c_str())));
+    else if (cmd == "upload")   // upload GAME FILE SUMMARY REVISION
+        print(c.uploadSave(arg(1), readFile(arg(2)), arg(3), {{"percent", 5}}, now(), std::atoi(arg(4).c_str())));
     else if (cmd == "delete-save") print(c.deleteSave(arg(1)));
     else if (cmd == "download") {
         auto r = c.downloadSave(arg(1));
-        if (r.ok()) {
-            std::ofstream(arg(2), std::ios::binary) << r.value.data;
-            std::cout << json({{"ok", true}, {"value", {{"revision", r.value.revision}, {"size", r.value.data.size()}, {"sha256", r.value.sha256}}}}).dump()
-                      << std::endl;
-        } else {
-            print({{}, r.error});
-        }
-    } else if (cmd == "submit") print(c.submit(arg(1), std::atoll(arg(2).c_str()), arg(3) == "debug", arg(3) == "mods" ? std::vector<std::string>{"x"} : std::vector<std::string>{}));
-    else if (cmd == "board") print(c.board(arg(1), 0, 10, arg(2), arg(3)));
-    else if (cmd == "boards") print(c.boards(arg(1)));
+        if (r.ok()) std::ofstream(arg(2), std::ios::binary) << r.value.data;
+        print({{{"revision", r.value.revision}, {"size", r.value.data.size()}, {"sha256", r.value.sha256}}, r.error});
+    } else if (cmd == "submit") print(c.submit(arg(1), std::atoll(arg(2).c_str()), false, {}));
+    else if (cmd == "waiting") print({json::object(), c.handInWaitingScores()});
+    else if (cmd == "board")   // board ID [global|friends|around] [OFFSET]
+        print(c.board(arg(1), std::atoi(arg(3).c_str()), 10, arg(2) == "friends" ? View::Friends : arg(2) == "around" ? View::Around : View::Global));
     else if (cmd == "me") print(c.myBest(arg(1)));
-    else if (cmd == "trophies") print(trophies::getAll(c));
     else if (cmd == "trophy-unlock") {   // trophy-unlock FILE GAME ID [AT]: into the local file (no request)
         const bool added = trophies::unlock(arg(1), arg(2), std::atoi(arg(3).c_str()), std::atoll(arg(4).c_str()));
-        std::cout << json({{"ok", true}, {"added", added}, {"local", trophies::toJson(trophies::load(arg(1)))}}).dump() << std::endl;
+        print({{{"added", added}, {"local", trophies::toJson(trophies::load(arg(1)))}}, {}});
     } else if (cmd == "trophy-sync") {   // trophy-sync FILE GAME: the game's sync
         auto r = trophies::sync(c, arg(1), arg(2));
-        json set = json::array();
-        for (const auto& [id, at] : r.value) set.push_back({{"id", id}, {"at", at}});
-        if (r.ok()) std::cout << json({{"ok", true}, {"value", set}, {"local", trophies::toJson(trophies::load(arg(1)))}}).dump() << std::endl;
-        else print({{}, r.error});
-    } else if (cmd == "signed-in") std::cout << (c.signedIn() ? "yes" : "no") << std::endl;
-    else if (cmd == "expire") {   // test hook: forget the access token so that the next call refreshes
-        FileLock lock(c.store().lockFile());
-        Session s = c.store().read();
-        s.accessExpires = 0;
-        c.store().write(s);
-        std::cout << "{\"ok\":true}" << std::endl;
+        print({trophies::toJson(trophies::load(arg(1))), r.error});
+    } else if (cmd == "crosssave") {   // crosssave GAME DIR: a game's own Load menu, slot 1 up and down into slot 2
+        crosssave::Session s(arg(1), arg(2));
+        crosssave::Result r;
+        json said = json::array();
+        const auto wait = [&] {
+            while (!s.poll(r)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            said.push_back({{"outcome", int(r.outcome)}, {"exists", r.meta.exists}, {"summary", r.meta.summary}});
+        };
+        s.fetchMeta(), wait();
+        s.upload(0, "Slot one", {{"percent", 7}}, now(), r.meta.exists ? r.meta.revision : 0), wait();
+        s.fetchMeta(), wait();
+        s.download(1, r.meta), wait();
+        print({said, {}});
     } else {
         std::cerr << "unknown command" << std::endl;
         return 2;

@@ -6,6 +6,7 @@
   "script": "korean"
  },
  "strings": {
+  "Code": "코드",
   "Review mod permissions in SlyForge.": "SlyForge에서 모드에 허용할 기능을 확인하세요.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "모든 지역에서 모드와 허용 설정, 이전 버전을 삭제합니다. 저장 데이터와 설정은 유지됩니다.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "모든 지역에서 모드를 Mods/Removed로 이동합니다. 저장 데이터와 설정은 유지됩니다.",

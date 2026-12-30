@@ -89,7 +89,7 @@ Commit "Android: refuse a custom Vulkan driver built for another Adreno generati
 ### Also
 
 Commit "Android build: ape-trophies finds android_app.h". The Android build of dev main had stopped at
-`shadownet/http.h` (`android_app.h` not found) since the trophies merge.
+ShadowNet's Android code (`android_app.h` not found) since the trophies merge.
 
 ## Minimum versions per game, before → after
 

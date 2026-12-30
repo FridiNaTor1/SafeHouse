@@ -1,5 +1,5 @@
 #pragma once
-// ShadowNet Cross-Saves in Sly 4 (shadownet/, server/shadownet/API.md "Cross-Saves"), with the Hackpack's rules
+// ShadowNet Cross-Saves in Sly 4 (shadownet/), with the Hackpack's rules
 // (ape-common/hackpack-engine/game/cloud.h): on the Load Game page, Triangle uploads the selected save (a cloud save it would
 // replace is shown first and needs a yes), Select opens the cloud save and downloads it into the first free slot (all
 // 30 slots used: over Save File #1, after a warning; a backup of the replaced save is kept). The PS3's own Cross-Save
@@ -8,7 +8,7 @@
 
 namespace cane::sly4::cloud {
 
-// "" when Cross-Saves can be used, else why not (sign in, verify, official builds only)
+// "" when Cross-Saves can be used, else why not (sign in)
 std::string Unavailable();
 
 enum class Op { None, Meta, Upload, Download };

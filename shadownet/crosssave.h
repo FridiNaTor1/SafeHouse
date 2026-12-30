@@ -29,8 +29,8 @@ enum class Outcome {
     NoSave,        // (meta) there is no cloud save
     Network,       // no answer
     SignedOut,     // not signed in (or the session ended)
-    Unverified,    // email not verified
-    Unavailable,   // unofficial build / no HTTPS transport on this platform
+    Unverified,    // (these two never come any more; the games' menus name them)
+    Unavailable,
     Unreadable,    // the local save could not be read
     WriteFailed,   // the download could not be written
     Failed,        // anything else (message: the server's English text, for the log)
@@ -54,11 +54,7 @@ struct Result {
 
 inline Outcome outcomeOf(const Error& e) {
     if (e.code == "network") return Outcome::Network;
-    if (e.code == "signed_out" || e.code == "unauthorized" || e.code == "token_invalid" || e.code == "refresh_invalid" ||
-        e.code == "refresh_reused" || e.code == "banned")
-        return Outcome::SignedOut;
-    if (e.code == "email_unverified") return Outcome::Unverified;
-    if (e.code == "unavailable" || e.code == "app_key_invalid") return Outcome::Unavailable;
+    if (e.code == "signed_out" || e.code == "banned") return Outcome::SignedOut;
     if (e.code == "no_save") return Outcome::NoSave;
     if (e.code == "save_conflict") return Outcome::Conflict;
     return Outcome::Failed;
@@ -79,13 +75,7 @@ inline Meta metaOf(const json& j) {
 
 // Before any request: can this player use Cross-Saves at all (no request; Outcome::Ok when yes)
 inline Outcome readiness(const Client& c) {
-    switch (game::accountState(c)) {
-    case game::Account::Ready: return Outcome::Ok;
-    case game::Account::Unverified: return Outcome::Unverified;
-    case game::Account::Unofficial:
-    case game::Account::NoTransport: return Outcome::Unavailable;
-    default: return Outcome::SignedOut;
-    }
+    return game::accountState(c) == game::Account::Ready ? Outcome::Ok : Outcome::SignedOut;
 }
 
 class Session {

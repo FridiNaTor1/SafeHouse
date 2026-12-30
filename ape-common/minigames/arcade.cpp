@@ -427,12 +427,29 @@ void Arcade::boardInsert(const std::string& stage, const std::string& name, uint
     if (v.size() > 5) v.resize(5);
     boardStore();
 }
-// the Scores page's rows: the slot's five local entries, or ShadowNet's board (game/cloud.h)
+// the Scores page's rows: the slot's five local entries, or the shown lines of ShadowNet's board (game/cloud.h)
 std::vector<ScoreEntry> Arcade::boardRows(const std::string& stage) {
-    if (!m_online) return m_boardData[stage];
+    if (m_board == Board::Local) return m_boardData[stage];
     std::vector<ScoreEntry> rows;
-    for (const auto& r : cloud::BoardRows(nullptr, nullptr)) rows.push_back({r.name, r.score});
+    const auto& all = cloud::BoardRows(nullptr, nullptr);
+    for (size_t i = size_t(m_boardTop); i < all.size() && rows.size() < 5; ++i) rows.push_back({all[i].name, all[i].score, all[i].rank, all[i].me});
     return rows;
+}
+// ShadowNet is asked only here: the player opened one of its boards
+void Arcade::boardOpen() {
+    m_boardTop = 0;
+    m_boardLoading = m_board != Board::Local;
+    if (!m_boardLoading) return;
+    cloud::FetchBoard(m_name, games[size_t(m_boardStage)].level,
+                      m_board == Board::Friends ? cloud::View::Friends : m_board == Board::Around ? cloud::View::Around : cloud::View::Global);
+}
+std::string Arcade::boardName(Board b) {
+    switch (b) {
+    case Board::Global: return str("STR_GLOBAL_INFO");   // (the game's own words)
+    case Board::Friends: return str("STR_FRIEND_INFO");
+    case Board::Around: return qol::Text(qol::Txt::ScoresAround);
+    default: return qol::Text(qol::Txt::ScoresLocal);
+    }
 }
 uint32_t Arcade::BestScore(const std::string& stage) const {
     const auto it = m_boardData.find(stage);
@@ -529,6 +546,8 @@ bool Arcade::ShowScores(int stage) {
         return false;
     }
     m_boardStage = stage;
+    m_board = Board::Local;
+    m_boardTop = 0;
     SetMenu(Menu::Leaderboard);
     ape::TraceCall("Arcade_Scores", "%s %s @%d", m_name.c_str(), games[size_t(stage)].level.c_str(), ape::Frame());
     return true;
@@ -554,7 +573,7 @@ void Arcade::scoresHud() {
     const Game& stage = games[size_t(m_boardStage)];
     const std::vector<ScoreEntry> board = boardRows(stage.level);
     std::string onlineNote;
-    if (m_online) {
+    if (m_board != Board::Local) {
         bool loading = false;
         cloud::BoardRows(&loading, &onlineNote);
         if (loading) onlineNote = qol::Text(qol::Txt::ScoresLoading);
@@ -568,11 +587,18 @@ void Arcade::scoresHud() {
                 std::string text;
                 if (row < board.size()) {
                     const ScoreEntry& entry = board[row];
-                    if (t.textFrame == "Ranks") text = std::to_string(row + 1);
+                    if (t.textFrame == "Ranks") text = std::to_string(entry.rank ? size_t(entry.rank) : row + 1);
                     else if (t.textFrame == "PlayerIDs") text = entry.name;
                     else text = std::to_string(entry.score);
+                } else if (board.empty() && row == 2 && t.textFrame == "PlayerIDs") {
+                    text = onlineNote;   // (why there is nothing, in the middle of the panel)
+                    child->wrap = 1000;
                 }
                 child->SetString(text);
+                // (the player's own line stands out; the save slot's board, always the first one shown, has none)
+                if (m_board == Board::Local) std::copy_n(child->color, 3, m_boardInk);
+                const bool me = row < board.size() && board[row].me;
+                for (int i = 0; i < 3; ++i) child->color[i] = me ? 255 : m_boardInk[i];
                 ++row;
             }
         } else if (t.textFrame == "Slider") {
@@ -583,10 +609,10 @@ void Arcade::scoresHud() {
                 const char* name = gui::Strings_Get(ape::HashName("STR_NAME"));
                 label->SetString(name ? name : "Name");
             } else if (t.textFrame == "GlobalOption") {
-                // (the original's PSN Global / Friends tabs: Triangle switches the local board and ShadowNet's)
-                label->SetString(std::string("$BUTTON_TRIANGLE ") + qol::Text(m_online ? qol::Txt::ScoresOnline : qol::Txt::ScoresLocal));
+                label->wrap = 0;   // (on one line)
+                label->SetString("$BUTTON_TRIANGLE " + boardName(m_board));
             } else if (t.textFrame == "FriendOption") {
-                label->SetString(onlineNote);
+                label->SetString("");   // (Triangle names the shown board on the other one)
             }
         }
     }
@@ -807,19 +833,29 @@ MenuAction Arcade::Update(float dt, uint32_t pressed) {
             return MenuAction::None;
         }
         if (!ScoresReady()) return MenuAction::None;
-        // (ShadowNet) Triangle: the local board <-> the online one; the online rows land when their request finishes
+        // (ShadowNet) Triangle: the next board; its rows land when the request finishes
         if (pressed & ape::Pad_Triangle) {
-            m_online = !m_online;
+            m_board = Board((int(m_board) + 1) % int(Board::Count));
             snd::SoundMgr_Play(".PauseMenu_Scroll");
-            if (m_online) cloud::FetchBoard(m_name, games[size_t(m_boardStage)].level);
+            boardOpen();
             scoresHud();
         }
-        if (m_online) {
+        if (m_board != Board::Local) {
             bool loading = false;
-            cloud::BoardRows(&loading, nullptr);
-            if (loading != m_onlineLoading) {
-                m_onlineLoading = loading;
-                if (!loading) scoresHud();
+            const auto& rows = cloud::BoardRows(&loading, nullptr);
+            const int last = std::max(0, int(rows.size()) - 5);
+            if (m_boardLoading && !loading) {
+                m_boardLoading = false;
+                if (m_board == Board::Around)   // (the player's line in the middle of the five)
+                    for (size_t i = 0; i < rows.size(); ++i)
+                        if (rows[i].me) m_boardTop = std::clamp(int(i) - 2, 0, last);
+                scoresHud();
+            }
+            const int top = std::clamp(m_boardTop + ((pressed & ape::Pad_Down) ? 1 : 0) - ((pressed & ape::Pad_Up) ? 1 : 0), 0, last);
+            if (top != m_boardTop) {
+                m_boardTop = top;
+                snd::SoundMgr_Play(".PauseMenu_Scroll");
+                scoresHud();
             }
         }
         // FUN_002f5888 moves within the current cabinet's boards, stopping at both ends.
@@ -833,7 +869,7 @@ MenuAction Arcade::Update(float dt, uint32_t pressed) {
             if (stage >= 0 && stage < n) {
                 m_boardStage = stage;
                 snd::SoundMgr_Play(".PauseMenu_Scroll");
-                if (m_online) cloud::FetchBoard(m_name, games[size_t(stage)].level);
+                boardOpen();
                 scoresHud();
                 ape::TraceCall("Arcade_Scores", "%s %s @%d", m_name.c_str(), games[size_t(stage)].level.c_str(), ape::Frame());
             } else {
@@ -968,7 +1004,7 @@ void Arcade::Draw(bool cabinetScores) {
             if (editing) gui::DrawRect(0, 350, y - 25, 930, y + 25, kSelectedRow);
             gui::DrawRect(0, 350, y - 28, 930, y - 26, kPanelRule);
             const size_t firstLabel = 5 + i * 3;
-            panelLine(firstLabel, std::to_string(i + 1), 389, y, 0.85f, 70);
+            panelLine(firstLabel, std::to_string(i < v.size() && v[i].rank ? size_t(v[i].rank) : i + 1), 389, y, 0.85f, 70);
             panelLine(firstLabel + 1, i < v.size() ? std::to_string(v[i].score) : "-", 894, y, 1.05f, 210, "MR");
             if (editing) {
                 for (int j = 0; j < InitialCount; ++j) {

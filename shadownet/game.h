@@ -7,23 +7,14 @@
 namespace shadownet::game {
 
 enum class Account {
-    NoTransport,   // this platform has no HTTPS stack for ShadowNet yet
-    Unofficial,    // a fork or local build (no app key)
     NoLauncher,    // started without the launcher: no session folder
     SignedOut,
-    Unverified,    // signed in, email not verified: no Cross-Saves, no leaderboards
     Ready,
 };
 
 inline Account accountState(const Client& c) {
-    switch (availability()) {
-    case Availability::NoTransport: return Account::NoTransport;
-    case Availability::UnofficialBuild: return Account::Unofficial;
-    default: break;
-    }
     if (!c.hasSessionStore()) return Account::NoLauncher;
-    if (!c.signedIn()) return Account::SignedOut;
-    return c.account().value("email_verified", false) ? Account::Ready : Account::Unverified;
+    return c.signedIn() ? Account::Ready : Account::SignedOut;
 }
 
 } // namespace shadownet::game
