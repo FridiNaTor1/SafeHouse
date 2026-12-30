@@ -13,6 +13,7 @@ import replay
 # Splice translates PAL option IDs to their USA equivalents before tracing.
 HIT = ("task3: broadcast 0xA object 24 ", "optwatch: bif 111 option 952 of 24: ",
        "optwatch: bif 111 option 1152 of 3691: ")
+METER = "screenrt: 3691 part 970 ratio "
 LANDED = "exec 3694 [2] 0F alarmF"
 NEXT = "exec 3695 [1] "
 EXPECTED = (
@@ -24,14 +25,17 @@ EXPECTED = (
     "exec 3693 [1] 34 job34",
     "exec 3693 [2] 0F alarmF",
     "carm3: 28 shot ",
-    *(HIT * 3),
+    # The HUD method lookup alone cannot prove that the counter went down.
+    *HIT, METER + "15/16 ",
+    *HIT, METER + "14/16 ",
+    *HIT, METER + "13/16 ",
     NEXT,
 )
 
 
 def verify(lines, expected, *, usa=False):
     log = list(lines)
-    replay.verify(log, expected, (LANDED, NEXT, HIT[2]), usa=usa)
+    replay.verify(log, expected, (LANDED, NEXT, HIT[2], METER), usa=usa)
     # The first run covers about 660 units. Reject a motionless actor or
     # immediate placement even if the script happened to advance.
     points = []
@@ -50,5 +54,6 @@ def verify(lines, expected, *, usa=False):
 
 
 if __name__ == "__main__":
-    flags = dict(SLY3_OIDPOS="24@1+5", SLY3_CARMPRINT="1", SLY3_BCASTPRINT="1", SLY2N_OPTWATCH="952,1152")
+    flags = dict(SLY3_OIDPOS="24@1+5", SLY3_CARMPRINT="1", SLY3_BCASTPRINT="1",
+                 SLY3_SCREENHOOKPRINT="1", SLY2N_OPTWATCH="952,1152")
     replay.run(HERE, {"charge": ("23:3688", 1780, flags, EXPECTED)}, verify, __doc__, usa_scenarios=("charge",))
