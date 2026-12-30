@@ -152,8 +152,11 @@ const LIGHTSET& WorldLights()
     {
         s_wl.set.alight.clear();
         s_wl.set.actx.clear();
+        s_wl.set.post.clear();
         for (const auto& e : s_wl.a)
         {
+            if (e.rec.kind == 1 && (e.fBake || e.fContext) && (!e.fSel || e.sel.fPost))
+                s_wl.set.post.push_back(e.rec);
             if (e.fBake && s_wl.set.alight.size() < 256) s_wl.set.alight.push_back(e.rec);
             if (e.fSel && e.fContext && s_wl.set.actx.size() < 256) s_wl.set.actx.emplace_back(e.rec, e.sel);
         }

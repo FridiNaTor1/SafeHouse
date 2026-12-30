@@ -129,6 +129,16 @@ glm::mat4 MatWorldOfLight(const LO* plo)
     return glm::mat4(1.0f);
 }
 
+// A character's local fill follows its pose. Sending it through the post
+// pass as an independent light produces a glowing orb in front of the camera.
+bool SceneLamp(const LO* light)
+{
+    if (!light->fInWorld || light->fRemoved || light->fLightOwned) return false;
+    for (const ALO* p = light->paloParent; p; p = p->paloParent)
+        if (!p->fInWorld || p->fRemoved || FCidDerivedFrom(p->Cid(), sly3::CID_PO)) return false;
+    return true;
+}
+
 // The default light of 0x1A3260 (a directional light turned toward (-0.2, 0.3, -1), strength 255, angle 240).
 const int s_lightDefault = 0;
 }  // namespace
@@ -231,7 +241,12 @@ int UpdateWorldLightsFromSw(const SW* psw)
             k.plox = dynamic_cast<const LOX*>(plo);
         }
         const LIGHTPARAMS& lp = k.lp;
-        if (lp.kind > 1) continue;
+        if (lp.kind > 1)
+        {
+            k.fRec = false;
+            SetWorldLight(plo, LIGHTREC{}, LIGHTSEL{}, false, false);
+            continue;
+        }
         bool fSame = k.fRec;
         if (fSame && k.plox)
         {
@@ -266,8 +281,13 @@ int UpdateWorldLightsFromSw(const SW* psw)
         LIGHTREC rec;
         LIGHTSEL sel;
         ComputeLight(lp, MatWorldOfLight(plo), rec, sel);
-        if (lp.kind > 1) continue;
+        if (lp.kind > 1)
+        {
+            SetWorldLight(plo, LIGHTREC{}, LIGHTSEL{}, false, false);
+            continue;
+        }
 #endif
+        sel.fPost = lp.kind == 1 && !lp.fNoBake && SceneLamp(plo);
         sel.fShadow = lp.n158;
         sel.gShadow = lp.gShadow;
         sel.gBright = std::max(lp.hsv[2], lp.strength);

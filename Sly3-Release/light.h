@@ -36,6 +36,7 @@ struct LIGHTSEL
 {
     glm::vec3 pos{0.0f};
     float gConst = 0, gSlope = 0;
+    int32_t fPost = 1;      // Eligible for shader-pack world lamps, independent of character lighting.
     int32_t fShadow = 1;    // +0x158: counts for the shadow direction (0x1A4478)
     float gShadow = -1.0f;  // (Sly 3) +0x148: its weight there (orig3 0x1C6418, lightsw.h LIGHTPARAMS::gShadow)
     float gBright = 0.0f;   // (Sly 3) max(+0xE8 the HSV value, +0x140 the strength): the weight's divisor
@@ -52,6 +53,7 @@ struct LIGHTSET
     // 0x1A4AD8 (a render target's own lights, +0x104 / +0x108): actx is the context itself, its first four in
     // order (the rest ALIGHT_DEFAULT), no selection
     bool fFixed = false;
+    std::vector<LIGHTREC> post;   // One record per active scene lamp, irrespective of how many passes use it.
 };
 
 // The world's lights for the renderer. The world loader fills it as it loads / updates LIGHT objects (class 4):

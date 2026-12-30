@@ -70,6 +70,7 @@ inline PostLamps postLamps(const LIGHTSET& world, const glm::vec3& eye) {
     data.fill(glm::vec4(0.f));
     std::array<float,maxPostLamps> scores{};
     int count = 0;
+    float cutoff = 0.f;
     auto consider = [&](const LIGHTREC& lamp) {
         if(lamp.kind != 1 || !(lamp.distanceScale < 0.f && lamp.distanceOffset > 0.f)) return;
         const float radius = -lamp.distanceOffset / lamp.distanceScale;
@@ -82,11 +83,17 @@ inline PostLamps postLamps(const LIGHTSET& world, const glm::vec3& eye) {
         const auto diff = lamp.dirOrPos - eye;
         const float range = std::min(radius, 4000.f);
         const float score = std::max({color.r, color.g, color.b}) / (1.f + glm::dot(diff,diff)/(range*range));
-        if(!(score > scores.back())) return;
+        if(!(score > cutoff) || !std::isfinite(score)) return;
         const glm::vec4 pos(lamp.dirOrPos, radius), rgb(color, 0.f);
-        // A light can be present in both the bake and dynamic light context.
+        // A prefab may instantiate coincident copies of the same physical lamp.
         for(int i=0; i<count; ++i)
             if(data[1+2*i] == pos && data[2+2*i] == rgb) return;
+        if(count == maxPostLamps) {
+            // Reserve the first excluded score. Fade lights across the eight-light
+            // budget rather than popping from full intensity to zero mid-step.
+            cutoff = std::max(cutoff, std::min(score, scores.back()));
+            if(score <= scores.back()) return;
+        }
         int i = std::min(count, maxPostLamps-1);
         while(i > 0 && score > scores[i-1]) {
             scores[i] = scores[i-1];
@@ -99,8 +106,13 @@ inline PostLamps postLamps(const LIGHTSET& world, const glm::vec3& eye) {
         data[2+2*i] = rgb;
         count = std::min(count+1, maxPostLamps);
     };
-    for(const auto& lamp : world.alight) consider(lamp);
-    for(const auto& entry : world.actx) consider(entry.first);
+    for(const auto& lamp : world.post) consider(lamp);
+    if(cutoff > 0.f) {
+        for(int i=0; i<count; ++i) {
+            const float x = std::clamp((1.f - cutoff/scores[i])*8.f, 0.f, 1.f);
+            data[2+2*i] *= x*x*(3.f-2.f*x);
+        }
+    }
     data[0].x = float(count);
     return data;
 }
