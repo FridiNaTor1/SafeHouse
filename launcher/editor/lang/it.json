@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Code": "Codice",
   "Review mod permissions in SlyForge.": "Controlla le autorizzazioni della mod in SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "La mod, le autorizzazioni e le versioni precedenti verranno rimosse per tutte le regioni. I salvataggi e le impostazioni saranno conservati.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "La mod verrà spostata in Mods/Removed per tutte le regioni. I salvataggi e le impostazioni saranno conservati.",

@@ -113,8 +113,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-22.04, appimagetool: 46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1 }
-          - { arch: aarch64, runner: ubuntu-22.04-arm, appimagetool: 04f45ea45b5aa07bb2b071aed9dbf7a5185d3953b11b47358c1311f11ea94a96 }
+          # (Sly 4 is in development: the launcher offers it only with SAFEHOUSE_SLY4=1. It builds without any game file.)
+          - { arch: x86_64, runner: ubuntu-22.04, sly4: 'ON', appimagetool: 46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm, sly4: 'OFF', appimagetool: 04f45ea45b5aa07bb2b071aed9dbf7a5185d3953b11b47358c1311f11ea94a96 }
     timeout-minutes: 120
     env:
       SAFEHOUSE_VERSION: ${{ needs.version.outputs.version }}
@@ -154,12 +155,9 @@ jobs:
           key: ccache-linux-${{ matrix.arch }}-${{ github.sha }}
           restore-keys: ccache-linux-${{ matrix.arch }}-
       - name: Configure (as the local Ubuntu 22.04 packaging build, plus the tests)
-        # ShadowNet's official-build key (cmake/shadownet.cmake): empty for fork PRs, whose builds have ShadowNet disabled
-        env:
-          SHADOWNET_APP_KEY: ${{ secrets.SHADOWNET_APP_KEY }}
         run: >-
           cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCANE_LTO=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_BUILD_BENTLEY=ON
-          -DBUILD_TESTING=ON -DGLFW_BUILD_WAYLAND=ON -DGLFW_BUILD_X11=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
+          -DCANE_BUILD_SLY4=${{ matrix.sly4 }} -DBUILD_TESTING=ON -DGLFW_BUILD_WAYLAND=ON -DGLFW_BUILD_X11=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DSAFEHOUSE_VERSION="$SAFEHOUSE_VERSION" -DSAFEHOUSE_BUILD_DATE="$SAFEHOUSE_BUILD_DATE" -DCANE_GIT_HASH="$CANE_GIT_HASH"
       - name: Build
@@ -271,9 +269,6 @@ jobs:
           key: ccache-windows-${{ matrix.arch }}-${{ github.sha }}
           restore-keys: ccache-windows-${{ matrix.arch }}-
       - name: Configure
-        # ShadowNet's official-build key (cmake/shadownet.cmake): empty for fork PRs, whose builds have ShadowNet disabled
-        env:
-          SHADOWNET_APP_KEY: ${{ secrets.SHADOWNET_APP_KEY }}
         run: >-
           cmake -S . -B build/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE=${{ matrix.toolchain }} -DCMAKE_BUILD_TYPE=Release
           -DCANE_LTO=OFF -DBUILD_TESTING=OFF -DCANE_BUILD_SLY2=ON -DCANE_BUILD_SLY3=ON -DCANE_BUILD_BENTLEY=ON -DCANE_FFMPEG_ROOT="$RUNNER_TEMP/ffmpeg"
@@ -561,7 +556,6 @@ jobs:
           fi
       - name: Build the APK
         env:
-          SHADOWNET_APP_KEY: ${{ secrets.SHADOWNET_APP_KEY }}
           SAFEHOUSE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SAFEHOUSE_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SAFEHOUSE_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -681,7 +675,6 @@ jobs:
     name: macOS
     needs: version
     uses: ./.github/workflows/macos.yml
-    secrets: inherit   # (SHADOWNET_APP_KEY)
     with:
       version: ${{ needs.version.outputs.version }}
       build-date: ${{ needs.version.outputs.date }}

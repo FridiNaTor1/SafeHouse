@@ -8,7 +8,7 @@
 #include "emitter.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/environment_api_draw.h"
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "shader_studio_weather.h"
 #include "regionids.h"
 #endif

@@ -1,5 +1,5 @@
 #pragma once
-// Which mods count for the leaderboards (server/shadownet/API.md: a run with "any mod active" is refused). The rule
+// Which mods count for the leaderboards (a run with any mod active is refused). The rule
 // for now (2026-12-01, the user decides on texture packs and language mods later):
 //   counts:        mod packages (Mods/Packages/<id>, the map editor's play-test package), and the Mods folder's loose
 //                  files that replace installed game files (levels, scripts, sounds, movies, ...)

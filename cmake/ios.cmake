@@ -132,8 +132,6 @@ function(cane_ios_embed_image target source symbol header)
   -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-image.cmake DEPENDS "${source}" ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-image.cmake VERBATIM)
  target_sources(${target} PRIVATE "${header}")
 endfunction()
-# ShadowNet's country flags (tools/make-flag-atlas.py)
-cane_ios_embed_image(cane-launcher "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/flags.png" cane_flags "${CMAKE_BINARY_DIR}/generated/launcher_flags.h")
 target_link_libraries(cane-launcher PRIVATE cane_shadownet)
 foreach(image logo icon)
  cane_ios_embed_image(cane-launcher "${CMAKE_CURRENT_SOURCE_DIR}/launcher/assets/safehouse-${image}.png" cane_${image}

@@ -134,15 +134,13 @@ opens one.
 
 ## ShadowNet
 
-Server (server/shadownet, version 1.1.0): migration 2 `trophies` (account, game, trophy id, earliest unlock, platform,
-version, synced_at); `GET /v1/trophies`, `GET|PUT /v1/trophies/{game}` (union merge; ids checked against the set size
-in games.TROPHY_GAMES; implausible times stored as the upload time; 240 PUTs/hour; signed in is enough); in the
-account export and deleted with the account; `/v1/games` lists `trophies` per game. pytest: 17 passed (3 new).
+The account keeps each game's trophies: a number and the time it was earned. What a device hands in is merged with what
+is there (the earliest time counts, nothing is ever lost), and the answer is the whole set.
 
-Client: `shadownet/trophies.h` (the file format, the merge, the locked read-modify-write, get / put / sync); the games
-sync at start, after every unlock (offline: the file stays `dirty`, retried), the launcher at sign-in and when its
-Trophies tab opens. Checked against a local server (uvicorn + SQLite, 127.0.0.1): two devices, union with the earliest
-time, the offline queue, and Bentley-Release itself (start sync, then the stage win's trophy uploaded).
+Client: `shadownet/trophies.h` (the file format, the merge, the locked read-modify-write, the sync) over
+`shadownet::Client::trophies`; the games sync at start, after every unlock (offline: the file stays `dirty`, retried), the
+launcher at sign-in and when its Trophies tab opens. `scripts/test-shadownet.py` checks it against a private server: two
+devices, all 50 of Sly 4, the earliest time, and a trophy that waits until the server is back.
 
 ## Launcher
 
@@ -159,4 +157,4 @@ forms), per game: count, progress, grades, sync state, the list with icons from 
 - ctest `bentley-trophy-stage` (BENTLEY_TEST_INSTALL): System Cracker A won on autoplay with 99 tokens preset ->
   trophy 10 (Tokens1) and no other.
 - ctest `sly4-trophy-award` (SLY4_TEST_INSTALL): the Breakout goal -> GiveAward JapanMeetRioichi -> trophy 1.
-- server pytest (`test_trophies_*`).
+- `scripts/test-shadownet.py`: the sync against a private server.

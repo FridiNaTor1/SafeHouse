@@ -6,6 +6,7 @@
   "script": "latin"
  },
  "strings": {
+  "Code": "Kod",
   "Review mod permissions in SlyForge.": "Granska moddens behörigheter i SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Modden, behörigheterna och tidigare versioner tas bort för alla regioner. Sparfiler och inställningar behålls.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Modden flyttas till Mods/Removed för alla regioner. Sparfiler och inställningar behålls.",

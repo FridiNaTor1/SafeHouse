@@ -34,6 +34,8 @@ struct Record {
 struct ScoreEntry {
     std::string name;
     uint32_t score = 0;
+    int rank = 0;      // (ShadowNet's boards: the player's place, and whether the line is the player's own)
+    bool me = false;
 };
 
 // what a stage's run gives the challenges (the original's per-game challenge state at 0xcf8c60: the counters the
@@ -108,8 +110,14 @@ private:
     std::vector<ScoreEntry> boardRows(const std::string& stage);
     int m_initial = 0, m_rank = -1, m_boardStage = 0;
     bool m_stageScoresBlur = false;
-    bool m_online = false;      // (ShadowNet, game/cloud.h) the Scores page shows the online board (Triangle switches)
-    bool m_onlineLoading = false;
+    // The Scores page: the save's own five entries, or one of ShadowNet's boards (game/cloud.h): the original's Global
+    // and Friends rankings, and the ranks around the player. Triangle switches, up and down move through the lines.
+    enum class Board { Local, Global, Friends, Around, Count } m_board = Board::Local;
+    bool m_boardLoading = false;
+    uint8_t m_boardInk[3] = {255, 255, 255};   // the lines' authored colour
+    int m_boardTop = 0;         // the first line shown
+    void boardOpen();
+    static std::string boardName(Board b);
     void scoresHud();
     void saveLoad();
     void boardLoad();

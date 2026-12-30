@@ -63,7 +63,6 @@
 extern "C" void cane_glfw_safe_area(GLFWwindow* window, float* left, float* top, float* right, float* bottom);
 #endif
 #include "launcher_logo.h"
-#include "launcher_flags.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb/stb_image.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -374,8 +373,6 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::images().logo = logo.imgui();
     ui::images().logoAspect = logo.aspect();
     ui::images().icon = icon.imgui();
-    Texture flags(cane_flags, sizeof(cane_flags), "flags");
-    ui::images().flags = {flags.imgui(), flags.aspect()};
     std::vector<std::unique_ptr<Texture>> gameLogos;
     for (int i = 0; i < cane::kGameCount; ++i) {
         gameLogos.push_back(std::make_unique<Texture>(cane_game_logos[i].data, cane_game_logos[i].size, "game logo"));
@@ -1540,9 +1537,11 @@ int main(int argc, char** argv) {
                 return 0;
             }
 #endif
+            if (!cane::sly4Open() && (args[0] == "--install-sly4" || (args[0] == "--play" && args.size() >= 2 && args[1] == "sly4"))) {
+                if (!cane::sly4Asked()) throw std::runtime_error(cane::trf("%s is still in development", cane::game(GameId::Sly4).title));
+                throw std::runtime_error(std::string(cane::game(GameId::Sly4).title) + ": " + cane::tr("Not in this version"));
+            }
 #if defined(CANE_PRIVATE_PS3_TOOLS)
-            if (!cane::sly4Open() && (args[0] == "--install-sly4" || (args[0] == "--play" && args.size() >= 2 && args[1] == "sly4")))
-                throw std::runtime_error(cane::trf("%s is still in development", cane::game(GameId::Sly4).title));
             if (args[0] == "--install-sly4") {
                 if (args.size() != 2) throw std::runtime_error("Usage: safehouse --install-sly4 SOURCE");
                 cane::sly4::installFromLauncher(backend, args[1], cancel, log);

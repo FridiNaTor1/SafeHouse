@@ -59,7 +59,7 @@ std::string Language();
 const char* GradeName(Grade g);
 
 // The ShadowNet state for the list's footer.
-enum class SyncState { Off, Unofficial, SignedOut, Syncing, Synced, Pending, Failed };
+enum class SyncState { Off, SignedOut, Syncing, Synced, Pending, Failed };
 SyncState Sync();
 std::string SyncMessage();                    // the last error's text (English, from the server) for Failed
 void SyncNow();                               // starts a sync if one can run (sign-in, start, unlock call it)
