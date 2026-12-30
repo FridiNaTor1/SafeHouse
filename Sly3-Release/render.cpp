@@ -380,6 +380,7 @@ OpticFrame3 GetOpticFrame3(bool engineer)
 {
     namespace packs = slyforge::packs;
     auto& set = packs::materials;
+    if (set.optics.ink) return {0, set.optics.mist, set.optics.ink};
     const unsigned slot = engineer && set.optics.rim[1] != set.optics.rim[0] ? 1u : 0u;
     const auto& file = set.optics.rim[slot];
     if (file.empty()) return {};

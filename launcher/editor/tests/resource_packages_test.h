@@ -97,6 +97,20 @@ void resourcePackages(const World& world) {
         const auto frame = slyforge::packs::readOptics(doc);
         check(frame.rim[0] == name && frame.rim[1] == name && frame.mist, "shared binocular frame");
         check(slyforge::packs::readOptics(nlohmann::json::object()).rim[0].empty(), "original binocular frame");
+        nlohmann::json v2 = {{"optics", {{"format",2},{"art","native"},{"ink",85},{"mist",true}}}};
+        const auto nativeOptics = slyforge::packs::readOptics(v2);
+        check(nativeOptics.rim[0].empty() && nativeOptics.ink == 85 && nativeOptics.mist, "native binocular artwork");
+        for (int bad : {-1,0,101}) {
+            v2["optics"]["ink"] = bad;
+            bool failed = false;
+            try { (void)slyforge::packs::readOptics(v2); } catch (...) { failed = true; }
+            check(failed, "invalid native binocular ink");
+        }
+        v2["optics"]["ink"] = 80;
+        v2["optics"]["frame"] = name;
+        bool mixed = false;
+        try { (void)slyforge::packs::readOptics(v2); } catch (...) { mixed = true; }
+        check(mixed, "no double binocular frame");
         for (const char* bad : {"../frame.png", "256x384_0123456789abcde/.png", "256x384_0123456789abcdeG.png"}) {
             doc["optics"]["engineer"] = bad;
             bool failed = false;

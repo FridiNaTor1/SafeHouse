@@ -33,9 +33,11 @@ std::string StrWrapped(const FONTBRX& fontBase, const FONTBRX* pfontOther, const
 class CHud
 {
 public:
-    // (display.h fWideBackgrounds) the object being drawn is a full-screen frame (the binocucom's): it keeps its 4:3
-    // shape and its polygons / lines on the canvas's border continue flat to the picture's border (ExtendEdgeTriangle)
     bool fWideEdgesObj = false;
+    // Only the active actor's panel artwork. Font glyphs and video windows have their own transforms.
+    bool reflowBinoc = false;
+    bool cloudBinoc = false;
+    int binocInk = 0;
     // (QoL) the object being drawn is the episode menu: its pictures are cut at the 4:3 canvas's left / right border
     bool fClipCanvasObj = false;
     int oidObj = -1;   // (the screen object being drawn: debug SLY3_HUDPOLYS=oid)
@@ -75,7 +77,7 @@ public:
     // 0x217298's 2D mode (1 mask write, 3 masked, 2 mask clear, 4 / 0 normal) for what follows.
     void SetMode(int mode);
     // orig: P_K21 sprite path (0x2174C8 / 0x217058 packets): an element's polygons through the state.
-    void DrawSprite(const SELEM& elem, const HUDSTATE& st);
+    void DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt = false);
     // a textured quad element (kind 6 / 7: 0x2149D8's GIF packet, sprite with STQ 0..1, RGBA 0x80808080)
     void DrawQuad(const SELEM& elem, const HUDSTATE& st);
     // orig: 0x00212298's kind-6 packet: a render target's texture (rtgt.h) over the quad, where its alpha is not 0

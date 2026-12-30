@@ -2,6 +2,7 @@
 
 #include "fastpaths.h"
 #include "hud.h"
+#include "binoc_art.h"
 #include "screen3.h"
 #include "pcloader.h"
 #include "texmod.h"
@@ -215,9 +216,14 @@ CHud::ADJ2P CHud::Adj2p(glm::vec2 lo, glm::vec2 hi)
     return a;
 }
 
-void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
+void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st, bool panelArt)
 {
-    if (elem.kind != SELEMK_Sprite) return;
+    if (elem.kind != SELEMK_Sprite || (panelArt && cloudBinoc)) return;
+    glm::vec2 loArt, hiArt;
+    const bool native = panelArt && reflowBinoc;
+    const float extra = native && FWideExtent(loArt,hiArt) ? std::max(0.f,-loArt.x) : 0.f;
+    const float ink = native ? binocInk * .01f : 0.f;
+    const bool redraw = extra > 0 || ink > 0;
     // (band2p) the element's place: its polygons but the backdrops over both bands and the view boxes
     ADJ2P adj2p;
     bool fPerPoly2p = false;
@@ -275,7 +281,7 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
     int cvtxLeft = st.cvtxReveal;
     // (the polygons well inside the canvas, nearly all of a text's or a frame's: nothing below changes a vertex of theirs)
     static const bool s_fDebug = std::getenv("SLY2N_HUDPOS") || std::getenv("SLY2_HUDCENTERDBG") || std::getenv("SLY2N_SPANDBG") || std::getenv("SLY2N_HUDEDGEDBG") || std::getenv("SLY3_HUDPOLYS");
-    const bool fPlain = !s_fDebug && g_gl.renderWidth > 0 && g_gl.renderHeight > 0 && !band2p.f;
+    const bool fPlain = !redraw && !s_fDebug && g_gl.renderWidth > 0 && g_gl.renderHeight > 0 && !band2p.f;
     const glm::vec2 pxThin(640.0f / (float(std::max(g_gl.renderWidth, 1)) * g_display.uiScale.x), 448.0f / (float(std::max(g_gl.renderHeight, 1)) * g_display.uiScale.y));
     for (const SPOLY& poly : elem.apoly)
     {
@@ -424,6 +430,10 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
             for (const VTX& v : av) std::printf(" (%.1f %.1f)", v.pos.x, v.pos.y);
             std::printf("\n");
         }
+        // Most of the lower rail is occupied by the caption tray. The
+        // live text and the two video panels have separate display lists.
+        const bool tray = !av.empty() && av.front().pos.y >= 300.f;
+        const sly3::binocart::Layout art{extra,ink,tray ? 186.f : 104.f,tray ? 212.f : 204.f};
         const size_t n = std::min<size_t>(av.size(), size_t(std::max(cvtxLeft, 0)));
         cvtxLeft -= int(av.size());
         if (poly.primitive != 3) OpenTriBatch();
@@ -443,14 +453,24 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
                     if (fWideEdgesObj && !s_fSeamOff && g_display.uiScale.x < 1.0f &&
                         ((a.pos.x < -2.0f && b.pos.x < -2.0f) || (a.pos.x > 642.0f && b.pos.x > 642.0f)))
                         continue;
-                    m_aline.push_back(a); m_aline.push_back(b); ++cline;
+                    if (redraw) art.line(a,b,[&](const VTX& u, const VTX& v) {
+                        m_aline.push_back(u); m_aline.push_back(v); ++cline;
+                    });
+                    else { m_aline.push_back(a); m_aline.push_back(b); ++cline; }
                 }
-                if (fWideEdgesObj) ExtendEdgeLine(av[i]);
+                if (fWideEdgesObj && !redraw) ExtendEdgeLine(av[i]);
             }
             else if (i >= 2)
             {
                 const VTX& va = poly.primitive == 1 ? av[0] : av[i - 2];
                 if (fClipCanvasObj && FClipTriangleToCanvas(va, av[i - 1], av[i])) continue;
+                if (redraw) {
+                    art.triangle(va,av[i-1],av[i],[&](const VTX& a,const VTX& b,const VTX& d) {
+                        m_atri.push_back(a); m_atri.push_back(b); m_atri.push_back(d);
+                        ++ctri;
+                    });
+                    continue;
+                }
                 m_atri.push_back(va);
                 m_atri.push_back(av[i - 1]);
                 m_atri.push_back(av[i]);
@@ -910,37 +930,54 @@ void PictureExtent(float& x0, float& x1, float& y0, float& y1)
 
 namespace
 {
-// Six samples through a drifting volume in lens coordinates. Integrate on a
-// small grid, independent of framebuffer resolution, and leave the aim cone clear.
-float LensMist(float x, float y, float t)
+// Sample a small, tileable density field. The volume is independent of the
+// output resolution. Use a second sample towards the light for self-shadow.
+float LensNoise(glm::vec3 p)
 {
-    const float weight = glm::smoothstep(0.13f, 0.6f, x*x + y*y);
-    if (!weight) return 0.0f;
-    const auto noise = [](glm::vec3 p) {
-        const auto cell = glm::ivec3(glm::floor(p));
-        const auto f = glm::smoothstep(glm::vec3(0), glm::vec3(1), glm::fract(p));
-        const auto hash = [](unsigned n) {
-            n ^= n >> 16;
-            n *= 0x7feb352du;
-            n ^= n >> 15;
-            return float(n & 65535u) / 65535.0f;
-        };
-        const unsigned base = unsigned(cell.x) + 127u*unsigned(cell.y) + 8191u*unsigned(cell.z);
-        const auto slice = [&](unsigned i) {
-            return glm::mix(glm::mix(hash(i),hash(i+1u),f.x),
-                            glm::mix(hash(i+127u),hash(i+128u),f.x),f.y);
-        };
-        return glm::mix(slice(base),slice(base+8191u),f.z);
+    static const auto field = [] {
+        std::array<unsigned char,32768> f{};
+        unsigned seed = 0x8ba9d5u;
+        for (auto& sample : f) {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            sample = static_cast<unsigned char>(seed >> 24);
+        }
+        return f;
+    }();
+    const auto cell = glm::ivec3(glm::floor(p));
+    const auto f = glm::smoothstep(glm::vec3(0),glm::vec3(1),glm::fract(p));
+    const auto row = [&](int y,int z) {
+        const unsigned n = (unsigned(y)&31u)*32u + (unsigned(z)&31u)*1024u;
+        return glm::mix(float(field[n+(unsigned(cell.x)&31u)]),
+                        float(field[n+((unsigned(cell.x)+1u)&31u)]),f.x);
     };
-    float transmission = 1.0f;
-    for (int i = 0; i < 6; ++i)
-    {
-        const float d = 0.75f + i*0.105f;
-        const glm::vec3 p(x*d*3.4f + t*0.15f, y*d*4.2f - t*0.08f, d*3.0f + t*0.04f);
-        const float fog = noise(p)*0.72f + noise(p*2.7f)*0.28f;
-        transmission *= 1.0f - 0.14f*glm::smoothstep(0.36f, 0.8f, fog);
+    const auto slice = [&](int z) { return glm::mix(row(cell.y,z),row(cell.y+1,z),f.y); };
+    return glm::mix(slice(cell.z),slice(cell.z+1),f.z)*(1.f/255.f);
+}
+glm::vec4 LensMist(float x,float y,float t)
+{
+    const float r2 = x*x+y*y;
+    if (r2 < .33f) return glm::vec4(0.f);
+    const float rim = glm::smoothstep(.33f,1.16f,r2);
+    glm::vec3 color(0.f);
+    float trans = 1.f;
+    for (int i=0; i<8 && trans>.025f; ++i) {
+        const float d = .76f+.085f*i;
+        const glm::vec3 p(x*d*4.3f+t*.17f,y*d*4.3f-t*.1f,d*4.5f+t*.06f);
+        const float base = LensNoise(p);
+        const float f = .62f*base + .26f*LensNoise(p*2.35f) + .12f*LensNoise(p*5.2f);
+        const float density = glm::smoothstep(.58f-.27f*rim,.84f-.24f*rim,f)*rim;
+        if (density<=0.f) continue;
+        const float back = LensNoise(p+glm::vec3(-.25f,-.41f,.12f));
+        const float light = std::clamp(.65f+(base-back)*1.4f-.18f*y-.27f*density,0.f,1.f);
+        const glm::vec3 rgb = glm::mix(glm::vec3(61,74,114),glm::vec3(251,249,242),light);
+        const float alpha = trans*density*.56f;
+        color += alpha*rgb;
+        trans -= alpha;
     }
-    return weight*(1.0f-transmission);
+    const float a = 1.f-trans;
+    return glm::vec4(color/std::max(.0001f,a),a*123.f);
 }
 } // namespace
 
@@ -948,59 +985,8 @@ void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float d
 {
     float l,r,t,b;
     PictureExtent(l,r,t,b);
-    if (!(l < r && t < b)) return;
+    if (!(l < r && t < b) || !(mist || texture)) return;
     const float w = r-l, h = b-t;
-    if (!texture)
-    {
-        // Original Binocucom. The authored centre never changes size. The
-        // extra width is a shaded continuation of the housing with curved
-        // eye cups at its ends. Their radius follows height, even at 32:9.
-        glm::vec2 lo, hi;
-        if (!FWideExtent(lo,hi) || lo.x >= 0.0f || hi.x <= 640.0f) return;
-        const float span = std::min(-lo.x, hi.x-640.0f);
-        if (span < 1.0f) return;
-        const float radius = std::min(120.0f,span);
-        const float strength = glm::smoothstep(0.0f, 64.0f,span);
-        glm::vec3 enamel(0,49,94), trim(13,116,194);
-        if (talk) enamel={18,35,60}, trim={78,119,164};
-        else if (owner == 25) enamel={14,54,37}, trim={75,165,94};
-        else if (owner == 26) enamel={72,15,28}, trim={190,53,66};
-        else if (owner == 29) enamel={34,37,65}, trim={138,148,210};
-        else if (owner != 24) enamel={31,39,48}, trim={138,154,168};
-        CloseBatch();
-        m_abatch.push_back({0,m_atri.size(),0,m_aline.size(),0});
-        m_fBreakBatch = false;
-        for (int sign : {1,-1})
-        {
-            using Row = std::array<VTX,6>;
-            Row prev{};
-            const float edge = sign > 0 ? l : r;
-            for (int j=0; j<=48; ++j)
-            {
-                const float v = j/48.0f, y = t+h*v;
-                const float a = std::fabs(v*2-1);
-                const float arc = 1.0f - std::sqrt(std::max(0.0f,1.0f-a*a));
-                const float cup = radius*(0.12f+0.76f*arc);
-                const float bevel = std::min(2.0f, 0.045f*radius);
-                const auto vertex = [&](float offset,glm::vec3 rgb,float alpha) {
-                    return VTX{{edge+sign*offset,y},glm::vec4(rgb,alpha*strength),depth};
-                };
-                const Row row{vertex(0,enamel*0.36f,128),vertex(cup-2*bevel,enamel,128),
-                              vertex(cup-bevel,trim,128),vertex(cup,{2,9,16},128),
-                              vertex(cup+2*bevel,{0,3,7},85),vertex(span,{0,3,7},0)};
-                if (j)
-                    for (size_t i=1;i<row.size();++i)
-                    {
-                        m_atri.insert(m_atri.end(),{prev[i-1],prev[i],row[i-1],row[i-1],prev[i],row[i]});
-                        ctri+=2;
-                    }
-                prev=row;
-            }
-        }
-        CloseBatch();
-        m_fBreakBatch = true;
-        return;
-    }
     // 640x448 logical pixels map to 640x480 square pixels. Never use a
     // horizontal stretch to fill the sides of an ultrawide view.
     const float rim = h*(480.0f/448.0f)*(1024.0f/1536.0f);
@@ -1010,8 +996,10 @@ void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float d
     m_mode = 0;
     if (mist)
     {
-        constexpr int nx = 56, ny = 30;
-        std::array<VTX, nx+1> last{};
+        constexpr int ny=74;
+        const float aspect = w/h*(448.f/480.f);
+        const int nx = std::clamp(int(aspect*ny),88,192);
+        std::array<VTX,193> last{};
         CloseBatch();
         m_abatch.push_back({0, m_atri.size(), 0, m_aline.size(), 0});
         m_fBreakBatch = false;
@@ -1021,8 +1009,7 @@ void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float d
             for (int i=0; i<=nx; ++i)
             {
                 const float u = float(i)/nx, v = float(j)/ny;
-                const float amount = LensMist(2*u-1,2*v-1,time);
-                const VTX d{{l+w*u,t+h*v}, {148+amount*90,205,225,amount*92}, depth};
+                const VTX d{{l+w*u,t+h*v}, LensMist((2*u-1)*std::min(aspect,1.86f),2*v-1,time), depth};
                 if (j && i && (a.rgba.a + last[i].rgba.a + c.rgba.a + d.rgba.a) > 0.5f)
                 {
                     m_atri.insert(m_atri.end(), {a,last[i],c,c,last[i],d});
@@ -1033,11 +1020,13 @@ void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float d
             }
         }
         CloseBatch();
+        m_fBreakBatch = true;
+        m_mode = oldMode;
+        return;
     }
 
     glm::vec3 tint(128);
     if (owner == 26) tint = {155,94,87};
-    else if (mist) tint = {121,161,139};
     else if (owner == 30) tint = {154,125,87};
     else if (owner == 31) tint = {156,143,100};
     else if (owner == 27899) tint = {158,104,151};

@@ -881,7 +881,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 orange.offset = glm::vec4(255.0f, 150.0f, 36.0f, st.offset.a);
                 g_hud.DrawSprite(el, orange);
             }
-            else g_hud.DrawSprite(el, st);
+            else g_hud.DrawSprite(el, st, g_hud.fWideEdgesObj && y.mask == 0);
             break;
         case SELEMK_Quad:
             // PAL language wheel: the five animated rows end at y=348.

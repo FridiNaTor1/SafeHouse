@@ -1071,6 +1071,12 @@ void DrawScreenObjs(SW* psw)
             if (FWideEdgesScreen3(part)) lastRim = part;
         }
     }
+    OpticFrame3 lens{};
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (owner) lens = GetOpticFrame3(owner->oid == 25);
+#endif
+    const bool guru = owner && sly3::FIsGuru3(owner);
+    const bool cloud = guru && lens.mist;
     const float dxPlace = DxHudPlacement();   // (HUD Placement: the corner / edge widgets out to the box's sides)
     for (auto [plo, p] : adraw)
     {
@@ -1087,6 +1093,9 @@ void DrawScreenObjs(SW* psw)
         }
         // (the binocucom's full-screen pieces: screen3.h FWideEdgesScreen3)
         g_hud.fWideEdgesObj = FWideEdgesScreen3(plo);
+        g_hud.reflowBinoc = g_hud.fWideEdgesObj && owner && !guru && !lens.texture;
+        g_hud.cloudBinoc = cloud && plo->oid == 1038;
+        g_hud.binocInk = g_hud.reflowBinoc ? lens.ink : 0;
         g_hud.oidObj = plo->oid;
         g_hud.fBoard2pObj = plo->Cid() == 0xA4;
         const bool fFourThree = FFourThreeMenuObj(plo);   // (qolview.h: the gadget grid, Job Help)
@@ -1109,17 +1118,15 @@ void DrawScreenObjs(SW* psw)
         }
         if (plo == lastRim && owner)
         {
-            OpticFrame3 lens{};
-#ifdef SLY_RUNTIME_BEHAVIOR
-            lens = GetOpticFrame3(owner->oid == 25);
-#endif
-            const bool mist = !talk && lens.mist && sly3::FIsGuru3(owner);
             if (s_fDbg)
                 std::printf("binoc-rim: owner %d call %d hd %d mist %d\n",
-                            owner->oid, int(talk), int(lens.texture != 0), int(mist));
-            g_hud.DrawOptics(lens.texture, owner->oid, talk, mist,
-                              (g_zScreenBase + 261900.0f) / 16777216.0f);
+                            owner->oid, int(talk), int(lens.texture != 0 || lens.ink != 0), int(cloud));
+            if (cloud || (lens.texture && !guru))
+                g_hud.DrawOptics(cloud ? 0u : lens.texture, owner->oid, talk, cloud,
+                                 (g_zScreenBase + 261900.0f) / 16777216.0f);
         }
+        g_hud.reflowBinoc = g_hud.cloudBinoc = false;
+        g_hud.binocInk = 0;
         if (fFourThree) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);   // (over the world, under higher priorities)
         g_hud.fWideRectsOnlyObj = false;
         g_hud.fWideEdgesObj = false;
