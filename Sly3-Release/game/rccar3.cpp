@@ -289,7 +289,7 @@ bool BelowChargeLane(VEHICLE& v)
 
 // orig3 0x2045B0: the trail (a point every 200 units while driven upright on four wheels); stalled 0.15 s on its
 // back or stuck: back on the trail
-void UpdateTrail(VEHICLE& v, bool landed)
+void UpdateTrail(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
     if (rc.mode != 1) return;
@@ -303,8 +303,12 @@ void UpdateTrail(VEHICLE& v, bool landed)
         PaloAcceptContact(&fall);
         return;
     }
-    const bool repeated = landed && rc.retryHop;
-    rc.retryHop = false;
+    // A bounce can make contact for a few frames without freeing the car.
+    // Forget the previous attempt after a full return interval or once the
+    // player moves the distance between two independent trail points.
+    if (rc.stalledHops && (g_clock.t - rc.modeTime > 2.0f ||
+                           glm::length(PosAloCenter(v.owner) - rc.jumpTarget) >= 200.0f))
+        rc.stalledHops = 0;
     // 0x205920: on the ground, slower than 50, and either upright, driven and not on four wheels, or on its back and
     // not turning (vt slot 39 x / y within 6)
     bool fStalled = false;
@@ -325,14 +329,12 @@ void UpdateTrail(VEHICLE& v, bool landed)
         if ((onKerb ? 0.75f : 0.15f) < g_clock.t - rc.trailStamp)
         {
             // A flip can legitimately need a second hop onto the trail. If
-            // both landings fail in the very tick that returns control, the
-            // car is trapped against a solid. Restore the authored guided
-            // return to a recorded four-wheel pose, never a point ahead.
+            // both attempts fail, use a previously driven four-wheel pose.
             // A script may already have constrained the car. Never undo
             // such constraints when normal driving resumes.
             const SOST* physics = Psost(v.owner);
             const OXA* contacts = Poxa(v.owner);
-            const bool guide = repeated && !rc.trail.empty() && FDrivingMissionRcCar3(v.owner) &&
+            const bool guide = rc.stalledHops >= 2 && !rc.trail.empty() && FDrivingMissionRcCar3(v.owner) &&
                                physics && !physics->cnstrLin.kind && !physics->cnstrAng.kind &&
                                contacts && !(contacts->grf & 4);
             rc.guidedReturn = guide;
@@ -344,7 +346,8 @@ void UpdateTrail(VEHICLE& v, bool landed)
                 if (guide) rc.trailStamp = g_clock.t;
                 rc.guidedReturn = false;
             }
-            else rc.retryHop = landed && !guide;
+            if (rc.mode == 4 && !guide) rc.stalledHops = std::min(rc.stalledHops + 1, 2u);
+            else rc.stalledHops = 0;
         }
         return;
     }
@@ -352,6 +355,7 @@ void UpdateTrail(VEHICLE& v, bool landed)
     if (!rc.trailOn || !FUpright(v) || CwheelContact(v) != 4) return;
     const glm::vec3 pos = PosAloCenter(v.owner);
     if (!rc.trail.empty() && glm::length(rc.trail.front().first - pos) < 200.0f) return;
+    rc.stalledHops = 0;
     rc.trail.insert(rc.trail.begin(), {pos, glm::mat3(MatWorld(v.owner))});
     if (rc.trail.size() > 32) rc.trail.resize(32);
 }
@@ -611,13 +615,12 @@ void UpdateRcCar(LO* plo)
         SetAloVelocityTo(v.owner, glm::vec3(0.0f));
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
     }
-    const bool wasReturning = v.rc.mode == 4;
     UpdateControl(v);
     UpdatePunchers(v);
     UpdateGun(v);
     if (v.rc.hurt > 0.0f) v.rc.hurt = std::max(0.0f, v.rc.hurt - g_clock.dt);   // 0x207928 (its flashing not drawn)
     UpdateEngine(v);
-    UpdateTrail(v, wasReturning && v.rc.mode == 1);
+    UpdateTrail(v);
     if (v.drive != 0.0f || (v.rc.realign && FAirborne(v))) WakeAlo(v.owner);   // 0x23E228
     if (FPrint())
     {
@@ -960,7 +963,11 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
         if (cap >= amount) amount = cap;
         SetSoHealth3(palo, NSoHealth3(palo) - amount);
     }
-    if (NSoHealth3(palo) > 0 && fHeavy && v.rc.mode == 1 && !FResetToTrail(v, true)) SetSoHealth3(palo, 0);
+    if (NSoHealth3(palo) > 0 && fHeavy && v.rc.mode == 1)
+    {
+        v.rc.stalledHops = 0;
+        if (!FResetToTrail(v, true)) SetSoHealth3(palo, 0);
+    }
     const bool fAlive = NSoHealth3(palo) > 0;
     if (!fAlive) v.rc.StopAudio();
     if (g_psw && PloPoCurrent(g_psw) == palo)   // 0x1F4350(p, -1)
@@ -995,7 +1002,7 @@ void ResetRcCarSlot31(LO* plo, LO* proxy)
     v.rc.saturated = false;
     v.rc.tracked = 0;
     v.rc.trail.clear();
-    v.rc.retryHop = false;
+    v.rc.stalledHops = 0;
     v.rc.trailOn = true;
     for (ASEGA*& clip : v.rc.punching) RetractAsegaPp(&clip);
     SetRcCarMode3(v, 0);
@@ -1185,6 +1192,7 @@ void VEHICLERC3::StopAudio()
 void SetRcCarMode3(VEHICLE& v, int mode)
 {
     VEHICLERC3& rc = v.rc;
+    if (mode != 1 && mode != 4) rc.stalledHops = 0;
     if (mode < 1 || mode > 3) rc.StopAudio();
     if (mode == rc.mode) return;
     if (rc.mode == 4)

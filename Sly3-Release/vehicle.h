@@ -66,8 +66,10 @@ struct VEHICLERC3
     ASEG* punch[2]{}; ASEGA* punching[2]{};               // +0x418..+0x424 (left / right bumpers)
     bool realign = true; glm::vec3 realignCurve{4, 0, 0.5f};    // +0x428 / +0x42C
     glm::vec3 steerSpeed{1, 0, 0}; cmm::LM steerLimits{0, 1};   // +0x440 / +0x450
-    // A landing may start one corrective hop before the driver gets a turn.
-    bool retryHop = false, guidedReturn = false;
+    // Count failed self-righting attempts at the same spot, even when the
+    // suspension briefly touches the track between attempts.
+    unsigned stalledHops = 0;
+    bool guidedReturn = false;
     glm::vec3 returnVelocity{0.0f};
     bool trailOn = true; float trailStamp = 0;            // +0x458 / +0xC60
     std::vector<std::pair<glm::vec3, glm::mat3>> trail;   // +0x45C.. (newest first, 32)
