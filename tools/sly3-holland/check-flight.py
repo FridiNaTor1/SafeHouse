@@ -11,7 +11,7 @@ import replay
 CASES = {
     "flight-impact": ("21:1807", 515, dict(SLY3_PLANEPRINT="1", SLY2N_TRACKOID="95697,95691:10"), "impact"),
     "flight-bank": ("21:1807", 730, dict(SLY3_PLANEPRINT="2", SLY2N_TRACKOID="95697,95691:10"), "bank"),
-    "flight-ammo": ("21:1807", 660, dict(SLY3_PLANEPRINT="2"), "ammo"),
+    "flight-ammo": ("21:1807", 760, dict(SLY3_PLANEPRINT="2"), "ammo"),
 }
 
 

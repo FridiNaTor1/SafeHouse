@@ -36,6 +36,21 @@ DUO_KEEP = (
     "task3: state 3950 -> 1 ",
 )
 
+# Follow the four ships in sailing order. All rudders share a model ID,
+# so a destroyed prop alone does not prove that the correct task advanced.
+JOLLY_WHEELS = (
+    PORT,
+    "row3: jolly 50641 shot 62592 (cid 0x59)",
+    *(event for task in (4044, 4046, 4047, 4045) for event in (
+        "breakable 45199 hit by 62592 ",
+        "event 5 of 45199 ",
+        f"task3: state {task} -> 2 (state 1)",
+    )),
+    "task3: state 4049 -> 1 (state 0)",
+    "task3: state 4049 -> 2 (state 1)",
+    "task3: state 4051 -> 1 (state 0)",
+)
+
 JOLLY_BOARD = (
     PORT,
     "exec 4040 [27] 36 ",
@@ -729,6 +744,8 @@ ASCENT = (
 SCENARIOS = {
     "recon-meet": ("31:3854", 9100, dict(SLY2_LANGUAGE="dutch"), RECON_MEET),
     "duo-keep": ("31:3938", 9100, dict(SLY2_LANGUAGE="dutch", SLY3_ALARMPRINT="1"), DUO_KEEP),
+    "jolly-wheels": ("31:4044", 5300, dict(SLY3_ROWPRINT="1", SLY2N_BRKDEBUG="2",
+                                           SLY2N_EVENTPRINT="1"), JOLLY_WHEELS),
     "jolly-board": ("31:4039", 7100, dict(SLY2_LANGUAGE="dutch", SLY3_ROWPRINT="1"), JOLLY_BOARD),
     "sea-chart": ("32:4012", 1000, dict(SLY3_SHIPPRINT="1"), SEA_CHART),
     "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
@@ -786,6 +803,10 @@ def verify(lines, expected, *, usa=False):
         lines = verify_escort_walk(lines)
     pickups = ("event 5 of 54398 ", "event 5 of 54732 ", "event 5 of 54373 ")
     strict_events = pickups if expected is RINGS or expected is DIVE_RETRY else ()
+    if expected is JOLLY_WHEELS:
+        strict_events = ("event 5 of 45199 ", *(f"task3: state {n} -> 2 " for n in range(4044, 4048)))
+        if usa:
+            expected = tuple(event.replace("62592", "62589") for event in expected)
     if expected is ESCORT_ROUTE:
         strict_events = triggers[:3]
     if expected is ESCORT:
@@ -807,4 +828,4 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rings": "800x450", "dive-retry": "800x450"},
-                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "sea-chart", "rc-marker"})
+                  usa_scenarios={"escort", "escort-route", "recon-meet", "duo-keep", "jolly-board", "jolly-wheels", "sea-chart", "rc-marker"})
