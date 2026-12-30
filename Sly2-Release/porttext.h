@@ -66,7 +66,7 @@ enum PTX : int
     PTX_AdvancedBindings, PTX_ActionBindings, PTX_ActionKeyboard, PTX_ActionController,
     PTX_ResetAdvancedBindings, PTX_CaptureAction,
     // the Remap page (remappage.h): its entry, title, column heads, last rows, hints and capture lines
-    PTX_RemapPage, PTX_RemapTitle, PTX_RemapAction, PTX_RemapKeyboard, PTX_RemapController, PTX_RemapReset,
+    PTX_Trophies, PTX_RemapPage, PTX_RemapTitle, PTX_RemapAction, PTX_RemapKeyboard, PTX_RemapController, PTX_RemapReset,
     PTX_RemapBack, PTX_RemapChange, PTX_RemapClear, PTX_RemapPressKey, PTX_RemapPressButton, PTX_RemapFixed,
     // (VR, vr.h) the pause menu's VR Settings page (shown with a headset only)
     PTX_VrSettings, PTX_VrMode, PTX_VrImmersive, PTX_VrFlatScreen, PTX_VrFirstPerson, PTX_VrVignette, PTX_VrLow, PTX_VrMedium, PTX_VrHigh,

@@ -123,6 +123,8 @@ bool FMenuCursorMoved();
 void SetMenuMouseTarget();
 // The left button was pressed this step over a menu's own target (see SetMenuMouseTarget).
 bool FMenuClick();
+// The left button is down while the cursor is in a menu (a drag, a finger on the picture).
+bool FMenuHeld();
 // (tests) SLY2N_TESTCURSOR=x:y@frame+count,...: the menu cursor at canvas (x, y) for those steps (window runs; the
 // left button through SLY2N_TESTKEYS=2000@frame).
 

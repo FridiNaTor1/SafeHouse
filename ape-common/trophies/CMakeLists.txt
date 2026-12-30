@@ -1,6 +1,6 @@
 # Trophies (Bentley's Hackpack, Sly 4; docs/TROPHIES.md): the set from the install, the local progress file, the
 # ShadowNet sync (shadownet/trophies.h), the unlock popup and the Trophies list.
-add_library(ape-trophies STATIC trophies.cpp trophy_ui.cpp trophy_text.cpp)
+add_library(ape-trophies STATIC trophies.cpp trophy_page.cpp trophy_ui.cpp trophy_text.cpp)
 target_include_directories(ape-trophies PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(ape-trophies PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../.." "${CMAKE_CURRENT_SOURCE_DIR}/../../Libraries/include")
 target_link_libraries(ape-trophies PUBLIC ape-gui)

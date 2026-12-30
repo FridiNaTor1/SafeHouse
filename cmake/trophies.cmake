@@ -47,7 +47,9 @@ endfunction()
 function(cane_trophies target)
  cane_trophy_sets(${target} ${ARGN})
  get_property(root GLOBAL PROPERTY CANE_TROPHIES_ROOT)
- cane_trophy_objects(${target} module "${root}/ape-common/trophies/trophies.cpp;${root}/ape-common/trophies/sly_trophies.cpp"
+ set(sources trophies.cpp trophy_text.cpp trophy_page.cpp sly_trophies.cpp sly_page.cpp sly_paint.cpp)
+ list(TRANSFORM sources PREPEND "${root}/ape-common/trophies/")
+ cane_trophy_objects(${target} module "${sources}"
   "${root}/assets/trophies/names-latin.ttf;${root}/assets/trophies/names-cjk.otf"
   "cane_trophies_names_latin;cane_trophies_names_cjk" trophy_fonts.h)
  target_compile_definitions(${target} PRIVATE CANE_TROPHIES=1)

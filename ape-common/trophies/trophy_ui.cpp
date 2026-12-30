@@ -1,7 +1,6 @@
 // The trophy UI (trophies.h): the unlock popup and the Trophies list, drawn in the GUI pass with the game's own font.
-// The look is ours, after the PS3's notification: a dark rounded box at the top right with the trophy's icon, the grade
-// cup and its name, sliding in from the screen's edge. The list: the set's icon and title, the progress, a row per
-// trophy (icon, name, detail, grade, date or "Locked"; a hidden locked trophy shows neither name nor detail).
+// The popup's look is ours, after the PS3's notification: a dark rounded box at the top right with the trophy's icon, the
+// grade cup and its name, sliding in from the screen's edge. The list is trophy_page.cpp's.
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -18,6 +17,7 @@
 #include "shadownet/shadownet.h"
 
 #include "trophies.h"
+#include "trophy_page.h"
 #include "trophy_ui_internal.h"
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -68,51 +68,17 @@ const Tex* icon(const std::string& file) {
     stbi_image_free(px);
     return t.h ? &t : nullptr;
 }
-// a 32 x 32 quarter: white, alpha = inside a circle of radius 32 around (32, 32) (anti-aliased)
-const Tex& round() {
-    if (!g_round.h) {
-        std::vector<uint8_t> px(32 * 32 * 4, 255);
-        for (int y = 0; y < 32; ++y)
-            for (int x = 0; x < 32; ++x) {
-                const float d = std::sqrt(float((32 - x - 0.5f) * (32 - x - 0.5f) + (32 - y - 0.5f) * (32 - y - 0.5f)));
-                px[size_t(y * 32 + x) * 4 + 3] = uint8_t(std::clamp(32.0f - d, 0.0f, 1.0f) * 255);
-            }
-        g_round = makeTexture(32, 32, px.data());
+// a white picture whose alpha is the mask (trophy_page.h): a box's round corner, the grade cup, tinted when drawn
+const Tex& maskTexture(Tex& t, const std::vector<uint8_t>& mask, int n) {
+    if (!t.h) {
+        std::vector<uint8_t> px(mask.size() * 4, 255);
+        for (size_t i = 0; i < mask.size(); ++i) px[i * 4 + 3] = mask[i];
+        t = makeTexture(n, n, px.data());
     }
-    return g_round;
+    return t;
 }
-// the grade cup: a white silhouette (bowl, handles, stem, base) on 64 x 64, tinted by the grade's colour
-const Tex& cup() {
-    if (!g_cup.h) {
-        constexpr int N = 64;
-        std::vector<uint8_t> px(N * N * 4, 255);
-        auto inside = [](float x, float y) {
-            // bowl: a half ellipse from y 8 to 36, x 16..48
-            if (y >= 8 && y <= 36) {
-                const float rx = 16, ry = 28, cx = 32, ny = (y - 8) / ry;
-                if (std::fabs(x - cx) <= rx * std::sqrt(std::max(0.0f, 1 - ny * ny))) return true;
-            }
-            // handles: rings left and right
-            for (float cx : {14.0f, 50.0f}) {
-                const float d = std::sqrt((x - cx) * (x - cx) + (y - 18) * (y - 18));
-                if (d >= 5 && d <= 9 && std::fabs(x - 32) > 14) return true;
-            }
-            if (y >= 34 && y <= 46 && std::fabs(x - 32) <= 4) return true;        // stem
-            if (y >= 45 && y <= 50 && std::fabs(x - 32) <= 11) return true;       // collar
-            if (y >= 50 && y <= 57 && std::fabs(x - 32) <= 16) return true;       // base
-            return false;
-        };
-        for (int y = 0; y < N; ++y)
-            for (int x = 0; x < N; ++x) {
-                int hits = 0;   // 4x4 supersampling
-                for (int sy = 0; sy < 4; ++sy)
-                    for (int sx = 0; sx < 4; ++sx) hits += inside(float(x) + (float(sx) + 0.5f) / 4, float(y) + (float(sy) + 0.5f) / 4);
-                px[size_t(y * N + x) * 4 + 3] = uint8_t(hits * 255 / 16);
-            }
-        g_cup = makeTexture(N, N, px.data());
-    }
-    return g_cup;
-}
+const Tex& round() { return g_round.h ? g_round : maskTexture(g_round, page::cornerMask(32), 32); }
+const Tex& cup() { return g_cup.h ? g_cup : maskTexture(g_cup, page::cupMask(64), 64); }
 void releaseIcons() {
     for (auto& [file, t] : g_icons)
         if (t.h) gui::Renderer().DestroyTexture(t.h);
@@ -133,15 +99,9 @@ void box(float x0, float y0, float x1, float y1, float r, const uint8_t c[4]) {
     gui::DrawRect(t, x0, y1 - r, x0 + r, y1, c, 0, 1, 1, 0);
     gui::DrawRect(t, x1 - r, y1 - r, x1, y1, c, 1, 1, 0, 0);
 }
-void gradeColour(Grade g, uint8_t a, uint8_t out[4]) {
-    static const uint8_t c[4][3] = {{205, 127, 50}, {200, 205, 214}, {240, 196, 48}, {150, 196, 236}};
-    const int i = int(g);
-    out[0] = c[i][0], out[1] = c[i][1], out[2] = c[i][2], out[3] = a;
-}
 void drawCup(Grade g, float x, float y, float size, uint8_t a) {
-    uint8_t c[4];
-    gradeColour(g, a, c);
-    gui::DrawRect(cup().h, x, y, x + size, y + size, c);
+    const page::Colour c = page::gradeColour(g, a);
+    gui::DrawRect(cup().h, x, y, x + size, y + size, &c.r);
 }
 
 struct TextBox {
@@ -274,7 +234,6 @@ void drawIcon(const Trophy* t, bool earned, float x, float y, float size, uint8_
     const uint8_t on[4] = {255, 255, 255, a}, off[4] = {96, 96, 104, a};
     gui::DrawRect(tx->h, x, y, x + size, y + size, earned ? on : off);
 }
-std::string dateText(int64_t at) { return shadownet::formatTime(at); }
 std::string L() { return Language(); }
 
 // ---------------------------------------------------------------- the popup
@@ -285,35 +244,31 @@ struct Popup {
 std::deque<Popup> g_popups;
 constexpr float kIn = 0.35f, kHold = 4.0f, kOut = 0.35f;
 
-// ---------------------------------------------------------------- the list
-struct ListState {
-    bool open = false;
-    int focus = 0, top = 0;
-    float repeat = 0;
-    int held = 0;
-    float dragY = -1, dragTop = 0;
-    bool dragged = false;
-    // the Back hint's box (GUI space)
-    float bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-};
-ListState g_list;
-constexpr float kPanelX0 = 120, kPanelX1 = 1160, kPanelY0 = 46, kPanelY1 = 674, kRowsY0 = 196, kRowH = 68;
-constexpr int kVisibleRows = 6;
+// ---------------------------------------------------------------- the list (trophy_page.h), drawn with ape gui
+float g_repeat = 0;   // (the direction keys')
+int g_held = 0;
 
-std::vector<const Trophy*> order() {
-    // the set's order (the PS3 list's: by id), the platinum first as on the PS3
-    std::vector<const Trophy*> v;
-    for (const auto& t : List()) v.push_back(&t);
-    std::stable_sort(v.begin(), v.end(), [](const Trophy* a, const Trophy* b) {
-        return (a->grade == Grade::Platinum) > (b->grade == Grade::Platinum);
-    });
-    return v;
-}
-void clampTop(int rows) {
-    g_list.top = std::clamp(g_list.top, 0, std::max(0, rows - kVisibleRows));
-    if (g_list.focus < g_list.top) g_list.top = g_list.focus;
-    if (g_list.focus >= g_list.top + kVisibleRows) g_list.top = g_list.focus - kVisibleRows + 1;
-}
+class GuiPainter final : public page::Painter {
+public:
+    void rect(float x0, float y0, float x1, float y1, page::Colour c) override { detail::rect(x0, y0, x1, y1, &c.r); }
+    void box(float x0, float y0, float x1, float y1, float radius, page::Colour c) override { detail::box(x0, y0, x1, y1, radius, &c.r); }
+    void text(const std::string& s, float x, float y, float size, page::Colour c) override { detail::text(s, x, y, size, &c.r); }
+    float width(const std::string& s, float size) override { return textWidth(s, size); }
+    void cup(Grade g, float x, float y, float size, uint8_t alpha) override { drawCup(g, x, y, size, alpha); }
+    void icon(const Trophy& t, bool earned, float x, float y, float size) override { drawIcon(&t, earned, x, y, size, 255); }
+    float setPicture(float x, float y, float w, float h) override {
+        const Tex* t = detail::icon(SetIconFile());
+        const uint8_t white[4] = {255, 255, 255, 255};
+        if (t) gui::DrawRect(t->h, x, y, x + w, y + h, white);
+        return t ? w : 0;
+    }
+    float back(float x, float y, float size, bool draw) override {
+        const std::string sign = "\xe1\x80\x87 ";   // (U+1007: the Circle glyph of the GUI fonts)
+        const uint8_t white[4] = {255, 255, 255, 255};
+        if (draw) detail::text(sign, x, y, size, white);
+        return textWidth(sign, size);
+    }
+};
 } // namespace
 
 void QueuePopup(int id) {
@@ -324,13 +279,13 @@ void PopupFrame(float dt) {
     g_popups.front().t += std::min(dt, 0.1f);
     if (g_popups.front().t >= kIn + kHold + kOut) {
         g_popups.pop_front();
-        if (g_popups.empty() && !g_list.open) releaseIcons();
+        if (g_popups.empty() && !page::isOpen()) releaseIcons();
     }
 }
 void ClearPopups() { g_popups.clear(); }
 void ReleaseUi() {
     g_popups.clear();
-    g_list = {};
+    page::close();
     releaseIcons();
     if (g_round.h) gui::Renderer().DestroyTexture(g_round.h);
     if (g_cup.h) gui::Renderer().DestroyTexture(g_cup.h);
@@ -383,23 +338,18 @@ void DrawPopup() {
 std::string MenuLabel() { return Text(Txt::Trophies, L()); }
 
 void List_Open() {
-    g_list = {};
-    g_list.open = true;
+    page::open();
+    g_repeat = 0, g_held = 0;
 }
 void List_Close() {
-    g_list.open = false;
+    page::close();
     if (g_popups.empty()) releaseIcons();
 }
-bool List_IsOpen() { return g_list.open; }
-void List_Focus(int row) {
-    const int rows = int(List().size());
-    g_list.focus = std::clamp(row, 0, std::max(0, rows - 1));
-    clampTop(rows);
-}
+bool List_IsOpen() { return page::isOpen(); }
+void List_Focus(int row) { page::focus(row); }
 
 bool List_Update(float dt, uint32_t pressed, uint32_t held, const ape::MouseState* mouse) {
-    if (!g_list.open) return false;
-    const int rows = int(List().size());
+    if (!page::isOpen()) return false;
     if (pressed & (ape::Pad_Circle | ape::Pad_Triangle | ape::Pad_Start)) {
         List_Close();
         return false;
@@ -407,147 +357,31 @@ bool List_Update(float dt, uint32_t pressed, uint32_t held, const ape::MouseStat
     // up / down with the menus' repeat (0.4 s, then every 0.08 s)
     const int dir = (held & ape::Pad_Up) ? -1 : (held & ape::Pad_Down) ? 1 : 0;
     int move = 0;
-    if (pressed & ape::Pad_Up) move = -1, g_list.repeat = 0.4f;
-    else if (pressed & ape::Pad_Down) move = 1, g_list.repeat = 0.4f;
-    else if (dir && dir == g_list.held && (g_list.repeat -= dt) <= 0) move = dir, g_list.repeat = 0.08f;
-    g_list.held = dir;
-    if (pressed & ape::Pad_L1) move = -kVisibleRows;
-    if (pressed & ape::Pad_R1) move = kVisibleRows;
-    if (move) {
-        g_list.focus = std::clamp(g_list.focus + move, 0, std::max(0, rows - 1));
-        clampTop(rows);
-    }
+    if (pressed & ape::Pad_Up) move = -1, g_repeat = 0.4f;
+    else if (pressed & ape::Pad_Down) move = 1, g_repeat = 0.4f;
+    else if (dir && dir == g_held && (g_repeat -= dt) <= 0) move = dir, g_repeat = 0.08f;
+    g_held = dir;
+    if (pressed & ape::Pad_L1) move = -page::kVisibleRows;
+    if (pressed & ape::Pad_R1) move = page::kVisibleRows;
+    if (move) page::move(move);
     if (mouse && mouse->x >= 0) {
         const ape::MouseState& m = *mouse;
-        if (m.rightClicked) {
+        if (!page::pointer({float(m.x), float(m.y), m.moved, m.leftHeld, m.clicked, m.rightClicked, int(m.scroll)})) {
             List_Close();
             return false;
-        }
-        if (m.scroll) {
-            g_list.top = std::clamp(g_list.top - m.scroll, 0, std::max(0, rows - kVisibleRows));
-            g_list.focus = std::clamp(g_list.focus, g_list.top, g_list.top + kVisibleRows - 1);
-        }
-        const bool overRows = m.x >= kPanelX0 && m.x < kPanelX1 && m.y >= kRowsY0 && m.y < kRowsY0 + kRowH * kVisibleRows;
-        // a drag (touch or mouse) scrolls the rows; a tap / click on the Back hint closes
-        if (m.leftHeld) {
-            if (g_list.dragY < 0 && overRows) g_list.dragY = m.y, g_list.dragTop = float(g_list.top), g_list.dragged = false;
-            if (g_list.dragY >= 0) {
-                const float d = (g_list.dragY - m.y) / kRowH;
-                if (std::fabs(d) > 0.25f) g_list.dragged = true;
-                if (g_list.dragged) {
-                    g_list.top = std::clamp(int(std::lround(g_list.dragTop + d)), 0, std::max(0, rows - kVisibleRows));
-                    g_list.focus = std::clamp(g_list.focus, g_list.top, g_list.top + kVisibleRows - 1);
-                }
-            }
-        } else {
-            g_list.dragY = -1;
-        }
-        if (overRows && m.moved && !m.leftHeld) g_list.focus = std::min(rows - 1, g_list.top + int((m.y - kRowsY0) / kRowH));
-        if (m.clicked && !g_list.dragged) {
-            if (m.x >= g_list.bx0 && m.x < g_list.bx1 && m.y >= g_list.by0 && m.y < g_list.by1) {
-                List_Close();
-                return false;
-            }
-            if (overRows) g_list.focus = std::min(rows - 1, g_list.top + int((m.y - kRowsY0) / kRowH));
         }
     }
     return true;
 }
 
 void List_Draw() {
-    if (!g_list.open || !textReady()) return;
-    const std::string lang = L();
-    float sx0, sy0, sx1, sy1;
-    gui::ScreenRect(&sx0, &sy0, &sx1, &sy1);
+    if (!page::isOpen() || !textReady()) return;
+    page::Room room;
+    gui::ScreenRect(&room.left, &room.top, &room.right, &room.bottom);
     gui::GuiRenderer& r = gui::Renderer();
     r.Begin();
-    const uint8_t dim[4] = {0, 0, 0, 200}, panel[4] = {20, 22, 28, 244}, edge[4] = {70, 76, 90, 255};
-    rect(sx0, sy0, sx1, sy1, dim);
-    box(kPanelX0 - 2, kPanelY0 - 2, kPanelX1 + 2, kPanelY1 + 2, 22, edge);
-    box(kPanelX0, kPanelY0, kPanelX1, kPanelY1, 20, panel);
-    const uint8_t white[4] = {255, 255, 255, 255}, grey[4] = {170, 176, 188, 255}, dark[4] = {120, 126, 138, 255}, gold[4] = {240, 210, 120, 255};
-    // the header: the set's icon (ICON0, 320 x 176), "Trophies", the set's title, the progress and the grade counts
-    float hx = kPanelX0 + 28;
-    const Tex* setIcon = icon(SetIconFile());
-    if (setIcon) {
-        gui::DrawRect(setIcon->h, hx, kPanelY0 + 24, hx + 200, kPanelY0 + 24 + 110, white);
-        hx += 220;
-    }
-    text(Text(Txt::Trophies, lang), hx, kPanelY0 + 26, 40, white);
-    const std::string title = Title();
-    if (!title.empty()) text(fit(title, 22, kPanelX1 - hx - 320), hx, kPanelY0 + 76, 22, grey);
-    const int earned = EarnedCount(), total = std::max(1, Count());
-    const std::string count = std::to_string(earned) + " / " + std::to_string(Count());
-    const std::string pct = std::to_string(earned * 100 / total) + "%";
-    const float px1 = kPanelX1 - 32, px0 = px1 - 270;
-    text(pct, px1 - textWidth(pct, 40), kPanelY0 + 22, 40, white);
-    text(count, px0, kPanelY0 + 36, 22, grey);
-    const uint8_t barBack[4] = {48, 52, 62, 255}, barFill[4] = {72, 150, 230, 255};
-    box(px0, kPanelY0 + 74, px1, kPanelY0 + 84, 5, barBack);
-    if (earned) box(px0, kPanelY0 + 74, px0 + (px1 - px0) * float(earned) / float(total), kPanelY0 + 84, 5, barFill);
-    {
-        int byGrade[4] = {}, gotGrade[4] = {};
-        for (const auto& t : List()) ++byGrade[int(t.grade)], gotGrade[int(t.grade)] += Unlocked(t.id) ? 1 : 0;
-        float gx = hx;
-        for (int g = 3; g >= 0; --g) {
-            if (!byGrade[g]) continue;
-            drawCup(Grade(g), gx, kPanelY0 + 106, 26, 255);
-            const std::string s = std::to_string(gotGrade[g]) + "/" + std::to_string(byGrade[g]);
-            text(s, gx + 30, kPanelY0 + 108, 21, grey);
-            gx += 30 + textWidth(s, 21) + 26;
-        }
-    }
-    const uint8_t sep[4] = {56, 60, 72, 255};
-    rect(kPanelX0 + 20, kRowsY0 - 12, kPanelX1 - 20, kRowsY0 - 10, sep);
-    // the rows
-    const auto rows = order();
-    clampTop(int(rows.size()));
-    for (int i = 0; i < kVisibleRows; ++i) {
-        const int row = g_list.top + i;
-        if (row >= int(rows.size())) break;
-        const Trophy* t = rows[size_t(row)];
-        const bool got = Unlocked(t->id), secret = t->hidden && !got;
-        const float y = kRowsY0 + kRowH * float(i);
-        if (row == g_list.focus) {
-            const uint8_t sel[4] = {44, 60, 86, 255};
-            box(kPanelX0 + 16, y + 1, kPanelX1 - 34, y + kRowH - 3, 10, sel);
-        }
-        drawIcon(t, got, kPanelX0 + 28, y + 6, kRowH - 14, 255);
-        const float nx = kPanelX0 + 28 + kRowH + 4, dateW = 250, nameW = kPanelX1 - 60 - dateW - nx;
-        std::string name = secret ? std::string(Text(Txt::Hidden, lang)) : Name(*t);
-        if (name.empty()) name = std::string(Text(Txt::Trophies, lang)) + " #" + std::to_string(t->id);
-        text(fit(name, 24, nameW), nx, y + 8, 24, got ? white : grey);
-        if (!secret) text(fit(Detail(*t), 18, nameW + dateW - 40), nx, y + 38, 18, got ? grey : dark);
-        const float rx = kPanelX1 - 56;
-        drawCup(t->grade, rx - 26, y + 8, 26, got ? 255 : 110);
-        const std::string when = got ? dateText(UnlockedAt(t->id)) : std::string(Text(Txt::Locked, lang));
-        text(when, rx - 34 - textWidth(when, 18), y + 12, 18, got ? gold : dark);
-    }
-    // the scroll bar
-    if (int(rows.size()) > kVisibleRows) {
-        const float h = kRowH * kVisibleRows, th = std::max(40.0f, h * kVisibleRows / float(rows.size()));
-        const float ty = kRowsY0 + (h - th) * float(g_list.top) / float(rows.size() - kVisibleRows);
-        const uint8_t track[4] = {40, 44, 54, 255}, thumb[4] = {110, 118, 136, 255};
-        box(kPanelX1 - 26, kRowsY0, kPanelX1 - 18, kRowsY0 + h, 4, track);
-        box(kPanelX1 - 26, ty, kPanelX1 - 18, ty + th, 4, thumb);
-    }
-    // the footer: the sync state (or the missing data note) and Back
-    rect(kPanelX0 + 20, kPanelY1 - 58, kPanelX1 - 20, kPanelY1 - 56, sep);
-    std::string note;
-    if (!HaveData()) note = Text(Txt::NoData, lang);
-    else switch (Sync()) {
-        case SyncState::Synced: note = Text(Txt::Synced, lang); break;
-        case SyncState::Syncing: note = Text(Txt::Syncing, lang); break;
-        case SyncState::Pending: note = Text(Txt::Pending, lang); break;
-        case SyncState::Failed: note = Text(Txt::Failed, lang); break;
-        case SyncState::SignedOut: note = Text(Txt::SignedOut, lang); break;
-        default: note = Text(Txt::Local, lang); break;
-        }
-    const std::string back = std::string("\xe1\x80\x87 ") + Text(Txt::Back, lang);   // (U+1007: the Circle glyph of the GUI fonts)
-    const float bw = textWidth(back, 22), bx = kPanelX1 - 32 - bw, by = kPanelY1 - 44;
-    g_list.bx0 = bx - 12, g_list.by0 = by - 8, g_list.bx1 = bx + bw + 12, g_list.by1 = by + 34;
-    text(fit(note, 18, bx - kPanelX0 - 70), kPanelX0 + 30, by + 3, 18, dark);
-    text(back, bx, by, 22, white);
+    GuiPainter painter;
+    page::draw(painter, room);
     r.End();
 }
 
