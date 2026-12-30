@@ -2,6 +2,15 @@
 
 See [installing textures and shaders](SLY3-MODS.md#install-hd-textures-and-an-optional-shader) for player instructions. This page describes format 1 for the desktop launcher.
 
+## Optional shader samples
+
+Windows builds with the Sly 3 guest runtime and Android builds with that runtime and shaderc offer Shader Engine once per profile. It starts disabled. Open **Manage mods**, review the permissions for **Shader Engine** and enable it. On desktop open **Shaders**, choose a profile and save. In game, use the shader options in the pause menu. Select **Off** to return to the original rendering.
+
+- **Venice Adaptive** uses the V1 post-processing path.
+- **Venice Weather** uses the V2 pipeline and requires a compatible renderer. Keep the four files in its folder together. If the device cannot run it, use Adaptive or turn shaders off.
+
+Both profiles work independently of an HD texture pack. The launcher preserves existing files, approvals, selections and removal choices. To restore a removed engine, import [shader-engine.sly3mod](../downloads/slyforge-sdk/samples/shader-studio/dist/shader-engine.sly3mod). The [sample profiles](../downloads/slyforge-sdk/samples/shader-studio/profiles) belong in individual subfolders of `Mods/ShaderPacks`. No Studio installation is required.
+
 ## Package your own artwork
 
 Use Python 3.10 or newer. Start with a ZIP containing regular files in one pack. Paths are relative to the ZIP root and case-sensitive. Omit directory entries. No game data is required for the packer tests.

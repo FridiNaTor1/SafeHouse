@@ -99,7 +99,7 @@ void fill(Review& review, const fs::path& folder, const std::string& region, boo
     const auto contents = checked([&] { return library::readContents(folder, review.id, nullptr); });
     const auto& pkg = contents.package;
     const auto& manifest = contents.manifest;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(CANE_BUNDLED_SHADER_ENGINE)
     // Both import buttons, drops and re-enabling a disabled loader write
     // the same grant. Protect that slot even during a generic mod import.
     shaderOnly = shaderOnly || review.id == slyforge::packs::engine;
@@ -433,7 +433,7 @@ std::map<std::string, State> list(const fs::path& mods, const std::string& regio
             state.digest = pkg.digest;
             state.standalone = pkg.seaLaunch;
             state.levelParts = !pkg.levelParts.empty();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(CANE_BUNDLED_SHADER_ENGINE)
             // Inspect the loader once on the inventory worker. A damaged
             // module must remain visible for disabling and removal.
             if (!region.empty() && pkg.id == slyforge::packs::engine) {

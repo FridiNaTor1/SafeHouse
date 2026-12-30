@@ -255,7 +255,11 @@ public:
             const auto install = backend.installation(GameId::Sly3, key);
             if (!install || !install->current) return;
             const auto root = backend.userDir(GameId::Sly3) / "Mods";
-            if (fs::exists(root / ".samples" / sly3mods::kJetpack)) return;
+            if (fs::exists(root / ".samples" / sly3mods::kJetpack)
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+                && sly3mods::shaderSamplesOffered(root / ".samples")
+#endif
+            ) return;
             sly3mods::Library lib(root, regionName(key), sly3mods::filesFormat(install->dir));
             std::string warning;
             if (!lib.seed(warning)) shell.toast(warning, false);

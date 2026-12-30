@@ -1,6 +1,6 @@
 // Run against generated guest and native sample objects. Use an isolated, empty scratch folder.
 #include "sly3_mod_library.h"
-#ifdef CANE_MOBILE_GUEST
+#if defined(CANE_MOBILE_GUEST) || defined(CANE_BUNDLED_SHADER_ENGINE)
 #include "../../Sly3-Release/runtime/library_reader.h"
 #endif
 #include <iostream>
@@ -24,6 +24,120 @@ static std::string get(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+static void checkShaderEngine(const fs::path& base) {
+    namespace guest = cane::ui::modguest;
+    for (const std::string region : {"Europe", "USA"}) {
+        const auto root = base / region / "Mods";
+        const auto package = root / "Packages" / kShaderEngine;
+        const auto marker = root / ".samples" / kShaderEngine;
+        const auto grant = root / ".slyforge" / "grants" / "shader-engine.json";
+        const auto selection = root / ".slyforge" / "shader-engine.json";
+        const auto personal = root / "ShaderPacks" / "custom" / "post.frag";
+        const auto save = root.parent_path() / "Saves" / "slot1.sav";
+        const std::string prefs = R"({"selected":"custom","watch":true,"mix":42})";
+        file(selection, prefs);
+        file(personal, "custom source");
+        file(save, "save data");
+        Library lib(root, region, 3);
+        check(lib.seed(err) && fs::is_regular_file(marker) && !fs::exists(grant) &&
+              fs::is_regular_file(package / "binaries" / "main.wasm") && !fs::exists(package / "cover.png") &&
+              fs::is_regular_file(root / "Packages" / kJetpack / "mod.json"), "offer both samples");
+        const auto originals = root / "ShaderPacks";
+        size_t count = 0;
+        for (const auto& source : bundledShaderFiles()) {
+            const auto body = get(originals / source.profile / source.name);
+            check(!body.empty() && body == std::string(reinterpret_cast<const char*>(source.bytes.data()),
+                                                        source.bytes.size()), "exact bundled profile");
+            ++count;
+        }
+        check(count == 5 && shaderSamplesOffered(root / ".samples"), "adaptive and weather assets");
+        const auto edited = originals / "venice-adaptive" / "post.frag";
+        file(edited, "user edits");
+        fs::remove_all(originals / "venice-weather");
+        check(lib.seed(err) && get(edited) == "user edits" && !fs::exists(originals / "venice-weather"),
+              "never replace an edit or reinstall a removed look");
+        const auto original = get(package / "mod.json");
+        const auto items = lib.list(err);
+        check(err.empty() && std::any_of(items.begin(), items.end(), [](const Item& m) {
+            return m.id == kShaderEngine && m.bundled && !m.enabled && m.cover.empty();
+        }), "shader starts off");
+        check(slyforge::library::discover(fs::canonical(root), region.c_str()).empty(),
+              "no bundled code runs before consent");
+        auto review = guest::reviewInstalled(root, kShaderEngine, region);
+        check(review && review->runsHere && !review->digest.empty() && review->staged.empty(),
+              "shader can be reviewed");
+        const auto digest = review->digest;
+        review.reset();
+        check(lib.seed(err) && !fs::exists(grant) && !lib.setEnabled(kShaderEngine, true, err),
+              "cancelling review keeps shader off");
+#ifdef CANE_MOBILE_GUEST
+        check(lib.prepareEnable(kShaderEngine, review, err) && lib.approve(review, err), "approve on handheld");
+#else
+        review = guest::reviewInstalled(root, kShaderEngine, region);
+        guest::approve(root, *review);
+#endif
+        const auto approved = get(grant);
+        const auto other = region == "USA" ? "Europe" : "USA";
+        const auto running = slyforge::library::discover(fs::canonical(root), other);
+        check(!approved.empty() && running.size() == 1 && running.front().id == kShaderEngine &&
+              running.front().kind == "hud" && running.front().worldRead && running.front().digest == digest,
+              "the approved loader works across editions");
+        check(lib.seed(err) && get(grant) == approved && get(package / "mod.json") == original,
+              "preserve approved engine");
+        // Simulate an upgrade after external removal, with an exact matching
+        // grant still on disk. A matching module would otherwise run instantly.
+        const auto detached = root.parent_path() / "detached";
+        fs::rename(package, detached);
+        check(fs::remove(marker) && lib.seed(err) && !fs::exists(package) && get(grant) == approved &&
+              fs::is_regular_file(marker), "never revive a stale shader grant");
+        fs::rename(detached, package);
+        check(lib.uninstall(kShaderEngine, err, digest) && !fs::exists(grant) &&
+              Library(root, other, 3).seed(err) && !fs::exists(package), "shader removal persists across regions");
+        check(get(selection) == prefs && get(personal) == "custom source" && get(save) == "save data" &&
+              fs::is_regular_file(root / "Packages" / kJetpack / "mod.json"), "preserve profile and Astra");
+    }
+    for (const std::string name : {"shader-engine", "shader-engine.disabled", "renamed", "pending", "rollback"}) {
+        const auto root = base / name / "Mods";
+        const auto path = (name == "pending" || name == "rollback") ?
+            root / ".slyforge" / name / kShaderEngine : root / "Packages" / name;
+        const std::string contents = R"({"game":"sly3","id":"shader-engine","format":"safehouse-mod"})";
+        file(path / "mod.json", contents);
+        file(root / ".samples" / kJetpack, "already offered");
+        Library lib(root, "Europe v1.00", 3);
+        check(lib.seed(err) && get(path / "mod.json") == contents &&
+              !fs::exists(root / "Packages" / kShaderEngine / "binaries") &&
+              !fs::exists(root / ".slyforge" / "shader-engine.json") &&
+              !fs::exists(root / ".slyforge" / "grants" / "shader-engine.json") &&
+              fs::is_regular_file(root / ".samples" / kShaderEngine),
+              "preserve installed, disabled, relocated or interrupted shader");
+    }
+    {
+        const auto root = base / "upgrade" / "Mods";
+        const auto old = root / "ShaderPacks" / "venice-adaptive" / "post.frag";
+        file(root / ".samples" / kShaderEngine, "removed");
+        file(old, "custom source");
+        file(root / ".slyforge" / "shader-engine.json", R"({"selected":"venice-weather"})");
+        Library lib(root, "USA", 3);
+        check(lib.seed(err) && get(old) == "custom source" &&
+              !fs::exists(root / "ShaderPacks" / "venice-weather") &&
+              !fs::exists(root / "Packages" / kShaderEngine), "never reconnect an old selection");
+    }
+    const auto root = base / "unsafe" / "Mods";
+    file(root / ".samples" / kJetpack, "already offered");
+    const auto external = base / "outside" / "shader-engine.json";
+    file(external, "keep outside grant");
+    fs::create_directories(root / ".slyforge");
+    std::error_code ec;
+    fs::create_directory_symlink(external.parent_path(), root / ".slyforge" / "grants", ec);
+    if (!ec) {
+        Library lib(root, "USA", 3);
+        check(!lib.seed(err) && get(external) == "keep outside grant" &&
+              !fs::exists(root / "Packages" / kShaderEngine) && !fs::exists(root / ".samples" / kShaderEngine),
+              "do not follow a linked grants directory");
+    }
+}
+#endif
 // The menu must not claim a package runs if game discovery filters it out.
 static void checkDependencies(const fs::path& root) {
     namespace mods = cane::mods;
@@ -74,6 +188,13 @@ int main(int argc, char** argv) try {
     const auto nativeFile = cane::mods::pathOf(argv[2]), guestFile = cane::mods::pathOf(argv[3]);
     const auto package = std::string(kJetpack);
     checkDependencies(base / "dependency-check" / "Mods");
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+    checkShaderEngine(base / "shader-check");
+    // Keep the original single-package assertions in the Astra tests below.
+    for (const char* profile : {"mobile", "Europe v1.00", "USA"})
+        file(base / profile / "sly3" / "Mods" / ".samples" / kShaderEngine, "already offered");
+    file(base / "nested" / ".samples" / kShaderEngine, "already offered");
+#endif
     const auto data = base / "data";
     file(data / "extraction_manifest.json", "{\"nested\":{\"format_version\":99},\"format_version\":3,\"files\":[" + std::string(8192,' '));
     check(filesFormat(data)==3, "bounded manifest read");

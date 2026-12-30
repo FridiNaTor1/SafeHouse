@@ -68,6 +68,16 @@ def exercise(root, launcher, engine, shots):
 
     game = render("game", game=True)
     assert "Open Mods folder" not in game and "Import mod…" not in game, game
+    seeded = render("bundled", click(game["Manage mods"]), game=True)
+    assert {"Shader Engine", "Disabled", "Remove"} <= seeded.keys() and "Shaders" not in seeded, seeded
+    assert package.is_dir() and not grant.exists() and read(settings)["selected"] == ""
+    looks = mods / "ShaderPacks"
+    assert (looks / "venice-adaptive/post.frag").is_file()
+    assert read(looks / "venice-weather/pipeline.json")["version"] == 2
+    bundled_remove = click(seeded["Remove"])
+    removal = render("remove-sample", bundled_remove)
+    render("sample-removed", bundled_remove, click(removal["Remove"]))
+    assert not package.exists() and not grant.exists()
     empty = render("library", click(game["Manage mods"]), game=True)
     assert {"Import mod…", "Open Mods folder", "Resource packs"} <= empty.keys(), empty
     assert not {"Shader Engine", "Shaders", "Import shader…"} & empty.keys(), empty

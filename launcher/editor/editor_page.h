@@ -59,7 +59,7 @@ public:
     // Only the desktop Sly 3 page offers the sample at startup and after an installation.
     // The library keeps one marker per profile, shared across all supported regions.
     void seedInstalledJetpack() {
-#ifdef CANE_BUNDLED_JETPACK
+#if defined(CANE_BUNDLED_JETPACK) || defined(CANE_BUNDLED_SHADER_ENGINE)
         if (m_mode != Mode::Sly3Mods) return;
         const auto install = m_backend.installation(m_game, m_backend.selectedRegion(m_game));
         if (install && install->current)
@@ -713,7 +713,7 @@ private:
     }
     void seedJetpack(sly3mods::Library library) {
         std::string error;
-        if (!library.seed(error)) m_status = tr("Could not install the Jetpack.");
+        if (!library.seed(error)) m_status = error;
     }
 
     static const char* removalFailed() {
@@ -744,10 +744,15 @@ private:
     // The sample may have been imported manually, without a first-run marker.
     // A confirmed removal must survive a restart until the player chooses Restore.
     bool rememberSampleRemoval() const try {
-        if (!sly3() || m_removal->id != sly3mods::kJetpack) return true;
+        if (!sly3()) return true;
+        if (m_removal->id != sly3mods::kJetpack
+#ifdef CANE_BUNDLED_SHADER_ENGINE
+            && m_removal->id != sly3mods::kShaderEngine
+#endif
+        ) return true;
         const auto samples = modsDir() / ".samples";
         mods::config::ensureDirectory(samples);
-        const auto marker = samples / sly3mods::kJetpack;
+        const auto marker = samples / m_removal->id;
         if (fs::exists(fs::symlink_status(marker))) {
             mods::config::safePath(marker);
             return fs::is_regular_file(marker);
@@ -1022,7 +1027,7 @@ private:
             return;
         }
         if (!m_inst.open(dataDir(), m_error)) return;
-#ifdef CANE_BUNDLED_JETPACK
+#if defined(CANE_BUNDLED_JETPACK) || defined(CANE_BUNDLED_SHADER_ENGINE)
         if (sly3() && m_inst.game == "sly3" && !modBusy()) seedJetpack(modLibrary());
 #endif
         if (m_mode == Mode::Sly3Mods) {
