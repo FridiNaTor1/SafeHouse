@@ -51,6 +51,7 @@ public:
         if (m_fixture) return;
         m_games.clear();
         for (const auto& g : shadownet::trophies::kGameSets) {
+            if (!shown(g.game)) continue;
             GameData d{g.game, g.game == std::string("hackpack") ? GameId::Hackpack : GameId::Sly4};
             readSet(d, g);
             readLocal(d);
@@ -63,7 +64,8 @@ public:
     void syncAll() {
         if (m_fixture || m_task.running()) return;
         std::vector<std::pair<std::string, fs::path>> files;
-        for (const auto& g : shadownet::trophies::kGameSets) files.push_back({g.game, fileOf(g.game)});
+        for (const auto& g : shadownet::trophies::kGameSets)
+            if (shown(g.game)) files.push_back({g.game, fileOf(g.game)});
         m_syncing = true;
         m_task.start([this, files] {
             std::string error;
@@ -87,6 +89,7 @@ public:
         m_games.clear();
         const char* grades[] = {"platinum", "gold", "silver", "bronze", "bronze", "bronze", "bronze", "silver", "bronze", "bronze"};
         for (const auto& g : shadownet::trophies::kGameSets) {
+            if (!shown(g.game)) continue;
             GameData d{g.game, g.game == std::string("hackpack") ? GameId::Hackpack : GameId::Sly4};
             d.installed = d.haveData = true;
             d.title = game(d.id).title;
@@ -200,6 +203,8 @@ public:
     }
 
 private:
+    // (Sly 4 only with SAFEHOUSE_SLY4=1: platform/games.h sly4Open; its file stays as it is)
+    static bool shown(const std::string& game) { return game != "sly4" || sly4Open(); }
     static int gradeIndex(const std::string& g) { return g == "platinum" ? 3 : g == "gold" ? 2 : g == "silver" ? 1 : 0; }
     // a small cup (a circle with the grade colour: no trophy art of the game's in the launcher's own look)
     static void cup(int grade, float size, bool bright) {

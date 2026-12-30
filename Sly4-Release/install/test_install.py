@@ -112,7 +112,7 @@ def check(executable, *args, error=None, env):
 
 def run(root):
     profile = root / "private profile"
-    env = dict(os.environ)
+    env = dict(os.environ, SAFEHOUSE_SLY4="1")
     for key, directory in {
         "HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",
         "XDG_CACHE_HOME": "cache", "XDG_STATE_HOME": "state", "XDG_RUNTIME_DIR": "runtime",
@@ -139,6 +139,13 @@ def run(root):
         _, entry = map(json.loads, check(EXTRACTOR, "--sly4-dump", sparse, env=env).splitlines())
         assert entry["offset"] == offset and offset > (1 << 32), entry
 
+    # in development: nothing installs or starts it without SAFEHOUSE_SLY4=1 (platform/games.h sly4Open)
+    closed = dict(env)
+    del closed["SAFEHOUSE_SLY4"]
+    check(LAUNCHER, "--install-sly4", iso, error="in development", env=closed)
+    check(LAUNCHER, "--play", "sly4", error="in development", env=closed)
+    check(EXTRACTOR, "--game", "sly4", "--source", iso, "--output", root / "closed", error="", env=closed)
+    assert not (root / "closed").exists() and not (bulk / "installations/sly4").exists()
     check(LAUNCHER, "--install-sly4", iso, env=env)
     check(LAUNCHER, "--verify", "sly4", env=env)
     installed = bulk / "installations/sly4"

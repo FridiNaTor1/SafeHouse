@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -56,6 +57,19 @@ inline std::optional<GameId> gameFromKey(std::string_view key) {
     for (const auto& g : games())
         if (key == g.key) return g.id;
     return std::nullopt;
+}
+// Sly 4 is still in development: SafeHouse shows its page and offers nothing on it. SAFEHOUSE_SLY4=1 in the environment
+// opens what a build with CANE_BUILD_SLY4 holds (install, play, settings, cloud saves, trophies). Read once.
+inline bool sly4Open() {
+#if defined(CANE_PRIVATE_PS3_TOOLS)
+    static const bool open = [] {
+        const char* v = std::getenv("SAFEHOUSE_SLY4");
+        return v && std::string_view(v) == "1";
+    }();
+    return open;
+#else
+    return false;
+#endif
 }
 // Games that can be installed from a disc image with this launcher.
 inline bool installable(GameId id) {
