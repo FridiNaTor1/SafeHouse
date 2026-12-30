@@ -29,7 +29,9 @@ inline constexpr bool kQuitEntry = false;
 #else
 inline constexpr bool kQuitEntry = true;
 #endif
-inline float footerHeight() { return px(44); }
+// (touch screens: no bar while it would be empty; footer() decides it for the next frame)
+inline bool& footerEmpty() { static bool empty = false; return empty; }
+inline float footerHeight() { return footerEmpty() ? 0.0f : px(44); }
 // Opens a community link (brand.h) in the system browser; false when that failed.
 inline bool openLink(const char* url) {
     try {
@@ -204,9 +206,12 @@ public:
         m_navKey = navKeyDown();
     }
     void footer(ImVec2 size, std::span<const launcher::Hint> hints, input::Family family, const std::string& activity, float progress) {
+        const float h = footerHeight();
+        const bool touch = input::tracker().idle() || (input::tracker().lastWasMouse() && ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen);
+        footerEmpty() = touch && activity.empty() && progress < 0 && launcher::measurePromptHints(px(24), hints, family) <= 0;
+        if (h <= 0) return;
         auto* dl = ImGui::GetWindowDrawList();
         const ImVec2 origin = ImGui::GetWindowPos();
-        const float h = footerHeight();
         const ImVec2 a{ origin.x, origin.y + size.y - h };
         dl->AddRectFilled(a, { origin.x + size.x, origin.y + size.y }, u32(color::surface));
         dl->AddLine(a, { origin.x + size.x, a.y }, u32(color::divider), px(1));
