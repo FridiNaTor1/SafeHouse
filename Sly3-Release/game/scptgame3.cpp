@@ -158,6 +158,7 @@ bool FActorLeaps36(ACTOR* pa)
     if (pa->palo == PloPoCurrent(s_psw)) return true;
     static const bool s_fOld = std::getenv("SLY3_ACTORPLACE36") != nullptr;
     if (s_fOld) return false;
+    if (sly3::FScriptedBatteryRun3(pa)) return true;
     return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo);
 }
 

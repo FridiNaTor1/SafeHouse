@@ -24,6 +24,7 @@
 #include "actor.h"
 #include "alo.h"
 #include "asega.h"
+#include "basic.h"
 #include "brx.h"
 #include "clock.h"
 #include "cls.h"
@@ -1539,6 +1540,14 @@ struct INITSTATUS77GETTER
         RegisterObjectGetter(883, [](LO* plo) {
             CRef r;
             r.SetS32(NPlayerStatus77(plo));
+            return r;
+        });
+        // SO +0x184, the last hitter (PAL 954, USA 952). Battery checks the projectile
+        // during broadcast 0x0A even though the actor's health is protected.
+        RegisterObjectGetter3(951, [](LO* plo) {
+            CRef r(TAGK_None);
+            if (const ACTOR* pa = PactorFromLo(plo); pa && FBasicLive(pa->dmg.req.ploSender))
+                r.SetBasic(pa->dmg.req.ploSender);
             return r;
         });
     }
