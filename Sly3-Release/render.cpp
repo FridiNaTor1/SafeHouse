@@ -12,6 +12,7 @@
 #include "runtime/world_tile.h"
 #include "runtime/library.h"
 #include "runtime/pack_materials.h"
+#include "optics3.h"
 #include "shader_menu.h"
 #ifdef _WIN32
 #include "shader_water_mask.h"
@@ -331,9 +332,9 @@ bool prepareRenderer()
     if (rendererReady) QueryGlobUniforms();
     return rendererReady;
 }
-uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
+static uint32_t uploadRgba(unsigned width, unsigned height, const uint8_t* rgba)
 {
-    if (!rendererReady || !g_gl.window || !rgba) return 0;
+    if (!g_gl.window || !rgba) return 0;
     // Keep atlases out of the stock BMP cache and texture replacement system.
     // The array renderer falls back to the bound texture for these private names.
     if (const cane::draw::Packets* pk = PpacketsTex())
@@ -363,12 +364,50 @@ uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
     return 0;
 }
 
+uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba)
+{
+    return rendererReady ? uploadRgba(width, height, rgba) : 0;
+}
+
 void retire(uint32_t texture)
 {
     s_mptexlayer.erase(texture);
     s_atexRetired.push_back(texture);
 }
 } // namespace slyforge::commands::materialApi
+
+OpticFrame3 GetOpticFrame3(bool engineer)
+{
+    namespace packs = slyforge::packs;
+    auto& set = packs::materials;
+    const unsigned slot = engineer && set.optics.rim[1] != set.optics.rim[0] ? 1u : 0u;
+    const auto& file = set.optics.rim[slot];
+    if (file.empty()) return {};
+    auto& cached = set.rims[slot];
+    if (!cached.tried)
+    {
+        cached.tried = true;
+        try
+        {
+            // Validate loose packs too. Never decode an unbounded image, and
+            // keep straight alpha for the HUD rather than PS2 palette alpha.
+            auto dir = set.directory.parent_path() / "Textures";
+            packs::require(packs::plain(dir, true), "Invalid optics folder");
+            auto raw = packs::read(dir / file, 8u << 20);
+            const auto* src = reinterpret_cast<const stbi_uc*>(raw.data());
+            int w = 0, h = 0, n = 0;
+            packs::require(stbi_info_from_memory(src, int(raw.size()), &w, &h, &n) &&
+                           w == 1024 && h == 1536 && n == 4, "Expected a 1024x1536 RGBA optics frame");
+            std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image(
+                stbi_load_from_memory(src, int(raw.size()), &w, &h, &n, 4), stbi_image_free);
+            packs::require(bool(image), "Undecodable optics frame");
+            cached.texture = slyforge::commands::materialApi::uploadRgba(w, h, image.get());
+            packs::require(cached.texture != 0, "Could not upload optics frame");
+        }
+        catch (const std::exception& e) { std::fprintf(stderr, "resource-packs: optics: %.160s\n", e.what()); }
+    }
+    return {cached.texture, set.optics.mist};
+}
 namespace {
 #endif
 

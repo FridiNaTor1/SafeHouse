@@ -18,6 +18,7 @@
 #include <stb/stb_image_write.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -906,6 +907,121 @@ void PictureExtent(float& x0, float& x1, float& y0, float& y1)
     y0 = 224.0f * (1.0f - (1.0f - o.y) / s.y); y1 = 224.0f * (1.0f - (-1.0f - o.y) / s.y);
 }
 }
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+namespace
+{
+// Six samples through a drifting volume in lens coordinates. Integrate on a
+// small grid, independent of framebuffer resolution, and leave the aim cone clear.
+float LensMist(float x, float y, float t)
+{
+    const float weight = glm::smoothstep(0.13f, 0.6f, x*x + y*y);
+    if (!weight) return 0.0f;
+    const auto noise = [](glm::vec3 p) {
+        const auto cell = glm::ivec3(glm::floor(p));
+        const auto f = glm::smoothstep(glm::vec3(0), glm::vec3(1), glm::fract(p));
+        const auto hash = [](unsigned n) {
+            n ^= n >> 16;
+            n *= 0x7feb352du;
+            n ^= n >> 15;
+            return float(n & 65535u) / 65535.0f;
+        };
+        const unsigned base = unsigned(cell.x) + 127u*unsigned(cell.y) + 8191u*unsigned(cell.z);
+        const auto slice = [&](unsigned i) {
+            return glm::mix(glm::mix(hash(i),hash(i+1u),f.x),
+                            glm::mix(hash(i+127u),hash(i+128u),f.x),f.y);
+        };
+        return glm::mix(slice(base),slice(base+8191u),f.z);
+    };
+    float transmission = 1.0f;
+    for (int i = 0; i < 6; ++i)
+    {
+        const float d = 0.75f + i*0.105f;
+        const glm::vec3 p(x*d*3.4f + t*0.15f, y*d*4.2f - t*0.08f, d*3.0f + t*0.04f);
+        const float fog = noise(p)*0.72f + noise(p*2.7f)*0.28f;
+        transmission *= 1.0f - 0.14f*glm::smoothstep(0.36f, 0.8f, fog);
+    }
+    return weight*(1.0f-transmission);
+}
+} // namespace
+
+void CHud::DrawOptics(unsigned texture, int owner, bool talk, bool mist, float depth)
+{
+    float l,r,t,b;
+    PictureExtent(l,r,t,b);
+    if (!(l < r && t < b)) return;
+    const float w = r-l, h = b-t;
+    // 640x448 logical pixels map to 640x480 square pixels. Never use a
+    // horizontal stretch to fill the sides of an ultrawide view.
+    const float rim = h*(480.0f/448.0f)*(1024.0f/1536.0f);
+    const float side = std::min(rim, w*0.5f);
+    const float time = g_clock.t;
+    const int oldMode = m_mode;
+    m_mode = 0;
+    if (mist)
+    {
+        constexpr int nx = 56, ny = 30;
+        std::array<VTX, nx+1> last{};
+        CloseBatch();
+        m_abatch.push_back({0, m_atri.size(), 0, m_aline.size(), 0});
+        m_fBreakBatch = false;
+        for (int j=0; j<=ny; ++j)
+        {
+            VTX a{}, c{};
+            for (int i=0; i<=nx; ++i)
+            {
+                const float u = float(i)/nx, v = float(j)/ny;
+                const float amount = LensMist(2*u-1,2*v-1,time);
+                const VTX d{{l+w*u,t+h*v}, {148+amount*90,205,225,amount*92}, depth};
+                if (j && i && (a.rgba.a + last[i].rgba.a + c.rgba.a + d.rgba.a) > 0.5f)
+                {
+                    m_atri.insert(m_atri.end(), {a,last[i],c,c,last[i],d});
+                    ctri += 2;
+                }
+                a = last[i];
+                c = last[i] = d;
+            }
+        }
+        CloseBatch();
+    }
+
+    glm::vec3 tint(128);
+    if (owner == 26) tint = {155,94,87};
+    else if (mist) tint = {121,161,139};
+    else if (owner == 30) tint = {154,125,87};
+    else if (owner == 31) tint = {156,143,100};
+    else if (owner == 27899) tint = {158,104,151};
+    // Keep a full-width safe centre for the job caption, zoom and icon.
+    // In calls taper before reaching the actor's original video canvas.
+    const float safe = talk ? std::max(34.0f, (w-640)*0.5f + 20) : std::max(76.0f, w*0.5f-160);
+    const float end = std::min(side, safe);
+    const float start = std::max(0.0f, end-std::min(52.0f,end*0.32f));
+    for (int sign : {1,-1})
+    {
+        const float origin = sign > 0 ? l : r;
+        // Straight-alpha PNG, top row first. The frame is a single-level
+        // image independent from the font atlases and the PBR program.
+        CloseBatch();
+        auto& q = m_aquad.emplace_back();
+        q.tex = texture;
+        q.fAlphaTest = true;
+        q.ibatch = m_abatch.size();
+        q.av.reserve(12);
+        m_fBreakBatch = true;
+        const auto edge = [&](float offset, float y, float v, float a) {
+            return VTX{{origin+sign*offset,y},glm::vec4(tint,64.0f*a),depth,{offset/rim,v}};
+        };
+        for (int i=0; i<2; ++i)
+        {
+            const float x0 = i ? start : 0, x1 = i ? end : start;
+            const auto v0 = edge(x0,t,0,1), v1 = edge(x1,t,0,i ? 0 : 1);
+            const auto v2 = edge(x0,b,1,1), v3 = edge(x1,b,1,i ? 0 : 1);
+            q.av.insert(q.av.end(),{v0,v1,v2,v2,v1,v3});
+        }
+    }
+    m_mode = oldMode;
+}
+#endif
 
 void CHud::Pillarbox(glm::vec4 rgba, float z)
 {

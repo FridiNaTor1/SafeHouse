@@ -5,6 +5,7 @@
 #include "resource_png.h"
 #include "../../platform/sha256.h"
 #include "../../platform/shader_packs.h"
+#include "../../platform/pack_optics.h"
 #include "../../platform/shader_source.h"
 
 #include <atomic>
@@ -150,6 +151,12 @@ inline void validateRules(const Info& info, const Index& index, const std::strin
     const auto& rules = doc.at("materials");
     require(doc.at("format") == 1 && (!doc.contains("applyToReplacements") || doc.at("applyToReplacements").is_boolean()) &&
             rules.is_object() && rules.size() <= 32768, "Unsupported Materials.json.");
+    const auto optics = packs::readOptics(doc);
+    for (const auto& file : optics.rim) if (!file.empty()) {
+        const auto path = info.resources()+"/Textures/"+file;
+        require(index.contains(path) && !rules.contains(file), "Missing or conflicting optics texture.");
+        paired.emplace(path, Dimensions{1024,1536});
+    }
     std::set<std::string> used;
     std::map<std::string,std::string> tileAxes;
     for (const auto& [name, settings] : rules.items()) {
@@ -266,8 +273,8 @@ struct Output {
     }
     bool validImage(const std::string& name, const Paired& paired) const {
         if (!png.complete()) return false;
-        if (name.find("/Materials/")!=name.npos) {
-            const auto match=paired.find(name);
+        const auto match=paired.find(name);
+        if (name.find("/Materials/")!=name.npos || match!=paired.end()) {
             return png.alpha && !(png.width%2) && !(png.height%2) &&
                    (match==paired.end() || match->second==Dimensions{png.width,png.height});
         }

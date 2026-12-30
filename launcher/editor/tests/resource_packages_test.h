@@ -91,6 +91,20 @@ void resourcePackages(const World& world) {
     w.refused("overflowing ZIP64 offset",withZip64Offset(archive,~uint64_t(0)-2),[&]{inspect();});
     write(w.archive,archive);
     check(v1.info.author=="Artist","pack review retains the creator");
+    {
+        const std::string name = "256x384_0123456789abcdef.png";
+        nlohmann::json doc = {{"optics", {{"format",1},{"frame",name},{"mist",true}}}};
+        const auto frame = slyforge::packs::readOptics(doc);
+        check(frame.rim[0] == name && frame.rim[1] == name && frame.mist, "shared binocular frame");
+        check(slyforge::packs::readOptics(nlohmann::json::object()).rim[0].empty(), "original binocular frame");
+        for (const char* bad : {"../frame.png", "256x384_0123456789abcde/.png", "256x384_0123456789abcdeG.png"}) {
+            doc["optics"]["engineer"] = bad;
+            bool failed = false;
+            try { (void)slyforge::packs::readOptics(doc); }
+            catch (const std::exception&) { failed=true; }
+            check(failed,"unsafe binocular filename");
+        }
+    }
     auto invalidAuthor=nlohmann::json::parse(makeResources("1.0.0").back().data);
     invalidAuthor["author"]="Artist\nExtra line";
     rejected([&]{res::describe(invalidAuthor.dump());},"multi-line author");

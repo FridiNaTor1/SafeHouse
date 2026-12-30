@@ -103,6 +103,9 @@ public:
     // A ring of the fraction u (0..1, clockwise from the top) around (cx, cy), radii in canvas pixels of height
     // (the width corrected for the canvas's 480 / 448 pixel aspect); rgba in GS units, z 0..1 (1 on top).
     void DrawRing(float cx, float cy, float rOuter, float rInner, float u, glm::vec4 rgba, float z = 1.0f);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    void DrawOptics(unsigned texture, int owner, bool talk, bool mist, float depth);
+#endif
     // An icon-font glyph (dynamic: promptglyph.h) centred at (cx, cy) canvas pixels, h pixels high, at a depth
     void DrawIconGlyph(const FONTBRX& icons, char ch, float cx, float cy, float h, float depth);
     // An icon-font glyph's box in PS2 frame pixels as it would be drawn with st (false: no polygons)

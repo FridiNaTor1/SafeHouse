@@ -4,6 +4,7 @@
 // must opt in on BOTH native textures before either pass can be displaced.
 #include "material_api.h"
 #include "../../platform/shader_packs.h"
+#include "../../platform/pack_optics.h"
 #include "texmod.h"
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -28,6 +29,15 @@ struct Surface : commands::materialApi::Surface {
 struct MaterialSet {
     fs::path directory;
     Json definitions;
+    Optics optics;
+    struct Rim { unsigned texture{}; bool tried{}; };
+    std::array<Rim,2> rims{};
+    void releaseRims() {
+        for (auto& rim : rims) {
+            if (rim.texture) commands::materialApi::retire(rim.texture);
+            rim = {};
+        }
+    }
     std::unordered_map<unsigned,Surface> byTexture;
     std::unordered_map<unsigned,std::string> trace;
     std::map<std::string,Surface> atlases;
@@ -35,6 +45,8 @@ struct MaterialSet {
     void configure(const fs::path& pack) {
         EnablePackSurfaces(false);
         definitions.clear();
+        releaseRims();
+        optics = {};
         directory=pack/"Materials";
         if (pack.empty() || !plain(pack/"Materials.json",false)) return;
         try {
@@ -44,10 +56,12 @@ struct MaterialSet {
             require(parsed.at("format")==1 && data.is_object() && data.size()<=32768,"Unknown material format");
             EnablePackSurfaces(parsed.value("applyToReplacements",false));
             definitions=std::move(data);
+            optics=readOptics(parsed);
             std::printf("resource-packs: %zu material rules\n",definitions.size());
         } catch(const std::exception& e){ std::fprintf(stderr,"resource-packs: %.200s\n",e.what()); }
     }
     void clear() {
+        releaseRims();
         for(auto& [key,asset]:atlases)
             if(asset.atlas) commands::materialApi::retire(asset.atlas);
         atlases.clear();

@@ -21,6 +21,13 @@
 #include "regionids.h"
 #include "dance.h"
 #include "aipassword3.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "binoc3.h"
+#include "basic.h"
+#include "game/guru3.h"
+#include "optics3.h"
+#include "splitscreen3.h"
+#endif
 #include "actor.h"
 #include "po.h"
 #include "marker.h"
@@ -1085,6 +1092,25 @@ void DrawScreenObjs(SW* psw)
                 g_hud.ShiftSince(mark, delta);
             }
         }
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // Decorate only the active 1038. 1045 owns the caller's live portrait.
+        // Leave the native photo prompts, aim, zoom and subtitle passes intact.
+        if (plo->oid == 1038 && !g_hud.band2p.f && !g_hud.fCenter2p && !g_hud.fWhole2p &&
+            !split3::FActive() && !FMenuShown() && !FSkipCutFastForward())
+        {
+            bool talk = false;
+            if (auto* owner = PloBinocFrameOwner3(plo, talk); FBasicLive(owner))
+            {
+                const auto lens = GetOpticFrame3(owner->oid == 25);
+                if (lens.texture)
+                {
+                    const bool mist = !talk && lens.mist && sly3::FIsGuru3(owner);
+                    g_hud.DrawOptics(lens.texture, owner->oid, talk, mist,
+                                      (g_zScreenBase + 261900.0f) / 16777216.0f);
+                }
+            }
+        }
+#endif
         if (fFourThree) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);   // (over the world, under higher priorities)
         g_hud.fWideRectsOnlyObj = false;
         g_hud.fWideEdgesObj = false;

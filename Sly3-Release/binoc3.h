@@ -18,6 +18,8 @@ struct SW;
 // kind: the binocucom's kind (orig3 BINOC +0x18: 1 a talk, with the speaker's window; else the recon view)
 void OpenBinocPanel3(LO* ploActor, int kind, LO* ploSpeaker);
 void CloseBinocPanel3(LO* ploActor);
+// For rendering only. Resolves the actual frame owner during calls and speaker changes.
+LO* PloBinocFrameOwner3(const LO* frame, bool& talking);
 int NBinocPanelState3(LO* ploActor);                  // -1 closed .. 5 closing (see above)
 // a photo helper driven by a panel here (its state set by the window states, updated every frame by
 // UpdateBinocPanels3, orig3 0x1BE5A8 / 0x1BEA30): binoc.cpp's Sly 2 window then leaves it (and the task broadcasts) alone
