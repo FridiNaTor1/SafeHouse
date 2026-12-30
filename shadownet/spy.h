@@ -41,7 +41,7 @@ struct Server {
     uint16_t port = 0;
     std::string pin;
 };
-// The one server; for tests SHADOWNET_SERVER=127.0.0.1:PORT:PIN names a private one on this machine, and no other.
+// The one server; for tests SHADOWNET_SERVER=127.0.0.1:PORT:PIN (PIN: its account key in hex) names a private one on this machine, and no other.
 Server server();
 
 class Connection {

@@ -46,7 +46,7 @@ constexpr std::string_view kMagic = "WSA1", kInfo = "WarriorSpy account v1";
 constexpr size_t kTag = 16;
 constexpr int kConnectMs = 10000, kWaitMs = 30000;   // (the longest silence of the server)
 
-// The server of WarriorSpy's games
+// The server of WarriorSpy's games and its account key, as `warriorspy public-key` prints it
 constexpr const char* kHost = "warriorspy.fridinator.fo";
 constexpr uint16_t kPort = 29901;
 constexpr const char* kPin = "91637235837841213b65b94e76d411032441761c6834c24c208fd2a3dfba8a0e";
@@ -332,7 +332,7 @@ struct Connection::Channel {
         socket.write(hello);
         const std::string answer = socket.read(64 + kTag);
         const std::string_view shown = std::string_view(answer).substr(0, 32);
-        require(hex(sha256(shown)) == s.pin, "This is not ShadowNet's server");
+        require(hex(shown) == s.pin, "This is not ShadowNet's server");
         const std::string transcript = sha256(hello + answer.substr(0, 64));
         std::string shared(64, '\0');
         crypto_x25519(bytes(shared), secret.data(), bytes(answer) + 32);

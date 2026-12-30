@@ -8,7 +8,6 @@ CANE_SHADOWNET_TESTS is the built bin/cane-shadownet-tests, WARRIORSPY the progr
 asked: the client is told of the private server by SHADOWNET_SERVER, which names no other machine.
 """
 import concurrent.futures
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -53,7 +52,7 @@ class Server:
         self.start()
         out = subprocess.run([program, 'public-key', 'server.ini'], cwd=folder, capture_output=True, text=True, check=True).stdout
         key = next(word for word in out.split() if len(word) == 64)
-        self.pin = hashlib.sha256(bytes.fromhex(key)).hexdigest()
+        self.pin = key
 
     def start(self):
         self.child = subprocess.Popen([self.program, 'run', 'server.ini'], cwd=self.folder, stdout=subprocess.PIPE,
