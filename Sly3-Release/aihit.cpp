@@ -17,6 +17,9 @@
 #include "xfphys.h"
 #include "vtnative.h"
 #include "aijobs.h"
+#include "animfind.h"
+#include "basic.h"
+#include "regionids.h"
 #include "gang.h"
 #include "ainoise.h"
 #include "activate.h"
@@ -69,6 +72,16 @@ AIMSG::HIT HitOf(const CTMSG* pm)
 }
 
 glm::vec3 PosOfLo(LO* plo) { return PosAi(plo); }
+
+bool FTsaoTreetops3(const GUARD* pg)
+{
+    if (!pg || !pg->palo || !pg->palo->fInWorld || pg->n33C <= 0 ||
+        pg->palo->oid != sly3::OidFromUsa(68937))
+        return false;
+    const TASK3* task = PtaskFind3(3603);
+    return task && task->nState == 1 && task->pjob && task->pjob == g_tasks3.pjobCur &&
+           task->pjob->oid == 3584 && task->pjob->nEnd == 0;
+}
 }  // namespace
 
 // orig: 0x0020A298: a hit the guard did not see coming (1): the source unseen, seen only just now, or in the mask's state
@@ -122,6 +135,12 @@ int JOBREACT::Message(int nmsg, void* pv)
         AIMSG m;
         m.k = 21;
         m.plo = static_cast<LO*>(pv);
+        // Reaction 21 replaces the script job. Keep only the pre-dodge HP in
+        // its unused +0x54 slot, also across consecutive evasions.
+        if (msg.k == 5 && FBasicLive(msg.plo) && msg.plo->oid == 3612 && FTsaoTreetops3(pguard))
+            m.n54 = pguard->n33C;
+        else if (msg.k == 21)
+            m.n54 = msg.n54;
         React(m);
         return 1;
     }
@@ -314,6 +333,18 @@ void JOBREACT::NextReaction()
     // orig3: 0x0019AD90 (Sly 3's next reaction; native kinds: aijobs.cpp)
     GUARD* pg = pguard;
     AIMSG m;
+    // A hit lets SCPT 3609 restart the flight. A clean dodge emits no
+    // such event, so restart the interrupted command list after the dodge.
+    if (msg.k == 21 && msg.n54 > 0 && FTsaoTreetops3(pg) && pg->n33C == msg.n54)
+    {
+        if (auto* flight = dynamic_cast<CMDLIST*>(PloFindSwNearest(pg->palo, 3612)))
+        {
+            m.k = 5;
+            m.plo = flight;
+            React(m);
+            return;
+        }
+    }
     LO* pme = g_psw ? PloPoCurrent(g_psw) : nullptr;
     if (IPlayerCarm3(pg->palo) != -1 && FCidDerivedFrom(pg->palo->Cid(), S3CID(0x3F)))
         m.k = 20;   // a playable Carmelita (+0x130 != -1): her job 0xE9 (aicarm3.h)
