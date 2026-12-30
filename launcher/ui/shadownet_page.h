@@ -3,66 +3,29 @@
 // the password, delete), each game's Cross-Save (view, upload a local slot with the overwrite warning, download into a
 // free slot, delete), the leaderboards of Bentley's Hackpack's stages (everybody, friends, around the player), and the
 // trophies of Sly 1, 2 and 3 and of Bentley's Hackpack (trophies_view.h: the local files, synced with the account when signed in).
-//
-// Every request runs on a worker (shadownet/tasks.h); the page polls. The session lives in
-// <config>/shadownet/session.json (shadownet.h SessionStore), which the games read through SAFEHOUSE_SHADOWNET_DIR.
+// What it knows and asks is ../shadownet_account.h; here is how it looks.
 #include <algorithm>
-#include <array>
 #include <cstring>
-#include <span>
 #include <string>
 #include <vector>
 
-#include "shadownet/saves.h"
-#include "shadownet/shadownet.h"
-#include "shadownet/tasks.h"
+#include "../shadownet_account.h"
 #include "trophies_view.h"
 #include "games.h"
 #include "widgets.h"
 
 namespace cane::ui {
 
-// The client's error codes in the player's language (else its English message).
-inline std::string shadownetError(const shadownet::Error& e) {
-    const std::string& c = e.code;
-    if (c == "network") return tr("Cannot reach ShadowNet. Check your internet connection and try again.");
-    if (c == "signed_out") return tr("Your ShadowNet session ended. Sign in again.");
-    if (c == "invalid_credentials") return tr("Wrong ThiefTag or password.");
-    if (c == "banned") return tr("This account is banned.");
-    if (c == "rate_limited") return tr("Too many attempts. Wait a little and try again.");
-    if (c == "invalid_thieftag") return tr("A ThiefTag has 3 to 16 letters and digits and starts with a letter.");
-    if (c == "thieftag_taken") return tr("That ThiefTag is taken. Choose another one.");
-    if (c == "weak_password") return tr("Choose a password of 8 to 30 letters, digits and signs.");
-    if (c == "wrong_password") return tr("Your current password is not right.");
-    if (c == "no_save") return tr("There is no cloud save for this game.");
-    if (c == "save_too_large") return tr("This save is too large for ShadowNet.");
-    if (c == "save_conflict") return tr("The cloud save changed in the meantime. Check it and try again.");
-    if (c == "checksum_mismatch") return tr("The download was damaged. Try again.");
-    if (c == "storage") return tr("Cannot store the ShadowNet session on this device.");
-    if (c == "update_required") return tr("This version of SafeHouse is too old for ShadowNet. Update SafeHouse.");
-    if (!e.message.empty()) return e.message;
-    return trf("ShadowNet answered %d", e.status);
-}
-
-class ShadowNetPage {
+class ShadowNetPage : public ShadowNetAccount {
 public:
-    using json = shadownet::json;
-    using R = shadownet::Result<json>;
-
     explicit ShadowNetPage(LauncherBackend& backend)
-        : m_backend(backend), m_client("launcher", backend.locations.config / "shadownet"), m_trophies(backend, m_client) {}
+        : ShadowNetAccount(backend.locations.config / "shadownet", folders(backend)), m_trophies(folders(backend), m_client) {}
 
-    // The folder the games read the session from (main.cpp exports it as SAFEHOUSE_SHADOWNET_DIR).
-    fs::path sessionDir() const { return m_client.store().dir(); }
-
-    // The page was opened: the account checked with the server once in a while.
+    // The page was opened.
     void open() {
         if (m_fixture) return;
         loadLocal();
-        if (m_signedIn && (m_lastCheck == 0 || ImGui::GetTime() - m_lastCheck > 60)) {
-            m_lastCheck = ImGui::GetTime();
-            m_checkTask.start([this] { return m_client.refreshAccount(); });
-        }
+        checkAccount();
         if (m_section == Saves) loadSaves();
         if (m_section == Boards) loadBoard();
         m_trophies.load(m_signedIn);   // (signed in: each game's trophies synced with the account)
@@ -180,139 +143,23 @@ public:
 private:
     enum class Form { SignIn, Register };
     enum Section { Account, Saves, Boards, Trophies };
-    enum class Op { None, SignIn, Register, SignOut, SignOutAll, ChangePassword, DeleteAccount, Upload, Download, DeleteSave };
     enum class Dialog { None, ChangePassword, DeleteAccount, Upload, Download, DeleteSave, SignOutAll };
-    struct GameRow {
-        const char* key;
-        GameId id;
-    };
-    static constexpr GameRow kGames[] = { { "sly1", GameId::Sly1 }, { "sly2", GameId::Sly2 }, { "sly3", GameId::Sly3 },
-                                          { "hackpack", GameId::Hackpack }, { "sly4", GameId::Sly4 } };
-    // (Sly 4, the last, only with SAFEHOUSE_SLY4=1: platform/games.h sly4Open)
-    static std::span<const GameRow> gameRows() { return std::span<const GameRow>(kGames).first(sly4Open() ? 5 : 4); }
+    static GameFolders folders(LauncherBackend& backend) {
+        return { [&backend](GameId id) { return backend.userDir(id); },
+                 [&backend](GameId id) { return id == GameId::Hackpack ? backend.hackpackDir() : backend.baseDir(id); } };
+    }
 
-    // ------------------------------------------------------------------ state
-    void loadLocal() {
-        m_signedIn = m_client.signedIn();
-        m_account = m_client.account();
-        if (!m_account.is_object()) m_account = json::object();
-    }
-    void clearMessages() {
-        m_error.clear();
-        m_notice.clear();
-    }
-    bool busy() const { return m_op != Op::None; }
-    template <class F>
-    void run(Op op, F&& fn) {
-        if (m_fixture) return;
-        m_op = op;
-        m_error.clear();
-        m_task.start(std::forward<F>(fn));
-    }
-    void poll() {
-        if (m_task.ready()) {
-            const Op op = m_op;
-            m_op = Op::None;
-            finish(op, m_task.take());
-        }
-        // (does the session still count? On its own: nothing waits for it, and offline the stored account stays)
-        if (m_checkTask.ready()) {
-            auto r = m_checkTask.take();
-            const bool current = m_signedIn && !busy();   // (not signed out, or about to be, meanwhile)
-            if (current && r.ok()) m_account = r.value.value("account", json::object());
-            else if (current && (r.error.code == "signed_out" || r.error.code == "banned")) failed(r.error);
-        }
-        if (m_savesTask.ready()) {
-            auto r = m_savesTask.take();
-            m_savesLoading = false;
-            m_cloud.clear();
-            if (r.ok())
-                for (const auto& s : r.value.value("saves", json::array())) m_cloud[s.value("game", "")] = s;
-            else
-                failed(r.error);
-            m_savesLoaded = r.ok();
-        }
-        if (m_boardTask.ready()) {
-            auto r = m_boardTask.take();
-            m_board = r.ok() ? r.value : json::object();
-            if (!r.ok()) failed(r.error);
-        }
-        if (m_bestTask.ready()) {
-            auto r = m_bestTask.take();
-            m_myBest = r.ok() && r.value.contains("best") && r.value["best"].is_object() ? r.value["best"] : json();
-        }
-    }
-    // An error that ended the session: back to the sign-in form.
-    void failed(const shadownet::Error& e) {
-        m_error = shadownetError(e);
-        if (e.code == "signed_out" || e.code == "banned") {
-            m_signedIn = false;
-            m_account = json::object();
-            m_form = Form::SignIn;
-        }
-    }
-    void finish(Op op, R r) {
+    void finished(Op op, const R& r) override {
         if (!r.ok()) {
-            if (op == Op::Upload && r.error.code == "save_conflict") {
-                // the cloud save changed: show the new one and ask again
-                if (r.error.data.contains("current")) m_cloud[m_saveGame] = r.error.data["current"];
-                m_error = shadownetError(r.error);
-                m_dialog = Dialog::Upload;
-                return;
-            }
-            failed(r.error);
+            if (op == Op::Upload && r.error.code == "save_conflict") m_dialog = Dialog::Upload;   // (asked again, with the new cloud save)
             return;
         }
-        switch (op) {
-        case Op::SignIn:
-        case Op::Register:
-            m_signedIn = true;
-            m_account = r.value.value("account", json::object());
-            m_checkTask.cancel();
+        if (op == Op::SignIn || op == Op::Register) {
             m_trophies.load(true);   // (the trophies of every game synced with the account at once)
             m_password[0] = m_password2[0] = 0;
             m_section = Account;
-            m_notice = op == Op::Register ? trf("Welcome, %s!", m_account.value("thieftag", "").c_str())
-                                          : trf("Signed in as %s.", m_account.value("thieftag", "").c_str());
-            break;
-        case Op::SignOut:
-        case Op::SignOutAll:
-            m_dialog = Dialog::None;
-            m_signedIn = false;
-            m_account = json::object();
-            m_cloud.clear();
-            m_form = Form::SignIn;
-            m_notice = tr("Signed out.");
-            break;
-        case Op::ChangePassword:
-            m_dialog = Dialog::None;
-            m_notice = tr("Your password was changed. Your other devices are signed out.");
-            break;
-        case Op::DeleteAccount:
-            m_dialog = Dialog::None;
-            m_signedIn = false;
-            m_account = json::object();
-            m_cloud.clear();
-            m_form = Form::SignIn;
-            m_notice = tr("Your ShadowNet account and everything stored for it were deleted.");
-            break;
-        case Op::Upload:
-            m_dialog = Dialog::None;
-            if (r.value.contains("save")) m_cloud[m_saveGame] = r.value["save"];
-            m_notice = tr("Uploaded to the cloud.");
-            break;
-        case Op::Download:
-            m_dialog = Dialog::None;
-            m_notice = r.value.value("message", std::string(tr("Downloaded.")));
-            m_local[m_saveGame] = shadownet::saves::list(m_saveGame, m_backend.userDir(*gameFromKey(m_saveGame)));
-            break;
-        case Op::DeleteSave:
-            m_dialog = Dialog::None;
-            m_cloud.erase(m_saveGame);
-            m_notice = tr("The cloud save was deleted.");
-            break;
-        case Op::None: break;
-        }
+            m_form = Form::SignIn;   // (for after the sign-out)
+        } else m_dialog = Dialog::None;
     }
 
     // ------------------------------------------------------------------ pieces
@@ -378,8 +225,7 @@ private:
         go |= primary(tr("Sign in"), m_login[0] && m_password[0]);
         working();
         if (go && m_login[0] && m_password[0] && !busy()) {
-            const std::string login = m_login, password = m_password;
-            run(Op::SignIn, [this, login, password] { return m_client.login(login, password); });
+            signIn(m_login, m_password);
         }
     }
     void registerForm() {
@@ -392,10 +238,7 @@ private:
         if (mismatch) caption(tr("The passwords do not match."), color::danger);
         gap(10);
         const bool ready = m_tag[0] && std::strlen(m_password) >= 8 && !mismatch && m_password2[0];
-        if (primary(tr("Create account"), ready)) {
-            const std::string tag = m_tag, password = m_password;
-            run(Op::Register, [this, tag, password] { return m_client.registerAccount(tag, password); });
-        }
+        if (primary(tr("Create account"), ready)) createAccount(m_tag, m_password);
         working();
         gap(6);
         caption(tr("Your ThiefTag is shown on the leaderboards. Keep your password safe: ShadowNet cannot send you a new one yet."));
@@ -407,7 +250,7 @@ private:
         const float bw = std::max(px(130), measure(fonts().body, tr("Sign out")).x + px(40));
         ImGui::SameLine(ImGui::GetContentRegionMax().x - bw);
         ImGui::BeginDisabled(busy());
-        if (button(tr("Sign out"), Tone::Secondary, { bw, 0 }, Icon::Power)) run(Op::SignOut, [this] { return m_client.logout(); });
+        if (button(tr("Sign out"), Tone::Secondary, { bw, 0 }, Icon::Power)) signOut();
         ImGui::EndDisabled();
         gap(6);
     }
@@ -435,28 +278,6 @@ private:
     }
 
     // ------------------------------------------------------------------ Cross-Saves
-    void loadSaves() {
-        if (m_fixture || m_savesLoading) return;
-        m_local.clear();
-        for (const auto& g : gameRows()) m_local[g.key] = shadownet::saves::list(g.key, m_backend.userDir(g.id));
-        m_savesLoading = true;
-        m_savesTask.start([this] { return m_client.saves(); });
-    }
-    std::string cloudLine(const json& meta) const {
-        return trf("Uploaded %s · SafeHouse %s · %s", shadownet::formatTime(meta.value("uploaded_at", int64_t(0))).c_str(),
-                   meta.value("safehouse_version", "").c_str(), platformName(meta.value("platform", "")).c_str());
-    }
-    static std::string platformName(const std::string& p) {
-        static const std::pair<const char*, const char*> names[] = {
-            { "linux", "Linux" }, { "windows", "Windows" }, { "macos", "macOS" }, { "android", "Android" }, { "ios", "iOS" }, { "switch", "Switch" },
-            { "quest", "Meta Quest" }, { "steamframe", "Steam Frame" }, { "steamdeck", "Steam Deck" }, { "other", "Other" } };
-        for (const auto& [k, v] : names)
-            if (p == k) return v;
-        return p;
-    }
-    std::string localName(const std::string& game, const shadownet::saves::Slot& s) const {
-        return game == "hackpack" ? trf("Save File #%d", s.index + 1) : trf("Save %d", s.index + 1);
-    }
     void savesSection() {
         if (m_gameRunning) {
             banner("sn-saves-running", tr("Close the game to move saves between this device and the cloud."), BannerTone::Info, false);
@@ -514,55 +335,8 @@ private:
             ImGui::PopID();
         }
     }
-    void upload() {
-        const auto& local = m_local[m_saveGame];
-        if (m_uploadSlot < 0 || m_uploadSlot >= static_cast<int>(local.size())) return;
-        const auto slot = local[static_cast<size_t>(m_uploadSlot)];
-        const auto cloud = m_cloud.find(m_saveGame);
-        const int seen = cloud != m_cloud.end() ? cloud->second.value("revision", 0) : 0;
-        const std::string game = m_saveGame;
-        const std::string summary = slot.summary.empty() ? localName(game, slot) + " · " + shadownet::formatTime(slot.modified) : slot.summary;
-        run(Op::Upload, [this, game, slot, summary, seen]() -> R {
-            std::string data;
-            if (!shadownet::saves::readFile(slot.file, data)) return { {}, { 0, "local", "Cannot read the save", {} } };
-            return m_client.uploadSave(game, data, summary, slot.progress, slot.modified, seen);
-        });
-    }
-    void download() {
-        const std::string game = m_saveGame;
-        const fs::path userDir = m_backend.userDir(*gameFromKey(game));
-        const json meta = m_cloud.count(game) ? m_cloud[game] : json::object();
-        run(Op::Download, [this, game, userDir, meta]() -> R {
-            auto d = m_client.downloadSave(game);
-            if (!d.ok()) return { {}, d.error };
-            int slot = shadownet::saves::freeSlot(game, userDir);
-            if (slot < 0) slot = 0;   // (all 30 used: over Save 1, which the dialog said; its backup is kept)
-            std::string error;
-            if (!shadownet::saves::writeSlot(game, userDir, slot, d.value.data, meta.value("summary", ""), meta.value("progress", json::object()),
-                                             meta.value("client_saved_at", int64_t(0)), error))
-                return { {}, { 0, "local", error, {} } };
-            const std::string name = game == "hackpack" ? trf("Save File #%d", slot + 1) : trf("Save %d", slot + 1);
-            return { { { "message", trf("Downloaded into %s.", name.c_str()) } }, {} };
-        });
-    }
-
     // ------------------------------------------------------------------ leaderboards: a board for each stage of
     // Bentley's Hackpack
-    static constexpr const char* kArcadeNames[] = { "Spark Runner", "System Cracker", "Alter Ego" };
-    std::string boardId() const {
-        const std::string arcade = shadownet::kArcades[m_boardArcade];
-        return "hackpack." + arcade + "." + arcade + static_cast<char>('A' + m_boardStage);
-    }
-    void loadBoard() {
-        if (m_fixture) return;
-        const std::string id = boardId();
-        const int offset = m_boardOffset;
-        const auto view = static_cast<shadownet::View>(m_boardView);
-        m_board = json::object();
-        m_boardTask.start([this, id, offset, view] { return m_client.board(id, offset, 50, view); });
-        m_myBest = json();
-        m_bestTask.start([this, id] { return m_client.myBest(id); });
-    }
     void showBoard() {
         m_boardOffset = 0;
         clearMessages();
@@ -776,14 +550,12 @@ private:
         const auto cloud = m_cloud.find(m_saveGame);
         if (cloud != m_cloud.end()) cloudBox(cloud->second);
         gap(6);
-        const int slot = m_fixture ? (m_saveGame == "hackpack" ? 1 : -1) : shadownet::saves::freeSlot(m_saveGame, m_backend.userDir(id));
+        const int slot = m_fixture ? (m_saveGame == "hackpack" ? 1 : -1) : shadownet::saves::freeSlot(m_saveGame, m_folders.user(id));
         if (slot >= 0) {
-            const std::string name = m_saveGame == "hackpack" ? trf("Save File #%d", slot + 1) : trf("Save %d", slot + 1);
-            textWrapped(trf("It goes into %s, a free slot: none of your saves is replaced.", name.c_str()).c_str(), fonts().body, color::text2);
+            textWrapped(trf("It goes into %s, a free slot: none of your saves is replaced.", slotName(m_saveGame, slot).c_str()).c_str(), fonts().body, color::text2);
         } else {
-            const std::string name = m_saveGame == "hackpack" ? trf("Save File #%d", 1) : trf("Save %d", 1);
             textWrapped(trf("All 30 save slots are in use: this overwrites %s (a backup copy is kept). Delete another save in the game first to keep it.",
-                            name.c_str()).c_str(), fonts().body, color::warning);
+                            slotName(m_saveGame, 0).c_str()).c_str(), fonts().body, color::warning);
         }
         const int b = dialogButtons(tr("Download"), slot >= 0 ? Tone::Primary : Tone::Danger, cloud != m_cloud.end());
         if (b == 1) download();
@@ -796,10 +568,7 @@ private:
         if (cloud != m_cloud.end()) cloudBox(cloud->second);
         textWrapped(tr("Only the cloud copy is deleted; the saves on your devices stay."), fonts().body, color::text2);
         const int b = dialogButtons(tr("Delete cloud save"), Tone::Danger, true);
-        if (b == 1) {
-            const std::string g = m_saveGame;
-            run(Op::DeleteSave, [this, g] { return m_client.deleteSave(g); });
-        }
+        if (b == 1) deleteSave();
         return b < 0;
     }
     // signed out: the trophies on this device, under the forms
@@ -810,32 +579,14 @@ private:
         m_trophies.draw(false);
     }
 
-    LauncherBackend& m_backend;
-    shadownet::Client m_client;
-    shadownet::Task<R> m_task, m_checkTask, m_savesTask, m_boardTask, m_bestTask;
-    Op m_op = Op::None;
-    bool m_fixture = false, m_gameRunning = false;
+    bool m_gameRunning = false;
     std::string m_fixtureScreen;
     bool m_trophiesBelow = false;   // (the trophies-local fixture: only the trophies under the title)
-    double m_lastCheck = 0;
-    bool m_signedIn = false;
-    json m_account = json::object();
     Form m_form = Form::SignIn;
     int m_section = Account;
-    std::string m_error, m_notice;
     char m_login[31] = {}, m_password[31] = {}, m_password2[31] = {}, m_tag[17] = {};
     Dialog m_dialog = Dialog::None;
     char m_dialogPassword[31] = {}, m_dialogPassword2[31] = {}, m_dialogPassword3[31] = {};
-    // Cross-Saves
-    std::map<std::string, json> m_cloud;
-    std::map<std::string, std::vector<shadownet::saves::Slot>> m_local;
-    bool m_savesLoading = false, m_savesLoaded = false;
-    std::string m_saveGame;
-    int m_uploadSlot = -1;
-    // leaderboards
-    int m_boardArcade = 0, m_boardStage = 0, m_boardView = 0, m_boardOffset = 0;
-    json m_board = json::object(), m_myBest;
-    // trophies (declared after m_client: it keeps a reference)
     TrophiesView m_trophies;
 };
 

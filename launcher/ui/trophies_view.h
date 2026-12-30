@@ -1,22 +1,10 @@
 #pragma once
-// The ShadowNet page's Trophies tab (docs/TROPHIES.md): per trophy game (Sly 1, 2 and 3, Bentley's Hackpack, Sly 4) the
-// earned and locked trophies, from the game's local file (<user>/Saves/trophies.json, shadownet/trophies.h) when signed out, and
-// the account's synced set when signed in: the tab syncs each game's file with the account (union: the earliest unlock
-// kept, nothing lost) and shows the result, which the game then also has offline. The sets of Sly 1, 2 and 3 come with
-// the launcher (assets/trophies) and show whether the game is installed or not; the others' names, details and icons come
-// from the game's install (installations/<game>/trophies/, converted from the user's own TROPHY.TRP); without them the
-// trophies are listed by number.
-#include <array>
-#include <fstream>
+// The ShadowNet page's Trophies tab: the list of ../trophy_list.h (docs/TROPHIES.md), drawn.
 #include <functional>
-#include <map>
 #include <string>
 #include <vector>
 
-#include "shadownet/tasks.h"
-#include "shadownet/trophies.h"
-#include "ape-common/trophies/sly_trophies.h"
-#include "../l10n.h"
+#include "../trophy_list.h"
 #include "widgets.h"
 
 namespace cane::ui {
@@ -43,64 +31,9 @@ inline std::string trophyTexts(const std::string& code) {
     return all;
 }
 
-class TrophiesView {
+class TrophiesView : public TrophyList {
 public:
-    using json = shadownet::json;
-    struct Trophy {
-        int id = 0;
-        std::string grade = "bronze", icon;
-        bool hidden = false;
-        ImVec2 uv0{ 0, 0 }, uv1{ 1, 1 };
-        std::map<std::string, std::string> name, detail;
-    };
-    struct GameData {
-        const char* key;
-        GameId id;
-        bool installed = false, haveData = false, builtIn = false;
-        std::string title;
-        std::vector<Trophy> trophies;
-        shadownet::trophies::Set earned;
-        bool synced = false, pending = false;
-    };
-
-    TrophiesView(LauncherBackend& backend, shadownet::Client& client) : m_backend(backend), m_client(client) {}
-
-    // (re)read the installs and the local files; signed in: sync every game with the account on a worker
-    void load(bool signedIn) {
-        if (m_fixture) return;
-        m_games.clear();
-        for (const auto& g : shadownet::trophies::kGameSets) {
-            if (!shown(g.game)) continue;
-            GameData d{g.game, idOf(g.game)};
-            readSet(d, g);
-            readLocal(d);
-            m_games.push_back(std::move(d));
-        }
-        m_selected = std::clamp(m_selected, 0, int(m_games.size()) - 1);
-        if (signedIn && shadownet::trophies::canSync(m_client)) syncAll();
-    }
-    // after sign-in (the launcher's sync on sign-in) and when the tab opens signed in
-    void syncAll() {
-        if (m_fixture || m_task.running()) return;
-        std::vector<std::pair<std::string, fs::path>> files;
-        for (const auto& g : shadownet::trophies::kGameSets)
-            if (shown(g.game)) files.push_back({g.game, fileOf(g.game)});
-        m_syncing = true;
-        m_task.start([this, files] {
-            std::string error;
-            for (const auto& [game, file] : files) {
-                auto r = shadownet::trophies::sync(m_client, file, game);
-                if (!r.ok() && error.empty()) error = r.error.code == "network" ? "network" : r.error.message;
-            }
-            return error;
-        });
-    }
-    void poll() {
-        if (!m_task.ready()) return;
-        m_error = m_task.take();
-        m_syncing = false;
-        for (auto& d : m_games) readLocal(d);
-    }
+    using TrophyList::TrophyList;
 
     // --screenshot fixture: two sets with names (no game data: made-up texts), some earned
     void fixture(bool signedIn, int selected = 0) {
@@ -142,7 +75,7 @@ public:
         if (m_games.empty()) return;
         std::vector<const char*> labels;
         for (const auto& d : m_games) labels.push_back(game(d.id).shortName);
-        int sel = m_selected;
+        int sel = m_selected = std::clamp(m_selected, 0, int(m_games.size()) - 1);
         if (segmented("sn-trophy-games", &sel, labels, std::min(ImGui::GetContentRegionAvail().x, px(560)))) m_selected = sel;
         gap(10);
         const GameData& d = m_games[size_t(m_selected)];
@@ -174,16 +107,10 @@ public:
             }
         }
         gap(4);
-        const char* state = !d.installed && !d.builtIn ? tr("Install the game to see its trophies.")
-                            : m_syncing  ? tr("Syncing with your ShadowNet account…")
-                            : signedIn && d.synced && !d.pending ? tr("Synced with your ShadowNet account.")
-                            : signedIn ? tr("Saved on this device; syncs with your ShadowNet account when you are online.")
-                                       : tr("Saved on this device. Sign in to sync your trophies across devices.");
-        caption(state, color::text2);
+        caption(stateText(d, signedIn), color::text2);
         if (d.installed && !d.haveData)
             caption(tr("Trophy names and icons come from your game files: start the game once from SafeHouse to add them."), color::muted);
-        if (!m_error.empty() && signedIn) caption(m_error == "network" ? tr("Cannot reach ShadowNet. Check your internet connection and try again.")
-                                                                       : m_error.c_str(), color::warning);
+        if (!m_error.empty() && signedIn) caption(errorText().c_str(), color::warning);
         endCard();
         gap(8);
         beginCard("sn-trophy-list", { w, 0 }, 10);
@@ -202,7 +129,11 @@ public:
             ImDrawList* dl = ImGui::GetWindowDrawList();
             ImTextureID tex = !secret && !t.icon.empty() && trophyIconLoader() ? trophyIconLoader()(t.icon) : nullptr;
             const ImVec2 i0{ p.x + px(6), p.y + (rowH - iconS) / 2 }, i1{ i0.x + iconS, i0.y + iconS };
-            if (tex) dl->AddImageRounded(tex, i0, i1, t.uv0, t.uv1, earned ? IM_COL32_WHITE : IM_COL32(96, 96, 104, 255), px(6));
+            const float cell = 1.0f / cane::trophies::kSheetRow;
+            const ImVec2 uv0 = t.cell < 0 ? ImVec2{ 0, 0 }
+                                          : ImVec2{ float(t.cell % cane::trophies::kSheetRow) * cell, float(t.cell / cane::trophies::kSheetRow) * cell };
+            const ImVec2 uv1 = t.cell < 0 ? ImVec2{ 1, 1 } : ImVec2{ uv0.x + cell, uv0.y + cell };
+            if (tex) dl->AddImageRounded(tex, i0, i1, uv0, uv1, earned ? IM_COL32_WHITE : IM_COL32(96, 96, 104, 255), px(6));
             else {
                 dl->AddRectFilled(i0, i1, ink(color::borderStrong), px(6));
                 const char* mark = secret ? "?" : "";
@@ -232,14 +163,6 @@ public:
     }
 
 private:
-    // (Sly 4 only with SAFEHOUSE_SLY4=1: platform/games.h sly4Open; its file stays as it is)
-    static bool shown(const std::string& game) { return game != "sly4" || sly4Open(); }
-    static GameId idOf(const std::string& game) {
-        for (const auto& g : games())
-            if (game == g.key) return g.id;
-        return GameId::Sly4;
-    }
-    static int gradeIndex(const std::string& g) { return g == "platinum" ? 3 : g == "gold" ? 2 : g == "silver" ? 1 : 0; }
     // a small cup (a circle with the grade colour: no trophy art of the game's in the launcher's own look)
     static void cup(int grade, float size, bool bright) {
         static const uint32_t c[4] = { 0xCD7F32, 0xC8CDD6, 0xF0C430, 0x96C4EC };
@@ -256,86 +179,7 @@ private:
         dl->AddCircle({ p.x + size * 0.8f, p.y + size * 0.26f }, size * 0.12f, col, 12, size * 0.07f);
         ImGui::Dummy({ size, size });
     }
-    static std::string pick(const std::map<std::string, std::string>& m, const std::string& lang) {
-        if (m.empty()) return {};
-        if (auto it = m.find(lang); it != m.end()) return it->second;
-        const std::string base = lang.substr(0, lang.find('-'));
-        if (auto it = m.find(base); it != m.end()) return it->second;
-        for (const auto& [k, v] : m)
-            if (k.rfind(base + "-", 0) == 0) return v;
-        if (auto it = m.find("default"); it != m.end()) return it->second;
-        if (auto it = m.find("en"); it != m.end()) return it->second;
-        return m.begin()->second;
-    }
-    // the launcher's language in a set (Norwegian is "no" in the packs, "nb" in the sets that come with the launcher; the
-    // packs have no Japanese / Korean: their default, English)
-    static std::string trophyLanguage(const GameData& d) {
-        const std::string c = l10n::current();
-        return !d.builtIn && (c == "nb" || c == "nn") ? "no" : c;
-    }
-    static int earnedCount(const GameData& d) {
-        int n = 0;
-        for (const auto& t : d.trophies) n += d.earned.count(t.id) ? 1 : 0;
-        return n;
-    }
-    fs::path fileOf(const std::string& game) const {
-        return shadownet::trophies::file(shadownet::trophies::directory(m_backend.userDir(idOf(game))));
-    }
-    void readSet(GameData& d, const shadownet::trophies::GameSet& g) {
-        const fs::path install = d.id == GameId::Hackpack ? m_backend.hackpackDir() : m_backend.baseDir(d.id);
-        std::error_code ec;
-        d.installed = fs::is_regular_file(install / "installation.json", ec);
-        d.title = game(d.id).title;
-        d.trophies.clear();
-        json j;
-        const cane::trophies::Set set = cane::trophies::SetOf(d.key);
-        d.builtIn = set.json != nullptr;
-        if (d.builtIn) j = json::parse(set.json, set.json + set.jsonSize, nullptr, false);
-        else if (std::ifstream f(install / "trophies" / "trophies.json", std::ios::binary); f) j = json::parse(f, nullptr, false);
-        if (j.is_object() && j.value("npcommid", "") == g.npcommid && j.contains("trophies") && j["trophies"].is_array()) {
-            for (const auto& e : j["trophies"]) {
-                if (!e.is_object() || !e.contains("id")) continue;
-                Trophy t;
-                t.id = e.value("id", 0);
-                t.grade = e.value("grade", "bronze");
-                t.hidden = e.value("hidden", false);
-                if (e.contains("icon") && e["icon"].is_string()) t.icon = utf8(install / "trophies" / fs::path(e["icon"].get<std::string>()));
-                if (d.builtIn) {
-                    t.icon = std::string("sheet:") + d.key;
-                    const float cell = 1.0f / cane::trophies::kSheetRow;
-                    t.uv0 = { float(t.id % cane::trophies::kSheetRow) * cell, float(t.id / cane::trophies::kSheetRow) * cell };
-                    t.uv1 = { t.uv0.x + cell, t.uv0.y + cell };
-                }
-                for (const char* key : { "name", "detail" })
-                    if (e.contains(key) && e[key].is_object())
-                        for (const auto& [code, v] : e[key].items())
-                            if (v.is_string()) (key[0] == 'n' ? t.name : t.detail)[code] = v.get<std::string>();
-                d.trophies.push_back(std::move(t));
-            }
-            d.haveData = !d.trophies.empty();
-        }
-        if (!d.haveData)
-            for (int i = 0; i < g.count; ++i) {
-                Trophy t;
-                t.id = i;
-                t.grade = i == g.platinum ? "platinum" : "bronze";
-                d.trophies.push_back(t);
-            }
-    }
-    void readLocal(GameData& d) {
-        const auto l = shadownet::trophies::load(fileOf(d.key));
-        d.earned = l.unlocked;
-        d.synced = l.syncedAt > 0;
-        d.pending = l.dirty;
-    }
-
-    LauncherBackend& m_backend;
-    shadownet::Client& m_client;
-    std::vector<GameData> m_games;
     int m_selected = 0;
-    shadownet::Task<std::string> m_task;
-    bool m_syncing = false, m_fixture = false;
-    std::string m_error;
 };
 
 } // namespace cane::ui

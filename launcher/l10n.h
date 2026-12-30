@@ -26,7 +26,9 @@
 
 #include <nlohmann/json.hpp>
 
+#ifndef CANE_LAUNCHER_ENGLISH
 #include "launcher_lang.h"
+#endif
 #ifdef CANE_LAUNCHER_EDITOR
 #include "../platform/shader_text.h"
 #endif
@@ -40,7 +42,12 @@
 
 #define N_(text) text
 
+// CANE_LAUNCHER_ENGLISH (the Switch's launcher): no tables, every text is its key.
 namespace cane::l10n {
+#ifdef CANE_LAUNCHER_ENGLISH
+inline std::string current() { return "en"; }
+inline const char* tr(const char* key) { return key; }
+#else
 struct Language {
     std::string code;     // "fr", "pt", "ja", ...
     std::string name;     // its own name: "Français"
@@ -195,6 +202,7 @@ inline const char* tr(const char* key) {
     if (!slot) slot = std::make_unique<std::string>(it->second + id);
     return slot->c_str();
 }
+#endif
 // A dynamic string (an error message, a stage name): its translation when it is a key, else itself.
 inline std::string tr(const std::string& key) { return tr(key.c_str()); }
 #if defined(__GNUC__) || defined(__clang__)
@@ -221,6 +229,7 @@ inline std::string trf(const char* format, ...) {
     return out;
 }
 
+#ifndef CANE_LAUNCHER_ENGLISH
 // More text of a language that the launcher shows and its table does not hold (ui/trophies_view.h trophyTexts).
 inline std::string (*moreText)(const std::string& code) = nullptr;
 // Every character a table prints (the fonts load these glyphs): its strings and every language's own name.
@@ -247,6 +256,7 @@ inline std::u32string codepoints(const Table& t) {
     for (const auto& other : detail::tables()) add(other->language.name);
     return out;
 }
+#endif
 }  // namespace cane::l10n
 
 namespace cane {
