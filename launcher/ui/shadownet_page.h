@@ -79,7 +79,7 @@ public:
         return { { backButton(), GLFW_KEY_ESCAPE, N_("Back") }, { confirmButton(), GLFW_KEY_ENTER, N_("Select") } };
     }
 
-    // --screenshot fixtures: shadownet[:signin|register|account|saves|boards|trophies|trophies-local|password|delete|upload|download]
+    // --screenshot fixtures: shadownet[:signin|register|account|saves|boards|trophies|trophies-sly3|trophies-local|password|delete|upload|download]
     void fixture(const std::string& screen) {
         m_fixture = true;
         m_fixtureScreen = screen;
@@ -135,9 +135,9 @@ public:
             m_board = {{"total", 6}, {"offset", 0}, {"entries", entries}};
             m_myBest = {{"rank", 2}, {"value", 90650}};
         }
-        if (screen == "trophies" || screen == "trophies-local") {
+        if (screen == "trophies" || screen == "trophies-sly3" || screen == "trophies-local") {
             m_section = Trophies;
-            m_trophies.fixture(m_signedIn);
+            m_trophies.fixture(m_signedIn, screen == "trophies-sly3" ? 2 : 0);
             m_trophiesBelow = screen == "trophies-local";
         }
         if (screen == "delete") m_dialog = Dialog::DeleteAccount;

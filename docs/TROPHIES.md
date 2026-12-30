@@ -237,7 +237,7 @@ is there (the earliest time counts, nothing is ever lost), and the answer is the
 Client: `shadownet/trophies.h` (the file format, the merge, the locked read-modify-write, the sync) over
 `shadownet::Client::trophies`; the games sync at start, after every unlock (offline: the file stays `dirty`, retried), the
 launcher at sign-in and when its Trophies tab opens. `scripts/test-shadownet.py` checks it against a private server: two
-devices, all 50 of Sly 4, the earliest time, and a trophy that waits until the server is back.
+devices, all 50 of Sly 4, all 36 of Sly 1, 2 and 3, the earliest time, and a trophy that waits until the server is back.
 
 ## Launcher
 
@@ -253,6 +253,8 @@ forms), per game: count, progress, grades, sync state, the list with icons from 
   synthetic packs (checksum, ESFM refusal, v1, entities, manifest, RPCS3 folder).
 - ctest `sly-trophies` (cane-sly-trophy-tests): the three sets, the message in all 15 languages, the marks, a loaded save
   in one line, the platinum.
+- `tools/sly1-ready.sh BIN OUT trophies`: all 36 of Sly 1 from the values of the running game, then two saves: nothing
+  while the Load Game menu shows them, what they prove once they are loaded. USA, Europe, Japan and Korea give the same 36.
 - ctest `shadownet-client`: merge / covered / the local file (threads, damaged file).
 - ctest `bentley-trophy-stage` (BENTLEY_TEST_INSTALL): System Cracker A won on autoplay with 99 tokens preset ->
   trophy 10 (Tokens1) and no other.

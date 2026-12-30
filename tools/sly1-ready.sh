@@ -20,6 +20,8 @@
 #             a door fires), #11 (the sprint's finish), #48 (no OpenGL error after cane swings, OpenGL and Vulkan),
 #             #50 (the music's tempo with Fast), #51 (the Hideout's music while paused), #74 (the roosters meet and
 #             explode at 60 and 240 FPS), #49 (High Class Heist's water section not loud), a level that fails to load
+#   trophies  (docs/TROPHIES.md) all 36 from the values of the running game: coins, clue bottles, vaults, worlds; then
+#             the saves of that run: nothing while the Load Game menu shows them, what they prove once they are loaded
 #   coop      local split-screen co-op (Sly1-Release/safehouse/coop.h): High Class Heist with 2 players (the second on a
 #             virtual pad: its stick walks its own Sly, a coin it is put beside goes to the shared count) and with 4
 #             players at 32:9; the log must show the extra Slys loaded and the split screen up, the shots 16:9 / 32:9
@@ -35,7 +37,7 @@
 # Output: OUTDIR/<step>/<case>/ (each run's shots/, game.log), OUTDIR/summary.txt (PASS / FAIL / SKIP per case).
 # Exit 0: no case failed.
 set -u
-BIN=$(cd "$1" && pwd); OUT=$2; STEPS=${3:-"regions render places pacing ps3hd input tools minigames bugs coop"}
+BIN=$(cd "$1" && pwd); OUT=$2; STEPS=${3:-"regions render places pacing ps3hd input tools minigames bugs trophies coop"}
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 # (a machine's own disc paths: SLY1_READY_ENV, or sly1-ready.env in the folder beside this checkout's parent, sourced
@@ -242,6 +244,33 @@ step_minigames() {
         if grep -q 'watch vault .*state=910/910' "$d/game.log" && grep -q 'ctx=vault' "$d/shots/log.txt"; then pass minigames/vault "Duel by the Dragon's vault opened with 2-3-1 (#45)"
         else fail minigames/vault "the vault did not open (last: $(grep 'watch vault' "$d/game.log" | tail -1))"; fi
     else fail minigames/vault "$(tail -1 "$OUT/minigames/vault/smoke.txt")"; fi
+}
+
+# the trophies' numbers in a log, in order
+earned() { sed -n 's/^trophies: earned \([0-9]*\) .*/\1/p' "$1" | sort -n | tr '\n' ' '; }
+step_trophies() {
+    need_install || { fail trophies "no installation"; return; }
+    d=$OUT/trophies/all
+    s="warp=406@2400,infinite@2500,bottles@2900,coin=1@3100,coin=59@3150,coin=40@3200,vault@3250"
+    f=3300
+    for flag in 1 2 8 20 40 80 100 200 1000 2000 4000 10 10000 f000ffff; do s="$s,gsvault=$flag@$f"; f=$((f + 20)); done
+    s="$s,save=2@3590,warp=101@3600,warp=201@4000,warp=301@4400,warp=500@4800"
+    s="$s,world=1@5300,world=2@5320,world=3@5340,world=4@5360,world=5@5380,save=1@5390"
+    if dm trophies/all 7400 "$s"; then
+        got=$(earned "$d/game.log")
+        [ "$got" = "$(seq 0 35 | tr '\n' ' ')" ] && pass trophies/all "36 of 36, the platinum last" || fail trophies/all "earned: $got"
+    else fail trophies/all "$(tail -1 "$d/smoke.txt")"; return; fi
+    seed=$OUT/trophies/seed; mkdir -p "$seed/Saves"
+    cp "$d/user/Saves/slot1.sav" "$d/user/Saves/slot2.sav" "$seed/Saves/" || { fail trophies/save "no saves"; return; }
+    d=$OUT/trophies/save
+    if SLY1_SMOKE_USER_SEED=$seed dm trophies/save 4600 "loadmenu@1900,reload=1@2000,load=2@2500,load=1@3500" "256@1200-1206"; then
+        sed '/^test: load slot 2/,$d' "$d/game.log" > "$d/menu.log"
+        sed '/^test: load slot 1/,$d' "$d/game.log" > "$d/second.log"
+        menu=$(earned "$d/menu.log"); second=$(earned "$d/second.log" | wc -w); both=$(earned "$d/game.log" | wc -w)
+        # (22 and 9 more are proven by the two saves; a coin lies on the way)
+        if [ "$menu" = "9 " ] && [ "$second" -ge 23 ] && [ "$both" -ge 32 ]; then pass trophies/save "the menu gives nothing, slot 2 makes $second, slot 1 $both"
+        else fail trophies/save "in the menu: $menu; after slot 2: $second; after slot 1: $both"; fi
+    else fail trophies/save "$(tail -1 "$d/smoke.txt")"; fi
 }
 
 step_bugs() {

@@ -103,8 +103,9 @@ public:
     }
 
     // --screenshot fixture: two sets with names (no game data: made-up texts), some earned
-    void fixture(bool signedIn) {
+    void fixture(bool signedIn, int selected = 0) {
         m_fixture = true;
+        m_selected = selected;
         m_games.clear();
         const char* grades[] = {"platinum", "gold", "silver", "bronze", "bronze", "bronze", "bronze", "silver", "bronze", "bronze"};
         for (const auto& g : shadownet::trophies::kGameSets) {
@@ -190,9 +191,14 @@ public:
         for (const auto& t : d.trophies) {
             ImGui::PushID(t.id);
             const bool earned = d.earned.count(t.id) != 0, secret = t.hidden && !earned;
-            const float rowH = px(64), iconS = px(52);
+            const float iconS = px(52);
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const float rw = ImGui::GetContentRegionAvail().x;
+            // (a long text goes on in a second line in a narrow window: the row is higher then)
+            const std::string detail = secret ? std::string() : pick(t.detail, lang);
+            const float room = std::max(px(80), rw - px(6) - iconS - px(14) - px(230));
+            const float detailH = fonts().caption->CalcTextSizeA(fonts().caption->FontSize, FLT_MAX, room, detail.c_str()).y;
+            const float rowH = std::max(px(64), px(36) + detailH + px(10));
             ImDrawList* dl = ImGui::GetWindowDrawList();
             ImTextureID tex = !secret && !t.icon.empty() && trophyIconLoader() ? trophyIconLoader()(t.icon) : nullptr;
             const ImVec2 i0{ p.x + px(6), p.y + (rowH - iconS) / 2 }, i1{ i0.x + iconS, i0.y + iconS };
@@ -208,10 +214,7 @@ public:
             const float tx = i1.x + px(14);
             dl->AddText(fonts().tab, fonts().tab->FontSize, { tx, p.y + px(10) }, ink(earned ? color::text : color::text2), name.c_str());
             if (!secret) {
-                const std::string detail = pick(t.detail, lang);
-                ImGui::PushClipRect({ tx, p.y }, { p.x + rw - px(230), p.y + rowH }, true);
-                dl->AddText(fonts().caption, fonts().caption->FontSize, { tx, p.y + px(36) }, ink(color::muted), detail.c_str());
-                ImGui::PopClipRect();
+                dl->AddText(fonts().caption, fonts().caption->FontSize, { tx, p.y + px(36) }, ink(color::muted), detail.c_str(), nullptr, room);
             }
             const std::string when = earned ? shadownet::formatTime(d.earned.at(t.id)) : std::string(tr("Locked"));
             const auto ws = fonts().body->CalcTextSizeA(fonts().body->FontSize, FLT_MAX, 0, when.c_str());
