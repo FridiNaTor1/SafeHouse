@@ -1330,6 +1330,10 @@ namespace
 // orig: 0x00140F50 (the actors' vt slot 75: a contact accepted is a hit on +0xDF0)
 bool FActorAcceptContact(ALO* palo, CTMSG* pctm)
 {
+    // USA 0x1C3490, PAL 0x1C3730. Event 12 can consume the hit (option
+    // 1495) after updating a mission meter, e.g. Murray escorting the van.
+    // Only physical contacts carry these bytes. Direct damage requests do not.
+    if (!(pctm->grfAccepted & 2u)) return false;
     ACTOR* pa = PactorFromLo(palo);
     return pa && FAcceptDamage(pa, pctm);
 }

@@ -486,6 +486,18 @@ int sly2actions::SelfTest() {
     auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
     check(murray != nullptr, "native Murray created for ball checks");
     if (murray) {
+        const auto accept = reinterpret_cast<bool (*)(ALO*, CTMSG*)>(PvNativeFn(0x140F50));
+        check(accept != nullptr, "actor contact receiver registered");
+        if (accept) {
+            CTMSG msg{};
+            msg.ploReceiver = &murrayObject;
+            msg.grfFilter = 0x100;
+            msg.nState = -10;
+            check(!accept(&murrayObject, &msg), "escort script can consume cannon damage");
+            msg.grfFilter = 0x200;
+            msg.grfAccepted = 0x10;
+            check(!accept(&murrayObject, &msg), "reaction-only contact does not lower ordinary health");
+        }
         XF root;
         const glm::vec3 center(300, -550, 170);
         root.matWorld[3] = glm::vec4(center, 1);
