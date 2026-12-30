@@ -14,6 +14,7 @@
 #include "disc.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -35,6 +36,11 @@ struct MOVIEAUDIOTRACK
 bool FDemuxMovie(const FK& fk, std::vector<uint8_t>& abVideo, std::map<int, MOVIEAUDIOTRACK>& mpaudio);
 // The same from the file's bytes already read (the converter's).
 bool FDemuxMovie(const std::vector<uint8_t>& abFile, std::vector<uint8_t>& abVideo, std::map<int, MOVIEAUDIOTRACK>& mpaudio);
+#ifdef __ANDROID__
+// Install only: stream video to path and encode each sound track before decoding the next.
+bool FConvertMovie(const FK& fk, const std::string& path, uint64_t& videoSize,
+                   const std::function<bool(int, const MOVIEAUDIOTRACK&)>& writeTrack, std::string& error);
+#endif
 
 // The movies on the disc, from the executable's keys.
 std::vector<MOVIEINFO> MovieList();
