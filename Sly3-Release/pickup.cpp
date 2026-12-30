@@ -5,6 +5,7 @@
 #include "vehicle_host.h"
 #include "worldaccess.h"
 #include "game/sly3.h"
+#include "game/ship3.h"
 #include "game/suck3.h"
 #include "worldglobals.h"
 
@@ -319,7 +320,12 @@ PICKUP& InitPickup(LO* plo)
 {
     PICKUP& p = s_mppickup[plo];
     p = PICKUP{};
-    if (FIsLoDerivedFrom(plo, S3CID(0x5C)))  // 0x1C6AB8
+    if (plo->Cid() == 0x6C)  // PAL 0x1F96F0 / USA 0x1F9278: floating repair and treasure crates
+    {
+        p.sCollect = 3000.0f;
+        p.g1A0 = 0.0f;
+    }
+    else if (FIsLoDerivedFrom(plo, S3CID(0x5C)))  // 0x1C6AB8
     {
         p.sRadius = 35.0f; p.sCollect = 35.0f; p.g1D0 = 500.0f; p.g1D4 = 250.0f; p.g1E4 = 0.6f; p.g1E0 = 0.6f; p.g1A0 = 0.75f;
     }
@@ -745,19 +751,25 @@ void SetOtherPickupState(LO* plo, PICKUP& p, int n)
     SetPickupStateBase(plo, p, n);
 }
 
-// orig: 0x001C5B20 (a player's touch: its record +0x15C {on, -, radius +0x164, the object +0x168}: within 300 of its
+// orig: 0x001C5B20 (a player's touch: its record +0x15C {on, -, radius +0x164, the object +0x168}: within range of its
 // centre, then inside its radius, or a sphere entry within the pickup's radius +0x1DC plus its own, or the sphere
 // against an entry's geometry (0x1A93C8); entries with bit 50 skipped)
 bool FPickupTouched(LO* plo, PICKUP& p, LO* pplayer)
 {
     if (!pplayer || !FCidDerivedFrom(pplayer->Cid(), S3CID(0x30))) return false;
+    // During deck combat the active player can be a crew member. Only
+    // the ship can receive a crate's slot-88 reward.
+    if (plo->Cid() == 0x6C && !FShip3(pplayer)) return false;
     ALO* pa = static_cast<ALO*>(pplayer);
     const glm::vec3 pos = PosAloCenter(static_cast<ALO*>(plo));
     if (FIsLoDerivedFrom(plo, S3CID(0x5B)) && sly3::FModVehicleTouchesCoin(g_psw, pplayer, pos, p.sCollect))
         return true;
     const glm::vec3 d = pos - PosAloCenter(pa);
     const float dd = glm::dot(d, d);
-    if (300.0f * 300.0f < dd) return false;  // D_002C0D7C
+    // Sly 3 uses MAX.S here (PAL 0x1F74E0, USA 0x1F7068). A ship or
+    // plane can touch its pickup well before its centre gets within 300.
+    const float range = std::max(300.0f, p.sCollect);
+    if (range * range < dd) return false;
     const float rPlayer = 0.0f;               // (+0x164: 0 for the players seen)
     if (dd < rPlayer * rPlayer) return true;
     for (const SOE& e : pa->asoe)
@@ -1427,6 +1439,20 @@ void ResetCluePlacement(LO* plo, LO* pproxy)
     }
 }
 
+// The sea crate inherits slot 31 from the base pickup (PAL 0x1F6C10).
+// Its row may have been collected and returned to the pool on an earlier pass.
+void ResetSeaCratePlacement(LO* plo, LO* pproxy)
+{
+    if (plo->Cid() != 0x6C) return;
+    PICKUP* p = Ppickup(plo);
+    if (!p) p = &InitPickup(plo);
+    p->pproxy = pproxy;
+    p->ploCollector = nullptr;
+    p->fWritten = false;
+    p->tCollect = FLT_MAX;
+    SetPickupState(plo, 0);
+}
+
 // orig: 0x001C7EA8: the inherited 0x1CB5D0 resets an installed physics pose
 // and notifies children (the bottle's explosion children use the no-op
 // 0x1CB5C8). Reset this pickup before its next proxy placement; removal and
@@ -1497,6 +1523,7 @@ NATIVEFN(0x1C77E8, SetPickupStateVt);
 NATIVEFN(0x1C7EE8, SetPickupStateVt);
 NATIVEFN(0x1C7E68, ResetCluePlacement);
 NATIVEFN3(0x1F9188, ResetCluePlacement);  // Ammo slot 31. The inferred Sly 2 pair scores below the dispatch threshold.
+NATIVEFN3(0x1F6798, ResetSeaCratePlacement);
 NATIVEFN(0x1C7EA8, DetachCluePlacement);
 
 // orig: 0x001C4F60 (the post-load: the child 0x12 out, the sparkle's links (TODO), then the state +0x158; the update
