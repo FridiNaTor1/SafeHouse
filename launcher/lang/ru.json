@@ -1261,7 +1261,7 @@
   "Save File #%d": "Файл сохранения №%d",
   "Score": "Очки",
   "ShadowNet answered %d": "ShadowNet ответил %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet необязателен: все игры работают без аккаунта. Твои сохранения и забеги остаются на этом устройстве, пока ты их не загрузишь.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet необязателен: все игры работают без аккаунта. Твои сохранения остаются на этом устройстве, пока ты их не загрузишь, а призы — пока ты не войдёшь.",
   "Sign in": "Войти",
   "Sign in to ShadowNet": "Войти в ShadowNet",
   "Sign out": "Выйти",

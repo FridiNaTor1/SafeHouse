@@ -1261,7 +1261,7 @@
   "Save File #%d": "Gemmefil nr. %d",
   "Score": "Point",
   "ShadowNet answered %d": "ShadowNet svarede %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet er valgfrit: Alle spil virker uden konto. Dine gemte spil og forsøg bliver på denne enhed, indtil du uploader dem.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet er valgfrit: Alle spil virker uden konto. Dine gemte spil bliver på denne enhed, indtil du uploader dem, og dine trofæer, indtil du logger ind.",
   "Sign in": "Log ind",
   "Sign in to ShadowNet": "Log ind på ShadowNet",
   "Sign out": "Log ud",

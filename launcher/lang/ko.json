@@ -1261,7 +1261,7 @@
   "Save File #%d": "저장 파일 #%d",
   "Score": "점수",
   "ShadowNet answered %d": "ShadowNet 응답: %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet은 선택 사항입니다. 모든 게임은 계정 없이도 작동합니다. 저장과 플레이 기록은 업로드할 때까지 이 기기에 남습니다.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet은 선택 사항입니다. 모든 게임은 계정 없이도 작동합니다. 저장은 업로드할 때까지, 트로피는 로그인할 때까지 이 기기에 남습니다.",
   "Sign in": "로그인",
   "Sign in to ShadowNet": "ShadowNet에 로그인",
   "Sign out": "로그아웃",

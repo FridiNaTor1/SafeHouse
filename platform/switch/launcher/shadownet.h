@@ -217,8 +217,8 @@ protected:
             Right(1196, y, 160, 20, kMuted, cane::trf("%d of %d", m_trophies.earnedCount(game), int(game.trophies.size())));
             y += 34;
         }
-        Mods::Paragraph(758, 372, 438, 6, kMuted, "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device "
-                                                  "until you upload them.");
+        Mods::Paragraph(758, 372, 438, 6, kMuted, "ShadowNet is optional: every game works without an account. Your saves stay on this device until "
+                                                  "you upload them, your trophies until you sign in.");
         Message();
 
         const bool back = Use(pressed, HidNpadButton_B, {1032, 628, 192}, "(B)  Back", true);

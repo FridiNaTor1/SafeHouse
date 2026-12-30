@@ -1261,7 +1261,7 @@
   "Save File #%d": "Save File #%d",
   "Score": "Score",
   "ShadowNet answered %d": "ShadowNet answered %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.",
   "Sign in": "Sign in",
   "Sign in to ShadowNet": "Sign in to ShadowNet",
   "Sign out": "Sign out",

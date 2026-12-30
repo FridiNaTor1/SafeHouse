@@ -1261,7 +1261,7 @@
   "Save File #%d": "Archivo de guardado n.º %d",
   "Score": "Puntuación",
   "ShadowNet answered %d": "ShadowNet respondió %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet es opcional: todos los juegos funcionan sin cuenta. Tus partidas y carreras se quedan en este dispositivo hasta que las subas.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet es opcional: todos los juegos funcionan sin cuenta. Tus partidas se quedan en este dispositivo hasta que las subas, y tus trofeos hasta que inicies sesión.",
   "Sign in": "Iniciar sesión",
   "Sign in to ShadowNet": "Iniciar sesión en ShadowNet",
   "Sign out": "Cerrar sesión",

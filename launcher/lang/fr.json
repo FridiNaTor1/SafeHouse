@@ -1261,7 +1261,7 @@
   "Save File #%d": "Fichier de sauvegarde n°%d",
   "Score": "Score",
   "ShadowNet answered %d": "ShadowNet a répondu %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet est facultatif : chaque jeu fonctionne sans compte. Tes sauvegardes et tes parties restent sur cet appareil jusqu'à ce que tu les envoies.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet est facultatif : chaque jeu fonctionne sans compte. Tes sauvegardes restent sur cet appareil jusqu'à ce que tu les envoies, et tes trophées jusqu'à ce que tu te connectes.",
   "Sign in": "Se connecter",
   "Sign in to ShadowNet": "Se connecter à ShadowNet",
   "Sign out": "Se déconnecter",

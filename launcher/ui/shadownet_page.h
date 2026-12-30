@@ -213,7 +213,7 @@ private:
         }
         endCard();
         gap(10);
-        caption(tr("ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them."));
+        caption(tr("ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in."));
         poweredBy();
     }
     void poweredBy() {

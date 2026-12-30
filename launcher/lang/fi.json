@@ -1261,7 +1261,7 @@
   "Save File #%d": "Tallennustiedosto #%d",
   "Score": "Pisteet",
   "ShadowNet answered %d": "ShadowNet vastasi %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet on valinnainen: jokainen peli toimii ilman tiliä. Tallennuksesi ja suorituksesi pysyvät tällä laitteella, kunnes lataat ne.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet on valinnainen: jokainen peli toimii ilman tiliä. Tallennuksesi pysyvät tällä laitteella, kunnes lataat ne, ja palkintosi, kunnes kirjaudut sisään.",
   "Sign in": "Kirjaudu sisään",
   "Sign in to ShadowNet": "Kirjaudu ShadowNetiin",
   "Sign out": "Kirjaudu ulos",

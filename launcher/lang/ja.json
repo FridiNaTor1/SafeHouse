@@ -1261,7 +1261,7 @@
   "Save File #%d": "セーブファイル #%d",
   "Score": "スコア",
   "ShadowNet answered %d": "ShadowNet の応答：%d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet は任意です。アカウントなしでもすべてのゲームが動きます。セーブとプレイ記録は、アップロードするまでこのデバイスに残ります。",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet は任意です。アカウントなしでもすべてのゲームが動きます。セーブはアップロードするまで、トロフィーはログインするまで、このデバイスに残ります。",
   "Sign in": "ログイン",
   "Sign in to ShadowNet": "ShadowNet にログイン",
   "Sign out": "ログアウト",

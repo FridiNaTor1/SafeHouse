@@ -1261,7 +1261,7 @@
   "Save File #%d": "Lagringsfil nr. %d",
   "Score": "Poeng",
   "ShadowNet answered %d": "ShadowNet svarte %d",
-  "ShadowNet is optional: every game works without an account. Your saves and runs stay on this device until you upload them.": "ShadowNet er valgfritt: Alle spill fungerer uten konto. Lagringene og forsøkene dine blir på denne enheten til du laster dem opp.",
+  "ShadowNet is optional: every game works without an account. Your saves stay on this device until you upload them, your trophies until you sign in.": "ShadowNet er valgfritt: Alle spill fungerer uten konto. Lagringene dine blir på denne enheten til du laster dem opp, og trofeene dine til du logger inn.",
   "Sign in": "Logg inn",
   "Sign in to ShadowNet": "Logg inn på ShadowNet",
   "Sign out": "Logg ut",
