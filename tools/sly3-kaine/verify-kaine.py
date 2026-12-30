@@ -443,9 +443,13 @@ TENTH = (
 
 SHARK_FLAGS = dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1", SLY3_RIDEPRINT="1")
 
-SCENARIOS = {
+RESCUE_TESTS = {
     "rescue-talk": ("35:4367", 6400, dict(SLY2_LANGUAGE="dutch", SLY3_DRAWMATPRINT="28", SLY2N_SCENEOID="28",
                                           SLY2N_SHOTAT="460,930,1650,2140"), RESCUE_TALK),
+}
+
+# verify_parallel.py discovers the CPU-only regression suite from SCENARIOS.
+SCENARIOS = {
     "shark-second": ("35:4381", 3100, SHARK_FLAGS, SHARK_SECOND),
     "shark-third": ("35:4385", 4580, SHARK_FLAGS, SHARK_THIRD),
     "shark-fourth": ("35:4389", 12440, SHARK_FLAGS, SHARK_FOURTH),
@@ -475,7 +479,7 @@ for chapter in ("gauntlet-ninth", "gauntlet-tenth"):
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rescue-talk": "640x360"},
+    replay["run"](HERE, {**SCENARIOS, **RESCUE_TESTS}, verify, __doc__, sizes={"rescue-talk": "640x360"},
                   save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
                   usa_scenarios={"rescue-talk", "gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
                                  "gauntlet-ninth-hooks", "gauntlet-tenth-hooks",
