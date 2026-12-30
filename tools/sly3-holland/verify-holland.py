@@ -738,6 +738,12 @@ def main():
             run(exe, data, "Hackathon", 6810, route + f"input 1400 {sweep(1, 0)}\n",
                 save=args.hackathon_save.resolve(strict=True))
         return
+    if args.rc_impact and region == "USA":
+        # The USA defense tape throws both guards into the water. Aim the
+        # first throw back over the hangar to exercise solid contact.
+        route = (HERE / "rc-impact-usa.route").read_text(encoding="ascii")
+        run(exe, data, "15:3129", 2250, route, region=region, rc_impact=True)
+        return
     # Require two separate tank responses. Both must release the mission's
     # wait after the grapple. A hook launch or a guard hit alone cannot pass.
     script, alarm, tape = ((113924, 93798, "rc-chopper-usa.route") if region == "USA"
