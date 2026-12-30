@@ -1444,17 +1444,10 @@ void FrontEnd_Update(GameApp& app, float dt) {
     if (app.State(0) == 1) {
         directorButtons(pressed);
         if (g_fe.credentialsPending && !g_fe.messageBox) {
-            if (cloud::TakeStartupNotice()) {
-                // (the original's PSN sign-in notice, now for ShadowNet: once per run, when the player is not signed
-                // in; × closes it and the director goes on as after the PSN check)
-                setMessageBox(true);
-                Hud_Show("Prompt");
-                if (gui::Widget* d = gui::Gui_Find("Common.3DElements.Prompt.Desc.Text.Msg")) d->SetString(qol::Text(qol::Txt::ShadowNetNotice));
-                if (gui::Widget* b = gui::Gui_Find("Common.3DElements.Prompt.Button.Text.Msg")) b->SetString("$BUTTON_X $STR_CONTINUE");
-            } else {
-                g_fe.credentialsPending = false;
-                if (Director* d = manager()) d->Event("CredentialsOK");
-            }
+            // (the original's PSN sign-in check and its notice: this is an offline game, nothing is asked or said here;
+            // why a leaderboard or the cloud save is not there is told where the player opens it)
+            g_fe.credentialsPending = false;
+            if (Director* d = manager()) d->Event("CredentialsOK");
         }
         if (g_fe.cameraTimer >= 0 && (g_fe.cameraTimer -= dt) < 0)
             if (Director* d = manager()) d->Event("OnCameraDone");

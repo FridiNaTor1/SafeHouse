@@ -27,9 +27,9 @@ enum class Txt {
     DeleteSave, DeleteSaveConfirm, NoSaves, UnreadableSave, SaveFailed, Stages, Challenges, LoadSaveConfirm,
     SparkRunnerTilt, TiltMouse, TiltStick,
     VideoSettings, AudioSettings, Controls, ControllerControls, AlwaysShowLod0, PressStart, Language,
-    // ShadowNet (game/cloud.h): the Load screen's Cross-Saves, the online boards, the startup notice
+    // ShadowNet (game/cloud.h): the Load screen's Cross-Saves, the online boards
     UploadToCloud, CrossSaves, CloudWait, CloudUploadAsk, CloudReplace, CloudNoSave, CloudDownloadAsk, CloudSlotsFull,
-    CloudUploaded, CloudDownloaded, CloudNetwork, CloudFailed, CloudSignIn, CloudVerify, CloudOfficial, ShadowNetNotice,
+    CloudUploaded, CloudDownloaded, CloudNetwork, CloudFailed, CloudSignIn, CloudVerify, CloudOfficial,
     ScoresLocal, ScoresOnline, ScoresLoading, ScoresNoDebug, SpeedrunSent,
     MotionControls,   // (Sly 4: the tilt row's label, Host::motionRow)
     Count

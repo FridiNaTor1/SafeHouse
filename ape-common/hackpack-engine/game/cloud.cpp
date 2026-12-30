@@ -56,7 +56,6 @@ struct BoardState {
     std::vector<Row> rows;
 };
 BoardState g_board;
-bool g_noticeShown = false;
 } // namespace
 
 std::string Unavailable() {
@@ -216,14 +215,6 @@ const std::vector<Row>& BoardRows(bool* loading, std::string* message) {
     if (loading) *loading = g_board.task.running();
     if (message) *message = g_board.message;
     return g_board.rows;
-}
-
-bool TakeStartupNotice() {
-    if (g_noticeShown) return false;
-    g_noticeShown = true;
-    const auto s = shadownet::game::accountState(client());
-    // (builds and platforms without ShadowNet: no notice, as the PS3 game without a network said nothing either)
-    return s == shadownet::game::Account::NoLauncher || s == shadownet::game::Account::SignedOut;
 }
 
 } // namespace game::cloud
