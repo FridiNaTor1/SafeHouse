@@ -729,6 +729,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
                 replayPointer(*fixture, frames);
             }
         }
+        ui::liftFinger();
         faceSwap.end();
         ImGui::NewFrame();
         // Back: the button ImGui cancels with (south for Nintendo). Under a
@@ -1028,7 +1029,10 @@ void replayPointer(const ui::fixtures::Options& options, int frame) {
     float x = 0, y = 0;
     if ((token[0] == 'd' || token[0] == 'm') && std::sscanf(token.c_str() + 1, "%f,%f", &x, &y) == 2) {
         io.AddMousePosEvent(x, y);
-        if (token[0] == 'd') io.AddMouseButtonEvent(0, true);
+        if (token[0] == 'd') {
+            cane::input::tracker().noteMouse();   // (as the window's callback does)
+            io.AddMouseButtonEvent(0, true);
+        }
     } else if (token[0] == 'u') {
         io.AddMouseButtonEvent(0, false);
     }
@@ -1243,6 +1247,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
             for (ImGuiInputEvent& e : GImGui->InputEventsQueue)
                 if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX != -FLT_MAX)
                     e.MousePos.PosX -= offsetX, e.MousePos.PosY -= offsetY;
+        ui::liftFinger();
         faceSwap.end();
         ImGui::NewFrame();
         ui::layoutEntries().clear();

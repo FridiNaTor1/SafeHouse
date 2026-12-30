@@ -428,6 +428,8 @@ Engine* E = nullptr;
 void Log(const std::string& s) {
     if (E && E->cfg.log) E->cfg.log("t" + std::to_string(E->tick) + " " + s);
 }
+// (a line for every sound: only where the log was asked for)
+bool LogSounds() { return E && E->cfg.log && E->cfg.logSounds; }
 
 Handler* FromHandle(SoundHandle h) {
     if (!E || !(h & 0x80000000u)) return nullptr;
@@ -560,7 +562,7 @@ int AllocVoice(Handler& h, int8_t priority, float vol, float prioScale) {
             }
         }
         if (best < 0) return -1;
-        Log("steal voice " + std::to_string(best));
+        if (LogSounds()) Log("steal voice " + std::to_string(best));
         FreeVoice(E->voices[size_t(best)]);
     }
     Voice& v = E->voices[size_t(best)];
@@ -778,7 +780,7 @@ int StartTone(Handler& h, const uint8_t* grain) {
         v.stream = std::move(mpeg);
         v.env.Start(ToneEnvelope(t, limit));
         h.flags |= 0x10;
-        Log("tone " + h.bank->name + ":" + h.bank->names[size_t(h.sound)] + " (MPEG) voice " + std::to_string(vi));
+        if (LogSounds()) Log("tone " + h.bank->name + ":" + h.bank->names[size_t(h.sound)] + " (MPEG) voice " + std::to_string(vi));
         return 0;
     }
     // VAG data: a 16-byte header (u32 type 0 ...), then the frames from a silent one; flag 1 ends, 2 loops
@@ -806,7 +808,7 @@ int StartTone(Handler& h, const uint8_t* grain) {
     }
     v.env.Start(ToneEnvelope(t, limit));
     h.flags |= 0x10;
-    if (E->cfg.log) {
+    if (LogSounds()) {
         char b[200];
         std::snprintf(b, sizeof b, "tone %s:%s voice %d vol %.3f pan %d rate %.0f prio %d loop %ld", h.bank->name.c_str(),
                       h.bank->names[size_t(h.sound)].c_str(), vi, double(vol), pan, v.baseRate, int(t[0]), v.loopFrame);
@@ -1017,8 +1019,9 @@ int StartStream(Handler& h, const uint8_t* grain) {
         E->loadCv.notify_one();
     }
     h.flags |= 0x10;
-    Log("stream " + h.bank->name + ":" + h.bank->names[size_t(h.sound)] + " " + path + (prev ? " (queued)" : "") + " handle " +
-        std::to_string(HandleOf(s)));
+    if (LogSounds())
+        Log("stream " + h.bank->name + ":" + h.bank->names[size_t(h.sound)] + " " + path + (prev ? " (queued)" : "") + " handle " +
+            std::to_string(HandleOf(s)));
     return 0;
 }
 
@@ -1122,7 +1125,7 @@ int Branch(Handler& h, const uint8_t* grain) {
     h.nextGrain = -1, h.countdown = 0, h.skip = false, h.toPlay = 0, h.toSkip = 0;
     for (Voice& v : E->voices)
         if (v.used && v.owner == &h) v.group = h.group;
-    Log("branch " + bank->name + ":" + bank->names[size_t(oldSound)] + " -> " + bank->names[size_t(idx)]);
+    if (LogSounds()) Log("branch " + bank->name + ":" + bank->names[size_t(oldSound)] + " -> " + bank->names[size_t(idx)]);
     return int16_t(be32(bank->Grain(idx, 0) + 4));
 }
 
@@ -1540,7 +1543,7 @@ SoundHandle StartSound(Bank* b, int index, float vol, int group, int pan, const 
         }
         if (n >= int(s[5])) {
             if (!victim) {
-                Log("sound " + b->names[size_t(index)] + ": instance limit");
+                if (LogSounds()) Log("sound " + b->names[size_t(index)] + ": instance limit");
                 return 0;
             }
             StopHandler(*victim, false);
@@ -1561,7 +1564,7 @@ SoundHandle StartSound(Bank* b, int index, float vol, int group, int pan, const 
     h->countdown = int16_t(int16_t(be32(b->Grain(index, 0) + 4)) + 1);
     if (parent) h->parent = parent, parent->children.push_back(h);
     const SoundHandle hd = HandleOf(h);
-    if (E->cfg.log) {
+    if (LogSounds()) {
         char t[200];
         std::snprintf(t, sizeof t, "start %s:%s (%d) handle %08x vol %.3f group %d pan %d%s", b->name.c_str(), b->names[size_t(index)].c_str(),
                       index, hd, double(vol), h->group, pan, parent ? " (child)" : "");
@@ -2194,7 +2197,7 @@ bool SetSoundParams(SoundHandle hd, const PlayParams& p) {
 void StopSound(SoundHandle hd, bool immediate) {
     LOCKV;
     if (Handler* h = FromHandle(hd)) {
-        Log(std::string("stop ") + (h->bank ? h->bank->names[size_t(h->sound)] : "?") + (immediate ? " now" : ""));
+        if (LogSounds()) Log(std::string("stop ") + (h->bank ? h->bank->names[size_t(h->sound)] : "?") + (immediate ? " now" : ""));
         StopHandler(*h, immediate);
     }
 }

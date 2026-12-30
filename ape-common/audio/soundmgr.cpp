@@ -219,6 +219,7 @@ bool Init(const InitParams& p) {
     c.readFile = p.readFile;
     c.hevagTable = p.hevagTable;
     c.log = p.log;
+    c.logSounds = p.logSounds;
     // with an output device the mixer runs on its callback: the streams' files load on scream's loader thread
     // so the callback never waits for a read under the engine's lock (the clicks / garbling at 35-49 FPS); the
     // renders without one (headless, the game clock) keep the read at the grain (deterministic)
@@ -597,7 +598,7 @@ void UpdateMultistateMusic(float dt, bool sneaking, bool excited) {
                 else M->msRate[size_t(r)] = (v - M->msCur[size_t(r)]) / s;
             }
             M->msState = next;
-            Log("multistate music " + std::to_string(old) + " -> " + std::to_string(next));
+            if (M->p.logSounds) Log("multistate music " + std::to_string(old) + " -> " + std::to_string(next));
         }
     }
     for (size_t r = 0; r < 3; ++r) {
@@ -825,7 +826,7 @@ bool ActivateMixState(const std::string& name, bool on, float fade) {
         if (fade <= 0) M->mixVol[size_t(g)] = v;
     }
     ApplyGroupVolumes();
-    Log(std::string("mix state ") + name + (on ? " on" : " off"));
+    if (M->p.logSounds) Log(std::string("mix state ") + name + (on ? " on" : " off"));
     return true;
 }
 bool SetMixState(const std::string& name, float fade) {
@@ -840,7 +841,7 @@ bool SetMixState(const std::string& name, float fade) {
                     if (fade <= 0) M->mixVol[size_t(g)] = s.set[size_t(g)];
                 }
             ApplyGroupVolumes();
-            Log("mix state " + name);
+            if (M->p.logSounds) Log("mix state " + name);
             return true;
         }
     return false;
@@ -964,7 +965,7 @@ bool SetSoundZone(const std::string& name, const ZoneVolume* volume) {
                 const bool rev = !z.reverb.empty() && z.reverb != "none";
                 scream::SetReverb(rev ? 0.3f : 0.0f, 0.6f);
             }
-            Log("sound zone " + name);
+            if (M->p.logSounds) Log("sound zone " + name);
             return true;
         }
     M->zone = Zone{};

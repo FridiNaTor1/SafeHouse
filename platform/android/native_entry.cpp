@@ -43,6 +43,11 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
             !std::strcmp(argv[i], "--ps3-hd-textures") || !std::strcmp(argv[i], "--convert-worlds"))
             tool = true;
     setenv("SAFEHOUSE_ANDROID_ROLE", tool ? "tool" : CANE_ANDROID_ROLE, 1);
+    // There is no desktop here: a game that ends goes back to the launcher, and its pause menu says so (Quit to
+    // Launcher in place of Exit to Desktop, as when the Collection Style Launcher starts it).
+    setenv("SAFEHOUSE_LAUNCHER", "collection", 1);
+    // (before Android 13 Back is a key for the game: never the activity's own Back, which ends it)
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
 #else
     setenv("SAFEHOUSE_ANDROID_ROLE", CANE_ANDROID_ROLE, 1);
 #endif

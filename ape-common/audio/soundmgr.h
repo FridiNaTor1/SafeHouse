@@ -65,6 +65,7 @@ struct InitParams {
     std::string outputDevice;                                          // the Audio Output setting ("" default)
     std::function<void(const std::string&)> log;
     bool logBankSounds = false;
+    bool logSounds = true;                                             // a line for every sound, mix state and zone
 };
 
 // Initialize the mixer and optional output. The caller loads banks, mix states and zones.

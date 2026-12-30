@@ -2,10 +2,12 @@
 
 #include "display.h"
 #include "hud.h"
+#include "pcinput.h"
 #include "porttext.h"
 #include "promptglyph.h"
 #include "region.h"
 #include "screenrt.h"
+#include "../platform/touch_panel.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -64,7 +66,8 @@ struct State {
 // the picture visible on ultrawide displays rather than stretching text.
 struct Layout {
     static constexpr float y = 81.f, step = 36.f, tabStep = 42.f, footer = 389.f;
-    const float half = std::clamp(320.f / g_display.uiScale.x - 24.f, 296.f, 440.f);
+    static constexpr float top = 16.f, bottom = 431.f, narrow = 296.f;
+    const float half = cane::touchpanel::Active(FTouchPadActive()) ? narrow : std::clamp(320.f / g_display.uiScale.x - 24.f, narrow, 440.f);
     const float left = 320.f - half, right = 320.f + half;
     const float divider = left + half * .5f;
     const float start = divider + 9.f, end = right - 16.f;
@@ -78,6 +81,8 @@ inline void draw(const State& state, const std::vector<Row>& rows, const std::st
     const auto* icons = PfontHudIcons();
     if (!font || rows.empty()) return;
     const Layout l;
+    const cane::touchpanel::Scope between(g_display.uiScale, g_display.uiOffset, cane::touchpanel::Active(FTouchPadActive()),
+                                          l.half, Layout::top, Layout::bottom);
     constexpr float z = 16740000.f, unit = 1.f / 16777216.f;
     constexpr float y = Layout::y, dy = Layout::step, footer = Layout::footer;
     const glm::vec4 ink(3, 7, 15, 128), navy(7, 16, 29, 128), rule(47, 74, 98, 128);
@@ -110,7 +115,7 @@ inline void draw(const State& state, const std::vector<Row>& rows, const std::st
     };
 
     g_hud.Begin();
-    const float wx = 320.f / g_display.uiScale.x, wy = 224.f / g_display.uiScale.y;
+    const float wx = 320.f / g_display.uiScale.x, wy = 224.f * (1.f + std::abs(g_display.uiOffset.y)) / g_display.uiScale.y;
     rect(319.f - wx, 223.f - wy, 321.f + wx, 225.f + wy, {0, 0, 0, 100}, -200.f);
     rect(l.left, 16.f, l.right, 431.f, ink, -100.f);
     rect(l.left, 16.f, l.right, 68.f, navy);

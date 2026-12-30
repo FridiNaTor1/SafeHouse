@@ -142,6 +142,7 @@ void SoundMgr_Init(const char* languageFolder) {
         const char* language = languageFolder && *languageFolder ? languageFolder : "English";
         p.voiceStreamRoot = std::string("Audio/Stream/VO/") + language;
         p.logBankSounds = std::getenv("BENTLEY_SOUND_LIST") != nullptr;
+        p.logSounds = std::getenv("BENTLEY_SOUND_LOG") != nullptr;   // (developers: a line for every sound played)
         p.log = [](const std::string& s) { ape::Log("%s", s.c_str()); };
         p.openOutput = !gameClockAudio();
         p.outputDevice = ape::Config().audioOutput;   // ([Audio] Output Device)

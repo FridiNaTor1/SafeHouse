@@ -194,6 +194,9 @@ void Gui_SetAnchor3D(Anchor3DFn fn);
 void Gui_Draw(Widget* root, float alpha = 1.0f);
 // the text block of a label: size in GUI pixels before the widget's scale (for layout / hit tests)
 void Label_Measure(const Widget& w, float* width, float* height);
+// one glyph of a font as a picture (its cell's first frame): centred on x, y, its longer side as long as given; false:
+// the font has no such glyph
+bool Glyph_Draw(const Font& f, uint32_t ch, float x, float y, float side, uint8_t alpha);
 // a screen point inside a widget's last laid-out box (mouse)
 bool Widget_Hit(const Widget& w, float sx, float sy);
 
