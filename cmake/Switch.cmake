@@ -209,6 +209,8 @@ list(APPEND sly2_sources "${root}/platform/render/fsr.cpp" "${root}/platform/ren
 add_library(sly2_game STATIC ${sly2_sources} "${root}/Libraries/miniz/miniz.c" "${root}/Libraries/lz4/lz4.c" "${root}/Libraries/lz4/lz4hc.c" "${root}/assets/prompts/prompt_data.cpp")
 cane_switch_game(sly2_game sly2)
 target_link_libraries(sly2_game PRIVATE cane_shadownet)   # (its headers; the connection itself joins the program below)
+include("${root}/cmake/trophies.cmake")
+cane_trophies(sly2_game sly2)
 target_include_directories(sly2_game PRIVATE "${root}/Sly2-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"
   "${root}/assets/prompts" "${gen}/prompts" "${gen}/sly2")
 target_compile_definitions(sly2_game PRIVATE "SLY2N_DEV_ROOT=\"sdmc:/switch/SafeHouse\"" CANE_HAVE_PROMPT_ATLAS=1 CANE_HAVE_GAMECONTROLLERDB=1)
