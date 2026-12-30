@@ -276,7 +276,10 @@ void UpdateGuruTransitions(GURU* p)
         case 4: fFall = !(p->n4C8 == 1 || p->n4C8 == 12); break;   // (+0x508: the interaction's kind)
         default: break;
         }
-        if (fFall && 0.1f < g_clock.t - p->tFloor) SetJumpKind(&p->jump, 0, 0, nullptr);   // 0x2503C8, 0x1B7268
+        // PAL 0x1F0890 (Penelope) / 0x22CD90 (Guru) -> 0x250A30:
+        // no floor contact is needed while both axes are locked.
+        if (fFall && 0.1f < g_clock.t - p->tFloor && !FAloStill(p->palo))
+            SetJumpKind(&p->jump, 0, 0, nullptr);
         switch (p->state)
         {
         case 0: case 1: case 2:

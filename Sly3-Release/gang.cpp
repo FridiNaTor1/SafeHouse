@@ -2215,7 +2215,9 @@ void UpdateMurrayTransitions(MURRAY* p)
             fTimed = s1 == 5 || s1 == 9 || s1 == 10 || s1 == 11 || s1 == 12 || s1 == 13 || s1 == 19;
         if (s1 == 22) fTimed = false;   // (s3-gadgets) Be The Ball leaves the floor by itself (its end: 0x1E3488's mode 2)
         if (s1 == 23) fTimed = false;   // (orig3 0x1DCEA8: no fall in the boat, no transitions)
-        if (fTimed && 0.1f < g_clock.t - p->tFloor)
+        // PAL 0x1DD374 -> 0x250A30 checks slot 66 after the timeout.
+        // The script can hold Murray still without a live floor contact.
+        if (fTimed && 0.1f < g_clock.t - p->tFloor && !FAloStill(p->palo))
         {
             const int v = p->state;
             if (v == 12) { if (p->n1840 == 3) SetJumpKind(&p->jump, 0xB, 0, 0); }
