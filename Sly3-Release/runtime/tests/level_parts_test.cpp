@@ -40,7 +40,10 @@ int main(int argc, char** argv) {
     const auto& us=pair.levelParts[2];
     verify(eu.path==us.path && eu.fnv64!=us.fnv64);
     verify(eu.packagePath()=="files/Regional/Europe/"+eu.path && us.packagePath()=="files/Regional/USA/"+us.path);
-    verify(lib::levelReadLimit(pair,eu)==lib::placementFileLimit && lib::levelReadLimit(pair,us)==lib::levelFileLimit);
+    constexpr size_t MiB = 1024 * 1024;
+    verify(lib::levelReadLimit(eu)==64*MiB && lib::levelReadLimit(us)==64*MiB);
+    verify(lib::levelReadLimit(pair.levelParts[1])==256*1024);
+    verify(lib::levelTotalLimit==256*MiB && lib::levelFileLimit==8*MiB);
     auto badPair=dual;
     badPair["Europe"]=Json::array({table}); // USA cannot supply a missing partner.
     denied([&]{parse(badPair);});
@@ -97,7 +100,12 @@ int main(int argc, char** argv) {
     denied([]{lib::checkLevelBytes({0});});
     denied([]{lib::checkLevelBytes({0,128});});
     denied([]{lib::checkLevelBytes({1,0});});
-    denied([]{lib::checkLevelBytes(std::vector<uint8_t>(lib::levelFileLimit+1));});
+    {
+        std::vector<uint8_t> boundary(lib::objectFileLimit+1);
+        denied([&]{lib::checkLevelBytes(boundary);});
+        boundary.pop_back();
+        lib::checkLevelBytes(boundary);
+    }
     std::cerr << "PASS: " << checks << " metadata, object size and collision checks\n";
 
 #ifdef SLYFORGE_TEST_LEVEL_SOURCE

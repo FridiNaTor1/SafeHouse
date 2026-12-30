@@ -313,7 +313,7 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
             const bool isLevel = !isProfile && (name.starts_with("files/Worlds/") || name.starts_with("files/Regional/"));
             const bool local = privateAssets.contains(name);
             if (isLevel) check(level != pkg.levelParts.end() && level->packagePath() == name, "unexpected level part");
-            const auto limit = isProfile ? atmosphereLimit : isLevel ? levelReadLimit(pkg,*level) : assetLimits::fileBytes;
+            const auto limit = isProfile ? atmosphereLimit : isLevel ? levelReadLimit(*level) : assetLimits::fileBytes;
             const auto remaining = isLevel ? levelTotalLimit-levelBytes : local ? privateRemaining : limit;
             auto bytes=ReadGuestFile(path,std::min(limit,remaining));
             hashEntry(hash,name,bytes);

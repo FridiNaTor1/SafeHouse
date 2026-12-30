@@ -35,6 +35,7 @@ namespace zip = cane::mods::archive_detail;
 
 // Program code, levels and private assets have their own, smaller limits. This only bounds the unpacking.
 constexpr std::uintmax_t kUnpackedLimit = 64 * 1024 * 1024;
+constexpr std::uintmax_t kLevelPackageLimit = library::levelTotalLimit + 32 * 1024 * 1024;
 constexpr std::uintmax_t kCoverLimit = 4 * 1024 * 1024;
 constexpr const char* kCover = "cover.png";
 
@@ -342,11 +343,12 @@ bool supported() { return true; }
 std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& mods, const std::string& region, bool shaderOnly) {
     zip::Contents contents;
     zip::open(contents, archive);
-    if (contents.total > kUnpackedLimit) throw std::runtime_error("The mod package is too large.");
     const auto manifest = checked([&] {
         return slyforge::GuestJson({contents.manifest.begin(), contents.manifest.end()});
     });
     if (shaderOnly && !zip::shaderManifest(manifest, slyforge::packs::engine)) throw NotShader{};
+    const auto unpackedLimit = manifest.contains("levelParts") ? kLevelPackageLimit : kUnpackedLimit;
+    if (contents.total > unpackedLimit) throw std::runtime_error("The mod package is too large.");
     auto review = std::make_shared<Review>();
     review->id = manifest.at("id").get<std::string>();
     if (!library::validId(review->id)) throw std::runtime_error("Invalid mod id.");
