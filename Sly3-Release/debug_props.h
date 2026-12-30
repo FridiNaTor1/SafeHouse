@@ -80,6 +80,12 @@ inline bool sync(SW* world)
     return true;
 }
 
+// The current player may be handed over: on foot, in the world, no scene or film.
+inline bool available()
+{
+    return FCanDebugHandoff3() && !sceneRunning();
+}
+
 inline bool valid(int id) { return id >= 0 && id < total; }
 inline bool active(int id)
 {
@@ -288,7 +294,7 @@ inline const char* spawn(SW* world, int id)
     if (driving(world)) return "Return to your character first";
     if (pending(world)) return "Loading";
     auto* pilot = dynamic_cast<ALO*>(PloPoCurrent(world));
-    if (!pilot || !pilot->fInWorld || !FCanDebugHandoff3() ||
+    if (!pilot || !pilot->fInWorld || !available() ||
         !FIsLoDerivedFrom(pilot, CID_PLAYER) || NPoEnabled(pilot) != 1) return "Not available";
     if (id >= FirstProp && count(world) >= 12) return "No room";
     const auto& m = models[id];
@@ -351,7 +357,7 @@ inline const char* step(SW* world, bool enabled)
         return leave(world) ? "Removed" : nullptr;
     if (state.waiting < 0) return nullptr;
     if (state.startingRc) {
-        if (FPcRcPending() && PloPoCurrent(world) == state.requester && FCanDebugHandoff3()) return nullptr;
+        if (FPcRcPending() && PloPoCurrent(world) == state.requester && available()) return nullptr;
         state.waiting = -1;
         state.requester = nullptr;
         state.startingRc = false;
@@ -359,7 +365,7 @@ inline const char* step(SW* world, bool enabled)
         return FPcRcActive() ? "Spawned" : "Not available";
     }
     const int id = state.waiting;
-    const bool ready = PloPoCurrent(world) == state.requester && FCanDebugHandoff3();
+    const bool ready = PloPoCurrent(world) == state.requester && available();
     if (ready && PckwsKeptWorld(models[id].world) == PCKWS_Loading) return nullptr;
     state.waiting = -1;
     state.requester = nullptr;
