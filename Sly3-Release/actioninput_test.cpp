@@ -327,6 +327,12 @@ int sly2actions::SelfTest() {
         check(count == 1 && received == 60 && !charge.fInWorld, "a moved target receives the scripted blast exactly once");
         detonate(&charge, {});
         check(count == 1, "a removed charge cannot repeat the blast");
+        ALO nextCharge;
+        nextCharge.pcls = charge.pcls;
+        nextCharge.SetField3(0, 0x1C4, 0);
+        SetAloContactsOff(&target, true);
+        detonate(&nextCharge, {});
+        check(count == 1, "a nearby target with disabled contacts is excluded");
         g_pfnLoHitEvent3 = oldEvent;
         UnmarkAloDirty(&target);
         g_physw.apoxa.pop_back();

@@ -239,7 +239,8 @@ std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
     // Ep4 heist's alarm boxes: breakables nothing updates); the active list alone missed them)
     for (OXA* poxa : g_physw.apoxa)
     {
-        if (poxa == poxaSelf || !poxa->pso || !poxa->pso->fInWorld) continue;
+        // USA 0x25CE90 / PAL 0x25D500 also exclude attachments with contacts disabled.
+        if (poxa == poxaSelf || (poxa->grf & 4) || !poxa->pso || !poxa->pso->fInWorld) continue;
         const glm::vec3 d = poxa->posCenter - pos;
         const float s = poxa->sRadius + r;
         if (glm::dot(d, d) > s * s) continue;
