@@ -23,7 +23,7 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 
 | Start | Segment and next checkpoint | Scenario | Region |
 |---|---|---|---|
-| 35:1841 | Free Sly, fight 4354, then 4367 | — | — |
+| 35:1841 | Free Sly, fight 4354, then 4367 through the handoff to 1842 | `rescue` | Both, experimental |
 | 35:4367 | Carmelita's four replies, release of the Dr. M proxy, 1842 | `rescue-talk` | Both |
 | 35:1842 | Shark group 1, gather 4377, attack 4379, then 4381 | — | — |
 | 35:4381 | Shark group 2 through 4385 | `shark-second` | PAL |
@@ -42,6 +42,11 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 | 37:4519 | Final wave 4521 and first key, through 4527 | `vault-delivery` | Both |
 | 37:4523 | All four keys on stand 4, 4538, then 39:1848 at 9836 | `vault-keys` | Both |
 | 39:1848 | Sly vs. Dr. M 4550, Carmelita 4560, ending, credits and menu | `credits` | Both |
+
+The experimental rescue recording still needs a successful end-to-end replay
+on each edition. It checks the crossing sensor, the beast's starting position,
+movement between platforms and landing during the fight. A teleport at the next
+cut would fail. Run it separately from the shorter dialogue test.
 
 The tunnel replay deliberately checks a death and retry at 4408. The two
 Gauntlet replays needing a save copy a PAL slot with the paraglider purchased.

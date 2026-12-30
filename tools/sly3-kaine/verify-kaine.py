@@ -57,6 +57,23 @@ def check_rescue_shots(lines):
         raise ValueError(f"Missing Carmelita reverse shots, saw {sorted(seen)}")
 
 
+def check_beast_motion(lines):
+    # 4368 places the beast on the landing marker again. Merely seeing its
+    # final pose would also pass if the preceding jump never moved the body.
+    ready = jumped = landed = False
+    for line in lines:
+        if line.startswith("task3: state 4354 -> 1 "):
+            ready = jumped = landed = False
+        elif match := re.match(r"pos t \S+ 15151 cid 0x2F at (-?\d+) (-?\d+) .* inworld 1", line):
+            x, y = map(int, match.groups())
+            ready |= math.hypot(x + 7124, y - 7043) < 20
+            jumped |= ready and -9600 < x < -7400 and 7100 < y < 8500
+            landed |= jumped and math.hypot(x + 9795, y - 8592) < 20
+        if line.startswith("task3: state 4354 -> 2 ") and not landed:
+            raise ValueError("The land beast did not jump to the last platform during the fight")
+        yield line
+
+
 def verify(lines, expected, *, save_loaded=False, usa=False):
     # Returning the item to its outer stand must never complete the delivery.
     reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
@@ -69,6 +86,8 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
     if expected is RESCUE_TALK:
         lines = check_rescue_shots(lines)
+    if expected is RESCUE:
+        lines = check_beast_motion(lines)
     if expected is BOSS or expected is CREDITS:
         # The USA movie table has different indices for the ending and credits.
         movies = (333, 303) if usa else (373, 343)
@@ -90,6 +109,23 @@ RESCUE_TALK = (
     "exec 4368 [177] 1E chkptasks",
     "task3: state 4367 -> 2 (state 1)",
     "task3: state 1842 -> 1 (state 0)",
+)
+
+
+RESCUE = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 1841 -> 2 (state 1)",
+    "task3: state 4354 -> 1 (state 0)",
+    "exec 4355 [9] 19 dock",
+    "exec 4340 [1] 52 dialog",
+    "exec 4358 [12] 45 block45",
+    "trigger3: 15613 fires ",
+    "exec 4341 [1] 52 dialog",
+    "exec 4359 [5] 19 dock",
+    "exec 4359 [6] 18 x18",
+    "projectile 8464 hits 15151 (cid 0x2F): filter 0x800 state -25 launcher 28",
+    "task3: state 4354 -> 2 (state 1)",
+    *RESCUE_TALK[1:],
 )
 
 
@@ -444,6 +480,8 @@ TENTH = (
 SHARK_FLAGS = dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1", SLY3_RIDEPRINT="1")
 
 RESCUE_TESTS = {
+    "rescue": ("35:1841", 16500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED=None, SLY3_TRIGPRINT="1",
+                                      SLY2N_HITDEBUG="1", SLY2N_POSPRINT="15151:15"), RESCUE),
     "rescue-talk": ("35:4367", 6400, dict(SLY2_LANGUAGE="dutch", SLY3_DRAWMATPRINT="28", SLY2N_SCENEOID="28",
                                           SLY2N_SHOTAT="460,930,1650,2140"), RESCUE_TALK),
 }
@@ -481,9 +519,9 @@ for chapter in ("gauntlet-ninth", "gauntlet-tenth"):
 if __name__ == "__main__":
     replay["run"](HERE, {**SCENARIOS, **RESCUE_TESTS}, verify, __doc__, sizes={"rescue-talk": "640x360"},
                   save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
-                  usa_scenarios={"rescue-talk", "gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
+                  usa_scenarios={"rescue", "rescue-talk", "gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
                                  "gauntlet-ninth-hooks", "gauntlet-tenth-hooks",
                                  "vault-delivery", "vault-first", "vault-return", "vault-revisit", "vault-keys",
                                  "vault-exit", "boss", "credits"},
                   route_aliases={"credits": "boss"},
-                  usa_routes={"vault-delivery", "vault-revisit", "vault-keys"})
+                  usa_routes={"rescue", "vault-delivery", "vault-revisit", "vault-keys"})
