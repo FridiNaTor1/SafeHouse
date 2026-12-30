@@ -61,7 +61,9 @@ chase 0x6F 69712 -1 200 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@
 input 97 SQUARE@1+97,R1@2+3,R1@28+4,R1@52+3,LX=0@20+78
 chase 0x6F 69712 -1 232 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
 input 105 SQUARE@1+105,R1@2+3,R1@28+4,R1@52+3,LX=255@22+84
-chase 0x6F 69712 -1 220 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69712 -1 29 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+input 60 CROSS@1+60,LX=0@1+56,R1@1+2,R1@16+2,R1@31+2,R1@46+2
+chase 0x6F 69712 -1 130 -1900 1550 walk strength=1.0 follow press=CROSS@1+60,R1@1+2,R1@16+2,R1@31+2,R1@46+2
 waittask 3754 1 120
 waitcmd 3755 8 180 ever
 waittask 3754 2 240
