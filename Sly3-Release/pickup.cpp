@@ -1496,6 +1496,7 @@ NATIVEFN(0x1C68F0, SetPickupStateVt);
 NATIVEFN(0x1C77E8, SetPickupStateVt);
 NATIVEFN(0x1C7EE8, SetPickupStateVt);
 NATIVEFN(0x1C7E68, ResetCluePlacement);
+NATIVEFN3(0x1F9188, ResetCluePlacement);  // Ammo slot 31. The inferred Sly 2 pair scores below the dispatch threshold.
 NATIVEFN(0x1C7EA8, DetachCluePlacement);
 
 // orig: 0x001C4F60 (the post-load: the child 0x12 out, the sparkle's links (TODO), then the state +0x158; the update
