@@ -1,0 +1,5 @@
+after-warp 0
+# Let Sly land and run to the first rooftop marker before pulling the trigger.
+waitcmd 3693 2 360 ever
+look 1400 0 0 0 R1@10+6 lo=24:100 every=39 until=3695
+wait 6
