@@ -1,5 +1,6 @@
 """Run a Kaine finale controller replay with PAL or a supported USA checkpoint."""
 
+import math
 from pathlib import Path
 import re
 import runpy
@@ -19,6 +20,43 @@ def survive_revisit(lines):
         yield line
 
 
+def check_rescue_shots(lines):
+    # Check the pose and lens actually sent to the renderer during each reply.
+    # The upper and lower 48 pixels at 640x360 are covered by the dialogue matte.
+    speaker, root, visible = None, None, False
+    seen = set()
+    for line in lines:
+        if match := re.match(r"scpt3: frame \d+ exec 4368 \[(\d+)\] 52 dialog", line):
+            speaker = int(match[1])
+        elif line.startswith("sceneoid 28 ") and re.search(r" in 1 .* fade 1\.0+ .* [1-9]\d* shown,", line):
+            visible = True
+        elif line.startswith("drawmat ") and " oid 28: " in line:
+            root = tuple(map(float, line.split()[4:7]))
+        elif line.startswith("drawcam ") and speaker in (41, 47, 53, 59):
+            if not root or not visible:
+                raise ValueError(f"Missing Carmelita during 4368 [{speaker}] at {line.strip()}")
+            words = line.split()
+            x, y, z = (r - float(c) for r, c in zip(root, words[2:5]))
+            # Top of her hair relative to the drawn root, in world units.
+            z += 120
+            dx, dy, dz = map(float, words[6:9])
+            forward = math.hypot(dx, dy)
+            if not forward:
+                raise ValueError(f"Vertical dialogue camera at {line.strip()}")
+            depth = x * dx + y * dy + z * dz
+            half = depth * math.tan(math.radians(float(words[10])) / 2)
+            up = z * forward - (x * dx + y * dy) * dz / forward
+            left = (y * dx - x * dy) / forward
+            if not (abs(up) < half * 0.73 and abs(left) < half * 16 / 9):
+                raise ValueError(f"Carmelita cropped in 4368 [{speaker}] at {line.strip()}")
+            seen.add(speaker)
+        if line.startswith("drawcam "):
+            root, visible = None, False
+        yield line
+    if len(seen) != 4:
+        raise ValueError(f"Missing Carmelita reverse shots, saw {sorted(seen)}")
+
+
 def verify(lines, expected, *, save_loaded=False, usa=False):
     # Returning the item to its outer stand must never complete the delivery.
     reject = ("task3: state 4526 -> 2 ", "task3: state 4527 -> 1 ") if expected is OUTER_RETURN else ()
@@ -29,6 +67,8 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
             lines = survive_revisit(lines)
     if expected is TUNNEL:
         reject = tuple(f"dive3: 27666 hit by {oid} " for oid in (28009, 28012, 28013))
+    if expected is RESCUE_TALK:
+        lines = check_rescue_shots(lines)
     if expected is BOSS or expected is CREDITS:
         # The USA movie table has different indices for the ending and credits.
         movies = (333, 303) if usa else (373, 343)
@@ -37,6 +77,20 @@ def verify(lines, expected, *, save_loaded=False, usa=False):
                     "flow: world 0 dvd_menu loaded ")
         reject = ("flow: movie ", "exec 4553 [11] ", "hit3: guard 9137 hp ")
     replay["verify"](lines, expected, reject, save_loaded=save_loaded, usa=usa)
+
+
+RESCUE_TALK = (
+    "flow: world 35 m_ext loaded ",
+    "task3: state 4367 -> 1 (state 0)",
+    "exec 4368 [31] 62 guardcmd",
+    *(f"exec 4368 [{i}] 52 dialog" for i in range(38, 60, 3)),
+    "exec 4368 [124] 70 clue70",
+    "scpt3: release proxy 9137 instance 9137",
+    "exec 4368 [125] 22 interact",
+    "exec 4368 [177] 1E chkptasks",
+    "task3: state 4367 -> 2 (state 1)",
+    "task3: state 1842 -> 1 (state 0)",
+)
 
 
 TUNNEL = (
@@ -390,6 +444,8 @@ TENTH = (
 SHARK_FLAGS = dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1", SLY3_RIDEPRINT="1")
 
 SCENARIOS = {
+    "rescue-talk": ("35:4367", 6400, dict(SLY2_LANGUAGE="dutch", SLY3_DRAWMATPRINT="28", SLY2N_SCENEOID="28",
+                                          SLY2N_SHOTAT="460,930,1650,2140"), RESCUE_TALK),
     "shark-second": ("35:4381", 3100, SHARK_FLAGS, SHARK_SECOND),
     "shark-third": ("35:4385", 4580, SHARK_FLAGS, SHARK_THIRD),
     "shark-fourth": ("35:4389", 12440, SHARK_FLAGS, SHARK_FOURTH),
@@ -419,8 +475,9 @@ for chapter in ("gauntlet-ninth", "gauntlet-tenth"):
 
 
 if __name__ == "__main__":
-    replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
-                  usa_scenarios={"gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
+    replay["run"](HERE, SCENARIOS, verify, __doc__, sizes={"rescue-talk": "640x360"},
+                  save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
+                  usa_scenarios={"rescue-talk", "gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
                                  "gauntlet-ninth-hooks", "gauntlet-tenth-hooks",
                                  "vault-delivery", "vault-first", "vault-return", "vault-revisit", "vault-keys",
                                  "vault-exit", "boss", "credits"},

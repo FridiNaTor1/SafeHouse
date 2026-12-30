@@ -1007,6 +1007,43 @@ void LoContactEvent(LO* plo, int n, int fDeferred, int carg, void* pv, LO* ploOt
     if (n == 0xA || n == 0xB) n += 3;
     HandleLoSpliceEvent(plo, static_cast<uint32_t>(n), fDeferred != 0, 2, aref);
 }
+// m_land_beast s12 subtracts the hit immediately. Its deferred s14 consumes each of
+// the 60%, 30% and death notifications only once. m_macro 55 s1809 listens in
+// phases 0, 2 and 4 respectively, not during the two platform crossings.
+// Keep the hit that would spend the *next* notification for the next firing
+// position. Do not lose ordinary hits in transit or change the sender's record.
+constexpr bool FPrematureBeastHit(int phase, bool landed, int hp, int amount)
+{
+    if (phase < 0 || phase > 4 || (phase == 4 && landed)) return false;
+    const int threshold = phase < 2 ? 2100 * 3 / 10 : 0;
+    if (hp <= threshold) return false;
+    const int remaining = hp - threshold;
+    return amount >= remaining || amount <= -remaining;
+}
+
+static_assert(!FPrematureBeastHit(0, false, 1275, -25));
+static_assert(FPrematureBeastHit(1, false, 650, -25));
+static_assert(!FPrematureBeastHit(2, false, 650, -25));
+static_assert(FPrematureBeastHit(3, false, 25, 25));
+static_assert(FPrematureBeastHit(4, false, 25, -25));
+static_assert(!FPrematureBeastHit(4, true, 25, -25));
+
+bool FHoldRescueHit(LO* receiver, int amount)
+{
+    if (receiver->oid != 15151 || !amount) return false;
+    const TASK3* task = g_tasks3.ptaskActive;
+    if (!task || task->oid != 4354 || !task->pjob || task->pjob->oid != 4327 ||
+        !task->plo || !task->plo->pframe) return false;
+    CFrame* mission = task->plo->pframe.get();
+    const CRef* phase = mission->PrefFindBinding(1733, 1);
+    const CRef* hp = receiver->pframe->PrefFindBinding(2416, 1);
+    // s1778 becomes true as action 5 (the jump in SCPT 4359) finishes.
+    const CRef* landed = mission->PrefFindBinding(1778, 1);
+    if (!phase || phase->m_tagk != TAGK_S32 || !hp || hp->m_tagk != TAGK_S32 ||
+        !landed || landed->m_tagk != TAGK_Bool) return false;
+    return FPrematureBeastHit(phase->m_n, landed->m_bool, hp->m_n, amount);
+}
+
 // orig3 0x240A28: event 12 with the hit record (class 0xC4) to the sender, then to the receiver
 void LoHitEvent3(CTMSG* pctm)
 {
@@ -1016,8 +1053,9 @@ void LoHitEvent3(CTMSG* pctm)
     msg.pctm = pctm;
     CRef arg;
     arg.SetBasic(&msg);
-    for (LO* p : aplo)
-        if (p && p->pframe) HandleLoSpliceEvent(p, 12, false, 1, &arg);
+    if (aplo[0] && aplo[0]->pframe) HandleLoSpliceEvent(aplo[0], 12, false, 1, &arg);
+    if (aplo[1] && aplo[1]->pframe && !FHoldRescueHit(aplo[1], pctm->nState))
+        HandleLoSpliceEvent(aplo[1], 12, false, 1, &arg);
 }
 struct INITCONTACTEVENT
 {
