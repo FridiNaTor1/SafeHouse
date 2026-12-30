@@ -4,6 +4,7 @@ Run verify-airfight.py EXE DATA air-birds or verify-airfight.py EXE DATA air-bos
 Each tape starts in a fresh profile and flies the player's biplane.
 """
 
+from collections import Counter
 from pathlib import Path
 import re
 import runpy
@@ -53,7 +54,15 @@ def check_combat(lines, birds):
     active = False
     missiles = bullets = down = direct = 0
     credited = -1
+    starts, armed = Counter(), Counter()
     for line in lines:
+        # The five initial planes are attached before the task starts. On
+        # every reuse, script 16023 must reach its alarm on the new frame.
+        if birds and line.startswith("scpt3: frame "):
+            if " splice starts SCPT 16023" in line:
+                starts[int(line.split()[2])] += 1
+            elif " exec 16023 [13] 0E blockE" in line:
+                armed[int(line.split()[2])] += 1
         start = line.startswith(f"task3: state {task} -> 1 (state 0)")
         end = line.startswith(f"task3: state {task} -> 2 (state 1)")
         if start:
@@ -86,6 +95,8 @@ def check_combat(lines, birds):
                 if phase and direct != PHASE_HITS[int(phase[1])]:
                     raise ValueError(f"Phase {phase[1]} started after {direct} direct hits")
             if end:
+                if birds and (starts[0] != 5 or len(starts) < 2 or armed != starts):
+                    raise ValueError(f"Reused plane script did not restart: {starts - armed}, extra {armed - starts}")
                 if birds and (not missiles or not bullets or down < 20 or credited != 20):
                     raise ValueError(f"Birds {credited}/{down}, missile hits {missiles}, gun hits {bullets}")
                 if not birds and direct != 560:
