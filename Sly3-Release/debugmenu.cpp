@@ -48,7 +48,7 @@
 #include "worldaccess.h"
 
 #include "sly2_version.h"
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
 #include "shader_menu.h"
 #endif
 
@@ -85,7 +85,7 @@ namespace
 // ------------------------------------------------------------ state
 enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_JobChapters, PK_JobOther, PK_Inspector, PK_Player, PK_Speed, PK_Display,
              PK_FreeCam, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses,
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
              PK_Shaders,
 #endif
 };
@@ -701,7 +701,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         item("Free Camera...", [] { Push(PK_FreeCam); },
              g_fDebugFreeCam ? std::string("Free Camera") : s_freeze != Freeze::Off ? std::string("Freeze: ") + cane::debugmenu::freezeName(s_freeze) : std::string("Off"));
         item("Display...", [] { Push(PK_Display); });
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
         if (slyforge::packs::browser.available()) {
             const auto& text=slyforge::packs::uiText();
             item(std::string(text.shaders)+"...", [] {
@@ -1098,7 +1098,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         item("Keys", nullptr, std::string(cane::debugmenu::kKeyFaster) + " faster, " + cane::debugmenu::kKeySlower + " slower")->fDim = true;
         break;
     }
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     case PK_Shaders: {
         using namespace slyforge::packs;
         const auto& text=uiText();

@@ -59,7 +59,7 @@
 #include "../platform/platform.h"
 #include "../platform/system_settings.h"
 #include "modsave.h"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "mod_shader_options.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "shader_menu.h"
@@ -187,7 +187,7 @@ constexpr uint32_t PFN_NativeControls = 0xFFFF0004;      // (a controls option: 
 constexpr uint32_t PFN_NativeControlsPage = 0xFFFF0005;
 constexpr uint32_t PFN_NativeKeyboardPage = 0xFFFF0006;
 constexpr uint32_t PFN_GraphicsPage = 0xFFFF0030;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 constexpr uint32_t PFN_ShaderPage = 0xFFFF0024, PFN_ShaderOption = 0xFFFF0025;
 #endif
 constexpr uint32_t PFN_NativeKey = 0xFFFF0007;           // (a key row: the next key pressed binds)
@@ -547,7 +547,7 @@ std::string StrMonitorChoice()
     return StrToGameText(shown.size() + std::strlen(achMode) <= cRoom ? shown + achMode : shown);
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 // The final row resets just the shader preferences.
 constexpr PTX s_shaderLabels[] = {
     PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
@@ -616,7 +616,7 @@ bool StepShaderOption(int id, int direction, bool wrap, bool fromGraphics = fals
 std::string StrNative(int id)
 {
     if (id >= NID_LanguageFirst) return StrLangStoreDisplayName(id - NID_LanguageFirst);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     if (id == NID_ShaderPage) return StrPort(PTX_ShaderPage);
     if (id == NID_ShaderReset) return StrPort(PTX_ShaderReset);
     if (id >= NID_ShaderFirst && id < NID_ShaderReset)
@@ -1373,7 +1373,7 @@ std::vector<MENUENT> AentDisplayOptions()
         e.pfnSelect = PFN_NativeDisplay;
         a.push_back(e);
     }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     if (slyforge::shaderOptionsAvailable) a.push_back({NID_ShaderPage, PFN_ShaderPage});
 #endif
     a.reserve(a.size() + 4);   // (NID_Upscale's rows inserted in place: the rows do not move)
@@ -1397,7 +1397,7 @@ namespace pausegraphics
 {
 using namespace sly3::pausehud;
 namespace quality = sly3::quality;
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
 namespace packs = slyforge::packs;
 #endif
 
@@ -1406,7 +1406,7 @@ std::string Samples(int value) { return value > 1 ? std::to_string(value) + "x" 
 
 int MaterialMax()
 {
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     if (packs::browser.available()) return 200;
 #endif
     return 100;
@@ -1416,7 +1416,7 @@ int MaterialValue(bool pom)
 {
     const auto& limits = quality::limits;
     int strength = 100;
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     const auto& browser = packs::browser;
     if (browser.available())
     {
@@ -1516,7 +1516,7 @@ std::vector<Row> Rows(const State& state)
         break;
     }
     case Group::Shaders:
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     {
         const auto& browser = packs::browser;
         if (browser.available())
@@ -1580,7 +1580,7 @@ bool SetMaterial(bool pom, int direction, bool wrap)
     if (value == next) return true;
     quality::beginCustomEdit();
     int& limit = pom ? quality::limits.parallax : quality::limits.pbr;
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     auto& browser = packs::browser;
     if (browser.available())
     {
@@ -1609,7 +1609,7 @@ bool Adjust(State& state, int id, int direction, bool wrap)
         return ApplyDisplay();
     }
     if (id == NID_Pom || id == NID_Pbr) return SetMaterial(id == NID_Pom, direction, wrap);
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     if (id >= NID_ShaderFirst && id <= NID_ShaderReset) return StepShaderOption(id, direction, wrap, true);
     auto& browser = packs::browser;
     const auto& ids = browser.library.ids;
@@ -1823,7 +1823,7 @@ void Draw(State& state, int width, int height)
     std::string hint;
     bool warning = state.saveFailed;
     if (state.saveFailed) hint = StrPort(PTX_GfxSaveError);
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     else if ((state.group() == Group::Shaders || state.group() == Group::Materials) && !packs::browser.message.empty())
     {
         hint = StrPort(PTX_GfxPackError);
@@ -2182,7 +2182,7 @@ void SelectEntry(MENUENT& e)
     case PFN_NativeKeyboardPage: ReplacePage(AentKeyboard(), 0); e.grf |= 2; break;
     case PFN_NativeInvertPage: ReplacePage(AentInvert(), VA_NativeInvertPage); e.grf |= 2; break;
     case PFN_NativeDisplayPage: ReplacePage(AentDisplayOptions(), 0); e.grf |= 2; break;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     case PFN_ShaderPage:
     {
         std::vector<MENUENT> rows;
@@ -2539,7 +2539,7 @@ void UpdateMenu(SW* psw)
         {
             // (Outline Thickness: left / right step the value, as a slider)
             MENUENT& e = pe->aent[size_t(pe->isel)];
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
             if (e.pfnSelect == PFN_ShaderOption && e.id != NID_ShaderReset)
                 if (const int n = NStepLeftRight())
                 {

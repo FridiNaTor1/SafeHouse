@@ -25,7 +25,7 @@ inline constexpr Group groups[] = {
 #if defined(SLY_RUNTIME_BEHAVIOR) && !defined(__APPLE__) && !defined(__SWITCH__)
     Group::Materials,
 #endif
-#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#if (defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)) && defined(SLY_RUNTIME_BEHAVIOR)
     Group::Shaders,
 #endif
 };

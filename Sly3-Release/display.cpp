@@ -14,7 +14,7 @@
 
 #include "../platform/sly3_settings.h"
 #include "graphics_quality.h"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
 #include "mod_shader_options.h"
 #endif
 #include "../platform/display_pacing.h"
@@ -227,7 +227,7 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
     st::Sly3Settings s;
     std::vector<std::string> invalid;
     const st::Sly2Load result = st::loadSly3(userDir, s, &invalid);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     slyforge::shaderOptions = slyforge::shader_ini::read(s.unknown);
     if (result == st::Sly2Load::Missing || result == st::Sly2Load::Migrated)
         slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
@@ -297,7 +297,7 @@ bool FSaveDisplaySettings(const std::filesystem::path& userDir)
     if (q::selectionChanged) s.unknown.set(q::section, q::key, q::names[int(q::requested)]);
     s.outlineThickness = g_display.outlineThickness;
     s.hudPlacement = g_display.hudPlacement;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(SLY3_ANDROID_SHADERC)
     slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
 #endif
     if (!st::saveSly3(userDir, s)) return false;
