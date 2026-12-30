@@ -32,6 +32,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace cane::ui {
@@ -70,7 +71,7 @@ public:
         return m_modImport.valid() || m_resources.busy() || m_sdk.busy() || m_refreshSdk;
     }
     bool importing() const {
-        return m_modPickerOpen || m_modImport.valid() || m_resources.active() || m_review.active() ||
+        return m_pickerKind != PickerKind::Closed || m_modImport.valid() || m_resources.active() || m_review.active() ||
                !m_dropped.empty() || (m_sdk.busy() && m_sdk.action()!=modsdk::Action::List);
     }
     void queueDrops(std::vector<std::string> files) {
@@ -349,7 +350,10 @@ private:
         }
         ImGui::EndDisabled();
         if (sly3() && !modguest::supported()) caption(tr("Mods with program code do not run on this device. Other mods do."));
-        if (m_modImport.valid()) caption(tr("Importing mod package…"));
+        if (m_sdk.busy() && (m_sdk.action() == modsdk::Action::ImportShader ||
+                             (m_sdk.action() == modsdk::Action::Approve && m_shaderApproval)))
+            caption(tr("Importing shader…"));
+        else if (m_modImport.valid()) caption(tr("Importing mod package…"));
         else if (m_sdk.busy() && (m_sdk.action() == modsdk::Action::Import || m_sdk.action() == modsdk::Action::Approve))
             caption(tr("Importing mod package…"));
         else if (m_sdk.busy() && m_sdk.action() != modsdk::Action::List) caption("SlyForge…");
@@ -397,7 +401,7 @@ private:
                 drawShaderPackage(engine,importShader);
             });
             // The file dialog and reviews must open on the page, outside the picker ID stack.
-            if (importShader) startModPicker();
+            if (importShader) startModPicker(PickerKind::Shader);
             if (m_picker.saved) {
                 m_picker.saved=false;
                 m_status.clear();
@@ -499,7 +503,7 @@ private:
     void drawShaderPackage(Pkg* engine,bool& importShader) {
         const float width=ImGui::GetContentRegionAvail().x;
         const auto action=[&](const char* label, Icon icon, Tone tone=Tone::Quiet) {
-            const float size=std::min(width,measure(fonts().body,label).x+px(56));
+            const float size=std::min(width,measure(fonts().body,label).x+px(tone==Tone::Secondary ? 68 : 56));
             const float left=ImGui::GetCursorScreenPos().x;
             if (ImGui::GetItemRectMax().x+px(8)+size<=left+width) ImGui::SameLine(0,px(8));
             return button(label,tone,{size,px(32)},icon);
@@ -519,7 +523,7 @@ private:
             drawPackageDetails(*engine);
         }
         ImGui::BeginDisabled(modBusy());
-        if (action(tr("Import mod…"),Icon::Folder,Tone::Secondary)) {
+        if (action(tr("Import shader…"),Icon::Folder,Tone::Secondary)) {
             importShader=true;
             leave=true;
         }
@@ -857,9 +861,14 @@ private:
         ImGui::EndPopup();
     }
 
-    static const char* modPickerTitle() { return tr("Choose a mod archive"); }
+    enum class PickerKind { Closed, Mod, Shader };
+    const char* modPickerTitle() const {
+        return m_pickerKind == PickerKind::Shader ? tr("Choose a shader package (.sly3mod or .zip)") : tr("Choose a mod archive");
+    }
 
-    bool modBusy() const { return (sly3() && m_taskBusy) || m_modPickerOpen || m_modImport.valid() || m_sdk.busy() || m_resources.active(); }
+    bool modBusy() const {
+        return (sly3() && m_taskBusy) || m_pickerKind != PickerKind::Closed || m_modImport.valid() || m_sdk.busy() || m_resources.active();
+    }
 
     std::string sdkRegion() const {
         return m_inst.region.empty() ? m_backend.selectedRegion(m_game) : regionKey(m_inst.region);
@@ -911,13 +920,18 @@ private:
                                                                    : tr("This mod has program code, which does not run on this device.");
                         break;
                     case Status::Cancelled: m_status = tr("Cancelled"); break;
+                    case Status::NotShader:
+                        m_status = tr("This is not a shader package. Import other packages under Mods.");
+                        break;
                     case Status::Failed:
                         if (m_sdk.action() == Action::Remove) m_status = removalFailed();
+                        else if (m_sdk.action() == Action::ImportShader && !result.error.empty())
+                            m_status = trf("Could not import the shader: %s", result.error.c_str());
                         else m_status = result.error.empty() ? tr("SlyForge could not complete the request.")
                                                              : trf("Could not use the mod: %s", result.error.c_str());
                         break;
                     case Status::Review:
-                        m_review.open(std::move(result.review));
+                        m_review.open(std::move(result.review), m_sdk.action() == Action::ImportShader);
                         return;
                     case Status::Done:
                         if (m_sdk.action() == Action::Remove) {
@@ -926,7 +940,7 @@ private:
                         } else m_status = m_sdk.action() == Action::Import ? tr("Mod installed.") : tr("Done");
                         break;
                 }
-                if (result.status==Status::Failed || result.status==Status::Missing) {
+                if (result.status==Status::Failed || result.status==Status::Missing || result.status==Status::NotShader) {
                     m_statusError=true;
                     m_dropPaused=!m_dropped.empty();
                 }
@@ -940,8 +954,8 @@ private:
         }
     }
 
-    void startModPicker() {
-        m_modPickerOpen = true;
+    void startModPicker(PickerKind kind = PickerKind::Mod) {
+        m_pickerKind = kind;
         if (!m_modPicker.start(filedialog::Kind::OpenFile, modPickerTitle(), filedialog::startFolder({})))
             openModPicker();
     }
@@ -952,8 +966,14 @@ private:
     }
 
     void finishModPick(const std::string& selected) {
-        m_modPickerOpen = false;
+        // Consume the mode even on cancellation. Dropped files never inherit a picker.
+        const auto kind = std::exchange(m_pickerKind, PickerKind::Closed);
         if (selected.empty()) return;
+        if (kind == PickerKind::Shader) {
+            // Never route a shader selection to the legacy installer or resource pack importer.
+            startSdk(modsdk::Action::ImportShader, {}, cane::path(selected));
+            return;
+        }
         m_status.clear();
         m_statusError=false;
         m_modImport = std::async(std::launch::async,
@@ -989,7 +1009,7 @@ private:
                 if (!m_dropPaused) m_dropped.clear();
             }
         }
-        if (!m_modPickerOpen) return;
+        if (m_pickerKind == PickerKind::Closed) return;
         if (const auto result = m_modPicker.poll()) {
             if (result->status == filedialog::Status::Unavailable || result->status == filedialog::Status::Failed)
                 openModPicker();
@@ -999,7 +1019,10 @@ private:
             }
         }
         auto* picker = ImGuiFileDialog::Instance();
-        if (!picker->Display("ed-mod-import", ImGuiWindowFlags_NoCollapse, {px(650), px(400)}, {px(1100), px(760)})) return;
+        const auto work = ImGui::GetMainViewport()->WorkSize;
+        const ImVec2 limit{std::min(px(1100), work.x - px(24)), std::min(px(760), work.y - px(24))};
+        if (!picker->Display("ed-mod-import", ImGuiWindowFlags_NoCollapse,
+                             {std::min(px(650), limit.x), std::min(px(400), limit.y)}, limit)) return;
         const auto selected = picker->IsOk() ? picker->GetFilePathName() : std::string{};
         picker->Close();
         finishModPick(selected);
@@ -1098,15 +1121,7 @@ private:
         // shader. Never route a file by its archive name or its display name.
         k.atmosphere = meta.contains("atmospheres") && meta["atmospheres"].is_object() &&
                        !meta["atmospheres"].empty();
-        if (id == slyforge::packs::engine && meta["runtime"].is_object()) {
-            const auto& runtime = meta["runtime"];
-            const auto& rights = meta["permissions"];
-            k.shader = runtime.contains("abi") && runtime.at("abi") == "0.1" &&
-                       runtime.contains("entrypoint") && runtime.at("entrypoint") == "binaries/main.wasm" &&
-                       !runtime.contains("behavior") && rights.is_array() &&
-                       std::find(rights.begin(),rights.end(),"hud.write") != rights.end() &&
-                       std::find(rights.begin(),rights.end(),"world.read") != rights.end();
-        }
+        k.shader = mods::archive_detail::shaderManifest(meta, slyforge::packs::engine);
         k.sea = meta["launch"] == "sea" && meta["runtime"].is_object() &&
                 meta["runtime"]["abi"] == "0.1" && !meta["runtime"].contains("behavior");
         k.configurable = cane::mods::config::hasConfig(k.dir);
@@ -1285,7 +1300,7 @@ private:
     bool m_dropPaused=false;
     bool m_statusError=false;
     filedialog::Async m_modPicker;
-    bool m_modPickerOpen = false;
+    PickerKind m_pickerKind = PickerKind::Closed;
     std::future<cane::mods::Manifest> m_modImport;
     ModReviewDialog m_review;
     modsdk::Job m_sdk;

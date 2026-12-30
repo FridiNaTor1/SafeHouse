@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,8 +41,12 @@ struct State {
 
 // Whether this build of the game runs such mods. Without it the functions below throw.
 bool supported();
+struct NotShader : std::runtime_error {
+    NotShader() : std::runtime_error("Expected a Shader Engine package.") {}
+};
 // Unpacks an archive outside the packages folder and checks it.
-std::shared_ptr<Review> reviewArchive(const std::filesystem::path& archive, const std::filesystem::path& mods, const std::string& region);
+std::shared_ptr<Review> reviewArchive(const std::filesystem::path& archive, const std::filesystem::path& mods,
+                                      const std::string& region, bool shaderOnly = false);
 std::shared_ptr<Review> reviewInstalled(const std::filesystem::path& mods, const std::string& id, const std::string& region);
 // Installs a reviewed archive, and approves the package if nothing changed since the review.
 void approve(const std::filesystem::path& mods, Review& review);

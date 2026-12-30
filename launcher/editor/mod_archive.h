@@ -23,6 +23,22 @@ namespace cane::mods {
 namespace archive_detail {
 namespace fs = std::filesystem;
 
+// Shared by the installed inventory and the Shaders picker. Ignore display
+// names and filenames, including those of levels with custom lighting.
+inline bool shaderManifest(const nlohmann::json& meta, const char* engine) {
+    if (!meta.contains("format") || meta.at("format") != kFormat ||
+        !meta.contains("format_version") || !meta.at("format_version").is_number_integer() || meta.at("format_version") != 3 ||
+        !meta.contains("game") || meta.at("game") != "sly3" || !meta.contains("id") || meta.at("id") != engine ||
+        meta.contains("resource_pack") || !meta.contains("runtime") || !meta.contains("permissions")) return false;
+    const auto& runtime = meta.at("runtime");
+    const auto& rights = meta.at("permissions");
+    return runtime.contains("abi") && runtime.at("abi") == "0.1" &&
+           runtime.contains("entrypoint") && runtime.at("entrypoint") == "binaries/main.wasm" &&
+           !runtime.contains("behavior") && rights.is_array() &&
+           std::find(rights.begin(), rights.end(), "hud.write") != rights.end() &&
+           std::find(rights.begin(), rights.end(), "world.read") != rights.end();
+}
+
 inline std::string asciiLower(std::string text) {
     for (char& c : text)
         if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');

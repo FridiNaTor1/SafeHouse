@@ -10,7 +10,7 @@ namespace {
 }
 Review::~Review() = default;
 bool supported() { return false; }
-std::shared_ptr<Review> reviewArchive(const std::filesystem::path&, const std::filesystem::path&, const std::string&) { unavailable(); }
+std::shared_ptr<Review> reviewArchive(const std::filesystem::path&, const std::filesystem::path&, const std::string&, bool) { unavailable(); }
 std::shared_ptr<Review> reviewInstalled(const std::filesystem::path&, const std::string&, const std::string&) { unavailable(); }
 void approve(const std::filesystem::path&, Review&) { unavailable(); }
 void disable(const std::filesystem::path&, const std::string&) { unavailable(); }
@@ -23,6 +23,7 @@ std::map<std::string, State> list(const std::filesystem::path&, const std::strin
 #include "mod_archive.h"
 #include "../../Sly3-Release/runtime/library_reader.h"
 #include "../../platform/install.h"
+#include "../../platform/shader_packs.h"
 
 namespace cane::ui::modguest {
 namespace {
@@ -84,10 +85,16 @@ bool supportsLaunch(const library::Package& package, const std::string& region) 
     return !package.seaLaunch || region == "Europe" || region == "USA";
 }
 
-void fill(Review& review, const fs::path& folder, const std::string& region) {
+void fill(Review& review, const fs::path& folder, const std::string& region, bool shaderOnly = false) {
     const auto contents = checked([&] { return library::readContents(folder, review.id, nullptr); });
     const auto& pkg = contents.package;
     const auto& manifest = contents.manifest;
+    if (shaderOnly) {
+        // Check the exact module covered by the review digest. A regular
+        // guest can declare the same ID and permissions without shipping a look.
+        if (!zip::shaderManifest(manifest, slyforge::packs::engine)) throw NotShader{};
+        (void)slyforge::packs::embedded(pkg.module.data(), pkg.module.size());
+    }
     review.name = manifest.at("name").get<std::string>();
     review.version = pkg.version;
     review.author = manifest.at("author").get<std::string>();
@@ -332,13 +339,14 @@ Review::~Review() {
 
 bool supported() { return true; }
 
-std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& mods, const std::string& region) {
+std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& mods, const std::string& region, bool shaderOnly) {
     zip::Contents contents;
     zip::open(contents, archive);
     if (contents.total > kUnpackedLimit) throw std::runtime_error("The mod package is too large.");
     const auto manifest = checked([&] {
         return slyforge::GuestJson({contents.manifest.begin(), contents.manifest.end()});
     });
+    if (shaderOnly && !zip::shaderManifest(manifest, slyforge::packs::engine)) throw NotShader{};
     auto review = std::make_shared<Review>();
     review->id = manifest.at("id").get<std::string>();
     if (!library::validId(review->id)) throw std::runtime_error("Invalid mod id.");
@@ -356,7 +364,7 @@ std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& m
         review->cover.assign(bytes.begin(), bytes.end());
         fs::remove(cover);
     }
-    fill(*review, review->staged, region);
+    fill(*review, review->staged, region, shaderOnly);
     if (review->replacedDigest.empty())
         review->replacedDigest = recoverMissingPackage(root, review->id);
     review->replaces = !review->replacedDigest.empty();
