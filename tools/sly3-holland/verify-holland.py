@@ -11,6 +11,7 @@ Use --airships for all four transmitters through the runway handoff or --first-a
 Use --hotel to start with Bentley in the hotel and play through the fight.
 Use --muggshot for Carmelita's fight through the original job ending.
 Use --windmills for all four independent Windmill hacks or --windmills 3 for one exit.
+Use --wolf-handoff for Bentley's four darts and the switch to Guru from PAL 15:3204.
 Use --wolf-only for the ride and its end sequence. --hackathon-save copies
 a chooser save to a temporary profile and tests the four-player HUD,
 respawn, scoring and a shared power-up. This checks
@@ -405,6 +406,47 @@ def check_defense(lines):
         raise ValueError(f"Missing RC defense event {expected.strip()}")
 
 
+def check_wolf_handoff(lines):
+    # A shield hit can log several contacts. Each dart must advance its own task.
+    events = [r"flow: world 15 h_ext loaded ", r"po current: 25\b", r"task3: state 3204 -> 2 "]
+    for task in range(3208, 3212):
+        events.extend((f"task3: state {task} -> 1 ", "bentley: dart 684 ",
+                       r"hit: .* guard 94494 from 684 filter 0x80000 ", f"task3: state {task} -> 2 "))
+    events.extend((r"task3: state 3212 -> 1 ", r"scpt3: .*exec 3216 \[4\] 6E ",
+                   r"binoc 25: .*state 1 -> 2 ", r"route: .*script 3216 command 4 ran ",
+                   r"binoc 25: .*state 2 -> -1 ", r"scpt3: .*exec 3216 \[17\] 13 ",
+                   r"po current: 29\b", r"po enable: 25 0 \(was 1\)", r"po enable: 29 1 \(was 0\)",
+                   r"scpt3: .*exec 3216 \[18\] 39 ", r"scpt3: .*exec 3216 \[43\] 38 ",
+                   r"route: .*script 3216 command 43 ran ", r"route: .*player 29 current "))
+    pending = iter(events)
+    goal = next(pending)
+    first = last = None
+    complete = loaded = False
+    for line in lines:
+        if (line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid", line)
+                or (loaded and line.startswith(("flow: world ", "flow: transition to world ")))
+                or re.match(r"jobend3: job 3202 state [4-9] |F9 complete job:|scpt3: .*exec 3216 \[(34|36|41)\]", line)):
+            raise ValueError(line.strip())
+        loaded = loaded or line.startswith("flow: world ")
+        if goal:
+            if re.match(goal, line):
+                goal = next(pending, None)
+            continue
+        # Ignore the scripted walk. Only the player's final move should count.
+        if line.startswith(("po current:", "po enable: 25 1 ", "po enable: 29 0 ")):
+            raise ValueError(line.strip())
+        if pos := re.match(r"pos t \S+ 29 cid 0x37 at (-?\d+) (-?\d+) (-?\d+) .*inworld 1\b", line):
+            last = tuple(map(int, pos.groups()))
+            first = first or last
+        if line.startswith("route: completed at frame "):
+            if (not first or first[0] - last[0] < 100 or not 100 <= last[2] <= 1100
+                    or (last[0] - 1110)**2 + (last[1] - 5445)**2 > 120**2):
+                raise ValueError(f"Missing Guru movement to the west: {first} -> {last}")
+            complete = True
+    if not complete:
+        raise ValueError(f"Missing wolf handoff event: {goal or 'route completion'}")
+
+
 def check_wolf(lines):
     # The original ride script increments its private counter on 0x10. It only
     # updates 3219 for counts 1..14. Number 15 completes 3218 directly.
@@ -550,6 +592,11 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
             env["SLY3_PLANEPRINT"] = "1"
             if muted:
                 env["SLY3_PLANENOSND"] = "1"
+        handoff = checkpoint == "15:3204"
+        if handoff:
+            env.update(SLY2_LANGUAGE="dutch", SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1",
+                       SLY2N_HITDEBUG="1", SLY2N_GANGDEBUG="1", SLY2N_BINOCPRINT="1",
+                       SLY2N_POPRINT="1", SLY2N_POSPRINT="29:12", SLY2N_POSPRINTALL="1")
         if checkpoint == "15:3212":
             env.update(SLY3_SCPTPRINT="1", SLY3_JOBENDPRINT="1", SLY3_BCASTPRINT="1",
                        SLY3_RIDEPRINT="1", SLY2N_OPTWATCH="1152")
@@ -574,6 +621,8 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
         command = [str(exe), "--data-dir", str(data), "--user-dir", str(profile),
                    "--frames", str(frames), "--headless", "--fixed-dt",
                    "--no-mod-packages"]
+        if handoff:
+            command.extend(("--renderer", "opengl", "--size", "640x360"))
         if save is None:
             command.extend(("--world", checkpoint))
         else:
@@ -603,6 +652,7 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                            SLY3_SPLITPRESS4=sweep(5755, 2))
         print(f"Running {region} {checkpoint}", flush=True)
         with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT if handoff else None,  # Position samples use stderr.
                               text=True, errors="replace") as game:
             try:
                 if checkpoint == "21:1807":
@@ -629,6 +679,9 @@ def run(exe, data, checkpoint, frames, route, objectives=(), save=None, final=Fa
                 elif checkpoint in WINDMILLS:
                     check_windmill(game.stdout, checkpoint, usa=region == "USA")
                     print(f"{WINDMILLS[checkpoint][0]} cleared with the original exit", flush=True)
+                elif handoff:
+                    check_wolf_handoff(game.stdout)
+                    print("Wolf hit by all four darts, scope closed and Guru movement confirmed", flush=True)
                 elif checkpoint == "15:3212":
                     print(f"Wolf {check_wolf(game.stdout)}/15, job complete and task 3161 live", flush=True)
                 elif save is None:
@@ -655,6 +708,7 @@ def main():
                        help="Test the PAL boss and final tally with diagnostic power-ups.")
     modes.add_argument("--hackathon-replay", type=Path, metavar="SAVE",
                        help="Replay all six PAL boards with controller inputs (SLY3_HOLLAND_REPLAY build).")
+    modes.add_argument("--wolf-handoff", action="store_true", help="Check Bentley's four darts and Guru control on PAL.")
     modes.add_argument("--wolf-only", action="store_true", help="Ride the wolf through all 15 pilots and the mission exit.")
     modes.add_argument("--rc-defense", action="store_true", help="Finish the full RC defense from 15:3129.")
     modes.add_argument("--ceiling", action="store_true", help="Check the aircraft warning with audio on and off.")
@@ -717,6 +771,9 @@ def main():
         return
     if args.rc_defense:
         run(exe, data, "15:3129", 23000, (HERE / "rc-defense.route").read_text(), defense=True)
+        return
+    if args.wolf_handoff:
+        run(exe, data, "15:3204", 9600, (HERE / "wolf-handoff.route").read_text(encoding="ascii"))
         return
     if args.wolf_only:
         run(exe, data, "15:3212", 16200, (HERE / "wolf-ride.route").read_text())
