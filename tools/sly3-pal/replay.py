@@ -9,9 +9,13 @@ import subprocess
 import tempfile
 
 
-def check_inputs(route):
+def check_inputs(route, *, rc_controls=False):
     # The legacy broadside step can reposition Sly. Only allow normal input and synchronization.
     allowed = {"wait", "waitcmd", "waittask", "waitpo", "input", "chase", "aim", "move", "point", "look", "sail"}
+    if rc_controls:
+        # RC path following and holdbtn only generate pad input. Loops watch
+        # normal script and task progress without requesting either.
+        allowed.update(("drivepath", "holdbtn", "loop", "endloop"))
     steps = [line.split() for line in route.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     if not steps or steps[0] != ["after-warp", "0"]:
         raise ValueError("Missing checkpoint start")
@@ -58,7 +62,7 @@ def verify(lines, expected, strict_events=(), *, save_loaded=False, usa=False):
 
 def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(), *,
         usa_scenarios=(), usa_routes=(), route_aliases=None, route_extensions=None,
-        translate_inputs=None):
+        translate_inputs=None, rc_scenarios=()):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("exe", type=Path)
     parser.add_argument("data", type=Path)
@@ -87,7 +91,7 @@ def run(here, scenarios, verify_trace, description, sizes=None, save_scenarios=(
     suffix = "-usa" if usa and args.scenario in usa_routes else ""
     recording = (route_aliases or {}).get(args.scenario, args.scenario)
     route = here / f"{recording}{suffix}.route"
-    check_inputs(route.read_text(encoding="utf-8"))
+    check_inputs(route.read_text(encoding="utf-8"), rc_controls=args.scenario in rc_scenarios)
     print(f"{region} {checkpoint}, SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
     with tempfile.TemporaryDirectory(prefix=here.name + "-") as directory:
         root = Path(directory)
