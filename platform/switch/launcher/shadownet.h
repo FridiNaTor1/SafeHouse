@@ -179,7 +179,7 @@ protected:
     {
         Label(56, 34, 640, 36, kInk, "ShadowNet");
         PoweredBy();
-        Label(56, 88, 1168, 20, kMuted, "Your SafeHouse account: Cross-Saves between your devices and the leaderboards of Bentley's Hackpack.");
+        Label(56, 88, 1168, 20, kMuted, "Your SafeHouse account: Cross-Saves and trophies on all your devices, and the leaderboards of Bentley's Hackpack.");
 
         Card(56, 134, 642, 446);
         Label(84, 156, 586, 25, kInk, m_creating ? "Create your ShadowNet account" : "Sign in to ShadowNet");

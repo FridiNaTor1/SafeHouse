@@ -114,7 +114,7 @@ public:
     void draw(bool gameRunning) {
         poll();
         m_gameRunning = gameRunning;
-        titleBar("ShadowNet", false, tr("Your SafeHouse account: Cross-Saves between your devices and the leaderboards of Bentley's Hackpack."));
+        titleBar("ShadowNet", false, tr("Your SafeHouse account: Cross-Saves and trophies on all your devices, and the leaderboards of Bentley's Hackpack."));
         messages();
         if (!m_signedIn) {
             if (!m_trophiesBelow) signedOutForms();
