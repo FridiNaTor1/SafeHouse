@@ -31,7 +31,7 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 | 35:4381 | Shark group 2 through 4385 | `shark-second` | PAL |
 | 35:4385 | Shark group 3 through 4389 | `shark-third` | PAL |
 | 35:4389 | Shark group 4, handoff to 1843, arrival at 36:4398 | `shark-fourth` | PAL |
-| 35:1843 | Dive into world 36 at 15835, tunnel 4403, boss 4405/4408, finish 4411, return to 35 at 15964 | `tunnel` | PAL |
+| 35:1843 | Dive into world 36 at 15835, tunnel 4403, boss 4405/4408, finish 4411, return to 35 at 15964 | `tunnel-stick` via `verify-controls.py` | Both |
 | 35:1844 | Three car stages 4418, 4424, 4429 and their jumps, finish 4434 | `bump-charge-jump` via `verify-bump-jump.py` | Both |
 | 35:1845 | Turrets 4438, then 4455 | `air-towers` via `verify-air-route.py` | Both |
 | 35:4457 | Collect 20 bird takedowns, then 4463 | `air-birds` via `verify-airfight.py` | Both |
@@ -58,7 +58,7 @@ The first shark replay steers around the mines placed ahead of the shark.
 It requires both rider handoffs and a fresh L3 ping at the second target.
 The remaining groups start from their own checkpoints.
 
-The tunnel replay deliberately checks a death and retry at 4408. The two
+The tunnel replay uses the left stick for the dive and checks a death and retry at 4408.
 The landing and Gauntlet replays marked **PAL with save** copy a PAL slot with the paraglider purchased.
 The original `gauntlet-ninth` and `gauntlet-tenth` recordings have different hook
 timings. `gauntlet-exit` starts at 38:4501 for the rail section alone.
@@ -68,6 +68,8 @@ central stand 4 each time. `vault-return` checks returning the first key to
 its own stand. `vault-revisit` checks that the central key cannot be picked
 up while the script consumes it. `vault-first` and `vault-exit` isolate the first
 delivery and the world transition respectively.
+
+The final fight requires three hook grabs and twenty hits from Sly. Dr. M stays at 10 HP for the last hit before the handoff to Carmelita. Her six shots must register before the ending can start.
 
 The graphics driver must be available for `rescue-talk` and `credits`. The
 headless `boss` control uses the same fight inputs and requires the movies
