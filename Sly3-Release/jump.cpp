@@ -100,6 +100,13 @@ glm::vec3 VelActor(ACTOR* pa) { return VelAloPos(pa->palo); }  // vt slot 33
 glm::vec3 PosActor(ACTOR* pa) { return PosAloCenter(pa->palo); }
 float GGravityZ(ACTOR* pa) { SOST* ps = Psost(pa->palo); return ps ? ps->dvGravity.z : 0.0f; }  // (+0xE8 +0x88)
 
+// USA 0x1BADC0 / PAL 0x1BB060. A steep probe can remain in pxpFloor
+// while the actor is wedged. Landing and stuck recovery use the same test.
+bool FJumpFloor(const ACTOR* pa)
+{
+    return pa->pxpFloor && F32(0x3F333333) < pa->pxpFloor->normal.z;
+}
+
 // the custom entry's probe point (+0x218: the base point's world position)
 glm::vec3 PosProbe0(ACTOR* pa)
 {
@@ -156,8 +163,7 @@ bool FActorBelowFloorSoon(ACTOR* pa, float dt)
 
 bool FActorFloorSoon(ACTOR* pa, float dt) { return FActorBelowFloorSoon(pa, dt); }
 
-// orig: 0x0019C8D0 (the jump's slot 99: what the actor may do in the air)
-// orig: 0x0019A098 (falling held by contacts: at least 1 s after tPrev (and the stamp, which it sets), no floor contact
+// orig: 0x0019A098 (falling held by contacts: at least 1 s after tPrev (and the stamp, which it sets), no landable floor
 // (+0x208): the actor's contacts' normals (toward the actor: the other end's negated) take up the gravity's direction
 // (-z) as far as they can (the Gram system N_i . N_j w = N_i . down solved by 0x11AD30, w in [0, FLT_MAX]); stuck
 // when what is left of down, down + sum w_i N_i, has z above -0.1)
@@ -170,7 +176,7 @@ bool FActorStuckOnContacts(ACTOR* pa, float tPrev, float* ptStamp)
         if (t - *ptStamp < 1.0f) return false;
         *ptStamp = t;
     }
-    if (pa->pxpFloor) return false;
+    if (FJumpFloor(pa)) return false;  // USA 0x1BAE60 / PAL 0x1BB100
     OXA* poxa = pa->palo && pa->palo->psort ? pa->palo->psort->poxa : nullptr;
     if (!poxa) return false;
     std::vector<glm::vec3> anormal;
@@ -190,6 +196,7 @@ bool FActorStuckOnContacts(ACTOR* pa, float tPrev, float* ptStamp)
     return -0.1f < sum.z;
 }
 
+// orig: 0x0019C8D0 (the jump's slot 99: what the actor may do in the air)
 bool FJumpCanDo(const JUMP* pj, int k)
 {
     const auto fFree = [pj] {
@@ -890,7 +897,7 @@ void UpdateJumpTransitions(JUMP* pj)
 {
     ACTOR* pa = pj->pactor;
     const glm::vec3 v = VelActor(pa);
-    bool fFloor = pa->pxpFloor && F32(0x3F333333) < pa->pxpFloor->normal.z;  // (+0x208's +0x88)
+    const bool fFloor = FJumpFloor(pa);
     for (int iter = 0; iter < 32; ++iter)
     {
         const int s5 = pj->state;

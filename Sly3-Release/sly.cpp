@@ -184,6 +184,10 @@ void ActorNextLookTime(ACTOR* pa)
 // 3: 0x1000, 4: 0x100, else 8. Without a target the original's side is a leftover register: 0 here)
 uint32_t GrfActorLookMask(ACTOR* pa)
 {
+    // USA 0x155BA4 / PAL 0x155B9C: a worn outfit uses the neutral idle mask.
+    // China's disguise SM 7933 has only the 0x8 loop. A look target would
+    // strand it without a playing clip. Scripted outfit holds still allow looks.
+    if (pa->palo && FOutfitWorn3(pa->palo)) return 8;
     int n = 0;
     if (pa->ploLook)
     {
@@ -1550,7 +1554,9 @@ void UpdateSlyTransitions(SLY* p)
         case Stand: case Run: case Walk: case Target: case Sneak: case Pickpocket: case Throw: fFall = true; break;
         default: break;
         }
-        if (fFall && 0.1f < g_clock.t - p->tFloor)
+        // USA 0x2503C8 / PAL 0x250A30 check slot 66 even without a parent.
+        // Scripts can lock both translation and rotation without floor contacts.
+        if (fFall && 0.1f < g_clock.t - p->tFloor && !FAloStill(p->palo))
         {
             // A script can fix Sly to a moving parent instead of a floor (the Holland
             // truck lock and the handoff to the truck). Falling would cancel his

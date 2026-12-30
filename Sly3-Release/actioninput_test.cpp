@@ -11,6 +11,7 @@
 #include "clock.h"
 #include "gang.h"
 #include "joy.h"
+#include "jump.h"
 #include "lo.h"
 #include "menuwheel.h"
 #include "objmethod.h"
@@ -387,6 +388,37 @@ int sly2actions::SelfTest() {
     bentleyObject.pcls = &g_acls[S3CID(0x37)];
     auto* bentley = dynamic_cast<BENTLEY*>(PstepNew(&bentleyObject));
     check(bentley != nullptr, "native Bentley created for context checks");
+    // Both players can be held up by a steep floor probe and a second contact.
+    // Neither surface is landable alone. Exercise the actual contact solver.
+    if (sly && bentley) {
+        for (ACTOR* actor : {static_cast<ACTOR*>(sly), static_cast<ACTOR*>(bentley)}) {
+            ALO* object = actor->palo;
+            OXA contacts{};
+            OX pair{};
+            XP slope{}, side{};
+            object->psort = std::make_shared<SORT>();
+            object->psort->poxa = &contacts;
+            contacts.pox = &pair;
+            pair.pxp = actor->pxpFloor = &slope;
+            slope.xpk = 0xE;
+            slope.axpd[0].paloRoot = side.axpd[1].paloRoot = object;
+            slope.normal = {0.8f, 0, 0.6f};
+            side.normal = {1, 0, 0};
+            const float start = g_clock.t - 2;
+            check(!FActorStuckOnContacts(actor, start, nullptr), "a single sliding slope permits a fall");
+            slope.pxpNext = &side;
+            float stamp = start;
+            check(!FActorStuckOnContacts(actor, g_clock.t - 0.5f, &stamp) && stamp == start,
+                  "brief contact beside a wall does not trigger recovery");
+            check(FActorStuckOnContacts(actor, start, &stamp) && stamp == g_clock.t,
+                  "a steep probe cannot block recovery when a wall stops the slide");
+            check(!FActorStuckOnContacts(actor, start, &stamp), "contact recovery observes its cooldown");
+            slope.normal = {0, 0, 1};
+            check(!FActorStuckOnContacts(actor, start, nullptr), "a landable floor takes priority over recovery");
+            actor->pxpFloor = nullptr;
+            object->psort.reset();
+        }
+    }
     if (bentley) {
         LO vanishedGuard;
         vanishedGuard.fInWorld = false;
