@@ -43,6 +43,7 @@
 
 extern int g_frameJoy;
 void ResetProjectiles();
+void TakePickupRcCar3(LO*, LO*);   // game/rccar3.cpp
 
 // Runs without a disc, window or controller. Samples physical bindings through the production input path.
 int sly2actions::SelfTest() {
@@ -448,6 +449,33 @@ int sly2actions::SelfTest() {
         UnmarkAloDirty(&mine);
         UnmarkAloDirty(&pocket);
         g_acls[S3CID(0x30)] = oldAlo;
+    }
+
+    // The charm's amount is optional. Missing and explicitly zero differ.
+    {
+        const auto oldCar = g_acls[0x55], oldCharm = g_acls[0x69];
+        for (int cid : {0x55, 0x69}) {
+            g_acls[cid].cid = cid;
+            g_acls[cid].cidLast = sly3::gen::aclass[cid].cidLast;
+        }
+        ALO car, charm;
+        car.pcls = &g_acls[0x55];
+        charm.pcls = &g_acls[0x69];
+        car.SetField(0, 0x170, 100);
+        SetSoHealth3(&car, 74);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 84, "an unconfigured RC charm restores ten hit points");
+        charm.SetField3(0, 0x1AC, 0);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 84, "an explicit zero overrides the charm default");
+        charm.SetField3(0, 0x1AC, 7);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 91, "RC healing follows the authored amount");
+        charm.SetField3(0, 0x1AC, 25);
+        TakePickupRcCar3(&car, &charm);
+        check(NSoHealth3(&car) == 100, "an RC charm cannot exceed the car's maximum");
+        g_acls[0x55] = oldCar;
+        g_acls[0x69] = oldCharm;
     }
 
     // Minimal native actors let us check context selection without loading a level.
