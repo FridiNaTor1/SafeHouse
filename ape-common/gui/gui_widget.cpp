@@ -927,6 +927,21 @@ void Label_Measure(const Widget& w, float* width, float* height) {
     labelBlock(w, layoutLines(w, labelText(w, prompts)), width, height);
 }
 
+bool Glyph_Draw(const Font& f, uint32_t ch, float x, float y, float side, uint8_t alpha) {
+    const FontPageRef* r;
+    const Glyph* g;
+    float s;
+    if (!glyphOf(f, ch, &r, &g, &s) || !r->page->texture || g->w < 1 || g->h < 1) return false;
+    const GuiTexture* t = r->page->texture;
+    const TexHandle th = Texture_Handle(r->page->texture);
+    if (!th || !t->width || !t->height) return false;
+    const float k = side * 0.5f / float(std::max(g->w, g->h)), hw = float(g->w) * k, hh = float(g->h) * k;
+    const uint8_t c[4] = {255, 255, 255, alpha};
+    DrawRect(th, x - hw, y - hh, x + hw, y + hh, c, float(g->x) / float(t->width), float(g->y) / float(t->height),
+             float(g->x + g->w) / float(t->width), float(g->y + g->h) / float(t->height));
+    return true;
+}
+
 bool Widget_Hit(const Widget& w, float sx, float sy) {
     const Affine& m = w.world;
     const float det = m.a * m.d - m.b * m.c;

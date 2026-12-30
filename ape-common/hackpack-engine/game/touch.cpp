@@ -238,9 +238,9 @@ struct State {
     bool mouseDown = false;
     float mx = -1, my = -1;
     bool clickNow = false, moveNow = false, tapped = false;
-    // labels (the game's font: the PS3 glyphs, U+1007 Circle, U+100F Start, U+1010 Select, U+100C R2)
+    // labels (the game's font: the PS3 glyphs, U+100C R2)
     std::unique_ptr<gui::Widget> root;
-    gui::Widget *startLabel = nullptr, *specialLabel = nullptr, *selectLabel = nullptr, *backLabel = nullptr, *hint = nullptr;
+    gui::Widget *specialLabel = nullptr, *hint = nullptr;
 } g;
 
 void press(uint32_t bits, int frames = 4) {
@@ -547,6 +547,11 @@ void drawButton(float cx, float cy, float r, bool held, const uint8_t col[4], gu
     }
 }
 
+// a pad button's own picture (the font's PS3 glyph) in the middle of a round button, as large as the ring's inside
+void drawGlyph(float cx, float cy, float r, uint32_t ch) {
+    if (const gui::Font* f = gui::Font_Find("FontMinigames")) gui::Glyph_Draw(*f, ch, cx, cy, r * 1.5f, 255);
+}
+
 }  // namespace
 
 void Init() {
@@ -577,17 +582,14 @@ void Draw() {
         g.root = std::make_unique<gui::Widget>();
         g.root->name = "TouchControls";
         static const uint8_t white[4] = {255, 255, 255, 255};
-        g.startLabel = label(0.5f, white);
         g.specialLabel = label(0.5f, white);
-        g.selectLabel = label(0.45f, white);
-        g.backLabel = label(0.5f, white);
         g.hint = label(0.55f, white);
     }
     const Situation& s = g.sit;
     const Layout L = layout();
     uint8_t col[4];
     palette(s.ctx, col);
-    for (gui::Widget* w : {g.startLabel, g.specialLabel, g.selectLabel, g.backLabel, g.hint}) w->visible = false;
+    for (gui::Widget* w : {g.specialLabel, g.hint}) w->visible = false;
     auto put = [](gui::Widget* w, float x, float y, const std::string& text) {
         w->visible = true;
         w->position[0] = x, w->position[1] = y;
@@ -595,17 +597,17 @@ void Draw() {
     };
     if (s.ctx != Ctx::Menu || s.hubCanPause) {
         drawButton(L.startX, L.startY, kSmallR, g.startHeld, col, 0);
-        put(g.startLabel, L.startX, L.startY + 2, "\xE1\x80\x8F");
+        drawGlyph(L.startX, L.startY, kSmallR, 0x100F);
     }
     if (s.ctx == Ctx::Menu) {
         // the Back capsule (Circle)
         drawButton(L.backX, L.backY, kSmallR, false, col, 0, 0.8f);
-        put(g.backLabel, L.backX, L.backY + 2, "\xE1\x80\x87");
+        drawGlyph(L.backX, L.backY, kSmallR, 0x1007);
     } else {
         if (s.ctx == Ctx::SR) {
             // Select: the tilt's level := now
             drawButton(L.selX, L.selY, kSmallR, false, col, 0);
-            put(g.selectLabel, L.selX, L.selY + 2, "\xE1\x80\x90");
+            drawGlyph(L.selX, L.selY, kSmallR, 0x1010);
             // the tilt hint during the countdown and the first seconds: the Vita build's own lines (all 16 languages)
             if (g.hintTime < 6.0f) {
                 const char* a = gui::Strings_Get(0x5fe12320u);   // motion sensors: move by tilting
