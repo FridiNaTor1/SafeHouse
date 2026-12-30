@@ -256,9 +256,9 @@ bool FResetToTrail(VEHICLE& v, bool fFlag)
 }
 
 // A tumble over the inner lip in Bump-Charge-Jump can miss the pit
-// sensor altogether. Only on the closed charging lanes, below the entire
-// lane by more than the maximum return arc (2 s at 500 units/s), offer
-// the ordinary pit contact. Ramp launches and other missions are separate.
+// sensor altogether, even after the fifth pickup opens the exit. Offer the
+// ordinary pit contact only below the entire lane by more than the maximum
+// return arc (2 s at 500 units/s). The scripted jumps are separate.
 bool BelowChargeLane(VEHICLE& v)
 {
     if (!g_tasks3.pjobCur || g_tasks3.pjobCur->oid != 4412 || v.rc.hurt > 0.0f ||
@@ -269,13 +269,16 @@ bool BelowChargeLane(VEHICLE& v)
     const float z = PosAloCenter(v.owner).z;
     constexpr float clearance = 1000.0f;
     if (!v.rc.trail.empty() && z >= v.rc.trail.front().first.z - clearance) return false;
-    static constexpr struct { OID task, path; } lanes[] = {
-        {4418, 15956}, {4424, 15970}, {4429, 15981},
+    static constexpr struct { OID charge, exit, path; } lanes[] = {
+        {4418, 4421, 15956}, {4424, 4426, 15970}, {4429, 4431, 15981},
+    };
+    const auto active = [](OID oid) {
+        const TASK3* task = PtaskFind3(oid);
+        return task && task->pjob == g_tasks3.pjobCur && task->nState == 1;
     };
     for (const auto& lane : lanes)
     {
-        const TASK3* task = PtaskFind3(lane.task);
-        if (!task || task->pjob != g_tasks3.pjobCur || task->nState != 1) continue;
+        if (!active(lane.charge) && !active(lane.exit)) continue;
         LO* path = PloFindSwObjectByOid(g_psw, lane.path);
         const CRV* curve = path ? PcrvFromLo(path) : nullptr;
         if (!curve || curve->apos.empty()) return false;
