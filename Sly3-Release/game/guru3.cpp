@@ -501,12 +501,12 @@ int GuruOverlapKind(ALO* palo, ALO* pOther)
     for (LO* plink : {p->ploRide, p->ploRideLast})
     {
         if (!FBasicLive(plink)) continue;
-        LO* pg = PloRideGuard3(plink);
-        // Sly owns his own ride link. Keep only the carrier out of the
-        // normal contact response, including the first 0.1 s after leaving.
-        if (!pg && (plink == p->ploRide || g_clock.t - p->tRideLast < 0.1f))
-            for (LO* q = plink->paloParent; q; q = q->paloParent)
-                if (q->Cid() == CID_JT) { pg = q; break; }
+        // Sly owns his own ride link. Do not scan the world's guards on
+        // every contact, even after the 0.1 s dismount interval expires.
+        LO* pg = plink->paloParent;
+        while (pg && pg->Cid() != CID_JT) pg = pg->paloParent;
+        if (pg && plink != p->ploRide && g_clock.t - p->tRideLast >= 0.1f) continue;
+        if (!pg) pg = PloRideGuard3(plink);
         if (!pg) continue;
         for (LO* q = pOther; q; q = q->paloParent)
             if (q == pg) { kind = std::max(kind, 3); break; }
