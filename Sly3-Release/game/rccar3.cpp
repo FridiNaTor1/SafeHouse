@@ -215,6 +215,10 @@ void JumpToAnchor(VEHICLE& v, float limit)
         // too far: put there at once (vt slots 29 / 30)
         SetAloPos(v.owner, rc.jumpTarget);
         SetAloRotation(v.owner, rc.jumpBasis);
+        // This path bypasses mode 4 and therefore its exit cleanup. Carrying
+        // the impact speed through the restore sends the car below the road.
+        SetAloVelocityTo(v.owner, glm::vec3(0.0f));
+        SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
         return;
     }
     rc.jumpDuration = t;
@@ -252,12 +256,53 @@ bool FResetToTrail(VEHICLE& v, bool fFlag)
     return true;
 }
 
+// A tumble over the inner lip in Bump-Charge-Jump can miss the pit
+// sensor altogether. Only on the closed charging lanes, below the entire
+// lane by more than the maximum return arc (2 s at 500 units/s), offer
+// the ordinary pit contact. Ramp launches and other missions are separate.
+bool BelowChargeLane(VEHICLE& v)
+{
+    if (!g_tasks3.pjobCur || g_tasks3.pjobCur->oid != 4412 || v.rc.hurt > 0.0f ||
+        !v.rc.trailOn || !FDrivingMissionRcCar3(v.owner) || NSoHealth3(v.owner) <= 0 ||
+        CwheelContact(v) || VelAloPos(v.owner).z >= 0.0f) return false;
+    const SOST* physics = Psost(v.owner);
+    if (!physics || physics->cnstrLin.kind || physics->cnstrAng.kind) return false;
+    const float z = PosAloCenter(v.owner).z;
+    constexpr float clearance = 1000.0f;
+    if (!v.rc.trail.empty() && z >= v.rc.trail.front().first.z - clearance) return false;
+    static constexpr struct { OID task, path; } lanes[] = {
+        {4418, 15956}, {4424, 15970}, {4429, 15981},
+    };
+    for (const auto& lane : lanes)
+    {
+        const TASK3* task = PtaskFind3(lane.task);
+        if (!task || task->pjob != g_tasks3.pjobCur || task->nState != 1) continue;
+        LO* path = PloFindSwObjectByOid(g_psw, lane.path);
+        const CRV* curve = path ? PcrvFromLo(path) : nullptr;
+        if (!curve || curve->apos.empty()) return false;
+        for (const auto& point : curve->apos)
+            if (z >= (curve->mat * glm::vec4(point, 1.0f)).z - clearance) return false;
+        return true;
+    }
+    return false;
+}
+
 // orig3 0x2045B0: the trail (a point every 200 units while driven upright on four wheels); stalled 0.15 s on its
 // back or stuck: back on the trail
 void UpdateTrail(VEHICLE& v, bool landed)
 {
     VEHICLERC3& rc = v.rc;
     if (rc.mode != 1) return;
+    if (BelowChargeLane(v))
+    {
+        CTMSG fall;
+        fall.ploReceiver = v.owner;
+        fall.grfFilter = 0x4000;
+        fall.pos = PosAloCenter(v.owner);
+        fall.vec = VelAloPos(v.owner);
+        PaloAcceptContact(&fall);
+        return;
+    }
     const bool repeated = landed && rc.retryHop;
     rc.retryHop = false;
     // 0x205920: on the ground, slower than 50, and either upright, driven and not on four wheels, or on its back and
