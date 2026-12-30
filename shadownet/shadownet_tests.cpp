@@ -16,6 +16,14 @@
 using namespace shadownet;
 
 static int failures = 0;
+static void setVariable(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value ? value : "");
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
 #define CHECK(x)                                                                \
     do {                                                                        \
         if (!(x)) {                                                             \
@@ -121,6 +129,10 @@ static int unitTests(const fs::path& scratch) {
         speedrun::init(user);
         CHECK(!speedrun::active());
         std::ofstream(user / "speedrun.txt") << "sly2.any\n";
+        setVariable(speedrun::kOfferEnv, nullptr);
+        speedrun::init(user);
+        CHECK(!speedrun::offered() && !speedrun::active());   // (not offered: a run it is started with is ignored)
+        setVariable(speedrun::kOfferEnv, "1");
         speedrun::init(user);
         CHECK(speedrun::board() == "sly2.any" && speedrun::category() == "any");
         std::ofstream(user / "speedrun.txt") << "bad board!\n";

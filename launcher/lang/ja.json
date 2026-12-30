@@ -1360,7 +1360,7 @@
   "Your other devices are signed out afterwards.": "変更後、ほかのデバイスはログアウトします。",
   "Your password was changed. Sign in with the new one.": "パスワードを変更しました。新しいパスワードでログインしてください。",
   "Your password was changed. Your other devices are signed out.": "パスワードを変更しました。ほかのデバイスはログアウトしました。",
-  "Your SafeHouse account: Cross-Saves between your devices and the leaderboards of every game.": "あなたの SafeHouse アカウント：デバイス間の Cross-Saves と全ゲームのランキング。",
+  "Your SafeHouse account: Cross-Saves between your devices and the leaderboards of Bentley's Hackpack.": "あなたの SafeHouse アカウント：デバイス間の Cross-Saves とBentley's Hackpack のランキング。",
   "Your ShadowNet account and everything stored for it were deleted.": "ShadowNet アカウントと保存されていたすべてのデータを削除しました。",
   "Your ShadowNet session ended. Sign in again.": "ShadowNet のセッションが終了しました。もう一度ログインしてください。",
   "%s: Speedrunner mode": "%s：スピードランモード",
