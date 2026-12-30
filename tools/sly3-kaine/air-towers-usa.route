@@ -1,0 +1,45 @@
+after-warp 0
+# The USA briefing ends 50 frames sooner. The late shield cycles move.
+# Match the eastern and northern attack timing to the USA disc.
+waitcmd 4437 52 2200 ever
+waitpo 16018 150
+input 250 LX=0@8+37,LY=0@56+7,R1@218+32
+input 54 CIRCLE@1+3,LX=0@1+3
+point 116 -15890 -6350 -1131 SQUARE@1+116 obj=0x2F:16520:0
+point 53 -15890 -6350 -1131 R1@1+53 obj=0x2F:16520:0 aimed=0.024
+point 209 -26500 -14500 -1830 -
+point 154 -13364 -13748 -2686 R1@110+44 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=255@1+3
+point 153 -1279 -15958 -2233 - obj=0x2F:16520:0
+point 86 -1952 -10579 -2426 R1@40+47 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=255@1+3
+point 72 -1279 -15958 -2233 SQUARE@1+72,R1@35+38 obj=0x2F:16520:0
+point 36 -1279 -15958 -2233 R1@1+36 obj=0x2F:16520:0 aimed=0.024
+point 293 12157 -12537 -2321 R1@141+152 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=0@1+3
+point 70 11051 -4356 -1622 SQUARE@1+70 obj=0x2F:16520:0
+point 22 11051 -4356 -1622 R1@1+22 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=255@1+3
+point 115 19200 150 300 CROSS@1+115
+point 125 21856 9699 -2733 R1@34+92 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=0@1+3
+point 144 4715 4325 -6 SQUARE@1+144 obj=0x2F:16520:0
+point 92 4715 4325 -6 R1@34+59 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=255@1+3
+point 127 7705 15820 -1602 SQUARE@1+127,R1@98+30 obj=0x2F:16520:0
+point 118 7705 15820 -1602 R1@1+118 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=0@1+3
+point 96 -3362 15800 -1102 SQUARE@1+96,R1@69+28 obj=0x2F:16520:0
+point 86 -3362 15800 -1102 R1@1+86 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=255@1+3
+point 104 -5047 25577 -2733 SQUARE@1+104,R1@65+40 obj=0x2F:16520:0
+point 13 -5047 25577 -2733 R1@1+13 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=0@1+3
+point 176 -5061 4105 -906 SQUARE@1+176 obj=0x2F:16520:0
+point 76 -5061 4105 -906 CROSS@1+76 obj=0x2F:16520:0
+point 135 -5061 4105 -906 R1@1+135 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=255@1+3
+point 152 -5520 -2967 -56 R1@1+152 obj=0x2F:16520:0 aimed=0.024
+input 54 CIRCLE@1+3,LX=255@1+3
+waitcmd 4456 16 1800 ever
+waittask 4457 1 420 -
