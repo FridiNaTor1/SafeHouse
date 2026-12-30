@@ -157,7 +157,7 @@ struct CTMSG
 
 // (Sly 3) the contact as a splice object: Sly 3's hit record is a BASIC (class 0xC4, 0x60 bytes, made by orig3 0x240CB0)
 // whose options the scripts read and write in their event 12 handler: 276 the sender (+0x14), 556 the receiver (+0x1C),
-// 123 the kind (+0x20 = grfFilter), 124 the amount (+0x24 = nState), 64 the direction (+0x40), 1495 the accepted bytes
+// 123 the kind (+0x20 = grfFilter), 124 the amount (+0x24 = nState), 125 the fatal flag (+0x28), 64 the direction (+0x40), 1495 the accepted bytes
 // (+0x50 = grfAccepted; 0 makes the receiver ignore it). Lives only while the event runs.
 struct CTMSGBASIC3 : BASIC
 {

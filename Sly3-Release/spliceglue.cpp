@@ -1142,6 +1142,12 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
             if (bifk == 111) r.SetS32(std::abs(pc->nState));
             else if (bifk == 110) pc->nState = pc->nState < 0 ? -n() : n();
             break;
+        // Native +0x28 is a single flag. Scripted and physical senders use
+        // separate fields, so a scripted clear must also clear the other one.
+        case 1649:
+            if (bifk == 111) r.SetBool(pc->nKill3 || pc->fKill3);
+            else if (bifk == 110) pc->nKill3 = pc->fKill3 = n() != 0;
+            break;
         case 1651: if (bifk == 111) r.SetS32(static_cast<int>(pc->grfAccepted)); else if (bifk == 110) pc->grfAccepted = static_cast<uint32_t>(n()); break;
         default:
             if (std::getenv("SLY2N_OPTIONPRINT")) std::fprintf(stderr, "option bif %d id %d of a hit record: not ported\n", bifk, optid);
