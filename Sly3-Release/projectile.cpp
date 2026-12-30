@@ -5,6 +5,8 @@
 // build/hand_wip/func_0013B860.cpp).
 
 #include "projectile.h"
+#include "regionids.h"
+#include "game/scptgame3.h"
 #include "game/sly3.h"
 #include "worldglobals.h"
 #include "pccharacter.h"   // (PC addition, debug menu only: Carmelita's shot)
@@ -20,6 +22,7 @@
 #include "lo.h"
 #include "lox.h"
 #include "objmethod.h"
+#include "pe.h"
 #include "po.h"
 #include "so.h"
 #include "spliceobj.h"
@@ -59,6 +62,7 @@ struct PROJ
     };
     float tEnd = FLT_MAX;          // +0x154: when the flight ends (0x13B5C8; D_002A4B1C after the end)
     int fHit = 0;                  // +0x174: the impact recorded (0x13B428)
+    LO* waterImpact = nullptr;    // Sly 3 +0x1C0 for the water impact
     glm::vec3 posHit{0.0f};        // +0x180
     glm::mat3 matHit{1.0f};        // +0x190
     glm::vec3 vHit{0.0f}, wHit{0.0f};  // +0x1C0 / +0x1D0
@@ -96,7 +100,7 @@ uint32_t Ib3Projectile(const LO* plo, uint32_t ib)
     case 0x16C: return 0xFFFF;     // (Sly 3's EOPID 432 has no field: the default)
     case 0x1E0: case 0x1E4: case 0x1EC: case 0x1F0: case 0x1F4: return ib - 0x1C;
     case 0x260: case 0x264: case 0x26C: case 0x270: case 0x274: return ib - 0x20;
-    default: return ib;
+    default: return ib >= 0x238 && ib < 0x260 ? ib - 0x20 : ib;   // the missiles' two lists (OverlapKindMissile)
     }
 }
 // (a translated offset is the original's: read where the option is stored, brx.h OptionFieldKey; natively the load
@@ -179,6 +183,24 @@ void ExpireIn(ALO* palo, float g)
     p.tEnd = std::min(p.tEnd, g_clock.t + g);
 }
 
+// orig3 0x14C0B8: a kind-0 projectile entering the water ends at its impact.
+void OnProjectileWaterMessage(LO* plo, int msgk, void* pv)
+{
+    if (msgk != 6 || !pv) return;
+    const auto& message = *static_cast<const PROJECTILEWATERMSG*>(pv);
+    if (message.target != plo || !message.water || message.water->Cid() != 0x65) return;
+    ALO* palo = static_cast<ALO*>(plo);
+    if (UField(palo, 0x150, 0) != 0 || !palo->fInWorld) return;
+    PROJ& p = Proj(palo);
+    if (!p.fHit)
+    {
+        RecordHit(palo, PosAloCenter(palo), AXIS_Z);
+        p.waterImpact = message.water;
+    }
+    ExpireIn(palo, 0.0f);
+}
+NATIVEFN3(0x14C0B8, OnProjectileWaterMessage);
+
 // orig: 0x0013B5E8: the objects near the impact the end hits: the world's entries within the larger radius (0x20FC60
 // with the filter 0x20FA10: not bit 48, not the thrown object's own), not of tag 1 nor of the thrower's attachment,
 // those with a tree touched by the sphere (0x1A93C8: a player's radius +0x160, else +0x15C); each object once
@@ -257,7 +279,14 @@ void EndProjectile(ALO* palo)
     SetAloRotation(palo, p.matHit);
     SetAloVelocityTo(palo, p.vHit);
     SetAloAngVelocityTo(palo, p.wHit);
-    if (LO* owner = ProjectileOwner(palo))
+    LO* owner = ProjectileOwner(palo);
+    if (owner && FCidDerivedFrom(owner->Cid(), sly3::CID_PE))
+    {
+        // PAL 0x14D020 -> 0x25DFB0 starts a PE on its own emission frame before removal.
+        // The timed throw in Turf War (144890) uses the one-shot effect 144891.
+        TriggerPeFromAnimation(owner);
+    }
+    else if (owner)
     {
         // orig: 0x0013B860. The first word is BURSTPARAMS flags (source | density), not a listener message.
         BURSTPARAMS burst;
@@ -283,6 +312,28 @@ void EndProjectile(ALO* palo)
     p.fHit = 0;
     p.tEnd = FLT_MAX;
     HandleLoSpliceEvent(palo, 5, false, 0, nullptr);  // (vt slot 3: event 5)
+    p.waterImpact = nullptr;
+}
+
+// Retail missiles inherit water impacts and end immediately when their target leaves the world.
+void OnMissileMessage3(LO* plo, int kind, void* payload)
+{
+    OnProjectileWaterMessage(plo, kind, payload);
+    if (kind != 1 || !payload) return;
+    const auto it = MpProj().find(plo);
+    if (it != MpProj().end() && it->second.target == payload)
+        EndProjectile(static_cast<ALO*>(plo));
+}
+NATIVEFN3(0x1D6E78, OnMissileMessage3);
+
+void SetMissileTargetReference(ALO* missile, PROJ& flight, LO* target)
+{
+    if (flight.target == target) return;
+    const bool notifySly3 = FScripts3Active();
+    if (notifySly3 && flight.target) RemoveLoListener(flight.target, missile);
+    flight.target = target;
+    if (notifySly3 && target)
+        AddLoListener(target, missile, [missile](int kind, void* payload) { OnMissileMessage3(missile, kind, payload); });
 }
 
 // orig: 0x0013AC18 (up to four enabled point descriptions whose parent attachments meet the flight segment)
@@ -446,6 +497,7 @@ void ResetProjectileInstance(LO* plo, LO*)
     p.fHit = 0;
     p.tEnd = FLT_MAX;
     p.attachment = nullptr;
+    p.waterImpact = nullptr;
     SetProjectileLauncher(palo, palo);
     SetAloCnstrLin(palo, 0);
     SetAloCnstrAng(palo, 0);
@@ -456,11 +508,25 @@ void ResetProjectileInstance(LO* plo, LO*)
 }
 NATIVEFN(0x13BB80, ResetProjectileInstance);
 
+// orig3: 0x1D6ED8 / 0x1D6F00 (a count at ib, then the four entries)
+void AddMissilePass(LO* plo, uint32_t ib, int n)
+{
+    const uint32_t c = plo->U32Field3(0, ib, 0);
+    if (c >= 4) return;
+    plo->SetField3(0, ib + 4 + 4 * c, static_cast<uint32_t>(n));
+    plo->SetField3(0, ib, c + 1);
+}
+
 struct INITPROJECTILE
 {
     INITPROJECTILE()
     {
         RegisterLoUpdate(0x13AB58, UpdateProjectile);
+        RegisterObjectGetter3(445, [](LO* plo) {
+            CRef result;
+            result.SetBasic(Proj(plo).waterImpact);
+            return result;
+        });
         RegisterObjectGetter(394, [](LO* plo) { CRef r; r.SetBasic(ProjectileOwner(plo)); return r; });
         // Sly 2's EOPID 397 = Sly 3's 442 (option 552): the launcher that threw it (+0x200, Sly 3 +0x1E8: 0x14D1F0 from the
         // launch 0x212770). E.g. the turf war's wave guards' s12 (job 2139's s6087): a hit from a projectile (class 0x59)
@@ -501,6 +567,11 @@ struct INITPROJECTILE
             if (FCidDerivedFrom(plo->Cid(), S3CID(0x4F))) ExpireIn(static_cast<ALO*>(plo), GArg(a, 0));
             return CRef(TAGK_Void);
         });
+        // orig3: 0x00105B18 / 0x00105BA0 (EOPIDs 449 / 450): 0x1D6ED8 / 0x1D6F00 each add an oid / a class, four at most,
+        // to the lists OverlapKindMissile passes through, e.g. the Panda King's rockets 35210 one another. Both lists
+        // stayed empty: the rockets of a volley blew each other up in the air
+        RegisterObjectMethod3(0x105B18, [](LO* plo, const std::vector<CRef>& a) { AddMissilePass(plo, 0x218, NArg(a, 0)); return CRef(TAGK_Void); });
+        RegisterObjectMethod3(0x105BA0, [](LO* plo, const std::vector<CRef>& a) { AddMissilePass(plo, 0x22C, NArg(a, 0)); return CRef(TAGK_Void); });
         // orig: 0x00104CF8 (EOPID 390, option 493's thunk): 0x13B860, the end now (the blast's hits, its event 5), e.g.
         // the Ep3 TNT barrel's charge 18407 (cid 0x4F): the barrel's fuse clip (ASEG 98049's start event: block 95845
         // module 2) sets it off; its event 5 (module 3) then has the dispenser 95844 drop the next barrel (1311)
@@ -542,6 +613,7 @@ void OnRemoveMissile(LO* plo)
     PROJ& p = it->second;
     ApplyAsegCur(nullptr, static_cast<ALO*>(plo), 0.0f, 1.0f, 0, &p.flightClip);
     DeleteCtrl(&p.motionController);
+    if (FScripts3Active()) SetMissileTargetReference(static_cast<ALO*>(plo), p, nullptr);
     if (std::getenv("SLY2N_HOMINGTRACE"))
     {
         int motionControllers = 0;
@@ -560,7 +632,7 @@ namespace
 void SetMissileTarget(ALO* palo, LO* target, const glm::vec3& point)
 {
     PROJ& p = Proj(palo);
-    p.target = target;
+    SetMissileTargetReference(palo, p, target);
     p.targetPoint = point;
     ASEG* clip = nullptr;
     for (const auto& part : palo->apart)
@@ -688,11 +760,22 @@ int OverlapKindProjectile(ALO* pa, ALO* pb)
 {
     int r = OverlapKindAlo(pa, pb);
     const LO* plaunch = Proj(pa).plaunch;
-    if (plaunch && PloRoot(pb) == PloRoot(const_cast<LO*>(plaunch))) r = std::max(r, 1);  // 0x134310
+    if (plaunch && PloRoot(pb) == PloRoot(const_cast<LO*>(plaunch))) return std::max(r, 1);  // 0x134310
+
+    // Holland's RC hook is relaunched by Splice without a proxy reset. Its
+    // fixed constraints and the tank's fixed root make the broad phase skip
+    // the pair. Only request a geometry test while npc_tank has enabled the
+    // turret's hook response (option 127). Event 12 still decides the catch.
+    // (h_ext: rc_chopper's hook, npc_tank's turret)
+    if (r == 1 && pa->oid == sly3::OidFromUsa(88859))
+        if (const OXA* other = Poxa(pb))
+            for (const SOE* entry : other->apsoe)
+                if (entry->palo && entry->palo->oid == sly3::OidFromUsa(92371) && GrfAloXpBytes(entry->palo, 0x100) == 2)
+                    return 2;
     return r;
 }
 // orig: 0x001B1F40 (classes 0x50..0x52, vt slot 61): 0x13BBF8, and at least 1 with the objects of the oid list
-// (+0x238 count, +0x23C) and of the class list (+0x24C count, +0x250)
+// (+0x238 count, +0x23C) and of the class list (+0x24C count, +0x250) (Sly 3: +0x218 and +0x22C)
 int OverlapKindMissile(ALO* pa, ALO* pb)
 {
     int r = OverlapKindProjectile(pa, pb);

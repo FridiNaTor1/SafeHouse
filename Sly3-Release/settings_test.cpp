@@ -44,6 +44,14 @@ int SettingsSelfTest()
     Check(!Has(st::sly2ToIni(d), "Camera Left/Right"), "no camera options in Sly 2's file");
     Check(d.game.mode3d == 0 && Has(td, "3D Mode = Off"), "the 3-D mode off by default");
     Check(!Has(st::sly2ToIni(d), "3D Mode"), "no 3-D mode in Sly 2's file");
+#ifdef _WIN32
+    Check(Has(td, "OpenGL Presentation = Automatic"), "OpenGL presentation is automatic by default");
+    Check(!Has(st::sly2ToIni(d), "OpenGL Presentation"), "no OpenGL presentation key in Sly 2's file");
+    Check(Has(td, "Controller Speaker = Off") && !Has(st::sly2ToIni(d), "Controller Speaker"),
+          "the controller speaker is a Sly 3 opt-in");
+#else
+    Check(!Has(td, "OpenGL Presentation"), "no Windows presentation key on this platform");
+#endif
     // round trip of changed values
     st::Sly3Settings c = d;
     c.system.frameRate = 144;
@@ -55,15 +63,40 @@ int SettingsSelfTest()
     c.game.outputDevice = "USB Audio ; Device # 2";
     c.game.camReverse[3][1] = 1;   // (Turret Up/Down: Reversed)
     c.game.mode3d = 1;
+    c.sly1.gamma = 1.2f;
+    c.sly1.deadZone = 0.2f;
+#ifdef _WIN32
+    c.game.nativeOpenGLPresentation = 1;
+    c.game.controllerSpeaker = 1;
+    c.game.headsetOutputDevice = "Other headset";
+#endif
     std::vector<std::string> invalid;
     const st::Sly3Settings back = st::sly3FromIni(st::sly3ToIni(c), &invalid);
     Check(invalid.empty(), "no invalid keys");
     Check(back.system.frameRate == 144 && back.system.renderer == 2 && back.system.autoCameraRotation == 0, "system values");
+    Check(Has(td, "Brightness = 100") && Has(td, "Dead Zone = 35"), "brightness and dead zone: the original's by default");
+    Check(back.sly1.gamma == 1.2f && back.sly1.deadZone == 0.2f, "brightness, dead zone");
     Check(back.system.musicVolume > 0.24f && back.system.musicVolume < 0.26f, "music volume");
     Check(back.game.speakers == st::Speakers_Mono && back.game.usbHeadset == 1, "game options");
     Check(back.game.outputDevice == c.game.outputDevice, "a device name", back.game.outputDevice);
     Check(back.game.camReverse[3][1] == 1 && back.game.camReverse[3][0] == 0 && back.game.camReverse[0][1] == 0, "a camera option");
     Check(back.game.mode3d == 1 && Has(st::sly3ToIni(c), "3D Mode = On"), "the 3-D mode on");
+#ifdef _WIN32
+    Check(back.game.controllerSpeaker == 1 && back.game.headsetOutputDevice == c.game.headsetOutputDevice,
+          "controller routing keeps the chosen headset output");
+    for (const char* speaker : {"DS4 speaker", "PS5 speaker"})
+    {
+        const auto legacy = st::sly3FromIni(std::string("[Audio]\nHeadset Output Device = ") + speaker + '\n');
+        Check(legacy.game.controllerSpeaker == 1 && legacy.game.headsetOutputDevice.empty(),
+              "previous controller selection enables the toggle");
+    }
+    Check(back.game.nativeOpenGLPresentation == 1 && Has(st::sly3ToIni(c), "OpenGL Presentation = Native"),
+          "native OpenGL presentation round trips");
+    invalid.clear();
+    const auto badPresentation = st::sly3FromIni("[Graphics]\nOpenGL Presentation = Other\n", &invalid);
+    Check(badPresentation.game.nativeOpenGLPresentation == 0 && invalid.size() == 1 && invalid[0] == "Graphics/OpenGL Presentation",
+          "invalid OpenGL presentation chooses automatic");
+#endif
     Check(st::sly3ToIni(back) == st::sly3ToIni(c), "stable text");
     // hand-edited: other spellings, a BOM, CRLF, an invalid value, Sly 2's key and an unknown section kept
     const std::string hand = "\xEF\xBB\xBF; mine\r\n[display]\r\nframe_rate_limit = Uncapped\r\nvsync=off\r\n[Audio]\r\n"

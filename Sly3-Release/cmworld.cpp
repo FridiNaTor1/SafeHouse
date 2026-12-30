@@ -6,7 +6,6 @@
 #include "vehiclehooks.h"
 #include "cmworld.h"
 #include "splitscreen3.h"
-bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with this file's LM)
 #include "animfind.h"
 #include "pcinput.h"
 #include "actioninput.h"
@@ -28,7 +27,11 @@ bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with t
 #include "disc.h"
 #include "joy.h"
 #include "lo.h"
+#include "objmethod.h"
+#include "vehicle_host.h"
+#include "skipcut.h"
 #include "sw.h"
+#include "transition.h"
 #include "update.h"
 #include "task.h"
 #include "worldaccess.h"
@@ -40,6 +43,7 @@ bool FSettingFlag(const char* name);   // (savedata.h; its header clashes with t
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <vector>
 
 using namespace cmm;
 
@@ -47,11 +51,41 @@ void GetLoCpdefiRaw3(LO* plo, CPDEFIRAW3* praw);   // cmfocus3.cpp
 
 namespace
 {
+using cmm::LM;
 SW* s_psw = nullptr;
 
 float TNative() { return g_clock.t; }
 float DtNative() { return g_clock.dt; }
 float DtRealNative() { return g_clock.dtReal; }
+
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+void UpdateModVehicleChasePolicy(SW* world)
+{
+    static CPFOLLOW chase;
+    LO* focus = sly3::PloModVehicleSpawned(world);
+    if (!sly3::FModVehicleDriverActive(world, focus) || !(g_grfjoyt & 2) || g_transition.fPending ||
+        g_transition.wipes != WIPES_Idle || FCutsceneActive())
+        focus = nullptr;
+
+    const auto end = g_cm.acpr.begin() + g_cm.ccpr;
+    const auto existing = std::find_if(g_cm.acpr.begin(), end, [](const CPR& item) { return item.pcplcy == &chase; });
+    if (existing != end)
+    {
+        if (existing->psoFocus == focus) return;
+        RevokeCmPolicy(&g_cm, 2, 0, &chase, nullptr, nullptr);
+        // The on-foot follow policy blends from the last chase view on
+        // activation. Preserve explicit cuts for scripted cameras and resets.
+        if (!g_cm.ccpr || g_cm.acpr[0].pcplcy != &g_cmpolicies.cpfollow) CutCm(&g_cm);
+    }
+    if (!focus || g_cm.ccpr >= int(g_cm.acpr.size())) return;
+
+    // Keep the level's camera policies on the stack. The driver uses the native follow camera with a free preset.
+    constexpr int priorityAboveLevelCameras = 11;
+    chase = CPFOLLOW{};
+    SetCmPolicy(&g_cm, priorityAboveLevelCameras, &chase, focus, nullptr);
+    CutCm(&g_cm);
+}
+#endif
 
 // 0x1A6318 (vt slot 31): an ALO's first transform record's world matrix; a LOX's (0x231440 +0xA0: its matrix in
 // its reference record's frame).
@@ -161,9 +195,7 @@ bool FocusNative(LO* plo, CMFOCUS* pf)
     return true;
 }
 
-// The zone's camera options (EOPID descriptors at 0x2AC880: +0x18 the field offset, +0x24 the getter of the
-// current entry (0x221958) for the entry's fields, +0x1C the setter): the loader 0x220FD0's order: the first entry
-// 0x221818(p, 0x30), the options, 0x221940; the init 0x220ED0's defaults first.
+// Zone camera option descriptors contain the field offset at +0x18, setter at +0x1C and getter at +0x24.
 constexpr uint32_t VA_AEOPID = S3VA(0x2AC880);
 ZONECME* PcmeSelect(ZONECM* pz, int id)  // orig 0x00221818
 {
@@ -275,6 +307,9 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
     zs.nForced = -1;
     pz->grf = 7;
     pz->acme.clear();
+    // Each disc has its own getter addresses. The camera entry and return fields share one getter per group.
+    const uint32_t pfnGetEntry = g_disc.U32Elf(VA_AEOPID + 205 * 0x28 + 0x24);
+    const uint32_t pfnGetReturn = g_disc.U32Elf(VA_AEOPID + 228 * 0x28 + 0x24);
     ZONECME* pcme = PcmeSelect(pz, S3CID(0x30));  // (orig3 0x273CF8: 0x2F, the ALO class)
     for (const OPT& opt : pzone->aopt)
     {
@@ -288,17 +323,17 @@ void BuildZonecm(LO* pzone, ZONESTATE& zs, bool fPrint)
                         pfnGet, pfnSet, v.n, v.ag[0], v.ag[1], v.ag[2]);
         if (grf & 0x100)
         {
-            if (pfnSet == S3FN(0x221818)) pcme = PcmeSelect(pz, v.n);                     // option 176
-            else if (pfnSet == S3FN(0x221960) && pcme) pcme->vecCoefY = glm::vec3(GOpt(v), GOpt(v), 1.0f);  // option 190
+            if (opt.eopid == 203) pcme = PcmeSelect(pz, v.n);
+            else if (opt.eopid == 217 && pcme) pcme->vecCoefY = glm::vec3(GOpt(v), GOpt(v), 1.0f);
             continue;
         }
         if (!(grf & 0x80)) continue;
-        if (pfnGet == S3FN(0x221958))
+        if (pfnGet == 0) SetZoneField(zs, Ib2OfZoneField3(ib), v);
+        else if (pfnGet == pfnGetEntry)
         {
             if (pcme) SetCmeField(pcme, ib, v);
         }
-        else if (pfnGet == 0) SetZoneField(zs, Ib2OfZoneField3(ib), v);
-        else if (pfnGet == 0x2746B0)
+        else if (pfnGet == pfnGetReturn)
         {
             SetZoneField(zs, Ib2OfZoneReturn3(ib), v);
             // (orig3: the zone's own return record +0x130, the follow camera 0x274AC0 reads: {on, dt, u} at 0x0 / 0xC)
@@ -442,12 +477,14 @@ void EvaluateZone(LO* pzone, ZONESTATE& zs)
         UpdateZoneCamera(zs, 0);
         zs.ploFocus = po;
     }
-    // (Sly 3, interim: its zones have no update of their own (vt slot 18 is the LO's): the camera picks them. An
-    // actor's own zones (its parts, e.g. Sly's 1725 / 1726, the jump's +0x454 / +0x458) are only its actor zone
-    // (SetActorZone), never by position: they move with him)
-    const bool fActorPart = pzone->paloParent && FIsLoDerivedFrom(PloRoot(pzone), S3CID(0x34));
-    const int f = fActorPart && zs.nForced == -1 ? 0
-                : zs.nForced == -1 ? FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po))) : zs.nForced;
+    // SetActorZone controls actor-owned zones, including Sly's jump zones when he rides another object.
+    int f = zs.nForced;
+    if (f == -1)
+    {
+        const LO* powner = pzone->paloParent;
+        while (powner && !FIsLoDerivedFrom(powner, S3CID(0x34))) powner = powner->paloParent;
+        f = !powner && FPointInZone(pzone, PosLoInFrame(pzone, PosLoNative(po)));
+    }
     static const bool s_fDbg = std::getenv("SLY2_CMZONEEVAL") != nullptr;
     if (s_fDbg && f != zs.k)
     {
@@ -469,6 +506,44 @@ struct CMOBJSTATE
     int fEnabled = 0;  // +0x124
 };
 std::map<LO*, CMOBJSTATE> s_mpcmobj;
+// A camera owns its rectangle. A CMOBJ supplies the current pose and lens.
+struct INSETBINDING3
+{
+    const LO* camera;
+    LO* object;
+};
+std::vector<INSETBINDING3> s_insets;
+
+bool FInsetRect(const CMINSET3& view)
+{
+    return view.left >= 0 && view.left < view.right && view.right <= 640 &&
+           view.top >= 0 && view.top < view.bottom && view.bottom <= 480 &&
+           (view.right - view.left < 640 || view.bottom - view.top < 480);
+}
+
+bool FInsetViewport(const LO* camera, CMINSET3& view)
+{
+    if (!camera || camera->Cid() != 0x05) return false;
+    for (const OPT& opt : camera->aopt)
+    {
+        if (opt.aval.empty()) continue;
+        const int edge = opt.aval.front().n;
+        switch (opt.eopid)
+        {
+        case 184: view.left = edge; break;
+        case 185: view.right = edge; break;
+        case 186: view.top = edge; break;
+        case 187: view.bottom = edge; break;
+        }
+    }
+    // EOPID 188 at load and method 319 (USA) / 320 (PAL) in Splice both set
+    // all four edges. Hangar C moves both rectangles while the HUD animates.
+    view.left = int(camera->U32Field3(0, 0x150, view.left));
+    view.top = int(camera->U32Field3(0, 0x154, view.top));
+    view.right = int(camera->U32Field3(0, 0x158, view.right));
+    view.bottom = int(camera->U32Field3(0, 0x15C, view.bottom));
+    return FInsetRect(view);
+}
 
 void BuildCmobj(LO* plo, CMOBJSTATE& cs)
 {
@@ -695,6 +770,24 @@ struct INITCMOBJPARAMS
 {
     INITCMOBJPARAMS()
     {
+        RegisterObjectMethod3(0x102DC0, [](LO* camera, const std::vector<CRef>& a) {
+            if (camera && camera->Cid() == 0x05 && a.size() == 4)
+            {
+                CMINSET3 r;
+                r.left = NArg(a, 0);
+                r.top = NArg(a, 1);
+                r.right = NArg(a, 2);
+                r.bottom = NArg(a, 3);
+                if (FInsetRect(r))
+                {
+                    camera->SetField3(0, 0x150, r.left);
+                    camera->SetField3(0, 0x154, r.top);
+                    camera->SetField3(0, 0x158, r.right);
+                    camera->SetField3(0, 0x15C, r.bottom);
+                }
+            }
+            return CRef(TAGK_Void);
+        });
         g_pfnPgAsegParam = [](LO* plo, int) -> float* {
             CMOBJ* p = PcmobjOf(plo);
             return p ? &p->sFocal : nullptr;
@@ -785,9 +878,15 @@ void CmOnWorldLoad(SW* psw)
         StartupCm();
         s_fStarted = true;
         // orig 0x226550's camera call: when the real clock runs
-        RegisterSwPass(0x14D478, [](SW*) {
+        RegisterSwPass(0x14D478, []([[maybe_unused]] SW* world) {
             EvaluateZones();
-            if (0.0f < g_clock.dtReal) UpdateCm(&g_cm);
+            if (0.0f < g_clock.dtReal)
+            {
+#if SLY3_EDITOR || defined(SLY_RUNTIME_BEHAVIOR)
+                UpdateModVehicleChasePolicy(world);
+#endif
+                UpdateCm(&g_cm);
+            }
             split3::UpdateCameras(s_psw);   // (PC, splitscreen3.h: the other players' cameras; none in single player)
             TraceCmFrame();
             static const bool s_fPrint = std::getenv("SLY2_CMPRINT") != nullptr;
@@ -839,9 +938,6 @@ void CmOnWorldLoad(SW* psw)
     g_cmfollowworld.pfnFocus = FocusNative;
     g_cmfollowworld.pfnCpdefiRaw3 = GetLoCpdefiRaw3;   // (Sly 3: the focus's vt slot 85, cmfocus3.cpp)
     g_cmfollowworld.pfnAttach = FTurretAttach;  // (the attach policy's mount: cid 0x45, turret.cpp)
-    // the binocucom's "Invert Binocucom Controls" (0x150160: 0x2581C0 of the SVPATH at G_GAME +0x3B4C, the save's
-    // flags.fReverseLookAround, the options' entries 0x51 / 0x52)
-    g_cmfollowworld.pfnFInvertLook = [] { return FSettingFlag("fReverseLookAround"); };
     // the zones' paths (crv.h)
     g_cmfollowworld.pfnCrvPos = [](LO* plo, float s, glm::vec3* ppos, glm::vec3* pdir) {
         if (const CRV* p = PcrvFromLo(plo)) EvalCrvS(p, s, ppos, pdir);
@@ -886,6 +982,7 @@ void CmOnWorldLoad(SW* psw)
         zs.plo = plo;
         BuildZonecm(plo, zs, fPrint);
     }
+    s_insets.clear();
     s_mpcmobj.clear();
     for (LO* plo : AploOfClass(psw, S3CID(0x2C)))
     {
@@ -936,8 +1033,34 @@ void SetCmFocusObject(LO* plo, bool fOn)
     if (plo && plo->pcls && plo->pcls->PfnOrig(78) == 0x17F8C8) SetHackShipFocus(plo, fOn);
 }
 
-// orig: 0x0012E6A0 / 0x0012E6E8 (the camera object's enable / disable, vt slots of 0x1A5800 / 0x1A5848)
-void EnableCmObject(LO* plo, bool fOn)
+bool FGetCmInset3(CMINSET3* view, int index)
+{
+    if (!s_psw || !view || index < 0 || size_t(index) >= s_insets.size()) return false;
+    const INSETBINDING3& binding = s_insets[index];
+    const auto it = s_mpcmobj.find(binding.object);
+    if (it == s_mpcmobj.end()) return false;
+    const CMOBJ& obj = *it->second.pcmobj;
+    *view = CMINSET3{};
+    if (!FInsetViewport(binding.camera, *view)) return false;
+    CM cm{};
+    if (obj.ploTarget) SetCmLookAt(&cm, PosLoNative(obj.plo), PosLoNative(obj.ploTarget), 0, 0);
+    else SetCmPosMat(&cm, PosLoNative(obj.plo), MatLoNative(obj.plo));
+    cm.sNearClip = g_cm.sNearClip;
+    cm.sFarClip = g_cm.sFarClip;
+    cm.nCur = g_cm.nCur;
+    cm.radFOV = obj.radFOV > 0.0f ? obj.radFOV : 1.0f;
+    view->camera = CameraFromCm(cm);
+    return true;
+}
+
+bool FGetCmInset3(CMINSET3* view, const LO* camera)
+{
+    for (size_t i = 0; i < s_insets.size(); ++i)
+        if (s_insets[i].camera == camera) return FGetCmInset3(view, int(i));
+    return false;
+}
+
+void EnableCmObject(LO* plo, bool fOn, LO* camera)
 {
     if (std::getenv("SLY2N_POPRINT"))
     {
@@ -954,6 +1077,22 @@ void EnableCmObject(LO* plo, bool fOn)
     }
     auto it = s_mpcmobj.find(plo);
     if (it == s_mpcmobj.end() || !it->second.fEnabled) return;
+    // 0x130BC0/0x130C20 act on the supplied camera. Hall B uses an inset
+    // for the mining crew while the player remains in the vase room.
+    CMINSET3 inset;
+    if (FInsetViewport(camera, inset))
+    {
+        auto current = std::find_if(s_insets.begin(), s_insets.end(),
+            [camera](const INSETBINDING3& b) { return b.camera == camera; });
+        if (fOn)
+        {
+            if (current == s_insets.end()) s_insets.push_back({camera, plo});
+            else current->object = plo;
+        }
+        else if (current != s_insets.end() && current->object == plo)
+            s_insets.erase(current);
+        return;
+    }
     CMOBJ* p = it->second.pcmobj.get();
     if (fOn) SetCmPolicy(&g_cm, 10, &g_cmpolicies.cplookat, nullptr, p);
     else RevokeCmPolicy(&g_cm, 15, 10, &g_cmpolicies.cplookat, nullptr, p);

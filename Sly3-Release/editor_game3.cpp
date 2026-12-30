@@ -104,11 +104,8 @@ int CEditor::AppendScriptModule(int, const std::string&, std::string& error) { e
 
 #if !EDFEAT_MODELS
 // ---- models and textures (Sly 3's glob and shader formats differ from Sly 2's)
-void CEditor::PrintModelInfo(LO*) { Status(std::string("model: ") + kNotYet); }
-bool CEditor::FImportModel(const std::string&, LO*, bool, std::string& error) { return FNotYet(error); }
 bool CEditor::FImportTexture(const std::string&, LO*, int, int, std::string& error) { return FNotYet(error); }
 bool CEditor::FSetMaterial(LO*, int, int, int, const uint32_t[3], int, std::string& error) { return FNotYet(error); }
-bool CEditor::FExportGlb(LO*, int, const std::string&, std::string& error) { return FNotYet(error); }
 bool CEditor::FPoseDump(LO*, int, float, bool, const std::string&, std::string& error) { return FNotYet(error); }
 void CEditor::DrawModels() {}
 void CEditor::DrawModelSection(LO*) {}
@@ -122,21 +119,45 @@ void CEditor::DrawHelp()
 {
     if (!m_fShowHelp && !m_fShowKeys) return;
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowSize(ImVec2(540, 0), ImGuiCond_Appearing);
-    ImGui::SetNextWindowPos(ImVec2(size.x * 0.5f, size.y * 0.4f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    bool fOpen = true;
-    if (ImGui::Begin("Getting started (Sly 3)", &fOpen, ImGuiWindowFlags_NoCollapse))
+    const bool sdk = m_eo.sdkParentWindow != 0;
+    if (sdk)
     {
-        ImGui::TextWrapped("Fly: hold the right mouse button and use W A S D, Q / E; Shift is faster, the wheel sets the speed.");
-        ImGui::TextWrapped("Pick: click an object in the view or in the Scene list. W / E / R: move / rotate / scale with the gizmo, or type "
-                           "in the Inspector. An instance of a shared prop moves as a whole (its proxy); Make unique turns it into the level's own.");
-        ImGui::TextWrapped("The Inspector edits an object's options (by name where Sly 3's are known) and a curve's points; Duplicate / Delete "
-                           "and the Create tab add and remove objects; Missions makes a new job from an existing one; Scripts edits a group's "
-                           "splice scripts.");
-        ImGui::TextWrapped("Ctrl+Z / Ctrl+Y undo / redo, Ctrl+S saves the project (a mod package for Sly 3), Project > Play test starts Sly 3 "
-                           "in this world with it.");
-        ImGui::TextColored(st::vec(st::muted), "Models and textures are Sly 2's only for now.");
-        ImGui::Checkbox("Show at start", &m_fHelpAtStart);
+        ImGui::SetNextWindowSize(ImVec2(std::clamp(size.x - 24.0f, 120.0f, 500.0f),
+            std::clamp(size.y - 48.0f, 100.0f, 280.0f)), ImGuiCond_Always);
+        ImGui::SetNextWindowPos(ImVec2(size.x * 0.5f, size.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    }
+    else
+    {
+        ImGui::SetNextWindowSize(ImVec2(540, 0), ImGuiCond_Appearing);
+        ImGui::SetNextWindowPos(ImVec2(size.x * 0.5f, size.y * 0.4f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    }
+    bool fOpen = true;
+    const std::string title = sdk ? TL(m_fShowKeys ? "Keyboard shortcuts" : "Getting started", "worldhelp") : "Getting started (Sly 3)";
+    if (ImGui::Begin(title.c_str(), &fOpen, ImGuiWindowFlags_NoCollapse))
+    {
+        if (sdk)
+        {
+            ImGui::TextWrapped("%s", T("Hold the right mouse button and use WASD to fly. Q and E move vertically, Shift speeds up, and the wheel adjusts speed."));
+            ImGui::TextWrapped("%s", T("Click an object in the world or in the outliner. Q selects, W moves, E rotates, R scales and F frames the selection."));
+            ImGui::TextWrapped("%s", T("World tools opens missions, level settings, assets and scripts. Use the Inspector to edit the selected object."));
+            ImGui::TextWrapped("%s", T("Ctrl+Z undoes, Ctrl+Y redoes, and Ctrl+S saves the native world edits. Use the SlyForge toolbar to save them in your SDK project."));
+            ImGui::PushStyleColor(ImGuiCol_Text, st::vec(st::forge::muted));
+            ImGui::TextWrapped("%s", T("Use the SDK to replace a stock prop's static model from a GLB."));
+            ImGui::PopStyleColor();
+        }
+        else
+        {
+            ImGui::TextWrapped("Fly: hold the right mouse button and use W A S D, Q / E; Shift is faster, the wheel sets the speed.");
+            ImGui::TextWrapped("Pick: click an object in the view or in the Scene list. W / E / R: move / rotate / scale with the gizmo, or type "
+                               "in the Inspector. An instance of a shared prop moves as a whole (its proxy); Make unique turns it into the level's own.");
+            ImGui::TextWrapped("The Inspector edits an object's options (by name where Sly 3's are known) and a curve's points; Duplicate / Delete "
+                               "and the Create tab add and remove objects; Missions makes a new job from an existing one; Scripts edits a group's "
+                               "splice scripts.");
+            ImGui::TextWrapped("Ctrl+Z / Ctrl+Y undo / redo, Ctrl+S saves the project (a mod package for Sly 3), Project > Play test starts Sly 3 "
+                               "in this world with it.");
+            ImGui::TextColored(st::vec(st::muted), "Use SlyForge SDK to replace a stock prop's static model from a GLB.");
+            ImGui::Checkbox("Show at start", &m_fHelpAtStart);
+        }
     }
     ImGui::End();
     if (!fOpen) m_fShowHelp = m_fShowKeys = false;

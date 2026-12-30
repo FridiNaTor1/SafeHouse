@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -46,6 +47,7 @@ struct Mesh {
     std::string name;
     std::vector<Primitive> prims;
     bool skinned = false;
+    std::size_t gltfNode = std::size_t(-1); // Index in the original nodes array, even for shared meshes.
 };
 
 struct Joint {
@@ -68,6 +70,15 @@ struct Animation {
     std::vector<Channel> ch;
 };
 
+struct VehicleDoorClip {
+    std::string hinge;
+    std::string name;
+    std::vector<std::string> parts;
+    glm::vec3 pivot{0};
+    glm::quat closed{1, 0, 0, 0}, open{1, 0, 0, 0};
+    float duration = 0;
+};
+
 struct Scene {
     std::vector<Mesh> meshes;
     std::vector<Material> materials;
@@ -81,6 +92,24 @@ struct Scene {
 
 // .glb / .gltf / .fbx by the extension. Images referenced by the file are decoded (PNG / JPEG, embedded or beside it).
 bool load(const fs::path& path, Scene& scene, std::string& error);
+// Decodes only active-scene triangle geometry from a self-contained static GLB (up to 32 MiB).
+bool loadStaticGlb(const fs::path& path, std::size_t maxTriangles, Scene& scene, std::string& error);
+// Same bounded scene import, retaining opaque surfaces and limiting drawable primitives in the active scene.
+bool loadOpaqueStaticGlb(const fs::path& path, std::size_t maxTriangles, std::size_t maxParts, Scene& scene, std::string& error);
+// Runtime only. The package asset reader already validated all accessors
+// and the rig. The renderer needs rest geometry and named attachment points.
+struct RestNode {
+    std::string name;
+    std::size_t index;
+    glm::mat4 world;
+};
+bool loadPackageRestGlb(const std::vector<uint8_t>& bytes, Scene& scene,
+                        std::vector<RestNode>& nodes, std::string& error);
+// Private Test World previews can have many small textures. Limit their combined decoded size.
+bool loadOpaquePreviewGlb(const fs::path& path, Scene& scene, std::string& error);
+// Accepts only paired open/close rigid rotations on typed vehicle hinges, in addition to the opaque geometry.
+bool loadVehicleGlb(const fs::path& path, std::size_t maxTriangles, std::size_t maxParts, Scene& scene,
+                    std::vector<VehicleDoorClip>& doors, std::string& error);
 // A binary glTF 2.0 file: every mesh as one node (skinned meshes with the skeleton's joints), materials with their
 // images as PNG, the animations as joint channels. Joints are written as translation / rotation / scale (animated nodes
 // may not carry a matrix); a skeleton with one root joint names it as the skin's "skeleton".
@@ -88,6 +117,7 @@ bool saveGlb(const fs::path& path, const Scene& scene, std::string& error);
 
 // PNG / JPEG file -> RGBA8 top-down
 bool loadImage(const fs::path& path, Image& img, std::string& error);
+bool loadEmbeddedImage(const uint8_t* bytes, std::size_t size, int maxDimension, Image& img);
 bool savePng(const fs::path& path, const Image& img, std::string& error);
 // PNG bytes of an image (empty: failed)
 std::vector<uint8_t> pngBytes(const Image& img);

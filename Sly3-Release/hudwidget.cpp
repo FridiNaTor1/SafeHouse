@@ -2,6 +2,9 @@
 // m_1D93D8_c.cpp (0x1D9520, 0x1D9648, 0x1DA2E0, 0x1DA350), m_1D9DF8_p3.cpp (0x1D9968, 0x1D9DF8); the decomp's
 // func_001DA4B8.c / func_001DA578.c.
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/voyage.h"
+#endif
 #include "game/items3.h"
 #include "hudwidget.h"
 #include "speedrun.h"
@@ -35,6 +38,11 @@
 #include "savedata.h"
 #include "frontend.h"
 #include "menu.h"
+#include "modlua.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "mod_test_inventory.h"
+#endif
+#include "vehicle_host.h"
 #include "shop.h"
 #include "screenrt.h"
 #include "splayer.h"
@@ -42,6 +50,7 @@
 #include "task.h"
 #include "transition.h"
 #include "vecmat.h"
+#include "region.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -50,6 +59,10 @@
 
 HUDPLAYER g_hudplayer;
 extern int g_iframeHarness;   // development trace frame (game.cpp)
+#ifdef SLY_RUNTIME_BEHAVIOR
+extern int g_iframeMain, g_iframeStartPlaced3;
+extern LO* g_ploStartPlaced3;
+#endif
 
 bool FFloatsNear(float g1, float g2, float gEpsilon);   // xfmath.h (its SMP clashes with vecmat.h's)
 
@@ -359,6 +372,18 @@ void HudPrompt(int id, float g)
         s_promptPending = {id, g, SW::s_serialNext};
         return;
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // safe_house schedules its selector at delay zero. A quay landing can
+    // already have closed the room and given control back to the skipper
+    // before that callback runs. Ignore only its late, persistent text.
+    if (g < 0 && (slyforge::voyage::active() || slyforge::voyage::practice) &&
+        g_ploStartPlaced3 && g_iframeMain == g_iframeStartPlaced3 &&
+        g_psw == s_pswHud && PloPoCurrent(g_psw) == g_ploStartPlaced3)
+    {
+        const int first = IdText(5345);
+        if (id >= first && id <= first + 6) return;
+    }
+#endif
     PROMPT& p = s_prompt;
     if (std::getenv("SLY2_HUDDBG")) std::printf("hud: prompt 0x%X (%g) in state %d: \"%s\"\n", id, g, p.state, StrLocalized(s_pswHud, id).c_str());
     if (id == -1)
@@ -760,6 +785,22 @@ void DrawHud(SW* psw, int width, int height, bool fOverLater)
     {
         DrawHackCursor();   // (hackmouse.h: the hacking minigame's mouse cursor)
         DrawSkipCut();   // (skipcut.h: the hint / the indicator over everything)
+        if (psw && !FDebugHudHidden() && !FMenuShown() && !split3::FActive() && !FSkipCutFastForward())
+        {
+#ifdef SLY_RUNTIME_BEHAVIOR
+            // DrawScreenObjs discovers the current world's fonts even
+            // when the first rendered frame already shows the catalog.
+            if (sly3::FTestInventoryView()) g_hud.Begin();
+            else
+#endif
+            {
+                sly3mod::DrawHudMessages();
+                sly3::DrawModVehicleSpawnHint(psw);
+            }
+#ifdef SLY_RUNTIME_BEHAVIOR
+            sly3::DrawTestInventory(psw);
+#endif
+        }
     }
     g_hud.Flush(width, height);
     if (fFades && !fOverLater) DrawFadesHud(psw, FADEPH_Over, false, width, height);
@@ -780,6 +821,14 @@ void HudAutoSave(bool fForce)
     // change is under way (FTransitionBusy 0x25AE28: a request pending, an exit fired (SW +0x4424), the wipe going
     // out); none in the prologue (the episode 0x4798A0 Intro in m_ext, world 0x47989C 35). (The card's own busy flag
     // +0x1395C and 0x36DBA8: TODO(sly3).) fForce (the copied front end's) skips only the prologue rule.
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::voyage::active()) {
+        if (!slyforge::voyage::exploring() && !g_transition.fPending && g_transition.wipes!=WIPES_Out &&
+            g_psw && !g_psw->ploExitPending && slyforge::voyage::save() && s_ploSaveIcon)
+            ShowScreenObj(s_ploSaveIcon,-1);
+        return;
+    }
+#endif
     if (g_islotChosen < 0) return;
     if (g_transition.fPending || g_transition.wipes == WIPES_Out || (g_psw && g_psw->ploExitPending)) return;
     if (IepisodeCur() == sly3::EP_Intro && g_transition.iwrecCur == sly3::WORLD_PROLOGUE && !fForce) return;

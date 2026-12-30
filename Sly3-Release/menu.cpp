@@ -29,6 +29,8 @@
 #include "pcinput.h"
 #include "porttext.h"
 #include "region.h"
+#include "langstore.h"
+#include "textmod.h"
 #include "screen3.h"
 #include "sound.h"
 
@@ -54,6 +56,9 @@
 #include "../platform/platform.h"
 #include "../platform/system_settings.h"
 #include "modsave.h"
+#ifdef _WIN32
+#include "mod_shader_options.h"
+#endif
 
 #include <GLFW/glfw3.h>
 #include "../platform/monitor_select_glfw.h"
@@ -93,6 +98,7 @@ constexpr uint32_t VA_PAUSE = 0x345DA0;        // 11: the pause menu (0x1D48D0)
 constexpr uint32_t VA_OPTIONS = 0x345B40;      // 11: the options (0x1D4C48)
 constexpr uint32_t VA_ANIM = 0x345920;         // the default page's animations (9 words: +0x20 the episode's idle)
 constexpr uint32_t VA_ANIM_CTRLHELP = 0x345F30;// Control Help's (0x1D5058)
+constexpr uint32_t VA_ANIM_LANGUAGE = 0x3493E8; // the language page (PAL 0x349E68, used at 0x2225BC): no episode backdrop
 constexpr uint32_t VA_NEW = 0x345990, VA_LOAD = 0x3459F0, VA_SAVE = 0x345A50;   // the slots' pages (3 each)
 constexpr uint32_t VA_QUIT = 0x345CA0, VA_SAVEQUIT = 0x345AB0;   // Quit Game / Save and Quit's yes / no (0x1D5320)
 constexpr uint32_t VA_CAMOPT = 0x345B00;       // 2: a camera's Left/Right, Up/Down (0x1D51D8)
@@ -115,6 +121,7 @@ constexpr int PART_MUSIC = 0x3B9, PART_EFFECTS = 0x3BA, PART_CENTER = 0x3BB, PAR
 constexpr int PART_SLOT = 0x696, PART_SLOT_SEL = 0x699;   // + the row (0x1D19D0)
 // the screen objects (0x1D2C20: PloFindSwNearest(sw, 0x405, oid))
 constexpr int OID_PAGE = 1056, OID_PAGE2 = 1057;
+constexpr int OID_LANGUAGE = 1703;
 // the text ids (Sly 3's world text)
 constexpr int TX_KEEP_PLAYING = 0x48, TX_OPTIONS = 0x4A, TX_NEW = 0x4B, TX_LOAD = 0x4C, TX_SAVE = 0x4D, TX_CENTER = 0x4E,
               TX_BACK = 0x4F, TX_EXIT_2P = 0x51, TX_EXIT_MENU = 0x52, TX_CTRLHELP = 0x53, TX_QUIT = 0x56, TX_SAVEQUIT = 0x57,
@@ -148,7 +155,7 @@ enum NATIVEID : int
     NID_LongShadows = NID_Pc2, NID_InvertPage, NID_PadInvertX, NID_PadInvertY, NID_BinocInvertX, NID_BinocInvertY,
     NID_TurretInvertX, NID_TurretInvertY, NID_AutoCameraRotation,
     NID_RemapPage,   // Remap Controls...: the Remap page (remappage.h)
-    NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput,   // Audio Devices... (audio.h)
+    NID_AudioPage, NID_AudioOutput, NID_AudioInput, NID_AudioHeadsetOutput, NID_ControllerSpeaker,
     // (settings v22, display.h monitor; platform/monitor_select.h) Monitor: after the window mode (desktop only)
     NID_Monitor,
     // (upscaling, fsr.h; display.h fUpscale) Upscaling, then while it is on its method, preset and sharpness: on the display
@@ -160,6 +167,8 @@ enum NATIVEID : int
     // (display.h hudPlacement) HUD Placement: after the aspect ratio (not in VR); 4:3, 16:9, 16:10, Match Screen. In place
     // of the original's Center Screen... (the options page)
     NID_HudPlacement,
+    NID_ShaderPage, NID_ShaderFirst,
+    NID_LanguageFirst = NID_Base + 0x4000,  // custom languages
 };
 constexpr uint32_t PFN_NativeDisplay = 0xFFFF0001;   // (a native select function)
 constexpr uint32_t PFN_NativeExit = 0xFFFF0002;
@@ -167,7 +176,11 @@ constexpr uint32_t PFN_NativeDisplayPage = 0xFFFF0003;   // (the PC display opti
 constexpr uint32_t PFN_NativeControls = 0xFFFF0004;      // (a controls option: cycled)
 constexpr uint32_t PFN_NativeControlsPage = 0xFFFF0005;
 constexpr uint32_t PFN_NativeKeyboardPage = 0xFFFF0006;
+#ifdef _WIN32
+constexpr uint32_t PFN_ShaderPage = 0xFFFF0024, PFN_ShaderOption = 0xFFFF0025;
+#endif
 constexpr uint32_t PFN_NativeKey = 0xFFFF0007;           // (a key row: the next key pressed binds)
+constexpr uint32_t PFN_NativeLanguage = 0xFFFF0008;
 constexpr uint32_t PFN_NativeInvertPage = 0xFFFF0009;    // (Invert Controls...)
 constexpr uint32_t VA_NativeInvertPage = 0xFFFF0109;
 constexpr uint32_t PFN_RemapPage = 0xFFFF0014;           // (the Remap page over the menu)
@@ -185,6 +198,9 @@ struct MENUENT
     uint32_t grf = 0;        // +0x1C (1 the page goes back after it, 2 handled)
 };
 
+// the executable's tables hold the disc's text ids; the menu's entries USA ids
+int ReadMenuTextId(uint32_t va) { return IdTextUsa(NElf(va)); }
+
 std::vector<MENUENT> AentFromElf(uint32_t va, int c)
 {
     std::vector<MENUENT> a;
@@ -192,7 +208,7 @@ std::vector<MENUENT> AentFromElf(uint32_t va, int c)
     {
         const uint32_t v = va + uint32_t(i) * 0x20;
         MENUENT e;
-        e.id = NElf(v);
+        e.id = ReadMenuTextId(v);
         e.pfnSelect = uint32_t(NElf(v + 4));
         e.n = NElf(v + 8);
         e.vaTab = uint32_t(NElf(v + 0xC));
@@ -235,15 +251,8 @@ int s_kindCamera = 0;     // orig3 0x3999E8: the camera kind of the Camera Optio
 PAGE* PpageCur() { return s_menu.depth > 0 ? &s_menu.apage[size_t(s_menu.depth)] : nullptr; }
 int IdAnim(const PAGE& pg, uint32_t ib) { return pg.vaAnim ? NElf(pg.vaAnim + ib) : -1; }
 
-// the current world (0x47989C) and episode (0x4798A0, else the world's: 0x25E160); the prologue in m_ext is Intro (1)
+// the current world (0x47989C)
 int WidCur3() { return g_transition.iwrecCur; }
-int IepisodeMenu3()
-{
-    const int wid = WidCur3();
-    if (wid == sly3::WORLD_PROLOGUE) return sly3::EP_Intro;
-    if (wid < 0 || wid >= sly3::CWORLD) return -1;
-    return NElf(sly3::VA_WORLD_EPISODES + 4 * uint32_t(wid));
-}
 
 // ------------------------------------------------------------ the camera preferences (the Camera Options… page)
 // flags joyLeft mpcamprefkfReverseHorizontal / Vertical [kind] (0x1D3DF0 cases 0x8F..0x92: the player +0x1148 / +0x1164)
@@ -288,7 +297,7 @@ void HideMenuWidget()
 // orig3 0x001D2E70: the pause page's episode part (0x345F00[episode])
 int IdEpisodePart()
 {
-    const int iep = IepisodeMenu3();
+    const int iep = IepisodeCur();
     return iep >= 0 && iep < 9 ? NElf(m3::VA_EPISODE_IDLE + 4 * uint32_t(iep)) : -1;
 }
 
@@ -526,8 +535,66 @@ std::string StrMonitorChoice()
     return StrToGameText(shown.size() + std::strlen(achMode) <= cRoom ? shown + achMode : shown);
 }
 
+#ifdef _WIN32
+// The final row resets just the shader preferences.
+constexpr PTX s_shaderLabels[] = {
+    PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
+    PTX_ShaderGuardLights, PTX_ShaderWater, PTX_ShaderReflections, PTX_ShaderFoam,
+    PTX_ShaderBloom, PTX_ShaderGrading, PTX_ShaderPathTracing,
+};
+static_assert(std::size(s_shaderLabels) == std::size(slyforge::shader_ini::fields));
+constexpr int NID_ShaderReset = NID_ShaderFirst + int(std::size(s_shaderLabels));
+
+void StepShaderOption(int id, int direction, bool wrap)
+{
+    auto& options = slyforge::shaderOptions;
+    const auto previous = options;
+    if (id == NID_ShaderReset) options = {};
+    else
+    {
+        const auto& field = slyforge::shader_ini::fields[id - NID_ShaderFirst];
+        int& value = options.*field.member;
+        using Kind = slyforge::shader_ini::Kind;
+        if (field.kind == Kind::Toggle) value = wrap ? !value : direction > 0;
+        else if (field.kind == Kind::Quality)
+        {
+            constexpr int maximum = slyforge::PathTracingMax;
+            value = wrap ? (value + 1) % (maximum + 1) : std::clamp(value + direction, 0, maximum);
+        }
+        else
+        {
+            constexpr int step = slyforge::ShaderLevelStep;
+            const int next = direction > 0 ? (value / step + 1) * step : value > 0 ? ((value - 1) / step) * step : 0;
+            value = wrap && next > slyforge::ShaderLevelMax ? 0 : std::min(next, slyforge::ShaderLevelMax);
+        }
+    }
+    if (options != previous && !FSaveDisplaySettings(cane::userDirectory()))
+        std::fprintf(stderr, "settings: could not save SlyForge shaders in Settings.ini\n");
+}
+#endif
+
 std::string StrNative(int id)
 {
+    if (id >= NID_LanguageFirst) return StrLangStoreDisplayName(id - NID_LanguageFirst);
+#ifdef _WIN32
+    if (id == NID_ShaderPage) return StrPort(PTX_ShaderPage);
+    if (id == NID_ShaderReset) return StrPort(PTX_ShaderReset);
+    if (id >= NID_ShaderFirst && id < NID_ShaderReset)
+    {
+        const int index = id - NID_ShaderFirst;
+        const auto& field = slyforge::shader_ini::fields[index];
+        const int value = slyforge::shaderOptions.*field.member;
+        using Kind = slyforge::shader_ini::Kind;
+        if (field.kind == Kind::Quality)
+        {
+            static constexpr PTX quality[] = {PTX_Off, PTX_ShaderBalance, PTX_VrHigh};
+            static_assert(std::size(quality) == slyforge::PathTracingMax + 1);
+            return StrPortValue(s_shaderLabels[index], StrPort(quality[std::clamp(value, 0, slyforge::PathTracingMax)]));
+        }
+        if (field.kind == Kind::Toggle || !value) return StrPortOnOff(s_shaderLabels[index], value != 0);
+        return StrPortValue(s_shaderLabels[index], std::to_string(value) + "%");
+    }
+#endif
     char ach[96];
     auto onOff = [](PTX ptx, bool f) { return StrPortOnOff(ptx, f); };
     switch (id)
@@ -622,6 +689,7 @@ std::string StrNative(int id)
     case NID_AudioInput: return StrPortValue(PTX_InputDevice, StrAudioDevice(g_saveopts.inputDevice, true, PTX_SystemDefault, PTX_InputDevice));
     case NID_AudioHeadsetOutput:
         return StrPortValue(PTX_HeadsetOutputDevice, StrAudioDevice(g_saveopts.headsetOutputDevice, false, PTX_SameAsOutput, PTX_HeadsetOutputDevice));
+    case NID_ControllerSpeaker: return onOff(PTX_ControllerSpeaker, g_saveopts.fControllerSpeaker);
     case NID_ResetKeys: return StrPort(PTX_ResetKeyboardMapping);
     default:
         if (id >= NID_KeyFirst && id < NID_KeyFirst + PCA_Max + 4)
@@ -917,8 +985,8 @@ void CycleOption(MENUENT& e)
     const int c = e.n;
     if (c <= 0) return;
     int i = 0;
-    while (i < c && NElf(e.vaTab + 4 * uint32_t(i)) != e.id) ++i;
-    e.id = NElf(e.vaTab + 4 * uint32_t((i + 1) % c));
+    while (i < c && ReadMenuTextId(e.vaTab + 4 * uint32_t(i)) != e.id) ++i;
+    e.id = ReadMenuTextId(e.vaTab + 4 * uint32_t((i + 1) % c));
     ApplyOption(e);
     e.grf |= 2;
 }
@@ -1099,6 +1167,13 @@ int IdControlHelpText(LO* player, int k)
     }
     return -1;
 }
+// orig3 0x001D5598: the game menu (world 0, dvd_menu)
+void ExitToGameMenu()
+{
+    SetEpMenuReturn3(IepisodeCur());   // (back on this episode's page: epmenu3.h)
+    RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
+    if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+}
 LO* PloMenuPlayer() { return s_psw ? PloPoCurrent(s_psw) : nullptr; }   // (orig3 the menu +0x18: the pad's player)
 
 // ------------------------------------------------------------ the pages' tables
@@ -1106,7 +1181,7 @@ LO* PloMenuPlayer() { return s_psw ? PloPoCurrent(s_psw) : nullptr; }   // (orig
 std::vector<MENUENT> AentPause()
 {
     std::vector<MENUENT> a;
-    const int iep = IepisodeMenu3();
+    const int iep = IepisodeCur();
     const int wid = WidCur3();
     const bool fJob = s_psw && s_psw->tasks.pjobCur;   // (0x4794C4)
     for (const MENUENT& e : AentFromElf(m3::VA_PAUSE, 11))
@@ -1202,6 +1277,9 @@ std::vector<MENUENT> AentDisplayOptions()
         e.pfnSelect = PFN_NativeDisplay;
         a.push_back(e);
     }
+#ifdef _WIN32
+    if (slyforge::shaderOptionsAvailable) a.push_back({NID_ShaderPage, PFN_ShaderPage});
+#endif
     a.reserve(a.size() + 4);   // (NID_Upscale's rows inserted in place: the rows do not move)
     return a;
 }
@@ -1246,16 +1324,30 @@ std::vector<MENUENT> AentAudio()
         e.pfnSelect = PFN_NativeAudio;
         a.push_back(e);
     }
+#ifdef _WIN32
+    MENUENT speaker;
+    speaker.id = NID_ControllerSpeaker;
+    speaker.pfnSelect = PFN_NativeAudio;
+    a.push_back(speaker);
+#endif
     return a;
 }
 void CycleAudio(const MENUENT& e)
 {
+    if (e.id == NID_ControllerSpeaker)
+    {
+        g_saveopts.fControllerSpeaker = !g_saveopts.fControllerSpeaker;
+        ApplySoundOptions();
+        FSaveDisplaySettings(cane::userDirectory());
+        return;
+    }
     std::string* pname = e.id == NID_AudioOutput ? &g_saveopts.outputDevice
                        : e.id == NID_AudioInput  ? &g_saveopts.inputDevice
                        : e.id == NID_AudioHeadsetOutput ? &g_saveopts.headsetOutputDevice : nullptr;
     if (!pname) return;
     const cane::audio::DeviceList list = ListAudioDevices();
-    const std::vector<std::string> choices = cane::audio::deviceChoices(e.id == NID_AudioInput ? list.inputs : list.outputs, *pname);
+    const std::vector<std::string>& devices = e.id == NID_AudioInput ? list.inputs : list.outputs;
+    const std::vector<std::string> choices = cane::audio::deviceChoices(devices, *pname);
     size_t i = 0;
     for (size_t k = 0; k < choices.size(); ++k)
         if (choices[k] == cane::audio::cleanName(*pname)) i = k;
@@ -1335,7 +1427,7 @@ void InitEntries(PAGE& pg)
             // orig3 0x001D5178: the current camera's kind (0x1A9260 on the player: 0 the camera, 1 the binocucom, 2 the
             // grapple-cam, 3 a turret, 4 strafing, 5 swimming, 6 the harpoon) names the entry (player3.cpp)
             s_kindCamera = sly3::NPlayerCamKind3(g_psw);
-            e.id = NElf(m3::VA_CAMKINDS + 4 * uint32_t(s_kindCamera));
+            e.id = ReadMenuTextId(m3::VA_CAMKINDS + 4 * uint32_t(s_kindCamera));
             break;
         case m3::FN_INIT_SLOTS:
         {
@@ -1449,9 +1541,7 @@ void SelectEntry(MENUENT& e)
         e.grf |= 2;
         break;
     case m3::FN_YES_EXIT:                                                // orig3 0x001D5598: the game menu (world 0, dvd_menu)
-        SetEpMenuReturn3(IepisodeMenu3());   // (back on this episode's page: epmenu3.h)
-        RequestTransition(s_psw, g_disc.PbElf(sly3::VA_WORLD_KEYS, 64), sly3::WORLD_BOOT_ARRIVAL, -1, 0, -1);
-        if (s_psw && s_psw->tasks.pjobCur) EndJob(s_psw, s_psw->tasks.pjobCur);
+        ExitToGameMenu();
         e.grf |= 2;
         break;
     case m3::FN_CYCLE: CycleOption(e); break;
@@ -1490,6 +1580,23 @@ void SelectEntry(MENUENT& e)
         else ShowCard(m3::MSG_OVERWRITE);
         e.grf |= 2;
         break;
+    case PFN_NativeLanguage:
+    {
+        // PAL 0x222080 reloads the same world with flag 2. Its text and
+        // dialogue keys are selected when the world is read.
+        const bool changed = g_nLang != e.n;
+        SetLanguage(e.n);
+        g_nLangChosen = e.n;
+        if (g_saveopts.fStore)
+        {
+            g_saveopts.language = SzLanguageModName(e.n);
+            if (!FSaveDisplaySettings(cane::userDirectory()))
+                std::fprintf(stderr, "language: could not save %s in Settings.ini\n", SzLanguage(e.n));
+        }
+        std::printf("language: %s chosen\n", SzLanguage(e.n));
+        if (changed) RequestTransition(s_psw, nullptr, sly3::POINT_DEFAULT, -1, 2, -1);
+        break;
+    }
     case PFN_NativeDisplay: CycleNative(e); e.grf |= 2; break;
     case PFN_NativeControls: CycleControls(e); e.grf |= 2; break;
     case PFN_NativeAudio: CycleAudio(e); e.grf |= 2; break;
@@ -1503,6 +1610,17 @@ void SelectEntry(MENUENT& e)
     case PFN_NativeKeyboardPage: ReplacePage(AentKeyboard(), 0); e.grf |= 2; break;
     case PFN_NativeInvertPage: ReplacePage(AentInvert(), VA_NativeInvertPage); e.grf |= 2; break;
     case PFN_NativeDisplayPage: ReplacePage(AentDisplayOptions(), 0); e.grf |= 2; break;
+#ifdef _WIN32
+    case PFN_ShaderPage:
+    {
+        std::vector<MENUENT> rows;
+        for (int id = NID_ShaderFirst; id <= NID_ShaderReset; ++id) rows.push_back({id, PFN_ShaderOption});
+        ReplacePage(std::move(rows), 0);
+        e.grf |= 2;
+        break;
+    }
+    case PFN_ShaderOption: StepShaderOption(e.id, 1, true); e.grf |= 2; break;
+#endif
     case PFN_NativeKey:
         if (g_gl.window)
         {
@@ -1661,10 +1779,50 @@ void OpenDataAccessMenu(SW* psw)
 
 void HudAutoSaveFrontEnd() { HudAutoSave(true); }
 
-// (the European build's language menu: the Sly 3 USA disc has one language)
-void OpenLanguageMenu(SW* psw, bool) { (void)psw; }
+// PAL 0x222468: rotate the disc list to start with the current language. The list has the shared languages folder's too
+// (langstore.h), so the USA and the Korean disc offer the menu as soon as there are two languages. Their executables have
+// its names and animations, unreachable with one, but their page 1703 is still Sly 2's ("Sly 2: Band of Thieves"): there
+// the rows are on the menu's own page, as the title's options.
+void OpenLanguageMenu(SW* psw)
+{
+    if (!psw || s_menu.fShown) return;
+    const int count = CLanguages();
+    if (count < 2) return;
+    const bool fOwnPage = CLanguagesDisc() >= 2;
+    LO* screen = fOwnPage ? PloScreen3(psw, m3::OID_LANGUAGE) : s_menu.ploDefault;
+    if (!screen) { std::printf("language: the title's language menu object %d is missing\n", fOwnPage ? m3::OID_LANGUAGE : m3::OID_PAGE); return; }
+    int current = 0;
+    for (int i = 0; i < count; ++i)
+        if (LanguageOfIndex(i) == g_nLang) current = i;
+    std::vector<MENUENT> rows;
+    for (int i = 0; i < count; ++i)
+    {
+        const int lang = LanguageOfIndex((current + i) % count);
+        if (lang < 0) continue;
+        // The languages' own names, as the European disc's texts of its table 0x349E28 are in every language. (The other
+        // discs' same texts are not: the Korean ones are Korean words, the USA ones have "Korean" and "Svensk".)
+        MENUENT entry;
+        entry.id = NID_LanguageFirst + lang;
+        entry.pfnSelect = PFN_NativeLanguage;
+        entry.n = lang;
+        rows.push_back(entry);
+    }
+    if (rows.size() < 2) return;
+    s_psw = psw;
+    ShowMenuWidget();
+    PushPage(std::move(rows), 0, screen, fOwnPage ? m3::VA_ANIM_LANGUAGE : m3::VA_ANIM);
+    std::printf("language: title menu opened (%d languages, %s selected)\n", count, SzLanguage(g_nLang));
+}
 
 bool FCardSettled() { return FCardSettled3(); }
+
+// (PC) the pause menu's own way out of a two-player game, for the split screen's controller page (splitscreen3.cpp)
+void LeaveTwoPlayerGame3(SW* psw)
+{
+    s_psw = psw;
+    if (NChallengeMode3() == 2) EndChallenge3(psw);
+    else ExitToGameMenu();
+}
 
 // orig3 0x001D3288
 void UpdateMenu(SW* psw)
@@ -1809,6 +1967,14 @@ void UpdateMenu(SW* psw)
         {
             // (Outline Thickness: left / right step the value, as a slider)
             MENUENT& e = pe->aent[size_t(pe->isel)];
+#ifdef _WIN32
+            if (e.pfnSelect == PFN_ShaderOption && e.id != NID_ShaderReset)
+                if (const int n = NStepLeftRight())
+                {
+                    StepShaderOption(e.id, n, false);
+                    return;
+                }
+#endif
             if (e.id == NID_OutlineThickness)
                 if (const int n = NStepLeftRight())
                 {
@@ -1860,7 +2026,7 @@ std::string StrMenuScript(int id)
 bool FStrMenuScript3(int id, std::string* pstr)
 {
     char ach[128];
-    auto text = [&](int idText) { return StrText3(s_psw, idText); };
+    auto text = [&](int idText) { return StrText3(s_psw, IdText(idText)); };
     auto strEntry = [&](int idText) -> std::string {
         if (idText >= NID_Base) return StrNative(idText);
         return text(idText);
@@ -1886,7 +2052,7 @@ bool FStrMenuScript3(int id, std::string* pstr)
     {
         // orig3 0x001F58E8: Control Help's line k of the pad's player (its vt slot 91)
         const int idText = IdControlHelpText(PloMenuPlayer(), id - 917);
-        *pstr = idText != -1 ? text(idText) : "";
+        *pstr = idText != -1 ? StrText3(s_psw, idText) : "";
         return true;
     }
     switch (id)
@@ -1979,5 +2145,5 @@ bool FCamReverse3(int kind, bool fVertical)
     return NRef(RefCamPref(kind, fVertical)) != 0;
 }
 
-// (menu.h) the current episode as the pause menu sees it (orig3 0x4798A0, else the world's 0x25E160)
-int IepisodeMenuCur3() { return IepisodeMenu3(); }
+// The pause menu uses the active episode (orig3 0x4798A0), including on shared maps.
+int IepisodeMenuCur3() { return IepisodeCur(); }

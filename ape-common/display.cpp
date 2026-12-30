@@ -12,7 +12,12 @@ namespace ape::display {
 namespace {
 
 constexpr std::array kFrameRates{30, 60, 90, 120, 144, 240, kUncappedFrameRate};
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+constexpr std::array kInternalHeights{0, 360, 480, 720, 1080};
+#else
 constexpr std::array kInternalHeights{0, 360, 480, 720, 1080, 1440, 2160};
+#endif
+static_assert(kInternalHeights.back() == kMaxInternalHeight);
 constexpr std::array kMsaaChoices{0, 2, 4, 8};
 
 template <std::size_t N>
@@ -63,7 +68,7 @@ int EffectiveMsaa(bool enabled, int samples) { return enabled && samples > 1 ? s
 
 agl::DisplayOptions ToRenderOptions(const RenderSettings& settings) {
     return {
-        .internalHeight = settings.internalHeight,
+        .internalHeight = std::min(settings.internalHeight, kMaxInternalHeight),   // (a larger one set before the choices stopped there)
         .upscale = settings.upscale,
         .upscalePreset = settings.upscalePreset,
         .upscaleSharpness = settings.upscaleSharpness,

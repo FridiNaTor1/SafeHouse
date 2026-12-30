@@ -1,0 +1,5 @@
+{
+  "shipOid": 44989,
+  "positionDelta": { "x": 125, "y": 0, "z": 0 },
+  "maximumHealth": { "port": 150, "starboard": 175 }
+}

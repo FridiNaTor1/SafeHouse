@@ -150,7 +150,7 @@ const char* SzRendererName() { return s_fVulkan ? "Vulkan" : "OpenGL"; }
 
 void SetRendererRelaunch(int argc, char** argv) { s_relaunchArgs.assign(argv, argv + argc); }
 
-GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* title)
+GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* title, bool embedded)
 {
     RENDERER r = g_rendererWanted;
     if (const char* sz = std::getenv("SLY2N_RENDERER"); sz && *sz && !FParseRenderer(sz, &r))
@@ -203,7 +203,9 @@ GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* titl
         return nullptr;
     }
     CaneVk::Options options;
-    options.visible = fVisible;
+    // GLFW stays hidden until Studio has attached the child. Even its
+    // first frame needs a real surface and swapchain, unlike headless QA.
+    options.visible = fVisible || embedded;
     options.pipelineCachePath = cane::utf8(cane::userDirectory() / "vulkan-pipelines.bin");
     options.onFatal = OnVulkanFatal;
     auto fallBack = [&](GLFWwindow* windowMade) -> GLFWwindow* {
@@ -254,7 +256,7 @@ GLFWwindow* PwindowVulkan(int width, int height, bool fVisible, const char* titl
     std::printf("Renderer: Vulkan (%s)\n", r == RENDERER::Auto ? "Auto" : "chosen");
     return window;
 #else
-    (void)width, (void)height, (void)fVisible, (void)title;
+    (void)width, (void)height, (void)fVisible, (void)title, (void)embedded;
     return nullptr;
 #endif
 }

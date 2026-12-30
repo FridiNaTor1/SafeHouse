@@ -39,7 +39,7 @@ enum PTX : int
     PTX_KeyUnbound, PTX_KeySpace, PTX_KeyUp, PTX_KeyDown, PTX_KeyLeft, PTX_KeyRight, PTX_KeyLeftMod, PTX_KeyRightMod,
     PTX_MouseLeft, PTX_MouseRight, PTX_MouseMiddle, PTX_MouseN, PTX_WheelUp, PTX_WheelDown, PTX_Mouse,
     // the cutscene skip hint
-    PTX_HoldToSkip, PTX_HoldToSkipNoIcons,
+    PTX_HoldToSkip, PTX_HoldToSkipNoIcons, PTX_SafeDialKeyboard,
     // Replay Jobs (the episode menu)
     PTX_ReplayJobs, PTX_ReplayJob, PTX_OpHippoDrop, PTX_ReplayOperation,
     // the save / load pages' page indicator (Q4, saves-qol: "Page %d / %d", the page and the pages)
@@ -68,7 +68,7 @@ enum PTX : int
     // (audio, notes/AUDIO_2026-11-10.md) the options' Audio Devices page: the game's output, the microphone (USB
     // Headset), the headset's speaker; a device's values ("%s (not connected)": a chosen device that is missing)
     PTX_AudioDevicesPage, PTX_OutputDevice, PTX_InputDevice, PTX_HeadsetOutputDevice, PTX_SystemDefault, PTX_SameAsOutput,
-    PTX_NotConnected,
+    PTX_ControllerSpeaker, PTX_NotConnected,
     // (splitscreen3.h) the split screen's binding screen and view tags: "Player %d", "Player %d, press (X) / %s" (%s the
     // Space key's name), a lost pad, the devices, the options
     PTX_SplitTitle, PTX_SplitPlayerN, PTX_SplitPress, PTX_SplitReconnect, PTX_SplitKeyboard, PTX_SplitWaiting,
@@ -95,6 +95,11 @@ enum PTX : int
     // (ShadowNet, cloudsave.cpp / speedrun.cpp) the data access pages' Upload to Cloud / Cross-Saves and their card
     // messages; speedrunner mode's status lines
     PTX_CloudUpload, PTX_CrossSaves, PTX_CloudWait, PTX_CloudReplace, PTX_CloudUploadAsk, PTX_CloudUploaded, PTX_CloudSave, PTX_CloudNoSave, PTX_CloudDownloadAsk, PTX_CloudSlotsFull, PTX_CloudDownloaded, PTX_CloudSignIn, PTX_CloudVerify, PTX_CloudOfficial, PTX_CloudNetwork, PTX_CloudFailed, PTX_CloudUnreadable, PTX_CloudWriteFailed, PTX_SpeedrunSending, PTX_SpeedrunSent, PTX_SpeedrunBest, PTX_SpeedrunDebug, PTX_SpeedrunMods, PTX_SpeedrunCheats, PTX_SpeedrunNotSent,
+    PTX_VehicleEnter, PTX_VehicleExit, PTX_Vehicles, PTX_VehicleSpawn, PTX_VehicleMove, PTX_VehicleRemove,
+    PTX_VehicleChoose, PTX_VehicleBack, PTX_VehicleNoParking, PTX_VehicleReturnFirst,
+    PTX_ShaderPage, PTX_ShaderEffects, PTX_ShaderSky, PTX_ShaderMoon, PTX_ShaderClouds, PTX_ShaderFog,
+    PTX_ShaderGuardLights, PTX_ShaderWater, PTX_ShaderReflections, PTX_ShaderFoam, PTX_ShaderReset,
+    PTX_ShaderBloom, PTX_ShaderGrading, PTX_ShaderPathTracing, PTX_ShaderBalance,
     PTX_Max
 };
 
@@ -117,11 +122,9 @@ std::string StrPortActionGroup(std::string_view group);
 // The language is the USA disc's English (the strings are the port's original ones).
 bool FPortEnglish();
 
-// The game's own PS2 messages said for a PC (the memory card's: the save data, "do not close the game"; the USB
-// headset option's "(for PlayStation 2)") in the current language, as UTF-8, or null when the string is not one of
-// them. The disc's text id. Used where the game's strings are looked up (splayer.cpp StrLocalized) while
-// FPcWording(): the "Original PlayStation Icons" option shows the original wording.
-const char* SzPcWording(int idDisc);
+// PC wording for a card dialog using its USA message ID. Returns UTF-8 or null to use the disc text.
+// The "Original PlayStation Icons" option always uses the disc text.
+const char* SzPcCardWording(int idUsa);
 bool FPcWording();
 
 // The pause menu's "Exit to Episode Menu" in the languages whose text says "DVD menu" (Dutch, Portuguese, Danish,

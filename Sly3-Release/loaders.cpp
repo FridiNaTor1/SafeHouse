@@ -1,4 +1,5 @@
 int IspliceBlockCur(struct SW* psw);
+#include "../platform/switch/xf_links.h"
 #include <execinfo.h>
 #include "shd.h"
 #include "game/sly3.h"
@@ -58,7 +59,7 @@ void SetLoChannel(LO* plo, XF* pxf)
     if (FIsLoDerivedFrom(plo, S3CID(0x30)))
     {
         ALO* palo = static_cast<ALO*>(plo);
-        if (!palo->axf.empty() && !palo->axf[0]->pxfRef) palo->axf[0]->pxfRef = pxf;
+        if (!palo->axf.empty() && !palo->axf[0]->pxfRef) CaneXf::SetRef(palo->axf[0]->pxfRef, pxf);
     }
     else if (FIsLoDerivedFrom(plo, S3CID(3)) && !static_cast<LOX*>(plo)->pxf) static_cast<LOX*>(plo)->pxf = pxf;
 }
@@ -957,8 +958,10 @@ void LoadProxyFromBrx(SW* psw, ALO* paloParent, CID cid, OID oid, int iframe, CB
         // (the gang's (cid 0x34..0x37) mask comes from its body read after: its own uMeta, as the reference's gang's
         // 0xFF; the guards' (0x38..) is the record's, as the reference's: the intro's 8438 0x10, 12712 0xFF, the
         // seven 11539s 0x60 / 0x30 / 0x30 / 0x60 / 0xE0 / 0xC0 / 0xC0)
+        // PAL 0x1FAF1C and 0x1FB110 skip the proxy mask for objects with their own channels
+        // (option 32, bit 54 at +0x28). The Kaine elevator crosses from the shaft to the exterior.
         for (LO* p : aploFirst)
-            if (!FIsLoDerivedFrom(p, S3CID(0x34))) SetLoMask(psw, p, grfLoad);  // orig 0x1A6D28 (TODO: not those with bit 58)  // orig: the instance's namespace node (0x1C99D8)
+            if (!p->fMaskOwn && !FIsLoDerivedFrom(p, S3CID(0x34))) SetLoMask(psw, p, grfLoad);
     }
     const int c = pbis->U8Read();
     for (int i = 0; i < c; ++i)
@@ -1016,7 +1019,7 @@ void LoadProxyFromBrx(SW* psw, ALO* paloParent, CID cid, OID oid, int iframe, CB
     for (LO* p : aploSecond)
     {
         SetLoMatrix(p, mat);  // slot 37 (TODO(M3): slot 25 key)
-        SetLoMask(psw, p, grfLoad);  // orig 0x1A6D28 (TODO: not those with bit 58)
+        if (!p->fMaskOwn) SetLoMask(psw, p, grfLoad);
     }
     if (psink)
     {
@@ -1077,7 +1080,8 @@ void RegisterLoaders(std::unordered_map<uint32_t, PFNLOAD>& m)
     // turn / landing animation; before, read as a plain ALO, no coin had its SM)
     // (the loot 0x6A's 0x1F8D58 runs 0x1F6668 between its definition table's allocations)
     m[0x1F6668] = m[0x1F8D58] = [](LO* plo, CBinaryInputStream* pbis) { LoadAloFromBrx(plo, pbis); BindLoParts(static_cast<ALO*>(plo), 1, 0x346FC0); };
-    for (uint32_t a : {0x14D3F0u, 0x1DC6F8u, 0x276E80u, 0x223918u, 0x281888u, 0x1D5AB8u})
+    m[0x223918] = LoadLaserFromBrx;          // LASER 0x60 owns its physics attachment (0x2236E8)
+    for (uint32_t a : {0x14D3F0u, 0x1DC6F8u, 0x276E80u, 0x281888u, 0x1D5AB8u})
         m[a] = LoadAloFromBrx;                // ALO loaders whose own setup does not read (TODO(sly3): their setup)
     m[0x1D6C00] = Load1D6C003FromBrx;         // 0x5A..0x5C (0x1B1E00)
     // orig3: 0x15E1D0 (CHASEGRAPH 0x90, Sly 2's 0x14A008): a 0x100-entry scratch (+0x58), the LO's options (0x1C7D98: the

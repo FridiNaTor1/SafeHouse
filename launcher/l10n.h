@@ -27,8 +27,11 @@
 #include <nlohmann/json.hpp>
 
 #include "launcher_lang.h"
-// (desktop builds with the Map Editor page: its strings, launcher/editor/lang, merged into each language's table)
-#if defined(CANE_LAUNCHER_EDITOR) && __has_include("launcher_editor_lang.h")
+#ifdef CANE_LAUNCHER_EDITOR
+#include "../platform/shader_text.h"
+#endif
+// Shared strings for the desktop editor and the Android permission dialog.
+#if (defined(CANE_LAUNCHER_EDITOR) || defined(CANE_MOBILE_GUEST)) && __has_include("launcher_editor_lang.h")
 #include "launcher_editor_lang.h"
 #define CANE_L10N_EDITOR_STRINGS 1
 #endif
@@ -157,6 +160,10 @@ inline void setLanguage(const std::string& setting) {
         s.setting = find(setting) ? setting : "system";
     }
     if (s.active.exchange(table) != table) s.generation.fetch_add(1);
+#if defined(CANE_LAUNCHER_EDITOR) && defined(_WIN32)
+    // Child process only. Keep the UI language separate from game voices.
+    _putenv_s("SAFEHOUSE_UI_LANGUAGE",table->language.code.c_str());
+#endif
 }
 // English until setLanguage() runs: the command-line modes (--install, --verify, ...) and the tests print English.
 inline const Table& active() {
@@ -229,6 +236,11 @@ inline std::u32string codepoints(const Table& t) {
         }
     };
     for (const auto& [key, value] : t.strings) add(value);
+#ifdef CANE_LAUNCHER_EDITOR
+    const auto& p=slyforge::packs::labels(t.language.code);
+    for (auto v:{p.shaders,p.resources,p.folder,p.refresh,p.stock,p.local,p.off,p.on,p.watch,
+                p.paths,p.one,p.two,p.notice,p.scope,p.restart,p.example,p.reload,p.error,p.missing}) add(v);
+#endif
     for (const auto& other : detail::tables()) add(other->language.name);
     return out;
 }

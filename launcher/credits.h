@@ -16,7 +16,7 @@
 namespace cane::credits {
 // The developers (the Collection menu's Developers page and the About page): their own words for what they did; the
 // names stay as written. Pictures: launcher/assets/developers/<picture>.png (and <picture>-silhouette.png), made by
-// tools/make-developer-pictures.py from the pictures their owners supplied, and embedded by the name listed in
+// tools/make-developer-pictures.py from the pictures their owners supplied or their GitHub profile pictures, and embedded by the name listed in
 // cmake/developers.cmake.
 //
 // Adding a developer: an entry at the end of kDevelopers, its two pictures and its name in cmake/developers.cmake; its
@@ -31,6 +31,7 @@ struct Developer {
 };
 inline constexpr Developer kDevelopers[] = {
     {"FridiNaTor", N_("Main dev of the Sly 2, Sly 3, Sly 4 and Bentley's HackPack ports, and maintainer"), "fridinator", 0x4288FE},
+    {"Mr Shakos", N_("Co-Dev made major contributions to the project, and finished up Sly 3"), "mrshakos", 0xEBC113},
     {"theclub654", N_("Main dev of Sly 1 via Project Cane. Special Thanks!"), "theclub654", 0x8E5E87},
     {"menaman123", N_("Contributor and macOS port"), "menaman123", 0x57A95F},
     {"thematuu", N_("Contributor"), "thematuu", 0xEBC113},
@@ -39,6 +40,12 @@ inline constexpr Developer kDevelopers[] = {
     {"fyrnas", N_("Developer and contributor: fixed the Mali GPU shader crash on Android"), "fyrnas", 0x8E5E87},
     {"maxigasparini", N_("Developer and contributor: configurable game and disc image folders"), "maxigasparini", 0x57A95F},
     {"razziedazzel", N_("Contributor"), "razziedazzel", 0xEBC113},
+    {"eliasm4r", N_("Developer and contributor: many Sly 3 fixes, Android and launcher improvements"), "eliasm4r", 0x4288FE},
+    {"ridwanc12", N_("Developer and contributor: PS3 HD textures for Sly 3"), "ridwanc12", 0x8E5E87},
+    {"borjavelez", N_("Developer and contributor: fixed the crash at the end of Sly 2's prologue"), "borjavelez", 0x57A95F},
+    {"Xarishark", N_("Developer and contributor: RecompLauncher support"), "xarishark", 0xEBC113},
+    {"LittleSixfie", N_("Developer and contributor: fixed Sly 2 installs on the Switch"), "littlesixfie", 0x4288FE},
+    {"hchalin", N_("Developer and contributor: fixed Sly 1's shadow on macOS"), "hchalin", 0x8E5E87},
 };
 inline constexpr int kDeveloperCount = int(sizeof(kDevelopers) / sizeof(kDevelopers[0]));
 // The Collection menu's Developers page: its first page (as it was made for the first five), then pages of up to six.

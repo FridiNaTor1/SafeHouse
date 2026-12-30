@@ -1165,6 +1165,7 @@ Entity* World::Spawn(const std::string& defName, const Mat4& where, const std::s
         }
     if (!def->animSet.empty()) e->animSet = FindAnimSet(def->animSet);
     Entity* out = e.get();
+    m_entitiesInOrder = m_entities.empty() || (m_entitiesInOrder && m_entities.back()->id < e->id);
     m_entities.push_back(std::move(e));
     entitySpawned(*out);
     registerMotion(*out);
@@ -1211,7 +1212,7 @@ World::Counts World::Count() const {
 Entity* World::Get(int id) {
     // (ids are unique and given in increasing order, and the list keeps the order it was filled in, so a
     // binary search finds nearly every entity (the game asks ~10^4 times a frame in a village of ~1000 entities); an
-    // entity pushed after one spawned inside its own Spawn is out of that order, so a miss still scans the list)
+    // entity pushed after one spawned inside its own Spawn is out of that order, and only then a miss scans the list)
     size_t lo = 0, hi = m_entities.size();
     while (lo < hi) {
         const size_t mid = (lo + hi) / 2;
@@ -1220,6 +1221,7 @@ Entity* World::Get(int id) {
         if (at < id) lo = mid + 1;
         else hi = mid;
     }
+    if (m_entitiesInOrder) return nullptr;
     for (auto& e : m_entities)
         if (e->id == id) return e.get();
     return nullptr;
@@ -1445,6 +1447,7 @@ Entity* World::Adopt(const std::string& instanceName, const std::string& defName
                        e->parts.size() - firstPart, bound);
     }
     Entity* out = e.get();
+    m_entitiesInOrder = m_entities.empty() || (m_entitiesInOrder && m_entities.back()->id < e->id);
     m_entities.push_back(std::move(e));
     entitySpawned(*out);
     registerMotion(*out);

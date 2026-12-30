@@ -6,6 +6,7 @@
 #include "challenge3.h"
 
 #include "ai.h"
+#include "booty.h"
 #include "card3.h"
 #include "clock.h"
 #include "frontend.h"
@@ -92,6 +93,9 @@ void SetJobEndState(JOB3* p, int s)
         break;
     case 2:
         if (LO* plo = PloResult()) SelectScreenObjPart(plo, IdStampPart(p, true));
+        break;
+    case 3:   // (0x185638 in the two-player games: the carried and delivered booty's records cleared)
+        if (g_psw && g_psw->nScreenMode3 == 2) ResetBootyTransport3();
         break;
     case 5:
         if (NChallengeMode3() == 0)

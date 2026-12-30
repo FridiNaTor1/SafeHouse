@@ -1,0 +1,30 @@
+<SyntaxDefinition name="C++" extensions=".cpp;.h;.hpp" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Keyword" foreground="#CBAAFF" />
+  <Color name="Type" foreground="#82CBD6" />
+  <Color name="String" foreground="#EAB493" />
+  <Color name="Number" foreground="#AEDDC0" />
+  <Color name="Comment" foreground="#96C487" fontStyle="italic" />
+  <Color name="Directive" foreground="#E8BA78" />
+  <RuleSet>
+    <Span color="Comment" begin="//" />
+    <Span color="Comment" begin="/\*" end="\*/" multiline="true" />
+    <Span color="String" begin="&quot;" end="&quot;"><RuleSet><Span begin="\\." /></RuleSet></Span>
+    <Span color="String" begin="'" end="'"><RuleSet><Span begin="\\." /></RuleSet></Span>
+    <Rule color="Directive">^\s*\#\s*[a-zA-Z_]+</Rule>
+    <Keywords color="Keyword">
+      <Word>auto</Word><Word>break</Word><Word>case</Word><Word>catch</Word><Word>class</Word>
+      <Word>const</Word><Word>constexpr</Word><Word>continue</Word><Word>default</Word><Word>delete</Word>
+      <Word>else</Word><Word>enum</Word><Word>explicit</Word><Word>extern</Word><Word>false</Word>
+      <Word>for</Word><Word>if</Word><Word>inline</Word><Word>namespace</Word><Word>new</Word>
+      <Word>nullptr</Word><Word>private</Word><Word>public</Word><Word>return</Word><Word>static</Word>
+      <Word>struct</Word><Word>switch</Word><Word>template</Word><Word>throw</Word><Word>true</Word>
+      <Word>try</Word><Word>typename</Word><Word>using</Word><Word>virtual</Word><Word>while</Word>
+    </Keywords>
+    <Keywords color="Type">
+      <Word>bool</Word><Word>char</Word><Word>double</Word><Word>float</Word><Word>int</Word>
+      <Word>long</Word><Word>short</Word><Word>signed</Word><Word>unsigned</Word><Word>void</Word>
+    </Keywords>
+    <Rule color="Type">\b[A-Z][A-Z_0-9]{2,}\b</Rule>
+    <Rule color="Number">\b(?:0x[0-9a-fA-F]+|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?)(?:[fFuUlL]+)?\b</Rule>
+  </RuleSet>
+</SyntaxDefinition>

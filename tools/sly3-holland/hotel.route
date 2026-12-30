@@ -1,0 +1,25 @@
+after-warp 0
+# Bentley crosses the lobby and challenges Muggshot at the table.
+waittask 3231 1 270
+wait 25
+aim 457 -1250 2020 run CROSS@30+5,CROSS@60+5
+chase 0x40 93689 120 386 -1100 1700 run follow press=CIRCLE@5+5,CIRCLE@32+5
+# Dismiss the thought bubble, then choose the three replies.
+wait 1300
+input 1900 CROSS@0+5,SQUARE@55+5,SQUARE@960+5,CIRCLE@1805+5
+# After the hotel exit, take the south path into Carmelita's sight.
+waittask 3235 1 2700
+wait 20
+aim 345 9360 -2600 run CROSS@20+6,CROSS@58+6,CROSS@220+6,CROSS@255+6
+aim 246 7770 -4370 run CROSS@15+6,CROSS@47+6,CROSS@130+6,CROSS@163+6
+aim 550 1200 -6260 run CROSS@40+6,CROSS@76+6,CROSS@232+6,CROSS@263+6,CROSS@399+6,CROSS@439+6
+aim 303 1400 -5900 run CROSS@20+6,CROSS@54+6,CROSS@176+6,CROSS@210+6
+aim 290 -2080 -6000 run CROSS@18+5,CROSS@55+5,CROSS@155+5,CROSS@184+5
+aim 125 -1800 -7860 run CROSS@20+6,CROSS@51+6
+# Follow the west bank and cross the square to trigger the fight intro.
+waittask 3238 1 540
+aim 354 -5750 -3850 run CROSS@20+6,CROSS@55+5,CROSS@212+6,CROSS@250+6
+aim 638 -5290 3350 run CROSS@15+5,CROSS@54+5,CROSS@164+6,CROSS@197+6,CROSS@350+6,CROSS@381+5,CROSS@505+6,CROSS@546+5
+aim 820 4350 3450 run CROSS@60+5,CROSS@97+5,CROSS@237+6,CROSS@273+5,CROSS@420+6,CROSS@457+6,CROSS@596+6,CROSS@630+6
+aim 316 4350 3530 run CROSS@20+6,CROSS@53+6,CROSS@174+6,CROSS@210+6
+waittask 1808 1 800

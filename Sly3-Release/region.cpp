@@ -4,6 +4,7 @@
 
 #include "disc.h"
 #include "langstore.h"
+#include "textids.h"
 #include "textmod.h"
 
 #include <algorithm>
@@ -35,14 +36,27 @@ bool FRegionLanguages(int& c, uint32_t& vaList)
 
 const char* const s_aszLang[LANG_Max] = {"english", "french", "italian", "german", "spanish", "dutch", "portuguese",
                                         "danish", "finnish", "norwegian", "swedish", "japanese", "korean", "chinese"};
+// The European build's language ids (the Korean disc's text, dialog and movie sound: 13), in the order of the port's
+// LANGUAGE enum.
+constexpr int s_aPalLanguageId[] = {1, 2, 3, 4, 5, 7, 6, 8, 11, 9, 10, 12, 13, 14};
+
+int DiscLanguageId(int lang)
+{
+    if (!g_disc.FEuropeanBuild()) return lang;
+    return lang >= 0 && lang < int(std::size(s_aPalLanguageId)) ? s_aPalLanguageId[lang] : -1;
+}
 
 // The PC's language (the system locale: LANG / LC_ALL / LC_MESSAGES on Linux, the user locale on Windows) as the
 // console's would be: its ISO 639 code.
 std::string SzSystemLanguage()
 {
     for (const char* var : {"LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"})
-        if (const char* sz = std::getenv(var); sz && *sz && std::strcmp(sz, "C") != 0 && std::strcmp(sz, "POSIX") != 0)
-            return std::string(sz, std::strcspn(sz, "_.@:-"));
+    {
+        const char* sz = std::getenv(var);
+        if (!sz || !*sz) continue;
+        const std::string code(sz, std::strcspn(sz, "_.@:-"));
+        if (!code.empty() && code != "C" && code != "POSIX") return code;
+    }
 #ifdef _WIN32
     // (setlocale(LC_ALL, "") only to read the user's locale name: the process stays in the "C" locale, or every
     // later printf / strtod / sscanf of a number uses the user's decimal comma, e.g. Swedish or German Windows)
@@ -79,12 +93,26 @@ int CLanguagesDisc()
     return FRegionLanguages(c, va) ? c : 1;
 }
 
+int LanguageFromDiscId(int id)
+{
+    if (!g_disc.FEuropeanBuild() || g_fPs3World) return id;
+    const auto* found = std::find(std::begin(s_aPalLanguageId), std::end(s_aPalLanguageId), id);
+    return found == std::end(s_aPalLanguageId) ? -1 : int(found - std::begin(s_aPalLanguageId));
+}
+
+int MovieAudioStream(int lang)
+{
+    return g_disc.FEuropeanBuild() ? DiscLanguageId(lang) : lang + 1;
+}
+
+int MovieAudioStream() { return MovieAudioStream(LangWorld()); }
+
 int LanguageOfDiscIndex(int i)
 {
     int c = 0;
     uint32_t va = 0;
     if (!FRegionLanguages(c, va) || i < 0 || i >= c) return LANG_English;
-    return int(Le32(g_disc.PbElfOwn(va + 4u * uint32_t(i), 4)));
+    return LanguageFromDiscId(int(Le32(g_disc.PbElfOwn(va + 4u * uint32_t(i), 4))));
 }
 
 bool FLanguageOnDisc(int lang)
@@ -123,7 +151,7 @@ int LangWorld()
 
 int LangText() { return FLanguageOnDisc(g_nLang) ? g_nLang : FStoreTextShown() ? LangStoreTextLanguage() : LangWorld(); }
 
-bool FLatinLineBreaks() { return !FWideText() || (FStoreTextShown() && !FStoreTextWide()); }
+bool FKoreanTextShown() { return LangText() == LANG_Korean; }
 
 const char* SzLanguage(int lang) { return lang >= 0 && lang < LANG_Max ? s_aszLang[lang] : SzLangStoreKey(lang); }
 
@@ -145,7 +173,11 @@ void InitLanguage()
         if (lang < 0 && sz[0] >= '0' && sz[0] <= '9') lang = std::atoi(sz);
     }
     if (lang < 0 && sz && *sz) lang = LangStoreOfKey(sz);   // (a store language by its folder name)
-    SetLanguage(lang >= 0 && FLanguageAvailable(lang) ? lang : -1);
+    const bool available = lang >= 0 && FLanguageAvailable(lang);
+    SetLanguage(available ? lang : -1);
+    // An explicit choice also lets input replays bypass the first-use menu.
+    // The detected system locale only determines the highlighted row.
+    if (available && sz && *sz) g_nLangChosen = lang;
     if (CLanguages() > 1)
         std::printf("language: %s (%d on the disc, %d in all)\n", SzLanguage(g_nLang), CLanguagesDisc(), CLanguages());
 }
@@ -153,10 +185,8 @@ void InitLanguage()
 void ApplyLanguageSetting(const std::string& key)
 {
     if (key.empty()) return;
-    int lang = LangStoreOfKey(key.c_str());
-    for (int i = 0; i < LANG_Max && lang < 0; ++i)
-        if (key == SzLanguageModName(i)) lang = i;
-    if (lang < 0 || !FLanguageAvailable(lang))
+    const int lang = LangOfSetting(key);
+    if (lang < 0)
     {
         std::printf("language: %s (Settings.ini) is not installed: ignored\n", key.c_str());
         return;
@@ -172,80 +202,35 @@ bool FLaterWorldBlockOrder() { return g_fPs3World || g_disc.Region() != DISCREGI
 
 bool FWideText() { return true; }   // orig3 0x119868: Sly 3's text is UTF-16 (Sly 2: the Japanese build's)
 
-namespace
-{
-// USA id ranges -> the Japanese id (each runs to the next one's start)
-struct TEXTIDRANGE { int idUsa, did; };
-constexpr TEXTIDRANGE s_aidrJapan[] = {
-    {0x000, 0},   // the title's lines; (0..4 are unused debug strings)
-    {0x012, 2},   // the memory card messages (the Japanese build has two more before them: 0x12, 0x13)
-    {0x019, 3},   // the menus
-    {0x06D, 4},   // ("。" 0x70 added) the episode names, the gadgets, ...
-    {0x135, 0x282 - 0x135},   // "WE'LL BE RIGHT BACK!" (the Japanese build's 0x282)
-    {0x136, 3},   // the jobs' names and goals
-    {0x27F, 4},   // (0x282 added) the rest
-};
-// The European builds' text has one string more: "You have accessed the Ratchet & Clank 3 demo!" (0x6D, the disc's demo),
-// so the ids from the episode names on are the USA ids + 1. v2.01 also moved "WE'LL BE RIGHT BACK!" (USA 0x135) to
-// 0x27F, the strings between in place. (Found by aligning all worlds' texts: USA against each European executable.)
-constexpr TEXTIDRANGE s_aidrEurope100[] = {
-    {0x000, 0},
-    {0x06D, 1},   // (the demo's string added) everything after
-};
-constexpr TEXTIDRANGE s_aidrEurope201[] = {
-    {0x000, 0},
-    {0x06D, 1},   // (the demo's string added) the episode names, the gadgets, ...
-    {0x135, 0x27F - 0x135},   // "WE'LL BE RIGHT BACK!!" (v2.01's 0x27F)
-    {0x136, 0},   // the jobs' names and goals
-    {0x27F, 1},   // (0x27F added) the rest
-};
+#if defined(__GNUC__) && !defined(__clang__)   // (more steps than Clang allows by default; the Linux builds check it)
+static_assert(sly3ids::FTextIdsOneToOne(), "textids.inc: a text id without a partner");
+#endif
 
-// the disc's text id ranges (none: the USA ids)
-const TEXTIDRANGE* PidrDisc(size_t& c)
+// The Japanese and Korean builds' menu buttons (KR: the menus' 0x20 / 0x40 / 0x80 for the European 0x40 / 0x10 / 0x20)
+bool FCircleConfirms() { return g_disc.Region() == DISCREGION::Japan || g_disc.Region() == DISCREGION::Korea; }
+std::string StrConfirmGlyphs(std::string str)
 {
-    c = 0;
-    switch (g_disc.Region())
-    {
-    case DISCREGION::Japan: c = std::size(s_aidrJapan); return s_aidrJapan;
-    case DISCREGION::Europe:
-        if (std::strncmp(g_disc.SzDisc(), "Europe v1.00", 12) == 0) { c = std::size(s_aidrEurope100); return s_aidrEurope100; }
-        c = std::size(s_aidrEurope201);
-        return s_aidrEurope201;
-    default: return nullptr;
-    }
+    if (FCircleConfirms())
+        for (std::size_t i = 0; i + 2 < str.size(); ++i)
+            if (str[i] == '&' && str[i + 1] == '2' && (str[i + 2] == 'X' || str[i + 2] == 'O')) str[i + 2] = str[i + 2] == 'X' ? 'O' : 'X';
+    return str;
 }
-}
+uint32_t BtnMenuConfirm() { return FCircleConfirms() ? 0x20 : 0x40; }
+uint32_t BtnMenuBack() { return FCircleConfirms() ? 0x40 : 0x10; }
+uint32_t BtnMenuErase() { return FCircleConfirms() ? 0x80 : 0x20; }
+const char* SzMenuBackGlyph() { return FCircleConfirms() ? "&2X&." : "&2T&."; }
+const char* SzMenuConfirmGlyph() { return FCircleConfirms() ? "&2O&." : "&2X&."; }
 
-uint32_t BtnMenuConfirm() { return g_disc.Region() == DISCREGION::Japan ? 0x20 : 0x40; }
-uint32_t BtnMenuBack() { return g_disc.Region() == DISCREGION::Japan ? 0x40 : 0x10; }
-uint32_t BtnMenuErase() { return g_disc.Region() == DISCREGION::Japan ? 0x80 : 0x20; }
-const char* SzMenuBackGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2X&." : "&2T&."; }
-const char* SzMenuConfirmGlyph() { return g_disc.Region() == DISCREGION::Japan ? "&2O&." : "&2X&."; }
+int IdText(int idUsa) { return g_disc.FEuropeanBuild() ? sly3ids::IdEuropeOfUsa(idUsa) : idUsa; }
 
-int IdText(int idUsa)
+int IdTextUsa(int id) { return g_disc.FEuropeanBuild() ? sly3ids::IdUsaOfEurope(id) : id; }
+
+std::string StrMovieUsa(const std::string& name)
 {
-    size_t c = 0;
-    const TEXTIDRANGE* aidr = PidrDisc(c);
-    if (!aidr || idUsa < 0) return idUsa;
-    int did = 0;
-    for (size_t i = 0; i < c; ++i)
-        if (idUsa >= aidr[i].idUsa) did = aidr[i].did;
-    return idUsa + did;
-}
-
-int IdTextUsa(int id)
-{
-    size_t c = 0;
-    const TEXTIDRANGE* aidr = PidrDisc(c);
-    if (!aidr || id < 0) return id;
-    for (int i = int(c) - 1; i >= 0; --i)
-    {
-        const TEXTIDRANGE& r = aidr[i];
-        const int idUsa = id - r.did;
-        const int idUsaEnd = i + 1 < int(c) ? aidr[i + 1].idUsa : 0x7FFFFFFF;
-        if (idUsa >= r.idUsa && idUsa < idUsaEnd) return idUsa;
-    }
-    return -1;
+    if (!g_disc.FEuropeanBuild() || name.rfind("Movie ", 0) != 0) return name;
+    const int id = std::atoi(name.c_str() + 6);
+    const int idUsa = g_disc.Region() == DISCREGION::Korea ? sly3ids::IdMovieUsaOf(sly3ids::c_amovierKorea, id) : sly3ids::IdMovieUsaOfEurope(id);
+    return idUsa < 0 ? std::string() : "Movie " + std::to_string(idUsa);
 }
 
 void AppendCh16(std::string& str, uint32_t ch)
@@ -301,29 +286,37 @@ std::string StrLanguageHelpLabel(float t)
     int n = 0;
     for (int i = 0; i < c; ++i)
     {
-        const int lang = LanguageOfIndex((i + icur) % c);
-        if (lang >= 0 && lang < LANG_Max && Le32(g_disc.PbElfOwn(vaLabels + 4u * uint32_t(lang), 4))) alang[n++] = lang;
+        const int id = DiscLanguageId(LanguageOfIndex((i + icur) % c));
+        if (id >= 0 && id < LANG_Max && Le32(g_disc.PbElfOwn(vaLabels + 4u * uint32_t(id), 4))) alang[n++] = id;
     }
     if (n == 0) return "";
     const int k = int(std::max(0.0f, t) / 1.75f) % n;
     const uint32_t va = Le32(g_disc.PbElfOwn(vaLabels + 4u * uint32_t(alang[k]), 4));
-    const char* p = reinterpret_cast<const char*>(g_disc.PbElfOwn(va, 1));
-    return std::string(p, strnlen(p, 64));
+    // The PAL executable stores these labels as Latin-1 (e.g. Norwegian
+    // "Språk"), unlike the UTF-16 world strings decoded for the renderer.
+    const uint8_t* p = g_disc.PbElfOwn(va, 64);
+    std::string label;
+    for (int i = 0; i < 64 && p[i]; ++i) AppendCh16(label, p[i]);
+    return label;
 }
 
-// orig JP 0x220840 (the Japanese build's line break test) with its tables JP 0x2B25E8 / 0x2B2638
-bool FJapaneseNoBreakBefore(uint32_t ch)
+// orig3 0x271928 (with 0x2718D8, the white space), PAL 0x271FB0, KR 0x272898
+bool FTextSpace(uint32_t ch) { return ch == ' ' || (ch >= 9 && ch <= 13) || ch == 0xA0 || ch == 0x3000; }
+bool FTextBreakAfter(uint32_t ch)
 {
-    static constexpr char16_t s_ach[] = u"、。」・ー！），．？／］｝!),.?/]ぁぃぅぇぉっゃゅょァィゥェォッャュョ";
-    for (char16_t c : s_ach)
-        if (c && c == ch) return true;
-    return false;
+    if (FTextSpace(ch) || ch == '-') return true;
+    return g_disc.FEuropeanBuild() && (ch == '/' || ch == ':' || ch == 0x2026);
+}
+bool FTextBreakInWord() { return !g_disc.FEuropeanBuild(); }
+
+int CHangulJamo(uint32_t ch, uint32_t ajamo[3])
+{
+    if (ch < 0xAC00 || ch > 0xD7A3) return 0;
+    const uint32_t s = ch - 0xAC00;
+    ajamo[0] = 0x1100 + s / 588;
+    ajamo[1] = 0x1161 + (s % 588) / 28;
+    ajamo[2] = s % 28 ? 0x11A7 + s % 28 : 0;
+    return ajamo[2] ? 3 : 2;
 }
 
-bool FJapaneseNoBreakAfter(uint32_t ch)
-{
-    static constexpr char16_t s_ach[] = u"「（／［｛(/[";
-    for (char16_t c : s_ach)
-        if (c && c == ch) return true;
-    return false;
-}
+bool FHangulHorizontalVowel(uint32_t v) { return v == 0x1169 || v == 0x116D || v == 0x116E || v == 0x1172 || v == 0x1173; }

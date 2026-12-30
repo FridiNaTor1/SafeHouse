@@ -1,6 +1,7 @@
 // See screenobj.h. Reference ports: Sly2-Reference game/m_210E90_p3.cpp, m_210E90_c.cpp.
 
 #include "screenobj.h"
+#include "langstore.h"
 
 #include "loadtrace.h"
 #include "shd.h"
@@ -105,6 +106,7 @@ void LoadElemBodyFromBrx(SELEM& e, CBinaryInputStream* pbis, int depth)
             g.second.idx = uint32_t(e.asub.size());
             e.asub.push_back(std::move(g.second));
         }
+        if (g_plangcapture) g_plangcapture->Font(e);   // (--import-languages: the disc's fonts, langfont.h)
         break;
     }
     default:              // 0, 2 (a transform: no data in Sly 3), 5 (0x264384)
@@ -224,7 +226,15 @@ float FONTBRX::DxFromCh(uint32_t ch) const
 {
     const auto it = std::lower_bound(pset->aul.begin(), pset->aul.end(), uint32_t(ch));
     if ((it == pset->aul.end() || *it != ch) && (ch == '{' || ch == '}')) return DxFromCh(ch == '{' ? '(' : ')');   // (PC: L3 / R3)
-    if (it == pset->aul.end() || *it != ch) return 0.0f;
+    if (it == pset->aul.end() || *it != ch)
+    {
+        // orig KR 0x266D18: a Hangul syllable of a jamo font advances by the thin space's width (U+2009) when its vowel is
+        // under the consonant, else by the cell's (the glyph of U+1100), region.h CHangulJamo
+        uint32_t ajamo[3];
+        if (CHangulJamo(ch, ajamo) && std::binary_search(pset->aul.begin(), pset->aul.end(), 0x1100u))
+            return DxFromCh(FHangulHorizontalVowel(ajamo[1]) ? 0x2009u : 0x1100u);
+        return 0.0f;
+    }
     const size_t i = size_t(it - pset->aul.begin());
     return i < pset->ag.size() ? pset->ag[i] : 0.0f;
 }

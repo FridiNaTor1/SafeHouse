@@ -13,6 +13,7 @@
 #include "detect.h"
 #include "guard.h"
 
+#include "anim.h"
 #include "actmesh.h"
 #include "activate.h"
 #include "actor.h"
@@ -836,7 +837,14 @@ void SetInteractState(ACTOR* pa, int n)
         goto play;
     case 9:
         psm = i.psm32C;
-        if (old == 7) WarnOnce("kind 8's parts hidden (the flag 0x10 of the actor's +0x40 and Sly's +0x19A0 / +0x19A4)");
+        if (old == 7)
+        {
+            // PAL 0x1B5268: in the crawl's first-person view now, the pose arrives at once (the snap flag 0x10): the
+            // actor's and what Sly holds
+            const bool fSly = psly && psly == PslyGlobal();
+            for (LO* plo : {static_cast<LO*>(palo), fSly ? psly->plo19A0 : nullptr, fSly ? psly->plo19A4 : nullptr})
+                if (FBasicLive(plo)) SetGrfUpdOfLo(plo, GrfUpdOfLo(plo) | 0x10u);
+        }
         fZeroVel = true;
         break;
     case 10:
@@ -891,7 +899,15 @@ void UpdateInteractTransitions(ACTOR* pa)
             binoc();
             break;
         case 3: case 4:
-            if (FTake(pc, GRF_CROSS, 0.1f)) { SetJumpKind(&pa->jump, 1, 0, 0); break; }
+            if (FTake(pc, GRF_CROSS, 0.1f))
+            {
+                // PAL 0x1B2BD8: read the spire/rail multiplier before leaving the interaction.
+                // Both classes default to 1.0 (0x2499DC / 0x2039F0).
+                const uint32_t offset = pa->n4C8 == 4 ? 0x11C : 0x1DC;
+                const float scale = FBasicLive(i.ploTarget) ? F32(i.ploTarget->U32Field3(0, offset, 0x3F800000)) : 1.0f;
+                SetJumpKind(&pa->jump, 1, 0, nullptr, scale);
+                break;
+            }
             binoc();
             break;
         case 7:
@@ -1385,8 +1401,14 @@ void AddInteractContacts(ACTOR* pa)
     }
     if (pa->n4C8 == 4)
     {
-        // the spire: its point held by the line contacts 0x23 (vt slot 82 0x140C30 -> 0x205008)
-        if (i.ploTarget) AddActorLineXps(pa, 0x23, PosJtLo(i.ploTarget) - pa->vecDrawOffset, glm::vec3(0.0f, 1.0f, 0.0f), PosActorProbe0(pa));
+        // PAL 0x1B59C0..0x1B5A24: pin all three axes to the spire, including
+        // the vertical motion of a spring-mounted point. Keep STEP +0x240 at the probe.
+        if (i.ploTarget)
+        {
+            const glm::vec3 probe = PosActorProbe0(pa);
+            AddActorLineXps(pa, 0x07, PosJtLo(i.ploTarget) - pa->vecDrawOffset, glm::vec3(0.0f, 1.0f, 0.0f), probe);
+            pa->posFloor = glm::vec4(probe, 1.0f);
+        }
         return;
     }
     // the rail: the nearest point from the last (+0x1C / +0x20), held along the rail's line (grf 0x22: the axes across
@@ -1410,7 +1432,10 @@ void AddInteractContacts(ACTOR* pa)
         }
         else if (SLengthCrv(pcrv) - 50.0f < i.s20) { grf = 0x2A; EvalCrvS(pcrv, SLengthCrv(pcrv) - 50.0f, &pos, nullptr); }
     }
-    AddActorLineXps(pa, grf, pos - pa->vecDrawOffset, -dir, PosActorProbe0(pa));
+    // The curve is evaluated in world space above. Keep its one-sided floor
+    // and end stops on the actor. PruneActorPairXps3 removes those contacts
+    // from the owner's pair before FindStepFloor can use them.
+    AddStepLineXps(pa, grf, pos - pa->vecDrawOffset, -dir, PosActorProbe0(pa));
 }
 
 // orig: 0x00194170
@@ -1537,6 +1562,7 @@ bool FInteractCanDo(const ACTOR* pa, int k)
     switch (pa->n4C8)
     {
     case 1: case 8: case 11: case 12: return false;
+    case 2: return k != 2;  // PAL 0x1B6034 excludes attacks for this interaction only.
     case 3: case 4: return k == 1 || k == 2 || k == 0x1F;
     default: return true;
     }

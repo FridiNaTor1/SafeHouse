@@ -1,0 +1,105 @@
+<Window x:Class="SlySdk.Native.VehicleHudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Icon="{StaticResource BrandMark}" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Width="1090" Height="737" MinWidth="780" MinHeight="500" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}"
+        PreviewKeyDown="KeyPressed" Closing="WindowClosing">
+    <Window.Resources>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+    </Window.Resources>
+    <Border x:Name="Surface" Background="{StaticResource WindowBackground}" Padding="10">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="1,0,0,9">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="Undo" Style="{StaticResource ToolbarIcon}" Click="UndoClick">
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource UndoIcon}"/>
+                    </Button>
+                    <Button x:Name="Redo" Style="{StaticResource ToolbarIcon}" Click="RedoClick">
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource RedoIcon}"/>
+                    </Button>
+                    <Button x:Name="Code" Margin="8,0" Click="CodeClick"/>
+                    <Button x:Name="Cancel" Margin="0,0,8,0" Click="CancelClick"/>
+                    <Button x:Name="Save" Style="{StaticResource Primary}" Click="SaveClick" AutomationProperties.AutomationId="VehicleHudSave"/>
+                </StackPanel>
+                <TextBlock x:Name="Heading" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"/>
+            </DockPanel>
+            <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="5,1">
+                <TextBlock x:Name="Status" Style="{StaticResource Hint}"/>
+            </Border>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="355"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="1" Style="{StaticResource Dock}" Margin="8,0,0,0" Padding="9">
+                    <DockPanel>
+                        <ListBox x:Name="Sections" DockPanel.Dock="Top" Margin="0,0,0,8" SelectionChanged="SectionChanged"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.AutomationId="VehicleHudSections">
+                            <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                            <ListBoxItem x:Name="PanelTab" HorizontalContentAlignment="Center" FontWeight="SemiBold"/>
+                            <ListBoxItem x:Name="GarageTab" HorizontalContentAlignment="Center" FontWeight="SemiBold"/>
+                        </ListBox>
+                        <ScrollViewer x:Name="Inspector" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="Fields" Margin="2,0,8,4"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Dock}" Padding="9">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="3,0,3,7">
+                            <ComboBox x:Name="Locale" Width="124" DockPanel.Dock="Right" SelectionChanged="LocaleChanged" Visibility="Collapsed"/>
+                            <TextBlock x:Name="Hint" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        </DockPanel>
+                        <Grid>
+                        <Grid x:Name="HudPreview">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="0.28*" MaxHeight="132"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Viewbox Stretch="Uniform">
+                                <Grid Width="640" Height="448" UseLayoutRounding="False" TextOptions.TextFormattingMode="Ideal">
+                                    <Grid.Background>
+                                        <ImageBrush ImageSource="pack://application:,,,/Assets/harbor-night.png" Stretch="UniformToFill" Opacity=".76"/>
+                                    </Grid.Background>
+                                    <Border Margin="12" BorderBrush="#85E3DDFF" BorderThickness="1"/>
+                                    <Canvas x:Name="Stage" Background="Transparent" Width="640" Height="448" Focusable="True" FocusVisualStyle="{x:Null}"
+                                            AutomationProperties.AutomationId="VehicleHudCanvas" MouseLeftButtonDown="PointerDown"
+                                            MouseMove="PointerMove" MouseLeftButtonUp="PointerUp" LostMouseCapture="LostCapture"/>
+                                </Grid>
+                            </Viewbox>
+                            <Border Grid.Row="1" Margin="0,7,0,0" Background="{StaticResource Input}" CornerRadius="4" Padding="5">
+                                <Rectangle>
+                                    <Rectangle.Fill>
+                                        <VisualBrush x:Name="Detail" Visual="{Binding ElementName=Stage}" ViewboxUnits="Absolute" Stretch="Uniform"/>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                            </Border>
+                            <Grid Grid.Row="2" Margin="1,5,1,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <DockPanel Margin="0,0,8,0">
+                                    <TextBlock x:Name="SpeedValue" VerticalAlignment="Center" MinWidth="72"/>
+                                    <Slider x:Name="Speed" Minimum="0" Maximum="200" Value="85" VerticalAlignment="Center" IsSnapToTickEnabled="True"/>
+                                </DockPanel>
+                                <DockPanel Grid.Column="1">
+                                    <TextBlock x:Name="HealthValue" VerticalAlignment="Center" MinWidth="67"/>
+                                    <Slider x:Name="Health" Minimum="0" Maximum="100" Value="78" VerticalAlignment="Center" IsSnapToTickEnabled="True"/>
+                                </DockPanel>
+                            </Grid>
+                        </Grid>
+                        <ScrollViewer x:Name="MenuPreview" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <StackPanel x:Name="MenuItems" MaxWidth="440" Margin="16,14" VerticalAlignment="Center"/>
+                        </ScrollViewer>
+                        <TextBlock x:Name="CustomCode" Style="{StaticResource Hint}" Margin="22" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </DockPanel>
+    </Border>
+</Window>

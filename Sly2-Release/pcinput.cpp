@@ -563,7 +563,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // the gamepad: the most active mapped pad (Steam can park an idle virtual pad below the one in use)
     if (jidCoop >= 0)
     {
-        s_jidPad = glfwJoystickPresent(jidCoop) && glfwJoystickIsGamepad(jidCoop) && glfwGetGamepadState(jidCoop, &gp) ? jidCoop : -1;
+        s_jidPad = glfwJoystickPresent(jidCoop) && glfwJoystickIsGamepad(jidCoop) && cane::input::readGamepadState(jidCoop, &gp) ? jidCoop : -1;
         if (s_jidPad >= 0)
         {
             *pfPad = true;
@@ -798,7 +798,7 @@ void ReadPcInputDevice(GLFWwindow* window, int jid, uint16_t* pgrf, float* pxl, 
     if (jid >= 0)
     {
         GLFWgamepadstate gp{};
-        if (glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid) && glfwGetGamepadState(jid, &gp))
+        if (glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid) && cane::input::readGamepadState(jid, &gp))
         {
             for (int a = 0; a < PCA_Max; ++a)
             {
@@ -844,7 +844,7 @@ void SampleActionsFromDevice(GLFWwindow* window, int jid)
 {
     std::array<bool, cane::sly2input::kActionCount> keys{}, pad{};
     GLFWgamepadstate gp{};
-    const bool fPad = jid >= 0 && glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid) && glfwGetGamepadState(jid, &gp);
+    const bool fPad = jid >= 0 && glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid) && cane::input::readGamepadState(jid, &gp);
     const bool fFocused = window && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE;
     const float xr = fPad ? Deadzone(gp.axes[GLFW_GAMEPAD_AXIS_RIGHT_X]) : 0.0f, yr = fPad ? Deadzone(gp.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]) : 0.0f;
     for (size_t i = 0; i < keys.size(); ++i)
@@ -1010,11 +1010,17 @@ const char* PchzKeyName(int key)
         std::snprintf(s_ach, sizeof s_ach, "F%d", key - GLFW_KEY_F1 + 1);
         return s_ach;
     }
-    if (const char* psz = glfwGetKeyName(key, 0))
+    if (const char* psz = cane::input::latinKeyName(key))
     {
         static char s_ach[16];
         std::snprintf(s_ach, sizeof s_ach, "%s", psz);
         if (s_ach[0] >= 'a' && s_ach[0] <= 'z' && s_ach[1] == '\0') s_ach[0] = char(s_ach[0] - 'a' + 'A');
+        return s_ach;
+    }
+    if (key > GLFW_KEY_SPACE && key < 127)   // (a key whose character the fonts do not have: its US keycap)
+    {
+        static char s_ach[2];
+        s_ach[0] = char(key);
         return s_ach;
     }
     return "Key";

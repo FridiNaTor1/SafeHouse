@@ -17,6 +17,7 @@
 // CScreenPlayer::Draw (splayer.cpp). SLY2N_CTLPAGE=0 turns it off.
 
 #include "hud.h"
+#include "../platform/controller_family.h"
 
 #include <string>
 #include <vector>
@@ -46,3 +47,6 @@ struct TEXTDRAW;
 bool FControlsPageText(const TEXTDRAW& td, std::string& text);
 // After the pieces: the keyboard list.
 void ControlsPageEnd(const FONTBRX* pfont, const FONTBRX* pfontIcons);
+
+// The tutorial uses the same controller artwork and button placement as the Controls page.
+void DrawTutorialGamepad(cane::input::Family family, cane::input::Button active, float pulse, float depth);

@@ -88,7 +88,8 @@ public:
     template <class Describe> void settingsRows(Describe describe, bool fixture) {
         if (!available() && !fixture) {
             linkRow(tr("Version"), update::describe(update::current()).c_str(), nullptr, Icon::None);
-            describe(tr("A development build: it does not check for updates."));
+            // (under RecompLauncher, which updates SafeHouse: only the version)
+            if (!update::underRecompLauncher()) describe(tr("A development build: it does not check for updates."));
             return;
         }
         bool on = checkSetting();
@@ -112,7 +113,7 @@ public:
         m_release.date = "2026-11-17T09:12:44Z";
         m_release.notes = "## Changes\n\n- Sly 2: the Contessa's searchlights cast shadows again\n- Sly 1: the camera no longer clips "
                           "through Mz. Ruby's swamp huts\n- Launcher: Check for updates (Settings > Launcher) and seamless updates\n"
-                          "- Windows: the setup shows the installed version in Apps & features\n- Sly 3: the Venice hub loads (in development)\n\n"
+                          "- Windows: the setup shows the installed version in Apps & features\n- Sly 3: playable from start to finish\n\n"
                           "| For | File |\n|---|---|\n| Linux | `SafeHouse-Launcher-Linux-x86_64.AppImage` |\n";
         m_fixtureBuild = {"0.1.45", "d308441e", "2026-11-05T19:11:09Z"};
         m_package = update::Package{"linux-appimage", "SafeHouse-Launcher-Linux-x86_64.AppImage", std::string(64, '0'), "fixture", 187654321};

@@ -67,8 +67,9 @@ for f in $CONTROL_FAMILIES; do
     shot "settings-sly2-controls-$f" "$f" --game sly2 --screen settings:controls --installed-fixture --sly2-installed-fixture
 done
 shot about xbox --screen about --installed-fixture
-# Sly 3: the notice before Play; the community links under About in the rail.
-shot sly3-notice xbox --game sly3 --installed-fixture --screen sly3-notice
+# Sly 3 of each disc; the community links under About in the rail.
+shot game-sly3-pal xbox --game sly3 --sly3-installed-fixture europe
+shot game-sly3-usa xbox --game sly3 --sly3-installed-fixture usa
 # (down from About: Quit, the desktops' last rail row (the focus alone does nothing), then the community links)
 shot nav-rail-quit xbox --screen about --installed-fixture --nav b,down
 shot nav-rail-discord xbox --screen about --installed-fixture --nav b,down,down
@@ -96,7 +97,7 @@ shot nav-nintendo-enter nintendo --game sly1 --installed-fixture --nav b,down,a,
 shot nav-keyboard-down keyboard --game sly1 --installed-fixture --nav b,down,down
 shot nav-settings-row xbox --game sly1 --installed-fixture --nav b,down,down,down,down,down
 shot install-path steamdeck --game sly2 --screen install --installed-fixture --nav x
-shot binding-capture ps --screen settings:controls --installed-fixture --nav right,down,down,down,down,down,down,a
+shot binding-capture ps --screen settings:controls --installed-fixture --nav right,down,down,down,down,down,down,down,down,down,a
 # The last selected game is remembered (launcher.json "last_game").
 mkdir -p "$XDG_CONFIG_HOME/SafeHouse"
 printf '{"last_game": "sly3"}\n' > "$XDG_CONFIG_HOME/SafeHouse/launcher.json"

@@ -1,6 +1,8 @@
 // The render layer's helper threads: see agl_parallel.h.
 #include "agl_parallel.h"
 
+#include "agl_jobs.h"
+
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -11,6 +13,10 @@
 
 namespace agl {
 namespace {
+#if defined(CANE_DEKO3D)
+// (the game's thread and the pool's two on the spare cores: agl_jobs.h)
+int threadCount() { return 3; }
+#else
 // the threads in all, the calling one included: the hardware's threads less one for the Vulkan layer's recording thread
 // and one for the rest of the system, at most 4 (the frame's parallel parts are 0.1-1 ms: more threads wake for
 // little); BENTLEY_AGL_THREADS overrides
@@ -91,6 +97,7 @@ Pool* pool() {
     static Pool p(threadCount() - 1);
     return &p;
 }
+#endif
 }  // namespace
 
 int ParallelChunks(size_t n, size_t minChunk) {
@@ -107,6 +114,10 @@ void ParallelFor(size_t n, size_t minChunk, const std::function<void(int, size_t
         fn(0, 0, n);
         return;
     }
+#if defined(CANE_DEKO3D)
+    jobs::Lanes(chunks, [&](int c) { fn(c, size_t(c) * n / size_t(chunks), size_t(c + 1) * n / size_t(chunks)); });
+#else
     pool()->run(chunks, n, fn);
+#endif
 }
 }  // namespace agl

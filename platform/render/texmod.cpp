@@ -110,8 +110,10 @@ bool FDecodeModPng(const std::string& name, const std::string& path, const cane:
 
 // The cache's threads (texmod.h): one lists the folders, one writes the cache's records. SLY2N_TEXTHREADS=0: none
 // (both on the game thread, when first needed).
+bool s_fSynchronousEditor = false;
 int CTexThreads()
 {
+    if (s_fSynchronousEditor) return 0;
     static const int s_c = std::getenv("SLY2N_TEXTHREADS") ? std::clamp(std::atoi(std::getenv("SLY2N_TEXTHREADS")), 0, 1) : 1;
     return s_c;
 }
@@ -310,6 +312,7 @@ int s_fCacheSetting = cane::settings::kTextureCacheDefault;
 // The cache is on unless Settings.ini's [Graphics] Texture Cache is Off; SLY2N_TEXCACHE=0 / 1 decides for a run.
 bool FTextureCacheOn()
 {
+    if (s_fSynchronousEditor) return false;
     if (const char* sz = std::getenv("SLY2N_TEXCACHE")) return std::atoi(sz) != 0;
     return s_fCacheSetting != 0;
 }
@@ -330,6 +333,11 @@ struct MODSTATE
 };
 MODSTATE& ModState()
 {
+    if (s_fSynchronousEditor)
+    {
+        static MODSTATE editor;
+        return editor;
+    }
     static MODSTATE* const s_p = new MODSTATE;   // (never destroyed: the worker threads use it until the process ends)
     return *s_p;
 }
@@ -342,13 +350,19 @@ void InitModState()
 void RegisterQuitTexMods()
 {
     static std::once_flag s_once;
-    std::call_once(s_once, [] { std::atexit(QuitTexMods); });
+    std::call_once(s_once, [] {
+#ifdef __SWITCH__
+        CaneSwitch::AtGameEnd(QuitTexMods);
+#else
+        std::atexit(QuitTexMods);
+#endif
+    });
 }
 CModStore& Mods()
 {
     MODSTATE& st = ModState();
     std::call_once(st.once, [&st] {
-        RegisterQuitTexMods();
+        if (!s_fSynchronousEditor) RegisterQuitTexMods();
         if (st.fStarted.load()) st.thread.join();
         else InitModState();
         st.fUsed.store(true);
@@ -366,6 +380,7 @@ void ReloadTextureModsFrom(const std::vector<std::string>& adirMods)
 }
 void SetTextureCacheDirectory(const std::string& dir) { s_dirCache = dir; }
 void SetTextureCacheEnabled(bool f) { s_fCacheSetting = f ? 1 : 0; }
+void UseSynchronousEditorTextureMods() { s_fSynchronousEditor = true; }
 void StartTextureMods()
 {
     MODSTATE& st = ModState();
@@ -382,7 +397,7 @@ std::string SzTextureModName(const std::vector<uint8_t>& rgba, int dx, int dy)
     return sz;
 }
 
-bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vector<uint8_t>& out, int* pw, int* ph)
+static bool LoadTextureReplacement(const std::vector<uint8_t>& rgba, int dx, int dy, std::vector<uint8_t>& out, int* pw, int* ph, bool* fromPack)
 {
     CModStore& mods = Mods();
     if (mods.FEmpty()) return false;
@@ -391,16 +406,23 @@ bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vect
     const std::string name = SzTextureModName(rgba, dx, dy);
     const MODSRC* psrc = mods.Find(name);
     if (fStats) TexStatsAdd(TEXSTATK_Hash, MsTexStatsNow() - t0);
+    if (fromPack) *fromPack = psrc && psrc->isrc == 1;
     return psrc && mods.Load(name, *psrc, out, pw, ph);
+}
+bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vector<uint8_t>& out, int* pw, int* ph)
+{
+    return LoadTextureReplacement(rgba, dx, dy, out, pw, ph, nullptr);
 }
 
 namespace
 {
-std::unordered_map<unsigned, double> s_settexMod;   // a texture mod's GL texture: its GPU bytes (with mips)
+struct ReplacementInfo { double bytes; bool surface; };
+std::unordered_map<unsigned, ReplacementInfo> s_settexMod;
+bool s_enablePackSurfaces = false;
 double s_cbMods = 0;
 
 // The replacement's texels as a GL texture with its mip chain, or 0 (over the GPU's limit)
-unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, int dy)
+unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, int dy, bool fromPack)
 {
     GLint cMax = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &cMax);
@@ -440,7 +462,11 @@ unsigned GlTexFromTexels(const std::vector<uint8_t>& ab, int w, int h, int dx, i
     if (clevel > 1) { if (pk) pk->generateMipmaps(tex); else glGenerateMipmap(GL_TEXTURE_2D); }
     if (fStats) { glFinish(); TexStatsAdd(TEXSTATK_Mips, MsTexStatsNow() - t0); }
     const double cb = double(w) * h * 4 * (clevel > 1 ? 4.0 / 3.0 : 1.0);
-    s_settexMod[tex] = cb;
+    bool surface = s_enablePackSurfaces && fromPack;
+    if (surface)
+        for (size_t i = 3; i < ab.size(); i += 4)
+            if (ab[i] < 128) { surface = false; break; }
+    s_settexMod[tex] = {cb, surface};
     s_cbMods += cb;
     // (SLY2N_MODSTATS=1: each replacement's upload, with the live count and GPU memory; MODDING.md "Limits")
     static const bool s_fStats = std::getenv("SLY2N_MODSTATS") != nullptr;
@@ -455,8 +481,9 @@ unsigned GlTexFromMod(const std::vector<uint8_t>& rgba, int dx, int dy)
 {
     std::vector<uint8_t> ab;
     int w = 0, h = 0;
-    if (!FLoadTextureMod(rgba, dx, dy, ab, &w, &h)) return 0;
-    return GlTexFromTexels(ab, w, h, dx, dy);
+    bool fromPack = false;
+    if (!LoadTextureReplacement(rgba, dx, dy, ab, &w, &h, &fromPack)) return 0;
+    return GlTexFromTexels(ab, w, h, dx, dy, fromPack);
 }
 
 // ---- The texture mods streamed (texmod.h)
@@ -469,6 +496,7 @@ struct STREAMED
     uint32_t gen;
     int dx, dy, w = 0, h = 0;
     std::vector<uint8_t> texels;
+    bool fromPack = false;
 };
 struct STREAM
 {
@@ -482,6 +510,11 @@ struct STREAM
 };
 STREAM& Stream()
 {
+    if (s_fSynchronousEditor)
+    {
+        static STREAM editor;
+        return editor;
+    }
     static STREAM* const s_p = new STREAM;   // (never destroyed: the workers use it until the process ends)
     return *s_p;
 }
@@ -533,6 +566,7 @@ void RequestTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, const v
             const std::string name = SzTextureModName(rgba, dx, dy);
             const MODSRC* psrc = mods.Find(name);
             fLoaded = psrc && mods.Load(name, *psrc, s.texels, &s.w, &s.h);
+            s.fromPack = fLoaded && psrc->isrc == 1;
         }
         --st.crunning;
         std::lock_guard<std::mutex> lock(st.mutex);
@@ -555,7 +589,7 @@ void TakeTextureMods(std::vector<TEXMODREADY>& aready, size_t cbBudget)
     }
     for (const STREAMED& s : a)
         if (s.gen == st.gen.load())
-            if (const GLuint tex = GlTexFromTexels(s.texels, s.w, s.h, s.dx, s.dy)) aready.push_back({{s.key[0], s.key[1]}, tex});
+            if (const GLuint tex = GlTexFromTexels(s.texels, s.w, s.h, s.dx, s.dy, s.fromPack)) aready.push_back({{s.key[0], s.key[1]}, tex});
 }
 
 bool WaitTextureMods(double ms)
@@ -588,7 +622,13 @@ void QuitTexMods()
     CancelTextureMods();
     // (a worker inside a load ends it: at most a texture's decode)
     for (int i = 0; i < 2000 && Stream().crunning.load() > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    if (CWorkPool* p = PpoolStore()) p->Wait();
+    if (CWorkPool* p = PpoolStore())
+    {
+        p->Wait();
+#ifdef __SWITCH__
+        delete p;   // (its thread ends with the game)
+#endif
+    }
     mods.Flush();
 }
 }  // namespace
@@ -696,11 +736,17 @@ void TexStatsWorld()
 }
 
 bool FTextureIsMod(unsigned tex) { return tex != 0 && s_settexMod.count(tex) != 0; }
+void EnablePackSurfaces(bool enabled) { s_enablePackSurfaces = enabled; }
+bool FTextureIsPackSurface(unsigned tex)
+{
+    const auto it = s_settexMod.find(tex);
+    return it != s_settexMod.end() && it->second.surface;
+}
 void ForgetModTexture(unsigned tex)
 {
     const auto it = s_settexMod.find(tex);
     if (it == s_settexMod.end()) return;
-    s_cbMods -= it->second;
+    s_cbMods -= it->second.bytes;
     s_settexMod.erase(it);
 }
 
@@ -783,19 +829,28 @@ int DumpTexturesCommand(const std::string& dir, const std::string& world)
     return 0;
 }
 
-int ExportAllTextures(const std::string& dir, bool fProgress)
+int ExportAllTextures(const std::string& dir, bool fProgress, int worldRecords)
 {
     InitClasses();
     std::error_code ec;
     fs::create_directories(cane::path(dir), ec);
-    // the worlds: the boot world (its logo screens), then the records (from the boot world) that have a file (the boot
-    // world loaded once for its records; each world once)
     std::vector<std::pair<std::string, std::pair<FK, int>>> aworld;
     std::string err;
     FK fk;
     int filter = 0;
-    if (FResolveWorld("boot", fk, filter, err)) aworld.push_back({"boot", {fk, filter}});
+    if (worldRecords > 0)
     {
+        // Sly 3 gets the world keys from the executable. Its prologue does not contain the boot record list.
+        for (int record = 0; record < worldRecords; ++record)
+        {
+            std::string name = std::to_string(record);
+            if (FResolveWorld(name, fk, filter, err)) aworld.push_back({std::move(name), {fk, filter}});
+        }
+    }
+    else
+    {
+        // Sly 2 keeps its world records in the separate boot world, whose textures are included too.
+        if (FResolveWorld("boot", fk, filter, err)) aworld.push_back({"boot", {fk, filter}});
         auto pswBoot = std::make_unique<SW>();
         std::size_t cbRead = 0, cbFile = 0;
         if (!aworld.empty() && FLoadWorldFile(pswBoot.get(), aworld[0].second.first, "", &cbRead, &cbFile))
@@ -804,11 +859,13 @@ int ExportAllTextures(const std::string& dir, bool fProgress)
     }
     std::set<std::string> setName;
     int c = 0;
+    bool fLoadFailed = false;
     CWorkPool pool;
     for (size_t i = 0; i < aworld.size(); ++i)
     {
         const int cw = DumpWorldTextures(dir, aworld[i].second.first, aworld[i].second.second, aworld[i].first, setName, &pool);
         if (cw > 0) c += cw;
+        if (cw < 0) fLoadFailed = true;
         if (fProgress)
         {
             std::printf("textures %zu %zu %s\n", i + 1, aworld.size(), aworld[i].first.c_str());
@@ -817,19 +874,19 @@ int ExportAllTextures(const std::string& dir, bool fProgress)
     }
     pool.Wait();
     std::printf("%d textures of %zu worlds written to %s\n", c, aworld.size(), dir.c_str());
-    return aworld.empty() ? -1 : c;
+    return aworld.empty() || (worldRecords > 0 && fLoadFailed) ? -1 : c;
 }
 
-int ExportTexturesCommand(const std::string& dirIn)
+int ExportTexturesCommand(const std::string& dirIn, int worldRecords)
 {
     const fs::path dir = cane::path(dirIn);
     fs::path partial = dir;
     partial += ".partial";
     std::error_code ec;
     fs::remove_all(partial, ec);
-    if (ExportAllTextures(cane::utf8(partial), true) < 0)
+    if (ExportAllTextures(cane::utf8(partial), true, worldRecords) < 0)
     {
-        std::fprintf(stderr, "export-textures: no world loaded\n");
+        std::fprintf(stderr, "export-textures: could not read the worlds\n");
         return 1;
     }
     fs::remove_all(dir, ec);

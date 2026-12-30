@@ -4,6 +4,7 @@
 // 00230630/0022C840 (matching C). Matrices are glm with columns = the original's rows (lo.h).
 
 #include "fastpaths.h"
+#include "simdmat.h"
 #include "xf.h"
 
 #include "anim.h"
@@ -855,7 +856,11 @@ void UpdateAloXfs(ALO* palo, float t, float dt)
         // the world matrix: the parent's world times the local; the parent's stamp if newer
         if (XF* par = r->pxfRef)
         {
+#ifdef __SWITCH__
+            r->matWorld = MulMat4(par->matWorld, r->mat);
+#else
             r->matWorld = par->matWorld * r->mat;
+#endif
             r->nStamp = std::max(par->nStamp, r->nStamp);
         }
         else
@@ -875,7 +880,11 @@ void UpdateAloXfWorlds(ALO* palo)
         XF* r = up.get();
         if (XF* par = r->pxfRef)
         {
+#ifdef __SWITCH__
+            r->matWorld = MulMat4(par->matWorld, r->mat);
+#else
             r->matWorld = par->matWorld * r->mat;
+#endif
             r->nStamp = std::max(par->nStamp, r->nStamp);
         }
         else

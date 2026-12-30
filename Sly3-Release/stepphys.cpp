@@ -232,6 +232,8 @@ void PostLoadStepPhys(ALO* palo)
     STEPPHYS& s = StepPhysOf(palo);
     if (PxfPos(palo)) SetXfMode(palo, PxfPos(palo), 1);
     if (PxfRot(palo)) SetXfMode(palo, PxfRot(palo), 1);
+    // The step can be created before the authored mesh option is loaded.
+    s.oidMesh = static_cast<int>(palo->U32Field3(0, 0x294, static_cast<uint32_t>(s.oidMesh)));
     if (s.oidMesh == -1) return;
     for (size_t i = 0; i < palo->asoe.size(); i++)
         if (palo->asoe[i].tag == s.oidMesh)
@@ -242,6 +244,8 @@ void PostLoadStepPhys(ALO* palo)
             break;
         }
 }
+
+static bool FStepMeshRests(const ALO* palo) { return !FCidDerivedFrom(palo->Cid(), S3CID(0x34)); }
 
 // orig: 0x00203AF0 (the next entry as +0x258, rebuilt from m in the object record's space (0x1F70C0 with 2 extra
 // points, 3 when all of m's points are pinned and the object is not an actor), its moving mesh (0x1F6C08), +0x210 its
@@ -281,6 +285,11 @@ void MakeStepCustomEntry(ALO* palo, SOE* psoeSrc)
     }
     s.iposProbe0 = c;
     s.iposProbe1 = c + 1;
+    if (FStepMeshRests(palo))   // (orig3: 0x24DCF8 ends so)
+    {
+        s.isoeOther = isrc;
+        s.fMeshAtRest = true;
+    }
     if (fLive) AddAloSoes(palo);
 }
 
@@ -604,29 +613,51 @@ glm::mat4 MatStepMeshRelative(const SOE* pm0, const SOE* pm1)
 }
 
 // orig: 0x00203D00 func_00203D00 (+0x25C = the entry; with fSnap the custom entry's points become its points carried
-// into the custom entry's space, their velocities cleared, the attachment dirty (0x1F4BF8))
+// into the custom entry's space, their velocities cleared, the attachment dirty (0x1F4BF8)) (orig3: 0x24DF48: nothing
+// for the entry it already has, unless its points are still on the way and fSnap)
 void SetStepMesh(ALO* palo, int isoe, bool fSnap)
 {
     STEPPHYS& s = StepPhysOf(palo);
+    if (isoe == s.isoeOther && (!fSnap || s.fMeshAtRest)) return;
+    // A new guard pose can have fewer pinned points than the previous one.
+    // Cancel leftover motion of its body only, including when switching mid-transition.
+    if (!fSnap && FStepMeshRests(palo) && s.iposProbe0 >= 0)
+        if (SOE* body = PsoeOf(palo, s.isoeCustom); body && body->pmesh)
+        {
+            auto& velocities = body->pmesh->av;
+            std::fill_n(velocities.begin(), std::min(velocities.size(), size_t(s.iposProbe0)), glm::vec3(0.0f));
+        }
     s.isoeOther = isoe;
+    s.fMeshAtRest = false;   // 0x24DCE0
     if (!fSnap) return;
     SOE* pm0 = PsoeOf(palo, s.isoeCustom);
     const SOE* pm1 = PsoeOf(palo, isoe);
     if (!pm0 || !pm1) return;
     const glm::mat4 m = MatStepMeshRelative(pm0, pm1);
-    for (size_t i = 0; i < pm1->geomLocal.apos.size() && i < pm0->geomLocal.apos.size(); i++)
+    // Probe points appended to a guard body do not belong to an animation mesh.
+    size_t count = std::min(pm0->geomLocal.apos.size(), pm1->geomLocal.apos.size());
+    if (FStepMeshRests(palo) && s.iposProbe0 >= 0) count = std::min(count, size_t(s.iposProbe0));
+    for (size_t i = 0; i < count; ++i)
         pm0->geomLocal.apos[i] = glm::vec3(m * glm::vec4(pm1->geomLocal.apos[i], 1.0f));
-    if (pm0->pmesh) std::fill(pm0->pmesh->av.begin(), pm0->pmesh->av.end(), glm::vec3(0.0f));
+    s.fMeshAtRest = FStepMeshRests(palo);
+    if (pm0->pmesh)
+    {
+        auto& velocities = pm0->pmesh->av;
+        size_t moving = velocities.size();
+        if (s.fMeshAtRest && s.iposProbe0 >= 0) moving = std::min(moving, size_t(s.iposProbe0));
+        std::fill_n(velocities.begin(), moving, glm::vec3(0.0f));
+    }
     MarkAloDirty(palo);
 }
 
 // orig: 0x00203E08 func_00203E08 (from the update 0x203FC0: each of the second mesh's pinned points carried into the
 // custom entry's space; the custom entry's point velocity per coordinate (GSmooth from its point toward it with the
-// SMP 0x2C3C68 (300, 0, 0.25) over dt - its point) / dt; the physics frame moves the points (0x1F6EF8))
+// SMP 0x2C3C68 (300, 0, 0.25) over dt - its point) / dt; the physics frame moves the points (0x1F6EF8)) (orig3:
+// 0x24DFC8: once every point is there they stay (0x24DB88), whatever the two records do after)
 void UpdateStepMesh(ALO* palo)
 {
     STEPPHYS* ps = PstepPhysOf(palo);
-    if (!ps) return;
+    if (!ps || ps->fMeshAtRest) return;
     SOE* pm0 = PsoeOf(palo, ps->isoeCustom);
     const SOE* pm1 = PsoeOf(palo, ps->isoeOther);
     if (!pm0 || !pm1 || !pm0->pmesh) return;
@@ -634,17 +665,32 @@ void UpdateStepMesh(ALO* palo)
     if (!(dt > 0.0f)) return;
     static const SMP s_smp{300.0f, 0.0f, 0.25f};  // 0x2C3C68
     const glm::mat4 m = MatStepMeshRelative(pm0, pm1);
-    for (int i = int(pm1->pinned) - 1; i >= 0; i--)
+    const bool fRest = FStepMeshRests(palo);
+    size_t count = std::min({size_t(std::max(0, int(pm1->pinned))), pm1->geomLocal.apos.size(),
+                             pm0->geomLocal.apos.size(), pm0->pmesh->av.size()});
+    if (fRest && ps->iposProbe0 >= 0) count = std::min(count, size_t(ps->iposProbe0));
+    bool fThere = true;
+    for (size_t i = 0; i < count; ++i)
     {
-        if (size_t(i) >= pm1->geomLocal.apos.size() || size_t(i) >= pm0->geomLocal.apos.size() ||
-            size_t(i) >= pm0->pmesh->av.size())
-            continue;
         const glm::vec3 t(m * glm::vec4(pm1->geomLocal.apos[i], 1.0f));
         const glm::vec3 old = pm0->geomLocal.apos[i];
         glm::vec3 v;
-        for (int c = 0; c < 3; c++) v[c] = (GSmooth(old[c], t[c], dt, &s_smp, nullptr) - old[c]) / dt;
+        for (int c = 0; c < 3; c++)
+        {
+            const float g = GSmooth(old[c], t[c], dt, &s_smp, nullptr);
+            fThere = fThere && g == t[c];
+            v[c] = (g - old[c]) / dt;
+        }
         pm0->pmesh->av[i] = v;
     }
+    if (!fThere || !fRest) return;
+    for (size_t i = 0; i < count; ++i)
+    {
+        pm0->geomLocal.apos[i] += pm0->pmesh->av[i] * dt;
+        pm0->pmesh->av[i] = glm::vec3(0.0f);
+    }
+    ps->fMeshAtRest = true;
+    MarkAloDirty(palo);
 }
 
 // The players' slot 90: actmesh.cpp (actors) UpdateActorStepMesh (Sly 0x18C060, Bentley 0x135D80, Murray 0x1B8008, with

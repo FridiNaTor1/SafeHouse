@@ -1,0 +1,302 @@
+<UserControl x:Class="SlySdk.Native.OutputDock"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:SlySdk.Native">
+    <UserControl.Resources>
+        <Style x:Key="OutputTab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Tab" Padding="{TemplateBinding Padding}" Background="Transparent"
+                                BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,1">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="{StaticResource Raised}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="{StaticResource Selected}"/>
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="#9D73E0"/>
+                                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="#CBB5FB"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                      Background="{StaticResource Raised}" HorizontalContentAlignment="Stretch">
+            <StackPanel Orientation="Horizontal" Margin="4,0,0,0">
+                <RadioButton x:Name="GeneralTab" GroupName="OutputFilter" Tag="all" IsChecked="True"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter"/>
+                <RadioButton x:Name="BuildTab" GroupName="OutputFilter" Tag="build"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter"/>
+                <RadioButton x:Name="WorldTab" GroupName="OutputFilter" Tag="world" Visibility="Collapsed"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter"/>
+                <RadioButton x:Name="EventTab" GroupName="OutputFilter" Tag="events" Visibility="Collapsed"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter">
+                    <StackPanel Orientation="Horizontal">
+                        <Path x:Name="EventPulse" Style="{StaticResource Glyph}" Width="14" Height="12"
+                              Stroke="{StaticResource AccentHover}" Data="M1 12 H6 L10 3 L14 21 L18 12 H23"/>
+                        <TextBlock x:Name="EventCaption" Margin="5,0,0,0"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="ProfileTab" GroupName="OutputFilter" Tag="profile" Visibility="Collapsed"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter">
+                    <StackPanel Orientation="Horizontal">
+                        <Path x:Name="ProfileIcon" Style="{StaticResource Glyph}" Width="14" Height="12"
+                              Stroke="{StaticResource Good}" Data="M2 3 V21 H23 M7 17 V12 M13 17 V4 M19 17 V8"/>
+                        <TextBlock Text="Profiler" Margin="5,0,0,0"/>
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="WarningsTab" GroupName="OutputFilter" Tag="warnings"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter"/>
+                <RadioButton x:Name="ErrorsTab" GroupName="OutputFilter" Tag="errors"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter"/>
+                <RadioButton x:Name="FindTab" GroupName="OutputFilter" Tag="find"
+                             Style="{StaticResource OutputTab}" Checked="ChangeFilter"/>
+            </StackPanel>
+        </ScrollViewer>
+        <Grid>
+        <DockPanel x:Name="LogPanel">
+        <Border DockPanel.Dock="Top" Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
+                BorderThickness="0,0,0,1" Padding="5,2">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="ClearButton" DockPanel.Dock="Left" Style="{StaticResource Quiet}" Click="ClearOutput"
+                        MinHeight="20" Padding="7,1" Margin="0,0,3,0"/>
+                <Button x:Name="CopyButton" DockPanel.Dock="Left" Style="{StaticResource Quiet}" Click="CopyOutput"
+                        MinHeight="20" Padding="7,1" Margin="0,0,8,0"/>
+                <TextBlock x:Name="ResultCount" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
+                           Margin="8,0,4,0" VerticalAlignment="Center"/>
+                <Grid Width="245" HorizontalAlignment="Left">
+                    <TextBox x:Name="Query" MinWidth="0" MinHeight="21" Padding="5,1" TextChanged="ChangeQuery"/>
+                    <TextBlock x:Name="QueryHint" Margin="6,0" VerticalAlignment="Center"
+                               IsHitTestVisible="False" Foreground="{StaticResource Muted}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=Query}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </DockPanel>
+        </Border>
+        <ListBox x:Name="Entries" SelectionMode="Extended" BorderThickness="0"
+                 PreviewMouseRightButtonDown="SelectOutputForMenu"
+                 MouseDoubleClick="OpenOutputLocation" KeyDown="OpenOutputLocationWithKeyboard"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 HorizontalContentAlignment="Stretch" FontFamily="Cascadia Mono, Consolas" FontSize="11">
+            <ListBox.CommandBindings>
+                <CommandBinding Command="ApplicationCommands.Copy" Executed="CopyOutput" CanExecute="CanCopyOutput"/>
+            </ListBox.CommandBindings>
+            <ListBox.ContextMenu>
+                <ContextMenu Opened="PrepareCopyMenu">
+                    <MenuItem x:Name="CopySelectionItem" InputGestureText="Ctrl+C" Click="CopyOutput">
+                        <MenuItem.Icon><Path Style="{StaticResource Glyph}" Data="{StaticResource CopyIcon}"/></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="CopyAllItem" Click="CopyOutput"/>
+                    <Separator/>
+                    <MenuItem x:Name="SelectAllItem" InputGestureText="Ctrl+A" Click="SelectAllOutput"/>
+                </ContextMenu>
+            </ListBox.ContextMenu>
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="4,1"/>
+                    <Setter Property="Margin" Value="0"/>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <DockPanel LastChildFill="True" Margin="2,0">
+                        <TextBlock Text="{Binding Clock}" DockPanel.Dock="Left" Margin="0,0,10,0"
+                                   Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="{Binding Caption}" DockPanel.Dock="Left" Width="69">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#B4C0E5"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsBuild}" Value="True">
+                                            <Setter Property="Foreground" Value="#BBA3F2"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Level}" Value="{x:Static local:OutputLevel.Warning}">
+                                            <Setter Property="Foreground" Value="#EBC572"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Level}" Value="{x:Static local:OutputLevel.Error}">
+                                            <Setter Property="Foreground" Value="{StaticResource Failure}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding Message}" ToolTip="{Binding Hint}"
+                                   Foreground="{StaticResource Text}"/>
+                    </DockPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        </DockPanel>
+        <DockPanel x:Name="ProfilePanel" Visibility="Collapsed" IsVisibleChanged="MonitorVisibilityChanged" TextElement.FontSize="11">
+            <Border DockPanel.Dock="Top" Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="0,0,0,1" Padding="5,1">
+                <WrapPanel>
+                    <CheckBox x:Name="ProfileFollow" Content="Live" Click="ToggleMonitorFollow"
+                              VerticalAlignment="Center" IsChecked="True"/>
+                    <Button x:Name="ProfileRefresh" Style="{StaticResource ToolbarIcon}" Click="RefreshMonitor"
+                            MinHeight="22" Padding="5,2">
+                        <Path Style="{StaticResource Glyph}" Data="M21 10 A9 9 0 1 0 19 18 M21 4 V10 H15"/>
+                    </Button>
+                    <TextBlock x:Name="ProfileScope" Margin="6,0,12,0" VerticalAlignment="Center"
+                               TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                    <TextBlock x:Name="ProfileTime" Margin="0,0,10,0" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ProfileStatus" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </WrapPanel>
+            </Border>
+            <TextBlock x:Name="ProfileLimits" DockPanel.Dock="Bottom" Margin="10,1,5,1" TextWrapping="Wrap"
+                       Foreground="{StaticResource Muted}"/>
+            <Grid>
+                <ScrollViewer x:Name="ProfileScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                    <Grid x:Name="ProfileGrid" HorizontalAlignment="Stretch" VerticalAlignment="Top"/>
+                </ScrollViewer>
+                <TextBlock x:Name="ProfileEmpty" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+            </Grid>
+        </DockPanel>
+        <DockPanel x:Name="EventPanel" Visibility="Collapsed" IsVisibleChanged="MonitorVisibilityChanged" TextElement.FontSize="11">
+            <Border DockPanel.Dock="Top" Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="0,0,0,1" Padding="5,2">
+                <WrapPanel>
+                    <CheckBox x:Name="EventFollow" Content="Live" Click="ToggleMonitorFollow"
+                              VerticalAlignment="Center" IsChecked="True"/>
+                    <Button x:Name="EventRefresh" Style="{StaticResource ToolbarIcon}" Click="RefreshMonitor"
+                            MinHeight="22" Padding="5,2">
+                        <Path Style="{StaticResource Glyph}" Data="M21 10 A9 9 0 1 0 19 18 M21 4 V10 H15"/>
+                    </Button>
+                    <Button x:Name="EventClear" Style="{StaticResource ToolbarIcon}" Click="ClearEvents"
+                            MinHeight="22" Padding="5,2">
+                        <Path Style="{StaticResource Glyph}" Data="M3 6 H21 M9 6 V3 H15 V6 M6 6 L7 21 H17 L18 6 M10 10 V17 M14 10 V17"/>
+                    </Button>
+                    <Grid Width="168" Margin="6,0,8,0">
+                        <TextBox x:Name="EventQuery" TextChanged="SearchEvents" MinWidth="0" MinHeight="22" Padding="5,1"/>
+                        <TextBlock x:Name="EventQueryHint" VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Margin="6,0" Foreground="{StaticResource Muted}"/>
+                    </Grid>
+                    <TextBlock x:Name="EventScope" Margin="0,0,10,0" VerticalAlignment="Center"
+                               Foreground="{StaticResource Muted}"/>
+                    <TextBlock x:Name="EventStatus" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </WrapPanel>
+            </Border>
+            <Grid>
+                <ListBox x:Name="EventList" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="Padding" Value="7,1"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" ToolTip="{Binding Hint}">
+                                <TextBlock Text="{Binding Number}" FontFamily="Cascadia Mono, Consolas" MinWidth="55"
+                                           Foreground="{StaticResource Muted}"/>
+                                <TextBlock Text="{Binding Frame}" MinWidth="102" Margin="6,0,0,0"/>
+                                <TextBlock Text="{Binding Action}" MinWidth="158" Margin="8,0,0,0"
+                                           Foreground="{Binding Color}" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding Location}" MinWidth="171" Margin="8,0,0,0"
+                                           Foreground="{StaticResource Muted}"/>
+                                <TextBlock Text="{Binding Mod}" Margin="8,0,0,0"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="EventEmpty" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+            </Grid>
+        </DockPanel>
+        <DockPanel x:Name="WorldPanel" Visibility="Collapsed">
+            <Border DockPanel.Dock="Top" Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="0,0,0,1" Padding="5,2">
+                <DockPanel>
+                    <Button DockPanel.Dock="Left" x:Name="WorldRefresh" Style="{StaticResource Quiet}" Click="RefreshWorld"
+                            Padding="7,1" MinHeight="20" Margin="0,0,6,0"/>
+                    <Grid DockPanel.Dock="Right" Width="144" Margin="8,0,0,0">
+                        <TextBox x:Name="WorldQuery" MinWidth="0" TextChanged="SearchEntities" Padding="4,1" MinHeight="20"/>
+                        <TextBlock x:Name="WorldQueryHint" VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Margin="6,0" Foreground="{StaticResource Muted}" FontSize="11">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text,ElementName=WorldQuery}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                    <TextBlock x:Name="WorldHeading" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
+            </Border>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*"/>
+                    <ColumnDefinition Width="4"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="9,4">
+                    <StackPanel>
+                        <TextBlock x:Name="WorldTitle" FontWeight="SemiBold" Margin="0,0,0,3" Foreground="#CBB5FB"/>
+                        <TextBlock x:Name="WorldDetails" FontFamily="Cascadia Mono, Consolas" FontSize="11"/>
+                        <StackPanel x:Name="CameraPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,5,0,1">
+                            <TextBlock x:Name="CameraLabel" VerticalAlignment="Center" FontSize="11"/>
+                            <Slider x:Name="CameraFov" Minimum="20" Maximum="110" Value="65" Width="115"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" Margin="5,0"
+                                    VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=CameraLabel}"/>
+                            <TextBlock Text="{Binding Value, ElementName=CameraFov, StringFormat={}{0:0}°}"
+                                       Foreground="#CBB5FB" VerticalAlignment="Center" FontWeight="SemiBold" MinWidth="36"/>
+                            <Button x:Name="CameraAction" Click="ToggleCamera" MinWidth="88"
+                                    Style="{StaticResource Quiet}" MinHeight="21" Padding="7,1" Margin="3,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+                <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" ResizeDirection="Columns"/>
+                <ListBox Grid.Column="2" x:Name="WorldObjects" BorderThickness="0" FontFamily="Cascadia Mono, Consolas" FontSize="11"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Text}" ToolTip="{Binding Text}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Controlled}" Value="True">
+                                                <Setter Property="Foreground" Value="#8BDBA3"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

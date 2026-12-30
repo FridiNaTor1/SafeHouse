@@ -133,6 +133,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
         // (a device's own change events repeat on some phones: only a change of the answer switches the pad)
         if (!first && found == detected) return;
         detected = found;
+        NativeBridge.touchDevicesChanged();
         applyInputFamilyVisible(!found);
     }
     void setInputFamilyVisible(boolean visible) {
@@ -156,7 +157,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
         layout.cancelAll(); editDrag = DRAG_NONE; editPointer = -1;
         layout.compute(axes, buttons);
         java.util.Arrays.fill(pressedBefore, false);
-        NativeBridge.nativeTouch(!physical, axes, buttons);
+        NativeBridge.nativeTouch(!physical, axes, buttons, -1);
     }
     @Override public void onInputDeviceAdded(int id) { detectPhysicalInput(); }
     @Override public void onInputDeviceRemoved(int id) { detectPhysicalInput(); }
@@ -314,6 +315,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
     private void dpad(Canvas canvas, float alpha) {
         final float half = layout.dpadHalf;
         for (int d = 0; d < 4; ++d) {
+            if (!layout.showDirection(d)) continue;
             final float cx = layout.dpadX(d), cy = layout.dpadY(d);
             final boolean pressed = buttons[TouchLayout.DPAD_BUTTONS[d]];
             rect.set(cx - half, cy - half, cx + half, cy + half);
@@ -488,7 +490,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
     // ---- Input ---------------------------------------------------------
     private void publish() {
         if (!layout.compute(axes, buttons) || physical) return;
-        NativeBridge.nativeTouch(true, axes, buttons);
+        NativeBridge.nativeTouch(true, axes, buttons, layout.context());
         boolean newlyPressed = false;
         for (int b = 0; b < TouchLayout.BUTTONS; ++b) {
             newlyPressed |= buttons[b] && !pressedBefore[b];
@@ -503,7 +505,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
         if (editing) { editTouch(event); return true; }
         final int action = event.getActionMasked(), index = event.getActionIndex();
         switch (action) {
-        case MotionEvent.ACTION_CANCEL: layout.cancelAll(); break;
+        case MotionEvent.ACTION_CANCEL: release(); invalidate(); return true;
         case MotionEvent.ACTION_DOWN: case MotionEvent.ACTION_POINTER_DOWN: {
             final int target = layout.down(event.getPointerId(index), event.getX(index), event.getY(index));
             if (target == TouchLayout.EDIT) { layout.up(event.getPointerId(index)); startEditing(); return true; }
@@ -515,10 +517,9 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
         }
         // Batched moves carry every finger; historical samples are not needed
         // because the game samples the latest state once per frame.
-        if (action != MotionEvent.ACTION_CANCEL)
-            for (int i = 0; i < event.getPointerCount(); ++i)
-                if (!(i == index && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)))
-                    layout.move(event.getPointerId(i), event.getX(i), event.getY(i));
+        for (int i = 0; i < event.getPointerCount(); ++i)
+            if (!(i == index && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)))
+                layout.move(event.getPointerId(i), event.getX(i), event.getY(i));
         publish();
         if (layout.held(TouchLayout.STICK) || layout.held(TouchLayout.CAMERA)) invalidate();
         return true;

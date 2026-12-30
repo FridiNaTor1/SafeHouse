@@ -1,5 +1,6 @@
 // See audio_switch.h.
 #include "audio_switch.h"
+#include "audio_audren.h"
 #include "runtime.h"
 
 #include <switch.h>
@@ -7,27 +8,22 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 
 namespace
 {
-constexpr unsigned kFrames = 1024;       // per output buffer (21.3 ms at 48 kHz)
-constexpr unsigned kBuffers = 3;
-constexpr unsigned kOutputRate = 48000;
+constexpr unsigned kOutputRate = CaneSwitch::AudioRenderer::kRate;
 constexpr double kFixed = 4294967296.0;  // 32.32 fixed point
 
-// The output device behind an engine.
+// The output device behind an engine: the audio renderer and the thread that feeds it.
 struct Device
 {
     IXAudio2* engine = nullptr;
+    std::unique_ptr<CaneSwitch::AudioRenderer> renderer;
     RMutex lock{};
     Thread thread{};
-    bool threadCreated = false, threadStarted = false, service = false;
+    bool threadCreated = false, threadStarted = false;
     std::atomic<bool> stop{false};
-    std::atomic<Result> error{0};
-    std::array<AudioOutBuffer, kBuffers> buffers{};
-    std::array<float, kFrames * 2> mix{};
 };
 
 struct EngineLock
@@ -38,13 +34,6 @@ struct EngineLock
     EngineLock(const EngineLock&) = delete;
     EngineLock& operator=(const EngineLock&) = delete;
 };
-
-int16_t ToPcm16(float sample)
-{
-    if (!(sample > -1.0f)) return sample <= -1.0f ? INT16_MIN : 0;   // (NaN: silence)
-    if (sample >= 1.0f) return INT16_MAX;
-    return int16_t(std::lrint(sample * 32767.0f));
-}
 
 // A buffer's play region and loop region, in frames.
 struct Region
@@ -58,45 +47,12 @@ Region RegionOf(const XAUDIO2_BUFFER& b, UINT32 blockAlign)
     return {end, b.LoopBegin, b.LoopLength ? b.LoopBegin + b.LoopLength : end};
 }
 
-// Sample readers: 16-bit PCM inline (989snd's voices, the dialog, the music), the other formats by a switch.
-struct Pcm16
+// (the engine locked) The voice's samples handed to the audio renderer and not heard yet: let go of.
+void ReleaseSlot(IXAudio2SourceVoice& v)
 {
-    static float Read(const WAVEFORMATEX& f, const BYTE* data, UINT32 frame, UINT32 channel)
-    {
-        int16_t v;
-        std::memcpy(&v, data + size_t(frame) * f.nBlockAlign + channel * 2u, 2);
-        return float(v) * (1.0f / 32768.0f);
-    }
-};
-struct AnyPcm
-{
-    static float Read(const WAVEFORMATEX& f, const BYTE* data, UINT32 frame, UINT32 channel)
-    {
-        const BYTE* p = data + size_t(frame) * f.nBlockAlign + channel * (f.wBitsPerSample / 8u);
-        if (f.wFormatTag == WAVE_FORMAT_IEEE_FLOAT)
-        {
-            float v;
-            std::memcpy(&v, p, 4);
-            return std::isfinite(v) ? v : 0.0f;
-        }
-        switch (f.wBitsPerSample)
-        {
-        case 8: return (int(*p) - 128) * (1.0f / 128.0f);
-        case 16: { int16_t v; std::memcpy(&v, p, 2); return float(v) * (1.0f / 32768.0f); }
-        case 24:
-        {
-            int32_t v = int32_t(p[0]) | (int32_t(p[1]) << 8) | (int32_t(p[2]) << 16);
-            if (v & 0x800000) v |= int32_t(0xFF000000u);
-            return float(v) * (1.0f / 8388608.0f);
-        }
-        case 32: { int32_t v; std::memcpy(&v, p, 4); return float(double(v) * (1.0 / 2147483648.0)); }
-        default: return 0.0f;
-        }
-    }
-};
-
-std::vector<IXAudio2SourceVoice*> g_passVoices;   // (the mixer thread's snapshot of the voices)
-std::vector<IXAudio2SubmixVoice*> g_passSubmixes;
+    if (v.slot) static_cast<Device*>(v.engine->native)->renderer->Release(v);
+    v.engine->changed = true;
+}
 
 bool KnownDestination(IXAudio2* engine, IXAudio2Voice* v)
 {
@@ -173,28 +129,6 @@ IXAudio2Voice::Levels IXAudio2Voice::CurrentLevels() const
     std::lock_guard<std::mutex> lock(levelsLock);
     return {volume, sends, sendCount};
 }
-void IXAudio2Voice::Route(const Levels& levels, float left, float right, unsigned frame, float* master) const
-{
-    for (unsigned i = 0; i < levels.sendCount; ++i)
-    {
-        const Send& send = levels.sends[i];
-        float* out = send.destination == engine->master ? master
-                   : static_cast<IXAudio2SubmixVoice*>(send.destination)->input.data();
-        float* o = out + size_t(frame) * 2;
-        const std::array<float, 4>& m = send.matrix;
-        if (channels == 1)
-        {
-            o[0] += left * m[0];
-            o[1] += left * m[1];
-        }
-        else
-        {
-            o[0] += left * m[0] + right * m[1];
-            o[1] += left * m[2] + right * m[3];
-        }
-    }
-}
-
 void IXAudio2MasteringVoice::DestroyVoice()
 {
     EngineLock lock(engine);
@@ -208,7 +142,6 @@ IXAudio2SubmixVoice::IXAudio2SubmixVoice(IXAudio2* owner, UINT32 count, UINT32 r
 {
     static constexpr size_t kLengths[] = {1557, 1617, 1491, 1422, 1580, 1640, 1514, 1445};
     for (size_t i = 0; i < delays.size(); ++i) delays[i].data.assign(kLengths[i], 0.0f);
-    input.assign(size_t(kFrames) * 2, 0.0f);
 }
 HRESULT IXAudio2SubmixVoice::SetEffectParameters(UINT32, const void* parameters, UINT32 size, UINT32)
 {
@@ -263,11 +196,12 @@ IXAudio2SourceVoice::IXAudio2SourceVoice(IXAudio2* owner, const WAVEFORMATEX& wa
     : IXAudio2Voice(owner, wave.nChannels, wave.nSamplesPerSec), format(wave), maxRatio(maxFrequencyRatio)
 {
 }
-HRESULT IXAudio2SourceVoice::Start(UINT32, UINT32) { EngineLock lock(engine); playing = true; return S_OK; }
-HRESULT IXAudio2SourceVoice::Stop(UINT32, UINT32) { EngineLock lock(engine); playing = false; return S_OK; }
+HRESULT IXAudio2SourceVoice::Start(UINT32, UINT32) { EngineLock lock(engine); playing = true; engine->changed = true; return S_OK; }
+HRESULT IXAudio2SourceVoice::Stop(UINT32, UINT32) { EngineLock lock(engine); playing = false; engine->changed = true; return S_OK; }
 HRESULT IXAudio2SourceVoice::FlushSourceBuffers()
 {
     EngineLock lock(engine);
+    ReleaseSlot(*this);
     queue.clear();
     position = played = 0;
     loopsLeft = 0;
@@ -306,23 +240,50 @@ void IXAudio2SourceVoice::GetState(XAUDIO2_VOICE_STATE* state, UINT32)
 {
     if (!state) return;
     EngineLock lock(engine);
-    state->BuffersQueued = UINT32(queue.size());
+    // (the audio renderer takes a buffer's samples a little ahead: the last buffer is queued until it was heard)
+    state->BuffersQueued = queue.empty() && CaneSwitch::AudioRenderer::Pending(*this) ? 1 : UINT32(queue.size());
     state->SamplesPlayed = played >> 32;
     state->pCurrentBufferContext = queue.empty() ? nullptr : queue.front().pContext;
 }
 void IXAudio2SourceVoice::DestroyVoice()
 {
     EngineLock lock(engine);
+    ReleaseSlot(*this);
     std::erase(engine->voices, this);
     dead = true;
     if (engine->mixing) engine->graveyard.push_back(this);
     else delete this;
 }
 
-namespace
+float CaneSwitch::SampleOf(const WAVEFORMATEX& format, const BYTE* data, UINT32 frame, UINT32 channel)
 {
-// The front buffer's loops and end: false when the queue ran dry (or a callback destroyed the voice).
-bool Advance(IXAudio2SourceVoice& v)
+    const BYTE* p = data + size_t(frame) * format.nBlockAlign + channel * (format.wBitsPerSample / 8u);
+    if (format.wFormatTag == WAVE_FORMAT_IEEE_FLOAT)
+    {
+        float v;
+        std::memcpy(&v, p, 4);
+        return std::isfinite(v) ? v : 0.0f;
+    }
+    switch (format.wBitsPerSample)
+    {
+    case 8: return (int(*p) - 128) * (1.0f / 128.0f);
+    case 16: { int16_t v; std::memcpy(&v, p, 2); return float(v) * (1.0f / 32768.0f); }
+    case 24:
+    {
+        int32_t v = int32_t(p[0]) | (int32_t(p[1]) << 8) | (int32_t(p[2]) << 16);
+        if (v & 0x800000) v |= int32_t(0xFF000000u);
+        return float(v) * (1.0f / 8388608.0f);
+    }
+    case 32: { int32_t v; std::memcpy(&v, p, 4); return float(double(v) * (1.0 / 2147483648.0)); }
+    default: return 0.0f;
+    }
+}
+UINT32 CaneSwitch::RunEnd(const IXAudio2SourceVoice& v)
+{
+    const Region r = RegionOf(v.queue.front(), v.format.nBlockAlign);
+    return v.loopsLeft ? r.loopEnd : r.end;
+}
+bool CaneSwitch::AdvanceVoice(IXAudio2SourceVoice& v)
 {
     while (!v.queue.empty())
     {
@@ -364,44 +325,7 @@ bool Advance(IXAudio2SourceVoice& v)
     return false;
 }
 
-template <typename Reader>
-void MixVoice(IXAudio2SourceVoice& v, const IXAudio2Voice::Levels& levels, float ratio, float* master, unsigned frames)
-{
-    const uint64_t step = uint64_t(double(v.sampleRate) * double(ratio) / double(kOutputRate) * kFixed + 0.5);
-    const UINT32 channels = std::min<UINT32>(v.channels, 2);
-    for (unsigned f = 0; f < frames; ++f)
-    {
-        if (!Advance(v)) return;
-        const XAUDIO2_BUFFER& b = v.queue.front();
-        if (!v.bufferStarted)
-        {
-            v.bufferStarted = true;
-            if (v.callback) v.callback->OnBufferStart(b.pContext);
-            if (v.dead || v.queue.empty()) return;
-        }
-        const XAUDIO2_BUFFER& cur = v.queue.front();
-        const Region r = RegionOf(cur, v.format.nBlockAlign);
-        const UINT32 i0 = UINT32(v.position >> 32);
-        UINT32 i1 = i0 + 1;
-        if (v.loopsLeft && i1 >= r.loopEnd) i1 = r.loopBegin;
-        else if (i1 >= r.end) i1 = r.end - 1;
-        const float t = float(uint32_t(v.position)) * float(1.0 / kFixed);
-        float s[2] = {0.0f, 0.0f};
-        for (UINT32 c = 0; c < channels; ++c)
-        {
-            const float a = Reader::Read(v.format, cur.pAudioData, i0, c);
-            const float n = Reader::Read(v.format, cur.pAudioData, i1, c);
-            s[c] = (a + (n - a) * t) * levels.volume;
-        }
-        v.Route(levels, s[0], s[1], f, master);
-        v.position += step;
-        v.played += step;
-    }
-    Advance(v);
-}
-
-// The bytes the voice lacks for a pass of `frames` (OnVoiceProcessingPassStart's argument).
-UINT32 BytesRequired(const IXAudio2SourceVoice& v, unsigned frames)
+UINT32 CaneSwitch::BytesRequired(const IXAudio2SourceVoice& v, unsigned frames)
 {
     if (!v.playing) return 0;
     float ratio;
@@ -422,21 +346,6 @@ UINT32 BytesRequired(const IXAudio2SourceVoice& v, unsigned frames)
         if (have >= need) return 0;
     }
     return UINT32(std::ceil(need - have)) * v.format.nBlockAlign;
-}
-}  // namespace
-
-void IXAudio2SourceVoice::Mix(float* master, unsigned frames)
-{
-    if (!playing || queue.empty() || dead) return;
-    Levels levels;
-    float r;
-    {
-        std::lock_guard<std::mutex> lock(levelsLock);
-        levels = {volume, sends, sendCount};
-        r = ratio;
-    }
-    if (format.wFormatTag == WAVE_FORMAT_PCM && format.wBitsPerSample == 16) MixVoice<Pcm16>(*this, levels, r, master, frames);
-    else MixVoice<AnyPcm>(*this, levels, r, master, frames);
 }
 
 // ------------------------------------------------------------------------------------------------ the engine
@@ -508,110 +417,56 @@ void IXAudio2::UnregisterForCallbacks(IXAudio2EngineCallback* callback)
     EngineLock lock(this);
     std::erase(callbacks, callback);
 }
-void IXAudio2::NotifyCriticalError(HRESULT error)
-{
-    EngineLock lock(this);
-    for (IXAudio2EngineCallback* c : callbacks) c->OnCriticalError(error);
-}
 void IXAudio2::Lock() { if (native) rmutexLock(&static_cast<Device*>(native)->lock); }
 void IXAudio2::Unlock() { if (native) rmutexUnlock(&static_cast<Device*>(native)->lock); }
-
-void IXAudio2::Mix(float* output, unsigned frames)
-{
-    std::fill_n(output, size_t(frames) * 2, 0.0f);
-    mixing = true;
-    for (IXAudio2SubmixVoice* s : submixes) std::fill_n(s->input.data(), std::min<size_t>(s->input.size(), size_t(frames) * 2), 0.0f);
-    for (IXAudio2EngineCallback* c : callbacks) c->OnProcessingPassStart();
-    g_passVoices.assign(voices.begin(), voices.end());
-    for (IXAudio2SourceVoice* v : g_passVoices)
-    {
-        if (v->dead) continue;
-        if (v->callback) v->callback->OnVoiceProcessingPassStart(BytesRequired(*v, frames));
-        if (!v->dead) v->Mix(output, frames);
-        if (!v->dead && v->callback) v->callback->OnVoiceProcessingPassEnd();
-    }
-    g_passSubmixes.assign(submixes.begin(), submixes.end());
-    for (IXAudio2SubmixVoice* s : g_passSubmixes)
-    {
-        if (s->dead) continue;
-        const IXAudio2Voice::Levels levels = s->CurrentLevels();
-        for (unsigned f = 0; f < frames; ++f)
-        {
-            float l = 0.0f, r = 0.0f;
-            const float inL = s->input[size_t(f) * 2], inR = s->input[size_t(f) * 2 + 1];
-            if (s->effect) s->Reverb(inL, inR, l, r);
-            else { l = inL; r = inR; }
-            s->Route(levels, l * levels.volume, r * levels.volume, f, output);
-        }
-    }
-    const float gain = master ? master->CurrentLevels().volume : 0.0f;
-    for (size_t i = 0; i < size_t(frames) * 2; ++i) output[i] = std::clamp(output[i] * gain, -1.0f, 1.0f);
-    for (IXAudio2EngineCallback* c : callbacks) c->OnProcessingPassEnd();
-    mixing = false;
-    for (IXAudio2Voice* v : graveyard) delete v;
-    graveyard.clear();
-}
 
 // ------------------------------------------------------------------------------------------------ the output
 namespace
 {
-Result FillAndQueue(Device& d, AudioOutBuffer& buffer)
-{
-    rmutexLock(&d.lock);
-    d.engine->Mix(d.mix.data(), kFrames);
-    rmutexUnlock(&d.lock);
-    auto* out = static_cast<int16_t*>(buffer.buffer);
-    for (size_t i = 0; i < d.mix.size(); ++i) out[i] = ToPcm16(d.mix[i]);
-    armDCacheFlush(buffer.buffer, buffer.data_size);
-    return audoutAppendAudioOutBuffer(&buffer);
-}
-
+// The renderer's passes: every second of its 5 ms frames, or the next one after a voice started or stopped.
 void OutputThread(void* arg)
 {
+    using CaneSwitch::AudioRenderer;
     Device& d = *static_cast<Device*>(arg);
+    AudioRenderer& r = *d.renderer;
+    unsigned frames = 0, missed = 0;
     while (!d.stop.load(std::memory_order_acquire))
     {
-        AudioOutBuffer* released = nullptr;
-        u32 count = 0;
-        Result rc = audoutWaitPlayFinish(&released, &count, 100'000'000ull);
-        if (d.stop.load(std::memory_order_acquire)) break;
-        if (R_FAILED(rc) && rc != KERNELRESULT(TimedOut)) { d.error = rc; break; }
-        if (!count) continue;
-        if (count == 1 && released) rc = FillAndQueue(d, *released);
-        else
-            for (AudioOutBuffer& b : d.buffers)
-            {
-                bool queued = false;
-                rc = audoutContainsAudioOutBuffer(&b, &queued);
-                if (R_SUCCEEDED(rc) && !queued) rc = FillAndQueue(d, b);
-                if (R_FAILED(rc)) break;
-            }
-        if (R_FAILED(rc)) { d.error = rc; break; }
+        if (!r.Wait(100'000'000ull))
+        {
+            // (stopped by the system? started again every 2 s until its frames come)
+            if (++missed % 20 == 0) r.Start();
+            continue;
+        }
+        missed = 0;
+        if (d.stop.load(std::memory_order_acquire)) return;
+        if (++frames < 2 && !r.EveryFrame() && !d.engine->changed.load(std::memory_order_relaxed)) continue;
+        rmutexLock(&d.lock);
+        d.engine->changed = false;
+        r.Service(*d.engine, frames * AudioRenderer::kFrame);
+        rmutexUnlock(&d.lock);
+        frames = 0;
+        if (R_FAILED(r.Commit())) continue;   // (the next frame sends all of it again)
+        rmutexLock(&d.lock);
+        r.Collect(*d.engine);
+        rmutexUnlock(&d.lock);
     }
-    if (R_FAILED(d.error.load())) d.engine->NotifyCriticalError(E_FAIL);
 }
 
 Device* g_output = nullptr;   // (the running engine, for CaneSwitch::StopAudio)
 
-// (buffers left queued to audout at exit stay locked: the Homebrew loader cannot take that memory back)
 void StopOutput(Device& d)
 {
     d.stop.store(true, std::memory_order_release);
     if (d.threadStarted) threadWaitForExit(&d.thread);
     if (d.threadCreated) threadClose(&d.thread);
     d.threadStarted = d.threadCreated = false;
-    if (d.service)
+    if (d.renderer)
     {
-        audoutStopAudioOut();
-        bool flushed = false;
-        audoutFlushAudioOutBuffers(&flushed);
-        audoutExit();
-        d.service = false;
-    }
-    for (AudioOutBuffer& b : d.buffers)
-    {
-        std::free(b.buffer);
-        b.buffer = nullptr;
+        rmutexLock(&d.lock);
+        for (IXAudio2SourceVoice* v : d.engine->voices) v->slot = nullptr;
+        std::unique_ptr<CaneSwitch::AudioRenderer> closing = std::move(d.renderer);
+        rmutexUnlock(&d.lock);
     }
 }
 }  // namespace
@@ -646,28 +501,16 @@ HRESULT XAudio2Create(IXAudio2** out, UINT32, UINT32)
     d->engine = engine;
     rmutexInit(&d->lock);
     engine->native = d;
-    Result rc = audoutInitialize();
-    d->service = R_SUCCEEDED(rc);
-    if (R_FAILED(rc) || audoutGetSampleRate() != kOutputRate || audoutGetChannelCount() != 2 || audoutGetPcmFormat() != PcmFormat_Int16)
+    Result rc;
+    d->renderer = CaneSwitch::AudioRenderer::Open(&rc);
+    if (!d->renderer)
     {
         engine->Release();
         return E_FAIL;
     }
-    for (AudioOutBuffer& b : d->buffers)
-    {
-        b.buffer = std::aligned_alloc(0x1000, 0x1000);
-        b.buffer_size = 0x1000;
-        b.data_size = kFrames * 2 * sizeof(int16_t);
-        if (!b.buffer) { engine->Release(); return E_FAIL; }
-        if (R_FAILED(rc = FillAndQueue(*d, b))) { engine->Release(); return E_FAIL; }
-    }
-    rc = audoutStartAudioOut();
-    if (R_SUCCEEDED(rc))
-    {
-        rc = threadCreate(&d->thread, OutputThread, d, nullptr, 0x10000, 0x2B, CaneSwitch::MixerCore());
-        d->threadCreated = R_SUCCEEDED(rc);
-        if (R_SUCCEEDED(rc)) d->threadStarted = R_SUCCEEDED(rc = threadStart(&d->thread));
-    }
+    rc = threadCreate(&d->thread, OutputThread, d, nullptr, 0x10000, 0x2B, CaneSwitch::MixerCore());
+    d->threadCreated = R_SUCCEEDED(rc);
+    if (R_SUCCEEDED(rc)) d->threadStarted = R_SUCCEEDED(rc = threadStart(&d->thread));
     if (R_FAILED(rc))
     {
         engine->Release();

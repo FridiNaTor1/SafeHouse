@@ -93,6 +93,7 @@ struct SUBGLOB
     uint32_t cvtx = 0;
     uint32_t firstIndex = 0;        // triangles in GLOB::aindex
     uint32_t indexCount = 0;
+    uint32_t ishdFile = 0;          // shader index in the owning group's Graphics.bin
     // Renderer cache (render.cpp): the passes' GL states for one shader / SAA frame (checked against its owner, so
     // a copied SUBGLOB builds its own).
     mutable struct SUBGLOBGPU* pgpu = nullptr;
@@ -268,6 +269,8 @@ struct GLOBSET
     // (the Switch: per group whether it is a cel border, set at the load (glob.cpp), for the volume tree's walk
     // (render.cpp) instead of each group's large record)
     std::vector<uint8_t> afCelBorder;
+    // (as afCelBorder, while its size matches) some group is of the foreground kinds 22..25 itself (its rp)
+    bool fForegroundRp = true;
 #endif
 };
 

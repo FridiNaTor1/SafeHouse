@@ -88,9 +88,10 @@ def main():
         expect(root / 'nothing.zip', 'This zip file has no disc image (.iso) in it')
         expect(root / 'notes.txt', 'it has no ISO 9660 file system')
         expect(root / 'missing.iso', 'does not exist')
-        other = iso({'SLY3/SLY3.WAL': b'\0' * 100})
-        (root / 'other.iso').write_bytes(other)
-        expect(root / 'other.iso', 'the disc has no SLY1 / SLY2 game files')
+        (root / 'other.iso').write_bytes(iso({'GAME/GAME.WAL': b'\0' * 100}))
+        expect(root / 'other.iso', 'the disc has no SLY1 / SLY2 / SLY3 game files')
+        (root / 'sly3.iso').write_bytes(iso({'SLY3/SLY3.WAL': b'\0' * 100}))
+        expect(root / 'sly3.iso', 'SLY1/SLY.WAL and SLY.WAC are missing from this source')
 
         # a table that is not one: the same message from the image, the zip and the folder
         files = {'SLY1/SLY.WAC': b'\0' * 64, 'SLY1/SLY.WAL': b'\0' * 5000, 'SLY2/SLY2.WAL': b'\0' * 100}

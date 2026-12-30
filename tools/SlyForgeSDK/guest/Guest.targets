@@ -1,0 +1,26 @@
+<Project>
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)include/**/*" Link="GuestSDK/include/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(SlyReviewBundle)' != 'true'"/>
+    <Content Include="$(MSBuildThisFileDirectory)starter/**/*" Link="GuestSDK/starter/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(SlyReviewBundle)' != 'true'"/>
+    <Content Include="$(GuestToolchainDirectory)/bin/*" Link="Toolchain/wasm32/bin/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(GuestToolchainDirectory)' != ''"/>
+    <Content Include="$(GuestValidatorPath)" Link="GuestSDK/sly-validate.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(GuestValidatorPath)')"/>
+    <Content Include="$(MSBuildThisFileDirectory)samples/**/*" Link="GuestSDK/samples/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(SlyReviewBundle)' != 'true'"/>
+  </ItemGroup>
+  <!-- Embed the exact public kit fingerprints in the built assembly.
+       The report never contains checkout paths. -->
+  <ItemGroup>
+    <_GuestInputs Include="$(MSBuildThisFileDirectory)include/**/*" KitPath="include/%(RecursiveDir)%(Filename)%(Extension)"  Condition="'$(SlyReviewBundle)' != 'true'"/>
+    <_GuestInputs Include="$(MSBuildThisFileDirectory)starter/**/*" KitPath="starter/%(RecursiveDir)%(Filename)%(Extension)"  Condition="'$(SlyReviewBundle)' != 'true'"/>
+    <_GuestInputs Include="$(GuestValidatorPath)" KitPath="sly-validate.exe" Condition="Exists('$(GuestValidatorPath)')" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)SlyForge.Guest.inputs" LogicalName="SlyForge.Guest.inputs" />
+  </ItemGroup>
+  <Target Name="FingerprintGuestInputs" BeforeTargets="PrepareForBuild">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <GetFileHash Files="@(_GuestInputs)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_GuestHashes" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)SlyForge.Guest.inputs" Overwrite="true"
+                      WriteOnlyWhenDifferent="true" Encoding="UTF-8"
+                      Lines="@(_GuestHashes->'%(FileHash) %(KitPath)')" />
+  </Target>
+</Project>

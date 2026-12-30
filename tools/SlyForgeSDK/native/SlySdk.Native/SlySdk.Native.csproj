@@ -1,0 +1,104 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <DefineConstants>$(DefineConstants);SLYFORGE_DESKTOP_GLSL</DefineConstants>
+    <AssemblyName>SlySdk</AssemblyName>
+    <ApplicationIcon>../../src/media/slyforge-app.ico</ApplicationIcon>
+    <Version>1.1.0</Version>
+    <Product>SlyForge Studio</Product>
+    <AssemblyTitle>SlyForge Studio</AssemblyTitle>
+    <Description>SlyForge Studio for Sly 3</Description>
+    <SafeHouseBridgePath Condition="'$(SafeHouseBridgePath)' == ''">../SafeHouseBridge/bin/SlySafeHouseBridge.dll</SafeHouseBridgePath>
+    <SafeHouseSourceDirectory Condition="'$(SafeHouseSourceDirectory)' == ''">../../../../Sly3-Release</SafeHouseSourceDirectory>
+    <AstraSample>../../../../downloads/slyforge-sdk/samples/astra-jetpack-pro</AstraSample>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="HelixToolkit.Wpf" Version="3.1.2" />
+    <PackageReference Include="MoonSharp" Version="2.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="../../src/media/harbor-night.png" Link="Assets/harbor-night.png" />
+    <Resource Include="../../src/media/slyforge-logo.png" Link="Assets/slyforge-logo.png" />
+    <Content Include="../../src/media/slyforge-project.ico" Link="SlyForge.Project.ico"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="Lua.xshd" />
+    <Resource Include="Splice.xshd" />
+    <Resource Include="Json.xshd" />
+    <Resource Include="Cpp.xshd" />
+    <Resource Include="Glsl.xshd" />
+    <Resource Include="Markdown.xshd" />
+    <EmbeddedResource Include="../../blender/slyforge_bridge.py" LogicalName="SlyForge.Modeling.Blender.py" />
+    <EmbeddedResource Include="../../blender/AstraJetpack.glb" LogicalName="SlyForge.Modeling.Astra.glb" />
+    <EmbeddedResource Include="../../blender/AstraJetpack.builder.json" LogicalName="SlyForge.Modeling.Astra.json" />
+    <EmbeddedResource Include="$(AstraSample)/art/Astra Jetpack Pro.glb" LogicalName="SlyForge.Modeling.Astra.pro.glb" />
+    <EmbeddedResource Include="$(AstraSample)/cover.png" LogicalName="SlyForge.Modeling.Astra.pro.cover.png" />
+    <EmbeddedResource Include="$(AstraSample)/files/Gadgets/Definitions/astra-jetpack-pro/Audio/*.wav"
+                      LogicalName="SlyForge.Modeling.Astra.pro.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../samples/runtime/VeniceWatch.lua" LogicalName="SlySdk.VeniceWatch.lua" />
+    <EmbeddedResource Include="../../samples/gadgets/Survey-Jetpack.glb" LogicalName="SlySdk.JetpackSample.Survey-Jetpack.glb" />
+    <EmbeddedResource Include="../../samples/vehicles/CanalCoupe.model.json" LogicalName="SlySdk.VehicleSample.CanalCoupe.json" />
+    <EmbeddedResource Include="../../samples/gadgets/Survey-*.wav" LogicalName="SlySdk.JetpackSample.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(SafeHouseSourceDirectory)/gadget.cpp" LogicalName="SlySdk.SafeHouseGadgetRuntime.cpp"
+                      Condition="Exists('$(SafeHouseSourceDirectory)/gadget.cpp')" />
+    <EmbeddedResource Include="$(SafeHouseSourceDirectory)/vehicle_host.cpp" LogicalName="SlySdk.SafeHouseVehicleHost.cpp"
+                      Condition="Exists('$(SafeHouseSourceDirectory)/vehicle_host.cpp')" />
+    <EmbeddedResource Include="$(SafeHouseSourceDirectory)/mod_vehicle_driver.cpp" LogicalName="SlySdk.SafeHouseVehicleDriver.cpp"
+                      Condition="Exists('$(SafeHouseSourceDirectory)/mod_vehicle_driver.cpp')" />
+    <EmbeddedResource Include="$(SafeHouseSourceDirectory)/mod_vehicle_appearance.cpp" LogicalName="SlySdk.SafeHouseVehicleAppearance.cpp"
+                      Condition="Exists('$(SafeHouseSourceDirectory)/mod_vehicle_appearance.cpp')" />
+    <Content Include="../../docs/SlyForge-Design-Kit/assets/models/*.glb" Link="Assets/Models/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" Condition="'$(IncludeSlyForgeAuthoringSamples)' != 'false'" />
+    <Content Include="../../docs/SlyForge-Design-Kit/assets/textures/*.png" Link="Assets/Textures/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" Condition="'$(IncludeSlyForgeAuthoringSamples)' != 'false'" />
+    <Content Include="../../src/help/*.md" Link="Assets/Help/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(SafeHouseBridgePath)" Link="SlySafeHouseBridge.dll"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(SafeHouseBridgePath)')"/>
+    <Content Include="$(WorldEditorDirectory)/*.dll" Link="WorldEditor/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(WorldEditorDirectory)' != '' And Exists('$(WorldEditorDirectory)/SlyForgeWorldEditor.dll')" />
+    <Content Include="$(WorldEditorDirectory)/licenses/**/*"
+             Link="WorldEditor/licenses/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(WorldEditorDirectory)' != '' And Exists('$(WorldEditorDirectory)/SlyForgeWorldEditor.dll')" />
+    <Content Include="$(WorldEditorDirectory)/Sly3-Release.exe" Link="WorldEditor/Sly3-Release.exe"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(IncludeSlyForgePlaytest)' == 'true' And Exists('$(WorldEditorDirectory)/Sly3-Release.exe')" />
+    <Content Include="$(WorldEditorDirectory)/playtest-dependencies.txt" Link="WorldEditor/playtest-dependencies.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(IncludeSlyForgePlaytest)' == 'true' And Exists('$(WorldEditorDirectory)/playtest-dependencies.txt')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="$(GuestRuntimeDirectory)/Sly3-Release.exe;$(GuestRuntimeDirectory)/*.dll;$(GuestRuntimeDirectory)/playtest-dependencies.txt;$(GuestRuntimeDirectory)/WAMR-LICENSE.txt"
+             Link="GuestRuntime/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             Condition="'$(GuestRuntimeDirectory)' != '' And Exists('$(GuestRuntimeDirectory)/Sly3-Release.exe')" />
+    <EmbeddedResource Include="../../guest/include/sly/detail/garage_icons.h" LogicalName="SlyForge.GarageArt" />
+    <EmbeddedResource Include="../../../../docs/sly-runtime/API-CATALOG.json" LogicalName="SlyForge.API.json" />
+  </ItemGroup>
+  <!-- A mod project may be created offline. Only label a runtime as bundled
+       when it matches the build that shipped with this editor. -->
+  <ItemGroup>
+    <_PreviewHost Include="$(WorldEditorDirectory)/Sly3-Release.exe" Kind="WorldEditor"
+                  Condition="'$(IncludeSlyForgePlaytest)' == 'true' And '$(WorldEditorDirectory)' != '' And Exists('$(WorldEditorDirectory)/Sly3-Release.exe')" />
+    <_PreviewHost Include="$(GuestRuntimeDirectory)/Sly3-Release.exe" Kind="GuestRuntime"
+                  Condition="'$(GuestRuntimeDirectory)' != '' And Exists('$(GuestRuntimeDirectory)/Sly3-Release.exe')" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)SlyForge.Runtime.inputs" LogicalName="SlyForge.Runtime.inputs" />
+  </ItemGroup>
+  <Target Name="FingerprintPreviewHosts" BeforeTargets="PrepareForBuild">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <GetFileHash Files="@(_PreviewHost)" Algorithm="SHA256" Condition="'@(_PreviewHost)' != ''">
+      <Output TaskParameter="Items" ItemName="_PreviewHashes" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)SlyForge.Runtime.inputs" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Encoding="UTF-8" Lines="@(_PreviewHashes->'%(Kind) %(FileHash)')" />
+  </Target>
+  <Import Project="../../guest/Guest.targets" />
+</Project>

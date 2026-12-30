@@ -243,7 +243,7 @@ private:
         return shadownet::trophies::file(shadownet::trophies::directory(m_backend.userDir(game == "hackpack" ? GameId::Hackpack : GameId::Sly4)));
     }
     void readSet(GameData& d, const shadownet::trophies::GameSet& g) {
-        const fs::path install = m_backend.baseDir(d.id);
+        const fs::path install = d.id == GameId::Hackpack ? m_backend.hackpackDir() : m_backend.baseDir(d.id);
         std::error_code ec;
         d.installed = fs::is_regular_file(install / "installation.json", ec);
         d.title = game(d.id).title;

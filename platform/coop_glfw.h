@@ -23,7 +23,7 @@ public:
         for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
             GLFWgamepadstate st{};
             const bool fThere = glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid) && !cane::input::ignoredSteamDuplicate(jid) &&
-                                glfwGetGamepadState(jid, &st);
+                                cane::input::readGamepadState(jid, &st);
             if (!fThere) {
                 if (m_afPresent[size_t(jid)]) m_ajidGone.push_back(jid);
                 m_afPresent[size_t(jid)] = false;
@@ -62,7 +62,7 @@ public:
     // A gamepad's state now (false: not there).
     static bool gamepadState(int jid, GLFWgamepadstate* pst) {
         return jid >= GLFW_JOYSTICK_1 && jid <= GLFW_JOYSTICK_LAST && glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid) &&
-               glfwGetGamepadState(jid, pst);
+               cane::input::readGamepadState(jid, pst);
     }
 
 private:

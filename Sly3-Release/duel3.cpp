@@ -8,6 +8,7 @@
 #include "clock.h"
 #include "cmworld.h"
 #include "render.h"
+#include "regionids.h"
 #include "epmenu3.h"
 #include "guard.h"
 #include "hud.h"
@@ -41,8 +42,10 @@ namespace
 constexpr int kWorld = 21;            // h_dogfight
 constexpr OID kJob = 3323;            // m3_biplane_multi (row 2026, task 1814)
 constexpr OID kNode = 2026;           // the Two Player list's row object
-constexpr OID kPlane = 95691;         // the player plane (three copies in the world: proxies 93166, 94392, 94393)
-constexpr OID kProxy1 = 94392, kProxy2 = 94393;
+// (ids of h_dogfight by the USA disc's numbers, regionids.h)
+OID OidPlane() { return sly3::OidFromUsa(95691); }       // the player plane (three copies in the world: proxies 93166, 94392, 94393)
+OID OidProxy1() { return sly3::OidFromUsa(94392); }
+OID OidProxy2() { return sly3::OidFromUsa(94393); }
 // the duel splice's spawn points (h_dogfight block 93165 module 133: s2176 = 94376..94387; the checkpoint 94610 puts
 // players 1 / 2 at 94376 / 94382; s4961 respawns a player at the one farthest from the other player)
 constexpr OID kSpawnFirst = 94376, kSpawnLast = 94387;
@@ -140,16 +143,16 @@ int IplayerOf(const LO* plo)
 std::vector<LO*> AplaneCopies(SW* psw)
 {
     std::vector<LO*> a;
-    for (LO* plo : AploOfOid(psw, kPlane))
-        if (plo->oid == kPlane && FPlane3(plo)) a.push_back(plo);
+    for (LO* plo : AploOfOid(psw, OidPlane()))
+        if (plo->oid == OidPlane() && FPlane3(plo)) a.push_back(plo);
     std::stable_sort(a.begin(), a.end(), [](const LO* p, const LO* q) { return p->iclone < q->iclone; });
     return a;
 }
 
 LO* PloExtra(SW* psw, int i)   // (i 2 / 3: the copies other than the task's two)
 {
-    LO* p1 = PloFindSwPlayerByOid3(psw, kProxy1);
-    LO* p2 = PloFindSwPlayerByOid3(psw, kProxy2);
+    LO* p1 = PloFindSwPlayerByOid3(psw, OidProxy1());
+    LO* p2 = PloFindSwPlayerByOid3(psw, OidProxy2());
     int k = 2;
     for (LO* plo : AplaneCopies(psw))
     {
@@ -163,7 +166,7 @@ LO* PloExtra(SW* psw, int i)   // (i 2 / 3: the copies other than the task's two
 std::vector<LO*> AploSpawns(SW* psw)
 {
     std::vector<LO*> a;
-    for (OID oid = kSpawnFirst; oid <= kSpawnLast; ++oid)
+    for (OID oid = sly3::OidFromUsa(kSpawnFirst); oid <= sly3::OidFromUsa(kSpawnLast); ++oid)
         if (LO* p = PloFindSwObjectByOid(psw, oid)) a.push_back(p);
     return a;
 }
@@ -207,7 +210,7 @@ void CopyBinding(LO* pfrom, LO* pto, int n)
 // bare propeller). Each round plane gets its own pilot's body (24: 95867, 28: 95823) and the pilot 35547 back.)
 void EnsurePlaneBody(SW* psw, LO* plo, int pilot)
 {
-    const OID oidBody = pilot == 28 ? 95823 : 95867, oidOther = pilot == 28 ? 95867 : 95823;
+    const OID oidBody = sly3::OidFromUsa(pilot == 28 ? 95823 : 95867), oidOther = sly3::OidFromUsa(pilot == 28 ? 95867 : 95823);
     if (LO* p = PloFindSwChild(plo, oidBody); p && !p->fInWorld) AddLo(psw, p);
     if (LO* p = PloFindSwChild(plo, oidOther); p && p->fInWorld) RemoveLo(psw, p);
     if (LO* p = PloFindSwChild(plo, 35547); p && !p->fInWorld) AddLo(psw, p);
@@ -388,7 +391,7 @@ int CExtraCopies(const SW* psw, const std::vector<LO*>& aploGroup)
     // (player 4's plane: the world has three copies of 95691; called before the round's world is set up)
     if (!FRoundWorld(psw) || CChosenRaw() < 4) return 0;
     for (const LO* plo : aploGroup)
-        if (plo && plo->oid == kPlane && !plo->paloParent && plo->Cid() == 0x52) return CChosenRaw() - 3;
+        if (plo && plo->oid == OidPlane() && !plo->paloParent && plo->Cid() == 0x52) return CChosenRaw() - 3;
     return 0;
 }
 
@@ -409,7 +412,7 @@ int CViewsWanted() { return r.fActive ? r.cplayer : 0; }
 LO* PloPlayerWanted(SW* psw, int i)
 {
     if (!r.fActive || i <= 0 || i >= r.cplayer) return nullptr;
-    if (i == 1) return PloFindSwPlayerByOid3(psw, kProxy2);
+    if (i == 1) return PloFindSwPlayerByOid3(psw, OidProxy2());
     return PloExtra(psw, i);
 }
 
@@ -431,7 +434,7 @@ void OnPlayersChosen(SW* psw)
             // (the plane's procedure s3453 also has a third body, 98236 (the original's cheat plane: handler s5 swaps
             // 1823 between 24 and 98236), but natively it shows only its propeller in h_dogfight: not used. Players 3 / 4
             // fly Sly's / Carmelita's planes and are told apart by their colours: the HUD's markers and kills)
-            CRef refNone;
+            CRef refNone(TAGK_Basic);
             HandleLoSpliceEvent(plo, SPLICEEV3_ATTACH, false, 1, &refNone);
             if (!plo->fInWorld) AddLo(psw, plo);
             RestorePlane3(plo);

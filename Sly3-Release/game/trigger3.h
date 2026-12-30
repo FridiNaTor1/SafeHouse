@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 // Sly 3's trigger volumes (class 0x15, vt 0x3549C0, 0x250 bytes: a SHAPE 0x13 with the trigger component at +0x120,
 // whose vtable 0x354958 sits at +0x20C) and the run-time add / remove of objects (vt slots 8 / 9) the tasks use.
 // Re-derived from the Sly 3 asm (there is no Sly 2 twin of the trigger module 0x15B068..0x15D7xx) and checked against

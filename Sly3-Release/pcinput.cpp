@@ -14,9 +14,18 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 
 #include "display.h"
 #include "frontend.h"
+#include "codepanel3.h"
+#include "game/dial3.h"
+#include "game/viewer3.h"
 #include "hackmouse.h"
 #include "joy.h"
 #include "menu.h"
+#include "menuwheel.h"
+#include "mod_vehicle_menu.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "mod_test_inventory.h"
+#include "game/ship3.h"
+#endif
 #include "shop.h"
 #include "debugmenu.h"
 
@@ -32,6 +41,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -234,7 +244,7 @@ bool FMouseMenuUp()
 {
     bool FEpisodeMenuActive();   // frontend.cpp
     if (g_fMoviePlaying) return false;   // (a movie over the episode menu, the title: no cursor)
-    return FMenuShown() || FTitleShown() || FEpisodeMenuActive() || FDebugMenuOpen() || FGadgetMenuShown() || FJobHelpShown();
+    return FMenuShown() || FTitleShown() || FEpisodeMenuActive() || FDebugMenuOpen() || FGadgetMenuShown() || FJobHelpShown() || FShopShown();
 }
 
 // ------------------------------------------------------------ the mouse
@@ -256,7 +266,7 @@ float s_dxCounts = 0.0f, s_dyCounts = 0.0f;   // + = right / down
 double s_dyScrollUp = 0.0, s_dyScrollDown = 0.0;
 int s_wheelUp = 0, s_wheelDown = 0;              // notches in each direction this step
 int s_wheel = 0;                                // signed net scroll for the basic controls
-int s_cwheelMenu = 0;                           // menu steps still to give (one press every other step)
+sly3::MenuWheel s_menuWheel;
 bool s_afButton[MOUSE_BUTTONS] = {};
 bool s_afButtonPrev[MOUSE_BUTTONS] = {};
 bool s_afButtonBlocked[MOUSE_BUTTONS] = {};
@@ -269,7 +279,7 @@ void FocusCallback(GLFWwindow* window, int focused)
     // Ignore mouse buttons held across a focus change until they are released.
     std::fill(std::begin(s_afButtonBlocked), std::end(s_afButtonBlocked), true);
     s_dyScrollUp = s_dyScrollDown = 0.0;
-    s_cwheelMenu = 0;
+    s_menuWheel = {};
     s_fHaveLast = false;
     if (s_pfnFocusPrev) s_pfnFocusPrev(window, focused);
 }
@@ -289,6 +299,11 @@ bool FBasicWheelBound()
 
 bool FWantCapture(GLFWwindow* window)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture())
+        return !sly3::FTestInventoryOpen() && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE &&
+               glfwGetWindowAttrib(window, GLFW_ICONIFIED) != GLFW_TRUE;
+#endif
     if (!g_pcinput.fMouseCamera) return false;
     if (glfwGetWindowAttrib(window, GLFW_FOCUSED) != GLFW_TRUE || glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE)
         return false;
@@ -364,7 +379,7 @@ const TESTCURSOR* PtestCursor()
     return nullptr;
 }
 
-void UpdateMouse(GLFWwindow* window)
+void UpdateMouse(GLFWwindow* window, double& dyUp, double& dyDown)
 {
     static GLFWwindow* s_pwindowHooked = nullptr;
     if (s_pwindowHooked != window)
@@ -379,9 +394,11 @@ void UpdateMouse(GLFWwindow* window)
         const int rounded = int(std::lround(dy));
         return rounded == 0 && dy != 0.0 ? (dy > 0.0 ? 1 : -1) : rounded;
     };
-    s_wheelUp = fFocused ? notches(s_dyScrollUp) : 0;
-    s_wheelDown = fFocused ? notches(s_dyScrollDown) : 0;
-    s_wheel = fFocused ? notches(s_dyScrollUp - s_dyScrollDown) : 0;
+    dyUp = fFocused ? s_dyScrollUp : 0.0;
+    dyDown = fFocused ? s_dyScrollDown : 0.0;
+    s_wheelUp = notches(dyUp);
+    s_wheelDown = notches(dyDown);
+    s_wheel = notches(dyUp - dyDown);
     s_dyScrollUp = s_dyScrollDown = 0.0;
     bool fClicked = false;
     for (int b = 0; b < MOUSE_BUTTONS; ++b)
@@ -419,7 +436,11 @@ void UpdateMouse(GLFWwindow* window)
     const bool fWantFree = !fWant && FWantFreeHidden(window);
     // (shown: a mouse menu, the mouse or keyboard used last (a controller hides it until the mouse moves); never
     // over a cutscene, a talk, a load or a movie; unfocused: the OS's)
-    const bool fShown = !fFocused || (FMouseMenuUp() && !cane::input::tracker().lastWasGamepad());
+    bool fShown = !fFocused || (FMouseMenuUp() && !cane::input::tracker().lastWasGamepad());
+#ifdef SLY_RUNTIME_BEHAVIOR
+    const bool inventory = sly3::FTestInventoryOpen();
+    fShown |= inventory;
+#endif
     if (fWant != s_fCaptured || fWantFree != s_fFreeHidden || fShown != s_fCursorShown) SetCapture(window, fWant, fWantFree, fShown);
     s_fMenuCursor = !s_fCaptured && !s_fFreeHidden && fShown && fFocused && g_pcinput.fMouseMenus && FMouseMenuUp();
     if (const TESTCURSOR* pc = PtestCursor())
@@ -430,6 +451,9 @@ void UpdateMouse(GLFWwindow* window)
         s_yT = pc->y;
         s_fMenuCursor = g_pcinput.fMouseMenus && FMouseMenuUp();
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (inventory) s_fMenuCursor = fFocused || PtestCursor();
+#endif
     s_fCursor = false;
     if (!s_fCaptured && !s_fFreeHidden) return;
     double x = 0.0, y = 0.0;
@@ -487,6 +511,24 @@ bool FKeyHeld(GLFWwindow* window, int key)
     return key >= GLFW_KEY_SPACE && key <= GLFW_KEY_LAST && (glfwGetKey(window, key) == GLFW_PRESS || FTestKeyHeld(key));
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+static bool FSeaChartShortcut(GLFWwindow* window)
+{
+    // GLFW reports physical US positions. The labelled M on French and
+    // Belgian AZERTY occupies the US semicolon key. Preserve the existing
+    // shortcut and give explicit movement/action bindings priority.
+    for (const int key : {GLFW_KEY_M, GLFW_KEY_SEMICOLON}) {
+        if (!FKeyHeld(window, key)) continue;
+        if (key != GLFW_KEY_M && std::string_view(PchzKeyName(key)) != "M") continue;
+        const auto& keys = g_pcinput.keyboard;
+        const auto& camera = g_pcinput.cameraKeys;
+        if (std::find(keys.begin(), keys.end(), key) == keys.end() &&
+            std::find(camera.begin(), camera.end(), key) == camera.end()) return true;
+    }
+    return false;
+}
+#endif
+
 bool FBindingHeld(GLFWwindow* window, int binding)
 {
     return st::mouseBinding(binding) ? FMouseBindingHeld(binding) : FKeyHeld(window, binding);
@@ -512,11 +554,14 @@ constexpr uint16_t s_abtnAction[PCA_Max] = {
     BTN_Start, BTN_Select, BTN_L1, BTN_R1, BTN_L2, BTN_R2, BTN_L3, BTN_R3,
 };
 
-float Deadzone(float g) { return std::fabs(g) < 0.15f ? 0.0f : g; }
+float Deadzone(float g) { return std::fabs(g) < std::min(0.15f, g_pcinput.deadZone) ? 0.0f : g; }
 int s_jidPad = -1;
+int s_safeDialKeyboardTurn = 0;
 bool s_fVrPadLast = false;   // (the VR controllers were the pad last step)
 uint64_t s_grfKeyboardPrev = 0;
 }  // namespace
+
+int sly3::NSafeDialKeyboardTurn() { return s_safeDialKeyboardTurn; }
 
 void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, float* pxr, float* pyr, bool* pfPad)
 {
@@ -527,7 +572,19 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     s_fMenuTargetUsed = s_fMenuTarget;   // (the last step's menus: SetMenuMouseTarget)
     s_fMenuTarget = false;
     s_fMenuClick = false;
-    UpdateMouse(window);
+    double dyUp, dyDown;
+    UpdateMouse(window, dyUp, dyDown);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    sly3::PollTestInventory(window);
+    if (sly3::FTestInventoryCapture())
+    {
+        s_menuWheel = {};
+        sly2actions::Sample({}, {}, false);
+        *pgrf = 0;
+        *pxl = *pyl = *pxr = *pyr = 0;
+        return;
+    }
+#endif
     const bool fFocused = glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE;
     const bool fMenu = FPcMenuMode();
 #if defined(__ANDROID__) || defined(CANE_IOS)
@@ -536,10 +593,22 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // changes. A skippable scene (a binocucom talk, a cinematic, as Sly 2's): the pad is hidden and holding the screen
     // skips; a scene that waits for a button keeps the pad
     if (!g_fMovieTouchContext)
-        cane::mobile::setTouchContext(FCutsceneActive() && !FSkipCutWaitsForButton() && !FMouseMenuUp()
-                                          ? cane::mobile::TouchContext::Cinematic   // (a talk also locks the pad: before fMenu)
-                                      : fMenu ? cane::mobile::TouchContext::Menu
-                                      : cane::mobile::TouchContext::Gameplay);
+    {
+        using cane::mobile::TouchContext;
+        TouchContext context = fMenu ? TouchContext::Menu : TouchContext::Gameplay;
+        if (!FMouseMenuUp())
+        {
+            if (sly3::FViewerInputActive3()) context = TouchContext::Gameplay;
+#if defined(__ANDROID__)
+            else if (sly3::FCodePanelInputActive3()) context = TouchContext::CodePanel;
+            else if (sly3::FSafeDialInputActive3()) context = TouchContext::SafeDial;
+#else
+            else if (sly3::FCodePanelInputActive3()) context = TouchContext::Menu;
+#endif
+            else if (FCutsceneActive() && !FSkipCutWaitsForButton()) context = TouchContext::Cinematic;
+        }
+        cane::mobile::setTouchContext(context);
+    }
 #endif
     const bool fGadgetMenuBindings = sly2actions::profile.enabled && FGadgetMenuShown();
     auto isMenuGadgetSlot = [&](int button) {
@@ -559,6 +628,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         const int binding = g_pcinput.keyboard[size_t(action)];
         return gadgetWheelBound(binding) ? st::kKeyUnknown : binding;
     };
+    StartPadRumble();  // before the first read, including a Bluetooth pad already using extended reports
     GLFWgamepadstate gp{};
 
     // (splitscreen3.h) in split screen player 1 reads only the device it claimed (the last used device switching off):
@@ -568,7 +638,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // the gamepad: the most active mapped pad (Steam can park an idle virtual pad below the one in use)
     if (devSplit >= 0)
     {
-        s_jidPad = glfwGetGamepadState(devSplit, &gp) ? devSplit : -1;
+        s_jidPad = cane::input::readGamepadState(devSplit, &gp) ? devSplit : -1;
         if (s_jidPad >= 0)
         {
             *pfPad = true;
@@ -662,10 +732,23 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     if (FHackMouseMode())
         for (int a = 0; a < PCA_Max; ++a)
             if (g_pcinput.keyboard[size_t(a)] == st::kMouseBindingBase + GLFW_MOUSE_BUTTON_LEFT) afKey[a] = false;
-    if (afKey[PCA_Left] && !afKey[PCA_Right]) xl = -1.0f;
-    if (afKey[PCA_Right] && !afKey[PCA_Left]) xl = 1.0f;
-    const bool fTankTracks = sly2actions::TankTrackAxes(yl, yr);
-    if (!fTankTracks)
+    // A held movement binding turns the safe instead of holding the stick at one angle.
+    const bool fDial = sly3::FSafeDialInputActive3() && !fMenu && !FDebugMenuOpen();
+    s_safeDialKeyboardTurn = fDial ? int(afKey[PCA_Right]) - int(afKey[PCA_Left]) : 0;
+#if defined(__ANDROID__)
+    // Touch arrows turn continuously at the same speed as keyboard input.
+    // Regular controllers still turn by moving the stick around its gate.
+    if (fDial && FTouchPadActive())
+        s_safeDialKeyboardTurn = int(gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] == GLFW_PRESS)
+                              - int(gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] == GLFW_PRESS);
+#endif
+    if (!fDial)
+    {
+        if (afKey[PCA_Left] && !afKey[PCA_Right]) xl = -1.0f;
+        if (afKey[PCA_Right] && !afKey[PCA_Left]) xl = 1.0f;
+    }
+    const bool fTankTracks = !fDial && sly2actions::TankTrackAxes(yl, yr);
+    if (!fDial && !fTankTracks)
     {
         if (afKey[PCA_Up] && !afKey[PCA_Down]) yl = 1.0f;
         if (afKey[PCA_Down] && !afKey[PCA_Up]) yl = -1.0f;
@@ -673,7 +756,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // (PC) the tank (FTankSticks: a script drives one track by each stick's Y): with the keyboard, the left / right track
     // keys (A / D) drive their track forward, both together; forward alone drives both, back reverses the held tracks
     // (or both). The controller keeps its sticks.
-    if (!sly2actions::profile.enabled && FTankSticks() && !fMenu && !cane::input::tracker().lastWasGamepad())
+    if (!fDial && !sly2actions::profile.enabled && FTankSticks() && !fMenu && !cane::input::tracker().lastWasGamepad())
     {
         const bool fL = FKeyHeld(window, g_pcinput.tankKeys[0]), fR = FKeyHeld(window, g_pcinput.tankKeys[1]);
         const bool fFwd = afKey[PCA_Up], fBack = afKey[PCA_Down];
@@ -734,6 +817,27 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         if (fCamD) grf |= BTN_Down;
         fCamL = fCamR = fCamU = fCamD = false;
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    else if (!sly3::FModVehicleMenuOpen() && FSeaTrialControls3())
+    {
+        // Keep the ship actions on the d-pad. Mouse and the actual right stick still orbit.
+        if (fCamL) grf |= BTN_Left;
+        if (fCamR) grf |= BTN_Right;
+        if (fCamU) grf |= BTN_Up;
+        if (fCamD || FSeaChartShortcut(window)) grf |= BTN_Down;
+        if (FKeyHeld(window, GLFW_KEY_1)) grf |= BTN_L1;
+        if (FKeyHeld(window, GLFW_KEY_4)) grf |= BTN_R1;
+        fCamL = fCamR = fCamU = fCamD = false;
+    }
+#endif
+    else if (sly3::FModVehicleMenuOpen())
+    {
+        // The vehicle overlay keeps gameplay input for its opening chord. Only its
+        // vertical selection uses the configured movement and camera keys as D-pad input.
+        if (fCamU || afKey[PCA_Up]) grf |= BTN_Up;
+        if (fCamD || afKey[PCA_Down]) grf |= BTN_Down;
+        fCamU = fCamD = false;
+    }
     if (fCamL && !fCamR) xr = -1.0f;
     if (fCamR && !fCamL) xr = 1.0f;
     if (!fTankTracks)
@@ -744,28 +848,20 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
 
     // the mouse in menus: the wheel steps (one press every other step, so each notch is an edge), left confirms,
     // right goes back
-    static bool s_fWheelPulse = false;
     if (fMenuMouse)
     {
-        int menuWheel = 0;
+        double menuWheel = 0.0;
         if (sly2actions::profile.enabled) {
             const auto unbound = [&](int binding) {
                 for (int a = 0; a < PCA_Max; ++a)
                     if (bindingFor(a, false) == binding) return false;
                 return true;
             };
-            menuWheel = (unbound(st::kMouseWheelUp) ? s_wheelUp : 0) -
-                        (unbound(st::kMouseWheelDown) ? s_wheelDown : 0);
+            menuWheel = (unbound(st::kMouseWheelUp) ? dyUp : 0.0) -
+                        (unbound(st::kMouseWheelDown) ? dyDown : 0.0);
         }
-        else if (!FBasicWheelBound()) menuWheel = s_wheel;
-        if (menuWheel) s_cwheelMenu = std::clamp(s_cwheelMenu - menuWheel, -4, 4);   // (up: negative steps)
-        if (s_fWheelPulse) s_fWheelPulse = false;
-        else if (s_cwheelMenu)
-        {
-            grf |= s_cwheelMenu < 0 ? BTN_Up : BTN_Down;
-            s_cwheelMenu += s_cwheelMenu < 0 ? 1 : -1;
-            s_fWheelPulse = true;
-        }
+        else if (!FBasicWheelBound()) menuWheel = dyUp - dyDown;
+        if (const int step = s_menuWheel.step(menuWheel)) grf |= step > 0 ? BTN_Up : BTN_Down;
         // (PC menus) a press over a menu's own target (SetMenuMouseTarget, the last step's) goes to that menu
         // (FMenuClick), not to the confirm button, until released
         static bool s_fClickTaken = false;
@@ -775,7 +871,7 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         if (fLeft && !s_fClickTaken) grf |= btnConfirm;
         if (s_afButton[GLFW_MOUSE_BUTTON_RIGHT]) grf |= BtnMouseBack();
     }
-    else s_cwheelMenu = 0, s_fWheelPulse = false;
+    else s_menuWheel = {};
 
     if (!TestKeys().empty())
     {
@@ -845,10 +941,49 @@ bool FTestMouse(float* pdx, float* pdy)
     return true;
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+bool sly3::TestInventoryKey(GLFWwindow* window, int key)
+{
+    return (window && glfwGetKey(window, key) == GLFW_PRESS) || FTestKeyHeld(key);
+}
+
+sly3::TestInventoryMouse sly3::ReadTestInventoryMouse(GLFWwindow* window)
+{
+    TestInventoryMouse mouse;
+    if (window)
+    {
+        FMenuCursor(&mouse.x, &mouse.y);
+        mouse.moved = FMenuCursorMoved();
+        mouse.left = s_afButton[GLFW_MOUSE_BUTTON_LEFT];
+        mouse.right = s_afButton[GLFW_MOUSE_BUTTON_RIGHT];
+        mouse.dx = s_dxCounts;
+        mouse.dy = s_dyCounts;
+        mouse.wheel = s_wheel;
+    }
+    else
+    {
+        if (const auto* cursor = PtestCursor())
+        {
+            mouse.x = cursor->x;
+            mouse.y = cursor->y;
+        }
+        mouse.left = FTestKeyHeld(st::kMouseBindingBase + GLFW_MOUSE_BUTTON_LEFT);
+        mouse.right = FTestKeyHeld(st::kMouseBindingBase + GLFW_MOUSE_BUTTON_RIGHT);
+    }
+    FTestMouse(&mouse.dx, &mouse.dy);
+    if (FTestKeyHeld(st::kMouseWheelUp)) ++mouse.wheel;
+    if (FTestKeyHeld(st::kMouseWheelDown)) --mouse.wheel;
+    return mouse;
+}
+#endif
+
 // (the test mouse's counts go through the same inversion as the real mouse's, at 100% sensitivity)
 void MouseOrbitDelta(float* pdradPan, float* pdradTilt)
 {
     *pdradPan = *pdradTilt = 0.0f;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture()) return;
+#endif
     if (s_fSplitNoKeys) return;
     float dx = 0.0f, dy = 0.0f, k = RAD_PER_COUNT_ORBIT;
     if (!FTestMouse(&dx, &dy))
@@ -865,6 +1000,9 @@ void MouseOrbitDelta(float* pdradPan, float* pdradTilt)
 void MouseAimDelta(MOUSEAIM aim, float* pdxRight, float* pdyUp)
 {
     *pdxRight = *pdyUp = 0.0f;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture()) return;
+#endif
     if (s_fSplitNoKeys) return;
     float dx = 0.0f, dy = 0.0f, k = RAD_PER_COUNT_AIM;
     if (!FTestMouse(&dx, &dy))
@@ -882,6 +1020,9 @@ void MouseAimDelta(MOUSEAIM aim, float* pdxRight, float* pdyUp)
 
 float MouseWheelZoom()
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (sly3::FTestInventoryCapture()) return 0.f;
+#endif
     if (!sly2actions::profile.enabled)
         return s_fCaptured && g_pcinput.fMouseWheelZoom && !FBasicWheelBound() ? float(s_wheel) : 0.0f;
     if (FPcMenuMode()) return 0.0f;
@@ -946,11 +1087,17 @@ const char* PchzKeyName(int key)
         std::snprintf(s_ach, sizeof s_ach, "F%d", key - GLFW_KEY_F1 + 1);
         return s_ach;
     }
-    if (const char* psz = glfwGetKeyName(key, 0))
+    if (const char* psz = cane::input::latinKeyName(key))
     {
         static char s_ach[16];
         std::snprintf(s_ach, sizeof s_ach, "%s", psz);
         if (s_ach[0] >= 'a' && s_ach[0] <= 'z' && s_ach[1] == '\0') s_ach[0] = char(s_ach[0] - 'a' + 'A');
+        return s_ach;
+    }
+    if (key > GLFW_KEY_SPACE && key < 127)   // (a key whose character the fonts do not have: its US keycap)
+    {
+        static char s_ach[2];
+        s_ach[0] = char(key);
         return s_ach;
     }
     return "Key";

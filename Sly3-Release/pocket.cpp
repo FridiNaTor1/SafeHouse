@@ -9,6 +9,7 @@
 #include "animfind.h"
 #include "aseg.h"
 #include "brx.h"
+#include "carry.h"
 #include "asega.h"
 #include "clock.h"
 #include "xf.h"
@@ -25,6 +26,7 @@
 #include "so.h"
 #include "vecmat.h"
 #include "xfphys.h"
+#include <array>
 #include <cfloat>
 int NRandInRange(int nLow, int nHigh);  // util.h (0x11D3F8)
 float GRandInRange(float gLow, float gHigh);  // xfmath.h (0x11D448)
@@ -68,6 +70,7 @@ struct REWARD
     XF* pxf = nullptr;
     LO* pproxy = nullptr;
     LO* plo = nullptr;
+    LO* plantedGiver = nullptr;
 };
 std::unordered_map<LO*, REWARD> s_mpreward;
 WORLD_TABLE(s_mpreward);   // (PC: moved aside while a kept world loads, worldglobals.h)
@@ -249,6 +252,37 @@ bool FPocketPickable(LO* plo)
     return (p.nMode < -1 || 0 < p.nMode) && !p.fPlanted;
 }
 
+// orig3 0x13EE68 event 0x2E8: replace the guard's current reward with the bomb at its placement record.
+bool FPlantPocketBomb(LO* giver, LO* bomb, LO* proxy)
+{
+    LO* pocket = PloPocket(giver);
+    if (!pocket || !proxy || !FIsLoDerivedFrom(bomb, S3CID(0x65)) || !FPocketPickable(giver)) return false;
+    ALO* model = static_cast<ALO*>(pocket);
+    XF* point = nullptr;
+    for (const auto& xf : model->axf)
+        if (xf && xf->tag == 0x255 && xf->kind == 0xD) { point = xf.get(); break; }
+    if (!point) return false;
+
+    REWARD& reward = s_mpreward[pocket];
+    if (reward.pproxy && reward.plo) UnlockProxyRowOf(g_psw, reward.pproxy, reward.plo);
+    SetCarryState(bomb, 6);
+    RemoveLo(g_psw, bomb);
+    SetAloParent(static_cast<ALO*>(bomb), model, point, 0);
+    reward = {point, proxy, bomb, giver};
+    PocketOf(giver).fPlanted = 1;
+    if (FPrint()) std::printf("pocket %d: planted bomb %d t %.3f\n", giver->oid, bomb->oid, g_clock.t);
+    return true;
+}
+
+void FinishPocketBomb(LO* pocket, LO* bomb)
+{
+    const auto it = s_mpreward.find(pocket);
+    if (it == s_mpreward.end() || it->second.plo != bomb || !it->second.plantedGiver) return;
+    LO* giver = it->second.plantedGiver;
+    ClearReward(pocket);
+    if (giver->fInWorld) NextPocketPrize(giver);
+}
+
 // orig3: 0x001F1A30 (Sly 2's FillPocket 0x1F1A40: the giver's start, unless +0x4A0: the planted flag +0x4A4 and the
 // pocket object's reward cleared (0x1F2950); a prize set before (a carryable 0x68 whose task is done is dropped) is
 // kept, else one is drawn (0x30C with the chance, its kind by the weights; -1 none); then the coins (NRandInRange(nLow,
@@ -265,7 +299,7 @@ void FillPocket(LO* plo)
     int iep = IepisodeCur();  // 0x25E188
     if (iep == -1) iep = 3;
     if (iep < 0 || iep > 8) iep = 3;
-    const int nKind = static_cast<int>(plo->U32Field(0, 0x2F0, 0));  // option 264
+    const int nKind = static_cast<int>(plo->U32Field3(0, 0x2F0, 0));  // option 264
     const uint32_t vaTbl = ((0 < nKind && nKind < 3) ? 0x346D50u : 0x346B30u) + 0x3Cu * static_cast<uint32_t>(iep);
     const auto u = [&](uint32_t ib) { return g_disc.U32Elf(vaTbl + ib); };
     const int nLow = static_cast<int>(u(0)), nHigh = static_cast<int>(u(4));
@@ -375,7 +409,16 @@ void NextPocketPrize(LO* plo)
 }
 
 // orig: 0x001C2DB8
-void ClearReward(LO* ppocket) { s_mpreward[ppocket] = REWARD{}; }
+void ClearReward(LO* ppocket)
+{
+    REWARD& reward = s_mpreward[ppocket];
+    if (reward.plantedGiver)
+    {
+        UnlockProxyRowOf(g_psw, reward.pproxy, reward.plo);
+        PocketOf(reward.plantedGiver).fPlanted = 0;
+    }
+    reward = REWARD{};
+}
 // the pocket object's launch point record (+0x150; null: none readied)
 XF* PxfRewardPoint(LO* ppocket)
 {
@@ -391,9 +434,15 @@ void CollectPocketDraws(const SCENE& scene, std::vector<EXTRADRAW>& draws)
     if (!g_psw) return;
     static const int oidOnly = std::getenv("SLY2_ONLYOID") ? std::atoi(std::getenv("SLY2_ONLYOID")) : -2;
     static int prints = std::getenv("SLY2N_POCKETDRAWPRINT") ? 64 : 0;
+    if (s_mpreward.empty()) return;
+    // (a world has a few rewards and hundreds of updated objects: a bit per hashed address passes over nearly all of them)
+    std::array<uint64_t, 16> abit{};
+    const auto hash = [](const LO* plo) { const auto u = reinterpret_cast<uintptr_t>(plo); return size_t((u >> 4) ^ (u >> 14)) & 1023; };
+    for (const auto& [plo, reward] : s_mpreward) abit[hash(plo) >> 6] |= uint64_t(1) << (hash(plo) & 63);
     // RenderSw walks the world's update table; keep its submission order.
     for (const UPDENT& entry : g_psw->aupd)
     {
+        if (!((abit[hash(entry.plo) >> 6] >> (hash(entry.plo) & 63)) & 1)) continue;
         const auto found = s_mpreward.find(entry.plo);
         if (found == s_mpreward.end()) continue;
         ALO* pocket = dynamic_cast<ALO*>(entry.plo);
@@ -528,7 +577,11 @@ LO* PloTakePocket(LO* plo, const glm::vec3& posTarget, bool fCoinDelay)
     {
         p.fTakeCancel = 0;
         BroadcastTaskEvent(g_psw, 0x19, plo);  // 0x1854C8 (0x11)
-        if (p.fTakeCancel) return nullptr;
+        if (p.fTakeCancel)
+        {
+            if (FPrint()) std::printf("pocket %d: take %d refused by script\n", plo->oid, p.i);
+            return nullptr;
+        }
     }
     const int c = p.fPlanted ? 1 : p.ae[p.i].c;
     LO* r = PloLaunchReward(PloPocket(plo), c, posTarget, fCoinDelay);  // 0x1F2C00
@@ -661,9 +714,13 @@ struct INITPOCKETMETHODS
             }
             return CRef(TAGK_Void);
         });
-        RegisterObjectGetter(773, [](LO* plo) {  // Sly option 756, +0x1BCC
+        RegisterObjectGetter3(816, [](LO* plo) {  // Sly 3's pickpocketed prize, actor +0x1458
             CRef r;
             if (SLY* p = PslyFromLo(plo)) r.SetBasic(p->plo1BCC);
+            // Bentley's magnet and Murray's shake start the same prize interaction. Their
+            // title cards read the prize before enabling its foreground draw and collecting it.
+            else if (ACTOR* actor = PactorFromLo(plo))
+                r.SetBasic(actor->n4C8 == 12 ? actor->inter.ploTarget : nullptr);
             return r;
         });
         // EOPID 740 (an actor's option 726, field +0x9A0 = the interaction's reach +0x440 +0xA0): the object held in
@@ -674,6 +731,11 @@ struct INITPOCKETMETHODS
             CRef r;
             if (ACTOR* pa = FCidDerivedFrom(plo->Cid(), S3CID(0x34)) ? PactorFromLo(plo) : nullptr) r.SetBasic(pa->inter.reach.ploHeld);
             return r;
+        });
+        // The giver's +0x4A8 flag vetoes only the current take. The pirate's peg leg
+        // stays in his pocket during the first three attempts (task 3867).
+        RegisterObjectSetter3(327, [](LO* plo, const CRef& value) {
+            PocketOf(plo).fTakeCancel = value.FTrue();
         });
         RegisterObjectMethod(0x103C18, [](LO* plo, const std::vector<CRef>& a) {
             AddPocketCoins(plo, NArg(a, 0));

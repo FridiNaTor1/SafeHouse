@@ -63,7 +63,10 @@ Family FamilyOf(uint32_t hash) {
 }
 
 bool ProgramKey::operator<(const ProgramKey& o) const {
-    auto t = [](const ProgramKey& k) { return std::make_tuple(int(k.family), k.lit, k.points, k.spec, k.uvx, k.nrm, k.nofog, k.skin); };
+    auto t = [](const ProgramKey& k) {
+        return uint64_t(k.family) << 48 | uint64_t(k.lit) << 40 | uint64_t(k.points) << 32 | uint64_t(k.spec) << 4 | uint64_t(k.uvx) << 3 |
+               uint64_t(k.nrm) << 2 | uint64_t(k.nofog) << 1 | uint64_t(k.skin);
+    };
     return t(*this) < t(o);
 }
 

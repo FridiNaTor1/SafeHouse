@@ -26,6 +26,7 @@
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -343,16 +344,32 @@ bool SetSwapInterval(int interval) {
 
 bool SwapBuffers(GLFWwindow* window) {
     if (!s.active) return false;
+    // CANE_DXGI_FRAMETIMES=file: CPU time spent handing off each frame and presenting it.
+    static FILE* const timings = [] {
+        const char* path = std::getenv("CANE_DXGI_FRAMETIMES");
+        FILE* file = path && *path ? std::fopen(path, "w") : nullptr;
+        if (file) std::fputs("present_index,start_ms,lock_ms,blit_ms,unlock_ms,get_buffer_ms,copy_ms,present_ms,total_ms,interval,flags,visible,status\n", file);
+        return file;
+    }();
+    const auto now = [] {
+        return timings ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count() : 0.0;
+    };
+    const double started = now();
     // The frame, bottom-up rows flipped to D3D's top-down, into the shared texture (the scissor test clips blits).
     const GLboolean scissor = s.isEnabled(GL_SCISSOR_TEST);
     if (scissor) s.disable(GL_SCISSOR_TEST);
     s.bindFramebuffer(GL_READ_FRAMEBUFFER, s.sceneFbo);
     s.bindFramebuffer(GL_DRAW_FRAMEBUFFER, s.interopFbo);
+    const double beforeLock = now();
     const bool locked = s.lockObjects(s.interopDevice, 1, &s.interopObject);
+    double afterLock = 0.0, afterBlit = 0.0, afterUnlock = 0.0;
     if (locked) {
+        afterLock = now();
         AttachShared();
         s.blitFramebuffer(0, 0, s.width, s.height, 0, s.height, s.width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        afterBlit = now();
         s.unlockObjects(s.interopDevice, 1, &s.interopObject);
+        afterUnlock = now();
     }
     s.bindFramebuffer(GL_READ_FRAMEBUFFER, s.readFbo);
     s.bindFramebuffer(GL_DRAW_FRAMEBUFFER, s.drawFbo);
@@ -360,12 +377,26 @@ bool SwapBuffers(GLFWwindow* window) {
     if (!locked) return Fail("wglDXLockObjectsNV", HRESULT(GetLastError()));
 
     ID3D11Texture2D* back = nullptr;
+    const double beforeGetBuffer = now();
     HRESULT hr = s.swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back));
     if (FAILED(hr)) return Fail("GetBuffer", hr);
+    const double afterGetBuffer = now();
     s.context->CopyResource(back, s.shared);
     Release(back);
+    const double afterCopy = now();
     const UINT interval = UINT(s.interval < 0 ? 0 : s.interval > 4 ? 4 : s.interval);
-    hr = s.swapChain->Present(interval, interval == 0 && s.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    const UINT flags = interval == 0 && s.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0;
+    const double beforePresent = now();
+    hr = s.swapChain->Present(interval, flags);
+    if (timings) {
+        const double finished = now();
+        static unsigned index = 0;
+        std::fprintf(timings, "%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%u,%d,0x%08lx\n", index++, started,
+                     afterLock - beforeLock, afterBlit - afterLock, afterUnlock - afterBlit, afterGetBuffer - beforeGetBuffer,
+                     afterCopy - afterGetBuffer, finished - beforePresent, finished - started, interval, flags,
+                     IsWindowVisible(s.hwnd) ? 1 : 0, static_cast<unsigned long>(hr));
+        if (index % 600 == 0 || FAILED(hr)) std::fflush(timings);
+    }
     if (FAILED(hr)) {
         Fail("Present", hr);
         glfwSwapBuffers(window);

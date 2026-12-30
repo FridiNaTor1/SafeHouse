@@ -1,0 +1,298 @@
+{
+  "id": "lanternskies",
+  "version": "1.0.0",
+  "runtime": {
+    "abi": "0.1",
+    "entrypoint": "binaries/main.wasm"
+  },
+  "permissions": [
+    "runtime.basic",
+    "hud.write",
+    "world.read",
+    "level.write"
+  ],
+  "settings": {
+    "sf_sky": {
+      "type": "boolean",
+      "label": "Eigen hemel / Custom sky",
+      "default": true
+    },
+    "sf_sky_mix": {
+      "type": "number",
+      "label": "Mengsterkte / Sky blend",
+      "default": 0.9,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_clouds": {
+      "type": "number",
+      "label": "Wolken / Clouds",
+      "default": 0.48,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_cloud_density": {
+      "type": "number",
+      "label": "Wolkendichtheid / Cloud density",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_cloud_speed": {
+      "type": "number",
+      "label": "Wolkensnelheid / Cloud speed",
+      "default": 0.8,
+      "min": -3,
+      "max": 3,
+      "step": 0.05,
+      "description": "Negatief keert de richting om. Negative values reverse the direction."
+    },
+    "sf_celestial_yaw": {
+      "type": "number",
+      "label": "Maanrichting / Moon azimuth (°)",
+      "default": 140,
+      "min": 0,
+      "max": 360,
+      "step": 1
+    },
+    "sf_celestial_elevation": {
+      "type": "number",
+      "label": "Maanhoogte / Moon elevation (°)",
+      "default": 20,
+      "min": 0,
+      "max": 85,
+      "step": 1
+    },
+    "sf_moonlight": {
+      "type": "number",
+      "label": "Maanlicht / Moonlight",
+      "default": 0.65,
+      "min": 0,
+      "max": 2,
+      "step": 0.01
+    },
+    "sf_rays": {
+      "type": "number",
+      "label": "Lichtstralen / Light rays",
+      "default": 0.75,
+      "min": 0,
+      "max": 2,
+      "step": 0.01
+    },
+    "sf_indirect": {
+      "type": "number",
+      "label": "Indirect licht / Indirect light",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "step": 0.05,
+      "description": "Vereist toestemming voor screen-space path tracing in de spelinstellingen. Requires screen-space path tracing to be enabled in game settings."
+    },
+    "sf_occlusion": {
+      "type": "number",
+      "label": "Contactschaduw / Occlusion",
+      "default": 0.75,
+      "min": 0,
+      "max": 2,
+      "step": 0.05
+    },
+    "sf_fog_v_ext": {
+      "type": "number",
+      "label": "Mist in Venetië / Venice fog",
+      "default": 0.24,
+      "min": 0,
+      "max": 2,
+      "step": 0.01,
+      "description": "0 behoudt de oorspronkelijke mist. Use 0 for the original fog."
+    },
+    "sf_fog_v_canal": {
+      "type": "number",
+      "label": "Mist op het kanaal / Canal fog",
+      "default": 0.24,
+      "min": 0,
+      "max": 2,
+      "step": 0.01,
+      "description": "0 behoudt de oorspronkelijke mist. Use 0 for the original fog."
+    },
+    "sf_water_replace": {
+      "type": "boolean",
+      "label": "Eigen water / Custom water",
+      "default": true,
+      "description": "Schakelt de waterstijl voor de gekozen gebieden in. Enables the water style in selected areas."
+    },
+    "sf_water_v_ext": {
+      "type": "boolean",
+      "label": "Water in Venetië / Venice water",
+      "default": true
+    },
+    "sf_water_v_canal": {
+      "type": "boolean",
+      "label": "Kanaalwater / Canal water",
+      "default": true
+    },
+    "sf_water_red": {
+      "type": "number",
+      "label": "Water rood / Water red",
+      "default": 0.035,
+      "min": 0,
+      "max": 1,
+      "step": 0.005
+    },
+    "sf_water_green": {
+      "type": "number",
+      "label": "Water groen / Water green",
+      "default": 0.31,
+      "min": 0,
+      "max": 1,
+      "step": 0.005
+    },
+    "sf_water_blue": {
+      "type": "number",
+      "label": "Water blauw / Water blue",
+      "default": 0.41,
+      "min": 0,
+      "max": 1,
+      "step": 0.005
+    },
+    "sf_water_reflection": {
+      "type": "number",
+      "label": "Weerspiegeling / Reflection",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_water_height": {
+      "type": "number",
+      "label": "Golfhoogte / Wave height (cm)",
+      "default": 6,
+      "min": 0,
+      "max": 120,
+      "step": 1
+    },
+    "sf_water_opacity": {
+      "type": "number",
+      "label": "Dekking / Water opacity",
+      "default": 0.88,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_water_length": {
+      "type": "number",
+      "label": "Golflengte / Wavelength (cm)",
+      "default": 280,
+      "min": 30,
+      "max": 3000,
+      "step": 10
+    },
+    "sf_water_speed": {
+      "type": "number",
+      "label": "Golfsnelheid / Wave speed",
+      "default": 0.8,
+      "min": -5,
+      "max": 5,
+      "step": 0.05
+    },
+    "sf_water_flow_x": {
+      "type": "number",
+      "label": "Stroming X / Flow X (cm/s)",
+      "default": 12,
+      "min": -500,
+      "max": 500,
+      "step": 1
+    },
+    "sf_water_flow_y": {
+      "type": "number",
+      "label": "Stroming Y / Flow Y (cm/s)",
+      "default": 9,
+      "min": -500,
+      "max": 500,
+      "step": 1
+    },
+    "sf_water_foam": {
+      "type": "number",
+      "label": "Schuim / Foam",
+      "default": 0.52,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_bloom": {
+      "type": "number",
+      "label": "Lichtgloed / Bloom",
+      "default": 0.42,
+      "min": 0,
+      "max": 2,
+      "step": 0.01,
+      "description": "0 schakelt de gloed uit. Use 0 to disable bloom."
+    },
+    "sf_bloom_threshold": {
+      "type": "number",
+      "label": "Lichtdrempel / Bloom threshold",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_bloom_radius": {
+      "type": "number",
+      "label": "Straal / Radius (px, 1080p)",
+      "default": 8,
+      "min": 1,
+      "max": 16,
+      "step": 0.5
+    },
+    "sf_bloom_knee": {
+      "type": "number",
+      "label": "Overgang / Bloom knee",
+      "default": 0.15,
+      "min": 0,
+      "max": 0.5,
+      "step": 0.01
+    },
+    "sf_exposure": {
+      "type": "number",
+      "label": "Belichting / Exposure (EV)",
+      "default": -0.04,
+      "min": -1,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_contrast": {
+      "type": "number",
+      "label": "Contrast",
+      "default": 1.03,
+      "min": 0.5,
+      "max": 1.5,
+      "step": 0.01
+    },
+    "sf_saturation": {
+      "type": "number",
+      "label": "Kleurverzadiging / Saturation",
+      "default": 1.09,
+      "min": 0,
+      "max": 2,
+      "step": 0.01
+    },
+    "sf_warmth": {
+      "type": "number",
+      "label": "Kleurwarmte / Warmth",
+      "default": 0.08,
+      "min": -1,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_vignette": {
+      "type": "number",
+      "label": "Vignet / Vignette",
+      "default": 0.12,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    }
+  }
+}

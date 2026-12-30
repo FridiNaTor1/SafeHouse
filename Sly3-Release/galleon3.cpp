@@ -23,6 +23,7 @@
 #include "scenesw.h"
 #include "spliceobj.h"
 #include "ref.h"
+#include "regionids.h"
 #include "frame.h"
 #include "gc.h"
 #include "pair.h"
@@ -59,8 +60,8 @@ static const int kIwrecWall = std::getenv("SLY3_GALLEONWALLW") ? std::atoi(std::
 // stands (Get a Job / Grapple-Cam Break-in's room: General Tsao's hall), her silhouette on it the kind-8 shadow volumes
 // of 69942 (seven pieces, shader 75659, darkening the lit paper by the frame's alpha as on the PS2). SLY3_GALLEONWALLOID=
 // 73253: the folding screen c_partition as before (no silhouette); SLY3_GALLEONSHADOWOID=0: the screen without her)
-static const int kOidPaperWall = std::getenv("SLY3_GALLEONWALLOID") ? std::atoi(std::getenv("SLY3_GALLEONWALLOID")) : 69964;
-static const int kOidJingShadow = std::getenv("SLY3_GALLEONSHADOWOID") ? std::atoi(std::getenv("SLY3_GALLEONSHADOWOID")) : 69942;
+int OidPaperWall() { const char* sz = std::getenv("SLY3_GALLEONWALLOID"); return sz ? std::atoi(sz) : sly3::OidFromUsa(69964); }
+int OidJingShadow() { const char* sz = std::getenv("SLY3_GALLEONSHADOWOID"); return sz ? std::atoi(sz) : sly3::OidFromUsa(69942); }
 constexpr int kOidHelm = 44234, kOidDeckSpot = 44236;   // (the ship's helm spot: the battle script's helmsman's place)
 constexpr int kOidGuru = 29, kOidPandaKing = 30, kOidDimitri = 27899, kOidMurray = 26, kOidPenelope = 31;
 
@@ -218,14 +219,6 @@ CRef RefN(int n) { CRef v; v.SetS32(n); return v; }
 CRef RefB(bool f) { CRef v; v.SetBool(f); return v; }
 CRef RefG(float g) { CRef v; v.SetF32(g); return v; }
 CRef RefLo(LO* plo) { CRef v; if (plo) v.SetBasic(plo); return v; }
-// the world's option 983 (player i's pad to an object: a ship sails), as the splice's ((world 983) i ship)
-void SetSeatObject(int i, LO* plo)
-{
-    BASIC* pw = g_splicegame.pfnPbasicGlobal ? g_splicegame.pfnPbasicGlobal(117) : nullptr;
-    if (!pw || !g_splicegame.pfnRefOption) return;
-    CallRef(g_splicegame.pfnRefOption(111, pw, 983, nullptr), {RefN(i), RefLo(plo)});
-}
-
 std::string StrPlayer(int i)
 {
     char ach[64];
@@ -330,10 +323,10 @@ void StartRound()
         }
         if (p.pship) SetShipGaugeKept3(p.pship, false);
         if (!p.pship) continue;
-        SetSeatObject(i, nullptr);
+        split3::AssignPlayerPad(psw, i, nullptr);
         CallOpt(p.pship, 948);
         if (i >= 2 || r.round > 0) PlaceShip(i);
-        SetSeatObject(i, p.pship);
+        split3::AssignPlayerPad(psw, i, p.pship);
         if (LO* pm = dynamic_cast<LO*>(RefOpt(p.pship, 946).m_pbasic)) CallOpt(pm, 304);
     }
     EndShipBattle3();
@@ -379,7 +372,7 @@ void SetUp()
             LO* pship = r.ap[size_t(i)].pship ? r.ap[size_t(i)].pship : PloShipOfPlayer(psw, i);
             if (!pship || !pship->fSpareNs || we.cloLoaded <= 0) continue;
             const size_t j0 = size_t(pship->iclone) * size_t(we.cloLoaded);
-            CRef refNone;
+            CRef refNone(TAGK_Basic);
             int c = 0;
             std::vector<LO*> adone;
             for (size_t k = 0; k < size_t(we.cloLoaded) && j0 + k < we.aplo.size(); ++k)
@@ -412,7 +405,7 @@ void SetUp()
             if (p.pchar->iupd >= 0) psw->aupd[size_t(p.pchar->iupd)].grf |= GRFUPD_Update;
             else p.pchar->grfUpd |= GRFUPD_Update;
         }
-        SetOptRef(p.pship, 1755, RefLo(p.pchar));   // (the ship's character, EOPID 1978)
+        SetShipOwner3(p.pship, p.pchar);
         CallOpt(p.pship, 41);
         if (p.pchar) SetOptRef(p.pchar, 861, RefB(false));
         if (i == 2)
@@ -799,14 +792,14 @@ bool FPlaceDelta(const ALO* palo, glm::mat4* pdmat)
 void PlaceWall()
 {
     if (r.pwall || r.cplayer < 4 || !r.ap[3].pship || PckwsKeptWorld(kIwrecWall) != PCKWS_Ready) return;
-    LO* ptmpl = PloKeptFind(kIwrecWall, kOidPaperWall, 0);
+    LO* ptmpl = PloKeptFind(kIwrecWall, OidPaperWall(), 0);
     if (!ptmpl) { r.pwall = r.ap[3].pship; std::printf("galleon3: no paper wall in the kept world\n"); return; }
     r.posWallKept = glm::vec3(sly3::MatLoWorld3(ptmpl)[3]);
-    r.cwall = kOidPaperWall == 69964 ? 4 : 1;
+    r.cwall = OidPaperWall() == sly3::OidFromUsa(69964) ? 4 : 1;
     for (int i = 0; i < r.cwall; ++i) r.awall[i].plo = PloPcCloneIntoWorld(r.psw, ptmpl, true);   // (top level: placed each frame)
     r.pwall = r.awall[0].plo;
     std::printf("galleon3: paper wall %p (a copy of %d, cid 0x%X; %d screens)\n", (void*)r.pwall, ptmpl->oid, r.pwall ? unsigned(r.pwall->Cid()) : 0u, r.cwall);
-    if (LO* psh = kOidJingShadow > 0 ? PloKeptFind(kIwrecWall, kOidJingShadow, 0) : nullptr)
+    if (LO* psh = OidJingShadow() > 0 ? PloKeptFind(kIwrecWall, OidJingShadow(), 0) : nullptr)
     {
         r.pshadow = PloPcCloneIntoWorld(r.psw, psh, true);   // (top level too, beside the front screen as there)
         r.dposShadow = glm::vec3(sly3::MatLoWorld3(psh)[3]) - r.posWallKept;
@@ -980,7 +973,7 @@ LO* PloPlayerWanted(SW* psw, int i)
 LO* PloOwnerOfSeat(SW* psw, int i)
 {
     LO* plo = split3::PloPlayer(psw, i);
-    if (plo && FShip3(plo)) return dynamic_cast<LO*>(RefOpt(plo, 1755).m_pbasic);
+    if (FShip3(plo)) return PloShipOwner3(plo);
     return plo;
 }
 // a seat's character moved at once (a round's restore puts it back on its ship's deck): its view's camera cut to it there

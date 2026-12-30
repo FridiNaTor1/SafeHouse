@@ -10,6 +10,11 @@
 #include "vr.h"
 #include "pcinput.h"
 #include "marker.h"
+#include "vehicle_host.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/behavior_bridge.h"
+#endif
+#include <algorithm>
 
 #include "cls.h"
 #include "xf.h"
@@ -773,6 +778,18 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
     CPDEFI3 c;   // sp
     int cpoint = 0;
     GetFocusCpdefi3(this, pso, g_cm.fCut != 0, &c, &cpoint);
+    const auto* vehicleCamera = sly3::FModVehicleDriverActive(g_psw, pso) ? sly3::SpawnSourceForVehicle(g_psw, pso) : nullptr;
+    float pitchDegrees = vehicleCamera ? vehicleCamera->cameraPitchOffsetDegrees : 0.f;
+    float distanceScale = vehicleCamera ? vehicleCamera->cameraDistanceScale : 1.f;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (vehicleCamera && vehicleCamera->addon)
+        if (const auto* m = slyforge::currentMotion(slyforge::behavior::Vehicle, vehicleCamera->id)) {
+            pitchDegrees = std::clamp(pitchDegrees + m->pitchDeltaDegrees, 0.f, 30.f);
+            distanceScale = std::clamp(distanceScale * m->distanceMultiplier, .8f, 1.7f);
+        }
+#endif
+    const float vehiclePitch = pitchDegrees * (PI / 180.0f);
+    if (vehicleCamera) c.dTilt += vehiclePitch;
     LO* pjt = FIsLoDerivedFromCm(pso, sly3::CID_PLAYER) ? pso : nullptr;   // fp (orig3 0x274AC0: the player base 0x33, every player)
     const CMFOCUS focus = pjt ? FocusOf(pjt) : CMFOCUS{};
     CheckFocus3(this, cpoint);
@@ -829,6 +846,7 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
             cpmode = 4;
             radPan = c.radHome;
             radTilt = pcme->lmTilt.gMin * 0.5f + pcme->lmTilt.gMax * 0.5f;
+            if (vehicleCamera) radTilt = GLimitLm(&s_lmTilt, radTilt + vehiclePitch);
         }
         else if (!(grf & 2)) cpmode = 1;
         else if (!(grf & 1)) cpmode = 2;
@@ -862,8 +880,9 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         const float y2 = g_pcinput.fPadInvertCameraY ? -pjoy->y2 : pjoy->y2;
         float dradPanTarget = -std::fabs(x2) * x2 * SW_PAN_STICK3;
         float dradTiltTarget = std::fabs(y2) * y2 * SW_TILT_STICK3;
-        if (!FCamReverse3(0, false)) dradPanTarget = -dradPanTarget;
-        if (!FCamReverse3(0, true)) dradTiltTarget = -dradTiltTarget;
+        const int camk = pz ? pz->camk3 : 0;
+        if (!FCamReverse3(camk, false)) dradPanTarget = -dradPanTarget;
+        if (!FCamReverse3(camk, true)) dradTiltTarget = -dradTiltTarget;
         const float ddrad = DSW_STICK * dtReal;
         dradPan = std::clamp(dradPanTarget, dradPan - ddrad, dradPan + ddrad);
         {
@@ -914,7 +933,11 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         const float g3 = Clamp3(Quadratic(s_aLeadTime, t - tManual), s_lmUnit);
         const float panPassive = RadNormalize(pan + g0 * uLead * g5 * g3 * dt);   // f29
         float uSample = 0.0f, panTurn = panPassive, tiltTarget;                  // f25 / f21 / f27
-        if (!(grf & 3)) tiltTarget = GLimitLm(&pcme->lmTilt, tilt) + c.dTilt;
+        if (!(grf & 3))
+        {
+            tiltTarget = GLimitLm(&pcme->lmTilt, tilt - vehiclePitch) + c.dTilt;
+            if (vehicleCamera) tiltTarget = GLimitLm(&s_lmTilt, tiltTarget);
+        }
         else
         {
             // Turning toward a sample: which one, and how much (f24 the pan, f27 the tilt, f22 the rate).
@@ -1078,6 +1101,7 @@ void CPFOLLOW::Update(CPDEFI* pcpdefiCm, const CMJOY* pjoy)
         }
     }
     if (g_ploPcCmDist && psoFocus == g_ploPcCmDist) aeye[2] *= g_uPcCmDist;   // (PC addition, debug menu only)
+    if (vehicleCamera) aeye[2] *= distanceScale;
 
     bool fFar = false;   // s0
     if (g_cm.fCut)
@@ -1335,8 +1359,9 @@ void CPACTUATED::Update(CPDEFI* pcpdefi, const CMJOY* pjoy)
     if (pjoy && 0.0f < pjoy->uDeflect2)
     {
         // D_002BDA10/30: clamped quadratics, the original's sign choices for yaw / pitch.
-        // (PC, settings v17) the controller's camera inversion: off is the original's
-        const float x2 = g_pcinput.fPadInvertCameraX ? -pjoy->x2 : pjoy->x2;
+        // (PC, settings v17) the controller's camera inversion, up / down only: here the stick to the right already looks
+        // to the right, while the orbit camera's goes the other way; its horizontal inversion made the two disagree
+        const float x2 = pjoy->x2;
         const float y2 = g_pcinput.fPadInvertCameraY ? -pjoy->y2 : pjoy->y2;
         const float x = std::fabs(x2), y = std::fabs(y2);
         const float z = std::clamp(0.0f + x * (F32(0x3F8CCCCD) + x * F32(0xBE99999A)), 0.0f, 0.5f);
@@ -1519,8 +1544,9 @@ void CPRECON::Update(CPDEFI* pcpdefi, const CMJOY* pjoy)
     SetCmFov(&g_cm, (1.0f - w) * radFOVNear + w * radFOVFar);
     // the turn: the left stick, accelerating at 10 / s^2, slowed toward the limits
     float dradTiltT = -std::fabs(pjoy->y) * pjoy->y * SW_RECON_TILT;
-    const float dradPanT = -std::fabs(pjoy->x) * pjoy->x * SW_RECON_PAN;
-    if (g_cmfollowworld.pfnFInvertLook && g_cmfollowworld.pfnFInvertLook()) dradTiltT = -dradTiltT;
+    float dradPanT = -std::fabs(pjoy->x) * pjoy->x * SW_RECON_PAN;
+    if (FCamReverse3(1, false)) dradPanT = -dradPanT;   // (0x1A7B38 index 1: Camera Options' kind 1)
+    if (FCamReverse3(1, true)) dradTiltT = -dradTiltT;
     const float dradPanA = dradPan + GLimitAbs(dradPanT - dradPan, DSW_RECON * dt);
     const float dradTiltA = dradTilt + GLimitAbs(dradTiltT - dradTilt, DSW_RECON * dt);
     const float dtHalf = dt * 0.5f;

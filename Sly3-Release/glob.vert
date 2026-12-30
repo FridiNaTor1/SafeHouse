@@ -23,6 +23,11 @@ precise gl_Position;
 #define vTexh gsTexh
 #define vLayer gsLayer
 #define vDrawState gsDrawState
+#define vSfLayout gsSfLayout
+#define vSfColor gsSfColor
+#define vSfParams gsSfParams
+#define vSfNormal gsSfNormal
+#define vSfEye gsSfEye
 #endif
 
 #ifdef CANE_PULL
@@ -192,6 +197,13 @@ uniform vec3 dirCamera;     // the camera's view direction (VU const 6)
 noperspective out vec4 vColor;   // (the GS interpolates RGBA and F affinely in screen space; only STQ is perspective)
 out vec2 vUv;
 noperspective out float vFog;
+#ifdef SLY_MATERIAL
+flat out vec4 vSfLayout;
+flat out vec4 vSfColor;
+flat out vec4 vSfParams;
+out vec3 vSfNormal;
+out vec3 vSfEye;
+#endif
 
 void main()
 {
@@ -249,6 +261,20 @@ void main()
         if ((recWarp.w & 0x200u) == 0u) duv = vec2(0.0);
     }
     gl_Position = matWorldToClip * posWorld;
+#ifdef SLY_MATERIAL
+    // Rigid guest parts and opt-in resource materials. High bits store
+    // height in repeat units. Legacy materials keep their native layout.
+    vSfLayout = vec4(0.0);
+    if ((recBone.w & 1u) != 0u)
+    {
+        vSfLayout = REC_SPECPOS(irec);
+        vSfColor = REC_SPEC0(irec);
+        vSfParams = REC_SPEC1(irec);
+        vSfParams.z = float(icolor) + float(recBone.w >> 1u) / 65536.0;
+        vSfNormal = mat3(REC_MODEL(irec)) * aNormal;
+        vSfEye = posCamera - posWorld.xyz;
+    }
+#endif
     vec4 c = icolor == 0 ? aRgbaA : (icolor == 1 ? aRgbaB : rgbaConst);
     float aA = aRgbaA.a;
     if ((icolor == 0 || icolor == 1 || icolor == 3) && REC_SPEC1(irec).z != 0.0)

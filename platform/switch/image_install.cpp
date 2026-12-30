@@ -1,7 +1,7 @@
 // See image_install.h.
 #include "image_install.h"
 #include "../disc_image.h"
-#include "../install.h"
+#include "image_storage.h"
 
 #include <switch.h>
 
@@ -44,40 +44,24 @@ std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, cons
     const std::unique_ptr<cane::DiscImage> image = cane::DiscImage::open(isoPath, &error);
     if (!image) return error;
     if (!progress(0.0f, "Checking your ISO", fs::path(isoPath).filename().string())) return "cancelled";
-    const cane::IsoVolume volume = cane::readIsoVolume(image->reader());
+    const cane::DiscReader read = image->reader();
+    const cane::IsoVolume volume = cane::readIsoVolume(read);
     const uint64_t imageSize = uint64_t(volume.blocks) * cane::kIsoSector;
-    // the release: its executable with its SHA-1, the volume's size, the system files and the data file where the game
-    // reads them
-    const cane::DiscVariant* variant = nullptr;
-    for (size_t k = 0; k < d.variantCount && !variant && volume.valid; ++k)
-    {
-        const cane::DiscVariant& v = d.variants[k];
-        const cane::IsoFile* exe = volume.find(v.bootFile);
-        if (!exe || volume.blocks != v.volumeBlocks || image->size() < imageSize) continue;
-        std::vector<uint8_t> executable(exe->size);
-        if (image->read(uint64_t(exe->sector) * cane::kIsoSector, executable.data(), executable.size()) &&
-            cane::sha1Hex(executable.data(), executable.size()) == v.executableSha1)
-            variant = &v;
-    }
-    bool valid = variant != nullptr;
-    for (size_t i = 0; valid && i < variant->systemFileCount; ++i)
-    {
-        const cane::IsoFile* file = volume.find(variant->systemFiles[i]);
-        valid = file && uint64_t(file->sector) * cane::kIsoSector + file->size <= imageSize;
-    }
-    if (valid && d.dataFile)
-    {
-        const cane::IsoFile* file = volume.find(d.dataFile);
-        valid = file && file->sector == d.dataFileSector && uint64_t(file->sector) * cane::kIsoSector + file->size <= imageSize;
-    }
-    if (!valid)
+    const auto identity = cane::identifyDisc(read);
+    const cane::DiscVariant* variant = cane::matchDiscImageVariant(d, volume, read, image->size(), identity.bootFile);
+    if (!variant)
         return std::string("That disc image is damaged or not an original ") + cane::game(game).title + " disc" + Releases(d) + ".";
 
     // one pass: the image copied and hashed
     cane::json files = cane::json::array();
     {
-        std::ofstream copy(fs::path(directory) / d.imageName, std::ios::binary | std::ios::trunc);
-        if (!copy) return "The disc image copy cannot be created.";
+        std::fstream copy;
+        const fs::path path = fs::path(directory) / d.imageName;
+        if (!ImageStorage::OpenCopy(copy, path, imageSize, [](const fs::path& file, uint64_t bytes) {
+                // Horizon exposes the numbered parts as one normal file to the game.
+                return R_SUCCEEDED(fsdevCreateFile(file.string().c_str(), size_t(bytes), FsCreateOption_BigFile));
+            }))
+            return "The disc image copy cannot be created on the SD card.";
         Sha256Context sha;
         sha256ContextCreate(&sha);
         std::vector<char> buffer(4u << 20);
@@ -93,6 +77,8 @@ std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, cons
         }
         copy.close();
         if (!copy) return "The disc image could not be copied (is the SD card full?).";
+        std::error_code ec;
+        if (fs::file_size(path, ec) != imageSize || ec) return "The size of the copied disc image is incorrect.";
         u8 hash[SHA256_HASH_SIZE];
         sha256ContextGetHash(&sha, hash);
         files.push_back({{"path", d.imageName}, {"size", imageSize}, {"sha256", Hex(hash)}});
@@ -106,6 +92,7 @@ std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, cons
             return std::string("The disc image's ") + name + " could not be read.";
         std::ofstream out(fs::path(directory) / name, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        out.close();
         if (!out) return std::string(name) + " could not be written.";
         u8 hash[SHA256_HASH_SIZE];
         sha256CalculateHash(hash, data.data(), data.size());
@@ -118,23 +105,13 @@ std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, cons
                                  {"files", files}};
     std::ofstream out(fs::path(directory) / "installation.json", std::ios::trunc);
     out << manifest.dump(2) << '\n';
+    out.close();
     if (!out) return "installation.json could not be written.";
     return {};
 }
 
 bool DiscImageInstalled(cane::GameId game, const std::string& directory)
 {
-    const cane::DiscImageInstall* install = cane::discImageInstall(game);
-    if (!install) return false;
-    std::ifstream in(fs::path(directory) / "installation.json");
-    if (!in) return false;
-    const cane::json manifest = cane::json::parse(in, nullptr, false);
-    if (!cane::manifestCurrent(manifest, game)) return false;
-    uint64_t expected = 0;
-    if (const auto image = manifest.find("image"); image != manifest.end() && image->is_object())
-        if (const auto size = image->find("size"); size != image->end() && size->is_number_unsigned()) expected = size->get<uint64_t>();
-    std::error_code ec;
-    const uint64_t size = fs::file_size(fs::path(directory) / install->imageName, ec);
-    return !ec && expected && size == expected;
+    return ImageStorage::Installed(game, directory);
 }
 }  // namespace CaneSwitch

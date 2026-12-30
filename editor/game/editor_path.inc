@@ -180,67 +180,221 @@ void CEditor::ReapplyPathsFromParts()
     }
 }
 
+// Sample each segment in its own time interval. A uniform pass over the entire
+// time range can skip short segments and cut corners, even on a linear path.
+static std::vector<glm::vec3> PathRoute(LO* plo, const PATHDATA& pd, const glm::mat4& world)
+{
+    std::vector<glm::vec3> route;
+    if (pd.apos.empty()) return route;
+    const CRV* curve = pd.crvk ? PcrvFromLo(plo) : nullptr;
+    const int steps = curve && curve->ag.size() == pd.apos.size() ? std::clamp(4096 / int(pd.apos.size()), 1, 16) : 1;
+    route.reserve(pd.apos.size() * steps + 1);
+    for (std::size_t i = 0; i < pd.apos.size(); ++i)
+    {
+        if (i && steps > 1)
+        {
+            const float a = curve->ag[i-1], b = curve->ag[i];
+            for (int j = 1; b > a && j < steps; ++j)
+            {
+                glm::vec3 point;
+                EvalCrv(curve, a + (b - a) * (float(j) / steps), &point, nullptr);
+                route.push_back(point); // EvalCrv returns world coordinates.
+            }
+        }
+        route.emplace_back(world * glm::vec4(pd.apos[i], 1.f));
+    }
+    if (pd.fClosed && route.back() != route.front()) route.push_back(route.front());
+    return route;
+}
+
+#if EDGAME_SLY3
+bool CEditor::FrameSelectedPath()
+{
+    PATHDATA pd;
+    if (m_cam.fMat || !FPathLive(m_plSel, pd) || pd.apos.empty()) return false;
+    const auto& pane = m_forgeLayout.viewport;
+    if (pane.size().x < 40.f || pane.size().y < 40.f || !(g_display.rAspectPicture > 0.f)) return false;
+
+    const auto route = PathRoute(m_plSel, pd, MatPathSpace(m_plSel));
+    glm::vec3 lo = route.front(), hi = lo;
+    for (const auto& p : route)
+    {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return false;
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+    const glm::vec3 target = (lo + hi) * .5f, span = hi - lo;
+    const bool vertical = span.z > std::hypot(span.x, span.y);
+    m_cam.pitch = vertical ? -20.f : -62.f;
+    // On a narrow viewport a long level path reads better along the height.
+    if (!vertical && std::max(span.x, span.y) > 1.25f * std::min(span.x, span.y))
+        m_cam.yaw = (span.y > span.x) == (pane.size().y > pane.size().x) ? 90.f : 0.f;
+    const auto dir = m_cam.Dir();
+    const auto right = glm::normalize(glm::cross(dir, glm::vec3(0, 0, 1)));
+    const auto up = glm::cross(right, dir);
+    // LayoutForgeView already excludes all panels. Fit the projected route to
+    // 70% of the limiting dimension, including depth changes along the curve.
+    const float hy = .70f * std::tan(glm::radians(std::clamp(m_cam.fovY, 15.f, 100.f)) * .5f);
+    const float hx = hy * g_display.rAspectPicture;
+    float distance = 100.f;
+    float left = 1e30f, bottom = 1e30f, rightEdge = -1e30f, top = -1e30f;
+    for (const auto& p : route)
+    {
+        const auto v = p - target;
+        const float x = glm::dot(v, right), y = glm::dot(v, up), z = glm::dot(v, dir);
+        distance = std::max(distance, 2.f * m_cam.sNear - z);
+        left = std::min(left, x + hx * z);
+        rightEdge = std::max(rightEdge, x - hx * z);
+        bottom = std::min(bottom, y + hy * z);
+        top = std::max(top, y - hy * z);
+    }
+    distance = std::max({distance, (rightEdge - left) / (2.f * hx), (top - bottom) / (2.f * hy)});
+    m_cam.pos = target - distance * dir + .5f * (left + rightEdge) * right + .5f * (bottom + top) * up;
+    return true;
+}
+#endif
+
 void CEditor::DrawPaths()
 {
     if (!m_fShowPaths) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    auto draw = [&](LO* plo, bool fSel) {
+    const auto& io = ImGui::GetIO();
+    const auto mouse = io.MousePos;
+    const bool nl = EditorLanguage() == "nl";
+    const ImU32 dark = IM_COL32(10, 20, 32, 235), cyan = IM_COL32(66, 227, 255, 255);
+    st::forge::Pane pane{{0, 0}, io.DisplaySize};
+#if EDGAME_SLY3
+    if (m_fLibraryRun) pane = m_forgeLayout.viewport;
+#endif
+    auto draw = [&](LO* plo, bool selected) {
         PATHDATA pd;
-        if (!FPathLive(plo, pd) || pd.apos.size() < 2) return;
-        const glm::mat4 toWorld = MatPathSpace(plo);
-        const ImU32 col = fSel ? st::u32(st::cta) : st::u32(plo->Cid() == EDCID(0x0A) ? st::accent : st::text2, 0.45f);
-        // the curve as the game evaluates it (its cached CRV), else straight between the points
-        const CRV* pcrv = PcrvFromLo(plo);
-        ImVec2 sPrev;
-        bool fPrev = false;
-        if (pcrv && pcrv->ag.size() >= 2)
-        {
-            const float g0 = pcrv->ag.front(), g1 = pcrv->ag.back();
-            const int n = std::clamp(int(pd.apos.size()) * (pd.crvk ? 10 : 1), 2, 600);
-            for (int i = 0; i <= n; ++i)
+        if (!FPathLive(plo, pd) || pd.apos.empty()) return;
+        const auto world = MatPathSpace(plo);
+        const ImU32 color = selected ? cyan : st::u32(plo->Cid() == EDCID(0x0A) ? st::accent : st::text2, 0.45f);
+        auto project = [&](const glm::vec3& point, ImVec2& s) {
+            return FProject(point, s) && std::isfinite(s.x) && std::isfinite(s.y);
+        };
+        std::vector<ImVec2> line;
+        float length = 0.f;
+        auto stroke = [&]() {
+            if (line.size() < 2) return;
+            if (selected) dl->AddPolyline(line.data(), int(line.size()), dark, 0, 6.f);
+            dl->AddPolyline(line.data(), int(line.size()), color, 0, selected ? 3.f : 1.5f);
+            if (!selected || length < 24.f || !std::isfinite(length)) return;
+            // Put a few arrows at equal screen distances, independent of knot density.
+            const int count = int(std::clamp(length / 130.f, 1.f, 4.f));
+            const float stride = length / count;
+            float next = stride * .5f;
+            for (std::size_t i = 1; i < line.size(); ++i)
             {
-                glm::vec3 p;
-                EvalCrv(pcrv, g0 + (g1 - g0) * float(i) / float(n), &p, nullptr);
-                ImVec2 s;
-                const bool f = FProject(p, s);
-                if (f && fPrev) dl->AddLine(sPrev, s, col, fSel ? 3.0f : 1.5f);
-                sPrev = s;
-                fPrev = f;
+                const auto a = line[i-1], b = line[i];
+                const float dx = b.x - a.x, dy = b.y - a.y;
+                const float len = std::hypot(dx, dy);
+                if (len <= 0.f) continue;
+                for (; next <= len; next += stride)
+                {
+                    const float u = dx / len, v = dy / len;
+                    const float x = a.x + next * u, y = a.y + next * v;
+                    if (!pane.contains({x, y})) continue;
+                    const ImVec2 tip(x + u * 9.f, y + v * 9.f);
+                    const ImVec2 left(x - u * 5.f - v * 6.f, y - v * 5.f + u * 6.f);
+                    const ImVec2 right(x - u * 5.f + v * 6.f, y - v * 5.f - u * 6.f);
+                    dl->AddTriangleFilled(tip, left, right, IM_COL32(255, 219, 94, 255));
+                    dl->AddTriangle(tip, left, right, dark, 1.5f);
+                }
+                next -= len;
             }
-        }
-        else
-            for (std::size_t i = 0; i < pd.apos.size(); ++i)
-            {
-                ImVec2 s;
-                const bool f = FProject(glm::vec3(toWorld * glm::vec4(pd.apos[i], 1.0f)), s);
-                if (f && fPrev) dl->AddLine(sPrev, s, col, fSel ? 3.0f : 1.5f);
-                sPrev = s;
-                fPrev = f;
-            }
-        if (pd.fClosed)
-        {
-            ImVec2 a, b;
-            if (FProject(glm::vec3(toWorld * glm::vec4(pd.apos.back(), 1.0f)), a) && FProject(glm::vec3(toWorld * glm::vec4(pd.apos.front(), 1.0f)), b))
-                dl->AddLine(a, b, col, fSel ? 3.0f : 1.5f);
-        }
-        if (!fSel) return;
-        // the points: click picks one (the gizmo then moves it)
-        for (std::size_t i = 0; i < pd.apos.size(); ++i)
+        };
+        for (const auto& point : PathRoute(plo, pd, world))
         {
             ImVec2 s;
-            if (!FProject(glm::vec3(toWorld * glm::vec4(pd.apos[i], 1.0f)), s)) continue;
-            const bool fPt = int(i) == m_ipoint;
-            const bool fHover = std::hypot(mouse.x - s.x, mouse.y - s.y) < 8.0f;
-            dl->AddCircleFilled(s, fPt ? 7.0f : 5.0f, st::u32(fPt ? st::cta : st::text, fHover ? 1.0f : 0.85f));
-            dl->AddCircle(s, fPt ? 7.0f : 5.0f, st::u32(st::bg), 0, 1.5f);
-            if (fHover && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().WantCaptureMouse && m_axisDrag < 0) { m_ipoint = int(i); m_fCurveMode = true; }
-            if (fPt || fHover)
+            if (!project(point, s)) { stroke(); line.clear(); length = 0.f; continue; }
+            if (!line.empty()) length += std::hypot(s.x - line.back().x, s.y - line.back().y);
+            line.push_back(s);
+        }
+        stroke();
+        if (!selected) return;
+
+        if (m_fLibraryRun && !m_fCurveMode)
+        {
+            ImVec2 start;
+            if (project(glm::vec3(world * glm::vec4(pd.apos.front(), 1.f)), start) && pane.contains(start))
             {
-                char label[32];
-                std::snprintf(label, sizeof(label), "%zu", i);
-                dl->AddText(ImVec2(s.x + 8, s.y - 16), st::u32(st::text), label);
+                dl->AddCircleFilled(start, 8.f, dark);
+                dl->AddCircleFilled(start, 6.f, IM_COL32(104, 255, 161, 255));
             }
+            return;
+        }
+
+        int hover = -1;
+        float nearest = 10.f;
+        std::vector<ImVec2> points(pd.apos.size());
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            auto& p = points[i];
+            if (!project(glm::vec3(world * glm::vec4(pd.apos[i], 1.f)), p)) { p = {-1.f, -1.f}; continue; }
+#if EDGAME_SLY3
+            if (m_fScripted && i == 1 && pane.contains(p)) m_detailTestPoints["path.point"] = p;
+#endif
+            const float distance = std::hypot(mouse.x - p.x, mouse.y - p.y);
+            if (distance < nearest && !io.WantCaptureMouse && m_axisDrag < 0 && pane.contains(mouse))
+            {
+                nearest = distance;
+                hover = int(i);
+            }
+        }
+        if (hover >= 0)
+        {
+            const glm::vec3 p(world * glm::vec4(pd.apos[hover], 1.f));
+            ImGui::SetTooltip(nl ? "Punt %d  /  wereld (cm)\nX %.1f   Y %.1f   Z %.1f" : "Point %d  /  world (cm)\nX %.1f   Y %.1f   Z %.1f",
+                              hover, p.x, p.y, p.z);
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            {
+                m_ipoint = hover;
+                m_fCurveMode = true;
+                m_fClickPending = false;
+            }
+        }
+        const bool dense = points.size() > 24;
+        for (const auto& p : points)
+        {
+            if (!pane.contains(p)) continue;
+            dl->AddCircleFilled(p, dense ? 3.8f : 7.f, dark);
+            dl->AddCircleFilled(p, dense ? 2.4f : 5.f, cyan);
+        }
+        // Keep labels clear of one another, even for a dense curve.
+        std::vector<st::forge::Pane> labels;
+        auto label = [&](ImVec2 pos, const char* text, ImU32 ink) {
+            const auto size = ImGui::CalcTextSize(text);
+            const st::forge::Pane box{pos, {pos.x + size.x + 10.f, pos.y + size.y + 4.f}};
+            if (!pane.contains(pos) || !pane.contains(box.max)) return false;
+            for (const auto& b : labels)
+                if (box.min.x < b.max.x && box.max.x > b.min.x && box.min.y < b.max.y && box.max.y > b.min.y) return false;
+            dl->AddRectFilled(pos, box.max, dark, 4.f);
+            dl->AddText({pos.x + 5.f, pos.y + 2.f}, ink, text);
+            labels.push_back(box);
+            return true;
+        };
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            const auto p = points[i];
+            if (!pane.contains(p)) continue;
+            const bool active = int(i) == m_ipoint || int(i) == hover;
+            const bool end = !pd.fClosed && i + 1 == points.size();
+            const auto ink = active ? IM_COL32(255, 211, 92, 255) : i == 0 ? IM_COL32(104, 255, 161, 255)
+                : end ? IM_COL32(255, 154, 119, 255) : cyan;
+            if (active || !i || end)
+            {
+                dl->AddCircleFilled(p, active ? 9.f : 7.f, dark);
+                dl->AddCircleFilled(p, active ? 7.f : 5.f, ink);
+            }
+            else continue;
+            char text[32];
+            std::snprintf(text, sizeof(text), i == 0 ? "Start %zu" : end ? (nl ? "Eind %zu" : "End %zu") : "%zu", i);
+            const float y = p.y - ImGui::GetTextLineHeight() - 9.f;
+            const float left = p.x - ImGui::CalcTextSize(text).x - 19.f;
+            if (!label({p.x + 9.f, y}, text, ink) && !label({left, y}, text, ink)
+                && !label({p.x + 9.f, p.y + 9.f}, text, ink)) label({left, p.y + 9.f}, text, ink);
         }
     };
     if (m_fShowAllPaths)
@@ -253,25 +407,51 @@ void CEditor::DrawPathInspector(LO* plo)
 {
     PATHDATA pd;
     if (!FPathLive(plo, pd)) return;
-    ImGui::SeparatorText(T("Curve"));
-    ImGui::TextColored(st::vec(st::muted), T("%zu points, %s%s"), pd.apos.size(), pd.crvk ? T("cubic") : T("linear"), pd.fClosed ? T(", closed") : "");
-    ImGui::Checkbox(T("Edit points"), &m_fCurveMode);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("The gizmo moves the curve's points (the selected one, or the whole curve about the pivot), not the object"));
-    const char* apiv[] = {T("Curve middle"), T("First point"), T("Object origin"), T("Selected point")};
-    ImGui::SetNextItemWidth(180);
-    ImGui::Combo(T("Pivot"), &m_pivot, apiv, 4);
-    ImGui::SameLine();
-    if (ImGui::SmallButton(T("Whole curve"))) { m_ipoint = -1; m_fCurveMode = true; }
-    if (ImGui::Button(T("Snap point"))) { if (m_ipoint >= 0) FPathSnap(plo, m_ipoint, "Snap point " + std::to_string(m_ipoint) + " of " + std::to_string(plo->oid)); }
-    ImGui::SameLine();
-    if (ImGui::Button(T("Snap all"))) FPathSnap(plo, -1, "Snap path " + std::to_string(plo->oid));
-    ImGui::SameLine();
-    ImGui::Checkbox(T("Snap on drop"), &m_fSnapCollision);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Points dropped by the gizmo land on the level's collision below them"));
+    const bool nl=EditorLanguage()=="nl";
+    ImGui::TextWrapped("%zu %s  ·  %s  ·  %s",pd.apos.size(),nl ? "punten" : "points",
+        pd.crvk ? T("cubic") : T("linear"),pd.fClosed ? (nl ? "gesloten" : "closed") : "open");
+    if (ImGui::Button(m_fCurveMode ? (nl ? "Klaar met bewerken" : "Finish editing") : T("Edit points"),{-1,0}))
+    {
+        m_fCurveMode=!m_fCurveMode;
+        m_ipoint=-1;
+        if (m_fCurveMode) { m_tool=1; m_gizmo=0; }
+        else m_tool=0;
+    }
+#if EDGAME_SLY3
+    if (m_fScripted && ImGui::IsItemVisible())
+    {
+        const auto a=ImGui::GetItemRectMin(), b=ImGui::GetItemRectMax();
+        m_detailTestPoints["path.edit"]={(a.x+b.x)*.5f,(a.y+b.y)*.5f};
+    }
+#endif
+    if (!m_fCurveMode) return;
+    if (m_ipoint>=int(pd.apos.size())) m_ipoint=-1;
+    ImGui::PushStyleColor(ImGuiCol_Text,st::vec(st::muted));
+    if (m_ipoint>=0)
+        ImGui::TextWrapped(nl ? "Punt %d geselecteerd. Sleep een as om het te verplaatsen." :
+            "Point %d selected. Drag an axis to move it.",m_ipoint);
+    else ImGui::TextWrapped("%s",nl ? "Klik op een punt in de scène om het te verplaatsen." :
+        "Click a point in the scene to move it.");
+    ImGui::PopStyleColor();
+    if (m_ipoint>=0 && ImGui::Button(T("Whole curve"),{-1,0})) m_ipoint=-1;
+    if (ImGui::CollapsingHeader(nl ? "Draaipunt en uitlijnen###pathSnap" : "Pivot and snapping###pathSnap"))
+    {
+        const char* apiv[] = {T("Curve middle"), T("First point"), T("Object origin"), T("Selected point")};
+        ImGui::TextUnformatted(T("Pivot"));
+        ImGui::SetNextItemWidth(-1);
+        ImGui::Combo("##pathPivot", &m_pivot, apiv, 4);
+        if (m_ipoint>=0 && ImGui::Button(T("Snap point"),{-1,0}))
+            FPathSnap(plo,m_ipoint,"Snap point "+std::to_string(m_ipoint)+" of "+std::to_string(plo->oid));
+        if (ImGui::Button(T("Snap all"),{-1,0})) FPathSnap(plo,-1,"Snap path "+std::to_string(plo->oid));
+        ImGui::Checkbox(T("Snap on drop"), &m_fSnapCollision);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Points dropped by the gizmo land on the level's collision below them"));
+    }
+    if (!ImGui::CollapsingHeader(nl ? "Puntenlijst###pathPoints" : "Point list###pathPoints")) return;
     if (ImGui::BeginTable("pts", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp, ImVec2(0, std::min(200.0f, 26.0f * float(pd.apos.size() + 1)))))
     {
         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 30);
-        ImGui::TableSetupColumn("Point (path space)");
+        ImGui::TableSetupColumn(EditorLanguage() == "nl" ? "Punt (lokaal)" : "Point (local)");
+        ImGui::TableHeadersRow();
         for (std::size_t i = 0; i < pd.apos.size(); ++i)
         {
             ImGui::TableNextRow();

@@ -1,0 +1,31 @@
+{
+  "name": "Astra Jetpack Pro",
+  "description": "Hold the assigned button to fly. Land to refuel and release the button to cool down.",
+  "fuelCapacity": 80,
+  "fuelPerSecond": 30,
+  "fuelRecoveryPerSecond": 26,
+  "heatPerSecond": 52,
+  "heatRecoveryPerSecond": 45,
+  "liftAcceleration": 1200,
+  "maxRiseSpeed": 650,
+  "schema": 1,
+  "behavior": "ability",
+  "startSoundFile": "start.wav",
+  "stopSoundFile": "stop.wav",
+  "overheatSoundFile": "limit.wav",
+  "attachment": {
+    "file": "attachment.glb",
+    "joint": 61,
+    "offset": [
+      0.43,
+      -0.23,
+      0
+    ],
+    "rotation": [
+      0,
+      -90,
+      90
+    ],
+    "scale": 0.57
+  }
+}

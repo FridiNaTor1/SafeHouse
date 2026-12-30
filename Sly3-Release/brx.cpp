@@ -14,6 +14,7 @@
 #include "brx.h"
 #include "ai.h"
 #include "sm.h"
+#include "modmotion.h"
 #include <cstring>
 #include "game/cond3.h"
 #include "game/scpt3.h"
@@ -54,6 +55,12 @@ WORLD_VALUE(g_brxstats);   // (PC: moved aside while a kept world loads, worldgl
 // The world filter (orig 0x3E1110, read by 0x210A88): the world record index being loaded; -1 matches anything.
 int g_nFilterCur = -1;
 WORLD_VALUE(g_nFilterCur);   // (PC: moved aside while a kept world loads, worldglobals.h)
+// A kept world's prefix also replaces the Sly 3 script world index, display flags
+// and condition set. Restore all three before live actors run their spawn scripts.
+// In Venice a reused guard selects its body and behaviour using <world-index>.
+WORLD_VALUE(g_nFilterCur3);
+WORLD_VALUE(g_grfGame3);
+WORLD_VALUE(g_condset3);
 
 // orig3: 0x151C98 FFilterMatches (Sly 2 0x13FAD0; game/cond3.h: no filter, the current one -1, or the world's index
 // in the list)
@@ -677,6 +684,13 @@ bool FEditorApplyOption(LO* plo, int eopid, const void* pv, std::size_t cb, cons
 void LoadOptionsFromBrx(std::vector<OPT>& aopt, LO* plo, CBinaryInputStream* pbis)
 {
     LOADFN(0x13F810);
+    // Record the list boundary while the loader knows it. Never guess it from
+    // a matching byte pattern elsewhere in an object's payload.
+    if (g_peditrec && plo && !g_peditrec->aobj.empty())
+    {
+        auto& current = g_peditrec->aobj.back();
+        if (current.plo == plo && !current.ibOptions) current.ibOptions = pbis->m_ib;
+    }
     for (int n; (n = pbis->S16Read()) >= 0;)
     {
         const int grf = static_cast<int>(g_disc.U32Elf(VA_AEOPID + static_cast<uint32_t>(n) * CB_EOPID + 4)) & 0x2580;
@@ -1133,6 +1147,10 @@ void LoadSwObjsFromBrx(SW* psw, ALO* paloParent, CBinaryInputStream* pbis, LOSIN
             else
             {
                 LO* plo = PloNew(cid, psw, paloParent, oid, n);
+                if (!sly3::motion::active.empty() && (cid == 0x82 || (cid >= 0x33 && cid <= 0x43)) &&
+                    pbis->m_pb && ibStart <= pbis->m_cb && std::size_t(cb) <= pbis->m_cb - ibStart)
+                    sly3::motion::observe(psw->serial, psw->filter, plo->ichannel, oid, cid, plo, paloParent,
+                                          pbis->m_pb + ibStart, std::size_t(cb));
                 if (g_peditrec) g_peditrec->aobj.push_back({plo, cid, oid, g_peditrec->depth, ibHeader, ibStart, std::size_t(cb), 0, ibListEdit});
                 if (g_peditrec) ++g_peditrec->depth;
                 if (plo->pcls->pfnLoad) LoadLoBody(plo, pbis);

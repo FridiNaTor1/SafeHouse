@@ -26,6 +26,20 @@ jclass bridge = nullptr;
 std::mutex stateMutex;
 std::string filesPath, libraryPath;
 cane::android::TouchState touch;
+// Protected by stateMutex. The game samples the panel once per ReadPcInput. GLFW may query
+// the same controller several times in that frame (selection, prompts and mapping).
+int touchContext = -1;
+constexpr int firstDpadButton = 11;  // GLFW Up, Right, Down, Left
+unsigned panelHeld = 0, panelTap = 0;
+bool lockContext(int value) {
+    using cane::android::TouchContext;
+    return value == int(TouchContext::CodePanel) || value == int(TouchContext::SafeDial);
+}
+void clearTouchInput(bool active) {
+    touch = {};
+    touch.active = active;
+    panelHeld = panelTap = 0;
+}
 std::atomic<int> thermalStatus{0};
 std::chrono::steady_clock::time_point lastTouchInput{};
 
@@ -269,6 +283,9 @@ ImportStatus isoSelection() { return importStatus("isoStatus"); }
 void requestDriverImport() { call("importDriver"); }
 ImportStatus driverImport() { return importStatus("driverStatus"); }
 ImportStatus modImport() { return importStatus("modStatus"); }
+void requestSly3Archive() { call("selectSly3Archive"); }
+void cancelSly3Archive() { call("cancelSly3Archive"); }
+ImportStatus sly3Archive() { return importStatus("sly3ArchiveStatus"); }
 void requestHackpackImport(bool tree) {
     Environment e;
     e.env->CallStaticVoidMethod(bridge, e.method("importHackpack", "(Z)V"), jboolean(tree));
@@ -503,9 +520,23 @@ void vibrate(int amplitude) {
     }
 }
 void setTouchContext(TouchContext context) {
-    static int reported = -1;
-    if (int(context) == reported) return;
-    reported = int(context); // a failing bridge is reported once, not every frame
+    {
+        std::lock_guard lock(stateMutex);
+        if (int(context) == touchContext) {
+            if (context == TouchContext::CodePanel) {
+                // A short tap can start and end between game frames. Keep one direction for
+                // one sample, giving a held direction priority over an earlier tap.
+                const unsigned arrows = panelHeld ? panelHeld : panelTap;
+                for (int i = firstDpadButton; i < 15; ++i) touch.buttons[i] = (arrows >> i) & 1u;
+                panelTap = 0;
+            }
+            return;
+        }
+        // Java updates the layout asynchronously. Release the old controls before the
+        // game reads them and ignore late events from that layout in nativeTouch.
+        if (lockContext(touchContext) || lockContext(int(context))) clearTouchInput(touch.active);
+        touchContext = int(context);
+    }
     try {
         Environment e;
         e.env->CallStaticVoidMethod(bridge,e.method("setTouchContext","(I)V"),jint(context));
@@ -659,8 +690,14 @@ Java_org_safehouse_android_NativeBridge_nativeAttachPipes(JNIEnv*, jclass, jint 
 }
 extern "C" JNIEXPORT void JNICALL
 Java_org_safehouse_android_NativeBridge_nativeTouch(JNIEnv* env, jclass, jboolean active,
-                                                   jfloatArray axes, jbooleanArray buttons) {
+                                                   jfloatArray axes, jbooleanArray buttons, jint context) {
     std::lock_guard lock(stateMutex);
+    if (context < 0 || !active) {
+        clearTouchInput(active);
+        if (active) lastTouchInput = std::chrono::steady_clock::now();
+        return;
+    }
+    if (context != touchContext && (lockContext(context) || lockContext(touchContext))) return;
     touch.active = active;
     if(active)lastTouchInput=std::chrono::steady_clock::now();
     if (axes && env->GetArrayLength(axes) == 6) {
@@ -670,7 +707,15 @@ Java_org_safehouse_android_NativeBridge_nativeTouch(JNIEnv* env, jclass, jboolea
     }
     if (buttons && env->GetArrayLength(buttons) == 15) {
         jboolean values[15]; env->GetBooleanArrayRegion(buttons, 0, 15, values);
-        for (size_t i = 0; i < 15; ++i) touch.buttons[i] = values[i] ? 1 : 0;
+        const bool panel = context == int(cane::android::TouchContext::CodePanel);
+        const int count = panel ? firstDpadButton : 15;
+        for (int i = 0; i < count; ++i) touch.buttons[i] = values[i] ? 1 : 0;
+        if (panel) {
+            unsigned arrows = 0;
+            for (int i = firstDpadButton; i < 15; ++i) if (values[i]) arrows |= 1u << i;
+            if (arrows && arrows != panelHeld) panelTap = arrows;
+            panelHeld = arrows;
+        }
     }
 }
 extern "C" JNIEXPORT void JNICALL

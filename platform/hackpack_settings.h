@@ -28,6 +28,7 @@ inline bool hackpackHasKey(std::string_view section, std::string_view key) {
     if (!sly3HasKey(section, key)) return false;
     if (section == "Mouse") return false;                       // (no mouse aim in the Hackpack's games)
     if (section == "Graphics" && key == "3D Mode") return false;
+    if (key == "Brightness" || key == "Dead Zone") return false;   // (its own Brightness is an extra key, 0 to 100)
     if (section == "Controller") {
         for (const char* kind : kSly3CameraKinds)
             if (key.substr(0, std::string_view(kind).size()) == kind) return false;

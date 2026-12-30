@@ -172,6 +172,9 @@ void ReleaseObjects3(SW* psw)
     for (LO* plo : aplo)
         if (FCidDerivedFrom(plo->Cid(), 0x18)) SetExitState(plo, 0);   // (Sly 3 EXIT 0x18)
     CRef refNone;
+    // PAL 0x1FCB94 -> 0x1FCBC8 passes a null object to event 18 (argument kind 0x2002).
+    // Venice switches use null-obj? to keep their trap link when the whole world resets.
+    refNone.SetBasic(nullptr);
     for (LO* plo : aplo)
     {
         // (the native ALO slot 27 tells the children itself: called on the tree's roots)
@@ -200,6 +203,9 @@ void ResetSwInPlace3(SW* psw)
     for (const auto& pl : psw->aploAll)
         if (pl && IPlayerCarm3(pl.get()) >= 0) SetCarmPlayer3(pl.get(), -1);
     SetPoCurrent(psw, nullptr);
+    // Option 846 can temporarily override the selected character. Clear it after the
+    // real player so the failed attempt cannot keep camera focus on a scripted object.
+    SetPoForced(psw, nullptr);
     ResetTasksInPlace3();                               // 0x187118 / 0x188620 / 0x186298 / 0x18A3E8 in mode 2
     StopJoyRumble();                                    // 0x210C90(pad, 3)
     // 0x25BBD0: the particle owners of SW +0x480C let go (0x203078: every registered PE instance dropped, pe.cpp;
@@ -215,23 +221,20 @@ void ResetSwInPlace3(SW* psw)
     // the start tail's 0x1FC458 (natively StartSw's order: the guards' slot 26 + 17, then 17 to the others, then the
     // tasks' restore 0x184AA0 / 0x184B60): the class resets first (slot 31)
     RestoreResetPoses3(psw);
-    // the classes' slot 31 with a native body (Sly 2's slot 26: birds, vehicles, clue bottles, projectiles, ships,
-    // boats ...; the guards' and the hack objects' come below with the start events), on the tree's roots (the native
-    // bodies tell their children as Sly 2's did). Off unless SLY3_INPLACESLOT31=1: against the reference's job retry
-    // in m_ext (Sly standing at the checkpoint at z -2913.30) it left him at -2912.96 (some ground object's native reset
-    // is not Sly 3's slot 31), without it at -2913.30
-    static const bool s_fSlot31 = [] { const char* sz = std::getenv("SLY3_INPLACESLOT31"); return sz && sz[0] == '1'; }();
+    // 0x1FC868 gives every object its class's slot 31, a child as well as a root: a plane or ship that went down flies or
+    // floats again with its hit points, the diver's and the RC car's health, the creatures' path clips, the rowboat, the
+    // dials, the lasers. (Without it a retry after the player's plane was shot down kept the dead plane: no way on.)
+    // The guards have theirs in ResetGuardsAtStart, the hack objects (0x49) theirs with their start event.
     using PFN26 = void (*)(LO*, LO*);
-    if (s_fSlot31)
-        for (LO* plo : [&] { std::vector<LO*> a; for (const auto& pl : psw->aploAll) a.push_back(pl.get()); return a; }())
+    for (LO* plo : [&] { std::vector<LO*> a; for (const auto& pl : psw->aploAll) a.push_back(pl.get()); return a; }())
+    {
+        if (!plo || plo->fSpareNs || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49)) continue;
+        if (PFN26 pfn = reinterpret_cast<PFN26>(PvNativeVt(plo, 26)))
         {
-            if (!plo || plo->fSpareNs || plo->paloParent || PguardFromLo(plo) || FCidDerivedFrom(plo->Cid(), 0x49)) continue;
-            if (PFN26 pfn = reinterpret_cast<PFN26>(PvNativeVt(plo, 26)))
-            {
-                if (FPrint()) std::printf("inplace: slot 31 of %d (cid 0x%X)\n", plo->oid, plo->Cid());
-                pfn(plo, nullptr);
-            }
+            if (FPrint()) std::printf("inplace: slot 31 of %d (cid 0x%X)\n", plo->oid, plo->Cid());
+            pfn(plo, nullptr);
         }
+    }
     for (const auto& pl : psw->aploAll)
     {
         LO* plo = pl.get();
@@ -252,7 +255,7 @@ void ResetSwInPlace3(SW* psw)
     // acquired row clears: the ones in the world get their reset and event 17 here, e.g. the turf war's playable
     // Carmelita 28 (a spare row's instance), whose knock-out (state 14) the retry must end)
     {
-        CRef refNone;
+        CRef refNone(TAGK_Basic);
         for (const auto& pl : psw->aploAll)
         {
             LO* plo = pl.get();

@@ -303,6 +303,7 @@ bool Context::DefineTexture(TextureRecord* record, GLenum target, GLenum interna
     return false;
   }
   record->texture = AllocateTexture(target, info.format, width, height, layers, levels, 1);
+  record->sampled_texture = nil;
   if (!record->texture) {
     SetError(gl::kOutOfMemory);
     return false;
@@ -449,9 +450,15 @@ void Context::SetTextureParameter(TextureRecord* record, GLenum pname, int value
     case gl::kTextureSwizzleR:
     case gl::kTextureSwizzleG:
     case gl::kTextureSwizzleB:
-    case gl::kTextureSwizzleA:
-      record->swizzle[pname - gl::kTextureSwizzleR] = static_cast<GLenum>(value);
+    case gl::kTextureSwizzleA: {
+      const auto index = pname - gl::kTextureSwizzleR;
+      const auto component = static_cast<GLenum>(value);
+      if (record->swizzle[index] != component) {
+        record->swizzle[index] = component;
+        record->sampled_texture = nil;
+      }
       break;
+     }
     default:
       SetError(gl::kInvalidEnum, __func__, pname);
       break;
@@ -489,6 +496,7 @@ void Context::GenerateMipmap(GLenum target) {
           destinationOrigin:MTLOriginMake(0, 0, 0)];
     }
     record->texture = mipped;
+    record->sampled_texture = nil;
     record->levels = levels;
   }
   [BlitEncoder() generateMipmapsForTexture:record->texture];
@@ -527,7 +535,34 @@ SamplerKey Context::SamplerKeyFor(const TextureRecord& texture,
 
 id<MTLTexture> Context::TextureForSampling(TextureRecord* record) {
   if (!record || !record->texture) return nil;
-  return record->texture;
+  constexpr std::array<GLenum, 4> default_swizzle = {gl::kRed, gl::kGreen, gl::kBlue, gl::kAlpha};
+
+  if (default_swizzle == record->swizzle)
+    {
+        return record->texture;
+    }
+
+    if (record->sampled_texture) return record->sampled_texture;
+
+    MTLTextureSwizzleChannels swizzle_channels {
+         ToSwizzle(record->swizzle[0]),
+         ToSwizzle(record->swizzle[1]),
+         ToSwizzle(record->swizzle[2]),
+         ToSwizzle(record->swizzle[3])
+      };
+
+    record->sampled_texture =
+    [record->texture
+        newTextureViewWithPixelFormat:record->texture.pixelFormat
+        textureType:record->texture.textureType
+        levels:NSMakeRange(0, record->texture.mipmapLevelCount)
+        slices:NSMakeRange(0, record->texture.arrayLength)
+        swizzle:swizzle_channels];
+
+    if (!record->sampled_texture) return record->texture;
+
+    return record->sampled_texture;
+
 }
 
 // ---------------------------------------------------------------------------

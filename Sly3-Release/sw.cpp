@@ -4,11 +4,14 @@
 // The world loader (orig3 0x14F440; Sly 2 0x13DA18) and the global blocks of a world file.
 
 #include "sw.h"
+#include "challenge3.h"
 #include "copsmap3.h"
 #include "gauge3.h"
 #include "duel3.h"
 #include "galleon3.h"
+#include "runtime/crew.h"
 #include "game/task3.h"
+#include "game/items3.h"
 #include "worldparts.h"
 
 #include "game/cond3.h"
@@ -240,7 +243,7 @@ void LoadTextFromBrx(SW* psw, CBinaryInputStream* pbis)
     // (PC: a language the disc lacks reads the world's text of the one it falls back to, region.h LangWorld)
     const int langWorld = LangWorld();
     for (int j = 0; j < clang; ++j)
-        if ((alang[j] = pbis->U8Read()) == langWorld) ilang = j;
+        if ((alang[j] = LanguageFromDiscId(pbis->U8Read())) == langWorld) ilang = j;
     const int c = pbis->S16Read();
     for (int i = 0; i < c; ++i)
     {
@@ -354,8 +357,10 @@ int NScreenModeFromPrefix3(const SW* psw, int32_t keyJob, int32_t keyTask)
     if (mode == -1) pick(psw->aprefixB, keyTask);
     if (mode != 2)   // (0x14FA38's end)
     {
-        if (g_n3dChoice3 == 0) mode = 0;
-        else if (g_n3dChoice3 == 1) mode = 1;
+        // A job close clears the answer to -1. A checkpoint can then load
+        // a 3-D prefix (e.g. job 2283 in v_gauntlet) without the notice.
+        if (g_n3dChoice3 == 1) mode = 1;
+        else if (g_n3dChoice3 == 0 || !FAsk3d3()) mode = 0;
     }
     if (mode == 1) std::printf("3d: world %d in 3-D (anaglyph)\n", psw->filter);
     return mode == 1 || mode == 2 ? mode : 0;
@@ -412,6 +417,11 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
     int iblock = 0;
     for (int i = 0; i < n3; ++i)
         if (int32_t(psw->aidOptset[std::size_t(i)]) == value) { iblock = i; break; }
+    // orig3: 0x25C2A8 resets the static camera (0x168FE0) before each world: a block without the colour transform's
+    // options (all but c_ext's and c_flashback's) leaves these
+    g_condset3.gLightness = 1.5f;
+    g_condset3.gContrast = 1.2f;
+    g_condset3.gSaturation = 1.4f;
     psw->ioptsetChosen = n3 > 0 ? iblock : -1;
     g_condset3.cond = n3 > 0 ? int32_t(psw->aidOptset[std::size_t(iblock)]) : value;  // CM +0x10
     g_condset3.acond.clear();
@@ -437,6 +447,12 @@ void LoadOptionSetsFromBrx3(SW* psw, CBinaryInputStream* pbis)
             for (WE& we : psw->awe)
                 if (we.x10 == o.aval[0].n) we.cinst = o.aval[1].n;
     galleon3::AdjustGroupInstances(psw);   // (galleon3.h: the Galleon Duel's free-for-all: players 3 / 4's ships and characters)
+    // m_ext contains Murray's original group. Its intro options normally
+    // skip that group, including its mesh and the actor's native gait.
+    if (slyforge::crew::loadMurrayAtPrologue && psw->filter == sly3::WORLD_PROLOGUE)
+        for (WE& we : psw->awe)
+            if (we.x10 == slyforge::crew::murray && we.cinst == 0 && we.StrName() == "FK$Xmurray")
+                we.cinst = 1;
     if (value != -1 && !FConditionMatches3(value)) g_condset3.acond.push_back(value);  // 0x1694D8
     // (debug: SLY3_CMOPTPRINT=1: the keys, the blocks and the chosen block's options with their descriptors, orig3 0x32CA80)
     if (std::getenv("SLY3_CMOPTPRINT"))
@@ -552,8 +568,21 @@ void LoadSwFromBrx(SW* psw, CBinaryInputStream* pbis)
     }
     MarkWorldPart(WPK_Progress, -1, pbis->m_ib);
     LoadProgressFromBrx(psw, pbis);
-    // TODO(sly3): 0x25B1B8 (no reads: progress names resolved into SW +0x406C..), 0x1CF640 (no reads: the save slot,
-    // the game settings)
+    // PAL 0x25BC48..0x25BCCC initializes nine power-up keys through SW +0x4088.
+    // Only the ownership bits change. Existing purchases and button assignments stay intact.
+    // Two-player challenges clear these keys when they take over the profile.
+    if (NChallengeMode3() != 2 && psw->nScreenMode3 != 2 && !cops3::FRoundLoading(psw->filter))
+    {
+        CRef owned;
+        owned.SetBool(true);
+        for (uint32_t i = 0; i < 9; ++i)
+        {
+            const uint32_t item = g_disc.U32Elf(0x349938 + i * 4);
+            if (item > 0 && item < sly3::C_ITEM)
+                FSetProgress({"powerUps", "mppukfAcquired", std::to_string(item)}, owned);
+        }
+    }
+    // TODO(sly3): 0x1CF640 (no reads: the save slot and game settings)
     MarkWorldPart(WPK_Sound, -1, pbis->m_ib);
     LoadMusicFromBrx(pbis);  // orig3 0x246F58 (Sly 2's reads)
     MarkWorldPart(WPK_Text, -1, pbis->m_ib);

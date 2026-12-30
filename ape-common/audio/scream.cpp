@@ -156,14 +156,21 @@ struct Envelope {
     enum Phase { Attack, Decay, Sustain, Release, Done } phase = Attack;
     EnvelopeDef def;
     float level = 0, releaseFrom = 0, t = 0;
+    float decayStep = 1, sustainStep = 1, releaseStep = 1;   // the exponential modes: -60 dB in the phase's time
     void Start(const EnvelopeDef& d) {
+        constexpr float dt = 1.0f / kSampleRate;
         def = d, phase = Attack, level = 0, t = 0;
+        if (def.decayMode && def.decay > 0) decayStep = std::pow(0.001f, dt / def.decay);
+        if (def.sustainMode && def.sustainTime > 0) sustainStep = std::pow(0.001f, dt / def.sustainTime);
+        if (def.releaseMode && def.release > 0) releaseStep = std::pow(0.001f, dt / def.release);
         if (def.attack <= 0) level = 1, phase = Decay;
     }
     void KeyOff() {
         if (phase == Done || phase == Release) return;
         phase = Release, releaseFrom = level, t = 0;
     }
+    // Step() leaves the level as it is until KeyOff
+    bool Steady() const { return phase == Sustain && !(def.sustainTime > 0 && level != def.sustainTarget) && (def.hold || level > 1e-5f); }
     // one output sample
     float Step() {
         constexpr float dt = 1.0f / kSampleRate;
@@ -181,14 +188,14 @@ struct Envelope {
                 level = std::min(level, def.sustainLevel), phase = Sustain, t = 0;
                 break;
             }
-            if (def.decayMode) level *= std::pow(0.001f, dt / def.decay);  // -60 dB in `decay`
+            if (def.decayMode) level *= decayStep;
             else level -= dt / def.decay;
             if (level <= def.sustainLevel) level = def.sustainLevel, phase = Sustain, t = 0;
             break;
         case Sustain:
             if (def.sustainTime > 0 && level != def.sustainTarget) {
                 if (def.sustainTarget < level) {
-                    if (def.sustainMode) level *= std::pow(0.001f, dt / def.sustainTime);
+                    if (def.sustainMode) level *= sustainStep;
                     else level -= dt / def.sustainTime;
                     if (level <= def.sustainTarget + 1e-5f) level = def.sustainTarget;
                 } else {
@@ -200,7 +207,7 @@ struct Envelope {
             break;
         case Release:
             if (def.release <= 0) level = 0;
-            else if (def.releaseMode) level *= std::pow(0.001f, dt / def.release);
+            else if (def.releaseMode) level *= releaseStep;
             else level -= dt / def.release;
             if (level <= 1e-5f) level = 0, phase = Done;
             break;
@@ -1683,6 +1690,75 @@ void UpdateVoice(Voice& v) {
     v.pitchMod = float(pm);
 }
 
+// one sample through one stage of the voice's filter cascade (transposed direct form II)
+inline float FilterStage(const Voice::Biquad& q, float* z, float x) {
+    const float y = q.b0 * x + z[0];
+    z[0] = q.b1 * x - q.a1 * y + z[1];
+    z[1] = q.b2 * x - q.a2 * y;
+    return y;
+}
+
+// MixVoice's loop for one channel, which nearly every voice has: the same arithmetic in the same order.
+// Both sides carry the same sample until the pan, so the filters run once.
+bool MixesMono(const Voice& v) {
+    if (v.channels != 1 || v.multitrack || v.group == E->speaker.group) return false;
+    for (size_t st = 0; st < v.filt.size(); ++st)   // (a stream that followed a stereo one)
+        if ((v.filtOn & (1u << st)) && (v.filtZ[st][0][0] != v.filtZ[st][1][0] || v.filtZ[st][0][1] != v.filtZ[st][1][1])) return false;
+    return true;
+}
+void MixMono(Voice& v, float* out, int n, float* rev, double step, float dl, float dr, bool cubic) {
+    float s0 = v.win[0][0], s1 = v.win[1][0], s2 = v.win[2][0], s3 = v.win[3][0];
+    float gainL = v.gainL, gainR = v.gainR;
+    const float send = v.send;
+    const bool reverb = rev && send > 0;
+    double frac = v.frac;
+    bool ended = false, steady = v.env.Steady();
+    float e = v.env.level;
+    for (int i = 0; i < n; ++i) {
+        if (!steady) {
+            e = v.env.Step();
+            if (v.env.phase == Envelope::Done) {
+                ended = true;
+                break;
+            }
+            steady = v.env.Steady();
+        }
+        const float t = float(frac);
+        float w0 = 0, w1 = 1 - t, w2 = t, w3 = 0;   // (the weights: MixVoice)
+        if (cubic) {
+            const float t2 = t * t, t3 = t2 * t, u = 1 - t;
+            w0 = u * u * u / 6.0f, w1 = (3 * t3 - 6 * t2 + 4) / 6.0f, w2 = (-3 * t3 + 3 * t2 + 3 * t + 1) / 6.0f, w3 = t3 / 6.0f;
+        }
+        float s = w0 * s0 + w1 * s1 + w2 * s2 + w3 * s3;
+        if (v.filtOn)
+            for (size_t st = 0; st < v.filt.size(); ++st)
+                if (v.filtOn & (1u << st)) s = FilterStage(v.filt[st], v.filtZ[st][0], s);
+        gainL += dl, gainR += dr;
+        const float ol = s * gainL * e, orr = s * gainR * e;
+        out[2 * i] += ol, out[2 * i + 1] += orr;
+        if (reverb) rev[i] += (ol + orr) * 0.5f * send;
+        frac += step;
+        while (frac >= 1.0) {
+            frac -= 1.0;
+            s0 = s1, s1 = s2, s2 = s3;
+            std::array<float, 8> a;
+            if (v.tail > 0 || !NextSourceFrame(v, a)) ++v.tail, a[0] = 0;
+            s3 = a[0];
+            if (v.tail > 3) {   // the last real frame has passed the window's middle
+                ended = true;
+                break;
+            }
+        }
+        if (ended) break;
+    }
+    v.win[0][0] = s0, v.win[1][0] = s1, v.win[2][0] = s2, v.win[3][0] = s3;
+    for (size_t st = 0; st < v.filt.size(); ++st)
+        if (v.filtOn & (1u << st)) std::copy(v.filtZ[st][0], v.filtZ[st][0] + 2, v.filtZ[st][1]);
+    v.frac = frac;
+    v.gainL = v.targetL, v.gainR = v.targetR;
+    if (ended) FreeVoice(v);
+}
+
 void MixVoice(Voice& v, float* out, int n, float* rev) {
     if (v.paused || v.waiting || v.pending) return;
     const float pm = v.pitchMod;
@@ -1705,6 +1781,7 @@ void MixVoice(Voice& v, float* out, int n, float* rev) {
         v.primed = true;
     }
     const bool cubic = E->cfg.interpolation == 1;
+    if (MixesMono(v)) return MixMono(v, out, n, rev, step, dl, dr, cubic);
     bool ended = false;
     for (int i = 0; i < n; ++i) {
         const float e = v.env.Step();
@@ -1738,13 +1815,7 @@ void MixVoice(Voice& v, float* out, int n, float* rev) {
             for (int st = 0; st < 5; ++st) {
                 if (!(v.filtOn & (1 << st))) continue;
                 const Voice::Biquad& q = v.filt[size_t(st)];
-                for (int c = 0; c < 2; ++c) {
-                    float* z = v.filtZ[st][c];
-                    const float x = io[c], y = q.b0 * x + z[0];
-                    z[0] = q.b1 * x - q.a1 * y + z[1];
-                    z[1] = q.b2 * x - q.a2 * y;
-                    io[c] = y;
-                }
+                for (int c = 0; c < 2; ++c) io[c] = FilterStage(q, v.filtZ[st][c], io[c]);
             }
             sl = io[0], sr = io[1];
         }
@@ -2341,7 +2412,9 @@ void StopExternal(uint32_t id) {
 void Render(float* out, int frames) {
     std::fill(out, out + size_t(frames) * 2, 0.0f);
     if (!E) return;
-    std::lock_guard<std::recursive_mutex> lk(E->mu);
+    std::unique_lock<std::recursive_mutex> lk(E->mu);
+    // the lock is given up after each voice, so that the game's calls do not wait for the whole mix
+    auto breathe = [&lk] { lk.unlock(), lk.lock(); };
     std::vector<float> rev;
     int done = 0;
     while (done < frames) {
@@ -2351,9 +2424,9 @@ void Render(float* out, int frames) {
         const bool wet = E->reverbWet > 0 || E->presetOn;
         if (wet) rev.assign(size_t(n), 0.0f);
         for (Voice& v : E->voices)
-            if (v.used) MixVoice(v, o, n, wet ? rev.data() : nullptr);
-        for (auto& v : E->streamVoices)
-            if (v && v->used) MixVoice(*v, o, n, wet ? rev.data() : nullptr);
+            if (v.used) MixVoice(v, o, n, wet ? rev.data() : nullptr), breathe();
+        for (size_t k = 0; k < E->streamVoices.size(); ++k)   // (only Tick removes voices)
+            if (Voice* v = E->streamVoices[k].get(); v && v->used) MixVoice(*v, o, n, wet ? rev.data() : nullptr), breathe();
         for (Engine::External& x : E->externals) MixExternal(x, o, n);
         if (wet) ReverbProcess(o, rev.data(), n);
         done += n;

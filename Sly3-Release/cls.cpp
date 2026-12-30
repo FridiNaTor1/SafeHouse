@@ -29,8 +29,11 @@ PFNNEW PfnNewNativeForCid(CID cid);                                 // loaders.c
 
 // CLS::PfnOrig / PfnOrig3: vtmap3.cpp
 
+uint32_t g_serialClasses = 1;
+
 void InitClasses()
 {
+    ++g_serialClasses;
     RegisterLoaders(Loaders());
     static char s_achName[CID_Max][16];
     for (int i = 0; i < CID_Max; ++i)

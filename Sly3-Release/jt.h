@@ -56,6 +56,7 @@ struct JTDESC
 const std::vector<LO*>& AploJtList(SW* psw, JTL jtl);
 uint32_t IbJtDesc(JTL jtl);
 JTDESC JtDescOf(LO* plo, JTL jtl);
+int NHookKind(const LO* plo);
 // orig: 0x001841F0 (a use's players (+0xFC) AND the actor's +0x1000: EOPID 1072's method 0x10D660)
 bool FUseAllows(LO* puse, const ACTOR* pa);
 bool FJtInList(LO* plo, JTL jtl);
@@ -83,7 +84,7 @@ float SClampCrv(const CRV* pcrv, float s);
 // SLY2N_JTPRINT=1: each list's objects with their description at the first world update (a debug dump).
 void PrintJtLists(SW* psw);
 
-// The candidates of a player (orig 0x194A40 each frame of the current player's input: Sly 0xFFFF, Bentley 0xF8FE,
+// The candidates of a player (orig 0x194A40 each frame of the current player's input: Sly 0xFFFF, Bentley 0x2880,
 // Murray 0xF8FA): the lists of the kinds in grf (8 ledges, 0x10 walls, 0x80 uses, 4 hooks, 0x400 spires, 0x200 rails, 2
 // pipes, 1 points, 0x20 swings) rated (0x194688: the object's point for the player (its description's methods 2 / 3),
 // the distance (method 4), at most 1000; by priority then distance; one per group), then the game's tracked targets

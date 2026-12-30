@@ -1,6 +1,7 @@
 // PC addition, not in the original game: other worlds' files loaded while the current world keeps running (debug menu
 // only: pcloader.h).
 #include "pcloader.h"
+#include "xfmath.h"
 #include "game/sly3.h"
 
 #include "activate.h"
@@ -21,6 +22,9 @@
 #include "worldaccess.h"
 #include "worldglobals.h"
 #include "game/task3.h"
+#ifdef __SWITCH__
+#include "../platform/switch/runtime.h"   // (AtGameEnd)
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -28,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <future>
+#include "gc.h"
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -38,11 +43,13 @@ namespace
 {
 struct KEPT
 {
+    bool geometry = false;
+    CGc geometryGc;   // never put a scenery source's script frames in the live collector
     int iwrec = -1;
     PCKWS pckws = PCKWS_None;
     FK fk{};
     std::future<std::vector<uint8_t>> fut;   // the background read
-    SW* psw = nullptr;                       // never freed: its objects are drawn and pointed at until the game ends
+    SW* psw = nullptr; // Persistent character libraries, unloadable geometry sources.
     SHDS shds;                               // its textures and shaders (moved out of the game's tables)
     std::unordered_map<const ALO*, std::vector<std::vector<GLOBBONEBIND>>> mpaabind;   // its rest-pose bone bindings
     SOUNDMGR sound;                          // its music block (its bank's key, its sound table)
@@ -54,10 +61,18 @@ std::unordered_map<int, std::pair<int, int>> s_mpkeys;   // (Sly 3: SetPcKeptWor
 bool s_fWorldStarting = false;
 std::unordered_map<const void*, int> s_mpcopyiwrec;   // the running world's copies' objects -> their kept world (sounds)   // between a world's load and its start (copies start with the world)
 
-KEPT* PkFind(int iwrec)
+// Inert scenery has no script callbacks. Keep the collector separate on
+// both load and teardown: SW::~SW shuts down the current collector.
+struct SceneryCollector {
+    KEPT& entry;
+    explicit SceneryCollector(KEPT& p) : entry(p) { if (p.geometry) std::swap(g_gc,p.geometryGc); }
+    ~SceneryCollector() { if (entry.geometry) std::swap(g_gc,entry.geometryGc); }
+};
+
+KEPT* PkFind(int iwrec, bool geometry = false)
 {
     for (KEPT* p : s_akept)
-        if (p->iwrec == iwrec) return p;
+        if (p->iwrec == iwrec && p->geometry == geometry) return p;
     return nullptr;
 }
 
@@ -75,9 +90,14 @@ void Instantiate(KEPT* pk, std::vector<uint8_t> ab)
 {
     const auto t0 = std::chrono::steady_clock::now();
     SW* pswRun = g_psw;
+    // Loading an object library runs constructors that roll random variants.
+    // They must not advance patrolling actors' random stream in the live world.
+    const auto liveSeed = g_uRandState;
+    const auto liveDraws = g_cRandLibc;
     const bool fCheck = pswRun && std::getenv("SLY2N_GLOBALDIFF");
     if (fCheck) SnapshotGlobalsForDiff();
     std::unique_ptr<WGSTASH> pstash = PwgStashWorldGlobals();   // (also inside a transition: the tables kept as they are)
+    SceneryCollector collector(*pk);
     SW* psw = new SW();
     psw->filter = pk->iwrec;
     pk->psw = psw;
@@ -86,9 +106,12 @@ void Instantiate(KEPT* pk, std::vector<uint8_t> ab)
     g_fKeptWorldLoad = true;
     // (Sly 3: its option block chosen by the keys asked for, sw.cpp; the running game's keys back after)
     const OID oidJobRun = g_gametasks3.oidJob, oidChkRun = g_gametasks3.oidChk;
-    if (auto it = s_mpkeys.find(pk->iwrec); it != s_mpkeys.end()) g_gametasks3.oidJob = it->second.first, g_gametasks3.oidChk = it->second.second;
+    const OID oidJobKeptRun = g_gametasks3.oidJobKept; // LoadSwFromBrx consumes this key.
+    g_gametasks3.oidJobKept = -1;
+    if (auto it = s_mpkeys.find(pk->iwrec); !pk->geometry && it != s_mpkeys.end()) g_gametasks3.oidJob = it->second.first, g_gametasks3.oidChk = it->second.second;
     const bool fOk = FLoadWorldBytes(psw, pk->fk, std::move(ab), "", &cbRead, &cbFile);
     g_gametasks3.oidJob = oidJobRun, g_gametasks3.oidChk = oidChkRun;
+    g_gametasks3.oidJobKept = oidJobKeptRun;
     g_psoundKeptLoad = nullptr;
     g_psw = psw;
     // the records' run-time parts, the ASEG / SM fields and the bone bindings, as a world start makes them (no object's
@@ -112,10 +135,15 @@ void Instantiate(KEPT* pk, std::vector<uint8_t> ab)
     InstallSpliceHooks(pswRun);
     g_fKeptWorldLoad = false;
     if (pstash) RestoreWorldGlobals(std::move(pstash));
+    if (pswRun)
+    {
+        g_uRandState = liveSeed;
+        g_cRandLibc = liveDraws;
+    }
     if (fCheck) ReportGlobalsDiff("kept world load");
     // its sound bank: its objects' and animations' sound ids are its own table's into its own bank (most worlds have
     // their own): loaded beside the running world's, kept (PsndNewPcKept, the copies' sounds)
-    if (std::memcmp(pk->sound.keyBank, g_sound.keyBank, sizeof(g_sound.keyBank)) != 0)
+    if (!pk->geometry && std::memcmp(pk->sound.keyBank, g_sound.keyBank, sizeof(g_sound.keyBank)) != 0)
     {
         std::lock_guard<std::recursive_mutex> lock(g_mtxSound);
         const FK fkBank = FkFromRecord(pk->sound.keyBank);
@@ -292,11 +320,14 @@ CSnd* PsndNewPcKept(int iwrec, int sfxid)
     return PsndNewPlain(sfxid);
 }
 
-void RequestPcKeptWorld(int iwrec)
+// Character libraries normally omit level geometry. A separate cache key
+// keeps their filtering, scripted job context and references unchanged.
+static void RequestWorldSource(int iwrec, bool geometry)
 {
-    if (PkFind(iwrec)) return;
+    if (PkFind(iwrec, geometry)) return;
     KEPT* pk = new KEPT;
     pk->iwrec = iwrec;
+    pk->geometry = geometry;
     s_akept.push_back(pk);
     const std::vector<WREC>& awrec = AwrecWorlds();
     if (iwrec < 0 || iwrec >= int(awrec.size()) || !awrec[size_t(iwrec)].fk.cb)
@@ -309,12 +340,19 @@ void RequestPcKeptWorld(int iwrec)
     pk->pckws = PCKWS_Loading;
     // (the disc's reads open their own file: safe beside the game thread's)
     const FK fk = pk->fk;
-    pk->fut = std::async(std::launch::async, [fk] {
+#ifdef __SWITCH__
+    static const int s_atGameEnd = CaneSwitch::AtGameEnd([] {
+        for (KEPT* p : s_akept)
+            if (p->fut.valid()) p->fut.wait();   // (ends its thread)
+    });
+    (void)s_atGameEnd;
+#endif
+    pk->fut = std::async(std::launch::async, [fk, geometry] {
         try
         {
             // (format 3: the world without its level, the groups its index marks "level": the guests, guards and
             // bosses are in groups of their own; disc.h ReadWorldReduced)
-            return g_disc.ReadWorldReduced(fk);
+            return geometry ? g_disc.ReadWorld(fk) : g_disc.ReadWorldReduced(fk);
         }
         catch (const std::exception& e)
         {
@@ -322,6 +360,50 @@ void RequestPcKeptWorld(int iwrec)
             return std::vector<uint8_t>();
         }
     });
+}
+
+void RequestPcKeptWorld(int iwrec) { RequestWorldSource(iwrec, false); }
+
+PCKWS PcGeometrySource(int iwrec, SW*& source, bool request, bool canAttach)
+{
+    source = nullptr;
+    if (request) RequestWorldSource(iwrec, true);
+    auto* entry = PkFind(iwrec, true);
+    if (!entry) return PCKWS_None;
+    if (entry->pckws == PCKWS_Loading && entry->fut.valid() &&
+        entry->fut.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    {
+        // Re-evaluate range before instantiating anything. A fast ship can
+        // leave the coast while the background read is still in flight.
+        if (!request) return PCKWS_None;
+        if (!canAttach) return PCKWS_Loading;
+        auto bytes = entry->fut.get();
+        if (bytes.empty()) entry->pckws = PCKWS_Failed;
+        else Instantiate(entry, std::move(bytes));
+    }
+    if (entry->pckws == PCKWS_Ready) source = entry->psw;
+    return entry->pckws;
+}
+
+void ReleasePcGeometrySource(int iwrec)
+{
+    KEPT* entry = PkFind(iwrec, true);
+    if (!entry || (entry->psw && entry->psw == g_psw)) return;
+    std::erase(s_akept, entry);
+    if (entry->psw) {
+        UnlinkScenerySounds(*entry->psw);
+        auto saved = PwgStashWorldGlobals();
+        {
+            SceneryCollector collector(*entry);
+            delete entry->psw;
+            InstallSpliceHooks(g_psw);
+        }
+        RestoreWorldGlobals(std::move(saved));
+    }
+    // A pending file read can only reach this point at map shutdown.
+    // Joining it prevents the disc from being closed by a world change.
+    delete entry;
+    std::printf("atlas: freed source %d\n",iwrec);
 }
 
 PCKWS PckwsKeptWorld(int iwrec)
@@ -333,8 +415,24 @@ PCKWS PckwsKeptWorld(int iwrec)
 bool FPcKeptWorldsLoading()
 {
     for (const KEPT* p : s_akept)
-        if (p->pckws == PCKWS_Loading) return true;
+        if (!p->geometry && p->pckws == PCKWS_Loading) return true;
     return false;
+}
+
+bool FWaitForPcKeptReads()
+{
+    // Do not call get() here. The regular game-thread pump owns instantiation.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    for (const KEPT* p : s_akept)
+    {
+        if (p->pckws != PCKWS_Loading) continue;
+        if (!p->fut.valid() || p->fut.wait_until(deadline) != std::future_status::ready)
+        {
+            std::fprintf(stderr, "pc loader: world %d startup read did not finish in time\n", p->iwrec);
+            return false;
+        }
+    }
+    return true;
 }
 
 SW* PswKeptWorld(int iwrec)
@@ -396,7 +494,7 @@ void PumpPcKeptWorlds(SW* psw)
     if (!psw) s_mpcopyiwrec.clear();   // (inside a transition: the old world's copies are gone)
     for (KEPT* pk : s_akept)
     {
-        if (pk->pckws != PCKWS_Loading || !pk->fut.valid()) continue;
+        if (pk->geometry || pk->pckws != PCKWS_Loading || !pk->fut.valid()) continue;
         // (a world runs: one per step, when its read is done; none runs (a transition): wait for it)
         if (psw && pk->fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
         std::vector<uint8_t> ab = pk->fut.get();

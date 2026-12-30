@@ -26,6 +26,7 @@
 #include "debugmenu.h"
 #include "remappage.h"
 #include "pccharacter.h"
+#include "modcharacter3.h"
 #include "outfit3.h"
 #include "glob.h"
 #include "pickup.h"
@@ -42,6 +43,7 @@
 #include <functional>
 #include "actor.h"
 #include "gadget.h"
+#include "gadget_attachment.h"
 #include "damage.h"
 #include "jt.h"
 #include "gang.h"
@@ -94,6 +96,40 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #include "gl.h"
 #include "frontend.h"
 #include "hudwidget.h"
+#include "modlua.h"
+#ifdef SLY_RUNTIME
+#include "modloader.h"
+#include "pcloader.h"
+#endif
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/ui_game.h"
+#include "runtime/lighting_api.h"
+#include "runtime/scene_api.h"
+#include "runtime/level_api.h"
+#include "runtime/port_arrival.h"
+#include "level_design_impl.h"
+#include "runtime/world_map.h"
+#include "runtime/environment_api.h"
+#include "mod_test_object.h"
+#endif
+#include "mod_test_world.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "mod_test_objects.h"
+#include "mod_atmosphere.h"
+#include "mod_guard_fog.h"
+#include "mod_shader_options.h"
+#include "mod_level_atmosphere.h"
+#include "mod_atmosphere_native_water.h"
+#include "runtime/guest_atmosphere.h"
+#include <optional>
+#if defined(_WIN32)
+#include "shader_engine.h"
+#endif
+#endif
+#include "mod_vehicle_appearance.h"
+#include "mod_vehicle_headlights.h"
+#include "mod_vehicle_driver.h"
+#include "vehicle_host.h"
 #include "joy.h"
 #include "light.h"
 #include "lightsw.h"
@@ -128,6 +164,7 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cfenv>
 #include <ctime>
@@ -138,6 +175,11 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
 #include <fstream>
 #include <memory>
 #include <thread>
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#include "sea_loading.h"
+#include "sea_intro_approved.h"
+#include "studio_viewport.h"
+#endif
 #ifndef CLOCK_THREAD_CPUTIME_ID
 #define CLOCK_THREAD_CPUTIME_ID 3   // (newlib on the Switch: the FPS log's thread CPU column; clock_gettime fails for it)
 #endif
@@ -199,6 +241,60 @@ void SetPeCameraOf(const CAMERA& cam)
     SetPeCamera(cam.pos, matRows, cam.MatWorldToClip(aspect));
 }
 
+// Additional render cameras share the scene's pair of simulation steps. The regular first view still uses frameinterp.cpp.
+struct SPLITCAMERASTEPS
+{
+    const CM* pcmSource = nullptr;
+    const LO* ploSeat = nullptr;
+    const LO* ploFocus = nullptr;
+    CAMERA prev, cur;
+    bool fPrev = false;
+
+    bool FSameSource(const CM& cm, const LO* plo) const
+    {
+        return pcmSource == &cm && ploSeat == plo && ploFocus == cm.psoFocusPrev && !cm.fCut;
+    }
+
+    void Snapshot(const CM& cm, const LO* plo)
+    {
+        fPrev = FSameSource(cm, plo);
+        if (fPrev) prev = cur;
+        pcmSource = cm.fCut ? nullptr : &cm;
+        ploSeat = plo;
+        ploFocus = cm.psoFocusPrev;
+        cur = CameraFromCm(cm);
+    }
+
+    CAMERA CameraAt(const CM& cm, const LO* plo, float u)
+    {
+        if (!FSameSource(cm, plo))
+        {
+            pcmSource = nullptr;
+            return CameraFromCm(cm);
+        }
+        // As in InterpolateSteps: a teleport, respawn or cut draws the latest step.
+        constexpr float sJump = 400.0f;
+        if (!fPrev || !(glm::distance(prev.pos, cur.pos) <= sJump)) return cur;
+
+        u = std::clamp(u, 0.0f, 1.0f);
+        // CameraFromCm always supplies the matrix. Rebuild an orthonormal basis after blending its rows.
+        const glm::vec3 xBlend = glm::mix(prev.mat[0], cur.mat[0], u);
+        if (glm::dot(xBlend, xBlend) < 1e-8f) return cur;
+        const glm::vec3 x = glm::normalize(xBlend);
+        const glm::vec3 zBlend = glm::mix(prev.mat[2], cur.mat[2], u);
+        const glm::vec3 zProjected = zBlend - x * glm::dot(zBlend, x);
+        if (glm::dot(zProjected, zProjected) < 1e-8f) return cur;
+        const glm::vec3 z = glm::normalize(zProjected);
+
+        CAMERA cam = cur;
+        cam.pos = glm::mix(prev.pos, cur.pos, u);
+        cam.fovY = glm::mix(prev.fovY, cur.fovY, u);
+        cam.rMRDAdjust = glm::mix(prev.rMRDAdjust, cur.rMRDAdjust, u);
+        cam.mat = glm::mat3(x, glm::cross(z, x), z);
+        return cam;
+    }
+};
+
 // (PC, splitscreen3.h) the split screen: each player's view drawn into its own target at its rectangle's size (the
 // renderer's scene target swapped for it: the projection is Hor+ at the view's aspect, the HUD's canvas fits the view
 // and draws that player's prompts), then copied into the scene target at its rectangle. MSAA: each view its own
@@ -245,6 +341,40 @@ void EnsureSplitViewFb(SPLITVIEWFB& f, int dx, int dy, int msaa)
 // rendered into the card's own target and copied into the card's model box after the page is drawn (splitscreen3.cpp
 // DrawSelect leaves it for the model)
 SPLITVIEWFB s_ahackcardfb[split3::kMaxSeats];
+void RenderInset3(const SCENE& scene, const RENDEROPTS& opts, const CMINSET3& view, int index)
+{
+    const DISPLAY display = g_display;
+    const int w = g_gl.renderWidth, h = g_gl.renderHeight;
+    const auto x = [&](int u) { return int(std::lround(w * (0.5f + (u / 640.0f - 0.5f) * display.uiScale.x))); };
+    const auto y = [&](int v) { return int(std::lround(h * (0.5f - (v / 480.0f - 0.5f) * display.uiScale.y))); };
+    const int left = x(view.left), bottom = y(view.bottom);
+    const int dx = x(view.right) - left, dy = y(view.top) - bottom;
+    if (dx <= 0 || dy <= 0) return;
+    const GLuint target = g_gl.FboScene();
+    const GLuint fbo = g_gl.fbo, fbc = g_gl.fbc, rbo = g_gl.rbo, msaa = g_gl.fboMsaa;
+    // Keep each camera's target at its own size when one monitor is expanded.
+    SPLITVIEWFB& fb = s_asplitfb[index + 1];
+    if (static const bool trace = std::getenv("SLY3_INSETPRINT") != nullptr; trace)
+        std::printf("inset3: %d rect %d %d %d %d pos %.1f %.1f %.1f fov %.3f pixels %d %d %d %d\n",
+                    index, view.left, view.top, view.right, view.bottom,
+                    view.camera.pos.x, view.camera.pos.y, view.camera.pos.z, view.camera.fovY, left, bottom, dx, dy);
+    EnsureSplitViewFb(fb, dx, dy, msaa ? std::max(display.msaaSamples, 2) : 0);
+    g_gl.fbo = fb.fbo, g_gl.fbc = fb.fbc, g_gl.rbo = fb.rbo, g_gl.fboMsaa = fb.fboMsaa;
+    g_gl.renderWidth = g_display.renderWidth = dx;
+    g_gl.renderHeight = g_display.renderHeight = dy;
+    g_display.rAspectPicture = float(dx) / dy;
+    RenderScene(scene, view.camera, opts);
+    RenderSceneForeground(scene, view.camera, opts);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_gl.FboScene());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+    glBlitFramebuffer(0, 0, dx, dy, left, bottom, left + dx, bottom + dy, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, target);
+    glViewport(0, 0, w, h);
+    g_gl.fbo = fbo, g_gl.fbc = fbc, g_gl.rbo = rbo, g_gl.fboMsaa = msaa;
+    g_gl.renderWidth = w, g_gl.renderHeight = h;
+    g_display = display;
+}
+
 void RenderHackCards(SW* psw, const SCENE& scene, const RENDEROPTS& opts)
 {
     const int dxAll = g_gl.renderWidth, dyAll = g_gl.renderHeight;
@@ -690,7 +820,11 @@ struct INITFOREGROUND
 
 void ApplyRtgtOwners(SCENE& scene, const std::vector<ALO*>& apalo)
 {
-    for (SCENEGLOBSET& sgs : scene.aglobset) sgs.irtgt = -1;
+    // (an entry starts in no target: only the ones given one since the last time are put back)
+    static bool s_fAnyIrtgt = true;
+    if (s_fAnyIrtgt)
+        for (SCENEGLOBSET& sgs : scene.aglobset) sgs.irtgt = -1;
+    s_fAnyIrtgt = false;
     for (LIGHTSET& l : s_alightsRtgt) l = LIGHTSET{};
     std::unordered_map<const ALO*, int> mpirtgt;
     for (int i = 0; i < CRTGT; ++i)
@@ -766,6 +900,7 @@ void ApplyRtgtOwners(SCENE& scene, const std::vector<ALO*>& apalo)
         {
             PlaceSceneEntry(apalo[k], scene.aglobset[k]);
             scene.aglobset[k].irtgt = int8_t(it->second);
+            s_fAnyIrtgt = true;
         }
 }
 
@@ -825,6 +960,25 @@ static int VrGameView(SW* psw)
 
 int RunGame(const GAMEOPTS& go)
 {
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    sea_intro::Loading seaLoading;
+    if (go.fModTestWorld && go.world == "32" && !go.fHeadless && !std::getenv("SLY2N_HIDDENWINDOW"))
+        sea_intro::startApproved(seaLoading);
+#endif
+    sly3::SlyPlayerVariant playerVariant;
+    std::string variantError;
+    if (!playerVariant.Load(g_disc.AdirModRoots(), go.slyPlayerVariant, variantError))
+    {
+        std::fprintf(stderr, "player variant: %s\n", variantError.c_str());
+        if (!go.slyPlayerVariant.empty()) return 1;
+    }
+    sly3mod::LoadScripts(g_disc.ModLuaSources());
+    sly3::LoadModVehicleAppearances(g_disc.AdirModRoots());
+    const auto notifyLua = [] {
+        const int record = g_transition.fWorldDataLoaded ? g_transition.iwrecCur : -1;
+        sly3mod::WorldReady(record, sly3::FModTestWorld(g_psw) ? "mod_test_world" : record > 0 ? g_disc.SzWorldElf(record) : std::string(),
+            g_disc.SzRegion());
+    };
     // SLY2N_RTZ=1: the PS2's float rounding (toward zero) for the whole game (the differential harnesses: the
     // reference's interpreter rounds its FPU / VU arithmetic that way)
     if (const char* e = std::getenv("SLY2N_RTZ"); e && *e == '1') std::fesetround(FE_TOWARDZERO);
@@ -837,6 +991,8 @@ int RunGame(const GAMEOPTS& go)
     StartupGameSound();  // orig 0x1FCEA0
     std::string error;
     // the save (orig: the card's slot loaded by the menus 0x1AD740.., copied to 0x3D4A60)
+    const bool fModPlaytest = go.fModFreeRoam || go.fModTestWorld || go.fVehicleAppearancePlaytest || go.fVehicleSpawnPlaytest;
+    if (!fModPlaytest)
     {
         std::string path = go.save;
         if (path.empty())
@@ -855,10 +1011,19 @@ int RunGame(const GAMEOPTS& go)
 
     // the first world through the transition (orig: the boot sequence's request, 0x1A4E08), as the reference's
     // warp does (0x210990 + 0x22B490 at point 393)
+#ifdef SLY_RUNTIME_BEHAVIOR
+    level_design::Session designSession;
+#endif
     std::unique_ptr<SW> psw;
+#ifdef SLY_RUNTIME
+    slyforge::ModLoader runtime;
+#endif
+#ifdef SLY_RUNTIME_BEHAVIOR
+    slyforge::game_ui::Controls guestControls;
+#endif
     // boot: the disc's boot sequence (0x1A4E08: the logo movie, the slots, the title); frontend: the front end world
     // (test: SLY2N_READSLOTS=1: a world run reads <user-dir>/Saves's slots too, so the data access pages show them)
-    if (go.world != "boot" && go.world != "frontend" && std::getenv("SLY2N_READSLOTS")) ReadSaveSlots("");
+    if (!fModPlaytest && go.world != "boot" && go.world != "frontend" && std::getenv("SLY2N_READSLOTS")) ReadSaveSlots("");
     // (Sly 3: the logos are queued headless too: PlayQueuedMovies skips them there and logs "flow: movie N skipped",
     // the boot's movie milestones of tools/progression3.py; SLY2_NOMOVIE leaves them out)
     if (go.world == "boot") StartBootSequence(!std::getenv("SLY2_NOMOVIE"));
@@ -871,13 +1036,15 @@ int RunGame(const GAMEOPTS& go)
     else RequestWorldWarp(nullptr, std::atoi(go.world.c_str()), sly3::POINT_DEFAULT, -1);
     // Sly 3: the boot's logos play, then the world after them (m_ext and its title), as the launcher's Play does since
     // 2026-11-12; SLY3_WORLD=0 stops after the logos as the early development builds did (a test of the logos alone)
+    // Movie playback needs a graphics context even for a replay with no screenshots.
+    const bool presentMovies = !go.fHeadless || std::getenv("SLY2N_MOVIESHEADLESS") != nullptr;
     if (go.world == "boot" && std::getenv("SLY3_WORLD") && std::atoi(std::getenv("SLY3_WORLD")) == 0)
     {
         // (the logos are drawn into the window, which otherwise opens only with the world below: without it the movie
         // drew with no OpenGL context, a crash for every windowed start on the PC)
-        if (!go.fHeadless)
+        if (presentMovies)
         {
-            if (!g_gl.FInit(go.width, go.height, !std::getenv("SLY2N_HIDDENWINDOW"), "Sly 3: Honor Among Thieves", error))
+            if (!g_gl.FInit(go.width, go.height, !go.fHeadless && !std::getenv("SLY2N_HIDDENWINDOW"), "Sly 3: Honor Among Thieves", error))
             {
                 std::fprintf(stderr, "%s\n", error.c_str());
                 return 1;
@@ -885,7 +1052,7 @@ int RunGame(const GAMEOPTS& go)
             InstallDisplayCallbacks(g_gl.window);
             ApplyDisplaySettings(g_gl.window);
         }
-        PlayQueuedMovies(!go.fHeadless);
+        PlayQueuedMovies(presentMovies);
         std::printf("Sly 3: the logos played; stopped there (SLY3_WORLD=0)\n");
         return 0;
     }
@@ -923,8 +1090,73 @@ int RunGame(const GAMEOPTS& go)
     // error returns)
     CaneSwitch::BeginLoadingBoost();
 #endif
-    psw = PswUpdateTransition(std::move(psw));
+    bool freeStart = go.fModFreeRoam;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (go.fModTestWorld && level_design::active()) freeStart = true;
+#endif
+    psw = PswUpdateTransition(std::move(psw), freeStart);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (level_design::active() && (!psw || !g_transition.fWorldDataLoaded || g_transition.iwrecCur != g_disc.IworldFromName("v_ext"))) {
+        std::fprintf(stderr, "level design: cannot load the local character templates in v_ext\n");
+        return 1;
+    }
+#endif
+    if (go.fModTestWorld && (!psw || !sly3::StartModTestWorld(psw.get())))
+    {
+        std::fprintf(stderr, "mod test world: unable to start the stock player and floor\n");
+        return 1;
+    }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (level_design::active() && !level_npcs::start(level_design::layout.plan)) return 1;
+#endif
+    if (go.fVehicleAppearancePlaytest && !sly3::StartModVehicleAppearancePlaytest(psw.get(), error))
+    {
+        std::fprintf(stderr, "vehicle appearance: %s\n", error.c_str());
+        return 1;
+    }
+    bool spawnVehicle = go.fVehicleSpawnPlaytest;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Guest vehicles are registered by the loader after successful module init.
+    if (slyforge::ModLoader::staged()) spawnVehicle = false;
+#endif
+    if (spawnVehicle && !sly3::StartModVehicleSpawnPlaytest(psw.get(), error))
+    {
+        std::fprintf(stderr, "vehicle spawn: %s\n", error.c_str());
+        return 1;
+    }
+    if (go.fModFreeRoam)
+    {
+        if (!psw || !g_transition.fWorldDataLoaded || g_transition.iwrecCur != g_disc.IworldFromName("v_ext")
+            || !sly3::FStartPlayer3(psw.get(), true))
+        {
+            std::fprintf(stderr, "mod free roam: unable to start the player in v_ext\n");
+            return 1;
+        }
+        std::puts("mod free roam: v_ext ready, automatic intro skipped");
+    }
+    if ((!fModPlaytest || (go.fModFreeRoam && !go.fVehicleSpawnPlaytest)) && psw)
+    {
+        std::string addonError;
+        if (!sly3::StartModVehicleAddon(psw.get(), addonError) && !addonError.empty())
+            std::fprintf(stderr, "vehicle spawn: %s\n", addonError.c_str());
+    }
+    notifyLua();
     applySetProgress();
+#ifdef SLY_RUNTIME
+    if (!runtime.worldReady(psw && g_transition.fWorldDataLoaded ? g_transition.iwrecCur : -1,
+                            go.fModTestWorld && sly3::FModTestWorld(psw.get()))) return 1;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (go.fModTestWorld && psw && sly3::FModTestWorld(psw.get()) &&
+        g_transition.iwrecCur==g_disc.IworldFromName("p_at_sea") && !runtime.preloadSea()) return 1;
+#endif
+    // A fixed-step replay can run hundreds of frames during one disk read.
+    // Wait only for requests made at startup, never in the interactive game.
+    if (go.fHeadless && go.fFixedDt && go.fModTestWorld && psw && FPcKeptWorldsLoading())
+    {
+        if (!FWaitForPcKeptReads()) return 1;
+        std::puts("mod test world: startup reads finished before replay");
+    }
+#endif
     if (!psw)
     {
         std::fprintf(stderr, "world %s did not load\n", go.world.c_str());
@@ -933,7 +1165,7 @@ int RunGame(const GAMEOPTS& go)
     std::printf("world %s: %zu objects, %zu in the update table\n", go.world.c_str(), psw->aploAll.size(), psw->aupd.size());
     // The HUD starts inside the transition's 0x20E740, before post-load/player selection.
     // The auto-save writes the user's slot (as F5).
-    g_pfnWriteSave = [] {
+    g_pfnWriteSave = fModPlaytest ? nullptr : +[] {
         const std::string path = cane::utf8(cane::userDirectory() / "Saves" / "save1");
         std::string err;
         const bool f = FWriteGameSave(path, err);
@@ -963,8 +1195,77 @@ int RunGame(const GAMEOPTS& go)
     const std::string ramPath = go.loadmaps + "/w" + go.world + "/final.ram";
     CAMERA cam = CameraFromRam(ramPath, opts);
     const bool fWindow = !go.fHeadless;
-    // (a headless run draws for --screenshot or SLY2N_SHOTEVERY's frames: the scene and GL then exist)
-    const bool fDraws = fWindow || !go.screenshot.empty() || std::getenv("SLY2N_SHOTEVERY") != nullptr ||
+    bool embeddedTest = false;
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    slyforge::StudioViewport studioView;
+    if (!studioView.begin(fWindow)) {
+        std::fprintf(stderr, "studio: editor viewport has been closed or is invalid\n");
+        return 1;
+    }
+    embeddedTest = studioView.requested();
+#endif
+    bool needsAtmosphere = false;
+#ifdef SLY_RUNTIME_BEHAVIOR
+#if defined(_WIN32)
+    slyforge::packs::Effect shaderPacks;
+    shaderPacks.start();
+    const int canalRecord = g_disc.IworldFromName("v_canal");
+#endif
+    // Load only resolved overlays. Select the profile at draw time, since the
+    // world at process start can be the intro or a different saved level.
+    slyforge::LevelAtmospheres<sly3::CWORLD> profiles;
+    auto& atmospheres = profiles.levels;
+    const int designRecord = level_design::active() ? g_transition.iwrecCur : -1;
+    if (designRecord >= 0) {
+        const auto& authored = level_design::layout.environment;
+        profiles.generated(designRecord, level_design::water(), authored ? &*authored : nullptr);
+    } else for (int record = 0; record < sly3::CWORLD; ++record) {
+        const auto relative = "levels/" + std::to_string(record) + "/atmosphere.json";
+        const auto file = g_disc.ResolvedModFile(relative);
+        if (!file.empty() && !profiles.read(cane::path(file), record))
+            std::fprintf(stderr, "studio: invalid package atmosphere world=%d\n", record);
+    }
+    const auto previewPath = slyforge::studioEnvironmentPath();
+    if (!previewPath.empty() && !level_design::layout.environment && !profiles.stage(previewPath, designRecord)) {
+        std::fprintf(stderr, "studio: invalid atmosphere preview for world=%d\n", g_transition.iwrecCur);
+        if (go.fModTestWorld) return 1;
+    }
+    const int previewRecord = profiles.preview;
+    slyforge::native_water::Pass guestWater;
+    needsAtmosphere = guestWater.load(atmospheres, previewRecord);
+    if (designRecord < 0) needsAtmosphere |= slyforge::library::hasGuestAtmosphere();
+    for (const auto& entry : atmospheres) needsAtmosphere |= entry.enabled();
+    slyforge::shaderOptionsAvailable = needsAtmosphere;
+    std::array<slyforge::Atmosphere, sly3::CWORLD> adjusted;
+    auto optionsAtLastDraw = slyforge::shaderOptions;
+    auto refreshProfiles = [&]() {
+        for (size_t i = 0; i < adjusted.size(); ++i)
+            adjusted[i] = slyforge::applyShaderOptions(atmospheres[i]);
+        optionsAtLastDraw = slyforge::shaderOptions;
+    };
+    if (needsAtmosphere) refreshProfiles();
+    int lastAtmosphere = -1;
+#endif
+    // SLY2N_SHOTEVERY=dir:N sets the directory and interval. SLY2N_SHOTAT=F,F adds specific frames.
+    // Headless screenshot requests also need a scene and a graphics context.
+    const char* shotEvery = std::getenv("SLY2N_SHOTEVERY");
+    const char* interval = shotEvery ? std::strrchr(shotEvery, ':') : nullptr;
+    if (interval && interval == shotEvery + 1 && (interval[1] == '/' || interval[1] == '\\'))
+        interval = nullptr;  // Windows drive letter in a path without an interval.
+    std::string shotDir = shotEvery ? shotEvery : "";
+    if (interval) shotDir.resize(size_t(interval - shotEvery));
+    if (shotDir.empty()) shotDir = ".";
+    const int shotInterval = interval ? std::atoi(interval + 1) : 0;
+    const char* shotFrom = std::getenv("SLY2N_SHOTFROM");
+    const int firstShotFrame = shotFrom ? std::atoi(shotFrom) : 0;
+    std::vector<int> shotFrames;
+    for (const char* frame = std::getenv("SLY2N_SHOTAT"); frame && *frame;)
+    {
+        shotFrames.push_back(std::atoi(frame));
+        frame = std::strchr(frame, ',');
+        if (frame) ++frame;
+    }
+    const bool fDraws = presentMovies || !go.screenshot.empty() || shotEvery || !shotFrames.empty() ||
                         std::getenv("SLY2N_RENDERALL") != nullptr;
     if (fDraws)
     {
@@ -976,7 +1277,13 @@ int RunGame(const GAMEOPTS& go)
         else ApproximateBakeLighting(scene);
         // (test aid: SLY2N_HIDDENWINDOW=1: a windowed run (input, pacing, VR) with its window never shown)
         static const bool s_fHidden = std::getenv("SLY2N_HIDDENWINDOW") != nullptr;
-        if (!g_gl.FInit(go.width, go.height, fWindow && !s_fHidden, "Sly 3: Honor Among Thieves", error))
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+        // The real world, guest and scene are ready. Keep the existing visible
+        // swapchain path for Vulkan and create the game window on this thread.
+        seaLoading.finish();
+#endif
+        if (!g_gl.FInit(go.width, go.height, fWindow && !s_fHidden && !embeddedTest,
+                        "Sly 3: Honor Among Thieves", error, false, embeddedTest))
         {
             std::fprintf(stderr, "%s\n", error.c_str());
             return 1;
@@ -985,6 +1292,12 @@ int RunGame(const GAMEOPTS& go)
         PrewarmRenderer(g_transition.iwrecCur);
         if (fWindow)
         {
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+            if (!studioView.attach(g_gl.window)) {
+                std::fprintf(stderr, "studio: cannot attach the game to this editor viewport\n");
+                return 1;
+            }
+#endif
             // the PC options (display.h; <user-dir>/Settings.ini, loaded by main)
             InstallDisplayCallbacks(g_gl.window);
             ApplyDisplaySettings(g_gl.window);
@@ -1020,6 +1333,25 @@ int RunGame(const GAMEOPTS& go)
     auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     // the display rates above 60 Hz: 60 Hz steps, the frames drawn between them (frameinterp.h)
     FRAMEACCUM accum;
+    std::array<SPLITCAMERASTEPS, split3::kMaxSeats> aSplitCamera;
+    auto resetSnapshots = [&]
+    {
+        ResetStepSnapshots();
+        aSplitCamera = {};
+    };
+    auto snapshotStep = [&]
+    {
+        SnapshotStep(scene, CameraFromCm(g_cm));
+        const int cview = split3::FActive() && !split3::FSharedView() ? split3::CView() : 0;
+        const int ivFirst = cview > 0 && galleon3::PcmSpectator(0) ? 0 : 1;
+        for (int iv = 0; iv < split3::kMaxSeats; ++iv)
+        {
+            if (iv >= ivFirst && iv < cview)
+                aSplitCamera[iv].Snapshot(split3::CmView(iv), split3::PloPlayer(psw.get(), iv));
+            else
+                aSplitCamera[iv].pcmSource = nullptr;
+        }
+    };
     static const char* s_szFrameInterp = std::getenv("SLY2N_FRAMEINTERP");   // (=fps: forced, a virtual display at that rate)
     for (int frame = 0; go.cframe < 0 || frame < go.cframe;)
     {
@@ -1034,6 +1366,9 @@ int RunGame(const GAMEOPTS& go)
             cane::crash::note("frame %d: world %d (%s)", frame, s_iwrecReported, szWorld);
         }
         if (fWindow && glfwWindowShouldClose(g_gl.window)) break;
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+        if (embeddedTest && !studioView.tick(g_gl.window)) break;
+#endif
         if (vr::FExitRequested()) break;   // (the headset's system menu: Quit)
         // (debug: SLY2N_HEAPCHECK=N: every N frames the heap's free lists consolidated (glibc checks their links), with a
         // stderr mark: heap corruption shows near the frame that caused it instead of at exit)
@@ -1043,6 +1378,7 @@ int RunGame(const GAMEOPTS& go)
             std::fprintf(stderr, "heapcheck: frame %d\n", frame);
             malloc_trim(0);
         }
+        bool failedPort = false;
         auto stepSim = [&](int frame) {
         g_iframeMain = frame;  // (debug prints: SLY2N_TRANSLOG)
         if (static const char* s_szOptDump = std::getenv("SLY3_OPTVALDUMP"); s_szOptDump && std::atoi(s_szOptDump) == frame && std::strchr(s_szOptDump, ':'))
@@ -1063,14 +1399,39 @@ int RunGame(const GAMEOPTS& go)
                 std::fprintf(stderr, "movieaudit frame %d: queued movies, transition pending %d, live tracks %d\n", frame,
                              int(g_transition.fPending), CSpiopLiveTracks());
             if (g_transition.fPending && fWindow) StopSoundsForMovie();   // (the menu's music must not play over it)
-            PlayQueuedMovies(fWindow);
+            PlayQueuedMovies(presentMovies);
         }   // orig 0x1B3A48's movies, before the world they lead to
         if (g_transition.fPending)
         {
 #ifdef __SWITCH__
             CaneSwitch::LoadingBoost boost;   // (the CPU's loading profile while the world loads and its scene builds)
 #endif
-            psw = PswUpdateTransition(std::move(psw));
+            bool freeArrival = false;
+#ifdef SLY_RUNTIME_BEHAVIOR
+            freeArrival = slyforge::port::venicePlaytest();
+            guestWater.leaving(psw.get());
+            slyforge::commands::atlasApi::clearBerth(psw.get());
+#endif
+#ifdef SLY_RUNTIME
+            runtime.unload();
+#endif
+            sly3::ResetModVehicleBeforeTransition(psw.get());
+            psw = PswUpdateTransition(std::move(psw), freeArrival);
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (!slyforge::port::finish(psw.get())) { failedPort = true; return; }
+#endif
+            playerVariant.Update(psw.get());
+            notifyLua();
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (!slyforge::port::ashore(psw.get()) &&
+                !runtime.worldReady(psw && g_transition.fWorldDataLoaded ? g_transition.iwrecCur : -1,
+                                    go.fModTestWorld && sly3::FModTestWorld(psw.get())) && go.fModTestWorld) {
+                failedPort = true;
+                return;
+            }
+#elif defined(SLY_RUNTIME)
+            runtime.worldReady(psw && g_transition.fWorldDataLoaded ? g_transition.iwrecCur : -1, false);
+#endif
             // (the lookups into the old scene's glob sets dropped: a world reset in place (worldreset3.cpp: a death or a
             // job's retry) keeps the objects, so the effects' scene lookups keyed by them (emitter.cpp) pointed into the
             // freed scene: the first frame drawn after the prologue's death retry crashed in RenderPass)
@@ -1080,7 +1441,7 @@ int RunGame(const GAMEOPTS& go)
             }
             scene = SCENE{};
             apalo.clear();
-            ResetStepSnapshots();
+            resetSnapshots();
             (void)FPcCharTakeSceneRebuild();
             (void)FTakeOutfitSceneRebuild3();   // (s3-decomp)
             (void)hackgame3::FTakeSceneRebuild();   // (s3-hack)
@@ -1092,7 +1453,7 @@ int RunGame(const GAMEOPTS& go)
                 PrewarmRenderer(g_transition.iwrecCur);
             }
         }
-        else if ((FPcCharTakeSceneRebuild() | FTakeOutfitSceneRebuild3() | hackgame3::FTakeSceneRebuild()) && fDraws)   // (Sly 3: a disguise's streamed meshes, outfit3.h; s3-decomp)
+        else if ((playerVariant.Update(psw.get()) | FPcCharTakeSceneRebuild() | FTakeOutfitSceneRebuild3() | hackgame3::FTakeSceneRebuild()) && fDraws)
         {
             // (PC addition, debug menu only: a guest character / outfit changed the meshes drawn, pccharacter.h; the
             // lookups into the old scene's glob sets dropped, as a world's unload does)
@@ -1100,11 +1461,24 @@ int RunGame(const GAMEOPTS& go)
             InvalidateSceneLookups();
             scene = SCENE{};
             apalo.clear();
-            ResetStepSnapshots();
+            resetSnapshots();
             CBuildSceneFromSw(psw.get(), scene, &apalo);
             ApproximateBakeLighting(scene);
             BuildSceneGpu(scene);
         }
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // The trial initially omits inactive crew. Seating them changes membership
+        // without growing the class lists watched by CAddNewAlosToScene.
+        if (go.fModTestWorld && fDraws && slyforge::commands::atlasApi::takeCrewRefresh(psw.get())) {
+            const std::unordered_set<const ALO*> have(apalo.begin(),apalo.end());
+            if (CBuildSceneFromSw(psw.get(),scene,&apalo,&have)>0) {
+                void InvalidateSceneLookups();
+                InvalidateSceneLookups();
+                resetSnapshots();
+                BuildSceneGpu(scene);
+            }
+        }
+#endif
         // debug: SLY2N_RANDCOUNT=1: the rand draws and state at each frame's start
         if (static const bool s_fRc = std::getenv("SLY2N_RANDCOUNT") != nullptr; s_fRc)
         {
@@ -1126,7 +1500,7 @@ int RunGame(const GAMEOPTS& go)
         if (frame == 0 && !go.slyStart.empty() && std::getenv("SLY2N_AI_START")) FImportAiStart(psw.get(), go.slyStart);
         if (frame == 0 && !go.slyStart.empty()) FImportSlyStart(psw.get(), go.slyStart, go.slyRef, go.vbBase);
         if (frame == 0 && !go.gangStart.empty()) FImportGangStart(psw.get(), go.gangStart, go.gangRef, go.vbBase);
-        if (frame == 0) sly3::FStartPlayer3(psw.get());   // (player3.h: SLY3_START, the development start in gameplay)
+        if (frame == 0 && !fModPlaytest) sly3::FStartPlayer3(psw.get());   // (player3.h: SLY3_START, the development start in gameplay)
         sly3::SetPosPlayer3(psw.get(), frame);              // (player3.h: SLY3_SETPOS, the reference's SLY2_SETPOS)
         // debug: SLY2N_SAVEAT=frame:slot (1..3): the save into that slot at that frame, as the menu's Save Game
         // writes it (FWriteSaveSlot)
@@ -1136,8 +1510,18 @@ int RunGame(const GAMEOPTS& go)
             std::printf("debug save: slot %d %s\n", g_islotChosen + 1, FWriteSaveSlot(g_islotChosen) ? "written" : "not written");
         }
         // (a cutscene's skip runs the game alone: skipcut.h)
+#ifdef SLY_RUNTIME_BEHAVIOR
+        guestControls.beforeRead();
+#endif
         UpdateJoy(&g_joy, fWindow && !fFreeCam && !FSkipCutFastForward() ? g_gl.window : nullptr, frame, go.apress);
         JoyBeginFrame();   // (the presses taken this frame: the scripts' (SCPT 0x42) before the HUD's and the menus')
+#ifdef SLY_RUNTIME_BEHAVIOR
+        guestControls.sample(psw.get(), frame);
+        if (go.fModTestWorld && !g_transition.fPending && !FMenuShown()) {
+            slyforge::commands::atlasApi::updateBerth(psw.get());
+            slyforge::port::input(psw.get());
+        }
+#endif
         // (debugmenu.h, Debug keys only) the debug menu open: the game frozen, the step is the menu's
         if (FDebugMenuOpen())
         {
@@ -1145,6 +1529,7 @@ int RunGame(const GAMEOPTS& go)
             g_clock.tick = TickNow();   // (the frozen time is no step for the clock)
             return;
         }
+        sly3::UpdateModVehicleSpawnPlaytest(psw.get());
         // TODO(M3): 0x14BA38, 0x14D470 (camera)
         UpdateClock(&g_clock, false);
         if (pfDump) WriteFrameDump(pfDump, psw.get(), frame);
@@ -1278,6 +1663,15 @@ int RunGame(const GAMEOPTS& go)
             g_actview.aposExtra[i] = cmv.pos;
             g_actview.grfExtra |= static_cast<uint32_t>(cmv.nCur);
         }
+        // Scripted insets also keep distant objects active. In Hall B the
+        // remote crew advances the mission when each swing makes contact.
+        CMINSET3 insetView;
+        if (!split3::FActive())
+            for (int i = 0; g_actview.cExtra < 3 && FGetCmInset3(&insetView, i); ++i)
+            {
+                g_actview.aposExtra[g_actview.cExtra++] = insetView.camera.pos;
+                g_actview.grfExtra |= insetView.camera.grfChannels;
+            }
         // (--camera-ram: the picture's camera is the reference's, so is the activation's viewpoint (CM +0x90 / +0x14 of
         // that RAM); else the objects the reference camera activates are missing from the native picture)
         // Only for the last frames of the run (SLY2N_CAMRAMACT=N, default 60; -1 = every frame): from the start, the
@@ -2047,7 +2441,23 @@ int RunGame(const GAMEOPTS& go)
         PrepareSlyFrame(frame);
         PrepareGangFrame(frame);
         g_iframeHarness = frame;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (go.fModTestWorld && !g_transition.fPending && !FMenuShown() && sly3::FModTestWorld(psw.get()))
+        {
+            if (level_design::active()) level_design::update(psw.get(), g_clock.dt);
+            else sly3::UpdateModTestObjects(psw.get(), g_clock.dt);
+        }
+#endif
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (go.fModTestWorld && !g_transition.fPending) slyforge::commands::atlasApi::guideActor(psw.get());
+#endif
         UpdateSw(psw.get());
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (go.fModTestWorld && !g_transition.fPending && !FMenuShown()) {
+            slyforge::port::tick(psw.get());
+            slyforge::commands::atlasApi::finishBoarding(psw.get());
+        }
+#endif
         sly3::TracePlayer3(psw.get(), frame);   // (SLY3_PLAYERTRACE)
         // orig 0x1D9648 (the HUD's update, hudwidget.h; its wipe 0x22B198 here first)
         // (its start: the load's pad lock 8 lifted once the new world's clock passes 0.1 s at its rate)
@@ -2131,6 +2541,8 @@ int RunGame(const GAMEOPTS& go)
             UpdateAloRootsWorlds(s_apaloRoot);
         }
         DrawSlys(psw.get());
+        playerVariant.Animate(psw.get(), g_clock.t);
+        sly3::UpdateModVehicleDriver(psw.get());
         DebugHitHideHolders(psw.get());   // (debug: hide.h)   // orig 0x18A238: the draw's own placement (state 3's cane on the hook), each step as drawn
         };
         {
@@ -2140,31 +2552,52 @@ int RunGame(const GAMEOPTS& go)
                 accum = FRAMEACCUM{};
                 accum.fActive = fWant;
                 accum.fpsVirtual = s_szFrameInterp ? std::atof(s_szFrameInterp) : 0.0;
-                ResetStepSnapshots();
+                resetSnapshots();
             }
         }
         const int cstep = accum.fActive ? accum.Steps(now() / 1000.0) : 1;
+#ifdef SLY_RUNTIME
+        // Interpolated display frames have no new input or guest update. Keep
+        // the last completed canvas and its input owner until a real tick.
+        const bool runtimeTick = cstep > 0 || g_transition.fPending || FMenuShown();
+        if (runtimeTick)
+            runtime.beginSimulation(frame, psw && g_transition.fWorldDataLoaded && !g_transition.fPending
+                                           ? psw->serial : 0u, FMenuShown());
+#endif
         for (int k = 0; k < cstep; ++k)
         {
             if (k > 0) ++frame;
             if (!accum.fActive)
             {
                 stepSim(frame);
+                if (failedPort) return 1;
                 continue;
             }
             const float dtFixedSave = g_dtFixedStep;
             g_dtFixedStep = DT_FRAME_NTSC;   // (each step exactly 1001/60000 s, as the original's NTSC frames)
             stepSim(frame);
             g_dtFixedStep = dtFixedSave;
+            if (failedPort) return 1;
             // the step's placements and camera, the newer of the pair the frames are drawn between
             if (fDraws)
             {
                 static const bool s_fDrawAllStep = std::getenv("SLY2N_DRAWALL") != nullptr;
                 if (CAddNewAlosToScene(psw.get(), scene, &apalo) > 0) BuildSceneGpu(scene);
                 UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-                SnapshotStep(scene, CameraFromCm(g_cm));
+                snapshotStep();
             }
         }
+#ifdef SLY_RUNTIME
+        // One budget per outer frame, excluding zero-step interpolation and fast-forward bursts.
+        if (runtimeTick)
+        {
+            runtime.update(cstep > 0 && !g_transition.fPending && !FMenuShown() && !FSkipCutFastForward()
+                && g_clock.dt > 0.f ? g_clock.dt * float(cstep) : 0.f, g_transition.fPending);
+#ifdef SLY_RUNTIME_BEHAVIOR
+            guestControls.afterUpdate();
+#endif
+        }
+#endif
         // (skipcut.h) a skipped cutscene: the game runs on to its natural end, many steps a frame (up to ~25 ms)
         {
             static double s_tPrevSkip = 0.0;
@@ -2198,6 +2631,7 @@ int RunGame(const GAMEOPTS& go)
                 g_dtFixedStep = DT_FRAME_NTSC;
                 stepSim(frame);
                 g_dtFixedStep = dtFixedSave;
+                if (failedPort) return 1;
                 if (fWindow && now() - tPoll > 50.0) { glfwPollEvents(); tPoll = now(); }
                 if (!FSkipCutStep()) break;
             }
@@ -2209,10 +2643,10 @@ int RunGame(const GAMEOPTS& go)
                 accum.tLast = now() / 1000.0;   // (the skip's real time is no gameplay time to catch up)
             if (fSkipped && accum.fActive && fDraws)
             {
-                ResetStepSnapshots();
+                resetSnapshots();
                 if (CAddNewAlosToScene(psw.get(), scene, &apalo) > 0) BuildSceneGpu(scene);
                 UpdateSceneFromSw(scene, apalo, psw.get());
-                SnapshotStep(scene, CameraFromCm(g_cm));
+                snapshotStep();
             }
         }
         if (fWindow)
@@ -2283,23 +2717,13 @@ int RunGame(const GAMEOPTS& go)
         const double t1 = now();
         double t2 = t1;
         // (debug: SLY2N_SHOTEVERY=dir:N also writes every N-th frame to dir/frame_NNNNNN_tT.png, T the game clock)
-        static const char* s_pchzShotEvery = std::getenv("SLY2N_SHOTEVERY");
-        static const std::string s_strShotDir = s_pchzShotEvery ? std::string(s_pchzShotEvery, std::strcspn(s_pchzShotEvery, ":")) : "";
-        static const int s_cShotEvery = s_pchzShotEvery && std::strchr(s_pchzShotEvery, ':') ? std::atoi(std::strchr(s_pchzShotEvery, ':') + 1) : 0;
-        // (SLY2N_SHOTFROM=F: only from frame F on)
-        static const int s_frameShotFrom = std::getenv("SLY2N_SHOTFROM") ? std::atoi(std::getenv("SLY2N_SHOTFROM")) : 0;
-        // (SLY2N_SHOTAT=F,F,...: also those frames (as named), e.g. the frames whose camera matches a PCSX2 state's)
-        static const std::vector<int> s_aframeShotAt = [] {
-            std::vector<int> a;
-            for (const char* q = std::getenv("SLY2N_SHOTAT"); q && *q; q = std::strchr(q, ',') ? std::strchr(q, ',') + 1 : nullptr) a.push_back(std::atoi(q));
-            return a;
-        }();
-        const bool fShotEvery = (s_cShotEvery > 0 && (frame + 1) % s_cShotEvery == 0 && frame >= s_frameShotFrom) ||
-                                (!s_aframeShotAt.empty() && std::find(s_aframeShotAt.begin(), s_aframeShotAt.end(), frame + 1) != s_aframeShotAt.end());
+        const bool fShotEvery = (shotInterval > 0 && (frame + 1) % shotInterval == 0 && frame >= firstShotFrame) ||
+                                std::find(shotFrames.begin(), shotFrames.end(), frame + 1) != shotFrames.end();
         const bool fDrawFrame = fWindow || (!go.screenshot.empty() && frame + 1 == go.cframe) || fShotEvery ||
                                 (fDraws && (FPhotoCapturePending() || FAnimatedOverlayNeedsFrame() || std::getenv("SLY2N_RENDERALL")));
         if (fDrawFrame)
         {
+            g_gl.KeepOverlaySourceFrame(FAnimatedOverlayNeedsFrame());   // (before anything is drawn over the last frame)
             static const bool s_fDrawAll0 = std::getenv("SLY2N_DRAWALL") != nullptr;
             // the spawners' run-time clones (and their parts) into the scene (scenesw.h; AI code)
             CAMERA camStep = CameraFromCm(g_cm);
@@ -2417,6 +2841,10 @@ int RunGame(const GAMEOPTS& go)
             }
             static const bool s_fDrawAll = std::getenv("SLY2N_DRAWALL") != nullptr;  // debug: every glob set
             if (!s_fDrawAll) ApplyDrawPass(psw.get(), scene, apalo);  // orig RenderSw 0x1CDA80's selection
+            playerVariant.FilterPose(psw.get(), scene, apalo);
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (go.fModTestWorld) slyforge::commands::atlasApi::filterRail(psw.get(),scene,apalo);
+#endif
             ApplyRtgtOwners(scene, apalo);   // the binocucom's talking heads (0x1BEB28's lists)
             {
                 // the foreground globs (0x168638: bit 34 and G_GAME +0x3BEC == 0)
@@ -2430,11 +2858,36 @@ int RunGame(const GAMEOPTS& go)
                 const uint32_t serial = psw->serial;
                 for (auto it = s_mpploForeground.begin(); it != s_mpploForeground.end();)
                     it = it->second != serial ? s_mpploForeground.erase(it) : std::next(it);
-                for (size_t k = 0; k < scene.aglobset.size() && k < apalo.size(); ++k)
-                    scene.aglobset[k].fForeground = fNoBig && !s_mpploForeground.empty() && s_mpploForeground.count(apalo[k]);
+                // (no entry has the flag at its start: they are visited while one may have it or is to be given it)
+                static bool s_fAnyForeground = true;
+                const bool fGive = fNoBig && !s_mpploForeground.empty();
+                if (fGive || s_fAnyForeground)
+                {
+                    s_fAnyForeground = false;
+                    for (size_t k = 0; k < scene.aglobset.size() && k < apalo.size(); ++k)
+                        s_fAnyForeground |= scene.aglobset[k].fForeground = fGive && s_mpploForeground.count(apalo[k]);
+                }
+                scene.nForeground = s_fAnyForeground ? 1 : 0;
             }
+            const sly3::GadgetAttachmentDrawScope drawGadgetAttachment(scene, apalo, psw.get());
+            const sly3::ModVehicleAppearanceDrawScope drawVehicleAppearances(scene, apalo, psw.get());
+#ifdef SLY_RUNTIME_BEHAVIOR
+            const slyforge::TestObjectDrawScope drawTestObject(scene, psw.get(), apalo);
+            const slyforge::commands::levelApi::DrawScope drawGuestZones(scene, psw.get());
+            const slyforge::commands::sceneApi::DrawScope drawGuestScene(scene, psw.get(), cam.pos);
+            const sly3::ModTestObjectsDrawScope drawSandbox(scene, psw.get());
+#endif
             // the lights move with their objects; the forward-lit groups take their light context again (0x1A4478)
-            if (fRelight) UpdateWorldLightsFromSw(psw.get());
+            if (fRelight)
+            {
+                UpdateWorldLightsFromSw(psw.get());
+                sly3::UpdateModVehicleHeadlightDraw(psw.get());
+                PlaceHudCoinLights(scene, apalo);
+#ifdef SLY_RUNTIME_BEHAVIOR
+                slyforge::commands::lightingApi::publish();
+                slyforge::commands::environmentApi::publish();
+#endif
+            }
             if (!fRelight) {}
             else if (static const char* const e = std::getenv("SLY2_RAMLIGHTS"); e)   // debugging: the lights of a RAM dump (a savestate's)
             {
@@ -2495,6 +2948,21 @@ int RunGame(const GAMEOPTS& go)
                     cam.pitch = a[4];
                 }
             }
+#ifdef SLY_RUNTIME_BEHAVIOR
+            // Render-only overrides never feed back into the camera policy, controls or saves.
+            const CAMERA nativeCamera = cam;
+            if (!fFreeCam && !g_transition.fPending && !split3::FActive() && !(fWindow && vr::FActive())
+                    && go.cameraRam.empty() && go.camera.empty())
+            {
+                runtime.applyCamera(cam);
+                if (go.fModTestWorld) slyforge::commands::atlasApi::berthView(psw.get(),cam);
+                if (go.fModTestWorld && sly3::FModTestWorld(psw.get()))
+                    sly3::ApplyModTestCamera(psw.get(), cam);
+            }
+#endif
+            // Align glare and shaft cross-sections with the final view, including
+            // the editor camera, while light origins stay on the authored lenses.
+            const sly3::ModVehicleHeadlightDrawScope drawVehicleHeadlights(scene, psw.get(), cam.pos);
             {
                 void PlaceSkiesAtCamera(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& posCam);   // sky.cpp
                 PlaceSkiesAtCamera(scene, apalo, cam.pos);
@@ -2597,7 +3065,13 @@ int RunGame(const GAMEOPTS& go)
                         if (fBox) EnsureSplitViewFb(f, r.dx, r.dy, 0);
                         else rs = split3::VIEWRECT{0, 0, r.dx, r.dy};
                         EnsureSplitViewFb(fs, rs.dx, rs.dy, msaa);
-                        CAMERA camView = iv == 0 && !galleon3::PcmSpectator(0) ? cam : CameraFromCm(split3::CmView(iv));   // (galleon3.h: a sunk player's view)
+                        CAMERA camView = cam;
+                        if (iv != 0 || galleon3::PcmSpectator(0))   // (galleon3.h: a sunk player's view)
+                        {
+                            const CM& cmView = split3::CmView(iv);
+                            camView = accum.fActive ? aSplitCamera[iv].CameraAt(cmView, split3::PloPlayer(psw.get(), iv), accum.U())
+                                                    : CameraFromCm(cmView);
+                        }
                         if (iv != 0) camView.grfChannels = cam.grfChannels;
                         const GLuint afbo[3] = {g_gl.fbo, g_gl.fbc, g_gl.rbo};
                         g_gl.fbo = fs.fbo, g_gl.fbc = fs.fbc, g_gl.rbo = fs.rbo, g_gl.fboMsaa = fs.fboMsaa;
@@ -2705,11 +3179,75 @@ int RunGame(const GAMEOPTS& go)
                     split3::DrawOverlay(g_gl.renderWidth, g_gl.renderHeight);
                     RenderHackCards(psw.get(), scene, opts);   // (hackmp3.h: the hackers' select's ships, in the page's cards)
                 }
-                else if (!fEyes) RenderScene(scene, cam, opts);
+                else if (!fEyes)
+                {
+#ifdef SLY_RUNTIME_BEHAVIOR
+                    const int record = needsAtmosphere && !g_transition.fPending ? g_transition.iwrecCur : -1;
+                    const slyforge::Atmosphere* effect = nullptr;
+                    const slyforge::Atmosphere* guestProfile = nullptr;
+                    std::optional<slyforge::Atmosphere> guestEffect;
+                    if (record >= 0 && record < sly3::CWORLD) {
+                        if (optionsAtLastDraw != slyforge::shaderOptions) refreshProfiles();
+                        // A fresh Studio preview wins over every installed package. A
+                        // stopped or revoked module must drop its override on this frame.
+                        if (designRecord < 0 && record != previewRecord)
+                            guestProfile = slyforge::library::guestAtmosphere(record);
+                        if (guestProfile) guestEffect = slyforge::applyShaderOptions(*guestProfile);
+                        effect = &guestWater.prepare(record, guestEffect ? *guestEffect : adjusted[record],
+                            psw ? psw->serial : 0, scene, apalo, cam, profiles.specified[record] || guestProfile);
+                    }
+#endif
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+                    shaderPacks.prepare();
+#endif
+                    {
+#ifdef SLY_RUNTIME_BEHAVIOR
+                        const slyforge::native_water::Pass::Mask mask{guestWater, scene};
+#endif
+                        RenderScene(scene, cam, opts);
+                    }
+#ifdef SLY_RUNTIME_BEHAVIOR
+                    if (effect && effect->enabled()) {
+                        slyforge::FogCone beams[4]{};
+                        const int count = effect->fog && slyforge::guardLightFog()
+                            ? slyforge::collectGuardFog(scene, apalo, cam.pos, beams) : 0;
+                        slyforge::DrawAtmosphere(*effect, cam, g_clock.t, beams, count, &guestWater.coast);
+                        if (record != lastAtmosphere)
+                            std::printf("studio: atmosphere applied world=%d source=%s bloom=%.2f trace=%d indirect=%.2f sky=%d water=%d moon=%d fog=%d exposure=%.2f\n", record,
+                                        record == previewRecord ? "preview" : guestProfile ? "guest" :
+                                        record == designRecord && !level_design::layout.environment ? "generated" : "package",
+                                        effect->post.bloom, effect->post.traceQuality, effect->post.indirect,
+                                        int(effect->sky), int(effect->water), int(effect->moon), int(effect->fog), effect->post.exposure);
+                    }
+                    lastAtmosphere = record;
+#ifdef _WIN32
+                    if (!g_transition.fPending) {
+                        // Explicit Studio settings, including a disabled effect, override
+                        // the optional Canal preset. Never reuse that preset on another map.
+                        const bool canal = !fModPlaytest && g_transition.fWorldDataLoaded &&
+                            canalRecord > 0 && canalRecord < sly3::CWORLD && g_transition.iwrecCur == canalRecord &&
+                            !profiles.specified[canalRecord] && previewRecord != canalRecord &&
+                            !guestProfile && !(effect && effect->enabled());
+                        shaderPacks.draw(cam,g_clock.t,canal ? &scene : nullptr);
+                    }
+#endif
+#endif
+                    CMINSET3 view;
+                    if (!split3::FActive())
+                        for (int i = 0; i + 1 < split3::kMaxSeats && FGetCmInset3(&view, i); ++i)
+                        {
+                            RenderInset3(scene, opts, view, i);
+                            SetPeCameraOf(cam);
+                        }
+                }
                 g_gl.BeginNativeUi(true);   // (upscaling, gl.h: the scene scaled up; the rest at the picture's size)
                 const double tHud = s_fFpsLog ? now() : 0.0;
                 if (FGpuMarks()) GpuMark("hud");
                 if (!fSplit) DrawHud(psw.get(), g_gl.renderWidth, g_gl.renderHeight, true);
+#ifdef SLY_RUNTIME_BEHAVIOR
+                if (!fSplit && go.fModTestWorld && !FMenuShown())
+                    slyforge::port::draw(psw.get(), g_gl.renderWidth, g_gl.renderHeight,cam);
+#endif
                 if (s_fFpsLog) g_msHudFpsLog += now() - tHud;
                 if (!fEyes && !fSplit) RenderSceneForeground(scene, cam, opts);   // kinds 22..25 over the HUD (group 10, 0x157CF0)
                 if (!fSplit) DrawHudFadesOver(psw.get(), g_gl.renderWidth, g_gl.renderHeight);   // (FADE mode 2: phase 10's last)
@@ -2722,9 +3260,13 @@ int RunGame(const GAMEOPTS& go)
                 DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
-                g_gl.RememberOverlaySourceFrame();
+                // The shutter frame already contains the photo border. Preserve it until the review captures it.
+                if (!FAnimatedOverlayPreservesPreviousFrame()) g_gl.RememberOverlaySourceFrame(FAnimatedOverlayNeedsFrame());
                 if (FGpuMarks()) GpuMark("animated overlay");
             }
+#ifdef SLY_RUNTIME_BEHAVIOR
+            cam = nativeCamera;
+#endif
             g_gl.BeginNativeUi(false);   // (upscaling: the overlay's own frames at the picture's size too)
             DrawAnimatedOverlayFrame();  // orig: 0x1477D8, capture then clear/draw the exclusive surfaces
             if (!go.screenshot.empty() && frame + 1 == go.cframe)
@@ -2738,7 +3280,7 @@ int RunGame(const GAMEOPTS& go)
                 char ach[64];
                 if (accum.fActive) std::snprintf(ach, sizeof ach, "/frame_d%06d_%06d_t%.2f.png", cframeTimed, frame + 1, g_clock.t);   // (a frame per display frame)
                 else std::snprintf(ach, sizeof ach, "/frame_%06d_t%.2f.png", frame + 1, g_clock.t);
-                g_gl.FWriteScreenshot(s_strShotDir + ach);
+                g_gl.FWriteScreenshot(shotDir + ach);
             }
             t2 = now();
             if (fWindow)
@@ -2851,9 +3393,22 @@ int RunGame(const GAMEOPTS& go)
     // return without the transition's resets: the scene runners' table (ResetScpts) was destroyed among the statics
     // and wrote into an already destroyed one (scpt.cpp OrphanCmTrans): "corrupted double-linked list" at exit, PR5 /
     // the Ep7 boss run; and the sound thread was only joined by an atexit handler while the device's mixer ran on.)
+    sly3::StopModVehicleDriver(psw.get());
+#ifdef SLY_RUNTIME_BEHAVIOR
+    slyforge::commands::atlasApi::clearBerth(psw.get());
+#endif
+#ifdef SLY_RUNTIME
+    runtime.unload();
+#endif
     UnloadWorld(psw, false);
     ShutdownSound();
     vr::Shutdown();
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (fDraws && needsAtmosphere) slyforge::ReleaseAtmosphere();
+#ifdef _WIN32
+    if (fDraws) shaderPacks.release();
+#endif
+#endif
     if (fDraws) g_gl.Terminate();
     return 0;
 }

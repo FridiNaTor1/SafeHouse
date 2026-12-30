@@ -6,10 +6,12 @@
 // the contacts' friction) and from the disassembly of 0x1E2E88 (the mode's setter: no decomp source).
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 
 #include "sound.h"
 
 struct MURRAY;
+struct CTRL;
 struct ALO;
 struct LO;
 struct ASEG;
@@ -35,15 +37,19 @@ struct BALL3
     int iHolder = 0;               // +0x1B04: his end of it
     float tHolder = -1000.0f;      // +0x1B08: when there last was one
     LO* ploHolder = nullptr;       // +0x1B0C: the other end's owner (the task event 0x5E's value: its oid natively)
+    CTRL* pctrlBody = nullptr;     // +0x1B10: visual transform only, independent of the sphere used by physics
     float tSpin = -1000.0f;        // +0x1B14: the last spin (square)
     float uBlend = 0.0f;           // +0x1B18: 1 at a spin, 0 half a second later
     float zHeight = -3.4028235e38f;  // +0x1B1C: the highest point reached (the bounces' ceiling)
     float sRoll = 0.0f;            // +0x1B20: the rolling sound's distance left
     CSndRef sndRoll;               // +0x1B24
     glm::vec3 vecGather{0.0f};     // +0x1B30: the contacts' velocity change gathered while pressed (mode 1)
+    std::optional<glm::vec3> posImpactBlast;
 };
 
 void InitBall3(MURRAY* p);                 // the parts (table 0x345FD8's entries 107..113)
+void RecordBallImpact3(BALL3& b, const glm::vec3& impulse, float time);
+void UpdateBallBody3(BALL3& b, const glm::vec3& pos, const glm::vec3& vel, float time, float dt);
 void SetBallMode3(MURRAY* p, int k);       // orig3 0x1E2E88
 void UpdateBall3(MURRAY* p);               // orig3 0x1E3488 (the state's frame)
 void UpdateBallMotion3(MURRAY* p);         // orig3 0x1E4250 (the state's motion, after the step's)

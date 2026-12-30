@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <StudioSources>../../native/SlySdk.Native</StudioSources>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PublicSdk Condition="'$(PublicSdk)' == ''">$(MSBuildThisFileDirectory)../..</PublicSdk>
+  </PropertyGroup>
+  <!-- Include the public parser exactly once, including in an integrated checkout. -->
+  <ItemGroup>
+    <Compile Include="$(PublicSdk)/guest/cli/Program.cs" Link="Program.cs" />
+    <Compile Include="$(StudioSources)/Guest*.cs" />
+    <Compile Include="$(StudioSources)/DevClient.cs" />
+    <Compile Include="$(StudioSources)/ProjectArchive.cs" />
+    <Compile Include="$(StudioSources)/ModelBindings.cs" />
+    <Compile Include="$(StudioSources)/ProjectSession.cs" />
+  </ItemGroup>
+  <Import Project="../Guest.targets" />
+</Project>

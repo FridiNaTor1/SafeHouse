@@ -118,7 +118,7 @@ bool CEditor::FBrushPick(float x, float y)
     BRUSH* pb = m_fBrushEdit ? PbrushOf(m_plSel) : nullptr;
     if (!pb || pb->shape != 6) return false;
     const glm::mat4 M = MatWorld(m_plSel);
-    const glm::vec3 o = m_cam.pos, d = RayDir(x, y);
+    const glm::vec3 o = RayOrigin(x,y), d = RayDir(x, y);
     float tBest = 1e30f;
     int ip = -1, iface = -1;
     glm::vec3 hitBest(0.0f);

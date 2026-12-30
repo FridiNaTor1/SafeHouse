@@ -1,0 +1,10 @@
+# Wait for a crossing with the remaining ship, then approach the pad from the side.
+wait 1308
+aim 25 510 2420 run -
+aim 35 -17 3450 run -
+aim 43 -130 3750 run CROSS@3+6
+wait 106
+aim 324 290 5920 walk R1@0+324
+wait 112
+chase 0x2F 115437 65 176 2700 5300 run follow press=CIRCLE@15+5,CIRCLE@42+5
+input 110 CIRCLE@0+6,CIRCLE@42+5

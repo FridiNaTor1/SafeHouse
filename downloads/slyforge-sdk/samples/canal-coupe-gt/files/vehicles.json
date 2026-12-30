@@ -1,0 +1,303 @@
+{
+  "schemaVersion": 1,
+  "vehicles": [
+    {
+      "id": "canal-coupe-gt",
+      "displayName": "Canal Coupe GT",
+      "world": "c_tilt_hall",
+      "oid": 38546,
+      "model": "assets/models/vehicles/body.glb",
+      "mounts": [
+        {
+          "name": "left_door_hinge",
+          "type": "hinge",
+          "position": [
+            -0.877,
+            0.673,
+            0.635
+          ],
+          "rotation": [
+            0.7071068,
+            0.0,
+            0.0,
+            0.7071068
+          ]
+        },
+        {
+          "name": "right_door_hinge",
+          "type": "hinge",
+          "position": [
+            0.877,
+            0.673,
+            0.635
+          ],
+          "rotation": [
+            0.7071068,
+            0.0,
+            0.0,
+            0.7071068
+          ]
+        },
+        {
+          "name": "driver_seat",
+          "type": "seat",
+          "position": [
+            -0.32,
+            0.78,
+            -0.43
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "driver_entry",
+          "type": "interaction",
+          "position": [
+            -1.64,
+            0.48,
+            -0.28
+          ],
+          "rotation": [
+            0.0,
+            0.7071068,
+            0.0,
+            0.7071068
+          ]
+        },
+        {
+          "name": "driver_handle",
+          "type": "interaction",
+          "position": [
+            -0.9823938,
+            0.767,
+            -0.467
+          ],
+          "rotation": [
+            0.0,
+            -0.7071068,
+            0.0,
+            0.7071068
+          ]
+        },
+        {
+          "name": "headlight_left",
+          "type": "light",
+          "position": [
+            -0.628,
+            0.684,
+            2.0880001
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "headlight_left_aux",
+          "type": "light",
+          "position": [
+            -0.798,
+            0.709,
+            2.0409999
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "passenger_seat",
+          "type": "seat",
+          "position": [
+            0.344,
+            0.78,
+            -0.43
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "passenger_entry",
+          "type": "interaction",
+          "position": [
+            1.64,
+            0.48,
+            -0.28
+          ],
+          "rotation": [
+            0.0,
+            -0.7071068,
+            0.0,
+            0.7071068
+          ]
+        },
+        {
+          "name": "passenger_handle",
+          "type": "interaction",
+          "position": [
+            0.9823938,
+            0.767,
+            -0.467
+          ],
+          "rotation": [
+            0.0,
+            0.7071068,
+            0.0,
+            0.7071068
+          ]
+        },
+        {
+          "name": "headlight_right",
+          "type": "light",
+          "position": [
+            0.628,
+            0.684,
+            2.0880001
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "headlight_right_aux",
+          "type": "light",
+          "position": [
+            0.798,
+            0.709,
+            2.0409999
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "driver_approach",
+          "type": "interaction",
+          "position": [
+            -1.64,
+            0.48,
+            -2.52
+          ],
+          "rotation": [
+            0.0,
+            0.7071068,
+            0.0,
+            0.7071068
+          ]
+        },
+        {
+          "name": "driver_left_grip",
+          "type": "interaction",
+          "position": [
+            -0.187,
+            1.0549999,
+            0.315
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "driver_right_grip",
+          "type": "interaction",
+          "position": [
+            -0.473,
+            1.0549999,
+            0.315
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "driver_left_foot",
+          "type": "interaction",
+          "position": [
+            -0.414,
+            0.676,
+            0.354
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "driver_right_foot",
+          "type": "interaction",
+          "position": [
+            -0.232,
+            0.676,
+            0.279
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      ],
+      "water": {
+        "behavior": "sinkWithDriverDeath",
+        "depthThreshold": 0.5
+      },
+      "headlights": {
+        "enabledAtSpawn": true,
+        "rangeMetres": 12,
+        "beamIntensity": 1.0
+      },
+      "camera": {
+        "pitchOffsetDegrees": 18,
+        "distanceScale": 1.1
+      },
+      "health": {
+        "maximum": 100,
+        "impactThresholdKmh": 12,
+        "impactDamagePerKmh": 1.25,
+        "hardImpactsOnly": true
+      },
+      "guardImpact": {
+        "impactThresholdKmh": 6,
+        "damagePerKmh": 0,
+        "pushOnly": true
+      },
+      "drive": {
+        "speedKmh": 40,
+        "reverseKmh": 18,
+        "steerDegrees": 20,
+        "accelerationMps2": 12,
+        "brakeMps2": 28
+      },
+      "spawn": {
+        "enabled": true
+      }
+    }
+  ]
+}

@@ -308,6 +308,8 @@ bool rowShown(const RowDef& d) {
     const Row r = d.row;
 #if defined(__ANDROID__) || defined(CANE_IOS)
     if (r == Row::WindowMode || r == Row::Keyboard) return false;
+#elif defined(__SWITCH__)
+    if (r == Row::WindowMode || r == Row::Renderer) return false;   // (always the whole screen, on deko3d)
 #endif
     if (r == Row::UpscalePreset || r == Row::UpscaleSharpness) return g.s.upscale.enabled != 0;
     return true;
@@ -839,6 +841,7 @@ void MorePage_Open(const std::string& page, gui::MenuNav& nav) {
     g.open = true;
     g.page = page;
     loadSettings(hostUserDir(), g.s);
+    g.s.system.internalResolutionHeight = std::min(g.s.system.internalResolutionHeight, ape::display::kMaxInternalHeight);
 #if !defined(__ANDROID__) && !defined(__SWITCH__)
     const cane::audio::DeviceList list = cane::audio::listDevices();
 #else

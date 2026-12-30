@@ -29,6 +29,8 @@ void ReloadTextureModsFrom(const std::vector<std::string>& adirMods);
 // run). The picture is the same with and without it: the cache holds the PNG's level 0, the mips are made as before.
 void SetTextureCacheDirectory(const std::string& dir);
 void SetTextureCacheEnabled(bool f);
+// Set before the in-process editor loads data. No texture worker may survive an SDK editor DLL unload.
+void UseSynchronousEditorTextureMods();
 // Lists the folders on a thread, beside the game's start (the first use waits for it). Without it: at the first use.
 void StartTextureMods();
 // --clear-texture-cache: the cache's files removed. --build-texture-cache: every replacement not cached yet added
@@ -45,6 +47,9 @@ bool FLoadTextureMod(const std::vector<uint8_t>& rgba, int dx, int dy, std::vect
 unsigned GlTexFromMod(const std::vector<uint8_t>& rgba, int dx, int dy);
 // True for a texture GlTexFromMod made (the renderer then samples it with the mipmapped samplers).
 bool FTextureIsMod(unsigned tex);
+// Only opaque colour replacements from the selected pack can inherit its surface rules.
+void EnablePackSurfaces(bool enabled);
+bool FTextureIsPackSurface(unsigned tex);
 // The renderer deleted it (render.cpp ResetTextureCache).
 void ForgetModTexture(unsigned tex);
 // SLY2N_TEXSTATS=1 (notes/TEXCACHE_2026-11-10.md): where the textures' time goes. Each world's summary is printed when
@@ -69,7 +74,7 @@ int DumpTexturesCommand(const std::string& dir, const std::string& world);
 // Every world's textures (the boot world and every world record with a file) into DIR, a texture several worlds draw
 // written once. fProgress: "textures I N WORLD" lines on stdout (cane-extractor, the launcher). Returns the count
 // written, or -1.
-int ExportAllTextures(const std::string& dir, bool fProgress);
+int ExportAllTextures(const std::string& dir, bool fProgress, int worldRecords = 0);
 // The world just loaded's textures (the renderer's tables) into dir, each PNG written by the pool (null: at once);
 // setName: the names written so far (a texture several worlds draw is written once). The converter calls it after
 // each world of its crawl (convert.cpp), so no world is loaded twice. Returns the PNGs written or queued.
@@ -77,7 +82,7 @@ class CWorkPool;
 int DumpLoadedWorldTextures(const std::string& dir, std::set<std::string>& setName, CWorkPool* ppool);
 // --export-textures without --convert: every world's textures into DIR (main.cpp: --out, else <installation>/Textures), written into
 // DIR.partial and renamed when complete (an existing DIR is replaced).
-int ExportTexturesCommand(const std::string& dir);
+int ExportTexturesCommand(const std::string& dir, int worldRecords = 0);
 
 // The texture mods streamed: a replacement's load (from the texture cache, else its PNG's read and decode) on the other
 // cores, as one took long enough on a slow disk or CPU to stall the frame that first drew its texture; the original

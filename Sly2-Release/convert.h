@@ -39,7 +39,7 @@ extern bool g_fConvertTextures;
 extern bool g_fConvertWholeWorlds;
 
 // --convert OUT: reads the open disc once and writes the layout into OUT.
-int ConvertCommand(const std::string& out);
+int ConvertCommand(const std::string& out, std::string* failure = nullptr);
 // --convert-list: the crawl's files and their paths, nothing written.
 int ConvertListCommand();
 // A world record's friendly name (the layout's folder and file name: "Paris"; record 1 "Front End"), or nullptr.

@@ -160,18 +160,22 @@ void UpdateJoy(JOY* pjoy, GLFWwindow* pwindow, int frame, const std::vector<JOYP
             abAxis[0] = byteOf(aP[0], false), abAxis[1] = byteOf(aP[1], true), abAxis[2] = byteOf(aP[2], false), abAxis[3] = byteOf(aP[3], true);
         }
     }
-    // (tests, s3-hack: SLY3_HACKGAMEPILOT for player 1 too, when seat 0 is scripted: its stick from the pilot)
+    // Tests: apply each stick the scripted seat pilot provides for player 1.
     if (split3::g_pfnScriptedSeatPilot && split3::Seat0Device() == -3)
     {
         float a[4] = {};
         uint16_t grfP = 0;
         split3::g_pfnScriptedSeatPilot(0, frame, a, &grfP);
-        if (a[0] != 0.0f || a[1] != 0.0f)
+        auto byteOf = [](float g, bool fInvert) {
+            const float u = ((fInvert ? -g : g) + 1.0f) * 0.5f;
+            return static_cast<uint8_t>(std::lround(std::fmin(std::fmax(u, 0.0f), 1.0f) * 255.0f));
+        };
+        for (int stick = 0; stick < 4; stick += 2)
         {
-            auto byteOf = [](float g, bool fInvert) { return static_cast<uint8_t>(std::lround(std::fmin(std::fmax(((fInvert ? -g : g) + 1.0f) * 0.5f, 0.0f), 1.0f) * 255.0f)); };
+            if (a[stick] == 0.0f && a[stick + 1] == 0.0f) continue;
             fScripted = true;
-            abAxis[0] = byteOf(a[0], false);
-            abAxis[1] = byteOf(a[1], true);
+            abAxis[stick] = byteOf(a[stick], false);
+            abAxis[stick + 1] = byteOf(a[stick + 1], true);
         }
         grf |= grfP;
     }
@@ -285,7 +289,8 @@ void GetJoyXYDeflection(const JOYPS2* pjoy, uint8_t bx, uint8_t by, float* px, f
         const float r = d / den;
         if (gMax < r) gMax = r;
     }
-    const float g = (gMax - 0x1.666666p-2f) + (gMax - 0x1.666666p-2f);  // (0x3EB33333 0.35)
+    // (0x3EB33333 0.35, unless Settings.ini's Dead Zone says otherwise: the stick still counts in full from 0.85)
+    const float gDead = g_pcinput.deadZone, d = gMax - gDead, g = gDead == 0x1.666666p-2f ? d + d : d / (0.85f - gDead);
     float u = 0.0f;
     if (!(g < 0.0f)) u = 1.0f < g ? 1.0f : g;
     *pu = u;

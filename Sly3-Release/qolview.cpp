@@ -36,8 +36,9 @@ bool FFourThreeMenuObj(const LO* plo)
 {
     static const bool s_fOff = [] { const char* sz = std::getenv("SLY2N_MENU43"); return sz && sz[0] == '0'; }();
     // (Sly 3: the menu pages, full-screen 4:3 art whose backdrop layers run raggedly past the canvas: the menu's wheel
-    // 1056 and 1057, the pause pages 1062..1065 (Gadget Grid, Buy Gadgets, ...) and 1389 (Jobs / Goals))
-    return !s_fOff && plo && ((plo->oid >= 1062 && plo->oid <= 1065) || plo->oid == 1056 || plo->oid == 1057 || plo->oid == 1389) &&
+    // 1056 and 1057, the pause pages 1062..1065 (Gadget Grid, Buy Gadgets, ...), 1389 (Jobs / Goals) and the European
+    // title's language page 1703)
+    return !s_fOff && plo && ((plo->oid >= 1062 && plo->oid <= 1065) || plo->oid == 1056 || plo->oid == 1057 || plo->oid == 1389 || plo->oid == 1703) &&
            g_display.uiScale.x < 1.0f;
 }
 

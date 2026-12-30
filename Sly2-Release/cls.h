@@ -59,6 +59,7 @@ extern CLS g_acls[CID_Max];
 
 // Fills g_acls from clsgen.inc and binds the native functions. Needs the executable (g_disc) open.
 void InitClasses();
+extern uint32_t g_serialClasses;   // changes when InitClasses fills g_acls: what was worked out from the classes is old
 CLS* PclsFromCid(CID cid);
 bool FHasNativeLoader(uint32_t pfnOrig);  // (vtaudit.cpp) a native LoadXxxFromBrx is bound to the original function
 // The original's FIsCidDerivedFrom (0x15E988): cid is cidBase or one of its descendants.

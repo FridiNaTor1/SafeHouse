@@ -42,6 +42,7 @@ void PrintRef(const CRef& ref, std::string* ps);  // bif.cpp (debug)
 #include "lo.h"
 #include "objmethod.h"
 #include "ref.h"
+#include "region.h"
 #include "savedata.h"
 #include "scpt.h"
 #include "spliceobj.h"
@@ -58,6 +59,10 @@ void PrintRef(const CRef& ref, std::string* ps);  // bif.cpp (debug)
 #include "frontend.h"
 #include "menu.h"
 #include "shop.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/crew.h"
+#include "runtime/world_map.h"
+#endif
 
 #include <algorithm>
 #include <cfloat>
@@ -110,7 +115,8 @@ void TurnPadctlStick(float radCam, float* px, float* py, float* prad, float* pr,
 void StampPadctlState(PADCTL* ppc)
 {
     const float t = g_clock.t;
-    uint32_t grf = ppc->grfbtn & ~ppc->grfbtnPrev;
+    // Splice can supply a 32-bit mask, but PADCTL has timestamps for 16 buttons.
+    uint32_t grf = (ppc->grfbtn & ~ppc->grfbtnPrev) & 0xFFFFu;
     ppc->grfbtnPrev = ppc->grfbtn;
     for (int i = 0; grf; ++i, grf >>= 1)
         if (grf & 1) ppc->atPressed[i] = t;
@@ -140,8 +146,19 @@ std::unordered_map<const LO*, SAFEHOUSE> s_mpsh;
 std::vector<OID> AoidOptionStates(const LO* plo);
 std::vector<OID> AoidAllowed(const LO* plo)
 {
-    if (auto it = s_mpsh.find(plo); it != s_mpsh.end() && it->second.fAllowedSet) return it->second.aoidAllowed;
-    return AoidOptionStates(plo);
+    const auto it = s_mpsh.find(plo);
+    bool useScript = it != s_mpsh.end() && it->second.fAllowedSet;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // At sea the stock pirate script offers only Sly and ThiefNet. The
+    // trial cabin uses its full machine, while shore hubs keep local gates.
+    if (slyforge::commands::atlasApi::inCabin(plo)) useScript = false;
+#endif
+    auto states = useScript ? it->second.aoidAllowed : AoidOptionStates(plo);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (slyforge::voyage::active())
+        std::erase_if(states, [](OID id) { return slyforge::crew::member(id) && !slyforge::crew::available(id); });
+#endif
+    return states;
 }
 void StepSafeHouse(LO* plo, SAFEHOUSE& sh, int d)
 {
@@ -272,8 +289,8 @@ void SetSafeHouseState(SW* psw, LO* plo, int n)
         for (LO* p : std::vector<LO*>(psw->mpcidaplo[cid])) RemoveLo(psw, p);
     // its state machine at the state of the progress "oidPoCurrent" (else its first)
     OID oidSm = static_cast<OID>(plo->U32Field(0, 0x184, static_cast<uint32_t>(-1)));
-    // (Sly 3 +0x194: the option 1516 (Sly 2's 1337) as the loader keeps it)
-    if (oidSm == -1)
+    // A same-world reset can clear the cached OID. Option 1516 retains the authored state machine.
+    if (oidSm <= 0)
         for (const OPT& o : plo->aopt)
             if (o.eopid == S3EOPID(1337) && !o.aval.empty()) oidSm = static_cast<OID>(o.aval[0].n);
     LO* plosm = oidSm != -1 ? PloFindSwObjectByOid(psw, oidSm) : nullptr;
@@ -285,6 +302,13 @@ void SetSafeHouseState(SW* psw, LO* plo, int n)
         const CRef ref = RefGetProgress({"oidPoCurrent"});
         const int v = g_gametasks3.aoidPlayer[0] != -1 ? int(g_gametasks3.aoidPlayer[0]) : ref.m_tagk == TAGK_S32 ? ref.m_n : -1;
         oidState = IsmsFindSm(psm, v) == -1 ? OidFromSmIsms(psm, 0) : v;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // A mission may have handed control to a guest. Avoid opening on a
+        // locked portrait while the machine is still moving to its goal.
+        if (slyforge::crew::member(oidState) && !slyforge::crew::available(oidState) &&
+            IsmsFindSm(psm, slyforge::crew::sly) >= 0)
+            oidState = slyforge::crew::sly;
+#endif
     }
     if (std::getenv("SLY2N_POPRINT"))
         std::printf("safe house %d: sm %d (%s) state %d\n", plo->oid, oidSm, psm ? "found" : "none", oidState);
@@ -343,6 +367,9 @@ void UpdatePadctl(PADCTL* ppc)
         ppc->grfbtn = (j.grfbtn & ~j.grfbtnHandled) | (ppd ? ppd->grfbtnForced : 0);
         ppc->grfbtn = sly2actions::HeldButtons(ppc, ppc->grfbtn, ppd ? ppd->grfbtnForced : 0);
         cmm::DecomposeRotateMatrixPanTilt(pcmView->mat, &radPan, &radTilt);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (!pjoySeat) slyforge::commands::atlasApi::deckInput(ppc->plo,radPan,ppc->grfbtn);
+#endif
     }
     ppc->matCam = cmm::BuildPanTiltMatrix(radPan, radTilt);
     TurnPadctlStick(radPan, &ppc->x, &ppc->y, &ppc->radJoy, &ppc->uJoy, &ppc->uJoyDecay);
@@ -394,17 +421,21 @@ void UpdatePadctl(PADCTL* ppc)
 void SetPadctlControl(PADCTL* ppc, int n)
 {
     ppc->nControl = n;
+    // A viewer or dial can take over after this frame's input sample. Clear the
+    // old actor now, without consuming the new owner's advanced input bindings.
+    if (n == 0) ClearPadctl(ppc);
     if (n == 1) ppc->grfbtnPrev = 0xFFFF;
 }
 
 // orig: 0x001C4660 (the buttons of grf pressed within dt)
 uint32_t GrfPadctlPressedWithin(const PADCTL* ppc, uint32_t grf, float dt)
 {
+    grf &= 0xFFFFu;
     if (sly2actions::Applies(ppc)) return sly2actions::PressedButtons(ppc, grf, dt);
     uint32_t grfRet = 0;
     const float t = g_clock.t;
     for (int i = 0; grf; ++i, grf >>= 1)
-        if ((grf & 1) && t - ppc->atPressed[i] <= dt) grfRet |= 1u << (i & 31);
+        if ((grf & 1) && ppc->atPressed[i] <= t && t - ppc->atPressed[i] <= dt) grfRet |= 1u << i;
     return grfRet;
 }
 
@@ -419,6 +450,7 @@ uint32_t GrfPadctlTakePressed(PADCTL* ppc, uint32_t grf, float dt)
 // orig: 0x001C4738
 void ForgetPadctlPresses(PADCTL* ppc, uint32_t grf)
 {
+    grf &= 0xFFFFu;
     if (sly2actions::Applies(ppc)) sly2actions::ForgetButtons(ppc, grf);
     for (int i = 0; grf; ++i, grf >>= 1)
         if (grf & 1) ppc->atPressed[i] = G_NEG_FLT_MAX;
@@ -609,9 +641,20 @@ void UpdateSafeHouse(LO* plo)
     {
         if (o.eopid != S3EOPID(1338) || o.aval.size() < 3) continue;
         if (o.aval[0].n != oidCur) continue;
-        if (!GrfbtnTakePressed(uint32_t(o.aval[1].n))) continue;
+        // orig3 0x2136A0 (the option's setter; KR 0x214220 stores Circle for every action, whatever the world names)
+        if (!GrfbtnTakePressed(FCircleConfirms() ? BtnMenuConfirm() : uint32_t(o.aval[1].n))) continue;
         const OID oidTarget = o.aval[2].n;
         if (oidTarget == -1) continue;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // Check the actual state on Cross too. A queued animation can still
+        // be leaving a character that the hub script just removed.
+        if (slyforge::voyage::active() && slyforge::crew::member(oidCur))
+        {
+            const auto allowed = AoidAllowed(plo);
+            if (std::find(allowed.begin(), allowed.end(), oidCur) == allowed.end()) return;
+        }
+        if (slyforge::commands::atlasApi::chooseCabinCrew(plo,oidCur)) return;
+#endif
         if (oidTarget == 0x429 || oidTarget == 0x378) SetShopPage(0);   // (Sly 3's ThiefNet 0x429 = 1065; Sly 2's 0x378)
         else
         {
@@ -628,7 +671,7 @@ void UpdateSafeHouse(LO* plo)
     // QoL DEVIATION (U33, see RefSetSafeHouseStates): Episode 4's safe house has no action (option 1338) for Murray
     // and no script 27262 (the other hubs' {9, CROSS, 27262}, which starts the exit script 27254 with Murray as in
     // 27264 / 27266 for Sly / Bentley). Do the same here.
-    if (sh.fMurrayQol && oidCur == 9 && GrfbtnTakePressed(64))
+    if (sh.fMurrayQol && oidCur == 9 && GrfbtnTakePressed(BtnMenuConfirm()))
     {
         LO* pscpt = PloFindSwObjectByOid(g_psw, 27254);
         LO* plo9 = PloFindSwObjectByOid(g_psw, 9);
@@ -660,6 +703,13 @@ void ResetPos(SW*)
     ResetVehicles();
     ResetRopes();
 }
+
+int FSoIgnoresHit3(LO* plo, int)
+{
+    const int player = static_cast<int32_t>(plo->U32Field(0, 0x130, 0xFFFFFFFFu));
+    return plo->U32Field(0, 0x180, 0) != 0 || FActorHitsPaused3(player);
+}
+NATIVEFN3(0x1F42E8, FSoIgnoresHit3);
 
 namespace
 {
@@ -724,6 +774,15 @@ struct INITPOSETTERS
             r.SetOwnedBasic(std::move(pw));
             return r;
         });
+        // The script's SO hit filter calls virtual slot 80. The Canal Chase checks it before deducting boat health.
+        RegisterObjectMethod3(0x10A598, [](LO* plo, const std::vector<CRef>& a) {
+            const int kind = a.empty() ? 0 : a.front().RefCoerceS32().m_n;
+            using PFN = int (*)(LO*, int);
+            const auto pfn = plo && plo->pcls ? reinterpret_cast<PFN>(PvNativeFn(FN3_TAG | plo->pcls->PfnOrig3(80))) : nullptr;
+            CRef r;
+            r.SetBool(pfn && pfn(plo, kind));
+            return r;
+        });
         // Sly 3's SO health: EOPID 937 (option 939) the maximum +0x170 (getter 0x1F43F0, setter 0x1F43F8: then the health
         // set again, clamped), EOPID 938 (option 940) the health +0x16C (getter 0x1F43C8, setter 0x1F43D0: clamped to
         // 0..max). E.g. v_canal's police boat SO 2003 (the reference: 100 / 100 at the chase's start, less per hit): its
@@ -750,9 +809,9 @@ struct INITPOSETTERS
         RegisterObjectSetter3(938, [](LO* plo, const CRef& ref) {   // orig3: 0x1F43D0
             // (s3-hack: a hack object's, e.g. Ep3's windmill job refilling the ship at each hack's activation)
             if (FSetHackHp3(plo, false, NOfRef(ref))) return;
-            if (FPlainSo(plo)) SetSoHealth(plo, NOfRef(ref));
-            else if (GUARD* pg = PguardFromLo(plo)) pg->n33C = std::max(std::min(NOfRef(ref), pg->n338), 0);
-            else if (ACTOR* pa = PactorFromLo(plo); pa && DmgCounterOf(pa)) *DmgCounterOf(pa) = std::max(NOfRef(ref), 0);
+            if (GUARD* pg = PguardFromLo(plo)) pg->n33C = std::max(std::min(NOfRef(ref), pg->n338), 0);
+            // The ship scripts clear the player's SO field. The actor's saved damage counter is separate.
+            else if (FIsLoDerivedFrom(plo, sly3::CID_SO)) SetSoHealth(plo, NOfRef(ref));
         });
         RegisterObjectSetter3(937, [](LO* plo, const CRef& ref) {   // orig3: 0x1F43F8
             if (FSetHackHp3(plo, true, NOfRef(ref))) return;
@@ -778,32 +837,32 @@ PADCTL* PpadctlOfOwner(const PADWRAP3* pw)
 }
 }
 
-CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int optid3)
+CRef RefPadwrap3Option(int bifk, PADWRAP3* pw, int eopid)
 {
     CRef r;
     // (debug: SLY3_PADPRINT=1: the pad object's options asked, its owner and whether it has a controller state)
     if (static const bool s_f = std::getenv("SLY3_PADPRINT") != nullptr; s_f)
     {
         const PADCTL* ppc = PpadctlOfOwner(pw);
-        std::printf("pad3: option %d of %d (bif %d): padctl %s control %d buttons 0x%X x %.2f paused %d joy 0x%X\n", optid3, pw && pw->plo ? pw->plo->oid : -1,
+        std::printf("pad3: EOPID %d of %d (bif %d): padctl %s control %d buttons 0x%X x %.2f paused %d joy 0x%X\n", eopid, pw && pw->plo ? pw->plo->oid : -1,
                     bifk, ppc ? "yes" : "no", ppc ? ppc->nControl : -2, ppc ? ppc->grfbtn : 0, ppc ? ppc->x : 0.0f, g_gamepause.c78, g_joyps2.grfbtn);
     }
     if (bifk != 111) return r;
-    if (optid3 >= 1072 && optid3 <= 1077)
+    if (eopid >= 1081 && eopid <= 1086)
     {
         // orig3: 0x2B58D8 + the descriptor's offset: INPUT_INTERFACE_DATA {leftX, leftY, leftAmount, rightX, rightY,
         // rightAmount} = the PADCTL's x, y, uJoy, x2, y2, uJoy2
         const PADCTL* ppc = PpadctlOfOwner(pw);
         const float ag[] = {ppc ? ppc->x : 0.0f, ppc ? ppc->y : 0.0f, ppc ? ppc->uJoy : 0.0f,
                             ppc ? ppc->x2 : 0.0f, ppc ? ppc->y2 : 0.0f, ppc ? ppc->uJoy2 : 0.0f};
-        r.SetF32(ag[optid3 - 1072]);
+        r.SetF32(ag[eopid - 1081]);
         return r;
     }
-    if (optid3 == 1078 || optid3 == 1079)
+    if (eopid == 1087 || eopid == 1088)
     {
         auto pm = std::make_shared<CMethod>();
         pm->m_pbasic = pw;
-        if (optid3 == 1078)
+        if (eopid == 1087)
         {
             // orig3: 0x10B400 (int mask, float dt) -> 0x1A7A80: the buttons pressed within dt, taken
             pm->m_crefReq = 2;

@@ -1,0 +1,107 @@
+SlyForge Studio | Windows x64 preview
+
+Nederlands
+
+De ZIP is gecomprimeerd. De ruimte die Setup vermeldt is de vrije
+schijfruimte voor de installatie, inclusief tijdelijke werkruimte.
+
+1. Controleer de SHA-256 van het gedownloade ZIP-bestand aan de hand van de
+   bijbehorende GitHub Actions-samenvatting. Pak de hele ZIP uit in een
+   korte lokale map. Laat Setup.exe, Payload en Source bij elkaar staan.
+2. Open Setup.exe. Dit voorbeeld is niet digitaal ondertekend. Controleer
+   eerst de herkomst. Open geen onbetrouwbare kopie.
+3. De setup controleert of Microsoft .NET 9 Desktop x64 al aanwezig is.
+   Ontbreekt het, dan vraagt de setup afzonderlijk of je het meegeleverde
+   Microsoft-installatieprogramma wilt openen. Dit kan Windows wijzigen
+   en om beheerdersrechten vragen. Kies Nee om af te breken.
+4. Sluit Studio, Blender en alle testvensters. Kies Installeren of Bijwerken.
+   Een nieuwe installatie komt in %LOCALAPPDATA%\Programs\SlyForge Studio.
+   Bij een herkende versie gebruikt Setup de bestaande map. De vorige map
+   blijft als herstelkopie ernaast staan. Bewaar het pad dat Setup toont.
+5. Je kunt snelkoppelingen in het startmenu en op het bureaublad toevoegen.
+   Bestaande koppelingen blijven staan. Bij een omgeleid bureaublad of
+   startmenu laat Setup de koppelingen daar altijd ongemoeid. Windows kan
+   .slyn-projecten met Studio openen. Een andere standaardapp blijft behouden.
+6. Kies Studio openen. Blender staat in Blender\blender.exe. Voor een
+   speeltest heb je je eigen correct uitgepakte speldata nodig.
+
+Bijwerken en verwijderen
+
+Controleer eerst of je een eigen reservekopie hebt van belangrijke projecten.
+Een losse oudere preview zonder installatiemarkering wordt niet overschreven.
+Bewaar die map buiten Programs voordat je de installatie herhaalt.
+Setup behoudt bewerkte voorbeelden en eigen bestanden. De oude compiler,
+runtime en vervangen programmabestanden blijven alleen in de herstelmap.
+
+Ga naar Windows-instellingen > Apps > Geïnstalleerde apps > SlyForge Studio.
+Kies Verwijderen en bevestig. Sluit de editor en bijbehorende tools vooraf.
+Je projecten, aangepaste voorbeelden en voorkeuren blijven staan. Gewijzigde
+programmaonderdelen vind je terug in een aparte map .sf-kept-* naast Studio.
+De herstelkopie en de gedeelde Microsoft-runtime blijven behouden. Setup kan
+een tijdelijke kopie van zichzelf achterlaten in de Windows-map voor
+tijdelijke bestanden. Een koppeling op een omgeleid bureaublad kun je na
+het verwijderen van Studio zelf wissen.
+
+English
+
+The ZIP is compressed. Setup shows the free disk space needed to install
+Studio, including temporary working space.
+
+1. Compare the downloaded ZIP's SHA-256 with the corresponding GitHub Actions
+   summary. Extract the entire archive into a short local path. Keep Setup.exe,
+   Payload and Source together.
+2. Open Setup.exe. This preview is unsigned. Confirm its origin first.
+3. Setup checks for Microsoft .NET 9 Desktop x64. If it is missing, a separate
+   prompt asks whether to open the included Microsoft installer. It may make
+   system changes and request administrator privileges. Choose No to cancel.
+4. Close Studio, Blender and all playtest windows. Choose Install or Update.
+   A new installation uses %LOCALAPPDATA%\Programs\SlyForge Studio.
+   Setup updates a recognized installation in its original folder. It
+   keeps the entire previous folder alongside it. Save the recovery path
+   displayed by Setup.
+5. Optionally add Start menu and desktop shortcuts. Existing shortcuts are
+   kept. Setup always leaves shortcuts in redirected desktop and Start menu
+   folders alone. Windows can open .slyn projects in Studio. If another
+   application is already the default, that choice stays in place.
+6. Choose Open Studio. Blender is under Blender\blender.exe. Playing requires
+   your own correctly extracted game data.
+
+Updating and removing Studio
+
+Back up important projects before updating. Setup leaves an older standalone
+preview without an installation marker untouched. Move that directory
+outside Programs before retrying. Edited samples and personal files are kept.
+The old toolchain, runtime and replaced program files stay in the recovery
+folder only.
+
+Close Studio and its tools. Go to Windows Settings > Apps > Installed apps >
+SlyForge Studio. Choose Uninstall and confirm. Your edited samples, projects
+and preferences stay in place. Modified program components move to a separate
+.sf-kept-* folder next to Studio. The recovery copy and shared .NET runtime
+are kept. A temporary copy of the removal tool may remain in the Windows
+temporary folder. You can remove a leftover shortcut on a redirected desktop
+yourself after uninstalling Studio.
+
+Sources and notices
+
+ORIGIN.json identifies the exact SafeHouse revision, Actions runs, archive
+digests and external downloads. SHA256SUMS.txt lists the packaged inputs.
+Keep these files, notices and matching source with this preview.
+
+Blender is a separate, unmodified program. Its official ZIP includes the
+copyright and license directories. This package includes the matching
+Blender 4.5.18 source archive at Source/blender-4.5.18.tar.xz.
+https://download.blender.org/release/Blender4.5/
+https://download.blender.org/source/
+https://www.blender.org/about/license/
+
+The shared FFmpeg libraries use the minimal SafeHouse configuration.
+See Source/ffmpeg-7.1.1.tar.xz and WorldEditor/licenses/ffmpeg.
+https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz
+
+Open Samples/astra-jetpack-pro/Astra Jetpack Pro.slyn to edit the jetpack.
+Copy a sample folder to your projects before saving your own changes.
+
+The installed licenses and WorldEditor/licenses directories contain the
+editor, toolchain and native host notices. Do not treat this test preview
+as a public release or remove a bundled license or source archive.

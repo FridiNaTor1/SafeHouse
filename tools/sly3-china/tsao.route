@@ -1,0 +1,9 @@
+after-warp 0
+waittask 3620 1 5400
+waitpo 24 240
+chase 0x41 68943 85 1165 -10000 5000 walk follow press=SQUARE@0+5,SQUARE@16+5,SQUARE@32+5,SQUARE@48+5
+chase 0x41 68943 85 1935 -10000 5000 run follow press=SQUARE@0+5,SQUARE@16+5,SQUARE@32+5,SQUARE@48+5
+waittask 3622 2 4100
+wait 560
+waittask 3628 1 800
+wait 300

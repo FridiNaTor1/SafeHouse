@@ -1,0 +1,10 @@
+*.json text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.cjs text eol=lf
+*.py text eol=lf
+*.slyn binary
+*.sly3mod binary
+*.glb binary
+*.blend binary
+*.png binary

@@ -145,8 +145,8 @@ GjkResult gjk(const ConvexShape& A, const Transform& xa, const ConvexShape& B, c
 
 // penetrating cores: the face axis of least overlap (normal from B to A)
 bool satPenetration(const ConvexShape& A, const Transform& xa, const ConvexShape& B, const Transform& xb, ContactPoint& out) {
-    std::vector<Vec3> va, vb;
-    std::vector<float> pa, pb;
+    static thread_local std::vector<Vec3> va, vb;
+    static thread_local std::vector<float> pa, pb;
     A.polytope(va, pa);
     B.polytope(vb, pb);
     Gjk g{A, xa, B, xb};
@@ -267,8 +267,8 @@ bool closestPoint(const ConvexShape& a, const Transform& xa, const ConvexShape& 
         return out.distance <= tolerance;
     }
     const GjkResult r = gjk(a, xa, b, xb);
-    std::vector<Vec3> va, vb;
-    std::vector<float> pa, pb;
+    static thread_local std::vector<Vec3> va, vb;
+    static thread_local std::vector<float> pa, pb;
     a.polytope(va, pa);
     b.polytope(vb, pb);
     if (pa.empty() && pb.empty()) {  // capsules / cylinders / spheres: GJK alone
@@ -292,10 +292,15 @@ bool closestPoint(const ConvexShape& a, const Transform& xa, const ConvexShape& 
         const float sep = dot(lowA.a, n) - dot(lowA.b, n);
         if (sep > best) best = sep, bn = n;
     };
-    if (!r.overlap) test((r.pa - r.pb) / r.dist);
+    if (!r.overlap) {
+        test((r.pa - r.pb) / r.dist);
+        // (the axes below only raise `best`)
+        if (best - a.radius - b.radius > tolerance) return false;
+    }
     for (size_t i = 0; i + 4 <= pb.size(); i += 4) test(rotate(xb.r, Vec3{pb[i], pb[i + 1], pb[i + 2]}));
     for (size_t i = 0; i + 4 <= pa.size(); i += 4) test(-rotate(xa.r, Vec3{pa[i], pa[i + 1], pa[i + 2]}));
-    std::vector<Vec3> ea, eb;
+    static thread_local std::vector<Vec3> ea, eb;
+    ea.clear(), eb.clear();
     edgeDirs(a, xa, ea);
     edgeDirs(b, xb, eb);
     const Vec3 ca = xa.apply(a.anyPoint()), cb = xb.apply(b.anyPoint());
@@ -351,14 +356,15 @@ void convexManifold(const ConvexShape& a, const Transform& xa, const ConvexShape
         }
         return;
     }
-    std::vector<Vec3> va, vb;
-    std::vector<float> pa, pb;
+    static thread_local std::vector<Vec3> va, vb;
+    static thread_local std::vector<float> pa, pb;
     a.polytope(va, pa);
     b.polytope(vb, pb);
     if (va.empty() || vb.empty()) return;  // spheres / capsules / cylinders: one point
     const Vec3 n = cp.normal;
     // A's vertices against B's faces, and B's vertices against A's faces, with the manifold normal
-    std::vector<ContactPoint> cand;
+    static thread_local std::vector<ContactPoint> cand;
+    cand.clear();
     for (const auto& v : va) {
         const Vec3 w = xa.apply(v);
         Vec3 fn;

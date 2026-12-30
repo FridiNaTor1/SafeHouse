@@ -63,6 +63,23 @@ bool Project::open(const fs::path& d, const Installation& inst, std::string& err
 
 bool Project::save(std::string& error) {
     const fs::path files = dir / cane::mods::kFilesFolder;
+    // Adding and then removing a placement can return the shared group
+    // table exactly to its installed bytes. Keep the undo history, but
+    // omit this redundant override from the saved Sly 3 project.
+    if (game == "sly3") {
+        for (auto it = m_parts.begin(); it != m_parts.end();) {
+            const auto& rel = it->first;
+            std::vector<uint8_t> original;
+            if (rel.ends_with("/World/Groups.bin") && safeRel(rel) &&
+                readFile(installDir / pathOf(rel), original) && original == it->second) {
+                std::error_code ec;
+                fs::remove(files / pathOf(rel), ec);
+                if (ec) { error = "cannot remove unchanged " + rel + ": " + ec.message(); return false; }
+                it = m_parts.erase(it);
+            }
+            else ++it;
+        }
+    }
     for (const std::string& rel : m_removed)
         if (!m_parts.count(rel)) {
             std::error_code ec;
@@ -116,8 +133,19 @@ void Project::end() {
         m_undo.push_back(std::move(*m_open));
         m_redo.clear();
         m_dirty = true;
+        ++m_revision;
     }
     m_open.reset();
+}
+
+void Project::cancel() {
+    if (!m_open) return;
+    for (auto it = m_open->edits.rbegin(); it != m_open->edits.rend(); ++it) {
+        if (it->before) m_parts[it->rel] = std::move(*it->before);
+        else m_parts.erase(it->rel);
+    }
+    m_open.reset();
+    m_depth = 0;
 }
 
 bool Project::setPart(const std::string& rel, std::vector<uint8_t> ab) {
@@ -249,6 +277,7 @@ const Step* Project::undo() {
     const Step& s = m_redo.back();
     for (auto it = s.edits.rbegin(); it != s.edits.rend(); ++it) apply(*it, false);
     m_dirty = true;
+    ++m_revision;
     return &s;
 }
 
@@ -259,6 +288,7 @@ const Step* Project::redo() {
     const Step& s = m_undo.back();
     for (const PartEdit& e : s.edits) apply(e, true);
     m_dirty = true;
+    ++m_revision;
     return &s;
 }
 

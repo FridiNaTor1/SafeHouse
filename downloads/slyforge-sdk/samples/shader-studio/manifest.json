@@ -1,0 +1,23 @@
+{
+  "id": "shader-engine",
+  "version": "1.0.0",
+  "runtime": {
+    "abi": "0.1",
+    "entrypoint": "binaries/main.wasm"
+  },
+  "permissions": [
+    "runtime.basic",
+    "hud.write",
+    "world.read"
+  ],
+  "settings": {
+    "sf_shader_strength": {
+      "type": "number",
+      "label": "Intensity",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "step": 0.05
+    }
+  }
+}

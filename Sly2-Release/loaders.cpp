@@ -1,4 +1,5 @@
 int IspliceBlockCur(struct SW* psw);
+#include "../platform/switch/xf_links.h"
 #include <execinfo.h>
 #include "wr.h"
 #include "editrec.h"
@@ -56,7 +57,7 @@ void SetLoChannel(LO* plo, XF* pxf)
     if (FIsLoDerivedFrom(plo, 0x30))
     {
         ALO* palo = static_cast<ALO*>(plo);
-        if (!palo->axf.empty() && !palo->axf[0]->pxfRef) palo->axf[0]->pxfRef = pxf;
+        if (!palo->axf.empty() && !palo->axf[0]->pxfRef) CaneXf::SetRef(palo->axf[0]->pxfRef, pxf);
     }
     else if (FIsLoDerivedFrom(plo, 3) && !static_cast<LOX*>(plo)->pxf) static_cast<LOX*>(plo)->pxf = pxf;
 }

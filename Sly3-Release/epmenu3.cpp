@@ -1,8 +1,12 @@
 // See epmenu3.h. Ported from the Sly 3 asm (orig3 addresses in the comments).
 
 #include "epmenu3.h"
+#include "mod_test_world.h"
+#include "replay.h"
+#include "runtime/voyage_end.h"
 #include "duel3.h"
 #include "galleon3.h"
+#include "booty.h"
 #include "clock.h"
 #include "joy.h"
 #include <cstring>
@@ -29,6 +33,7 @@ int NRandInRange(int nLow, int nHigh);   // (util.h: 0x11D3F8)
 #include "worldaccess.h"
 #include "game/sly3.h"
 #include "game/loaders3.h"
+#include "game/task3.h"
 #include "animfind.h"
 #include "outfit3.h"
 #include "challenge3.h"
@@ -58,7 +63,6 @@ constexpr uint32_t VA_PART_PAGE_OUT = 0x344ED8;// state 10's
 constexpr uint32_t VA_NAMES = 0x344F00;        // S32[9]: the episodes' names (text ids)
 constexpr uint32_t VA_JOBS = 0x349B20;         // 9 x {count, char**}: an episode's jobs (its completion)
 constexpr uint32_t VA_CHALLENGES = 0x349B68;   // 9 x {count, char**}: its challenges (the percent)
-constexpr uint32_t VA_MOVIE_KEYS0 = 0x3179F8;  // the movies' 64-byte keys (the Bonus Movies' first five rules)
 // the parts (Sly 2's 0x3xx + 103)
 constexpr int PART_LIST_SHOW = 0x382, PART_UP = 0x384, PART_DOWN = 0x383;
 constexpr int SND_REFUSED = 0x36;   // (PsndNewPlain(0x36): an end of the wheel / a closed entry)
@@ -135,7 +139,7 @@ const char* SzEp(int iep) { return sly3::SzEpisode(iep); }
 bool FAllOpen()
 {
     static const bool s_fEnv = std::getenv("SLY3_EPMALLOPEN") != nullptr;
-    return s_fEnv || UElf(VA_ALL_OPEN);
+    return s_fEnv || FCheatAllEpisodes() || UElf(VA_ALL_OPEN);
 }
 
 // ------------------------------------------------------------ the lists (class 0x9D, game/loaders3.h LOLIST9D3)
@@ -197,7 +201,7 @@ void RegisterList(SW* psw, LOLIST9D3* pl)
             const uint32_t idKey = w(pk, 8) ^ w(pk, 0x38);
             for (int k = 0; k < 5; ++k)
             {
-                const uint8_t* pe = g_disc.PbElf(VA_MOVIE_KEYS0 + 0x40u * uint32_t(k), 0x40);
+                const uint8_t* pe = g_disc.PbMovieKey(k);
                 if (!pe || (w(pe, 8) ^ w(pe, 0x38)) != idKey) continue;
                 switch (k)
                 {
@@ -266,7 +270,7 @@ bool FCurEntry(const EPMENU3& p, EPENT* pe)
 // orig3: 0x0017C1C0: the entry can be chosen
 bool FEntryOpen(const EPMENU3& p, const EPENT& e)
 {
-    if (FAllOpen() || FCheatAllEpisodes()) return true;   // (0x3448E0: the cheat code R1 U U R1 R1 D, cheat.h)
+    if (FAllOpen()) return true;
     switch (e.kind)
     {
     case 0:   // the Intro and the last episode cannot be started again once complete
@@ -317,6 +321,22 @@ int IdPartState(const EPMENU3& p)
 
 void Refused() { PsndStartSound(SND_REFUSED); }
 
+void ShowPageEntries(EPMENU3& p)
+{
+    const int c = CEntries(p.cur);
+    for (int i = 0; i < c; ++i)
+    {
+        const EPENT e = Ent(p.cur, i);
+        SelectScreenObjPart(p.plo, FEntryOpen(p, e) ? (p.isel == i ? e.idChosen : e.idNormal) : e.idClosed);
+    }
+}
+
+void ShowListArrows(EPMENU3& p)
+{
+    SelectScreenObjPart(p.plo, s_plistCur && FListPrev(s_plistCur) ? PART_LPREV_ON : PART_LPREV_OFF);
+    SelectScreenObjPart(p.plo, s_plistCur && FListNext(s_plistCur) ? PART_LNEXT_ON : PART_LNEXT_OFF);
+}
+
 // orig3: 0x0017C328
 void SetEpState(EPMENU3& p, int s, int pending)
 {
@@ -345,17 +365,7 @@ void SetEpState(EPMENU3& p, int s, int pending)
     case 1: case 2: SelectScreenObjPart(p.plo, PART_LIST_SHOW); break;
     case 3: SelectScreenObjPart(p.plo, PART_UP); break;
     case 4: SelectScreenObjPart(p.plo, PART_DOWN); break;
-    case 6: case 7: case 10:
-    {
-        // the page's entries: open (chosen or not) or closed
-        const int c = CEntries(p.cur);
-        for (int i = 0; i < c; ++i)
-        {
-            const EPENT e = Ent(p.cur, i);
-            SelectScreenObjPart(p.plo, FEntryOpen(p, e) ? (p.isel == i ? e.idChosen : e.idNormal) : e.idClosed);
-        }
-        break;
-    }
+    case 6: case 7: case 10: ShowPageEntries(p); break;
     case 8: NextEntry(p, -1); break;
     case 9: NextEntry(p, 1); break;
     case 11: case 16: case 21: case 27:
@@ -374,9 +384,7 @@ void SetEpState(EPMENU3& p, int s, int pending)
                     FStreamGroup97(s_plistCur->oid, powner);
         }
         else if (s_plistCur) ListStep(s_plistCur, s == 13 || s == 18 || s == 23 || s == 29 ? -1 : 1);
-        const bool fPrev = s_plistCur && FListPrev(s_plistCur), fNext = s_plistCur && FListNext(s_plistCur);
-        SelectScreenObjPart(p.plo, fPrev ? PART_LPREV_ON : PART_LPREV_OFF);
-        SelectScreenObjPart(p.plo, fNext ? PART_LNEXT_ON : PART_LNEXT_OFF);
+        ShowListArrows(p);
         break;
     }
     default: break;
@@ -540,12 +548,32 @@ void StartEpisode3(SW* psw, int iep, int grfExtra)
 {
     if (iep < 0 || iep >= 9) return;
     std::printf("flow: episode %d %s started from %s\n", iep, SzEp(iep), grfExtra & 0x40 ? "a save" : "the chooser");
-    // orig3 0x289198: the Intro not complete: its binocucom task 1798 in m_ext (35); else the episode's first world
-    // (0x2EDFB0) at the default point. (TODO(sly3): its progress "episodeCurrent" and the saved checkpoint task /
-    // world it resumes at (SW +0x4074..+0x4080), the China / Pirate special cases.)
+    // orig3 0x289198: start the incomplete Intro at its own task, or load the episode's first world.
     if (iep == sly3::EP_Intro && !FEpisodeComplete3(iep))
     {
-        RequestTaskStart(psw, 35, 1798, -1, grfExtra);
+        constexpr OID oidFirst = 1798;
+        OID oidResume = oidFirst;
+        if (grfExtra & 0x40)
+        {
+            const TASK3* first = PtaskFind3(oidFirst);
+            std::vector<const TASK3*> visited;
+            auto savedNumber = [](const std::vector<int16_t>& key) {
+                if (key.empty()) return 0;
+                const CRef r = RefGetProgressKey(key);
+                return r.m_tagk == TAGK_S32 ? r.m_n : 0;
+            };
+            // Only authored checkpoints the player reached can replace the opening checkpoint.
+            for (const TASK3* task = first; task && first->pjob && task->pjob == first->pjob;
+                 task = task->anext.size() == 1 ? task->anext.front() : nullptr)
+            {
+                if (std::find(visited.begin(), visited.end(), task) != visited.end()) break;
+                visited.push_back(task);
+                if (task->iworld == sly3::WORLD_PROLOGUE && task->idChk >= 0 &&
+                    (savedNumber(task->akeyActivated) > 0 || savedNumber(task->akeyState) >= 2))
+                    oidResume = task->oid;
+            }
+        }
+        RequestTaskStart(psw, sly3::WORLD_PROLOGUE, oidResume, -1, grfExtra);
         return;
     }
     int iworld = NElf(sly3::VA_EPISODE_WORLDS + 4u * uint32_t(iep));
@@ -582,6 +610,68 @@ void StartEpisode3(SW* psw, int iep, int grfExtra)
     }
     if (iworld < 0) return;
     RequestWorldWarp(psw, iworld, sly3::POINT_DEFAULT, -1, grfExtra);
+}
+
+namespace
+{
+void QueueEpisodeIntro3(int episode)
+{
+    if (DtEpisode3(episode) != 0.0f) return;
+    if (const auto key = UElf(VA_INTRO_MOVIE + 4u * uint32_t(episode)))
+        QueueMovie(g_disc.PbElf(key, sly3::CB_KEY));
+}
+}
+
+bool slyforge::voyage::startEpisode(SW* world, int episode)
+{
+    if (!world || world != g_psw || !sly3::FModTestWorld(world) || !g_transition.fWorldDataLoaded ||
+        g_transition.iwrecCur != g_disc.IworldFromName("p_at_sea") || g_transition.fPending ||
+        g_transition.fWipeReq || g_transition.wipes != WIPES_Idle || FMoviesQueued() ||
+        episode < sly3::EP_Venice || episode > sly3::EP_Isle || FEpisodeComplete3(episode))
+        return false;
+
+    // The sea trial can leave a player or checkpoint from the Pirate world.
+    // Let the same episode selector as the chooser pick the actual first world
+    // and task, including China's opening, the ship and the Isle's checkpoint.
+    const auto previous = g_gametasks3;
+    g_gametasks3 = {};
+    StartEpisode3(world, episode);
+    if (!g_transition.fPending)
+    {
+        g_gametasks3 = previous;
+        return false;
+    }
+    QueueEpisodeIntro3(episode);
+    return true;
+}
+
+bool slyforge::voyage::redirectEnding(SW* world, int dockRecord)
+{
+    const int episode = IepisodeCur();
+    if (!world || world != g_psw || !g_transition.fWorldDataLoaded || !g_transition.fPending ||
+        g_transition.fWipeReq || FMoviesQueued() || FChallengeRunning3() || FReplayActive() ||
+        episode < sly3::EP_Venice || episode > sly3::EP_Isle ||
+        dockRecord != NElf(sly3::VA_EPISODE_WORLDS + 4u * uint32_t(episode)))
+        return false;
+
+    // UpdateExit owns state 5 until unload. A pause-menu return, retry, interior
+    // change or challenge must never look like the episode's closing movie.
+    const auto* exit = dynamic_cast<const LOXSHAPE*>(world->ploExitPending);
+    const auto& req = g_transition.req;
+    if (!exit || exit->nState != 5 || exit->aabKey.size() < 2 || req.flags != TRANSF_INPLACE3 ||
+        IworldOfChk(req.abChk) != 0 || IworldOfChk(exit->aabKey.front().data()) != 0 ||
+        !FEpisodeComplete3(episode))
+        return false;
+    if (std::none_of(g_tasks3.ajob.begin(), g_tasks3.ajob.end(), [exit](const auto& job) {
+            return job->ploExit == exit && FJobDone3(job.get());
+        }))
+        return false;
+
+    // Keep progress, rewards and the completed movie batch. A fresh request
+    // discards the finale's checkpoint and avoids resetting a boss room in place.
+    g_gametasks3 = {};
+    RequestWorldWarp(world, dockRecord, sly3::POINT_DEFAULT, -1);
+    return true;
 }
 
 // ------------------------------------------------------------ the chooser
@@ -650,6 +740,42 @@ int IdQuadShaderAlias3(int idTexture)
     return OidStreamedShader97(pl->oid, i);
 }
 
+// Rebuild the choices cached at world start without re-entering the chooser's autosave state.
+void RefreshEpMenuChoices3(SW* psw)
+{
+    if (!FEpMenu3Active() || s_pswEpm != psw) return;
+    EPMENU3& p = s_epm3;
+    for (LO* q : AploOfClass(psw, 0x9D))
+    {
+        auto* list = static_cast<LOLIST9D3*>(q);
+        const int old = list->isel;
+        RegisterList(psw, list);
+        if (p.state >= 0 && old >= 0 && old < int(list->arow.size()) && list->arow[size_t(old)].fAvail)
+            list->isel = old;
+    }
+    // The backdrop groups up to the last complete episode.
+    p.abag.clear();
+    p.bagGroups = BAG{};
+    int iepDone = 8;
+    while (iepDone >= 2 && !FAllOpen() && !FEpisodeComplete3(iepDone)) --iepDone;
+    const int cgroup = NElf(VA_BG_GROUP + 4 * uint32_t(iepDone));
+    for (int i = 0; i <= cgroup && i < 8; ++i)
+    {
+        BAG bag;
+        const int c = NElf(VA_BG_LISTS + 8 * uint32_t(i));
+        const uint32_t va = UElf(VA_BG_LISTS + 8 * uint32_t(i) + 4);
+        for (int k = 0; k < c; ++k) bag.a.push_back(NElf(va + 4 * uint32_t(k)));
+        bag.i = bag.a.size();
+        p.abag.push_back(std::move(bag));
+        p.bagGroups.a.push_back(i);
+    }
+    p.bagGroups.i = p.bagGroups.a.size();
+    p.max = 8;
+    while (p.max >= 2 && !FAllOpen() && DtEpisode3(p.max) == 0.0f && !FEpisodeComplete3(p.max - 1)) --p.max;
+    if (p.state == 7) ShowPageEntries(p);
+    if (s_plistCur) ShowListArrows(p);
+}
+
 void StartEpMenu3(SW* psw)
 {
     g_pfnQuadShaderAlias = IdQuadShaderAlias3;
@@ -711,25 +837,7 @@ void StartEpMenu3(SW* psw)
     // the lists registered (their post-load 0x17AB08, run when dvd_menu loads: the open rows read the progress then)
     s_aplist = {};
     s_plistCur = nullptr;
-    for (LO* q : AploOfClass(psw, 0x9D)) RegisterList(psw, static_cast<LOLIST9D3*>(q));
-    // the backdrop's groups: up to the one of the last complete episode
-    int iepDone = 8;
-    while (iepDone >= 2 && !FAllOpen() && !FCheatAllEpisodes() && !FEpisodeComplete3(iepDone)) --iepDone;
-    const int cgroup = NElf(VA_BG_GROUP + 4 * uint32_t(std::max(0, iepDone)));
-    for (int i = 0; i <= cgroup && i < 8; ++i)
-    {
-        BAG bag;
-        const int c = NElf(VA_BG_LISTS + 8 * uint32_t(i));
-        const uint32_t va = UElf(VA_BG_LISTS + 8 * uint32_t(i) + 4);
-        for (int k = 0; k < c; ++k) bag.a.push_back(NElf(va + 4 * uint32_t(k)));
-        bag.i = bag.a.size();
-        p.abag.push_back(std::move(bag));
-        p.bagGroups.a.push_back(i);
-    }
-    p.bagGroups.i = p.bagGroups.a.size();
-    // the last episode open: one played, or whose previous one is complete
-    p.max = 8;
-    while (p.max >= 2 && !FAllOpen() && !FCheatAllEpisodes() && DtEpisode3(p.max) == 0.0f && !FEpisodeComplete3(p.max - 1)) --p.max;
+    RefreshEpMenuChoices3(psw);
     switch (s_ret.state)
     {
     case 1: p.cur = s_ret.cur; SetEpState(p, 1, -1); break;
@@ -745,7 +853,8 @@ void StartEpMenu3(SW* psw)
     }
     default: p.cur = p.max; SetEpState(p, 0, -1); break;
     }
-    s_ret = EPRETURN{};   // (0x185638)
+    s_ret = EPRETURN{};   // (0x185638, with the booty's records)
+    ResetBootyTransport3();
     if (std::getenv("SLY3_EPMLISTPRINT"))
     {
         auto opts = [](LO* q) {
@@ -834,8 +943,7 @@ void UpdateEpMenu3(SW* psw)
             switch (e.kind)
             {
             case 0:   // Start / Continue Episode
-                if (DtEpisode3(p.cur) == 0.0f && UElf(VA_INTRO_MOVIE + 4 * uint32_t(p.cur)))
-                    QueueMovie(g_disc.PbElf(UElf(VA_INTRO_MOVIE + 4 * uint32_t(p.cur)), 64));
+                QueueEpisodeIntro3(p.cur);
                 StartEpisode3(psw, p.cur);
                 break;
             case 1:   // a movie, then the chooser again on this entry
@@ -1004,7 +1112,7 @@ bool FStrEpMenu3(int id, std::string* pstr)
     }
     switch (id)
     {
-    case 1478: *pstr = FEpMenu3Active() ? text(DtEpisode3(p.cur) <= 0.0f ? 0x85 : 0x86) : ""; return true;   // 0x17C7A8
+    case 1478: *pstr = FEpMenu3Active() ? text(IdText(DtEpisode3(p.cur) <= 0.0f ? 0x85 : 0x86)) : ""; return true;   // 0x17C7A8
     case 1479:   // 0x17C848: "%d%%"
     {
         if (!FEpMenu3Active()) { pstr->clear(); return true; }
@@ -1022,7 +1130,7 @@ bool FStrEpMenu3(int id, std::string* pstr)
         *pstr = ach;
         return true;
     }
-    case 1499: *pstr = text(0x4F) + " : " + SzMenuBackGlyph(); return true;   // 0x17C950 "Back : &2T&."
+    case 1499: *pstr = text(IdText(0x4F)) + " : " + SzMenuBackGlyph(); return true;   // 0x17C950 "Back : &2T&."
     case 1500:   // 0x17CFC0: the episode's name
         *pstr = FEpMenu3Active() && p.cur >= 0 && p.cur < 9 ? text(NElf(VA_NAMES + 4 * uint32_t(p.cur))) : "";
         return true;
@@ -1049,13 +1157,13 @@ bool FStrEpMenu3(int id, std::string* pstr)
                 *pstr = text(int(pnode->U32Field3(0, 0x44, 0xFFFFFFFFu)));
                 break;
             case 1486: case 1491:   // ("%s : &2X&." and, with the object's +0x54, "\n%s : &2S&.")
-                *pstr = text(mode == 1 ? 128 : 131) + " : " + SzMenuConfirmGlyph();
+                *pstr = text(IdText(mode == 1 ? 128 : 131)) + " : " + SzMenuConfirmGlyph();
                 // (the "... in 3-D : Square" line of a 3-D job; only with the 3D Mode setting on: gauge3.h FAsk3d3)
-                if (fFlags && FAsk3d3()) *pstr += "\n" + text(mode == 1 ? 129 : 132) + " : &2S&.";
+                if (fFlags && FAsk3d3()) *pstr += "\n" + text(IdText(mode == 1 ? 129 : 132)) + " : &2S&.";
                 break;
             case 1488:
-                if (mode == 1) *pstr = text(127);
-                else if (mode == 0) *pstr = text(130);
+                if (mode == 1) *pstr = text(IdText(127));
+                else if (mode == 0) *pstr = text(IdText(130));
                 break;
             default: break;
             }

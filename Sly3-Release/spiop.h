@@ -3,7 +3,7 @@
 // spiop: Sucker Punch's IOP plugin to 989snd ('SUKR', 0x524B5553) that streams the music and the dialog from
 // the disc. Three tracks (index 0 the world's resident ambience, 1 the music, 2 dialog; the index is also the
 // 989snd volume group). A track plays a "VAGp" file (dialog: mono, its rate in the header) or a " KPV" VPK
-// (music: 2..5 channels interleaved by 0x1000 bytes, header 0x800, {vol, id, pan} per channel at 0x18, loop
+// (music: up to seven channels interleaved by 0x1000 bytes, header 0x800, {vol, id, pan} per channel at 0x18, loop
 // start at 0x7FC; two channels with the same id are one stereo stream). The game's sound object sets each
 // channel id's volume (the music's stems). (PC) A converted installation's tracks are WAV (FLAC for the European
 // dialog): the frames the ADPCM decodes to, the VPK's channel table and loop in the WAV's chunks (wavfile.h).
@@ -13,6 +13,9 @@
 
 #include <cstdint>
 #include <string>
+
+// The USA Outback track has three stereo stems and one mono stem.
+inline constexpr uint32_t kVpkMaxChannels = 7;
 
 enum SPIOPF : uint32_t
 {

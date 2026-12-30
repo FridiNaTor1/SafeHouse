@@ -10,17 +10,19 @@
 
 namespace cane::ui::fixtures {
 struct Options {
-    // game | install | install-progress | settings[:category] | about[:section] | desktop-shortcut[-done] | sly3-notice |
+    // game | install | install-progress | settings[:category] | about[:section] | desktop-shortcut[-done] |
     // quit-confirm
     std::string screen = "game";
     std::optional<GameId> game; // --game KEY (default: the remembered game)
     int width = 1280, height = 800;
     bool installed = false;     // --installed-fixture: Sly 1 installed
+    std::string sly3Region;     // --sly3-installed-fixture europe|usa
     bool sly2Installed = false; // --sly2-installed-fixture: Sly 2 files installed
     bool sly2Runtime = false;   // --sly2-runtime-fixture: Sly2-Release present
     std::string layoutPath;     // --dump-layout
     bool live = false;          // --live: read the (private) profile instead of fake states
     std::string iso;            // --iso PATH: the disc image the install page opens with (live)
+    std::vector<std::string> dropMods; // --drop-mod PATH: replay a drop on the live Mods page
     double delay = 0;           // --delay SECONDS: wait (e.g. for the disc image search) before the shot
     // The Collection Style Launcher's shots: --frame-rate N (its fixed time step, 1 / N s; default 60) and --seconds S
     // (the shot after exactly S seconds of the menu's time, whatever else is pending: the animations' timing checks).

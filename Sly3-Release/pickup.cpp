@@ -1,6 +1,8 @@
 // pickup.cpp: the pickups (pickup.h). Ported from the decomp's src/hand func_001C4E50 / 001C6508 / 001C60B8 /
 // 001C65F8 / 001C5E48 / 001C6588 / 001C5D18 / 001C6BD0 and the asm (0x1C5148, 0x1C55E0).
+#include "../platform/switch/xf_links.h"
 #include "pickup.h"
+#include "vehicle_host.h"
 #include "worldaccess.h"
 #include "game/sly3.h"
 #include "game/suck3.h"
@@ -11,6 +13,7 @@
 #include "alo.h"
 #include "clock.h"
 #include "cls.h"
+#include "disc.h"
 #include "lo.h"
 #include "po.h"
 #include "so.h"
@@ -122,7 +125,11 @@ void SetCoins(int n)
 }
 // orig: 0x001C67A0 (a coin counted). (The reference with the 100% card stays at 9999 after a coin: the progress value's
 // limit, not in 0x1C67A0 / 0x1617E0 themselves; natively kept here.)
-void AddCoin() { SetCoins(std::min(CCoins() + 1, 9999)); }
+void AddCoin()
+{
+    SetCoins(std::min(CCoins() + 1, 9999));
+    if (std::getenv("SLY2N_PICKUPPRINT")) std::printf("pickup: coin credited, balance %d\n", CCoins());
+}
 
 // D_002C0DA0: the coin's flight to the counter (the top right of the screen at depth 100)
 // D_002C0E10: the charm's flight to the health meter (top left)
@@ -297,7 +304,7 @@ void SetLoParentNone(LO* plo)
     pxf->vel = pxf->pxfRef->matWorld * glm::vec4(glm::vec3(pxf->vel), 0.0f);
     pxf->mat = glm::mat4(1.0f);  // (the reference's coins: their root record unrotated and unscaled at the root)
     pxf->mat[3] = pxf->matWorld[3];
-    pxf->pxfRef = nullptr;
+    CaneXf::SetRef(pxf->pxfRef, nullptr);
     pxf->nStamp = ++g_cXfStamp;
 }
 
@@ -632,8 +639,7 @@ void SetClueState(LO* plo, PICKUP& p, int n)
 
 // orig: 0x001C68F0 (0x5D, the charm: 0 the rest's time; 1 only when the current player can take it (vt slot 80) and
 // heals it by +0x23C..+0x240 (slot 81): TODO, taken as yes; the HUD effect (kind 9): TODO; +0x210's message; event 5; gone)
-// orig: 0x001C77E8 (0x5E, the loot: 0 the rest's time; 1 the progress loot / mplootkc / "<kind>" + 1 (the kind's entry
-// +0x244: TODO); +0x210's message; event 5; gone)
+// orig3: 0x001F8E70 (0x6A, the loot: 0 the rest's time; 1 the item value is added to the coin balance, then event 5).
 void SetOtherPickupState(LO* plo, PICKUP& p, int n)
 {
     if (p.state == n) return;
@@ -713,11 +719,13 @@ void SetOtherPickupState(LO* plo, PICKUP& p, int n)
         }
         else if (p.iloot >= 0 && p.iloot < static_cast<int>(p.aloot.size()))
         {
+            // Sly 3's LOOT collection credits the item's value directly (USA 0x1F8EE4, PAL 0x1F935C).
             const int index = p.aloot[p.iloot].index;
-            const auto path = std::vector<std::string>{"loot", "mplootkc", std::to_string(index)};
-            const CRef cur = RefGetProgress(path);
-            CRef next; next.SetS32(cur.RefCoerceS32().m_n + 1);
-            FSetProgress(path, next);  // orig: 0x1C77E8 / 0x1D8B20
+            if (index >= 0 && index < 64)
+            {
+                const int amount = int(g_disc.U32Elf(0x349070 + 12u * static_cast<uint32_t>(index)));
+                if (amount > 0) SetCoins(std::min(CCoins() + amount, 9999));
+            }
             StartPickupPe(p.ppeCollect);  // orig3 +0x194
             if (p.ploCollect)
             {
@@ -742,6 +750,8 @@ bool FPickupTouched(LO* plo, PICKUP& p, LO* pplayer)
     if (!pplayer || !FCidDerivedFrom(pplayer->Cid(), S3CID(0x30))) return false;
     ALO* pa = static_cast<ALO*>(pplayer);
     const glm::vec3 pos = PosAloCenter(static_cast<ALO*>(plo));
+    if (FIsLoDerivedFrom(plo, S3CID(0x5B)) && sly3::FModVehicleTouchesCoin(g_psw, pplayer, pos, p.sCollect))
+        return true;
     const glm::vec3 d = pos - PosAloCenter(pa);
     const float dd = glm::dot(d, d);
     if (300.0f * 300.0f < dd) return false;  // D_002C0D7C
@@ -909,6 +919,22 @@ void UpdatePickupBase(LO* plo, PICKUP& p)
         [[fallthrough]];
     case 5: TestPickupCollect(plo, p); break;
     case 3:
+        // A vehicle can cross the whole drop before the coin starts falling.
+        // Remember actual contact, then let the arc reach its apex before
+        // starting the normal HUD flight. Never credit a parked vehicle.
+        if (p.fDrop && p.fCollectTimed && FIsLoDerivedFrom(plo, S3CID(0x5B)))
+        {
+            LO* player = PloPoCurrent(g_psw);
+            if (p.ploCollector && (player != p.ploCollector || !sly3::FModVehicleDriverActive(g_psw, player)))
+                p.ploCollector = nullptr;
+            if (!p.ploCollector && sly3::FModVehicleTouchesCoin(g_psw, player, PosAloCenter(static_cast<ALO*>(plo)), p.sCollect))
+                p.ploCollector = player;
+            if (p.ploCollector && p.vel.z < 0.0f)
+            {
+                SetPickupState(plo, 1);
+                break;
+            }
+        }
         if (p.vel.z < 0.0f) SetPickupState(plo, 4);
         break;
     case 4:
@@ -1138,6 +1164,7 @@ void LaunchPickup(LO* plo, const glm::vec3& pos, const glm::vec3& vel, float dtS
     if (plo->iupd >= 0) g_psw->aupd[static_cast<size_t>(plo->iupd)].grf |= GRFUPD_Update;
     else plo->grfUpd |= GRFUPD_Update;
     p->dtSm = dtSm;
+    p->ploCollector = nullptr;  // A reused drop starts with no pending contact.
     p->fLanded = 0;
     SetPickupState(plo, 3);
     p->pos = pos;  // (the record's translation in the world frame: the instance's record keeps its reference)
@@ -1425,6 +1452,14 @@ struct INITPICKUP
         RegisterLoUpdate(0x1C6588, UpdateCoin);
         g_pfnSmaOwnRandom = [](const SMA* psma) { return psma->palo && Ppickup(psma->palo) != nullptr; };
         for (uint32_t pfn : {0x1C5E48u, 0x1C6880u, 0x1C7778u}) RegisterLoUpdate(pfn, UpdatePickupOther);
+        // EOPID 962: the prize scene collects the held pickup after the display (0x1F8260 -> 0x1F7700).
+        RegisterObjectMethod3(0x10A6C8, [](LO* plo, const std::vector<CRef>&) {
+            if (PICKUP* p = Ppickup(plo); p && p->state != 2) {
+                p->ploCollector = nullptr;
+                SetPickupState(plo, 1);
+            }
+            return CRef(TAGK_Void);
+        });
         // orig: 0x200BA0 / 0x200C28, EOPID 897: +0x150 / vt slot 76.
         RegisterObjectGetter(897, [](LO* plo) { CRef r; PICKUP* p = Ppickup(plo); r.SetS32(p ? p->state : -1); return r; });
         RegisterObjectSetter(897, [](LO* plo, const CRef& r) { SetPickupState(plo, r.RefCoerceS32().m_n); });

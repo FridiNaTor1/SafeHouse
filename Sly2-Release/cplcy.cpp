@@ -1220,8 +1220,9 @@ void CPACTUATED::Update(CPDEFI* pcpdefi, const CMJOY* pjoy)
     if (pjoy && 0.0f < pjoy->uDeflect2)
     {
         // D_002BDA10/30: clamped quadratics, the original's sign choices for yaw / pitch.
-        // (PC, settings v17) the controller's camera inversion: off is the original's
-        const float x2 = g_pcinput.fPadInvertCameraX ? -pjoy->x2 : pjoy->x2;
+        // (PC, settings v17) the controller's camera inversion, up / down only: here the stick to the right already looks
+        // to the right, while the orbit camera's goes the other way; its horizontal inversion made the two disagree
+        const float x2 = pjoy->x2;
         const float y2 = g_pcinput.fPadInvertCameraY ? -pjoy->y2 : pjoy->y2;
         const float x = std::fabs(x2), y = std::fabs(y2);
         const float z = std::clamp(0.0f + x * (F32(0x3F8CCCCD) + x * F32(0xBE99999A)), 0.0f, 0.5f);

@@ -5,6 +5,8 @@ p=argparse.ArgumentParser()
 p.add_argument('--build',required=True,type=pathlib.Path)
 p.add_argument('--output',default='dist',type=pathlib.Path)
 p.add_argument('--windows',action='store_true')
+p.add_argument('--windows-shaderc',action='store_true',
+               help='Include the pinned Vulkan shader compiler and its notices in a Windows x64 release')
 p.add_argument('--windows-package',choices=['both','portable','setup'],default='both')
 p.add_argument('--windows-stage',choices=['full','only','reuse'],default='full',help='Windows: full (default) installs the build into the package folder and packs it; only stops after the package folder (its programs are signed elsewhere, then packed with reuse); reuse packs the existing package folder without installing again')
 p.add_argument('--makensis',type=pathlib.Path)
@@ -26,6 +28,8 @@ stage=output/name
 # --windows-stage reuse (CI's SignPath signing, docs/PACKAGING.md): the package folder is already there, its programs
 # signed; only the zip and the setup are made from it.
 reuse=a.windows and a.windows_stage=='reuse'
+if a.windows_shaderc and (not a.windows or arch!='x86_64' or reuse):
+ raise RuntimeError('--windows-shaderc needs a fresh Windows x86_64 stage')
 if reuse:
  if not (stage/'SafeHouse.exe').is_file():raise RuntimeError('--windows-stage reuse: no package folder at '+str(stage))
 else:
@@ -52,10 +56,18 @@ if a.windows and not reuse:
     if dll.exists():shutil.copy2(dll,stage/'bin'/dll.name)
  # SafeHouse.exe (launcher/start.c, installed at the top by CMake) opens bin\safehouse.exe.
  if not (stage/'SafeHouse.exe').is_file():raise RuntimeError('SafeHouse.exe is missing from the install: build the safehouse-start target')
+ # Only the opted-in build can fetch the pinned x64 library. Both the
+ # standalone setup and the portable archive use this same directory.
+ if a.windows_shaderc:
+  subprocess.run([sys.executable,'-I',str(source/'scripts/slyforge-full/stage_shaderc.py'),
+                  'stage',str(stage/'bin')],check=True)
  # Authenticode for every program in the package when a certificate is configured (scripts/windows/sign.py; else
  # nothing happens): signed before the zip and the setup take them.
  from windows.sign import configured,sign
  if configured():sign(sorted(str(f) for f in stage.rglob('*.exe')))
+# recomplauncher.json (RecompLauncher's setup and start of the games) at the top of the zip and the tarball, beside
+# SafeHouse; the AppImage has it at its root (below).
+shutil.copy2(source/'recomplauncher.json',stage/'recomplauncher.json')
 if a.windows and a.windows_stage!='only':
  if a.windows_package in ['both','portable']:
   portable_name=name+'-Portable'
@@ -111,7 +123,8 @@ elif not a.windows:
   if appdir.exists():shutil.rmtree(appdir)
   (appdir/'usr').mkdir(parents=True)
   for item in stage.iterdir():
-   if item.is_dir():shutil.copytree(item,appdir/'usr'/item.name,symlinks=True)
+   if item.name=='recomplauncher.json':shutil.copy2(item,appdir/item.name)
+   elif item.is_dir():shutil.copytree(item,appdir/'usr'/item.name,symlinks=True)
    else:shutil.copy2(item,appdir/'usr'/item.name,follow_symlinks=False)
   (appdir/'AppRun').write_text('#!/bin/sh\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$ROOT/usr/bin/safehouse" "$@"\n')
   (appdir/'AppRun').chmod(0o755)

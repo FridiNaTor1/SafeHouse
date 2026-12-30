@@ -18,6 +18,7 @@
 #include "sw.h"
 
 #include <algorithm>
+#include <bit>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -129,7 +130,7 @@ void ResolveNavLink(NAVLINK* pl)
     pl->posEnd = PosRecord(pl->agoal.back());
     pl->pregionBegin = PregionAt(pl->posBegin, false);
     pl->pregionEnd = PregionAt(pl->posEnd, false);
-    pl->kind = static_cast<int>(pl->plo->U32Field(0, 0x120, 0));  // (option 1231)
+    pl->kind = static_cast<int>(pl->plo->U32Field3(0, 0x110, 0));  // Sly 3 NAVLINK, EOPID 1614 (PAL 0x1D9C38).
 }
 
 std::vector<NAVLINK*> AplinkWorld()
@@ -159,13 +160,29 @@ std::vector<NAVLINK*> AplinkWorld()
     return a;
 }
 
-// orig 0x001C26E0: the link usable by the guard (in the world; its kind's move bits (1: 3, else 2) in +0xFE8; with a
-// region list (+0xE94, option 301) both of its ends' regions in it)
+// PAL 0x2541F0..0x254270 selects the jump for Sly 3 states 0x15 and 0x3D (link).
+// Descriptor +0x70 holds the maximum XY distance and signed height range (0x259850 -> 0x11FB88).
+// A clip without a descriptor has the unrestricted defaults from 0x2595A0.
+static bool FNavJumpInRange(const NAVLINK* pl, GUARD* pg)
+{
+    const KINDE* jump = PkindeBest(pg, GrfStateBit(IstateGuard2FromIstate3(0x15)) | GrfStateBit(IstateGuard2FromIstate3(0x3D)));
+    if (!jump || jump->k != 2 || !jump->pk2) return false;
+    const LO* desc = jump->plo;
+    if (!desc) return true;
+    const auto limit = [desc](uint32_t offset, float fallback) {
+        return std::bit_cast<float>(desc->U32Field3(0, offset, std::bit_cast<uint32_t>(fallback)));
+    };
+    const glm::vec3 d = pl->posEnd - pl->posBegin;
+    return glm::length(glm::vec2(d)) <= limit(0x70, FLT_MAX) && d.z >= limit(0x74, -FLT_MAX) && d.z <= limit(0x78, FLT_MAX);
+}
+
+// PAL 0x1EF428 checks the live movement bits for every link and the selected move's range for jumps.
 bool FNavLinkAllowed(const NAVLINK* pl, GUARD* pg)
 {
     if (!pl->plo->fInWorld) return false;
     const int m = pl->kind == 1 ? 3 : 2;
-    if ((static_cast<int>(pg->grfFE8) & m) != m) return false;
+    if ((GuardField3(pg, 0x1144) & m) != m) return false;
+    if (pl->kind == 1 && !FNavJumpInRange(pl, pg)) return false;
     const auto it = MpaoidRegion().find(pg->palo);
     if (it == MpaoidRegion().end() || it->second.empty()) return true;
     // (0x13E5E0 resolved the oids at the guard's PostLoad: 0x15E938(G, 4, oid, guard))

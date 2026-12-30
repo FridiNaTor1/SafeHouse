@@ -2,6 +2,10 @@
 
 #include "skipcut.h"
 #include "binoc3.h"
+#include "codepanel3.h"
+#include "game/dial3.h"
+#include "game/viewer3.h"
+#include "game/director3.h"
 #include "game/sly3.h"
 
 #include "audio.h"
@@ -64,7 +68,13 @@ struct SKIPCUT
 SKIPCUT s_skip;
 SKIPCUT s_skipMovie;
 
-bool FScptWaitsNow() { return g_frameJoy - s_skip.frameWait <= 2; }
+bool FScptWaitsNow()
+{
+    // The opera keeps its cinematic camera while teaching and reading the phrase.
+    // Neither part can be skipped, and Circle belongs to the director.
+    const DIRECTOR3* director = PdirectorCur3();
+    return (director && (director->nMode == 1 || director->nMode == 2)) || g_frameJoy - s_skip.frameWait <= 2;
+}
 
 // (Sly 3: its scripts run in game/scptrun3.cpp, which marks no scenes yet: a binocucom talk (the player's binocucom
 // panel open, binoc3.h) is the skippable scene, one id per opening)
@@ -92,7 +102,10 @@ uint64_t IdScptCamera3()
 
 uint64_t IdCutscene()
 {
-    if (FMenuShown() || !g_psw) return 0;
+    // A scripted camera can stay active while the player pans a painting, edits
+    // a combination or turns a dial. A held Circle here must not skip the job.
+    if (FMenuShown() || !g_psw || sly3::FSafeDialActive3() ||
+        sly3::FCodePanelInputActive3() || sly3::FViewerInputActive3()) return 0;
     uint64_t id = IdScptCutscene();
     if (const uint64_t idCam = IdScptCamera3(); idCam && (!id || idCam < id)) id = idCam;
     if (const uint64_t idTalk = IdBinocTalk3(); idTalk && (!id || idTalk < id)) id = idTalk;

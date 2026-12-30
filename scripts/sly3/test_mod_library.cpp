@@ -1,0 +1,157 @@
+// Run against generated guest and native sample objects. Use an isolated, empty scratch folder.
+#include "sly3_mod_library.h"
+#include <iostream>
+
+namespace fs = std::filesystem;
+using namespace cane::sly3mods;
+static size_t checks;
+static std::string err;
+static void check(bool result, const char* message) {
+    ++checks;
+    if (!result) throw std::runtime_error(std::string(message) + " " + err);
+}
+static void file(const fs::path& path, const std::string& data) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary);
+    out.write(data.data(), data.size());
+    out.close();
+    check(bool(out), "write fixture");
+}
+static std::string get(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+int main(int argc, char** argv) try {
+    if (argc != 4) throw std::runtime_error("expected scratch folder, native archive and universal archive");
+    const auto base = cane::mods::pathOf(argv[1]);
+    check(fs::create_directory(base), "new test folder");
+    const auto nativeFile = cane::mods::pathOf(argv[2]), guestFile = cane::mods::pathOf(argv[3]);
+    const auto package = std::string(kJetpack);
+    const auto data = base / "data";
+    file(data / "extraction_manifest.json", "{\"nested\":{\"format_version\":99},\"format_version\":3,\"files\":[" + std::string(8192,' '));
+    check(filesFormat(data)==3, "bounded manifest read");
+    file(data / "extraction_manifest.json", "{\"nested\":{\"format_version\":7}}");
+    check(filesFormat(data)==0 && filesFormat({})==0, "nested or missing format");
+    for (const std::string region : {"Europe v1.00", "USA"}) {
+        const auto root = base / region / "sly3" / "Mods";
+        const auto packages = root / "Packages";
+        const auto grant = root / ".slyforge" / "grants" / (package+".json");
+        const auto config = root / ".slyforge" / "config" / (package+".json");
+        const auto saves = root.parent_path() / "Saves" / "slot1.sav";
+        const auto other = base / region / "sly2" / "Mods" / "Packages" / package / "mod.json";
+        const auto external = root / ".slyforge" / "grants" / "other.json";
+        file(config, "keep preferences"); file(saves, "keep saves"); file(other,"keep Sly 2"); file(external,"keep other grants");
+        const auto keep = [&] {
+            check(get(config)=="keep preferences" && get(saves)=="keep saves" && get(other)=="keep Sly 2"
+                  && get(external)=="keep other grants","private state intact");
+        };
+        Library lib(root,region,3);
+        check(lib.list(err).empty() && err.empty(), "empty library");
+#ifdef CANE_JETPACK_GUEST
+        const auto start = packages / package;
+        file(grant,"stale approval");
+#else
+        const auto start = packages / (package + ".disabled");
+#endif
+        check(lib.seed(err), "install");
+        auto items=lib.list(err);
+        check(items.size()==1 && items[0].id==package && items[0].bundled && !items[0].enabled
+              && items[0].author=="Mr-Shakos" && items[0].version=="1.0.0" && !items[0].cover.empty(), "metadata");
+        check(fs::is_regular_file(start/"mod.json") && !fs::exists(grant), "off by default");
+        check(!lib.restore(err) && !lib.importFile(nativeFile,err), "no duplicate");
+#ifdef CANE_JETPACK_GUEST
+        check(!lib.setEnabled(package,true,err), "grant required");
+        check(fs::is_regular_file(start/"binaries"/"main.wasm"), "guest code present");
+        check(!fs::exists(start / "cover.png") && items[0].cover == root/".slyforge"/"covers"/(package+".png"),
+              "strictly separated thumbnail");
+        size_t count = 0;
+        for (auto& f : fs::recursive_directory_iterator(start)) if (f.is_regular_file()) ++count;
+        check(count==7, "only seven reviewed guest files");
+        file(grant,"user reviewed");
+#else
+        check(items[0].compatible && !fs::exists(start/"binaries"),"native data only");
+        check(lib.setEnabled(package,true,err) && lib.list(err).front().enabled,"enable");
+        check(lib.seed(err) && lib.list(err).front().enabled,"enabled after update");
+        check(lib.setEnabled(package,false,err) && !lib.list(err).front().enabled,"disable");
+#endif
+        file(start/"custom","local edit");
+        check(lib.seed(err) && get(start/"custom")=="local edit", "no overwrite");
+#ifdef CANE_JETPACK_GUEST
+        check(get(grant)=="user reviewed", "preserve existing approval");
+#endif
+        check(!lib.uninstall("../sly2",err) && !lib.uninstall("..",err) && !lib.uninstall(package+".disabled",err),"invalid IDs");
+        const auto twin = packages / (start.filename() == package ? package+".disabled" : package);
+        check(fs::create_directory(twin),"duplicate folder fixture");
+        check(!lib.uninstall(package,err) && !lib.setEnabled(package,false,err),"ambiguous folder");
+        fs::remove(twin);
+        check(lib.uninstall(package,err) && !fs::exists(grant) && !fs::exists(start) && !fs::exists(items[0].cover), "remove");
+        check(lib.seed(err) && lib.list(err).empty(), "removed sample stays absent");
+        Library updated(root,"Europe",3);
+        check(updated.seed(err) && !fs::exists(start), "no reappearance after region or version change");
+        check(lib.restore(err) && fs::is_regular_file(start/"mod.json"), "manual restore");
+        check(lib.uninstall(package,err), "uninstall again");
+        auto fake = get(guestFile);
+        check(!fake.empty(),"guest archive");
+        fake.back() ^= 1;
+        file(base/"changed.sly3mod",fake);
+        check(!lib.importFile(base/"changed.sly3mod",err), "reject modified guest code");
+        check(lib.list(err).empty(),"rollback failed import");
+#ifndef CANE_JETPACK_GUEST
+        check(lib.importFile(guestFile,err) && !fs::exists(start/"binaries") && fs::exists(start/"mod.json"),
+              "reviewed universal to native");
+        check(lib.uninstall(package,err), "remove reinsertion");
+#endif
+        check(lib.importFile(nativeFile,err) && !lib.list(err).front().enabled, "manual data import");
+        check(lib.uninstall(package,err),"remove data import");
+        file(packages/package/"mod.json", R"({"game":"sly2","format":"safehouse-mod","id":"astra-jetpack-pro"})");
+        check(!lib.uninstall(package,err) && !lib.restore(err),"reject changed game and preserve named folder");
+        keep();
+    }
+    // Existing Survey users keep both their package state and their approvals.
+    // In particular a deleted starter cannot return after a change of package ID.
+    for (const std::string state : {"removed", "renamed", "disabled"}) {
+        const auto root = base / state / "Mods";
+        const auto oldGrant = root / ".slyforge" / "grants" / "outback-survey-jetpack.json";
+        const auto legacy = state == "removed" ? root / ".samples" / kPreviousJetpack :
+            root / "Packages" / (state == "renamed" ? "custom" : "outback-survey-jetpack.disabled") / "mod.json";
+        const std::string oldContent = state == "removed" ? "offered" :
+            R"({"game":"sly3","format":"safehouse-mod","id":"outback-survey-jetpack"})";
+        file(legacy, oldContent);
+        file(oldGrant, "prior choice");
+        Library upgrade(root, "USA", 3);
+        check(upgrade.seed(err) && fs::exists(root / ".samples" / package) &&
+              !fs::exists(root / "Packages" / package) && !fs::exists(root / "Packages" / (package+".disabled")),
+              "honor previous sample status");
+        check(upgrade.restore(err) && !fs::exists(root / ".slyforge" / "grants" / (package+".json")),
+              "offer Astra on demand without inheriting permission");
+        check(upgrade.uninstall(package,err) && upgrade.seed(err) && get(legacy)==oldContent &&
+              get(oldGrant)=="prior choice","leave previous sample untouched");
+    }
+    const auto original = base / "prior" / "Mods";
+    file(original / "Packages" / "renamed" / "mod.json",R"({"game":"sly3","format":"safehouse-mod","id":"astra-jetpack-pro"})");
+    Library previous(original,"USA",0);
+    check(previous.seed(err) && fs::exists(original/".samples"/package)
+          && !fs::exists(original/"Packages"/package) && !fs::exists(original/"Packages"/(package+".disabled")),
+          "honor renamed package");
+    Library other(base / "other", "Korea", 3);
+    check(other.seed(err) && !other.restore(err) && !fs::exists(base / "other"), "unsupported region");
+    Library empty({}, "USA", 0);
+    check(!empty.seed(err),"no working directory fallback");
+    std::error_code ec;
+    fs::create_directory_symlink(original,base/"link",ec);
+    if (!ec) {
+        Library linked(base / "link","USA",3);
+        check(!linked.seed(err),"no linked folder");
+        Library nested(base / "nested","USA",3);
+        check(nested.seed(err),"seed nested test");
+        const auto dir = base/"nested"/"Packages"/(nested.list(err).front().id);
+        const auto installed = fs::exists(dir) ? dir : dir.parent_path()/(package+".disabled");
+        fs::create_directory_symlink(original, installed/"linked");
+        check(!nested.uninstall(package,err) && fs::is_directory(original), "preserve linked children");
+    } else std::cout << "Directory link test unavailable on this host. ";
+    std::cout << checks << " passed\n";
+    return 0;
+} catch(const std::exception& e) {
+    std::cerr << "check " << checks << " failed - " << e.what() << "\n";
+    return 1;
+}

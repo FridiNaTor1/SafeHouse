@@ -1,10 +1,12 @@
 // The guards' (class 0x38..) overrides of the physics' vtable slots, which read their AI state:
 // 85 0x20B090 (the floor probes / contacts), 61 0x206380 (the overlap kind), 75 0x207468 (a contact
-// accepted: the jobs get message12) with86 0x207530 /76 0x207598. Slot59 0x209C88
+// accepted: the jobs get message12) with86 0x207530 /76 0x207598. Sly 3 slot 62 (USA 0x255570)
 // adds the rail contacts for attached movement mode 0, the ladder's (mode 1) and the bar's (mode 2); mode 3 remains unported.
 
+#include "aicarm3.h"
 #include "airide3.h"
 #include "guard.h"
+#include "gang.h"
 #include "projectile.h"
 #include "game/sly3.h"
 #include "aihit.h"
@@ -47,7 +49,7 @@ int NScaleDamagePlayer3(const LO* plo, int n)
 
 namespace
 {
-// orig: 0x00209C88, slot59, rail case0. The base0x1F4FA8 is empty.
+// Sly 3 slot 62: USA 0x255570, PAL 0x255BD8. Walking on a rail constrains all three axes.
 void AddGuardRailContacts(ALO* palo)
 {
     GUARD* guard = PguardFromLo(palo);
@@ -78,7 +80,7 @@ void AddGuardRailContacts(ALO* palo)
     {
         glm::vec3 position, direction;
         EvalCrvS(curve, guard->sMove, &position, &direction);
-        AddStepLineXps(&StepPhysOf(palo), 0x22, position, direction, PosGuardProbe(guard), guard->ploMove);
+        AddStepLineXps(&StepPhysOf(palo), 7, position, direction, PosGuardProbe(guard), guard->ploMove);
     }
 }
 
@@ -135,8 +137,29 @@ bool FGuardHitMatters(GUARD* pg, const CTMSG* pctm)
 
 namespace
 {
-// orig: 0x00207598 (vt slot 76: busy)
-bool FGuardBusy(GUARD* pg) { return pg->f32C != 0 || pg->f298 != 0 || FGuardState(pg, 42); }
+// Sly 3 slot 80 (PAL 0x252A70) protects a guard from ordinary contacts and both fall watches.
+// The canal boat sets +0x180 (option 953) while its driver is attached. +0x2C4 is independent.
+bool FGuardBusy3(GUARD* pg)
+{
+    // Carmelita's slot 80 (PAL 0x161B70) checks her pad job before the base guard.
+    if (FCidDerivedFrom(pg->palo->Cid(), 0x3C))
+    {
+        const auto* job = static_cast<const JOBCARM3*>(PjobFind(pg, CID_JOBCARM3));
+        if (job && (job->st == 17 || job->st == 20)) return true;
+    }
+    return pg->f32C || pg->palo->U32Field3(0, 0x180) || FGuardState(pg, IstateGuard2FromIstate3(0x3B));
+}
+
+// PAL 0x252404..0x25244C. A guard knocked into a hazard can switch to its
+// dedicated death animation once. Later body hits must not switch it back to
+// a normal KO, or alternate between two overlapping hazards each frame.
+bool KeepGuardKnockout3(GUARD* pg, uint32_t kind)
+{
+    if (!FGuardState(pg, 7)) return false;
+    if (!(kind & pg->grf358)) return true;
+    const auto* previous = static_cast<const JOBHIT3*>(PjobFind(pg, 0xA3));
+    return previous && (previous->hit.kind & pg->grf358);
+}
 
 // orig3: 0x00251C08 (Sly 3's guard vt slot 78, paired with Sly 2's slot 75 0x207468 in vtmap3.cpp): a hit taken.
 // Sly 3's hits carry a positive amount (CTMSG::nState, e.g. Sly's cane 10) and the contact's flags (grfAccepted: 2 a
@@ -145,13 +168,17 @@ bool FGuardBusy(GUARD* pg) { return pg->f32C != 0 || pg->f298 != 0 || FGuardStat
 // (0xD asleep, 0xE stagger, 0xF hit, 0x10 knocked out, 0x11 launched) go to the copied reaction job as Sly 2's: the
 // contact (message 12) with Sly 2's flags (0x40 knocked out: FGuardHitMatters, 0x20 a hit, 0xA0 a surprised one) and no
 // amount left (the health is already lowered here), the dart's sleep (8) and the launch (7) directly.
-// Not ported: vt slots 97 (an instant knockout) / 80 (a kind ignored), a projectile of the guard's own owner, the
-// state-dependent kind masks +0x370..+0x378, the shield (+0x4C8, message 0x12), the guard states 0x16 / 0x10 / 0xE,
-// the hit effects (D_00479C28 / D_00479C34), the flinch's clip and broadcast 0xF.
+// Not ported: the guard-specific cases of slot 97 (an instant knockout),
+// state-dependent kind masks +0x370 / +0x374, the guard states 0x16 / 0x10 / 0xE,
+// the hit effects (D_00479C28 / D_00479C34).
 bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
 {
     GUARD* pg = PguardFromLo(palo);
     if (!pg) return pctm->grfAccepted != 0;
+    // PAL 0x252290 -> 0x1A9718: a script pausing the guard's own pad blocks even
+    // fatal contacts. An AI guard has no pad (-1) and skips the check.
+    if (FScripts3Active() && FPlayerSeatPaused3(static_cast<int>(palo->U32Field3(0, 0x130, 0xFFFFFFFFu))))
+        return false;
     static const bool s_fDebug = std::getenv("SLY2N_HITDEBUG") != nullptr;
     uint32_t grf = pctm->grfAccepted;
     const uint32_t kind = pctm->grfFilter;
@@ -174,12 +201,61 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf = 0x10;
         amount = 0;
     }
-    // (the original ignores its own owner's projectiles; natively the copied Sly 2 senders also hit the guard itself,
-    // e.g. its landing, with Sly 2's negative amounts)
-    if (!fFatal && pctm->ploSender == palo) return false;
+    else if (FScripts3Active() && FGuardBusy3(pg))
+        return false;  // PAL 0x2522FC: fatal contacts bypass slot 80.
+    // Keep ordinary physics self-contacts out. The original guard drop watcher (0x259CA8) sends a self-contact
+    // whose authored knockout byte determines whether the unsupported drop knocks out this guard.
+    const bool fSelfFromScript = pctm->fFromScript3 && pctm->ploSender == palo;
+    const bool fFallKnockout = pctm->fGuardFall3 && kind == 0x4000 && (grf & 0x10) && !pg->f4A4;
+    const bool fRecoveringFall = pctm->fGuardFall3 && kind == 0x4000 && pg->fRecover3;
+    // USA 0x1F60E8 / PAL 0x1F6560: the ride job sends the guard's own step entry as a wall hit.
+    const int rideEntry = kind == 0x200 && pctm->ploSender == palo && FGuardState(pg, IstateGuard2FromIstate3(0x41))
+        ? St(pg).isoeCustom : -1;
+    const bool fRideImpact = rideEntry >= 0 && size_t(rideEntry) < palo->asoe.size() && pctm->pvOther == &palo->asoe[rideEntry];
+    // USA 0x1E04E8: a thrown guard takes the landing contact from his own body.
+    // Leave the self-contact filter in place while Murray is carrying him.
+    const auto* held = kind == 0x20000 && pctm->ploSender == palo ? dynamic_cast<const JOBB0*>(PjobFind(pg, 0xB0)) : nullptr;
+    const bool fThrown = held && held->stHeld == 3;
+    if (!fFatal && pctm->ploSender == palo && !fSelfFromScript && !fFallKnockout && !fRecoveringFall &&
+        !fRideImpact && !fThrown) return false;
     // (orig3 0x251C08: a projectile whose owner (+0x1E8, natively its launcher) is this guard: e.g. the playable
     // Carmelita's own shots, which hit everything around where they end)
-    if (!fFatal && PloProjectileLauncher(pctm->ploSender) == palo) return false;
+    if (!fFatal)
+    {
+        LO* owner = PloProjectileLauncher(pctm->ploSender);
+        if (owner == palo) return false;
+        // The two vehicle launchers bypass the state filters (PAL 0x252350).
+        // Filter before changing HP. A lethal hit bypasses the later JOBREACT filters.
+        if ((!owner || (!FCidDerivedFrom(owner->Cid(), 0x55) && !FCidDerivedFrom(owner->Cid(), 0x56))) &&
+            KeepGuardKnockout3(pg, kind)) return true;
+    }
+    // Retail message 0x12 sends a guard with recovery enabled to its last supported position.
+    // With no recorded floor, it sends the guard a fatal contact of kind 0x800 instead.
+    if (!fFatal && pg->fRecover3 && (kind == 0x2000 || kind == 0x4000))
+    {
+        SetAloEntryMode(palo, 0);
+        if (pg->pos4B0.w != 0.0f)
+        {
+            if (auto* reaction = dynamic_cast<JOBREACT*>(PjobFind(pg, 0x9C)))
+            {
+                AIMSG recover;
+                recover.k = 24;
+                reaction->React(recover);
+            }
+        }
+        else
+        {
+            CTMSG noRecovery;
+            noRecovery.ploSender = palo;
+            noRecovery.ploReceiver = palo;
+            noRecovery.grfFilter = 0x800;
+            noRecovery.nState = 10;
+            noRecovery.fKill3 = 1;
+            noRecovery.pos = pctm->pos;
+            PaloAcceptContact(&noRecovery);
+        }
+        return true;
+    }
     if (amount < 0) amount = -amount;
     // (orig3 0x240CB0 -> 0x240C78 -> 0x172268: a contact's amount to a player's object (class 0x31 under a player's
     // control, 0x1F4350(receiver, -1)) is scaled by the suck: 1 .. 0.5 (D_0036BD20 +0x20 / +0x24), at least 1; e.g. the
@@ -187,6 +263,18 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     // reference's +0x16C (build/ref/turf21 run g: 40 36 32 after the restart))
     if (!fFatal && amount > 0) amount = NScaleDamagePlayer3(palo, amount);
     if (pg->f29C) amount = 0;  // (+0x29C: invulnerable)
+    // Murray's juggling punch shares the ordinary fist contact. Finish only
+    // the guard he launched, and only if the follow-up physically connects
+    // before landing. Ordinary punches and scripted allies keep their damage.
+    if (kind == 2 && amount > 0 && g_psw && pctm->ploSender && pctm->ploSender == PloPoCurrent(g_psw) &&
+        pg->ploFEC && !FCidDerivedFrom(palo->Cid(), S3CID(0x3B)))
+    {
+        const MURRAY* murray = PmurrayFromLo(pctm->ploSender);
+        const auto* launch = murray && murray->state == 11 && murray->n1810 == 4
+            ? dynamic_cast<JOBB1*>(PjobFind(pg, 0xB1)) : nullptr;
+        if (launch && launch->ploOwner == pctm->ploSender && launch->stLaunch >= 0 && launch->stLaunch < 3)
+            amount = pg->n33C;
+    }
     auto react = [&](int k) {
         if (auto* pr = dynamic_cast<JOBREACT*>(PjobFind(pg, 0x9C)))
         {
@@ -198,8 +286,21 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     };
     if (kind == 0x80000 && (grf & 2))
     {
-        pg->n33C -= amount;  // the dart: asleep at 0
-        if (pg->n33C <= 0) react(8);
+        pg->nE88 -= amount;  // the dart: asleep at 0, by a count of its own (orig3 +0x1028), not the health
+        if (pg->nE88 <= 0)
+        {
+            // USA 0x16D5D0 / PAL 0x16D5C8: the active sleep job consumes message 0xD
+            // before the reaction job. A repeat dart can interrupt waking without
+            // entering the job again or broadcasting a second mission event.
+            if (auto* sleep = dynamic_cast<JOBSLEEP*>(PjobFind(pg, 0xAF)))
+            {
+                sleep->SetSleepState(0);
+                sleep->tWake = std::max(sleep->tWake, g_clock.t + 5.0f);
+                if (s_fDebug)
+                    std::printf("sleep: t %.3f guard %d repeat dart (wake at %.3f)\n", g_clock.t, palo->oid, sleep->tWake);
+            }
+            else react(8);
+        }
         return true;
     }
     if (kind == 0x200000 && (grf & 2) && pctm->ploSender && FGuardLaunchAllowed(pg, pctm->ploSender, GrfStateBit(6)))
@@ -213,13 +314,21 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
         grf |= pctm->ploSender && FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)) ? 0x20 : 8;
         SetGuardMode(pg, kind == 0x400000 ? 8 : 0x22);  // (Sly 3's modes 0xE / 0xC)
     }
+    // A thrown guard sends the impact to itself. Use the actual thrower from its held job.
+    if (fThrown || kind == 0x40000)
+        PlayMurrayBlast(fThrown ? held->ploHolder : pctm->ploSender, fThrown, PosLoWorld(palo));
     pg->n33C = std::clamp(pg->n33C - amount, 0, std::max(pg->n338, 0));
     if (pg->n33C <= 0) grf |= 0x10;
     // (Sly 3: 0x255D78(p, source, mask 0x2A) makes it a stagger; not in the decomp, natively read as the surprise test,
     // and only for a hit that already is one (8): a flinch-only hit (4: an NPC's, e.g. Ep2 job 2843's Murray on guard
     // 46470) staggered scripted guards and stalled the job (gate13d: movie 314 lost). TODO(ai): 0x255D78 and the state
-    // kind masks +0x370..+0x378, then the flinch's own stagger)
-    else if ((grf & 8) && pctm->ploSender && FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A))) grf |= 0x20;
+    // kind masks +0x370 / +0x374, then the flinch's own stagger)
+    // Explicit self contacts can stagger on a flinch row, as in the original's 0x252224 path.
+    else if (((grf & 8) || ((fSelfFromScript || fRideImpact) && (grf & 4))) && pctm->ploSender &&
+             FGuardSurprised(pg, pctm->ploSender, GrfStateBit(0x2A)))
+    {
+        grf |= 0x20;
+    }
     if (s_fDebug)
         std::printf("hit3: guard %d hp %d/%d flags 0x%X -> %s\n", palo->oid, pg->n33C, pg->n338, grf,
                     (grf & 0x10) ? "knocked out" : (grf & 0x20) ? "stagger" : (grf & 8) ? "hit" : (grf & 4) ? "flinch" : "none");
@@ -320,6 +429,11 @@ NATIVEFN(0x20B090, GrfGuardXp);
 NATIVEFN(0x206380, OverlapKindGuard);
 NATIVEFN(0x207468, FAcceptContactGuard);
 NATIVEFN(0x209C88, AddGuardRailContacts);
+NATIVEFN3(0x255570, AddGuardRailContacts);
 
-// orig: 0x00207598 (vt slot 76, for the watchers: guard.cpp)
-bool FGuardBusy76(GUARD* pg) { return FGuardBusy(pg); }
+// Both watches also call slot 80 (PAL 0x25A17C, 0x25A560 and 0x25A5A0).
+bool FGuardBusy76(GUARD* pg)
+{
+    if (FScripts3Active()) return FGuardBusy3(pg);
+    return pg->f32C || pg->f298 || FGuardState(pg, 42);  // Sly 2 slot 76, 0x207598
+}

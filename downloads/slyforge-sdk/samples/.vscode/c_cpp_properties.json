@@ -1,0 +1,23 @@
+{
+  "configurations": [
+    {
+      "name": "SlyForge C++",
+      "compilerPath": "${workspaceFolder}/../GuestKit/Toolchain/wasm32/bin/clang.exe",
+      "compilerArgs": [
+        "--target=wasm32-unknown-unknown",
+        "-ffreestanding"
+      ],
+      "includePath": [
+        "${workspaceFolder}/sdk/include",
+        "${workspaceFolder}/canal-coupe/PAL/include",
+        "${workspaceFolder}/canal-coupe/USA/include",
+        "${workspaceFolder}/jetpack/PAL/include",
+        "${workspaceFolder}/jetpack/USA/include",
+        "${workspaceFolder}/canal-taxi/PAL/include",
+        "${workspaceFolder}/canal-taxi/USA/include"
+      ],
+      "cppStandard": "c++20"
+    }
+  ],
+  "version": 4
+}

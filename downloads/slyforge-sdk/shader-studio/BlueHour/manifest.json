@@ -1,0 +1,97 @@
+{
+  "id": "bluehour",
+  "version": "1.0.0",
+  "runtime": {
+    "abi": "0.1",
+    "entrypoint": "binaries/main.wasm"
+  },
+  "permissions": [
+    "runtime.basic",
+    "hud.write",
+    "world.read",
+    "level.write"
+  ],
+  "settings": {
+    "sf_bloom": {
+      "type": "number",
+      "label": "Lichtgloed",
+      "description": "Versterkt het zachte licht rond heldere delen. Zet op 0 om de gloed uit te schakelen.",
+      "default": 0.32,
+      "min": 0,
+      "max": 2,
+      "step": 0.01
+    },
+    "sf_bloom_threshold": {
+      "type": "number",
+      "label": "Lichtdrempel",
+      "description": "Bij een hogere drempel krijgen alleen de felste lichtbronnen gloed.",
+      "default": 0.68,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_bloom_radius": {
+      "type": "number",
+      "label": "Straal bij 1080p (px)",
+      "description": "Een grotere straal spreidt het licht over een groter gebied. De straal volgt de beeldresolutie.",
+      "default": 6,
+      "min": 1,
+      "max": 16,
+      "step": 0.5
+    },
+    "sf_bloom_knee": {
+      "type": "number",
+      "label": "Overgang van de gloed",
+      "description": "Verzacht de overgang rond de lichtdrempel. Bij 0 begint de gloed abrupt.",
+      "default": 0.13,
+      "min": 0,
+      "max": 0.5,
+      "step": 0.01
+    },
+    "sf_exposure": {
+      "type": "number",
+      "label": "Belichting (EV)",
+      "description": "Verlicht of verdonkert het beeld. Met 0 behoud je de oorspronkelijke belichting.",
+      "default": -0.12,
+      "min": -1,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_contrast": {
+      "type": "number",
+      "label": "Contrast",
+      "description": "Verhoog het contrast voor meer verschil tussen licht en donker. De neutrale waarde is 1.",
+      "default": 1.04,
+      "min": 0.5,
+      "max": 1.5,
+      "step": 0.01
+    },
+    "sf_saturation": {
+      "type": "number",
+      "label": "Kleurverzadiging",
+      "description": "Bij 0 verdwijnt de oorspronkelijke kleur. Zet ook de kleurwarmte op 0 voor neutrale grijstinten.",
+      "default": 1.09,
+      "min": 0,
+      "max": 2,
+      "step": 0.01
+    },
+    "sf_warmth": {
+      "type": "number",
+      "label": "Kleurwarmte",
+      "description": "Negatieve waarden maken het beeld koeler en positieve waarden warmer. De neutrale waarde is 0.",
+      "default": -0.72,
+      "min": -1,
+      "max": 1,
+      "step": 0.01
+    },
+    "sf_vignette": {
+      "type": "number",
+      "label": "Donkere beeldranden",
+      "description": "Maakt het beeld richting de hoeken donkerder. Zet op 0 om het effect uit te schakelen.",
+      "default": 0.2,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    }
+  }
+}

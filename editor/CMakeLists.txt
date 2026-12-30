@@ -8,7 +8,7 @@ target_include_directories(cane_editor_core PUBLIC "${cane_editor_root}/Librarie
 set_target_properties(cane_editor_core PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
 # Model files (phase 4: GLB / FBX import, GLB export): cgltf (MIT, Libraries/cgltf) and ufbx (MIT / public domain,
-# Libraries/ufbx). Only Sly2-Release's 3D editor links it (the launcher page does not read models).
+# Libraries/ufbx). The 3D editors link it (the launcher page does not read models).
 if(NOT TARGET cane_editor_model)
   enable_language(C)
   add_library(cane_editor_model STATIC "${CMAKE_CURRENT_LIST_DIR}/core/model.cpp" "${cane_editor_root}/Libraries/ufbx/ufbx.c")

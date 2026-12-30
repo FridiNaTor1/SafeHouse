@@ -493,6 +493,16 @@ int MathSelfTest()
                                                      nearv(refRad.m_ppair->m_ppairNext->m_ref.GetVector(), {0, 0, 1}));
     // the rotation of 0.7 about n: interpolate-rotate from I to it at t = 1 is it; decompose gives 0.7 and n
     glm::mat4 matI(1.0f);
+    CRef hud;
+    hud.SetPair(PpairBuild({1, 0, 0, 0, 1, 0, 450, 350, 1}));
+    glm::mat4 matHud(1.0f);
+    matHud[2] = glm::vec4(450, 350, 1, 0);
+    check("matrix 3x3 keeps the Hangar C plane meter translation", near(call(BIFK_Matrix, {hud}).GetMatrix(), matHud));
+    CRef world;
+    world.SetPair(PpairBuild({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1}));
+    glm::mat4 matWorld(1.0f);
+    matWorld[3] = glm::vec4(10, 20, 30, 1);
+    check("matrix 4x4 keeps translation in the fourth column", near(call(BIFK_Matrix, {world}).GetMatrix(), matWorld));
     CRef refHalf = call(BIFK_MatrixInterpolateRotate, {mat(matI), mat(matI), flt(0.5f)});
     check("matrix-interpolate-rotate I I .5 = I", near(refHalf.GetMatrix(), matI));
     glm::mat4 matR(1.0f);
@@ -622,6 +632,10 @@ int SpliceSelfTestCommand()
         {"(- 7)", {L({B(BIFK_Subtract), 7})}, "7"},
         {"(* 2 3)", {L({B(BIFK_Multiply), 2, 3})}, "6"},
         {"(/ 7 2)", {L({B(BIFK_Divide), 7, 2})}, "3"},
+        {"(clq-evaluate-lm (clq 0 2 -1) (lm 0 1) 0.5)",
+         {L({B(BIFK_ClqEvaluateLm), L({B(BIFK_Clq), 0, 2, -1}), L({B(BIFK_Lm), 0, 1}), 0.5f})}, "0.75"},
+        {"(clq-evaluate-lm (clq 0 2 -1) (lm 0 1) 2.5)",
+         {L({B(BIFK_ClqEvaluateLm), L({B(BIFK_Clq), 0, 2, -1}), L({B(BIFK_Lm), 0, 1}), 2.5f})}, "0"},
         {"(begin (define f (lambda (x . r) (+ x (length r)))) (f 10 1 2 3))",
          {L({TAGK_Begin, L({TAGK_Define, S(1), L({TAGK_Lambda, L({S(2), TAGK_Dot, S(3)}), L({B(BIFK_Add), S(2), L({B(BIFK_Length), S(3)})})})}),
              L({S(1), 10, 1, 2, 3})})}, "13"},

@@ -1,0 +1,372 @@
+name: SlyForge host (Windows x64)
+run-name: ${{ inputs.host_run && 'Assemble SlyForge Studio' || 'SlyForge host (Windows x64)' }}
+on:
+  push:
+    branches: [main, feature/sly3-resource-recovery]
+    paths:
+      - '.github/workflows/slyforge-host.yml'
+      - '.github/workflows/slyforge-studio-full.yml'
+      - 'scripts/slyforge-full/**'
+      - 'CMakeLists.txt'
+      - 'scripts/ffmpeg-minimal.sh'
+      - '.gitmodules'
+      - 'Sly1'
+      - 'Sly3-Release/**'
+      - 'platform/**'
+      - 'launcher/**'
+      - 'editor/**'
+      - 'cmake/**'
+      - 'Libraries/**'
+      - 'assets/prompts/**'
+      - 'scripts/test-launcher-l10n.py'
+      - 'scripts/test-launcher-profile.py'
+      - 'scripts/test-mod-permissions.py'
+      - 'downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod'
+      - '!**/*.md'
+  workflow_dispatch:
+    inputs:
+      host_run:
+        description: To assemble an offline Studio installer, enter the successful host run of this commit. Leave blank to build the host.
+        required: false
+        type: string
+      workbench_run:
+        description: Matching Workbench run for offline assembly. Leave blank for automatic selection.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slyforge-host-x64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    if: github.event_name == 'workflow_dispatch' && inputs.host_run != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/slyforge-studio-full.yml
+    with:
+      host_run: ${{ inputs.host_run }}
+      workbench_run: ${{ inputs.workbench_run }}
+
+  ffmpeg:
+    if: github.repository == 'Mr-Shakos/SafeHouse' && !inputs.host_run && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/sly3-resource-recovery')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: scripts/ffmpeg-minimal.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Install assembler for x64
+        run: sudo apt-get update && sudo apt-get install -y nasm
+      - name: LLVM/MinGW cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/llvm-mingw.tar.xz
+          key: llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64
+      - name: LLVM/MinGW 20260616 (UCRT)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/llvm-mingw.tar.xz"
+          [ -f "$archive" ] || curl -fsSL https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64.tar.xz -o "$archive"
+          echo "534b92e067b22a6b4441f48ae9240a3341b17825d04d577eab0cf85c44b4deda  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/llvm-mingw"
+          tar -xf "$archive" -C "$RUNNER_TEMP/llvm-mingw" --strip-components=1
+          echo "CANE_MINGW_ROOT=$RUNNER_TEMP/llvm-mingw" >> "$GITHUB_ENV"
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ffmpeg-minimal-windows-llvm-mingw-20260616-${{ hashFiles('scripts/ffmpeg-minimal.sh') }}
+      - name: FFmpeg (scripts/ffmpeg-minimal.sh, cross-built)
+        run: scripts/ffmpeg-minimal.sh windows "$RUNNER_TEMP/ffmpeg"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: slyforge-ffmpeg-7.1.1-windows-x64
+          path: ${{ runner.temp }}/ffmpeg/
+          if-no-files-found: error
+          retention-days: 1
+
+  host:
+    needs: ffmpeg
+    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/sly3-resource-recovery')
+    runs-on: windows-2022
+    timeout-minutes: 100
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 600M
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/host-downloads
+          key: slyforge-win64-llvm20260616-glslang16.7.0-ccache4.12.2-ninja1.13.2
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: slyforge-ffmpeg-7.1.1-windows-x64
+          path: ${{ runner.temp }}/ffmpeg
+
+      - name: Verify and unpack the Windows tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cache = Join-Path $env:RUNNER_TEMP 'host-downloads'
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          function Get-VerifiedTool($name, $url, $digest, $program) {
+            $archive = Join-Path $cache "$name.zip"
+            if (!(Test-Path -LiteralPath $archive)) {
+              curl.exe --fail --location --retry 3 --output $archive $url
+              if ($LASTEXITCODE) { throw "Download failed for $name" }
+            }
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $digest) {
+              throw "SHA-256 mismatch for $name"
+            }
+            $folder = Join-Path $env:RUNNER_TEMP "host-$name"
+            7z.exe x -y -bd -bso0 "-o$folder" $archive | Out-Null
+            if ($LASTEXITCODE) { throw "Extraction failed for $name" }
+            $match = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $program)
+            if ($match.Count -ne 1) { throw "Expected one $program in $name" }
+            return $match[0]
+          }
+          $compiler = Get-VerifiedTool 'llvm' 'https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-x86_64.zip' 'b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35' 'x86_64-w64-mingw32-clang++.exe'
+          $shader = Get-VerifiedTool 'glslang' 'https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-windows-x86_64-release.zip' '33ac52645145fe2f31f4d7bd451d9b5b8843a38d43efb8945aab49cc9fe28ae1' 'glslang.exe'
+          $ninja = Get-VerifiedTool 'ninja' 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' '07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65' 'ninja.exe'
+          $ccache = Get-VerifiedTool 'ccache' 'https://github.com/ccache/ccache/releases/download/v4.12.2/ccache-4.12.2-windows-x86_64.zip' '82c1b130b25cc162531dc7a062dc5ea99349cd536bc9eba8a66d976802d66516' 'ccache.exe'
+          "CANE_MINGW_ROOT=$($compiler.Directory.Parent.FullName)" >> $env:GITHUB_ENV
+          "HOST_NINJA=$($ninja.FullName)" >> $env:GITHUB_ENV
+          "HOST_GLSLANG=$($shader.FullName)" >> $env:GITHUB_ENV
+          "HOST_CCACHE=$($ccache.FullName)" >> $env:GITHUB_ENV
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: slyforge-win64-ccache-llvm20260616-v1-${{ github.sha }}
+          restore-keys: slyforge-win64-ccache-llvm20260616-v1-
+
+      # An empty SAFEHOUSE_VERSION keeps automatic release checks off. The commit
+      # still identifies this host in the launcher. Explicit WASM and behavior
+      # options are required when the SDK module shares the game objects.
+      - name: Configure the native development host
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:CANE_MINGW_ROOT 'bin'
+          $env:PATH = "$bin;$env:PATH"
+          $commit = $env:GITHUB_SHA.Substring(0,8)
+          cmake -S . -B build/host -G Ninja "-DCMAKE_MAKE_PROGRAM=$env:HOST_NINJA" `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:GITHUB_WORKSPACE/cmake/mingw-toolchain.cmake" -DCANE_MINGW_ARCH=x86_64 `
+            "-DCMAKE_OBJDUMP=$bin/llvm-objdump.exe" "-DCMAKE_OBJCOPY=$bin/llvm-objcopy.exe" `
+            "-DCMAKE_C_COMPILER_LAUNCHER=$env:HOST_CCACHE" "-DCMAKE_CXX_COMPILER_LAUNCHER=$env:HOST_CCACHE" `
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCANE_LTO=OFF `
+            -DCANE_BUILD_GAME=OFF -DCANE_BUILD_BENTLEY=OFF -DCANE_BUILD_SLY2=OFF `
+            -DCANE_BUILD_SLY3=ON -DCANE_BUILD_LAUNCHER=ON -DBUILD_TESTING=ON `
+            -DSLY_RUNTIME=ON -DSLY_RUNTIME_WASM=ON -DSLY_RUNTIME_BEHAVIOR=ON -DSLY_LEGACY_GADGETS=OFF `
+            -DSLY3_EDITOR=ON -DSLY3_SDK_EDITOR_MODULE=ON -DSLY3_VULKAN=ON "-DSLY3N_GLSLANG=$env:HOST_GLSLANG" `
+            "-DCANE_FFMPEG_ROOT=$env:RUNNER_TEMP/ffmpeg" `
+            "-DSAFEHOUSE_VERSION=" "-DCANE_GIT_HASH=$commit"
+          if ($LASTEXITCODE) { throw 'CMake configuration failed' }
+          if (!(Select-String -Quiet -SimpleMatch -Pattern '#define SAFEHOUSE_VERSION ""' -Path build/host/generated/safehouse_version.h)) {
+            throw 'The preview must have automatic release checks disabled'
+          }
+          $commands = Get-Content build/host/compile_commands.json -Raw | ConvertFrom-Json
+          foreach ($source in 'main.cpp','game.cpp','mod_test_world.cpp','mod_test_world_floor.cpp') {
+            $entry = $commands | Where-Object { $_.file.Replace('\','/').EndsWith("/Sly3-Release/$source") }
+            if (!$entry -or $entry.command -notmatch 'SLY_RUNTIME_BEHAVIOR=1') { throw "Missing guest support in $source" }
+          }
+          if (!$commands.Where({ $_.file -like '*vk_shaders.cpp' -and $_.command -match 'CANE_VULKAN=1' })) {
+            throw 'Vulkan shaders are missing from the build'
+          }
+
+      - name: Build the game and launcher, then the shared editor module and package checks
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:CANE_MINGW_ROOT\bin;$env:PATH"
+          cmake --build build/host --parallel 4 --target mod-packages-tests cane-launcher
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          python -B scripts/sly3/test_pack_resources.py
+          if ($LASTEXITCODE) { throw 'Resource tests failed' }
+          & "build/host/bin/mod-packages-tests.exe" "$env:RUNNER_TEMP" "downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod"
+          if ($LASTEXITCODE) { throw 'Package tests failed' }
+          cmake --build build/host --parallel 4 --target Sly3-Release cane-launcher
+          if ($LASTEXITCODE) { throw 'Game or launcher build failed' }
+          cmake --build build/host --parallel 3 --target SlyForgeWorldEditor mod-packages-tests
+          if ($LASTEXITCODE) { throw 'SDK module or package check build failed' }
+          & $env:HOST_CCACHE --show-stats
+
+      - name: Check that the game and built-in level editor own separate atmosphere resources
+        shell: pwsh
+        run: |
+          # An inline definition collision once made Vulkan use the editor's
+          # OpenGL-only pass. Check the linked executable before staging.
+          $symbols = & "$env:CANE_MINGW_ROOT/bin/llvm-nm.exe" --defined-only --demangle build/host/WorldEditor/Sly3-Release.exe
+          if ($LASTEXITCODE) { throw 'Cannot inspect host symbols' }
+          $buffers = @()
+          foreach ($scope in 'slyforge::', 'slyforge::editor_atmosphere::') {
+            $cache = [regex]::Escape($scope + 'atmosphere_detail::gpu')
+            $hits = @($symbols -match "^[0-9a-fA-F]+\s+\S\s+${cache}$")
+            if ($hits.Count -ne 1) { throw "Expected an independent GPU cache for $scope" }
+            $buffers += ($hits[0] -split '\s+')[0]
+          }
+          if ($buffers[0] -eq $buffers[1]) { throw 'The renderer and editor share atmosphere state' }
+
+      - name: Assemble and check the isolated runtime, launcher and editor ABI
+        shell: python
+        run: |
+          import ctypes, hashlib, os, re, shutil, subprocess, sys
+          from pathlib import Path
+
+          build = Path('build/host').resolve()
+          editor = build / 'WorldEditor'
+          output = Path('preview').resolve()
+          host = output / 'bin'
+          host.mkdir(parents=True)
+          # The CMake staging step inspects the game and editor PE import tables,
+          # including transitive DLLs, and rejects unresolved or unapproved files.
+          manifest = editor / 'playtest-dependencies.txt'
+          deps = manifest.read_text(encoding='utf-8-sig').splitlines()
+          if not deps or any(not re.fullmatch(r'[A-Za-z0-9._+-]+\.dll', d, re.I) for d in deps):
+              raise SystemExit('Missing or invalid Playtest dependency list')
+          if 'avcodec-61.dll' not in {d.lower() for d in deps}:
+              raise SystemExit('Expected the minimal FFmpeg 7.1.1 runtime')
+          for name in ['Sly3-Release.exe', 'SlyForgeWorldEditor.dll', manifest.name, *deps]:
+              shutil.copy2(editor / name, host / name)
+          shutil.copy2(build / 'bin/safehouse.exe', host)
+          shutil.copytree(editor / 'licenses', host / 'licenses')
+          # Vulkan loads shaderc dynamically. It is absent from PE import tables.
+          shaderc = Path('scripts/slyforge-full/stage_shaderc.py').resolve()
+          if 'shaderc_shared.dll' in {d.lower() for d in deps}:
+              raise SystemExit('Unexpected second shaderc provider')
+          subprocess.run([sys.executable, '-I', shaderc.with_name('test_stage_shaderc.py')], check=True, timeout=30)
+          subprocess.run([sys.executable, '-I', shaderc, 'stage', host], check=True, timeout=360)
+          deps.append('shaderc_shared.dll')
+          (host / manifest.name).write_text('\n'.join(deps) + '\n', encoding='utf-8')
+          for binary in [*host.glob('*.exe'), *host.glob('*.dll')]:
+              with binary.open('rb') as pe:
+                  pe.seek(0x3c)
+                  pe.seek(int.from_bytes(pe.read(4), 'little'))
+                  if pe.read(6) != b'PE\0\0\x64\x86':
+                      raise SystemExit('Expected Windows AMD64 machine type in ' + binary.name)
+          shutil.copytree('licenses', host / 'licenses/common')
+          for name, src in {
+              'WAMR': build / '_deps/sly3_wamr-src/LICENSE',
+              'stb': Path('Libraries/include/stb/LICENSE'),
+              'libchdr': Path('Libraries/libchdr/LICENSE.txt'),
+              'AtkinsonHyperlegible': Path('launcher/assets/OFL.txt'),
+              'NotoSans': Path('launcher/assets/l10n/OFL.txt'),
+          }.items():
+              folder = host / 'licenses' / name
+              folder.mkdir(exist_ok=True)
+              shutil.copy2(src, folder)
+
+          # Exercise a separate copy. No compiler directory on PATH, no disc or save files.
+          scratch = Path(os.environ['RUNNER_TEMP']) / 'host checks'
+          runtime = scratch / 'bin'
+          shutil.copytree(host, runtime)
+          win = Path(os.environ['SystemRoot'])
+          os.environ['PATH'] = os.pathsep.join(map(str, [win / 'System32', win]))
+          for key in ('HOME','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP'):
+              folder = scratch / key
+              folder.mkdir(exist_ok=True)
+              os.environ[key] = str(folder)
+
+          def invoke(*args, env=None):
+              result = subprocess.run(args, timeout=180, env=env,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      text=True, encoding='utf-8', errors='replace')
+              print(Path(args[0]).name, *args[1:], result.stdout.strip())
+              result.check_returncode()
+              return result.stdout.strip()
+
+          invoke(sys.executable, '-I', shaderc, 'check', runtime)
+          game, launcher = runtime / 'Sly3-Release.exe', runtime / 'safehouse.exe'
+          stages = scratch / 'GLSL source'
+          stages.mkdir()
+          def validate_glsl(fragment, expected=None, common=''):
+              for name, text in [('screen.vert', 'vec2 sfVertex(vec2 uv) { return uv; }'),
+                                 ('common.glsl', common), ('post.frag', fragment)]:
+                  (stages / name).write_bytes(text.encode('utf-8'))
+              proc = subprocess.run([game, '--editor-glsl-check'], cwd=stages, timeout=30,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              print('Shader Studio:', proc.stdout.strip())
+              if expected is None:
+                  if proc.returncode or 'slyforge-glsl/1' not in proc.stdout:
+                      raise SystemExit('GLSL validator did not accept valid source')
+              elif proc.returncode != 1 or expected not in proc.stdout:
+                  raise SystemExit('Expected GLSL diagnostic ' + expected)
+          header = 'vec3 sfShade(vec3 rgb, vec2 uv){\n'
+          validate_glsl(header + 'return rgb;}')
+          validate_glsl(header + 'for(int i=0;i<8;i++){rgb+=sfSample(uv + pixel*float(i));}return rgb/9.0;}')
+          validate_glsl(header + 'for(int i=0;i<9;++i){rgb+=rgb;}return rgb;}', 'post.frag:2:')
+          validate_glsl(header + 'while(true){rgb+=rgb;}return rgb;}', 'post.frag:2:')
+          validate_glsl(header + 'return missingValue;}', 'post.frag:2:')
+          validate_glsl(header + 'return rgb;}', 'common.glsl:2:', '// helper\nuniform float secret;')
+          validate_glsl(header + 'return rgb;}', 'common.glsl:1:', 'vec3 tint(){return missingName;}')
+          validate_glsl(header + 'return rgb;}', common=' ' * 16384)
+          validate_glsl(header + 'return rgb;}' + ' ' * 16384, 'File too large')
+          commit = os.environ['GITHUB_SHA']
+          if '(' + commit[:8] + ')' not in invoke(launcher, '--version'):
+              raise SystemExit('Unexpected launcher revision')
+          for flag, expected in {
+              '--mod-level-package-support': 'slyforge-level-package/1',
+              '--mod-level-design-support': 'slyforge-level-design/1',
+              '--mod-test-world-support': 'slyforge-mod-test-world/1',
+              '--mod-editor-preview-support': 'slyforge-editor-preview/1',
+              '--editor-skin-support': 'slyforge-skin/1',
+              '--guest-dual-level-support': 'slyforge-guest-dual-level/1',
+              '--mod-level-atmosphere-support': 'slyforge-level-atmosphere/1',
+              '--guest-level-atmosphere-support': 'slyforge-guest-level-atmosphere/1',
+              '--sly-runtime-behavior-version': 'sly3-runtime-behavior:1',
+          }.items():
+              if invoke(game, flag) != expected:
+                  raise SystemExit('Unexpected runtime capability for ' + flag)
+          missing = scratch / 'missing.sfb'
+          invalid = subprocess.run([game, '--editor-skin-read', scratch, '1', '0', '25', '51', missing],
+                                   capture_output=True, timeout=15)
+          if invalid.returncode != 2 or missing.exists() or b'Expected a local game installation' not in invalid.stderr:
+              raise SystemExit('Missing game data must never generate a binding or launch gameplay')
+          for check in ('--settings-selftest', '--renderer-selftest', '--action-input-selftest'):
+              invoke(game, check)
+          module = ctypes.CDLL(str(runtime / 'SlyForgeWorldEditor.dll'), winmode=0x1100)
+          if module.SlyForgeEditorVersion() != 1 or not module.SlyForgeEditorRun:
+              raise SystemExit('Invalid editor ABI')
+          invoke(sys.executable, 'scripts/test-mod-permissions.py')
+          invoke(sys.executable, 'scripts/test-launcher-l10n.py', launcher)
+          invoke(sys.executable, 'scripts/test-launcher-profile.py', launcher)
+          sample = Path('downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod').resolve()
+          invoke(build / 'bin/mod-packages-tests.exe', scratch, sample,
+                 env=dict(os.environ, PATH=str(runtime) + os.pathsep + os.environ['PATH']))
+
+          (output / 'portable.txt').write_text('Keep test data separate from installed SafeHouse profiles.\n')
+          (output / 'BUILD.txt').write_text(
+              f'SlyForge Windows x64 development host\nCommit {commit}\n'
+              f'Run {os.environ["GITHUB_RUN_ID"]} attempt {os.environ["GITHUB_RUN_ATTEMPT"]}\n'
+              'LLVM/MinGW 20260616 UCRT, glslang 16.7.0, Vulkan and OpenGL, WAMR\n'
+              'Vulkan GLSL: Silk.NET.Shaderc.Native 2.23.0 x64 (see bin/licenses/shaderc).\n'
+              'Development host only. No installer, extractor, separate .NET reviewer or game data.\n'
+              'Requires your own extracted game. For Studio, copy bin to WorldEditor excluding safehouse.exe.\n',
+              encoding='utf-8')
+          files = sorted(p for p in output.rglob('*') if p.is_file())
+          with (output / 'SHA256SUMS.txt').open('w', encoding='utf-8', newline='\n') as checks:
+              for file in files:
+                  digest = hashlib.sha256(file.read_bytes()).hexdigest()
+                  checks.write(f'{digest}  {file.relative_to(output).as_posix()}\n')
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: SlyForge-host-windows-x64-${{ github.sha }}
+          path: preview/
+          if-no-files-found: error
+          retention-days: 7

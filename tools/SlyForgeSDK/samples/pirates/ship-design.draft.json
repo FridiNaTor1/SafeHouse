@@ -1,0 +1,37 @@
+{
+  "format": "slyforge.ship-design.draft",
+  "version": 1,
+  "id": "harbor-skiff",
+  "target": {
+    "game": "sly3",
+    "region": "Europe",
+    "world": "p_at_sea",
+    "worldRecord": 32,
+    "classId": 88,
+    "stockTemplateOid": 44989,
+    "mode": "replace-appearance-on-stock-template"
+  },
+  "model": {
+    "file": "models/harbor-skiff.glb",
+    "rootNode": "Hull",
+    "authoredInMeters": true
+  },
+  "health": {
+    "port": { "initial": 100, "maximum": 100 },
+    "starboard": { "initial": 100, "maximum": 100 }
+  },
+  "cannons": [
+    {
+      "side": "port",
+      "mountNode": "port_mount_01",
+      "muzzleNode": "port_muzzle_01",
+      "animationName": "port_fire_01"
+    },
+    {
+      "side": "starboard",
+      "mountNode": "starboard_mount_01",
+      "muzzleNode": "starboard_muzzle_01",
+      "animationName": "starboard_fire_01"
+    }
+  ]
+}

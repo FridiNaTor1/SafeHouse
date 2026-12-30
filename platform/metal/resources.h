@@ -47,6 +47,7 @@ struct TextureRecord {
   GLenum wrap_t = gl::kRepeat;
   GLenum wrap_r = gl::kRepeat;
   int max_level = 1000;
+  id<MTLTexture> sampled_texture = nil;
   std::array<GLenum, 4> swizzle = {gl::kRed, gl::kGreen, gl::kBlue, gl::kAlpha};
 };
 

@@ -1,0 +1,72 @@
+name: SlyForge Canal Coupe GT
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/slyforge-canal-gt]
+    paths:
+      - '.github/workflows/slyforge-canal-gt.yml'
+      - 'downloads/slyforge-sdk/samples/canal-coupe-gt/**'
+      - 'tools/SlyForgeSDK/guest/include/**'
+      - 'tools/SlyForgeSDK/guest/tests/behavior/coupe-motion.js'
+permissions:
+  contents: read
+concurrency:
+  group: gt-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PROJECT: downloads/slyforge-sdk/samples/canal-coupe-gt
+      SDK: tools/SlyForgeSDK/guest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/SlyForgeSDK/guest
+            downloads/slyforge-sdk/samples/canal-coupe-gt
+      - name: Check both door arcs, mirrors, grip points, instruments and foot clearance
+        run: |
+          cd "$PROJECT"
+          body=files/assets/models/vehicles/body.glb
+          test "$(stat -c %s "$body")" -le 1048576
+          python3 -B tests/gt_nodes.py "$body" --check include/gt_nodes.h
+          python3 -B tests/gt_fit.py "$body" files/vehicles.json
+          python3 -B tests/test_gt_lights.py -v
+          python3 -B tests/test_gt_uv.py
+      - name: Check the WebAssembly toolchain
+        run: |
+          if ! command -v clang-18 || ! command -v wasm-ld-18; then
+            sudo apt-get -q update
+            sudo apt-get -q install -y --no-install-recommends clang-18 lld-18
+          fi
+          clang-18 --version
+          wasm-ld-18 --version
+      - name: Build the shared PAL and USA driving module
+        run: |
+          flags=(--no-default-config --target=wasm32-unknown-unknown -mcpu=mvp -ffreestanding -fno-exceptions -fno-rtti -nostdlib -nostdinc -I "$SDK/include" -I "$PROJECT/include" -Oz)
+          mkdir -p dist
+          clang-18 "${flags[@]}" -std=c++20 -c "$PROJECT/src/main.cpp" -o main.o
+          clang-18 "${flags[@]}" -std=c17 -c "$SDK/include/sly/detail/memory.c" -o memory.o
+          wasm-ld-18 --no-entry --export=sly_mod_init --export=sly_mod_update --export=sly_mod_shutdown --export-memory --max-memory=16777216 --initial-memory=262144 -z stack-size=131072 --strip-all main.o --start-lib memory.o --end-lib -o dist/main.wasm
+      - name: Check GT driving, non-damaging patrol contacts and all six cockpit controls
+        run: |
+          node "$SDK/tests/behavior/coupe-motion.js" dist/main.wasm "$PROJECT/files/vehicles.json"
+          node "$PROJECT/tests/gt_motion.cjs" dist/main.wasm "$PROJECT/files/vehicles.json" "$PROJECT/files/assets/models/vehicles/body.glb"
+          echo "$GITHUB_SHA" > dist/commit.txt
+          (cd dist && sha256sum main.wasm > SHA256SUMS)
+      - name: Reproduce the PAL and USA download and its editable Studio project
+        run: |
+          python3 -B "$PROJECT/build_archives.py" "$PROJECT" dist/main.wasm "$PROJECT/cover.png" dist
+          cmp "$PROJECT/Canal Coupe GT.slyn" "dist/Canal Coupe GT.slyn"
+          cmp "$PROJECT/dist/canal-coupe-gt.sly3mod" dist/canal-coupe-gt.sly3mod
+          cmp "$PROJECT/slyforge.project.json" dist/slyforge.project.json
+          (cd dist && sha256sum "Canal Coupe GT.slyn" canal-coupe-gt.sly3mod slyforge.project.json >> SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Canal-Coupe-GT
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,53 @@
+# PAL 15:3102. Controller input for the five Hangar C engine strikes.
+after-warp 0
+waittask 3102 1 800
+waittask 3104 1 10000
+waittask 3108 1 6500
+waitpo 26 900
+aim 235 568 76 walk CIRCLE@20+5,CIRCLE@49+5,CIRCLE@78+5,CIRCLE@107+5,CIRCLE@136+5,CIRCLE@165+5,CIRCLE@194+5,CIRCLE@223+5,SQUARE@62+5,SQUARE@149+5
+aim 150 420 385 run CROSS@15+5,CROSS@60+5,CROSS@104+5
+aim 155 -430 325 run CROSS@10+5,CROSS@58+5,CROSS@111+5
+aim 140 -160 -315 run CROSS@10+5,CROSS@57+5,CROSS@105+5
+aim 165 532 -35 run CROSS@10+5,CROSS@56+5,CROSS@95+5,CIRCLE@128+5,CIRCLE@147+5
+aim 235 568 76 walk CIRCLE@20+5,CIRCLE@49+5,CIRCLE@78+5,CIRCLE@107+5,CIRCLE@136+5,CIRCLE@165+5,CIRCLE@194+5,CIRCLE@223+5,SQUARE@62+5,SQUARE@149+5
+aim 150 420 385 run CROSS@15+5,CROSS@60+5,CROSS@104+5
+aim 155 -430 325 run CROSS@10+5,CROSS@58+5,CROSS@111+5
+aim 140 -160 -315 run CROSS@10+5,CROSS@57+5,CROSS@105+5
+aim 165 532 -35 run CROSS@10+5,CROSS@56+5,CROSS@95+5,CIRCLE@128+5,CIRCLE@147+5
+aim 235 568 76 walk CIRCLE@20+5,CIRCLE@49+5,CIRCLE@78+5,CIRCLE@107+5,CIRCLE@136+5,CIRCLE@165+5,CIRCLE@194+5,CIRCLE@223+5,SQUARE@62+5,SQUARE@149+5
+aim 150 420 385 run CROSS@15+5,CROSS@60+5,CROSS@104+5
+aim 155 -430 325 run CROSS@10+5,CROSS@58+5,CROSS@111+5
+aim 140 -160 -315 run CROSS@10+5,CROSS@57+5,CROSS@105+5
+aim 165 532 -35 run CROSS@10+5,CROSS@56+5,CROSS@95+5,CIRCLE@128+5,CIRCLE@147+5
+aim 148 568 76 walk CIRCLE@20+5,CIRCLE@49+5,CIRCLE@78+5,CIRCLE@107+5,CIRCLE@136+5,SQUARE@62+5
+aim 46 560 -23 walk -
+aim 108 480 -58 walk SQUARE@25+4,SQUARE@64+4
+aim 62 560 -23 walk -
+aim 235 568 76 walk CIRCLE@20+5,CIRCLE@49+5,CIRCLE@78+5,CIRCLE@107+5,CIRCLE@136+5,CIRCLE@165+5,CIRCLE@194+5,CIRCLE@223+5,SQUARE@62+5,SQUARE@149+5
+aim 52 560 -23 walk -
+aim 105 480 -58 walk SQUARE@25+4,SQUARE@65+4
+aim 62 560 -23 walk -
+aim 44 568 76 walk CIRCLE@20+5
+# The first Circle carry attempt exits at f7343. Move at f7344 before the next pickup or the east guard charge.
+aim 65 476 -117 run -
+aim 62 560 -23 walk -
+# The fourth switch starts the engine at f7490. The southeast guard hits at f7529 if Murray stays near (564,59).
+aim 25 568 76 walk CIRCLE@20+5
+# f7496. Jump northwest during the end of the interaction, away from (800,-140), and stay east of the moving engine.
+aim 113 370 385 run CROSS@15+3,CROSS@21+3,CROSS@27+3,CROSS@67+5
+aim 150 -135 325 run CROSS@10+5,CROSS@58+5,CROSS@111+5
+# f7759. Match the 185-frame delay after the impact in the successful third approach.
+aim 150 420 385 run CROSS@15+5,CROSS@60+5,CROSS@104+5
+aim 155 -430 325 run CROSS@10+5,CROSS@58+5,CROSS@111+5
+# f8090. The guard has committed at (-119,-187). Reverse north while airborne and cross east from high ground.
+aim 26 -160 -315 run CROSS@10+5
+aim 45 -535 445 run CROSS@31+5
+aim 100 235 420 run CROSS@34+5,CROSS@79+5
+# f8235. Pass west of the switch at (568,164), then approach it from the south.
+aim 94 330 -220 run CROSS@10+5,CROSS@56+5
+aim 71 532 -35 run CROSS@1+5,CIRCLE@34+5,CIRCLE@53+5
+# f8400. Retry the switch from the south, then wait for the practice briefing.
+aim 235 568 76 walk CIRCLE@20+5,CIRCLE@49+5,CIRCLE@78+5,CIRCLE@107+5,CIRCLE@136+5,CIRCLE@165+5,CIRCLE@194+5,CIRCLE@223+5,SQUARE@62+5,SQUARE@149+5
+aim 86 370 385 run CROSS@8+4,CROSS@16+4,CROSS@25+4,CROSS@64+4
+waittask 3112 1 800
+waittask 3116 1 2700

@@ -3,6 +3,10 @@
 // teleport slot 38, F9's job end, F6 / F7) and never write the save themselves except where marked "[save]".
 #include "debugmenu.h"
 #include "game/sly3.h"
+#include "game/task3.h"
+#include "challenge3.h"
+#include "debugjobs3.h"
+#include "porttext.h"
 #include "cheat.h"
 #include "debugphys.h"
 #include "actioninput.h"
@@ -43,6 +47,9 @@
 #include "worldaccess.h"
 
 #include "sly2_version.h"
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+#include "shader_menu.h"
+#endif
 
 #ifndef GLFW_INCLUDE_NONE
 #define GLFW_INCLUDE_NONE
@@ -75,8 +82,12 @@ extern std::unordered_map<int, int> g_mpoidiwrecTask;   // autoplay.cpp / brx.cp
 namespace
 {
 // ------------------------------------------------------------ state
-enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_Player, PK_Speed, PK_Display,
-             PK_FreeCam, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses };
+enum PAGEK { PK_Root, PK_Cheats, PK_Episodes, PK_Worlds, PK_Character, PK_Teleport, PK_Jobs, PK_JobList, PK_JobChapters, PK_JobOther, PK_Inspector, PK_Player, PK_Speed, PK_Display,
+             PK_FreeCam, PK_Extras, PK_ExtrasChars, PK_ExtrasSly, PK_ExtrasCarm, PK_ExtrasGuardEps, PK_ExtrasGuards, PK_ExtrasBosses,
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+             PK_Shaders,
+#endif
+};
 struct PAGE
 {
     PAGEK pagek = PK_Root;
@@ -144,6 +155,14 @@ bool FCanOpen()
 
 void Open()
 {
+    if (std::getenv("SLY2N_DEBUGMENUPRINT"))
+    {
+        std::printf("debug3: current %d active %d key %d, dispatch %d\n",
+            g_tasks3.pjobCur ? g_tasks3.pjobCur->oid : -1,
+            g_tasks3.ptaskActive ? g_tasks3.ptaskActive->oid : -1,
+            g_gametasks3.oidJob, g_tasks3.nDispatch);
+    }
+    s_dirHeld = s_cframeHeld = 0;
     s_fOpen = true;
     s_apage.assign(1, PAGE{});
     g_fDebugFreeCam = false;   // (the free camera takes the window's input: the menu needs it)
@@ -168,7 +187,10 @@ void Push(PAGEK pagek, int arg = 0)
 
 void Defer(std::function<void(SW*)> pfn, bool fClose = true)
 {
-    s_apfnDeferred.push_back(std::move(pfn));
+    const uint32_t serial = s_psw ? s_psw->serial : 0;
+    s_apfnDeferred.push_back([serial, fn = std::move(pfn)](SW* psw) {
+        if (psw && psw->serial == serial) fn(psw);
+    });
     if (fClose) Close();
 }
 
@@ -224,7 +246,11 @@ bool FFreezeWaits()
 // ------------------------------------------------------------ names
 const char* PchzCharacter(const LO* plo)
 {
-    if (FIsLoDerivedFrom(plo, S3CID(0x35))) return "Sly";
+    if (FIsLoDerivedFrom(plo, sly3::CID_JT)) return "Sly";
+    if (FIsLoDerivedFrom(plo, sly3::CID_GURU)) return "Guru";
+    if (FIsLoDerivedFrom(plo, sly3::CID_PANDA_KING)) return "Panda King";
+    if (FIsLoDerivedFrom(plo, sly3::CID_PENELOPE)) return "Penelope";
+    if (FIsLoDerivedFrom(plo, sly3::CID_CARMELITA)) return "Carmelita";
     if (FIsLoDerivedFrom(plo, S3CID(0x37))) return "Bentley";
     if (FIsLoDerivedFrom(plo, S3CID(0x36))) return "Murray";
     if (FIsLoDerivedFrom(plo, S3CID(0x46))) return "Safe house";
@@ -236,65 +262,23 @@ std::string StrPlayer(LO* plo)
     if (!plo) return "none";
     const char* pchz = PchzCharacter(plo);
     char ach[64];
-    std::snprintf(ach, sizeof ach, "%s %d", pchz ? pchz : "object", plo->oid);
+    if (pchz) return pchz;
+    std::snprintf(ach, sizeof ach, "Object %d", plo->oid);
     return ach;
-}
-
-// The world files of the 44 world records (the disc's names, as the prototype's Load menu lists them; record 18,
-// the castle's interior, has no file on the retail disc).
-const char* const s_apchzWorldFile[44] = {
-    "jb_intro", "dvd_menu", "f_nightclub_exterior", "f_nightclub_cellar", "f_nightclub_disco", "f_nightclub_heist",
-    "f_nightclub_moulinrouge", "f_nightclub_waterpump", "i_palace_ext", "i_palace_int", "i_palace_basement",
-    "i_palace_ballroom", "i_temple_ext", "i_temple_int", "p_prison_ext", "p_prison_int", "p_prison_vault", "p_castle_ext",
-    "p_castle_int", "p_castle_waterrails", "p_castle_guardbreak", "p_castle_wolftomb", "p_castle_heist",
-    "p_castle_ewoktrainer", "p_castle_ewoktomb", "p_castle_ewokhall", "p_castle_ewokwater", "c_train_ext",
-    "c_train_cabins", "c_train_a", "c_train_b", "c_train_c", "c_sawmill_ext", "c_sawmill_mulch", "c_sawmill_burn",
-    "c_sawmill_lighthouse", "c_sawmill_bearcave", "c_sawmill_boss", "a_blimp_ext", "a_blimp_int",
-    "a_blimp_engine_room_murray", "a_blimp_engine_room_bentley", "a_blimp_engine_room_jt", "a_blimp_boss_final"};
-
-// a world record's place in the game's progress ("episode.nightclub.level.cellar"): its last part
-std::string StrWorldKey(int iwrec, std::string* pstrEpisode = nullptr)
-{
-    const std::vector<WREC>& awrec = AwrecWorlds();
-    if (iwrec < 0 || iwrec >= int(awrec.size())) return "?";
-    const std::vector<int16_t> akey(awrec[size_t(iwrec)].an.begin(), awrec[size_t(iwrec)].an.end());
-    const std::string s = StrProgressKey(akey);   // episode.<name>.level.<level>
-    std::vector<std::string> as;
-    for (size_t i = 0, j; i <= s.size(); i = j + 1)
-    {
-        j = s.find('.', i);
-        if (j == std::string::npos) j = s.size();
-        as.push_back(s.substr(i, j - i));
-    }
-    if (pstrEpisode) *pstrEpisode = as.size() > 1 ? as[1] : "";
-    return as.empty() ? s : as.back();
 }
 
 std::string StrWorldName(int iwrec)
 {
-    // (Sly 3: the executable's world names, "m_ext"; the worlds are indexed 0..39, game/sly3.h)
+    if (iwrec < 0 || iwrec >= sly3::CWORLD) return "Unknown world";
     if (const std::string name = g_disc.SzWorldElf(iwrec); !name.empty()) return name;
-    const std::vector<WREC>& awrec = AwrecWorlds();
-    if (iwrec < 0 || iwrec >= int(awrec.size())) return "?";
-    if (iwrec == 0) return "Prologue (Cairo museum)";
-    if (iwrec == 1) return "Episode menu (front end)";
-    std::string strEp;
-    std::string s = StrWorldKey(iwrec, &strEp);
-    for (char& ch : s) if (ch == '_') ch = ' ';
-    if (!s.empty()) s[0] = char(std::toupper(uint8_t(s[0])));
-    if (awrec[size_t(iwrec)].fMain) s = "Hub (" + s + ")";
-    return s;
+    return "World " + std::to_string(iwrec);
 }
 
 std::string StrEpisodeName(int iep)
 {
-    return sly3::SzEpisode(iep);   // (Sly 3's episodes: MultiPlayer, Intro, Trainer, Venice .. Isle)
-    if (iep == 0) return "Prologue";
-    std::string s = s_psw ? StrLocalized(s_psw, IdText(0x6D + iep)) : std::string();
-    char ach[32];
-    std::snprintf(ach, sizeof ach, "Episode %d", iep);
-    if (s.empty() || s.size() > 60) return ach;
-    return std::string(ach) + ": " + s;
+    if (iep == sly3::EP_Isle) return "Kaine Island";
+    if (iep == sly3::EP_Trainer) return "Hazard Room";
+    return sly3::SzEpisode(iep);
 }
 
 // ------------------------------------------------------------ actions
@@ -592,6 +576,89 @@ std::string StrButtons(const uint32_t* an, int c)
     return s;
 }
 
+// Map challenges and two-player games by BOTH references. Many challenges
+// share a campaign job, so a job ID alone would borrow an unrelated title.
+LO* PloDebugChallenge(SW* psw, const JOB3* job)
+{
+    if (!psw || !job || !job->ptaskFirst) return nullptr;
+    for (LO* node : psw->mpcidaplo[0xAA])
+        if (node && int(node->U32Field3(0, 0x48, -1)) == job->oid &&
+            int(node->U32Field3(0, 0x5C, -1)) == job->ptaskFirst->oid)
+            return node;
+    return nullptr;
+}
+
+int IdDebugOption(const LO* object, int id)
+{
+    if (object)
+        for (const OPT& opt : object->aopt)
+            if (opt.eopid == id && !opt.aval.empty()) return opt.aval.front().n;
+    return -1;
+}
+
+// Sly 3's MISSION name (the same EOPID 1370 as the job help screen).
+// Read it from this world, including the selected language and optional text mods.
+int IdDebugJobName(const JOB3* job)
+{
+    return job ? IdDebugOption(job->plo, 1370) : -1;
+}
+
+std::string StrDebugJobName(SW* psw, const JOB3* job)
+{
+    if (!job) return "No active job";
+    int id = IdDebugJobName(job);
+    if (id < 0) id = IdDebugOption(PloDebugChallenge(psw, job), 1430);
+    std::string name = id >= 0 ? StrLocalized(psw, id) : "";
+    for (char& ch : name) if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+    if (!name.empty()) return name;
+    // The Hazard Room lessons have no mission title. Use their own progress key.
+    name = StrProgressKey(job->akeyDoneBool);
+    if (const auto end = name.rfind('.'); end != std::string::npos) name.resize(end);
+    if (name.size() > 3 && name.front() == 'm' && name[2] == '_') name.erase(0, 3);
+    for (char& ch : name) if (ch == '_') ch = ' ';
+    if (!name.empty()) name.front() = char(std::toupper(static_cast<unsigned char>(name.front())));
+    return name.empty() ? "Internal mission " + std::to_string(job->oid) : name;
+}
+
+int IwDebugStart(const TASK3* task)
+{
+    if (task->iworld >= 0) return task->iworld;
+    const auto it = g_mpoidiwrecTask.find(task->oid);
+    return it != g_mpoidiwrecTask.end() ? it->second : g_transition.iwrecCur;
+}
+
+// The replay codes do not all refer to jobs. 1825..1840 point to the
+// briefing exits (three per episode, four in China). They have no mission
+// title. Use their real episode title and the briefing's ordinal. The last
+// eight codes are the starting tasks of the Isle jobs and do have names.
+std::string StrReplayLabel(SW* psw, int task)
+{
+    if (task >= 1825 && task <= 1840)
+    {
+        static constexpr int first[] = {1825, 1828, 1831, 1834, 1838};
+        static const char* const briefing[] = {
+            "Briefing", "Briefing", "Briefing", "Besprechung", "Informe", "Briefing",
+            "Instruções", "Briefing", "Ohjeistus", "Orientering", "Genomgång"
+        };
+        int ep = 0;
+        while (ep + 1 < int(std::size(first)) && task >= first[ep + 1]) ++ep;
+        const int lang = LangText();
+        const int id = IdText(164 + ep);
+        std::string title = StrLocalized(psw, id);
+        if (title.empty()) title = StrEpisodeName(sly3::EP_Venice + ep);
+        return title + "  /  " + StrToGameText(briefing[lang >= 0 && lang < int(std::size(briefing)) ? lang : 0])
+               + " " + std::to_string(task - first[ep] + 1);
+    }
+    for (const auto& job : debugjobs3::jobs)
+    {
+        if (job.first != task) continue;
+        if (const JOB3* live = PjobFind3(job.oid)) return StrDebugJobName(psw, live);
+        const auto& labels = debugjobs3::labels();
+        if (const auto it = labels.find(job.id()); it != labels.end()) return it->second;
+    }
+    return "Kaine Island  /  Replay " + std::to_string(task - 1840);
+}
+
 std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
 {
     std::vector<ITEM> a;
@@ -608,23 +675,30 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
     switch (page.pagek)
     {
     case PK_Root:
-        *pstrTitle = std::string("Sly 3: Honor Among Thieves PC Port (") + PchzPortVersion() + ")";
+        *pstrTitle = "Sly 3   /   Debug";
         item("Warps...", [] { Push(PK_Episodes); });
         item("Character...", [] { Push(PK_Character); }, StrPlayer(PloPoCurrent(psw)));
-        // (Extras: Sly 2's guest characters, guards and bosses (pccharacter.h: Sly 2's worlds and classes); not for
-        // Sly 3 yet)
-        if (ITEM* pit = item("Extras...", nullptr, "(not for Sly 3 yet)")) pit->fDim = true;
+        item("World info...", [] { Push(PK_Inspector); }, StrWorldName(g_transition.iwrecCur));
         item("Noclip", [] {
             s_fNoclipWant = !s_fNoclipWant;
             if (s_fNoclipWant) Close();
         }, StrOnOff(s_fNoclipWant));
         item("Teleport...", [] { Push(PK_Teleport); });
-        item("Jobs...", [] { Push(PK_Jobs); });
+        item("Jobs...", [] { Push(PK_Jobs); }, StrDebugJobName(psw, PjobDebugCurrent3()));
         item("Player...", [] { Push(PK_Player); });
         item("Speed...", [] { Push(PK_Speed); }, s_fTimeFrozen ? std::string("Frozen") : cane::debugmenu::strSpeed(s_rSpeed));
         item("Free Camera...", [] { Push(PK_FreeCam); },
              g_fDebugFreeCam ? std::string("Free Camera") : s_freeze != Freeze::Off ? std::string("Freeze: ") + cane::debugmenu::freezeName(s_freeze) : std::string("Off"));
         item("Display...", [] { Push(PK_Display); });
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+        if (slyforge::packs::browser.available()) {
+            const auto& text=slyforge::packs::uiText();
+            item(std::string(text.shaders)+"...", [] {
+                slyforge::packs::browser.scan();
+                Push(PK_Shaders);
+            }, slyforge::packs::browser.active.empty()?text.off:slyforge::packs::title(slyforge::packs::browser.active));
+        }
+#endif
         item("Cheat Codes...", [] { Push(PK_Cheats); });
         item("Reset World", [psw] {
             const int iwrec = g_transition.iwrecCur;
@@ -635,13 +709,38 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         }, StrWorldName(g_transition.iwrecCur));
         item("Close", [] { Close(); });
         break;
+    case PK_Inspector:
+    {
+        *pstrTitle = "World info";
+        auto info = [&](const std::string& key, const std::string& value) { item(key, nullptr, value)->fDim = true; };
+        info("World", StrWorldName(g_transition.iwrecCur) + "  /  " + std::to_string(g_transition.iwrecCur));
+        info("Episode", StrEpisodeName(g_disc.IepisodeOfWorld(g_transition.iwrecCur)));
+        if (LO* player = PloPoCurrent(psw))
+        {
+            info("Player", StrPlayer(player));
+            const glm::vec3 pos = PosLoWorld(player);
+            char xyz[80];
+            std::snprintf(xyz, sizeof xyz, "%.1f   %.1f   %.1f", pos.x, pos.y, pos.z);
+            info("Position", xyz);
+        }
+        info("Job", StrDebugJobName(psw, PjobDebugCurrent3()));
+        if (const TASK3* task = g_tasks3.ptaskActive) info("Active task", std::to_string(task->oid));
+        if (const TASK3* checkpoint = g_tasks3.ptaskCur) info("Checkpoint", std::to_string(checkpoint->oid));
+        info("Language", SzLanguage(LangText()));
+        info("Build", PchzPortVersion());
+        break;
+    }
     case PK_Cheats:
-        // the original's codes (cheat.h): entered on the episode menu (d-pad, shoulder buttons); here run at once
-        *pstrTitle = "Cheat Codes (enter on the episode menu)";
+        *pstrTitle = "Cheat Codes (pause or episode menu)";
         for (int i = 0; i < CCheatCodes(); ++i)
         {
             const CHEATDESC d = CheatCodeDesc(i);
-            item(d.pchzName, [i] { Defer([i](SW* p) { RunCheatCode(p, i); Status(std::string("cheat: ") + CheatCodeDesc(i).pchzName); }); },
+            const std::string name = d.oidReplayTask < 0 ? d.pchzName : StrReplayLabel(psw, d.oidReplayTask);
+            item(name, [i, name] { Defer([i, name](SW* p) {
+                if (const char* error = RunCheatCode(p, i)) Status(error);
+                else Status("Cheat: " + name);
+                s_note.show(s_strStatus);
+            }); },
                  StrButtons(d.an, 6) + (i == IcheatLast() ? "  (last)" : ""), d.fSave);
         }
         break;
@@ -812,43 +911,126 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
     }
     case PK_Jobs:
     {
-        *pstrTitle = "Jobs";
-        JOB* pjob = psw ? psw->tasks.pjobCur : nullptr;
-        const std::string strJob = pjob && pjob->n6c != -1 ? StrLocalized(psw, pjob->n6c) : "not in a job";
-        item("Complete Current Job (F9)", [] { Defer([](SW*) { FDebugCompleteJob(); }); }, strJob, true);
-        item("Start a Job...", [] { Push(PK_JobList); }, "", true);
+        const JOB3* current = PjobDebugCurrent3();
+        *pstrTitle = current ? "Jobs  /  " + StrDebugJobName(psw, current) : "Jobs";
+        if (const char* reason = SzDebugSkipBlocked3())
+            item("Skip Current Job", nullptr, reason)->fDim = true;
+        else
+            item("Skip Current Job", [oid = current->oid] {
+                Defer([oid](SW*) {
+                    const JOB3* now = PjobDebugCurrent3();
+                    const bool skipped = now && now->oid == oid && FDebugCompleteJob();
+                    Status(skipped ? "Job skipped" : "Job changed or already ending");
+                    s_note.show(s_strStatus);
+                });
+            }, "F9", true);
+        if (FChallengeRunning3())
+        {
+            item("Start a Job...", nullptr, "Replay or challenge")->fDim = true;
+            break;
+        }
+        bool local = false, extra = false;
+        for (const auto& job : g_tasks3.ajob)
+        {
+            if (!job->ptaskFirst || !job->ptaskLast || job->ptaskFirst->pjob != job.get()) continue;
+            if (IdDebugJobName(job.get()) >= 0) local = true;
+            else extra = true;
+        }
+        if (local) item("Start a Job...", [] { Push(PK_JobList); }, StrWorldName(g_transition.iwrecCur));
+        if (!debugjobs3::labels().empty()) item("All Episodes...", [] { Push(PK_JobChapters); });
+        if (current && current->ptaskFirst && current->nEnd == 0)
+        {
+            const TASK3* first = current->ptaskFirst;
+            item("Restart Current Job", [psw, world = IwDebugStart(first), task = first->oid] {
+                RequestTaskStart(psw, world, task);
+                Close();
+            }, "", true);
+        }
+        if (extra) item("Other Missions...", [] { Push(PK_JobOther); }, StrWorldName(g_transition.iwrecCur));
         break;
     }
+    case PK_JobChapters:
+    {
+        *pstrTitle = "Jobs  /  All Episodes";
+        for (int hub : debugjobs3::hubs)
+        {
+            int count = 0;
+            for (const auto& job : debugjobs3::jobs)
+                if (job.hub == hub && debugjobs3::labels().count(job.id())) ++count;
+            if (!count) continue;
+            const int ep = g_disc.IepisodeOfWorld(hub);
+            const int id = IdText(164 + ep - sly3::EP_Venice);
+            const std::string title = StrLocalized(psw, id);
+            const std::string place = StrEpisodeName(ep);
+            item((title.empty() ? place : title) + "...", [hub] { Push(PK_JobList, hub); },
+                 place + "  /  " + std::to_string(count));
+        }
+        break;
+    }
+    case PK_JobOther:
     case PK_JobList:
     {
-        *pstrTitle = "Start a Job (this world's jobs)";
-        std::vector<LO*> ajob = AploOfClass(psw, S3CID(0x84));
-        for (LO* plo : ajob)
-        {
-            JOB* pjob = dynamic_cast<JOB*>(plo);
-            if (!pjob || pjob->n6c == -1 || !pjob->ptaskFirst) continue;
-            TASK* ptask = pjob->ptaskFirst;
-            // (the task's world; a filtered-out copy's first world as the loader saw it, else this world: as the
-            // Replay Jobs list and --world W:TASK start it)
-            int iwrec = ptask->iwrec;
-            if (iwrec < 0)
-                if (auto it = g_mpoidiwrecTask.find(ptask->oid); it != g_mpoidiwrecTask.end()) iwrec = it->second;
-            if (iwrec < 0) iwrec = g_transition.iwrecCur;
-            const OID oidTask = ptask->oid;
-            const std::string strName = StrLocalized(psw, pjob->n6c);
-            bool fDone = false;
-            NTaskStateOid(pjob->ptaskLast ? pjob->ptaskLast->oid : oidTask, &fDone);
-            item(strName, [psw, iwrec, oidTask, strName] {
+        const bool extra = page.pagek == PK_JobOther;
+        *pstrTitle = extra ? "Other Missions  /  " + StrWorldName(g_transition.iwrecCur) :
+            "Start a Job  /  " + (page.arg ? StrEpisodeName(g_disc.IepisodeOfWorld(page.arg)) : StrWorldName(g_transition.iwrecCur));
+        const JOB3* current = PjobDebugCurrent3();
+        auto add = [&](const std::string& name, const JOB3* job, int iwrec, OID oidTask) {
+            if (iwrec < 0 || iwrec >= sly3::CWORLD || !g_disc.FkWorld(iwrec).cb) return;
+            std::string state;
+            if (job && job == current) state = "Current";
+            else if (job && FJobDone3(job)) state = "Done";
+            else if (extra) state = "Task " + std::to_string(oidTask);
+            item(name, [psw, iwrec, oidTask, name] {
                 RequestTaskStart(psw, iwrec, oidTask);
-                Status("start job \"" + strName + "\": task " + std::to_string(oidTask) + " in world " + std::to_string(iwrec));
+                Status("Start " + name + " (task " + std::to_string(oidTask) + ", world " + std::to_string(iwrec) + ")");
                 Close();
-            }, fDone ? "(done)" : "", true);
-        }
-        if (a.empty())
+            }, state, true);
+        };
+        if (page.arg)
         {
-            ITEM* pit = item("(no jobs in this world: warp to a hub)", nullptr);
-            pit->fDim = true;
+            const auto& labels = debugjobs3::labels();
+            for (const auto& row : debugjobs3::jobs)
+            {
+                if (row.hub != page.arg) continue;
+                const auto it = labels.find(row.id());
+                if (it == labels.end()) continue;
+                const JOB3* job = PjobFind3(row.oid);
+                add(job ? StrDebugJobName(psw, job) : it->second, job, row.world, row.first);
+            }
         }
+        else for (const auto& job : g_tasks3.ajob)
+        {
+            const TASK3* first = job->ptaskFirst;
+            if (!first || !job->ptaskLast || first->pjob != job.get()) continue;
+            if ((IdDebugJobName(job.get()) < 0) != extra) continue;
+            const std::string name = StrDebugJobName(psw, job.get());
+            if (extra)
+            {
+                if (LO* node = PloDebugChallenge(psw, job.get()))
+                {
+                    // Start through the existing temporary replay path. Starting
+                    // the raw task would discard the timer, score and player mode.
+                    const bool twoPlayers = node->U32Field3(0, 0x50, 0) == 2;
+                    item(name, [psw, node, twoPlayers] {
+                        StartChallengeIn3(psw, node, 0, twoPlayers ? -1 : 0, -1, true);
+                        Close();
+                    }, twoPlayers ? "Two players" : "Challenge");
+                    continue;
+                }
+                // Shop requirements are single tasks without a playable world.
+                // Show their localized objective, never launch them as a mission.
+                if (first->iworld < 0 && first == job->ptaskLast)
+                {
+                    const int id = IdDebugOption(first->plo, 1392);
+                    std::string hint = id > 0 ? StrLocalized(psw, id) : "";
+                    for (char& ch : hint) if (ch == '\n' || ch == '\r') ch = ' ';
+                    item(hint.empty() ? name : hint, nullptr, FJobDone3(job.get()) ? "Done" : "Required")->fDim = true;
+                    continue;
+                }
+            }
+            add(name, job.get(), IwDebugStart(first), first->oid);
+        }
+        if (a.empty()) item("No jobs here. Warp to a hub.", nullptr)->fDim = true;
         break;
     }
     case PK_Player:
@@ -898,6 +1080,42 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
         item("Keys", nullptr, std::string(cane::debugmenu::kKeyFaster) + " faster, " + cane::debugmenu::kKeySlower + " slower")->fDim = true;
         break;
     }
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+    case PK_Shaders: {
+        using namespace slyforge::packs;
+        const auto& text=uiText();
+        *pstrTitle = text.shaders;
+        item(text.reload, [] {
+            browser.scan();
+            browser.select(browser.requested.id,browser.requested.watch);
+        });
+        item(text.watch, [] {
+            browser.select(browser.requested.id,!browser.requested.watch);
+        }, browser.requested.watch?text.on:text.off);
+        item(text.paths, [] {
+            browser.requested.paths=(browser.requested.paths+1)%3;
+            browser.select(browser.requested.id,browser.requested.watch);
+        }, browser.requested.paths==2?text.two:browser.requested.paths==1?text.one:text.off);
+        const auto& tuning=materialLabels(text.code);
+        auto strength=[&](const char* label, int Choice::*field) {
+            const auto value=std::to_string(browser.requested.*field)+"%";
+            item(label, [field]{browser.adjust(field,0);},value)->pfnAdjust =
+                [field](int dir){browser.adjust(field,dir);};
+        };
+        strength(tuning.depth,&Choice::parallax);
+        strength(tuning.light,&Choice::pbr);
+        item(tuning.reset, [] {
+            browser.adjust(&Choice::parallax,0);
+            browser.adjust(&Choice::pbr,0);
+        });
+        if (!browser.message.empty()) item(browser.message, nullptr)->fDim=true;
+        item(text.off, [] { browser.select("", browser.requested.watch); }, browser.active.empty()?text.on:"");
+        for (const auto& id:browser.library.ids)
+            item(title(id), [id] {browser.select(id,browser.requested.watch);},
+                 browser.active==id ? text.on : (browser.library.stock.count(id)?"":text.local));
+        break;
+    }
+#endif
     case PK_Display:
         *pstrTitle = "Display";
         item("Hide HUD (F11)", [] { s_fHudHidden = !s_fHudHidden; }, StrOnOff(s_fHudHidden));
@@ -931,7 +1149,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
 float XCanvasPictureLeft() { return ((-1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f; }
 float XCanvasPictureRight() { return ((1.0f - g_display.uiOffset.x) / g_display.uiScale.x + 1.0f) * 320.0f; }
 
-constexpr float SIZE_TITLE = 19.0f, SIZE_ITEM = 19.0f, DY_ROW = 23.0f, Y_TOP = 14.0f;
+constexpr float SIZE_TITLE = 20.0f, SIZE_ITEM = 18.0f, DY_ROW = 24.0f, Y_TOP = 14.0f;
 constexpr float DEPTH = 16760000.0f;   // (over the HUD: the screen objects reach about 16.1M)
 
 struct LAYOUT
@@ -1173,14 +1391,34 @@ void UpdateDebugMenu(SW* psw)
     s_grfMenuPrev = s_grfRaw;
     PAGE& page = s_apage.back();
     std::string strTitle;
-    std::vector<ITEM> aitem = AitemPage(page, &strTitle);
+    const std::vector<ITEM> aitem = AitemPage(page, &strTitle);
+    if (std::getenv("SLY2N_DEBUGMENUPRINT"))
+    {
+        static std::string previous;
+        if (previous != strTitle)
+        {
+            previous = strTitle;
+            std::printf("debug3: page %s (%zu)\n", Utf8OfGameText(strTitle).c_str(), aitem.size());
+            for (const auto& it : aitem)
+                std::printf("debug3: row %s | %s\n", Utf8OfGameText(it.label).c_str(), Utf8OfGameText(it.value).c_str());
+        }
+    }
     const int c = int(aitem.size());
-    if (c == 0) return;
+    if (c == 0)
+    {
+        if (grfPressed & (BTN_Circle | BTN_Triangle | BTN_Start)) s_apage.pop_back();
+        if (s_apage.empty()) Close();
+        return;
+    }
     page.isel = std::clamp(page.isel, 0, c - 1);
     // up / down: the d-pad or the stick, repeating while held
     int dir = 0;
-    if ((s_grfRaw & BTN_Up) || s_yStick > 0.5f) dir = -1;
-    else if ((s_grfRaw & BTN_Down) || s_yStick < -0.5f) dir = 1;
+    // A diagonal stick movement must not both change rows and adjust a
+    // slider or turn a page. Give the d-pad priority over stick drift.
+    const bool vertical = (s_grfRaw & (BTN_Up | BTN_Down)) ||
+        (!(s_grfRaw & (BTN_Left | BTN_Right)) && std::abs(s_yStick) >= std::abs(s_xStick));
+    if ((s_grfRaw & BTN_Up) || (vertical && s_yStick > 0.5f)) dir = -1;
+    else if ((s_grfRaw & BTN_Down) || (vertical && s_yStick < -0.5f)) dir = 1;
     if (dir != s_dirHeld)
     {
         s_dirHeld = dir;
@@ -1192,7 +1430,8 @@ void UpdateDebugMenu(SW* psw)
     // left / right: a slider's step (repeating while held), else a page down / up
     {
         static int s_dirLR = 0, s_cframeLR = 0;
-        const int dirLR = (s_grfRaw & BTN_Right) || s_xStick > 0.5f ? 1 : (s_grfRaw & BTN_Left) || s_xStick < -0.5f ? -1 : 0;
+        const int dirLR = vertical ? 0 : (s_grfRaw & BTN_Right) || s_xStick > 0.5f ? 1 :
+                          (s_grfRaw & BTN_Left) || s_xStick < -0.5f ? -1 : 0;
         if (dirLR != s_dirLR) s_dirLR = dirLR, s_cframeLR = 0;
         else if (dirLR) ++s_cframeLR;
         const bool fStepLR = dirLR && (s_cframeLR == 0 || (s_cframeLR >= 18 && (s_cframeLR - 18) % 6 == 0));
@@ -1200,8 +1439,8 @@ void UpdateDebugMenu(SW* psw)
         if (itSel.pfnAdjust) { if (fStepLR) itSel.pfnAdjust(dirLR); }
         else
         {
-            if (grfPressed & BTN_Right) page.isel = std::min(c - 1, page.isel + CROW_SHOWN);
-            if (grfPressed & BTN_Left) page.isel = std::max(0, page.isel - CROW_SHOWN);
+            if (fStepLR && dirLR > 0) page.isel = std::min(c - 1, page.isel + CROW_SHOWN);
+            if (fStepLR && dirLR < 0) page.isel = std::max(0, page.isel - CROW_SHOWN);
         }
     }
     // the mouse: the row under the cursor once it moves
@@ -1231,10 +1470,16 @@ void UpdateDebugMenu(SW* psw)
     }
     if (page.isel < page.itop) page.itop = page.isel;
     if (page.isel >= page.itop + CROW_SHOWN) page.itop = page.isel - CROW_SHOWN + 1;
+    page.itop = std::clamp(page.itop, 0, std::max(0, c - CROW_SHOWN));
     if (grfPressed & BTN_Cross)
     {
         const ITEM& it = aitem[size_t(page.isel)];
-        if (it.pfn) it.pfn();
+        if (it.pfn)
+        {
+            if (std::getenv("SLY2N_DEBUGMENUPRINT"))
+                std::printf("debug3: select %s | %s\n", Utf8OfGameText(it.label).c_str(), Utf8OfGameText(it.value).c_str());
+            it.pfn();
+        }
         return;
     }
     if (grfPressed & (BTN_Circle | BTN_Triangle | BTN_Start))
@@ -1314,12 +1559,14 @@ void DrawTimeCamNotes(const FONTBRX& font, const FONTBRX* picons)
 {
     if (s_note.shown() && !s_fOpen)
     {
-        const float size = 17.0f;
+        const float maxWidth = XCanvasPictureRight() - XCanvasPictureLeft() - 48.0f;
+        const float measured = DxLine(font, picons, s_note.text, 17.0f);
+        const float size = measured > maxWidth ? 17.0f * maxWidth / measured : 17.0f;
         const float w = DxLine(font, picons, s_note.text, size);
         const float x = (XCanvasPictureLeft() + XCanvasPictureRight()) * 0.5f - w * 0.5f, y = 96.0f;   // (under the hint bar)
         const float a = s_note.alpha();
         g_hud.FillScreenRect(x - 10.0f, y - 4.0f, x + w + 10.0f, y + size * 0.909f + 5.0f, glm::vec4(0, 0, 0, 96 * a), DEPTH / 16777216.0f - 1e-4f);
-        DrawLine(font, picons, s_note.text, x, y, size, glm::vec4(128, 128, 128, 0) * a);
+        DrawLine(font, picons, s_note.text, x, y, size, glm::vec4(230, 245, 255, 0) * a);
     }
     if (const std::string str = StrTimeIndicator(); !str.empty())
     {
@@ -1342,66 +1589,76 @@ void DrawDebugMenu()
     const PAGE& page = s_apage.back();
     std::string strTitle;
     const std::vector<ITEM> aitem = AitemPage(page, &strTitle);
-    // the colours (the prototype's: a grey title, green rows, the selected one light green; the "[save]" mark orange)
-    const glm::vec4 offTitle(100, 100, 100, 0), offItem(18, 68, 18, 0), offSel(80, 128, 80, 0), offDim(38, 46, 38, 0),
-        offValue(62, 72, 62, 0), offSave(128, 72, 20, 0), offHint(80, 80, 80, 0);
-    const float x0 = std::max(XCanvasPictureLeft(), -1000.0f) + 14.0f;
-    const float xText = x0 + 10.0f;
-    // the width: the longest line
-    float w = DxLine(*pfont, picons, strTitle, SIZE_TITLE);
-    const int crow = std::min<int>(CROW_SHOWN, int(aitem.size()) - page.itop);
-    const std::string strSave = "  [save]";
-    for (int r = 0; r < crow; ++r)
-    {
-        const ITEM& it = aitem[size_t(page.itop + r)];
-        float dx = DxLine(*pfont, picons, it.label, SIZE_ITEM);
-        if (!it.value.empty()) dx += DxLine(*pfont, picons, "   " + it.value, SIZE_ITEM * 0.8f);
-        if (it.fSave) dx += DxLine(*pfont, picons, strSave, SIZE_ITEM * 0.8f);
-        w = std::max(w, dx);
-    }
-    // the close keys as icons (QoL N40): F10's keycap on the keyboard (drawn in the Start glyph's place), R1 + Select
-    // for the pad in use; with "Original PlayStation Icons" the PS2 icons and the key's name
-    const bool fKeyIcons = picons && PromptKeyboardActive() && !g_pcinput.fAlwaysOriginalPs;
-    const PROMPTKEYGLYPH keyF10('!', GLFW_KEY_F10);
-    const std::string strHint = !picons ? "Cross: Select    Circle: Back    F10 / R1+Select: Close"
-                                : fKeyIcons ? "&2X&. Select    &2O&. Back    &2!&. Close"
-                                : g_pcinput.fAlwaysOriginalPs ? "&2X&. Select    &2O&. Back    F10 / &2R&.+&2_&. Close"
-                                : "&2X&. Select    &2O&. Back    &2R&.+&2_&. Close";
-    const float sizeHint = 14.0f;
-    w = std::max(w, DxLine(*pfont, picons, strHint, sizeHint));
-    w = std::max(w, 300.0f);
-    const bool fScroll = int(aitem.size()) > CROW_SHOWN;
-    const float yFirst = Y_TOP + 8.0f + DY_ROW + 4.0f;
-    const float yHint = yFirst + DY_ROW * float(crow) + 6.0f;
+    const glm::vec4 ink(231, 242, 255, 0), muted(157, 189, 217, 0), accent(107, 227, 255, 0),
+        gold(255, 208, 109, 0), disabled(146, 165, 187, 0);
+    const float x0 = XCanvasPictureLeft() + 16.0f;
+    const float x1 = std::min(x0 + 500.0f, XCanvasPictureRight() - 16.0f);
+    if (x1 <= x0 + 80.0f) return;
+    const float xText = x0 + 15.0f, right = x1 - 16.0f, w = right - xText;
+    const int count = int(aitem.size());
+    const int top = std::clamp(page.itop, 0, std::max(0, count - CROW_SHOWN));
+    const int crow = std::min(CROW_SHOWN, count - top);
+    const float yFirst = Y_TOP + 37.0f;
+    const float yHint = yFirst + DY_ROW * float(crow) + 10.0f;
     const bool fStatus = s_cframeStatus > 0 && !s_strStatus.empty();
-    const float yStatus = yHint + 20.0f;
-    const float y1 = (fStatus ? yStatus + 20.0f : yHint + 20.0f);
-    s_layout = LAYOUT{x0, Y_TOP, x0 + w + 20.0f, y1, yFirst, crow};
-    g_hud.FillScreenRect(x0, Y_TOP, x0 + w + 20.0f, y1, glm::vec4(0, 0, 0, 96), DEPTH / 16777216.0f - 1e-4f);
-    DrawLine(*pfont, picons, strTitle, xText, Y_TOP + 6.0f, SIZE_TITLE, offTitle);
+    const float y1 = yHint + (fStatus ? 46.0f : 24.0f);
+    s_layout = LAYOUT{x0, Y_TOP, x1, y1, yFirst, crow};
+    float z = DEPTH / 16777216.0f - 1e-4f;
+    auto rect = [&](float x, float y, float xEnd, float yEnd, glm::vec4 color) {
+        g_hud.FillScreenRect(x, y, xEnd, yEnd, color, z);
+        z += 5e-6f;   // equal depths fail on backends using a strict depth test
+    };
+    auto width = [&](const std::string& str, float size) { return DxLine(*pfont, picons, str, size); };
+    // Size complete strings to the available space. Neither localized job names
+    // nor the right-aligned state and save markers should run off the canvas.
+    auto line = [&](const std::string& str, float x, float y, float maxWidth, float size, glm::vec4 color, bool alignRight = false) {
+        if (str.empty() || maxWidth <= 0.0f) return;
+        const float actual = width(str, size);
+        const float fit = actual > maxWidth ? size * maxWidth / actual : size;
+        if (alignRight) x += maxWidth - width(str, fit);
+        DrawLine(*pfont, picons, str, x, y + (size - fit) * 0.45f, fit, color);
+    };
+    rect(x0, Y_TOP, x1, y1, {7, 18, 35, 122});
+    rect(x0, Y_TOP, x1, Y_TOP + 2.0f, {66, 197, 250, 128});
+    rect(x0 + 8.0f, yFirst - 6.0f, x1 - 8.0f, yFirst - 5.0f, {63, 107, 150, 100});
+    const std::string position = std::to_string(std::min(page.isel + 1, count)) + " / " + std::to_string(count);
+    line(strTitle, xText, Y_TOP + 7.0f, w - 68.0f, SIZE_TITLE, accent);
+    line(position, right - 60.0f, Y_TOP + 10.0f, 60.0f, 14.0f, muted, true);
     for (int r = 0; r < crow; ++r)
     {
-        const int i = page.itop + r;
+        const int i = top + r;
         const ITEM& it = aitem[size_t(i)];
         const float y = yFirst + DY_ROW * float(r);
-        const bool fSel = i == page.isel;
-        if (fSel)   // (a faint bar under the selected row)
-            g_hud.FillScreenRect(x0 + 4.0f, y - 2.0f, x0 + w + 16.0f, y + DY_ROW - 3.0f, glm::vec4(40, 90, 40, 40), DEPTH / 16777216.0f - 5e-5f);
-        DrawLine(*pfont, picons, it.label, xText, y, SIZE_ITEM, it.fDim ? offDim : fSel ? offSel : offItem);
-        float x = xText + DxLine(*pfont, picons, it.label, SIZE_ITEM);
-        if (!it.value.empty())
+        const bool selected = i == page.isel;
+        if (selected)
         {
-            const std::string s = "   " + it.value;
-            DrawLine(*pfont, picons, s, x, y + 3.0f, SIZE_ITEM * 0.8f, fSel ? offSel * 0.8f : offValue);
-            x += DxLine(*pfont, picons, s, SIZE_ITEM * 0.8f);
+            rect(x0 + 6.0f, y, x1 - 7.0f, y + DY_ROW - 1.0f, {24, 77, 120, 122});
+            rect(x0 + 6.0f, y, x0 + 9.0f, y + DY_ROW - 1.0f, {255, 202, 85, 128});
         }
-        if (it.fSave) DrawLine(*pfont, picons, strSave, x, y + 3.0f, SIZE_ITEM * 0.8f, offSave);
+        const float available = w - (it.fSave ? 46.0f : 0.0f);
+        const float valueWidth = std::min(width(it.value, 15.0f), available * 0.58f);
+        const float labelWidth = available - (it.value.empty() ? 0.0f : valueWidth + 12.0f);
+        line(it.label, xText, y + 1.0f, labelWidth, SIZE_ITEM, it.fDim ? disabled : selected ? gold : ink);
+        line(it.value, xText + available - valueWidth, y + 3.0f, valueWidth, 15.0f, selected ? ink : muted, true);
+        if (it.fSave) line("SAVE", right - 38.0f, y + 4.0f, 38.0f, 13.0f, gold, true);
     }
-    std::string hint = strHint;
-    if (fScroll) hint += "    " + std::to_string(page.isel + 1) + " / " + std::to_string(aitem.size());
-    if (page.isel >= 0 && page.isel < int(aitem.size()) && aitem[size_t(page.isel)].pfnAdjust) hint += "    Left / Right: adjust";
-    DrawLine(*pfont, picons, hint, xText, yHint, sizeHint, offHint);
-    if (fStatus) DrawLine(*pfont, picons, s_strStatus, xText, yStatus, sizeHint, offValue);
+    if (count > crow)
+    {
+        const float height = DY_ROW * float(crow), step = height / float(count);
+        rect(x1 - 5.0f, yFirst, x1 - 3.0f, yFirst + height, {44, 75, 110, 110});
+        rect(x1 - 5.0f, yFirst + step * top, x1 - 3.0f, yFirst + step * (top + crow), {93, 204, 245, 128});
+    }
+    const bool fKeyIcons = picons && PromptKeyboardActive() && !g_pcinput.fAlwaysOriginalPs;
+    const PROMPTKEYGLYPH keyF10('!', GLFW_KEY_F10);
+    std::string hint = !picons ? "Cross  Select    Circle  Back    F10 / R1+Select  Close"
+                       : fKeyIcons ? "&2X&. Select    &2O&. Back    &2!&. Close"
+                       : g_pcinput.fAlwaysOriginalPs ? "&2X&. Select    &2O&. Back    F10 / &2R&.+&2_&. Close"
+                       : "&2X&. Select    &2O&. Back    &2R&.+&2_&. Close";
+    if (page.isel >= 0 && page.isel < count && aitem[size_t(page.isel)].pfnAdjust) hint += "    Left / Right  Adjust";
+    else if (count > crow) hint += "    Left / Right  Page";
+    rect(x0 + 8.0f, yHint - 6.0f, x1 - 8.0f, yHint - 5.0f, {63, 107, 150, 100});
+    line(hint, xText, yHint, w, 14.0f, muted);
+    if (fStatus) line(s_strStatus, xText, yHint + 21.0f, w, 14.0f, accent);
 }
 }  // namespace
 

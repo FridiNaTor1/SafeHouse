@@ -36,12 +36,17 @@ int selfTests() {
     // (Sly 3's tools image, when the app has Sly 3: its settings schema, renderer choice and advanced input mapping)
     const std::string tools3 = cane::ios::bundleDirectory() + "/Frameworks/Sly3Tools.framework/Sly3Tools";
     struct stat info3 {};
-    if (stat(tools3.c_str(), &info3) == 0)
+    if (stat(tools3.c_str(), &info3) == 0) {
+        if (!cane::ios::gamepadRoutingSelfTest()) {
+            cane::ios::log("selftest Sly 3 gamepad routing: FAILED");
+            ++failures;
+        }
         for (const char* test : {"--settings-selftest", "--renderer-selftest", "--action-input-selftest"}) {
             const int code = cane::ios::runProgramNow({tools3, test});
             cane::ios::log(std::string("selftest Sly 3 ") + test + ": " + (code == 0 ? "passed" : "FAILED (" + std::to_string(code) + ")"));
             if (code != 0) ++failures;
         }
+    }
     if (FILE* f = std::fopen((cane::ios::documentsDirectory() + "/selftest.log").c_str(), "w")) {
         std::fprintf(f, "%d failed\n", failures);
         std::fclose(f);

@@ -59,6 +59,9 @@ struct NAVWORLD
 NAVWORLD s_nav;
 WORLD_TABLE(s_nav);   // (PC: moved aside while a kept world loads, worldglobals.h)
 int s_nGenNav = 1;
+// Region links on live actors carry this generation. ResetNav also runs while
+// loading a donor world, so the restored nav mesh must keep its generation.
+WORLD_VALUE(s_nGenNav);
 
 void EnsureWorld()
 {
@@ -918,6 +921,7 @@ int CposNavPath(const NAVREGION* preg, const glm::vec3& qa, const glm::vec3& qb,
         }
         std::vector<int> ai;
         AstarNav(preg, apos, aaedge, istart, igoal, &ai);
+        if (ai.empty()) return 0;  // Disconnected islands have no first point to merge.
         if (ai.size() >= 3) SmoothNav(preg, apos, &ai);
         const int c = static_cast<int>(ai.size());
         n = cMax < c ? cMax : c;

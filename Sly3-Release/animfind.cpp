@@ -58,7 +58,13 @@ int CploFindSwNearest(LO* ploCtx, OID oid, LO** pplo, bool fSameChannel)
         int ips = 0;
         for (; p; p = p->paloParent)
             if ((ips = marks.Ips(p)) != 0) break;
-        if (p && ips < ipsBest)
+        // Two sibling placements may share the template oid. A named proxy
+        // wins the tie against a differently named copy of the same model.
+        // In o_bar the table (6154) and hand (5927) both use model 5927.
+        const bool namedSibling = ploBest && ploBest->paloParent == plo->paloParent &&
+                                  plo->oidInstance == oid && ploBest->oidInstance != -1 &&
+                                  ploBest->oidInstance != oid;
+        if (p && (ips < ipsBest || (ips == ipsBest && namedSibling)))
         {
             ipsBest = ips;
             c = 0;

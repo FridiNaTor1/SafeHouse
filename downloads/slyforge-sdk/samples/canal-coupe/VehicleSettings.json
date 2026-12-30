@@ -1,0 +1,18 @@
+{
+  "waterBehavior": "sinkWithDriverDeath",
+  "waterDepthMetres": 0.5,
+  "headlightsEnabledAtSpawn": true,
+  "headlightsRangeMetres": 12,
+  "cameraPitchOffsetDegrees": 18,
+  "cameraDistanceScale": 1.1,
+  "maximumHealth": 100,
+  "impactThresholdKmh": 12,
+  "impactDamagePerKmh": 1.25,
+  "guardImpactThresholdKmh": 16,
+  "guardDamagePerKmh": 1.5,
+  "speedKmh": 40,
+  "reverseKmh": 18,
+  "steerDegrees": 20,
+  "accelerationMps2": 12,
+  "brakeMps2": 28
+}

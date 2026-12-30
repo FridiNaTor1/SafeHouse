@@ -12,8 +12,8 @@
 // the stride +0x264) broadcasts 0x57 and goes on; a wrong one 0x58 (and the map's miss sound); on the last record a
 // right one starts SCPT +0x288 and puts the map away (state 0).
 // Natively: Sly's state 0x18 is this module's hold (po.cpp hands it the held player's pad, as the password check);
-// a wrong check puts the map away (the original calls Sly's vt slot 99). Not ported: the footprint trails (objects
-// 0x280 / 0x281, class 0x7F), the camera task +0x280 (0x2799C0), the save flag of +0x294 (0x25E2B8).
+// a wrong check puts the map away (the original calls Sly's vt slot 99). Not ported: the camera task
+// +0x280 (0x2799C0), the save flag of +0x294 (0x25E2B8).
 // Debug: SLY3_MAPPRINT=1.
 
 #include "treasuremap3.h"
@@ -21,12 +21,14 @@
 #include "task3.h"
 #include "../aijobs.h"
 #include "../activate.h"
+#include "../animfind.h"
 #include "../brx.h"
 #include "../cls.h"
 #include "../spliceglue.h"
 #include "../clock.h"
 #include "../lo.h"
 #include "../objmethod.h"
+#include "../pcloader.h"
 #include "../ref.h"
 #include "../po.h"
 #include "../screenrt.h"
@@ -34,6 +36,8 @@
 #include "../so.h"
 #include "../sound.h"
 #include "../sw.h"
+#include "../update.h"
+#include "../vtnative.h"
 #include "../vecmat.h"
 #include "../xf.h"
 #include "scptgame3.h"
@@ -47,6 +51,9 @@
 #include <cstdlib>
 #include <unordered_map>
 #include <vector>
+
+void FadeAloIn(ALO* palo, float dt);    // asegevent.cpp
+void FadeAloOut(ALO* palo, float dt);
 
 namespace
 {
@@ -79,6 +86,9 @@ struct MAP3
     int sfxMiss = 0x36;                // +0x290 (option 1908)
     bool fPending = false;             // +0x294 (option 1910)
     bool fOnRec = false;               // +0x298
+    // orig3 class 0x7F (0x2797F0: its mesh drawn at each of its points, +0x130 at most): the steps (+0x26C, object
+    // 0x280) and the records reached (+0x270, 0x281). Natively a copy of the object stands at each point.
+    struct PRINTS { ALO* palo = nullptr; int cMax = 8; std::vector<ALO*> apalo; int c = 0; } steps, marks;
     // (native: the step under way)
     float tStep = -1;
     glm::vec3 posStep0{0}, posStep1{0};
@@ -98,6 +108,37 @@ glm::vec3 PosLo(LO* plo)
     return sly3::PosLoWorld3(plo);
 }
 float Dist2(const glm::vec3& a, const glm::vec3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+void LoadPrints(MAP3::PRINTS& pr, LO* plo, int oid)
+{
+    pr.palo = dynamic_cast<ALO*>(PloFindSwNearest(plo, oid));
+    if (!pr.palo) return;
+    for (const OPT& o : pr.palo->aopt)
+        if (o.eopid == 1911 && !o.aval.empty()) pr.cMax = o.aval[0].n;
+}
+bool AddPrint(MAP3::PRINTS& pr, const glm::vec3& pos)   // 0x279960
+{
+    if (!pr.palo || pr.c >= pr.cMax) return false;
+    if (pr.c == int(pr.apalo.size()))
+    {
+        ALO* palo = dynamic_cast<ALO*>(PloPcCloneIntoWorld(g_psw, pr.palo, true, nullptr));
+        if (!palo) return false;
+        pr.apalo.push_back(palo);
+    }
+    ALO* palo = pr.apalo[size_t(pr.c)];
+    XF* pxf = PxfObj(palo);   // a fixed object, without a SetAloPos record
+    if (!pxf) return false;
+    ++pr.c;
+    if (FPrint()) std::printf("map3: print %d (%d of %d) at %.0f %.0f %.0f\n", palo->oid, pr.c, pr.cMax, pos.x, pos.y, pos.z);
+    AddLo(g_psw, palo);
+    pxf->mat[3] = pxf->matWorld[3] = glm::vec4(pos, 1.0f);
+    pxf->nStamp = ++g_cXfStamp;
+    return true;
+}
+void HidePrints(MAP3::PRINTS& pr)
+{
+    while (pr.c > 0) RemoveLo(g_psw, pr.apalo[size_t(--pr.c)]);
+}
 
 // orig3 0x278A48 (init) / 0x278AC8 (post-load): the options, the records' steps
 void Load(MAP3& m)
@@ -121,6 +162,8 @@ void Load(MAP3& m)
         default: break;
         }
     }
+    LoadPrints(m.steps, m.plo, 0x280);
+    LoadPrints(m.marks, m.plo, 0x281);
     // (the stride from the HUD's step curve (D_00370AC0 +0x1E74): natively none, 200)
     for (size_t i = 1; i < m.arec.size(); ++i)
         m.arec[i].c = int(Dist2(PosLo(m.arec[i - 1].plo), PosLo(m.arec[i].plo)) / m.stride + 0.5f);
@@ -181,6 +224,7 @@ void NextRecord(MAP3& m)
     m.cStep = 0;
     ++m.irec;
     SnapToRecord(m, false);
+    AddPrint(m.marks, PosLo(m.arec[size_t(m.irec - 1)].plo));
     m.cPrint = 0;
     if (m.pscreen) ShowScreenObj(m.pscreen, NText(m));
 }
@@ -212,16 +256,31 @@ void SetHolderTrigger(MAP3& m, bool fOn)
         }
 }
 
+// PAL 0x279568, 0x279594: both sets fade only on the idle transition from 1 to 0.
+// Reopening re-adds the reached points, cancelling even a partially completed fade.
+void ShowPrints(MAP3& m, bool fShow)
+{
+    for (const MAP3::PRINTS* pr : {&m.steps, &m.marks})
+        for (int i = 0; i < pr->c; ++i)
+        {
+            ALO* palo = pr->apalo[size_t(i)];
+            if (fShow) FadeAloIn(palo, 0.0f);
+            else if (palo->fInWorld) FadeAloOut(palo, 0.5f);
+        }
+}
+
 // orig3 0x278E58
 void SetMapState(MAP3& m, int state)
 {
     if (m.state == state) return;
+    if (m.state == 1 && state == 0) ShowPrints(m, false);
     if (m.state == 2)
     {
         SetHolderTrigger(m, false);
         Broadcast3(0x56, m.plo);
         ShowScreen(m, false);
         if (m.cPrint && ++m.cMiss >= 5) m.fHint = 1;
+        for (; m.cPrint > 0 && m.steps.c > 0; --m.cPrint) RemoveLo(g_psw, m.steps.apalo[size_t(--m.steps.c)]);   // 0x2799A0
         m.cPrint = 0;
         m.fOnRec = false;
         m.tStep = -1;
@@ -234,6 +293,7 @@ void SetMapState(MAP3& m, int state)
     Broadcast3(0x55, m.plo);
     m.cStep = 0;
     m.fDone = 0;
+    ShowPrints(m, true);
     if (m.irec == 0 && FNearRecord(m, 0))
     {
         Broadcast3(0x57, m.plo);
@@ -281,17 +341,46 @@ void CheckMap(MAP3& m)
 void StepMap(MAP3& m)
 {
     if (!m.fOnRec) return;
-    if (m.cStep > 0) ++m.cPrint;
+    if (m.cStep > 0)
+    {
+        glm::vec3 pos = PosLo(m.pjt);
+        FDropOnGround(&pos, 100.0f, -350.0f, true);   // (0x250600: the player's floor point)
+        if (AddPrint(m.steps, pos)) ++m.cPrint;
+    }
     ++m.cStep;
     PsndStartSound(0x60);
+    if (m.steps.palo && m.steps.c >= m.steps.cMax) SetMapState(m, 1);   // (Sly's vt slot 99 with 0, as in CheckMap)
 }
 
+// orig3 0x278D30 (vt slot 32, the release: the world reset in place for a retry): no record reached, no prints
+void ReleaseMap32(LO* plo, LO*)
+{
+    const auto it = s_mpmap.find(plo);
+    if (it == s_mpmap.end() || it->second.psw != g_psw) return;
+    MAP3& m = it->second;
+    m.irec = m.cPrint = m.fHint = 0;
+    HidePrints(m.steps);
+    HidePrints(m.marks);
+    SetMapState(m, -1);
+}
+NATIVEFN3(0x278D30, ReleaseMap32);
+
 MAP3* s_pmapHeld = nullptr;
+
+// orig3 0x278DD8 (PAL 0x279478), slot 18. Let UpdateAlo finish the fade and remove the clones.
+void UpdateMap3(LO* plo)
+{
+    if (PFNUPDATE base = PfnUpdateOrig(0x1A5E28)) base(plo);
+    MAP3* m = s_pmapHeld;
+    if (m && m->psw == g_psw && m->plo == plo && m->state == 1 && g_clock.t - m->tState > 180.0f)
+        SetMapState(*m, 0);
+}
 
 struct INITMAP3
 {
     INITMAP3()
     {
+        RegisterLoUpdate(FN3_TAG | 0x278DD8, UpdateMap3);
         // option 1700 (EOPID 1907, +0x28C): the last dig was right (SCPT 4028's condition 50703 through the splice)
         RegisterObjectGetter3(1907, [](LO* plo) {
             CRef r;
@@ -309,6 +398,21 @@ struct INITMAP3
     }
 } s_initmap3;
 }  // namespace
+
+// PAL 0x279E90 draws only the points appended at 0x27A000. Our points are separate clones,
+// so a task removing the map (option 1416) does not by itself hide the trail. Keep reached
+// points when the map is put away mid-puzzle, up to its idle timeout (PAL 0x279498).
+bool FTreasurePrintDrawn3(const SW* psw, const LO* plo)
+{
+    const MAP3* m = s_pmapHeld;
+    if (!m || m->psw != psw || !m->plo->fInWorld || m->state < 0) return false;
+    const auto contains = [m, plo](const MAP3::PRINTS& pr) {
+        for (int i = 0; i < pr.c; ++i)
+            if (const ALO* p = pr.apalo[size_t(i)]; p == plo) return m->state > 0 || p->dgFade < 0.0f;
+        return false;
+    };
+    return contains(m->marks) || contains(m->steps);
+}
 
 // orig3 0x279C28: the world's treasure map (class 0x99), in the world and not pending (0x2796A0)
 LO* PloTreasureMap3()

@@ -15,6 +15,8 @@
 // Sly 2 twin gets the Sly 2-side id ITEM2_SLY3 + its Sly 3 id, so it passes through the copied code.
 
 #include <cstdint>
+#include <map>
+#include <string>
 
 namespace sly3
 {
@@ -28,7 +30,9 @@ struct ITEM3
 {
     int use = -1, chr = -1, price = 0, cost = 0, drain = 0, episode = -1, page = -1, name = -1, desc = -1, fmt = -1;
 };
-ITEM3 Item3(int id3);                 // the table's row (all -1 / 0 outside it)
+ITEM3 Item3(int id3);                 // the table's row with any resolved stock gadget override
+void LoadGadgetOverrides(const std::map<std::string, std::string>& files);
+int ListGadgets();                    // machine-readable original and effective values for the opened disc
 int Item3FromItem2(int id2);          // -1: no Sly 3 twin (Snooze Bomb, Stealth Slide, Time Rush, ...)
 int Item2FromItem3(int id3);          // ITEM2_SLY3 + id3 when Sly 2 had none
 int Kind2FromChr3(int chr3);          // Sly 2's character kinds 7 Sly / 8 Bentley / 9 Murray (else chr3)

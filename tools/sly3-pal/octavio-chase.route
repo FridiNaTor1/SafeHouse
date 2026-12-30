@@ -1,0 +1,7 @@
+after-warp 0
+waittask 2220 1 8000 -
+chase 0x3E 139542 180 319 -1000 5000 run jump=58 follow
+aim 65 9020 1890 run CROSS@0+6,CROSS@54+5
+chase 0x3E 139542 180 770 -1000 5000 run jump=58 follow
+# Keep observing until the fourth barrier switches off after the chase input ends.
+wait 300

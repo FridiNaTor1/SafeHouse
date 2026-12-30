@@ -1,0 +1,66 @@
+# USA 15:3129. The longer briefing leaves the chopper farther south at control handoff.
+after-warp 0
+waitpo 68717 1500
+waittask 3131 1 800
+waitcmd 3132 9 1700 ever
+aim 189 364 -8219 walk CROSS@173+4 strength=1.0
+waitcmd 3132 10 180 ever
+waitcmd 3132 12 1000 ever
+# Swing the guards over open water.
+aim 113 450 -12350 walk R1@48+6,R1@85+6 strength=1.0
+aim 50 450 -6000 walk R1@5+6,R1@40+6 strength=1.0
+waitcmd 3132 13 450 ever
+aim 220 0 -11950 walk - strength=1.0
+chase 0x3A 96494 765 650 -800 5000 walk within=10000 strength=1.0
+input 65 CROSS@1+4
+aim 150 420 -12350 walk R1@48+6,R1@85+6,R1@122+6 strength=1.0
+aim 55 420 -6000 walk R1@5+6,R1@40+6 strength=1.0
+waitcmd 3132 21 780 ever
+waitcmd 3132 61 360 ever
+wait 68
+chase 0x3A 96494 1180 330 -800 5000 walk within=12000 strength=1.0
+aim 65 1040 -12400 walk CROSS@1+4 strength=1.0
+aim 112 1025 -12400 walk R1@48+6,R1@85+6 strength=1.0
+aim 52 1025 -6100 walk R1@5+6,R1@40+6 strength=1.0
+# Approach the first ram where the two patrols cross.
+move 540 -4250 170 480 2500 3650 walk strength=1.0
+move 3000 -7600 1880 360 2500 3650 walk strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+move 540 -4250 170 560 2500 3650 walk strength=1.0
+chase 0x3A 113480 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 212 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6 strength=1.0
+aim 90 650 -5400 walk R1@21+6,R1@58+6 strength=1.0
+# Wait for the first tank wave, then clear the ram still attacking the hangar.
+waitcmd 3132 62 350 ever
+waitcmd 3132 28 160 ever
+waitcmd 3132 63 160 ever
+waitcmd 3132 65 150 ever
+move 520 -4360 170 480 2500 3650 walk strength=1.0
+chase 0x3A 113480 765 520 -800 5000 walk within=15000 strength=1.0
+aim 65 650 -13300 walk CROSS@1+4 strength=1.0
+aim 180 650 -13300 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6 strength=1.0
+waitobj 0x2F 92371 0 -7000 16800 210
+waitcmd 113922 2 1050 ever
+move 0 -10100 210 680 2500 3650 walk strength=1.0
+chase 0x2F 92371 700 580 -800 5000 walk within=18000 strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
+waitcmd 113924 1 150 ever
+waitcmd 113924 7 240 ever
+waitcmd 3132 66 350 ever
+waitcmd 3132 67 180 ever
+# Reposition and catch the next turret after its own firing sequence starts.
+wait 200
+move -300 -9500 230 710 2500 3650 walk strength=1.0
+waitcmd 3132 82 830 ever
+waitcmd 3132 84 160 ever
+waitobj 0x2F 92371 0 -7000 16800 210
+waitcmd 113922 2 1050
+chase 0x2F 92371 700 630 -800 5000 walk within=18500 strength=1.0
+aim 65 0 -1510 walk CROSS@1+4 strength=1.0
+aim 480 0 5500 walk R1@48+6,R1@85+6,R1@122+6,R1@159+6,R1@196+6,R1@233+6,R1@270+6,R1@307+6,R1@344+6,R1@381+6,R1@418+6,R1@455+6 strength=1.0
+waitcmd 113924 7 300
+waitcmd 3132 85 310 ever

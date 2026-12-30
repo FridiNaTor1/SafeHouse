@@ -3,6 +3,7 @@
 
 #include "splayer.h"
 #include "screen3.h"
+#include "regionids.h"
 #include "screenrt.h"
 #include "shop.h"
 #include "region.h"
@@ -11,6 +12,9 @@
 #include "promptglyph.h"
 #include "hudwidget.h"
 #include "menu.h"
+#include "mod_test_world.h"
+#include "game/sly3.h"
+#include "po.h"
 #include "controlspage.h"
 #include "transition.h"
 
@@ -102,15 +106,14 @@ std::string StrLocalized(const SW* psw, int id)
     for (const auto& [n, str] : psw->atext)
         if (n == id)
         {
-            // (native: the PS2's memory card messages said for a PC, porttext.h; not a text mod's string, not with
-            // the "Original PlayStation Icons" option)
             const bool fModded = std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) != psw->aidTextModded.end();
             if (const char* sz = SzEpisodeMenuWording(id); sz && !fModded) return StrToGameText(sz);
-            if (FPcWording())
-                if (const char* sz = SzPcWording(id);
-                    sz && std::find(psw->aidTextModded.begin(), psw->aidTextModded.end(), id) == psw->aidTextModded.end())
-                    return StrToGameText(sz);
-            return str;
+            // orig3 0x264BB0: an '&' the reader takes for no code ("&2", "&.", "&&") is a character (the German
+            // "Aufträge & Herausforderungen"); the port's text code expects it doubled
+            std::string out = str;
+            for (size_t i = 0; i < out.size(); ++i)
+                if (out[i] == '&' && (++i >= out.size() || (out[i] != '&' && out[i] != '.' && out[i] != '2'))) out.insert(i, 1, '&');
+            return out;
         }
     return "";
 }
@@ -139,6 +142,7 @@ void PrintScreenLoopers(const SCREENOBJ* pso)
 void CScreenPlayer::Init(const SCREENOBJ* p)
 {
     pso = p;
+    mpElemMat.clear();
     if (static const int s_oidDump = std::getenv("SLY3_SODUMP") ? std::atoi(std::getenv("SLY3_SODUMP")) : -2; pso && pso->oid == s_oidDump)
         for (size_t g = 0; g < pso->agroup.size(); ++g)
             for (const SPART& part : pso->agroup[g].apart)
@@ -414,6 +418,9 @@ void CScreenPlayer::PlaceSlots(int igroup, int ientry, const std::array<float, 6
             ic1 = LerpRgba(y.kc1, y.nc1, u);
         }
         y.m = Mul(m, v);
+        if (y.pelem && !mpElemMat.empty())
+            if (const auto it = mpElemMat.find(y.pelem->idx); it != mpElemMat.end())
+                y.m = Mul(y.m, it->second);
         CombineColors(pc0, pc1, ic0, ic1, y.c0, y.c1);
         if (y.pelem && y.pelem->kind == SELEMK_Ref && y.ientrySub >= 0)
             Advance(y.pelem->ref, y.ientrySub, y.m, y.c0, y.c1, dt);
@@ -730,14 +737,34 @@ void CScreenPlayer::ResetPartAt(int idPart, int match)
 void CScreenPlayer::SetPartMatrix(int idPart, const std::array<float, 6>& m)
 {
     if (!pso) return;
+    bool foundPart = false;
     for (size_t ig = 0; ig < pso->agroup.size(); ++ig)
         for (const SPART& part : pso->agroup[ig].apart)
             if (part.id == idPart)
             {
                 agroup[ig].fMat = true;
                 agroup[ig].mat = m;
+                foundPart = true;
                 break;
             }
+    if (foundPart) return;
+
+    // Sly 3 addresses the first matching authored element (retail 0x262990).
+    for (const SELEM& element : pso->aelem)
+    {
+        if (element.n != idPart) continue;
+        if (element.kind == SELEMK_Sprite)
+        {
+            mpElemMat.insert_or_assign(element.idx, m);
+            break;
+        }
+        if (element.kind == SELEMK_Ref && element.ref < agroup.size())
+        {
+            agroup[element.ref].fMat = true;
+            agroup[element.ref].mat = m;
+            break;
+        }
+    }
 }
 
 void CScreenPlayer::Update(float dt)
@@ -846,8 +873,27 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         if (g_pfnHudPiece3 && pso && g_pfnHudPiece3(pso->oid, int(&el - pso->aelem.data()), el, st)) return;   // (hud.h: s3-plane's duel3)
         switch (el.kind)
         {
-        case SELEMK_Sprite: g_hud.DrawSprite(el, st); break;
-        case SELEMK_Quad: g_hud.DrawQuad(el, st); break;
+        case SELEMK_Sprite:
+            if (pso && pso->oid == sly3ui::OID_MARKER_PING)
+            {
+                HUDSTATE orange = st;
+                orange.scale = glm::vec4(0.0f, 0.0f, 0.0f, st.scale.a);
+                orange.offset = glm::vec4(255.0f, 150.0f, 36.0f, st.offset.a);
+                g_hud.DrawSprite(el, orange);
+            }
+            else g_hud.DrawSprite(el, st);
+            break;
+        case SELEMK_Quad:
+            // PAL language wheel: the five animated rows end at y=348.
+            // Keep the logo's top at y=357 on the 640x480 canvas.
+            if (pso && pso->oid == 1703 && el.idx == 10 && g_disc.Region() == DISCREGION::Europe)
+            {
+                HUDSTATE logo = st;
+                logo.m[9] += 44.0f * UI_KY;
+                g_hud.DrawQuad(el, logo);
+            }
+            else g_hud.DrawQuad(el, st);
+            break;
         case SELEMK_Image:
             if (y.prtgtOwner) g_hud.DrawRtgtQuad(el, st, GlTextureOfRtgt(IrtgtOfOwner(y.prtgtOwner)));
             break;
@@ -1035,8 +1081,37 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 td.ptext = &text;
                 if (g_pfnTextDrawHook(td)) break;
             }
-            g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, yText, el.ag3[0], sxText, sy, wBox, el.ag3[2], el.ab3[0],
-                              0, off, sc, offIcon, st.depth, fWrap);
+            // Keep the five animated Test World wheel entries above the logo.
+            // Retain the native horizontal box and the disc's font and highlight.
+            const bool sandboxWheel = scriptText && el.n3 >= 815 && el.n3 <= 824 && sly3::FModTestWorld(psw);
+            float top = sandboxWheel ? .72f * yText - 14.f : yText;
+            float size = sandboxWheel ? .72f * el.ag3[0] : el.ag3[0];
+            // Loot card 7331 is behind the actor and prize. Keep translated
+            // names above the rule and the value clear of Murray's raised hand.
+            if (scriptText && el.n3 == 849 && wBox > 0.f)
+            {
+                const float width = DxTextUi(*pfont, pfontIcons, text, size / 51.2f);
+                if (width > wBox)
+                {
+                    sxText *= wBox / width;
+                    wBox = width;
+                    fWrap = false;
+                }
+            }
+            if (scriptText && el.n3 == 850 && psw)
+                if (auto* player = PloPoCurrent(const_cast<SW*>(psw)); player && player->Cid() == sly3::CID_MURRAY)
+                {
+                    top -= .8f * size * sy;
+                    size *= .6f;
+                }
+            if (scriptText && (el.n3 == 1114 || el.n3 == 1115) && FitGuestGadgetCaption(*pfont, pfontIcons, text, wBox, size))
+                fWrap = false;
+            // orig3 0x265108: a box lower than two lines never wraps its text ("Secuencias extra" stays on one line)
+            if (el.ag3[2] < 2.0f * el.ag3[0]) fWrap = false;
+            // orig3 0x263A5C: the card's message and the notice are centred in their box's height, 928 / 929 at its bottom
+            const int valign = !scriptText ? 0 : el.n3 == sly3ui::STR_CARD_MESSAGE || el.n3 == 852 ? 1 : el.n3 == 928 || el.n3 == 929 ? 2 : 0;
+            g_hud.DrawTextBox(*pfont, pfontIcons, text, xText, top, size, sxText, sy, wBox, el.ag3[2], el.ab3[0],
+                              valign, off, sc, offIcon, st.depth, fWrap);
             break;
         }
         default: break;
@@ -1051,6 +1126,10 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
     // (the screen object's priority +0xA4 << 18 above its slots' depths: 0x212C50 queues each object at its depth,
     // so a higher-priority object draws over a lower one whatever their slots' counts)
     float z = 16.0f + g_zScreenBase;
+    // The third coffeehouse painting uses polygon layers up to 24 (100 depth units each).
+    // Its window at 1600 otherwise hides the next slot's magnified clue at 1024 + 300.
+    const bool painting = pso && pso->oid == sly3::OidFromUsa(148695);
+    const float slotStep = painting ? 4096.0f : 1024.0f;
     const SSLOT* pmask = nullptr;
     SSLOT ymask;
     for (const LEAF& leaf : aleaf)
@@ -1068,6 +1147,8 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
         const SSLOT& y = *pslot;
         if (y.mask == 1 && y.pelem)
         {
+            // Cover the painting's unfinished sides, leaving the movable lens above the bars.
+            if (painting) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), z / 16777216.0f);
             ymask = y;
             pmask = &ymask;
             g_hud.SetMode(1);
@@ -1083,7 +1164,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
                 g_hud.SetMode(4);
                 pmask = nullptr;
             }
-            if (y.pelem) { z += 1024.0f; drawPiece(y, StateOfSlot(y.m, y.c0, y.c1, z, false, OriginOfScreen(pso))); }
+            if (y.pelem) { z += slotStep; drawPiece(y, StateOfSlot(y.m, y.c0, y.c1, z, false, OriginOfScreen(pso))); }
         }
         else if (y.pelem)
         {
@@ -1099,7 +1180,7 @@ void CScreenPlayer::Draw(const FONTBRX* pfont, const FONTBRX* pfontIcons, const 
             }
             if (!fCtlPage || !FControlsPageSkip(piece)) drawPiece(y, st);
         }
-        z += 1024.0f;
+        z += slotStep;
     }
     if (fCtlPage) ControlsPageEnd(pfont, pfontIcons);
     g_hud.SetMode(0);

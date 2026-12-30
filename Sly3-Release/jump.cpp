@@ -9,6 +9,7 @@
 #include "jump.h"
 #include "game/guru3.h"
 #include "game/sly3.h"
+#include "outfit3.h"
 #include "combo3.h"
 #include "pccharacter.h"   // (PC addition, debug menu only: Carmelita's moveset)
 #include "activate.h"
@@ -213,6 +214,28 @@ bool FJumpCanDo(const JUMP* pj, int k)
 }
 
 
+// PAL 0x250B18. The actor jump and the playable guard's movement job both
+// use the same second launch, including the late jump while descending.
+float VzDoubleJump(float vz, float g)
+{
+    constexpr float first = 215.0f, second = 315.0f;
+    const float launch = std::sqrt(g * (first * -2.0f));
+    const float apexTime = -launch / g;
+    const float speed = std::fmin(launch, vz);
+    const float elapsed = (speed - launch) / g;
+    const float rise = elapsed * (launch + g * (elapsed * 0.5f));
+    if (speed > 0.0f) return std::sqrt(g * ((second - rise) * -2.0f));
+
+    // On the way down preserve the arrival time of a jump at the apex.
+    const float apexBoost = std::sqrt(g * ((second - first) * -2.0f));
+    float ax[2] = {0.0f, 0.0f};
+    CSolveQuadratic(g * 0.5f, apexBoost, first, ax);
+    const float extraTime = ax[1] - apexTime;
+    const float height = speed < -launch ? 0.0f : rise;
+    const float t = ((apexTime + apexTime) + extraTime) - elapsed;
+    return -height / t - g * (t * 0.5f);
+}
+
 // orig: 0x0019A750 (the velocity with its vertical part raised for a jump of kind k)
 glm::vec3 VelJumpLaunch(JUMP* pj, int k)
 {
@@ -226,13 +249,13 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k)
     case 2: f0 = F32(0x442F0000); break;   // 700
     case 18: f0 = F32(0x44610000); break;  // 900
     case 3: f0 = F32(0x44480000); break;   // 800
-    case 1: case 7: case 9: case 13: case 14: case 15: case c_jkOutfit3:
+    case 1: case 7: case 9: case 13: case 14: case 15: case c_jkOutfitChange3: case c_jkOutfit3:
     {
         float h = 215.0f;                   // 0x2BF738
         if (k == 13) h = 500.0f;
         else if (k == 9) h = 1200.0f;
         else if (k == 14) h = 250.0f;
-        else if (k == c_jkOutfit3) h = 150.0f;   // (orig3 0x1BB4E8 kinds 16 / 17)
+        else if (k == c_jkOutfitChange3 || k == c_jkOutfit3) h = 150.0f;   // (orig3 0x1BB4E8 kinds 16 / 17)
         const float d = (PosProbe0(pa).z - pa->posFloor.z) - h;
         f0 = std::sqrt(std::fmax(0.0f, (g + g) * d));
         break;
@@ -243,37 +266,20 @@ glm::vec3 VelJumpLaunch(JUMP* pj, int k)
         f0 = x < -FLT_MAX ? -FLT_MAX : (F32(0x442F0000) < x ? F32(0x442F0000) : x);
         break;
     }
-    case 6:
-    {
-        const float h215 = 215.0f, h315 = 315.0f;
-        const float f20a = std::sqrt(g * (h215 * -2.0f));
-        const float f27 = -f20a;
-        const float f24 = f27 / g;
-        const float f21 = std::fmin(f20a, vz);
-        const float f23 = (f21 - f20a) / g;
-        const float f1a = g * ((h315 - h215) * -2.0f);
-        const float f20 = f23 * (f20a + g * (f23 * 0.5f));
-        const float f13 = std::sqrt(f1a);
-        float ax[2] = {0.0f, 0.0f};
-        CSolveQuadratic(g * 0.5f, f13, h215, ax);
-        const float f1 = ax[1] - f24;
-        if (0.0f < f21) f0 = std::sqrt(g * ((h315 - f20) * -2.0f));
-        else
-        {
-            const float f20b = f21 < f27 ? 0.0f : f20;
-            const float t = ((f24 + f24) + f1) - f23;
-            f0 = (-f20b) / t - g * (t * 0.5f);
-        }
-        break;
-    }
+    case 6: f0 = VzDoubleJump(vz, g); break;
     default: f12 = f0 = vz; break;
     }
     v.z = std::fmax(f0, f12);
     return v;
 }
 
-namespace
+glm::vec3 VelJumpSupport(const JUMP* pj)
 {
+    // A native object can disappear before its departure script clears the reference.
+    if (!FBasicLive(pj->ploSupport) || !pj->ploSupport->fInWorld) return glm::vec3(0.0f);
+    ALO* palo = dynamic_cast<ALO*>(pj->ploSupport);
+    return palo ? VelAloPos(palo) * pj->gSupport : glm::vec3(0.0f);
+}
 
 // orig: 0x00196AA8 (the velocity *pv kept off the contacts' walls (normals made horizontal, steeper than 0.7):
 // the least-squares push on the normals' Gram matrix; a large push turns state 0 into 1, 2 into 3)
@@ -317,7 +323,6 @@ void PushJumpOffWalls(JUMP* pj, glm::vec3* pv)
     }
     *pv = v;
 }
-}  // namespace
 
 // the owner's vt slot 88 (a jump kind's state: Sly's 0x18D568; 3 the damage's state 4)
 void NotifyActorJumpKind(ACTOR* pa, int n) { SetOwnerJumpState(pa, n); }
@@ -343,7 +348,6 @@ void InitJump(JUMP* pj, ACTOR* pa)
     pj->state = -1;
     pj->kind = -1;
     pj->vecF0 = glm::vec4(F32(0x42140000), 0.0f, F32(0x41C80000), 0.0f);  // 0x2BF740: 37, 0, 25
-    pj->g164 = 1.0f;
     pj->g108 = -60.0f;
     pj->g10C = -50.0f;
     pj->g114 = 50.0f;
@@ -404,6 +408,52 @@ void SelectDirectionalJumpAnimation(JUMP* pj)
             pa->psma != nullptr);
 }
 
+namespace
+{
+using HoverPhase = BENTLEY::HoverPhase;
+
+void StopHoverSound3(BENTLEY& b)
+{
+    if (!b.sndHover3) return;
+    b.sndHover3->Stop(0.1f);
+    b.sndHover3 = CSndRef();
+}
+
+// orig3 0x1B7D10: boosts one and three use the side nozzles, two and three the centre.
+// Keep the two hover phases inside the port's post-boost jump state (3).
+void SetHover3(BENTLEY& b, HoverPhase phase)
+{
+    if (b.hover == phase) return;
+    if (b.hover == HoverPhase::Held && g_psw)
+        for (LO* flame : b.aploHover3)
+            if (flame && flame->fInWorld) RemoveLo(g_psw, flame);
+    b.hover = phase;
+    if (phase == HoverPhase::Off) return;
+    b.jump.t20 = g_clock.t;
+    if (phase == HoverPhase::Released)
+    {
+        StopHoverSound3(b);  // orig3 0x1B827C: only states 2, 3 and 4 play the loop.
+        return;
+    }
+    const int boost = b.jump.n28Sly3;
+    if (g_psw)
+        for (int i = 0; i < 3; ++i)
+        {
+            const bool active = i < 2 ? boost == 1 || boost == 3 : boost >= 2;
+            if (LO* flame = b.aploHover3[i]; active && flame && !flame->fInWorld) AddLo(g_psw, flame);
+        }
+}
+
+// orig3 0x1B954C: check Cross 0.35 s after the 0.15 s boost and continuously while hovering.
+void UpdateHover3(BENTLEY& b)
+{
+    if (b.hover == HoverPhase::Released) return;
+    if (b.hover == HoverPhase::Off && g_clock.t - b.jump.t20 <= 0.35f) return;
+    const bool held = sly2actions::Held(PpadctlOf(&b), sly2actions::Action::DoubleJump, BTN_CROSS);
+    SetHover3(b, held ? HoverPhase::Held : HoverPhase::Released);
+}
+}
+
 // orig: 0x00195FB8 (the animation state n with its object; the old state left, the segment applied)
 void SetJumpAnimState(JUMP* pj, int n, LO* plo)
 {
@@ -411,6 +461,8 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     ALO* palo = pa->palo;
     const int old = pj->state;
     if (n == old) return;
+    BENTLEY* bentley = dynamic_cast<BENTLEY*>(pa);
+    if (bentley) SetHover3(*bentley, HoverPhase::Off);
     switch (old)
     {
     case 21:
@@ -463,6 +515,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     ASEGA* pasegaCur = pa->pasega;  // s1
     ASEG* paseg = nullptr;          // s0
+    bool fFixedClip = false;
     pj->state = n;
     pj->ploC = plo;
     int grfapl = 1;
@@ -479,6 +532,12 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         // parts before the generic jump fallback (owner +0x1518 / +0x1514).
         else if (k == 15) paseg = PPartAseg(palo, 0x1518);
         else if (k == 16) paseg = PPartAseg(palo, 0x1514);
+        else if (k == c_jkOutfitChange3 || k == c_jkOutfit3)
+        {
+            // PAL 0x1B7EC0 and 0x1B7ED4 select different clips for the same arc.
+            paseg = k == c_jkOutfitChange3 ? PasegOutfitChange3(palo) : PasegOutfitJump3(palo);
+            fFixedClip = paseg != nullptr;
+        }
         if (paseg) break;
         paseg = pj->apasegJump[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
         if (!paseg) paseg = pj->apasegJump[0];
@@ -486,13 +545,23 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     case 2: case 3:
         if (pj->kind == 14) paseg = pj->pasegLand15C;
+        else if (bentley && pj->n28Sly3 >= 1 && pj->n28Sly3 <= 3)
+        {
+            // orig3 0x1B7CB0: each of Bentley's boosts has its own clip, kept whatever the stick's direction
+            paseg = PPartAseg(palo, FN3_TAG | (0x404u + 4u * pj->n28Sly3));
+            fFixedClip = paseg != nullptr;
+        }
         if (!paseg)
         {
             paseg = pj->apasegFall[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
             if (!paseg) paseg = pj->apasegFall[0];
             if (!paseg) paseg = pj->apasegJump[0];
         }
-        pj->f28 = 0;
+        // PAL 0x1405D8 sets Bentley's jump limit to three with the passive
+        // upgrade (retail item 11, FPowerupOwned uses the mapped ID 12).
+        // 0x1B9380 compares completed boosts and blocks repeats in state 2.
+        pj->f28 = n == 3 && pj->n28Sly3 > 0 && pj->n28Sly3 < 3 &&
+                  dynamic_cast<BENTLEY*>(pa) && FPowerupOwned(12);
         break;
     case 11: case 12: case 13: case 14: case 15:
         if (XF* pxf = PxfPos(palo)) SetXfMode(palo, pxf, 0x11);
@@ -629,8 +698,22 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         WarnOnce("the jump's state " + std::to_string(n));
         break;
     }
-    if (pj->state == 2 || pj->state == 0) pj->f30 = 0;
+    // Outfits and Bentley's boost clips take precedence over directional jump poses.
+    if (pj->state == 2 || pj->state == 0) pj->f30 = fFixedClip;
     else if (pj->state == 0x12) RecalcSwOxfFilterForObject(pa->palo);  // 0x134320 (the pair with Murray: 0x220498)
+    if (bentley)
+    {
+        if (n != 2 && n != 3) StopHoverSound3(*bentley);
+        else if (!bentley->sndHover3)
+        {
+            CSnd* sound = PsndNewPlain(0x53);
+            sound->SetSource(palo);
+            sound->SetFalloff(2000.0f, 3000.0f);
+            sound->SetVolume(1.0f);
+            sound->SetPitch(-0.2f);
+            bentley->sndHover3 = CSndRef(sound);
+        }
+    }
     if (pj->state == -1) return;
     if (!pasegaCur || pasegaCur->paseg != paseg)
     {
@@ -642,7 +725,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
 
 // orig: 0x00195A00 (the jump's kind n (6 keeps the kind and its times): the owner's state (slot 88), the launch
 // velocity, the animation state, the blend weights +0x24.. +0x38)
-void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
+void SetJumpKind(JUMP* pj, int n, int a2, LO* plo, float launchScale)
 {
     ACTOR* pa = pj->pactor;
     ALO* palo = pa->palo;
@@ -660,7 +743,9 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
         pj->sSizeSaved = pa->sSize;
         SetStepPhysSize(palo, F32(0x3F400000));  // 0.75
     }
-    const glm::vec3 v = VelJumpLaunch(pj, n);
+    glm::vec3 v = VelJumpLaunch(pj, n);
+    v.z *= launchScale;  // PAL 0x1B75B8: scale the vertical impulse before adding support motion.
+    v.z += VelJumpSupport(pj).z;
     SetAloVelocityTo(palo, v);  // vt slot 35
     if (static const int s_oid = std::getenv("SLY2N_JUMPPRINT") ? std::atoi(std::getenv("SLY2N_JUMPPRINT")) : 0;
         s_oid && palo && palo->oid == s_oid)
@@ -673,9 +758,9 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
     if (n != 6) pj->t18 = g_clock.t;
     // (Sly 3, orig3 0x1B7268's kinds: +0x28 0 for 0..3, 7..9, 12, 13, 16, 18; +1 for the double jump 6; +0x190 for the
     // others (kept here). The copied code keeps Sly 2's kinds: Sly 3's 13 (Feral Pounce) is Sly 2's 14 (s3-decomp's
-    // notes); 16 / 18 have no checked pairing and are left as Sly 3's)
+    // notes), and Sly 3's 16 uses c_jkOutfitChange3. Keep the existing resets for native 16 and 18.
     if (n == 6) ++pj->n28Sly3;
-    else if (n <= 3 || (n >= 7 && n <= 9) || n == 12 || n == 14 || n == 16 || n == 18) pj->n28Sly3 = 0;
+    else if (n <= 3 || (n >= 7 && n <= 9) || n == 12 || n == 14 || n == 16 || n == 18 || n == c_jkOutfitChange3) pj->n28Sly3 = 0;
     float g34 = 1.0f;
     bool fSetG34 = false;
     auto jumpDir = [&](int kAnim) { SetJumpAnimState(pj, kAnim, plo); };
@@ -761,7 +846,8 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
     case 12: jumpDir(1); pj->n40 = 3; pj->f28 = 1; pj->g38 = 1.0f; pj->f24 = 0; fSetG34 = true; break;
     case 16: jumpDir(4); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;
     case 15: jumpDir(0); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;
-    case c_jkOutfit3: jumpDir(0); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;   // (orig3 0x1B7268 case 17)
+    case c_jkOutfitChange3: // PAL 0x1B77A0 starts the change in jump state 0, not the falling pose.
+    case c_jkOutfit3: jumpDir(0); pj->f24 = 0; pj->g38 = 1.0f; pj->f28 = 0; fSetG34 = true; break;
     case 17:
         // orig: 0x00195A00 (Hover Pack). Ground takeoff is vertical at 400;
         // the original's incidental planar carrier is zero in the compared
@@ -797,7 +883,15 @@ void UpdateJumpTransitions(JUMP* pj)
     for (int iter = 0; iter < 32; ++iter)
     {
         const int s5 = pj->state;
-        if (pj->ploC && !pj->ploC->fInWorld) WarnOnce("0x19C828 (the jump's object left)");
+        // orig3 0x1BD6C8: drop a vanished target before attempting to land on it.
+        const bool freed = pj->ploC && !FBasicLive(pj->ploC);
+        if (pj->ploC && (freed || !pj->ploC->fInWorld))
+        {
+            // The old state's cleanup may use the target. An unchanged state skips cleanup.
+            if (freed || s5 == 4) pj->ploC = nullptr;
+            if (s5 == 17) SetJumpKind(pj, 3, 0, nullptr);
+            else SetJumpAnimState(pj, 4, nullptr);
+        }
         // (PC addition, debug menu only: Carmelita's moveset has no air targets or paraglider; her double jump below)
         if (!((pj->state < 23 && pj->state >= 9) || pj->state == c_jsRideLink) && !FPcCarm(pa->palo))
         {
@@ -910,6 +1004,7 @@ void UpdateJumpTransitions(JUMP* pj)
             }
             if (!FPcCarm(pa->palo) && FJumpGrabLedge(pj)) break;  // 0x199D48: a ledge (state 17) (PC: not Carmelita)
             if (FActorStuckOnContacts(pa, pj->t20, &pa->t131C)) RecoverActor(pa);  // 0x19A098 -> 0x19F590(pa, 0)
+            else if (BENTLEY* b = dynamic_cast<BENTLEY*>(pa); b && pj->state == 3) UpdateHover3(*b);
             break;
         case 17:
         {
@@ -933,13 +1028,14 @@ void UpdateJumpTransitions(JUMP* pj)
             break;
         case 18:
         {
-            // the flight onto Murray's hands (Bentley): Murray's +0x1910 picks him up (its state 3) when the flight's
-            // end is within the pickup clip's (+0x1974) event 0x1C7; then as the others
+            // Start Murray's pickup in time for the partner to arrive at the clip's pickup marker.
             XF* pxf = PxfPos(pa->palo);
             MURRAY* pm = PmurrayGlobal();
             if (pxf && pm)
             {
-                const float tLabel = GEventAseg11(pm->jtthrow1910.pickup, 0x1C7);  // 0x12F990
+                const JTTHROW& toss = pm->jtthrow1910;
+                // The retail jump uses the default clip's timing, even when pickup plays a scripted clip.
+                const float tLabel = GEventAseg11(toss.pickup, toss.scriptedPickup ? 0x1F5 : 0x1C7);
                 if (pxf->tTarget - tLabel <= g_clock.t && pm->jtthrow1910.state != 3)
                 {
                     SetJtThrowState(pm->jtthrow1910, 3);  // 0x2206C8 (+0x1910, 3)
@@ -1105,9 +1201,10 @@ void UpdateJumpInput(JUMP* pj)
     }
     default:
     {
-        // (slot 92 is 0 for Sly) the heading follows the horizontal velocity above 200
-        const float l = std::sqrt(v.x * v.x + v.y * v.y);
-        if (F32(0x43480000) < l) f20 = std::atan2(v.y, v.x) + f21;
+        // (slot 92 is 0 for Sly) the heading follows the horizontal velocity above 200, seen from the support
+        const glm::vec3 vs = v - VelJumpSupport(pj);
+        const float l = std::sqrt(vs.x * vs.x + vs.y * vs.y);
+        if (F32(0x43480000) < l) f20 = std::atan2(vs.y, vs.x) + f21;
         break;
     }
     }
@@ -1149,7 +1246,6 @@ void UpdateJumpInput(JUMP* pj)
             const glm::vec3 perp = mv - dir * d;
             if (d < len && len * -0.25f < d) mv = cmm::LimitVectorLength(perp + dir * len, sv);  // 0x11E9F8
         }
-        if (pj->f160) WarnOnce("the jump on a moving support (+0x160)");
         pj->vecA0 = mv;
     }
     if (pj->z3C < pos.z) pj->z3C = pos.z;
@@ -1201,7 +1297,7 @@ void UpdateJumpMotion(JUMP* pj)
         AccelAloTowardPosition(pa->palo, glm::vec3(0.0f), nullptr, target, &s_clqHover);
         return;
     }
-    glm::vec3 v = VelActor(pa);
+    glm::vec3 v = VelActor(pa) - VelJumpSupport(pj);   // (orig3 0x1B8D9C: the air control works from the support)
     v.z = 0.0f;
     const float len = 0.0f + std::sqrt((v.x * v.x + v.y * v.y) + v.z * v.z);
     const glm::vec3 dir = len < F32(0x38D1B717) ? glm::vec3(1, 0, 0) : v * (1.0f / len);
@@ -1231,6 +1327,11 @@ void UpdateJumpMotion(JUMP* pj)
     if (pj->state != 5)
     {
         const float vz = VelActor(pa).z;
+        // orig3 0x1B8D9C: slow the descent while hovering and for 0.2 s after release.
+        if (st == 3 && vz < 0.0f)
+            if (BENTLEY* b = dynamic_cast<BENTLEY*>(pa); b &&
+                (b->hover == HoverPhase::Held || (b->hover == HoverPhase::Released && g_clock.t - pj->t20 < 0.2f)))
+                w1.z += (500.0f - vz) * 1.5f;
         const float lz = F32(0xC43B8000);  // -750
         if (vz < lz) w1 += glm::vec3(0, 0, 1) * (F32(0xC0000000) * (vz - lz));
     }

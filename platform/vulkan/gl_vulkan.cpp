@@ -36,6 +36,7 @@
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <tuple>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -70,6 +71,14 @@ constexpr uint32_t kPushBytes = 256;
 // (Sly 1: loose-uniform blocks up to this size, larger than any device's push constants (glob's poseWeights[64]),
 // are read from a uniform buffer in set 2 as the small-push devices read theirs)
 constexpr uint32_t kUniformBlockBytes = 2048;
+// Windows also builds post effects at runtime. Their layout is not in the
+// precompiled shader table scanned at startup (see CreatePostEffect).
+#ifdef _WIN32
+constexpr uint32_t kPostFrameBytes = 128 + 17 * 16;
+#else
+constexpr uint32_t kPostFrameBytes = 0;
+#endif
+static_assert(kPostFrameBytes <= kUniformBlockBytes);
 bool g_largeBlocks = false;   // a program of the table has a block over kPushBytes: set 2 exists on every device
 
 VkDeviceSize Align(VkDeviceSize v, VkDeviceSize a) { return (v + a - 1) / a * a; }
@@ -123,7 +132,7 @@ struct Features
     bool dualSrcBlend = false;
     bool depthBounds = false;      // (GL_EXT_depth_bounds_test: glEnable(GL_DEPTH_BOUNDS_TEST_EXT), glDepthBoundsEXT)
     bool msrtss = false;   // (VK_EXT_multisampled_render_to_single_sampled, tile GPUs: MSAA resolved on the tile)
-    bool avoidVertexPulling = false; // Mali-G615 r44p1: pulled draws with the near-clip stage fault the GPU
+    bool avoidVertexPulling = false; // Mali-G615 r44p1, Mali-G720 r49p1: pulled draws with the near-clip stage fault the GPU
     bool tiler = false;    // a tile-based GPU (TileGpuOf): the tilers' paths (in-place reads, D24S8, MSAA on the tile, ...)
     bool fdm = false;      // (VK_EXT_fragment_density_map with non-subsampled images: VR's fixed foveation)
     VkExtent2D fdmTexel{32, 32};   // (GL_SRC1_* factors: Sly 2's glob CANE_BLEND1 on Android)
@@ -657,7 +666,7 @@ struct Frame
     // uniform-buffer sets of set 2 (one per ring buffer), from pools reset when the frame retires
     std::vector<VkDescriptorPool> setPools;
     size_t setPoolIndex = 0;
-    std::vector<std::pair<VkBuffer, VkDescriptorSet>> uniformSets;
+    std::vector<std::tuple<VkBuffer, uint32_t, VkDescriptorSet>> uniformSets;
     // (SLY2N_VKGPUTIME) the render-pass instances timed in this frame: their sizes and attachments
     uint32_t passTimed = 0;
     std::vector<std::array<uint32_t, 3>> passInfo;
@@ -3991,9 +4000,11 @@ int Fp16Level()
     return s_level;
 }
 // (a table program the run can use: the float16 variants only at their level, so with the switch off the prewarm's
-// look-ups never hash them)
+// look-ups never hash them; Sly 3's mod material programs only when the game made them, which it does before the load's
+// prewarm when a mod may use them)
 bool FProgramInUse(const Shaders::Program& p)
 {
+    if (std::strstr(p.defines, "SLY_MATERIAL=")) return false;
     const char* f = std::strstr(p.defines, "CANE_FP16=");
     if (!f) return true;
     const int level = Fp16Level();
@@ -4270,12 +4281,12 @@ VkDescriptorSet FrameSet(VkDescriptorSetLayout layout)
     }
 }
 // Set 2 for a ring buffer (its range a block's worth; the draw's place in it is the dynamic offset).
-VkDescriptorSet UniformSet(VkBuffer buffer)
+VkDescriptorSet UniformSet(VkBuffer buffer, uint32_t bytes)
 {
     Frame& f = Cur();
-    for (const auto& [b2, set] : f.uniformSets) if (b2 == buffer) return set;
+    for (const auto& [b2, range, set] : f.uniformSets) if (b2 == buffer && range == bytes) return set;
     const VkDescriptorSet set = FrameSet(g_setLayoutUniforms);
-    VkDescriptorBufferInfo info{buffer, 0, g_largeBlocks ? kUniformBlockBytes : kPushBytes};
+    VkDescriptorBufferInfo info{buffer, 0, bytes};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = set;
     w.dstBinding = 0;
@@ -4283,7 +4294,7 @@ VkDescriptorSet UniformSet(VkBuffer buffer)
     w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     w.pBufferInfo = &info;
     vkUpdateDescriptorSets(g_device, 1, &w, 0, nullptr);
-    f.uniformSets.emplace_back(buffer, set);
+    f.uniformSets.emplace_back(buffer, bytes, set);
     return set;
 }
 
@@ -4311,9 +4322,10 @@ void ApplyResources(Program& p)
         // (a block larger than the device's push constants: a copy in this frame's ring, bound with a dynamic offset)
         if (fProgram || p.dirtyLo < p.dirtyHi)
         {
-            const Upload u = Ring(g_largeBlocks ? kUniformBlockBytes : kPushBytes, g_uniformAlign);
+            const uint32_t bytes = std::max(size, g_largeBlocks ? kUniformBlockBytes : kPushBytes);
+            const Upload u = Ring(bytes, g_uniformAlign);
             std::memcpy(u.cpu, p.constants.data(), size);
-            const VkDescriptorSet set = UniformSet(u.buffer);
+            const VkDescriptorSet set = UniformSet(u.buffer, bytes);
             const uint32_t offset = uint32_t(u.offset);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelineLayout, 2, 1, &set, 1, &offset);
             ++g_stats.pushes, g_stats.pushBytes += size;
@@ -6777,7 +6789,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         uint32_t pushBytes = std::min(props.limits.maxPushConstantsSize, kPushBytes);
         if (const char* sz = std::getenv("SLY2N_VKPUSHBYTES"); sz && std::atoi(sz) >= 128) pushBytes = std::min(pushBytes, uint32_t(std::atoi(sz)));
         if (pushBytes < 128) { reject("fewer than 128 push-constant bytes"); continue; }
-        if (pushBytes < kPushBytes && props.limits.maxDescriptorSetUniformBuffersDynamic < 1) { reject("no dynamic uniform buffers"); continue; }
+        if ((pushBytes < kPushBytes || kPostFrameBytes > pushBytes) && props.limits.maxDescriptorSetUniformBuffersDynamic < 1) { reject("no dynamic uniform buffers"); continue; }
         uint32_t nq = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, nullptr);
         std::vector<VkQueueFamilyProperties> queues(nq);
@@ -6954,8 +6966,10 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
                    : vkCreateDevice(g_phys, &dci, nullptr, &g_device) != VK_SUCCESS)
         return fail(g_external ? "the OpenXR runtime could not create the Vulkan device" : "vkCreateDevice failed");
     if (!LoadDevice(g_device, g_devApi, error)) return fail(error ? *error : "device entry points");
-    if (g_feat.pushDescriptors && !vkCmdPushDescriptorSetKHR) return fail("no vkCmdPushDescriptorSetKHR");
-    if (!vkCmdSetColorBlendEnableEXT || !vkCmdSetColorBlendEquationEXT || !vkCmdSetColorWriteMaskEXT) g_feat.eds3 = false;
+    // The local vkCmd* wrappers always exist. Check the optional driver entry points they call.
+    if (g_feat.pushDescriptors && !cane::vk::vkCmdPushDescriptorSetKHR) return fail("no vkCmdPushDescriptorSetKHR");
+    if (!cane::vk::vkCmdSetColorBlendEnableEXT || !cane::vk::vkCmdSetColorBlendEquationEXT || !cane::vk::vkCmdSetColorWriteMaskEXT)
+        g_feat.eds3 = false;
     g_vkResetQueryPool = reinterpret_cast<PFN_vkResetQueryPool>(vkGetDeviceProcAddr(g_device, g_devApi >= VK_API_VERSION_1_2 ? "vkResetQueryPool" : "vkResetQueryPoolEXT"));
     if (!g_vkResetQueryPool) return fail("no vkResetQueryPool");
     vkGetDeviceQueue(g_device, g_queueFamily, 0, &g_queue);
@@ -7017,7 +7031,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         g_largeBlocks = false;
         for (size_t i = 0; i < Shaders::programCount; ++i)
             g_largeBlocks = g_largeBlocks || Shaders::programs[i].pushSize > kPushBytes;
-        if (g_feat.pushBytes < kPushBytes || g_largeBlocks)
+        if (g_feat.pushBytes < kPushBytes || g_largeBlocks || kPostFrameBytes > g_feat.pushBytes)
         {
             const VkDescriptorSetLayoutBinding ub{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, g_stages, nullptr};
             VkDescriptorSetLayoutCreateInfo uli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -7127,14 +7141,16 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
     // (core 1.2: a 1.1 device's driver name stays empty)
     VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
     vkGetPhysicalDeviceProperties2(g_phys, &p2);
-    // Keep the attribute-based draw path on this tested driver. With the near-clip geometry stage,
+    // Keep the attribute-based draw path on these tested drivers. With the near-clip geometry stage,
     // pulled draws fault the GPU even after the geometry compiler issue is avoided. Other tiler
     // optimizations stay enabled; SLY2N_VKPULL still permits explicit retesting on driver updates.
-    g_feat.avoidVertexPulling = g_props.vendorID == 0x13B5 &&
-        std::strcmp(g_props.deviceName, "Mali-G615 MC6") == 0 &&
-        driver.driverID == VK_DRIVER_ID_ARM_PROPRIETARY && std::strstr(driver.driverInfo, "r44p1-") != nullptr;
+    const auto isDriver = [&](const char* szDevice, const char* szRelease) {
+        return std::strcmp(g_props.deviceName, szDevice) == 0 && std::strstr(driver.driverInfo, szRelease) != nullptr;
+    };
+    g_feat.avoidVertexPulling = g_props.vendorID == 0x13B5 && driver.driverID == VK_DRIVER_ID_ARM_PROPRIETARY &&
+        (isDriver("Mali-G615 MC6", "r44p1-") || isDriver("Mali-G720 MC8", "r49p1-"));
     if (g_feat.avoidVertexPulling)
-        std::printf("Vulkan: Mali-G615 r44p1: using vertex attributes for near-clip compatibility\n");
+        std::printf("Vulkan: %s: using vertex attributes for near-clip compatibility\n", g_props.deviceName);
     g_deviceName = g_props.deviceName;
     char sz[512];
     char szUsed[48] = "";
@@ -7753,6 +7769,55 @@ void FrameTimes(double* pmsGpu, uint32_t* pframesGpu, double* pmsWait)
     *pmsWait = g_gpuWaitMs;
 }
 
+#ifdef _WIN32
+GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes)
+{
+    if (!g_device || !g_setLayoutUniforms || !vertex || !fragment || !vsBytes || !fsBytes || vsBytes % 4 || fsBytes % 4) return 0;
+    static constexpr Shaders::Uniform uniforms[] = {
+        {"sceneTexture", 0, 8, 1, 8, 32, 0, 4},
+        {"depthTexture", 8, 8, 1, 8, 32, 1, 4},
+        {"frameData", 16, 16, 1, 16, 3, 0, 0},
+        {"clipToWorld", 32, 64, 1, 64, 14, 0, 0},
+        {"camera", 96, 16, 1, 16, 3, 0, 0},
+        {"surface", 112, 16, 1, 16, 3, 0, 0},
+        {"caneLampData", 128, 17 * 16, 17, 16, 3, 0, 0},
+    };
+    static const Shaders::Program layout = [] {
+        Shaders::Program info{};
+        info.key = "slyforge.post";
+        info.vert = "screen.vert";
+        info.frag = "post.frag";
+        info.defines = "";
+        info.uniforms = uniforms;
+        info.uniformCount = uint32_t(std::size(uniforms));
+        info.pushSize = kPostFrameBytes;
+        info.samplerCount = 2;
+        return info;
+    }();
+    auto p = std::make_unique<Program>();
+    p->info = &layout;
+    p->uniformBuffer = true;
+    p->serial = ++g_programSerial;
+    p->constants.resize(layout.pushSize);
+    p->samplerCount = layout.samplerCount;
+    p->samplerUnit[1] = 1;
+    Shaders::Program hashInput = layout;
+    for (unsigned k : {0u, 2u}) {
+        VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        mi.codeSize = k ? fsBytes : vsBytes;
+        mi.pCode = k ? fragment : vertex;
+        if (vkCreateShaderModule(g_device, &mi, nullptr, &p->modules[k]) != VK_SUCCESS) {
+            if (k) vkDestroyShaderModule(g_device, p->modules[0], nullptr);
+            return 0;
+        }
+        hashInput.spirvUbo[k] = mi.pCode;
+        hashInput.spirvUboSize[k] = uint32_t(mi.codeSize);
+    }
+    p->hash = ProgramHashOf(&hashInput, true);
+    return g_programs.Adopt(std::move(p));
+}
+#endif
+
 GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const char* fragmentFile, const char* prefix)
 {
     if (!g_device || (FForcedFailure("program") && std::strcmp(vertexFile, "clear.vert"))) return 0;
@@ -7793,7 +7858,8 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
         s_fLogged = true;
         std::printf("Vulkan: glob fragment maths in float16 (level %d)%s\n", s_fp16, g_feat.float16 ? "" : ": no shaderFloat16 on this device, fp32");
     }
-    if ((s_fp16 == 1 || s_fp16 == 2) && g_feat.float16 && !std::strcmp(fragmentFile, "glob.frag"))
+    const bool material = std::find(defines.begin(), defines.end(), "SLY_MATERIAL=1") != defines.end();   // (no float16 form)
+    if ((s_fp16 == 1 || s_fp16 == 2) && g_feat.float16 && !material && !std::strcmp(fragmentFile, "glob.frag"))
         defines.push_back(std::string("CANE_FP16=") + char('0' + s_fp16));
     std::sort(defines.begin(), defines.end());
     std::string key;

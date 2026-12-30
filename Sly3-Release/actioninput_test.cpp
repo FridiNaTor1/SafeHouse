@@ -1,14 +1,25 @@
 #include "actioninput.h"
+#include "activate.h"
+#include "update.h"
+#include "aihit.h"
+#include "vtnative.h"
+#include "asega.h"
+#include "game/scptrun3.h"
+#include "xf.h"
+#include <cmath>
 #include "game/sly3.h"
 #include "clock.h"
 #include "gang.h"
 #include "joy.h"
 #include "lo.h"
+#include "menuwheel.h"
 #include "po.h"
 #include "pcinput.h"
 #include "pcrc.h"
 #include "promptglyph.h"
 #include "step.h"
+#include "so.h"
+#include "sly.h"
 #include <cfloat>
 #include <fstream>
 #include "../platform/controller_family.h"
@@ -27,6 +38,26 @@ int sly2actions::SelfTest() {
         ++checks;
         if (!ok) { ++failures; std::printf("FAIL: %s\n", message); }
     };
+    {
+        sly3::MenuWheel wheel;
+        check(wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 && wheel.step(-0.25) == 0 &&
+              wheel.step(-0.25) == -1 && wheel.step(0) == 0 && wheel.step(0) == 0,
+              "four fractional wheel messages move a menu selection down exactly one row");
+        int up = 0;
+        for (int i = 0; i < 6; ++i) up += wheel.step(20.0 / 120.0);
+        check(up == 1, "six Windows wheel messages of 20 units equal one upward notch");
+        wheel = {};
+        check(wheel.step(0.75) == 0 && wheel.step(-0.75) == 0 && wheel.step(-0.25) == 0,
+              "reversing a partial turn cancels the unsent fraction");
+        wheel = {};
+        check(wheel.step(-2.75) == -1 && wheel.step(-0.25) == 0 && wheel.step(0) == -1 &&
+              wheel.step(0) == 0 && wheel.step(0) == -1 && wheel.step(0) == 0 && wheel.step(0) == 0,
+              "ThiefNet gets a release between notches and retains input during the release");
+        wheel.step(2.5);
+        wheel = {};
+        check(wheel.step(0.5) == 0 && wheel.step(0.5) == 1,
+              "resetting the menu wheel discards queued and partial notches");
+    }
     const auto dir = std::filesystem::temp_directory_path() /
         ("safehouse-action-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     auto p = input::load(dir);
@@ -134,18 +165,237 @@ int sly2actions::SelfTest() {
     profile.enabled = false;
     pad.atPressed[3] = g_clock.t;
     check(Take(&pad, Action::BentleyDart, 8, 0), "basic mode uses original button presses");
+    {
+        PADCTL actor;
+        actor.nControl = 1;
+        ClearPadctl(&actor);
+        actor.grfbtn = 0x10080u; // scripted high bit and Square
+        StampPadctl(&actor);
+        check(GrfPadctlTakePressed(&actor, ~0u, 0.0f) == 0x80 &&
+              GrfPadctlTakePressed(&actor, ~0u, 0.0f) == 0,
+              "an all-buttons query consumes only real button presses");
+        actor.atPressed[4] = g_clock.t + 1.0f;
+        check(!GrfPadctlPressedWithin(&actor, 0x10, 0.15f), "future presses cannot survive a clock reset");
+        actor.x = actor.uJoy = actor.uJoy2 = 1.0f;
+        actor.atPressed[4] = g_clock.t;
+        SetPadctlControl(&actor, 0);
+        check(actor.x == 0 && actor.uJoy == 0 && actor.uJoy2 == 0 && !actor.grfbtn &&
+              !GrfPadctlPressedWithin(&actor, 0x10, 0.15f),
+              "transferring control mid-frame clears the previous actor's sticks and buttons");
+    }
     profile.enabled = true;
     g_grfjoyt = 0;
     check(!Applies(&pad) && !Held(Action::BentleyDart), "locked controls cannot trigger advanced actions");
     g_grfjoyt = 3;
 
+    {
+        ALO pooled;
+        pooled.gFade = 0.0f;
+        pooled.dgFade = -1.0f;
+        const auto flags = pooled.grfUpd & ~GRFUPD_Update;
+        pooled.grfUpd = flags;
+        FadeInSpawnedAlo3(&pooled);
+        check(pooled.gFade == 0.01f && pooled.dgFade == 2.0f,
+              "reusing a hidden guard restarts its half-second fade-in");
+        check(pooled.grfUpd == (flags | GRFUPD_Update),
+              "a dormant guard resumes updates without losing its other flags");
+    }
+
+    // PAL Venice guard 56253 has distinct knockout entries for fire and lasers.
+    // Drive the actual contact receiver and job stack without loading animation assets.
+    const auto takeHit = reinterpret_cast<bool (*)(ALO*, CTMSG*)>(PvNativeFn(0x207468));
+    check(takeHit != nullptr, "guard contact receiver registered");
+    if (takeHit) {
+        const int cid = S3CID(0x38);
+        g_acls[cid].cid = cid;
+        g_acls[cid].cidLast = cid + 1;
+        for (int bit : {11, 12}) {
+            ALO object, source;
+            object.pcls = source.pcls = &g_acls[cid];
+            object.fInWorld = false;  // no active world to queue on lock/unlock
+            GUARD* guard = PguardNew(&object);
+            guard->n338 = guard->n33C = 30;
+            PjobPush(guard, 0x9C);
+            guard->aakinde[2][1].k = 0;
+            guard->aakinde[2][11].k = guard->aakinde[2][12].k = 0;
+            auto hit = [&](uint32_t kind, int flags) {
+                CTMSG contact{};
+                contact.ploSender = &source;
+                contact.ploReceiver = &object;
+                contact.grfFilter = kind;
+                contact.grfAccepted = flags;
+                contact.nState = 10;
+                return takeHit(&object, &contact);
+            };
+            check(hit(2, 0x10) && FGuardState(guard, 7), "ordinary knockout started");
+            check(hit(1u << bit, 0x10), "hazard reaches the guard during knockback");
+            auto* reaction = dynamic_cast<JOBHIT3*>(PjobFind(guard, 0xA3));
+            check(reaction && reaction->pkinde == &guard->aakinde[2][bit],
+                  "fire or laser immediately replaces the ordinary knockout");
+            const int hp = guard->n33C;
+            hit(2, 0x10);
+            hit(bit == 11 ? 0x1000u : 0x800u, 0x10);
+            check(reaction && PjobFind(guard, 0xA3) == reaction && guard->n33C == hp,
+                  "overlapping contacts cannot restart or replace a hazard knockout");
+            ClearJobs(guard);
+            ResetGuards();
+            ResetSteps();  // the hit job also creates per-object physics state
+        }
+    }
+
     // Minimal native actors let us check context selection without loading a level.
     for (int cid : {S3CID(0x35), S3CID(0x36), S3CID(0x37)}) { g_acls[cid].cid = cid; g_acls[cid].cidLast = cid + 1; }   // (Sly 3's numbers)
+    ALO slyObject, caneObject;
+    XF rootPose, tipPose, handPose;
+    slyObject.pcls = &g_acls[S3CID(0x35)];
+    auto* sly = dynamic_cast<SLY*>(PstepNew(&slyObject));
+    check(sly && SlyCaneSide3(sly) == 0, "an incomplete rig keeps the combo fallback");
+    if (sly) {
+        slyObject.apxfRef[2] = &rootPose;
+        caneObject.apxfRef[2] = &tipPose;
+        sly->plo19A4 = &caneObject;
+        sly->pxfHandRot = &handPose;
+        // Face world +Y, so local +Y points along world -X.
+        rootPose.matWorld[0] = {0, 1, 0, 0};
+        rootPose.matWorld[1] = {-1, 0, 0, 0};
+        rootPose.matWorld[3] = {100, 50, 0, 1};
+        handPose.matWorld[3] = {102, 50, 0, 1};
+        tipPose.matWorld[3] = {98, 50, 0, 1};
+        check(SlyCaneSide3(sly) == 1, "the centered cane uses the nonnegative side");
+        tipPose.matWorld[3].x = 99;
+        check(SlyCaneSide3(sly) == 2, "the hand and cane midpoint selects the swing in local space");
+        tipPose.matWorld[3].x = 95;
+        check(SlyCaneSide3(sly) == 1, "an interrupted swing follows the current pose");
+    }
+    ALO murrayObject;
+    murrayObject.pcls = &g_acls[S3CID(0x36)];
+    auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
+    check(murray != nullptr, "native Murray created for ball checks");
+    if (murray) {
+        XF root;
+        const glm::vec3 center(300, -550, 170);
+        root.matWorld[3] = glm::vec4(center, 1);
+        root.matWorld[0] = glm::vec4(0, 0, 1, 0);
+        root.matWorld[2] = glm::vec4(-1, 0, 0, 0);
+        auto& body = *murrayObject.axf.emplace_back(std::make_unique<XF>());
+        body.kind = 12;
+        body.tag = 0x23;
+        body.pxfRef = &root;
+        sly3::InitBall3(murray);
+        auto& ball = murray->ball;
+        check(ball.pctrlBody && body.pctrlFirst == ball.pctrlBody, "the ball owns the dedicated body scale record");
+        const glm::vec3 rest(0);
+        sly3::RecordBallImpact3(ball, {0, 0, 100}, 2.0f);
+        sly3::UpdateBallBody3(ball, center, rest, 2.1f, 0.1f);
+        check(body.mat == glm::mat4(1), "minor floor contacts do not squash Murray");
+        sly3::RecordBallImpact3(ball, {0, 0, 1500}, 3.0f);
+        sly3::UpdateBallBody3(ball, center, rest, 3.1f, 0.1f);
+        const glm::vec4 foot(-75, 0, 0, 1);
+        check(body.mat[0][0] < 0.8f && body.mat[1][1] > 1 && std::fabs(glm::determinant(body.mat) - 1) < 0.001f,
+              "an impact compresses along the world normal and preserves volume");
+        check(glm::length(body.mat * foot - foot) < 0.001f, "the rolling body's contact point stays fixed");
+        sly3::UpdateBallBody3(ball, center, rest, 4.0f, 0.1f);
+        check(body.mat == glm::mat4(1), "the ball recovers after an impact");
+        sly3::UpdateBallBody3(ball, center, {0, 0, 3000}, 4.2f, 0.2f);
+        check(std::fabs(body.mat[0][0] - 1.5f) < 0.001f, "flight stretch is capped at the PAL limit");
+        // Use the real motion path and contact solver with full spin and no physical pad.
+        XF position;
+        position.mode = XFM_Moving;
+        position.aseg[3] = glm::vec4(0);
+        murrayObject.apxfRef[0] = &position;
+        murrayObject.psort = std::make_shared<SORT>();
+        OXA contacts{};
+        murrayObject.psort->poxa = &contacts;
+        XP contact{};
+        contact.axpd[0].paloRoot = &murrayObject;
+        murray->jump.pactor = murray;
+        ball.mode = 0;
+        ball.uBlend = 1.0f;
+        ball.pxpHolder = &contact;
+        sly3::UpdateBallMotion3(murray);
+        check(position.aseg[3].x == 0, "floor contact prevents extra air acceleration");
+        ball.pxpHolder = nullptr;
+        sly3::UpdateBallMotion3(murray);
+        check(std::fabs(position.aseg[3].x - 515.0f * 3.5f) < 0.1f, "airborne spin steers freely away from walls");
+        position.aseg[3] = glm::vec4(0);
+        contacts.pxpInternal = &contact;
+        contact.normal = {-1, 0, 0};
+        sly3::UpdateBallMotion3(murray);
+        check(std::fabs(position.aseg[3].x) < 0.1f, "a wall blocks acceleration into its surface");
+        murrayObject.psort->poxa = nullptr;
+        murrayObject.apxfRef[0] = nullptr;
+        DeleteCtrl(&ball.pctrlBody);
+        check(!body.pctrlFirst && body.mat == glm::mat4(1), "removing the ball controller restores the rig");
+    }
     ALO bentleyObject;
     bentleyObject.pcls = &g_acls[S3CID(0x37)];
     auto* bentley = dynamic_cast<BENTLEY*>(PstepNew(&bentleyObject));
     check(bentley != nullptr, "native Bentley created for context checks");
     if (bentley) {
+        LO vanishedGuard;
+        vanishedGuard.fInWorld = false;
+        bentley->plo10DC = &vanishedGuard;
+        bentley->n10E4 = 3;
+        bentley->grf10E0 |= 2;
+        bentley->fish.state = 3;
+        bentley->fish.stLure = 2;
+        ASEGMSG9 pickup{};
+        pickup.n = 0x185;
+        sly3::OnFishEvent3(bentley, &pickup);
+        check(!(bentley->grf10E0 & 2) && bentley->fish.stLure == 0, "a late fishing event releases a vanished target");
+        bentley->plo10DC = nullptr;
+        bentley->n10E4 = -1;
+        bentley->fish.state = -1;
+        // Feed a real wait command to the script runner, with a controllable clock.
+        struct CameraHost : SCPTHOST3 {
+            float now = 5.0f;
+            int launches = 0, option = -1;
+            bool deployed = false, reached = false;
+            float T(bool) override { return now; }
+            bool FDerivedFrom(void*, int cid) override { return cid == 0x36 || cid == 0x33; }
+            void* PloFind(int, int oid, void*) override { return oid == 42 ? this : nullptr; }
+            void ActorCmd(int id, void*, void* target, void*, int, int, const float*) override {
+                if (id == 0x74 && target == this) ++launches;
+            }
+            bool FActorCmdDone(int id, void*, int n) override {
+                if (id == 0x29) return reached;
+                option = n;
+                return deployed;
+            }
+        } host;
+        SCPT3 camera;
+        camera.acmd = {{0, -1, false, 1, 0, {}}, {0x74, -1, true, 0, 0, {42, 1}}};
+        auto* savedHost = &ScptHost3();
+        SetScptHost3(&host);
+        StartScpt3(&camera, &bentleyObject);
+        check(camera.fRunning && host.launches == 1 && host.option == 1, "a scripted camera aims once and waits for deployment");
+        host.now += 10.1f;
+        UpdateScpt3(&camera, 10.1f);
+        check(!camera.fRunning && host.launches == 1, "a failed camera placement times out without a second throw");
+        camera.acmd[1].an[1] = 0;
+        StartScpt3(&camera, &bentleyObject);
+        check(camera.fRunning && host.option == 0, "a camera retry can omit the takeover");
+        host.deployed = true;
+        UpdateScpt3(&camera, 0.016f);
+        check(!camera.fRunning && host.launches == 2, "the mission continues as soon as the camera is ready");
+        // The cellar scripts record the time of each press only when the hand has arrived.
+        SCPT3 press;
+        press.acmd = {{0, -1, false, 1, 0, {}}, {0x29, -1, true, 0, 0, {42}}};
+        StartScpt3(&press, &bentleyObject);
+        check(press.fRunning, "a cellar button waits for the hand to reach it");
+        host.now += 10.1f;
+        UpdateScpt3(&press, 10.1f);
+        check(press.fRunning, "the camera timeout does not bypass a pending button press");
+        host.reached = true;
+        UpdateScpt3(&press, 0.016f);
+        check(!press.fRunning, "the script can timestamp the press when the pose settles");
+        SetScptHost3(savedHost);
+        bentley->jtthrow.state = 4;
+        bentley->jtthrow.transitioning = true;
+        check(!FScriptedGrappleDone3(bentley, true) && bentley->jtthrow.state == 4, "moving the aim does not release the camera");
+        bentley->jtthrow.state = -1;
+        bentley->jtthrow.transitioning = false;
+        check(!FScriptedGrappleDone3(bentley, false), "a camera in flight is not deployed");
         bentley->nF04 = -1;
         check(ForButton(&bentleyObject, 11) == Action::Sprint && ForButton(&bentleyObject, 4) == Action::BentleySwing,
               "Bentley ground actions resolve independently");

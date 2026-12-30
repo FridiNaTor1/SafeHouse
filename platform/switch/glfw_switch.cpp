@@ -133,21 +133,26 @@ void DockedSize(int& width, int& height)
 }
 #endif
 
-void UpdateMode()
+void UpdateMode(bool resumed = false)
 {
     const bool docked = CaneSwitch::Docked();
 #if defined(__SWITCH2__)
+    if (resumed) g_tvRead = false;
     int width = 1920, height = 1080;
     if (docked) DockedSize(width, height);
 #else
     const int width = docked ? 1920 : 1280, height = docked ? 1080 : 720;
 #endif
-    if (g_mode.width == width && g_mode.height == height) return;
+    const bool changed = g_mode.width != width || g_mode.height != height;
+    if (!changed && !resumed) return;
     g_mode.width = width;
     g_mode.height = height;
     if (g_window && g_graphicsReady)
     {
+        // Refresh the presentation buffers on wake, but leave the game's render targets alone
+        // unless the console actually moved between displays.
         g_graphics->resizeOutput(unsigned(width), unsigned(height));
+        if (!changed) return;
         if (g_window->size) g_window->size(g_window, width, height);
         if (g_window->framebuffer) g_window->framebuffer(g_window, width, height);
     }
@@ -216,6 +221,7 @@ namespace
 constexpr u64 kRumbleHoldNs = 1000000000ull;
 u64 g_rumbleWritten = 0;
 bool g_rumbleOn = false;
+bool g_rumbleReady[2]{};
 }  // namespace
 
 // HD rumble on the controllers the game reads (the handheld Joy-Cons and the first player's): low = the big motor.
@@ -223,7 +229,6 @@ void CaneSwitchRumble(float low, float high)
 {
     if (!g_padReady) return;
     static HidVibrationDeviceHandle s_handles[2][2];
-    static bool s_init[2] = {};
     static const HidNpadIdType ids[2] = {HidNpadIdType_Handheld, HidNpadIdType_No1};
     static float s_low = -1, s_high = -1;
     g_rumbleWritten = armGetSystemTick();
@@ -237,10 +242,10 @@ void CaneSwitchRumble(float low, float high)
         if (!styles) continue;
         const u32 style = (styles & HidNpadStyleTag_NpadHandheld) ? HidNpadStyleTag_NpadHandheld
                         : (styles & HidNpadStyleTag_NpadFullKey) ? HidNpadStyleTag_NpadFullKey : HidNpadStyleTag_NpadJoyDual;
-        if (!s_init[i])
+        if (!g_rumbleReady[i])
         {
             if (R_FAILED(hidInitializeVibrationDevices(s_handles[i], 2, ids[i], HidNpadStyleTag(style)))) continue;
-            s_init[i] = true;
+            g_rumbleReady[i] = true;
         }
         HidVibrationValue values[2];
         for (auto& v : values)
@@ -402,22 +407,49 @@ void glfwSetWindowShouldClose(GLFWwindow* w, int value) { if (w) w->close = valu
 
 void glfwPollEvents(void)
 {
-    if (!appletMainLoop())
+    // appletMainLoop handles one message per call. Drain the whole wake sequence before
+    // touching the display, including any dock change or exit requested from HOME.
+    bool resumed = false;
+    for (;;)
     {
-        if (g_window) g_window->close = true;
-        return;
+        u32 message;
+        while (R_SUCCEEDED(appletGetMessage(&message)))
+        {
+            if (!appletProcessMessage(message))
+            {
+                if (g_window) g_window->close = true;
+                return;
+            }
+            if (message == AppletMessage_Resume ||
+                (message == AppletMessage_FocusStateChanged && appletGetFocusState() != AppletFocusState_InFocus))
+                resumed = true;
+        }
+        if (!g_window || appletGetFocusState() == AppletFocusState_InFocus) break;
+        resumed = true;
+        if (g_window->focused)
+        {
+            CaneSwitchRumble(0.0f, 0.0f);
+            g_window->focused = false;
+            if (g_window->focus) g_window->focus(g_window, GLFW_FALSE);
+        }
+        // No draws or swapchain acquisition while HOME owns the screen. Exit requests
+        // also signal this event.
+        eventWait(appletGetMessageEvent(), UINT64_MAX);
     }
     EnsurePad();
-    UpdateMode();
+    if (resumed)
+    {
+        g_rumbleReady[0] = g_rumbleReady[1] = false;
+        CaneSwitchRumble(0.0f, 0.0f);
+    }
+    UpdateMode(resumed);
     PollPad();
     CheckRumbleHold();
     if (!g_window) return;
-    const bool focused = appletGetFocusState() == AppletFocusState_InFocus;
-    if (focused != g_window->focused)
+    if (!g_window->focused)
     {
-        if (!focused) CaneSwitchRumble(0.0f, 0.0f);
-        g_window->focused = focused;
-        if (g_window->focus) g_window->focus(g_window, focused);
+        g_window->focused = true;
+        if (g_window->focus) g_window->focus(g_window, GLFW_TRUE);
     }
     const HidKeyboardState previous = g_keyboard;
 #if defined(__SWITCH2__)

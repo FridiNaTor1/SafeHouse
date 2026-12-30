@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SourceRoot>$(MSBuildThisFileDirectory)../../../native/SlySdk.Native</SourceRoot>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceRoot)/Guest*.cs" />
+    <Compile Include="$(SourceRoot)/ModelBindings.cs" />
+    <Compile Include="$(SourceRoot)/DevClient.cs" />
+    <Compile Include="$(SourceRoot)/ProjectArchive.cs" />
+    <Compile Include="$(SourceRoot)/ProjectSession.cs" />
+    <Compile Include="$(SourceRoot)/SafeHouseInstallations.cs" />
+  </ItemGroup>
+  <Import Project="../../Guest.targets" />
+</Project>

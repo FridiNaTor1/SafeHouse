@@ -142,7 +142,6 @@ int JOBREACT::Message(int nmsg, void* pv)
     };
     if (FGuardHitMatters(pg, pm))
     {
-        // TODO(actors): actual Bentley's 0x40000 hit with his +143C flag calls 0x1B9DB8.
         if (h.kind == 0x40000)
             if (NOISETMPL* pt = PtmplNoiseFixed(3)) PnoiseNew(pt, PosOfLo(pg->palo), pg->palo);  // 0x156698 (709)
         h.grf = 0x40;  // original immediate knockout overrides the copied accepted flags
@@ -306,7 +305,6 @@ int JOBREACT::Message(int nmsg, void* pv)
     }
     msg.k = -1;
     send(kOut, &hOut);
-    // (Bentley's 0x20000 hits: 0x1B9D28)
     return 1;
 }
 
@@ -472,9 +470,8 @@ void JOBHIT3::Enter()
     if (pguard->f330) return;
     pguard->f330 = 1;
     if (g_psw) BroadcastTaskEvent(g_psw, hit.psource == PloPoCurrent(g_psw) ? 24 : 23, pguard->palo);
-    // orig 0x179898 (continued): the knocked-out guard spills coins: +0x3D8 when set (InitLo 0x205EB8: -1), else half
-    // (rounded up) of the coins still in its pocket (+0x404 entries of the proxy 0x2B3 from +0x488 to +0x484), from
-    // its point +0x3E0 (0x1A6F00: local to world), the charms' count by +0x3F0 (default -200) (0x154E10)
+    // orig3 0x16D1B8: the knockout uses the guard's authored drop count when set, or half the
+    // remaining pocket coins (proxy 0x30A), rounded up.
     ALO* palo = pguard->palo;
     int n = static_cast<int32_t>(palo->U32Field(0, 0x3D8, uint32_t(-1)));
     if (n < 0)
@@ -482,7 +479,7 @@ void JOBHIT3::Enter()
         const POCKET& p = PocketOf(palo);
         n = 0;
         for (int i = p.i; i < p.c && i < 8; ++i)
-            if (p.ae[i].oid == 0x2B3) n += p.ae[i].c;
+            if (p.ae[i].oid == 0x30A) n += p.ae[i].c;
         n = (n + 1) / 2;
     }
     auto gfield = [palo](uint32_t ib) {
@@ -820,7 +817,9 @@ void JOBB1::SetState(int n)
         if (pguard->n334 && g_psw && ploOwner && ploOwner == PloPoCurrent(g_psw)) TriggerJoyRumbleRumk(3, 0.15f, "guard launched");
         break;
     }
-    case 3: SeekLaunchMarker(this, 0x3C); break;
+    // PAL 0x16E4C0 / USA 0x16E4C8: skip the airborne loop on landing.
+    // Without the 0x59 marker the clip never finishes and JOBREACT stays locked.
+    case 3: SeekLaunchMarker(this, 0x59); break;
     case 4: SeekLaunchMarker(this, 0x173); break;
     default: break;
     }
@@ -844,6 +843,9 @@ void JOBB0::Enter()
 {
     AIJOB::Enter();
     SetState(0);
+    // PAL 0x16D694: signal pickup with the actual guard, paired with the release in Exit.
+    // The feeding job arms the crocodile and its mouth trigger only for the marked guard.
+    if (FScripts3Active()) Broadcast3(0x18, pguard->palo);
     DetachGuardMove(pguard);     // 0x20B210: its kind's mover reset
     SetGuardResponse(pguard, nullptr, nullptr, glm::vec3(0.0f)); // orig: 0x20AB68
     DetachAloContactsAll(pguard->palo);  // 0x1F4E28

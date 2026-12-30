@@ -17,6 +17,11 @@ float HudAspect(float pictureAspect, int placement);
 Size InternalResolution(Size fittedPicture, int height);
 
 inline constexpr int kUncappedFrameRate = 1000;
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+inline constexpr int kMaxInternalHeight = 1080;   // (the Switch: up to its docked output)
+#else
+inline constexpr int kMaxInternalHeight = 2160;
+#endif
 // Direction is -1 or +1.
 int StepFrameRate(int current, int direction);
 int StepInternalHeight(int current, int direction);

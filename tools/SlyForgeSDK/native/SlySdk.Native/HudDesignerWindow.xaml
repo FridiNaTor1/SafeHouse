@@ -1,0 +1,224 @@
+<Window x:Class="SlySdk.Native.HudDesignerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Icon="{StaticResource BrandMark}" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Width="1200" Height="754" MinWidth="780" MinHeight="500" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}"
+        PreviewKeyDown="KeyPressed" SizeChanged="WindowSizeChanged" Closing="WindowClosing">
+    <Window.Resources>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,6,0,4"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="GroupTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,3,0,3"/>
+        </Style>
+        <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource ToolbarIcon}">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="29"/>
+            <Setter Property="Padding" Value="4"/>
+        </Style>
+        <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="MinHeight" Value="27"/>
+            <EventSetter Event="LostKeyboardFocus" Handler="FieldLostFocus"/>
+        </Style>
+        <Style x:Key="Dimension" TargetType="TextBox" BasedOn="{StaticResource Field}">
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="MaxLength" Value="4"/>
+        </Style>
+        <Style x:Key="Pane" TargetType="Border" BasedOn="{StaticResource Dock}">
+            <Setter Property="Padding" Value="9"/>
+        </Style>
+        <Geometry x:Key="RectangleTool">M2 5 H22 V19 H2 Z</Geometry>
+        <Geometry x:Key="LabelTool">M3 9 V4 H21 V9 M12 4 V20 M7 20 H17</Geometry>
+        <Geometry x:Key="ButtonTool">M5 6 H19 C22 6 22 17 21 18 Q20 20 16 15 H8 Q4 20 3 18 C2 17 2 6 5 6 Z M5 10 H10 M7.5 7.5 V12.5 M15 11 H16 M18 9 H19</Geometry>
+        <Geometry x:Key="BarTool">M2 7 H22 V17 H2 Z M6 9 V15 M9 9 V15 M12 9 V15</Geometry>
+        <Geometry x:Key="UpLayer">M4 13 L12 5 20 13 M12 6 V21</Geometry>
+        <Geometry x:Key="DownLayer">M4 11 L12 19 20 11 M12 18 V3</Geometry>
+        <Geometry x:Key="TrashTool">M3 6 H21 M8 6 V3 H16 V6 M6 7 L7 21 H17 L18 7 M10 10 V17 M14 10 V17</Geometry>
+        <Geometry x:Key="MinusTool">M4 12 H20</Geometry>
+        <Geometry x:Key="EventTool">M14 2 L4 14 H11 L9 22 20 9 H13 Z</Geometry>
+    </Window.Resources>
+    <Border x:Name="Surface" Background="{StaticResource WindowBackground}" Padding="7">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="5,1,3,8">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="Undo" Style="{StaticResource ToolButton}" Click="UndoClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource UndoIcon}"/></Button>
+                    <Button x:Name="Redo" Style="{StaticResource ToolButton}" Click="RedoClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource RedoIcon}"/></Button>
+                    <Button x:Name="Cancel" Margin="9,0,6,0" Click="CancelClick"/>
+                    <Button x:Name="Save" Style="{StaticResource Primary}" Click="SaveClick" AutomationProperties.AutomationId="SaveHud">
+                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource SaveIcon}"/><TextBlock x:Name="SaveLabel" Margin="7,0,0,0"/></StackPanel>
+                    </Button>
+                </StackPanel>
+                <Path Style="{StaticResource Glyph}" Data="{StaticResource OverviewIcon}" Stroke="{StaticResource AccentHover}" Margin="0,0,9,0" Width="18" Height="18"/>
+                <TextBlock x:Name="TitleText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock x:Name="FileName" Margin="12,0" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="PaletteColumn" Width="188"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition x:Name="DetailsColumn" Width="244"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Pane}">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock x:Name="AddTitle" Style="{StaticResource GroupTitle}"/>
+                            <UniformGrid x:Name="Palette" Columns="2" Margin="-2,4,-2,7"/>
+                            <Separator Background="{StaticResource Line}"/>
+                            <DockPanel Margin="0,7,0,6">
+                                <TextBlock x:Name="Count" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"/>
+                                <TextBlock x:Name="LayerTitle" FontWeight="SemiBold"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <UniformGrid DockPanel.Dock="Bottom" Rows="1" Margin="0,7,0,0">
+                            <Button x:Name="Up" Style="{StaticResource ToolButton}" Click="RaiseClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource UpLayer}"/></Button>
+                            <Button x:Name="Down" Style="{StaticResource ToolButton}" Click="LowerClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource DownLayer}"/></Button>
+                            <Button x:Name="Copy" Style="{StaticResource ToolButton}" Click="DuplicateClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource CopyIcon}"/></Button>
+                            <Button x:Name="Delete" Style="{StaticResource ToolButton}" Click="DeleteClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource TrashTool}"/></Button>
+                        </UniformGrid>
+                        <ListBox x:Name="Layers" AutomationProperties.AutomationId="HudLayers"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 HorizontalContentAlignment="Stretch" SelectionChanged="LayerSelected"/>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource Dock}" Margin="6,0" ClipToBounds="True">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" Style="{StaticResource Heading}" Padding="7,3">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="ZoomOut" Style="{StaticResource ToolButton}" Click="ZoomOutClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource MinusTool}"/></Button>
+                                    <Button x:Name="Fit" Click="FitClick" Padding="4,2" MinWidth="48"/>
+                                    <Button x:Name="ZoomIn" Style="{StaticResource ToolButton}" Click="ZoomInClick"><Path Style="{StaticResource Glyph}" Data="{StaticResource AddIcon}"/></Button>
+                                </StackPanel>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="CanvasSize" Text="640 × 448" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="3,0,15,0"/>
+                                    <CheckBox x:Name="GridLines" Margin="3,0,9,0" VerticalAlignment="Center" Click="RefreshGrid"/>
+                                    <CheckBox x:Name="Snap" Margin="3,0" IsChecked="True" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="PreviewPad" Width="119" Margin="12,0,0,0" VerticalAlignment="Center" SelectionChanged="PadChanged"/>
+                                </WrapPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="9,5">
+                            <DockPanel>
+                                <TextBlock x:Name="CursorReadout" DockPanel.Dock="Right" FontFamily="Consolas" Foreground="{StaticResource Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="SelectionInfo" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}"/>
+                            </DockPanel>
+                        </Border>
+                        <ScrollViewer x:Name="Workspace" Background="#101117" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" SizeChanged="WorkspaceChanged"
+                                      PreviewMouseWheel="CanvasZoom" Focusable="False">
+                            <Border x:Name="Frame" BorderBrush="#52596B" BorderThickness="1" Margin="10">
+                                <Viewbox Stretch="Uniform">
+                                    <Grid Width="640" Height="448" UseLayoutRounding="False" TextOptions.TextFormattingMode="Ideal">
+                                        <Grid.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#262F43" Offset="0"/>
+                                                <GradientStop Color="#181E2F" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Grid.Background>
+                                        <Canvas x:Name="Stage" ClipToBounds="True" Background="Transparent" Width="640" Height="448"
+                                                AutomationProperties.AutomationId="HudCanvas" Focusable="True" FocusVisualStyle="{x:Null}"
+                                                MouseLeftButtonDown="PointerDown" MouseMove="PointerMove" MouseLeftButtonUp="PointerUp"
+                                                MouseRightButtonUp="OpenCommands" LostMouseCapture="LostCapture" MouseLeave="LeaveCanvas"
+                                                AllowDrop="True" DragOver="DraggingTool" Drop="DropTool"/>
+                                    </Grid>
+                                </Viewbox>
+                            </Border>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource Pane}">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <DockPanel>
+                                <TextBlock x:Name="KindText" DockPanel.Dock="Right" Foreground="{StaticResource AccentHover}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="DetailsTitle" Style="{StaticResource GroupTitle}"/>
+                            </DockPanel>
+                            <CheckBox x:Name="Interactive" Margin="0,7,0,5" Click="InteractiveClick"/>
+                            <Separator Background="{StaticResource Line}"/>
+                        </StackPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,3,0">
+                            <Grid>
+                                <TextBlock x:Name="EmptyDetails" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                <StackPanel x:Name="Properties">
+                                    <TextBlock x:Name="IdTitle" Style="{StaticResource Caption}"/>
+                                    <TextBox x:Name="ItemId" Style="{StaticResource Field}" MaxLength="40" FontFamily="Consolas" AutomationProperties.LabeledBy="{Binding ElementName=IdTitle}"/>
+                                    <StackPanel x:Name="LabelRow" LostKeyboardFocus="LabelFocusChanged">
+                                        <DockPanel>
+                                            <TextBlock x:Name="LabelCount" Style="{StaticResource Caption}" DockPanel.Dock="Right" FontFamily="Consolas"/>
+                                            <TextBlock x:Name="LabelTitle" Style="{StaticResource Caption}"/>
+                                        </DockPanel>
+                                        <TextBox x:Name="LabelText" TextWrapping="Wrap" MinHeight="27" VerticalContentAlignment="Center"
+                                                 IsInactiveSelectionHighlightEnabled="True" AutomationProperties.LabeledBy="{Binding ElementName=LabelTitle}"/>
+                                        <TextBlock x:Name="InputTitle" Style="{StaticResource Caption}"/>
+                                        <DockPanel>
+                                            <Button x:Name="InsertInput" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="6,3"
+                                                    ToolTipService.ShowOnDisabled="True" Click="InsertInputClick" AutomationProperties.AutomationId="InsertHudInput"/>
+                                            <ComboBox x:Name="InputChoice" AutomationProperties.LabeledBy="{Binding ElementName=InputTitle}" MaxDropDownHeight="244"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TransformTitle" Style="{StaticResource Caption}" Margin="0,12,0,3"/>
+                                    <Grid Margin="-1,0,-2,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                        <TextBlock Text="X" VerticalAlignment="Center" Margin="2,0,3,0" Foreground="#F79097"/>
+                                        <TextBox x:Name="PosX" Grid.Column="1" Style="{StaticResource Dimension}" AutomationProperties.Name="X"/>
+                                        <TextBlock Grid.Column="2" Text="Y" VerticalAlignment="Center" Margin="8,0,3,0" Foreground="#89DCBB"/>
+                                        <TextBox x:Name="PosY" Grid.Column="3" Style="{StaticResource Dimension}" AutomationProperties.Name="Y"/>
+                                        <TextBlock x:Name="WidthText" Grid.Row="1" VerticalAlignment="Center" Margin="2,0,3,0" Foreground="{StaticResource Muted}"/>
+                                        <TextBox x:Name="SpanX" Grid.Row="1" Grid.Column="1" Style="{StaticResource Dimension}" AutomationProperties.LabeledBy="{Binding ElementName=WidthText}"/>
+                                        <TextBlock x:Name="HeightText" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Margin="8,0,3,0" Foreground="{StaticResource Muted}"/>
+                                        <TextBox x:Name="SpanY" Grid.Row="1" Grid.Column="3" Style="{StaticResource Dimension}" AutomationProperties.LabeledBy="{Binding ElementName=HeightText}"/>
+                                    </Grid>
+                                    <UniformGrid x:Name="AlignmentTools" Rows="1" Margin="0,5,0,3"/>
+                                    <StackPanel x:Name="ProgressRow">
+                                        <DockPanel Margin="0,7,0,2">
+                                            <TextBlock x:Name="Percent" DockPanel.Dock="Right" FontFamily="Consolas"/>
+                                            <TextBlock x:Name="ValueTitle" Foreground="{StaticResource Muted}"/>
+                                        </DockPanel>
+                                        <Slider x:Name="Progress" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="ColorTitle" Style="{StaticResource Caption}"/>
+                                    <DockPanel>
+                                        <Border x:Name="Sample" DockPanel.Dock="Left" Width="28" Margin="0,0,6,0" CornerRadius="3" BorderBrush="{StaticResource Line}" BorderThickness="1"/>
+                                        <TextBox x:Name="Hex" MaxLength="9" Style="{StaticResource Field}" FontFamily="Consolas" AutomationProperties.LabeledBy="{Binding ElementName=ColorTitle}"/>
+                                    </DockPanel>
+                                    <UniformGrid x:Name="Swatches" Rows="1" Margin="-2,5,-2,2"/>
+                                    <DockPanel Margin="0,5,0,1">
+                                        <TextBlock x:Name="OpacityReadout" DockPanel.Dock="Right" FontFamily="Consolas"/>
+                                        <TextBlock x:Name="OpacityTitle" Foreground="{StaticResource Muted}"/>
+                                    </DockPanel>
+                                    <Slider x:Name="Alpha" Minimum="1" Maximum="255" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                                    <Separator Margin="0,9,0,2" Background="{StaticResource Line}"/>
+                                    <TextBlock x:Name="ActionTitle" Style="{StaticResource Caption}"/>
+                                    <ComboBox x:Name="ActionList" SelectionChanged="ActionChanged" AutomationProperties.LabeledBy="{Binding ElementName=ActionTitle}"/>
+                                    <Button x:Name="Script" Margin="0,8,0,0" Padding="5,5" Click="ScriptClick" AutomationProperties.AutomationId="HudScript">
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource CodeIcon}" Stroke="{StaticResource AccentHover}"/>
+                                            <TextBlock x:Name="ScriptLabel" Margin="7,0,0,0"/></StackPanel>
+                                    </Button>
+                                    <TextBlock x:Name="ScriptNote" Margin="0,5,0,6" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+            <TextBlock x:Name="Hint" Grid.Row="2" TextWrapping="Wrap" Margin="4,7,4,0" Foreground="{StaticResource Muted}" FontSize="12"/>
+        </Grid>
+    </Border>
+</Window>

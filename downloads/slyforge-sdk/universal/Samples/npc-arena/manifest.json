@@ -1,0 +1,10 @@
+{
+  "id": "npc-arena",
+  "version": "1.0.0",
+  "runtime": { "abi": "0.1", "entrypoint": "binaries/main.wasm" },
+  "permissions": [
+    "runtime.basic", "hud.write", "player.read", "entity.read", "ui.draw", "input.read",
+    "assets.read", "assets.write", "entity.write", "mesh.write", "gameplay.write"
+  ],
+  "assets": { "pip": "glb", "cinder": "glb" }
+}

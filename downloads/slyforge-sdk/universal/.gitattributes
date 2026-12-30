@@ -1,0 +1,13 @@
+# Keep editable sources byte-identical to their embedded Studio snapshots.
+*.slyn binary
+*.sly3mod binary
+*.glb binary
+*.png binary
+*.wav binary
+*.json -text whitespace=cr-at-eol
+*.hpp -text whitespace=cr-at-eol
+*.h -text whitespace=cr-at-eol
+*.cpp -text whitespace=cr-at-eol
+*.md text eol=lf
+*.txt text eol=lf
+.gitattributes text eol=lf

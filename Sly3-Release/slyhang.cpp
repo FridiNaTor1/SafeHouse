@@ -130,7 +130,9 @@ void CalculateSlyHangAccel(SLY* p)
     const bool fPush = p->jtbs == 0 || p->jtbs == 2;
     const float bias = fPush ? -2.5f : -1.0f;  // D_002BF508 / D_002BF50C
     glm::vec3 angular = angularFirst + angularSecond * dt;
-    const glm::vec3 hookY = glm::vec3(basis[1]);
+    // The retail swing uses a unit direction even when the hook inherits a scaled transform.
+    const glm::vec3 basisY(basis[1]);
+    const glm::vec3 hookY = NormalizeOr(basisY, glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::vec3 parallel = hookY * glm::dot(angular, hookY);
     angular = parallel * (drag * dt + 1.0f) + (angular - parallel) * (bias * dt + 1.0f);
     if (fPush && g_clock.t - p->tSubstate < 0.25f)  // D_002BF510
@@ -157,8 +159,8 @@ void CalculateSlyHangAccel(SLY* p)
     const glm::vec3 vFinal = velocity + glm::cross(angular, radius) + direction * speedOut;
     p->vecHangAccel = (vFinal - VelAloPos(palo)) * (1.0f / dt) - grav;
     if (FHangPrint())
-        std::printf("hang: t %.3f sub %d d %.2f next %.2f pos %.1f %.1f %.1f v %.1f %.1f %.1f\n", g_clock.t, p->jtbs, distance, next,
-                    PosLoWorld(palo).x, PosLoWorld(palo).y, PosLoWorld(palo).z, VelAloPos(palo).x, VelAloPos(palo).y, VelAloPos(palo).z);
+        std::printf("hang: t %.3f sub %d d %.2f next %.2f pos %.1f %.1f %.1f v %.1f %.1f %.1f axis %.6f\n", g_clock.t, p->jtbs, distance, next,
+                    PosLoWorld(palo).x, PosLoWorld(palo).y, PosLoWorld(palo).z, VelAloPos(palo).x, VelAloPos(palo).y, VelAloPos(palo).z, glm::length(basisY));
 }
 
 // orig: 0x0018C250 (entering state 3): returns the swing's blend (played still at its middle)
@@ -180,7 +182,7 @@ void EnterSlyHang(SLY* p)
     HandleLoSpliceEvent(phook, 5, false, 0, nullptr);
     const float radFrame = RadHangFrame(p);
     const float radBack = RadNormalize(radFrame + kPi);
-    const int nKind = static_cast<int>(phook->U32Field(0, 0x124, 0));
+    const int nKind = NHookKind(phook);
     switch (nKind)
     {
     case 1: SetStepPhysHeading(p->palo, radFrame); p->fHangBack = 0; break;

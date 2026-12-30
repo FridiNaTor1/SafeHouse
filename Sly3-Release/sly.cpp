@@ -12,6 +12,7 @@
 #include "climbsurf.h"
 #include "slyfeet.h"
 #include "gadget.h"
+#include "modgadget.h"
 #include "game/treasuremap3.h"
 #include "game/items3.h"
 #include "outfit3.h"
@@ -118,6 +119,8 @@ void WarnOnce(const std::string& what)
 }
 
 constexpr uint32_t BTN_CROSS = 0x40, BTN_SQUARE = 0x80, BTN_CIRCLE = 0x20, BTN_TRIANGLE = 0x10, BTN_R1 = 0x8;
+constexpr uint32_t kTakedownClip = FN3_TAG | 0x1AB8u;
+constexpr uint32_t kSilentTakedownClip = FN3_TAG | 0x1ABCu;
 constexpr uint32_t BTN_L3 = 0x200, BTN_R3 = 0x400;
 
 PADCTL* PpadctlOfActor(ACTOR* p)
@@ -398,11 +401,9 @@ void InitActorFields(ACTOR* pa)
     // the jump (0x195950)
     InitJump(&pa->jump, pa);
     InitDamage(pa);  // 0x1A0B18 (+0xDF0)
-    // orig: 0x13E818 field options 726/728 are loaded after the constructor in the original. Native actor
-    // initialization runs after BRX loading, so restore those authored capacities after the damage init.
+    // Native actor initialization runs after BRX loading. Keep the authored gadget capacity and power flag.
     if (pa->palo)
     {
-        SetDmgCapacity(pa, int32_t(pa->palo->U32Field(0, 0xDFC, uint32_t(DmgCapacityOf(pa)))));
         pa->n1300 = int32_t(pa->palo->U32Field(0, 0x1300, uint32_t(pa->n1300)));
         pa->f10F0 = int32_t(pa->palo->U32Field(0, 0x10F0, uint32_t(pa->f10F0)));  // (EOPID 725, a loaded field)
     }
@@ -630,12 +631,16 @@ void InitSlyFields(SLY* p)
     s_psly = p;
 }
 
-// orig: 0x00188608's 0x137A30(p, 0xC, 4, +0x1F60, .., +0x1F90): state 22's blend of four (the clips at +0x1F64 + 12 i)
+// Sly 3 state 17. PAL +0x1E20 has four 12-byte blend records (clips 339..342).
+// The neutral clip has no Sly 2 slot, and the directional clips map to unrelated slots.
 void BindSlyHangBlend(SLY* p)
 {
     std::vector<BLENDBL> abl(4);
-    for (int i = 0; i < 4; ++i) abl[i].paseg = PPart<ASEG>(p->palo, 0x1F64 + 12 * i);
-    if (!abl[0].paseg) return;
+    for (int i = 0; i < 4; ++i)
+    {
+        abl[i].paseg = PPart<ASEG>(p->palo, FN3_TAG | (0x1E24u + 12 * i));
+        if (!abl[i].paseg) return;
+    }
     p->pblHang = NewBlend(p->palo, std::move(abl), {});
 }
 
@@ -742,7 +747,7 @@ void PostLoadSly(SLY* p)
     BindReach(&p->reach, p, &p->pasegaMode, 0x17DC, 0x17F0, p->plo19A4);  // 0x1CC5E8 (+0x17D0)
     AttachActorLook(p, 0x2F);  // 0x1426E8 (Sly 3: the record of tag 0x2F, orig3 0x1AA2B0 -> 0x155190; Sly 2 0x17)
     LoadPickpocket(p, PPart<ASEG>(palo, 0x1BC8));  // 0x18B348 (0x188810)
-    BindSlyHangBlend(p);      // 0x137A30(+0x1F60, 4, +0x1F90)
+    BindSlyHangBlend(p);
     BindSlySwingBlend(p);     // 0x18F908(+0x1970, +0x1994)
     PostLoadActorMass(p);     // 0x1400B8's end
     SetSlyState(p, 0, -1);
@@ -829,10 +834,15 @@ void InitWorldActors(SW* psw)
         }
 }
 
-// orig: 0x001440D0 (the players' start: the counters are the progress "<player>.hpCur" (+0xE00, the damage's) and
-// "mpCur" (+0x12FC, the gadgets' power), the player's name by vt slot 103 (0x18DE08 sly / 0x136CB0 bentley / 0x1B9B60
-// murray); at 0 health (a death: the job restarted at its checkpoint) or fReset: the health to the capacity (0x144188:
-// min(n, +0xDFC)) and the power to its maximum (0x1441C0: min(n, +0x1300 = 100)), +0x1308 = 0)
+// Sly 3 stores gadget power on the actor. Retries and debug refills must use
+// the same counter as gadget use and the HUD, including its per-actor maximum.
+static void RefillPlayerCounters(ACTOR* pa)
+{
+    if (int* hp = DmgCounterOf(pa)) *hp = DmgCapacityOf(pa);
+    SetActorPower(pa, pa->n1300);
+}
+
+// orig3 0x156768: restore both counters on death or an explicit reset.
 unsigned UOffsetInGameSave(const void* pv);   // (savedata.cpp: debug)
 void StartPlayerCounters(ACTOR* pa, bool fReset)
 {
@@ -840,16 +850,16 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
                     : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
     if (!psz) return;
     if (int32_t* pn = PnProgressSlot({psz, "hpCur"})) SetDmgCounter(pa, pn);
-    int32_t* pnMp = PnProgressSlot({psz, "mpCur"});
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
-        std::printf("players' start: %s health %d / %d power %d (save +0x%X)\n", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1,
-                    UOffsetInGameSave(pc));
-    if (!pc || !(*pc == 0 || fReset)) return;
-    *pc = DmgCapacityOf(pa);                // 0x144188(capacity)
-    const int nMpMax = pa->n1300;           // orig 0x1440D0 reads the actor's actual maximum
-    if (pnMp) *pnMp = nMpMax;               // 0x1441C0(+0x1300)
-    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, pnMp ? *pnMp : -1);
+    {
+        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), NActorPower(pa));
+        if (pc == &pa->dmg.cLocalHealth) std::printf(" (actor-local)\n");
+        else std::printf(" (save +0x%X)\n", UOffsetInGameSave(pc));
+    }
+    if (!pc || (*pc != 0 && !fReset)) return;
+    RefillPlayerCounters(pa);
+    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, NActorPower(pa));
 }
 
 // Debug (F7, not in the original): full health and power for the three players.
@@ -862,8 +872,7 @@ void CheatRefillPlayers(SW* psw)
         const char* psz = FIsLoDerivedFrom(pa->palo, S3CID(0x35)) ? "sly" : FIsLoDerivedFrom(pa->palo, S3CID(0x37)) ? "bentley"
                         : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
         if (!psz) continue;
-        if (int* pc = DmgCounterOf(pa)) *pc = DmgCapacityOf(pa);
-        if (int32_t* pnMp = PnProgressSlot({psz, "mpCur"})) *pnMp = 100;
+        RefillPlayerCounters(pa);
     }
 }
 
@@ -1282,14 +1291,14 @@ void SetSlyState(SLY* p, int n, int m)
             p->grf10E0 |= 4;
             if (FPowerupOwned(0x1C))  // vt slot 113 (0x1C): the juggle
             {
-                paseg = PPart<ASEG>(palo, 0x2050);
+                paseg = PPart<ASEG>(palo, kSilentTakedownClip);
                 UpdateSlyJuggleVelocity(p);  // 0x1AFF00
                 SetAloVelocityTo(palo, p->matHeading * -p->vecVel);
                 TurnActorNow(p);  // 0x24F0B0
             }
             else
             {
-                paseg = PPart<ASEG>(palo, 0x1D1C);
+                paseg = PPart<ASEG>(palo, kTakedownClip);
                 const glm::vec3 posTarget = PosAloCenter(static_cast<ALO*>(p->plo10DC));
                 SetStepPhysHeadingToward(palo, -(posTarget - PosAloCenter(palo)));  // 0x24E8E8
                 TurnActorNow(p);  // 0x24F0B0
@@ -1329,6 +1338,9 @@ void SetSlyState(SLY* p, int n, int m)
             sly3::ActorSlot102Sly3(p);
             SetSlyMode(p, -1);
             EnterSlyHangFollow(p);
+            if (std::getenv("SLY2N_HANGPRINT"))
+                std::printf("hangfollow: grip blend %d offset %.1f %.1f %.1f\n", p->pblHang != nullptr,
+                            p->vecHangOffset.x, p->vecHangOffset.y, p->vecHangOffset.z);
             break;
         case Map:
             // orig3 0x1ADDD0 case 0x18: the map held up by Sly (0x279120, game/treasuremap3.cpp), still
@@ -1382,13 +1394,11 @@ void SetSlyState(SLY* p, int n, int m)
         // Sly 2's states (no Sly 3 state)
         case N2Rush:
             SetSlyMode(p, -1);
-            ChooseSlyRushTarget(p);  // orig: 0x18F688
             paseg = PPart<ASEG>(palo, 0x1A7C);
             break;
         case N2AirSwing:
             SetSlyMode(p, -1);
             p->vecVel = glm::vec3(0.0f);
-            ChooseSlyAirSwingTarget(p);  // orig: 0x18F740
             paseg = PPart<ASEG>(palo, 0x1A80);
             p->t19B0 = g_clock.t + 0.25f;  // 0x2BF3E4
             break;
@@ -1527,12 +1537,27 @@ void UpdateSlyTransitions(SLY* p)
         bool fFall = false;
         switch (jtsOld)
         {
-        case Interact: fFall = !(p->n4C8 == 12 || (p->n4C8 < 5 && (p->n4C8 >= 3 || p->n4C8 == 1))); break;
+        case Interact:
+            fFall = !(p->n4C8 == 12 || (p->n4C8 < 5 && (p->n4C8 >= 3 || p->n4C8 == 1)));
+            // A scripted entry skips the step-in clip. Its first floor contact
+            // can arrive after the usual 0.1 s (v_interpol starts 13 units up).
+            // Only allow the initial settling, never a later drop under cover.
+            if (p->n4C8 == 8 && p->tFloor == p->inter.tBegin &&
+                g_clock.t - p->inter.tBegin < 0.25f && IdActorRunCmd3(p) == 0x35)
+                fFall = false;
+            break;
         case Attack: fFall = sly3::FCombo3DefMoves(p); break;   // (TODO(player): or Sly 3's JT +0x10F8, whose writer is not found)
         case Stand: case Run: case Walk: case Target: case Sneak: case Pickpocket: case Throw: fFall = true; break;
         default: break;
         }
-        if (fFall && 0.1f < g_clock.t - p->tFloor) SetJumpKind(&p->jump, 0, 0, 0);
+        if (fFall && 0.1f < g_clock.t - p->tFloor)
+        {
+            // A script can fix Sly to a moving parent instead of a floor (the Holland
+            // truck lock and the handoff to the truck). Falling would cancel his
+            // reach and let air control brake the parent's motion in world space.
+            const SOST* body = p->palo->paloParent ? Psost(p->palo) : nullptr;
+            if (!body || body->cnstrLin.kind != 3) SetJumpKind(&p->jump, 0, 0, 0);
+        }
         switch (p->jts)
         {
         case Jump: UpdateJumpTransitions(&p->jump); break;     // 0x1B9020
@@ -1690,27 +1715,24 @@ void UpdateSlyTransitions(SLY* p)
     }
 }
 
+// PAL 0x139E80 uses the current pose, including when a swing was interrupted.
+// +0x1AA4 maps to part 0x19A4. +0x1AC8 is the hand's tag 0x24 rotation record.
+int SlyCaneSide3(const SLY* p)
+{
+    if (!p || !p->palo || !p->plo19A4 || !p->pxfHandRot) return 0;
+    auto* cane = dynamic_cast<ALO*>(p->plo19A4);
+    if (!cane || !PxfObj(cane)) return 0;
+    const auto* actor = PxfObj(p->palo);
+    const glm::mat4 local = glm::inverse(actor ? actor->matWorld : MatWorldOfAlo(p->palo));
+    const glm::vec4 tip = local * glm::vec4(PosAloCenter(cane), 1.0f);
+    const glm::vec4 hand = local * glm::vec4(glm::vec3(p->pxfHandRot->matWorld[3]), 1.0f);
+    const float y = (tip.y + hand.y) * 0.5f;
+    if (!std::isfinite(y)) return 0;
+    return y < 0.0f ? 2 : 1;
+}
+
 namespace
 {
-// orig: 0x0018ED98 (the average of the followed object +0x19A4 and the record +0x19C0 (0x1F4C58(p, 0xC, 6): its
-// world position) in the actor's frame: ahead (y > 0))
-bool FSlyAnchorsAhead(SLY* p)
-{
-    const XF* pxfC0 = nullptr;
-    for (const auto& pxf : p->palo->axf)
-        if (pxf->tag == 0xC && pxf->kind == 6) { pxfC0 = pxf.get(); break; }
-    if (!p->plo19A4 || !FCidDerivedFrom(p->plo19A4->Cid(), S3CID(0x30)) || !pxfC0)
-    {
-        WarnOnce("0x18ED98 without its objects");
-        return false;
-    }
-    const XF* pxfObj = PxfObj(p->palo);
-    const glm::mat4 m = pxfObj ? pxfObj->matWorld : MatWorldOfAlo(p->palo);
-    const glm::mat4 mi = glm::inverse(m);  // 0x1A6F00(null, p, pos): into the actor's frame
-    const glm::vec3 a = glm::vec3(mi * glm::vec4(PosAloCenter(static_cast<ALO*>(p->plo19A4)), 1.0f));
-    const glm::vec3 b = glm::vec3(mi * glm::vec4(glm::vec3(pxfC0->matWorld[3]), 1.0f));
-    return 0.0f < (a.y + b.y) * 0.5f;
-}
 
 // orig: 0x0018EE38 (the contextual B1 strike, then the directional swing and its left / right side)
 int NSlyNextSwing(SLY* p)
@@ -1745,7 +1767,7 @@ int NSlyNextSwing(SLY* p)
     {
         if (!(prev & 1)) ++n;
     }
-    else if (FSlyAnchorsAhead(p)) ++n;
+    else if (SlyCaneSide3(p) == 1) ++n;
     return n;
 }
 
@@ -1754,7 +1776,7 @@ int NSlyNextTriangle(SLY* p)
 {
     if (p->mode == 22) return 23;
     if (p->mode == 23) return 22;
-    return FSlyAnchorsAhead(p) ? 23 : 22;
+    return SlyCaneSide3(p) == 1 ? 23 : 22;
 }
 
 // (Sly 2's 0x18F0A8, the buttons' effects by state (the cane's swing modes, square letting go of a hook): Sly 3's input
@@ -1889,9 +1911,9 @@ void UpdateSlyInput(SLY* p)
         }
         break;
     case Takedown:
-        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, 0x2050))
+        if (FPowerupOwned(0x1C) && p->pasega && p->pasega->paseg == PPart<ASEG>(p->palo, kSilentTakedownClip))
             UpdateSlyJuggleVelocity(p);  // 0x1AFF00 (the juggle's clip +0x1ABC playing)
-        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, 0x1D1C));   // (+0x1AB8)
+        else if (p->f1D2C) p->vecVel = VecSlyRootReversed(p, p->pasega, PPart<ASEG>(p->palo, kTakedownClip));   // (+0x1AB8)
         break;
     case ScriptAnim: case ScriptDrive:
     {
@@ -2073,7 +2095,8 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
             if (pa->jtthrow.state != -1) ReleaseJtThrow(pa);
             break;
         }
-        if (psly || sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo)) sly3::HandleCombo3Event(pa, pmsg);  // (Sly 3: orig3 0x153738 passes every message to 0x13A770)
+        // PAL 0x153738 forwards every actor's animation events to its existing combo runner.
+        sly3::HandleCombo3Event(pa, pmsg);
         const bool fOwn = pmsg->pasega == pa->pasega || (pa->psma && pa->psma->pasega == pmsg->pasega) ||
                           (psly && pmsg->pasega == psly->pasegaMode);
         if (static const bool s_f = std::getenv("SLY3_SLYEVPRINT") != nullptr; s_f && psly)   // (debug: Sly's events)
@@ -2100,7 +2123,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
                 if (const ASEGCHN* pchn = PchnFindAseg(pasega->paseg, pa->palo, 1, true))
                     if (pchn->ptrkp) pchn->ptrkp->Eval(nullptr, &v, pmsg->t, pasega->svt);
             pa->vecVel = -glm::vec3(v);
-            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v));
+            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v) + VelJumpSupport(&pa->jump));   // (+0x438 / +0x440)
             break;
         }
         case 0x182: pa->f1044 = 1; break;   // (orig3 0x153738 -> 0x153EA0(p, 1); Sly 2's 0x161)
@@ -2187,7 +2210,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
     {
         struct HITMSG { LO* receiver; LO* sender; CTMSG* pctm; };   // (so.cpp's message 0xB)
         const auto* hit = static_cast<const HITMSG*>(pv);
-        if (hit && hit->sender == pa->palo && (psly || sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo))) sly3::HandleCombo3Contact(pa, hit->pctm);  // (Sly 3: 0x13A770 message 12)
+        if (hit && hit->sender == pa->palo) sly3::HandleCombo3Contact(pa, hit->pctm);  // PAL 0x13A770 message 12
         if (hit && hit->sender == pa->palo)
         {
             RetractAsegaPp(&pa->pasegaAbility);
@@ -2372,6 +2395,7 @@ void UpdateActor(ACTOR* pa)
             {
                 if (!pa->stack.ajob.empty()) pa->stack.ajob.back()->Drive(pc);
                 else if (pa->prunScript) DriveScptActor(pa->prunScript, pc);
+                else if (FDriveActorCrawl3(pa, pc)) {}        // SCPT 0x35 controls the crawl during the script's pad pause.
                 else if (sly3::FDriveActorFace2F(pa, pc)) {}    // (Sly 3: SCPT 0x2F's turn to an object, player3.cpp)
                 else if (sly3::FDriveActorWalk30(pa, pc)) {}   // (Sly 3: SCPT 0x30's walk, player3.cpp)
                 else if (sly3::FDriveActorClimb26(pa, pc)) {}   // (Sly 3: SCPT 0x26's climb, player3.cpp)
@@ -2396,8 +2420,10 @@ void UpdateActor(ACTOR* pa)
     UpdateActorLook(pa);   // 0x142AF8
     if (!pa->watch.fActive) UpdateJobs(pa);  // 0x1EED10 (also during damage, as in 0x1403D0)
     // (Sly 3) orig3 0x152A48: the actor's combos (vt +0x314; Sly's 0x139FE0) before the damage
-    if (SLY* psly = dynamic_cast<SLY*>(pa); psly && !FPcCarm(psly->palo)) sly3::UpdateCombo3(psly);
-    else if (sly3::FIsGuru3(pa->palo) || sly3::FIsPandaKing3(pa->palo)) sly3::UpdateCombo3(pa);   // (the Panda King's +0x10D0 the same)   // (the Guru's vt +0x314: 0x139FC0 -> 0x13A178)
+    // Bentley's PAL vtable +0x314 calls 0x139FC0, the generic combo runner at actor +0x10D0.
+    if ((dynamic_cast<SLY*>(pa) || dynamic_cast<BENTLEY*>(pa)) && !FPcCarm(pa->palo)) sly3::UpdateCombo3(pa);
+    // The Guru, Panda King and Penelope all use the same combo controller.
+    else if (sly3::PguruFromLo(pa->palo)) sly3::UpdateCombo3(pa);
 }
 
 namespace
@@ -2470,9 +2496,8 @@ void UpdateSlyHook(SLY* p)
         }
         else
         {
-            // a hook (cid 0x13): +0x18C4; its kind +0x124 3: the hang-follow (17), else the swing (4, 1)
             p->ploOther = plo;
-            if (plo->U32Field(0, 0x124, 0) == 3) SetSlyState(p, jts::HangFollow, -1);
+            if (NHookKind(plo) == 3) SetSlyState(p, jts::HangFollow, -1);
             else SetSlyState(p, jts::Hang, jts::SubSwingStill);
         }
         return;
@@ -3010,7 +3035,10 @@ void UpdateSlyMotion(ALO* palo)
     {
     case Hang: UpdateSlyHangMotion(p); break;    // 0x1B1798
     case Climb: UpdateClimbMotion(p); break;     // 0x1BEF88 (+0x1010)
-    case Jump: UpdateJumpMotion(&p->jump); break;  // 0x1B88E0
+    case Jump:
+        UpdateJumpMotion(&p->jump);  // 0x1B88E0
+        sly3::ApplyGadgetMotion(p);
+        break;
     case Damage: UpdateDamageMotion(p); break;   // 0x1C2870
     case Interact: UpdateInteractMotion(p); break;  // 0x1B5910 (+0x500)
     case Dodge: UpdateSlyDodgeMotion(p); break;  // 0x140958
@@ -3100,7 +3128,7 @@ void PruneActorPairXps3(ACTOR* pa)
 {
     ALO* pso = pa->psoPair3;
     OXA* poxa = Poxa(pa->palo);
-    if (!pso || !poxa) return;
+    if (!poxa || !FBasicLive(pso) || !Poxa(pso)) return;
     const bool fStill = FAloStill(pso);
     XP* pxpFreed = nullptr;
     for (OX* ox = poxa->pox; ox; ox = ox->poxNext)
@@ -3222,10 +3250,12 @@ NATIVEFN(0x140D70, FindActorFloor);
 // orig3: 0x0024E9E0 (Sly 3's FindStepFloor, every step's vt slot 61: the pair's contacts pruned first, PruneActorPairXps3)
 NATIVEFN3(0x24E9E0, FindActorFloor);
 NATIVEFN(0x140D00, RegisterActorContacts);
-// orig3: 0x001B0178 (Sly's vt slot 62, Sly 3 only): the actors' 0x153498 (RegisterActorContacts), then in Sly 3's
-// state 17 (+0x19E0 == 0x11) a line contact of his custom entry (+0x2E8 slot) along 0x1AFE60's direction.
-// TODO(player): the state-17 line contact (Sly 3's state 17 is not mapped from a Sly 2 state yet).
-void RegisterSlyContacts3(ALO* palo) { RegisterActorContacts(palo); }
+// Sly's slot 62 (PAL 0x1B0418) adds the wall hook contact in state 17.
+void RegisterSlyContacts3(ALO* palo)
+{
+    RegisterActorContacts(palo);
+    if (SLY* p = PslyFromLo(palo); p && p->jts == jts::HangFollow) AddSlyHangFollowContacts(p);
+}
 NATIVEFN3(0x1B0178, RegisterSlyContacts3);
 NATIVEFN(0x140DB0, FillActorDzResponse);
 NATIVEFN(0x18A2E0, UpdateSlyBounds);

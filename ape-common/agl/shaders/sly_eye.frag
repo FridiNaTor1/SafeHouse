@@ -45,6 +45,8 @@ void main()
     }
     c *= vColor;
     c.a = max(c.a, FC(2).x) * FC(2).y;
+#ifndef NOKILL
     if (c.a <= FC(7).x) discard;
+#endif
     fragColor = c;
 }

@@ -23,16 +23,12 @@ public:
     explicit JobPool(int threads)
     {
         for (int i = 0; i < threads; ++i) m_threads.emplace_back([this] { Work(); });
+        m_atGameEnd = AtGameEnd([this] { Stop(); });
     }
     ~JobPool()
     {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_stop = true;
-            m_jobs.clear();
-        }
-        m_wake.notify_all();
-        for (std::thread& t : m_threads) t.join();
+        CancelAtGameEnd(m_atGameEnd);
+        Stop();
     }
     JobPool(const JobPool&) = delete;
     JobPool& operator=(const JobPool&) = delete;
@@ -53,6 +49,18 @@ public:
     }
 
 private:
+    // (the jobs not started are dropped)
+    void Stop()
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_stop = true;
+            m_jobs.clear();
+        }
+        m_wake.notify_all();
+        for (std::thread& t : m_threads) t.join();
+        m_threads.clear();
+    }
     void Work()
     {
         LowerThreadPriority();
@@ -76,6 +84,7 @@ private:
     std::deque<std::function<void()>> m_jobs;
     std::vector<std::thread> m_threads;
     bool m_stop = false;
+    int m_atGameEnd = 0;
 };
 
 // A whole file in one read: the SD card's file system pays for every read, and stb_image reads a FILE 128 bytes at a

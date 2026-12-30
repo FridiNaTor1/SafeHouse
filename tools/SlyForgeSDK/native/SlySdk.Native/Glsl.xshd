@@ -1,0 +1,26 @@
+<SyntaxDefinition name="GLSL" extensions=".glsl;.vert;.frag" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Keyword" foreground="#CBAAFF" />
+  <Color name="Type" foreground="#82CBD6" />
+  <Color name="Function" foreground="#E9CE8E" />
+  <Color name="Data" foreground="#94C5FF" />
+  <Color name="Number" foreground="#AEDDC0" />
+  <Color name="Comment" foreground="#96C487" fontStyle="italic" />
+  <RuleSet>
+    <Span color="Comment" begin="//" />
+    <Span color="Comment" begin="/\*" end="\*/" multiline="true" />
+    <Keywords color="Keyword">
+      <Word>if</Word><Word>else</Word><Word>return</Word><Word>const</Word><Word>for</Word>
+      <Word>break</Word><Word>continue</Word><Word>true</Word><Word>false</Word>
+    </Keywords>
+    <Keywords color="Type">
+      <Word>void</Word><Word>int</Word><Word>uint</Word><Word>float</Word><Word>bool</Word>
+      <Word>vec2</Word><Word>vec3</Word><Word>vec4</Word><Word>mat2</Word><Word>mat3</Word><Word>mat4</Word>
+      <Word>ivec2</Word><Word>ivec3</Word><Word>ivec4</Word><Word>bvec2</Word><Word>bvec3</Word><Word>bvec4</Word>
+    </Keywords>
+    <Keywords color="Data">
+      <Word>pixel</Word><Word>time</Word><Word>uv</Word><Word>rgb</Word>
+    </Keywords>
+    <Rule color="Function">\b[A-Za-z_][A-Za-z_0-9]*(?=\s*\()</Rule>
+    <Rule color="Number">(?&lt;![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+\-]?\d+)?[fFuU]?</Rule>
+  </RuleSet>
+</SyntaxDefinition>

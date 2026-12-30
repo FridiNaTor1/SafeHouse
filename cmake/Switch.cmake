@@ -106,9 +106,9 @@ add_custom_command(OUTPUT "${gen}/launcher_assets.h"
           cane_cover_sly1 "${root}/launcher/assets/steam/sly1/grid.png"
           cane_cover_sly2 "${root}/launcher/assets/steam/sly2/grid.png"
           cane_cover_sly3 "${root}/launcher/assets/steam/sly3/grid.jpg"
-          cane_cover_hackpack "${root}/launcher/assets/games/hackpack-logo.png"
+          cane_cover_hackpack "${root}/platform/switch/launcher/hackpack.png"
   DEPENDS "${root}/launcher/assets/steam/sly1/grid.png" "${root}/launcher/assets/steam/sly2/grid.png"
-          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/launcher/assets/games/hackpack-logo.png" "${root}/cmake/switch_embed.py" VERBATIM)
+          "${root}/launcher/assets/steam/sly3/grid.jpg" "${root}/platform/switch/launcher/hackpack.png" "${root}/cmake/switch_embed.py" VERBATIM)
 # the shaders, compiled offline for deko3d by uam (uam2 on the Switch 2): the shared GL layer's (launcher, Sly 2, Sly 3)
 # and Sly 1's backend's
 file(GLOB deko_shader_sources CONFIGURE_DEPENDS "${root}/platform/switch/deko/shaders/*"
@@ -138,6 +138,7 @@ add_library(cane_switch STATIC
   "${root}/platform/switch/runtime.cpp"
   "${root}/platform/switch/glfw_switch.cpp"
   "${root}/platform/switch/audio_switch.cpp"
+  "${root}/platform/switch/audio_audren.cpp"
   "${root}/platform/switch/installer.cpp"
   "${root}/platform/switch/image_install.cpp"
   "${root}/platform/switch/switch_ui.cpp"
@@ -254,12 +255,46 @@ target_sources(sly2_game PRIVATE "${gen}/sly2/embedded_shaders.h" "${gen}/sly2/s
 
 # ---- Sly 3 (forked from Sly 2: the same build, its numbers in game/)
 file(GLOB sly3_sources CONFIGURE_DEPENDS "${root}/Sly3-Release/*.cpp" "${root}/Sly3-Release/*.c" "${root}/Sly3-Release/game/*.cpp")
+list(REMOVE_ITEM sly3_sources "${root}/Sly3-Release/slyforge_editor_module.cpp" "${root}/Sly3-Release/modlua_sandbox.cpp")   # (in cmake/sly3-lua.cmake's library)
 list(APPEND sly3_sources "${root}/platform/render/fsr.cpp" "${root}/platform/render/texmod.cpp" "${root}/platform/render/gl_vertex_storage.cpp")   # (shared with Sly 2)
 add_library(sly3_game STATIC ${sly3_sources} "${root}/Libraries/miniz/miniz.c" "${root}/Libraries/lz4/lz4.c" "${root}/Libraries/lz4/lz4hc.c" "${root}/assets/prompts/prompt_data.cpp")
-cane_switch_game(sly3_game sly3)
+# (the script mods' interpreter: linked into the game's object, so its names stay out of the other games)
+include("${root}/cmake/sly3-lua.cmake")
+target_compile_options(cane_sly3_lua PRIVATE ${cane_switch_options})
+if(CANE_SWITCH_LTO)
+  set_target_properties(cane_sly3_lua PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
+endif()
+include("${root}/cmake/sly3-mobile.cmake")
+# This partial link bypasses transitive static-library dependencies. Keep each
+# archive inside sly3.o exactly once. No game or WAMR symbols enter the launcher.
+set(sly3_archives "$<TARGET_FILE:cane_sly3_lua>")
+if(SLY_RUNTIME)
+  add_subdirectory(Sly3-Release/runtime)
+  list(APPEND sly3_archives "$<TARGET_FILE:sly3_runtime>")
+  target_sources(sly3_game PRIVATE "${root}/Sly3-Release/runtime/game_host.cpp")
+  target_compile_definitions(sly3_game PRIVATE SLY_RUNTIME=1)
+  if(SLY_RUNTIME_WASM)
+    list(APPEND sly3_archives "$<TARGET_FILE:sly3_wamr>")
+    target_compile_definitions(sly3_game PRIVATE SLY_RUNTIME_WASM=1)
+  endif()
+  if(SLY_RUNTIME_BEHAVIOR)
+    add_subdirectory(editor EXCLUDE_FROM_ALL)
+    list(APPEND sly3_archives "$<TARGET_FILE:cane_editor_model>")
+    target_compile_definitions(sly3_game PRIVATE SLY_RUNTIME_BEHAVIOR=1 SLY_LEGACY_GADGETS=$<BOOL:${SLY_LEGACY_GADGETS}>)
+    include("${root}/Sly3-Release/runtime/command_sources.cmake")
+    target_sources(sly3_game PRIVATE ${sly3_command_sources})
+    set_property(SOURCE "${root}/Sly3-Release/modcharacter3.cpp" "${root}/Sly3-Release/gadget_attachment.cpp"
+                 APPEND PROPERTY INCLUDE_DIRECTORIES "${root}/editor")
+  endif()
+endif()
+cane_switch_game(sly3_game sly3 ${sly3_archives})
 target_include_directories(sly3_game PRIVATE "${root}/Sly3-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"
   "${root}/assets/prompts" "${gen}/prompts" "${gen}/sly3")
 target_compile_definitions(sly3_game PRIVATE "SLY2N_DEV_ROOT=\"sdmc:/switch/SafeHouse\"" "CANE_TEXMOD_CACHE_GAME=\"sly3\"" CANE_HAVE_PROMPT_ATLAS=1 CANE_HAVE_GAMECONTROLLERDB=1)
+if(NOT SLY_RUNTIME_BEHAVIOR)
+  include("${root}/cmake/sly3-gadget-model.cmake")
+  cane_sly3_gadget_model(sly3_game "${root}")
+endif()
 file(MAKE_DIRECTORY "${gen}/sly3")
 add_custom_command(OUTPUT "${gen}/sly3/embedded_shaders.h"
   COMMAND ${CMAKE_COMMAND} -DSOURCE=${root}/Sly3-Release "-DEXTRA=${root}/Sly2-Release/vrfull.vert|${root}/Sly2-Release/fsreasu.frag|${root}/Sly2-Release/fsrrcas.frag" -DOUTPUT=${gen}/sly3/embedded_shaders.h -P ${root}/cmake/embed-shaders.cmake
@@ -278,7 +313,7 @@ target_sources(sly3_game PRIVATE "${gen}/sly3/embedded_shaders.h" "${gen}/sly3/s
 # the vcxproj's list, SafeHouse's files in Sly1-Release/safehouse, <safehouse/...> headers, CANE_SAFEHOUSE), with the
 # Switch's parts: the deko3d backend and its ImGui renderer, the game's descriptor (platform/switch/sly1/game.cpp), and
 # platform/switch/sly1/include (SDL.h: upstream's controller code over the Switch layer's pads). The audio is the Switch
-# mixer (platform/switch/audio_switch.h, through the fork's platform/audio_linux.h). The installer (the disc's
+# layer's (platform/switch/audio_switch.h, through the fork's platform/audio_linux.h). The installer (the disc's
 # extraction, sly1_pcbrx: the submodule's level tools) is linked into SafeHouse.nro beside the launcher, outside the
 # game object: the level tools' class names are the game's own.
 set(sly1_switch_installer OFF)
@@ -343,6 +378,9 @@ set_source_files_properties(${cane_switch_game_objects} PROPERTIES EXTERNAL_OBJE
 add_executable(safehouse "${root}/platform/switch/launcher/launcher.cpp" "${root}/platform/switch/launcher/update.cpp"
   "${gen}/launcher_assets.h" "${gen}/deko_shaders.cpp" ${cane_switch_game_objects})
 set_target_properties(safehouse PROPERTIES OUTPUT_NAME ${cane_program} SUFFIX ".elf")
+# The launcher imports Sly 3 packages. Each game's miniz symbols stay local to its object.
+target_sources(safehouse PRIVATE "${root}/Libraries/miniz/miniz.c")
+target_include_directories(safehouse PRIVATE "${root}/Libraries/miniz")
 target_link_libraries(safehouse PRIVATE cane_switch)
 target_compile_options(safehouse PRIVATE ${cane_switch_options})
 if(CANE_BUILD_BENTLEY)
@@ -355,10 +393,14 @@ else()
   # (platform/switch/launcher/launcher.cpp: no cane_game_sly1; Sly 1's cover reads "not ported yet")
   target_compile_definitions(safehouse PRIVATE CANE_SWITCH_NO_SLY1)
 endif()
+if(TARGET sly3_game)
+  cane_mobile_sly3_launcher(safehouse)
+endif()
 set_property(TARGET safehouse PROPERTY CXX_LINKER_LAUNCHER "${link_launcher}")
 # every pthread starts on cores 1-2 and getenv is cached (platform/switch/runtime.cpp)
 target_link_options(safehouse PRIVATE
-  -Wl,--wrap=__syscall_thread_create -Wl,--wrap=getenv -Wl,--wrap=setenv -Wl,--wrap=unsetenv -Wl,--wrap=putenv)
+  -Wl,--wrap=__syscall_thread_create -Wl,--wrap=getenv -Wl,--wrap=setenv -Wl,--wrap=unsetenv -Wl,--wrap=putenv
+  -Wl,--wrap=avformat_open_input)
 target_link_libraries(safehouse PRIVATE
   -Wl,--start-group ${cane_deko_library} ${ffmpeg_libraries} z nx m stdc++ -Wl,--end-group)
 if(CANE_SWITCH_LTO)
@@ -372,8 +414,15 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${cane_program}.nacp.txt" CON
 add_custom_command(OUTPUT "${nacp}"
   COMMAND "${CANE_NACPTOOL}" --create "SafeHouse" "${CANE_SWITCH_AUTHOR}" "${nacp_version}" "${nacp}"
   DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/${cane_program}.nacp.txt" VERBATIM)
+if(TARGET sly3_wamr)
+  # The NRO is distributed as a single file.
+  set(sly3_notice "${CMAKE_CURRENT_BINARY_DIR}/wamr-romfs/licenses/wamr/LICENSE.txt")
+  configure_file("${root}/licenses/wamr/LICENSE.txt" "${sly3_notice}" COPYONLY)
+  set(sly3_romfs "--romfsdir=${CMAKE_CURRENT_BINARY_DIR}/wamr-romfs")
+endif()
 add_custom_command(OUTPUT "${nro}"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/nro"
   COMMAND "${CANE_ELF2NRO}" "$<TARGET_FILE:safehouse>" "${nro}" "--nacp=${nacp}" "--icon=${root}/platform/switch/icons/safehouse.jpg"
-  DEPENDS safehouse "${nacp}" "${root}/platform/switch/icons/safehouse.jpg" VERBATIM)
+          ${sly3_romfs}
+  DEPENDS safehouse "${nacp}" "${root}/platform/switch/icons/safehouse.jpg" ${sly3_notice} VERBATIM)
 add_custom_target(nro ALL DEPENDS "${nro}")

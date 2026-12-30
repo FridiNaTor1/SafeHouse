@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Standalone package review for the Windows launcher. No authoring tools, game
+       binaries, or compiler are required to inspect and approve a package. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>SlySdk</AssemblyName>
+    <ApplicationIcon>../../src/media/slyforge-app.ico</ApplicationIcon>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);SLY_REVIEW</DefineConstants>
+    <Native>../managed</Native>
+  </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="$(Native)/App.xaml" Link="App.xaml" />
+    <Page Include="$(Native)/Theme.xaml;$(Native)/Artwork.xaml;$(Native)/MainWindow.GuestLibrary.xaml" Link="%(Filename)%(Extension)" />
+    <Compile Include="$(Native)/App.xaml.cs;$(Native)/MainWindow.GuestLibrary.xaml.cs" />
+    <Compile Include="$(Native)/Guest*.cs;$(Native)/DevClient.cs;$(Native)/ProjectArchive.cs;$(Native)/ModelBindings.cs;$(Native)/ProjectSession.cs" />
+  </ItemGroup>
+  <Import Project="../Guest.targets" />
+</Project>

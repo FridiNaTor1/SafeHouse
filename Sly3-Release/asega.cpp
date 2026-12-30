@@ -494,10 +494,10 @@ void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev)
     {
     case 4:
     {
-        // another object of the ASEG's namespace: an ASEG is applied, a cid 0x72 object started (0x1DFD58)
+        // The world handler also handles timed projectile events (PAL 0x13855C).
         LO* plo = PloFindSwNearest(pasega->palo ? static_cast<LO*>(pasega->palo) : static_cast<LO*>(paseg), pev->an[0]);
         if (plo && plo->Cid() == S3CID(0x6D)) ApplyAseg(static_cast<ASEG*>(plo), nullptr, 0.0f, 1.0f, 0, nullptr);
-        else if (plo && plo->Cid() == S3CID(0x72)) DropEvent(pasega, pev);
+        else if (plo && (plo->Cid() == S3CID(0x72) || FCidDerivedFrom(plo->Cid(), S3CID(0x4F)))) DropEvent(pasega, pev);
         break;
     }
     case 5: SetAsegaTime(pasega, 0, pev->ag[0], pev->ag[1]); break;

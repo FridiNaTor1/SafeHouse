@@ -2,6 +2,7 @@
 #include "coop.h"
 
 #include "../platform/coop_glfw.h"
+#include "../platform/switch/xf_links.h"
 #include "actioninput.h"
 #include "activate.h"
 #include "brx.h"
@@ -188,7 +189,7 @@ void PlaceBeside(LO* plo, LO* panchor, glm::vec3 dpos)
     {
         XF* pxf = PxfPos(palo);
         pxf->mat = pxf->matWorld;
-        pxf->pxfRef = nullptr;
+        CaneXf::SetRef(pxf->pxfRef, nullptr);
     }
     UpdateAloHierarchyWorlds(palo);
     SetStepPos(pa, glm::vec3(m * glm::vec4(-vecBase, 1.0f)));
@@ -720,7 +721,7 @@ void UpdateInput(GLFWwindow* pwindow, int frame)
         if (jid < 0 || p.instanceRumble >= 0) continue;
         GLFWgamepadstate gp{};
         bool fHeld = false;
-        if (glfwGetGamepadState(jid, &gp))
+        if (cane::input::readGamepadState(jid, &gp))
             for (int b = 0; b <= GLFW_GAMEPAD_BUTTON_LAST && !fHeld; ++b) fHeld = gp.buttons[b] == GLFW_PRESS;
         if (fHeld) p.instanceRumble = RumblePadInstanceIfShared(jid);
     }

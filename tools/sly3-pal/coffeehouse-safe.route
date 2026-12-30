@@ -1,0 +1,25 @@
+after-warp 0
+waittask 2357 1 6600 -
+wait 80
+input 220 SELECT@10,L1@82,TRIANGLE@105,L1@155
+wait 81
+aim 220 -3585 5128 walk - strength=0.82
+input 320 CROSS@180+2,CROSS@188+2,CROSS@196,TRIANGLE@197
+waittask 2364 1 6600 -
+aim 420 -1090 -5000 walk -
+aim 160 -1850 -5000 walk CROSS@4+14,CROSS@31+8
+aim 65 -1920 -5000 walk CIRCLE@50+3 strength=0.25
+waitcmd 2363 14 820 ever
+wait 10
+input 215 LX=206@1+215,LY=228@1+215,CROSS@35+105
+wait 60
+input 80 CIRCLE@12+3
+waitcmd 2363 32 600 ever
+input 120 LX=229@10+80,LY=206@10+80,TRIANGLE@105+3
+waitcmd 2363 14 600
+input 70 CIRCLE@20+3
+waitcmd 2363 32 600
+input 490 UP@40+3,UP@75+3,UP@110+3,UP@145+3,RIGHT@180+3,DOWN@215+3,DOWN@250+3,DOWN@285+3,RIGHT@320+3,DOWN@355+3,CIRCLE@425+3
+waittask 2364 2 600 -
+waittask 2365 2 450 -
+wait 75

@@ -22,6 +22,7 @@
 // A VAG is a dialog line: "VAGp" header (big-endian data size at +0xC, rate at +0x10), mono ADPCM from 0x30, a silent
 // first block, the end flag on the last.
 #include "audio.h"
+#include "spiop.h"
 #include "wavfile.h"
 
 #include "../platform/platform.h"
@@ -266,7 +267,7 @@ bool FReadChannelTable(const std::string& like, std::vector<CHANINFO>& ach, std:
     }
     if (ab.size() < kHeader || std::memcmp(ab.data(), " KPV", 4)) { error = like + " is neither a VPK nor a WAV with stems"; return false; }
     const uint32_t nch = Le32(ab.data() + 0x14);
-    if (nch == 0 || nch >= 6) { error = like + ": " + std::to_string(nch) + " channels"; return false; }
+    if (nch == 0 || nch > kVpkMaxChannels) { error = like + ": " + std::to_string(nch) + " channels"; return false; }
     for (uint32_t i = 0; i < nch; ++i)
         ach.push_back({ab[0x18 + i * 4], int8_t(ab[0x19 + i * 4]), int16_t(Le16(ab.data() + 0x1A + i * 4))});
     return true;
@@ -505,7 +506,7 @@ int ExportWav(const std::string& in, const std::string& out, int stem)
     if (std::memcmp(ab.data(), " KPV", 4) || ab.size() < kHeader) { std::fprintf(stderr, "export-wav: %s is neither a VPK nor a VAG\n", in.c_str()); return 1; }
     const uint32_t cbPer = Le32(ab.data() + 4), data = Le32(ab.data() + 8), rate = Le32(ab.data() + 0x10), nch = Le32(ab.data() + 0x14);
     const uint32_t loop = Le32(ab.data() + 0x7FC);
-    if (nch == 0 || nch >= 6 || rate == 0) { std::fprintf(stderr, "export-wav: %s: bad header\n", in.c_str()); return 1; }
+    if (nch == 0 || nch > kVpkMaxChannels || rate == 0) { std::fprintf(stderr, "export-wav: %s: bad header\n", in.c_str()); return 1; }
     std::vector<int> aid(nch);
     for (uint32_t i = 0; i < nch; ++i) aid[i] = int8_t(ab[0x19 + i * 4]);
     // the stem: asked, else the normal one (1), else the first

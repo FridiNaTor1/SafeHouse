@@ -81,7 +81,7 @@ cmake --build --preset macos-release --parallel 4
 ```
 
 On macOS the games' OpenGL runs on Metal (`platform/metal`). The macOS build has the launcher, Sly 1 (the `Sly1/`
-submodule), Sly 2 and Sly 3 (early in development).
+submodule), Sly 2 and Sly 3.
 
 ## Options
 
@@ -89,7 +89,7 @@ submodule), Sly 2 and Sly 3 (early in development).
 | --- | --- | --- |
 | `CANE_BUILD_GAME` | ON | Sly 1 (`Sly1-Release`) |
 | `CANE_BUILD_SLY2` | ON | Sly 2 (`Sly2-Release`) |
-| `CANE_BUILD_SLY3` | OFF | Sly 3 (`Sly3-Release`, early in development) |
+| `CANE_BUILD_SLY3` | ON | Sly 3 (`Sly3-Release`) |
 | `CANE_BUILD_LAUNCHER` | ON | The launcher |
 | `CANE_LTO` | auto | Link-time optimization (on when supported and the machine has at least 6 GB of RAM) |
 | `CANE_X86_64_V2` | OFF | Build for x86-64-v2 CPUs (SSE4.2, POPCNT; GCC / Clang) |

@@ -74,6 +74,8 @@ public:
     // v2.01, Japan). With converted files, a file of the mods folder (SetModsDirectory) at the same relative path
     // replaces the installed one.
     bool FOpen(const std::string& path, std::string& error);
+    // After the installer's last read, before the source is deleted or its USB drive unmounted.
+    void ReleaseImageReaders() { m_apimage.clear(); }
     // The mods folder (before FOpen; empty: none).
     void SetModsDirectory(const std::string& dir) { m_dirMods = dir; }
     // Mod packages (platform/mod_package.h, every platform; before FOpen): fDiscover: the fitting packages of

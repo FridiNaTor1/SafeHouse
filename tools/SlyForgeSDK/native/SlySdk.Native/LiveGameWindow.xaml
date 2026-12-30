@@ -1,0 +1,96 @@
+<Window x:Class="SlySdk.Native.LiveGameWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SlySdk.Native"
+        Icon="{StaticResource BrandMark}" Width="1020" Height="630" MinHeight="414" MinWidth="718"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}">
+    <Border Padding="10" Background="{StaticResource WindowBackground}">
+    <DockPanel>
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <WrapPanel.Resources>
+                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                    <Setter Property="Margin" Value="0,0,6,4"/>
+                </Style>
+            </WrapPanel.Resources>
+            <Button x:Name="FocusButton" Click="FocusClick">
+                <StackPanel Orientation="Horizontal">
+                    <Path Style="{StaticResource Glyph}" Data="{StaticResource FrameIcon}" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="FocusLabel"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="Player" Click="PlayerClick">
+                <StackPanel Orientation="Horizontal">
+                    <Path Style="{StaticResource Glyph}" Data="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 21 C4 11 20 11 20 21" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="PlayerLabel"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="Pick" Click="PickClick" Margin="0,0,6,4" Style="{StaticResource Primary}">
+                <StackPanel Orientation="Horizontal">
+                    <Path Style="{StaticResource Glyph}" Data="{StaticResource ViewportIcon}" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="PickLabel"/>
+                </StackPanel>
+            </Button>
+            <StackPanel x:Name="Lens" Orientation="Horizontal" Visibility="Collapsed" Margin="4,0,6,4">
+                <Path Style="{StaticResource Glyph}" Margin="0,0,5,0" Data="M3 6 H15 V18 H3 Z M15 10 L21 6 V18 L15 14"/>
+                <TextBlock x:Name="LensLabel" VerticalAlignment="Center"/>
+                <Slider x:Name="LensAngle" Minimum="20" Maximum="110" Width="115" Margin="7,0" VerticalAlignment="Center"
+                        TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.LabeledBy="{Binding ElementName=LensLabel}"/>
+                <TextBlock Text="{Binding Value, ElementName=LensAngle, StringFormat={}{0:0}°}" MinWidth="42"
+                           VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#CBB5FB"/>
+                <Button x:Name="LensAction" MinWidth="100" Margin="3,0,0,0" ToolTipService.ShowOnDisabled="True"/>
+            </StackPanel>
+            <TextBlock x:Name="DisplayStatus" FontWeight="SemiBold" Margin="5,0,6,4" VerticalAlignment="Center"/>
+        </WrapPanel>
+        <Border Style="{StaticResource Dock}" DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="10,6">
+            <TextBlock x:Name="Hint" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+        </Border>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="275"/>
+                <ColumnDefinition x:Name="Divider" Width="6"/>
+                <ColumnDefinition x:Name="InspectorWidth" Width="309" MinWidth="248" MaxWidth="460"/>
+            </Grid.ColumnDefinitions>
+            <Border BorderThickness="1" BorderBrush="{StaticResource Line}" Background="#0B0D12">
+                <Grid>
+                    <local:LiveGamePreview x:Name="Preview" Focusable="False"/>
+                    <TextBlock x:Name="Placeholder" TextWrapping="Wrap" Padding="18" IsHitTestVisible="False"
+                               Foreground="{StaticResource Muted}" TextAlignment="Center"
+                               VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                </Grid>
+            </Border>
+            <GridSplitter x:Name="Splitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent"/>
+            <Border x:Name="Inspector" Grid.Column="2" Style="{StaticResource Dock}" Padding="9">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" x:Name="SnapshotTitle" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#CBB5FB"/>
+                    <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="136" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <TextBlock x:Name="Details" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12"/>
+                    </ScrollViewer>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,8,0,7">
+                        <Path Style="{StaticResource Glyph}" Data="{StaticResource SearchIcon}" Margin="0,0,6,0"/>
+                        <TextBlock Text="OID / CID" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBox x:Name="Filter" TextChanged="FilterChanged" MinWidth="50" Padding="5,2"/>
+                    </DockPanel>
+                    <ListBox x:Name="Entities" SelectionChanged="SelectRow" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="1,2">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                    <TextBlock Text="{Binding Location}" FontSize="12" Foreground="#B6BBD0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Location}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+    </Border>
+</Window>

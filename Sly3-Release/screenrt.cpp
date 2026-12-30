@@ -3,18 +3,29 @@
 // round4_paris_high_more.cpp (0x212880), the string table 0x2A8B90 (0x21AA60).
 
 #include "screenrt.h"
+#include "langfont.h"
+#include "langstore.h"
 #include <array>
 #include <bit>
 #include "screen3.h"
+#include "gauge3.h"
+#include "game/dial3.h"
 #include "game/sly3.h"
+#include "promptglyph.h"
+#include "actioninput.h"
+#include "pcinput.h"
+#include "controlspage.h"
+#include "../platform/button_prompts.h"
 #include "worldglobals.h"
 #include "region.h"
+#include "regionids.h"
 #include "dance.h"
 #include "aipassword3.h"
 #include "actor.h"
 #include "po.h"
 #include "marker.h"
 #include "sound.h"
+#include "skipcut.h"
 #include "photo.h"
 #include "ai.h"
 #include "joy.h"
@@ -23,6 +34,7 @@
 
 #include "clock.h"
 #include "cm.h"
+#include "cmworld.h"
 #include "cplcy.h"
 #include "activate.h"
 #include "disc.h"
@@ -41,6 +53,7 @@
 #include "brx.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -69,6 +82,8 @@ struct SCREENRT
     bool fListed = false;       // +0xAC (in the shown list 0x3E1060 while it plays)
     bool fInList = false;       // +0xA8 == 0
     LO* follow = nullptr;       // +0xF4 (the world object whose screen position anchors the root)
+    LO* followCamera = nullptr; // The script can attach a marker to a specific camera.
+    bool followVisible = true;
     bool fXY = false;           // (Sly 3) +0xEC set (0x262848): the root scaled and moved (e.g. the 2P gauges, 0x21E588)
     std::array<float, 6> mXY{1, 0, 0, 1, 0, 0};
     int aarg[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};   // +0xCC
@@ -215,6 +230,31 @@ void SetState(SCREENRT* p, int s)
 
 bool FBusy(SCREENRT* p, int k) { return p->fPlayer && p->id7C != -1 && p->player.FGroupBusy(k); }
 
+// Hangar C assigns the target and camera only when the player changes sides.
+// The viewport keeps animating, so project into the current rectangle each frame.
+bool ProjectScreenAnchor3(SCREENRT& p)
+{
+    const glm::vec3 pos = PosLoWorld(p.follow);
+    CMINSET3 view;
+    if (p.followCamera && FGetCmInset3(&view, p.followCamera))
+    {
+        const float width = float(view.right - view.left), height = float(view.bottom - view.top);
+        const DISPPROJ proj = ProjectionForDisplay(glm::radians(view.camera.fovY));
+        view.camera.fovY = glm::degrees(proj.radFovY);
+        const bool ps2 = g_display.aspect == DISPASPECT_PS2_4_3 || g_display.aspect == DISPASPECT_PS2_16_9;
+        const glm::vec4 clip = view.camera.MatWorldToClip(ps2 ? proj.rAspect : width / height) * glm::vec4(pos, 1.0f);
+        if (!(clip.w > 0.0001f && std::abs(clip.x) <= clip.w && std::abs(clip.y) <= clip.w)) return false;
+        p.player.mRoot[4] = float(view.left) + (1.0f + clip.x / clip.w) * (width * 0.5f);
+        p.player.mRoot[5] = float(view.top) + (1.0f - clip.y / clip.w) * (height * 0.5f);
+        return true;
+    }
+    const glm::vec3 screen = ConvertCmWorldToScreen(&g_cm, pos);
+    if (p.followCamera && !(screen.z > 0.0001f && std::abs(screen.x) <= 1.0f && std::abs(screen.y) <= 1.0f)) return false;
+    p.player.mRoot[4] = screen.x * 320.0f + 320.0f;
+    p.player.mRoot[5] = screen.y * -246.40000915527344f + 246.40000915527344f;
+    return true;
+}
+
 // orig: 0x00212C50
 void Update(SCREENRT* p)
 {
@@ -261,10 +301,8 @@ void Update(SCREENRT* p)
         p->player.mRoot = p->fXY ? p->mXY : std::array<float, 6>{1, 0, 0, 1, 0, 0};
         if (p->follow)
         {
-            const glm::vec3 screen = ConvertCmWorldToScreen(&g_cm, PosLoWorld(p->follow));
-            p->player.mRoot[4] = screen.x * 320.0f + 320.0f;
-            p->player.mRoot[5] = screen.y * -246.40000915527344f + 246.40000915527344f;
-            if (std::getenv("SLY2N_SCREENFOLLOW"))
+            p->followVisible = ProjectScreenAnchor3(*p);
+            if (p->followVisible && std::getenv("SLY2N_SCREENFOLLOW"))
                 std::printf("screen follow: frame %lld screen %d target %d at %.9g %.9g\n",
                             static_cast<long long>(g_cframeScreen), p->pss->oid, p->follow->oid,
                             p->player.mRoot[4], p->player.mRoot[5]);
@@ -297,7 +335,12 @@ void SetScreenObjRootRect3(LO* plo, int x0, int y0, int x1, int y1)
 // orig: SCREENOBJ +0xF4 (0x202768 assigns the selected photo subject).
 void SetScreenObjFollow(LO* plo, LO* target)
 {
-    if (SCREENRT* p = Psrt(plo)) p->follow = target;
+    if (SCREENRT* p = Psrt(plo))
+    {
+        p->follow = target;
+        p->followCamera = nullptr;
+        p->followVisible = true;
+    }
 }
 
 static void ShowScreenObjBase(LO* plo, int k);
@@ -730,6 +773,7 @@ void UpdateTaskCounter(SCREENRT* p)
 
 void UpdateScreenObjs(SW* psw)
 {
+    UpdateMarkerPing(psw);
     // (debug: SLY2N_SCREENLOOPSCAN: once per world, every screen object's looping key sounds: splayer.cpp)
     if (static const bool s_fScan = std::getenv("SLY2N_SCREENLOOPSCAN") != nullptr; s_fScan && psw)
         if (static uint32_t s_serialScanned = 0; s_serialScanned != psw->serial)
@@ -766,6 +810,7 @@ void UpdateScreenObjs(SW* psw)
 
 namespace
 {
+std::vector<std::shared_ptr<const SELEM>> s_apsetFont;   // (the fonts with a language's glyphs added)
 std::vector<FONTBRX> s_afont;   // (the HUD's fonts: the text and the button icons; found at a world's first draw)
 uint32_t s_serialFonts = 0;
 }
@@ -815,7 +860,109 @@ void PlaceHudObj(const LO* plo, const CHud::MARK& mark, float dx)
     if (!g_hud.FBoundsSince(mark, lo, hi)) return;
     const int side = DirHudPlacement(plo, lo, hi);
     if (s_fDbg) std::printf("hudplace: %d x %.0f..%.0f y %.0f..%.0f side %d\n", plo->oid, double(lo.x), double(hi.x), double(lo.y), double(hi.y), side);
-    g_hud.ShiftSince(mark, float(side) * dx);
+    g_hud.ShiftSince(mark, {float(side) * dx, 0.0f});
+}
+}  // namespace
+
+namespace
+{
+bool FGuideGroupActive(const CScreenPlayer& player, size_t group)
+{
+    if (group >= player.agroup.size()) return false;
+    const auto& entries = player.agroup[group].aentry;
+    return std::any_of(entries.begin(), entries.end(), [](const SENTRYRT& entry) { return entry.ipart > 0; });
+}
+
+// Hangar C's controller points all four trap buttons at an off-screen marker
+// in the neutral view. Show movement bindings below the two idle monitors only.
+void DrawHangarDirections3(const FONTBRX* icons)
+{
+    if (!icons || FPcMenuMode() || g_fMoviePlaying || FCutsceneActive() || FDialogPlaying(-1)) return;
+    if (NTaskStateOid(3116, nullptr) != 1 && NTaskStateOid(3121, nullptr) != 1 &&
+        NTaskStateOid(3124, nullptr) != 1) return;
+    CMINSET3 views[2];
+    if (!FGetCmInset3(&views[0], 0) || !FGetCmInset3(&views[1], 1)) return;
+    // The idle screens are 182 by 128 in the script. Wait for the zoom to finish.
+    if (views[0].bottom > 129 || views[1].bottom > 129) return;
+    const auto family = PromptFamily();
+    for (const CMINSET3& view : views)
+    {
+        const float x = 0.5f * float(view.left + view.right);
+        const float y = (float(view.bottom) + 56.0f) * (448.0f / 480.0f);
+        const int action = x < 320.0f ? PCA_Left : PCA_Right;
+        const int key = sly2actions::Binding(action, false);
+        const int pad = sly2actions::Binding(action, true);
+        if (family == cane::input::Family::Keyboard && key < 0) continue;
+        // The original icon font contains a single D-pad glyph. Its direction is
+        // shown by a chevron even when the device has no direction-specific asset.
+        const char ch = pad < 0 ? '(' : '+';
+        const PROMPTKEYGLYPH cue(ch, key, pad, family);
+        const float depth = g_zScreenBase + 32.0f;
+        g_hud.DrawIconGlyph(*icons, ch, x, y, 23.0f, depth);
+        const float sign = action == PCA_Left ? -1.0f : 1.0f;
+        const glm::vec2 tip(x + sign * 24.0f, y);
+        const float z = depth / 16777216.0f;
+        for (float dy : {-5.0f, 5.0f})
+        {
+            const glm::vec2 tail(x + sign * 18.0f, y + dy);
+            g_hud.FillScreenLine(tail, tip, 5.0f, glm::vec4(0, 0, 0, 110), z - 1e-4f);
+            g_hud.FillScreenLine(tail, tip, 2.5f, glm::vec4(128, 113, 46, 128), z);
+        }
+    }
+}
+
+void DrawAlternateControllerGuide(const CScreenPlayer& player, const FONTBRX* icons, cane::input::Family family)
+{
+    using cane::input::Button;
+    using cane::input::Family;
+    const bool dial = sly3::FSafeDialActive3();
+    const bool camera = !dial && FGuideGroupActive(player, 10);
+    const bool click = !dial && !camera && FGuideGroupActive(player, 12);
+    const auto& atlas = cane::input::promptAtlas();
+    const float z = (g_zScreenBase + 32.0f) / 16777216.0f;
+    const auto quad = [&](unsigned tex, const cane::input::IconUV& uv, float x, float y, float w, float h, glm::vec4 color) {
+        if (tex && uv.valid) g_hud.DrawTexQuad(tex, x, y, x + w, y + h, uv.u0, uv.v0, uv.u1, uv.v1, color, z);
+    };
+    const float pulse = 0.5f + 0.5f * std::sin(g_clock.t3C * 12.0f);
+    const glm::vec4 ink(128.0f);
+    const float size = 22.0f + 3.0f * pulse;
+
+    if (family == Family::Keyboard)
+    {
+        if (click && icons)
+        {
+            const PROMPTKEYGLYPH key('{', sly2actions::Binding(PCA_L3, false), -2, family);
+            g_hud.DrawIconGlyph(*icons, '{', 550.0f, 90.0f, size, g_zScreenBase + 32.0f);
+        }
+        else if (dial || camera)
+        {
+            const auto key = [&](int binding, float x, float y) {
+                const int id = cane::input::promptKeyForBinding(binding);
+                quad(atlas.keyboardTexture(), atlas.keyUV(id), x - size * 0.5f, y - size * 0.5f, size, size, ink);
+            };
+            if (camera && g_pcinput.fMouseCamera)
+                quad(atlas.keyboardTexture(), atlas.keyUV(cane::input::kMouseMoveKey), 534.0f, 73.0f, 32.0f, 32.0f, ink);
+            else if (camera)
+            {
+                key(g_pcinput.cameraKeys[0], 521.0f, 96.0f);
+                key(g_pcinput.cameraKeys[1], 577.0f, 96.0f);
+                key(g_pcinput.cameraKeys[2], 549.0f, 67.0f);
+                key(g_pcinput.cameraKeys[3], 549.0f, 96.0f);
+            }
+            else
+            {
+                key(sly2actions::Binding(PCA_Left, false), 533.0f, 90.0f);
+                key(sly2actions::Binding(PCA_Right, false), 567.0f, 90.0f);
+            }
+        }
+        return;
+    }
+
+    Button active = Button::Count;
+    if (camera) active = Button::RS;
+    else if (dial) active = Button::LS;
+    else if (click) active = cane::input::fromGlfwBinding(sly2actions::Binding(PCA_L3, true));
+    DrawTutorialGamepad(family, active, pulse, z);
 }
 }  // namespace
 
@@ -828,6 +975,15 @@ void DrawScreenObjs(SW* psw)
     if (s_serialFonts != psw->serial)
     {
         s_afont = FindFonts(aso);
+        // (PC, langfont.h) the letters of the languages folder's fonts that the disc's lack
+        s_apsetFont.clear();
+        for (FONTBRX& font : s_afont)
+            for (const auto& planguage : ApfontLanguageStore())
+                if (auto pset = PsetWithLanguageGlyphs(*font.pset, font.ifont, *planguage))
+                {
+                    font.pset = pset.get();
+                    s_apsetFont.push_back(std::move(pset));
+                }
         s_serialFonts = psw->serial;
         if (std::getenv("SLY2N_FONTLIST"))
             for (const FONTBRX& f : s_afont)
@@ -850,6 +1006,8 @@ void DrawScreenObjs(SW* psw)
     // in the world's order (the objects' draw: 0x212C50's 0x218220 queues each at its depth)
     // the visible ones (0x213300's test) at their depths (+0xA4 << 18: the higher on top)
     std::vector<std::pair<LO*, SCREENRT*>> adraw;
+    bool hangarDirections = false;
+    const OID oidControllerGuide = sly3::OidFromUsa(88055);
     for (LO* plo : AploOfClass(psw, S3CID(0x7E)))
     {
         if (g_pfnScreenObjSkip3 && g_pfnScreenObjSkip3(plo)) continue;   // (screenrt.h: s3-plane's duel3)
@@ -865,6 +1023,13 @@ void DrawScreenObjs(SW* psw)
         if (static const bool s_fWhy = std::getenv("SLY3_SCREENWHY") != nullptr; s_fWhy && p->state >= 2 && (!p->fPlayer || !FVisible(p) || !plo->fInWorld))
             std::printf("screen %d: state %d player %d part %d in world %d not drawn\n", plo->oid, p->state, int(p->fPlayer), p->id7C, int(plo->fInWorld));
         if (!p->fPlayer || !FVisible(p)) continue;
+        if (!p->followVisible)
+        {
+            const OID oidControls = sly3::OidFromUsa(93752);
+            if (plo->oid == oidControls && plo->fInWorld && p->followCamera && p->follow &&
+                p->follow->oid == sly3::OidFromUsa(101454)) hangarDirections = true;
+            continue;
+        }
         // (removed from the world: not in its draw list, e.g. a PO's 50724 at its init; debug SLY3_SCREEN_ANYWORLD=1 draws
         // them: the binocucom's windows under a player who is not in the world yet)
         static const bool s_fAnyWorld = std::getenv("SLY3_SCREEN_ANYWORLD") != nullptr;
@@ -891,6 +1056,11 @@ void DrawScreenObjs(SW* psw)
         if (s_fDbg) std::printf("screen %d cid 0x%X: state %d part 0x%X prio %d listed %d inlist %d pause %d\n", plo->oid, unsigned(plo->Cid()), p->state, p->id7C, p->prio,
                                 int(p->fListed), int(p->fInList), int(p->fPause));
         g_zScreenBase = float(std::max(0, p->prio)) * 262144.0f;   // (+0xA4 << 18)
+        if (plo->oid == oidControllerGuide && !cane::input::isPlayStationFamily(cane::input::tracker().family()))
+        {
+            DrawAlternateControllerGuide(p->player, picons, cane::input::tracker().family());
+            continue;
+        }
         // (the binocucom's full-screen pieces: screen3.h FWideEdgesScreen3)
         g_hud.fWideEdgesObj = FWideEdgesScreen3(plo);
         g_hud.oidObj = plo->oid;
@@ -900,7 +1070,19 @@ void DrawScreenObjs(SW* psw)
         g_hud.fWideRectsOnlyObj = plo->oid == 0x30A && !NoWipeMaskFix();   // (the wipe's Sly mask)
         const CHud::MARK mark = g_hud.Mark();
         p->player.Draw(pfont, picons, psw);
-        PlaceHudObj(plo, mark, dxPlace);
+        if (!p->followCamera) PlaceHudObj(plo, mark, dxPlace);
+        else
+        {
+            // The camera zoom begins with a small inset. Keep the entire prompt and its
+            // recharge bar visible, measuring the actual keyboard/gamepad artwork in frame pixels.
+            glm::vec2 lo, hi;
+            if (g_hud.FBoundsSince(mark, lo, hi))
+            {
+                const glm::vec2 delta = glm::max(glm::vec2(1.0f) - lo, glm::vec2(0.0f)) +
+                    glm::min(glm::vec2(639.0f, 447.0f) - hi, glm::vec2(0.0f));
+                g_hud.ShiftSince(mark, delta);
+            }
+        }
         if (fFourThree) g_hud.Pillarbox(glm::vec4(0, 0, 0, 128), (g_zScreenBase + 262000.0f) / 16777216.0f);   // (over the world, under higher priorities)
         g_hud.fWideRectsOnlyObj = false;
         g_hud.fWideEdgesObj = false;
@@ -921,6 +1103,7 @@ void DrawScreenObjs(SW* psw)
         g_pfnScriptString = pfnOld;
         return;
     }
+    if (hangarDirections) DrawHangarDirections3(picons);
     DrawGadgetIcons(pfont, picons);   // (the gadget widget's draw, 0x1DAC58)
     DrawMarkerLabels(pfont, picons);  // (the job markers' names, 0x1CD780: marker.cpp)
     DrawDancePrompts(pfont, picons);  // (the dance director's buttons, 0x152C58: dance.cpp)
@@ -1017,14 +1200,9 @@ std::string StrScreenScript(int id)
         std::snprintf(ach, sizeof(ach), "%d:%02d", q, n - q * 60);
         return ach;
     }
-    // orig: 0x0021AA60's last generator: 0x5C1 = 0x210EB0 on D_002C40A0's string 0x2A8AE0 (the episode menu's
-    // "view the movie" hint: the SQUARE button icon)
-    if (id == 0x5C1)
-    {
-        const uint32_t va = g_disc.U32Elf(S3VA(0x2C40A0));
-        if (const uint8_t* pb = g_disc.PbElf(va, 1)) return reinterpret_cast<const char*>(pb);
-        return "";
-    }
+    // orig3: 0x0026A310's last generator (Sly 2's 0x5C1): 0x5CB = 0x25EFF8 on D_00349CC8's string, the SQUARE button icon
+    // (the episode menu's "view the movie" hint)
+    if (id == 0x5CB) return "&2S&.";
     // orig: 0x00210ED8 (0x2CF): the coins (the progress "loot ccoin", SW +0x3B20)
     if (id == 0x2CF)
     {
@@ -1152,10 +1330,27 @@ struct INITSCREENMETHODS
 {
     INITSCREENMETHODS()
     {
-        RegisterObjectMethod(0x10DAF0, [](LO* plo, const std::vector<CRef>&) { ShowScreenObj(plo, -1); return RefVoid(); });   // vt slot 49 (-1)
-        RegisterObjectMethod(0x10DB78, [](LO* plo, const std::vector<CRef>&) { HideScreenObj(plo); return RefVoid(); });        // vt slot 50
+        RegisterObjectMethod(0x10DAF0, [](LO* plo, const std::vector<CRef>&) {   // Retail's virtual show also starts a gauge's state machine.
+            if (!FShowGauge3(plo, true)) ShowScreenObj(plo, -1);
+            return RefVoid();
+        });
+        RegisterObjectMethod(0x10DB78, [](LO* plo, const std::vector<CRef>&) {
+            if (!FShowGauge3(plo, false)) HideScreenObj(plo);
+            return RefVoid();
+        });
         RegisterObjectMethod(0x10DBF8, [](LO* plo, const std::vector<CRef>& a) { SelectScreenObjPart(plo, NArg(a, 0, -1)); return RefVoid(); });  // 0x213B00
         RegisterObjectMethod(0x10DC80, [](LO* plo, const std::vector<CRef>& a) { ResetScreenObjPart(plo, NArg(a, 0, -1)); return RefVoid(); });   // 0x213928
+        // Sly 3 EOPID 1219 (PAL 0x261B98): the two lemonade meters pass current, maximum and part.
+        RegisterObjectMethod3(0x10CA10, [](LO* plo, const std::vector<CRef>& a) {
+            const float current = GArg(a, 0, 0.0f);
+            const float maximum = GArg(a, 1, 0.0f);
+            const int part = NArg(a, 2, -1);
+            const float fraction = maximum != 0.0f ? std::clamp(current / maximum, 0.0f, 1.0f) : 0.0f;
+            SetScreenObjFraction(plo, part, fraction);
+            if (static const bool trace = std::getenv("SLY3_SCREENHOOKPRINT") != nullptr; trace)
+                std::printf("screenrt: %d part %d ratio %g/%g = %g\n", plo ? plo->oid : -1, part, current, maximum, fraction);
+            return RefVoid();
+        });
         RegisterObjectMethod(0x10DD08, [](LO* plo, const std::vector<CRef>& a) {   // 0x212E40 (the fraction, the part)
             SetScreenObjFraction(plo, NArg(a, 1, -1), GArg(a, 0, 0.0f));
             return RefVoid();
@@ -1172,6 +1367,31 @@ struct INITSCREENMETHODS
         RegisterObjectMethod(0x10DE58, [](LO* plo, const std::vector<CRef>& a) {   // 0x212828: the arguments (+0xCC), shown
             const std::vector<int> an = AnArgList(a, 0);
             ShowScreenObjArgs(plo, int(std::min<size_t>(an.size(), 10)), an.data());
+            return RefVoid();
+        });
+        // Sly 3 SCREENOBJ method 1156 (PAL 1158): follow a world marker in the named camera.
+        RegisterObjectMethod3(0x10CCB8, [](LO* plo, const std::vector<CRef>& a) {
+            if (SCREENRT* p = Psrt(plo))
+            {
+                p->follow = PloArg(a, 0);
+                p->followCamera = p->follow ? PloArg(a, 1) : nullptr;
+                p->followVisible = true;
+            }
+            return RefVoid();
+        });
+        // The controller tutorial polls its current part before starting the next demonstration.
+        RegisterObjectMethod3(0x10CD60, [](LO* plo, const std::vector<CRef>& a) {
+            CRef result;
+            result.SetBool(FScreenObjBusy(plo, NArg(a, 0, -1)));
+            return result;
+        });
+        RegisterObjectMethod3(0x10CDE0, [](LO* plo, const std::vector<CRef>& a) {
+            if (SCREENRT* p = Psrt(plo); p && !a.empty() && a[0].m_tagk == TAGK_Matrix)
+            {
+                const glm::mat4& m = a[0].GetMatrix();
+                p->fXY = true;
+                p->mXY = {m[0].x, m[0].y, m[1].x, m[1].y, m[2].x, m[2].y};
+            }
             return RefVoid();
         });
     }

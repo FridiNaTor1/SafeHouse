@@ -92,8 +92,11 @@ uint32_t CLS::PfnOrig(int slot) const
     return g_disc.U32Elf(vtOrig + 8u * static_cast<uint32_t>(slot) + 4u);
 }
 
+uint32_t g_serialClasses = 1;
+
 void InitClasses()
 {
+    ++g_serialClasses;
     for (auto& acache : s_apfnCache)
         for (auto& cached : acache) cached.store(0, std::memory_order_relaxed);
     RegisterLoaders(Loaders());

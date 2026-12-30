@@ -35,6 +35,7 @@ struct EDITOBJREC
     std::size_t cb = 0;
     std::size_t ibMatrix = 0;   // a proxy's matrix (it places its group's instance; 0: none)
     std::size_t ibList = 0;     // the S16 count of the record list it is in (LoadSwObjsFromBrx)
+    std::size_t ibOptions = 0; // First option ID or the signed terminator in an empty list.
 };
 
 struct EDITFIELD

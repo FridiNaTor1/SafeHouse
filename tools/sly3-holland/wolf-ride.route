@@ -1,0 +1,92 @@
+after-warp 0
+waitcmd 3216 43 2100 ever
+waitpo 29 240
+move 1110 5445 55 145 100 1100 walk
+aim 65 700 5445 walk CROSS@8+5
+move 470 4990 70 150 -500 1100 walk
+move 180 4700 60 125 -500 1100 walk
+move 180 3975 62 175 -500 1100 walk
+aim 43 -135 3825 walk CROSS@8+5,CROSS@22+5
+move -110 3975 62 122 -500 1100 walk
+move -110 4410 40 122 -500 1100 walk
+move -400 4700 45 132 -500 1100 walk
+move -400 4845 30 63 -500 1100 walk
+move -690 5135 45 135 -500 1100 walk
+move -980 5425 48 135 -500 1100 walk
+move -980 5570 35 72 -500 1100 walk
+move -1125 5860 50 115 -500 1100 walk
+chase 0x3D 94494 60 180 -500 1400 walk jump=58
+look 25 0 0 0 - lo=94494:90
+aim 30 -1238 6212 walk CROSS@4+5,CIRCLE@21+4 strength=0.66
+waittask 3218 1 270
+wait 44
+chase 0x3A -1 85 328 -800 850 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+chase 0x3A -1 85 2800 -800 2200 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=90
+aim 135 -3780 3940 walk CROSS@4+5,SQUARE@29+4,SQUARE@59+5,SQUARE@89+4
+chase 0x3A -1 85 380 -800 2300 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0
+aim 78 -425 5740 walk CROSS@7+6,SQUARE@30+5,SQUARE@68+5
+aim 84 680 6050 walk CROSS@5+6,SQUARE@28+4,SQUARE@55+4
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+wait 33
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+wait 33
+chase 0x3A -1 85 350 -800 2400 walk follow press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5 strength=1.0 jump=68
+# Circle the town by the roads until all fifteen pilots are down. Attack only next to one, and
+# leave those near the propane tank by the canal (1852 1755): the blows set it off.
+loop 6 3218 -1
+aim 112 -900 5040 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=3350 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -3030 4030 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -5110 3630 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -5220 2000 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -4850 950 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -4300 -1900 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -3020 -3950 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -1070 -4010 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 590 -4600 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 2600 -4850 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 590 -4600 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -1070 -4010 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -3020 -3950 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -4300 -1900 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -4850 950 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -5220 2000 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+aim 112 -5110 3630 walk CROSS@4+5
+chase 0x3A -1 450 170 -950 2200 walk follow within=4250 jump=70
+chase 0x3A -1 58 170 -950 2200 walk follow within=900 press=SQUARE@1+5,SQUARE@17+4,SQUARE@39+5
+endloop
+waittask 3221 2 1770
+waittask 3158 1 300
+waittask 3161 1 300
+wait 350

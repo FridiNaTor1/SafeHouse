@@ -16,7 +16,7 @@ struct SW;
 namespace sly3
 {
 LO* PloSly3(SW* psw);
-bool FStartPlayer3(SW* psw);              // (game.cpp, frame 0)
+bool FStartPlayer3(SW* psw, bool venicePlaytest = false);              // (game.cpp, frame 0)
 void InstallPlayerHooks3();               // (the scripts' actor hooks: transition.cpp, before the start's activation)
 void TracePlayer3(SW* psw, int frame);    // (game.cpp, after each frame's update)
 int NPlayerCamKind3(SW* psw);             // orig3 0x1A9260: the current player's camera kind (menu.cpp Camera Options)
@@ -24,6 +24,7 @@ int NPlayerCamKind3(SW* psw);             // orig3 0x1A9260: the current player'
 // SLY2_SETPOS (vt slots 34 / 40 / 41) at vblank F + the route's base (tools/player3: the moves' routes)
 void SetPosPlayer3(SW* psw, int frame);   // (game.cpp, before each frame's update)
 // SCPT 0x30's walk: the actor's stick toward the point while the command's done test refreshes it (sly.cpp UpdateActor)
+bool ActorWalkToward3(LO* actor, const float position[3], float speed, bool run);
 bool FDriveActorWalk30(ACTOR* pa, PADCTL* pc);
 // SCPT 0x2F with an object: the actor turned to its heading, the stick released (orig3 0x22A7F8 case 47; sly.cpp)
 bool FDriveActorFace2F(ACTOR* pa, PADCTL* pc);

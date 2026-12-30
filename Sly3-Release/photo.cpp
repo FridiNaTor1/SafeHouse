@@ -324,7 +324,7 @@ void SetPhotoPromptState(void* pv, int next) {
         SetScreenObjListed(p.primary, false); ShowScreenObj(p.primary, 0x377);
         if (p.overlay && p.best) {
             if (p.best->dialog != -1) PsndStartDialog(p.best->dialog);
-            StartAnimatedOverlay(p.overlay, 0x6D9, p.best->dialog);  // orig0x147C20
+            StartAnimatedOverlay(p.overlay, 0x6D9, p.best->dialog, true);  // orig0x147C20
         }
         if (p.best) {
             if (p.best->task) RequestLoTaskState(p.best->task, 2, p.best->plo);  // orig0x2036E8

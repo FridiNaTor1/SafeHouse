@@ -4,6 +4,7 @@
 #include "lz4.h"
 #include "lz4hc.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -128,7 +129,12 @@ const InstallPack::File* InstallPack::Find(std::string_view path) const {
 Bytes InstallPack::ReadBlob(uint32_t i) const {
     const Blob& r = m_blobs.at(i);
     Bytes out(size_t(r.size));
-    if (!m_packs.at(r.pack)->read(r.offset, out.data(), out.size())) throw std::runtime_error("install: cannot read a blob (damaged pack)");
+    // (a megabyte at a time, so that other threads can read in between)
+    for (size_t done = 0; done < out.size();) {
+        const size_t n = std::min(out.size() - done, size_t(1) << 20);
+        if (!m_packs.at(r.pack)->read(r.offset + done, out.data() + done, n)) throw std::runtime_error("install: cannot read a blob (damaged pack)");
+        done += n;
+    }
     if (r.flags & kBlobLz4) return DecompressBlob(out.data(), out.size());
     return out;
 }

@@ -60,6 +60,8 @@ void InitVtMap3()
         // 0x1E4FC8 split out (valid event, the hit bit, the trigger classes), then the deferred hit 0x1E5070); the
         // function map paired 0x1BADF0 with the test, so no breakable took a hit
         {0x1BADF0, 0x1E4EE8},
+        // SPAWNER slot 12 clears the spawner's occupied slots after its base removal.
+        {0x1746B8, 0x19A000},
         // (s3-player) Murray (Sly 2 cid 0x36 / Sly 3 0x35): his Sly 3 overrides call the bases and add his carry / throw
         // state 22 (the decomp: 0x1E1D88 -> 0x24F068, 0x1E1C68 -> 0x24E9E0, 0x1E2AC8 -> 0x243F38, 0x1E0D68 -> 0x156948);
         // paired with Sly 2's Murray slots 54 / 58 / 66 / 61 / 70, so his motion (and the pad) runs at all
@@ -95,6 +97,10 @@ void InitVtMap3()
         // Without them the guards had no floor contacts (flags 0) and never moved.
         {0x20B090, 0x256CB0},
         {0x204108, 0x257548},
+        // Guard slot 24 (PAL 0x253060) removes the instance from the live list and
+        // timestamps deactivation at +0x1158. The generated pair scores 49, so
+        // without this entry only registration (slot 25) runs on recycled guards.
+        {0x2079A0, 0x2529F8},
         // (s3-ai round 12) the guards' hits (Sly 2 slot 75 / Sly 3 78): Sly 3's 0x251C08 (health, the outcome offered to
         // the job stack as messages 0xD..0x12) had no twin, so the guards fell back to SO's 0x240DA0 (= Sly 2's
         // FAcceptContactAlo: accepted, nothing done) and took no hit at all: no fight could be won. Natively 0x207468's
@@ -147,6 +153,9 @@ void InitVtMap3()
     // (s3-player round 18) Murray 0x35's slot 89 (the jump kind) is his Sly 3 slot 100 (vtable 0x35DC50 +0x320 =
     // 0x1E08F8, next to slot 88 = 99 = 0x1E0770, as Bentley's 0x13F040 / 0x13F128): gen_vtslots.py left it out
     if (sly3::CID_MURRAY < CID_Max && a[sly3::CID_MURRAY][89] < 0) a[sly3::CID_MURRAY][89] = 100;
+    // the open sea's floating crates 0x6C (vtable 0x35FCE8): gen_vtslots.py erased every slot, so they had no update, no
+    // motion and no draw. Their layout is the plane ammunition's 0x6B word by word (its init and collection its own)
+    a[0x6C] = a[0x6B];
     void DumpVtMap3();
     DumpVtMap3();
 }

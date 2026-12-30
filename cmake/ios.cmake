@@ -195,9 +195,11 @@ target_include_directories(Sly2-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pla
 option(CANE_BUILD_SLY3 "Build Sly 3 (Sly3-Release) into the iOS app" ON)
 set(cane_ios_games Sly2-Release)
 if(CANE_BUILD_SLY3)
+ include(cmake/sly3-mobile.cmake)
  add_subdirectory(Sly3-Release)
  cane_ios_framework(Sly3-Release Sly3Release)
  target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform/apple")
+ cane_mobile_sly3_launcher(cane-launcher)
  list(APPEND cane_ios_games Sly3-Release)
 endif()
 

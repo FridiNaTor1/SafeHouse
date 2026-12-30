@@ -401,6 +401,13 @@ glm::mat4 MatWorldOfPe(const LO* plo)
     return px->mat;
 }
 
+glm::mat4 MatWorldOfEmissionFrame(const LO* plo)
+{
+    if (dynamic_cast<const LOX*>(plo)) return MatWorldOfPe(plo);
+    if (const auto* palo = dynamic_cast<const ALO*>(plo)) return MatWorldOfAlo(palo);
+    return glm::translate(glm::mat4(1.0f), PosLoWorld(plo));
+}
+
 int NOpt(const LO* plo, int eopid, int nDefault)
 {
     for (const OPT& o : plo->aopt)
@@ -925,7 +932,7 @@ void UpdatePes(SW* psw)
     for (auto it = s_aoneshot.begin(); it != s_aoneshot.end();)
     {
         ONESHOT& os = *it;
-        if (os.ploFrame) os.matFrame = dynamic_cast<const LOX*>(os.ploFrame) ? MatWorldOfPe(os.ploFrame) : MatWorldOfAlo(static_cast<const ALO*>(os.ploFrame));
+        if (os.ploFrame) os.matFrame = MatWorldOfEmissionFrame(os.ploFrame);
         bool fAlive = false;
         GAMERANDKEEP keep(os.fOwnRandom);
         s_fPeOwnRandom = os.fOwnRandom;
@@ -951,6 +958,19 @@ void UpdatePes(SW* psw)
             std::printf("pe: %zu objects, %d instances, %d streams, %d particles\n", psw->mpcidaplo[CID_PE].size(), g_pestats.cinst,
                         g_pestats.cstream, g_pestats.cparticle);
     }
+}
+
+void TriggerPeFromAnimation(LO* ppe)
+{
+    const LO* ploFrame = nullptr;
+    if (NOpt(ppe, 539, 0) == 0)
+    {
+        // The retail one-shot constructor (0x202A88) keeps the authored emission frame.
+        // With no override, InitPe (0x1FE238) uses the effect instance itself, such as a moving rocket nozzle.
+        const int32_t oidFrame = NOpt(ppe, 541, -1);
+        ploFrame = oidFrame != -1 ? PloFindSwNearest(ppe, oidFrame) : ppe;
+    }
+    TriggerPe(ppe, ploFrame, true);
 }
 
 // orig3: 0x1FE840 (a kind-0 effect's instance for the frame object, made when there is none) + its start: the effect
@@ -988,7 +1008,7 @@ void TriggerPe(LO* ppe, const LO* ploFrame, bool fOwnRandom)
     os.inst.ppe = ppe;
     os.inst.kind = 0;
     os.ploFrame = ploFrame;
-    os.matFrame = ploFrame ? (dynamic_cast<const LOX*>(ploFrame) ? MatWorldOfPe(ploFrame) : MatWorldOfAlo(static_cast<const ALO*>(ploFrame))) : MatWorldOfPe(ppe);
+    os.matFrame = ploFrame ? MatWorldOfEmissionFrame(ploFrame) : MatWorldOfPe(ppe);
     s_ploNewFor = ppe;
     for (const PECOMP& comp : *pacomp)
         if (comp.cid == 0xBF || comp.cid == 0xC0) os.inst.astream.push_back(StreamNew(comp));
@@ -1169,6 +1189,69 @@ bool FEmitPeComponent(LO* ppe, int oidComp, const glm::vec3& pos, float gScale)
         return true;
     }
     return false;
+}
+
+void SetPeDrive(LO* ppe, int oidComp, float gScale, float speedLo, float speedHi)
+{
+    const auto it = s_mpinst.find(NOpt(ppe, 539, 0) == 2 ? PloProto(ppe) : ppe);
+    if (it == s_mpinst.end()) return;
+    for (STREAM& st : it->second.astream)
+    {
+        if (!st.pcomp || st.pcomp->oid != oidComp) continue;
+        it->second.gScale = gScale;
+        st.rec.vel.speedLo = speedLo;
+        st.rec.vel.speedHi = speedHi;
+        return;
+    }
+}
+
+bool FGetPeCompVec(LO* ppe, int oidComp, int eopid, glm::vec3* pv)
+{
+    if (!ppe || !pv || (eopid != 564 && eopid != 572)) return false;
+    const std::vector<PECOMP>* pacomp = PacompOf(ppe);
+    if (!pacomp) return false;
+    for (const PECOMP& comp : *pacomp)
+        if (comp.oid == oidComp)
+        {
+            const PEREC rec = RecOfComp(comp);
+            *pv = eopid == 572 ? rec.vel.accel : rec.pos.dir;
+            return true;
+        }
+    return false;
+}
+
+void SetPeCompVec(LO* plo, int oidComp, int eopid, const glm::vec3& v)
+{
+    if (!plo || (eopid != 564 && eopid != 572)) return;
+    // 0x1FDB00 / 0x1FD9A0: a clone gets a record of its own at the first write, the shared effects (kind 2) keep theirs
+    LOPE* ppe = dynamic_cast<LOPE*>(NOpt(plo, 539, 0) == 2 ? const_cast<LO*>(PloProto(plo)) : plo);
+    glm::vec3 vOld;
+    if (!ppe || !FGetPeCompVec(ppe, oidComp, eopid, &vOld)) return;
+    if (ppe->acomp.empty()) ppe->acomp = *PacompOf(ppe);
+    for (PECOMP& comp : ppe->acomp)
+    {
+        if (comp.oid != oidComp) continue;
+        auto it = std::find_if(comp.aopt.begin(), comp.aopt.end(), [eopid](const OPT& o) { return o.eopid == eopid; });
+        if (it == comp.aopt.end()) it = comp.aopt.insert(it, OPT{eopid, 0, {}});
+        it->aval.resize(1);
+        it->aval[0].ag = {v.x, v.y, v.z, 0.0f};
+    }
+    auto update = [&](INST& inst) {
+        if (inst.ppe != ppe) return;
+        for (STREAM& st : inst.astream)
+            for (const PECOMP& comp : ppe->acomp)
+            {
+                if (!st.pcomp || comp.oid != st.pcomp->oid) continue;
+                st.pcomp = &comp;
+                if (comp.oid != oidComp) break;
+                if (eopid == 564) st.rec.pos.dir = v;
+                else st.rec.vel.accel = st.rec.desc.accel = v;
+                if (st.ppsys) SetPepsys(st.ppsys, st.rec.desc);
+                break;
+            }
+    };
+    for (auto& [p, inst] : s_mpinst) update(inst);
+    for (ONESHOT& os : s_aoneshot) update(os.inst);
 }
 
 // orig3: 0x25BBD0's 0x203078 on every particle owner of SW +0x480C (the in-place reset): each registered instance let

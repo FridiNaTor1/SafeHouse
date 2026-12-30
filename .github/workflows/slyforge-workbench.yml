@@ -1,0 +1,225 @@
+name: SlyForge Workbench
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/slyforge-studio-update]
+    paths:
+      - .github/workflows/slyforge-workbench.yml
+      - .github/workflows/slyforge-studio-full.yml
+      - scripts/slyforge-full/**
+      - Sly3-Release/mod_atmosphere*.h
+      - scripts/slyforge/**
+      - tools/SlyForgeSDK/native/SlySdk.Native/**
+      - tools/SlyForgeSDK/native/SafeHouseBridge/**
+      - tools/SlyForgeSDK/native/Build-SafeHouseBridge.ps1
+      - tools/SlyForgeSDK/native/MotionReader/**
+      - editor/core/world.cpp
+      - editor/core/world.h
+      - Libraries/include/nlohmann/**
+      - licenses/nlohmann-json.txt
+      - tools/SlyForgeSDK/guest/Guest.targets
+      - tools/SlyForgeSDK/guest/include/**
+      - tools/SlyForgeSDK/guest/include-host/guest_preflight.h
+      - tools/SlyForgeSDK/guest/validate.cpp
+      - tools/SlyForgeSDK/guest/starter/**
+      - tools/SlyForgeSDK/guest/samples/**
+      - tools/SlyForgeSDK/guest/cli/Program.cs
+      - tools/SlyForgeSDK/guest/cli/SlyForge.Cli.csproj
+      - tools/SlyForgeSDK/guest/tests/regions/**
+      - tools/SlyForgeSDK/portable/**
+      - tools/SlyForgeSDK/src/help/**
+      - tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/**
+      - downloads/slyforge-sdk/samples/sdk/*.md
+      - downloads/slyforge-sdk/samples/sdk/API-CATALOG.json
+      - downloads/slyforge-sdk/samples/sdk/Shader-preview.py
+      - tools/SlyForgeSDK/src/media/**
+      - tools/SlyForgeSDK/blender/**
+      - downloads/slyforge-sdk/samples/astra-jetpack-pro/**
+      - downloads/slyforge-sdk/samples/shader-studio/**
+      - downloads/slyforge-sdk/universal/**
+      - tools/SlyForgeSDK/samples/gadgets/**
+      - tools/SlyForgeSDK/samples/vehicles/CanalCoupe.model.json
+      - tools/SlyForgeSDK/samples/runtime/VeniceWatch.lua
+      - docs/sly-runtime/API-CATALOG.json
+      - Sly3-Release/gadget.cpp
+      - Sly3-Release/vehicle_host.cpp
+      - Sly3-Release/mod_vehicle_driver.cpp
+      - Sly3-Release/mod_vehicle_appearance.cpp
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slyforge-workbench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  NUGET_XMLDOC_MODE: skip
+  PYTHONUTF8: '1'
+
+jobs:
+  workbench:
+    name: ${{ matrix.job }}
+    # The authoring tools: built in the SDK's repository, by hand anywhere else.
+    if: github.repository == 'Mr-Shakos/SafeHouse' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - job: Studio, CLI and Portable on Windows x64
+            runner: windows-2022
+            rid: win-x64
+          - job: Portable on Ubuntu x64
+            runner: ubuntu-24.04
+            rid: linux-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - name: Fetch the portable SDK sources
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/slyforge/
+            /downloads/slyforge-sdk/universal/
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/
+            /downloads/slyforge-sdk/samples/shader-studio/
+            /tools/SlyForgeSDK/native/SlySdk.Native/Guest*.cs
+            /tools/SlyForgeSDK/native/SlySdk.Native/ProjectArchive.cs
+            /tools/SlyForgeSDK/native/SlySdk.Native/ProjectSession.cs
+            /tools/SlyForgeSDK/native/SlySdk.Native/ModelBindings.cs
+            /tools/SlyForgeSDK/portable/
+            /tools/SlyForgeSDK/guest/Guest.targets
+            /tools/SlyForgeSDK/guest/include/
+            /tools/SlyForgeSDK/guest/include-host/guest_preflight.h
+            /tools/SlyForgeSDK/guest/validate.cpp
+            /tools/SlyForgeSDK/guest/starter/
+            /tools/SlyForgeSDK/guest/samples/
+      - name: Fetch the editor, CLI and guest SDK sources
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/slyforge/
+            /tools/SlyForgeSDK/native/SlySdk.Native/
+            /tools/SlyForgeSDK/native/SafeHouseBridge/
+            /tools/SlyForgeSDK/native/Build-SafeHouseBridge.ps1
+            /tools/SlyForgeSDK/native/MotionReader/
+            /editor/core/world.cpp
+            /editor/core/world.h
+            /Libraries/include/nlohmann/
+            /licenses/nlohmann-json.txt
+            /tools/SlyForgeSDK/portable/
+            /tools/SlyForgeSDK/guest/Guest.targets
+            /tools/SlyForgeSDK/guest/include/
+            /tools/SlyForgeSDK/guest/include-host/guest_preflight.h
+            /tools/SlyForgeSDK/guest/validate.cpp
+            /tools/SlyForgeSDK/guest/starter/
+            /tools/SlyForgeSDK/guest/samples/
+            /tools/SlyForgeSDK/guest/cli/Program.cs
+            /tools/SlyForgeSDK/guest/cli/SlyForge.Cli.csproj
+            /tools/SlyForgeSDK/guest/tests/regions/
+            /tools/SlyForgeSDK/src/help/*.md
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/models/*.glb
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/textures/*.png
+            /downloads/slyforge-sdk/samples/sdk/*.md
+            /downloads/slyforge-sdk/samples/sdk/API-CATALOG.json
+            /downloads/slyforge-sdk/samples/sdk/Shader-preview.py
+            /tools/SlyForgeSDK/src/media/harbor-night.png
+            /tools/SlyForgeSDK/src/media/slyforge-logo.png
+            /tools/SlyForgeSDK/src/media/slyforge-*.ico
+            /tools/SlyForgeSDK/blender/slyforge_bridge.py
+            /tools/SlyForgeSDK/blender/AstraJetpack.glb
+            /tools/SlyForgeSDK/blender/AstraJetpack.builder.json
+            /downloads/slyforge-sdk/universal/
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/
+            /downloads/slyforge-sdk/samples/shader-studio/
+            /tools/SlyForgeSDK/samples/runtime/VeniceWatch.lua
+            /tools/SlyForgeSDK/samples/gadgets/Survey-Jetpack.glb
+            /tools/SlyForgeSDK/samples/gadgets/Survey-*.wav
+            /tools/SlyForgeSDK/samples/gadgets/README.md
+            /tools/SlyForgeSDK/samples/vehicles/CanalCoupe.model.json
+            /docs/sly-runtime/API-CATALOG.json
+            /Sly3-Release/gadget.cpp
+            /Sly3-Release/vehicle_host.cpp
+            /Sly3-Release/mod_vehicle_driver.cpp
+            /Sly3-Release/mod_vehicle_appearance.cpp
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '9.0.321'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install Ubuntu host tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ clang-20 lld-20
+          echo "SLYFORGE_LLVM_BIN=/usr/lib/llvm-20/bin" >> "$GITHUB_ENV"
+          g++ -std=c++20 -O2 tools/SlyForgeSDK/guest/validate.cpp -o "$RUNNER_TEMP/sly-validate"
+
+      - name: Build the guest validator with Visual Studio x64
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /utf-8 /EHsc /O2 /MT /Fo"%RUNNER_TEMP%\validate.obj" /Fe"%RUNNER_TEMP%\sly-validate.exe" tools\SlyForgeSDK\guest\validate.cpp
+          if errorlevel 1 exit /b 1
+
+      - name: Build the world inspector and the standalone motion reader
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./tools/SlyForgeSDK/native/Build-SafeHouseBridge.ps1 -OutputDirectory "$env:RUNNER_TEMP/bridge"
+          ./tools/SlyForgeSDK/native/MotionReader/Build-MotionReader.ps1 -Output "$env:RUNNER_TEMP/SlyMotionReader.exe"
+
+      - name: Build from source and verify the download contents
+        run: python -B scripts/slyforge/workbench.py build
+      - name: Test newly extracted packages without a game installation
+        run: python -B scripts/slyforge/workbench.py test
+
+      - name: Capture the Studio layout at both test widths
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Studio-GLSL-layout
+          path: ${{ runner.temp }}/workbench/workbench-v1/glsl-*.png
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload Windows Studio and its command line tools
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/workbench/dist/SlyForge-Studio-win-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the checked GLSL example and its sources
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/workbench/dist/SlyForge-GLSL-${{ matrix.rid }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Portable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/workbench/dist/SlyForge-Portable-${{ matrix.rid }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

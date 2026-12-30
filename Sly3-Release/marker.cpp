@@ -3,6 +3,7 @@
 // 0x1403D0) and the binocucom's view (0x150160). See marker.h.
 #include "marker.h"
 #include "game/sly3.h"
+#include "game/task3.h"
 
 #include "activate.h"
 #include "alo.h"
@@ -32,6 +33,8 @@
 #include "hud.h"
 #include "splayer.h"
 #include "screenobj.h"
+#include "screen3.h"
+#include "screenrt.h"
 #include "ref.h"
 #include "savedata.h"
 
@@ -58,6 +61,9 @@ bool FPrint() { static const bool s_f = std::getenv("SLY2N_MARKERPRINT") != null
 // SW +0x4750 (the binocucom's view, set every frame it runs) / +0x4754 (L3): -60 in a world just loaded
 float s_tBinoc = -60.0f, s_tL3 = -60.0f;
 uint32_t s_serialSw = 0;     // (the world they belong to)
+constexpr int kMarkerPingPart = 0x776;
+constexpr float kMarkerPingDuration = 0.5f;
+LO* s_ploPingMarker = nullptr;
 
 struct MARKER;
 void EnsureWorld(SW* psw);
@@ -69,7 +75,7 @@ struct MARKER
     int cidPlayer = 0x32;    // +0x154: the current player's class that triggers it
     float sNear = 300.0f;    // +0x158 / +0x15C: in / out radius
     float sFar = 500.0f;
-    LO* ptask = nullptr;     // +0x160 (its job's name drawn in the binocucom's view, 0x1CD780)
+    LO* ptask = nullptr;     // +0x160 (Sly 3 +0x140, the marker's task)
     int fIn = 0;             // +0x164
     LO* ploAnchor = nullptr;     // +0x168 (the ground point; itself without one)
     ALO* paloIcon = nullptr;     // +0x16C (drawn on top)
@@ -78,7 +84,6 @@ struct MARKER
     int cL3 = -1;            // +0x178 (CM +0x4A4 when it was last placed)
     float h = 0.0f;          // +0x180: the height above the anchor that the camera sees past the world
     int nPowerup = -1;       // +0x184 (the vault's power-up)
-    bool fTaskSought = false;
     JOB* pjob = nullptr;     // +0x188 (the vault's job)
 };
 std::unordered_map<const LO*, MARKER> s_mpmarker;
@@ -89,6 +94,7 @@ void EnsureWorld(SW* psw)
     {
         s_serialSw = psw->serial;
         s_tBinoc = s_tL3 = -60.0f;
+        s_ploPingMarker = nullptr;
         s_mpmarker.clear();
     }
 }
@@ -153,7 +159,8 @@ void PlaceMarker(LO* plo, MARKER& m)
     const float dxy = glm::length(glm::vec2(a - c));
     if (dxy < 1.0f) return;
     const glm::vec3 up(0.0f, 0.0f, 1.0f);
-    const float hMax = 5000.0f;  // D_002C4490
+    const float hMax = F32Field(plo, 0x1AC, 5000.0f);  // Sly 3's authored search height (0x281F98).
+    if (!(hMax > 0.0f)) return;
     // the vertical quad {A, A + H, C + H, C}, its plane (0x119308 of C, A, A + H) and its four sides' planes (0x119390:
     // the edge x the plane's normal, through the edge's start)
     const glm::vec3 aq[4] = {a, a + up * hMax, c + up * hMax, c};
@@ -196,7 +203,9 @@ void PlaceMarker(LO* plo, MARKER& m)
             if (!fIn) continue;
             const float dp = glm::length(glm::vec2(p - c));
             if (dp <= 0.0f) continue;
-            slope = std::max(slope, (p.z - c.z) / dp);
+            const float edgeSlope = (p.z - c.z) / dp;
+            // Sly 3 excludes steep edges close to the camera. They can otherwise raise the beam over the ceiling.
+            if (edgeSlope < 0.7f) slope = std::max(slope, edgeSlope);
         }
     }
     m.h = std::min((slope - slopeA) * dxy, hMax);
@@ -204,23 +213,30 @@ void PlaceMarker(LO* plo, MARKER& m)
         std::printf("marker %d: placed, anchor (%.0f %.0f %.0f) camera (%.0f %.0f %.0f) height %.0f\n", plo->oid, a.x, a.y, a.z, c.x, c.y, c.z, m.h);
 }
 
+float GMarkerScale(const glm::vec3& anchor, float height)
+{
+    const float z = std::clamp(g_cm.pos.z - anchor.z, 0.0f, height);
+    const float distance = glm::length(g_cm.pos - anchor - glm::vec3(0.0f, 0.0f, z));
+    return std::clamp(0.5f + distance / 3500.0f, 1.0f, 5.0f);
+}
+
 // a quadratic of u clamped to [0, 1] (D_002BBB60)
 float GCurveUnit(float u, float c0, float c1, float c2) { return std::clamp(c0 + u * (c1 + u * c2), 0.0f, 1.0f); }
 
-// orig: 0x0022A908's alphas: the marker's (L3 / the binocucom within 10 s, fading over 2) and the label's (the
-// binocucom's view only, fading over 1 s), each 0 in the states that hide it
+// PAL 0x1686B8 stores the reveal time in CM +0x444. Both curves in 0x282F10 read it, including on L3.
 void MarkerAlphas(LO* plo, const MARKER& m, float* pgMarker, float* pgLabel)
 {
     const float t = g_clock.t;
-    float g = GCurveUnit(t - std::max(s_tL3 + 10.0f, s_tBinoc + 10.0f), 1.0f, -0.5f, 0.0f);  // D_002C4494.., D_002C44A0
-    float gLabel = GCurveUnit(t - (s_tBinoc + 0.1f), 1.0f, -1.0f, 0.0f);                    // D_002C449C, D_002C44B0
+    const float reveal = std::max(s_tL3, s_tBinoc);
+    float g = GCurveUnit(t - (reveal + 10.0f), 1.0f, -0.5f, 0.0f);
+    float gLabel = GCurveUnit(t - (reveal + 0.1f), 1.0f, -1.0f, 0.0f);
     if (g == 0.0f && gLabel == 0.0f)
     {
         // (both faded out: hidden or not, the same; the progress lookups below are skipped, they cost a frame's draw)
         *pgMarker = *pgLabel = 0.0f;
         return;
     }
-    const bool fJob = g_psw && g_psw->tasks.pjobCur;                                       // SW +0x3B0C
+    const bool fJob = g_tasks3.pjobCur != nullptr;
     bool fHide = false;
     switch (m.kind)
     {
@@ -253,7 +269,7 @@ void MarkerAlphas(LO* plo, const MARKER& m, float* pgMarker, float* pgLabel)
 
 PFNEXTRADRAWS s_pfnExtraPrev = nullptr;
 
-// the frame's job names (0x1CD780's requests: the point, the string, the label's alpha, the marker's scale)
+// the frame's job names (PAL 0x209E08: the point, the string, the label's alpha, the marker's scale)
 struct LABEL
 {
     glm::vec3 pos{0.0f};
@@ -270,10 +286,29 @@ float SRadiusGlobs(const ALO* palo)
     return r;
 }
 
+// PAL 0x2834A0: marker +0x140 -> task +0x6C -> job +0x60. Splice can set the task after
+// PostLoadMarker. Task option 1407 also identifies the exact marker instance in a shared group.
+const TASK3* PtaskMarker3(const LO* marker)
+{
+    const OID oid = static_cast<OID>(marker->U32Field3(0, 0x140, uint32_t(-1)));
+    if (const TASK3* task = PtaskFind3(oid)) return task;
+    for (const auto& task : g_tasks3.atask)
+        if (task->ploShown == marker && task->nState == 1) return task.get();
+    return nullptr;
+}
+
+int IdMarkerName(const JOB3* job)
+{
+    if (!job || !job->plo) return -1;
+    for (const OPT& opt : job->plo->aopt)
+        if (opt.eopid == 1370 && !opt.aval.empty()) return opt.aval[0].n;
+    return static_cast<int>(job->plo->U32Field3(0, 0x60, uint32_t(-1)));
+}
+
 // orig: 0x0022A908 (vt slot 19: the ALO's own draw, then while shown: placed (0x22A220); the scale by the camera's
 // distance to the line (0x11EE08: clamp(0.5 + d / 3500, 1, 5)); the icon +0x16C at the top (the anchor raised by the
 // height and 300 x the scale) scaled, the line +0x170 from the anchor to the top (0x1A5FB8), the base +0x174 at the
-// anchor scaled, all at the marker's alpha (0x1A5EE8); the job's name at the top in the binocucom's view: TODO)
+// anchor scaled, all at the marker's alpha (0x1A5EE8); the job's name above the icon)
 void CollectMarkerDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
 {
     if (s_pfnExtraPrev) s_pfnExtraPrev(scene, aextra);
@@ -304,12 +339,7 @@ void CollectMarkerDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
         const glm::vec3 up(0.0f, 0.0f, 1.0f);
         const glm::vec3 c0 = PosWorld(m.ploAnchor ? m.ploAnchor : pm);
         const glm::vec3 d0 = c0 + up * m.h;
-        // 0x11EE08: the camera's distance to the segment c0..d0
-        const glm::vec3 seg = d0 - c0;
-        const float l2 = glm::dot(seg, seg);
-        const float u = l2 > 0.0f ? std::clamp(glm::dot(g_cm.pos - c0, seg) / l2, 0.0f, 1.0f) : 0.0f;
-        const float dist = glm::length(g_cm.pos - (c0 + seg * u));
-        const float scale = std::clamp(0.5f + dist * 0.000285714f, 1.0f, 5.0f);  // D_002C44C0 / D_002C44D0
+        const float scale = GMarkerScale(c0, m.h);
         glm::vec3 e0 = d0 + up * (scale * 300.0f);                          // D_002C44D8
         if (static const bool s_fTest = std::getenv("SLY2N_MARKERTEST") != nullptr; s_fTest) e0 = g_cm.pos + g_cm.mat[0] * 800.0f - glm::vec3(0.0f, 0.0f, 250.0f);
         auto draw = [&](ALO* palo, const glm::mat4& mat) {
@@ -353,33 +383,24 @@ void CollectMarkerDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
             mat[3] = glm::vec4(c0, 1.0f);
             draw(m.paloBase, mat);
         }
-        // the job's name over the icon (+0x160 the task, its job's +0x6C string; 0x13E368 the world's strings) at the
-        // label's alpha, (E0 + up x scale x the icon's radius +0xA0)
-        // (+0x160: natively the task showing this marker (its +0x80), found once)
-        if (!m.ptask && !m.fTaskSought)
-        {
-            m.fTaskSought = true;
-            for (LO* pt : g_psw->mpcidaplo[S3CID(0x85)])
-                if (static_cast<TASK*>(pt)->ploShown == pm) { m.ptask = pt; break; }
-        }
-        if (FPrint() && 0.0f < gLabel)
+        if (gLabel <= 0.0f) continue;
+        const TASK3* task = PtaskMarker3(pm);
+        const JOB3* job = task ? task->pjob : nullptr;
+        const int idName = IdMarkerName(job);
+        if (FPrint())
         {
             static int s_c = 0;
             if (s_c++ < 6)
-                std::printf("marker %d: label alpha %.2f task %d cid 0x%X job %d n6c %d\n", pm->oid, gLabel, m.ptask ? m.ptask->oid : -1, m.ptask ? m.ptask->Cid() : 0,
-                            m.ptask && m.ptask->Cid() == S3CID(0x85) && static_cast<const TASK*>(m.ptask)->pjob ? static_cast<const TASK*>(m.ptask)->pjob->oid : -1,
-                            m.ptask && m.ptask->Cid() == S3CID(0x85) && static_cast<const TASK*>(m.ptask)->pjob ? static_cast<const TASK*>(m.ptask)->pjob->n6c : -9);
+                std::printf("marker %d: label alpha %.2f task %d job %d name %d\n", pm->oid, gLabel,
+                            task ? task->oid : -1, job ? job->oid : -1, idName);
         }
-        if (0.0f < gLabel && m.ptask && m.ptask->Cid() == S3CID(0x85))
-            if (const JOB* pjob = static_cast<const TASK*>(m.ptask)->pjob; pjob && pjob->n6c != -1)
-            {
-                LABEL l;
-                l.pos = e0 + up * (scale * SRadiusGlobs(m.paloIcon));
-                l.str = StrLocalized(g_psw, pjob->n6c);
-                l.alpha = gLabel;
-                l.scale = scale;
-                if (!l.str.empty()) s_alabel.push_back(l);
-            }
+        if (idName < 0) continue;
+        LABEL l;
+        l.pos = e0 + up * (scale * SRadiusGlobs(m.paloIcon));
+        l.str = StrLocalized(g_psw, idName);
+        l.alpha = gLabel;
+        l.scale = scale;
+        if (!l.str.empty()) s_alabel.push_back(l);
     }
 }
 
@@ -399,7 +420,7 @@ void UpdateMarker(LO* plo)
         const float r = m.fIn ? m.sFar : m.sNear;
         f = glm::length(PosWorld(pj) - PosWorld(plo)) < r;
     }
-    if ((m.kind == 0 || m.kind == 2) && g_psw->tasks.pjobCur) f = 0;
+    if ((m.kind == 0 || m.kind == 2) && g_tasks3.pjobCur) f = 0;
     if (f != m.fIn)
     {
         m.fIn = f;
@@ -467,14 +488,53 @@ void PostLoadMarker(SW* psw, LO* plo)
 // has bottles (0x15E9C8 of class 0x5F, 0x1618B0), the sound 0x32, SW +0x4754 the time, CM +0x4A4 counted)
 void ShowWorldStats()
 {
-    EnsureWorld(g_psw);
     if (IepisodeCur() == 0) return;  // 0x210AE0
     ShowCoinCounter();
     if (g_psw && !g_psw->mpcidaplo[S3CID(0x5F)].empty()) ShowClueCounter();
     // (Sly 3: the sound 0x2A, orig3 0x1528E0 / 0x1600F0 / 0x2859F0; Sly 2's 0x32 is Sly 3's binocucom opening)
     if (CSnd* ps = PsndNewPlain(0x2A)) ps->SetSource(nullptr);  // 0x1FBB90 / 0x1FB2F8
+    RevealWorldMarkers();
+}
+
+// orig3 0x168670 updates the marker timer and counts the camera request.
+void RevealWorldMarkers()
+{
+    EnsureWorld(g_psw);
+    const bool fNewRequest = s_tL3 != g_clock.t;
     s_tL3 = g_clock.t;
     g_cm.cFreeStarts++;  // CM +0x4A4
+    if (fNewRequest && g_psw)
+    {
+        LO* player = PloPoCurrent(g_psw);
+        LO* screen = PloScreen3(g_psw, sly3ui::OID_MARKER_PING);
+        if (screen) HideScreenObj(screen);
+        s_ploPingMarker = nullptr;
+        if (player && screen)
+        {
+            const glm::vec3 pos = PosWorld(player);
+            float nearest = 1e10f;
+            for (auto& [plo, marker] : s_mpmarker)
+            {
+                LO* candidate = const_cast<LO*>(plo);
+                if (!candidate->fInWorld || candidate->fRemoved || !FIsLoDerivedFrom(player, marker.cidPlayer)) continue;
+                float alpha, label;
+                MarkerAlphas(candidate, marker, &alpha, &label);
+                if (alpha <= 0.0f) continue;
+                const glm::vec3 delta = PosWorld(marker.ploAnchor ? marker.ploAnchor : candidate) - pos;
+                const float distance = glm::dot(delta, delta);
+                if (distance < nearest)
+                {
+                    s_ploPingMarker = candidate;
+                    nearest = distance;
+                }
+            }
+            if (s_ploPingMarker)
+            {
+                ShowScreenObj(screen, sly3ui::PART_IDLE);
+                SelectScreenObjPart(screen, kMarkerPingPart);
+            }
+        }
+    }
     if (FPrint())
     {
         std::printf("markers: L3 at %.3f\n", s_tL3);
@@ -483,6 +543,34 @@ void ShowWorldStats()
                         PosWorld(m.ploAnchor ? m.ploAnchor : const_cast<LO*>(plo)).x, PosWorld(m.ploAnchor ? m.ploAnchor : const_cast<LO*>(plo)).y,
                         PosWorld(m.ploAnchor ? m.ploAnchor : const_cast<LO*>(plo)).z);
     }
+}
+
+// The retail screen part is animated over half a second from the view centre to the marker.
+void UpdateMarkerPing(SW* psw)
+{
+    EnsureWorld(psw);
+    if (!psw || !s_ploPingMarker) return;
+    LO* screen = PloScreen3(psw, sly3ui::OID_MARKER_PING);
+    const float elapsed = g_clock.t - s_tL3;
+    auto it = s_mpmarker.find(s_ploPingMarker);
+    if (!screen || it == s_mpmarker.end() || s_ploPingMarker->fRemoved || elapsed >= kMarkerPingDuration)
+    {
+        if (screen) HideScreenObj(screen);
+        s_ploPingMarker = nullptr;
+        return;
+    }
+    MARKER& marker = it->second;
+    PlaceMarker(s_ploPingMarker, marker);
+    const glm::vec3 anchor = PosWorld(marker.ploAnchor ? marker.ploAnchor : s_ploPingMarker);
+    const glm::vec3 point = anchor + glm::vec3(0.0f, 0.0f, marker.h + 300.0f * GMarkerScale(anchor, marker.h));
+    const glm::vec3 ndc = ConvertCmWorldToScreen(&g_cm, point);
+    const float y = ndc.z > g_cm.sNearClip ? 246.4f - ndc.y * 246.4f : 246.4f;
+    const glm::vec2 target = glm::clamp(glm::vec2(ndc.x * 320.0f + 320.0f, y),
+                                      glm::vec2(48.0f), glm::vec2(592.0f, 444.8f));
+    const float u = elapsed / kMarkerPingDuration;
+    const glm::vec2 pos = glm::mix(glm::vec2(320.0f, 246.4f), target, u);
+    SetScreenObjRootXY(screen, true, 0.33f, pos.x, pos.y);
+    SetScreenObjFraction(screen, kMarkerPingPart, u);
 }
 
 // orig: SW +0x4750 = t, stored by the binocucom's view (0x14FF38 its start, 0x150160 each frame) and by the free /
@@ -494,7 +582,7 @@ void NoteBinocView()
     s_tBinoc = g_clock.t;
 }
 
-// orig: 0x001CD780 (each job's name in the binocucom's view: its point on the screen (0x14F308), nothing nearer than
+// orig: 0x001CD780 (each visible job's name: its point on the screen (0x14F308), nothing nearer than
 // the near clip (CM +0x4C); the text size scale x 640 / (CM +0x40 x depth) within [0.4, 1.5] (D_002C1F20 /
 // D_002C1F28), centred over the point, its bottom there; padded 8 (D_002C1F30); light grey 0xC0 at the label's alpha)
 void DrawMarkerLabels(const FONTBRX* pfont, const FONTBRX* picons)

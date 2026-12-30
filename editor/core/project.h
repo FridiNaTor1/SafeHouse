@@ -38,6 +38,13 @@ public:
     bool open(const fs::path& dir, const Installation& inst, std::string& error);
     bool save(std::string& error);
     bool dirty() const { return m_dirty; }
+    bool hasWorldParts() const { return !m_parts.empty(); }
+    // A project-side asset changed without editing a world part.
+    void markAuthoringDirty() { m_dirty = true; ++m_revision; }
+    // A revision identifies a completed edit, including another edit while already dirty.
+    // Never checkpoint a half-applied multi-part transaction.
+    uint64_t revision() const { return m_revision; }
+    bool editing() const { return m_depth != 0; }
 
     // The part's bytes: the project's (edited or saved), else the installation's.
     bool readPart(const std::string& rel, std::vector<uint8_t>& ab) const;
@@ -49,6 +56,8 @@ public:
     // Edits (each an undo step; a step may group several, begin/end)
     void begin(const std::string& label, bool structural = false);
     void end();
+    // Discard a tentative outer transaction before committing its undo step.
+    void cancel();
     bool patch(const std::string& rel, std::size_t ib, const void* pv, std::size_t cb);
     bool setPart(const std::string& rel, std::vector<uint8_t> ab);
     // Top-level object records of an Objects part: removed, or copied with a new oid (appended; *pibNew its offset).
@@ -88,6 +97,7 @@ private:
     std::optional<Step> m_open;
     int m_depth = 0;
     bool m_dirty = false;
+    uint64_t m_revision = 0;
     std::vector<std::string> m_removed;   // parts reverted since the last save (their files deleted at save)
     mutable std::map<std::string, std::vector<uint8_t>> m_installed;   // (partRef: installed parts read)
 };

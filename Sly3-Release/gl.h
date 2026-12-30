@@ -54,12 +54,17 @@ public:
 
     // Original 0x1475C0: previous/current ordinary pictures, then an immutable two-sheet atlas.
     GLuint texOverlay = 0;
-    void RememberOverlaySourceFrame();
+    // The drawn frame's picture kept for an animated overlay (CaptureOverlayFrame takes the last two). fNow false (the
+    // Switch, no overlay has begun): only noted, the scene target holds it until something is drawn again;
+    // KeepOverlaySourceFrame, called before that, copies it after all when fNow.
+    void RememberOverlaySourceFrame(bool fNow = true);
+    void KeepOverlaySourceFrame(bool fNow);
     bool CaptureOverlayFrame();
     void ReleaseOverlayFrame();
 
     // fVisible false: an invisible window (headless screenshots).
-    bool FInit(int width, int height, bool fVisible, const char* title, std::string& error);
+    bool FInit(int width, int height, bool fVisible, const char* title, std::string& error,
+               bool forceOpenGL = false, bool embedded = false);
     void CreateFramebuffers(int w, int h);
     // The scene target to draw into this frame.
     GLuint FboScene() const { return fboMsaa ? fboMsaa : fbo; }
@@ -85,6 +90,8 @@ private:
     // (the overlay's textures' sizes: the scene target's, or the native target's while upscaling)
     int dxOverlaySource = 0, dyOverlaySource = 0, dxOverlay = 0, dyOverlay = 0;
     void ReleaseOverlaySources();
+    void CopyOverlaySource();
+    bool fOverlaySourceHeld = false;   // (the last frame's picture is still in the scene target, not copied)
     // (BeginNativeUi) the native target while the scene target waits, and the scene target's MSAA framebuffer
     GLuint fboUi = 0, texUi = 0, rboUi = 0, fboMsaaScene = 0;
     int dxUi = 0, dyUi = 0;
@@ -108,6 +115,10 @@ extern GLSHADER glGlobShaderNoKill;
 extern GLSHADER glGlobShaderVol, glGlobShaderVolNoGeom;   // (render.cpp DrawProjVolume: the pulled no-discard program without CANE_BLEND1, with / without the near-clip stage; ID 0 elsewhere)
 // (perf-4) both without the near-clip geometry stage (ID 0: not built); g_fGlobNoGeom: render.cpp may use them
 extern GLSHADER glGlobShaderNoGeom, glGlobShaderNoKillNoGeom;
+// glGlobShader for the runs with a mod's material (SLY_MATERIAL), with / without the near-clip stage (without: also ID 0
+// when the first has none). Both ID 0 until FBuildGlobMaterial made them: players without such a mod never pay for them.
+extern GLSHADER glGlobShaderMaterial, glGlobShaderMaterialNoGeom;
+bool FBuildGlobMaterial();   // (once; false: this renderer has no material program)
 extern bool g_fGlobNoGeom;
 // (perf-3) glGlobShader built with ARB_bindless_texture (the pass draws' textures per draw: render.cpp)
 extern bool g_fGlobBindless;

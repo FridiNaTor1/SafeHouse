@@ -22,6 +22,7 @@
 #include "frame.h"
 #include "pair.h"
 #include "proc.h"
+#include "regionids.h"
 #include "spliceobj.h"
 #include "vecmat.h"
 
@@ -556,7 +557,7 @@ CRef RefOpVector(int, CRef* a, CFrame*)
         v = glm::vec3(G(aref[0]), G(aref[1]), G(aref[2]));
     return RefVector(v);
 }
-// orig: 0x00121F00 RefOpMatrix (0: identity; 1 matrix: a copy; 3 or 4 vectors: the columns; 16 numbers)
+// orig: 0x00121F00 RefOpMatrix (0: identity; 1 matrix: a copy; 3 or 4 vectors: the columns; 9 or 16 numbers)
 CRef RefOpMatrix(int, CRef* a, CFrame*)
 {
     std::vector<CRef> aref = AListElements(a[0]);
@@ -568,10 +569,12 @@ CRef RefOpMatrix(int, CRef* a, CFrame*)
         for (std::size_t i = 0; i < aref.size(); i++)
             m[static_cast<int>(i)] = glm::vec4(aref[i].GetVector(), i == 3 ? 1.0f : 0.0f);
     }
-    else if (aref.size() == 16)
+    else if (aref.size() == 9 || aref.size() == 16)
     {
-        for (int i = 0; i < 16; i++)
-            m[i / 4][i % 4] = G(aref[static_cast<std::size_t>(i)]);
+        // Sly 3's 2D screen transforms store translation in the third column.
+        const int n = aref.size() == 9 ? 3 : 4;
+        for (int i = 0; i < n * n; i++)
+            m[i / n][i % n] = G(aref[static_cast<std::size_t>(i)]);
     }
     return RefMatrix(m);
 }
@@ -983,13 +986,13 @@ CRef RefOpClqEvaluate(int, CRef* a, CFrame*)
     const float x = G(a[1]);
     return RefF32(clq.g0 + x * (clq.g1 + x * clq.g2));
 }
-// orig: 0x001233F0 (clamped by an LM)
+// Retail takes the curve, its output limits, then the input to evaluate.
 CRef RefOpClqEvaluateLm(int, CRef* a, CFrame*)
 {
     const CLQ clq = a[0].GetClq();
-    const float x = G(a[1]);
+    const LM lm = a[1].GetLm();
+    const float x = G(a[2]);
     float g = clq.g0 + x * (clq.g1 + x * clq.g2);
-    const LM lm = a[2].GetLm();
     if (g < lm.gMin)
         g = lm.gMin;
     else if (g > lm.gMax)
@@ -1113,9 +1116,8 @@ CRef RefOpLerp(int, CRef* a, CFrame*)
     const float t = G(a[0]);
     return RefF32((1.0f - t) * G(a[1]) + t * G(a[2]));
 }
-// orig3: 0x125A10 (the float after the clock's current time, 0x36BB9C; current-time 0x1259F0 reads 0x36BB98)
-float g_tSplice2 = 0.0f;
-CRef RefOpTime2(int, CRef*, CFrame*) { return RefF32(g_tSplice2); }
+// Original 0x125A10 reads CLOCK + 4, the scaled frame step used by the game simulation.
+CRef RefOpFrameDelta3(int, CRef*, CFrame*) { return RefF32(g_clock.dt); }
 
 // ---- objects (through g_splicegame, see spliceobj.h)
 CRef RefStub(int bifk)
@@ -1138,7 +1140,8 @@ CRef RefOpObjectOption(int, CRef* a, CFrame*)
 {
     if (!g_splicegame.pfnRefOption)
         return RefStub(I3);
-    CRef ref = g_splicegame.pfnRefOption(BIFKI, a[0].m_pbasic, a[1].m_n, BIFKI == 111 ? nullptr : &a[2]);
+    // (regionids.h: the script's option by its USA id, as everything behind this names it)
+    CRef ref = g_splicegame.pfnRefOption(BIFKI, a[0].m_pbasic, sly3::OptidToUsa(a[1].m_n), BIFKI == 111 ? nullptr : &a[2]);
     // A bound method keeps a temporary script object's reference (the original's
     // method CRef owns its BASIC). In particular, ((geto (new-sound ...) 262) ...)
     // must retain the sound until the method has been called or discarded.
@@ -1342,7 +1345,7 @@ BIF g_mpbifkbif[BIFK_Max] = {
     BIFN(RefOpMinimum, 1, 1, "min"), BIFN(RefOpModulo, 2, 0, "modulo"),
     BIFN(RefOpLerp, 3, 0, "lerp"),                                                   // 100 new
     BIFN(RefOpCurrentTime, 0, 0, "current-time"),                                    // 101 = Sly 2 96
-    BIFN(RefOpTime2, 0, 0, "clock-time-2"),                                          // 102 new (0x36BB9C)
+    BIFN(RefOpFrameDelta3, 0, 0, "clock-time-2"),                                   // 102
     // 103..: the game's (names from their code where known)
     BIFN(RefOpWorldIndex3, 0, 0, "world-index"),  // orig3 0x125A30: S32 0x25E150() = GAME 0x475480 +0x441C   // Sly 2 97
     BIFN((RefOpGlobalObject<104, 100>), 0, 0, "object-4794C4"),                      // Sly 2 100..102

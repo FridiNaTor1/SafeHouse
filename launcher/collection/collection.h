@@ -162,7 +162,7 @@ public:
         std::array<bool, kGameCount> installed{};  // by GameId (Sly 3: installed, runtime present; the Hackpack in its builds)
         fs::path profile;                 // holds Collection/Menu (empty: the backend's)
         std::string screen;               // "", "options", "extras", "credits", "launch", "developers", "developers:N" (its Nth page),
-                                          // "developerN" (the Nth developer chosen), "confirm", "glide"
+                                          // "developerN" (the Nth developer chosen), "glide"
         bool scripted = false;            // presses are replayed a few frames apart: no input delay between pages
         int aspect = -1;                  // Sly 2's aspect ratio setting shown (-1: Fit; a live run reads Settings.ini)
         // the developers page's pictures (the launcher's own, launcher/assets/developers): each with its silhouette
@@ -247,7 +247,6 @@ public:
             m_developer = std::clamp(std::atoi(m_fixture.screen.c_str() + 9) - 1, 0, credits::kDeveloperCount - 1);
             m_devPage = credits::developerPage(m_developer);
         }
-        else if (m_fixture.screen == "confirm") m_page = indexOf(Page::Sly3), m_confirm = true;
         else if (m_fixture.screen.rfind("credits", 0) == 0) {  // "credits" or "credits:<section id>" (launcher/credits.h)
             m_page = indexOf(Page::Extras), m_credits = true;
             if (const auto colon = m_fixture.screen.find(':'); colon != std::string::npos) m_creditsSection = m_fixture.screen.substr(colon + 1);
@@ -345,7 +344,6 @@ public:
         drawPage(fg);
         if (m_options) drawOptions(fg);
         if (m_credits) drawCredits(fg);
-        drawConfirm(fg);
         drawBack(fg);
         drawFooter(fg, family);
         drawToast(fg, dt);
@@ -393,7 +391,7 @@ private:
         if (!installable(gameOf(p)) && !hackpackOffered(gameOf(p))) return State::Unavailable;
         const Status& st = m_status[size_t(gameOf(p))];
         if (!st.assets) return State::NotInstalled;
-        if (gameOf(p) == GameId::Sly3 || !st.runtime) return State::InDevelopment;
+        if (!st.runtime) return State::InDevelopment;
         return State::Playable;
     }
     void refreshStatus(bool now) {
@@ -575,10 +573,6 @@ private:
             const bool previous = pad.lb || ImGui::IsKeyPressed(ImGuiKey_PageUp, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false);
             const bool next = pad.rb || ImGui::IsKeyPressed(ImGuiKey_PageDown, false) || ImGui::IsKeyPressed(ImGuiKey_E, false);
             optionsInput(up, down, left, right, confirm, back || options || backTapped, previous, next);
-            return;
-        }
-        if (m_confirm) {
-            confirmInput(up, down, left, right, confirm, back);
             return;
         }
         if (options) {
@@ -780,11 +774,6 @@ private:
                 return;
             }
             sound(Sfx::Select);
-            // Sly 3: the SafeHouse launcher's own question first (until "Don't show again")
-            if (g == GameId::Sly3 && !m_sly3Confirmed && !(m_fixture.active ? false : m_backend.sly3NoticeHidden())) {
-                m_confirm = true, m_confirmChoice = 2, m_confirmHide = false;
-                return;
-            }
             beginLaunch(g);
             break;
         default:
@@ -1008,7 +997,7 @@ private:
         for (auto& r : m_hitButton) r = {};
         for (auto& r : m_hitDeveloper) r = {};
         m_hitDevPrev = m_hitDevNext = {};
-        const bool settled = !m_options && !m_credits && !m_confirm;
+        const bool settled = !m_options && !m_credits;
         // the arrows of the page shown: the nearest swaying arrow on each side of the window's centre
         for (auto& n : m_scene.nodes()) {
             if (n.parent >= 0 || !n.show || !(starts(n.name, "STATIC_ScreenArrow") || starts(n.name, "SAFEHOUSE_Arrow"))) continue;
@@ -1040,7 +1029,7 @@ private:
         else if (isGame(p)) m_hitLogo = m_scene.rect(m_view, std::string("STATIC_Sly") + char('1' + int(gameOf(p))) + "Logo" + regionSuffix(int(gameOf(p))));
     }
     // Beside a game's logo: the padlock badge and a note when it is not installed or cannot be installed yet (Sly 4,
-    // the Hackpack), and on Sly 3's page the SafeHouse launcher's own warning that it is not fully playable yet.
+    // the Hackpack), or a note that this build has no program for the game.
     void drawGameNotes(ImDrawList* dl, Page p, float alpha) {
         const State st = state(p);
         if (st == State::Playable) return;
@@ -1063,7 +1052,7 @@ private:
                 }
             }
         } else {
-            note = tr(brand::sly3Notice);  // (Sly 3, installed)
+            note = trf("%s is still in development: this build cannot play it yet.", game(g).shortName);
             width = 420;
         }
         // the note frame: right of and under the page's centre, clear of the arrow
@@ -1181,73 +1170,6 @@ private:
         }
         ui::recordLayout("collection-developers-page", ImRect({c.x - 40 * m_s, c.y - 14 * m_s}, {c.x + 40 * m_s, c.y + 14 * m_s}));
     }
-    // Sly 3: the SafeHouse launcher's question before it starts (its words; "Don't show again" is the same setting).
-    void confirmInput(bool up, bool down, bool left, bool right, bool confirm, bool back) {
-        const ImVec2 mouse = ImGui::GetIO().MousePos;
-        int tapped = -1;
-        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-            for (int i = 0; i < 3; ++i)
-                if (m_hitConfirm[size_t(i)].Contains(mouse) && m_hitConfirm[size_t(i)].Contains(ImGui::GetIO().MouseClickedPos[0])) tapped = i;
-        if (up && m_confirmChoice != 0) m_confirmChoice = 0, sound(Sfx::Move);
-        if (down && m_confirmChoice == 0) m_confirmChoice = 2, sound(Sfx::Move);
-        if (left && m_confirmChoice == 2) m_confirmChoice = 1, sound(Sfx::Move);
-        if (right && m_confirmChoice == 1) m_confirmChoice = 2, sound(Sfx::Move);
-        if (tapped >= 0) m_confirmChoice = tapped;
-        if (back) {
-            m_confirm = false, sound(Sfx::Cancel);
-            return;
-        }
-        if (!(confirm || tapped >= 0)) return;
-        if (m_confirmChoice == 0) {
-            m_confirmHide = !m_confirmHide, sound(Sfx::Move);
-        } else if (m_confirmChoice == 1) {
-            m_confirm = false, sound(Sfx::Cancel);
-        } else {
-            m_confirm = false, m_sly3Confirmed = true;
-            if (m_confirmHide && !m_fixture.active) try {
-                    m_backend.hideSly3Notice();
-                } catch (...) {
-                }
-            sound(Sfx::Select);
-            beginLaunch(GameId::Sly3);
-        }
-    }
-    void drawConfirm(ImDrawList* dl) {
-        for (auto& r : m_hitConfirm) r = {};
-        if (!m_confirm) return;
-        const float s = m_s, W = m_size.x, H = m_size.y;
-        dl->AddRectFilled({0, 0}, m_size, draw::rgba(0x000000, 0.6f));
-        const float pw = std::min(W - 40 * s, 760 * s);
-        const ImRect pr({W * 0.5f - pw * 0.5f, H * 0.5f - 190 * s}, {W * 0.5f + pw * 0.5f, H * 0.5f + 190 * s});
-        panel(dl, pr, 1.0f);
-        captionWrapped(dl, 26 * s, {W * 0.5f, pr.Min.y + 60 * s}, pw - 60 * s, 0xFFD21E, tr("Sly 3 is in early development"));
-        const char* body = tr("Sly 3: Honor Among Thieves is not fully playable yet. Expect missing features, visual and audio problems, "
-                              "and crashes. Progress may stop at points the port cannot handle yet.");
-        const float wrap = pw - 90 * s;
-        const ImVec2 bs = ui::fonts().body->CalcTextSizeA(20 * s, FLT_MAX, wrap, body);
-        dl->AddText(ui::fonts().body, 20 * s, {W * 0.5f - std::min(bs.x, wrap) * 0.5f, pr.Min.y + 104 * s}, draw::rgba(0xFFFFFF), body, nullptr, wrap);
-        // "Don't show again" (a tick box), then Cancel and Play anyway (the menu's bordered buttons)
-        const std::string hide = std::string(m_confirmHide ? "[x] " : "[  ] ") + tr("Don't show again");
-        const ImVec2 hs = ui::fonts().tab->CalcTextSizeA(21 * s, FLT_MAX, 0, hide.c_str());
-        m_hitConfirm[0] = ImRect({W * 0.5f - hs.x * 0.5f - 22 * s, pr.Max.y - 172 * s}, {W * 0.5f + hs.x * 0.5f + 22 * s, pr.Max.y - 116 * s});
-        if (m_confirmChoice == 0) {
-            dl->AddRectFilled(m_hitConfirm[0].Min, m_hitConfirm[0].Max, draw::rgba(0xFFD21E, 0.22f), 10 * s);
-            dl->AddRect(m_hitConfirm[0].Min, m_hitConfirm[0].Max, draw::rgba(0xFFD21E, 0.9f), 10 * s, 0, 2.5f * s);
-        }
-        dl->AddText(ui::fonts().tab, 21 * s, {W * 0.5f - hs.x * 0.5f, m_hitConfirm[0].GetCenter().y - hs.y * 0.5f}, draw::rgba(0xFFFFFF), hide.c_str());
-        static const char* labels[2] = {N_("Cancel"), N_("Play anyway")};
-        for (int i = 0; i < 2; ++i) {
-            const bool on = m_confirmChoice == i + 1;
-            const float k = on ? 1.05f : 1.0f;
-            const ImVec2 c{W * 0.5f + (i ? 1.0f : -1.0f) * std::min(170 * s, pw * 0.24f), pr.Max.y - 62 * s};
-            const float hw = std::min(150 * s, pw * 0.22f) * k;
-            const ImRect r({c.x - hw, c.y - 40 * s * k}, {c.x + hw, c.y + 40 * s * k});
-            m_hitConfirm[size_t(i + 1)] = r;
-            button(dl, r, 1.0f);
-            captionCentred(dl, (on ? 24 : 22) * s, r.GetCenter(), on ? 0xFFD21E : 0xFFFFFF, tr(labels[i]));
-        }
-    }
-
     // The panels' Back button, top left, for a finger or the mouse (keys and pads have their own).
     void drawBack(ImDrawList* dl) {
         m_hitBack = {};
@@ -1266,7 +1188,6 @@ private:
         using input::Button;
         std::vector<launcher::Hint> hints;
         if (m_credits) hints = {{ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}};
-        else if (m_confirm) hints = {{ui::backButton(), GLFW_KEY_ESCAPE, N_("Back")}, {ui::confirmButton(), GLFW_KEY_ENTER, N_("Select")}};
         else if (m_options) {
             hints = {{Button::Dpad, 0, N_("Choose")}, {Button::DpadLeft, GLFW_KEY_LEFT, N_("Change")}};
             if (hasGameOptions()) {
@@ -1280,7 +1201,7 @@ private:
             const State st = state(page());
             if (page() == Page::Developers && m_devPage > 0) hints.push_back({Button::LB, GLFW_KEY_PAGE_UP, N_("Previous page")});
             if (page() == Page::Developers && m_devPage + 1 < credits::kDeveloperPages) hints.push_back({Button::RB, GLFW_KEY_PAGE_DOWN, N_("Next page")});
-            if (st == State::Playable || (st == State::InDevelopment && m_status[size_t(gameOf(page()))].runtime))
+            if (st == State::Playable)
                 hints.push_back({ui::confirmButton(), GLFW_KEY_ENTER, N_("Play")});
             else if (page() == Page::Extras) hints.push_back({ui::confirmButton(), GLFW_KEY_ENTER, N_("Select")});
         }
@@ -1809,11 +1730,9 @@ private:
     double m_time = 0, m_nextStatus = 0;
     ImVec2 m_size{1280, 720}, m_dragFrom{};
     float m_s = 1, m_cameraX = 0, m_glide = 0.1f, m_delay = 0.5f, m_inputWait = 0, m_returnFade = 0, m_launchFade = 0, m_startFade = 0;
-    int m_page = 0, m_extra = 0, m_launching = -1, m_playing = -1, m_confirmChoice = 2;
+    int m_page = 0, m_extra = 0, m_launching = -1, m_playing = -1;
     std::chrono::steady_clock::time_point m_pressedAt{};
     std::atomic<bool> m_gameShown{false}, m_gameLeaving{false};  // (the hand-off's lines, from the job's thread)
-    bool m_confirm = false, m_confirmHide = false, m_sly3Confirmed = false;
-    std::array<ImRect, 3> m_hitConfirm{};
     std::vector<ImRect> m_hitDeveloper = std::vector<ImRect>(size_t(credits::kDeveloperCount));
     std::vector<float> m_reveal = std::vector<float>(size_t(credits::kDeveloperCount));
     int m_developer = -1, m_devPage = 0;  // (the chosen developer, launcher/credits.h order; the developers' page shown)

@@ -34,7 +34,7 @@ struct GameStatus {
     bool inSteam = false; // its "Add to Steam" shortcut is in every Steam account
     bool onDesktop = false; // its desktop shortcut exists (desktop_shortcut.h)
     bool outdated = false;           // valid, but an update changed the asset format: re-extract
-    bool texturesMissing = false;    // Sly 2 installed before the texture dump came with the install (backend.h)
+    bool texturesMissing = false;    // Sly 2 or Sly 3 can export the optional texture dump (backend.h)
     std::vector<Installation> regions; // every installed region (backend.h)
     std::string region;              // the selected one (regions[].region)
     // "Sly 1 (Europe)" style suffix for texts, "" with one region
@@ -54,6 +54,9 @@ public:
     std::function<void(GameId, std::string)> reextract;
     // Sly 2's map editor (desktop: launcher/editor/editor_page.h); null where the build has none.
     std::function<void()> openEditor;
+    std::function<void()> openSly3Mods;
+    using ModPlay = std::function<void(const std::atomic<bool>&, const LogFunction&)>;
+    void playSly3Mod(ModPlay mod) { play(GameId::Sly3, false, std::move(mod)); }
     // Sly 2's translation tool (desktop: launcher/editor/loc_page.h); null where the build has none.
     std::function<void()> openLocalisation;
     // The game the running job plays, or -1.
@@ -110,8 +113,6 @@ public:
     }
     // Screenshots (--vr-fixture): the headset check's answer.
     void useVrFixture(vrprobe::State state, std::string runtime, std::string headset) { m_vr.fixture(state, std::move(runtime), std::move(headset)); }
-    // Screenshots: the Sly 3 notice shown before Play.
-    void showSly3Notice() { m_confirmSly3 = true; }
     void showSpeedrun(GameId id) { openSpeedrun(id); }
     // A game that crashed or hung (main.cpp, Job::crashed): what happened and the log folder with its report.
     void showCrash(GameId game, const std::string& message, bool report) {
@@ -196,21 +197,20 @@ public:
 #endif
         const float infoH = px(150);
         const float blockH = narrow ? infoH + (hasActions ? actionsH + px(20) : 0.0f) : std::max(infoH, actionsH);
-        // Sly 3: the early-development banner across the top of the page.
-        const float bannerH = id == GameId::Sly3 ? earlyBanner({ o.x + margin, o.y + margin }, size.x - margin * 2) + px(12) : 0.0f;
-        const float heroTop = margin + bannerH, heroBottom = size.y - margin - blockH - px(24);
+        const float contentY = o.y - ImGui::GetScrollY();
+        const float heroTop = margin, heroBottom = size.y - margin - blockH - px(24);
         if (logo.texture && heroBottom > heroTop + px(60)) {
             const float maxW = std::min(size.x * 0.6f, px(760)), maxH = (heroBottom - heroTop) * 0.92f;
             float lw = maxW, lh = lw / logo.aspect;
             if (lh > maxH) lh = maxH, lw = lh * logo.aspect;
-            const ImVec2 c{ o.x + size.x * 0.5f, o.y + (heroTop + heroBottom) * 0.5f };
+            const ImVec2 c{ o.x + size.x * 0.5f, contentY + (heroTop + heroBottom) * 0.5f };
             drawGlow(dl, c, lw * 0.78f, lh * 0.82f, g.accent, 0.38f);
             dl->AddImage(logo.texture, { std::round(c.x - lw * 0.5f), std::round(c.y - lh * 0.5f) },
                          { std::round(c.x + lw * 0.5f), std::round(c.y + lh * 0.5f) });
             recordLayout("hero-logo", ImRect({ c.x - lw * 0.5f, c.y - lh * 0.5f }, { c.x + lw * 0.5f, c.y + lh * 0.5f }));
         }
         // Title block.
-        const float blockTop = size.y - margin - blockH;
+        const float blockTop = std::max(heroTop, size.y - margin - blockH);
         const float infoW = narrow || !hasActions ? size.x - margin * 2 : size.x - margin * 2 - actionsW - px(40);
         ImGui::SetCursorPos({ margin, blockTop + (narrow ? 0.0f : std::max(0.0f, blockH - infoH)) });
         ImGui::BeginGroup();
@@ -247,6 +247,7 @@ public:
         }
         ImGui::PopTextWrapPos();
         ImGui::EndGroup();
+        const float infoBottom = ImGui::GetItemRectMax().y - contentY;
 #if defined(CANE_HACKPACK)
         if (id == GameId::Hackpack) {
             hackpackActions(s, size, margin, actionsW, narrow, blockTop, blockH, actionsH, busy, playing, installing);
@@ -256,7 +257,8 @@ public:
         if (!hasActions) return;
         // Actions.
         const float ax = narrow ? margin : size.x - margin - actionsW;
-        const float ay = narrow ? size.y - margin - actionsH : blockTop + std::max(0.0f, blockH - actionsH);
+        const float ay = narrow ? std::max(size.y - margin - actionsH, infoBottom + px(20))
+                                : blockTop + std::max(0.0f, blockH - actionsH);
         ImGui::SetCursorPos({ ax, ay });
         ImGui::BeginGroup();
         const ImVec2 cta{ actionsW, px(58) };
@@ -371,11 +373,11 @@ public:
                                                 "Saves and settings are shared by the regions.", game(id).shortName, supportedRegionList(id).c_str()).c_str());
                 next();
                 if (button(tr("Uninstall"), Tone::Secondary, { half, 0 }, Icon::Trash)) m_confirmUninstall = static_cast<int>(id);
-                // (Sly 2 installed before 2026-11-04: its texture dump, a third row of the grid; gridRows)
+                // The optional texture dump takes a third row when it is available to export.
                 if (s.texturesMissing) {
                     next();
                     if (button(tr("Export textures"), Tone::Secondary, { half, 0 }, Icon::Folder)) exportTextures(id);
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                    if (id == GameId::Sly2 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                         ImGui::SetTooltip("%s", tr("Write every texture of the game as a PNG into the game folder's Textures folder,\n"
                                           "for texture mods (about 80 MB, under a minute). Newer installs have it already."));
                 }
@@ -397,7 +399,9 @@ public:
                         case 1: openFolderSafe(m_backend.dataDir(id)); break;
                         case 2: openEditor(); break;
                         case 3: openLocalisation(); break;
-                        case 4: openSpeedrun(id); break;
+                        case 4: openFolderSafe(m_backend.userDir(id) / "Mods"); break;
+                        case 5: openSly3Mods(); break;
+                        case 6: openSpeedrun(id); break;
                         }
                     }
                 }
@@ -642,7 +646,6 @@ public:
         drawHackpackReinstall();
         drawHackpackPicker();
 #endif
-        drawSly3Notice();
         drawCrashDialog();
         drawSteamDialogs();
         drawShortcutDialogs();
@@ -820,12 +823,12 @@ private:
     }
     static int secondaryCount(GameId id, const GameStatus& s, bool) { return installable(id) && (s.assets || s.repair) ? 1 : 0; }
     // The 2-column button grid under Play: "Show progress" while installing; else Verify files / Reinstall /
-    // Add region / Uninstall (+ Export textures on a Sly 2 install from before 2026-11-04) once installed.
+    // Add region / Uninstall (+ Export textures when the selected installation has no dump) once installed.
     static int gridRows(const GameStatus& s, bool installing) {
         if (installing) return 1;
         return s.assets ? (4 + (s.texturesMissing ? 1 : 0) + 1) / 2 : 0;
     }
-    // The links under the grid: the folders, then (Sly 2, desktop) the Map Editor and the translation tool.
+    // Keep folder access available even when no desktop package manager is built.
     struct Link {
         const char* label;
         Icon icon;
@@ -834,9 +837,12 @@ private:
     std::vector<Link> links(GameId id, const GameStatus& s) const {
         std::vector<Link> out{{N_("Open save folder"), Icon::Folder, 0}};
         if (s.assets || s.repair) out.push_back({N_("Open game folder"), Icon::Folder, 1});
+        if (id == GameId::Sly3 && s.assets && openSly3Mods) out.push_back({N_("Manage mods"), Icon::Cog, 5});
+        if (id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3)
+            out.push_back({N_("Open Mods folder"), Icon::Folder, 4});
         if (id == GameId::Sly2 && s.assets && openEditor) out.push_back({N_("Map editor"), Icon::Cog, 2});
         if (id == GameId::Sly2 && s.assets && openLocalisation) out.push_back({N_("Translate"), Icon::Chat, 3});
-        if (s.assets && s.runtime && speedrunSupported(id)) out.push_back({N_("Speedrunner mode"), Icon::Star, 4});
+        if (s.assets && s.runtime && speedrunSupported(id)) out.push_back({N_("Speedrunner mode"), Icon::Star, 6});
         return out;
     }
     // (button(): a Quiet button's body text, its icon and gap, 12 px each side)
@@ -985,58 +991,6 @@ private:
         }
         ImGui::PopStyleVar();
     }
-    // Sly 3's warning banner (brand::sly3Notice) at the top of its page; returns its height.
-    float earlyBanner(ImVec2 p, float width) {
-        auto* dl = ImGui::GetWindowDrawList();
-        ImFont* f = fonts().body;
-        const float iw = px(20), padX = px(16), textW = width - padX * 2 - iw - px(12);
-        const auto t = f->CalcTextSizeA(f->FontSize, FLT_MAX, textW, tr(brand::sly3Notice));
-        const float h = std::max(px(44), t.y + px(20));
-        const ImVec2 b{ p.x + width, p.y + h };
-        dl->AddRectFilled(p, b, ink(color::warning, 0.12f), px(10));
-        dl->AddRect(p, b, ink(color::warning, 0.55f), px(10), 0, px(1));
-        drawIcon(dl, Icon::Warning, { p.x + padX + iw * 0.5f, p.y + h * 0.5f }, iw, ink(color::warning));
-        dl->AddText(f, f->FontSize, { p.x + padX + iw + px(12), std::round(p.y + (h - t.y) * 0.5f) }, ink(color::text), tr(brand::sly3Notice),
-                    nullptr, textW);
-        recordLayout("sly3-notice", ImRect(p, b));
-        return h;
-    }
-    // The one-time confirmation before Sly 3 starts ("Don't show again": launcher.json "sly3_notice_hidden").
-    void drawSly3Notice() {
-        if (m_confirmSly3) {
-            ImGui::OpenPopup("Sly 3##notice");
-            m_confirmSly3 = false;
-            m_sly3DontShow = false;
-        }
-        ImGui::SetNextWindowSize({ px(540), 0 });
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { px(24), px(22) });
-        if (ImGui::BeginPopupModal("Sly 3##notice", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
-            heading(tr("Sly 3 is in early development"));
-            textWrapped(tr("Sly 3: Honor Among Thieves is not fully playable yet. Expect missing features, visual and audio problems, "
-                        "and crashes. Progress may stop at points the port cannot handle yet."),
-                        fonts().body, color::text2);
-            gap(4);
-            toggleRow(tr("Don't show again"), &m_sly3DontShow, nullptr, px(48));
-            gap(8);
-            const float w = std::floor((ImGui::GetContentRegionAvail().x - px(12)) * 0.5f);
-            if (button(tr("Cancel"), Tone::Secondary, { w, 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-                ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
-                ImGui::CloseCurrentPopup();
-            ImGui::SameLine(0, px(12));
-            if (button(tr("Play anyway"), Tone::Cta, { w, 0 }, Icon::Play)) {
-                ImGui::CloseCurrentPopup();
-                if (m_sly3DontShow && !m_fixture) try {
-                        m_backend.hideSly3Notice();
-                    } catch (...) {
-                    }
-                m_sly3Confirmed = true;
-                play(GameId::Sly3);
-            }
-            takeFocusNow();
-            ImGui::EndPopup();
-        }
-        ImGui::PopStyleVar();
-    }
     // The call-to-action button (Play / Install), larger than the others.
     static bool bigButton(const char* label, ImVec2 size, Icon icon) {
         return button(label, Tone::Cta, size, icon, fonts().heading);
@@ -1088,14 +1042,8 @@ private:
             text += "\n" + (r.headset.empty() ? r.runtime : r.runtime.empty() ? r.headset : r.headset + " (" + r.runtime + ")");
         return text;
     }
-    void play(GameId id, bool vr = false) {
+    void play(GameId id, bool vr = false, ModPlay mod = {}) {
         if (m_job.busy) return;
-        // Sly 3 asks first (until "Don't show again").
-        if (id == GameId::Sly3 && !m_sly3Confirmed && !m_backend.sly3NoticeHidden()) {
-            m_confirmSly3 = true;
-            return;
-        }
-        m_sly3Confirmed = false;
         if (m_fixture) return;
 #if defined(CANE_PRIVATE_PS3_TOOLS)
         if (id == GameId::Sly4) {
@@ -1107,7 +1055,10 @@ private:
 #endif
         playingGame = static_cast<int>(id);
         m_job.start(std::string("Playing ") + game(id).shortName,
-                    [this, id, vr](const auto& log) { m_backend.play(id, m_job.cancel, log, {}, vr); });
+                    [&backend = m_backend, &cancel = m_job.cancel, id, vr, mod = std::move(mod)](const auto& log) {
+                        if (mod) mod(cancel, log);
+                        else backend.play(id, cancel, log, {}, vr);
+                    });
     }
     // Bentley's Hackpack is offered in builds that have it (CANE_BUILD_BENTLEY: the launcher's CANE_HACKPACK); it
     // installs from the PSN download or an RPCS3 game folder, not from a disc image (games.h installable()).
@@ -1455,7 +1406,6 @@ private:
     std::string m_crashHeading, m_crashText;
     int m_confirmUninstall = -1, m_pending = -1;
     int m_speedrunGame = -1, m_speedrunCategory = 0;
-    bool m_confirmSly3 = false, m_sly3Confirmed = false, m_sly3DontShow = false;
     std::optional<steam::Installation> m_steam;
     vrprobe::Probe m_vr;
     int m_confirmSteam = -1, m_steamGame = -1;

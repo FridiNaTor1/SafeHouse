@@ -1,0 +1,11 @@
+{
+  "format": "safehouse-mod",
+  "format_version": 1,
+  "game": "sly3",
+  "regions": ["Europe"],
+  "id": "slyforge-harbor-checker",
+  "name": "SlyForge Harbor Checker",
+  "version": "1.0.0",
+  "author": "SlyForge SDK",
+  "description": "First-party checker texture for inspecting a locally selected Sly 3 atlas replacement."
+}

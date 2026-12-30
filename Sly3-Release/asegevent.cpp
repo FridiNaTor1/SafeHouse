@@ -28,6 +28,7 @@
 #include "combo3.h"
 #include "game/scptgame3.h"
 #include "pe.h"
+#include "projectile.h"
 #include "update.h"   // (PC addition, debug menu only: Carmelita's moveset)
 #include <algorithm>
 #include <bit>
@@ -103,6 +104,15 @@ void FadeAloIn(ALO* palo, float dt)
         }
         SetFadeRate(palo, 1.0f / dt);
     }
+}
+
+// PAL 0x19977C..0x19979C sets the starting opacity, adds the instance, then
+// starts the fade. A reused instance can have its update disabled. FadeAloIn
+// re-enables it in the active table or in the flags pending registration.
+void FadeInSpawnedAlo3(ALO* palo)
+{
+    SetFade(palo, 0.01f, true, 0.0f);
+    FadeAloIn(palo, 0.5f);
 }
 
 // orig 0x00210338's part after the find (also the SCPT commands 0x2C / 0x2D)
@@ -226,11 +236,7 @@ void OnAsegaEvent(ASEGA* pasega, ASEGEV* pev)
             else if (FCidDerivedFrom(plo->Cid(), S3CID(0x72)) && g_pfnStartScpt) g_pfnStartScpt(plo, 0);
             // (Sly 3's 0x138270 case 4 adds: a fade object (0x8A, StartFadeLo 0x17D7D0) and a projectile (0x59, 0x14CE20))
             else if (FCidDerivedFrom(plo->Cid(), S3CID(0x74))) StartFadeLo(plo);
-            else if (static bool s_fWarned = false; FCidDerivedFrom(plo->Cid(), S3CID(0x4F)) && !s_fWarned)
-            {
-                s_fWarned = true;
-                std::fprintf(stderr, "aseg: event 4 on a projectile (0x14CE20) not ported\n");
-            }
+            else if (FCidDerivedFrom(plo->Cid(), S3CID(0x4F))) EndProjectileNow(static_cast<ALO*>(plo));
         }
         break;
     case 13: case 14: case 15: case 16:
@@ -260,7 +266,7 @@ void OnAsegaEvent(ASEGA* pasega, ASEGEV* pev)
             // particles draw from their own random stream (the survey's played routes keep the game's stream);
             // SLY3_ASEGPE=0 turns these effects off (debug).)
             static const bool s_fOn = [] { const char* psz = std::getenv("SLY3_ASEGPE"); return !psz || std::atoi(psz) != 0; }();
-            if (s_fOn && (!pasega->palo || pasega->palo->fInWorld)) TriggerPe(ploEffect, nullptr, true);
+            if (s_fOn && (!pasega->palo || pasega->palo->fInWorld)) TriggerPeFromAnimation(ploEffect);
             break;
         }
         BURSTPARAMS bp;

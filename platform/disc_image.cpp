@@ -15,6 +15,7 @@ namespace fs = std::filesystem;
 
 constexpr uint32_t kCdFrame = 2448;   // a CHD's CD frame: the 2352-byte sector and 96 bytes of subcode
 
+#ifndef __SWITCH__
 FILE* OpenBinary(const fs::path& file) {
 #ifdef _WIN32
     return _wfopen(file.c_str(), L"rb");
@@ -22,6 +23,7 @@ FILE* OpenBinary(const fs::path& file) {
     return std::fopen(file.c_str(), "rb");
 #endif
 }
+#endif
 
 class IsoImage final : public DiscImage {
 public:
@@ -82,18 +84,79 @@ private:
     uint64_t m_size = 0;
 };
 
+#ifdef __SWITCH__
+// libchdr seeks before every compressed hunk. Coalesce consecutive reads into larger SD
+// transfers, keeping the compressed byte cache independent of the decoded hunk cache.
+struct ChdInput {
+    explicit ChdInput(const fs::path& path) : file(path), buffer(256u << 10) {}
+    IsoImage file;
+    std::vector<uint8_t> buffer;
+    uint64_t pos = 0, begin = 0, end = 0;
+
+    size_t read(void* dst, size_t bytes) {
+        size_t done = 0;
+        while (done < bytes && pos < file.size()) {
+            if (pos < begin || pos >= end) {
+                // A random lookup (e.g. a header) may need only a few bytes.
+                const size_t window = pos == end ? buffer.size() : 16u << 10;
+                const size_t n = size_t(std::min<uint64_t>(window, file.size() - pos));
+                begin = end = pos;
+                if (!file.read(pos, buffer.data(), n)) break;
+                end += n;
+            }
+            const size_t n = std::min(bytes - done, size_t(end - pos));
+            std::memcpy(static_cast<uint8_t*>(dst) + done, buffer.data() + (pos - begin), n);
+            pos += n;
+            done += n;
+        }
+        return done;
+    }
+};
+
+const core_file_callbacks chdCallbacks = {
+    [](void* p) { return static_cast<ChdInput*>(p)->file.size(); },
+    [](void* dst, size_t size, size_t count, void* p) -> size_t {
+        if (!size || count > SIZE_MAX / size) return 0;
+        return static_cast<ChdInput*>(p)->read(dst, size * count) / size;
+    },
+    [](void*) { return 0; }, // owned by ChdImage
+    [](void* p, int64_t offset, int whence) {
+        auto& in = *static_cast<ChdInput*>(p);
+        if (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END) return -1;
+        const uint64_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? in.pos : in.file.size();
+        if (offset < 0) {
+            const uint64_t back = uint64_t(-(offset + 1)) + 1;
+            if (back > base) return -1;
+            in.pos = base - back;
+        } else {
+            if (uint64_t(offset) > in.file.size() - base) return -1;
+            in.pos = base + uint64_t(offset);
+        }
+        return 0;
+    }
+};
+#endif
+
 // A CHD's disc: a DVD (2048-byte units), or a CD's data track (its frames' sectors from where their mode puts the
 // user data: 0 for MODE1/2048, 16 for raw MODE1, 24 for raw MODE2 form 1).
 class ChdImage final : public DiscImage {
 public:
     ~ChdImage() override {
         if (m_chd) chd_close(m_chd);
+#ifndef __SWITCH__
         if (m_file) std::fclose(m_file);
+#endif
     }
     std::string open(const fs::path& file) {
+#ifdef __SWITCH__
+        m_input = std::make_unique<ChdInput>(file);
+        if (!m_input->file.opened()) return "That CHD file cannot be opened.";
+        const chd_error error = chd_open_core_file_callbacks(&chdCallbacks, m_input.get(), CHD_OPEN_READ, nullptr, &m_chd);
+#else
         m_file = OpenBinary(file);
         if (!m_file) return "That CHD file cannot be opened.";
         const chd_error error = chd_open_file(m_file, CHD_OPEN_READ, nullptr, &m_chd);
+#endif
         if (error != CHDERR_NONE) {
             m_chd = nullptr;
             if (error == CHDERR_REQUIRES_PARENT) return "That CHD needs its parent CHD: convert the disc to a CHD of its own.";
@@ -126,7 +189,9 @@ public:
         auto* out = static_cast<uint8_t*>(data);
         while (size) {
             const uint32_t within = uint32_t(offset % kIsoSector);
-            const size_t n = std::min<size_t>(size, kIsoSector - within);
+            // DVD units are contiguous within a hunk. CD frames have a header and padding.
+            const size_t available = m_unitBytes == kIsoSector ? m_hunkBytes - offset % m_hunkBytes : kIsoSector - within;
+            const size_t n = std::min(size, available);
             if (!Unit(offset / kIsoSector, m_sectorOffset + within, out, n)) return false;
             out += n;
             offset += n;
@@ -136,7 +201,7 @@ public:
     }
 
 private:
-    // `size` bytes at `offset` in unit `unit` (a unit never spans two hunks)
+    // Read up to the end of the hunk containing this unit.
     bool Unit(uint64_t unit, uint32_t offset, void* data, size_t size) {
         const uint64_t byte = unit * m_unitBytes + offset;
         const uint64_t hunk = byte / m_hunkBytes;
@@ -151,7 +216,11 @@ private:
         return true;
     }
 
+#ifdef __SWITCH__
+    std::unique_ptr<ChdInput> m_input;
+#else
     FILE* m_file = nullptr;
+#endif
     chd_file* m_chd = nullptr;
     uint32_t m_hunkBytes = 0, m_unitBytes = 0, m_sectorOffset = 0;
     uint64_t m_size = 0, m_cached = ~uint64_t(0);

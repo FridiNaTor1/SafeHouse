@@ -635,6 +635,7 @@ private:
     std::map<uint32_t, AnimSet> m_animSets;
     std::map<uint32_t, int> m_instanceByHash;      // agl instance index by name hash (the level's own)
     std::vector<std::unique_ptr<Entity>> m_entities;
+    bool m_entitiesInOrder = true;   // of their ids (one spawned while another was being made may come before it): Get
     std::map<uint32_t, std::vector<int>> m_listeners;   // group hash -> its listener entities (registration order)
     std::vector<ListenerEvent> m_events;                // the queue (FUN_0048f820's, 0x80 records)
     int m_nextId = 1;

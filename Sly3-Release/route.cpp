@@ -81,7 +81,7 @@ namespace
 struct PRESSR { int at = 1, c = 1, axis = -1; uint16_t grf = 0; uint8_t b = 0x80; };
 struct STEPR
 {
-    enum { Move, Wait, Input, Aim, WaitObj, Chase, Point, Teleport, WaitTask, TaskReq, WaitClock, Giver, IntoVol, SetPos, OnLo, Tail, SkipIf, SetPosLo, WaitScpt, HackDock, NoJt, WarpWorld, StartScpt, Wear, Password, Photo, Gadget, WaitPo, DrivePath, Dogfight, Row, Sail, Broadside, WaitCmd, HoldBtn } kind = Wait;
+    enum { Move, Wait, Input, Aim, WaitObj, Chase, Point, Teleport, WaitTask, TaskReq, WaitClock, Giver, IntoVol, SetPos, OnLo, Tail, SkipIf, SetPosLo, WaitScpt, HackDock, NoJt, WarpWorld, StartScpt, Wear, Password, Photo, Gadget, WaitPo, DrivePath, Dogfight, Row, Sail, Broadside, WaitCmd, HoldBtn, Loop, EndLoop } kind = Wait;
     float h = 0; bool fH = false;
     int cid = 0, oid = 0;
     int frames = 0;
@@ -127,6 +127,8 @@ struct ROUTE
     std::vector<STEPR> astep;
     std::FILE* pfTrace = nullptr;
     uint16_t grfHeld = 0;   // (holdbtn: buttons kept down from step to step)
+    struct LOOP { int istep = 0, iend = 0, c = 0, cCmd0 = 0; };
+    std::vector<LOOP> aloop;   // (loop: the running loops, the innermost last: their steps, the round, their command's count at the start)
 };
 ROUTE& Route()
 {
@@ -339,6 +341,15 @@ void Load()
             s.oid = std::atoi(f[1].c_str()); s.cid = std::atoi(f[2].c_str()); s.frames = std::atoi(f[3].c_str());
             s.x = f.size() >= 5 && f[4] == "ever" ? 1.0f : 0.0f;
         }
+        else if (f[0] == "loop" && f.size() >= 4)
+        {
+            // loop N OID IDX ... endloop (Sly 3): the steps between are played again until command IDX of script OID has run
+            // since the loop's start (checked every frame; IDX -1: until task OID's state is 2 or more), N rounds at most.
+            // A step that fails starts the next round instead of failing the route: a fight whose misses are random
+            s.kind = STEPR::Loop; s.frames = 0;
+            s.jump = std::atoi(f[1].c_str()); s.oid = std::atoi(f[2].c_str()); s.cid = std::atoi(f[3].c_str());
+        }
+        else if (f[0] == "endloop") { s.kind = STEPR::EndLoop; s.frames = 0; }
         else if (f[0] == "waitscpt" && f.size() >= 3)
         {
             // waitscpt OID N: until script OID starts again (a start after the step's own start; N frames, then on)
@@ -584,6 +595,14 @@ bool FNearestObj(int cid, int oid, float x, float y, glm::vec3* ppos, const floa
 }
 }  // namespace
 
+extern std::unordered_map<int64_t, int> g_mpcScptCmdExec3;  // game/scptgame3.cpp
+// (how often a script's command has run)
+static int CScptCmdRuns(int oid, int icmd)
+{
+    const auto it = g_mpcScptCmdExec3.find((int64_t(oid) << 16) | icmd);
+    return it == g_mpcScptCmdExec3.end() ? 0 : it->second;
+}
+
 // (joy.cpp's UpdateJoy: the program's pad sample of this frame, replacing the scripted presses once it runs)
 bool FRouteSample(int frame, uint16_t* pgrf, uint8_t abAxis[4])
 {
@@ -636,6 +655,23 @@ bool FRouteSample(int frame, uint16_t* pgrf, uint8_t abAxis[4])
         for (const auto& up : g_psw->aploAll)
             if (GUARD* pg = FCidDerivedFrom(up->Cid(), S3CID(0x38)) ? PguardFromLo(up.get()) : nullptr)
                 pg->n33C = std::min(pg->n33C, std::atoi(s_szMax));
+    const auto fLoopOver = [&](const ROUTE::LOOP& loop) {
+        const STEPR& l = r.astep[loop.istep];
+        return l.cid >= 0 ? CScptCmdRuns(l.oid, l.cid) > loop.cCmd0 : g_psw && NTaskStateOid(l.oid, nullptr) >= 2;
+    };
+    for (size_t i = 0; i < r.aloop.size(); ++i)   // (an outer loop's end ends the inner ones)
+        if (fLoopOver(r.aloop[i]))
+        {
+            std::printf("route: the loop of step %d is over in round %d (frame %d t %.3f)\n", r.aloop[i].istep + 1, r.aloop[i].c, frame, g_clock.t);
+            r.istep = r.aloop[i].iend;   // (on to the step after it)
+            r.aloop.resize(i);
+            r.fAdvance = true, r.fFailed = r.fDone = false;
+        }
+    if (r.fFailed && !r.aloop.empty())
+    {
+        r.istep = r.aloop.back().iend - 1;   // (to the loop's end, which starts the next round)
+        r.fAdvance = true, r.fFailed = false;
+    }
     if (r.astep.empty() || r.fDone || r.fFailed) return false;
     if (r.frameStart < 0)
     {
@@ -664,6 +700,31 @@ bool FRouteSample(int frame, uint16_t* pgrf, uint8_t abAxis[4])
         }
         s = &r.astep[r.istep];
         std::printf("route: step %d at frame %d (t %.3f)\n", r.istep + 1, frame, g_clock.t);
+    }
+    if (s->kind == STEPR::Loop)
+    {
+        ROUTE::LOOP loop{r.istep, r.istep, 1, s->cid >= 0 ? CScptCmdRuns(s->oid, s->cid) : 0};
+        int c = 0;
+        for (int i = r.istep; i < static_cast<int>(r.astep.size()); ++i)
+        {
+            c += r.astep[i].kind == STEPR::Loop ? 1 : r.astep[i].kind == STEPR::EndLoop ? -1 : 0;
+            loop.iend = i;
+            if (!c) break;
+        }
+        r.aloop.push_back(loop);
+        r.fAdvance = true;
+        return false;
+    }
+    if (s->kind == STEPR::EndLoop)
+    {
+        if (!r.aloop.empty() && ++r.aloop.back().c <= r.astep[r.aloop.back().istep].jump) r.istep = r.aloop.back().istep;
+        else if (!r.aloop.empty())
+        {
+            std::printf("route: the rounds of step %d's loop are used up (frame %d t %.3f)\n", r.aloop.back().istep + 1, frame, g_clock.t);
+            r.aloop.pop_back();
+        }
+        r.fAdvance = true;
+        return false;
     }
     const int rel = frame - r.frameStep + 1;
     LO* plo = g_psw ? PloPoCurrent(g_psw) : nullptr;

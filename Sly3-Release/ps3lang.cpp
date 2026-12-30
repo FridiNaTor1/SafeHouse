@@ -14,6 +14,7 @@
 // apart). The French / Spanish imported from the PS3 are subtitles over the English voices
 // (language.json "voice": "English"); a European disc imported later adds the voices.
 
+#include "langids.h"
 #include "langstore.h"
 
 #include "region.h"
@@ -34,8 +35,6 @@
 #include <map>
 #include <set>
 
-#include "../platform/brx_decompress.h"
-#include <span>
 namespace fs = std::filesystem;
 using json = nlohmann::ordered_json;
 
@@ -155,25 +154,8 @@ int ImportPs3LanguagesCommand(const std::string& source, const std::string& dirO
         }
         world.clear();
     };
-    // (Sly 3's PS3 worlds: the PS2 world format in its LZSS, each starting a sector: a literal run's flag byte 0xFF,
-    // then the prefixes' two counts and the group count, then the first group's name "FK$X...")
-    auto kindOf = [](const uint8_t* p) -> char {
-        if (const char k = Ps3KindOfSector(p)) return k;
-        // (the start of a world: the sector decompressed alone shows the first group's name in its first bytes; a
-        // sector inside a stream starts with no flag byte of its own and decodes to garbage)
-        if (!(p[0] & 1)) return 0;
-        try
-        {
-            const std::vector<uint8_t> ab = cane::decompressBrx(std::span<const uint8_t>(p, 256), 4096);
-            const size_t n = std::min<size_t>(ab.size(), 192);
-            for (size_t i = 2; i + 4 <= n; ++i)
-                if (!std::memcmp(ab.data() + i, "FK$X", 4)) return 'w';
-        }
-        catch (...) {}
-        return 0;
-    };
     auto sector = [&](const uint8_t* p) {
-        if (const char k = kindOf(p))
+        if (const char k = Ps3KindOfSector(p))
         {
             finish();
             kindCur = k;
@@ -252,6 +234,7 @@ int ImportPs3LanguagesCommand(const std::string& source, const std::string& dirO
         lj["name"] = d.name;
         lj["code"] = d.code;
         lj["script"] = "latin";
+        lj["ids"] = SZ_LANGUAGE_IDS;   // (langids.h)
         if (!lj.contains("source")) lj["source"] = "The Sly Collection (PS3)";
         std::error_code ecd;
         if (!fs::is_directory(dir / "Dialog", ecd)) lj["voice"] = "English";   // (no lines of its own: the English voices)

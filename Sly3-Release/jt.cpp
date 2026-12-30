@@ -28,6 +28,11 @@
 
 using cmm::F32;
 
+int NHookKind(const LO* plo)
+{
+    return static_cast<int>(plo->U32Field(0, FIsLoDerivedFrom(plo, S3CID(0x28)) ? 0x148 : 0x124, 0));
+}
+
 namespace
 {
 struct JTLDEF
@@ -57,6 +62,26 @@ const JTLDEF c_ajtldef[JTL_Max] = {
     {23, 0x1844A0, 0x130, 0x1A25B0, 0, 0x120}, // JTL_Hook (cid 0x1B CRAWLHOOK; Sly 3 0x19, getter 0x2BE450)
 };
 constexpr int c_slotAdd3 = 19;  // (Sly 2's slot 23)
+
+// BRX translates options with a Sly 2 counterpart to the storage keys in
+// eopid2.inc. These keys are not executable addresses in the Sly 3 ELF.
+uint32_t DescGetter2(JTL jtl)
+{
+    switch (jtl)
+    {
+    case JTL_Ledge: return 0x2599F8;
+    case JTL_Wall:  return 0x259A08;
+    case JTL_Swing: return 0x259A18;
+    case JTL_Jump:  return 0x259A28;
+    case JTL_Use:   return 0x259A38;
+    case JTL_Hook:  return 0x259A48;
+    case JTL_Jump2: return 0x259A78;
+    case JTL_Pipe:  return 0x259B00;
+    case JTL_Rail:  return 0x259B10;
+    case JTL_Spire: return 0x259C10;
+    default:        return 0;
+    }
+}
 
 // the description getters of the load's options (grf 0x2000): each returns the object plus its part's offset. Sly 3's
 // are one-instruction getters `jr ra; addiu v0, a0, ib` (0x2BE3D8 ...): any such getter whose offset is a description
@@ -119,6 +144,9 @@ JTL JtlDescFromLo(LO* plo)
 bool FSafeTargetReattach(LO* plo)
 {
     if (!plo) return false;
+    // Sly 3's cane hooks are RESPONSE targets. Without the same active
+    // list as ChooseJumpTarget the recovery jump ends in free fall.
+    if (FJtInList(plo, JTL_Jump2)) return true;
     for (CID cid : {S3CID(0x13), S3CID(0xB), S3CID(0xD), S3CID(0x27), S3CID(0xC), S3CID(0x22), S3CID(0x26)})
         if (cid >= 0 && FIsLoDerivedFrom(plo, cid)) return true;
     return false;
@@ -130,13 +158,21 @@ const std::vector<LO*>& AploJtList(SW* psw, JTL jtl)
     std::vector<LO*>& a = s_aaplo[jtl];
     a.clear();
     if (!psw) return a;
-    for (CID cid = 0; cid < CID_Max; ++cid)
+    // (the classes whose objects the list takes: worked out once, the classes do not change while the game runs)
+    static std::array<std::vector<CID>, JTL_Max> s_aacid;
+    static std::array<uint32_t, JTL_Max> s_aserial{};
+    if (s_aserial[jtl] != g_serialClasses)
     {
-        const CLS& c = g_acls[cid];
-        if (!FJtListAdd(c, jtl)) continue;
-        for (LO* plo : psw->mpcidaplo[cid])
-            if (FJtInList(plo, jtl)) a.push_back(plo);
+        s_aacid[jtl].clear();
+        for (CID cid = 0; cid < CID_Max; ++cid)
+            if (FJtListAdd(g_acls[cid], jtl)) s_aacid[jtl].push_back(cid);
+        s_aserial[jtl] = g_serialClasses;
     }
+    for (CID cid : s_aacid[jtl])
+        for (LO* plo : psw->mpcidaplo[cid])
+        {
+            if (plo && plo->pcls == &g_acls[cid] ? plo->fInWorld && !plo->fRemoved : FJtInList(plo, jtl)) a.push_back(plo);
+        }
     (void)s_pswLists;
     (void)s_nStampLists;
     return a;
@@ -152,14 +188,15 @@ uint32_t GrfPlayerOfCid(CID cid) { return cid == S3CID(0x35) ? 1u : cid == S3CID
 //   the loader's setter options, in their order: EOPID 1073 (0x184028, objects: each listed one's +0x1000 ORed in, after
 //   the load by 0x13E5E0) and EOPID 1074 (0x184040, a class: 0x34 all = 7, 0x35 Sly |= 1, 0x37 Bentley |= 2, 0x36
 //   Murray |= 4);
-//   0x183F50 (the use's PostLoad): 0 -> 7.
+//   the use's PostLoad supplies the default when the mask is zero (Sly 2 0x183F50: 7, Sly 3 0x1A1E58: 0xFF).
 // R49: 1074 was not applied, so the uses only Murray may take (Ep4 Trojan Tank's crank bars 80399 / 80401: 1074 = 0x36)
 // were everybody's; Sly took them and the use's script waited for Murray forever.
 uint32_t UseMaskInit(LO* plo, uint32_t ib)
 {
+    constexpr uint32_t defaultMask = 0xffu;
     const uint32_t uCached = plo->U32Field(0, ib + 0x20, 0xFFFFFFFFu);  // (Sly 3: the mask is +0x20)
     if (uCached != 0xFFFFFFFFu) return uCached;
-    if (!g_psw) return FIsLoDerivedFrom(plo, S3CID(0x24)) ? 4u : 7u;
+    if (!g_psw) return FIsLoDerivedFrom(plo, S3CID(0x24)) ? 4u : defaultMask;
     uint32_t mask = FIsLoDerivedFrom(plo, S3CID(0x24)) ? 4u : 0u;
     for (const OPT& o : plo->aopt)
     {
@@ -178,7 +215,7 @@ uint32_t UseMaskInit(LO* plo, uint32_t ib)
             }
         }
     }
-    if (!mask) mask = 7u;
+    if (!mask) mask = defaultMask;
     if (std::getenv("SLY2N_JTPRINT")) std::printf("jt use %d: players 0x%X\n", plo->oid, mask);
     plo->SetField(0, ib + 0x20, mask);
     return mask;
@@ -206,6 +243,9 @@ JTDESC JtDescOf(LO* plo, JTL jtl)
         const uint32_t pfn = static_cast<uint32_t>(key >> 32), off = static_cast<uint32_t>(key);
         uint32_t sub;
         if (pfn == 0 && off >= ib && off < ib + 0x28) sub = off - ib;
+        // A missing height leaves FLT_MAX, letting Circle select an old grip
+        // far below Sly. Only accept this list's translated description.
+        else if (pfn && pfn == DescGetter2(jtl) && off <= 0x1C) sub = off == 0x1C ? 0x20 : off;
         else if (FDescGetter(pfn) && off < 0x28) sub = off;
         else continue;
         float g;
@@ -217,9 +257,15 @@ JTDESC JtDescOf(LO* plo, JTL jtl)
         case 0x10: d.prio = static_cast<int>(u); break;
         case 0x14: d.id = static_cast<int>(u); break;
         case 0x18: d.kind = u; break;
-        case 0x20: d.mask = u; break;  // orig3: the players' mask moved to +0x20 (EOPID 913; +0x1C is new, 1 by the ctor 0x1A0708)
+        case 0x20: d.mask = u; break;  // orig3: the players' mask moved to +0x20 (+0x1C is new, 1 by the ctor 0x1A0708)
         default: break;
         }
+    }
+    if (jtl == JTL_Use)
+    {
+        // The USE players' mask can live at its mapped Sly 2 field key (EOPID 1178).
+        const OPTFIELDKEY key = OptionFieldKey(plo->Cid(), 1178);
+        if (key.fValid) d.mask = plo->U32Field(key.pfnGet, key.ib, d.mask);
     }
     return d;
 }
@@ -534,7 +580,8 @@ glm::vec3 PosJt(LO* plo, JTL jtl, ACTOR* pa, float g)
     const CRV* pcrv = FIsLoDerivedFrom(plo, S3CID(0x0A)) ? PcrvFromLo(plo) : nullptr;
     switch (jtl)
     {
-    case JTL_Point: return PosJtLo(plo) + glm::vec3(0.0f, 0.0f, -150.0f);  // 0x184F98, D_002BE910
+    case JTL_Jump2:  // PAL 0x1A37F8 rates the point 150 below the hook. Sparkles use the anchor itself.
+    case JTL_Point: return PosJtLo(plo) + glm::vec3(0.0f, 0.0f, -150.0f);
     case JTL_Pipe:
     {
         // 0x1C3A08: the pipe's point, 50 out of its frame's x row
@@ -983,9 +1030,9 @@ void UpdateJtCandidates(ACTOR* pa, uint32_t grf)
     if (grf & 0x400) scan(JTL_Spire);
     if (grf & 0x200) scan(JTL_Rail);
     if (grf & 2) scan(JTL_Pipe);
-    if (grf & 1)
-        for (LO* plo : AploJtList(g_psw, JTL_Point))
-            if (FIsLoDerivedFrom(plo, S3CID(0x13)) && (plo->U32Field(0, 0xE8, 0) & 1)) RateJt(pa, pos, plo, JTL_Point, aent, 4);
+    // PAL 0x1B67AC uses the same list and +0xEC descriptions as Circle targeting
+    // (0x1BC42C). The old point list is empty in Sly 3.
+    if (grf & 1) scan(JTL_Jump2);
     if (grf & 0x20) scan(JTL_Swing);
     int n = 4;
     if (!aent[3].plo)

@@ -1,0 +1,9 @@
+# From the episode chooser save, open Two Player and start Hackathon.
+after-warp 0
+waitcmd 4268 33 5500 ever
+input 80 START@19+5
+wait 350
+input 720 UP@30+5,UP@140+5,UP@250+5,UP@360+5,UP@470+5,UP@580+5,CROSS@690+5
+wait 240
+input 200 DOWN@20+5,CROSS@130+5
+wait 650

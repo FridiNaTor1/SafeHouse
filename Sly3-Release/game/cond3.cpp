@@ -107,7 +107,8 @@ bool FApplyCondSetOption3(const OPT& opt)
         default: return false;
         }
     }
-    switch (g_disc.U32Elf(va + ((grf & 0x100) ? 0x1C : 0x14)))
+    const uint32_t setter = g_disc.U32Elf(va + ((grf & 0x100) ? 0x1C : 0x14));
+    switch (setter)
     {
     case 0x1691B0: g_condset3.rgbaFog = uint32_t(v.n); AdjustRgba(&g_condset3.rgbaFog); return true;   // (then 0x236908: the 3-D mode's)
     case 0x1691E0:

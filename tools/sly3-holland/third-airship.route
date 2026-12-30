@@ -1,0 +1,9 @@
+# Wait for the next crossing. The third landing reaches task 3274 before 3271.
+wait 185
+aim 42 -5800 -770 run -
+aim 56 -6050 530 run CROSS@15+6
+wait 129
+aim 322 -3810 3720 walk R1@0+322
+wait 100
+chase 0x2F 115437 65 174 2900 5200 run follow press=CIRCLE@15+5,CIRCLE@42+5
+wait 260

@@ -15,6 +15,8 @@ void main()
 {
     vec4 c = texture(uTex0, vUvFog.xy) * vColor;
     c.rgb = c.rgb + vUvFog.z * (FC(6).rgb - c.rgb);
+#ifndef NOKILL
     if (c.a <= FC(7).x) discard;
+#endif
     fragColor = c;
 }

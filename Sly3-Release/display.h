@@ -16,6 +16,9 @@
 #include <string>
 
 struct GLFWwindow;
+#ifdef _WIN32
+inline GLFWwindow* g_slyStudioViewport = nullptr;
+#endif
 
 // The aspect modes (values = system_settings.h AspectValue = Sly1-Release gl.h AspectMode).
 enum DISPASPECT
@@ -44,6 +47,7 @@ struct DISPLAY
     // else "<name> | <n> | <x>,<y>"; not connected: the primary one. Desktop only (the menus hide it elsewhere and in VR).
     std::string monitor;
     bool fVsync = false;
+    bool fNativeOpenGLPresentation = false;
     // Native QoL, always on (not in Settings.ini; the launcher dropped its toggle 2026-11-05; --wide-backgrounds 0 or
     // SLY2N_WIDEBG=0 turns it off): the 2D's full-screen backgrounds
     // (vector polygons on the 4:3 canvas's edges: the binocucom's surround, the pause menu's backdrop, the cut
@@ -66,6 +70,8 @@ struct DISPLAY
     bool fFastShadows = false;
     // Settings.ini [Graphics] Outline Thickness (%): the cel outlines' width, 100 the original's (render.cpp)
     int outlineThickness = 100;
+    // Settings.ini [Graphics] Brightness: the gamma the picture is shown with, 1 the original's (gl.cpp FDrawBrightness)
+    float gamma = 1.0f;
     // Upscaling (Settings.ini [Display] Upscaling, Upscaling Method / Preset / Sharpness; --upscale, fsr.h; default
     // off = the current pictures): on, the scene renders at the preset's fraction of the picture (in place of the
     // internal resolution) and the method (FSR 1: EASU + RCAS) scales it up; the HUD, menus and overlays then draw at
@@ -119,6 +125,7 @@ struct SAVEOPTS
     // (flags "fUseHeadset": the sound manager's +0x10, sound.cpp UpdateMicNoise / spiop's headset tracks)
     std::string outputDevice, inputDevice, headsetOutputDevice;
     bool fHeadset = false;
+    bool fControllerSpeaker = false;
     // (texmod.h: Settings.ini [Graphics] Texture Cache / Texture Streaming)
     bool fTextureCache = cane::settings::kTextureCacheDefault != 0;
     bool fTextureStreaming = cane::settings::kTextureStreamingDefault != 0;

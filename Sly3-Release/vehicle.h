@@ -8,7 +8,6 @@
 #include "vecmat.h"
 #include <array>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 struct ALO; struct LO; struct XF; struct XP; struct SMA; struct SM;
@@ -60,7 +59,6 @@ struct VEHICLERC3
     float hurtTime = 1, hurt = 0;                         // +0x398 / +0x39C
     LO* resource = nullptr; LO* launcher = nullptr;       // +0x3A4 / +0x3A8
     std::vector<LO*> muzzles, flashes; int cursor = 0;    // +0x3AC.. / +0x3C4.. / +0x3C0
-    std::unordered_map<LO*, float> launched;              // (native: our shots in flight, by their launch time)
     float rate = 10, offset = 3000;                       // +0x3D8 / +0x3DC
     LO* region = nullptr; float nextShot = 0;             // +0x3E0 / +0x3E4
     float heat = 0; bool saturated = false;               // +0x404 / +0x408
@@ -70,6 +68,9 @@ struct VEHICLERC3
     bool trailOn = true; float trailStamp = 0;            // +0x458 / +0xC60
     std::vector<std::pair<glm::vec3, glm::mat3>> trail;   // +0x45C.. (newest first, 32)
     glm::mat3 jumpBasis{1.0f}; glm::vec3 jumpTarget{0};   // +0xC70 / +0xCA0
+    LO* dust[4]{};                                        // the wheels' +0x50 (options 1810..1813; the truck's 1618..1621)
+    int engineId = -1, revId = -1;                        // +0x3EC / +0x3F8 (options 1836 / 1837)
+    CSndRef engine, rev; float load = 0; bool air = false;   // +0x3E8 / +0x3F4, +0x3F0, +0x3FC
     float jumpDuration = 0; glm::mat3 jumpStart{1.0f};   // +0xCB0; the basis at the jump's start (orig: +0xCB4 / +0xCC0 its angle / axis)
 };
 // Sly 3 class 0x51, the Ep2 dump truck (orig3 0x279DD8..0x27CBE0, game/dumptruck3.cpp): the RC car's sibling (the
@@ -84,7 +85,6 @@ struct VEHICLETRUCK3
     XP* impacts = nullptr;                                // +0x358: the body's contacts of the frame
     cmm::LM impactRange{250, 2000};                       // +0x35C (option 1622)
     LO* impactPe = nullptr; float impactTime = 0;         // +0x364 (option 1623) / +0x368
-    LO* dust[4]{};                                        // the wheels' +0x50 (options 1618..1621)
     int sounds[7]{-1, -1, -1, -1, -1, -1, -1};           // +0x3C8..+0x3E0 (options 1637..1643): engine 0 / 1, the
                                                           // two drive loops, reverse, (unused), horn
     CSndRef engine[2], loops[2], reverse, horn;           // +0x3E4 / +0x3E8, +0x3EC / +0x3F0, +0x3F4, +0x3FC

@@ -1,0 +1,26 @@
+# The Black Baron fight (tasks 3314-3318, 1821) from checkpoint 21:3303, on any disc, no task forced.
+# SLY2N_ROUTE=black-baron.route@0 SLY2N_HOLDHP=40 SLY2N_RANDSEED=2 SLY2N_FASTDIALOG=1 .. --world 21:3303 --headless --fixed-dt --frames 40000
+# (a seed where the player follows a guard over the wing's edge as the wave's last scene starts falls for ever)
+after-warp 0
+waittask 3314 1 4000
+waittask 3314 1 3000
+loop 30000 3314 -1
+chase 0x3F -1 -1 150 -300 900 run follow press=SQUARE@13+4,SQUARE@31+4,SQUARE@46+4
+endloop
+waittask 3315 1 3000
+loop 30000 3315 -1
+chase 0x3A -1 -1 150 -300 900 run follow press=SQUARE@13+4,SQUARE@31+4,SQUARE@46+4
+endloop
+waittask 3316 1 3000
+loop 30000 3316 -1
+chase 0x3F -1 -1 150 -300 900 run follow press=SQUARE@13+4,SQUARE@31+4,SQUARE@46+4
+endloop
+waittask 3317 1 3000
+loop 30000 3317 -1
+chase 0x3A -1 -1 150 -300 900 run follow press=SQUARE@13+4,SQUARE@31+4,SQUARE@46+4
+endloop
+waittask 3318 1 3000
+loop 30000 3318 -1
+chase 0x3F -1 -1 150 -300 900 run follow press=SQUARE@13+4,SQUARE@31+4,SQUARE@46+4
+endloop
+waittask 1821 2 4000

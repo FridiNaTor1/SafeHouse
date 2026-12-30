@@ -10,6 +10,11 @@
 // as the original's gvs_camToLightClipMtx); uP0: x the texel (1 / 1024), y the fade start, z the fade range,
 // w the depth bias; uP1: x near, y far, z / w the alphas (others, characters); uP2: x, y cascade 0 / 1 drawn, z the
 // characters' fade-in depth (gps_vShadowParams1.x).
+// DIRECT (the Switch, agl_frame.cpp applyShadows): the shadow itself over the scene, without a mask: 1 the scene's other
+// pixels, 2 the characters'.
+#ifndef DIRECT
+#define DIRECT 0
+#endif
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 fragColor;
 uniform sampler2D uTex0;
@@ -20,6 +25,9 @@ uniform vec4 uCam1[4];
 uniform vec4 uP0;
 uniform vec4 uP1;
 uniform vec4 uP2;
+#if DIRECT != 0
+uniform vec4 uColour;
+#endif
 // the RSX's depth-compare lookup with linear filtering: the four texels around uv, each 1 where the pixel is behind
 // the caster (in shadow), weighted bilinearly; ONF: one lookup, faded in over uP2.z of light depth between the caster
 // (the map's depth at the pixel) and the pixel.
@@ -59,6 +67,15 @@ void main()
     // the view distance's fade (gps_vCamDepthParams, gps_vShadowParams.zw)
     float zv = 2.0 * uP1.x * uP1.y / (uP1.y + uP1.x - ndc.z * (uP1.y - uP1.x));
     float keep = 1.0 - clamp((zv - uP0.y) / uP0.z, 0.0, 1.0);
+    if (keep <= 0.0)   // past the fade
+    {
+#if DIRECT != 0
+        fragColor = vec4(0.0);
+#else
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+#endif
+        return;
+    }
     vec2 left = vec2(1.0);   // what the cascades leave of the picture: (others, characters)
     float h = uP0.x;
     if (uP2.x > 0.5)
@@ -66,9 +83,16 @@ void main()
         vec3 l = lightPos(uCam0, ndc);
         if (inside(l))
         {
+            vec2 a = vec2(0.0);
+#if DIRECT != 2
             float s = pcf0(l.xy, l.z) + pcf0(l.xy + vec2(h, h), l.z) + pcf0(l.xy - vec2(h, h), l.z) + pcf0(l.xy + vec2(h, -h), l.z)
                     + pcf0(l.xy + vec2(-h, h), l.z);
-            left *= 1.0 - vec2(s * 0.2 * uP1.z, onf0(l)) * keep;
+            a.x = s * 0.2 * uP1.z;
+#endif
+#if DIRECT != 1
+            a.y = onf0(l);
+#endif
+            left *= 1.0 - a * keep;
         }
     }
     if (uP2.y > 0.5)
@@ -76,10 +100,23 @@ void main()
         vec3 l = lightPos(uCam1, ndc);
         if (inside(l))
         {
+            vec2 a = vec2(0.0);
+#if DIRECT != 2
             float s = pcf1(l.xy + vec2(0.0, 0.5 * h), l.z) + pcf1(l.xy - vec2(0.5 * h), l.z) + pcf1(l.xy + vec2(0.5 * h, -0.5 * h), l.z);
-            left *= 1.0 - vec2(s * (1.0 / 3.0) * uP1.z, onf1(l)) * keep;
+            a.x = s * (1.0 / 3.0) * uP1.z;
+#endif
+#if DIRECT != 1
+            a.y = onf1(l);
+#endif
+            left *= 1.0 - a * keep;
         }
     }
     vec2 a = 1.0 - left;
+#if DIRECT == 1
+    fragColor = vec4(uColour.rgb, a.x);
+#elif DIRECT == 2
+    fragColor = vec4(uColour.rgb, a.y);
+#else
     fragColor = vec4(a, 0.0, 1.0);
+#endif
 }

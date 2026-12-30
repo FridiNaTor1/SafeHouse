@@ -40,16 +40,31 @@ jobs:
           - { os: macos-15, target: macOS-arm64 }
           - { os: macos-15-intel, target: macOS-x86_64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           submodules: true   # Sly1/ (the Sly 1 game, cmake/sly1.cmake)
 
+      # (glslang + spirv-cross: Sly 1's programs as Metal Shading Language, cmake/metal_shaders.py)
       - name: Build tools
-        # (glslang + spirv-cross: Sly 1's programs as Metal Shading Language, cmake/metal_shaders.py)
-        run: brew install ninja nasm glslang spirv-cross
+        run: brew install ninja nasm ${{ matrix.target == 'macOS-arm64' && 'glslang spirv-cross' || '' }}
+
+      # Homebrew compiles these and CMake from source on Intel, which took most of the job's time.
+      - name: Shader tools cache (Intel)
+        if: matrix.target == 'macOS-x86_64'
+        id: tools-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/shader-tools
+          key: shader-tools-${{ matrix.target }}-${{ hashFiles('scripts/macos/intel-tools.sh') }}
+
+      - name: Shader tools (scripts/macos/intel-tools.sh)
+        if: matrix.target == 'macOS-x86_64'
+        run: |
+          [ -x "$RUNNER_TEMP/shader-tools/bin/spirv-cross" ] || scripts/macos/intel-tools.sh "$RUNNER_TEMP/shader-tools"
+          echo "$RUNNER_TEMP/shader-tools/bin" >> "$GITHUB_PATH"
 
       - name: FFmpeg cache (keyed on the recipe)
         id: ffmpeg-cache

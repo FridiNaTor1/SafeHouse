@@ -40,8 +40,6 @@ bool FGameSaveIdentityValid(const GAMESAVE& gs);   // orig3 0x21C198
 CRef RefGetProgress(const std::vector<std::string>& apath);
 // writes a value at a path (orig 0x1D80C8); false when the path does not resolve or the kind differs
 bool FSetProgress(const std::vector<std::string>& apath, const CRef& ref);
-// A boolean of the save's settings ("flags" <name>: fReverseLookAround, fReverseAim, ...), false when unset.
-bool FSettingFlag(const char* name);
 // orig 0x1D8C10: the address of a path's int / float value in the save (null: none); the actors' "hpCur" / "mpCur"
 int32_t* PnProgressSlot(const std::vector<std::string>& apath);
 // the same by the path's symbols (an option of kind 22: the original's progress references, 0x2581C0 / 0x258200)
@@ -62,7 +60,7 @@ bool FLoadGameSave(const std::string& path, std::string& error);
 bool FWriteGameSave(const std::string& path, std::string& error);
 // orig 0x1D84B0: the record as a card slot holds it (every "from_memcard" set)
 void CopyGameSaveForSlot(GAMESAVE& gs);
-bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::string& error);
+bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::string& error, bool createOnly = false);
 
 // (QoL Replay Jobs, replay.h; not in the original) gs made to keep the progress gsKeep had: per task / job entry
 // ("t<n>_*" / "m<n>_*") the higher "state", "complete_count", "focus_count" and "is_complete" set if either has it;

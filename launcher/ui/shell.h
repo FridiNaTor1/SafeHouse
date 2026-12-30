@@ -6,6 +6,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -19,7 +20,7 @@
 namespace cane::ui {
 // Editor: the map editor (launcher/editor/editor_page.h), Localisation: the translation tool (launcher/editor/loc_page.h);
 // desktop builds with CANE_LAUNCHER_EDITOR only
-enum class View { Game, Install, Settings, About, Editor, Localisation, ShadowNet };
+enum class View { Game, Install, Settings, About, Editor, Localisation, Mods, ShadowNet };
 // The rail's Quit entry: the desktops (Linux incl. the Steam Deck's Game Mode and the Steam Frame, Windows, macOS), where
 // the launcher may run full screen from Steam Big Picture with no window buttons. Not on iOS (Apple's guidelines: apps do
 // not quit themselves) or Android / the Meta Quest (the system's Back / Home).
@@ -44,9 +45,9 @@ inline float& padScrollAmount() {
     static float amount = 0;
     return amount;
 }
-inline void padScrollHere() {
+inline void padScrollHere(ImGuiFocusedFlags focus = ImGuiFocusedFlags_ChildWindows) {
     float& amount = padScrollAmount();
-    if (amount == 0 || !ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) || ImGui::GetScrollMaxY() <= 0) return;
+    if (amount == 0 || !ImGui::IsWindowFocused(focus) || ImGui::GetScrollMaxY() <= 0) return;
     ImGui::SetScrollY(std::clamp(ImGui::GetScrollY() + amount * px(1100) * ImGui::GetIO().DeltaTime, 0.0f, ImGui::GetScrollMaxY()));
     amount = 0;
 }
@@ -74,6 +75,7 @@ public:
     // LB/RB: previous/next game.
     void cycleGame(int direction) {
         selectGame(static_cast<GameId>((static_cast<int>(game) + direction + kGameCount) % kGameCount));
+        m_chosen = game;
         m_focusRail = true;
     }
     // Puts the pad/keyboard focus on the rail item of the current page.
@@ -89,6 +91,7 @@ public:
     // The rail, drawn straight into the launcher window so pad and keyboard
     // navigation move between it and the page.
     void rail(ImVec2 size) {
+        const NavColumn column;
         auto* dl = ImGui::GetWindowDrawList();
         const ImVec2 o = ImGui::GetWindowPos();
         const float w = railWidth(size.x), bottom = o.y + size.y - footerHeight();
@@ -96,33 +99,36 @@ public:
         dl->AddLine({ o.x + w - px(1), o.y }, { o.x + w - px(1), bottom }, u32(color::divider), px(1));
         m_ids.clear();
         const float pad = px(14);
+        const bool compact = theme().scale > 1.0f && bottom - o.y < px(570);
         // Brand: the emblem with "SafeHouse" beside it, a size smaller when the rail is narrow.
-        const float logoH = px(60);
+        const float logoH = px(compact ? 40 : 60), logoTop = o.y + px(compact ? 10 : 16);
         ImFont* brandFont = brandWidth(logoH, fonts().title) <= w - pad * 2 ? fonts().title : fonts().heading;
         const float brandW = brandWidth(logoH, brandFont);
-        drawBrand(dl, { std::round(o.x + (w - brandW) * 0.5f), o.y + px(16) }, logoH, brandFont);
-        recordLayout("brand", ImRect({ std::round(o.x + (w - brandW) * 0.5f), o.y + px(16) },
-                                     { std::round(o.x + (w + brandW) * 0.5f), o.y + px(16) + logoH }));
-        float y = o.y + px(16) + logoH + px(16);
+        drawBrand(dl, { std::round(o.x + (w - brandW) * 0.5f), logoTop }, logoH, brandFont);
+        recordLayout("brand", ImRect({ std::round(o.x + (w - brandW) * 0.5f), logoTop },
+                                     { std::round(o.x + (w + brandW) * 0.5f), logoTop + logoH }));
+        float y = logoTop + logoH + px(compact ? 8 : 16);
         dl->AddText(fonts().label, fonts().label->FontSize, { o.x + pad + px(6), y }, u32(color::muted), tr("GAMES"));
-        y += fonts().label->FontSize + px(8);
+        y += fonts().label->FontSize + px(compact ? 4 : 8);
         // Footer rows first, so the game tiles can share the rest.
         const bool quit = kQuitEntry && onQuit;
-        const float linkH = px(30), tileGap = px(6);
+        const float linkH = px(compact ? 24 : 30), tileGap = px(compact ? 4 : 6);
+        const auto footerRowsHeight = [&](float rowH) {
+            return rowH * (quit ? 4 : 3) + px(quit ? 16 : 12) + px(12) + linkH + px(10);
+        };
         const auto tilesFor = [&](float rowH) {
-            const float rowsH = rowH * (quit ? 4 : 3) + px(quit ? 16 : 12) + px(12) + linkH + px(10);
-            return std::floor((bottom - rowsH - px(12) - y - tileGap * (kGameCount - 1)) / kGameCount);
+            return std::floor((bottom - footerRowsHeight(rowH) - px(12) - y - tileGap * (kGameCount - 1)) / kGameCount);
         };
         // (a short window, e.g. the smallest 960 x 600, with Quit's third row: the rows a little lower, the tiles smaller)
-        const float rowH = quit && tilesFor(px(44)) < px(48) ? px(38) : px(44);
-        const float rowsH = rowH * (quit ? 4 : 3) + px(quit ? 16 : 12) + px(12) + linkH + px(10);
-        const float tileH = std::clamp(tilesFor(rowH), px(40), px(86));
+        const float rowH = compact ? px(28) : quit && tilesFor(px(44)) < px(48) ? px(38) : px(44);
+        const float rowsH = footerRowsHeight(rowH);
+        const float tileH = std::clamp(tilesFor(rowH), 1.0f, px(86));
         for (const auto& g : games()) {
             item(g.key, { o.x + pad * 0.5f, y }, { o.x + w - pad * 0.5f, y + tileH }, view != View::Settings && view != View::About && view != View::ShadowNet && game == g.id,
                  [&](ImDrawList* d, const ImRect& bb, bool selected, bool hovered) {
                      const Image& logo = images().games[static_cast<int>(g.id)];
                      if (!logo.texture) return;
-                     const float maxW = bb.GetWidth() - px(36), maxH = bb.GetHeight() - px(16);
+                     const float maxW = bb.GetWidth() - px(36), maxH = std::max(1.0f, bb.GetHeight() - px(compact ? 6 : 16));
                      float lw = maxW, lh = lw / logo.aspect;
                      if (lh > maxH) lh = maxH, lw = lh * logo.aspect;
                      const ImVec2 a{ std::round(bb.GetCenter().x - lw * 0.5f + px(2)), std::round(bb.GetCenter().y - lh * 0.5f) };
@@ -145,7 +151,10 @@ public:
         };
         const auto row = [&](const char* id, const char* label, Icon icon, View target) {
             item(id, { o.x + pad * 0.5f, ry }, { o.x + w - pad * 0.5f, ry + rowH }, view == target, drawRow(label, icon),
-                 [&, target] { open(target, false); }, nullptr);
+                 [&, target] {
+                     game = m_chosen.value_or(game);
+                     open(target, false);
+                 }, nullptr);
             ry += rowH + px(4);
         };
         // ShadowNet (ui/shadownet_page.h): the account, Cross-Saves and leaderboards
@@ -168,6 +177,8 @@ public:
         m_focusRail = false;
         // Right (or confirm) on the rail enters the page (on the Discord link, right moves to Patreon).
         const bool inRail = railFocused();
+        column.end(inRail);
+        if (!inRail || !m_chosen || input::tracker().lastWasMouse()) m_chosen = game;
         if (inRail && navRightPressed() && !input::tracker().lastWasMouse() && GImGui->NavId != discord) requestFocus();
         // Coming back from the page (left), land on the selected item rather
         // than whichever rail item is nearest.
@@ -354,6 +365,9 @@ private:
         return false;
     }
     bool m_navKey = false, m_wasInRail = false;
+    // The game whose page was last used. Moving down the rail to Settings passes over the other games' tiles, which
+    // selects them: Settings then showed the last tile's game.
+    std::optional<GameId> m_chosen;
     struct Toast {
         std::string text;
         double shown;
@@ -415,14 +429,19 @@ inline void creditLink(const char* label, const char* url, float width) {
 }
 // The developers (launcher/credits.h): each one's picture in a round frame, the name and the role. The frame takes
 // the developer's colour under the pointer.
+// (drawn on the page itself, not as a child card: a child grows at most to the window's height, which the list exceeds)
 inline void developersCard(float width) {
-    beginCard("about-developers", { width, 0 }, 24);
-    const ImVec2 cardTop = ImGui::GetCursorScreenPos();
+    auto* dl = ImGui::GetWindowDrawList();
+    const float pad = px(24);
+    const ImVec2 cardMin = ImGui::GetCursorScreenPos(), cardTop{ cardMin.x + pad, cardMin.y + pad };
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    ImGui::SetCursorScreenPos(cardTop);
+    ImGui::BeginGroup();
     heading(tr("Developers"));
     gap(4);
-    auto* dl = ImGui::GetWindowDrawList();
     const float d = px(64), r = d * 0.5f;
-    const float avail = ImGui::GetContentRegionAvail().x;
+    const float avail = width - pad * 2;
     // two columns when each still has room for a role on two lines
     const int columns = avail >= px(640) ? 2 : 1;
     const float colW = (avail - px(16) * float(columns - 1)) / float(columns);
@@ -456,10 +475,15 @@ inline void developersCard(float width) {
         ++i;
     }
     y += rowH;
-    ImGui::SetCursorScreenPos(origin);
-    ImGui::Dummy({ avail, y - origin.y });
+    ImGui::EndGroup();
     recordLayout("credits-developers", ImRect(cardTop, { cardTop.x + avail, y }));
-    endCard();
+    const ImVec2 cardMax{ cardMin.x + width, y + pad };
+    dl->ChannelsSetCurrent(0);
+    dl->AddRectFilled(cardMin, cardMax, ink(color::surface), px(12));
+    dl->AddRect(cardMin, cardMax, ink(color::border), px(12), 0, px(1));
+    dl->ChannelsMerge();
+    ImGui::SetCursorScreenPos(cardMin);
+    ImGui::Dummy({ width, cardMax.y - cardMin.y });
 }
 inline void aboutPage() {
     ImGuiWindow* page = ImGui::GetCurrentWindow();
@@ -488,8 +512,7 @@ inline void aboutPage() {
         recordLayout("credits-safehouse", ImRect(p, { p.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y }));
     }
     gap(2);
-    textWrapped(tr("Sly Cooper and the Thievius Raccoonus and Sly 2: Band of Thieves are fully playable. "
-                "Sly 3: Honor Among Thieves is in early development and not fully playable yet: expect missing features and crashes."),
+    textWrapped(tr("Sly 1 and Sly 2 are fully playable. Sly 3 is playable too and is the newest port, so please report any problem you find."),
                 fonts().caption, color::text2);
     divider(14);
     {
