@@ -366,7 +366,7 @@ void UpdateGuru(LO* plo)
     // controller, e.g. the Guru riding on Sly's back in China. Advance only
     // the jump in that case, without borrowing Sly's pad.
     if (PpadctlOf(p)) UpdateGuruTransitions(p);   // 0x22C698
-    else if (p->state == 3 && (FIsGuru3(plo) || FIsPenelope3(plo))) UpdateJumpTransitions(&p->jump);
+    else if (p->state == 3 && (FIsGuru3(plo) || FIsLoDerivedFrom(plo, CID_PENELOPE))) UpdateJumpTransitions(&p->jump);
     switch (p->state)
     {
     case 0:
