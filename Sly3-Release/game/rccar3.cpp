@@ -39,6 +39,7 @@
 #include "vtnative.h"
 #include "xf.h"
 #include "xfphys.h"
+#include "xfmath.h"
 #include "game/sly3.h"
 #include "game/suck3.h"
 #include "game/task3.h"
@@ -238,7 +239,12 @@ bool FResetToTrail(VEHICLE& v, bool fFlag)
     size_t ibest = 0;
     float best = 3.4028235e38f;
     for (size_t i = 0; i < rc.trail.size(); ++i)
+    {
+        // A guided retry must leave the anchor that just trapped the car.
+        // Fall back to the same point only when no other one was recorded.
+        if (rc.guidedReturn && rc.trail.size() > 1 && rc.trail[i].first == rc.jumpTarget) continue;
         if (const float s = glm::length(rc.trail[i].first - pos); s < best) best = s, ibest = i;
+    }
     rc.jumpTarget = rc.trail[ibest].first;
     rc.jumpBasis = rc.trail[ibest].second;
     JumpToAnchor(v, 2.0f);
@@ -247,10 +253,12 @@ bool FResetToTrail(VEHICLE& v, bool fFlag)
 
 // orig3 0x2045B0: the trail (a point every 200 units while driven upright on four wheels); stalled 0.15 s on its
 // back or stuck: back on the trail
-void UpdateTrail(VEHICLE& v)
+void UpdateTrail(VEHICLE& v, bool landed)
 {
     VEHICLERC3& rc = v.rc;
     if (rc.mode != 1) return;
+    const bool repeated = landed && rc.retryHop;
+    rc.retryHop = false;
     // 0x205920: on the ground, slower than 50, and either upright, driven and not on four wheels, or on its back and
     // not turning (vt slot 39 x / y within 6)
     bool fStalled = false;
@@ -268,7 +276,28 @@ void UpdateTrail(VEHICLE& v)
         // A road car can unload a wheel for several frames while climbing a
         // kerb. Give it time to pull away before starting the RC rescue jump.
         const bool onKerb = FUpright(v) && sly3::SpawnSourceForVehicle(g_psw, v.owner);
-        if ((onKerb ? 0.75f : 0.15f) < g_clock.t - rc.trailStamp) FResetToTrail(v, false);
+        if ((onKerb ? 0.75f : 0.15f) < g_clock.t - rc.trailStamp)
+        {
+            // A flip can legitimately need a second hop onto the trail. If
+            // both landings fail in the very tick that returns control, the
+            // car is trapped against a solid. Restore the authored guided
+            // return to a recorded four-wheel pose, never a point ahead.
+            // A script may already have constrained the car. Never undo
+            // such constraints when normal driving resumes.
+            const SOST* physics = Psost(v.owner);
+            const OXA* contacts = Poxa(v.owner);
+            const bool guide = repeated && !rc.trail.empty() && FDrivingMissionRcCar3(v.owner) &&
+                               physics && !physics->cnstrLin.kind && !physics->cnstrAng.kind &&
+                               contacts && !(contacts->grf & 4);
+            rc.guidedReturn = guide;
+            FResetToTrail(v, guide);
+            if (rc.mode != 4)
+            {
+                if (guide) rc.trailStamp = g_clock.t;
+                rc.guidedReturn = false;
+            }
+            else rc.retryHop = landed && !guide;
+        }
         return;
     }
     rc.trailStamp = g_clock.t;
@@ -283,8 +312,16 @@ void UpdateTrail(VEHICLE& v)
 void UpdateControl(VEHICLE& v)
 {
     VEHICLERC3& rc = v.rc;
-    // the jump ends after its time
-    if (rc.mode == 4 && rc.jumpDuration < g_clock.t - rc.modeTime) SetRcCarMode3(v, 1);
+    // Finish the final partial step before enabling contacts again.
+    if (rc.mode == 4 && rc.jumpDuration < g_clock.t - rc.modeTime)
+    {
+        if (rc.guidedReturn)
+        {
+            SetAloRotation(v.owner, rc.jumpBasis);
+            SetAloPos(v.owner, rc.jumpTarget);
+        }
+        SetRcCarMode3(v, 1);
+    }
     switch (rc.mode)
     {
     case 0:
@@ -392,6 +429,22 @@ void UpdateControl(VEHICLE& v)
     case 4:
     {
         // the ballistic jump to the anchor: the velocity set at the mode change, the rotation turned toward it
+        if (rc.guidedReturn && g_clock.dt > 0.0f)
+        {
+            // PAL 0x204778..0x204904. Mode 4 bypasses the suspension and
+            // gravity pass. Integrate the return once here using its own
+            // velocity so the world's free motion cannot apply it twice.
+            const float t = std::max(g_clock.dt, rc.modeTime + rc.jumpDuration - g_clock.t);
+            const glm::vec3 pos = PosAloCenter(v.owner);
+            const glm::vec3 endVelocity = (rc.jumpTarget - pos) * (1.5f / t)
+                - 0.5f * rc.returnVelocity + glm::vec3(0, 0, -1300.0f) * (0.25f * t);
+            glm::vec4 next, velocity;
+            EvalHermiteVector(glm::vec4(pos, 1), glm::vec4(rc.returnVelocity, 0),
+                              glm::vec4(rc.jumpTarget, 1), glm::vec4(endVelocity, 0),
+                              &next, &velocity, nullptr, t, g_clock.dt, 1.0f);
+            rc.returnVelocity = glm::vec3(velocity);
+            SetAloPos(v.owner, glm::vec3(next));
+        }
         const float u = Clamp((g_clock.t - rc.modeTime) / std::max(rc.jumpDuration, 0.001f), 0.0f, 1.0f);
         SetAloRotation(v.owner, glm::mat3_cast(glm::slerp(glm::quat_cast(rc.jumpStart), glm::quat_cast(rc.jumpBasis), u)));
         v.drive = 0.0f;
@@ -510,12 +563,13 @@ void UpdateRcCar(LO* plo)
         SetAloVelocityTo(v.owner, glm::vec3(0.0f));
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
     }
+    const bool wasReturning = v.rc.mode == 4;
     UpdateControl(v);
     UpdatePunchers(v);
     UpdateGun(v);
     if (v.rc.hurt > 0.0f) v.rc.hurt = std::max(0.0f, v.rc.hurt - g_clock.dt);   // 0x207928 (its flashing not drawn)
     UpdateEngine(v);
-    UpdateTrail(v);
+    UpdateTrail(v, wasReturning && v.rc.mode == 1);
     if (v.drive != 0.0f || (v.rc.realign && FAirborne(v))) WakeAlo(v.owner);   // 0x23E228
     if (FPrint())
     {
@@ -893,6 +947,7 @@ void ResetRcCarSlot31(LO* plo, LO* proxy)
     v.rc.saturated = false;
     v.rc.tracked = 0;
     v.rc.trail.clear();
+    v.rc.retryHop = false;
     v.rc.trailOn = true;
     for (ASEGA*& clip : v.rc.punching) RetractAsegaPp(&clip);
     SetRcCarMode3(v, 0);
@@ -912,6 +967,7 @@ NATIVEFN3(0x203EC8, ResetRcCarSlot31);
 // sounds +0x3E8 / +0x3F4 stopped (0x205168) (MODES-21)
 void DetachRcCar32(LO* plo, LO* pproxy)
 {
+    if (VEHICLE* v = Pvehicle(plo); v && v->rc.guidedReturn) SetRcCarMode3(*v, 0);
     DetachSoBase32(plo, pproxy);
     if (VEHICLE* v = Pvehicle(plo))
     {
@@ -1085,7 +1141,16 @@ void SetRcCarMode3(VEHICLE& v, int mode)
     if (mode == rc.mode) return;
     if (rc.mode == 4)
     {
-        // (leaving the jump: the physics on again with no velocity (0x23EBF8 / 0x23EC98 / 0x23FC90 0, vt slots 40 / 41))
+        // PAL 0x207A7C. This also handles interruption by a scripted
+        // change of driver, checkpoint reset, removal or race end.
+        if (rc.guidedReturn)
+        {
+            SetAloCnstrLin(v.owner, 0);
+            SetAloCnstrAng(v.owner, 0);
+            SetAloContactsOff(v.owner, false);
+            rc.guidedReturn = false;
+            rc.trailStamp = g_clock.t;
+        }
         SetAloVelocityTo(v.owner, glm::vec3(0.0f));
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
         rc.trailOn = true;
@@ -1105,7 +1170,16 @@ void SetRcCarMode3(VEHICLE& v, int mode)
         // the ballistic flight: v = d / t - g t / 2 (D_00325880: gravity -1300), turning from the current basis to
         // the anchor's (0x11CFC0 / 0x11D0B8: the angle and axis of the difference)
         const glm::vec3 d = rc.jumpTarget - PosAloCenter(v.owner);
-        SetAloVelocityTo(v.owner, d / rc.jumpDuration + glm::vec3(0, 0, 1300.0f) * (rc.jumpDuration * 0.5f));
+        const glm::vec3 launch = d / rc.jumpDuration + glm::vec3(0, 0, 1300.0f) * (rc.jumpDuration * 0.5f);
+        if (rc.guidedReturn)
+        {
+            // PAL 0x207C78. Suspend contacts only during the scripted arc.
+            rc.returnVelocity = launch;
+            SetAloCnstrLin(v.owner, 1);
+            SetAloCnstrAng(v.owner, 1);
+            SetAloContactsOff(v.owner, true);
+        }
+        SetAloVelocityTo(v.owner, rc.guidedReturn ? glm::vec3(0.0f) : launch);
         SetAloAngVelocityTo(v.owner, glm::vec3(0.0f));
         rc.jumpStart = glm::mat3(MatWorld(v.owner));
         break;
