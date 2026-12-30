@@ -76,8 +76,10 @@ inline std::vector<Slot> list(const std::string& game, const fs::path& userDir) 
         if (side) {
             const json j = json::parse(side, nullptr, false);
             if (j.is_object()) {
-                s.summary = j.value("summary", "");
                 if (j.contains("progress") && j["progress"].is_object()) s.progress = j["progress"];
+                // (a summary without progress is not the game's: the launcher made it for the upload from the save's
+                // name and time, which the list shows by itself)
+                if (!s.progress.empty()) s.summary = j.value("summary", "");
             }
         }
         out.push_back(std::move(s));

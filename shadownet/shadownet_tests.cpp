@@ -206,6 +206,9 @@ static int unitTests(const fs::path& scratch) {
         for (int i = 1; i < 30; ++i) saves::writeSlot("sly2", user, i, "B", "", {}, 0, err);
         CHECK(saves::freeSlot("sly2", user) == -1);
         CHECK(saves::writeSlot("sly2", user, 0, "CCCC", "", {}, 0, err));
+        // (a downloaded save whose game writes no summary: the launcher's own from the upload is not shown as one)
+        CHECK(saves::writeSlot("sly2", user, 1, "DDDD", "Save 1 - 2026-12-30", {}, 0, err));
+        CHECK(saves::list("sly2", user)[1].summary.empty());
         std::string back;
         CHECK(saves::readFile(user / "Saves" / "save1.shadownet-backup", back) && back == "AAAA");
         CHECK(saves::slotFile("hackpack", user, 3) == user / "Saves" / "SAVE_03" / "save.dat");
