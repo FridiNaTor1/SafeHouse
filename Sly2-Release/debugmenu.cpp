@@ -54,6 +54,7 @@
 #include "../platform/controller_family.h"
 #include "../platform/debug_freeze.h"
 #include "../platform/debug_menu.h"
+#include "../platform/touch_panel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1065,7 +1066,7 @@ uint16_t GrfDebugMenuFilter(uint16_t grf, float* pxl, float* pyl, float* pxr, fl
 
 bool FDebugMenuOpen() { return s_menu.fOpen; }
 
-namespace { void DrawDebugMenu(); }
+namespace { void DrawDebugMenu(int widthPicture, int heightPicture); }
 
 // (co-op, coop.h) an extra player's pad this step: R1 + Select opens the menu as that player's (in its view, driven by
 // its pad) or closes it; while it is open its buttons drive it
@@ -1099,7 +1100,7 @@ void DrawDebugMenuInView(int iplayer, int width, int height)
     if (!g_pcinput.fDebugKeys || !s_menu.fOpen || iplayer != s_iplayerMenu) return;
     s_fMenuInView = true;
     g_hud.Begin();
-    DrawDebugMenu();
+    DrawDebugMenu(width, height);
     g_hud.Flush(width, height);
 }
 
@@ -1352,7 +1353,7 @@ void DrawTimeCamNotes(const FONTBRX& font, const FONTBRX* picons)
     }
 }
 
-void DrawDebugMenu()
+void DrawDebugMenu(int widthPicture, int heightPicture)
 {
     const FONTBRX* pfont = PfontHud();
     const FONTBRX* picons = PfontHudIcons();
@@ -1366,8 +1367,6 @@ void DrawDebugMenu()
     // the colours (the prototype's: a grey title, green rows, the selected one light green; the "[save]" mark orange)
     const glm::vec4 offTitle(100, 100, 100, 0), offItem(18, 68, 18, 0), offSel(80, 128, 80, 0), offDim(38, 46, 38, 0),
         offValue(62, 72, 62, 0), offSave(128, 72, 20, 0), offHint(80, 80, 80, 0);
-    const float x0 = std::max(XCanvasPictureLeft(), -1000.0f) + 14.0f;
-    const float xText = x0 + 10.0f;
     // the width: the longest line
     float w = DxLine(*pfont, picons, strTitle, SIZE_TITLE);
     const int crow = std::min<int>(CROW_SHOWN, int(aitem.size()) - page.itop);
@@ -1397,6 +1396,13 @@ void DrawDebugMenu()
     const bool fStatus = s_menu.fStatusShown();
     const float yStatus = yHint + 20.0f;
     const float y1 = (fStatus ? yStatus + 20.0f : yHint + 20.0f);
+    const bool fTouch = cane::touchpanel::Active(FTouchPadActive());
+    const float x0 = fTouch ? 310.0f - w * 0.5f : std::max(XCanvasPictureLeft(), -1000.0f) + 14.0f;
+    const float xText = x0 + 10.0f;
+    // (touch: a pass of its own between the on-screen buttons)
+    if (fTouch) g_hud.Flush(widthPicture, heightPicture);
+    const cane::touchpanel::Scope between(g_display.uiScale, g_display.uiOffset, fTouch, w * 0.5f + 10.0f, Y_TOP, y1);
+    if (fTouch) g_hud.Begin();
     s_layout = LAYOUT{x0, Y_TOP, x0 + w + 20.0f, y1, yFirst, crow};
     g_hud.FillScreenRect(x0, Y_TOP, x0 + w + 20.0f, y1, glm::vec4(0, 0, 0, 96), DEPTH / 16777216.0f - 1e-4f);
     DrawLine(*pfont, picons, strTitle, xText, Y_TOP + 6.0f, SIZE_TITLE, offTitle);
@@ -1423,6 +1429,11 @@ void DrawDebugMenu()
     if (page.isel >= 0 && page.isel < int(aitem.size()) && aitem[size_t(page.isel)].pfnAdjust) hint += "    Left / Right: adjust";
     DrawLine(*pfont, picons, hint, xText, yHint, sizeHint, offHint);
     if (fStatus) DrawLine(*pfont, picons, s_menu.strStatus, xText, yStatus, sizeHint, offValue);
+    if (fTouch)
+    {
+        g_hud.Flush(widthPicture, heightPicture);
+        g_hud.Begin();
+    }
 }
 }  // namespace
 
@@ -1437,7 +1448,7 @@ void DrawDebugOverlay(int width, int height)
     if (fVis) DrawDebugVis(g_psw);
     if (fCross) DrawPcCarmCrosshair();
     // (co-op: the menu drawn in its player's view this frame is not drawn again over the whole picture)
-    if (g_pcinput.fDebugKeys && !s_fMenuInView) DrawDebugMenu();
+    if (g_pcinput.fDebugKeys && !s_fMenuInView) DrawDebugMenu(width, height);
     s_fMenuInView = false;
     g_hud.Flush(width, height);
 }

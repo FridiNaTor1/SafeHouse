@@ -76,6 +76,7 @@
 #include "debug_encounters.h"
 #include "debug_cast.inc"
 #include "debug_props.h"
+#include "../platform/touch_panel.h"
 
 extern int g_frameJoy;   // joy.cpp (the step's frame)
 bool g_fDebugFreeCam = false;
@@ -1558,7 +1559,7 @@ void DrawTimeCamNotes(const FONTBRX& font, const FONTBRX* picons)
     }
 }
 
-void DrawDebugMenu()
+void DrawDebugMenu(int widthPicture, int heightPicture)
 {
     const FONTBRX* pfont = PfontHud();
     const FONTBRX* picons = PfontHudIcons();
@@ -1572,8 +1573,13 @@ void DrawDebugMenu()
     const glm::vec4 ink(239,245,255,0), muted(157,188,216,0), ice(106,226,250,0),
         gold(255,208,99,0), disabled(141,162,183,0);
     const float left = XCanvasPictureLeft(), right = XCanvasPictureRight();
-    const float frame = std::min(right-left-28.f,876.f);
+    const bool fTouch = cane::touchpanel::Active(FTouchPadActive());
+    const float frame = fTouch ? 592.f : std::min(right-left-28.f,876.f);
     if (frame < 240.f) return;
+    // (touch: a pass of its own between the on-screen buttons)
+    if (fTouch) g_hud.Flush(widthPicture, heightPicture);
+    const cane::touchpanel::Scope between(g_display.uiScale, g_display.uiOffset, fTouch, frame*.5f, Y_TOP, 428.f);
+    if (fTouch) g_hud.Begin();
     const float x0 = (left+right-frame)*.5f, x1 = x0+frame;
     const float split = std::round(x0+frame*.49f), pad = 13.f;
     const float x = x0 + pad, w = split - x - pad;
@@ -1762,6 +1768,10 @@ void DrawDebugMenu()
         line("SAFEHOUSE   /   SLY 3",x,400,w,13,muted);
         line(PchzPortVersion(),rx,400,rw,13,muted,2);
     }
+    if (fTouch) {
+        g_hud.Flush(widthPicture, heightPicture);
+        g_hud.Begin();
+    }
 }
 }  // namespace
 
@@ -1773,6 +1783,6 @@ void DrawDebugOverlay(int width, int height)
     if (!g_pcinput.fDebugKeys || !(s_fOpen || s_fPerf || fCross || fNotes)) return;
     g_hud.Begin();
     if (fCross) DrawPcCarmCrosshair();
-    DrawDebugMenu();
+    DrawDebugMenu(width, height);
     g_hud.Flush(width, height);
 }
