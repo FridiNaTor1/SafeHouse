@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Muda para os jogos guardados dessa pasta. Os teus jogos guardados atuais ficam onde estão.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "A pasta de jogos guardados %s não está disponível (uma unidade que não está ligada?). É usada a pasta predefinida até ela voltar.",
   "Choose where SafeHouse keeps your saves": "Escolhe onde o SafeHouse guarda os teus jogos guardados",
-  "%d local saves on this device": "%d jogos salvos locais neste dispositivo",
+  "Local saves on this device: %d": "Saves locais neste dispositivo: %d",
   "%d – %d of %d": "%d – %d de %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, seus saves na nuvem e suas entradas nos rankings são apagados na hora e para sempre. Seus saves locais ficam neste dispositivo.",
   "3 to 16 letters or digits": "3 a 16 letras ou dígitos",

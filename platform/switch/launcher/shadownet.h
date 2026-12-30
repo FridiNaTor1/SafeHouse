@@ -317,7 +317,7 @@ protected:
             Mods::Paragraph(758, 288, 438, 3, kMuted, cloudLine(cloud->second));
         }
         else Label(758, 222, 438, 20, kMuted, NoCloud());
-        Mods::Paragraph(758, 396, 438, 2, kMuted, here ? cane::trf("%d local saves on this device", here) : "No local saves on this device");
+        Mods::Paragraph(758, 396, 438, 2, kMuted, here ? cane::trf("Local saves on this device: %d", here) : "No local saves on this device");
         if (Use(pressed, HidNpadButton_Minus, {758, 508, 438}, "(-)  Refresh", !busy() && !m_savesLoading))
         {
             clearMessages();

@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Schakelt over naar de opslagbestanden in die map. Je huidige opslagbestanden blijven waar ze zijn.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "De map met opslagbestanden %s is niet beschikbaar (een schijf die niet is aangesloten?). Tot hij terug is, wordt de standaardmap gebruikt.",
   "Choose where SafeHouse keeps your saves": "Kies waar SafeHouse je opslagbestanden bewaart",
-  "%d local saves on this device": "%d lokale opslagbestanden op dit apparaat",
+  "Local saves on this device: %d": "Lokale opslagbestanden op dit apparaat: %d",
   "%d – %d of %d": "%d – %d van %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, je cloudopslag en je klassementsresultaten worden meteen en definitief verwijderd. Je lokale opslagbestanden blijven op dit apparaat.",
   "3 to 16 letters or digits": "3 tot 16 letters of cijfers",

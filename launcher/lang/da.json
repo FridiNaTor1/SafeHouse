@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Skifter til de gemte spil i den mappe. Dine nuværende gemte spil bliver, hvor de er.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Mappen med gemte spil %s er ikke tilgængelig (et drev, der ikke er tilsluttet?). Standardmappen bruges, indtil den er tilbage.",
   "Choose where SafeHouse keeps your saves": "Vælg, hvor SafeHouse opbevarer dine gemte spil",
-  "%d local saves on this device": "%d lokale gemte spil på denne enhed",
+  "Local saves on this device: %d": "Lokale gemte spil på denne enhed: %d",
   "%d – %d of %d": "%d – %d af %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, dine cloud-gemte spil og dine resultater på ranglisterne slettes med det samme og for altid. Dine lokale gemte spil bliver på denne enhed.",
   "3 to 16 letters or digits": "3 til 16 bogstaver eller cifre",

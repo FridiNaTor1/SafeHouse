@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Passe aux sauvegardes de ce dossier. Vos sauvegardes actuelles restent où elles sont.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Le dossier de sauvegardes %s n'est pas disponible (un disque non connecté ?). Le dossier par défaut est utilisé jusqu'à son retour.",
   "Choose where SafeHouse keeps your saves": "Choisissez où SafeHouse garde vos sauvegardes",
-  "%d local saves on this device": "%d sauvegardes locales sur cet appareil",
+  "Local saves on this device: %d": "Sauvegardes locales sur cet appareil : %d",
   "%d – %d of %d": "%d – %d sur %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, tes sauvegardes cloud et tes entrées de classement sont supprimés immédiatement et définitivement. Tes sauvegardes locales restent sur cet appareil.",
   "3 to 16 letters or digits": "3 à 16 lettres ou chiffres",

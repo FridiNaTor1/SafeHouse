@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Bytter til lagringene i den mappen. De nåværende lagringene dine blir der de er.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Lagringsmappen %s er ikke tilgjengelig (en disk som ikke er tilkoblet?). Standardmappen brukes til den er tilbake.",
   "Choose where SafeHouse keeps your saves": "Velg hvor SafeHouse oppbevarer lagringene dine",
-  "%d local saves on this device": "%d lokale lagringer på denne enheten",
+  "Local saves on this device: %d": "Lokale lagringer på denne enheten: %d",
   "%d – %d of %d": "%d – %d av %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, skylagringene dine og resultatene dine på topplistene slettes med en gang og for godt. De lokale lagringene dine blir på denne enheten.",
   "3 to 16 letters or digits": "3 til 16 bokstaver eller sifre",

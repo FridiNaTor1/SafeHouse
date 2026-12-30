@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Wechselt zu den Spielständen in diesem Ordner. Deine aktuellen Spielstände bleiben, wo sie sind.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Der Spielstandordner %s ist nicht verfügbar (ein Laufwerk, das nicht angeschlossen ist?). Bis er wieder da ist, wird der Standardordner verwendet.",
   "Choose where SafeHouse keeps your saves": "Wähle, wo SafeHouse deine Spielstände aufbewahrt",
-  "%d local saves on this device": "%d lokale Spielstände auf diesem Gerät",
+  "Local saves on this device: %d": "Lokale Spielstände auf diesem Gerät: %d",
   "%d – %d of %d": "%d – %d von %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, deine Cloud-Spielstände und deine Bestenlisten-Einträge werden sofort und endgültig gelöscht. Deine lokalen Spielstände bleiben auf diesem Gerät.",
   "3 to 16 letters or digits": "3 bis 16 Buchstaben oder Ziffern",

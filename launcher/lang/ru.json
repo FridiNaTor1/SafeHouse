@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Переключает на сохранения в этой папке. Текущие сохранения остаются на месте.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Папка сохранений %s недоступна (диск не подключён?). Пока она не вернётся, используется папка по умолчанию.",
   "Choose where SafeHouse keeps your saves": "Выберите, где SafeHouse хранит ваши сохранения",
-  "%d local saves on this device": "Локальных сохранений на этом устройстве: %d",
+  "Local saves on this device: %d": "Локальные сохранения на этом устройстве: %d",
   "%d – %d of %d": "%d – %d из %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, твои облачные сохранения и записи в таблицах лидеров удаляются сразу и навсегда. Локальные сохранения остаются на этом устройстве.",
   "3 to 16 letters or digits": "От 3 до 16 букв или цифр",

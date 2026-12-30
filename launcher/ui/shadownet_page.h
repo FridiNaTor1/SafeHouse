@@ -309,7 +309,7 @@ private:
             const bool localSupported = shadownet::saves::supported(g.key);
             caption(!localSupported ? tr("Local saves of this game cannot be moved yet.")
                     : local.empty() ? tr("No local saves on this device")
-                                    : trf("%d local saves on this device", static_cast<int>(local.size())).c_str());
+                                    : trf("Local saves on this device: %d", static_cast<int>(local.size())).c_str());
             gap(4);
             ImGui::BeginDisabled(busy() || m_gameRunning || !m_savesLoaded);
             ImGui::BeginDisabled(!localSupported || local.empty());

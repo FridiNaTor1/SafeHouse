@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "そのフォルダーのセーブデータに切り替えます。現在のセーブデータはそのまま残ります。",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "セーブフォルダー %s が見つかりません（接続されていないドライブ？）。戻るまではデフォルトのフォルダーを使います。",
   "Choose where SafeHouse keeps your saves": "SafeHouse がセーブデータを置く場所を選択",
-  "%d local saves on this device": "このデバイスのローカルセーブ：%d 件",
+  "Local saves on this device: %d": "このデバイスのローカルセーブ：%d 件",
   "%d – %d of %d": "%d – %d / %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s、クラウドセーブ、ランキングの記録はすぐに完全に削除されます。ローカルセーブはこのデバイスに残ります。",
   "3 to 16 letters or digits": "3～16 文字の英字または数字",

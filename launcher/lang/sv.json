@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Byter till sparfilerna i den mappen. Dina nuvarande sparfiler stannar där de är.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Mappen med sparfiler %s är inte tillgänglig (en enhet som inte är ansluten?). Standardmappen används tills den är tillbaka.",
   "Choose where SafeHouse keeps your saves": "Välj var SafeHouse förvarar dina sparfiler",
-  "%d local saves on this device": "%d lokala sparfiler på den här enheten",
+  "Local saves on this device: %d": "Lokala sparfiler på den här enheten: %d",
   "%d – %d of %d": "%d – %d av %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, dina molnsparningar och dina topplisteresultat raderas direkt och för gott. Dina lokala sparfiler blir kvar på den här enheten.",
   "3 to 16 letters or digits": "3 till 16 bokstäver eller siffror",

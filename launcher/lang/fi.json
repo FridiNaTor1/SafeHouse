@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Vaihtaa siinä kansiossa oleviin tallennuksiin. Nykyiset tallennuksesi jäävät paikalleen.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "Tallennuskansio %s ei ole käytettävissä (asema, jota ei ole liitetty?). Oletuskansiota käytetään, kunnes se on taas paikalla.",
   "Choose where SafeHouse keeps your saves": "Valitse, missä SafeHouse säilyttää tallennuksesi",
-  "%d local saves on this device": "%d paikallista tallennusta tällä laitteella",
+  "Local saves on this device: %d": "Paikallisia tallennuksia tällä laitteella: %d",
   "%d – %d of %d": "%d – %d / %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, pilvitallennuksesi ja tulostaulukkomerkintäsi poistetaan heti ja pysyvästi. Paikalliset tallennuksesi jäävät tälle laitteelle.",
   "3 to 16 letters or digits": "3–16 kirjainta tai numeroa",

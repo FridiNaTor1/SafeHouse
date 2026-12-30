@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "그 폴더의 세이브로 전환합니다. 현재 세이브는 그대로 남습니다.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "세이브 폴더 %s을(를) 사용할 수 없습니다(연결되지 않은 드라이브?). 돌아올 때까지 기본 폴더를 사용합니다.",
   "Choose where SafeHouse keeps your saves": "SafeHouse가 세이브를 보관할 곳 선택",
-  "%d local saves on this device": "이 기기의 로컬 저장 %d개",
+  "Local saves on this device: %d": "이 기기의 로컬 저장 %d개",
   "%d – %d of %d": "%d – %d / %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, 클라우드 저장, 순위표 기록이 즉시 영구적으로 삭제됩니다. 로컬 저장은 이 기기에 남습니다.",
   "3 to 16 letters or digits": "영문자 또는 숫자 3~16자",

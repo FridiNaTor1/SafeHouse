@@ -1211,7 +1211,7 @@
   "Switches to the saves in that folder. Your current saves stay where they are.": "Switches to the saves in that folder. Your current saves stay where they are.",
   "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.": "The save folder %s is not available (a drive that is not connected?). The default folder is used until it is back.",
   "Choose where SafeHouse keeps your saves": "Choose where SafeHouse keeps your saves",
-  "%d local saves on this device": "%d local saves on this device",
+  "Local saves on this device: %d": "Local saves on this device: %d",
   "%d – %d of %d": "%d – %d of %d",
   "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.": "%s, your cloud saves and your leaderboard entries are deleted at once and for good. Your local saves stay on this device.",
   "3 to 16 letters or digits": "3 to 16 letters or digits",
