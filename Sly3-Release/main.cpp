@@ -31,6 +31,7 @@
 #include "shd.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "../platform/shader_packs.h"
+#include "../platform/sly3_material_support.h"
 namespace slyforge::packs { void configureMaterials(const std::filesystem::path&); }
 #endif
 #include "region.h"
@@ -563,7 +564,11 @@ static int GlSelfTestCommand(const std::string& out)
     const GLenum errInit = glGetError();
     if (errInit != GL_NO_ERROR) std::printf("gl-selftest: GL error 0x%x after the renderer's start\n", unsigned(errInit));
     // (a program that did not build: the game would fall back to a variant, which is not what Play is meant to run)
-    const int cShaderErrors = g_cShaderErrors;
+    int cShaderErrors = g_cShaderErrors;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // (the mod materials' program too, which the game builds only for a mod that needs it)
+    if (slyforge::packs::materialAtlasShader && !FBuildGlobMaterial()) cShaderErrors = std::max(cShaderErrors, g_cShaderErrors) + 1;
+#endif
     if (cShaderErrors) std::printf("gl-selftest: %d program(s) failed to build (shader compile / link error above)\n", cShaderErrors);
     for (int frame = 0; frame < 30; ++frame)
     {
@@ -853,6 +858,7 @@ int main(int argc, char** argv)
     int seaAiActor = 0;
     int seaAi = -1;
     bool fExportTextures = false;   // (--export-textures: without --convert, the export command)
+    bool fPs3HdPng = false;
     bool fWorldGiven = false;   // (no --world with the launcher's --data-dir: the game as released, from the boot)
     std::string disc, out, trace, dumpObjects, dirMaps = "build/loadmaps";
     bool fVerbose = false;
@@ -1160,6 +1166,7 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--texture-index") && i + 1 < argc) { command = "texture-index"; arg = argv[++i]; }
         else if (!std::strcmp(argv[i], "--dump-textures") && i + 2 < argc) { command = "dump-textures"; arg = argv[++i]; arg2 = argv[++i]; }
         else if (!std::strcmp(argv[i], "--ps3-hd-textures") && i + 2 < argc) { command = "ps3-hd-textures"; arg = argv[++i]; arg2 = argv[++i]; }
+        else if (!std::strcmp(argv[i], "--ps3-hd-png")) fPs3HdPng = true;   // (--ps3-hd-textures: PNG files, not Textures.pak)
         else if (!std::strcmp(argv[i], "--phys-check"))  // physcheck.cpp: FUNC PREFIX [COUNT] (the rest of the line)
         {
             command = "phys-check";
@@ -1484,8 +1491,8 @@ int main(int argc, char** argv)
     int DumpTexturesCommand(const std::string&, const std::string&);  // texmod.cpp
     if (command && !std::strcmp(command, "texture-index")) return TextureIndex(arg);
     if (command && !std::strcmp(command, "dump-textures")) return DumpTexturesCommand(arg, arg2);
-    int Ps3HdTexturesCommand(const std::string&, const std::string&);  // ps3hd.cpp
-    if (command && !std::strcmp(command, "ps3-hd-textures")) return Ps3HdTexturesCommand(arg, arg2);
+    int Ps3HdTexturesCommand(const std::string&, const std::string&, bool);  // ps3hd.cpp
+    if (command && !std::strcmp(command, "ps3-hd-textures")) return Ps3HdTexturesCommand(arg, arg2, fPs3HdPng);
     int VtDumpCommand(const char*);  // vtaudit.cpp
     if (command && !std::strcmp(command, "vt-dump")) return VtDumpCommand(arg);
     if (command && !std::strcmp(command, "option-fields")) return OptionFieldsCommand(arg);

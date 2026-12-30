@@ -121,12 +121,12 @@ void UpdateCpkey3(const CPKEY3& p, CMPOSE3* pcm, float t)
     const CMKEY3& cur = p.akey[1];
     const CMKEY3& next = p.akey[2];
     const uint32_t grf = cur.grf;
-    float u = 1.0f;
-    if (!(grf & 0x10))
+    // 0x16B6C4..0x16B728: a held key (0x10), one before its delay or without a move stays at its own pose. The next key
+    // may be another branch's (the choices in v_interpol's 2094 go back to a held key: it showed Dimitri, not Sly).
+    float u = 0.0f;
+    if (!(grf & 0x10) && t - p.tStart >= cur.dtDelay && cur.dtMove > 0.0f)
     {
-        const float dt = t - p.tStart;
-        if (dt < cur.dtDelay || cur.dtMove > 0.0f)
-            u = cur.dtMove > 0.0f ? std::clamp((t - (p.tStart + cur.dtDelay)) / cur.dtMove, 0.0f, 1.0f) : 0.0f;
+        u = std::clamp((t - (p.tStart + cur.dtDelay)) / cur.dtMove, 0.0f, 1.0f);
         if (grf & 0xE)
         {
             static const float s_aag[3][3] = {{-1, 2, 0}, {-1, -1, 1}, {-2, 3, 0}};  // 0x344850 / 0x344860 / 0x344870

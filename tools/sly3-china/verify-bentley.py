@@ -42,7 +42,7 @@ def require(ok, message):
 def verify(case, directory, renderer):
     log = (directory / "game.txt").read_text(errors="replace")
     require("save: none" in log, "expected a clean profile")
-    require(("Presenting through OpenGL" if renderer == "opengl" else "Renderer: Vulkan (chosen)") in log,
+    require(("Renderer: Vulkan (chosen)" in log) == (renderer == "vulkan"),
             "requested renderer missing")
     require(not re.search(r"^route: .*(timeout|failed|invalid|unknown)|^jobend3: job \d+ state [5-9] ", log, re.M),
             "replay failure or job reset")

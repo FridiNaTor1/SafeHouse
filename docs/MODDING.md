@@ -186,6 +186,7 @@ profile folder (`~/.config/SafeHouse/sly2/PS3 HD`, `%LOCALAPPDATA%\SafeHouse\use
 - On the Nintendo Switch, copy the `PS3 HD` folder to `sdmc:/switch/SafeHouse/user/sly2/`. The game's cover in
   SafeHouse shows an HD tag when it is found.
 - Only the textures are taken: the PS3's cutscenes, music and voices are the same quality as the PS2's.
+- **Sly 3** has the same import in its own settings. It takes about 2 minutes and writes about 770 MB (16449 textures) to the Sly 3 profile folder. The steps above apply, with `Sly3-Release` and `sly3` in place of `Sly2-Release` and `sly2`. The pack includes the textures of the two-player games, but the 3-D mode keeps the PS2 textures.
 
 ### Music
 

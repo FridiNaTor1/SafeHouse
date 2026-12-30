@@ -21,7 +21,8 @@ import java.util.Locale;
 
 /** User-granted SAF access to SafeHouse's own profile, never arbitrary device files. */
 public final class SafeHouseDocumentsProvider extends DocumentsProvider {
-    static final String AUTHORITY = "org.safehouse.android.documents";
+    /** AndroidManifest.xml's ${applicationId}.documents. */
+    static String authority(android.content.Context context) { return context.getPackageName() + ".documents"; }
     private static final String ROOT = "root";
     private static final String[] ROOT_COLUMNS = {
         DocumentsContract.Root.COLUMN_ROOT_ID, DocumentsContract.Root.COLUMN_DOCUMENT_ID,

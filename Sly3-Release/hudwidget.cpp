@@ -49,6 +49,7 @@
 #include "task.h"
 #include "transition.h"
 #include "vecmat.h"
+#include "region.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -378,7 +379,7 @@ void HudPrompt(int id, float g)
         g_ploStartPlaced3 && g_iframeMain == g_iframeStartPlaced3 &&
         g_psw == s_pswHud && PloPoCurrent(g_psw) == g_ploStartPlaced3)
     {
-        const int first = g_disc.Region() == DISCREGION::Europe ? 5342 : 5345;
+        const int first = IdText(5345);
         if (id >= first && id <= first + 6) return;
     }
 #endif

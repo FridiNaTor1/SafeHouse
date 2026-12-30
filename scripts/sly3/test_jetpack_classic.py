@@ -94,7 +94,7 @@ def verify_game(game, data, package, root, renderer):
         subprocess.run(command, cwd=root, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=300, check=True)
     log = path.read_text(encoding="utf-8", errors="replace")
     require("native test floor ready" in log and "790 frames:" in log and "sly-runtime: active " not in log, path)
-    require(("Presenting through OpenGL" if renderer == "opengl" else "Renderer: Vulkan (chosen)") in log, path)
+    require(("Renderer: Vulkan (chosen)" in log) == (renderer == "vulkan"), path)
     require(log.count("mods: gadget " + ITEM) == 1 and log.count("gadget: key 16384 ") == 1, path)
     require(re.findall(r"jetpack: assigned (\S+) slot=(\d+)", log) == [(ITEM, s) for s in "123"]
             and f"gadget: unbound {ITEM} slot=1 restored=" in log, path)

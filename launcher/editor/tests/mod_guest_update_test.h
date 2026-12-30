@@ -161,7 +161,11 @@ void guestUpdateTests(const World& world, const std::string& sample) {
     write(manifestFile, secondBytes + " ");
     unchanged(upgrade, "disabled mod changed during review");
     write(manifestFile, secondBytes);
+    const char* unchecked = "a picture an earlier version stored without checking it";
+    write(cover, unchecked);
     upgrade();
+    check(read(cover) != unchecked, "update kept the old picture");
+    write(cover, unchecked);
     check(!fs::exists(rollback / first->digest) && fs::exists(rollback / second->digest) &&
           fs::is_empty(pending) && guest::list(w.mods, "USA").at(id).digest == third->digest,
           "exactly one Studio rollback after two updates");

@@ -29,7 +29,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <application android:label="SafeHouse" android:icon="@drawable/safehouse_icon" android:appCategory="game"
+    <application android:label="${safehouseLabel}" android:icon="@drawable/safehouse_icon" android:appCategory="game"
         android:theme="@style/SafeHouseTheme" android:allowBackup="false"
         android:hasFragileUserData="true" android:resizeableActivity="true"
         android:requestLegacyExternalStorage="true">
@@ -46,13 +46,13 @@
         <!-- Pinned shortcuts (a game, the Collection Style Launcher) and the Collection Style Launcher itself: the launcher
              program without its window (DirectActivity.java) -->
         <activity android:name=".DirectActivity" android:exported="false" android:process=":direct"
-            android:launchMode="singleTask" android:taskAffinity="org.safehouse.android.direct"
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.direct"
             android:excludeFromRecents="true" android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode">
             <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" android:minWidth="640dp" android:minHeight="400dp" android:gravity="center" />
         </activity>
         <activity android:name=".GameActivity" android:exported="false" android:process=":game"
-            android:launchMode="singleTask" android:taskAffinity="org.safehouse.android.game"
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.game"
             android:excludeFromRecents="true" android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode">
             <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" android:minWidth="320dp" android:minHeight="240dp" android:gravity="center" />
@@ -62,7 +62,7 @@
         <!-- Sly 3 (no VR mode yet): the same game process, a flat window also on a headset (FlatGameActivity.java: a 2D
              panel on the Meta Quest, no VR category) -->
         <activity android:name=".FlatGameActivity" android:exported="false" android:process=":game"
-            android:launchMode="singleTask" android:taskAffinity="org.safehouse.android.game"
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.game"
             android:excludeFromRecents="true" android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode">
             <layout android:defaultWidth="1280dp" android:defaultHeight="800dp" android:minWidth="320dp" android:minHeight="240dp" android:gravity="center" />
@@ -72,7 +72,7 @@
         <service android:name=".RuntimeToolService" android:exported="false" android:process=":tool" />
         <service android:name=".LauncherKeeperService" android:exported="false" />
         <service android:name=".RuntimeKeeperService" android:exported="false" android:process=":game" />
-        <provider android:name=".SafeHouseDocumentsProvider" android:authorities="org.safehouse.android.documents"
+        <provider android:name=".SafeHouseDocumentsProvider" android:authorities="${applicationId}.documents"
             android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
         </provider>

@@ -176,7 +176,11 @@ def main():
          '-PsafehouseAppBuildDir=' + str(gradle_build), '-PsafehouseJniDir=' + str(stage / 'jniLibs'),
          '-PsafehouseAssetsDir=' + str(assets), '-PsafehouseBaseVersion=' + base[1], '-PsafehouseBuildNumber=' + build_number]
         + (['-PsafehouseVersion=' + version] if version else [])
-        + (['-PsafehouseDebuggable=true'] if os.environ.get('SAFEHOUSE_ANDROID_DEBUGGABLE') == '1' else []), environment)
+        + (['-PsafehouseDebuggable=true'] if os.environ.get('SAFEHOUSE_ANDROID_DEBUGGABLE') == '1' else [])
+        # (a local test build beside the installed app: android/app/build.gradle)
+        + ['-P' + key + '=' + os.environ[name] for key, name in (('safehouseAppId', 'SAFEHOUSE_ANDROID_APP_ID'),
+                                                                  ('safehouseAppLabel', 'SAFEHOUSE_ANDROID_APP_LABEL')) if os.environ.get(name)],
+        environment)
     apk = gradle_build / 'outputs/apk' / variant / ('app-' + variant + '.apk')
     dist = ROOT / 'dist/android'
     dist.mkdir(parents=True, exist_ok=True)

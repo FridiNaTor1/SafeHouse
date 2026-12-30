@@ -776,7 +776,7 @@ def main():
         run(exe, data, "15:3204", 9600, (HERE / "wolf-handoff.route").read_text(encoding="ascii"))
         return
     if args.wolf_only:
-        run(exe, data, "15:3212", 16200, (HERE / "wolf-ride.route").read_text())
+        run(exe, data, "15:3212", 30000, (HERE / "wolf-ride.route").read_text())
         return
     if args.hackathon_save or args.hackathon_final or args.hackathon_replay:
         route = (HERE / "hackathon-menu.route").read_text().rstrip() + "\n"

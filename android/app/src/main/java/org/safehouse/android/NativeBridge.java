@@ -1114,7 +1114,7 @@ public final class NativeBridge {
         if (current != null) UI.post(() -> {
             try {
                 String id = SafeHouseDocumentsProvider.documentId(current.getFilesDir(), new File(path));
-                Uri folder = DocumentsContract.buildDocumentUri(SafeHouseDocumentsProvider.AUTHORITY, id);
+                Uri folder = DocumentsContract.buildDocumentUri(SafeHouseDocumentsProvider.authority(current), id);
                 Intent browse = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     .putExtra(DocumentsContract.EXTRA_INITIAL_URI, folder);

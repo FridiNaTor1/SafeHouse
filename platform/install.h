@@ -282,9 +282,20 @@ class FileLock {
         handle_ = open(file.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (handle_ < 0) throw std::runtime_error("Cannot open installation lock");
 #ifndef __SWITCH__   // (no flock there; the console runs one program at a time)
-        if (flock(handle_, LOCK_EX | LOCK_NB) != 0) {
+        int locked = flock(handle_, LOCK_EX | LOCK_NB);
+#ifdef F_OFD_SETLK
+        if (locked != 0 && errno == ENOSYS) {   // (Android's shared storage has no flock)
+            struct flock whole{};
+            whole.l_type = F_WRLCK;
+            locked = fcntl(handle_, F_OFD_SETLK, &whole);
+        }
+#endif
+        if (locked != 0) {
+            const int error = errno;
             close(handle_);
             handle_ = -1;
+            if (error != EWOULDBLOCK && error != EACCES)
+                throw std::system_error(error, std::generic_category(), "Cannot lock " + file.string());
             throw std::runtime_error("Another installation is in progress");
         }
 #endif
@@ -488,6 +499,10 @@ inline fs::path environmentDirectory(const char* key, const fs::path& fallback) 
 // The profile folders (brand::userFolder). Before 2026-11-10 they had the old product name (brand::legacyUserFolder);
 // the launcher moves them once at its start (platform/user_folders.h migrateLegacyFolders()), before it uses these.
 inline UserPaths userPaths(const fs::path& executableDir = executableDirectory()) {
+    // Started by RecompLauncher: its data folder for the game (RECOMPLAUNCHER_DATA) holds everything, as a portable
+    // copy's data/ does, and wins over portable.txt.
+    if (const auto base = environmentDirectory("RECOMPLAUNCHER_DATA", {}); !base.empty())
+        return {base / "installations" / "sly1", base / "user", base / "config", base / "logs", true};
     for (const auto& root : {executableDir.parent_path(), executableDir}) {
         if (fs::is_regular_file(root / "portable.txt")) {
             auto base = root / "data";

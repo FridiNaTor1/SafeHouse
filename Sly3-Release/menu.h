@@ -18,6 +18,7 @@ struct SW;
 
 void InitMenu(SW* psw);        // orig 0x001AE928 (+ the card dialogs' 0x1DA770): after a world load
 void UpdateMenu(SW* psw);      // orig 0x001AEEE0 and the card dialog's 0x1ACCC8, every frame
+void LeaveTwoPlayerGame3(SW* psw);   // (PC) out of a two-player game as by its pause menu, back to where it was chosen
 // orig3 0x001D2C90 (the in-place reset 0x25BDD0's first call): the page stack drained (each page's screen object's
 // timers 1 (0x261050) and state 1 (0x261070), deepest first), then the menu's state 0 (0x1D2ED0)
 void DrainMenu3();

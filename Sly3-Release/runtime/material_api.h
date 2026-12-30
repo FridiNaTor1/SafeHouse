@@ -27,7 +27,8 @@ struct Surface {
     sly::material::Factors factors;
     uint32_t atlas{}, width{}, height{};
 };
-inline bool rendererReady{};
+inline bool rendererReady{};   // (this renderer can have the material program; prepareRenderer builds it)
+bool prepareRenderer();        // the material program, built on first use; false: none here
 inline unsigned bindingCount{};
 const Surface* lookup(const GLOBSET* geometry, size_t glob);
 uint32_t upload(unsigned width, unsigned height, const uint8_t* rgba);

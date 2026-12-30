@@ -654,7 +654,7 @@ std::string StrReplayLabel(SW* psw, int task)
         int ep = 0;
         while (ep + 1 < int(std::size(first)) && task >= first[ep + 1]) ++ep;
         const int lang = LangText();
-        const int id = (g_disc.Region() == DISCREGION::Europe ? 161 : 164) + ep;
+        const int id = IdText(164 + ep);
         std::string title = StrLocalized(psw, id);
         if (title.empty()) title = StrEpisodeName(sly3::EP_Venice + ep);
         return title + "  /  " + StrToGameText(briefing[lang >= 0 && lang < int(std::size(briefing)) ? lang : 0])
@@ -977,7 +977,7 @@ std::vector<ITEM> AitemPage(const PAGE& page, std::string* pstrTitle)
                 if (job.hub == hub && debugjobs3::labels().count(job.id())) ++count;
             if (!count) continue;
             const int ep = g_disc.IepisodeOfWorld(hub);
-            const int id = (g_disc.Region() == DISCREGION::Europe ? 161 : 164) + ep - sly3::EP_Venice;
+            const int id = IdText(164 + ep - sly3::EP_Venice);
             const std::string title = StrLocalized(psw, id);
             const std::string place = StrEpisodeName(ep);
             item((title.empty() ? place : title) + "...", [hub] { Push(PK_JobList, hub); },

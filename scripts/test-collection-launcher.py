@@ -501,11 +501,14 @@ def main():
         credit_ids, credit_links = shared_credits()
         developers = credits_developers()
         if have_display:
-            for size in ("1280x4000", "480x4320"):  # (a phone-narrow page; the fixture window stops at 4320 lines)
-                out = shots / f"about-{size}.png"
-                r = run([copied, "--screenshot", out, "--screen", "about", "--size", size, "--dump-layout", layout], env=env)
-                assert r.returncode == 0 and out.is_file(), r
-                labels = {e["label"] for e in json.loads(layout.read_text())["entries"]}
+            # (a phone-narrow page is taller than 4320 lines, where the fixture window stops: its top, then its end)
+            for size, screens in (("1280x4000", ("about",)), ("480x4320", ("about", "about:decompilation"))):
+                labels = set()
+                for i, screen in enumerate(screens):
+                    out = shots / f"about-{size}-{i}.png"
+                    r = run([copied, "--screenshot", out, "--screen", screen, "--size", size, "--dump-layout", layout], env=env)
+                    assert r.returncode == 0 and out.is_file(), r
+                    labels |= {e["label"] for e in json.loads(layout.read_text())["entries"]}
                 missing = {f"credits-{i}" for i in credit_ids} - labels
                 assert not missing, (size, sorted(missing))
                 missing = {f"credits-link {u}" for u in credit_links if not u.startswith("https://discord") and "patreon" not in u} - labels
@@ -516,6 +519,11 @@ def main():
             entries = {e["label"]: e for e in json.loads(layout.read_text())["entries"]}
             assert r.returncode == 0 and 0 < entries["credits-decompilation"]["y"] < 200, entries.get("credits-decompilation")
             assert "credits-link https://github.com/NaGaa95/sly3-decomp" in entries, sorted(entries)
+            # a window lower than the list of developers: its card holds every one of them, the credits start below it
+            r = run([copied, "--screenshot", shots / "about-low.png", "--screen", "about", "--size", "1560x720", "--dump-layout", layout], env=env)
+            entries = {e["label"]: e for e in json.loads(layout.read_text())["entries"]}
+            card, last = entries["credits-developers"], entries[f"developer {developers[-1]}"]
+            assert r.returncode == 0 and card["h"] > 720 and last["y"] + last["h"] <= card["y"] + card["h"] + 1 <= entries["about-credits"]["y"], (card, last, entries["about-credits"])
             print(f"About page: {len(credit_ids)} credit sections, {len(credit_links)} links, the {len(developers)} developers")
 
         # ---- the import from a synthetic Sly Collection folder (a made-up menu in the disc's formats)

@@ -63,6 +63,8 @@ env:
 jobs:
   workbench:
     name: ${{ matrix.job }}
+    # The authoring tools: built in the SDK's repository, by hand anywhere else.
+    if: github.repository == 'Mr-Shakos/SafeHouse' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
