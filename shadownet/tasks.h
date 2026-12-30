@@ -11,6 +11,9 @@
 #include <utility>
 
 #include "shadownet/spy.h"
+#ifdef __SWITCH__
+#include "platform/switch/runtime.h"   // (AtGameEnd)
+#endif
 
 namespace shadownet {
 
@@ -55,6 +58,11 @@ namespace detail {
 // Runs finishTasks when the program ends by itself. Made by the first task, thus after what the tasks use (a game's
 // Client is a static of its own) and gone before it.
 struct TasksEnd {
+#ifdef __SWITCH__
+    // (there the game's end, before the program's. Registered here and not by the launcher: every game is an object of
+    // its own with its own runningTasks, cmake/Switch.cmake)
+    TasksEnd() { CaneSwitch::AtGameEnd(finishTasks); }
+#endif
     ~TasksEnd() { finishTasks(); }
 };
 } // namespace detail
