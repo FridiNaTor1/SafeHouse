@@ -578,6 +578,13 @@ struct INITPROJECTILE
         // whose launcher belongs to the jet-pack cop (s6046) counts 0; unset, every one of 36093's bursts took 5 off the
         // wave guards' health (2163: ~90 such hits a fight natively; the reference's wave guards keep 200)
         RegisterObjectGetter(397, [](LO* plo) { CRef r; r.SetBasic(PloProjectileLauncher(plo)); return r; });
+        // Pooled shots can be fired by Splice without passing through LaunchFrom.
+        // m_robot_car assigns the firing drone after attaching each shell. Refresh
+        // the overlap filter just as a native launch does (0x14D1F0).
+        RegisterObjectSetter3(442, [](LO* plo, const CRef& r) {
+            if (r.m_tagk != TAGK_Basic || !FIsLoDerivedFrom(plo, 0x59)) return;
+            SetProjectileLauncher(static_cast<ALO*>(plo), dynamic_cast<LO*>(r.m_pbasic));
+        });
         // Sly 3's EOPID 439 (option 549, the hit's amount): its setter 0x14D228 stores +0x1D4 (Sly 2's +0x1F0 here, the
         // default 10 from 0x14BFB0), its getter reads the field. It was dropped: every projectile hit for 10 (e.g. the turf
         // war's wave guards' and Carmelita's shots, whose ammo sets its own amount)
