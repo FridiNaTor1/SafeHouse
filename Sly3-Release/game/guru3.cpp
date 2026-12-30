@@ -580,9 +580,15 @@ void SetPkFwState(GURU* p, int n)
     ApplyAsegCur(paseg, p->palo, 0.0f, 1.0f, grfapl, &p->pasegaFw);   // 0x137588
     if (FFwDebug()) std::printf("pk: t %.3f fireworks %d (charges %d / %d, targets %d)\n", g_clock.t, n, p->cCharge, p->cChargeMax, p->ctarget);
     if (n == 0 || n == 1) return;
-    // (-1 / 2 / 3: the markers out of the world (slot 9), the targets and the charges dropped)
+    // 0x1EA6C8..0x1EA730: release the markers immediately. State 2 keeps the
+    // salvo available to the firing clip (options 1681 / 1683) until it ends.
     for (int i = 0; i < p->ctarget; ++i)
-        if (LO* pm = p->atarget[i].ploMarker) RemoveLo(g_psw, pm);
+        if (LO* pm = p->atarget[i].ploMarker)
+        {
+            RemoveLo(g_psw, pm);
+            p->atarget[i].ploMarker = nullptr;
+        }
+    if (n == 2) return;
     p->cCharge = 0;
     p->ctarget = 0;
 }
@@ -593,10 +599,16 @@ LO* PloNewFwMarker(GURU* p)
 {
     LO* pt = p->ploMarkerTmpl;
     if (!pt || !g_psw) return nullptr;
-    LO* pm = PloProxyFreeRow(g_psw, pt, 0);   // 0x1EB058: the proxy's free copy (0x1FBE30), unparented, into the world
+    // 0x1FBE30 actually attaches a row. Its attach event starts the target's
+    // animation. Merely inspecting the free row reused one unlit marker for all locks.
+    LO* pm = PloAcquireProxyObject(g_psw, pt, false);
     if (!pm || !FIsLoDerivedFrom(pm, CID_ALO)) return nullptr;
-    SetAloParent(static_cast<ALO*>(pm), nullptr, nullptr, 0);   // 0x1C7A00(copy, 0, 0)
-    AddLo(g_psw, pm);                                            // (its slot 8)
+    ALO* marker = static_cast<ALO*>(pm);
+    SetAloParent(marker, nullptr, nullptr, 0);   // 0x1C7A00(copy, 0, 0)
+    AddLo(g_psw, marker);
+    SetAloRotation(marker, glm::mat3(1.0f));
+    SetAloVelocityTo(marker, glm::vec3(0.0f));
+    SetAloAngVelocityTo(marker, glm::vec3(0.0f));
     return pm;
 }
 void AddPkFwTarget(GURU* p, LO* ploOwner)
@@ -610,9 +622,11 @@ void AddPkFwTarget(GURU* p, LO* ploOwner)
         SetActorLookTarget(p, 4, ploOwner);   // 0x1552D8
         return;
     }
-    if (!FIsLoDerivedFrom(ploOwner, CID_GUARD)) return;
+    // The target is an interest point. Its activation root (+0x14) is the
+    // guard or breakable whose priority the original compares at 0x1EB204.
+    if (!FIsLoDerivedFrom(PloRoot(ploOwner), CID_GUARD)) return;
     for (int i = 0; i < p->ctarget; ++i)
-        if (!FIsLoDerivedFrom(p->atarget[i].ploOwner, CID_GUARD))
+        if (!FIsLoDerivedFrom(PloRoot(p->atarget[i].ploOwner), CID_GUARD))
         {
             LO* pm = p->atarget[i].ploMarker;
             for (int j = i; j + 1 < p->ctarget; ++j) p->atarget[j] = p->atarget[j + 1];
@@ -711,8 +725,7 @@ void RefreshPkFwTargets(GURU* p)
             if (o.eopid == 250 && !o.aval.empty()) sRadius = o.aval[0].ag[0];
         }
         if (!(grf & 0x200017E) || !FPkFwTargetOk(p, plo)) continue;
-        LO* ploFirst = plo->paloParent ? static_cast<LO*>(plo->paloParent) : plo;   // (+0x14's first: the point's object)
-        if (fGuardNear && FIsLoDerivedFrom(ploFirst, 0x6F)) continue;
+        if (fGuardNear && FIsLoDerivedFrom(PloRoot(plo), 0x6F)) continue;
         bool fFound = false;
         for (int j = 0; j < p->ctarget; ++j) fFound |= p->atarget[j].ploOwner == plo;
         if (fFound) continue;
@@ -1098,6 +1111,13 @@ struct INITGURU
             CRef r;
             GURU* p = PguruFromLo(plo);
             r.SetS32(p && FIsPandaKing3(plo) ? p->cCharge : 0);
+            return r;
+        });
+        // The target marker's attach handler scales its animation by this interval.
+        RegisterObjectGetter3(1888, [](LO* plo) {
+            CRef r;
+            GURU* p = PguruFromLo(plo);
+            r.SetF32(p && FIsPandaKing3(plo) ? p->dtTargetKeep : 0.0f);
             return r;
         });
         RegisterObjectSetter3(1888, [](LO* plo, const CRef& r) {
