@@ -44,7 +44,7 @@ public partial class MainWindow
         package.Save(dialog.FileName);
         RecordPackageExport(dialog.FileName,archive);
         LogBuild(T("Level geëxporteerd voor PAL en USA · ","Level exported for PAL and USA · ") + dialog.FileName);
-        LogBuild(T("Open de .sly3mod in Studio en kies Speel level (F5).",
+        LogBuild(ShortcutTip("Open de .sly3mod in Studio en kies Speel level (F5).",
             "Open the .sly3mod in Studio and choose Play level (F5)."));
     }
 

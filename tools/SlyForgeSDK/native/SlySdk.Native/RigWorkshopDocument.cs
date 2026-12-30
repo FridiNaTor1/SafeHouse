@@ -26,10 +26,22 @@ internal sealed partial class RigWorkshopDocument
     internal RigWorkshopDocument(byte[] data)
     {
         root = GltfMaterialEdit.ReadDocument(data, out jsonLength);
+        int scene = root["scene"]?.GetValue<int>() ?? 0;
         if (root["nodes"] is not JsonArray { Count: > 0 and <= 25_000 } nodes ||
-            root["scenes"] is not JsonArray scenes || scenes[root["scene"]?.GetValue<int>() ?? 0]?["nodes"] is not JsonArray roots ||
+            root["scenes"] is not JsonArray scenes || (uint)scene >= scenes.Count || scenes[scene]?["nodes"] is not JsonArray roots ||
             root["accessors"] is not JsonArray || root["buffers"] is not JsonArray || root["bufferViews"] is not JsonArray)
             throw new InvalidDataException("This GLB has no supported scene or mesh data.");
+        // The animation reader also loads nodes outside the selected scene.
+        foreach (var item in nodes)
+        {
+            if (item is not JsonObject node) throw new InvalidDataException("Missing glTF node.");
+            CheckTransform(node, "matrix", 16);
+            CheckTransform(node, "translation", 3);
+            CheckTransform(node, "rotation", 4);
+            CheckTransform(node, "scale", 3);
+            if (node["matrix"] != null && (node["translation"] != null || node["rotation"] != null || node["scale"] != null))
+                throw new InvalidDataException("A glTF node cannot use both matrix and TRS transforms.");
+        }
         var joints = root["skins"]?.AsArray().SelectMany(skin => skin?["joints"]?.AsArray() ?? [])
             .Select(joint => joint?.GetValue<int>() ?? -1).ToHashSet() ?? [];
 
@@ -39,7 +51,7 @@ internal sealed partial class RigWorkshopDocument
         var converted = false;
         void Visit(int id, int parent, int depth)
         {
-            if (depth > 256 || !visited.Add(id)) throw new InvalidDataException("Invalid glTF hierarchy.");
+            if ((uint)id >= nodes.Count || depth > 256 || !visited.Add(id)) throw new InvalidDataException("Invalid glTF hierarchy.");
             var node = nodes[id] ?? throw new InvalidDataException("Missing glTF node.");
             // Some static assets and non-moving bones use a matrix even for identity transforms.
             // glTF animation needs TRS. Leave skins, shear and any non-equivalent matrix untouched.
@@ -65,12 +77,31 @@ internal sealed partial class RigWorkshopDocument
         Animation = GltfModels.ReadAnimation(Data);
     }
 
+    private static float Component(JsonNode? value) =>
+        value is JsonValue number && number.TryGetValue<float>(out var f) && float.IsFinite(f)
+            ? f : throw new InvalidDataException("A glTF transform contains a missing or invalid number.");
+
+    private static void CheckTransform(JsonObject node, string key, int length)
+    {
+        if (!node.TryGetPropertyValue(key, out var value)) return;
+        if (value is not JsonArray values || values.Count != length)
+            throw new InvalidDataException($"Invalid glTF {key}. Expected {length} numbers.");
+        float squared = 0;
+        foreach (var item in values)
+        {
+            var f = Component(item);
+            squared += f * f;
+        }
+        if (key == "rotation" && (!float.IsFinite(squared) || squared < 1E-16f))
+            throw new InvalidDataException("A glTF rotation has no valid quaternion.");
+    }
+
     private static bool ToTrs(JsonObject node)
     {
         if (node["matrix"] is not JsonArray { Count:16 } matrix ||
             node["translation"] != null || node["rotation"] != null || node["scale"] != null) return false;
-        var m = matrix.Select(n => n!.GetValue<float>()).ToArray();
-        if (m.Any(f => !float.IsFinite(f)) || m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1) return false;
+        var m = matrix.Select(Component).ToArray();
+        if (m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1) return false;
         var source = new Matrix4x4(m[0],m[1],m[2],0,m[4],m[5],m[6],0,m[8],m[9],m[10],0,m[12],m[13],m[14],1);
         if (!Matrix4x4.Decompose(source,out var s,out var q,out var t)) return false;
         q = Quaternion.Normalize(q);
@@ -102,7 +133,7 @@ internal sealed partial class RigWorkshopDocument
             clip["extras"]!["slyForgeLevelOrdinal"] = ordinal;
             foreach (var channel in source.Channels)
                 AddTrack(copy,clip,channel.Node,channel.Path,channel.Times.Select(t => (float)t).ToArray(),
-                    channel.Values,channel.Step);
+                    channel.Stored,channel.Step);
         });
     }
 
@@ -114,8 +145,8 @@ internal sealed partial class RigWorkshopDocument
     {
         if (root["nodes"]![node]![PathName(path)] is not JsonArray values)
             return path switch { PathKind.Rotation => Vector4.UnitW, PathKind.Scale => new(1,1,1,0), _ => default };
-        var vector = new Vector4(values[0]!.GetValue<float>(), values[1]!.GetValue<float>(), values[2]!.GetValue<float>(),
-            path == PathKind.Rotation ? values[3]!.GetValue<float>() : 0);
+        var vector = new Vector4(Component(values[0]), Component(values[1]), Component(values[2]),
+            path == PathKind.Rotation ? Component(values[3]) : 0);
         return path == PathKind.Rotation ? Vector4.Normalize(vector) : vector;
     }
 
@@ -203,10 +234,18 @@ internal sealed partial class RigWorkshopDocument
 
     internal byte[] Rename(int index, string name) => Edit(copy => copy["animations"]![index]!["name"] = name);
 
-    internal byte[] SetKey(int index, int node, PathKind path, float time, Vector4 value, bool step)
+    internal byte[] SetKey(int index, int node, PathKind path, float time, Vector4 value, bool step, float radius = 0)
     {
         var clip = Animation.Clips[index];
         var track = clip.Channels.FirstOrDefault(c => c.Node == node && c.Path == path);
+        if (radius > 0 && !step && track?.Step != true)
+        {
+            var span = MotionFalloff.Apply(track,path,(float)clip.Duration,time,radius,Rest(node,path),value);
+            if (track != null)
+                return GltfAnimationKeyEdit.WriteTrack(Data,index,track,span.Times,span.Values,span.Times.Length != track.Times.Length);
+            return Edit(copy => AddTrack(copy,copy["animations"]![index]!,node,path,
+                span.Times.Select(t => (float)t).ToArray(),span.Values));
+        }
         if (track is not null)
         {
             var changed = GltfAnimationKeyEdit.WriteKey(Data, index, track, -1, value, time);

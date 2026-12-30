@@ -13,6 +13,7 @@ public sealed class RigWorkshopTimeline : FrameworkElement
     internal GltfAnimation.Channel?[] Tracks = [null, null, null];
     internal double Duration = 1, Seconds;
     internal int Fps = 30;
+    internal double KeyRadius;
     internal PathKind Selected;
     internal bool Snap;
     internal event Action<PathKind, double>? Seek;
@@ -26,8 +27,9 @@ public sealed class RigWorkshopTimeline : FrameworkElement
     private double Row => (ActualHeight-Top)/3;
     private static readonly Brush Base = Brush(15,21,35), Highlight = Brush(48,53,99), Violet = Brush(179,185,255), Gold = Brush(255,209,119);
     private static readonly Pen Minor = new(Brush(62,71,98),1), Fine = new(Brush(43,50,73),.75), CursorPen = new(Gold,1.5);
+    private static readonly Brush Influence = new SolidColorBrush(Color.FromArgb(60,255,194,80));
     private static readonly Geometry KeyShape = Geometry.Parse("M0 -5 L5 0 0 5 -5 0 Z");
-    private (PathKind Path, int Key, double Start)? drag;
+    private (PathKind Path, int Key, double Start, GltfAnimation.Channel? Source)? drag;
     private double? destination;
     private double Span => Math.Max(1, ActualWidth - Left - 15);
     private static Brush Brush(byte r, byte g, byte b) => new SolidColorBrush(Color.FromRgb(r,g,b));
@@ -72,6 +74,13 @@ public sealed class RigWorkshopTimeline : FrameworkElement
         dc.DrawRectangle(Base, null, new Rect(RenderSize));
         dc.DrawRectangle(Highlight, null, new Rect(0, Top+(int)Selected*Row, ActualWidth, Row));
         dc.DrawRectangle(Gold,null,new Rect(0,Top+(int)Selected*Row,3,Row));
+        if (KeyRadius > 0)
+        {
+            var first = Math.Max(Left,X(Math.Max(0,Seconds-KeyRadius)));
+            var last = Math.Min(Left+Span,X(Math.Min(Duration,Seconds+KeyRadius)));
+            if (last > first)
+                dc.DrawRectangle(Influence,null,new Rect(first,Top+(int)Selected*Row,last-first,Row));
+        }
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         void Text(string value, double x, double y, Brush brush)
         {
@@ -162,7 +171,7 @@ public sealed class RigWorkshopTimeline : FrameworkElement
         }
         // Seeking may auto-key an earlier edit and shift the key index.
         if (hit >= 0 && Tracks[(int)path] is { } updated) hit = Array.BinarySearch(updated.Times,time);
-        if (CaptureMouse()) drag = (path,hit,pt.X);
+        if (CaptureMouse()) drag = (path,hit,pt.X,Tracks[(int)path]);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -182,8 +191,15 @@ public sealed class RigWorkshopTimeline : FrameworkElement
         var target = drag;
         var time = destination;
         ReleaseMouseCapture();
-        if (target is { Key: >= 0 } key && time.HasValue && (float)time.Value != (float)Seconds)
-            Retime?.Invoke(key.Path,key.Key,(float)time.Value);
+        if (target is { Key: >= 0 } key && time.HasValue)
+            CompleteRetime(key.Path,key.Key,key.Source,(float)time.Value);
+    }
+
+    internal void CompleteRetime(PathKind path,int key,GltfAnimation.Channel? source,float at)
+    {
+        // Undo or Delete may have replaced the channel while the pointer was captured.
+        if (at != (float)Seconds && source != null && ReferenceEquals(source,Tracks[(int)path]))
+            Retime?.Invoke(path,key,at);
     }
 
     protected override void OnLostMouseCapture(MouseEventArgs e)

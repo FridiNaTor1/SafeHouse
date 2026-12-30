@@ -7,6 +7,9 @@
 // jumptgt.cpp / jumpledge.cpp implement the targeted-jump and ledge sub-objects. Remaining incomplete paths
 // retain focused warnings at their call sites (including the long-fall recovery test 0x19A098).
 #include "jump.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/player_events.h"
+#endif
 #include "game/guru3.h"
 #include "game/sly3.h"
 #include "outfit3.h"
@@ -783,6 +786,17 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo, float launchScale)
     const glm::vec3 support = VelJumpSupport(pj);
     v.z += support.z;
     SetAloVelocityTo(palo, v);  // vt slot 35
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // Player launch kinds from VelJumpLaunch. A fall, bounce, recovery,
+    // hover and the in-place outfit change also use SetJumpKind.
+    switch (n)
+    {
+    case 1: case 2: case 3: case 6: case 7: case 9:
+    case 13: case 14: case 15: case 18: case c_jkOutfit3:
+        slyforge::observePlayerEvent(palo, slyforge::PlayerEvents::Jump);
+        break;
+    }
+#endif
     if (static const int s_oid = std::getenv("SLY2N_JUMPPRINT") ? std::atoi(std::getenv("SLY2N_JUMPPRINT")) : 0;
         s_oid && palo && palo->oid == s_oid)
     {
@@ -1037,7 +1051,13 @@ void UpdateJumpTransitions(JUMP* pj)
             if (fFloor)
             {
                 if (pj->kind != 14) fSlot88 = true;
-                else StartInteract(pa, 10, nullptr, JTL_Max);  // 0x1928F8 (the kind 14 landing: +0x4C0's kind 10)
+                else
+                {
+#ifdef SLY_RUNTIME_BEHAVIOR
+                    slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Land);
+#endif
+                    StartInteract(pa, 10, nullptr, JTL_Max);  // 0x1928F8 (the kind 14 landing: +0x4C0's kind 10)
+                }
                 break;
             }
             if (!FPcCarm(pa->palo) && FJumpGrabLedge(pj)) break;  // 0x199D48: a ledge (state 17) (PC: not Carmelita)
@@ -1123,6 +1143,10 @@ void UpdateJumpTransitions(JUMP* pj)
             WarnOnce("the jump's state " + std::to_string(pj->state) + " transitions");
             break;
         }
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (fSlot88 && fFloor && pj->kind != 11 && pj->kind != c_jkOutfitChange3)
+            slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Land);
+#endif
         if (fSlot88) SetOwnerJumpState(pa, 0);  // vt slot 88 (0): back on the ground
         if (pj->state == s5 || pj->state == -1) break;
     }

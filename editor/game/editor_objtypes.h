@@ -114,6 +114,13 @@ inline std::string Lower(std::string s)
     return s;
 }
 
+// LOADER names carry a four-byte namespace prefix. Show the same group as
+// the indexed WorldFile and keep the original string for engine lookups.
+inline std::string DisplayGroupName(const std::string& raw)
+{
+    return raw.rfind("FK$X", 0) == 0 ? raw.substr(4) : raw;
+}
+
 // a shared group's name as words: "npc_moose_guard" -> "Moose guard"
 inline std::string PrettyGroupName(const std::string& grp)
 {
@@ -123,7 +130,7 @@ inline std::string PrettyGroupName(const std::string& grp)
         {"npc_boss_canada", "Jean Bison"}, {"npc_boss_india", "Rajan"}, {"npc_boss_prague", "The Contessa"},
         {"npc_boss_paris", "Dimitri"}, {"npc_boss_clockla", "Clock-La"}, {"npc_boss_arpeggio", "Arpeggio"},
         {"npc_carmelita", "Carmelita"}, {"safe_house", "Safe house"}, {"rc_chopper", "RC chopper"}};
-    const std::string l = Lower(grp);
+    const std::string l = Lower(DisplayGroupName(grp));
     for (const auto& [k, v] : s_aknown)
         if (l == k) return v;
     std::string s = l;

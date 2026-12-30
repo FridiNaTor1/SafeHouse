@@ -20,10 +20,15 @@ public partial class MainWindow
 
     private void PrepareExplorer()
     {
-        if (explorerSession == -1) PreviewKeyDown += SearchProjectShortcut;
+        if (explorerSession == -1)
+        {
+            PreviewKeyDown += SearchProjectShortcut;
+            InstallExplorerFooter();
+        }
         if (explorerSession != projectSession)
         {
             explorerSession = projectSession;
+            shaderShowProject = false;
             ClearExplorerProposal();
             explorerExpansion.Clear();
             explorerOutlines.Clear();
@@ -35,14 +40,21 @@ public partial class MainWindow
         explorerFolders.Clear();
         explorerAssetRows.Clear();
         explorerAssets = explorerScene = null;
+        if (ShaderExplorerOnly && explorerScope is ExplorerScope.Worlds or ExplorerScope.Sdk)
+            explorerScope = ExplorerScope.Project;
         ReadExplorerPins();
         scopeGroups.Clear();
         BuildExplorerScopes();
         Explain(ExplorerReset, T("Zoekopdracht wissen", "Clear search") + " · Esc");
-        Explain(ExplorerAdd, T("Bestand of object toevoegen", "Add file or object"));
+        Explain(ExplorerAdd, ShaderExplorerOnly ? T("Shaderonderdelen", "Shader tools") : T("Bestand of object toevoegen", "Add file or object"));
         Explain(ExplorerLocate, T("Toon actief bestand of selectie", "Locate active file or selection"));
         Explain(ExplorerOverflow, T("Projectacties", "Project actions"));
         Explain(ExplorerCollapse, T("Projectmappen inklappen", "Collapse project folders"));
+        AutomationProperties.SetName(ProjectTree, ExplorerTitle);
+        AutomationProperties.SetName(ExplorerResults, T("Zoekresultaten", "Search results"));
+        AutomationProperties.SetHelpText(ProjectTree,
+            T("Pijltjes om te bladeren, Enter om te openen, spatie om vast te maken. Typ om te zoeken.",
+              "Browse with arrows, Enter to open, Space to pin. Type to search."));
 
         static void Explain(FrameworkElement item, string title)
         {
@@ -134,19 +146,21 @@ public partial class MainWindow
         {
             // Imports and scene undo update the browser without rebuilding the live world hierarchy.
             var changed = false;
-            var paths = ExplorerMedia().ToArray();
-            if ((IsGuestProject && explorerAssets.Items.Count == 0) || paths.Length != explorerAssetRows.Count || paths.Any(path => !explorerAssetRows.ContainsKey(path)))
+            var paths = ExplorerMedia().Distinct(StringComparer.Ordinal).ToArray();
+            if (paths.Length != explorerAssetRows.Count || paths.Any(path => !explorerAssetRows.ContainsKey(path)))
             {
                 foreach (var (node, key) in explorerFolders.Where(pair => pair.Value.StartsWith("media/", StringComparison.Ordinal)).ToArray())
                 {
                     explorerExpansion[key] = node.IsExpanded;
                     explorerFolders.Remove(node);
                 }
-                int fixedCount = IsGuestProject ? 0 : 3;
-                while (explorerAssets.Items.Count > fixedCount) explorerAssets.Items.RemoveAt(fixedCount);
+                explorerAssets.Items.Clear();
                 explorerAssetRows.Clear();
                 if (IsGuestProject) AddGuestExplorerMedia(explorerAssets, paths);
                 else AddExplorerFiles(explorerAssets, paths, false);
+                ExplorerGroupHeader(explorerAssets, paths.Length.ToString());
+                explorerAssets.Visibility = paths.Length > 0 && InExplorerScope(explorerAssets)
+                    ? Visibility.Visible : Visibility.Collapsed;
                 changed = true;
             }
             if (!explorerScene.Items.OfType<TreeViewItem>().Select(row => row.Tag as SceneItem).SequenceEqual(scene))
@@ -158,6 +172,10 @@ public partial class MainWindow
                     row.Tag = item;
                     explorerScene.Items.Add(row);
                 }
+                explorerScene.Header = ((ExplorerEntry)explorerScene.Header) with
+                {
+                    Detail = scene.Count == 0 ? "" : scene.Count.ToString()
+                };
                 changed = true;
             }
             if (changed && !previous) FilterExplorer();
@@ -207,7 +225,7 @@ public partial class MainWindow
             UpdateExplorerFooter();
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                if (node.IsSelected && node.IsVisible) node.BringIntoView();
+                if (node.IsSelected && node.IsVisible) BringExplorerHeaderIntoView(node);
             }));
         }
         finally { updatingProjectTree = old; }
@@ -253,8 +271,15 @@ public partial class MainWindow
 
     private void AddExplorerItem(object sender, RoutedEventArgs e)
     {
-        var menu = ExplorerSourceMenu();
+        if (ShaderExplorerOnly) { ShowShaderExplorerMenu(ExplorerAdd); return; }
+        var menu = project == null ? new ContextMenu() : ExplorerSourceMenu();
+        if (project == null)
+        {
+            AddExplorerAction(menu, T("Nieuw project…", "New project…"), "NewIcon", () => Run("new"));
+            AddExplorerAction(menu, T("Open project…", "Open project…"), "FolderIcon", () => Run("open"));
+        }
         menu.Items.Add(new Separator());
+        AddExplorerAction(menu, "Shader Studio", "LightIcon", () => Run("shader-studio"));
         AddExplorerAction(menu, T("Nieuwe wereld…", "New world…"), "WorldIcon", () => Run("level-design-new"), NewDesignMenu.IsEnabled);
         AddExplorerAction(menu, T("Project uit onderdelen…", "Project from components…"), "ObjectsIcon",
             () => Run("component-builder"), ComponentProjectMenu.IsEnabled);
@@ -291,16 +316,30 @@ public partial class MainWindow
         UpdateExplorerFooter();
         if (!active) return;
 
-        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int line = 0;
+        int split = query.LastIndexOf(':');
+        if (!symbols && split > 0 &&
+            int.TryParse(query.AsSpan(split + 1), out var number) && number > 0)
+        {
+            line = number;
+            query = query[..split].TrimEnd();
+        }
+        var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var levelTerms = LevelCatalog.Terms(query);
         var results = new List<ExplorerResult>();
         var indexedSources = new HashSet<string>(StringComparer.Ordinal);
         foreach (var root in ProjectTree.Items.OfType<TreeViewItem>()) Visit(root, "");
-        ExplorerResults.ItemsSource = results.OrderByDescending(row => words.All(word =>
-            row.Header.Label.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
+        ExplorerResults.ItemsSource = results.OrderByDescending(row =>
+            row.Header.Label.Equals(query, StringComparison.OrdinalIgnoreCase) ? 3 :
+            row.Header.Label.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 2 :
+            words.All(word => row.Header.Label.Contains(word, StringComparison.OrdinalIgnoreCase)) ? 1 : 0).ToArray();
         ExplorerResults.SelectedIndex = results.Count == 0 ? -1 : 0;
+        if (ExplorerResults.HasItems) ExplorerResults.ScrollIntoView(ExplorerResults.SelectedItem);
         ExplorerMatches.Text = results.Count == 0 && pins && query.Length == 0
             ? T("Rechtsklik op een bestand en kies Vastmaken.", "Right-click a file and choose Pin file.")
-            : results.Count == 0 ? T("Geen resultaten", "No matches")
+            : results.Count == 0 && explorerScope != ExplorerScope.Project
+                ? T("Geen resultaat in dit filter. Kies Alles.", "No matches in this filter. Choose All.")
+            : results.Count == 0 ? T("Geen resultaten. Esc wist je zoekopdracht.", "No matches. Esc clears the search.")
             : T($"{results.Count} gevonden · Enter opent", $"{results.Count} found · Enter to open");
 
         void Visit(TreeViewItem node, string parent)
@@ -308,19 +347,25 @@ public partial class MainWindow
             if (node.Visibility == Visibility.Collapsed || node.Header is not ExplorerEntry header) return;
             if (node.Tag is string source && source.StartsWith(ScriptFileAction, StringComparison.Ordinal)
                 && !indexedSources.Add(source)) return;
+            var level = node.Tag is SafeHouseInstallations.World world ? explorerLevels.GetValueOrDefault(world) : null;
             var location = node.Tag switch
             {
+                SafeHouseInstallations.World when level != null => level.Identity + " · " + level.Episode,
                 ExplorerAsset media => media.Path,
                 SceneItem item => item.Asset,
                 string path when path.StartsWith(ScriptFileAction, StringComparison.Ordinal) => path[ScriptFileAction.Length..],
                 _ => parent
             };
-            var search = $"{header.Label} {location} {node.ToolTip as string}";
+            var search = $"{header.Label} {location} {node.ToolTip as string} {header.Detail}";
+            if (ShaderExplorerOnly) search += " " + parent;
             if (!pins || header.Pinned)
             {
                 if (symbols) AppendExplorerSymbols(node, words, results);
-                else if (node.Tag is not null && InExplorerScope(node) && words.All(word => search.Contains(word, StringComparison.OrdinalIgnoreCase)))
-                    results.Add(new ExplorerResult(header, location, node));
+                else if (node.Tag is not null && InExplorerScope(node) &&
+                    (line == 0 || node.Tag is string file && file.StartsWith(ScriptFileAction, StringComparison.Ordinal)) &&
+                    (level != null ? level.Matches(levelTerms) :
+                        words.All(word => search.Contains(word, StringComparison.OrdinalIgnoreCase))))
+                    results.Add(new ExplorerResult(header, line > 0 ? $"{location} · {line}" : location, node, line));
             }
             if (node == liveSceneBranch || node == activeLevelScripts) return;
             var folder = parent.Length == 0 ? header.Label : $"{parent} / {header.Label}";
@@ -348,7 +393,12 @@ public partial class MainWindow
         {
             ExplorerSearch.Clear();
             if (explorerScope == ExplorerScope.Pinned) ChooseExplorerScope(ExplorerScope.Project);
-            ProjectTree.Focus();
+            FocusExplorerSelection();
+        }
+        else if (sender == ExplorerResults && e.Key == Key.Space && ExplorerResults.SelectedItem is ExplorerResult row &&
+                 ExplorerFile(row.Node) is { } path)
+        {
+            if (!e.IsRepeat) ToggleExplorerPin(path);
         }
         else if (e.Key == Key.Enter && ExplorerResults.SelectedItem is ExplorerResult selected)
             OpenExplorerResult(selected);
@@ -358,6 +408,7 @@ public partial class MainWindow
                 0, ExplorerResults.Items.Count - 1);
             ExplorerResults.ScrollIntoView(ExplorerResults.SelectedItem);
         }
+        else if (e.Key == Key.Down && ProjectTree.IsVisible) FocusExplorerSelection();
         else return;
         e.Handled = true;
     }
@@ -371,11 +422,12 @@ public partial class MainWindow
 
     private void OpenExplorerResult(ExplorerResult result)
     {
+        if (explorerScope == ExplorerScope.Pinned) ChooseExplorerScope(ExplorerScope.Project);
         ExplorerSearch.Clear();
         var node = result.Node;
         RevealExplorerNode(node);
         NavigateExplorer(node);
         if (result.Line > 0 && node.Tag as string == ScriptFileAction + sourcePath && current == "scripts")
-            EditorJump(result.Line);
+            EditorJump(Math.Clamp(result.Line, 1, CodeEditor.Document.LineCount));
     }
 }

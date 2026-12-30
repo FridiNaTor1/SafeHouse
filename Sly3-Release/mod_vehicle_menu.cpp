@@ -35,6 +35,10 @@ struct VehicleMenu
     std::vector<GarageOption> gallery;
     size_t focus{};
     bool stickLatched = false;
+    std::vector<slyforge::ArenaCard> arenas;
+    bool arenaTab{}, arenaOnly{};
+    size_t arenaIndex{};
+    unsigned arenaRow{};
 #endif
     bool open = false;
     bool parked = false;
@@ -67,6 +71,10 @@ void CloseMenu()
 {
     if (s_menu.open && Trace()) std::printf("guest menu: closed\n");
     s_menu.open = false;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    s_menu.arenaTab = s_menu.arenaOnly = false;
+    s_menu.arenas.clear();
+#endif
     s_menu.selected = 0;
     s_menu.deferredTicks = 0;
     s_menu.confirmPending = false;
@@ -205,7 +213,7 @@ void DeferGuestMenu(const LO* player)
         ResetModVehicleMenu();
         return;
     }
-    if (confirm && !s_menu.confirmPending) {
+    if (confirm && !s_menu.arenaTab && !s_menu.confirmPending) {
         s_menu.confirmPending = true;
         s_menu.confirmedRow = s_menu.selected;
     }
@@ -277,7 +285,7 @@ size_t EndOfCategory(size_t i)
 
 bool NavigateGarage(const LO* player, bool& up, bool& down)
 {
-    if (s_menu.gallery.empty()) return false;
+    if (s_menu.gallery.empty() && s_menu.arenas.empty()) return false;
     int tab = int(Take(BTN_R1, player)) - int(Take(BTN_L1, player));
     int move = int(Take(BTN_Right, player)) - int(Take(BTN_Left, player));
     const auto x = g_joy.xLeft, y = g_joy.yLeft;
@@ -289,6 +297,32 @@ bool NavigateGarage(const LO* player, bool& up, bool& down)
         else { up = y > 0; down = !up; }
     }
     const size_t count = s_menu.gallery.size(), i = s_menu.focus;
+    // The Arena is a category, never a fake vehicle. Keep the parked owner,
+    // removal state and vehicle selection independent of the two arena rows.
+    if (s_menu.arenaTab) {
+        if (tab && !s_menu.arenaOnly) {
+            s_menu.arenaTab = false;
+            if (count) FocusVehicle(tab < 0 ? FirstInCategory(count-1) : 0, true);
+            return true;
+        }
+        const auto n = s_menu.arenas.size();
+        if (move && n > 1) {
+            s_menu.arenaIndex = (s_menu.arenaIndex + (move < 0 ? n-1 : 1)) % n;
+            s_menu.arenaRow = 0;
+            return true;
+        }
+        if (up != down) { s_menu.arenaRow ^= 1; return true; }
+        return false;
+    }
+    if (tab && !s_menu.arenas.empty() &&
+        (!count || (tab < 0 ? FirstInCategory(i) == 0 : EndOfCategory(i) == count))) {
+        s_menu.arenaTab = true;
+        s_menu.arenaRow = 0;
+        s_menu.confirmPending = false;
+        if (std::getenv("SLY3_UI_TRACE")) std::printf("guest arena: tab\n");
+        return true;
+    }
+    if (!count) return false;
     const size_t first = FirstInCategory(i), end = EndOfCategory(i);
     size_t next = i;
     if (tab && end - first < count)
@@ -332,12 +366,12 @@ bool ApplyGuestGarage(std::vector<GarageOption> options, std::string_view owner,
 }
 #endif
 
-ModVehicleMenuChoice UpdateModVehicleMenu(std::string_view displayName, bool parked, const LO* player)
+static ModVehicleMenuChoice UpdateGarage(std::string_view displayName, bool parked, const LO* player, bool standalone)
 {
     // The guest can withdraw all rows while retaining its chord. Do not
     // release that same press into the stock binocular action.
     const bool chord = TakeMenuChord(player);
-    if (layout.custom && !layout.count) return ModVehicleMenuChoice::None;
+    if (!standalone && layout.custom && !layout.count) return ModVehicleMenuChoice::None;
     if (chord)
     {
         if (s_menu.open) CloseMenu();
@@ -348,6 +382,10 @@ ModVehicleMenuChoice UpdateModVehicleMenu(std::string_view displayName, bool par
             s_menu.parked = parked;
             s_menu.selected = 0;
 #ifdef SLY_RUNTIME_BEHAVIOR
+            s_menu.arenas = slyforge::ModLoader::arenaGallery();
+            s_menu.arenaOnly = s_menu.arenaTab = standalone;
+            s_menu.arenaIndex = s_menu.arenaRow = 0;
+            if (standalone && s_menu.arenas.empty()) { CloseMenu(); return ModVehicleMenuChoice::None; }
             s_menu.stickLatched = std::max(std::abs(g_joy.xLeft), std::abs(g_joy.yLeft)) > .35f;
             if (!s_menu.gallery.empty()) FocusVehicle(s_menu.focus, true);
 #endif
@@ -374,6 +412,12 @@ ModVehicleMenuChoice UpdateModVehicleMenu(std::string_view displayName, bool par
     CaptureInput(player);
     if (!back && (!confirm || moved)) return ModVehicleMenuChoice::None;
 #ifdef SLY_RUNTIME_BEHAVIOR
+    if (s_menu.arenaTab) {
+        if (!back && s_menu.arenaIndex < s_menu.arenas.size())
+            slyforge::ModLoader::openArena(s_menu.arenas[s_menu.arenaIndex].id, s_menu.arenaRow == 1);
+        CloseMenu();
+        return ModVehicleMenuChoice::None;
+    }
     if (!back && AnotherIsParked()) {
         // Bring the owner back into view. A separate confirmation is
         // required to remove it, using that owner's fresh row order.
@@ -393,6 +437,21 @@ ModVehicleMenuChoice UpdateModVehicleMenu(std::string_view displayName, bool par
     return choice;
 }
 
+ModVehicleMenuChoice UpdateModVehicleMenu(std::string_view displayName, bool parked, const LO* player)
+{
+    return UpdateGarage(displayName, parked, player, false);
+}
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+void UpdateStandaloneArenaMenu(const LO* player)
+{
+    if (!s_menu.open && !s_menu.pendingStickButton && !s_menu.chordLatched &&
+        !(g_joy.grfbtnPressed & kOpenMenu)) return;
+    if (!s_menu.open && slyforge::ModLoader::arenaGallery().empty()) return;
+    UpdateGarage({}, false, player, true);
+}
+#endif
+
 bool FModVehicleMenuOpen() { return s_menu.open; }
 
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -405,7 +464,7 @@ void DrawModVehicleMenu()
     const auto* font = PfontHud();
     if (!font) return;
 #ifdef SLY_RUNTIME_BEHAVIOR
-    if (!s_menu.gallery.empty()) { DrawGarage(*font); return; }
+    if (s_menu.arenaTab || !s_menu.gallery.empty()) { DrawGarage(*font); return; }
 #endif
     const float lower = RowCount() == 2 ? 278.0f : 252.0f;
     Rect(180, 122, 460, lower, glm::vec4(18, 19, 32, 235));
@@ -414,6 +473,12 @@ void DrawModVehicleMenu()
     const auto accent = glm::vec4(246, 209, 113, 0);
     Row(*font, layout.title.empty() ? StrPort(PTX_Vehicles) : layout.title, 128, 19, accent);
     Row(*font, StrToGameText(s_menu.name), 162, 20, text);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!s_menu.arenas.empty()) {
+        GarageButton(*font, PfontHudIcons(), 'R', 413, 97, 45);
+        GarageLabel(*font, "Arena", 366, 98, 16, 54, accent);
+    }
+#endif
     for (unsigned i = 0; i < RowCount(); ++i)
     {
         const auto fallback = layout.actions[i] == ModVehicleMenuChoice::Despawn ?

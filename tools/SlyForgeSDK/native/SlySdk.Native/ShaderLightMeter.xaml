@@ -1,0 +1,29 @@
+<UserControl x:Class="SlySdk.Native.ShaderLightMeter"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             HorizontalContentAlignment="Stretch">
+    <Expander x:Name="Section" Margin="0,3,0,6" Foreground="{DynamicResource Text}">
+        <Expander.Header>
+            <TextBlock x:Name="Heading" TextWrapping="Wrap" Foreground="{DynamicResource AccentHover}" FontWeight="SemiBold"/>
+        </Expander.Header>
+        <StackPanel>
+            <TextBlock x:Name="Report" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,1,0,5"/>
+            <StackPanel x:Name="Measurements" Visibility="Collapsed">
+                <TextBlock x:Name="Requested" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Counters" TextWrapping="Wrap" Margin="0,2,0,5"/>
+                <TextBlock x:Name="Fallback" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,0,0,5"/>
+                <TextBlock x:Name="ShadowCount" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,2,0,3"/>
+                <TextBlock x:Name="ShadowPlan" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,5"/>
+                <TextBlock x:Name="TileCaption" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,2,0,4"/>
+                <Viewbox Stretch="Uniform" MaxHeight="240" HorizontalAlignment="Stretch">
+                    <UniformGrid x:Name="Tiles" Rows="9" Columns="16" Width="256" Height="144" Background="{DynamicResource Panel}"/>
+                </Viewbox>
+                <TextBlock x:Name="TileDetails" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
+                <TextBlock x:Name="LampCaption" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                <ComboBox x:Name="Lamp" SelectionChanged="ChooseLight" AutomationProperties.LabeledBy="{Binding ElementName=LampCaption}"
+                          MaxDropDownHeight="240"/>
+                <TextBlock x:Name="LampDetails" TextWrapping="Wrap" Foreground="{DynamicResource AccentHover}" Margin="0,3,0,4"/>
+            </StackPanel>
+        </StackPanel>
+    </Expander>
+</UserControl>

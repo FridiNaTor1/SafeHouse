@@ -37,12 +37,13 @@ internal static class SafeHouseCharacterIndex
                 var group = part.GetProperty("group").GetInt32();
                 if (!groups.TryGetValue(group, out var groupName)) continue;
                 var resolved = Path.GetFullPath(Path.Combine(directory, relative));
-                if (Path.GetRelativePath(directory, resolved).StartsWith("..", StringComparison.Ordinal) || !File.Exists(resolved)) continue;
+                if (Path.GetRelativePath(directory, resolved).StartsWith("..", StringComparison.Ordinal) ||
+                    !MayContainActor(objects) || !File.Exists(resolved)) continue;
                 foreach (var entry in objects.EnumerateArray())
                 {
                     var type = entry.GetProperty("cid").GetInt32();
                     var oid = entry.GetProperty("oid").GetInt32();
-                    if (type is < 0x33 or > 0x43 || oid <= 0) continue;
+                    if (!IsActor(type,oid)) continue;
                     var name = groupName.StartsWith("FK$X", StringComparison.Ordinal) ? groupName[4..] : groupName;
                     var kind = entry.TryGetProperty("class", out var label) ? label.GetString() ?? "" : "";
                     actors.Add(new Actor(name, world.Code, world.Record, group, oid, type, kind,
@@ -54,6 +55,23 @@ internal static class SafeHouseCharacterIndex
             }
         }
         return actors.ToArray();
+    }
+
+    private static bool IsActor(int type, int oid) => type is >= 0x33 and <= 0x43 && oid > 0;
+
+    // Avoid a filesystem lookup for thousands of parts known to contain only scenery.
+    // Malformed metadata must follow the original missing-file and validation paths.
+    internal static bool MayContainActor(JsonElement objects)
+    {
+        if (objects.ValueKind != JsonValueKind.Array) return true;
+        foreach (var entry in objects.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object ||
+                !entry.TryGetProperty("cid", out var cid) || cid.ValueKind != JsonValueKind.Number || !cid.TryGetInt32(out var type) ||
+                !entry.TryGetProperty("oid", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var oid) ||
+                IsActor(type,oid)) return true;
+        }
+        return false;
     }
 
     // Embedded OUTFIT objects use the game's INITOUTFIT3 option stream. A byte

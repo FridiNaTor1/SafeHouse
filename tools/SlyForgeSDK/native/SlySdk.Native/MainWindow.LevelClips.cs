@@ -25,7 +25,7 @@ public partial class MainWindow
 
     private bool BeginLevelClips(BrowserItem item)
     {
-        if (item.FromProject || item.Actor != null || !BrowsingOriginalCharacters || activeInstallation is not { } game ||
+        if (item.Actor != null || !NativeCharacter(item) || activeInstallation is not { } game ||
             !LevelMotions.Available || CharacterSource(item) is not { } actor || !WorkshopAsset(item)) return false;
         pendingMotionIndex = ReadLevelIndex();
         return true;

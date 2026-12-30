@@ -31,6 +31,7 @@ public partial class MainWindow
         new("ValueForms", "Eigen waardenformulieren", "Custom value forms"),
         new("Scripts", "Missies, Lua en Splice", "Missions, Lua and Splice"),
         new("Shaders", "Materialen, UV en shaders", "Materials, UVs and shaders"),
+        new("Logic", "Visuele logica zonder code", "Visual scripting without code"),
         new("Campaign", "Een eigen campagne bouwen", "Build an original campaign")
     ];
     private static readonly HelpChapter[] ModHelpChapters =
@@ -56,20 +57,38 @@ public partial class MainWindow
                 try { BrowserRows.SelectedItem = BrowserRows.Items.Cast<BrowserItem>().FirstOrDefault(item => item.Value == id); }
                 finally { selecting = false; }
                 SelectWorkspaceInTree("docs");
+                if (!string.IsNullOrWhiteSpace(BrowserQuery.Text) &&
+                    sectionChoices.FirstOrDefault(section => section.Chapter == id) is { } first)
+                    UpdateHandbookSections(first);
             }
         });
     }
 
     private bool HelpMatches(BrowserItem item, string query) => query.Length == 0
-        || HelpChapters.Any(chapter => chapter.Id == item.Value && (MatchHelpTitle(chapter, query)
-            || HandbookSections(chapter).Any(part => part.Text.Contains(query, StringComparison.OrdinalIgnoreCase))));
+        || HelpChapters.Any(chapter => chapter.Id == item.Value && MatchingSections(chapter, query).Any());
 
     private string? firstHandbookExample;
-    private (string Chapter, string Language, bool JetpackProject)? displayedHandbook;
+    private (string Chapter, string Language, bool JetpackProject, bool Guest, bool Shader, string? Region, bool Platform)? displayedHandbook;
+
+    private TextBlock? handbookKeyGuide;
+
+    private void UpdateHandbookKeyGuide()
+    {
+        if (handbookKeyGuide == null) return;
+        // A chapter can also discuss local controls and contain literal code. Leave both intact.
+        var changed = ShortcutMap.Commands.Where(c => ShortcutKey(c.Id) != c.Default)
+            .Select(c => $"{c.Title(settings.Language == "en")}  {c.Default} → {ShortcutKey(c.Id)}").ToArray();
+        handbookKeyGuide.Visibility = changed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        handbookKeyGuide.Text = changed.Length == 0 ? "" : T(
+            "De gids noemt de standaardtoetsen. In het hoofdvenster gebruik je je eigen toetsen.",
+            "The guide shows default keys. Your shortcuts apply in the main window.") +
+            "\n" + string.Join("   ·   ", changed);
+    }
 
     private void RenderHandbook()
     {
-        var key = (helpChapter, settings.Language, IsJetpackProject);
+        var key = (helpChapter, settings.Language, IsJetpackProject, IsGuestProject,
+            IsGuestProject && project!.Entries.ContainsKey(GuestShaders.Fragment), activeInstallation?.Region, platformDeveloperMode);
         if (displayedHandbook == key)
         {
             UpdateHandbookSections();
@@ -78,7 +97,10 @@ public partial class MainWindow
         handbookAnchors.Clear();
         var text = HelpSource(helpChapter);
         HandbookContent.Children.Clear();
+        handbookMatches.Children.Clear();
+        HandbookContent.Children.Add(handbookMatches);
         firstHandbookExample = null;
+        if (helpChapter != "SDK") AddHandbookBreadcrumb();
         if (helpChapter == "GadgetRuntime" && IsJetpackProject)
         {
             var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
@@ -98,9 +120,11 @@ public partial class MainWindow
         }
         var paragraph = new StringBuilder();
         var listItem = false;
+        string[]? tableColumns = null;
         using var source = new StringReader(text);
         while (source.ReadLine() is { } line)
         {
+            if (!line.StartsWith('|')) tableColumns = null;
             if (line.StartsWith("```", StringComparison.Ordinal))
             {
                 FlushParagraph();
@@ -118,8 +142,15 @@ public partial class MainWindow
                 handbookAnchors.Add(heading);
                 heading.FontSize = FontSize + (number == 1 ? 12 : number == 2 ? 6 : 3);
                 heading.LineHeight = double.NaN;
-                heading.Margin = new Thickness(0, number == 1 ? 0 : 10, 0, 8);
-                if (number == 1) AddHandbookShortcuts();
+                heading.Margin = new Thickness(0, number == 1 ? 0 : 16, 0, 8);
+                if (number == 1)
+                {
+                    handbookKeyGuide = HandbookLabel("", "AccentHover");
+                    handbookKeyGuide.Margin = new Thickness(0, 0, 0, 9);
+                    UpdateHandbookKeyGuide();
+                    HandbookContent.Children.Add(handbookKeyGuide);
+                    AddHandbookShortcuts();
+                }
                 heading.FontWeight = FontWeights.SemiBold;
                 AutomationProperties.SetHeadingLevel(heading, number == 1 ? AutomationHeadingLevel.Level1 : AutomationHeadingLevel.Level2);
             }
@@ -128,7 +159,8 @@ public partial class MainWindow
             {
                 FlushParagraph();
                 var cells = line.Trim().Trim('|').Split('|').Select(cell => cell.Trim()).ToArray();
-                if (!cells.All(cell => cell.All(ch => ch is '-' or ':'))) AddText(string.Join("  ·  ", cells), 6);
+                if (tableColumns == null) tableColumns = cells;
+                else if (!cells.All(cell => cell.All(ch => ch is '-' or ':'))) AddHandbookRow(tableColumns, cells);
             }
             else if (line.StartsWith("- ", StringComparison.Ordinal) || Regex.IsMatch(line, @"^\d+\. "))
             {
@@ -156,15 +188,45 @@ public partial class MainWindow
         }
     }
 
-    private TextBlock AddText(string text, double spacing)
+    private void AddHandbookRow(string[] columns, string[] cells)
+    {
+        var row = new StackPanel();
+        for (var index = 0; index < cells.Length; ++index)
+        {
+            if (index > 0 && index < columns.Length && cells.Length > 2)
+                row.Children.Add(HandbookLabel(columns[index], "Muted", -1, true));
+            var value = AddText(cells[index], 5, row);
+            if (index == 0) { value.FontWeight = FontWeights.SemiBold; value.Foreground = (Brush)FindResource("AccentHover"); }
+        }
+        HandbookContent.Children.Add(new Border
+        {
+            Child = row, Background = (Brush)FindResource("Panel"), BorderBrush = (Brush)FindResource("Line"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5),
+            Margin = new Thickness(0, 0, 0, 6), Padding = new Thickness(11, 8, 11, 3)
+        });
+    }
+
+    private TextBlock AddText(string text, double spacing, Panel? host = null)
     {
         var block = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = FontSize + 1,
             LineHeight = (FontSize + 1) * 1.52, Margin = new Thickness(0, 0, 0, spacing) };
-        // Only local, visible handbook chapters can be navigated. Other references are labels.
+        // Only approved API names and local, visible handbook chapters are interactive.
         foreach (var item in Regex.Split(text, @"(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^\n)]+\))"))
         {
             if (item.StartsWith('`') && item.Length > 2)
-                block.Inlines.Add(new Run(item[1..^1]) { FontFamily = CodeEditor.FontFamily, Foreground = (Brush)FindResource("AccentHover") });
+            {
+                var name = item[1..^1];
+                var symbol = new Run(name) { FontFamily = CodeEditor.FontFamily, Foreground = (Brush)FindResource("AccentHover") };
+                if (name is "sly_hud_set_message" or "sly::hud::message" or "sly_mod_update" or "sly_mod_init"
+                    or "sly_mod_read_frame" or "sly_mod_submit_frame" or "level.enter" or "command.getResult"
+                    or "on_world_ready" or "garage::car" or "context.world" or "context.record" or "context.region")
+                {
+                    var api = new Hyperlink(symbol) { ToolTip = "Game API · " + name };
+                    api.Click += (_, _) => Try(() => CreateGameApiBrowser(name).ShowDialog());
+                    block.Inlines.Add(api);
+                }
+                else block.Inlines.Add(symbol);
+            }
             else if (item.StartsWith("**", StringComparison.Ordinal) && item.Length > 4)
                 block.Inlines.Add(new Bold(new Run(item[2..^2])));
             else if (item.StartsWith('[') && Regex.Match(item, @"^\[([^\]]+)\]\(([^)]+)\)$") is { Success: true } link)
@@ -185,7 +247,7 @@ public partial class MainWindow
             }
             else block.Inlines.Add(new Run(item));
         }
-        HandbookContent.Children.Add(block);
+        (host ?? HandbookContent).Children.Add(block);
         return block;
     }
 
@@ -222,13 +284,13 @@ public partial class MainWindow
                 IsReadOnly = true, Text = code, SyntaxHighlighting = highlighting, ShowLineNumbers = true,
                 FontFamily = CodeEditor.FontFamily, FontSize = CodeEditor.FontSize, Foreground = CodeEditor.Foreground,
                 Background = Brushes.Transparent, Margin = new Thickness(8, 5, 8, 8),
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+                WordWrap = true, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
             });
         }
-        else panel.Children.Add(new ScrollViewer
+        else panel.Children.Add(new TextBlock
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = new TextBlock { Text = code, FontFamily = CodeEditor.FontFamily, Margin = new Thickness(8, 5, 8, 8) }
+            Text = code, TextWrapping = TextWrapping.Wrap, FontFamily = CodeEditor.FontFamily, Margin = new Thickness(8, 5, 8, 8)
         });
         frame.Child = panel;
         HandbookContent.Children.Add(frame);

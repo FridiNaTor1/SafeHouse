@@ -940,6 +940,8 @@ void LoadProxyFromBrx(SW* psw, ALO* paloParent, CID cid, OID oid, int iframe, CB
             // their instances' places ((-15342, 470) / (-25208, -5526)): the transition applies it then.
             if (!FIsLoDerivedFrom(plo, S3CID(0x34))) SetLoMatrix(plo, mat);
             else psw->mpmatPlayerInstance[plo] = mat;
+            if (g_peditrec && ibMatEdit)
+                g_peditrec->placementRoots.push_back({plo, ibMatEdit});
             aploFirst.push_back(plo);
             if (LO* ploOwner = PloLoading()) ploOwner->aploOwned.push_back(plo);  // in the loading object's namespace
         }
@@ -1009,6 +1011,9 @@ void LoadProxyFromBrx(SW* psw, ALO* paloParent, CID cid, OID oid, int iframe, CB
     sink.papo = &aploSecond;
     LoadSwObjsFromBrx(psw, paloParent, pbis, &sink);
     PopXfBase();
+    // Nested records may have reported their own proxy matrix to the editor.
+    // Return this placement's offset to the caller, even after nested loads.
+    if (g_peditrec) g_peditrec->ibProxyMatrix = ibMatEdit;
     // the instance's objects and the record's own objects loaded after it (e.g. a bounce pad's landing locator 16758)
     // share the instance's namespace node (orig +0x3C), which 0x15E3E8 checks for kind 4 lookups
     if (!aploFirst.empty())

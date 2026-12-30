@@ -1,13 +1,22 @@
 # API-referentie en hooks
 
-Druk op **F1** of kies **Help → API-naslag** om de juiste koppeling te vinden. Zoek bijvoorbeeld op `on_world_ready`, `fuelCapacity`, `player-model` of `scriptcheck`. Bij elk voorbeeld staat welke tool de code uitvoert of het bestand leest.
+Bekijk een functie via de snelknoppen bovenaan. Combineer in **Game API** een functienaam met een recht, bijvoorbeeld `sly_hud_set_message hud.write`. Blader met de pijltjestoetsen. **F12** opent een bijbehorende bronregel als die beschikbaar is.
+
+## Lees een SDK-vermelding
+
+- **Signatuur** toont de typen van de parameters. De C++-hulpfunctie kan anders heten. Zo berekent `sly::hud::message` het aantal bytes voor `sly_hud_set_message`.
+- **Deze mod** toont de functies volgens je manifest en ondersteunde interfaceversie. De speler moet een aangevraagd recht nog goedkeuren. Kies **Alle talen** om ook andere interfaces te bekijken.
+- **Bibliotheken** toont de headers van een C++-project of de geïmporteerde Lua-modules. Zoek in een C++-project op `sdk.h sly_hud_set_message` om de declaratie te vinden.
+- **Voorbeeld** kan een deel van een functie zijn, een import of een volledig bestand. Gebruik **Invoegen** waar Studio een geldig doel aanbiedt. Het handboek verandert zelf geen projectcode.
+
+**Controleer de koppeling** — De functie `Mission.on_start` uit een demonstratie krijgt geen automatische Lua-aanroep. Gebruik voor een echt bericht `Mod.on_world_ready(context)` in `scripts/Runtime.lua`. Onderzoek voor een missie-event de Splice-scripts van het level. Een interne C++-enginefunctie vereist een enginebuild. Een WASM-mod gebruikt de aangeboden SDK-functies.
 
 ## Kies waar je mod draait
 
 - **Lua** reageert op het event dat aangeeft dat het level klaar is. Je hook krijgt de wereldcode, het levelrecord en de editie. De hook kan een HUD-bericht teruggeven. Importeer eigen Lua-modules om logica te hergebruiken.
 - **JSON** stelt ondersteunde onderdelen van de game in. De jetpack, aanpassingen aan originele gadgets en Sly’s spelmodel hebben elk een eigen schema en loader.
 - **Splice** bewerkt de bestaande scriptgroepen van de game. SafeHouse compileert die bij het laden van de wereldonderdelen. Voor game-events werk je met Missies, Levelscripts en koppelingen op levelobjecten.
-- **C++-mods** gebruiken WebAssembly. Druk op **Ctrl+N** en kies **C++ · WebAssembly**. [Bouw je eerste mod en test met F5](./Wasm.nl.md).
+- **C++-mods** gebruiken WebAssembly. Kies **Project → Nieuwe C++-mod** om leeg te beginnen of **Ctrl+N → C++-mod → Eerste bericht** voor een werkend HUD-voorbeeld. [Bouw je eerste mod en test met F5](./Wasm.nl.md).
 - **Projectbestanden** blijven bewerkbaar in `.slyn`. Een GLB, Lua-bestand of JSON-bestand krijgt effect in het spel via een ondersteunde koppeling. **Sla project op** bewaart je bron. **Exporteer mod** bouwt het installeerbare pakket.
 
 ## Lua-wereldhook
@@ -38,7 +47,7 @@ return Mod
 
 ## Jetpack en originele gadgets
 
-Maak een project met **Eigen gadget · Jetpack** en open **Jetpack-varianten → HUD en instellingen**. Bewaar de instellingen, kies `v_canal` en druk op **F5**. Open in het spel het gadgetmenu met **Select**, wijs de jetpack toe aan **L1**, **L2** of **R2**, sluit met **Driehoek** en houd de toegewezen knop ingedrukt. Het Outback Survey-voorbeeld gebruikt deze werkwijze. De game verzorgt de knopbinding, meters en vlucht. Pas de invoer voor het vlieggedrag aan via **Waardenformulier** of **Jetpack-JSON**.
+Maak via **Ctrl+N → Alle sjablonen → Gadgets → Eigen gadget · Jetpack** een project en open **Jetpack-varianten → HUD en instellingen**. Bewaar de instellingen, kies `v_canal` en druk op **F5**. Open in het spel het gadgetmenu met **Select**, wijs de jetpack toe aan **L1**, **L2** of **R2**, sluit met **Driehoek** en houd de toegewezen knop ingedrukt. Het Outback Survey-voorbeeld gebruikt deze werkwijze. De game verzorgt de knopbinding, meters en vlucht. Pas de invoer voor het vlieggedrag aan via **Waardenformulier** of **Jetpack-JSON**.
 
 ```json
 {

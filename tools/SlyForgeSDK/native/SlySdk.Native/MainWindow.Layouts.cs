@@ -13,8 +13,8 @@ public partial class MainWindow
     private static readonly WorkLayout[] Presets =
     [
         new("world", "worlds", "Level", "World", "WorldIcon", [196, 180, 218, 98]),
-        new("model", "assets", "Modellen", "Modeling", "MeshIcon", [184, 232, 276, 96]),
-        new("material", "textures", "Materialen", "Materials", "TextureIcon", [184, 292, 256, 116]),
+        new("model", "assets", "Modellen", "Modeling", "MeshIcon", [229, 291, 238, 98]),
+        new("material", "textures", "Materialen", "Materials", "TextureIcon", [229, 296, 239, 98]),
         new("code", "scripts", "Code", "Code", "CodeIcon", [244, 182, 198, 155]),
         new("environment", "worlds", "Omgeving", "Environment", "LightIcon", [242, 188, 302, 162]),
         new("gameplay", "scene", "Spelscène", "Gameplay", "ObjectsIcon", [200, 202, 260, 121]),

@@ -68,8 +68,13 @@ public partial class MainWindow
     {
         var snapshot = project!.Snapshot();
         var pretty = new JsonSerializerOptions { WriteIndented = true };
-        snapshot.SetText(ScenePath, JsonSerializer.Serialize(scene, pretty));
-        snapshot.SetText(TextureMapPath, JsonSerializer.Serialize(textureMappings, pretty));
+        // A portable shader can travel between the native and web editors.
+        // Only add desktop-only scene data when this project actually has it.
+        bool shader = IsGuestProject && GuestShaders.Present(snapshot);
+        if (!shader || scene.Count != 0 || snapshot.Entries.ContainsKey(ScenePath))
+            snapshot.SetText(ScenePath, JsonSerializer.Serialize(scene, pretty));
+        if (!shader || textureMappings.Count != 0 || snapshot.Entries.ContainsKey(TextureMapPath))
+            snapshot.SetText(TextureMapPath, JsonSerializer.Serialize(textureMappings, pretty));
         snapshot.Entries.Remove(ProjectRecovery.Entry);
         return snapshot;
     }
@@ -359,8 +364,9 @@ public partial class MainWindow
             ClearExplorerProposal();
         }
         else revision = snapshot.SaveChecked(file, expected);
-        foreach (var entry in new[] { ScenePath, TextureMapPath, "editor/session.json" })
-            project!.Entries[entry] = snapshot.Entries[entry];
+        foreach (var entry in new[] { ScenePath, TextureMapPath })
+            if (snapshot.Entries.TryGetValue(entry, out var saved)) project!.Entries[entry] = saved;
+        project!.Entries["editor/session.json"] = snapshot.Entries["editor/session.json"];
         projectPath = file;
         BindDocument(next, revision);
     }

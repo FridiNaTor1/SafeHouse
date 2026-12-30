@@ -2,7 +2,6 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
 
 namespace SlySdk.Native;
@@ -42,11 +41,61 @@ internal partial class QuickStartWindow
                 Requirements.Text = T("Het voorbeeld tekent een menu en leest knoppen. Je geeft nu geen toestemming.",
                     "This example draws a menu and reads buttons. No permissions are granted here.");
                 break;
-            case QuickGoal.Vehicle:
-                Preview.Content = VehiclePreview();
-                PreviewNote.Text = "Canal Coupe";
-                Next.Text = T("Selecteer de auto en kies ‘Model bewerken’. Met F5 open je de testwereld.",
-                    "Select the car and choose Edit model. Press F5 to open Test World.");
+            case QuickGoal.Blank:
+                Preview.Content = SetupSummary(T("Lege scène", "Empty scene"),
+                    T("Modellen en texturen", "Models and textures"),
+                    T("Scripts en levelwijzigingen", "Scripts and level edits"));
+                PreviewNote.Text = T("Nieuw .slyn-project", "New .slyn project");
+                Next.Text = T("Open je scène, voeg je eerste object toe of kies een level om aan te passen.",
+                    "Open your scene, add your first object or choose a level to edit.");
+                break;
+            case QuickGoal.Shader:
+                if (IsAtmosphere)
+                {
+                    var profile = System.Text.Json.Nodes.JsonNode.Parse(MainWindow.VeniceProfile(shader))!.AsObject();
+                    var palette = new Grid { Background = AtmosphereSample.Sky(profile), ClipToBounds = true };
+                    palette.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star) });
+                    palette.RowDefinitions.Add(new RowDefinition());
+                    var moon = new Ellipse { Width = 19, Height = 19, HorizontalAlignment = HorizontalAlignment.Right,
+                        Margin = new Thickness(0, 0, 42, 0), Fill = new SolidColorBrush(LevelAtmosphere.Tint(profile, "moonColor", Colors.White)) };
+                    palette.Children.Add(moon);
+                    var water = new Border { Background = AtmosphereSample.Sea(profile) };
+                    Grid.SetRow(water, 1);
+                    palette.Children.Add(water);
+                    Preview.Content = palette;
+                    PreviewNote.Text = ShaderLabel(shader) + T(" · kleurvoorbeeld", " · colour preview");
+                    if (shader == QuickVariant.AfterglowWorlds)
+                    {
+                        PreviewNote.Text = T("v_canal · kleurvoorbeeld", "v_canal · colour preview");
+                        Next.Text = T("Kies een level en pas het licht aan. Je wijzigingen gelden voor dat level in PAL en USA.",
+                            "Pick a level and adjust its lighting. Edits apply to that level in PAL and USA.");
+                        Requirements.Text = T("38 levelprofielen. Alleen v_canal gebruikt het Venetiaanse water. Kies één sfeerprofiel per level.",
+                            "38 level profiles. Only v_canal uses Venice water. Use one environment per level.");
+                        break;
+                    }
+                    Next.Text = T("Wijzig de lucht, mist, verlichting en het kanaalwater in Water en licht. Pas toe en sla je project op.",
+                        "Adjust the sky, fog, lighting and canal water in Water and lighting. Apply and save your project.");
+                    Requirements.Text = T("Levelprofiel voor Venetië (v_canal, 4) · PAL en USA. Werkt zonder Shader Engine.",
+                        "Venice level profile (v_canal, 4) · PAL and USA. Works without Shader Engine.");
+                    break;
+                }
+                bool multipass = ShaderTemplates.Any(t => t.Variant == shader && t.V2);
+                Preview.Content = SetupSummary("src/screen.vert", "src/common.glsl", "src/post.frag",
+                    multipass ? "src/pipeline.json" : "", shader == QuickVariant.Laguna ? "src/images/sky.rgb · water.rgb" : "");
+                PreviewNote.Text = shader == QuickVariant.Neutral ? T("Neutraal beeld", "Unchanged image") : ShaderLabel(shader);
+                Next.Text = shader == QuickVariant.Weather
+                    ? T("Reageert op de lucht, regen en sneeuw van het gekozen level. Pas de sterkte aan in lib/weather.glsl.",
+                        "Responds to the level’s sky, rain and snow. Adjust the strength in lib/weather.glsl.")
+                    : shader == QuickVariant.Laguna
+                    ? T("Open Lucht en water. Pas de waterkleur aan of vervang de lucht door je eigen panorama.",
+                        "Open Sky and water. Adjust the water tint or replace the sky with your panorama.")
+                    : multipass
+                    ? T("Stel de effecten in de v2-inspector af. Ctrl+Enter controleert je shader.",
+                        "Adjust the effects in the v2 inspector. Ctrl+Enter checks your shader.")
+                    : T("Open post.frag, pas de kleur aan en controleer je shader met Ctrl+Enter.",
+                        "Edit the colour in post.frag and check your shader with Ctrl+Enter.");
+                Requirements.Text = T("F5 gebruikt een testprofiel. Je actieve shader in SafeHouse blijft behouden.",
+                    "F5 uses a test profile. Your active shader in SafeHouse stays unchanged.");
                 break;
         }
     }
@@ -154,28 +203,14 @@ internal partial class QuickStartWindow
         return new Viewbox { Child = canvas };
     }
 
-    // Render only the bundled, editable vehicle. No game, Blender process or world DLL is needed.
-    private static FrameworkElement VehiclePreview()
+    private FrameworkElement SetupSummary(params string[] descriptions)
     {
-        using var sample = typeof(MainWindow).Assembly.GetManifestResourceStream("SlySdk.VehicleSample.CanalCoupe.json")
-            ?? throw new InvalidDataException("Canal Coupe");
-        using var data = new MemoryStream();
-        sample.CopyTo(data);
-        var model = ModelBuilderDocument.Read(data.ToArray());
-        var scene = new Model3DGroup();
-        foreach (var part in model.Parts)
-        {
-            var material = new DiffuseMaterial(new SolidColorBrush(ModelBuilderDocument.ReadColor(part.Hex)));
-            scene.Children.Add(new GeometryModel3D(ModelBuilderDocument.Mesh(part).Geometry, material) { BackMaterial = material });
-        }
-        var bounds = scene.Bounds;
-        var center = bounds.Location + (Vector3D)bounds.Size * .5;
-        var distance = ((Vector3D)bounds.Size).Length;
-        var eye = new Vector3D(1,.65,1.3) * distance;
-        scene.Children.Add(new AmbientLight(Color.FromRgb(140,145,160)));
-        scene.Children.Add(new DirectionalLight(Colors.White, new(-1,-2,-1)));
-        var viewport = new Viewport3D { Camera = new OrthographicCamera(center + eye, -eye, new(0,1,0), distance * 1.25) };
-        viewport.Children.Add(new ModelVisual3D { Content = scene });
-        return new Viewbox { Child = new Grid { Width = 300, Height = 170, Children = { viewport } } };
+        var items = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(10) };
+        foreach (var text in descriptions.Where(d => d.Length > 0))
+            items.Children.Add(new TextBlock {
+                Text = text, Margin = new(0,4,0,4), TextWrapping = TextWrapping.Wrap,
+                Foreground = (Brush)FindResource(text == descriptions[0] ? "AccentHover" : "Text")
+            });
+        return new Viewbox { StretchDirection=StretchDirection.DownOnly, HorizontalAlignment=HorizontalAlignment.Left, Child=items };
     }
 }

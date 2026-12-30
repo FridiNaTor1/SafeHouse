@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="$(PublicSdk)/guest/cli/Program.cs" Link="Program.cs" />
     <Compile Include="$(StudioSources)/Guest*.cs" />
+    <Compile Include="$(StudioSources)/ShaderCatalog.Generated.cs;../../shaders/ShaderProjectCli.cs" />
     <Compile Include="$(StudioSources)/DevClient.cs" />
     <Compile Include="$(StudioSources)/ProjectArchive.cs" />
     <Compile Include="$(StudioSources)/ModelBindings.cs" />

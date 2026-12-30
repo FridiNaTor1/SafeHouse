@@ -39,6 +39,8 @@ A launcher built with only native gadget support can include a simpler version o
 
 **Custom GLSL** · Open [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), choose an example and select **Get mod**. Import and enable the package. In a compatible Windows x64 game, choose **Shaders → Studio Look**. The project occupies the `shader-engine` slot. Keep a copy of your previous package before replacing it. [Edit the source in Studio](../downloads/slyforge-sdk/samples/shader-studio/README.md).
 
+**Shader versions** · For the Windows game at `94e3b92`, use [Luna Notte v1](../downloads/slyforge-sdk/samples/shader-studio/Luna-Notte.sly3mod). Multi-pass projects require the matching v2 editor and game. Test in an isolated profile before changing an installed mod. [Shader guide](../downloads/slyforge-sdk/guide/Shader-Studio.md) · [Nederlandse handleiding](../downloads/slyforge-sdk/guide/Shader-Studio.nl.md).
+
 ### Install HD textures and an optional shader
 
 Use the desktop launcher with resource pack import support. Close Sly 3 first. In **Sly 3 → Mods**, drop your `.sly3mod` files onto the window or choose **Import mod…**. Leave the packages compressed.

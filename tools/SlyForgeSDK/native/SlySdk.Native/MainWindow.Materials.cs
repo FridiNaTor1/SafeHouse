@@ -144,18 +144,20 @@ public partial class MainWindow
     {
         RequirePortableAsset(model);
         if (material.Albedo is not { } albedo) return;
-        var picker = new SaveFileDialog { Filter = "PNG|*.png", DefaultExt = ".png",
+        var picker = new SaveFileDialog { Filter = "PNG|*.png", DefaultExt = ".png", CreateTestFile = false, OverwritePrompt = true,
             FileName = SafeName($"{model.Label}-{material.Label}") + ".png" };
         if (picker.ShowDialog(this) != true) return;
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(albedo.SourcePixels));
-        using var target = File.Create(picker.FileName);
-        encoder.Save(target);
+        AssetFileExport.Write(picker.FileName, ".png", encoder.Save,
+            T("Kies een nieuw .png-bestand.", "Choose a new .png file."));
     }
 
-    private string ApplyMaterial(BrowserItem model, int index, Color? color, byte[]? png)
+    private string ApplyMaterial(BrowserItem model, int index, Color? color, byte[]? png, byte[]? verifiedSource = null)
     {
-        var source = ReadPortableModel(model);
+        // An external PNG edit must patch the exact bytes that passed validation,
+        // even if its original .gltf or one of its sidecars changes on disk.
+        var source = verifiedSource ?? ReadPortableModel(model);
         // Preserve the editable source when the selected GLB is still its exact output.
         // Foreign GLBs and models with other edits keep the lossless GLB edit path.
         var authored = MaterialSource(model, source, index, color, png);

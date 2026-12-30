@@ -12,6 +12,7 @@ public partial class MainWindow
 
     private void ImportLuaLibraries()
     {
+        EnsureLuaProject();
         var picker = new OpenFileDialog
         {
             Title = T("Importeer Lua-bibliotheken", "Import Lua libraries"),
@@ -23,6 +24,7 @@ public partial class MainWindow
     private void ImportLuaLibraryFiles(IReadOnlyList<string> files)
     {
         if (files.Count == 0) return;
+        EnsureLuaProject();
         var occupied = new HashSet<string>(project?.Entries.Keys.AsEnumerable() ?? [], StringComparer.OrdinalIgnoreCase);
         var pending = new List<SafeHouseLuaLibraries.Module>();
         long bytes = project?.Entries.Where(entry => SafeHouseLuaLibraries.IsSource(entry.Key)).Sum(entry => (long)entry.Value.Length) ?? 0;

@@ -6,6 +6,7 @@
 #include "../mod_guest.h"
 #include "../mod_sdk.h"
 #include "../resource_store.h"
+#include "../../../platform/sly3_mod_library.h"
 
 #include <cstdio>
 #include <functional>
@@ -147,6 +148,7 @@ struct World {
 
 #include "resource_packages_test.h"
 #include "mod_guest_update_test.h"
+#include "motion_packages_test.h"
 
 void archives(const World& w) {
     // The player's own files next to the packages.
@@ -396,6 +398,7 @@ int main(int argc, char** argv) try {
     archives(w);
     programs(w, read(argv[2]));
     resourcePackages(w);
+    motionPackages(w);
     if (!failures) fs::remove_all(w.root);
     std::printf(failures ? "%d failed\n" : "mod packages: all passed\n", failures);
     return failures ? 1 : 0;

@@ -13,7 +13,7 @@ public partial class MainWindow
     {
         SetDevelopmentLabels();
         UpdateLevelDesignCommands();
-        NewProjectMenu.Header = T("Nieuwe mod…", "New mod…");
+        NewProjectMenu.Header = T("Nieuw project…", "New project…");
         OpenProjectMenu.Header = T("Open project of pakket…", "Open project or package…");
         UpdateRecoveryLabels();
         RecentMenu.Header = T("Recente projecten", "Recent projects");
@@ -32,6 +32,8 @@ public partial class MainWindow
         ToolbarBuilder.ToolTip = T("Nieuw model ontwerpen","Design a new model");
         ToolbarScene.ToolTip = T("Objecten in de projectscène plaatsen","Place objects in the project scene");
         FindToolsMenu.Header = T("Zoek gereedschap…","Find tools…");
+        AssistantMenu.Header = T("AI-assistent…","AI assistant…");
+        AssistantStatus.ToolTip = T("AI-assistent openen","Open the AI assistant");
         ToolbarCommandsCaption.Text = ShortcutTip("Zoek  Ctrl+K", "Find  Ctrl+K");
         ToolbarCommands.ToolTip = ShortcutTip("Zoek opdrachten en editors · Ctrl+K","Find commands and editors · Ctrl+K");
         foreach (var b in new[] { ToolbarCommands, ToolbarBuilder, ToolbarScene, ToolbarWorlds })
@@ -153,78 +155,34 @@ public partial class MainWindow
                 BrowserQuery.Focus(); BrowserQuery.SelectAll();
             }, "Ctrl+F");
         if (current == "overview" && project != null) Add(T("Projectgegevens…","Project details…"), EditProjectMetadata);
+        Add((string)AssistantMenu.Header, () => OpenAssistant(this, new RoutedEventArgs()));
         Add((string)FindToolsMenu.Header, FindWorkspaceCommand, "Ctrl+K");
     }
 
-    private sealed record WorkCommand(string Label, string Detail, Action Execute);
+    private StudioLevelPicker CreateLevelPicker(SafeHouseInstallations.Installation game)
+    {
+        var note = IsGuestProject
+            ? ShortcutTip("Objectwijzigingen in de 3D-editor gaan mee met je C++-mod. F5 opent het bewerkte level.",
+                "3D object edits ship with your C++ mod. F5 opens the edited level.")
+            : HasDesignedLevel ? T("Het originele level opent in een apart project.",
+                "The original level opens in a separate project.") : null;
+        return new StudioLevelPicker(this, game, activeWorld, previewCache, settings.Language != "en", GameLabel(game), note);
+    }
 
     private void FindWorkspaceCommand() => OpenExplorerPalette();
 
     private void PickLevel()
     {
         if (activeInstallation is not { } game) { Run("game-settings"); return; }
-        var entries = game.Worlds.Where(w => w.Code is not ("dvd_menu" or "sampler_menu"))
-            .Select(w => new WorkCommand(w.Code, $"{GameLabel(game)}   ·   {w.Record:D2}", () => EditCatalogWorld(w))).ToArray();
-        PickCommand(T("Level bewerken","Edit level") + "   ·   " + GameLabel(game), entries, IsGuestProject ?
-            ShortcutTip("Objectwijzigingen in de 3D-editor gaan mee met je C++-mod. F5 opent het bewerkte level.",
-                "3D object edits ship with your C++ mod. F5 opens the edited level.") : null);
-    }
-
-    private void PickCommand(string title, IReadOnlyList<WorkCommand> items, string? note = null)
-    {
-        var dialog = new Window { Owner=this, Title=title, Icon=Icon, Width=Math.Min(620, ActualWidth-24),
-            Height=Math.Min(492, ActualHeight-24), MinWidth=350, MinHeight=270,
-            Background=(Brush)FindResource("Panel"), Foreground=Foreground, FontSize=FontSize,
-            WindowStartupLocation=WindowStartupLocation.CenterOwner };
-        var body = new DockPanel { Margin=new Thickness(14) };
-        dialog.Content = body;
-        void Top(FrameworkElement child) { DockPanel.SetDock(child,Dock.Top); body.Children.Add(child); }
-        if (note != null) Top(new TextBlock { Text=note, TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,0,0,8) });
-        var query = new TextBox { Padding=new Thickness(8,5,8,5) };
-        AutomationProperties.SetName(query,title);
-        var grid = new Grid();
-        var hint = new TextBlock { Text=T("Typ om te zoeken…","Type to search…"), IsHitTestVisible=false,
-            Foreground=(Brush)FindResource("Muted"), VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
-        grid.Children.Add(query); grid.Children.Add(hint); Top(grid);
-        var list = new ListBox { Margin = new Thickness(0,8,0,8) };
-        var footer = new DockPanel();
-        var go = new Button { IsDefault=true, Content=T("Openen","Open"), Style=(Style)FindResource("Primary") };
-        var count = new TextBlock { VerticalAlignment=VerticalAlignment.Center, Foreground=(Brush)FindResource("Muted") };
-        DockPanel.SetDock(go,Dock.Right); footer.Children.Add(go); footer.Children.Add(count);
-        DockPanel.SetDock(footer,Dock.Bottom); body.Children.Add(footer); body.Children.Add(list);
-        void Filter()
+        int session = projectSession;
+        var picker = CreateLevelPicker(game);
+        if (picker.ShowDialog() != true || picker.Choice is not { } choice) return;
+        if (projectSession != session || activeInstallation != game || !game.Worlds.Contains(choice))
         {
-            list.Items.Clear();
-            hint.Visibility = query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            var terms = query.Text.Split(' ',StringSplitOptions.RemoveEmptyEntries);
-            foreach (var item in items.Where(i => terms.All(t => (i.Label+" "+i.Detail).Contains(t,StringComparison.OrdinalIgnoreCase))))
-            {
-                var row = new DockPanel { Margin=new Thickness(6,5,6,5) };
-                var info = new TextBlock { Text=item.Detail, Foreground=(Brush)FindResource("Muted"), Margin=new Thickness(12,0,0,0) };
-                DockPanel.SetDock(info,Dock.Right); row.Children.Add(info);
-                row.Children.Add(new TextBlock { Text=item.Label, FontWeight=FontWeights.SemiBold, TextWrapping=TextWrapping.Wrap });
-                var entry = new ListBoxItem { Tag=item, Content=row, HorizontalContentAlignment=HorizontalAlignment.Stretch };
-                AutomationProperties.SetName(entry,item.Label);
-                list.Items.Add(entry);
-            }
-            list.SelectedIndex = list.HasItems ? 0 : -1;
-            count.Text = list.HasItems ? $"{list.Items.Count}   ·   ↑ ↓   Enter   Esc" : T("Geen resultaten","No matches");
-            go.IsEnabled = list.HasItems;
-            if (list.HasItems) list.ScrollIntoView(list.SelectedItem);
+            Log(T("Het project of de spelversie is gewijzigd. Kies het level opnieuw.",
+                "The project or edition changed. Select the level again."), true);
+            return;
         }
-        query.TextChanged += (_,_) => Filter();
-        dialog.PreviewKeyDown += (_,e) => {
-            if (e.Key == Key.Escape) { e.Handled=true; dialog.Close(); }
-            else if (list.HasItems && e.Key is Key.Up or Key.Down)
-            {
-                list.SelectedIndex=Math.Clamp(list.SelectedIndex + (e.Key==Key.Down ? 1 : -1),0,list.Items.Count-1);
-                list.ScrollIntoView(list.SelectedItem); e.Handled=true;
-            }
-        };
-        go.Click += (_,_) => dialog.DialogResult=true;
-        list.MouseDoubleClick += (_,e) => { if (ItemsControl.ContainerFromElement(list,(DependencyObject)e.OriginalSource) is ListBoxItem) dialog.DialogResult=true; };
-        dialog.Loaded += (_,_) => query.Focus();
-        Filter();
-        if (dialog.ShowDialog()==true && list.SelectedItem is ListBoxItem { Tag:WorkCommand choice }) choice.Execute();
+        EditCatalogWorld(choice);
     }
 }

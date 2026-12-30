@@ -35,7 +35,9 @@ public partial class MainWindow
             Height = language == "nl" ? MinHeight : 900;
             FontSize = language == "nl" ? 16 : 13;
             await Shot("home-" + language);
-            Require(WelcomeActions.Children.Count == 6 && BuildToolsMenu.Visibility == Visibility.Collapsed, "home navigation " + language);
+            Require(WelcomeActions.Children.OfType<Button>().Select(b => b.Tag as string)
+                .SequenceEqual(new[] { "level-design-new", "pick-level", "campaign-studio", "builder", "rig-workshop",
+                    "mobility-studio", "shader-studio", "blank-sdk", "component-builder" }) && WelcomeOpenButton.IsVisible && WelcomeNewButton.IsVisible && BuildToolsMenu.Visibility == Visibility.Collapsed, "home navigation " + language);
             foreach (var label in new[] { HubWorldsText, HubExamplesText, HubLibraryText, HubGameCaption, HubBuilderText })
             {
                 var button = (Button)((FrameworkElement)label.Parent).Parent;

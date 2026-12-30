@@ -2,6 +2,10 @@ using SlySdk.Native;
 using System.Globalization;
 
 try {
+    if (args is ["shader-info", ..]) {
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(ShaderProjectCli.Inspect(args)));
+        return 0;
+    }
     if (args is ["unpack", var archive, var unpackDestination]) {
         // Explicit snapshot recovery never reads or overwrites loose edits.
         var snapshot = ProjectArchive.Load(Path.GetFullPath(archive));
@@ -244,6 +248,7 @@ try {
         return 0;
     }
     Console.Error.WriteLine("SlyForge.Cli doctor | --version | unpack <snapshot.slyn> <new-folder>/Mod.slyn | sync <project.slyn> | copy <source.slyn> <new-folder>/Mod.slyn | model-header <file.slyn> [<project.glb> <name> [--include]] | new <new-folder>/Mod.slyn [--region Europe|USA] | new c <new-folder>/Mod.slyn | new ability|vehicle <original-jetpack-or-coupe.sly3mod> <new-folder>/MyMod.slyn (vehicle options [--icon car|ship|bike|plane|helicopter|rocket] [--category <label>]) | build <file.slyn> [--stage-test <new-folder>] | discover | inspect <pid> | profile <pid> | capture <pid> <frames> | debug <pid> <mod-id> [actions...] | events <pid> [<stream> <cursor>] | camera-preview <pid> <fovY> [seconds] | reload <pid> <initial-test-library> <package.sly3mod> <approved-digest> <Europe|USA> | sample camera <new-folder>/SpeedCamera.slyn | sample ui-workshop <new-folder>/Workshop.slyn | sample dashboard <original-jetpack.sly3mod> <new-folder> | library");
+    Console.Error.WriteLine("SlyForge.Cli " + ShaderProjectCli.Usage);
     return 2;
 } catch(Exception e) {
     Console.Error.WriteLine(e.Message);

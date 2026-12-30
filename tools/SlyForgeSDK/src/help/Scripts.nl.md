@@ -65,10 +65,10 @@ Met clangd krijg je in C++-tabs semantische suggesties na **.**, **->**, **::** 
 
 ## Maak een Lua-mod die in SafeHouse draait
 
-1. Koppel op **Start** je PAL- of USA-installatie met een runtime die **Sly 3 Lua API 1** ondersteunt.
-2. Open **Tools → Gameplay en HUD → Lua-wereldhook toevoegen**. De SDK zet een werkend voorbeeld in `scripts/Runtime.lua`. De ingebouwde voorbeelden `Mission.lua` en `Preload.lua` zijn projectbroncode voor de SDK.
+1. Koppel bij **Start → Gamegegevens** de PAL- of USA-installatie met een runtime die **Sly 3 Lua API 1** ondersteunt. Begin met **Project → Leeg project** in een nieuwe map.
+2. Kies **Tools → Gameplay en HUD → Lua-wereldhook toevoegen**. Studio maakt `scripts/Runtime.lua` in dit project. Heb je al zo’n script, dan opent de editor dat bestand.
 3. Open `v_ext` in **Projectverkenner → Werelden → Levels** en druk op **F5**. De runtime roept de functie aan nadat het originele level klaar is en toont de teruggegeven tekst in de HUD.
-4. Kies bij **Projectgegevens** een naam, auteur, versie, beschrijving en omslag. Exporteer met **Exporteer SafeHouse-mod…**. Importeer het pakket in SafeHouse onder **Map Editor → Installed mod packages**. Klik op de kaart voor de pakketgegevens. De schakelaar bepaalt of het pakket bij de volgende gamestart geladen wordt.
+4. Kies **Exporteer mod** en controleer de projectgegevens. Open in SafeHouse **Mods**, kies het geëxporteerde `.sly3mod`-bestand en controleer de pakketgegevens. Activeer de mod om hem bij de volgende spelstart te laden.
 
 ```lua
 local Mod = {}

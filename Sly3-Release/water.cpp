@@ -27,6 +27,9 @@
 #include "so.h"
 #include "game/sly3.h"
 #include "game/rowboat3.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/player_events.h"
+#endif
 
 #include "alo.h"
 #include "animfind.h"
@@ -531,6 +534,11 @@ void UnlinkObjNode(WNODE* pn)
 
 void NotifyWaterMembership(const WNODE& node, bool entered)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // This is the volume's native outside-to-inside edge, even if the
+    // contact has no splash effect or the actor is immune to damage.
+    if (entered) slyforge::observePlayerEvent(node.po, slyforge::PlayerEvents::WaterEnter);
+#endif
     struct
     {
         ALO* pw;

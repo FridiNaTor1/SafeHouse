@@ -13,10 +13,13 @@ internal static class GuestLevelParts
 {
     internal const string Permission = "level.patch";
     internal const int MaxCount = 16;
-    internal const int MaxBytes = 8 * 1024 * 1024;
-    private const int PlacementBytes = 10 * 1024 * 1024;
-    private const int TableBytes = 256 * 1024;
-    internal const int MaxTotalBytes = 12 * 1024 * 1024;
+    // Saving one transform still replaces the complete extracted group. Match
+    // the host's objectFileLimit for both edits and new shared placements.
+    private const int MaxMiB = 64;
+    internal const int MaxBytes = MaxMiB * 1024 * 1024;
+    internal const int TableBytes = 256 * 1024;
+    internal const int MaxTotalMiB = 256;
+    internal const int MaxTotalBytes = MaxTotalMiB * 1024 * 1024;
     internal const string Root = "editor/native-worlds/";
     internal sealed record Part(int Record, string Index, string Fnv64, string Path, int Format)
     {
@@ -66,12 +69,18 @@ internal static class GuestLevelParts
 
     internal static bool IsLevelFile(string name) => IsObjectFile(name) || IsTable(name);
 
-    internal static int FileLimit(string name, IEnumerable<string>? names)
+    internal static int FileLimit(string name) => IsTable(name) ? TableBytes : MaxBytes;
+
+    // Check declared and installed lengths before allocating any large group. The archive
+    // path is stable across machines and does not expose a user's extraction folder.
+    internal static void CheckLength(string name, long size, int remaining)
     {
-        if (IsTable(name)) return TableBytes;
-        int split = name.LastIndexOf("/World/", StringComparison.Ordinal);
-        return split >= 0 && names?.Contains(name[..split] + "/World/Groups.bin", StringComparer.Ordinal) == true
-            ? PlacementBytes : MaxBytes;
+        if (!IsLevelFile(name)) return;
+        Require(size >= 2, $"Truncated level part ({size} bytes): {name}");
+        var limit=FileLimit(name);
+        string label=IsTable(name) ? $"{TableBytes / 1024} KiB" : $"{MaxMiB} MiB";
+        Require(size <= limit, $"Level file is {size} bytes, above {label}: {name}. Export fewer objects in this group.");
+        Require(size <= remaining, $"Level data exceeds {MaxTotalMiB} MiB across editions at {name} ({size} bytes, {remaining} bytes left). Export fewer worlds together.");
     }
 
     private static int I16(byte[] data, int index) => BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(index));
@@ -144,8 +153,12 @@ internal static class GuestLevelParts
             foreach (var part in world)
             {
                 var bytes = files[part.ArchivePath];
-                int limit = part == table ? TableBytes : table == null ? MaxBytes : PlacementBytes;
-                Require(bytes.Length >= 2 && bytes.Length <= Math.Min(remaining, limit), $"Invalid level part size: {part.Path}");
+                Require(bytes.Length >= 2, $"Truncated level part: {part.Path}");
+                if (part == table)
+                    Require(bytes.Length <= TableBytes, $"Group table exceeds {TableBytes / 1024} KiB ({bytes.Length} bytes): {part.Path}");
+                else
+                    Require(bytes.Length <= MaxBytes, $"Object file exceeds {MaxMiB} MiB ({bytes.Length} bytes): {part.Path}");
+                Require(bytes.Length <= remaining, $"Level data exceeds {MaxTotalMiB} MiB across all editions at {part.Path} ({bytes.Length} bytes, {remaining} bytes left).");
                 remaining -= bytes.Length;
                 if (part != table)
                     Require(I16(bytes, 0) >= 0 && I16(bytes, 0) <= (bytes.Length - 2) / 13, $"Invalid Objects.bin count: {part.Path}");
@@ -211,7 +224,7 @@ internal static class GuestLevelParts
     {
         var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         var saved = new Dictionary<(string Region, string Path), (Part Part, byte[] Bytes)>();
-        int total = 0;
+        long total = 0;
         if (project.Entries.Any(item => item.Key.StartsWith("files/Worlds/", StringComparison.OrdinalIgnoreCase)
             || item.Key.StartsWith("files/Regional/", StringComparison.OrdinalIgnoreCase)
             || item.Key.Equals("data/NativeWorldEdits.json", StringComparison.OrdinalIgnoreCase)
@@ -253,8 +266,10 @@ internal static class GuestLevelParts
                 var part = new Part(record, Text(source, "path"), Text(source, "fnv64").ToLowerInvariant(), path, 3);
                 if (!saved.TryAdd((edition, path), (part, bytes)))
                     throw new InvalidDataException($"Duplicate saved level file: {name}");
-                if (saved.Count > MaxCount || (total += bytes.Length) > MaxTotalBytes)
-                    throw new InvalidDataException("A C++ mod supports at most 16 level parts and 12 MiB of level data.");
+                if (saved.Count > MaxCount)
+                    throw new InvalidDataException($"A C++ mod supports at most {MaxCount} level parts across all editions. Export fewer worlds together.");
+                CheckLength("files/" + path, bytes.LongLength, (int)(MaxTotalBytes-total));
+                total += bytes.Length;
             }
         }
         if (saved.Count != 0)

@@ -72,6 +72,22 @@
         <Style x:Key="InspectorPrimary" TargetType="Button" BasedOn="{StaticResource Primary}">
             <Setter Property="ContentTemplate" Value="{StaticResource InspectorAction}"/>
         </Style>
+        <Style x:Key="StarterShape" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="2,6"/>
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <DockPanel LastChildFill="True">
+                            <Path Data="{Binding}" Style="{StaticResource Glyph}" Width="18" Height="18"
+                                  Stroke="{StaticResource AccentHover}" StrokeThickness="1.5" Margin="0,0,6,0"/>
+                            <TextBlock Text="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource AncestorType=Button}}"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                        </DockPanel>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="ModelInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Margin" Value="0,1,3,1"/>
             <Setter Property="Padding" Value="0"/>
@@ -135,15 +151,23 @@
     </Window.Resources>
     <Grid Margin="6">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Border Grid.Row="0" Style="{StaticResource Dock}" Margin="0,0,0,4">
+        <Border x:Name="BuilderHeader" Grid.Row="0" Style="{StaticResource Dock}" Margin="0,0,0,4">
             <DockPanel>
                 <Border DockPanel.Dock="Top" Style="{StaticResource Heading}">
                     <DockPanel LastChildFill="True">
-                        <TextBlock x:Name="MeshBudget" DockPanel.Dock="Right" FontFamily="Consolas" Foreground="{StaticResource Muted}"/>
-                        <StackPanel Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                            <Button x:Name="BlenderOpen" Click="OpenBlenderCopy" Style="{StaticResource ModelCommand}"
+                                    Background="#463226" Foreground="#FFCD99" BorderBrush="#A66C3C" FontWeight="SemiBold" Padding="10,3"/>
+                            <Button x:Name="BlenderPull" Click="PullBlenderCopy" Visibility="Collapsed" Style="{StaticResource ModelCommand}"
+                                    Background="#14352E" Foreground="#A1F4C4" BorderBrush="#3B806A"/>
+                            <Button x:Name="BlenderTools" Click="ShowBlenderTools" Style="{StaticResource ModelCommand}" Margin="0"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Image Source="{StaticResource BrandMark}" Width="16" Height="14" Margin="0,0,6,0"/>
                             <TextBlock x:Name="BuilderTitle" Text="Modelbouwer" FontWeight="SemiBold"/>
                         </StackPanel>
+                        <TextBlock x:Name="MeshBudget" Margin="12,0" VerticalAlignment="Center" FontFamily="Consolas"
+                                   Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
                     </DockPanel>
                 </Border>
                 <WrapPanel Margin="5,4">
@@ -151,8 +175,8 @@
                     <Button x:Name="AddWedge" Content="＋ Wig" Tag="Wedge" Click="AddPrimitive" Style="{StaticResource ModelCommand}"/>
                     <Button x:Name="AddCylinder" Content="＋ Cilinder" Tag="Cylinder" Click="AddPrimitive" Style="{StaticResource ModelCommand}"/>
                     <Button x:Name="AddPlane" Content="＋ Vlak" Tag="Plane" Click="AddPrimitive" Style="{StaticResource ModelCommand}"/>
-                    <Button x:Name="AddJetpack" Content="Jetpack" Click="AddJetpackClick" Style="{StaticResource ModelCommand}"/>
                     <Button x:Name="PartLibrary" Content="Modelbibliotheek…" Click="OpenPartLibrary" Style="{StaticResource ModelCommand}"/>
+                    <Button x:Name="AddJetpack" Content="Astra Jetpack" Click="AddJetpackClick" Style="{StaticResource ModelCommand}"/>
                     <Border Background="{StaticResource Line}" Width="1" Margin="4,2,7,2"/>
                     <Button x:Name="UndoEdit" Content="↶" Click="UndoEditClick" Style="{StaticResource ModelCommand}" MinWidth="26"/>
                     <Button x:Name="RedoEdit" Content="↷" Click="RedoEditClick" Style="{StaticResource ModelCommand}" MinWidth="26"/>
@@ -170,7 +194,7 @@
                 </WrapPanel>
             </DockPanel>
         </Border>
-        <Grid Grid.Row="1">
+        <Grid x:Name="BuilderPanels" Grid.Row="1">
             <Grid.ColumnDefinitions><ColumnDefinition Width="186" MinWidth="130"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*" MinWidth="290"/>
                 <ColumnDefinition Width="4"/><ColumnDefinition Width="280" MinWidth="217"/></Grid.ColumnDefinitions>
             <Border Grid.Column="0" Style="{StaticResource Dock}">
@@ -190,6 +214,8 @@
                     </WrapPanel>
                     <Button DockPanel.Dock="Bottom" x:Name="ResetGamePart" Click="ResetGamePartClick"
                             Visibility="Collapsed" Style="{StaticResource ModelCommand}" Margin="6,2" Padding="4,2"/>
+                    <Grid>
+                    <TextBlock x:Name="PartsHint" Margin="10,9" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Visibility="Collapsed"/>
                     <ListBox x:Name="PartList" Margin="4" SelectionChanged="OnPartChanged" MouseDoubleClick="PartListDoubleClick"
                              HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
@@ -202,6 +228,7 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    </Grid>
                 </DockPanel>
             </Border>
             <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" ResizeDirection="Columns"/>
@@ -267,10 +294,6 @@
                                 Visibility="Collapsed" Panel.ZIndex="1">
                             <TextBlock x:Name="DragValue" FontFamily="Consolas" TextWrapping="Wrap" Foreground="#F6FAFF"/>
                         </Border>
-                        <Border x:Name="EmptyMesh" Background="#CC191B23" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6"
-                                Padding="14,8" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <TextBlock x:Name="EmptyMeshCaption" Text="Voeg een vorm toe om te beginnen." TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
-                        </Border>
                     </Grid>
                     <Border x:Name="UvPane" Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0"
                             Background="{StaticResource Input}" Padding="8,5" Visibility="Collapsed">
@@ -335,14 +358,18 @@
                             </Style>
                         </ScrollViewer.Resources>
                         <StackPanel x:Name="InspectorBody" Margin="10,9,10,10">
-                        <StackPanel x:Name="InspectorEmpty" Visibility="Collapsed" Margin="4,16">
-                            <Path Data="M10 1 L18 5 18 15 10 19 2 15 2 5Z M2 5 L10 9 18 5 M10 9 V19"
-                                  Style="{StaticResource Glyph}" Stroke="{StaticResource AccentHover}" Width="29" Height="29" Margin="0,0,0,10"/>
-                            <TextBlock x:Name="EmptyPartTitle" TextAlignment="Center" Style="{StaticResource InspectorSection}" FontSize="14"/>
-                            <TextBlock x:Name="EmptyPartHelp" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,5,0,12"/>
-                            <Button x:Name="SelectOrCreatePart" Click="SelectOrCreatePartClick" Style="{StaticResource InspectorPrimary}"/>
-                            <Button x:Name="CreateJetpack" Click="AddJetpackClick" Margin="0,5,0,0"/>
-                            <Button x:Name="BrowseModelParts" Click="OpenPartLibrary" Margin="0,5,0,0"/>
+                        <StackPanel x:Name="InspectorEmpty" Visibility="Collapsed" Margin="0,3">
+                            <TextBlock x:Name="EmptyPartTitle" Style="{StaticResource InspectorSection}" FontSize="15"/>
+                            <TextBlock x:Name="EmptyPartHelp" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,8"/>
+                            <UniformGrid x:Name="StarterShapes" Columns="2" Margin="-3,0">
+                                <Button x:Name="SelectOrCreatePart" Click="SelectOrCreatePartClick" Style="{StaticResource StarterShape}"/>
+                                <Button x:Name="FirstWedge" Click="SelectOrCreatePartClick" Style="{StaticResource StarterShape}"/>
+                                <Button x:Name="FirstCylinder" Click="SelectOrCreatePartClick" Style="{StaticResource StarterShape}"/>
+                                <Button x:Name="FirstPlane" Click="SelectOrCreatePartClick" Style="{StaticResource StarterShape}"/>
+                            </UniformGrid>
+                            <Button x:Name="BrowseModelParts" Click="OpenPartLibrary" Margin="0,8,0,0"/>
+                            <Button x:Name="CreateJetpack" Click="AddJetpackClick" Margin="0,6,0,0" Background="Transparent"
+                                    Foreground="{StaticResource Muted}"/>
                         </StackPanel>
                         <StackPanel x:Name="PartFields">
                             <StackPanel x:Name="FaceFields" Visibility="Collapsed">
@@ -624,9 +651,9 @@
                 </DockPanel>
             </Border>
         </Grid>
-        <Border Grid.Row="2" Style="{StaticResource Dock}" Margin="0,4,0,0" Padding="6,4">
-            <DockPanel>
-                <WrapPanel DockPanel.Dock="Right">
+        <Border x:Name="BuilderFooter" Grid.Row="2" Style="{StaticResource Dock}" Margin="0,4,0,0" Padding="6,4">
+            <DockPanel x:Name="ModelFooter">
+                <WrapPanel x:Name="ModelActions" DockPanel.Dock="Right" HorizontalAlignment="Right">
                     <CheckBox x:Name="PreservePartPivots" Content="Behoud onderdelen en draaipunten" Click="ChangeExportLayout"
                               VerticalAlignment="Center" Margin="4,0,9,0"/>
                     <CheckBox x:Name="PlaceInScene" Content="Plaats in scène" VerticalAlignment="Center" Margin="4,0,7,0"/>
@@ -636,5 +663,14 @@
                 <TextBlock x:Name="BuilderStatus" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="1,0,6,0"/>
             </DockPanel>
         </Border>
+        <Grid x:Name="BlenderBusy" Grid.RowSpan="3" Background="#AD0B1018" Visibility="Collapsed" Panel.ZIndex="8">
+            <Border Style="{StaticResource Dock}" Padding="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Width="300">
+                    <TextBlock x:Name="BlenderProgress" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    <ProgressBar Height="4" IsIndeterminate="True" Margin="0,12"/>
+                    <Button x:Name="CancelBlender" HorizontalAlignment="Center" Click="CancelBlenderWork"/>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

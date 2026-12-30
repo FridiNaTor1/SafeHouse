@@ -11,9 +11,12 @@ namespace SlySdk.Native;
 public partial class ModelBuilderWindow
 {
     internal sealed record LibraryPreview(Model3DGroup Model, int Triangles, ModelBuilderDocument? Editable, int Textured);
-    internal sealed record LibraryItem(string Name, string Source, Func<CancellationToken, LibraryPreview> Load)
+    internal sealed record LibraryItem(string Name, string Source, Func<CancellationToken, Task<LibraryPreview>> Load)
     {
+        internal LibraryItem(string name, string source, Func<CancellationToken, LibraryPreview> read)
+            : this(name, source, token => Task.Run(() => read(token), token)) { }
         public string DisplayName { get; } = $"{Name} · {Source}";
+        internal string? Hint { get; init; }
     }
 
     internal Func<LibraryItem[]>? ReadLibrary { get; set; }
@@ -188,7 +191,7 @@ public partial class ModelBuilderWindow
                 await Task.Delay(85, token);
                 await reader.WaitAsync(token);
                 LibraryPreview preview;
-                try { preview = await Task.Run(() => item.Load(token), token); }
+                try { preview = await item.Load(token); }
                 finally { reader.Release(); }
                 token.ThrowIfCancellationRequested();
                 var bounds = preview.Model.Bounds;
@@ -206,13 +209,13 @@ public partial class ModelBuilderWindow
                 stats.Text = T($"{surface} · {preview.Triangles:N0} driehoeken · Sleep om te draaien",
                     $"{surface} · {preview.Triangles:N0} triangles · Drag to rotate");
                 AddParts.IsEnabled = preview.Editable != null;
-                detail.Text = preview.Editable switch
+                detail.Text = item.Hint ?? (preview.Editable switch
                 {
                     null => T("Voeg dit model toe als scène-object via Assets.", "Add this model as a scene object from Assets."),
                     { Parts.Length: 1 } => T("1 bewerkbaar onderdeel met materiaal.", "1 editable part with material."),
                     var draft => T($"{draft.Parts.Length} bewerkbare onderdelen met materialen.",
                         $"{draft.Parts.Length} editable parts with materials.")
-                };
+                });
                 AddParts.ToolTip = preview.Editable == null ? null :
                     T("Neem ook de koppelpunten en deuranimaties over.", "Also include mount points and door animations.");
             }

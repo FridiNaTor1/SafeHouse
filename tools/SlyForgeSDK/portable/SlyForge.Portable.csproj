@@ -14,6 +14,7 @@
        No WPF, editor bridge or launcher is required. -->
   <ItemGroup>
     <Compile Include="$(StudioSources)/Guest*.cs" Exclude="$(StudioSources)/GuestDoctor.cs;$(StudioSources)/GuestDebugClient.cs;$(StudioSources)/GuestReload.cs" />
+    <Compile Include="$(StudioSources)/ShaderCatalog.Generated.cs;../shaders/ShaderProjectCli.cs" />
     <Compile Include="$(StudioSources)/ProjectArchive.cs;$(StudioSources)/ProjectSession.cs;$(StudioSources)/ModelBindings.cs" />
   </ItemGroup>
   <Import Project="../guest/Guest.targets" />

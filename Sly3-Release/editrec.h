@@ -53,6 +53,10 @@ struct EDITRECORDER
 {
     std::vector<EDITOBJREC> aobj;
     std::vector<EDITFIELD> afield;
+    // The game can reuse an instance OID for many independent placements.
+    // Keep the actual loaded roots with their exact source matrix for the editor.
+    struct PlacementRoot { LO* object; std::size_t matrix; };
+    std::vector<PlacementRoot> placementRoots;
     int depth = 0;
     std::size_t ibProxyMatrix = 0;   // (LoadProxyFromBrx: its matrix, kept until it makes its object)
 };

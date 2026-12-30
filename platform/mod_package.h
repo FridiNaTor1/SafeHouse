@@ -335,7 +335,11 @@ inline void setCutsceneRule(Manifest& m, const CutsceneRule& r) {
 // Why the package does not fit this installation ("" when it does).
 inline std::string mismatch(const Manifest& m, const std::string& game, const std::string& region, int filesFormat) {
     if (!m.game.empty() && m.game != game) return "made for " + m.game + ", not " + game;
-    if (!m.regions.empty() && !region.empty() && std::find(m.regions.begin(), m.regions.end(), region) == m.regions.end())
+    // The launcher can label the same PAL disc "Europe v1.00". The Sly 3
+    // motion exporter and game use "Europe" for the actual target binding.
+    const bool palMotion = game == "sly3" && m.game == "sly3" && m.extra.contains("motion_overlay") &&
+        region == "Europe v1.00" && std::find(m.regions.begin(), m.regions.end(), "Europe") != m.regions.end();
+    if (!palMotion && !m.regions.empty() && !region.empty() && std::find(m.regions.begin(), m.regions.end(), region) == m.regions.end())
         return "made for another region than " + region;
     if (m.filesFormat && filesFormat && m.filesFormat != filesFormat)
         return "made for installation format " + std::to_string(m.filesFormat) + ", this one is " + std::to_string(filesFormat);

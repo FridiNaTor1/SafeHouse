@@ -14,8 +14,26 @@ public partial class MainWindow
     {
         if (Directory.EnumerateFileSystemEntries(output).Any())
             throw new IOException("Choose a new, empty results directory.");
-        bool testWorld = false;
+        int testWorldRequests = 0;
         var evidence = new List<string>();
+        void CheckEntry(Action open, bool jetpack)
+        {
+            bool checkedWindow = false;
+            var probe = Dispatcher.InvokeAsync(() =>
+            {
+                var editor = OwnedWindows.OfType<BlenderStudioWindow>().Single();
+                checkedWindow = editor.Design.Jetpack == jetpack && (jetpack
+                    ? editor.Design.Glb.Length > 0 && editor.Design.Recipe.Name == "Astra Jetpack Pro"
+                    : editor.Design.Glb.Length == 0 && !editor.Design.Recipe.Flames);
+                editor.Close();
+            }, DispatcherPriority.ApplicationIdle);
+            open();
+            probe.Abort();
+            if (!checkedWindow) throw new InvalidDataException("Incorrect initial model for Model Studio entry.");
+        }
+        CheckEntry(() => WelcomeBlender.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),false);
+        CheckEntry(OpenJetpackStudio,true);
+        evidence.Add("Welcome opens a blank Model Studio. The explicit new jetpack command opens Astra Pro.");
         var pro = BlenderStudioWindow.Starter();
         var draft = BlenderStudioWindow.Starter(false);
         var reference = new Lazy<GadgetPreviewRig?>(LoadGadgetPreviewRig);
@@ -25,7 +43,7 @@ public partial class MainWindow
         bool Submit(BlenderStudioWindow owner,BlenderStudioWindow.Draft saved,bool copy)
         {
             draft = saved;
-            testWorld = true;
+            ++testWorldRequests;
             return false; // Verify wiring without sending controls to a running game.
         }
         foreach (bool en in new[] { true,false })
@@ -37,7 +55,7 @@ public partial class MainWindow
             };
             await window.VerifyStudio(output,evidence);
         }
-        if (!testWorld) throw new InvalidDataException("Model Studio's test-world action did not run.");
+        if (testWorldRequests != 2) throw new InvalidDataException("Only the two explicit jetpack actions should submit a project.");
         var proPath = JetpackProject.Create(Path.Combine(output, "Astra Jetpack Pro", "Astra Jetpack Pro.slyn"),
             pro.Glb, pro.Recipe, pro.Builder);
         var proProject = ProjectArchive.Load(proPath);
@@ -120,10 +138,79 @@ public partial class BlenderStudioWindow
         try
         {
             Show();
+            bool Empty() => !HasModel && !IsJetpack && current.Glb.Length == 0 && current.Builder == null &&
+                !current.Recipe.Flames && current.Recipe.Clip == -1 && rows.Length == 0 && geometry.Length == 0 &&
+                PartList.Items.Count == 0 && CompactParts.Items.Count == 0 && ObjectModel.Content == null &&
+                Exhaust.Content == null && Character.Content == null && lips.Length == 0 && jets.Length == 0 &&
+                !playing && !timer.IsEnabled && animation == null && motion == null && !TabMotion.IsEnabled &&
+                ViewModel.IsChecked == true && View.IsVisible && Floor.Visible && !TabUV.IsEnabled &&
+                !GlbFile.IsEnabled && !BlendFile.IsEnabled && !StoreAsset.IsEnabled && !TimelineBar.IsEnabled &&
+                !Launch.IsVisible && !SaveProject.IsVisible && !TabFx.IsVisible && EditParts.IsEnabled && AddCube.IsEnabled;
+            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Empty() && !Dirty && !UndoButton.IsEnabled && !RedoButton.IsEnabled,
+                "new model has only a grid and no sample, rig, clip or exhaust");
+            string cubePath = Path.Combine(folder,lang+"-cube.glb");
+            StartWorld(this,new());
+            SaveAsset(this,new());
+            ExportGlb(cubePath);
+            Play(this,new());
+            Check(Empty() && !File.Exists(cubePath) && !Dirty,"empty model blocks save, playback and playtest");
+            await Shot("blank",1270,820);
+            await Shot("blank-compact",816,554);
+
+            var build = Dispatcher.InvokeAsync(() =>
+            {
+                var editor = OwnedWindows.OfType<ModelBuilderWindow>().Single();
+                try
+                {
+                    Check(editor.PartList.Items.Count == 0 && !editor.SaveModel.IsEnabled &&
+                        !editor.Title.Contains("jetpack",StringComparison.OrdinalIgnoreCase),
+                        "parts editor starts empty with neutral controls");
+                    Click(editor.AddCylinder);
+                    Click(editor.SaveModel);
+                }
+                finally { if (editor.IsVisible) editor.Close(); }
+            }, DispatcherPriority.ApplicationIdle);
+            Click(EditParts);
+            if (build.Abort()) throw new InvalidDataException("The parts editor did not open.");
+            await build.Task;
+            Check(!IsJetpack && rows.Length == 1 && current.EditableSource()?.Parts[0].Shape == ModelBuilderShape.Cylinder,
+                "editable cylinder returned to the empty workspace");
+            Click(UndoButton);
+            Check(Empty() && !Dirty,"undo first part restores the original blank draft");
+            Click(RedoButton);
+            Check(rows.Length == 1 && GlbFile.IsEnabled && StoreAsset.IsEnabled,"redo first part");
+            Click(UndoButton);
+            Click(AddCube);
+            Check(!RedoButton.IsEnabled && !IsJetpack && rows.Length == 1 && parts[0].Triangles == 12 &&
+                !SaveProject.IsVisible && !Launch.IsVisible && !TabFx.IsVisible && Exhaust.Content == null,
+                "direct cube starts an ordinary model");
+            StartWorld(this,new());
+            ExportGlb(cubePath);
+            Check(!Dirty && File.ReadAllBytes(cubePath).AsSpan().SequenceEqual(current.Glb),"exported generic GLB");
+            await Shot("cube",1270,820);
+            NewModel();
+            Click(DemoPro);
+            ImportGlb(cubePath,replaceBody:true);
+            Check(IsJetpack && Launch.IsVisible && parts.Length == 1 && Exhaust.Content == null && motion == null,
+                "explicit replacement keeps jetpack controls without the sample animation or flames");
+            Click(UndoButton);
+            Check(IsJetpack && jets.Length == 2 && motion != null,"undo jetpack replacement");
+            TabFx.IsChecked = true;
+            ImportGlb(cubePath);
+            Check(!IsJetpack && parts.Length == 1 && current.Recipe.Name == lang+"-cube" && !current.Recipe.Flames &&
+                jets.Length == 0 && lips.Length == 0 && Exhaust.Content == null && motion == null && !timer.IsEnabled &&
+                !Launch.IsVisible && !SaveProject.IsVisible && TabModel.IsChecked == true,
+                "GLB import does not inherit the sample's jetpack behavior");
+            TabUV.IsChecked = true;
+            NewModel();
+            Check(Empty() && UvDrawing.Children.Count == 0 && UvAlbedo.Source == null && !UvBoard.IsVisible,
+                "new model clears the old UV preview");
+            Click(DemoPro);
             Resume(false);
             Check(rows.Length == 33 && motion is { Channels.Length:21, Error:null } &&
                 lips.Length == 2 && jets.Length == 2 && current.Recipe.Name == "Astra Jetpack Pro",
-                "Pro is the default with two animated exhausts");
+                "explicit Pro example with two animated exhausts");
             var rotated = Matrix3D.Identity;
             rotated.Rotate(new Quaternion(new Vector3D(0,1,0), -90));
             rotated.Translate(new Vector3D(10, -20, 85));

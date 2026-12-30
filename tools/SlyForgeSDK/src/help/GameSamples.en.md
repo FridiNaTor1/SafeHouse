@@ -2,7 +2,7 @@
 
 ## Start with a working project
 
-Choose **Game samples → C++ mods**. Pick Canal Coupe, Canal Taxi or Survey Jetpack. Studio creates an editable copy for your game edition. Choose a new mod ID for your own release. Reusing the ID can make your package an update to the original mod.
+Choose **Project → Game samples → C++ mods**. Select an available sample such as Canal Coupe, Canal Taxi or Survey Jetpack. The editable copy retains the package ID and listed editions. A package with the same ID can be treated as an update. For a separate mod ID, use **Project → Mod examples** and the **Standalone · PAL + USA** source filter.
 
 
 Open **Project → Game samples**. Choose **C++ objects** for an editable model and its own controller. Select **Create project** to make a new folder. Every sample has its own .slyn. If someone shares just that file, open it and choose a parent folder for a new copy. Keep all your changes together by saving in the SDK before sharing.

@@ -47,7 +47,8 @@ internal sealed partial class GuestWorkspace
         Regex.IsMatch(name, @"\A(?:src/[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:cpp|c)|include/[A-Za-z0-9_][A-Za-z0-9_.-]*\.h(?:pp)?)\z");
     private static bool Editable(string name) => name == Manifest || Source(name);
     private string[] assets=[];
-    private bool Tracked(string name) => Editable(name) || assets.Contains(name,StringComparer.Ordinal) || GuestLibrary.AssetName(name);
+    private bool Tracked(string name) => Editable(name) || GuestShaderImages.IsImage(name) ||
+        assets.Contains(name,StringComparer.Ordinal) || GuestLibrary.AssetName(name);
     internal static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     private GuestWorkspace(string file)
@@ -178,7 +179,8 @@ internal sealed partial class GuestWorkspace
         {
             if (++count > 128 || length > 1024*1024)
                 throw new InvalidDataException("Expected up to 128 project files of at most 1 MiB each.");
-            if (GuestLibrary.AssetName(name)) GuestLibrary.CheckAssetTotal(privateBytes += length);
+            if (GuestShaderImages.IsImage(name)) GuestShaderImages.CheckEntry(name, length);
+            else if (GuestLibrary.AssetName(name)) GuestLibrary.CheckAssetTotal(privateBytes += length);
             else if ((sourceBytes += length) > 8*1024*1024)
                 throw new InvalidDataException("C/C++ source and built-in behavior files exceed 8 MiB.");
         }
@@ -186,6 +188,7 @@ internal sealed partial class GuestWorkspace
 
     private KeyValuePair<string,byte[]>[] Checkout(ProjectArchive project)
     {
+        GuestShaderImages.Validate(project);
         var files = project.Entries.Where(x => Tracked(x.Key)).ToArray();
         var budget = new CheckoutBudget();
         if (!project.Entries.ContainsKey(Manifest) || EntrySource(project.Entries.Keys) == null ||
@@ -259,6 +262,7 @@ internal sealed partial class GuestWorkspace
     {
         var ws = new GuestWorkspace(file);
         if (!IsGuest(project)) throw new InvalidDataException("Expected a C++ mod project.");
+        GuestShaderImages.Validate(project);
         ws.Safe(Path.GetFileName(file));
         byte[] marker = Read(ws.Safe(Marker),4096);
         using var json = JsonDocument.Parse(marker);
@@ -272,8 +276,11 @@ internal sealed partial class GuestWorkspace
         ws.stamps[archive] = ws.DiskStamp(archive);
         ws.assets=GuestBehavior.Assets(GuestBehavior.Kind(project),project.Manifest["id"]!.ToString(),GuestBehavior.Extended(project));
         var names = ws.Names();
+        // A missing image is valid only halfway through a recorded deletion.
+        // Check the save record first, then reject all unrecorded omissions.
+        static InvalidDataException Missing(string name) => new($"Missing {name}. Recover it from the .slyn snapshot or restore the project folder.");
         foreach (var name in project.Entries.Keys.Where(ws.Tracked))
-            if (!names.Contains(name)) throw new InvalidDataException($"Missing {name}. Recover it from the .slyn snapshot or restore the project folder.");
+            if (!names.Contains(name) && !GuestShaderImages.IsImage(name)) throw Missing(name);
         var budget = new CheckoutBudget();
         foreach (string name in names) {
             var bytes=Read(ws.Safe(name),1024*1024);
@@ -283,6 +290,10 @@ internal sealed partial class GuestWorkspace
             ws.stamps.Add(name,Hash(bytes));
         }
         ws.ReadInterruptedSave(project);
+        if (!ws.HasInterruptedSave)
+            foreach (var path in GuestShaderImages.Paths)
+                if (project.Entries.ContainsKey(path) && !names.Contains(path)) throw Missing(path);
+        GuestShaderImages.Validate(project);
         SyncVersion(project, project.ReadText(Manifest));
         return ws;
     }
@@ -310,6 +321,14 @@ internal sealed partial class GuestWorkspace
         foreach (var dir in new[]{"src","include"})
         foreach (var file in Directory.EnumerateFileSystemEntries(Safe(dir))) {
             var name=dir+"/"+Path.GetFileName(file);
+            if (name == GuestShaderImages.Folder && Directory.Exists(Safe(name))) {
+                foreach (var entry in Directory.EnumerateFileSystemEntries(Safe(name))) {
+                    var image = name + "/" + Path.GetFileName(entry);
+                    if (!GuestShaderImages.IsImage(image) || !names.Add(image) || names.Count > 128 || !File.Exists(Safe(image)))
+                        throw new InvalidDataException("Expected only sky.rgb or water.rgb under src/images: " + image);
+                }
+                continue;
+            }
             if (!Source(name) || !names.Add(name) || names.Count>128 || !File.Exists(Safe(name)))
                 throw new InvalidDataException("Expected up to 127 flat C/C++ source files and headers: " + name);
         }
@@ -347,6 +366,21 @@ internal sealed partial class GuestWorkspace
         lock (saveGate) CheckDisk(stamps);
     }
 
+    internal void CheckBuildInputs(ProjectArchive project)
+    {
+        GuestShaderImages.Validate(project);
+        lock (saveGate) {
+            CheckDisk(stamps);
+            // Both a replaced image and a removal awaiting Save must stop a
+            // build, even if the opened files on disk are entirely unchanged.
+            foreach (var name in GuestShaderImages.Paths) {
+                string? current = project.Entries.TryGetValue(name, out var bytes) ? Hash(bytes) : null;
+                if (current != stamps.GetValueOrDefault(name))
+                    throw new IOException("Unsaved or changed shader image: " + name);
+            }
+        }
+    }
+
     private void CheckDisk(Dictionary<string,string> expected)
     {
         if (!Names().SetEquals(expected.Keys.Where(Tracked)))
@@ -362,7 +396,8 @@ internal sealed partial class GuestWorkspace
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
     }
 
-    private sealed record SaveItem(string Name, string Ready, string? Backup);
+    // A null Ready publishes an explicit image removal by moving to Backup.
+    private sealed record SaveItem(string Name, string? Ready, string? Backup);
 
     internal void Save(ProjectArchive project,string file)
     {
@@ -385,7 +420,7 @@ internal sealed partial class GuestWorkspace
             throw new IOException("An interrupted save was found. Reopen the project before saving.");
         CheckPendingSave();
         var files = Checkout(project);
-        if (stamps.Keys.Any(name => Tracked(name) && !project.Entries.ContainsKey(name)))
+        if (stamps.Keys.Any(name => Tracked(name) && !GuestShaderImages.IsImage(name) && !project.Entries.ContainsKey(name)))
             throw new IOException("A tracked file is missing from the project. Reopen before saving.");
         var next = new Dictionary<string,string>(stamps, stamps.Comparer);
         var items = new List<SaveItem>();
@@ -396,24 +431,30 @@ internal sealed partial class GuestWorkspace
         if (Directory.Exists(Safe(folder))) throw new IOException("Save folder already exists.");
         Directory.CreateDirectory(Safe(folder));
         try {
+            foreach (var name in GuestShaderImages.Paths) {
+                if (project.Entries.ContainsKey(name) || !next.Remove(name)) continue;
+                items.Add(new(name, null, $"{folder}/{items.Count}.previous"));
+            }
             // Keep temporary names out of src/ and include/ while preparing all writes.
             foreach (var (name, bytes) in files) {
                 string hash = Hash(bytes);
                 if (stamps.TryGetValue(name, out var previous) && previous == hash) continue;
+                if (GuestShaderImages.IsImage(name)) Directory.CreateDirectory(Safe(GuestShaderImages.Folder));
                 string prefix = $"{folder}/{items.Count}";
                 items.Add(new(name, prefix + ".ready", previous == null ? null : prefix + ".previous"));
-                Write(Safe(items[^1].Ready), bytes, false);
+                Write(Safe(prefix + ".ready"), bytes, false);
                 next[name] = hash;
             }
             var snapshot = new SaveItem(archive, folder + "/project.ready", folder + "/project.previous");
             items.Add(snapshot);
-            next[archive] = project.SaveChecked(Safe(snapshot.Ready), null);
+            next[archive] = project.SaveChecked(Safe(snapshot.Ready!), null);
             CheckDisk(stamps);
             PrepareRecovery(folder, items, next);
             prepared = true;
 
             foreach (var item in items) {
-                if (item.Backup == null) File.Move(Safe(item.Ready), Safe(item.Name));
+                if (item.Ready == null) File.Move(Safe(item.Name), Safe(item.Backup!));
+                else if (item.Backup == null) File.Move(Safe(item.Ready), Safe(item.Name));
                 else File.Replace(Safe(item.Ready), Safe(item.Name), Safe(item.Backup));
                 ++published;
                 // Detect a concurrent edit between the last check and replacement.
@@ -435,6 +476,11 @@ internal sealed partial class GuestWorkspace
             while (published > 0) {
                 var item = items[--published];
                 try {
+                    if (item.Ready == null) {
+                        // Never overwrite a file independently restored by the user.
+                        File.Move(Safe(item.Backup!), Safe(item.Name));
+                        continue;
+                    }
                     if (DiskStamp(item.Name) != next[item.Name])
                         throw new IOException($"External change during recovery of {item.Name}.");
                     if (item.Backup == null) File.Delete(Safe(item.Name));
@@ -448,7 +494,7 @@ internal sealed partial class GuestWorkspace
         } finally {
             if (!preserve) {
                 foreach (var item in items) {
-                    Cleanup(() => File.Delete(Safe(item.Ready)));
+                    if (item.Ready != null) Cleanup(() => File.Delete(Safe(item.Ready)));
                     if (stamps == next && item.Backup != null) Cleanup(() => File.Delete(Safe(item.Backup)));
                 }
                 if (prepared) Cleanup(() => File.Delete(Safe(folder + SaveRecord)));

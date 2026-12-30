@@ -37,6 +37,10 @@ On supported new SafeHouse installations, **Astra Jetpack Pro** is already in **
 
 ## Write a shader
 
+[Shader guide](guide/Shader-Studio.md) · [Nederlandse handleiding](guide/Shader-Studio.nl.md) · [Capture gallery](https://mr-shakos.github.io/SafeHouse/shader-studio/)
+
+Studio 1.1.0 uses v1. The [Luna Notte project](samples/shader-studio/Luna%20Notte.slyn) keeps the same three GLSL files. Its v2 edition and Cinematic require the matching development editor, builder and game.
+
 ![Editing post.frag with Check GLSL, Examples and Functions in the toolbar](media/sly3-shader-studio.png)
 
 1. Select **New project → Advanced… → Code and HUD → Shader Studio · GLSL** or open `Samples/shader-studio/Studio Look.slyn`.

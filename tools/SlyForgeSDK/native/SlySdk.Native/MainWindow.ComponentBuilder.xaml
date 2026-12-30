@@ -5,14 +5,14 @@
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         Background="{StaticResource WindowBackground}" Foreground="{StaticResource Text}">
     <Window.Resources>
-        <SolidColorBrush x:Key="PresetNavy" Color="#142443"/>
+
         <Style x:Key="ComponentCard" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="0,0,0,7"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <Border x:Name="Card" Style="{StaticResource Dock}" Padding="12,9" CornerRadius="6">
+                        <Border x:Name="Card" Style="{StaticResource Dock}" Padding="12,8" CornerRadius="6">
                             <DockPanel>
                                 <Border x:Name="Box" Width="18" Height="18" VerticalAlignment="Top" Margin="0,1,11,0"
                                         Background="{StaticResource Input}" BorderThickness="1" BorderBrush="{StaticResource Muted}" CornerRadius="4">
@@ -20,7 +20,7 @@
                                           Stroke="White" StrokeThickness="2" Visibility="Hidden"/>
                                 </Border>
                                 <StackPanel>
-                                    <TextBlock Text="{TemplateBinding Content}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{TemplateBinding Content}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                     <TextBlock Text="{TemplateBinding Tag}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </DockPanel>
@@ -44,38 +44,67 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Scenario" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Segment" Padding="6,5" Margin="2" CornerRadius="4"
+                                BorderBrush="Transparent" BorderThickness="1" Background="Transparent">
+                            <TextBlock Text="{TemplateBinding Content}" TextAlignment="Center" TextWrapping="Wrap"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Segment" Property="Background" Value="{StaticResource Selected}"/>
+                                <Setter TargetName="Segment" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Segment" Property="BorderBrush" Value="{StaticResource AccentHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Segment" Property="BorderBrush" Value="{StaticResource Text}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
-    <DockPanel Margin="20,16">
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
-            <ScrollViewer MaxHeight="76" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="{StaticResource Warning}"
-                           AutomationProperties.LiveSetting="Polite" Margin="0,0,0,3"/>
-            </ScrollViewer>
-            <WrapPanel HorizontalAlignment="Right">
-                <Button x:Name="Cancel" MinHeight="32" Padding="13,5" Margin="0,5,0,0" IsCancel="True"/>
-                <Button x:Name="Back" MinHeight="32" Padding="13,5" Margin="8,5,0,0"/>
-                <Button x:Name="Next" MinHeight="32" Padding="16,5" Margin="8,5,0,0" IsDefault="True" Style="{StaticResource Primary}"/>
-            </WrapPanel>
-        </StackPanel>
-        <ScrollViewer x:Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="0,0,6,0">
+    <Grid Margin="18,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                      Focusable="False">
+            <StackPanel Margin="0,0,6,6">
                 <DockPanel>
                     <Border Background="{StaticResource Selected}" CornerRadius="6" Width="38" Height="38" Margin="0,0,12,0">
-                        <Path Style="{StaticResource Glyph}" Data="{StaticResource BuildIcon}" Width="21" Height="21"
+                        <Path x:Name="PageIcon" Style="{StaticResource Glyph}" Width="21" Height="21"
                               Stroke="{StaticResource AccentHover}"/>
                     </Border>
                     <StackPanel>
-                        <TextBlock x:Name="Step" Foreground="{StaticResource AccentHover}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="Heading" TextWrapping="Wrap" FontSize="21" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="Step" Style="{StaticResource Label}" Foreground="{StaticResource AccentHover}"/>
+                        <TextBlock x:Name="Heading" Style="{StaticResource Label}" FontSize="21" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                 </DockPanel>
-                <TextBlock x:Name="Intro" Margin="0,6,0,12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-                <StackPanel x:Name="PresetPanel" Margin="0,0,0,5">
-                    <TextBlock x:Name="PresetTitle" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                    <WrapPanel x:Name="PresetList"/>
+                <TextBlock x:Name="Intro" Style="{StaticResource Hint}" Margin="0,6,0,14"/>
+                <StackPanel x:Name="PresetPanel" Margin="0,0,0,6">
+                    <TextBlock x:Name="PresetTitle" Style="{StaticResource Label}" Margin="0,0,0,6"/>
+                    <WrapPanel x:Name="PresetList" AutomationProperties.LabeledBy="{Binding ElementName=PresetTitle}"/>
                 </StackPanel>
                 <Grid x:Name="Layout">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.16*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <StackPanel x:Name="Choices">
                         <CheckBox x:Name="Speed" Style="{StaticResource ComponentCard}" IsChecked="True"/>
@@ -83,66 +112,116 @@
                         <CheckBox x:Name="Altitude" Style="{StaticResource ComponentCard}"/>
                         <CheckBox x:Name="Camera" Style="{StaticResource ComponentCard}"/>
                         <DockPanel x:Name="LensSettings" Margin="12,0,0,10">
-                            <ComboBox x:Name="Lens" Width="106" DockPanel.Dock="Right" MinHeight="29" Margin="8,0,0,0"
+                            <ComboBox x:Name="Lens" Width="100" DockPanel.Dock="Right" MinHeight="31" Margin="8,0,0,0"
                                       AutomationProperties.LabeledBy="{Binding ElementName=LensTitle}"/>
                             <TextBlock x:Name="LensTitle" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </DockPanel>
                         <CheckBox x:Name="Greeting" Style="{StaticResource ComponentCard}"/>
                         <StackPanel x:Name="MessageSettings" Margin="12,0,0,6">
                             <DockPanel Margin="0,0,0,4">
-                                <TextBlock x:Name="Counter" DockPanel.Dock="Right" Margin="6,0,0,0" Foreground="{StaticResource Muted}"/>
+                                <TextBlock x:Name="Counter" DockPanel.Dock="Right" Margin="6,0,0,0" Style="{StaticResource Hint}"/>
                                 <TextBlock x:Name="MessageTitle" TextWrapping="Wrap"/>
                             </DockPanel>
-                            <TextBox x:Name="Message" MinHeight="30" Padding="7,5"
-                                     AutomationProperties.LabeledBy="{Binding ElementName=MessageTitle}"/>
+                            <TextBox x:Name="Message" MinHeight="30" Padding="7,5" TextWrapping="Wrap" MaxHeight="96"
+                                     VerticalScrollBarVisibility="Auto" AutomationProperties.LabeledBy="{Binding ElementName=MessageTitle}"/>
                         </StackPanel>
                     </StackPanel>
                     <StackPanel x:Name="Details">
-                        <TextBlock x:Name="NameTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="NameTitle" Style="{StaticResource Label}"/>
                         <TextBox x:Name="ProjectName" MinHeight="31" Padding="7,5" Margin="0,5,0,12"
                                  AutomationProperties.LabeledBy="{Binding ElementName=NameTitle}"/>
-                        <TextBlock x:Name="AuthorTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <TextBox x:Name="Author" MinHeight="31" Padding="7,5" Margin="0,5,0,12"
+                        <TextBlock x:Name="AuthorTitle" Style="{StaticResource Label}"/>
+                        <TextBox x:Name="Author" MinHeight="31" Padding="7,5" Margin="0,5,0,4"
                                  AutomationProperties.LabeledBy="{Binding ElementName=AuthorTitle}"/>
-                        <DockPanel>
-                            <Button x:Name="Browse" DockPanel.Dock="Right" Margin="8,0,0,0" MinHeight="29"/>
-                            <TextBlock x:Name="FileTitle" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        </DockPanel>
-                        <TextBlock x:Name="Location" Margin="0,6,0,15" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
-                        <Border Style="{StaticResource Dock}" Padding="13,11">
+                        <TextBlock x:Name="AuthorHint" Style="{StaticResource Hint}" Margin="0,0,0,14"/>
+                        <Border Style="{StaticResource Dock}" Padding="12" CornerRadius="6">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,7">
-                                    <Path Style="{StaticResource Glyph}" Data="{StaticResource CodeIcon}" Margin="0,0,9,0"
+                                <DockPanel>
+                                    <Path Style="{StaticResource Glyph}" Data="{StaticResource FolderIcon}" Margin="0,0,9,0"
                                           Stroke="{StaticResource AccentHover}"/>
-                                    <TextBlock x:Name="FilesTitle" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="FileTitle" Style="{StaticResource Label}"/>
                                 </DockPanel>
-                                <TextBlock x:Name="Files" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="19"/>
+                                <TextBlock x:Name="Location" Margin="0,7,0,0" TextWrapping="Wrap"
+                                           Foreground="{StaticResource AccentHover}" AutomationProperties.LiveSetting="Polite"/>
+                                <Button x:Name="Browse" Margin="0,10,0,0" HorizontalAlignment="Left" MinHeight="31"/>
                             </StackPanel>
                         </Border>
+                        <TextBlock x:Name="NextTitle" Style="{StaticResource Label}" Margin="0,16,0,5"/>
+                        <TextBlock x:Name="NextSteps" Style="{StaticResource Hint}"/>
                     </StackPanel>
                     <StackPanel x:Name="Summary" Grid.Column="1" Margin="17,0,0,0">
-                        <Border Style="{StaticResource Dock}" Padding="14" CornerRadius="6">
+                        <Border Style="{StaticResource Dock}" Padding="14" CornerRadius="7">
                             <StackPanel>
-                                <TextBlock x:Name="PreviewTitle" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="15"/>
-                                <Border Background="#10172B" CornerRadius="4" Margin="0,10,0,0" Padding="12,9"
-                                        BorderBrush="#70E5D4" BorderThickness="3,0,0,0">
-                                    <TextBlock x:Name="Preview" TextWrapping="Wrap" FontSize="14" LineHeight="23"
-                                               Foreground="#A1F0E7" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="PreviewTitle" Style="{StaticResource Label}" FontSize="16"/>
+                                <TextBlock x:Name="PreviewHint" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                                <Border x:Name="Scenarios" Background="{StaticResource Input}" CornerRadius="5" Margin="0,10,0,0">
+                                    <UniformGrid Columns="2" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle">
+                                        <RadioButton x:Name="Still" GroupName="Scenario" Style="{StaticResource Scenario}"/>
+                                        <RadioButton x:Name="Running" GroupName="Scenario" Style="{StaticResource Scenario}" IsChecked="True"/>
+                                    </UniformGrid>
                                 </Border>
-                                <TextBlock x:Name="Shared" Margin="0,9,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                <StackPanel x:Name="Preview" AutomationProperties.LiveSetting="Polite">
+                                    <StackPanel x:Name="WelcomePreview" Margin="0,11,0,0">
+                                        <TextBlock x:Name="WelcomeTitle" Style="{StaticResource Hint}"/>
+                                        <Border Background="{StaticResource Raised}" CornerRadius="4" Padding="10,7" Margin="0,4,0,0">
+                                            <TextBlock x:Name="SampleMessage" TextWrapping="Wrap" TextAlignment="Center" FontWeight="SemiBold"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <ItemsControl x:Name="Meters" Margin="0,9,0,0" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#10172B" CornerRadius="3" Padding="10,7" Margin="0,2,0,0"
+                                                        BorderBrush="#70E5D4" BorderThickness="3,0,0,0">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" Foreground="#A1F0E7"
+                                                                   Margin="10,0,0,0" FontSize="18" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Border x:Name="LensPreview" Margin="0,10,0,0" Padding="10,7" CornerRadius="3"
+                                            Background="{StaticResource Raised}" BorderBrush="{StaticResource Accent}" BorderThickness="3,0,0,0">
+                                        <TextBlock x:Name="SampleLens" Style="{StaticResource Label}"/>
+                                    </Border>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Dock}" Padding="14" CornerRadius="6" Margin="0,11,0,0">
-                            <StackPanel>
-                                <TextBlock x:Name="RightsTitle" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="Rights" FontFamily="Consolas" Margin="0,7,0,8" LineHeight="18"
-                                           TextWrapping="Wrap" Foreground="#CEBBFF"/>
-                                <TextBlock x:Name="RightsNote" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </Border>
+                        <StackPanel x:Name="Outcome" Margin="4,16,4,0">
+                            <TextBlock x:Name="OutcomeTitle" Style="{StaticResource Label}"/>
+                            <TextBlock x:Name="OutcomeHint" Margin="0,5,0,0" Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                        <StackPanel x:Name="Access" Margin="0,12,0,0">
+                            <TextBlock x:Name="RightsTitle" Style="{StaticResource Label}"/>
+                            <TextBlock x:Name="RightsNote" Style="{StaticResource Hint}" Margin="0,5,0,6"/>
+                            <Expander x:Name="Technical" Foreground="{StaticResource Text}" HorizontalContentAlignment="Stretch">
+                                <Expander.Header>
+                                    <TextBlock x:Name="TechnicalTitle" Style="{StaticResource Label}" Foreground="{StaticResource AccentHover}"/>
+                                </Expander.Header>
+                                <StackPanel Margin="0,6,0,0">
+                                    <TextBlock x:Name="Rights" FontFamily="Consolas" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="FilesTitle" Style="{StaticResource Label}" Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="Files" TextWrapping="Wrap" FontFamily="Consolas" Foreground="{StaticResource Muted}"/>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </StackPanel>
         </ScrollViewer>
-    </DockPanel>
+        <Border Grid.Row="1" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,5,0,0">
+            <StackPanel>
+                <ScrollViewer MaxHeight="72" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="{StaticResource Warning}"
+                               AutomationProperties.LiveSetting="Polite" Margin="0,0,0,3"/>
+                </ScrollViewer>
+                <WrapPanel HorizontalAlignment="Right">
+                    <Button x:Name="Cancel" MinHeight="34" Padding="12,5" Margin="0,5,0,0" IsCancel="True"/>
+                    <Button x:Name="Back" MinHeight="34" Padding="12,5" Margin="7,5,0,0"/>
+                    <Button x:Name="Next" MinHeight="34" Padding="14,5" Margin="7,5,0,0" IsDefault="True" Style="{StaticResource Primary}"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
 </Window>

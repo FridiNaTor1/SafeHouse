@@ -52,6 +52,28 @@ public partial class MainWindow
                 occupied ? GuestRegionalReplay.Describe("occupied",settings.Language == "en") : why);
     }
 
+    private sealed record MoveReview(Game Source, World Level, Game Target);
+
+    // Offer only the existing manual review, never a new destination or a file path.
+    // Adding a region to a single-edition C++ project needs a separate manual decision.
+    private IEnumerable<MoveReview> AssistantMoveReviews(GuestLevelBudget used)
+    {
+        if (AssistantScope != this || !AiCanStart || activeInstallation is not { } source ||
+            guestWorkspace == null || project is not { } archive || !IsGuestProject ||
+            !used.Fits || used.Count is 0 or >= GuestLevelParts.MaxCount ||
+            archive.Regions.Count != 2 || !Regional.CanEdit(archive,source)) yield break;
+        var matches = installedGames.Where(g => g.Region == (source.Region == "Europe" ? "USA" : "Europe")).Take(2).ToArray();
+        if (matches.Length != 1 || !Regional.CanEdit(archive,matches[0])) yield break;
+        var target = matches[0];
+        foreach (var level in source.Worlds)
+        {
+            var bytes = GuestRegionalReplay.CandidateBytes(archive,source,level);
+            if (bytes >= 2 && used.Bytes + bytes <= GuestLevelParts.MaxTotalBytes &&
+                Regional.Counterpart(target,level) == level && !Regional.Occupied(archive,target,level))
+                yield return new(source,level,target);
+        }
+    }
+
     private async Task EditGuestEdition(Game game, World world, Game target, bool transfer)
     {
         if (preparingGuestEdition || GuestEditionBusy || activeInstallation != game ||
@@ -70,8 +92,8 @@ public partial class MainWindow
             var to = EditionLabel(target);
             bool extend = !Regional.CanEdit(archive,target);
             var prompt = transfer
-                ? T($"Controleer de opgeslagen springplankverplaatsing in {world.Code} ({from}) en voeg die toe aan {to} als beide originele objecten exact herkend zijn. Bestaande bewerkingen blijven behouden.",
-                    $"Check the saved springboard move in {world.Code} ({from}). Add it to {to} only if both original objects can be identified exactly. Existing edits are kept.")
+                ? T($"Controleer de opgeslagen verplaatsing in {world.Code} ({from}) en voeg die toe aan {to} als de oorspronkelijke objecten in beide edities overeenkomen. Bestaande bewerkingen blijven behouden.",
+                    $"Check the saved move in {world.Code} ({from}). Add it to {to} only if the original objects match in both editions. Existing edits are kept.")
                 : T($"Open {world.Code} voor {to} in hetzelfde project. Elke editie houdt haar eigen levelbewerkingen.",
                     $"Open {world.Code} for {to} in the same project. Each edition keeps its own level edits.");
             if (extend)

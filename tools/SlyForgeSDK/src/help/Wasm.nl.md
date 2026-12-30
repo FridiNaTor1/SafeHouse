@@ -15,9 +15,11 @@ Registreer het bestand vooraf en vraag `assets.read` aan. Met een geschikte Wind
 
 ## Begin met C of C++
 
-Kies **Bestand → Nieuw project → Code en HUD**. Met **C · WebAssembly** begin je met één bestand, `src/main.c`. Het voorbeeld toont **C guest online** via `<sly/sdk.h>`. Pas het bericht aan, bewaar en druk op **Ctrl+Shift+B**. Test met **F5** in je gekoppelde game. Met **C++ · WebAssembly** krijg je een header en twee bronbestanden. In een gemengd project opent de editor eerst `src/main.cpp`.
+- **Project → Nieuwe C++-mod** en **Ctrl+N → C++-mod** openen dezelfde keuze. Met **Lege C++-mod** krijg je de SDK en lege functies in `src/main.cpp`. Kies **Eerste bericht** voor de oefening met `src/message.cpp` en `include/message.hpp`.
+- **Ctrl+N → Alle sjablonen → Code en HUD** biedt ook **C · WebAssembly**. Dit voorbeeld toont **C guest online** vanuit `src/main.c`. **C++ · WebAssembly** bevat het bericht, twee bronbestanden en een header. In een gemengd project opent de editor eerst `src/main.cpp`.
+- **Project → Modvoorbeelden** bevat bewerkbare projecten met een eigen naam, auteur en mod-ID. Kies bij de bron **Zelfstandig · PAL + USA** om zonder bestaand pakket te beginnen.
 
-Kies je testeditie voor je het project maakt. Als je annuleert, blijft je actieve editie behouden. Je kunt ook zonder game bewerken en bouwen. De controles vergelijken de meegeleverde runtime en bouwbestanden en kijken of de vereiste bestanden aanwezig zijn. Met **Test C- en C++-tools** compileer je een echt voorbeeld. Test de game apart met F5.
+Je kunt zonder speldata bewerken en bouwen. Kies voor een speeltest je geïnstalleerde editie via **Start → Gamegegevens**. Controleer het buildlog na **Ctrl+Shift+B** en test met **F5**.
 
 Een nieuwe C- of C++-mod levert standaard **één .sly3mod voor PAL en USA**. F5 gebruikt één geïnstalleerde editie. Test hetzelfde pakket op beide edities voordat je het deelt. Open je een bestaand project of importeer je een voorbeeld, dan behoudt het zijn oorspronkelijke edities. Bij bewerkte originele levelbestanden geldt alleen de editie van dat level.
 
@@ -41,7 +43,7 @@ Gebruik in C de functies uit `sly/sdk.h`. Voor de gegenereerde modelheaders heb 
 
 ## Maak een zichtbare wijziging
 
-1. Druk op **Ctrl+N**, kies **C++ · WebAssembly** en maak een project in een nieuwe map. Open in **Scripts** het bestand `src/message.cpp`.
+1. Kies **Ctrl+N → C++-mod → Eerste bericht**. Geef het project een naam en kies een bovenliggende map. Studio opent `src/message.cpp`. Ontbreekt dit bestand? De standaardkeuze **Lege C++-mod** bevat alleen `src/main.cpp`. Gebruik voor deze oefening **Eerste bericht** in een nieuwe map.
 2. Vervang het volledige bestand door dit voorbeeld. De tekst mag maximaal 48 afdrukbare ASCII-tekens bevatten.
 
 ```cpp
@@ -111,7 +113,7 @@ Kies maximaal 32 unieke, zichtbare meshknopen van je eigen model. Meerdere delen
 
 ## Een HUD ontwerpen en C++ koppelen
 
-1. Kies **Project → Nieuw HUD-ontwerpproject…** of **Ctrl+N → Code en HUD → HUD-ontwerper · C++**. Kies een nieuwe map. Via **Scripts → HUD-ontwerper** keer je terug naar het ontwerp.
+1. Kies **Ctrl+N → Spelmenu en HUD** of **Ctrl+N → Alle sjablonen → Code en HUD → HUD-ontwerper · C++**. Kies een nieuwe projectmap. Met **HUD-ontwerper** in de scriptwerkbalk keer je terug naar het ontwerp.
 2. Selecteer **Energy** op het canvas of in de lagenlijst. Sleep het onderdeel of gebruik de handgrepen en de velden in de inspector. Met **Ctrl+D** dupliceer je, met **Del** verwijder je. **Ctrl+Z** maakt een wijziging ongedaan en **Ctrl+Y** voert ze opnieuw uit.
 3. Voeg een knop toe. Kies **Volgende** als actie. Rechtsklik op de knop en kies **C++-functie toevoegen · Volgende**. SlyForge bewaart je project en opent de functie in `src/hud_events.cpp`. Bij de ID `button1` heet ze `on_button1`.
 4. Druk op **F5** en keur de mod goed voor je test. Als je vrij kunt bewegen, houd je **L3** ingedrukt en tik je op **L1**. Op pc gebruik je de twee toetsen die je in beeld ziet. Een nieuwe functie laat het menu open. Vervang `(void)event;` door `event.close = true;` in de nieuwe functie en test opnieuw. **Volgende** (doorgaans R1) sluit nu het menu. **Terug** sluit het altijd. Bestaande functies houden hun gedrag.
@@ -124,7 +126,7 @@ Het canvas is 640 × 448 en bevat maximaal 32 onderdelen. Per label kun je 1–4
 
 ## Maak een menu met Pulse Workshop
 
-1. Druk op **Ctrl+N** en kies **Code en HUD → Interactief menu · C++** of open **Modvoorbeelden → Pulse Workshop**. Kies een nieuwe map. Het voorbeeld werkt met PAL en USA.
+1. Kies **Project → Modvoorbeelden → Pulse Workshop** en vul een naam, mod-ID en menutitel in. Je kunt ook **Ctrl+N → Alle sjablonen → Code en HUD → Interactief menu · C++** gebruiken. Beide routes maken een bewerkbaar PAL- en USA-project.
 2. Wijzig in `src/main.cpp` de titel (`Title`), kleur (`Aqua`) of positie (`Left`, `Top`). Druk op **F5** of kies **Testwereld**. Controleer de rechten en geef toestemming voor deze test. Met een geschikte runtime hoef je SafeHouse zelf niet opnieuw te bouwen.
 3. Houd tijdens het vrij rondlopen **L3** ingedrukt en tik op **L1**. Op het toetsenbord volg je de twee toetsen op het paneel. Ze volgen je SafeHouse-instellingen. Kies met **omhoog/omlaag** een rij voor kleur, tempo of formaat. Bekijk de opties met **links/rechts** of **L1/R1**. **Bevestigen** bewaart je keuze voor deze sessie. **Terug** annuleert.
 
@@ -140,7 +142,7 @@ Open de `.slyn` om verder te werken. Wil je het pakket spelen? Controleer de `.s
 
 ## Teken zonder de besturing te blokkeren
 
-Kies in **Game API → Rechten en mods** de optie **Eigen interface** voor een passieve HUD. **Menubesturing** schakelt ook tekenen in. Pulse vraagt achtereenvolgens `runtime.basic`, `hud.write`, `ui.draw` en `ui.input` aan. Onder **C++-voorbeelden** vind je de bijbehorende code.
+Open **Build → Rechten en mods**. Voor een passieve HUD volstaat `ui.draw` om te tekenen. Voor menubesturing heb je ook `ui.input` nodig. Pulse Workshop vraagt `runtime.basic`, `hud.write`, `ui.draw` en `ui.input` aan. Controleer die lijst in `manifest.json`.
 
 Je mod bepaalt de indeling, instellingen en acties. Lees in `sly_mod_update` de toegewezen menuacties met `ui::input` en verstuur één tekenvlak met `ui::submit`. Er passen **32 elementen** op **640 × 448**. De runtime tekent de elementen, regelt de focus en geeft alleen toegewezen acties door.
 
@@ -179,20 +181,20 @@ Open het voertuigmenu met **L3 + R3**. Wijzig voor de Coupe `garage::car` in `sr
 
 ## Wijzig een regel van de Jetpack of Canal Coupe
 
-1. Kies **Project → C++-mod uit voorbeeld**. Importeer de originele `.sly3mod` van de Survey Jetpack of Canal Coupe voor je editie. De import verwacht het originele assetpakket van versie 1. Heb je al een C++-project? Open de `.slyn` via **Ctrl+O**.
+1. Kies **Project → Modvoorbeelden** en filter op **Import uit .sly3mod**. Kies **Survey Jetpack · C++** of **Canal Coupe · C++**. Selecteer het bijbehorende originele voorbeeldpakket in formaat v1 of v3. Studio levert de C++-bron en neemt de ondersteunde edities over. Kies een eigen naam en controleer je mod-ID. Open een bestaand bronproject via **Ctrl+O** en zijn `.slyn`.
 2. Zoek in `src/main.cpp` naar `canFly` voor de Jetpack of `motion.openSeconds` voor de Coupe. Verander bijvoorbeeld de tijd voor het openen van de deur van `.85f` naar `1.2f`.
 3. Bouw en druk op **F5**. Open bij de Coupe het voertuigmenu terwijl je vrij rondloopt, plaats de auto en stap in bij het bestuurdersportier. Vergelijk de openingsduur met het origineel. De game verwerkt nog steeds botsingen en tekent het voertuig.
 
 ## Verbind de Jetpack met het Dashboard
 
-1. Kies **Project → C++-mod uit voorbeeld → Jetpack + dashboard**. Importeer het originele Jetpack-pakket en kies een bovenliggende map voor beide projecten.
+1. Kies **Project → Modvoorbeelden → Jetpack en dashboard · C++**. Selecteer het originele Survey Jetpack-pakket en kies een bovenliggende map voor beide projecten.
 2. Bouw eerst de **Jetpack**. Installeer deze via **Pakket** in de modbibliotheek, controleer de rechten en activeer de mod.
 3. Open `Dashboard/Dashboard.slyn`. Het manifest vermeldt de afhankelijkheid van de Jetpack en `services.call.outback-survey-jetpack`. De Jetpack vraagt `services.provide` aan.
 4. Kies in Dashboard **Testwereld**. Vlieg met de Jetpack om de brandstofmeter te controleren. In `src/main.cpp` vraagt `sly::call` methode 1 van de Jetpack op. De aanroep verstuurt één geheel getal en ontvangt één geheel getal. Controleer de status vóór je het resultaat gebruikt.
 
 ## Probeer een camera-effect
 
-1. Kies **Project → C++-mod uit voorbeeld → Dynamische beeldhoek**. Kies een nieuwe projectmap. Dit voorbeeld werkt met PAL en USA.
+1. Kies **Project → Modvoorbeelden → Dynamische beeldhoek**. Geef je mod een eigen naam en ID. Kies het aantal extra graden en maak het project in een nieuwe map. Dit voorbeeld werkt met PAL en USA en vereist geen pakket.
 2. Open **src/main.cpp**. Met **ExtraDegrees** bepaal je hoeveel breder het beeld wordt tijdens het lopen. Druk op **F5**, ren en stop. De beeldhoek keert terug naar normaal.
 3. Bekijk de vier extra rechten in **Rechten en mods**. Met **player.read** en **entity.read** meet je beweging. Met **camera.read** lees je de beginhoek. Met **camera.write** kan één mod de camera besturen. Een bezette camera geeft **SLY_E_CONFLICT** terug. Geef de camera vrij zodra het effect stopt.
 4. Wil je een beeldhoek proberen zonder code te wijzigen? Sluit de test en kies **Debug → Start test met camerapreview**. Sta stil, kies 20–110° in **Testwereld** en klik op **Preview 8 s**. Met **Herstel** stop je eerder. Een andere mod kan de camera al gebruiken. De framegegevens tonen de laatste opname.

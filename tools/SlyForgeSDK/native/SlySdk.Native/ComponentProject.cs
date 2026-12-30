@@ -19,14 +19,30 @@ internal sealed record ComponentProject(ComponentChoice Parts, string Message, i
 
     private string T(string nl, string en) => Dutch ? nl : en;
 
+    internal string MeterLabel(ComponentChoice meter) => meter switch
+    {
+        ComponentChoice.Speed => T("Snelheid", "Speed") + " (km/h)",
+        ComponentChoice.Distance => T("Afstand", "Distance") + " (m)",
+        ComponentChoice.Altitude => T("Hoogte", "Height") + " (m)",
+        _ => throw new ArgumentOutOfRangeException(nameof(meter))
+    };
+
     internal string? Problem()
     {
         if (Parts == 0 || (Parts & ~All) != 0)
-            return T("Kies minstens één onderdeel.", "Choose at least one component.");
-        if (Has(ComponentChoice.Message) && (string.IsNullOrWhiteSpace(Message) || Message.Length > 48 ||
-            Message.Any(c => c is < ' ' or > '~' or '&')))
-            return T("Gebruik 1 tot 48 tekens voor je bericht, zonder accenten, & of speciale symbolen.",
-                "Use 1–48 printable ASCII characters for the message, excluding &.");
+            return T("Kies een voorbeeld of vink minstens één optie aan.", "Choose an example or tick at least one option.");
+        if (Has(ComponentChoice.Message))
+        {
+            if (string.IsNullOrWhiteSpace(Message))
+                return T("Vul je startbericht in of vink die optie uit.", "Enter a greeting or untick the greeting option.");
+            if (Message.Length > 48)
+                return T("Kort je startbericht in tot 48 tekens.", "Shorten your greeting to 48 characters.");
+            if (Message.Contains('&'))
+                return T("Vervang & door ‘en’ in je startbericht.", "Replace & with ‘and’ in your greeting.");
+            if (Message.Any(c => c is < ' ' or > '~'))
+                return T("Gebruik letters zonder accenten, cijfers en gewone leestekens in je startbericht.",
+                    "Use unaccented letters, numbers and basic punctuation in your greeting.");
+        }
         if (Has(ComponentChoice.Camera) && Lens is not (5 or 10 or 15 or 20))
             return T("Kies een geldige kijkhoek.", "Select a valid field of view.");
         return null;
@@ -34,12 +50,16 @@ internal sealed record ComponentProject(ComponentChoice Parts, string Message, i
 
     internal string? DetailsProblem(string name, string author)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 120 || name != name.Trim() || name.Contains('/'))
-            return T("Kies een geldige projectnaam van maximaal 120 tekens.", "Choose a valid project name of up to 120 characters.");
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 120)
+            return T("Geef je project een naam van 1 tot 120 tekens.", "Enter a project name of 1 to 120 characters.");
+        if (name != name.Trim())
+            return T("Verwijder de spaties voor of na de projectnaam.", "Remove spaces at the start or end of the project name.");
+        if (name.Contains('/') || name.Contains('\\'))
+            return T("Vul alleen de projectnaam in. Kies de map apart.", "Enter just the project name. Choose the folder separately.");
         try { ProjectArchive.ValidatePath(name); }
         catch (InvalidDataException)
         {
-            return T("Deze naam is niet geldig als Windows-map.", "This name cannot be used for a Windows folder.");
+            return T("Kies een andere naam die Windows als mapnaam kan gebruiken.", "Choose another name that Windows can use for a folder.");
         }
         if (string.IsNullOrWhiteSpace(author) || author.Length > 120 || author.Any(char.IsControl))
             return T("Vul een auteur van maximaal 120 tekens in.", "Enter an author of up to 120 characters.");
@@ -128,10 +148,10 @@ internal sealed record ComponentProject(ComponentChoice Parts, string Message, i
         {
             Add("dashboard", DashboardHeader, DashboardSource);
             updates.Append("    static Dashboard panel{};\n    panel.begin();\n    if (motion.ready) {\n");
-            Meter(ComponentChoice.Speed, "speed", T("Snelheid", "Speed") + " (km/h)", "motion.cmPerSecond * 0.036f");
-            Meter(ComponentChoice.Distance, "distance", T("Afstand", "Distance") + " (m)", "meters",
+            Meter(ComponentChoice.Speed, "speed", "motion.cmPerSecond * 0.036f");
+            Meter(ComponentChoice.Distance, "distance", "meters",
                 "    static float meters;\n    meters += motion.deltaCm / 100.f;\n");
-            Meter(ComponentChoice.Altitude, "altitude", T("Hoogte", "Height") + " (m)", "motion.zCm / 100.f");
+            Meter(ComponentChoice.Altitude, "altitude", "motion.zCm / 100.f");
             updates.Append("    }\n    panel.submit();\n");
         }
         if (Has(ComponentChoice.Camera))
@@ -160,9 +180,10 @@ internal sealed record ComponentProject(ComponentChoice Parts, string Message, i
             """.ReplaceLineEndings("\n") + "\n");
         return files;
 
-        void Meter(ComponentChoice flag, string id, string label, string expression, string setup = "")
+        void Meter(ComponentChoice flag, string id, string expression, string setup = "")
         {
             if (!Has(flag)) return;
+            string label = MeterLabel(flag);
             string signature = $"void draw_{id}(Dashboard& panel, const Motion& motion)";
             Add(id, "struct Dashboard;\nstruct Motion;\n" + signature + ";",
                 "#include \"dashboard.hpp\"\n#include \"motion.hpp\"\n\n" +

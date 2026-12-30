@@ -47,6 +47,7 @@ public partial class MainWindow
 
     private void UpdateInstallationControls()
     {
+        ShaderPreview.RefreshGameSource();
         updatingInstallations = true;
         var choices = installedGames.Select(game => new GameInstallChoice(game, GameLabel(game),
             $"{game.Worlds.Count} {T("werelden", "worlds")}" +
@@ -139,6 +140,7 @@ public partial class MainWindow
     {
         if (world != activeWorld) ClearOpenWorld();
         activeWorld = world;
+        ShaderPreview.RefreshGameSource();
         UpdatePlaytestControls();
         UpdateWorldEditControls();
         WorldTitle.Text = world?.Code == "dvd_menu" ? T("DVD-menu · dvd_menu", "DVD menu · dvd_menu") : world?.Code ?? T("Werelden", "Worlds");

@@ -69,6 +69,8 @@ public partial class ModelBuilderWindow
 
     private bool HandleMeshKey(Key key)
     {
+        if (parts.Length == 0 && key is not (Key.NumPad1 or Key.NumPad3 or Key.NumPad7 or Key.NumPad0) &&
+            !(key == Key.Delete && AttachmentFields.IsVisible)) return false;
         if (key == Key.A && Keyboard.Modifiers == ModifierKeys.Control && IsPointTool)
         {
             SelectPointsClick(AllVertices, new());

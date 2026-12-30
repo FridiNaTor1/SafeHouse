@@ -21,7 +21,8 @@ public partial class BlenderStudioWindow
     private bool rotatingTime, playing;
     private double time, effectTime;
     private long timestamp;
-    private bool Body => ViewBody.IsChecked == true;
+    private bool Body => IsJetpack && ViewBody.IsChecked == true;
+    private bool CanPlay => HasModel && (motion != null || (IsJetpack && current.Recipe.Flames && current.Recipe.Strength > 0));
 
     private void BuildScene()
     {
@@ -47,8 +48,8 @@ public partial class BlenderStudioWindow
             var model = surfaces[i] = new GeometryModel3D(mesh,finish) { BackMaterial = finish };
             group.Children.Add(model);
         }
-        if (extents.IsEmpty) throw new InvalidDataException(T("Dit model is leeg.","This model is empty."));
-        ObjectModel.Content = group;
+        if (HasModel && extents.IsEmpty) throw new InvalidDataException(T("Dit model is leeg.","This model is empty."));
+        ObjectModel.Content = HasModel ? group : null;
         time = effectTime = 0;
     }
 
@@ -64,7 +65,7 @@ public partial class BlenderStudioWindow
             parts[p.Index].MaterialName?.Contains(term,StringComparison.OrdinalIgnoreCase) == true).ToArray();
         PartList.ItemsSource = subset;
         PartCount.Text = term == "" ? rows.Length.ToString() : $"{subset.Length}/{rows.Length}";
-        if (subset.Contains(rows[selected])) PartList.SelectedItem = rows[selected];
+        if (HasModel && subset.Contains(rows[selected])) PartList.SelectedItem = rows[selected];
     }
 
     private void PartPicked(object sender,SelectionChangedEventArgs e)
@@ -75,6 +76,7 @@ public partial class BlenderStudioWindow
 
     private void Pick(int index)
     {
+        if ((uint)index >= rows.Length) return;
         bool wasUpdating = updating;
         updating = true;
         try
@@ -157,9 +159,9 @@ public partial class BlenderStudioWindow
         }
         Character.Content = body;
         ObjectModel.Transform = Exhaust.Transform = new MatrixTransform3D(transform);
-        var bounds = body?.Bounds ?? extents;
+        var bounds = body?.Bounds ?? (HasModel ? extents : new Rect3D(-.5,0,-.5,1,1,1));
         double size = Math.Max(.05,Math.Max(bounds.SizeX,Math.Max(bounds.SizeY,bounds.SizeZ)));
-        Floor.Center = new Point3D(bounds.X + bounds.SizeX/2, bounds.Y -.025*size, bounds.Z + bounds.SizeZ/2);
+        Floor.Center = HasModel ? new Point3D(bounds.X + bounds.SizeX/2,bounds.Y -.025*size,bounds.Z + bounds.SizeZ/2) : new Point3D();
         // Keep the grid density independent of the importer's world unit.
         Floor.Length = Floor.Width = 5 * size;
         Floor.MajorDistance = size;
@@ -191,7 +193,14 @@ public partial class BlenderStudioWindow
 
     private void Fit(bool detail = false)
     {
-        if (parts.Length == 0) return;
+        if (!HasModel)
+        {
+            View.Camera = new PerspectiveCamera(new(2.4,2.1,4.2),new(-2.4,-2.1,-4.2),new(0,1,0),46)
+            {
+                NearPlaneDistance = .001, FarPlaneDistance = 300
+            };
+            return;
+        }
         var bounds = detail ? ObjectModel.Transform.TransformBounds(surfaces[selected].Bounds) :
             ObjectModel.Transform.TransformBounds(extents);
         if (Body && !detail && Character.Content != null) bounds.Union(Character.Content.Bounds);
@@ -214,7 +223,7 @@ public partial class BlenderStudioWindow
 
     private void ClipChanged(object sender,SelectionChangedEventArgs e)
     {
-        if (!ready || updating || Clips.SelectedIndex < 0) return;
+        if (!ready || updating || !HasModel || Clips.SelectedIndex < 0) return;
         Protect(() =>
         {
             Configure(current.Recipe with { Clip = Clips.SelectedIndex-1 });
@@ -231,28 +240,29 @@ public partial class BlenderStudioWindow
         time = 0;
         if (motion is { Error: { } problem }) { MotionSummary.Text = problem; motion = null; }
         else MotionSummary.Text = motion == null
-            ? T("Geen clip gekoppeld. De jetpack volgt de rug van het personage.",
-                "No clip bound. The jetpack follows the character's back.")
+            ? IsJetpack ? T("Geen clip gekoppeld. De jetpack volgt de rug van het personage.",
+                "No clip bound. The jetpack follows the character's back.") : T("Geen clip gekozen.","No clip selected.")
             : $"{motion.Name}   ·   {motion.Duration:0.00} s   ·   {motion.Channels.Select(c => c.Node).Distinct().Count()} " +
               T("bewegende delen","moving parts");
         Position.Maximum = Math.Max(.01,motion?.Duration ?? 1);
         Position.IsEnabled = motion != null;
         if (motion == null)
             for (int i = 0; i < parts.Length; i++) geometry[i].Positions = parts[i].Geometry.Positions;
-        RefreshTimer();
+        Clips.IsEnabled = animation != null;
+        Resume(playing);
     }
     private void Play(object sender,RoutedEventArgs e) => Resume(!playing);
     private void Resume(bool start)
     {
-        playing = start;
+        playing = start && CanPlay;
         PlayButton.Content = playing ? "\uE769" : "\uE768";
         timestamp = Stopwatch.GetTimestamp();
         RefreshTimer();
     }
     private void RefreshTimer()
     {
-        if (ready && IsVisible && playing && job == null && ViewUV.IsChecked != true &&
-            (motion != null || (current.Recipe.Flames && current.Recipe.Strength > 0)))
+        PlayButton.IsEnabled = CanPlay;
+        if (ready && IsVisible && playing && job == null && ViewUV.IsChecked != true && CanPlay)
         {
             if (!timer.IsEnabled) { timestamp = Stopwatch.GetTimestamp(); timer.Start(); }
         }
@@ -289,7 +299,7 @@ public partial class BlenderStudioWindow
         rotatingTime = true;
         try { Position.Value = time; }
         finally { rotatingTime = false; }
-        TimerLabel.Text = motion == null ? T("Ruststand","Rest pose") : $"{time:0.00} / {motion.Duration:0.00} s";
+        TimerLabel.Text = !HasModel ? "—" : motion == null ? T("Ruststand","Rest pose") : $"{time:0.00} / {motion.Duration:0.00} s";
     }
 
     private void UvResized(object sender, SizeChangedEventArgs e)

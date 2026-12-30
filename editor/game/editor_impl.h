@@ -8,6 +8,8 @@
 #include "editor_game.h"
 #if EDGAME_SLY3
 #include "mod_atmosphere_settings.h"
+#include "editor_scene_visibility.h"
+#include "editor_inventory_index.h"
 #endif
 
 #if CANE_EDITOR_3D
@@ -258,6 +260,7 @@ struct PLACE
     LO* ploLive = nullptr;     // the object moved in the view (the instance's root for a proxy)
     std::size_t ibMat = 0;     // the matrix in the world file
     bool fProxy = false;
+    bool indirect = false;     // source lookup via a child, never an implicit edit of its parent
     int oidProxy = 0;
     int iobjrec = -1;          // the record deleted / duplicated (the proxy's, or the object's top-level one)
 };
@@ -320,7 +323,14 @@ std::string GameTextStored(const std::string& s);
 
 // ---- object types and vis groups: editor_objtypes.h (included above), editor_types.inc
 // a stable key for an object across reloads (its oid and the proxy that placed its instance)
-inline uint64_t KeyOfLo(const LO* plo) { return (uint64_t(uint32_t(plo->oid)) << 32) | uint32_t(plo->oidInstance); }
+inline uint64_t KeyOfLo(const LO* plo)
+{
+#if EDGAME_SLY3
+    return sceneview::PlacementKey(plo);
+#else
+    return (uint64_t(uint32_t(plo->oid)) << 32) | uint32_t(plo->oidInstance);
+#endif
+}
 
 class CEditor
 {
@@ -345,10 +355,24 @@ private:
     // edits
     LO* PloTopLevel(LO* plo) const;
     bool FPlace(LO* plo, PLACE& pl) const;
+    bool CanTransform(const PLACE& pl) const;
+    bool FDirectPlace(LO* object, PLACE& pl) const { return FPlace(object, pl) && CanTransform(pl); }
+    void FinishGizmo(bool commit);
+    bool SnapshotGizmo();
+#if EDGAME_SLY3
+    void GizmoGesture(const std::string& action);
+    std::string m_gizmoProbe;
+#endif
+#if EDGAME_SLY3
+    LO* EditTarget(LO* object) const;
+    bool CanRemove(LO* object) const;
+    std::string PlacementName(LO* object) const;
+    uint64_t KeyOfLo(const LO* object) const;
+#endif
     glm::mat4 MatPlace(const PLACE& pl) const;
     void SetPlace(const PLACE& pl, const glm::mat4& m);
     void SetPlaceWorld(const PLACE& pl, const glm::mat4& w);
-    bool FRecordPlace(const PLACE& pl, const std::string& label);
+    bool FRecordPlace(const PLACE& pl, const std::string& label, bool translationOnly=false);
     void Duplicate();
     void Delete();
     bool DeletePlacedRecord(int record, const std::string& rel, std::size_t offset, std::string& error);
@@ -368,7 +392,8 @@ private:
     int TaskToPlay(LO* plo) const;       // a job's first task, a task's own oid (0: none)
     void DrawPlayMenu();
     bool m_fPlayDry = false, m_fOpenPlayMenu = false;             // (automation: the command printed, not started)
-    void Reload(int oidSelect);
+    bool Reload(int oidSelect, bool tentative=false, const std::function<bool()>& verify = {});
+    bool StageDuplicate(int record, const PLACE* place, float dx, int& next, std::string& error);
     // UI
     void DrawMenu();
     void DrawTree();
@@ -514,7 +539,7 @@ private:
     int IobjOfLo(LO* plo) const;
     bool FAppendCopy(int iobjrecSrc, const std::vector<uint8_t>& rec, std::string& error);
     bool FBumpInstances(int igrp, int d);
-    int IgrpOfProxy(int oidProxy) const;
+    int IgrpOfProxy(const EDITOBJREC& proxy) const;
     void BumpProxiesIn(int iobjrec, int d);
     std::string StrText(int id) const;
     // ---- editor_script.cpp: scripts, dialogue, text
@@ -561,6 +586,10 @@ private:
     void RenumberCopy(std::vector<uint8_t>& rec, int iobjrecSrc, std::size_t ibSrc, int oidTop, bool fDropScripts, std::map<int, int>* pmpoid);
     int LevelGroup() const;
     int CopyGroup() const;      // the group copies, creations and made-unique objects go into
+#if EDGAME_SLY3
+    bool CanTransferInventoryObject(int world, int group, int row, int oid, int cid) const;
+    bool TransferInventoryObject(int world, int group, int row, int oid, int cid, const glm::vec3& point);
+#endif
     // ---- editor_model.cpp: models, textures, materials, GLB / FBX import, GLB export
     bool FFieldRange(LO* plo, EDITFK fk, std::string& rel, std::size_t& ib, std::size_t& cb) const;
     std::string RelGraphicsOf(const std::string& relObjects) const;
@@ -607,6 +636,11 @@ private:
     std::unordered_map<const LO*, EDOBJ> m_mpobj;
     std::map<int, std::vector<LO*>> m_mpgroupRoots;
     std::unordered_map<const LO*, std::vector<LO*>> m_mpchildren;
+#if EDGAME_SLY3
+    std::unordered_map<const LO*, int> m_placementRecord;  // exact top-level record per placed root
+    std::unordered_map<std::size_t, std::vector<LO*>> m_rootsByMatrix;
+    std::unordered_map<const LO*, uint64_t> m_repeatKey;
+#endif
     std::unordered_map<int, int> m_mpoidProxy;              // a proxy record's oid -> EDITRECORDER::aobj
     std::map<std::size_t, glm::mat4> m_mpProxyApplied;      // a proxy matrix (world file offset) as the view shows it
     LO* m_plSel = nullptr;
@@ -617,6 +651,22 @@ private:
     int m_gizmo = 0;   // 0 move, 1 rotate, 2 scale
     bool m_fLocalAxes = false;
     int m_axisDrag = -1;
+    // Freeze the screen-to-world mapping and actual edit targets at press.
+    // The projected handle changes length as the pivot approaches the eye.
+    struct GizmoDrag
+    {
+        const SW* world = nullptr;
+        LO* object = nullptr;
+        uint64_t revision = 0;
+        int kind = -1, point = -1;
+        bool curve = false, local = false, preview = false;
+        float pixels = 0.f, units = 0.f;
+        ImVec2 direction{};
+        glm::vec3 axis{0.f};
+        std::vector<LO*> selection;
+        std::vector<std::pair<LO*, glm::mat4>> locals;
+        std::map<std::size_t, glm::mat4> placements;
+    } m_gizmoDrag;
     glm::mat4 m_matDragStart{1.0f};
     ImVec2 m_mouseDragStart{};
     bool m_fShowMarkers = true;
@@ -680,11 +730,25 @@ private:
 #if EDGAME_SLY3
     struct PaletteItem { int record, oid; GAMEAREA area; std::string name, search; int live, points; OBJTYPE type; };
     std::vector<PaletteItem> m_palette;
+    std::size_t PaletteMatrix(const LO* root) const;
     LO* ScenePaletteSource(const PaletteItem& item) const;
-    void RenderPalettePreview();
+    void RenderPalettePreview(std::vector<uint8_t>* rendered=nullptr);
+    int InventoryArea(const PaletteItem&) const;
+    inventory::Address InventoryAddress(const PaletteItem&) const;
+    bool ExportInventory(const std::string& path);
+    struct InventoryBrowser;
+    std::shared_ptr<InventoryBrowser> m_inventory;
+    InventoryBrowser& Inventory();
+    int InventoryLocal(const inventory::Item&) const;
+    void ClearInventoryPreviews();
+    void CancelInventory();
+    unsigned InventoryImage(int level,const inventory::Item&,bool priority);
+    void FinishInventoryRequests();
+    int m_inventoryScope=inventory::All;
     struct PalettePreview {
         std::vector<int> entries;
         TEXSEL texture{};
+        int materialOwner=-1;
         unsigned tex = 0;
         bool tried = false;
         int frame = -1;
@@ -709,7 +773,7 @@ private:
     float m_inventoryShare = .409f;
     bool m_sceneTree = true;
     bool DrawSceneTools();   // Returns a single request to play through the Studio host.
-    enum class SceneMarkers { None, Selection, Auto, Lights, Guards, Triggers, Sound, Water, All };
+    enum class SceneMarkers { None, Selection, Auto, Lights, Guards, Triggers, Sound, Water, Runtime, All };
     SceneMarkers m_sceneMarkers = SceneMarkers::Selection;
     struct SceneMarker { LO* object; ImVec2 screen; int icon; bool selected; };
     std::vector<SceneMarker> SceneMarkerList() const;
@@ -725,6 +789,10 @@ private:
     char m_detailSearch[96]{};
     bool m_detailUniform = false, m_detailWorld = false;
     LO* m_detailPrevious = nullptr;
+    // The preview is visible before DragFloat releases its edit to the project.
+    int m_detailPreviewFrame = -1;
+    bool StudioPreviewActive() const;
+    void FinishDetailPreviewFrame();
     std::map<std::size_t, glm::mat4> m_loadedTransform;
     std::map<std::string, ImVec2> m_detailTestPoints;
     void InspectorGesture(const std::string& action);
@@ -733,15 +801,25 @@ private:
     ImVec2 m_scenePressPoint{};
     glm::vec3 m_sceneTarget{};
     bool m_sceneHasTarget = false;
+    std::vector<uint64_t> m_sceneMenuSelection;
+    uint64_t m_sceneMenuPrimary = 0;
     void DrawSceneContext();
     void SceneGesture(const std::string& action);
     std::map<std::string, ImVec2> m_sceneTestPoints;
     void BuildScenePalette();
     void DrawScenePalette();
     void DrawPrefabPalette();
-    enum class Arrangement { Move, Align, Distribute, Mirror };
-    void ArrangeSelection(Arrangement action, int axis, glm::vec3 offset = glm::vec3(0));
+    enum class Arrangement { Move, Align, Distribute, Mirror, Spacing, Floor };
+    void ArrangeSelection(Arrangement action, int axis, glm::vec3 offset = glm::vec3(0), bool local = false);
+    bool MeasureSelection(bool local, glm::dvec3& span, double& distance) const;
     void DrawArrangement();
+    bool ArrangementScript(const SCRIPTCMD& command);
+    struct {
+        float spacing = 100.f, height = 0.f;
+        bool local = false;
+        int testFrame = -1;
+        std::map<std::string, ImVec2> controls;
+    } m_arrange;
     int FinishPaletteDrag(int& drag, glm::vec3& point, std::vector<glm::vec3>* stroke = nullptr);
     char m_prefabTitle[96]{}, m_findPrefab[96]{};
     int m_prefabDrag = -1;
@@ -806,13 +884,45 @@ private:
     int m_outType = -1;                             // the outliner's type filter (-1: all)
     int m_outMode = 0;                              // 0 by type, 1 by group (hierarchy), 2 flat list
     bool m_fOutScroll = false;
+    // Structural operations replace the loaded world. Run after all list
+    // and recursive tree iterators have finished, within this same frame.
+    std::function<void()> m_afterOutliner;
+#if EDGAME_SLY3
+    // The scene tree has a keyboard cursor independent of the selected objects.
+    // Only IDs and replay coordinates outlive the current list of scene rows.
+    ImGuiID m_treeCursor = 0;
+    // Per-load, one-to-one preview bodies only. Never map a shared source
+    // mesh here: the live streaming placement owns its unique preview body.
+    std::unordered_map<const LO*,LO*> m_sceneProxyOwners;
+    std::vector<std::unique_ptr<ALO>> m_previewParts;
+    std::unordered_map<const LO*,std::vector<std::size_t>> m_previewsAt;
+    void BuildPlacementPreviews();
+    void MovePlacementPreview(LO* owner);
+    bool m_treeKeys = false, m_treeTestCtrl = false;
+    int m_treeScope = 0;
+    std::map<std::string, ImVec2> m_treeTestPoints;
+    int m_treeTestRow = 0, m_treeTestCount = 0;
+    void TreeGesture(const std::string& action);
+    bool TreeCanFrame(const LO* object) const;
+    bool TreeCanDelete() const;
+#endif
     bool m_fBoxDrag = false, m_fClickPending = false;
     ImVec2 m_mouseDown{};
     std::vector<std::pair<PLACE, glm::mat4>> m_adragSel;   // the selection's placements at a drag's start
     glm::mat4 m_matDragPivot{1.0f};
     float m_gridSize = 64.0f, m_angleSnap = 15.0f, m_scaleSnap = 0.1f;
     bool m_fGridSnap = true, m_fAngleSnap = true, m_fScaleSnap = false;
-    struct CLIP { uint64_t key; glm::vec3 pos; };
+    struct CLIP
+    {
+        uint64_t key;
+        glm::vec3 pos;
+#if EDGAME_SLY3
+        // A repeated proxy's ordinal can refer to a different source after Delete.
+        std::string part;
+        std::size_t offset=0;
+        std::vector<uint8_t> record;
+#endif
+    };
     std::vector<CLIP> m_aclip;
     bool m_fDockOpen = true;                        // the bottom dock (the world's tabs)
     int m_tool = 1;                                 // the tool strip: 0 select (no gizmo), 1 the gizmo (m_gizmo)
@@ -959,6 +1069,12 @@ private:
     int AddLight(const glm::vec3& pos);
 #endif
     void RelightView();
+#if EDGAME_SLY3
+    void RememberLightPoses();
+    void RefreshMovedLights();
+    std::vector<std::pair<LO*,glm::mat4>> m_lightPoses;
+    bool m_refreshLightsAfterEdit = false;
+#endif
     bool FLightValues(LO* plo, glm::vec3& hsv, float& strength, glm::vec2& falloff) const;
     void DrawLightingTab();
     bool FLightingVerb(const std::string& verb, const std::string& arg);
@@ -1020,7 +1136,7 @@ private:
         std::string name, group;
         int igrp = -1;
         std::set<OBJTYPE> atype;
-        std::vector<int> aoidProxy;   // its instances' proxies in the map
+        std::vector<int> proxyRecords;   // indices in m_rec.aobj, invalidated on reload
         bool fModel = false, fWanted = false, fTried = false;
         unsigned tex = 0;
     };

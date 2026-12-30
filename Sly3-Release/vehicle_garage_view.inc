@@ -92,15 +92,117 @@ void GarageButton(const FONTBRX& font, const FONTBRX* icons, char button, float 
     GarageLabel(font,key,x,top,11,w-5,RGBA(251,250,255,0));
 }
 
+void DrawArenaBadge(const FONTBRX& font)
+{
+    const RGBA ink(14,13,35,128), gold(255,209,75,128), ivory(255,251,218,128);
+    for (int face : {1, -1}) {
+        const float side = float(face), x = 319.f - 67.f * side;
+        const RGBA shell = face > 0 ? RGBA(31,222,219,128) : RGBA(255,111,35,128);
+        const RGBA rim = face > 0 ? RGBA(152,255,243,128) : gold;
+        const RGBA shade = face > 0 ? RGBA(14,87,134,128) : RGBA(165,43,47,128);
+        // Keep both windings identical when the heads tilt toward each other.
+        const auto p = [=](float u, float v) {
+            return XY(x + u - side * .11f * (v-177), v + side * .11f * u);
+        };
+        const float outer = x - 39.f * side;
+        Stripe(outer-10,168,20,4,4*side,rim,120);
+        GaragePoly({p(-10,202),p(10,202),p(0,221)},shell,140);
+        GaragePoly({p(-5,202),p(5,202),p(0,216)},ivory,160);
+
+        // Aerial and crown distinguish the two silhouettes even without colour.
+        if (face > 0) {
+            GaragePoly({p(-2,144),p(2,144),p(2,155),p(-2,155)},rim,190);
+            GaragePoly({p(-5,138),p(5,138),p(5,146),p(-5,146)},rim,200);
+        } else {
+            for (float u : {-15.f, 0.f, 15.f}) {
+                const float y = u == 0 ? 136.f : 142.f;
+                GaragePoly({p(u-4,y),p(u+4,y),p(u+5,156),p(u-5,156)},rim,200);
+            }
+        }
+        GaragePoly({p(-27,181),p(27,181),p(22,199),p(12,206),p(-12,206),p(-22,199)},shade,240);
+        GaragePoly({p(-24,187),p(24,187),p(19,196),p(-19,196)},shell,260);
+        for (float u : {-30.f, 30.f}) {
+            GaragePoly({p(u-8,181),p(u-5,177),p(u+6,177),p(u+8,193),p(u-6,193)},shell,300);
+            GaragePoly({p(u-8,183),p(u+7,183),p(u+7,187),p(u-8,187)},rim,320);
+        }
+        GaragePoly({p(-30,163),p(-21,151),p(21,151),p(30,163),p(28,186),
+                    p(19,190),p(-19,190),p(-28,186)},ink,370);
+        GaragePoly({p(-28,163),p(-20,152),p(20,152),p(28,163),p(26,184),
+                    p(18,187),p(-18,187),p(-26,184)},shell,390);
+        GaragePoly({p(-26,161),p(-20,152),p(20,152),p(24,157)},rim,420);
+        const float a = 4.f * side;
+        GaragePoly({p(a-21,169),p(a-16,164),p(a+17,164),p(a+21,168),
+                    p(a+20,181),p(a-15,182),p(a-21,179)},ink,450);
+        for (float u : {a-8, a+8})
+            GaragePoly({p(u-3,168),p(u+3,168),p(u+3,178),p(u-3,178)},ivory,470);
+    }
+
+    GaragePoly({{323,136},{335,136},{312,177},{304,177}},gold,600);
+    GaragePoly({{321,187},{331,187},{304,221}},gold,610);
+    GaragePoly({{289,180},{303,158},{338,158},{349,180},{335,202},{300,202}},gold,700);
+    GaragePoly({{292,180},{304,161},{336,161},{346,180},{334,199},{302,199}},ink,720);
+    GarageLabel(font,"VS",319,168,24,43,RGBA(255,250,220,0));
+}
+
+void DrawArenaTab(const FONTBRX& font)
+{
+    if (s_menu.arenaIndex >= s_menu.arenas.size()) return;
+    const auto* icons = PfontHudIcons();
+    const auto& card = s_menu.arenas[s_menu.arenaIndex];
+    const bool nl = LangText() == LANG_Dutch;
+    const RGBA ink(14,13,35,128), gold(255,208,83,128), white(245,242,255,0), muted(196,189,233,0);
+    const RGBA cyan(76,231,228,128);
+    GaragePoly({{146,91},{508,91},{508,335},{488,354},{137,354},{137,106}}, RGBA(4,4,19,78),0);
+    GaragePoly({{142,84},{502,84},{502,331},{484,347},{131,347},{131,98}},ink,20);
+    GaragePoly({{146,89},{497,89},{497,127},{136,127},{136,101}},RGBA(47,45,95,128),40);
+    Stripe(136,127,361,3,0,cyan,48);
+    Stripe(141,87,111,3,3,gold,54);
+    for (int i=0; i<3; ++i) Stripe(149+8*i,96,5,20,4.6f,i ? gold : cyan,64);
+    GarageLabel(font,"Arena",247,94,23,134,white);
+    if (!s_menu.arenaOnly) {
+        Stripe(326,92,161,29,6,RGBA(31,22,65,128),65);
+        GarageButton(font,icons,'L',350,97,36);
+        GarageLabel(font,"Garage",409,98,17,77,RGBA(255,221,131,0));
+        GarageButton(font,icons,'R',468,97,36);
+    } else GarageLabel(font,nl ? "Hier oproepen" : "Spawn here",407,98,16,155,muted);
+    DrawArenaBadge(font);
+    if (s_menu.arenas.size() > 1) {
+        for (float d : {-1.f,1.f}) {
+            const float x = 319.f + d*156.f;
+            GaragePoly({{x,180},{x-11*d,169},{x-11*d,191}},gold,940);
+        }
+    }
+    GarageLabel(font,StrToGameText(card.title),319,231,20,307,white);
+    for (unsigned i=0; i<2; ++i) {
+        const float y = 257.f + 27*i;
+        const bool selected = s_menu.arenaRow == i;
+        Stripe(156,y,318,24,5,selected ? RGBA(65,62,132,128) : RGBA(37,30,68,128),1000);
+        if (selected) {
+            Stripe(156,y,5,24,5,gold,1010);
+            GaragePoly({{170,y+6},{178,y+12},{170,y+18}},gold,1020);
+        }
+        const char* text = i ? (nl ? "Gevecht bekijken" : "Watch fight") :
+                               (nl ? "Zelf spelen" : "Play here");
+        GarageLabel(font,text,319,y+4,16,268,selected ? white : muted);
+    }
+    Rect(147,314,487,315,RGBA(66,54,102,128),1050);
+    GarageButton(font,icons,'X',208,320,44);
+    GarageLabel(font,StrPort(PTX_VehicleChoose),269,322,14,73,white);
+    GarageButton(font,icons,'O',347,320,44);
+    GarageLabel(font,StrPort(PTX_VehicleBack),408,322,14,73,white);
+}
+
 void DrawGarage(const FONTBRX& font)
 {
+    if (s_menu.arenaTab) { DrawArenaTab(font); return; }
     const auto* icons = PfontHudIcons();
     const auto& cards = s_menu.gallery;
     const size_t focus = s_menu.focus, begin = FirstInCategory(focus), end = EndOfCategory(focus);
     const auto& item = cards[focus];
     const auto& card = item.card.profile;
     const size_t count = end - begin;
-    const bool groups = cards.size() > count;
+    const bool arenaNext = !s_menu.arenas.empty() && end == cards.size();
+    const bool groups = cards.size() > count || !s_menu.arenas.empty();
     const bool redirect = AnotherIsParked();
     const auto title = layout.title.empty() ? StrPort(PTX_Vehicles) : layout.title;
     const auto category = card.count ? StrToGameText(card.category) : StrPort(PTX_Vehicles);
@@ -129,6 +231,11 @@ void DrawGarage(const FONTBRX& font)
         GarageButton(font,icons,'R',468,97,36);
     }
     GarageLabel(font,category,409,98,17,groups ? 77 : 136, RGBA(255,221,131,0));
+    if (arenaNext) {
+        Stripe(376,133,117,25,4,RGBA(28,78,99,128),1150);
+        GarageLabel(font,"Arena",410,137,15,62,RGBA(144,249,241,0));
+        GarageButton(font,icons,'R',468,136,35);
+    }
 
     // Garage strip. For two vehicles show one neighbour, never a repeated
     // card implying an extra parked object. Keep the hero centred.

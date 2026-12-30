@@ -41,7 +41,7 @@ public partial class MainWindow
                 "This test needs a runtime that supports C++ calls between mods."), CancellationToken.None);
 
     private async Task StartLibraryPlaytest(string modsPath, string region, string? smokeOutput = null,
-        GuestLibrary.Info? selectedVehicle = null)
+        GuestLibrary.Info? selectedVehicle = null, GuestLibrary.Info? solo = null)
     {
         if (playtestRunning || guestCancellation is not null) return;
         DirectoryInfo? session = null;
@@ -56,6 +56,13 @@ public partial class MainWindow
             await SafeHousePlaytest.RequireCapability(game, "--sly-runtime-library-version", "sly3-runtime-library:1",
                 T("Deze runtime ondersteunt de modbibliotheek niet.", "This runtime lacks mod library support."), CancellationToken.None);
             var enabled = await Task.Run(() => GuestLibrary.List(modsPath).Where(m=>m.ActiveRegions.Contains(region)).ToArray());
+            if (solo != null)
+            {
+                enabled = enabled.Where(m => m.Id == solo.Id && m.Digest == solo.Digest && GuestLibrary.SupportsSolo(m,region)).ToArray();
+                if (enabled.Length != 1 || selectedVehicle != null)
+                    throw new InvalidDataException(T("Controleer de geselecteerde mod en de spelregio opnieuw.",
+                        "Recheck the selected mod and game region."));
+            }
             if (selectedVehicle != null)
             {
                 enabled=enabled.Where(m=>m.Id==selectedVehicle.Id && m.Digest==selectedVehicle.Digest &&
@@ -100,9 +107,27 @@ public partial class MainWindow
                 start = SafeHousePlaytest.Prepare(game, null, session, null, new Dictionary<string, byte[]>(), testWorld: true);
                 // Keep the blank --mods directory and --no-mod-packages for Test World.
                 start.ArgumentList.Add("--guest-library");
-                start.ArgumentList.Add(Path.GetFullPath(modsPath));
+                if (solo == null) start.ArgumentList.Add(Path.GetFullPath(modsPath));
+                else
+                {
+                    var staging = Path.Combine(session.FullName, "Solo", "Mods");
+                    var chosen = await Task.Run(() => GuestLibrary.StageSolo(modsPath, solo, region, staging));
+                    start.ArgumentList.Add(staging);
+                    start.ArgumentList.Add("--guest-required");
+                    start.ArgumentList.Add(chosen.Id);
+                    LogBuild($"WASM · {chosen.Name} · " + T("Testwereld", "Test World"));
+                }
             }
-            ConfigureLibraryCapture(start, smokeOutput);
+            ConfigureLibraryCapture(start, smokeOutput, renderer: solo != null && region == "USA" ? "vulkan" : "opengl");
+            if (smokeOutput != null && solo != null && IsSmokeTest())
+            {
+                int frames = start.ArgumentList.IndexOf("--frames");
+                int press = start.ArgumentList.IndexOf("--press");
+                start.ArgumentList[frames+1] = "330";
+                start.ArgumentList[press+1] = "L3@128+3,L1@128+3,RIGHT@180+15,R1@240+3,CROSS@269+3";
+                start.Environment["SLY2N_SHOTAT"] = "95,157,241,266,280";
+                File.WriteAllLines(Path.Combine(smokeOutput,"arguments.txt"),start.ArgumentList);
+            }
             using var process = Process.Start(start) ?? throw new InvalidOperationException(T(
                 "De SafeHouse-runtime kon niet starten.", "The SafeHouse runtime could not start."));
             LogBuild($"WASM · {GameLabel(game)} · {modsPath}");
@@ -145,7 +170,7 @@ public partial class MainWindow
     }
 
     private static void ConfigureLibraryCapture(ProcessStartInfo start, string? smokeOutput, bool vehicle = false,
-        string? renderer = "opengl")
+        string? renderer = "opengl", bool shaderLiveProof = false)
     {
         if (smokeOutput != null)
         {
@@ -172,7 +197,7 @@ public partial class MainWindow
                 start.ArgumentList.Add(renderer);
             }
             foreach (var arg in new[] { "--headless", "--fixed-dt", "--size", "1280x720",
-                "--frames", vehicle ? "1200" : start.ArgumentList.Contains("--dev-reload") ? "20000" :
+                "--frames", shaderLiveProof ? "600" : vehicle ? "1200" : start.ArgumentList.Contains("--dev-reload") ? "20000" :
                     start.ArgumentList.Contains("--dev-edit") ? "2400" : start.ArgumentList.Contains("--dev-inspect") ? "1500" : "110",
                 "--press", vehicle ? "LX=255@60+40,L3@460+3,R3@460+3,CROSS@470+2" : roam ? "LX=255@60+40" : "L1@66+43", "--screenshot", Path.Combine(smokeOutput, "flight.png") })
                 start.ArgumentList.Add(arg);
@@ -185,11 +210,17 @@ public partial class MainWindow
         }
     }
 
-    private static async Task<(string[] Output,string[] Errors)> ReadLibraryOutput(Process process,string? smokeOutput)
+    private static async Task<(string[] Output,string[] Errors)> ReadLibraryOutput(Process process,string? smokeOutput,
+        Action<string>? observe = null)
     {
         var trace = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        var output = SafeHousePlaytest.ReadOutput(process.StandardOutput, smokeOutput == null ? null : trace.Enqueue);
-        var errors = SafeHousePlaytest.ReadOutput(process.StandardError, smokeOutput == null ? null : trace.Enqueue);
+        void Record(string line)
+        {
+            trace.Enqueue(line);
+            observe?.Invoke(line);
+        }
+        var output = SafeHousePlaytest.ReadOutput(process.StandardOutput, smokeOutput == null ? null : Record);
+        var errors = SafeHousePlaytest.ReadOutput(process.StandardError, smokeOutput == null ? null : Record);
         var completed = Task.WhenAll(process.WaitForExitAsync(), output, errors);
         if (smokeOutput == null) await completed;
         else

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <vector>
 
 namespace cane::mods::resource {
 namespace fs = std::filesystem;
@@ -27,9 +28,17 @@ constexpr size_t layerLimit = 96 * 1024 * 1024;
 constexpr size_t rulesLimit = 4 * 1024 * 1024;
 constexpr auto indexName = "SHA256SUMS";
 
-inline Json parse(const std::string& data) {
-    return Json::parse(data, [](int depth, auto, auto&) {
+inline Json parse(const std::string& data, bool uniqueKeys=false) {
+    std::vector<std::set<std::string>> keys;
+    return Json::parse(data, [&](int depth, Json::parse_event_t event, Json& value) {
         require(depth <= 6, "Invalid resource pack metadata.");
+        if (uniqueKeys) {
+            if (event==Json::parse_event_t::object_start) keys.emplace_back();
+            if (event==Json::parse_event_t::key)
+                require(!keys.empty() && keys.back().insert(value.get<std::string>()).second,
+                        "Duplicate resource pack property.");
+            if (event==Json::parse_event_t::object_end) keys.pop_back();
+        }
         return true;
     });
 }
@@ -58,6 +67,7 @@ struct Info {
     std::string id, name, version, preset, indexHash, identity;
     unsigned textures = 0, materials = 0;
     std::string author;
+    bool materialOnly() const { return textures==0 && materials!=0; }
     std::string resources() const { return "ResourcePacks/" + id; }
     std::string shader() const { return "ShaderPacks/" + preset; }
     std::string fragment() const { return shader() + "/post.frag"; }
@@ -87,9 +97,17 @@ inline Info describe(const std::string& raw) {
             std::none_of(m.author.begin(), m.author.end(), [](unsigned char ch){return ch < 32 || ch == 127;}),
             "Invalid resource pack author.");
     const auto& d = json.at("resource_pack");
-    require(d.is_object() && d.size() == 5 && d.at("format").is_number_integer() && d.at("format") == 1 &&
-            d.at("textures").is_number_unsigned() && d.at("textures") >= 1 && d.at("textures") <= 32768 &&
+    require(d.is_object() && d.size() == 5 && d.at("format").is_number_integer() &&
+            d.at("textures").is_number_unsigned() && d.at("textures") <= 32768 &&
             d.at("materials").is_number_unsigned() && d.at("materials") <= 8192, "Invalid resource pack file counts.");
+    // Keep format 1 strict. Never infer a native material pack from a broken texture pack.
+    if (d.at("format")==2) {
+        require(d.at("textures")==0 && d.at("materials")>=1 && d.at("preset")=="",
+                "A material-only pack cannot include textures or a shader preset.");
+        (void)parse(raw,true); // reject ambiguous keys without changing legacy parsing
+    } else {
+        require(d.at("format")==1 && d.at("textures")>=1, "Invalid texture pack format or file counts.");
+    }
     Info result{m.id, m.name, m.version, d.at("preset").get<std::string>(), d.at("index_sha256").get<std::string>(),
                 digest(raw), d.at("textures").get<unsigned>(), d.at("materials").get<unsigned>(), m.author};
     require((result.preset.empty() || validName(result.preset)) && lowercaseHash(result.indexHash),
@@ -147,10 +165,15 @@ inline Index readIndex(const Info& info, const std::string& data) {
 
 using Paired = std::map<std::string,Dimensions>;
 inline void validateRules(const Info& info, const Index& index, const std::string& data, Paired& paired) {
-    const auto doc = parse(data);
+    const bool native=info.materialOnly();
+    const auto doc = parse(data,native);
     const auto& rules = doc.at("materials");
     require(doc.at("format") == 1 && (!doc.contains("applyToReplacements") || doc.at("applyToReplacements").is_boolean()) &&
             rules.is_object() && rules.size() <= 32768, "Unsupported Materials.json.");
+    if (native)
+        require(doc.at("format").is_number_integer() && !rules.empty() &&
+                doc.size()==(doc.contains("applyToReplacements") ? 3u : 2u) &&
+                !doc.value("applyToReplacements",false), "Expected native material rules.");
     const auto optics = packs::readOptics(doc);
     for (const auto& file : optics.rim) if (!file.empty()) {
         const auto path = info.resources()+"/Textures/"+file;
@@ -161,9 +184,14 @@ inline void validateRules(const Info& info, const Index& index, const std::strin
     std::map<std::string,std::string> tileAxes;
     for (const auto& [name, settings] : rules.items()) {
         Dimensions dims;
-        require(textureName(name,dims) && index.contains(info.resources()+"/Textures/"+name) &&
+        require(textureName(name,dims) && (native || index.contains(info.resources()+"/Textures/"+name)) &&
                 settings.is_object(), "Missing material texture.");
         const bool pair=settings.value("palettePair",false);
+        if (native)
+            require(settings.contains("atlas") && !pair &&
+                    (!settings.contains("palettePair") || settings.at("palettePair").is_boolean()) &&
+                    !settings.contains("heightSource") && !settings.contains("grain"),
+                    "Expected a single native material atlas.");
         const auto axes=settings.value("tileAxes",std::string{"xy"});
         require(!settings.contains("tileAxes") || (pair &&
                 (axes=="none" || axes=="x" || axes=="y" || axes=="xy")), "Invalid material tile axes.");
@@ -289,10 +317,12 @@ struct Output {
 inline void extract(zip::Contents& c, const Package& p, const fs::path& stage, Progress& progress) {
     auto* reader = &c.archive.reader;
     const auto folder = stage/p.info.resources();
-    fs::create_directories(folder/"Textures");
+    fs::create_directories(folder);
+    if (p.info.textures) fs::create_directory(folder/"Textures");
     if (p.info.materials) fs::create_directory(folder/"Materials");
     if (!p.info.preset.empty()) fs::create_directories(stage/p.info.shader());
-    config::safePath(folder/"Textures");
+    config::safePath(folder);
+    if (p.info.textures) config::safePath(folder/"Textures");
     if (p.info.materials) config::safePath(folder/"Materials");
     if (!p.info.preset.empty()) config::safePath(stage/p.info.shader());
     progress.bytes = 0;

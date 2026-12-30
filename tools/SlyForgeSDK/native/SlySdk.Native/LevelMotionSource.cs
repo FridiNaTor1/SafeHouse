@@ -10,7 +10,7 @@ namespace SlySdk.Native;
 // extent and its actual bytes must still agree when a lazy preview is requested.
 internal sealed class LevelMotionSource
 {
-    internal sealed record Clip(int Id, int Offset, int End, string PayloadHash, string RecordHash);
+    internal sealed record Clip(int Id, int Offset, int Body, int End, int BodyOffset, string PayloadHash, string RecordHash);
 
     private readonly string file;
     private readonly int actorStart, actorEnd;
@@ -73,7 +73,7 @@ internal sealed class LevelMotionSource
             throw new InvalidDataException("The level data changed. Reopen this character.");
     }
 
-    internal Clip[] VerifyIndex(LevelMotions.Motion[] motions)
+    internal Clip[] VerifyIndex(LevelMotions.Motion[] motions, LevelMotions.Notice[]? notices = null)
     {
         if (motions.Length > 4096) throw new InvalidDataException("Too many character motions.");
         using var stream = Open(file);
@@ -93,10 +93,43 @@ internal sealed class LevelMotionSource
                 throw new InvalidDataException("Motion does not belong to this character.");
             var hash = Convert.ToHexString(SHA256.HashData(bytes.AsSpan(row.Body, row.End - row.Body)));
             var record = Convert.ToHexString(SHA256.HashData(bytes.AsSpan(motion.Offset, row.End - motion.Offset)));
-            verified.Add(new(motion.Id, motion.Offset, row.End, hash, record));
+            verified.Add(new(motion.Id, motion.Offset, row.Body, row.End, row.Body - actorStart, hash, record));
             next = row.End;
         }
+        if (notices is { Length: > 0 })
+        {
+            // These are display-only rows. Require real, disjoint ASEG records in
+            // the same actor even when a cached index was supplied by an old kit.
+            var ranges = verified.Select(c => (Start: c.Offset, c.End)).ToList();
+            foreach (var notice in notices)
+            {
+                var row = Record(bytes, notice.Offset, actorEnd);
+                if (row.ClassId != 0x82 || unchecked((uint)row.Id) != notice.Id)
+                    throw new InvalidDataException("Unavailable motion does not match the game.");
+                ranges.Add((notice.Offset, row.End));
+            }
+            next = actorStart;
+            foreach (var range in ranges.OrderBy(r => r.Start))
+            {
+                if (range.Start < next) throw new InvalidDataException("Overlapping character motions.");
+                next = range.End;
+            }
+        }
         return verified.ToArray();
+    }
+
+    internal byte[] CheckedRecord(Clip clip)
+    {
+        using var stream = Open(file);
+        if (clip.Offset < actorStart || clip.Body - actorStart != clip.BodyOffset || clip.End > actorEnd ||
+            clip.Body < clip.Offset + 13 || clip.Body >= clip.End)
+            throw new InvalidDataException("Animation record outside its actor.");
+        var buffer = new byte[clip.End - clip.Offset];
+        stream.Position = clip.Offset;
+        stream.ReadExactly(buffer);
+        if (Convert.ToHexString(SHA256.HashData(buffer)) != clip.RecordHash)
+            throw new InvalidDataException("Animation changed. Reopen this character.");
+        return buffer;
     }
 
     // Display distinct source numbers even if the body bytes match. Do not lose a

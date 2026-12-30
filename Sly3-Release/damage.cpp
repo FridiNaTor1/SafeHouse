@@ -6,6 +6,9 @@
 #include "objmethod.h"
 #include "booty.h"
 #include "damage.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "runtime/player_events.h"
+#endif
 #include "splitscreen3.h"
 #include "game/suck3.h"
 #include "game/biplane3.h"
@@ -815,6 +818,9 @@ void RestoreActorDamage3(ACTOR* pa)
     // As in StartPlayerCounters without a forced reset (USA 0x156784, PAL 0x15677C).
     if (d.pcount && *d.pcount == 0) SetActorPower(pa, pa->n1300);
     if (d.pcount) *d.pcount = d.cCapacity;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (fDead && d.cCapacity > 0) slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Respawn);
+#endif
     d.nFlash = -1;
     d.gFlash = 0.0f;
     d.pfnNext = nullptr;
@@ -1046,6 +1052,10 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
                     d.tFlash = d.tFlashFade = g_clock.t;
                 }
                 *d.pcount += delta;
+#ifdef SLY_RUNTIME_BEHAVIOR
+                // Light hits return before the ordinary reaction dispatch.
+                slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Hit);
+#endif
                 // its flinch (+0x108, Sly 3's +0x10C: 0x1C3470; ApplyAsegCur from 0 at speed 1, grf 1), then the hit's
                 // noise as every accepted change (0x1A19A0's tail); natively both were skipped (audit 2026-11 D2)
                 for (const auto& [ib, ppart] : pa->palo->apart)
@@ -1073,7 +1083,16 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     d.req = req;
     d.req.nState = delta;
     d.pfnNext = nullptr;  // (0x2A6768)
+#ifdef SLY_RUNTIME_BEHAVIOR
+    const bool wasAlive = *d.pcount > 0;
+#endif
     *d.pcount = std::max(*d.pcount + delta, 0);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // All immunity, redirection and refusal paths have returned. Publish
+    // before death scripts can reload the world or restore the same actor.
+    slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Hit |
+        (wasAlive && !*d.pcount ? slyforge::PlayerEvents::Death : 0u));
+#endif
     if (0 < *d.pcount)
     {
         // USA 0x1C2CC0 (PAL 0x1C2F60): the protection after the reaction lasts 1 s when the last hitter (+0x184, set by
@@ -1131,7 +1150,13 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
             SetDamageState(pa, 3);
             d.pfnNext = NextRecover;  // (0x2A6788)
         }
-        else SetDamageState(pa, 10);
+        else
+        {
+            SetDamageState(pa, 10);
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (wasAlive) slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Drown);
+#endif
+        }
         break;
     case 0x4000:
         if (0 < *d.pcount)
@@ -1144,6 +1169,9 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
     case 0x8000:
         SetDamageState(pa, 7);
         d.pfnNext = NextSpecial;  // (0x2A6778)
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::observePlayerEvent(pa->palo, slyforge::PlayerEvents::Burn);
+#endif
         break;
     default: break;
     }

@@ -437,6 +437,8 @@ if(CANE_BUILD_SLY3)
    add_test(NAME mod-packages COMMAND mod-packages-tests "${CMAKE_BINARY_DIR}"
        "${CMAKE_CURRENT_SOURCE_DIR}/downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod")
   endif()
+  add_executable(sly3-weather-tests Sly3-Release/tests/weather_test.cpp)
+  add_test(NAME sly3-scene-weather COMMAND sly3-weather-tests)
   add_executable(sly3-pass-helpers-tests Sly3-Release/tests/passhelpers_test.cpp)
   target_link_libraries(sly3-pass-helpers-tests PRIVATE Threads::Threads)
   foreach(helpers IN ITEMS 0 1 4)

@@ -11,11 +11,22 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         var args = e.Args;
+#if !SLY_REVIEW
+        if (args.FirstOrDefault() == "--studio-mcp")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(StudioMcpStdio.Run(args));
+            return;
+        }
+#endif
         if (args.FirstOrDefault() is not ("--review-mod" or "--review-library"))
         {
 #if SLY_REVIEW
             Shutdown(1);
 #else
+            // Opt in before WPF creates its first presentation source on an isolated test desktop.
+            if (args.Contains("--smoke-rig-v1") && args.Contains("--wpf-software"))
+                System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
             StartupUri = new Uri("MainWindow.xaml", UriKind.Relative);
             base.OnStartup(e);
 #endif
@@ -40,8 +51,7 @@ public partial class App : Application
 #if SLY_REVIEW
         var english = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "nl";
 #else
-        var preferences = new PreferencesStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SlyModTools"));
+        var preferences = new PreferencesStore(SafeHouseInstallations.StudioData);
         var english = preferences.Load(out _).Language == "en";
 #endif
         var dialog = new GuestLibraryWindow(null, (nl,en) => english ? en : nl, region, canLaunch: false);

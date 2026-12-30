@@ -1,6 +1,6 @@
 # Sly 3 resource packages
 
-See [installing textures and shaders](SLY3-MODS.md#install-hd-textures-and-an-optional-shader) for player instructions. This page describes format 1 for the desktop launcher.
+See [installing textures and shaders](SLY3-MODS.md#install-hd-textures-and-an-optional-shader) for player instructions. The desktop launcher supports texture packs (resource format 1) and a separate [native material pack](#native-material-packs) (resource format 2).
 
 ## Optional shader samples
 
@@ -23,7 +23,7 @@ ResourcePacks/example/Materials/door.png
 ShaderPacks/evening/post.frag
 ```
 
-Only `Textures/` is required. Each texture name uses the **original** width, height and lowercase 16-digit texture ID. A 4× version of each example above is 512 × 256 pixels. Keep the UV layout, transparency, palette and animation timing. Export still, non-interlaced RGB8 or RGBA8 PNGs up to 8192 pixels on each axis.
+For format 1, only `Textures/` is required. Each texture name uses the **original** width, height and lowercase 16-digit texture ID. A 4× version of each example above is 512 × 256 pixels. Keep the UV layout, transparency, palette and animation timing. Export still, non-interlaced RGB8 or RGBA8 PNGs up to 8192 pixels on each axis.
 
 Place a `SHA256SUMS.txt` beside the ZIP. Each line contains a lowercase SHA-256 digest, two spaces and the plain filename. Pass the digest from your trusted source separately. In this example, replace `DIGEST` with that value. Choose a new output name.
 
@@ -76,11 +76,37 @@ Set `tileAxes` on a pair to specify which UV directions repeat. Use `x` for hori
 
 Set `heightScale` to zero to disable displacement. A single-layer material can use `"heightSource": "luma"` without an atlas. Avoid derived height on lettering, faces, animation, cutouts, reflective glass and light masks. The renderer limits resident material atlases to 320 MiB. Test the set used together in each scene.
 
+## Native material packs
+
+Choose resource format 2 to bind your own single-layer atlases to original texture IDs. The atlas contains your opaque base colour and surface maps. Each quadrant has the same size. Supply a non-interlaced RGBA8 PNG with even dimensions up to 8192 × 8192. The upper quadrants hold albedo and tangent normals with height in alpha. The lower quadrants hold occlusion, roughness, metallic and specular in RGBA, then emission. Use your own artwork and check that the surface is static and opaque.
+
+Create a ZIP containing just `ResourcePacks/tiles/Materials.json` and `ResourcePacks/tiles/Materials/ceramic.png`. For example, replace this placeholder texture ID in `Materials.json` with an ID from your game.
+
+```json
+{
+  "format": 1,
+  "applyToReplacements": false,
+  "materials": {
+    "128x64_0123456789abcdef.png": {
+      "atlas": "ceramic", "roughness": 0.7, "heightScale": 0.025
+    }
+  }
+}
+```
+
+Keep the same source checksum process. Pass `--material-only` explicitly. Omit `--scale`, textures and shader files. Every rule must reference an included atlas and every atlas must be used. Leave `palettePair`, `tileAxes`, `heightSource` and `grain` out. Keep `heightScale` between 0 and 0.05. Changing between resource formats requires a new pack ID.
+
+```sh
+python scripts/sly3/pack_resources.py tiles.zip tiles.sly3mod --source-sha256 DIGEST --name "Tiles" --author "Your name" --description "Ceramic material" --material-only
+```
+
+On a desktop build with material support, import the package through **Sly 3 → Mods**, check **Enabled** and restart the game. This selects the resource pack for both regions and leaves Shader Engine selection separate. A missing original ID, an existing texture replacement or an ineligible draw can prevent the atlas from appearing. Older launchers reject resource format 2. Metal and Switch lack the atlas shader. Check the actual result separately on each target.
+
 ## Package checks and updates
 
-- The packer writes a `safehouse-mod` version 1 manifest for Sly 3 with both Europe and USA. The `resource_pack` object records format 1, texture and atlas file counts, an optional preset ID and the SHA-256 of `SHA256SUMS`. The latter lists every payload, including the optional preset. It excludes itself and `mod.json`.
+- The packer writes a `safehouse-mod` version 1 manifest for Sly 3 with both Europe and USA. The `resource_pack` object records the resource format, texture and atlas file counts, a preset ID or empty string and the SHA-256 of `SHA256SUMS`. The latter lists every payload, including any optional preset. It excludes itself and `mod.json`.
 - Use 1–31 lowercase ASCII letters, digits or hyphens for pack, atlas and preset IDs. Begin with a letter or digit and avoid reserved device names. Keep the pack ID and preset ID stable across updates. Increment the three-part numeric version. The launcher retains one previous installation.
-- A pack may include one optional `post.frag` with a `vec3 sfShade(...)` entry point. The launcher checks the shader language on import. Distribute the shader loader separately. Do not mix guest binaries or executable scripts into a resource package.
+- A format 1 pack may include one optional `post.frag` with a `vec3 sfShade(...)` entry point. The launcher checks the shader language on import. Distribute the shader loader separately. Do not mix guest binaries or executable scripts into a resource package.
 - Limits apply to both compressed and extracted sizes (4 GiB each), entry count (50,000), textures (32,768), material atlases (8,192), individual PNGs (96 MiB), material rules (4 MiB), shader source (16 KiB), index (8 MiB) and manifest (32 KiB). The launcher checks free space for staging before replacing a version.
 - Validation includes file paths, PNG dimensions, pixel data, checksums and references. The launcher stages the new files, verifies managed files before replacing them and records recovery steps. If a folder or file conflicts, preserve your edits and resolve the conflict before retrying.
 

@@ -162,6 +162,8 @@ public sealed partial class ProjectArchive
     // The WPF editor can also import standalone worlds. Review-only tools
     // link this file without the level editor and keep their original path.
     static partial void ReadLevelPackage(ZipArchive archive, long length, JsonObject manifest, ref ProjectArchive? level);
+    static partial void CheckGuestEntry(JsonObject manifest, string name, long size);
+    partial void CheckGuestFiles();
 
     public static ProjectArchive Load(string file)
     {
@@ -222,11 +224,14 @@ public sealed partial class ProjectArchive
         foreach (var (name, entry) in files)
         {
             var relative = name[prefix.Length..];
+            CheckGuestEntry(manifest, relative, entry.Length);
             if (relative != ManifestPath)
                 contents.Add(relative, ReadEntry(entry));
         }
         ValidateCover(manifest, contents.ContainsKey);
-        return new ProjectArchive(manifest, contents);
+        var result = new ProjectArchive(manifest, contents);
+        result.CheckGuestFiles();
+        return result;
     }
 
     public string ReadText(string path)
@@ -271,6 +276,7 @@ public sealed partial class ProjectArchive
     private string? SaveCore(string file, bool includeEditor, string? expectedHash, bool checkDisk)
     {
         ValidateManifest(Manifest);
+        CheckGuestFiles();
         var metadata = EncodeManifest(Manifest);
 
         var files = Entries
@@ -447,9 +453,11 @@ public sealed partial class ProjectArchive
         manifest["description"] = description;
     }
 
+    internal static bool ValidMetadataVersion(string version) => version.Length <= 64 && ModVersion.IsMatch(version);
+
     private static void ValidateEditableMetadata(JsonObject manifest)
     {
-        if (!ModVersion.IsMatch(RequiredText(manifest, "version", 64)))
+        if (!ValidMetadataVersion(RequiredText(manifest, "version", 64)))
             throw new InvalidDataException("De modversie moet major.minor.patch gebruiken.");
         RequiredText(manifest, "name", 120);
         RequiredText(manifest, "author", 120);

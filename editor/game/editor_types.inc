@@ -28,6 +28,27 @@ std::string CEditor::NameOfObject(const LO* plo) const
 {
     if (!plo) return std::string();
     const OBJTYPE ot = TypeOfLo(plo);
+#if EDGAME_SLY3
+    // A streaming proxy itself is a location. Its visible body is attached
+    // by gameplay. Expose the target, not just the group containing the proxy.
+    if (m_fLibraryRun && ot == OT_Proxy && m_psw)
+    {
+        if (plo->Cid() == sly3::CID_PROXY)
+            if (const auto name = PlacementName(const_cast<LO*>(plo)); !name.empty()) return name;
+        const auto it = m_psw->mpproxy.find(const_cast<LO*>(plo));
+        if (it != m_psw->mpproxy.end() && it->second.iwe >= 0 && it->second.iwe < int(m_psw->awe.size()))
+        {
+            const auto group = m_psw->awe[it->second.iwe].StrName();
+            if (!group.empty())
+            {
+                const bool onDemand = plo->U32Field(0, 0xE4) != 0;
+                const bool nl = EditorLanguage() == "nl";
+                return PrettyGroupName(group) + (onDemand ? (nl ? " · op aanvraag" : " · on demand") :
+                                                           (nl ? " · bij nadering" : " · on approach"));
+            }
+        }
+    }
+#endif
     // a job: its name in the world's text
     if (ot == OT_Job)
     {
@@ -71,8 +92,19 @@ std::string CEditor::NameOfObject(const LO* plo) const
 bool CEditor::FHidden(const LO* plo) const
 {
     if (!plo) return true;
+#if EDGAME_SLY3
+    if (const auto owner=m_sceneProxyOwners.find(plo); owner!=m_sceneProxyOwners.end())
+        return FHidden(owner->second);
+#endif
     if (m_visCached != m_visVersion) { m_mphidden.clear(); m_visCached = m_visVersion; }
     if (const auto it = m_mphidden.find(plo); it != m_mphidden.end()) return it->second;
+#if EDGAME_SLY3
+    const bool f = sceneview::HiddenInView(plo, !m_setIsolate.empty(), [&](const LO* p) {
+        const auto type = TypeOfLo(p);
+        return m_afTypeHidden[type] || m_afVgHidden[InfoOfType(type).vg] ||
+            (!m_setHidden.empty() && m_setHidden.count(KeyOfLo(p))) || FStateHides(p);
+    }, [&](const LO* p) { return m_setIsolate.count(KeyOfLo(p)) != 0; });
+#else
     bool f = false;
     const OBJTYPE ot = TypeOfLo(plo);
     if (m_afTypeHidden[ot] || m_afVgHidden[InfoOfType(ot).vg] || m_setHidden.count(KeyOfLo(plo)) || FStateHides(plo)) f = true;
@@ -84,6 +116,7 @@ bool CEditor::FHidden(const LO* plo) const
         for (const LO* p = plo; p && !fIn; p = p->paloParent) fIn = m_setIsolate.count(KeyOfLo(p)) != 0;
         f = !fIn;
     }
+#endif
     m_mphidden[plo] = f;
     return f;
 }
@@ -366,7 +399,7 @@ bool CEditor::FSelectable(LO* plo) const
 {
     if (!plo || FHidden(plo)) return false;
 #if EDGAME_SLY3
-    if (FActorTemplate(plo)) return false;
+    if (FUnplacedTemplate(plo)) return false;
 #endif
     PLACE pl;
     return FPlace(plo, pl) && pl.ploLive == plo;
@@ -391,7 +424,14 @@ std::vector<PLACE> CEditor::PlacesOfSelection() const
     for (LO* p : m_asel)
     {
         PLACE pl;
+#if EDGAME_SLY3
+        // Never silently redirect a selected part to its parent, or move only
+        // the editable subset of a mixed selection.
+        if (!FDirectPlace(p, pl)) return {};
+        if (!setMat.insert(pl.ibMat).second) continue;
+#else
         if (!FPlace(p, pl) || !setMat.insert(pl.ibMat).second) continue;
+#endif
         a.push_back(pl);
     }
     // (an object whose ancestor is selected too moves with it: only the outermost)
@@ -422,9 +462,9 @@ void CEditor::BoxSelect(const ImVec2& a, const ImVec2& b, bool fAdd)
         for (std::size_t k = 0; k < m_scene.aglobset.size() && k < m_apalo.size(); ++k)
         {
             const auto& set = m_scene.aglobset[k];
-            if (!m_apalo[k] || !set.pglobset || FUnplacedTemplate(m_apalo[k])) continue;
+            if (!m_apalo[k] || !sceneview::WorldModel(set) || FHidden(m_apalo[k]) || FUnplacedTemplate(m_apalo[k])) continue;
             for (std::size_t i = 0; i < set.pglobset->aglob.size(); ++i)
-                if (ScenePickableGlob(set,i)) { onCanvas.insert(m_apalo[k]); break; }
+                if (ScenePickableGlob(set,i)) { onCanvas.insert(SceneModelOwner(m_apalo[k])); break; }
         }
     }
 #endif
@@ -438,7 +478,7 @@ void CEditor::BoxSelect(const ImVec2& a, const ImVec2& b, bool fAdd)
 #endif
         if (!FSelectable(plo) || FSelected(plo)) continue;
         const glm::vec3 p = PosWorld(plo);
-        if (glm::length(p) < 0.01f) continue;   // (unplaced templates at the origin)
+        if (!m_fLibraryRun && glm::length(p) < 0.01f) continue;   // Studio already excluded templates.
         ImVec2 s;
         if (!FProject(p, s) || s.x < lo.x || s.x > hi.x || s.y < lo.y || s.y > hi.y) continue;
         // (in front of the camera, not too far)
@@ -474,59 +514,117 @@ void CEditor::SelectKeys(const std::vector<uint64_t>& akey)
     Select(m_asel.empty() ? nullptr : m_asel.back());
 }
 
+#if EDFEAT_STRUCT
+// Caller owns one outer transaction for the entire selection. Keep the
+// existing placement's basis intact, even under a transformed parent.
+bool CEditor::StageDuplicate(int record, const PLACE* place, float dx, int& next, std::string& error)
+{
+    std::string rel;
+    std::size_t offset=0, size=0;
+    if (!FRecordRange(record,rel,offset,size))
+    { error=T("its record is not in a binary part"); return false; }
+    std::size_t position=0;
+    if (place)
+    {
+        std::string source;
+        if (!FLocate(place->ibMat,48,source,position) || source!=rel || position<=offset ||
+            size<48 || position-offset>size-48)
+        { error="matrix outside source record"; return false; }
+    }
+    const int oid=OidNew();
+    std::size_t copy=0;
+    if (!m_proj.duplicateRecord(rel,offset,oid,&copy,error)) return false;
+    if (place)
+    {
+        const auto* changed=m_proj.partRef(rel);
+        if (!changed || copy>changed->size() || size>changed->size()-copy)
+        { error="matrix outside destination record"; return false; }
+        const auto index=copy+(position-offset);
+        glm::mat4 m=MatFromBytes(changed->data()+index);
+        const auto parent=place->fProxy ? glm::mat4(1.f) :
+            MatWorld(place->ploLive)*glm::inverse(MatLocal(place->ploLive));
+        m[3]+=glm::inverse(parent)*glm::vec4(dx,0.f,0.f,0.f);
+        float values[12];
+        if (!FBytesFromMat(m,values) || !m_proj.patch(rel,index+36,values+9,12))
+        { error="invalid placement transform"; return false; }
+    }
+    next=oid;
+    return true;
+}
+#endif
+
 void CEditor::DuplicateSelection()
 {
     if (m_asel.size() <= 1) { Duplicate(); SyncSelection(); return; }
 #if !EDFEAT_STRUCT
     Status("duplicate: not for " EDGAME_NAME " yet");
 #else
-    // each top-level record (or the proxy of an instance) copied once, side by side; one undo step, one reload. (A
-    // record's copy is appended to its part: the other records stay where they are.)
-    std::vector<int> aiobj;
-    std::vector<glm::mat4> aparent;
-    std::vector<PLACE> apl;
-    for (const PLACE& pl : PlacesOfSelection())
+    const auto places=PlacesOfSelection();
+    std::set<int> records;
+    for (const auto& pl:places)
     {
-        int iobj = pl.iobjrec;
-        if (iobj < 0 || std::find(aiobj.begin(), aiobj.end(), iobj) != aiobj.end()) continue;
-        if (!pl.fProxy && m_rec.aobj[std::size_t(iobj)].plo != pl.ploLive) continue;   // (nested: one at a time)
-        aiobj.push_back(iobj);
-        apl.push_back(pl);
+        const auto i=pl.iobjrec;
+        if (i>=0 && std::size_t(i)<m_rec.aobj.size() && (pl.fProxy || m_rec.aobj[i].plo==pl.ploLive))
+            records.insert(i);
     }
-    if (aiobj.empty()) { Status(T("nothing in the selection can be duplicated (top-level objects and instances only)")); return; }
-    const float dx = std::max(250.0f, m_fGridSnap ? m_gridSize : 0.0f);
+    if (records.size()!=m_asel.size() || m_proj.editing() || m_axisDrag>=0)
+    {
+#if EDGAME_SLY3
+        Status(EnvText("Kies afzonderlijke plaatsingen en rond slepen af. Er is niets gekopieerd.",
+                       "Select separate placements and finish dragging. Nothing was copied."));
+#else
+        Status(T("nothing in the selection can be duplicated (top-level objects and instances only)"));
+#endif
+        return;
+    }
+    const float dx=std::max(250.f,m_fGridSnap ? m_gridSize : 0.f);
     std::vector<int> aoidNew;
-    m_proj.begin(std::string(T("Duplicate")) + " " + std::to_string(aiobj.size()) + " " + T("objects"), true);
+    m_proj.begin(std::string(T("Duplicate"))+" "+std::to_string(places.size())+" "+T("objects"),true);
+    const EditorCleanup rollback{[this] { if (m_proj.editing()) m_proj.cancel(); }};
     std::string error;
-    for (std::size_t i = 0; i < aiobj.size(); ++i)
+    for (const auto& pl:places)
     {
-        const EDITOBJREC& r = m_rec.aobj[std::size_t(aiobj[i])];
-        std::string rel;
-        std::size_t ibRec = 0, ibNew = 0;
-        if (!FLocate(r.ibRecord, r.ibBody - r.ibRecord, rel, ibRec)) continue;
-        const int oidNew = OidNew();
-        if (!m_proj.duplicateRecord(rel, ibRec, oidNew, &ibNew, error)) break;
-        BumpProxiesIn(aiobj[i], 1);
-        aoidNew.push_back(oidNew);
-        std::string relMat;
-        std::size_t ibMat = 0;
-        const PLACE& pl = apl[i];
-        if (FLocate(pl.ibMat, 48, relMat, ibMat) && relMat == rel && ibMat > ibRec && ibMat < ibRec + r.cb + (r.ibBody - r.ibRecord))
+        int next=0;
+#if EDGAME_SLY3
+        if (m_fLibraryRun && m_fScripted && m_gizmoProbe=="copyfull" && aoidNew.size()==1)
         {
-            std::vector<uint8_t> ab;
-            m_proj.readPart(rel, ab);
-            const std::size_t ibMatNew = ibNew + (ibMat - ibRec);
-            glm::mat4 m = MatFromBytes(ab.data() + ibMatNew);
-            const glm::mat4 parent = pl.fProxy ? glm::mat4(1.0f) : MatWorld(pl.ploLive) * glm::inverse(MatLocal(pl.ploLive));
-            m[3] += glm::inverse(parent) * glm::vec4(dx, 0.0f, 0.0f, 0.0f);
-            float a[12];
-            if (FBytesFromMat(m, a)) m_proj.patch(rel, ibMatNew, a, 48);
+            // Fill the second group inside this uncommitted transaction.
+            // No loader, save or history operation may observe the fixture.
+            std::string part;
+            std::size_t offset=0,size=0;
+            std::vector<uint8_t> bytes;
+            std::vector<ce::ObjRecord> rows;
+            if (!FRecordRange(pl.iobjrec,part,offset,size) || !m_proj.readPart(part,bytes) ||
+                !ce::parseObjects(bytes.data(),bytes.size(),rows,error,true) || rows.empty() || rows.size()>=32767)
+                return;
+            const int16_t limit=32767;
+            const auto end=rows.back().ib+rows.back().cb;
+            bytes.insert(bytes.begin()+std::ptrdiff_t(end),(32767-rows.size())*13,uint8_t(0));
+            std::memcpy(bytes.data(),&limit,sizeof(limit));
+            if (!m_proj.setPart(part,std::move(bytes))) return;
         }
+#endif
+        if (!StageDuplicate(pl.iobjrec,&pl,dx,next,error))
+        {
+#if EDGAME_SLY3
+            if (m_fScripted && m_gizmoProbe=="copyfull")
+                std::printf("editor: copy refused full=%d staged=%zu\n",int(error=="the group is full"),aoidNew.size());
+            if (error=="the group is full")
+                Status(EnvText("De groep is vol. Er is niets gekopieerd. Kies een andere groep.",
+                               "This group is full. Nothing was copied. Choose another group."));
+            else
+#endif
+                Status(std::string(T("duplicate"))+": "+error);
+            return;
+        }
+        aoidNew.push_back(next);
     }
-    m_proj.end();
-    if (!error.empty()) Status(std::string(T("duplicate")) + ": " + error);
-    else Status(std::string(T("duplicated")) + " " + std::to_string(aoidNew.size()) + " " + T("objects"));
-    Reload(0);
+#if EDGAME_SLY3
+    if (m_fScripted && m_gizmoProbe=="copyfull") return;
+#endif
+    for (int record:records) BumpProxiesIn(record,1);
+    if (!Reload(0,true)) return;
+    Status(std::string(T("duplicated"))+" "+std::to_string(aoidNew.size())+" "+T("objects"));
     // the copies selected (an instance: the root its new proxy places)
     m_asel.clear();
     for (int oid : aoidNew)
@@ -538,6 +636,14 @@ void CEditor::DuplicateSelection()
 
 void CEditor::DeleteSelection()
 {
+#if EDGAME_SLY3
+    if (m_fLibraryRun && !TreeCanDelete())
+    {
+        Status(EditorLanguage()=="nl" ? "Selecteer alleen bewerkbare plaatsingen om te verwijderen." :
+               "Select editable placements only before deleting.");
+        return;
+    }
+#endif
     if (m_asel.size() <= 1) { Delete(); SyncSelection(); return; }
 #if !EDFEAT_STRUCT
     Status("delete: not for " EDGAME_NAME " yet");
@@ -580,8 +686,35 @@ void CEditor::DeleteSelection()
 
 void CEditor::CopySelection()
 {
-    m_aclip.clear();
-    for (const PLACE& pl : PlacesOfSelection()) m_aclip.push_back({KeyOfLo(pl.ploLive), PosWorld(pl.ploLive)});
+#if EDGAME_SLY3
+    if (PlacesOfSelection().size() != m_asel.size())
+    {
+        Status(EnvText("Kies afzonderlijke plaatsingen om te kopiëren.","Select individual placements to copy."));
+        return;
+    }
+#endif
+    std::vector<CLIP> prepared;
+    for (const PLACE& pl : PlacesOfSelection())
+    {
+        CLIP entry{};
+        entry.key=KeyOfLo(pl.ploLive);
+        entry.pos=PosWorld(pl.ploLive);
+#if EDGAME_SLY3
+        if (m_repeatKey.count(pl.ploLive))
+        {
+            std::size_t size=0;
+            if (!FRecordRange(pl.iobjrec,entry.part,entry.offset,size) || !size)
+            { Status(T("its record is not in a binary part")); return; }
+            const auto* part=m_proj.partRef(entry.part);
+            if (!part || entry.offset>part->size() || size>part->size()-entry.offset)
+            { Status(T("its record is not in a binary part")); return; }
+            const auto first=part->begin()+entry.offset;
+            entry.record.assign(first,first+size);
+        }
+#endif
+        prepared.push_back(std::move(entry));
+    }
+    m_aclip=std::move(prepared);
     Status(std::to_string(m_aclip.size()) + " " + T("objects copied (Ctrl+V pastes them in front of the camera, Ctrl+Shift+V in place)"));
 }
 
@@ -593,6 +726,31 @@ void CEditor::Paste(bool fInPlace, const glm::vec3* target)
 #else
     if (m_aclip.empty()) { Status(T("nothing copied")); return; }
     glm::vec3 mid(0.0f);
+#if EDGAME_SLY3
+    // Validate the entire source set before modifying any destination.
+    for (const auto& entry:m_aclip)
+    {
+        auto* source=PloOfKey(entry.key);
+        PLACE pl;
+        bool valid=source && FDirectPlace(source,pl);
+        if (valid && !entry.record.empty())
+        {
+            std::string part;
+            std::size_t at=0,size=0;
+            const auto* data=m_proj.partRef(entry.part);
+            valid=FRecordRange(pl.iobjrec,part,at,size) && part==entry.part && at==entry.offset &&
+                size==entry.record.size() && data && at<=data->size() && size<=data->size()-at &&
+                std::equal(entry.record.begin(),entry.record.end(),data->begin()+at);
+        }
+        if (!valid)
+        {
+            if (m_fLibraryRun && m_fScripted) std::puts("editor: refused stale placement clipboard");
+            Status(EnvText("De bron is gewijzigd. Kopieer de plaatsing opnieuw.",
+                           "The source changed. Copy the placement again."));
+            return;
+        }
+    }
+#endif
     for (const CLIP& c : m_aclip) mid += c.pos;
     mid /= float(m_aclip.size());
     glm::vec3 at = m_cam.pos + m_cam.Dir() * 800.0f, hit;
@@ -756,20 +914,134 @@ void CEditor::DrawActorMenu(LO* plo)
 }
 #endif
 
+#if EDGAME_SLY3
+bool CEditor::TreeCanFrame(const LO* object) const
+{
+    if (!object || FUnplacedTemplate(object) || !FHasMatrix(object)) return false;
+    const auto position = PosWorld(object);
+    return std::isfinite(glm::dot(position,position));
+}
+
+bool CEditor::TreeCanDelete() const
+{
+    return !m_asel.empty() && std::all_of(m_asel.begin(),m_asel.end(),[&](LO* object) {
+        return object && EditTarget(object)==object && CanRemove(object);
+    }) && PlacesOfSelection().size()==m_asel.size();
+}
+
+// Local --editor-do replay. Click actual row or popup rectangles and post
+// ImGui input events. No direct selection, camera, or project mutations.
+void CEditor::TreeGesture(const std::string& action)
+{
+    auto& io=ImGui::GetIO();
+    if (action=="print")
+    {
+        auto* p=m_plSel;
+        const auto v=TreeCanFrame(p) ? PosWorld(p) : glm::vec3(0);
+        std::printf("editor: tree rows=%d cursor=%d focus=%d selected=%zu oid=%d instance=%d world=%.1f,%.1f,%.1f eye=%.1f,%.1f,%.1f removable=%d top=%d query=[%s]\n",
+            m_treeTestCount,m_treeTestRow,int(m_treeKeys),m_asel.size(),p ? int(p->oid) : -1,p ? int(p->oidInstance) : -1,
+            v.x,v.y,v.z,m_cam.pos.x,m_cam.pos.y,m_cam.pos.z,int(TreeCanDelete()),int(m_top.active),m_outFilter);
+        return;
+    }
+    if (action.rfind("text,",0)==0) { io.AddInputCharactersUTF8(action.c_str()+5); return; }
+    const std::pair<const char*,ImGuiKey> keys[]={
+        {"up",ImGuiKey_UpArrow},{"down",ImGuiKey_DownArrow},{"left",ImGuiKey_LeftArrow},{"right",ImGuiKey_RightArrow},
+        {"first",ImGuiKey_Home},{"last",ImGuiKey_End},{"pageup",ImGuiKey_PageUp},{"pagedown",ImGuiKey_PageDown},
+        {"enter",ImGuiKey_Enter},{"f",ImGuiKey_F},{"escape",ImGuiKey_Escape},{"space",ImGuiKey_Space},
+        {"kp1",ImGuiKey_Keypad1},{"kp2",ImGuiKey_Keypad2},{"kp3",ImGuiKey_Keypad3},{"kp4",ImGuiKey_Keypad4},
+        {"kp6",ImGuiKey_Keypad6},{"kp7",ImGuiKey_Keypad7},{"kp8",ImGuiKey_Keypad8},{"kp9",ImGuiKey_Keypad9},
+        {"kpenter",ImGuiKey_KeypadEnter}
+    };
+    for (auto [name,key]:keys)
+        if (action==name)
+        {
+            io.AddKeyEvent(key,true);
+            io.AddKeyEvent(key,false);
+            m_waitScript=4;
+            return;
+        }
+    const bool context=action.rfind("context,",0)==0;
+    const bool control=action.rfind("ctrlclick,",0)==0;
+    const auto point=m_treeTestPoints.find(context ? "click,"+action.substr(8) : control ? action.substr(4) : action);
+    if (point==m_treeTestPoints.end()) { Status("tree: no visible control "+action); return; }
+    m_treeTestCtrl=control;
+    m_gesture={1,false,point->second,point->second,context};
+    m_waitScript=12;
+}
+#endif
+
 void CEditor::OutlinerContextMenu(LO* plo)
 {
     if (!ImGui::BeginPopupContextItem()) return;
     plo=SceneModelOwner(plo);
+#if EDGAME_SLY3
+    const bool studio=m_fLibraryRun;
+    LO* edit=studio ? EditTarget(plo) : plo;
+    if (studio)
+    {
+        // Resolve once when opening. A changed selection must never silently
+        // retarget a menu that is already on screen.
+        if (ImGui::IsWindowAppearing())
+        {
+            if (!FSelected(plo)) SelectOnly(plo);
+            else Select(plo);
+            m_fScrollTree=m_fOutScroll=false;
+        }
+        if (m_plSel!=plo || !FSelected(plo))
+        {
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            return;
+        }
+        const auto title=m_asel.size()>1 ? std::to_string(m_asel.size())+" "+T("objects selected") :
+            NameOfObject(plo)+"  #"+std::to_string(plo->oidInstance>0 ? int(plo->oidInstance) : int(plo->oid));
+        ImGui::PushTextWrapPos(270.f);
+        ImGui::TextColored(st::vec(st::text),"%s",title.c_str());
+        if (edit!=plo) ImGui::TextDisabled("%s",edit ?
+            EnvText("Dit onderdeel deelt zijn plaatsing.","This part shares its placement.") :
+            EnvText("Alleen bekijken","Read only"));
+        ImGui::PopTextWrapPos();
+        ImGui::Separator();
+    }
+    else
+#endif
     if (!FSelected(plo)) SelectOnly(plo);
+    bool canFrame=true, canCopy=true, canDelete=true;
+#if EDGAME_SLY3
+    if (studio)
+    {
+        canFrame=std::any_of(m_asel.begin(),m_asel.end(),[&](LO* p){return TreeCanFrame(p) && !FHidden(p);});
+        canCopy=PlacesOfSelection().size()==m_asel.size() &&
+            std::all_of(m_asel.begin(),m_asel.end(),[&](LO* p){return EditTarget(p)==p;});
+        canDelete=TreeCanDelete();
+        // Never silently redirect Delete on a linked part to its whole parent.
+        if (edit && edit!=plo && m_asel.size()==1)
+        {
+            const auto select=std::string(EnvText("Plaatsing selecteren","Select placement"))+
+                "  #"+std::to_string(edit->oidInstance>0 ? int(edit->oidInstance) : int(edit->oid));
+            if (ImGui::MenuItem(select.c_str()))
+            {
+                m_outFilter[0]=0; m_outType=-1; m_treeScope=0;
+                SelectOnly(edit); m_fOutScroll=true; FrameSelected();
+            }
+        }
+    }
+#endif
 #if defined(_WIN32) && EDGAME_SLY3
-    DrawActorMenu(plo);
+    if (edit==plo) DrawActorMenu(plo);
+    else if (ImGui::MenuItem(T("Properties"))) { m_overlayInspector=true; m_fDockOpen=false; }
 #endif
     const OBJTYPE ot = TypeOfLo(plo);
-    if (ImGui::MenuItem(T("Frame"), "F")) FrameSelected();
+    if (ImGui::MenuItem(T("Frame"), "F",false,canFrame)) FrameSelected();
+#if EDGAME_SLY3
+    if (m_fScripted && canFrame && ImGui::IsItemVisible()) m_treeTestPoints["menu-frame"]=details::center();
+    if (!canFrame && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s",EnvText("Geen zichtbare plaatsing in deze weergave.","No visible placement in this view."));
+#endif
 #if defined(_WIN32) && EDGAME_SLY3
     if (m_fLibraryRun)
     {
-        const bool editable = FCanEditSdkModel(plo);
+        const bool editable = edit==plo && m_asel.size()==1 && FCanEditSdkModel(plo);
         if (ImGui::MenuItem(T("Edit static model in SlyForge"), nullptr, false, editable)) RequestSdkModelEdit(plo);
         if (!editable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s", T("Requires stored static geometry with one native shader."));
@@ -781,10 +1053,22 @@ void CEditor::OutlinerContextMenu(LO* plo)
     if (ImGui::MenuItem(T("Isolate"), "I")) IsolateSelection();
     if (ImGui::MenuItem(T("Show all"), "Alt+H")) ShowAll();
     ImGui::Separator();
-    if (ImGui::MenuItem(T("Copy"), "Ctrl+C")) CopySelection();
-    if (EDFEAT_STRUCT && ImGui::MenuItem(T("Duplicate"), "Ctrl+D")) DuplicateSelection();
-    if (EDFEAT_STRUCT && ImGui::MenuItem(T("Delete"), "Del")) DeleteSelection();
+    if (ImGui::MenuItem(T("Copy"), "Ctrl+C",false,canCopy)) CopySelection();
+    const bool duplicate=EDFEAT_STRUCT && ImGui::MenuItem(T("Duplicate"), "Ctrl+D",false,canCopy);
+    const bool remove=EDFEAT_STRUCT && ImGui::MenuItem(T("Delete"), "Del",false,canDelete);
+#if EDGAME_SLY3
+    if (m_fScripted && canDelete && ImGui::IsItemVisible()) m_treeTestPoints["menu-delete"]=details::center();
+    if (!canDelete && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s",EnvText("Kies alleen afzonderlijk verwijderbare plaatsingen.",
+                                      "Select only placements that can be removed individually."));
+#endif
     ImGui::EndPopup();
+    if (duplicate || remove)
+        m_afterOutliner=[this,remove,selection=m_asel,primary=m_plSel] {
+            if (m_plSel!=primary || m_asel!=selection) return;
+            if (remove) DeleteSelection();
+            else DuplicateSelection();
+        };
 }
 
 #if EDGAME_SLY3
@@ -826,7 +1110,7 @@ void CEditor::DrawOutlinerRow(LO* plo, const char* idPrefix)
     if (ImGui::Selectable(label, fSel, ImGuiSelectableFlags_AllowDoubleClick))
     {
         SelectSceneRow(plo);
-        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) FrameSelected();
+        if ((!EDGAME_SLY3 || !m_fLibraryRun) && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) FrameSelected();
     }
     if (plo == m_plSel && m_fOutScroll) { ImGui::SetScrollHereY(0.4f); m_fOutScroll = false; }
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -881,6 +1165,11 @@ void CEditor::DrawOutliner()
 #if EDGAME_SLY3
     const bool nl = EditorLanguage() == "nl";
     constexpr uint32_t gold = 0xFFD06A, blue = 0x203D81;
+    const auto& input=ImGui::GetIO();
+    const char* scopes[]={nl ? "Alles" : "All",nl ? "Vast" : "Fixed",
+        nl ? "Laadpunten" : "Load points",nl ? "Verwijderbaar" : "Removable"};
+    bool enterResults=false, focusResults=false;
+    if (m_fScripted) m_treeTestPoints.clear();
     if (m_fLibraryRun)
     {
         auto* storage = ImGui::GetStateStorage();
@@ -931,6 +1220,13 @@ void CEditor::DrawOutliner()
                         m_fScrollTree = m_fOutScroll = m_plSel != nullptr;
                     }
                 ImGui::Separator();
+                if (scene && ImGui::BeginMenu(nl ? "Objectfilter" : "Object filter"))
+                {
+                    for (int j=0;j<4;++j)
+                        if (ImGui::MenuItem(scopes[j],nullptr,j==m_treeScope))
+                        { m_treeScope=j; searchChanged=focusResults=true; }
+                    ImGui::EndMenu();
+                }
                 if (ImGui::MenuItem(nl ? "Zichtbaarheid" : T("Viewport filters"),nullptr,&viewFilters))
                     storage->SetBool(visible,viewFilters);
                 ImGui::EndPopup();
@@ -942,17 +1238,30 @@ void CEditor::DrawOutliner()
             const auto pos = ImGui::GetCursorScreenPos();
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{22,3});
             ImGui::SetNextItemWidth(-1);
-            searchChanged = ImGui::InputTextWithHint("##outfilter",nl ? "Zoek in scène…" : "Search scene…",
-                m_outFilter,sizeof(m_outFilter),ImGuiInputTextFlags_EscapeClearsAll);
+            if (m_treeKeys && input.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F,false) &&
+                !input.WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup))
+                ImGui::SetKeyboardFocusHere();
+            enterResults = ImGui::InputTextWithHint("##outfilter",nl ? "Zoek in scène…" : "Search scene…",
+                m_outFilter,sizeof(m_outFilter),ImGuiInputTextFlags_EscapeClearsAll|ImGuiInputTextFlags_EnterReturnsTrue);
+            searchChanged=ImGui::IsItemEdited() || searchChanged;
+            if (ImGui::IsItemActive() && !input.KeyCtrl && !input.KeyShift && !input.KeyAlt &&
+                ImGui::IsKeyPressed(ImGuiKey_DownArrow,false))
+            {
+                // Release this text box alone. Other editors keep all cursor keys.
+                ImGui::SetWindowFocus(nullptr);
+                enterResults=true;
+            }
+            if (m_fScripted && ImGui::IsItemVisible()) m_treeTestPoints["search"]=details::center();
             ImGui::PopStyleVar();
             const auto ink = st::u32(st::forge::muted);
             const float y = pos.y + ImGui::GetItemRectSize().y * .5f;
             draw->AddCircle({pos.x+10,y-1},4.2f,ink,14,1.4f);
             draw->AddLine({pos.x+13,y+2},{pos.x+17,y+6},ink,1.5f);
-            EdTip(nl ? "Zoek op naam, groep, klasse of ID. Esc wist de zoekopdracht." :
-                "Search by name, group, class or ID. Esc clears the search.");
+            if (!m_treeKeys && !ImGui::IsItemActive()) EdTip(nl ? "Zoek op naam, klasse of #ID. Gebruik groep: voor een hele groep.\nEnter of pijl omlaag kiest de eerste treffer. Esc wist de zoekopdracht." :
+                "Search by name, class or #ID. Use group: for a whole group.\nEnter or Down selects the first match. Esc clears the search.");
         }
     }
+    if (!scene) m_treeKeys=false;
 #endif
     const auto drawSearch = [&] {
         const bool splitSearch = !sdk || w >= 295.0f;
@@ -971,11 +1280,11 @@ void CEditor::DrawOutliner()
     for (const auto& up : m_psw->aploAll)
     {
 #if EDGAME_SLY3
-        if (scene && FActorTemplate(up.get())) continue;
+        if (scene && FUnplacedTemplate(up.get())) continue;
 #endif
         const OBJTYPE ot = TypeOfLo(up.get());
         ++actype[ot];
-        if (scene && !m_outFilter[0]) byType[ot].push_back(up.get());
+        if (scene) byType[ot].push_back(up.get());
         ++acvg[InfoOfType(ot).vg];
     }
     // the vis groups: shown / hidden, their types inside
@@ -1065,17 +1374,109 @@ void CEditor::DrawOutliner()
         if (sameLine) ImGui::SameLine();
         if (ImGui::SmallButton(T("all types"))) m_outType = -1;
     }
+    bool resultsView=false;
+    std::string filter = Lower(m_outFilter);
+#if EDGAME_SLY3
+    std::vector<LO*> results;
+    const auto displayName = [&](LO* p)
+    {
+        if (TypeOfLo(p)==OT_Other) return Fmt("%s %d",SzClass(p->Cid()),p->oid);
+        return NameOfObject(p);
+    };
+    if (scene)
+    {
+        // Keep category search explicit. A child named "Pipe" must not
+        // become a second "Lamp post" simply because it shares a parent.
+        const auto trim=[](std::string value) {
+            const auto first=value.find_first_not_of(" \t");
+            if (first==std::string::npos) return std::string();
+            return value.substr(first,value.find_last_not_of(" \t")-first+1);
+        };
+        filter=trim(filter);
+        const bool groups=filter.rfind("group:",0)==0 || filter.rfind("groep:",0)==0;
+        const auto term=groups ? trim(filter.substr(6)) : filter;
+        const auto id=!term.empty() && term.front()=='#' ? term.substr(1) : term;
+        const bool numeric=!id.empty() && id.find_first_not_of("0123456789")==std::string::npos;
+        const bool showScope=!filter.empty() || m_treeScope || m_outType>=0;
+        if (showScope)
+        {
+            const float available=ImGui::GetContentRegionAvail().x;
+            float longest=0.f;
+            for (auto label:scopes) longest=std::max(longest,ImGui::CalcTextSize(label).x);
+            ImGui::SetNextItemWidth(std::min(available-48.f,longest+ImGui::GetFrameHeight()+18.f));
+            const bool scopeOpen=ImGui::BeginCombo("##scope",scopes[m_treeScope]);
+            if (scopeOpen)
+            {
+                for (int j=0;j<4;++j)
+                {
+                    if (ImGui::Selectable(scopes[j],j==m_treeScope)) { m_treeScope=j; searchChanged=focusResults=true; }
+                    if (m_fScripted && ImGui::IsItemVisible()) m_treeTestPoints["filter,"+std::to_string(j)]=details::center();
+                }
+                ImGui::EndCombo();
+            }
+            else if (m_fScripted && ImGui::IsItemVisible()) m_treeTestPoints["filter"]=details::center();
+            EdTip(nl ? "Filter op vaste plaatsingen, laadpunten of verwijderbare objecten." :
+                "Filter by fixed placements, load points or removable objects.");
+        }
+        resultsView=showScope;
+        if (resultsView)
+        {
+            // Traverse actual scene entries, including streaming proxies.
+            // Spare copies have no placement and remain available as assets.
+            std::set<const LO*> seen;
+            for (const auto& up:m_psw->aploAll)
+            {
+                LO* p=up.get();
+                const auto type=TypeOfLo(p);
+                if ((m_outType>=0 && type!=m_outType) || FUnplacedTemplate(p)) continue;
+                if (groups)
+                {
+                    const auto group=GroupNameOf(p);
+                    if (term.empty() || (Lower(group).find(term)==std::string::npos &&
+                        Lower(PrettyGroupName(group)).find(term)==std::string::npos)) continue;
+                }
+                else if (numeric)
+                {
+                    if (std::to_string(p->oid)!=id && (p->oidInstance<0 || std::to_string(p->oidInstance)!=id)) continue;
+                }
+                else if (!term.empty() && Lower(displayName(p)).find(term)==std::string::npos &&
+                    Lower(SzClass(p->Cid())).find(term)==std::string::npos &&
+                    Lower(T(InfoOfType(type).name)).find(term)==std::string::npos &&
+                    Lower(T(InfoOfType(type).plural)).find(term)==std::string::npos &&
+                    !(nl && term=="vorm" && std::strncmp(SzClass(p->Cid()),"SHAPE",5)==0)) continue;
+                const bool streaming=m_psw->mpproxy.count(p)!=0;
+                if ((m_treeScope==1 && (streaming || !TreeCanFrame(p))) ||
+                    (m_treeScope==2 && !streaming) || (m_treeScope==3 && (!CanRemove(p) || EditTarget(p)!=p))) continue;
+                // Deduplicate only a live owner, never a reusable OID.
+                if (!groups && !numeric && !term.empty())
+                {
+                    auto* owner=SceneModelOwner(p);
+                    if (owner && owner!=p && displayName(owner)==displayName(p)) p=owner;
+                    if (!seen.insert(p).second) continue;
+                }
+                results.push_back(p);
+            }
+            ImGui::SameLine();
+            const auto count=std::to_string(results.size());
+            const auto caption=count+(nl ? (results.size()==1 ? " treffer" : " treffers") :
+                                           (results.size()==1 ? " match" : " matches"));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(st::vec(gold),"%s",ImGui::CalcTextSize(caption.c_str()).x<=ImGui::GetContentRegionAvail().x
+                ? caption.c_str() : count.c_str());
+        }
+    }
+#endif
     // Fit a whole number of scene rows between the search field and the lower panel.
     const float listSpace = ImGui::GetContentRegionAvail().y;
-    const float lines = std::max(1.f,std::round(listSpace / (ImGui::GetTextLineHeight()+6.f)));
-    const float stride = std::max(ImGui::GetTextLineHeight()+2.f,std::floor(listSpace / lines));
+    const float textHeight=ImGui::GetTextLineHeight()*(resultsView ? 2.f : 1.f);
+    const float lines = std::max(1.f,std::floor(listSpace / (textHeight+(resultsView ? 8.f : 6.f))));
+    const float stride = std::clamp(std::floor(listSpace / lines), textHeight+2.f,textHeight+(resultsView ? 14.f : 9.f));
     float listHeight = scene ? std::min(lines*stride,std::max(1.f,listSpace)) : 0.f;
 #if EDGAME_SLY3
     if (m_fLibraryRun && !scene && listSpace>=ImGui::GetTextLineHeightWithSpacing())
         listHeight = std::floor(listSpace / ImGui::GetTextLineHeightWithSpacing())*ImGui::GetTextLineHeightWithSpacing();
 #endif
-    ImGui::BeginChild("outlist", ImVec2(0,listHeight), false);
-    const std::string filter = Lower(m_outFilter);
+    ImGui::BeginChild("outlist", ImVec2(0,listHeight), false,scene ? ImGuiWindowFlags_NoNavInputs : 0);
     auto match = [&](LO* plo) {
         if (m_outType >= 0 && TypeOfLo(plo) != m_outType) return false;
         if (filter.empty()) return true;
@@ -1086,7 +1487,7 @@ void CEditor::DrawOutliner()
     if (scene)
     {
         // Keep only IDs in ImGui storage. All LO pointers belong to this frame's scene.
-        enum class Mark { Root, Folder, Object, Person, Path, Camera, Light, Diamond, Trigger, Note };
+        enum class Mark { Root, Folder, Object, Person, Path, Camera, Light, Diamond, Trigger, Note, Pin };
         struct Row
         {
             LO* object;
@@ -1113,20 +1514,8 @@ void CEditor::DrawOutliner()
         // An external selection outside the filter stays pending until the filter is cleared.
         // It must not close a family that the user is browsing in the search results.
         if (searchChanged || (reveal && filter.empty() && m_outType<0)) storage->SetInt(activeFamily,0);
-        const auto displayName = [&](LO* p)
-        {
-            if (TypeOfLo(p)==OT_Proxy && !GroupNameOf(p).empty()) return PrettyGroupName(GroupNameOf(p));
-            if (TypeOfLo(p)==OT_Other) return Fmt("%s %d",SzClass(p->Cid()),p->oid);
-            return NameOfObject(p);
-        };
-        const auto ownerName = [&](LO* p)
-        {
-            if (p->paloParent) return NameOfObject(p->paloParent);
-            if (const auto raw = GroupNameOf(p); !raw.empty()) return PrettyGroupName(raw);
-            return displayName(p);
-        };
-        // One family per connected set of equal names or IDs, scoped to this section.
-        // Entries may be interleaved or share an ID despite having different owners.
+        // Different assets may share a class and ID (e.g. lamp posts and table
+        // lamps). Group by the displayed name within a section, never by ID alone.
         auto appendFamilies = [&](const char* section, const std::vector<LO*>& members, int depth, Mark mark)
         {
             const int n = int(members.size());
@@ -1134,37 +1523,18 @@ void CEditor::DrawOutliner()
             std::vector<int> parent(n);
             std::vector<std::string> names;
             names.reserve(n);
-            std::unordered_map<uint64_t,int> ids;
             std::unordered_map<std::string,int> labels;
-            auto root = [&](int i)
-            {
-                while (parent[i]!=i) { parent[i]=parent[parent[i]]; i=parent[i]; }
-                return i;
-            };
             for (int i=0;i<n;++i)
             {
                 auto* p = members[i];
-                parent[i] = i;
                 names.push_back(displayName(p));
-                if (p->oid>0)
-                {
-                    // A building proxy and a breakable antenna, for example, both use ID 5322.
-                    const auto identity = (uint64_t(uint32_t(p->Cid()))<<32)|uint32_t(p->oid);
-                    const int first = ids.emplace(identity,i).first->second;
-                    parent[i] = root(first);
-                }
-                if (!names.back().empty())
-                {
-                    const int first = labels.emplace(Lower(names.back()),i).first->second;
-                    const int a = root(i), b = root(first);
-                    parent[std::max(a,b)] = std::min(a,b);
-                }
+                parent[i] = names.back().empty() ? i : labels.emplace(Lower(names.back()),i).first->second;
             }
             // Index chains preserve the source order without allocating a vector for each singleton.
             std::vector<int> next(n,-1), last(n,-1), sizes(n);
             for (int i=0;i<n;++i)
             {
-                const int first = root(i);
+                const int first = parent[i];
                 if (last[first]>=0) next[last[first]]=i;
                 last[first]=i;
                 ++sizes[first];
@@ -1215,7 +1585,7 @@ void CEditor::DrawOutliner()
                     }
                     auto* member = members[j];
                     if (reveal && m_plSel==member) focus = int(rows.size());
-                    std::string label = repeated ? ownerName(member) : shape ? (nl ? "Vorm" : "Shape") : names[j];
+                    std::string label = shape ? (nl ? "Vorm" : "Shape") : names[j];
                     rows.push_back({member,depth+int(repeated)+int(large),glyph,0,false,std::move(label),repeated ? ordinal+1 : 0,
                                     0,shape && !repeated ? int(member->oid) : 0});
                 }
@@ -1223,22 +1593,18 @@ void CEditor::DrawOutliner()
             ImGui::PopID();
         };
         if (searchChanged) ImGui::SetScrollY(0);
-        if (!filter.empty() || m_outType >= 0)
+        if (resultsView)
         {
-            std::vector<LO*> results;
-            for (const auto& up : m_psw->aploAll)
+            rows.reserve(results.size());
+            for (auto* p:results)
             {
-                auto* p = up.get();
-                if (FActorTemplate(p)) continue;
-                if (match(p) || ((m_outType < 0 || TypeOfLo(p) == m_outType) && !filter.empty() &&
-                    (Lower(GroupNameOf(p)).find(filter) != std::string::npos ||
-                     Lower(T(InfoOfType(TypeOfLo(p)).plural)).find(filter) != std::string::npos ||
-                     (p->paloParent && Lower(NameOfObject(p->paloParent)).find(filter)!=std::string::npos) ||
-                     (nl && filter=="vorm" && std::strncmp(SzClass(p->Cid()),"SHAPE",5)==0))))
-                    results.push_back(p);
+                if (reveal && m_plSel==p) focus=int(rows.size());
+                const auto icon=InfoOfType(TypeOfLo(p)).vg==VG_Characters ? Mark::Person :
+                    TypeOfLo(p)==OT_Light ? Mark::Light : m_psw->mpproxy.count(p) ? Mark::Pin : Mark::Object;
+                rows.push_back({p,0,icon,0,false,displayName(p)});
             }
-            appendFamilies("results",results,0,Mark::Root);
-            if (rows.empty()) ImGui::TextWrapped("%s",nl ? "Geen objecten gevonden." : "No matching objects.");
+            if (rows.empty()) ImGui::TextWrapped("%s",nl ? "Geen treffers in deze scène. Controleer het filter of zoek een bronmodel in de inventaris." :
+                "No matches in this scene. Check the filter or look for a source model in the inventory.");
         }
         else
         {
@@ -1320,6 +1686,104 @@ void CEditor::DrawOutliner()
             }
         }
 
+        // Navigation follows exactly the rows in this child, including expanded
+        // ranges. The keyboard cursor may sit on a folder or on an unselected
+        // Ctrl-navigation target, so it is deliberately not the primary selection.
+        const auto rowId=[](const Row& row) {
+            return row.object ? ImGui::GetID(static_cast<const void*>(row.object)) : row.key;
+        };
+        const auto toggle=[&](const Row& row) {
+            if (row.range) storage->SetInt(activeRange,row.open ? -1 : row.occurrence);
+            else if (row.family)
+            {
+                storage->SetInt(activeFamily,row.open ? 0 : int(row.key));
+                storage->SetInt(activeRange,-1);
+            }
+            else if (!row.object) storage->SetBool(row.key,!row.open);
+        };
+        if ((enterResults || focusResults) && !rows.empty()) ImGui::SetWindowFocus();
+        m_treeKeys=ImGui::IsWindowFocused() && !input.AppFocusLost;
+        if (searchChanged) m_treeCursor=0;
+        int cursor=focus;
+        const int rowCount=int(rows.size());
+        if (cursor<0 && m_treeCursor)
+            for (int i=0;i<rowCount;++i)
+                if (rowId(rows[i])==m_treeCursor) { cursor=i; break; }
+        if (cursor<0 && !searchChanged && m_plSel)
+            for (int i=0;i<rowCount;++i)
+                if (rows[i].object==m_plSel) { cursor=i; break; }
+        const int page=std::max(1,int(lines)-(resultsView ? 1 : 2));
+        bool removeRow=false;
+        const bool keyboard=m_treeKeys && !input.WantTextInput && !input.KeyAlt && !input.KeySuper &&
+            !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup) &&
+            !m_fClickPending && !m_fBoxDrag && !m_fLibraryFlying && m_axisDrag<0 && m_paletteDrag<0 && m_prefabDrag<0 &&
+            !input.MouseDown[0] && !input.MouseDown[1] && !input.MouseDown[2];
+        if (keyboard && input.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A,false))
+        {
+            // In a filtered list Ctrl+A is scoped to the current results.
+            const std::set<LO*> matches(results.begin(),results.end());
+            SelectWhere([&](LO* object){ return (!resultsView || matches.count(object)) && FSelectable(object); },false);
+        }
+        else if (rowCount && (keyboard || enterResults))
+        {
+            const auto pressed=[](ImGuiKey a,ImGuiKey b) { return ImGui::IsKeyPressed(a) || ImGui::IsKeyPressed(b); };
+            const bool accept=ImGui::IsKeyPressed(ImGuiKey_Enter,false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter,false) ||
+                              ImGui::IsKeyPressed(ImGuiKey_Space,false);
+            int next=cursor;
+            bool choose=false;
+            if (enterResults || pressed(ImGuiKey_Home,ImGuiKey_Keypad7)) next=0;
+            else if (pressed(ImGuiKey_End,ImGuiKey_Keypad1)) next=rowCount-1;
+            else if (pressed(ImGuiKey_UpArrow,ImGuiKey_Keypad8)) next=cursor<0 ? rowCount-1 : std::max(0,cursor-1);
+            else if (pressed(ImGuiKey_DownArrow,ImGuiKey_Keypad2)) next=std::min(rowCount-1,cursor+1);
+            else if (pressed(ImGuiKey_PageUp,ImGuiKey_Keypad9)) next=std::max(0,cursor-page);
+            else if (pressed(ImGuiKey_PageDown,ImGuiKey_Keypad3)) next=std::min(rowCount-1,std::max(0,cursor)+page);
+            else if (cursor>=0)
+            {
+                const auto& row=rows[cursor];
+                if (pressed(ImGuiKey_LeftArrow,ImGuiKey_Keypad4))
+                {
+                    if (!row.object && row.open) toggle(row);
+                    else for (int i=cursor-1;i>=0;--i)
+                        if (rows[i].depth<row.depth) { next=i; break; }
+                }
+                else if (pressed(ImGuiKey_RightArrow,ImGuiKey_Keypad6))
+                {
+                    if (!row.object && !row.open) toggle(row);
+                    else if (cursor+1<rowCount && rows[cursor+1].depth>row.depth) ++next;
+                }
+                else if (accept && !row.object) toggle(row);
+                else if (row.object && (accept || (!input.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F,false))))
+                {
+                    if (input.KeyCtrl || input.KeyShift) SelectSceneRow(row.object);
+                    else if (FSelected(SceneModelOwner(row.object))) FrameSelected();
+                    else choose=true;
+                }
+                else if (ImGui::IsKeyPressed(ImGuiKey_Delete,false))
+                {
+                    LO* target=row.object ? SceneModelOwner(row.object) : nullptr;
+                    removeRow=target && FSelected(target) && TreeCanDelete();
+                    if (!removeRow) Status(nl ? "Kies eerst een verwijderbare plaatsing." :
+                        "Select a removable placement first.");
+                }
+            }
+            else if (accept) next=0;
+            if (next>=0 && (choose || enterResults || next!=cursor))
+            {
+                cursor=next;
+                if (rows[cursor].object && !input.KeyCtrl) SelectSceneRow(rows[cursor].object);
+                const int start=int(std::ceil(ImGui::GetScrollY()/stride));
+                const int end=int(std::floor((ImGui::GetScrollY()+listHeight)/stride));
+                const int head=!resultsView && start>0 && lines>=4 ? 1 : 0;
+                if (cursor<start+head || cursor>=end || enterResults)
+                {
+                    const int topRow=cursor<start+head || enterResults ? cursor-head : cursor+1-int(lines);
+                    ImGui::SetScrollY(float(std::max(0,topRow))*stride);
+                }
+            }
+        }
+        m_treeCursor=cursor>=0 ? rowId(rows[cursor]) : 0;
+        if (m_fScripted) { m_treeTestCount=rowCount; m_treeTestRow=cursor+1; }
+
         // Keep the nearest section visible when its actual header scrolls out of view.
         const float em = ImGui::GetTextLineHeight(), rowH = stride - 1.f;
         const auto detail = [](const Row& row)
@@ -1328,7 +1792,7 @@ void CEditor::DrawOutliner()
         };
         float pinned = 0;
         const int first = int(std::ceil(ImGui::GetScrollY()/stride));
-        if (first>0 && first+1<int(rows.size()) && lines>=4)
+        if (!resultsView && first>0 && first+1<int(rows.size()) && lines>=4)
         {
             int depth = rows[first+1].depth;
             std::string path;
@@ -1361,7 +1825,7 @@ void CEditor::DrawOutliner()
         clip.Begin(int(rows.size()),stride);
         if (focus>=0)
         {
-            ImGui::SetScrollY(std::max(0.f,float(focus)-std::floor(lines*.4f))*stride);
+            if (!enterResults) ImGui::SetScrollY(std::max(0.f,float(focus)-std::floor(lines*.4f))*stride);
             m_fScrollTree = m_fOutScroll = false;
         }
         const auto* original = m_psw.get();
@@ -1372,31 +1836,30 @@ void CEditor::DrawOutliner()
                 auto* p = row.object;
                 const auto at = ImGui::GetCursorScreenPos();
                 auto* dl = ImGui::GetWindowDrawList();
-                const float y = at.y + rowH*.5f;
-                if (y-em*.5f < dl->GetClipRectMin().y+pinned || y+em*.5f > dl->GetClipRectMax().y)
+                const float middle=at.y+rowH*.5f;
+                const float y=middle-(resultsView ? em*.5f+1.f : 0.f);
+                const float rowTextH=resultsView ? em*2.f+2.f : em;
+                if (middle-rowTextH*.5f < dl->GetClipRectMin().y+pinned || middle+rowTextH*.5f > dl->GetClipRectMax().y)
                 {
                     ImGui::Dummy({0,rowH});
                     continue;
                 }
                 const bool selected = p && FSelected(p);
+                const auto key=rowId(row);
                 if (p) ImGui::PushID(p); else ImGui::PushID(int(row.key));
                 float end = at.x + ImGui::GetContentRegionAvail().x - 3;
-                if (ImGui::Selectable("##scene-row",selected,ImGuiSelectableFlags_AllowDoubleClick,{0,rowH}))
+                const bool click=ImGui::Selectable("##scene-row",selected,0,{0,rowH});
+                if (m_fScripted && ImGui::IsItemVisible()) m_treeTestPoints["click,"+std::to_string(i+1)]=details::center();
+                if (click || ImGui::IsItemClicked(ImGuiMouseButton_Right))
                 {
-                    if (row.range) storage->SetInt(activeRange,row.open ? -1 : row.occurrence);
-                    else if (row.family)
-                    {
-                        storage->SetInt(activeFamily,row.open ? 0 : int(row.key));
-                        storage->SetInt(activeRange,-1);
-                    }
-                    else if (!p) storage->SetBool(row.key,!row.open);
-                    else
-                    {
-                        SelectSceneRow(p);
-                        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) FrameSelected();
-                    }
+                    cursor=i;
+                    m_treeCursor=key;
+                    if (click && p) SelectSceneRow(p);
+                    else if (click) toggle(row);
                 }
-                const float x = at.x + 19 + row.depth * (w<240 ? 10.f : 15.f);
+                if (m_treeKeys && cursor==i)
+                    dl->AddRectFilled({at.x,at.y+1},{at.x+2,at.y+rowH-1},st::u32(gold),1.f);
+                const float x = at.x + (resultsView ? 11 : 19) + row.depth * (w<240 ? 10.f : 15.f);
                 const auto text = st::u32(p && FHidden(p) && !selected ? st::forge::muted : st::forge::text);
                 const auto ink = row.mark==Mark::Root || (row.family && row.open) ? st::u32(gold) : text;
                 const auto pt = [&](float dx,float dy) { return ImVec2(x+dx,y+dy); };
@@ -1408,6 +1871,9 @@ void CEditor::DrawOutliner()
                 }
                 switch (row.mark)
                 {
+                case Mark::Pin:
+                    DrawSceneIcon(dl,pt(-7,-7),.7f,st::u32(0x93D6EB),9);
+                    break;
                 case Mark::Root: case Mark::Folder:
                     dl->AddRectFilled(pt(-6,-5),pt(-1,0),ink,1.2f);
                     dl->AddRectFilled(pt(-6,-3.5f),pt(6,5),ink,1.3f);
@@ -1448,44 +1914,95 @@ void CEditor::DrawOutliner()
                 }
                 const auto ref = detail(row);
                 const LO* owner = p;
-                while (owner && owner->oidInstance<=0) owner=owner->paloParent;
+                while (owner && owner->oidInstance<=0 && owner->paloParent) owner=owner->paloParent;
+                if (owner && owner->oidInstance<=0 && owner->ploNs && owner->ploNs->oidInstance>0) owner=owner->ploNs;
+                const int placement=owner && owner->oidInstance>0 ? int(owner->oidInstance) : 0;
+                const LO* placedRoot = p;
+                while (placedRoot && placedRoot->paloParent) placedRoot=placedRoot->paloParent;
+                const auto repeated=m_repeatKey.find(placedRoot);
                 const auto suffix = row.count ? std::to_string(row.count) :
-                    p && row.occurrence ? "#"+std::to_string(owner && w>=250 ? int(owner->oidInstance) : row.occurrence) : std::string();
+                    p && repeated!=m_repeatKey.end() ? "#"+std::to_string(repeated->second) :
+                    p && (resultsView || row.occurrence) ? "#"+std::to_string(placement ? placement : int(p->oid)) : std::string();
+                if (resultsView && p)
+                {
+                    // A location can exist without a live model. Distinguish it
+                    // from fixed geometry and show only a recorded position.
+                    const bool writable=EditTarget(p)==p;
+                    const bool spatial=TreeCanFrame(p);
+                    const char* status=FHidden(p) ? (nl ? "Verborgen" : "Hidden") :
+                        !spatial ? (nl ? "Geen positie" : "No position") :
+                        row.mark==Mark::Pin ? (nl ? "Laadpunt" : "Load point") : (nl ? "Vast" : "Fixed");
+                    const auto muted=st::u32(selected ? 0xD5E4FD : st::forge::muted);
+                    const float infoY=y+em+2.f;
+                    DrawSceneIcon(dl,{x-6,infoY-6},.6f,writable ? muted : st::u32(gold),writable ? 1 : 19);
+                    const float available=end-x-12;
+                    std::string info=status;
+                    if (spatial)
+                    {
+                        const auto v=PosWorld(p)*.01f;
+                        for (const char* format:{"%s   X %.1f   Y %.1f   Z %.1f m","%s   %.1f, %.1f, %.1f m","%s   %.0f, %.0f, %.0f m"})
+                        {
+                            const auto candidate=Fmt(format,status,v.x,v.y,v.z);
+                            if (ImGui::CalcTextSize(candidate.c_str()).x<=available) { info=candidate; break; }
+                        }
+                        if (info==status)
+                            info=Fmt("%.0f, %.0f, %.0f m",v.x,v.y,v.z);
+                    }
+                    dl->AddText({x+12,infoY-em*.5f},muted,FitSceneLabel(info,available).c_str());
+                    dl->AddLine({at.x+4,at.y+rowH},{end,at.y+rowH},st::u32(st::forge::line,.65f));
+                }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
                 {
                     if (p)
                     {
-                        std::string tip = row.label + (row.occurrence ? "  "+suffix : "") + "\n" +
+                        std::string tip = row.label + (!suffix.empty() ? "  "+suffix : "") + "\n" +
                             Fmt("%s  ·  ID %d",SzClass(p->Cid()),p->oid);
                         if (p->paloParent) tip += std::string(nl ? "\nOnder " : "\nParent  ")+NameOfObject(p->paloParent);
                         else if (!GroupNameOf(p).empty()) tip += "\n"+GroupNameOf(p);
-                        if (owner) tip += Fmt(nl ? "\nInstantie %d" : "\nInstance %d",owner->oidInstance);
-                        if (FHasMatrix(p))
+                        if (placement) tip += Fmt(nl ? "\nPlaatsing %d" : "\nPlacement %d",placement);
+                        if (m_psw->mpproxy.count(p)) tip+=nl ? "\nHet spel laadt dit model wanneer nodig." :
+                            "\nThe game loads this model when needed.";
+                        if (TreeCanFrame(p))
                         {
                             const auto pos=PosWorld(p)*.01f;
                             tip += Fmt("\nX %.2f   Y %.2f   Z %.2f m",pos.x,pos.y,pos.z);
                         }
-                        ImGui::SetTooltip("%s",tip.c_str());
+                        const auto* editable=EditTarget(p);
+                        tip+=!editable ? (nl ? "\nAlleen bekijken" : "\nRead only") :
+                            editable!=p ? (nl ? "\nGedeelde plaatsing" : "\nShared placement") : CanRemove(p)
+                            ? (nl ? "\nBewerkbaar en verwijderbaar" : "\nEditable and removable")
+                            : (nl ? "\nBewerkbaar, verwijderen geblokkeerd" : "\nEditable, removal unavailable");
+                        tip+=nl ? "\nEnter of F brengt de selectie in beeld. Ctrl+klik selecteert meerdere objecten." :
+                            "\nEnter or F frames the selection. Ctrl+click selects multiple objects.";
+                        if (ImGui::BeginTooltip())
+                        {
+                            ImGui::PushTextWrapPos(std::min(400.f,ImGui::GetIO().DisplaySize.x*.65f));
+                            ImGui::TextUnformatted(tip.c_str());
+                            ImGui::PopTextWrapPos();
+                            ImGui::EndTooltip();
+                        }
                     }
                     else if (ImGui::CalcTextSize(row.label.c_str()).x + ImGui::CalcTextSize(ref.c_str()).x +
                              ImGui::CalcTextSize(suffix.c_str()).x + 5.f > end-x-12)
                         ImGui::SetTooltip("%s%s",row.label.c_str(),ref.c_str());
                 }
-                if (!suffix.empty())
+                if (!suffix.empty() && ImGui::CalcTextSize(suffix.c_str()).x+em+6.f<=end-x-12)
                 {
                     end -= ImGui::CalcTextSize(suffix.c_str()).x;
                     const auto muted = selected || (row.family && row.open) ? gold : st::forge::muted;
                     dl->AddText({end,y-em*.5f},st::u32(muted),suffix.c_str());
                     end -= 5.f;
                 }
-                const auto name = FitSceneLabel(row.label,end-x-12-ImGui::CalcTextSize(ref.c_str()).x);
+                const bool showRef=!ref.empty() && ImGui::CalcTextSize(ref.c_str()).x+em<=end-x-12;
+                const auto name = FitSceneLabel(row.label,end-x-12-(showRef ? ImGui::CalcTextSize(ref.c_str()).x : 0.f));
                 dl->AddText({x+12,y-em*.5f},text,name.c_str());
-                if (!ref.empty()) dl->AddText({x+12+ImGui::CalcTextSize(name.c_str()).x,y-em*.5f},st::u32(st::forge::muted),ref.c_str());
+                if (showRef) dl->AddText({x+12+ImGui::CalcTextSize(name.c_str()).x,y-em*.5f},st::u32(st::forge::muted),ref.c_str());
                 if (p) OutlinerContextMenu(p);
                 ImGui::PopID();
             }
         ImGui::PopStyleColor(3);
         ImGui::PopStyleVar();
+        if (removeRow && m_psw.get()==original) DeleteSelection();
     }
     else
 #endif
@@ -1533,6 +2050,12 @@ void CEditor::DrawOutliner()
     }
     ImGui::EndChild();
     ImGui::End();
+    if (m_afterOutliner)
+    {
+        auto action=std::move(m_afterOutliner);
+        m_afterOutliner={};
+        action();
+    }
 }
 
 // ---- the tool strip (left) and the status bar (bottom)

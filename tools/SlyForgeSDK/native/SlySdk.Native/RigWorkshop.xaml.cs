@@ -43,6 +43,9 @@ public partial class RigWorkshop : Window
     internal int ActiveClip => clipIndex;
     internal int ActiveNode => node;
     internal bool SaveWholeProject { get; private set; }
+    internal bool IsGameMotion => nativeMod;
+    internal Action<SafeHouseInstallations.Installation, SafeHouseCharacterIndex.Actor, int>? OpenCatalogClip { get; set; }
+    private Action? chooseSource;
 
     internal static (byte[] Data, int Clip)? EditAnimation(Window owner, byte[] data, string label, bool english,
         Func<GltfModels.Part,Brush> surfaceBrush, int clip = -1, int node = -1)
@@ -67,6 +70,7 @@ public partial class RigWorkshop : Window
         levelSource = levels;
         if (projectSave && !bound) SaveProject.Visibility = Visibility.Visible;
         InitTimelineTools();
+        InitJointDrag();
         Rate.ItemsSource = rates.Select(speed => $"{speed:0.##}×").ToArray();
         Rate.SelectedIndex = 2;
         Rate.SelectionChanged += (_,_) => { playedFrom = time; if (timer.IsEnabled) clock.Restart(); };
@@ -74,6 +78,7 @@ public partial class RigWorkshop : Window
         Timeline.Seek += (path,t) => Guard(() => Seek(t,path));
         Timeline.Retime += (path,key,t) => Guard(() =>
         {
+            if (ReadOnlyMotion) return;
             if (path != kind || Track is not { } track || (uint)key >= track.Times.Length) return;
             if (key > 0 && t <= track.Times[key-1] || key+1 < track.Times.Length && t >= track.Times[key+1])
             {
@@ -85,6 +90,7 @@ public partial class RigWorkshop : Window
         timer.Tick += (_,_) => Guard(Advance);
         foreach (var box in new[] { AxisX,AxisY,AxisZ })
         {
+            box.SetBinding(ToolTipProperty, new System.Windows.Data.Binding(nameof(TextBox.Text)) { Source = box });
             box.GotKeyboardFocus += (_,_) => { if (!syncing) Stop(); };
             box.TextChanged += (_,_) =>
             {
@@ -109,15 +115,23 @@ public partial class RigWorkshop : Window
             if (ValidTint) Swatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Hex.Text));
         };
         View.CameraChanged += (_,_) => DrawRig();
-        View.SizeChanged += (_,_) => DrawRig();
+        View.SizeChanged += (_,_) =>
+        {
+            // The navigation overlays would obscure joints on a short viewport.
+            View.ShowViewCube = View.ActualWidth >= 365 && View.ActualHeight >= 225;
+            View.ShowCoordinateSystem = View.ActualWidth >= 300 && View.ActualHeight >= 198;
+            DrawRig();
+        };
         Loaded += (_,_) => FitModel();
         Closing += (_,e) =>
         {
+            EndJointDrag(cancel:true);
             Stop();
             if (!discard && DialogResult != true && Changed && !ConfirmDiscard()) e.Cancel = true;
         };
-        LoadModel(data,label,replace,initialClip,initialNode);
+        LoadModel(data,label,replace,initialClip,initialNode,levels?.Bound == true);
         InitMotionExport();
+        InitMotionProject();
         if (bound)
         {
             OpenButton.Visibility = Visibility.Collapsed;
@@ -134,7 +148,7 @@ public partial class RigWorkshop : Window
         Redo.Content = T("Opnieuw","Redo");
         Export.Content = T("GLB opslaan…","Save GLB…");
         Export.ToolTip = T("Sla een zelfstandig GLB-bestand op  ·  Ctrl+Shift+S","Save a standalone GLB file  ·  Ctrl+Shift+S");
-        ClipHeading.Text = T("ANIMATIE","ANIMATION");
+        ClipHeading.Text = "CLIPS";
         NameLabel.Text = T("Clipnaam","Clip name");
         NewClip.Content = T("Nieuw","New");
         Duplicate.Content = T("Kopie","Copy");
@@ -215,20 +229,38 @@ public partial class RigWorkshop : Window
         }
     }
 
+    private void FileNote(string label,string file)
+    {
+        // Long paths otherwise take a second status line away from the compact pose panel.
+        Note(label + " · " + (ActualHeight < 630 ? Path.GetFileName(file) : file));
+        Status.ToolTip = label + " · " + file;
+    }
+
     private void Note(string message, bool error = false)
     {
         Status.ToolTip = Status.Text = message;
         Status.Foreground = (Brush)FindResource(error ? "Failure" : "Muted");
     }
 
-    private void LoadModel(byte[] bytes, string label, bool replace, int index = -1, int joint = -1)
+    private void LoadModel(byte[] bytes, string label, bool replace, int index = -1, int joint = -1,
+        bool boundLevel = false)
     {
         var next = new RigWorkshopDocument(bytes);
         if ((uint)index >= next.Animation.Clips.Length || next.Animation.Clips[index].Error != null)
             index = Array.FindIndex(next.Animation.Clips,c => c.Error == null);
         if (index < 0) throw new InvalidDataException(next.Animation.Clips.FirstOrDefault()?.Error ?? "No playable animation.");
         if (!next.Bones.Any(b => b.Id == joint))
-            joint = next.Animation.Clips[index].Channels.FirstOrDefault(c => next.Bones.Any(b => b.Id == c.Node))?.Node ?? next.Bones[0].Id;
+        {
+            var nodes = next.Bones.ToDictionary(b => b.Id);
+            var selected = next.Animation.Clips[index];
+            // Direct catalogue opens bypass OpenLibrarySelection. Respect an explicit source joint.
+            var visible = boundLevel && selected.Channels.Length > 0 ? next.Animation.FirstSkinChannel(selected) : null;
+            joint = visible != null && nodes.ContainsKey(visible.Node) ? visible.Node :
+                selected.Channels.Where(c => nodes.ContainsKey(c.Node))
+                .OrderByDescending(c => nodes[c.Node].Joint)
+                .ThenByDescending(c => c.Path == PathKind.Rotation)
+                .ThenByDescending(c => c.Times.Length).FirstOrDefault()?.Node ?? next.Bones[0].Id;
+        }
         Stop();
         original = next.Data;
         ReplaceProjectModel = replace;
@@ -247,7 +279,7 @@ public partial class RigWorkshop : Window
             : Timeline.ToolTip.ToString()!);
         if (levelSource is { } level)
             Note((level.Bound ? "" : T("Alleen het skelet beweegt. ","Only the skeleton moves. ")) +
-                T("Klik op Zoeken om ook animaties uit je level te bewerken.","Use Find to edit animations from your level as well."));
+                T("Ctrl+F toont alle beschikbare animaties uit dit level.","Ctrl+F shows all available animations from this level."));
     }
 
     private void Refresh(Snapshot state, RigWorkshopDocument next)
@@ -268,15 +300,20 @@ public partial class RigWorkshop : Window
                 joints == doc.Bones.Length ? T($"Botten {joints}",$"Joints {joints}") :
                 T($"Botten {joints}  ·  Onderdelen {doc.Bones.Length-joints}",$"Joints {joints}  ·  Parts {doc.Bones.Length-joints}");
             ShowRig.Content = joints > 0 ? T("Skelet","Skeleton") : T("Punten","Pivots");
+            RefreshTurnTool();
+            MoveLabel.Text = joints > 0 ? T("Sleep bot", "Drag joint") : T("Sleep punt", "Drag pivot");
             Hierarchy.Text = joints > 0 ? T("BOTTEN","JOINTS") : T("DELEN","PARTS");
             if (joints > 0 && joints < doc.Bones.Length) Hierarchy.Text = T("SELECTIE","SELECTION");
-            var clipLabel = doc.Animation.Clips.Length == 1 ? "1 clip" : $"{doc.Animation.Clips.Length} clips";
+            var count = levelSource?.Names.Length ?? doc.Animation.Clips.Length;
+            var clipLabel = count == 1 ? "1 clip" : $"{count} clips";
+            Library.Content = T("Zoek clips","Find clips") + $" ({count})";
+            Library.ToolTip = T("Alle clips van dit model doorzoeken  ·  Ctrl+F","Search all clips for this model  ·  Ctrl+F");
             Meta.ToolTip = Meta.Text = $"{ModelLabel}   ·   {countLabel}   ·   {clipLabel}";
             Clips.ItemsSource = doc.Animation.Clips;
             Clips.SelectedIndex = clipIndex;
             Clips.ToolTip = ActiveMotion.Name;
             ClipName.Text = ActiveMotion.Name;
-            Seconds.Text = ((float)ActiveMotion.Duration).ToString("G8",CultureInfo.CurrentCulture);
+            Seconds.Text = ((float)ActiveMotion.Duration).ToString("R",CultureInfo.CurrentCulture);
             DescribeTracks();
             RevealBone(doc.Bones.Single(b => b.Id == node));
             ReloadBones();
@@ -304,19 +341,27 @@ public partial class RigWorkshop : Window
     }
 
     private Snapshot Current => new(Data,clipIndex,node,kind,time);
-    private void Change(byte[] data, int? clip = null, int? joint = null, double? at = null, PathKind? path = null)
+    private void Change(byte[] data, int? clip = null, int? joint = null, double? at = null, PathKind? path = null,
+        bool loadingLevel = false)
     {
+        if (ReadOnlyMotion && !loadingLevel) { Note(MotionTarget.Text); return; }
         var next = new RigWorkshopDocument(data);
         var index = clip ?? clipIndex;
         if (next.Animation.Clips[index].Error is string error) throw new InvalidDataException(error);
+        // Keep a native clip exportable when its sole last key is moved or removed.
+        if (!loadingLevel && levelSource?.Mod?.Original(NativeOrdinal(index)) is { } original &&
+            Math.Abs(ActiveMotion.Duration-original.Duration) <= 1e-5 &&
+            Math.Abs(next.Animation.Clips[index].Duration-original.Duration) > 1e-5)
+            throw new InvalidDataException(T("Behoud de oorspronkelijke duur voor een spelanimatie.",
+                "Keep the original duration for a game animation."));
         undo.Add(Current);
         while (undo.Count > 1 && (undo.Count > 40 || undo.Sum(s => (long)s.Data.Length) > 64L*1024*1024)) undo.RemoveAt(0);
         redo.Clear();
         Refresh(new(data,index,joint ?? node,path ?? kind,at ?? time),next);
         if (nativeMod)
         {
-            Note(SaveMotionMod.IsEnabled ? T("Ctrl+S bewaart de wijzigingen van deze clip als .sly3mod.",
-                "Ctrl+S saves edits to this clip as a .sly3mod.") : MotionTarget.Text);
+            Note(SaveMotionMod.IsEnabled ? T("Ctrl+S  ·  Project opslaan     Ctrl+E  ·  Mod exporteren",
+                "Ctrl+S  ·  Save project     Ctrl+E  ·  Export mod") : MotionTarget.Text);
             return;
         }
         Note(T("Wijziging toegepast in de studio. Bewaar het model in je project of exporteer als GLB.",
@@ -336,56 +381,136 @@ public partial class RigWorkshop : Window
     private void UndoEdit(object sender, RoutedEventArgs e) => History(undo,redo);
     private void RedoEdit(object sender, RoutedEventArgs e) => History(redo,undo);
 
-    private bool ConfirmDiscard() => MessageBox.Show(this,T("Niet-opgeslagen wijzigingen in de studio weggooien?",
+    private bool ConfirmDiscard() => nativeMod ? ConfirmMotionClose() : MessageBox.Show(this,T("Niet-opgeslagen wijzigingen in de studio weggooien?",
         "Discard unsaved Studio edits?"),Title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private void OpenFile(object sender, RoutedEventArgs e) => Guard(() =>
     {
         Stop();
+        if (chooseSource != null) { chooseSource(); return; }
         var picker = new OpenFileDialog { Filter = "GLB / glTF|*.glb;*.gltf" };
         if (picker.ShowDialog(this) != true || Changed && !ConfirmDiscard()) return;
         var file = picker.FileName;
-        var bytes = File.ReadAllBytes(file);
+        using var stream = File.OpenRead(file);
+        if (stream.Length is < 1 or > GltfMaterialEdit.MaxDocumentBytes)
+            throw new InvalidDataException(T("Kies een model van maximaal 128 MiB.", "Choose a model up to 128 MiB."));
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
         if (Path.GetExtension(file).Equals(".gltf",StringComparison.OrdinalIgnoreCase))
             bytes = GltfMaterialEdit.EmbedGltf(bytes,sidecar => GltfModels.ReadSidecar(Path.GetDirectoryName(file)!,sidecar));
         LoadModel(bytes,Path.GetFileNameWithoutExtension(file),false);
+        RememberGlb(file, bytes);
         levelSource = null;
-        Note(T("Model geopend","Model opened") + " · " + file);
+        FileNote(T("Model geopend","Model opened"),file);
         FitModel();
     });
 
     private void ExportModel(object sender, RoutedEventArgs e) => Guard(() =>
     {
         Stop();
-        if (pending) SetKey();
+        ResolvePendingPose();
         var picker = new SaveFileDialog { Filter = "GLB|*.glb", FileName = Path.GetFileNameWithoutExtension(ModelLabel) + "-studio.glb" };
         if (picker.ShowDialog(this) != true) return;
         SaveGlbCopy(picker.FileName);
     });
 
+    // Remember the original bytes, before a static model is seeded with an animation.
+    private readonly Dictionary<string,string> glbRevisions = new(StringComparer.OrdinalIgnoreCase);
+    internal void RememberGlb(string path, byte[] raw)
+    {
+        if (Path.GetExtension(path).Equals(".glb",StringComparison.OrdinalIgnoreCase))
+            glbRevisions[Path.GetFullPath(path)] = MotionProject.Hash(raw);
+    }
+
     internal void SaveGlbCopy(string path)
     {
         Stop();
-        if (pending) SetKey();
+        ResolvePendingPose();
         var target = Path.GetFullPath(path);
-        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        if (!Path.GetExtension(target).Equals(".glb",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(T("Kies een .glb-bestand.", "Choose a .glb file."));
+        ProjectArchive.ValidatePath(Path.GetFileName(target));
+        var before = File.Exists(target) ? ProjectArchive.FileHash(target) : null;
+        var conflict = T("Dit model is intussen gewijzigd. Bewaar een nieuwe kopie.",
+            "This model changed on disk. Save a new copy.");
+        if (glbRevisions.TryGetValue(target,out var prior) && prior != before) throw new IOException(conflict);
+        var temp = Path.Combine(Path.GetDirectoryName(target)!, $".sly-rig-{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllBytes(temp,Data);
-            File.Move(temp,target,true);
+            using (var stream = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                stream.Write(Data);
+                stream.Flush(flushToDisk:true);
+            }
+            if (before == null) File.Move(temp,target);
+            else
+            {
+                if (ProjectArchive.FileHash(target) != before) throw new IOException(conflict);
+                File.Replace(temp,target,null);
+            }
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
+        RememberGlb(target,Data);
         original = Data;
-        Note(T("GLB opgeslagen","GLB saved") + " · " + target);
+        FileNote(T("GLB opgeslagen","GLB saved"),target);
     }
 
     private void Commit(object sender, RoutedEventArgs e) => Guard(() =>
     {
         Stop();
-        if (pending) SetKey();
+        ResolvePendingPose();
         SaveWholeProject = sender == SaveProject && SaveProject.Visibility == Visibility.Visible;
         DialogResult = true;
     });
 
-    internal void CloseTest() { discard = true; Close(); }
+    internal void EnableSourcePicker(Action choose)
+    {
+        chooseSource = choose;
+        OpenButton.Visibility = Visibility.Visible;
+        OpenButton.Content = T("Model kiezen…", "Change model…");
+        OpenButton.ToolTip = T("Personages, projectmodellen en GLB of glTF  ·  Ctrl+O",
+            "Characters, project models and GLB or glTF files  ·  Ctrl+O");
+    }
+
+    internal bool AcceptSourceChange()
+    {
+        if (Changed && !ConfirmDiscard()) return false;
+        CloseWithoutCommit();
+        return true;
+    }
+
+    private CancellationTokenSource? switchingClip;
+
+    internal async Task<RigWorkshop?> ResolveCatalogClip(Func<CancellationToken, Task<RigWorkshop>> prepare)
+    {
+        if (switchingClip != null || !IsVisible) return null;
+        using var request = new CancellationTokenSource();
+        switchingClip = request;
+        Stop();
+        Surface.IsEnabled = false;
+        Note(T("Levelanimatie laden…  Esc annuleert.", "Loading level animation…  Esc cancels."));
+        void CancelLoad(object? sender, EventArgs e) => request.Cancel();
+        Closed += CancelLoad;
+        try
+        {
+            var editor = await prepare(request.Token);
+            if (!request.IsCancellationRequested && IsVisible) return editor;
+            editor.CloseWithoutCommit();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            Note(T("Laden geannuleerd.", "Loading cancelled."));
+        }
+        catch (Exception issue) when (RigSourcePicker.CanReport(issue)) { Note(issue.Message, true); }
+        finally
+        {
+            Closed -= CancelLoad;
+            switchingClip = null;
+            Surface.IsEnabled = true;
+        }
+        return null;
+    }
+
+    internal void CloseWithoutCommit() { discard = true; Close(); }
+    internal void CloseTest() => CloseWithoutCommit();
 }

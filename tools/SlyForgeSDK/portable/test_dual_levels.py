@@ -66,6 +66,13 @@ def objects(region):
     return b"\x00\x00" if region == "Europe" else struct.pack("<hBhihi", 1, 0, 8, 1, -1, 0)
 
 
+def sized_group(size):
+    # One object with a bounded body, so rejection tests isolate byte limits.
+    data = bytearray(size)
+    struct.pack_into("<hBhihi", data, 0, 1, 0, 8, 1, -1, size - 15)
+    return data
+
+
 def placement(group_id):
     groups = bytearray(92)
     struct.pack_into("<h", groups, 2, 1)
@@ -251,11 +258,18 @@ def main(cli, portable, root):
     extra = dict(level("USA"), path=level("USA")["path"].replace("001 ", "009 "))
     inventory["USA"].append(extra)
     reject(dict(manifest, levelParts=inventory), {**blobs, "files/Regional/USA/" + extra["path"]: b"\x00\x00"})
-    six = bytes(6 * 1024 * 1024)
-    full = {names[r]: six for r in EDITIONS}
-    assert len(lib("inspect", package(files, root / "limit.sly3mod", manifest, manifest["levelParts"], full))["LevelParts"]) == 2
-    reject(manifest, {**full, names["USA"]: six + b"\x00"})
-    print("PASS shared limits at 16 parts and 12 MiB, rejected 17 parts and one extra byte", flush=True)
+    mib = 1024 * 1024
+    reject(manifest, {**valid_blobs, names["USA"]: sized_group(64 * mib + 1)})
+    # Three 64 MiB groups and two 32 MiB groups span both regional sets.
+    # Reuse buffers to avoid keeping the entire package in the Python process.
+    parts = {"Europe": inventory["Europe"][:2], "USA": inventory["USA"][:3]}
+    keys = [f"files/Regional/{r}/" + part["path"] for r in EDITIONS for part in parts[r]]
+    large, half = sized_group(64 * mib), sized_group(32 * mib)
+    full = dict(zip(keys, [large, large, large, half, half]))
+    path = package(files, root / "limit.sly3mod", manifest, parts, full)
+    assert len(lib("inspect", path)["LevelParts"]) == 5
+    reject(dict(manifest, levelParts=parts), {**full, keys[-1]: sized_group(32 * mib + 1)})
+    print("PASS 16 level parts, 64 MiB per object group, 256 MiB across editions and all three limits +1", flush=True)
 
 
 if __name__ == "__main__":

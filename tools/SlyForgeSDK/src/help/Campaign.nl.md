@@ -2,6 +2,20 @@
 
 Een campagne combineert een startpunt, werelden, missies, personages, dialogen, tussenfilmpjes, menu’s, voortgang en een einde. SlyForge bewaart de bewerkbare delen in je `.slyn`. SafeHouse laadt de speelbare delen uit `.sly3mod` tegen één gekoppelde installatie.
 
+## Maak een speelbare route in Campagnestudio
+
+1. Open **Campagnestudio**. Kies **Eerste hoofdstuk maken** of laad **Voorbeeld** voor een route met twee levels. Vul pakketnaam, auteur, versie en eindtekst in.
+2. Elk hoofdstuk heeft een eigen zone. Verander de volgorde met de pijlen bij de hoofdstukken. De groene uitgang leidt naar de blauwe start van het volgende hoofdstuk. Na de laatste uitgang keert de speler terug naar het vertrekpunt.
+3. Voeg rechts missies en doelen toe. Kies **Doel** en klik op een vak. Kies aankomst of een verblijfsduur van 1–10 seconden. Wie het vak te vroeg verlaat, moet de tijd opnieuw volmaken. Een nummer in een goudkleurig vak hoort bij de gekozen missie. Een stip markeert een doel van een andere missie.
+4. Bewerk de kaart met **Start**, **Uitgang**, **+12 cm** en **−12 cm**. Een vak is 5 × 5 meter. De hoogte loopt van 0 tot 36 cm. Met **Ctrl+Z** maak je wijzigingen ongedaan, met **Ctrl+Y** voer je ze opnieuw uit.
+5. Bewaar de bewerkbare `.slyn`. Via **Openen** in Campagnestudio kun je verder werken. Het project bevat de route en de gegenereerde C++-broncode. Een onvolledig ontwerp kun je al opslaan. Als de broncode apart is aangepast, blijft die behouden. Een kopie of export uit Campagnestudio gebruikt uitsluitend de campagnegegevens.
+6. Koppel PAL of USA op **Start** en selecteer een hoofdstuk. **F5** maakt een tijdelijke versie die daar begint. Beoordeel eerst de gevraagde rechten. Na het sluiten verdwijnen de testbibliotheek en de testvoortgang.
+7. **Exporteer .sly3mod** maakt één pakket voor beide edities. Importeer het via **Mods** in een SafeHouse-versie met ondersteuning voor de gastfuncties voor terrein, levels, HUD en missies. Beoordeel en activeer het pakket. Ga te voet op een vrije plek staan. Houd **R1 + D-pad omlaag** 0,7 seconde vast om te starten of te stoppen. De witte markering op de kaart is je positie. Ga naar het gemarkeerde goudkleurige doel en daarna naar de groene uitgang.
+
+De engine ondersteunt vier zones van 6 × 6 vakken per levelbeschrijving. De editor biedt acht opeenvolgende missies per zone en acht doelen per missie. Spelteksten mogen maximaal 31 afdrukbare ASCII-tekens bevatten, zonder `&`. Het pakket bewaart hoofdstuk, missie en volgend doel in zijn eigen opslag. Bij hervatten vertrek je bij de ingang van het hoofdstuk. Na het einde begin je opnieuw. Als de campagnegegevens veranderen, vervalt het oude controlepunt.
+
+De route gebruikt de bestuurde speler in de huidige spelwereld. De oorspronkelijke wereldlijst, missies en opgeslagen spellen blijven behouden. De volgende gedeelten gaan over de afzonderlijke gereedschappen voor een bestaande scène.
+
 ## Maak eerst één speelbare scène
 
 1. Kies op **Start** PAL of USA en maak een nieuw project. Geef het een eigen naam, auteur, versie en omslag onder **Projectgegevens**.

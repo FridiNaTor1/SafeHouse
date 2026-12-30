@@ -102,9 +102,7 @@ public partial class MainWindow
                 return T("Open een opgeslagen C- of C++-mod om code en assets te volgen.",
                     "Open a saved C or C++ mod to watch code and assets.");
             if (host.HasUnsupportedGuestChanges) return host.UnsupportedGuestChanges;
-            if (host.LevelBoundTest) return host.GuestLevelTestHint;
-            if (ObjectSamples.Mode(host.project) != null)
-                return T("Gebruik F5 voor een vlieg- of watertest.", "Use F5 for a flight or water test.");
+            if (host.LevelBoundTest) return host.BoundPlaytestHint;
             if (test != null && (test.Workspace != host.guestWorkspace || host.activeInstallation?.Region != test.Region))
                 return T("De actieve live test hoort bij een ander project of een andere editie.",
                     "The running live test belongs to a different project or edition.");

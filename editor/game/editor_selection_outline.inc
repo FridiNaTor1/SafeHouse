@@ -194,7 +194,11 @@ void CEditor::DrawSelectionOutline()
         const size_t begin = cache.surfaces.size();
         for (size_t k = 0; k < count; ++k)
         {
-            if (m_apalo[k] != owner) continue;
+            if (m_apalo[k] != owner)
+            {
+                const auto proxy=m_sceneProxyOwners.find(m_apalo[k]);
+                if (proxy==m_sceneProxyOwners.end() || proxy->second!=owner) continue;
+            }
             const auto& placement = m_scene.aglobset[k];
             if (!placement.pglobset || !(placement.gAlpha > 0.f) || placement.irtgt >= 0) continue;
             const auto& groups = placement.pglobset->aglob;

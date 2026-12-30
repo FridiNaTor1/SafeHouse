@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Compare Sly 3 game captures from OpenGL and Vulkan in Venice. Download four built-in profiles or edit Luna Notte in SlyForge Shader Studio.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file: blob:; base-uri 'none'; form-action 'none'">
 <title>Venetië bij nacht · Shader Studio · SlyForge</title>
 <style>
 :root {
@@ -27,13 +28,20 @@ h1 { font:normal clamp(2.35rem,4vw,3.8rem)/1.2 Georgia,"Times New Roman",serif; 
 h2 { font-size:1.12rem; font-weight:600; letter-spacing:-.02em }
 .wrap { width:min(94%,1352px); margin:auto }
 .bar { border-bottom:1px solid #ffffff1c }
-.bar>div,.brand,.intro,.controls,.segment,.tools,.rail-head,.files,.compare,.help-head { display:flex; align-items:center }
+.bar>div,.brand,.intro,.controls,.segment,.tools,.rail-head,.files,.compare,.help-head,.bar-actions,.luna,.luna-actions { display:flex; align-items:center }
 .bar>div,.intro,.tools,.rail-head,.help-head { justify-content:space-between; gap:16px }
 .bar>div { min-height:74px }
 .brand { font-weight:750; font-size:1.32rem; letter-spacing:-.035em; gap:12px }
 .brand svg { width:40px; height:40px; color:var(--gold); stroke-width:1.65 }
 .brand span { display:flex; align-items:center; gap:12px }
 .brand small { font-size:.94rem; font-weight:500; color:var(--muted); letter-spacing:0; padding-left:14px; border-left:1px solid #8a9eb655 }
+.brand:not([href]) { cursor:default; background:none }
+.bar-actions { gap:8px }
+.bar-actions .editor,.to-luna { color:var(--gold); padding:0 12px }
+.to-luna { color:#94eee4 }
+.bar-actions .segment button { min-height:38px; min-width:40px; padding:0 10px; font-size:.8rem }
+.skip { position:absolute; left:12px; top:-100px; background:var(--surface); padding:0 12px; z-index:3 }
+.skip:focus-visible { top:10px }
 #instructions { padding:0 12px; color:var(--muted) }
 .intro { align-items:flex-end; padding:clamp(22px,4vh,44px) 0 24px }
 .eyebrow,legend,.file-title { color:var(--gold); text-transform:uppercase; font-size:.7rem; font-weight:700; letter-spacing:.14em }
@@ -43,29 +51,29 @@ h2 { font-size:1.12rem; font-weight:600; letter-spacing:-.02em }
 fieldset { border:none; min-width:0 }
 legend { color:var(--muted); margin:0 0 5px 4px; letter-spacing:.085em }
 .segment { padding:3px; border-radius:13px; border:1px solid var(--edge); background:#07111d99; gap:3px }
-.segment button { flex:1 0 auto; padding:0 17px; min-height:36px; color:var(--muted) }
+.segment button { flex:1 0 auto; padding:0 17px; min-height:40px; color:var(--muted) }
 .segment button[aria-pressed=true] { color:#fff1d6; background:#344051; box-shadow:inset 0 0 0 1px #ffcf7838 }
 .work { display:grid; grid-template-columns:minmax(0,1fr) clamp(294px,25vw,356px); gap:clamp(16px,1.65vw,26px); align-items:start }
 #pane,.rail,dialog { background:var(--surface); color:var(--text); border-radius:20px; border:1px solid var(--edge); box-shadow:0 14px 40px #0002 }
 #pane { overflow:hidden }
-#stage { --point:50%; position:relative; isolation:isolate; background:#050b13; aspect-ratio:16/9; overflow:hidden; user-select:none; -webkit-user-select:none }
-#stage img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; display:block }
-#left-image { clip-path:inset(0 calc(100% - var(--point)) 0 0) }
+#stage,#quay { --point:50%; position:relative; isolation:isolate; background:#050b13; aspect-ratio:16/9; overflow:hidden; user-select:none; -webkit-user-select:none }
+#stage img,#quay img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; display:block }
+#left-image,#quay-left { clip-path:inset(0 calc(100% - var(--point)) 0 0) }
 .layer { visibility:hidden }
 .ready .layer { visibility:visible }
 .line { position:absolute; left:var(--point); top:0; bottom:0; width:2px; transform:translateX(-1px); box-shadow:0 0 5px #000a; background:#ffe5ac }
 .handle { position:absolute; left:clamp(24px,var(--point),100% - 24px); top:50%; width:44px; height:44px; background:var(--gold); border-radius:50%; display:grid; place-items:center; transform:translate(-50%,-50%); color:#172130; box-shadow:0 0 0 3px #0f172b8f,0 5px 18px #0005 }
 .handle svg { width:26px; height:26px; stroke-width:2.1 }
-#divider { position:absolute; z-index:2; left:0; top:0; display:block; appearance:none; -webkit-appearance:none; width:100%; height:100%; opacity:0; margin:0; cursor:ew-resize; touch-action:pan-y pinch-zoom }
-#divider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; height:44px; width:1px }
-#divider::-moz-range-thumb { border:0; height:44px; width:1px }
-#divider:focus-visible~.handle { outline:3px solid #fff; outline-offset:5px }
-#divider:hover~.handle,#divider:active~.handle { background:#ffe2ae }
+input[type=range] { position:absolute; z-index:2; left:0; top:0; display:block; appearance:none; -webkit-appearance:none; width:100%; height:100%; opacity:0; margin:0; cursor:ew-resize; touch-action:pan-y pinch-zoom }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; height:44px; width:1px }
+input[type=range]::-moz-range-thumb { border:0; height:44px; width:1px }
+input[type=range]:focus-visible~.handle { outline:3px solid #fff; outline-offset:5px }
+input[type=range]:hover~.handle,input[type=range]:active~.handle { background:#ffe2ae }
 .label { position:absolute; bottom:16px; background:#06111fe6; border:1px solid #ffffff40; border-radius:8px; padding:6px 12px; font-weight:600; font-size:.83rem; color:white; box-shadow:0 1px 5px #0003 }
-#left-label { left:16px }
-#right-label { right:16px; color:var(--gold) }
-#message { position:absolute; inset:0; display:grid; place-content:center; font-size:.95rem; padding:20px; text-align:center; color:var(--muted) }
-.ready #message,[hidden] { display:none !important }
+#left-label,#quay-before { left:16px }
+#right-label,#quay-after { right:16px; color:var(--gold) }
+#message,#quay-message { position:absolute; inset:0; display:grid; place-content:center; font-size:.95rem; padding:20px; text-align:center; color:var(--muted) }
+.ready #message,.ready #quay-message,[hidden] { display:none !important }
 .tools { min-height:72px; gap:8px; padding:10px 16px; flex-wrap:wrap }
 .tools button,#middle { color:var(--muted); padding:0 10px }
 .tools button svg { width:18px }
@@ -77,6 +85,9 @@ option { color:white; background:#0c1a2a }
 #middle { font-variant-numeric:tabular-nums }
 .caption { display:flex; gap:8px; padding:13px 3px 0; color:var(--muted); font-size:.88rem; align-items:flex-start }
 .caption svg { margin-top:1px; color:var(--gold) }
+.capture { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; margin:12px 3px 0; color:var(--muted); font-size:.85rem }
+.capture strong { font-weight:600; color:var(--gold) }
+.capture+.caption { padding-top:5px }
 .rail { padding:19px; display:flex; flex-direction:column; gap:16px; align-self:stretch }
 .rail-head { gap:8px }
 .rail-head span { font-size:.78rem; color:var(--muted) }
@@ -106,7 +117,39 @@ option { color:white; background:#0c1a2a }
 .files a:first-child small { color:#514022 }
 .files a:first-child:hover { background:#ffe2ad }
 .files a:last-child:hover { border-color:var(--gold) }
-aside { padding:19px 0 27px; color:var(--dim); font-size:.86rem }
+aside { padding:19px 0 27px; color:var(--muted); font-size:.91rem }
+.luna { display:block; padding:clamp(16px,2.4vw,32px); margin-bottom:32px; border-radius:18px; border:1px solid #384e66; background:radial-gradient(ellipse at 4% 5%,#253956,transparent 58%),#0f1d2e; scroll-margin-top:16px }
+.luna .eyebrow { color:#82e2d9; margin-bottom:3px }
+.luna .eyebrow::before { content:none }
+.luna h2 { font:normal 2.2rem/1.2 Georgia,"Times New Roman",serif }
+.luna-heading { display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between; margin-bottom:18px }
+.luna-body { display:grid; grid-template-columns:minmax(0,1fr) clamp(305px,31%,385px); gap:clamp(18px,2.4vw,32px) }
+.luna-body p,.luna-body details,.sources { font-size:.92rem; color:var(--muted); overflow-wrap:anywhere }
+.luna-body strong { color:var(--text) }
+.luna-stage { background:#091625; border-radius:15px; border:1px solid #3b5068; overflow:hidden }
+.sources { display:grid; grid-template-columns:1fr auto 1fr; gap:10px; align-items:center; padding:12px }
+.sources label,.slot { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; justify-content:center; min-width:0 }
+.sources select,.sources button { padding:0 10px; color:var(--text); font-weight:600; background:#192c42; border:1px solid #435b74; border-radius:10px; min-height:44px; font-size:.88rem }
+.sources select { appearance:auto; -webkit-appearance:menulist }
+.sources button { color:var(--gold); min-width:44px }
+.sources button:hover,.sources select:hover { background:#284361 }
+.sources button:disabled { opacity:.45; cursor:default }
+.luna-body details,.luna-body p { margin-top:11px }
+.luna-body summary,.sample-link { cursor:pointer; color:#94eee4; font-weight:600 }
+.sample-link { margin-top:5px }
+.sample-link+details { margin-top:0 }
+.luna-body details code { font-size:.81rem }
+.luna-body #quay-error { color:#ffb19b }
+.level-capture h3 { margin:0; font-size:1.28rem; font-weight:600; letter-spacing:-.02em }
+.level-capture .primary { display:flex; color:var(--bg); background:var(--gold); padding:10px 12px; margin:16px 0 6px }
+.level-capture .primary:hover { color:var(--bg); background:#ffe2ae }
+.luna-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 10px }
+.luna-actions a { min-height:44px; padding:0 4px; font-size:.9rem; color:#94eee4 }
+.luna-actions b { grid-column:1/-1; margin:6px 0 2px; padding-top:14px; border-top:1px solid #344962; font-size:.88rem; font-weight:600 }
+.luna-actions [download] { color:var(--text); gap:5px; background:#172a40 }
+.luna-actions [download]:hover { background:#284361 }
+.luna-actions [download] svg { color:var(--gold); width:17px }
+.luna-actions code { font-size:.85rem; color:var(--muted) }
 dialog { width:min(520px,94%); max-width:none; padding:22px; max-height:94dvh }
 dialog::backdrop { background:#030914df; backdrop-filter:blur(5px) }
 dialog[open] { margin:auto }
@@ -141,6 +184,8 @@ li::marker { color:var(--gold); font-weight:700 }
 }
 @media(max-width:930px){
  .wrap { width:min(94%,810px) }
+ .luna-body { grid-template-columns:minmax(0,1fr) }
+ .level-capture { border-top:1px solid #384e66; padding-top:16px }
  .work { grid-template-columns:minmax(0,1fr) }
  .profiles { grid-template-rows:auto; grid-template-columns:repeat(4,minmax(0,1fr)) }
  .profile { display:block; padding:7px; align-self:stretch; height:100% }
@@ -157,9 +202,11 @@ li::marker { color:var(--gold); font-weight:700 }
  .intro { flex-direction:column; align-items:flex-start; gap:18px }
  .controls { width:100%; gap:14px }
  fieldset { flex:1 }
- .segment button { flex:1 0 0; min-height:39px }
+ .controls .segment button { flex:1 0 0 }
  .bar>div { gap:4px }
  .brand small { border:none; padding:0; font-size:.78rem }
+ .bar-actions { gap:3px }
+ .bar-actions .editor,.to-luna { padding:0 6px; font-size:.85rem }
  .brand span { display:grid; gap:0; line-height:1.25 }
  .profile strong { font-size:.86rem }
 }
@@ -171,13 +218,16 @@ li::marker { color:var(--gold); font-weight:700 }
  .bar>div { min-height:64px }
  .brand { font-size:1.16rem; gap:7px }
  .brand svg { width:34px; height:34px }
- #instructions { padding:0 6px; font-size:.82rem }
+ #instructions { padding:0; width:42px }
+ #instructions span { display:none }
+ .bar-actions .segment button { min-width:36px; padding:0 5px }
+ .bar-actions .editor { padding:0 4px; gap:3px }
  .intro { gap:15px; padding:18px 0 14px }
  .eyebrow { font-size:.66rem; margin-bottom:4px }
  h1 { font-size:clamp(1.95rem,8vw,2.4rem) }
  .controls { gap:8px }
  fieldset:first-child { flex:.95 }
- .segment button { padding:0 5px; font-size:.79rem; min-height:38px }
+ .segment button { padding:0 5px; font-size:.79rem }
  legend { font-size:.64rem }
  #pane,.rail { border-radius:14px }
  .tools { gap:4px; padding:8px; min-height:60px }
@@ -188,12 +238,30 @@ li::marker { color:var(--gold); font-weight:700 }
  select { font-size:.84rem; padding:0 24px 0 8px }
  .select svg { right:6px; width:14px }
  .label { font-size:.73rem; padding:4px 8px; bottom:8px }
- #left-label { left:8px }
- #right-label { right:8px }
+ #left-label,#quay-before { left:8px }
+ #right-label,#quay-after { right:8px }
  .handle { width:36px; height:36px }
  .handle svg { width:22px; height:22px }
  .caption { font-size:.8rem; padding:10px 0 0; gap:6px }
  .caption svg { width:16px; height:16px }
+ .capture { margin:10px 0 0; font-size:.8rem; gap:2px 8px }
+ .luna { padding:14px; border-radius:14px }
+ .luna-heading .segment { width:100% }
+ .luna-heading .segment button { flex:1 1 0; min-height:44px }
+ .luna-body p,.luna-body details,.sources { font-size:.85rem }
+ .sources { padding:8px; gap:5px }
+ .sources label,.slot { flex-direction:column }
+ .sources label { font-size:.76rem }
+ .sources select,.sources button { padding:0 3px; font-size:.78rem }
+ .sources select { width:100% }
+ .sources .slot button { width:100%; line-height:1.25 }
+ .sources small { font-size:.7rem }
+ #quay-message { font-size:.86rem }
+ .luna-actions { gap:4px 8px }
+ .luna-actions a { font-size:.86rem; text-align:center }
+ .luna-actions a:not([download]) { grid-column:1/-1 }
+ .luna-actions a[download] { gap:4px; padding:0 }
+ .luna-actions code { font-size:.78rem }
  .rail { padding:12px }
  .profiles { grid-template-columns:repeat(2,minmax(0,1fr)) }
  .profile .preview { aspect-ratio:2.3; margin-bottom:6px }
@@ -202,6 +270,15 @@ li::marker { color:var(--gold); font-weight:700 }
  .file-title { margin-bottom:8px; font-size:.68rem }
  .files a { min-height:52px; padding:7px }
  aside { padding:13px 1px 20px; font-size:.79rem }
+}
+@media(max-width:495px) {
+ .bar-actions .editor { display:none }
+ .to-luna { padding:0 4px; font-size:.79rem; white-space:nowrap }
+}
+@media(max-width:415px) {
+ .brand svg,.bar-actions .editor svg { display:none }
+ .bar-actions .editor { padding:0 6px }
+ .bar-actions .segment button { min-width:34px }
 }
 @media(max-width:385px) {
  .controls { gap:5px }
@@ -215,7 +292,7 @@ li::marker { color:var(--gold); font-weight:700 }
  .rail-head span { font-size:.74rem }
 }
 @media(max-height:500px) and (orientation:landscape) {
- #zoom { width:min(96vw,calc((100dvh - 74px) * 16 / 9)) }
+ #zoom { width:min(96vw,max(290px,calc((100dvh - 74px) * 16 / 9))) }
  #zoom .tools { min-height:52px; padding:4px 7px }
  #zoom .wide { display:none }
  #zoom #expand { min-width:42px }
@@ -224,6 +301,7 @@ li::marker { color:var(--gold); font-weight:700 }
  .segment button[aria-pressed=true],.profile[aria-pressed=true] { outline:2px solid Highlight; outline-offset:-3px }
  .handle,.line { forced-color-adjust:none }
 }
+@media(prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important } }
 </style>
 </head>
 <body>
@@ -232,31 +310,43 @@ li::marker { color:var(--gold); font-weight:700 }
   <symbol id="i-expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
   <symbol id="i-done" viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.8A9 9 0 0 1 8.2 4 9 9 0 1 0 20 15.8ZM16 3v6m-3-3h6m1 4v2m-1-1h2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
 </svg>
+<a class="skip" href="#comparison" data-en="Skip to comparison">Naar de vergelijking</a>
 <header class="bar">
   <div class="wrap">
-    <div class="brand">
+    <a class="brand" id="hub" data-site-link href="../slyforge/#shaders">
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m20 3 14 11H6L20 3ZM9 14l3 16h16l3-16M17 18l1 8m5-8-1 8M6 34q4-2 7 0t7 0 7 0 7 0"/><path d="M20 3V1M5 8l4 2m26-2-4 2"/></svg>
       <span>SlyForge <small>Shader Studio</small></span>
+    </a>
+    <div class="bar-actions">
+      <a class="to-luna" data-online hidden href="#luna">Luna Notte</a>
+      <a class="editor" data-online hidden data-site-link href="../slyforge/lab/?preset=luna-notte&amp;strength=65" aria-label="Bewerk Luna Notte in de GLSL-editor" data-aria-en="Edit Luna Notte in the GLSL editor">Editor <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <button id="instructions" type="button" aria-haspopup="dialog" aria-label="Zo werkt het" data-aria-en="How to compare">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.8 2.1Q12 12 12 13.6m0 3h.01"/></svg>
+        <span data-en="How to compare">Zo werkt het</span>
+      </button>
+      <div class="segment" role="group" aria-label="Taal" data-aria-en="Language">
+        <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+        <button type="button" data-language="nl" lang="nl" aria-label="Nederlands" aria-pressed="true">NL</button>
+      </div>
     </div>
-    <button id="instructions" type="button" aria-haspopup="dialog">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.8 2.1Q12 12 12 13.6m0 3h.01"/></svg>
-      Zo werkt het
-    </button>
   </div>
 </header>
-<main class="wrap">
+<main class="wrap" id="comparison">
   <div class="intro">
     <div>
-      <p class="eyebrow">Sly 3 · Shadergalerij</p>
-      <h1>Venetië bij nacht</h1>
+      <p class="eyebrow" data-en="Sly 3 · Game captures">Sly 3 · Spelopnamen</p>
+      <h1 data-en="Venice at night">Venetië bij nacht</h1>
     </div>
     <div class="controls">
       <fieldset>
-        <legend>Camerastand</legend>
+        <legend data-en="Camera">Camerastand</legend>
         <div class="segment" id="angles">
-          <button type="button" data-value="122" aria-pressed="false">Steeg</button>
-          <button type="button" data-value="192" aria-pressed="true">Brug</button>
+          <button type="button" data-value="122" data-en="Alley" aria-pressed="false">Steeg</button>
+          <button type="button" data-value="192" data-en="Bridge" aria-pressed="true">Brug</button>
         </div>
       </fieldset>
       <fieldset>
@@ -271,11 +361,11 @@ li::marker { color:var(--gold); font-weight:700 }
   <div class="work">
     <div>
       <div id="dock">
-        <section id="pane" aria-label="Beeldvergelijking">
+        <section id="pane" aria-label="Beeldvergelijking" data-aria-en="Image comparison">
           <div id="stage">
             <img class="layer" id="right-image" alt="" draggable="false">
             <img class="layer" id="left-image" alt="" draggable="false">
-            <input id="divider" class="layer" type="range" min="0" max="100" step="1" value="50" aria-label="Positie van de scheidingslijn" aria-describedby="hint">
+            <input id="divider" class="layer" type="range" min="0" max="100" step="1" value="50" aria-label="Positie van de scheidingslijn" data-aria-en="Comparison divider" aria-describedby="hint">
             <div class="layer line" aria-hidden="true"></div>
             <div class="layer handle" aria-hidden="true"><svg><use href="#i-compare"/></svg></div>
             <span class="layer label" id="left-label" aria-hidden="true"></span>
@@ -284,13 +374,13 @@ li::marker { color:var(--gold); font-weight:700 }
           </div>
           <div class="tools">
             <label class="compare">
-              <span>Links</span>
+              <span data-en="Left">Links</span>
               <span class="select">
-                <select id="baseline" aria-label="Profiel links"></select>
+                <select id="baseline" aria-label="Profiel links" data-aria-en="Left profile"></select>
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
               </span>
             </label>
-            <button type="button" id="middle" aria-label="Zet de schuif in het midden" title="Zet de schuif in het midden">
+            <button type="button" id="middle" aria-label="Zet de schuif in het midden" data-aria-en="Centre the divider" title="Zet de schuif in het midden">
               <svg aria-hidden="true"><use href="#i-compare"/></svg>50 / 50
             </button>
             <button type="button" id="expand" aria-label="Vergroot vergelijking" title="Vergroot vergelijking" aria-haspopup="dialog">
@@ -299,65 +389,168 @@ li::marker { color:var(--gold); font-weight:700 }
           </div>
         </section>
       </div>
+      <p class="capture"><strong id="source"></strong><span id="quality"></span></p>
       <p class="caption" id="hint">
         <svg aria-hidden="true"><use href="#i-compare"/></svg>
-        <span>Sleep de lijn of gebruik de pijltjestoetsen. Kies links een ander profiel om twee stijlen te vergelijken.</span>
+        <span data-en="Drag the line or use the arrow keys. Select another profile on the left to compare two styles.">Sleep de lijn of gebruik de pijltjestoetsen. Kies links een ander profiel om twee stijlen te vergelijken.</span>
       </p>
     </div>
     <section class="rail" aria-labelledby="gallery-title">
       <div class="rail-head">
-        <h2 id="gallery-title">Shaderprofielen</h2>
-        <span>Rechts in beeld</span>
+        <h2 id="gallery-title" data-en="Built-in profiles">Ingebouwde profielen</h2>
+        <span data-en="Right side">Rechts</span>
       </div>
-      <div id="profiles" class="profiles" role="group" aria-label="Profiel rechts"></div>
+      <div id="profiles" class="profiles" role="group" aria-label="Profiel rechts" data-aria-en="Right profile"></div>
       <div class="resources">
         <p id="selected" class="file-title"></p>
         <div class="files">
-          <a id="package" download><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Pakket</span><small>.sly3mod</small></a>
+          <a id="package" download><span><svg aria-hidden="true"><use href="#i-download"/></svg><span data-en="Package">Pakket</span></span><small>.sly3mod</small></a>
           <a id="project" download><span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M7 17l1-5L18 2l4 4-10 10-5 1Z"/></svg>Project</span><small>.slyn</small></a>
         </div>
       </div>
     </section>
   </div>
-  <aside>Importeer het pakket in SafeHouse of open het project in SlyForge Studio. Activeer één profiel tegelijk in het spel.</aside>
+  <aside data-en="These four profiles adjust built-in SafeHouse settings. Edit their .slyn files in desktop Studio or review and enable one mod at a time in SafeHouse.">Deze vier profielen wijzigen ingebouwde instellingen van SafeHouse. Bewerk de .slyn-bestanden in Studio op je pc of controleer en activeer één mod tegelijk in SafeHouse.</aside>
+  <section class="luna" id="luna" data-online hidden aria-labelledby="luna-title">
+    <div class="luna-heading">
+      <div>
+        <p class="eyebrow"><svg aria-hidden="true"><use href="#i-moon"/></svg><span data-en="Custom GLSL · Compare">Eigen GLSL · Vergelijken</span></p>
+        <h2 id="luna-title">Luna Notte</h2>
+      </div>
+      <div class="segment" role="group" aria-label="Beeldbron" data-aria-en="Image source">
+        <button id="sample" type="button" aria-pressed="true" data-en="Illustrated quay">Getekende kade</button>
+        <button id="own" type="button" aria-pressed="false" data-en="Your before &amp; after">Eigen voor en na</button>
+      </div>
+    </div>
+    <div class="luna-body">
+      <div>
+        <div class="luna-stage">
+          <div id="quay">
+            <img class="layer" id="quay-right" alt="" draggable="false">
+            <img class="layer" id="quay-left" alt="" draggable="false">
+            <input id="quay-divider" class="layer" type="range" min="0" max="100" step="1" value="50" aria-label="Scheidingslijn voor en na" data-aria-en="Before and after divider">
+            <div class="layer line" aria-hidden="true"></div>
+            <div class="layer handle" aria-hidden="true"><svg aria-hidden="true"><use href="#i-compare"/></svg></div>
+            <span class="layer label" id="quay-before" aria-hidden="true"></span>
+            <span class="layer label" id="quay-after" aria-hidden="true"></span>
+            <p id="quay-message" role="status"></p>
+          </div>
+          <div class="sources" id="recorded-sources">
+            <label><span data-en="Left">Links</span><select id="q-left"></select></label>
+            <button type="button" id="quay-swap" aria-label="Verwissel links en rechts" data-aria-en="Swap left and right" title="Verwissel links en rechts"><svg aria-hidden="true"><use href="#i-compare"/></svg></button>
+            <label><span data-en="Right">Rechts</span><select id="q-right"></select></label>
+          </div>
+          <div class="sources" id="local-sources" hidden>
+            <div class="slot">
+              <button type="button" id="pick-before" data-en="Before · PNG">Voor · PNG</button>
+              <input type="file" id="file-before" accept="image/png" hidden>
+              <small id="size-before" role="status"></small>
+            </div>
+            <button type="button" id="quay-clear" aria-label="Wis beide afbeeldingen" data-aria-en="Clear both images" title="Wis beide afbeeldingen" disabled><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+            <div class="slot">
+              <button type="button" id="pick-after" data-en="After · PNG">Na · PNG</button>
+              <input type="file" id="file-after" accept="image/png" hidden>
+              <small id="size-after" role="status"></small>
+            </div>
+          </div>
+        </div>
+        <p id="quay-error" role="alert" hidden></p>
+        <div id="quay-info">
+          <p><strong data-en="Synthetic illustration">Synthetische illustratie</strong> · OpenGL &amp; Vulkan · 1152 × 648 · AMD</p>
+          <p data-en="Slide across the lanterns. Compare the original with v1, then switch to v2 to see the extra glow. The quay is an original drawing, separate from the Venice captures.">Sleep de lijn over de lantaarns. Vergelijk het origineel met v1 en kies daarna v2 om de extra gloed te zien. De kade is een eigen tekening, los van de spelopnamen in Venetië.</p>
+          <a id="open-sample" class="sample-link" data-site-link href="../slyforge/lab/?preset=luna-notte&amp;strength=65&amp;sample=quay-v2"><span data-en="Edit the v2 test at 65%">Bewerk de v2-proef op 65%</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <details>
+            <summary data-en="How these images were made">Zo zijn deze beelden gemaakt</summary>
+            <p data-en="SafeHouse rendered this fixed colour image at 0%, 65% and 100% without a quality preset. Both renderers produced identical PNGs at each setting on this AMD system.">SafeHouse verwerkte dit vaste kleurbeeld op 0%, 65% en 100% zonder kwaliteitsstand. Beide renderers leverden op dit AMD-systeem bij elke instelling identieke PNG’s.</p>
+            <p data-en="Both versions use a 3 px look radius. The v2 test adds multiscale glow with a 4 px radius and amount 0.4 (raster · look → bloom). The full v2 download also includes a lighting pass.">Beide versies gebruiken een basisstraal van 3 px. De v2-proef voegt meerlagige gloed toe met een straal van 4 px en sterkte 0,4 (raster · look → bloom). De volledige v2-download bevat ook een belichtingsstap.</p>
+            <p><strong data-en="Native build · 94e3b92 + local changes">Lokale build · 94e3b92 met eigen wijzigingen</strong><br>SHA-256 <code>51b794b01ac9481b875396785e6bbbbb2ea4796c0574158efae231ba10af387a</code></p>
+          </details>
+        </div>
+        <div id="local-info" hidden>
+          <p><strong data-en="Only in this tab">Alleen in dit tabblad</strong> · <span data-en="Pick two PNGs of the same view at the same resolution. Drag the divider to compare them. This view keeps the pixels as supplied.">Kies twee PNG’s met dezelfde camerastand en resolutie. Sleep de lijn om ze te vergelijken. Je ziet de beelden zoals je ze hebt opgeslagen.</span></p>
+          <p data-en="Each PNG can be up to 32 MiB, 4096 px per side and 8,388,608 pixels in total. Images stay on your device.">Elke PNG mag tot 32 MiB groot zijn, met maximaal 4096 px per zijde en 8.388.608 pixels in totaal. De beelden blijven op je apparaat.</p>
+        </div>
+      </div>
+      <div class="level-capture">
+        <h3 data-en="Try your own level">Bekijk je eigen level</h3>
+        <p data-en="In the Windows development build of Studio, choose Preview → Save game frame… for a PNG. For a .sfcapture, choose Save F5 capture… in the v2 inspector.">Kies in de Windows-ontwikkelversie van Studio Voorbeeld → Spelopname opslaan… voor een PNG. Kies voor een .sfcapture in de v2-inspector F5-opname bewaren…</p>
+        <p data-en="Choose a destination outside the project. Press F5 in Studio, review permissions and wait for confirmation. Open your file locally in the editor to adjust the look.">Kies een locatie buiten het project. Druk in Studio op F5, controleer de rechten en wacht op bevestiging. Open het bestand lokaal in de editor om de stijl aan te passen.</p>
+        <a id="use-frame" class="primary" data-site-link href="../slyforge/lab/?preset=luna-notte&amp;strength=65#local"><span data-en="Use game capture">Gebruik spelopname</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <div class="luna-actions">
+          <a data-site-link href="../slyforge/lab/?preset=luna-notte&amp;strength=65" data-en="Open in editor">Open in editor</a>
+          <a data-site-link href="../slyforge/lab/guide.html" data-en="Setup and rollback">Installatie en herstel</a>
+          <b data-en="Other projects for the development build">Andere projecten voor de ontwikkelversie</b>
+          <a data-site-link href="../slyforge/lab/?preset=balanced&amp;sample=studio-v2">Studio Look v2</a>
+          <a data-site-link href="../slyforge/lab/?preset=cinematic&amp;sample=film-v2" data-en="Cinematic v2">Filmisch v2</a>
+          <b data-en="v1 · Colour and glow">v1 · Kleur en gloed</b>
+          <a href="../slyforge/lab/Luna%20Notte.slyn" download><svg aria-hidden="true"><use href="#i-download"/></svg>Project <code>.slyn</code></a>
+          <a href="../slyforge/lab/Luna-Notte.sly3mod" download><svg aria-hidden="true"><use href="#i-download"/></svg>Mod <code>.sly3mod</code></a>
+          <b data-en="v2 · Lights and glow · Development build">v2 · Lampen en gloed · Ontwikkelversie</b>
+          <a href="../slyforge/lab/Luna%20Notte%20v2.slyn" download><svg aria-hidden="true"><use href="#i-download"/></svg>Project <code>.slyn</code></a>
+          <a href="../slyforge/lab/Luna-Notte-v2.sly3mod" download><svg aria-hidden="true"><use href="#i-download"/></svg>Mod <code>.sly3mod</code></a>
+        </div>
+        <p data-en="Both mods share the shader-engine ID with Studio Look. Back up your current package before replacing it.">Beide mods delen de shader-engine-ID met Studio Look. Bewaar je huidige pakket vóór je het vervangt.</p>
+      </div>
+    </div>
+  </section>
   <p id="status" class="sr" role="status" aria-atomic="true"></p>
-  <noscript>Schakel JavaScript in om de lokale beelden te vergelijken.</noscript>
+  <noscript>Schakel JavaScript in om de lokale beelden te vergelijken. <span lang="en">Enable JavaScript to compare local captures.</span></noscript>
 </main>
-<dialog id="zoom" aria-label="Vergrote beeldvergelijking"></dialog>
+<dialog id="zoom" aria-label="Vergrote beeldvergelijking" data-aria-en="Enlarged image comparison"></dialog>
 <dialog id="guide" aria-labelledby="guide-title">
   <div class="help-head">
-    <h2 id="guide-title">Zo werkt het</h2>
-    <button id="close" type="button" aria-label="Sluit uitleg"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    <h2 id="guide-title" data-en="How to compare">Zo werkt het</h2>
+    <button id="close" type="button" aria-label="Sluit uitleg" data-aria-en="Close help"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
+  <div lang="nl">
   <ol>
     <li>Kies de <strong>camerastand</strong> en <strong>renderer</strong> voor beide helften van het beeld.</li>
     <li>Kies een profiel voor rechts. Vergelijk het links met het origineel of een tweede profiel.</li>
     <li>Sleep of tik in het beeld. Ga met <strong>Tab</strong> naar de schuif en gebruik de pijltjestoetsen, <strong>Home</strong> of <strong>End</strong>. Met <strong>50 / 50</strong> zet je de lijn in het midden.</li>
   </ol>
   <p>Kies <strong>Pakket</strong> om het profiel rechts op te slaan voor de modbibliotheek van SafeHouse. Kies <strong>Project</strong> voor de bewerkbare versie in SlyForge Studio.</p>
-  <p>Deze galerij gebruikt lokale schermafbeeldingen. Je keuzes hier veranderen niets in het spel.</p>
+  <p>Deze galerij toont opnamen. Je keuzes hier veranderen niets in het spel. De oorspronkelijke build en de algemene kwaliteitsstand zijn niet vastgelegd. Voor Lantern Skies stond de schermgebonden indirecte belichting op Hoog.</p>
+  </div>
+  <div lang="en" hidden>
+  <ol>
+    <li>Select a <strong>camera</strong> and <strong>renderer</strong> for both sides.</li>
+    <li>Pick a profile on the right. Compare it with the original or another profile on the left.</li>
+    <li>Drag or tap the image. Press <strong>Tab</strong> to focus the divider and use the arrow keys, <strong>Home</strong> or <strong>End</strong>. Choose <strong>50 / 50</strong> to centre it.</li>
+  </ol>
+  <p>Choose <strong>Package</strong> to save the profile on the right for the SafeHouse mod library. Choose <strong>Project</strong> to edit it in desktop SlyForge Studio.</p>
+  <p>This gallery shows recordings. Your choices here leave the game unchanged. The original build and overall quality setting are unknown. Lantern Skies used High for screen-space indirect lighting.</p>
+  </div>
 </dialog>
 <script>
 'use strict';
 const byId = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+// Galerij.html is also shipped on its own with only Shots and the profile folders.
+const standalone = location.protocol === 'file:' || /\/Galerij\.html$/i.test(location.pathname);
+let preference;
+try { preference = localStorage.getItem('sf-language'); } catch { /* Optional. */ }
+let language = (params.get('lang') || preference || navigator.language || 'nl').toLowerCase().startsWith('nl') ? 'nl' : 'en';
+const t = (en, nl) => language === 'nl' ? nl : en;
 const profiles = [
-  { id: 'Standard', name: 'Origineel' },
-  { id: 'LanternSkies', name: 'Lantern Skies', note: 'Wolken en blauwgroen water' },
-  { id: 'AmberHour', name: 'Amber Hour', note: 'Warme avondgloed' },
-  { id: 'BlueHour', name: 'Blue Hour', note: 'Koel licht en diepere schaduw' },
-  { id: 'SilverPrint', name: 'Silver Print', note: 'Zilverdruk met een vleugje kleur' }
+  { id: 'Standard', get name() { return t('Original', 'Origineel'); } },
+  { id: 'LanternSkies', name: 'Lantern Skies', en: 'Clouds and turquoise water', nl: 'Wolken en blauwgroen water' },
+  { id: 'AmberHour', name: 'Amber Hour', en: 'Warm evening glow', nl: 'Warme avondgloed' },
+  { id: 'BlueHour', name: 'Blue Hour', en: 'Cool light and deeper shadows', nl: 'Koel licht en diepere schaduw' },
+  { id: 'SilverPrint', name: 'Silver Print', en: 'Silver tones with a hint of colour', nl: 'Zilverdruk met een vleugje kleur' }
 ];
 const original = profiles[0], stage = byId('stage'), divider = byId('divider');
 const leftLabel = byId('left-label'), rightLabel = byId('right-label');
 const baseline = byId('baseline'), modal = byId('zoom'), guide = byId('guide');
-let left = original, right = profiles[1], engine = 'opengl', angle = '192', generation = 0;
+let left = original, right = profiles.slice(1).find(p => p.id === params.get('profile')) || profiles[1];
+let engine = params.get('engine') === 'vulkan' ? 'vulkan' : 'opengl';
+let angle = params.get('angle') === '122' ? '122' : '192', generation = 0;
 const shot = profile => 'Shots/' + engine + '-' + profile.id + '-' + angle + '.png';
 
 function updateDivider() {
   const pos = Number(divider.value);
   stage.style.setProperty('--point', pos + '%');
-  divider.setAttribute('aria-valuetext', left.name + ' links ' + pos + ' procent, ' +
-    right.name + ' rechts ' + (100 - pos) + ' procent');
+  divider.setAttribute('aria-valuetext', left.name + t(' left ', ' links ') + pos + '%, ' +
+    right.name + t(' right ', ' rechts ') + (100 - pos) + '%');
   const width = stage.clientWidth;
   leftLabel.hidden = width * pos / 100 < left.labelWidth + 26;
   rightLabel.hidden = width * (100 - pos) / 100 < right.labelWidth + 26;
@@ -382,8 +575,9 @@ function loadShot(url) {
 }
 async function render() {
   const version = ++generation;
-  const scene = angle === '122' ? 'vanuit de steeg' : 'bij de brug';
+  const scene = angle === '122' ? t('Alley', 'Steeg') : t('Bridge', 'Brug');
   const api = engine === 'opengl' ? 'OpenGL' : 'Vulkan';
+  byId('source').textContent = byId('quality').textContent = '';
   for (const [id, value] of [['angles', angle], ['engines', engine]]) {
     byId(id).querySelectorAll('button').forEach(button => {
       button.setAttribute('aria-pressed', button.dataset.value === value);
@@ -400,39 +594,45 @@ async function render() {
       p.thumb.src = url;
     }
   }
-  byId('selected').textContent = 'Bestanden van ' + right.name;
+  byId('selected').textContent = t('Files for ', 'Bestanden van ') + right.name;
   const mod = byId('package'), project = byId('project');
   mod.href = right.id + '/dist/' + right.id.toLowerCase() + '.sly3mod';
   project.href = right.id + '/' + right.id + '.slyn';
-  mod.setAttribute('aria-label','Pakket van ' + right.name + ' voor SafeHouse opslaan (.sly3mod)');
-  project.setAttribute('aria-label','Project van ' + right.name + ' voor SlyForge Studio opslaan (.slyn)');
+  mod.setAttribute('aria-label', t('Package for ', 'Pakket van ') + right.name + ' · SafeHouse (.sly3mod)');
+  project.setAttribute('aria-label', t('Project for ', 'Project van ') + right.name + ' · SlyForge Studio (.slyn)');
   leftLabel.textContent = left.name;
   rightLabel.textContent = right.name;
   measureLabels();
   stage.setAttribute('aria-busy','true');
   stage.classList.remove('ready');
-  byId('message').textContent = 'Opnamen laden…';
+  byId('message').textContent = t('Loading captures…', 'Opnamen laden…');
   try {
     const urls = [shot(left),shot(right)];
     const images = await Promise.all(urls.map(loadShot));
     if (version !== generation) return;
-    if (images.some(img => img.naturalWidth * 9 !== img.naturalHeight * 16)) {
-      throw 'verkeerde beeldverhouding';
+    const { naturalWidth: width, naturalHeight: height } = images[0];
+    if (width * 9 !== height * 16 || images[1].naturalWidth !== width || images[1].naturalHeight !== height) {
+      throw t('Incompatible image sizes.', 'Niet-overeenkomende beeldformaten.');
     }
     for (const [i, id] of ['left-image','right-image'].entries()) {
       const img = images[i];
       img.id = id;
       img.className = 'layer';
       img.draggable = false;
-      img.alt = 'Venetië ' + scene + ' met ' + api + ' · ' + (i ? right : left).name;
+      img.alt = t('Venice', 'Venetië') + ' · ' + scene + ' · ' + api + ' · ' + (i ? right : left).name;
       byId(id).replaceWith(img);
     }
     stage.classList.add('ready');
-    byId('status').textContent = api + ', ' + scene + '. Links ' + left.name + ', rechts ' + right.name + '.';
+    byId('source').textContent = 'SafeHouse · ' + api + ' · ' + width + ' × ' + height + ' · ' + scene + ' ' + angle;
+    if ([left, right].some(p => p.id === 'LanternSkies')) {
+      byId('quality').textContent = t('Lantern Skies · Screen-space indirect light on High', 'Lantern Skies · Indirect licht in beeld op Hoog');
+    }
+    byId('status').textContent = api + ', ' + scene + t('. Left ', '. Links ') + left.name + t(', right ', ', rechts ') + right.name + '.';
   } catch (reason) {
     if (version !== generation) return;
-    byId('message').textContent = 'Deze vergelijking is niet beschikbaar. Kies een ander profiel of een andere opname.';
-    byId('status').textContent = 'De opname kon niet worden getoond. ' + reason;
+    byId('message').textContent = t('Comparison unavailable. Select another profile or capture.',
+      'Deze vergelijking is niet beschikbaar. Kies een ander profiel of een andere opname.');
+    byId('status').textContent = t('Could not display the capture. ', 'De opname kon niet worden getoond. ') + reason;
   } finally {
     if (version === generation) stage.setAttribute('aria-busy','false');
   }
@@ -453,7 +653,6 @@ for (const p of profiles) {
   p.thumb.onerror = () => card.classList.add('missing');
   p.thumb.onload = () => card.classList.remove('missing');
   card.querySelector('strong').textContent = p.name;
-  card.querySelector('small').textContent = p.note;
   card.onclick = () => {
     if (p === right) return;
     if (left === p) left = right;
@@ -476,12 +675,16 @@ for (const id of ['angles','engines']) {
     };
   }
 }
+function zoomLabels(open) {
+  const btn = byId('expand');
+  btn.querySelector('span').textContent = open ? t('Close', 'Sluit') : t('Enlarge', 'Vergroot');
+  btn.querySelector('use').setAttribute('href', open ? '#i-close' : '#i-expand');
+  btn.title = open ? t('Close enlarged view', 'Sluit vergroting') : t('Enlarge comparison', 'Vergroot vergelijking');
+  btn.setAttribute('aria-label',btn.title);
+}
 function zoomState(open) {
   const btn = byId('expand');
-  btn.querySelector('span').textContent = open ? 'Sluit' : 'Vergroot';
-  btn.querySelector('use').setAttribute('href', open ? '#i-close' : '#i-expand');
-  btn.title = open ? 'Sluit vergroting' : 'Vergroot vergelijking';
-  btn.setAttribute('aria-label',btn.title);
+  zoomLabels(open);
   if (open) {
     byId('dock').style.minHeight = byId('pane').offsetHeight + 'px';
     modal.append(byId('pane'));
@@ -506,7 +709,215 @@ for (const dialog of [modal,guide]) {
       dialog.close();
   };
 }
-render();
+// The native test and local files are independent of the four legacy profiles.
+// Older SDKs ship only the self-contained gallery and its original captures.
+function initQuay() {
+  const panel = byId('quay'), range = byId('quay-divider'), message = byId('quay-message');
+  const controls = [byId('q-left'), byId('q-right')], ids = ['quay-left', 'quay-right'];
+  const labels = [byId('quay-before'), byId('quay-after')];
+  const shots = ['original','v1-65','v1-100','v2-65','v2-100'];
+  const files = [null, null], reading = [0, 0];
+  const clear = byId('quay-clear'), error = byId('quay-error');
+  let own = location.hash === '#own', visible = false, draw = 0;
+
+  function move() {
+    const pos = Number(range.value);
+    panel.style.setProperty('--point', pos + '%');
+    const words = labels.map((label, i) => {
+      const percent = i ? 100 - pos : pos;
+      label.hidden = false;
+      label.hidden = panel.clientWidth * percent / 100 < label.offsetWidth + 26;
+      return label.textContent + (i ? t(' right ', ' rechts ') : t(' left ', ' links ')) + percent + '%';
+    });
+    range.setAttribute('aria-valuetext', words.join(', '));
+  }
+  async function show() {
+    const ticket = ++draw;
+    panel.classList.remove('ready');
+    panel.setAttribute('aria-busy','false');
+    clear.disabled = !files.some(Boolean);
+    for (const [i, name] of ['before','after'].entries()) {
+      const file = files[i];
+      byId('size-' + name).textContent = file ? file.width + ' × ' + file.height : '';
+      labels[i].textContent = own ? (i ? t('After','Na') : t('Before','Voor')) : controls[i].selectedOptions[0].textContent;
+    }
+    if (own && files.includes(null)) {
+      message.textContent = t('Choose a before and an after PNG below.', 'Kies hieronder een PNG voor en een PNG na de bewerking.');
+      return;
+    }
+    message.textContent = t('Loading images…','Beelden laden…');
+    if (!visible) return;
+    panel.setAttribute('aria-busy','true');
+    try {
+      const images = own ? files.map(file => file.image) :
+        await Promise.all(controls.map(el => loadShot('Quay/' + shots[el.selectedIndex] + '.png')));
+      if (ticket !== draw) return;
+      for (const [i,img] of images.entries()) {
+        img.id = ids[i];
+        img.className = 'layer';
+        img.alt = (own ? '' : t('Illustrated quay · ','Getekende kade · ')) + labels[i].textContent;
+        img.draggable = false;
+        if (byId(ids[i]) !== img) byId(ids[i]).replaceWith(img);
+      }
+      panel.classList.add('ready');
+      move();
+    } catch {
+      if (ticket === draw) message.textContent = t('Image unavailable. Choose another pair.', 'Beeld niet beschikbaar. Kies een ander paar.');
+    } finally {
+      if (ticket === draw) panel.setAttribute('aria-busy','false');
+    }
+  }
+  range.oninput = move;
+  new ResizeObserver(move).observe(panel);
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    visible = true;
+    show();
+  });
+  observer.observe(panel);
+  for (const [i,select] of controls.entries()) {
+    for (const key of shots) select.add(new Option(key === 'original' ? '0%' : key.replace('-', ' · ') + '%', key));
+    select.value = i ? 'v2-65' : 'original';
+    select.onchange = show;
+  }
+  byId('quay-swap').onclick = () => {
+    const [a,b] = controls;
+    [a.value, b.value] = [b.value, a.value];
+    show();
+  };
+
+  function release(i) {
+    if (!files[i]) return;
+    files[i].image.removeAttribute('src');
+    URL.revokeObjectURL(files[i].url);
+    files[i] = null;
+  }
+  function forget() {
+    for (const i of [0,1]) {
+      ++reading[i];
+      release(i);
+    }
+    error.hidden = true;
+  }
+  clear.onclick = () => { forget(); show(); byId('pick-before').focus(); };
+  window.addEventListener('pagehide', e => { if (!e.persisted) forget(); });
+  async function pick(file,i) {
+    const ticket = ++reading[i];
+    let url, reason = t('Choose a valid PNG of up to 32 MiB.', 'Kies een geldige PNG van maximaal 32 MiB.');
+    try {
+      if (file.size < 33 || file.size > 32*1024*1024) throw Error();
+      const head = new DataView(await file.slice(0,24).arrayBuffer());
+      if (head.getUint32(0) !== 0x89504e47 || head.getUint32(4) !== 0x0d0a1a0a ||
+          head.getUint32(8) !== 13 || head.getUint32(12) !== 0x49484452) throw Error();
+      const width = head.getUint32(16), height = head.getUint32(20);
+      if (!width || !height || width > 4096 || height > 4096 || width * height > 8388608) {
+        reason = t('This PNG exceeds the image limits below.', 'Deze PNG valt buiten de beeldlimieten hieronder.');
+        throw Error();
+      }
+      if (ticket !== reading[i]) return;
+      url = URL.createObjectURL(new Blob([file],{type:'image/png'}));
+      const image = await loadShot(url);
+      if (ticket !== reading[i]) return;
+      if (image.naturalWidth !== width || image.naturalHeight !== height) throw Error();
+      const other = files[1-i];
+      if (other && (other.width !== width || other.height !== height)) {
+        reason = t('Choose two PNGs with the same resolution.', 'Kies twee PNG’s met dezelfde resolutie.');
+        throw Error();
+      }
+      release(i);
+      files[i] = {width,height,url,image};
+      url = null;
+      error.hidden = true;
+      show();
+    } catch {
+      if (ticket === reading[i]) { error.textContent = reason; error.hidden = false; }
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+  for (const [i,name] of ['before','after'].entries()) {
+    const input = byId('file-' + name);
+    byId('pick-' + name).onclick = () => input.click();
+    input.onchange = () => {
+      if (input.files.length) pick(input.files[0],i);
+      input.value = '';
+    };
+  }
+  function update() {
+    byId('sample').setAttribute('aria-pressed',String(!own));
+    byId('own').setAttribute('aria-pressed',String(own));
+    byId('local-sources').hidden = byId('local-info').hidden = !own;
+    byId('recorded-sources').hidden = byId('quay-info').hidden = own;
+    error.hidden = true;
+    show();
+  }
+  function switchTo(local) {
+    if (own !== local) {
+      own = local;
+      range.value = '50';
+      reading[0]++; reading[1]++;
+      update();
+    }
+  }
+  for (const [id,hash] of [['own','#own'],['sample','#luna']]) {
+    byId(id).onclick = () => {
+      history.replaceState(null, '', hash);
+      switchTo(id === 'own');
+    };
+  }
+  window.addEventListener('hashchange', () => {
+    if (['#luna','#own'].includes(location.hash)) switchTo(location.hash === '#own');
+  });
+  return update;
+}
+function translate() {
+  document.documentElement.lang = language;
+  document.title = t('Venice at night', 'Venetië bij nacht') + ' · Shader Studio · SlyForge';
+  for (const el of document.querySelectorAll('[data-language]')) {
+    el.setAttribute('aria-pressed', String(el.dataset.language === language));
+  }
+  for (const el of document.querySelectorAll('[data-en]')) {
+    el.dataset.nl ??= el.textContent;
+    el.textContent = t(el.dataset.en, el.dataset.nl);
+  }
+  for (const el of document.querySelectorAll('[data-aria-en]')) {
+    el.dataset.ariaNl ??= el.getAttribute('aria-label');
+    const label = t(el.dataset.ariaEn, el.dataset.ariaNl);
+    el.setAttribute('aria-label', label);
+    if (el.title) el.title = label;
+  }
+  for (const el of guide.querySelectorAll('[lang]')) el.hidden = el.lang !== language;
+  for (const el of document.querySelectorAll('[data-site-link]')) {
+    if (standalone) { el.removeAttribute('href'); continue; }
+    const url = new URL(el.href);
+    url.searchParams.set('lang', language);
+    el.href = url;
+  }
+  original.option.textContent = original.name;
+  for (const p of profiles.slice(1)) p.card.querySelector('small').textContent = p[language];
+  zoomLabels(modal.open);
+  if (translateQuay) translateQuay();
+  render();
+}
+for (const el of document.querySelectorAll('[data-online]')) {
+  if (standalone) el.remove();
+  else el.hidden = false;
+}
+const translateQuay = standalone ? null : initQuay();
+for (const el of document.querySelectorAll('[data-language]')) {
+  el.onclick = () => {
+    language = el.dataset.language;
+    try { localStorage.setItem('sf-language', language); } catch { /* Optional. */ }
+    if (location.protocol !== 'file:') {
+      const url = new URL(location.href);
+      url.searchParams.set('lang', language);
+      history.replaceState(null, '', url);
+    }
+    translate();
+  };
+}
+translate();
 </script>
 </body>
 </html>

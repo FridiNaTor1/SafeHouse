@@ -53,7 +53,7 @@ class PackTests(unittest.TestCase):
             POST: b"vec3 sfShade(vec3 c,vec2 uv){return c;}\n",
         }
 
-    def inputs(self, items, compression=zipfile.ZIP_STORED):
+    def inputs(self, items, compression=zipfile.ZIP_STORED, *, material_only=False):
         with zipfile.ZipFile(self.source, "w", compression=compression) as source:
             for path, data in items:
                 source.writestr(path, data)
@@ -61,7 +61,8 @@ class PackTests(unittest.TestCase):
         self.checksums.write_bytes(f"{source_hash}  source.zip\n".encode("ascii"))
         return pack.parser().parse_args([
             str(self.source), str(self.target), "--name", "Example 4×", "--author", "Artist",
-            "--description", "A test.", "--scale", "4", "--source-sha256", source_hash,
+            "--description", "A test.", "--source-sha256", source_hash,
+            *(["--material-only"] if material_only else ["--scale", "4"]),
         ])
 
     def reject(self, args):
@@ -108,6 +109,70 @@ class PackTests(unittest.TestCase):
         with patch.object(pack, "BLOCK", 7):
             result = pack.build(self.inputs([(TEX, png(12, 8, 6))]))
         self.assertEqual((result["entries"], result["materials"], result["preset"]), (3, 0, ""))
+
+    def test_native_atlas_explicit_only(self):
+        names = ("3x2_0123456789abcdef.png", "128x256_ffeeddccbbaa9988.png")
+        rules = {name: {"atlas": "surface", "heightScale": .05} for name in names}
+        payload = {MAT: png(16, 8, 6), CONFIG: json.dumps({
+            "format": 1, "applyToReplacements": False, "materials": rules}).encode()}
+        self.reject(self.inputs(payload.items()))
+        args = self.inputs(payload.items(), material_only=True)
+        args.scale = 4
+        self.reject(args)
+        args.scale = None
+        result = pack.build(args)
+        with zipfile.ZipFile(self.target) as mod:
+            doc = json.loads(mod.read("mod.json"))
+            self.assertEqual(doc["format_version"], 1)
+            self.assertEqual(sorted(mod.namelist()), sorted([*payload, "mod.json", "SHA256SUMS"]))
+            self.assertEqual(doc["resource_pack"], {"format": 2, "textures": 0, "materials": 1,
+                             "preset": "", "index_sha256": sha(mod.read("SHA256SUMS"))})
+            for name in payload:
+                self.assertEqual(mod.read(name), payload[name])
+        self.target.unlink()
+        other = self.inputs(reversed(payload.items()), zipfile.ZIP_DEFLATED, material_only=True)
+        self.assertEqual(pack.build(other), result)
+
+    def test_native_atlas_closed_inventory(self):
+        rule = {"atlas": "surface"}
+        cfg = {"format": 1, "materials": {TEX.split("/")[-1]: rule}}
+        payload = {MAT: png(16, 8, 6), CONFIG: json.dumps(cfg).encode()}
+        for variant in (
+            {}, {CONFIG: payload[CONFIG]}, {MAT: payload[MAT]}, self.payload,
+            {**payload, TEX: self.payload[TEX]}, {**payload, POST: self.payload[POST]},
+            {**payload, ROOT + "Materials/unused.png": payload[MAT]},
+            {**payload, "ResourcePacks/other/Materials.json": payload[CONFIG]},
+            {**payload, ROOT + "Textures/": b"x"}, {**payload, MAT: png(16, 8, 2)},
+            {**payload, MAT: png(15, 8, 6)}, {**payload, MAT: png(16, 9, 6)},
+            {**payload, MAT: payload[MAT][:-1]}, {**payload, MAT: png(16, 8, 6, True)},
+            {**payload, "module.wasm": b"x"},
+        ):
+            with self.subTest(paths=list(variant)):
+                self.reject(self.inputs(variant.items(), material_only=True))
+        # A v1 texture alongside a rule for a missing replacement remains invalid.
+        bad_name = ROOT + "Textures/3x2_0000000000000001.png"
+        self.reject(self.inputs({**payload, bad_name: self.payload[TEX]}.items()))
+
+    def test_native_atlas_closed_rules(self):
+        name = TEX.split("/")[-1]
+        rule = {"atlas": "surface"}
+        cfg = {"format": 1, "materials": {name: rule}}
+        invalid = [{**cfg, "applyToReplacements": True}, {**cfg, "applyToReplacements": 0},
+                   {**cfg, "format": 1.0}, {**cfg, "extra": 1}, {**cfg, "materials": {}}]
+        for bad in ("0x2_0123456789abcdef.png", "8193x2_0123456789abcdef.png",
+                    "3x2_0123456789ABCDEF.png", "../"+name):
+            invalid.append({**cfg, "materials": {bad: rule}})
+        for bad in ({}, {"atlas": "absent"}, {"heightSource": "luma"}, {"atlas": "../surface"},
+                    {"atlas": "surface", "palettePair": True}, {"atlas": "surface", "palettePair": 0},
+                    {"atlas": "surface", "heightScale": .05001}, {"atlas": "surface", "grain": 0},
+                    {"atlas": "surface", "heightSource": ""}, {"atlas": "surface", "tileAxes": "xy"},
+                    {"atlas": "surface", "normalScale": 2.001}, {"atlas": "surface", "roughness": 0}):
+            invalid.append({**cfg, "materials": {name: bad}})
+        docs = [json.dumps(doc) for doc in invalid]
+        docs.append(json.dumps(cfg).replace('"atlas":', '"atlas": "other", "atlas":'))
+        for text in docs:
+            with self.subTest(doc=text):
+                self.reject(self.inputs([(MAT, png(16, 8, 6)), (CONFIG, text.encode())], material_only=True))
 
     def test_trust_pin_and_checksum_list_are_both_required(self):
         args = self.inputs(self.payload.items())

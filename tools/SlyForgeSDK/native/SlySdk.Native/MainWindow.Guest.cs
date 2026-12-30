@@ -34,7 +34,7 @@ public partial class MainWindow
         if (action == "hud-designer")
         {
             if (HasVehicleHud || HasHudDesign) OpenHudDesigner();
-            else NewProject(designHud: true);
+            else OpenQuickStart(QuickGoal.Hud);
             return true;
         }
         if (IsGuestProject && action is "guestMain" or "guestManifest" or "guestApi")
@@ -97,7 +97,7 @@ public partial class MainWindow
         Status.ToolTip = message;
     }
 
-    private async Task<GuestBuild.Result?> BuildActiveGuest()
+    private async Task<GuestBuild.Result?> BuildActiveGuest(ProjectArchive? shaderStarter = null)
     {
         if(guestCancellation!=null || project is null || guestWorkspace is null || !IsGuestProject) return null;
         ClearExplorerProposal();
@@ -105,6 +105,7 @@ public partial class MainWindow
         string? assetSummary = null;
         var ws=guestWorkspace;
         int session=projectSession;
+        long? checkingShaderRevision = null;
         using var cts=new CancellationTokenSource();
         guestCancellation=cts;
         lastValidationPassed=null;
@@ -123,7 +124,10 @@ public partial class MainWindow
             if (GuestLevelParts.MissingLevels(project) is { Length: > 0 } missing)
                 throw new InvalidDataException(GuestMissingLevelMessage(missing));
             var revision = guestRevision;
+            checkingShaderRevision = revision;
             var snapshot=project.Snapshot();
+            if (shaderStarter != null && !ShaderLiveSource.Same(shaderStarter, snapshot))
+                throw new InvalidOperationException(ShaderStarterWarning);
             var timer=System.Diagnostics.Stopwatch.StartNew();
             var result=await Task.Run(()=>GuestBuild.Build(ws,snapshot,cts.Token,
                 text=>Dispatcher.InvokeAsync(()=>LogBuild(text)),
@@ -160,8 +164,9 @@ public partial class MainWindow
                 !cts.IsCancellationRequested && PermissionProposalCurrent(proposal))
                 ReportGuestPermissions(proposal, error.Message);
             else LogBuild(error.Message,OutputLevel.Error);
-            if (session == projectSession && project != null && GuestShaders.Present(project)
-                && Regex.IsMatch(error.Message, @"(?:screen\.vert|common\.glsl|post\.frag):\d+:"))
+            if (session == projectSession && checkingShaderRevision == guestRevision && project != null && GuestShaders.Present(project)
+                && (ShaderLocations.IsMatch(error.Message) ||
+                    error.Message.Contains("cannot check v2 pipelines", StringComparison.OrdinalIgnoreCase)))
                 ReportShaderError(error.Message);
             var match=Regex.Match(error.Message,@"(?m)^(src|include)[/\\]([^:\r\n]+):(\d+):\d+: (?:fatal )?error:");
             if(match.Success && session==projectSession && int.TryParse(match.Groups[3].Value,out int line)) {

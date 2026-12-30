@@ -25,7 +25,8 @@ internal sealed partial class GuestWorkspace
         var revisions = new List<string> { RevisionOf(current) };
         foreach (var item in items)
         {
-            current[item.Name] = next[item.Name];
+            if (item.Ready == null) current.Remove(item.Name);
+            else current[item.Name] = next[item.Name];
             revisions.Add(RevisionOf(current));
         }
         var record = Utf8.GetBytes(string.Join('\n', revisions));
@@ -78,7 +79,8 @@ internal sealed partial class GuestWorkspace
     {
         var record = Read(Safe(folder + SaveRecord), RecordLimit);
         var revisions = Utf8.GetString(record).Split('\n');
-        if (revisions.Length is < 2 or > 130 ||
+        // Up to 128 writes, two optional image removals, archive and baseline.
+        if (revisions.Length is < 2 or > 132 ||
             revisions.Any(text => text.Length != 64 || !text.All(char.IsAsciiHexDigitUpper)))
             throw SaveConflict(folder);
 
@@ -101,7 +103,8 @@ internal sealed partial class GuestWorkspace
         var hash = ProjectArchive.FileHash(ready);
         target.Add(Marker, stamps[Marker]);
         target.Add(Path.GetFileName(FileName), hash);
-        if (RevisionOf(target) != revisions[^1] || stamps.Keys.Any(key => !target.ContainsKey(key)))
+        if (RevisionOf(target) != revisions[^1] ||
+            stamps.Keys.Any(key => !target.ContainsKey(key) && !GuestShaderImages.IsImage(key)))
             throw SaveConflict(folder);
 
         // Only a complete, validated portable snapshot becomes the working copy.

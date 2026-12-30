@@ -17,7 +17,7 @@ import stage_shaderc
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "slyforge"))
 import workbench as wb
-from bundle import BINARIES, authoring_files, checked, digest, verify_authoring_files
+from bundle import BINARIES, MANAGED_NOTICES, NOTICES, authoring_files, checked, digest, verify_authoring_files
 
 WORK, TEMP = wb.WORK, wb.TEMP
 SHA = os.environ["GITHUB_SHA"]
@@ -55,15 +55,34 @@ EXAMPLES = {
     "canal-taxi": ("Canal Taxi.slyn", "canal-taxi"),
     "jetpack": ("Survey Jetpack.slyn", "outback-survey-jetpack"),
     "npc-arena": ("NPC Arena.slyn", "npc-arena"),
+    "pip-vs-cinder": ("Pip vs Cinder.slyn", "pip-vs-cinder"),
 }
 PROJECTS = {f"Samples/{folder}/{file}" for folder, (file, _) in EXAMPLES.items()}
 PACKAGES = {name + ".sly3mod" for _, name in EXAMPLES.values()}
 ASTRA = "astra-jetpack-pro.sly3mod"
 GLSL = "shader-engine.sly3mod"
+# Alternative looks share one approved guest. The Venice projects are generated
+# from reviewed sources and the stock projects for this exact revision.
+SHADERS = {
+    "Studio Look.slyn": (GLSL, 1),
+    "Luna Notte.slyn": ("Luna-Notte.sly3mod", 1),
+    "Luna Notte v2.slyn": ("Luna-Notte-v2.sly3mod", 2),
+    "Cinematic v2.slyn": ("Cinematic-v2.sly3mod", 2),
+    "Studio Look v2.slyn": ("Studio-Look-v2.sly3mod", 2),
+}
+VENICE = {
+    "Venice Adaptive.slyn": ("Venice-Adaptive.sly3mod", 1),
+    "Venice Weather.slyn": ("Venice-Weather.sly3mod", 2),
+}
+PACKAGE_IDS = {name: Path(name).stem for name in PACKAGES | {ASTRA}}
+PACKAGE_IDS.update({name: "shader-engine" for name, _ in (SHADERS | VENICE).values()})
 REQUIRED = NATIVE | PROJECTS | {"SlyForge.Project.ico", "GuestSDK/include/sly/sdk.h", "GuestSDK/sly-validate.exe",
-                     "licenses/nlohmann-json.txt",
-                     "licenses/LLVM.txt", "licenses/libxml2.txt", "licenses/MoonSharp.txt",
-                     "licenses/AvalonEdit.txt", "licenses/Survey-Jetpack.md", "BUILD.txt"}
+                     "licenses/nlohmann-json.txt", "licenses/Survey-Jetpack.md", "BUILD.txt",
+                     "licenses/Microsoft.Bcl.Cryptography/THIRD-PARTY-NOTICES.TXT"}
+REQUIRED.update("licenses/" + notice + ".txt" for notice in NOTICES)
+# These assemblies use their exact NuGet package names. Keep the general DLL
+# allowlist closed to other Microsoft packages.
+REQUIRED.update(package + ".dll" for package in MANAGED_NOTICES if package.startswith("Microsoft."))
 for product in ("SlySdk", "SlyForge.Cli"):
     REQUIRED.update(product + suffix for suffix in (".exe", ".dll", ".deps.json", ".runtimeconfig.json"))
 REQUIRED.update("Toolchain/wasm32/bin/" + name for name in BINARIES)
@@ -153,6 +172,8 @@ def validate_studio():
         amd64(files[name])
     for name, expected in BINARIES.items():
         checked(digest(files["Toolchain/wasm32/bin/" + name]) == expected, "compiler " + name)
+    for name, (_, expected) in NOTICES.items():
+        checked(digest(files["licenses/" + name + ".txt"]) == expected, "license " + name)
     for name, file in files.items():
         if name in REQUIRED or name in authoring:
             checked(file.stat().st_size, name)
@@ -173,33 +194,132 @@ def validate_studio():
             checked(sha(path) == sha(wb.SDK / "guest" / path.relative_to(STUDIO / "GuestSDK")), "header " + path.name)
 
 
+def shader_files(path, expected):
+    checked(not path.is_symlink() and path.stat().st_size <= 1024**2, path.name)
+    with zipfile.ZipFile(path) as archive:
+        checked(len(archive.infolist()) == len(expected) and
+                sum(i.file_size for i in archive.infolist()) <= 1024**2 and
+                {name for name, _ in members(archive)} == expected, "shader inventory " + path.name)
+        return {name: archive.read(name) for name in expected}
+
+
+def shader_json(data):
+    def unique(pairs):
+        obj = dict(pairs)
+        checked(len(obj) == len(pairs), "duplicate shader metadata")
+        return obj
+    return json.loads(data, object_pairs_hook=unique)
+
+
+def check_shader(project, package, sample, version):
+    stages = {"screen.vert", "post.frag", "common.glsl"}
+    if version == 2:
+        stages.add("pipeline.json")
+    files = shader_files(project, {"mod.json", "manifest.json", "src/main.cpp"} | {"src/" + f for f in stages})
+    checked(files["src/main.cpp"] == (sample / "src/main.cpp").read_bytes().replace(b"\r\n", b"\n"),
+            "unexpected shader guest " + project.name)
+    meta = shader_json(files["mod.json"])
+    checked(set(meta) == {"format", "formatVersion", "apiVersion", "workspace", "id", "projectGuid", "name",
+                          "author", "description", "version", "game", "regions", "changes"} and
+            meta["format"] == "slymod" and meta["formatVersion"] == meta["apiVersion"] == 1 and
+            meta["workspace"] == "slyforge.guest/1" and meta["id"] == "shader-engine" and
+            meta["name"] == project.stem and meta["game"] == "sly3" and meta["regions"] == ["Europe", "USA"]
+            and meta["changes"] == [], "shader identity " + project.name)
+    # The only guest setting an example can change is its intensity.
+    manifest = shader_json(files["manifest.json"])
+    reference = shader_json((sample / "manifest.json").read_bytes())
+    strength = manifest["settings"]["sf_shader_strength"]["default"]
+    reference["settings"]["sf_shader_strength"]["default"] = strength
+    checked(type(strength) in (float, int) and 0 <= strength <= 1 and manifest == reference and
+            manifest["id"] == meta["id"] and manifest["version"] == meta["version"] and
+            manifest["permissions"] == ["runtime.basic", "hud.write", "world.read"], "shader manifest " + project.name)
+    sources = {}
+    for name in stages:
+        raw = files["src/" + name]
+        text = raw.decode("utf-8-sig")
+        checked(len(raw) <= 16384 and not text.startswith("\ufeff") and "\0" not in text and
+                (name == "common.glsl" or text.strip()), project.name + " " + name)
+        sources[name] = text
+    if version == 2:
+        pipeline = shader_json(sources["pipeline.json"])
+        checked(type(pipeline["version"]) is int and pipeline["version"] == 2 and
+                isinstance(pipeline["passes"], list) and pipeline["passes"], "shader pipeline " + project.name)
+
+    mod = shader_files(package, {"mod.json", "binaries/main.wasm"})
+    expected = {**manifest, "format": "safehouse-mod", "format_version": 3,
+                **{k: meta[k] for k in ("name", "author", "description", "game", "regions")}}
+    checked(shader_json(mod["mod.json"]) == expected, "packaged shader manifest " + package.name)
+    tag = f"slyforge.shaders.{version}".encode()
+    body = json.dumps({"studio-look": sources}, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    wasm = mod["binaries/main.wasm"]
+    checked(1 + len(tag) + len(body) <= 65536 and wasm.count(b"slyforge.shaders.") == 1 and
+            wasm.endswith(bytes([len(tag)]) + tag + body), "packaged shader source " + package.name)
+    return expected, wasm
+
+
 def add_shader_example(root):
-    # This project is rebuilt for the same commit by Workbench. Bind both
-    # the loose checkout and the package's live shader sources to its snapshot.
+    # Workbench supplies the Studio Look checkout and package for this commit.
     sample = root / "samples/shader-studio"
     payload = WORK / "glsl"
     project = "Studio Look.slyn"
     stages = {"screen.vert", "post.frag", "common.glsl"}
     loose = {"manifest.json", "src/main.cpp"} | {"src/" + f for f in stages}
+    files = list_files(sample)
+    checked(all(not f.is_symlink() and f.resolve().is_relative_to(root.resolve()) for f in files.values()) and
+            files.keys() == loose | {"README.md"} | SHADERS.keys() |
+            {name for name, _ in SHADERS.values() if name != GLSL}, "shader sample inventory")
     checked(set(list_files(payload)) == {GLSL, project} | {"source/" + f for f in loose},
             "unexpected GLSL sample files")
     checked(sha(payload / project) == sha(sample / project), "wrong shader project revision")
-    with zipfile.ZipFile(payload / project) as workspace, zipfile.ZipFile(payload / GLSL) as mod:
-        checked({f for f, _ in members(workspace)} == loose | {"mod.json"}, project)
-        checked({f for f, _ in members(mod)} == {"mod.json", "binaries/main.wasm"}, GLSL)
-        for path in loose:
-            data = (payload / "source" / path).read_bytes()
-            checked(data == workspace.read(path) == (sample / path).read_bytes().replace(b"\r\n", b"\n"),
-                    "shader checkout " + path)
-        wasm = mod.read("binaries/main.wasm")
-        key = b"slyforge.shaders.1"
-        checked(wasm.count(key) == 1 and json.loads(wasm.split(key)[1]) == {
-            "studio-look": {f: workspace.read("src/" + f).decode("utf-8") for f in stages}},
-            "packaged shader source")
+    workspace = shader_files(payload / project, loose | {"mod.json"})
+    for path in loose:
+        data = (payload / "source" / path).read_bytes()
+        checked(data == workspace[path] == (sample / path).read_bytes().replace(b"\r\n", b"\n"),
+                "shader checkout " + path)
+
+    generated = WORK / "venice-projects"
+
+    # Rebuild each non-stock snapshot in isolation. Keep the original download
+    # bytes only where a published package already exists.
+    copies = {}
+
+    def stage(snapshot, name, version, package=None):
+        target = WORK / "shader-rebuilt" / name
+        if package is not None:
+            manifest, wasm = check_shader(snapshot, package, sample, version)
+        if name != GLSL:
+            result = wb.run(PORTABLE / "SlyForge.Portable.exe", "build", snapshot, "--snapshot",
+                            "--region", "both", "-o", target, capture=True)
+            if package is None:
+                package = target
+                manifest, wasm = check_shader(snapshot, package, sample, version)
+            else:
+                rebuilt = shader_files(target, {"mod.json", "binaries/main.wasm"})
+                checked(shader_json(rebuilt["mod.json"]) == manifest and rebuilt["binaries/main.wasm"] == wasm,
+                        "rebuilt shader differs " + name)
+            checked(result["id"] == manifest["id"] and result["regions"] == manifest["regions"] and
+                    not result["runtimeTested"], "rebuilt shader identity " + name)
+        copies[snapshot] = STUDIO / "Samples/shader-studio" / snapshot.name
+        copies[package] = STUDIO / "Packages" / name
+
+    for filename, (name, version) in SHADERS.items():
+        source = payload if name == GLSL else sample
+        stage(source / filename, name, version, source / name)
+
+    # Stock files must pass validation before the generator reads them.
+    generator = wb.ROOT / "tools/SlyForgeSDK/shaders/build_venice.py"
+    generated.mkdir()
+    subprocess.run([sys.executable, "-I", "-B", generator, generated, "--templates", sample],
+                   check=True, timeout=60)
+    checked(list_files(generated).keys() == VENICE.keys(), "generated shader inventory")
+    for filename, (name, version) in VENICE.items():
+        stage(generated / filename, name, version)
+
     dest = STUDIO / "Samples/shader-studio"
     shutil.copytree(payload / "source", dest)
-    shutil.copyfile(payload / project, dest / project)
-    shutil.copyfile(payload / GLSL, STUDIO / "Packages" / GLSL)
+    for source, target in copies.items():
+        checked(not target.exists(), "duplicate shader target " + target.name)
+        shutil.copyfile(source, target)
 
 
 def add_examples():
@@ -231,7 +351,7 @@ def add_examples():
         checked(key.split("/")[0] in EXAMPLES and (name in PROJECTS or
                 file.suffix.lower() in {".glb", ".h", ".cpp", ".json", ".md", ".png", ".wav"}), name)
         install(file, name)
-    checked(list_files(universal / "Packages").keys() == PACKAGES, "the four universal mod packages")
+    checked(list_files(universal / "Packages").keys() == PACKAGES, "the five universal mod packages")
     for package in sorted(PACKAGES):
         install(universal / "Packages" / package, "Packages/" + package)
     install(root / "samples/astra-jetpack-pro/dist" / ASTRA, "Packages/" + ASTRA)
@@ -469,17 +589,23 @@ def smoke(folder):
             not (empty / "missing.sfb").exists(), "embedded skin reader must reject missing game data")
     wb.run(staged / "SlyForge.Cli.exe", "doctor", cwd=staged)
     cli = PORTABLE / "SlyForge.Portable.exe"
-    for name in sorted(PACKAGES | {ASTRA, GLSL}):
-        package = staged / "Packages" / name
-        report = wb.run(cli, "inspect", package, "--region", "both", capture=True)
-        checked(report["regions"] == ["Europe", "USA"] and report["capabilities"]["inspection"] == "validated-package"
-                and report["id"] == package.stem and sha(package) == sha(STUDIO / "Packages" / name),
-                "PAL and USA package " + name)
-    wb.note("Verified all six sample projects against their checkouts and all six dual-region packages.")
+    check_packages(staged, cli)
     wb.smoke_ui(staged, "model-studio", "checks.txt")
     wb.test_levels(staged, cli)
     wb.test_workbench(staged, cli)
     wb.note("Verified the installed file set, both host fingerprints, the CLI and the Studio smoke projects.")
+
+
+def check_packages(staged, cli):
+    checked(list_files(staged / "Packages").keys() == PACKAGE_IDS.keys(), "staged package inventory")
+    for name, mod_id in sorted(PACKAGE_IDS.items()):
+        package = staged / "Packages" / name
+        report = wb.run(cli, "inspect", package, "--region", "both", capture=True)
+        checked(report["regions"] == ["Europe", "USA"] and report["capabilities"]["inspection"] == "validated-package"
+                and report["id"] == mod_id and sha(package) == sha(STUDIO / "Packages" / name),
+                "PAL and USA package " + name)
+    wb.note(f"Verified the sample projects and all {len(PACKAGE_IDS)} dual-region packages, including "
+            f"{len(SHADERS) + len(VENICE)} alternative shader-engine looks.")
 
 
 def main():

@@ -59,6 +59,8 @@ internal sealed partial record ModelBuilderDocument(string Name, ModelBuilderPar
     private const int MaxDocumentBytes = 24 * 1024 * 1024;
     private const int CylinderSides = 12;
 
+    internal static ModelBuilderDocument Blank(bool english) => new(english ? "New model" : "Nieuw model", []);
+
     private sealed record Template(ModelBuilderPoint[] Points, int[][] Faces);
 
     private static readonly IReadOnlyDictionary<ModelBuilderShape, Template> Templates = new Dictionary<ModelBuilderShape, Template>

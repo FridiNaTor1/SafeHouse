@@ -78,7 +78,7 @@ public partial class MainWindow
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         };
-        if (dialog.ShowDialog() == true && dialog.ScriptItemId is { } id)
+        if (MainWindow.WithAssistant(dialog) == true && dialog.ScriptItemId is { } id)
         {
             OpenText(HudLayout.ScriptPath);
             var position = HudLayout.HandlerOffset(CodeEditor.Text, id);
@@ -122,7 +122,7 @@ public partial class MainWindow
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         };
-        if (dialog.ShowDialog() != true && dialog.CodePhase is { } phase && project == archive)
+        if (MainWindow.WithAssistant(dialog) != true && dialog.CodePhase is { } phase && project == archive)
         {
             OpenText(main);
             int position = CodeEditor.Text.IndexOf(phase, StringComparison.Ordinal);

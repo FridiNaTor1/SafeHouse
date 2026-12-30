@@ -22,7 +22,16 @@ internal static partial class SafeHouseNativeWorldProject
     {
         if (archive is null) return 0;
         if (world is not null) return archive.Entries.ContainsKey(Folder(game, world) + Manifest) ? 1 : 0;
-        var folder = RegionFolder(game);
+        return CountManifests(archive,RegionFolder(game));
+    }
+
+    // Project statistics belong to the saved document even if the corresponding
+    // game installation has been disconnected or appears twice.
+    internal static int CountSavedWorlds(ProjectArchive archive) =>
+        CountManifests(archive,Root + "Europe/") + CountManifests(archive,Root + "USA/");
+
+    private static int CountManifests(ProjectArchive archive, string folder)
+    {
         return archive.Entries.Keys.Count(path => path.StartsWith(folder, StringComparison.Ordinal)
             && path.AsSpan(folder.Length).IndexOf('/') == path.Length - folder.Length - Manifest.Length - 1
             && path.EndsWith("/" + Manifest, StringComparison.Ordinal));

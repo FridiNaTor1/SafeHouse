@@ -379,7 +379,7 @@ public:
                     shaderChanged=shaderChoice!=originalShader;
                 }
                 textWrapped(tr("Only enable shaders from a source you trust."),fonts().caption,color::warning);
-            } else if (shaderReadable) resourceDependency(info,enabled);
+            } else if (shaderReadable || info.materialOnly()) resourceDependency(info,enabled);
             auto request=[&](packsui::Action action) {
                 try {
                     dialog.open(packsui::reviewChange(lib.root,info.id,action),lib.root);
@@ -399,7 +399,10 @@ public:
         endCard();
         if(button(tr("Cancel"),Tone::Quiet) || back || leave) ImGui::CloseCurrentPopup();
         ImGui::SameLine();
-        ImGui::BeginDisabled(!ready || !validChoice());
+        // An atlas-only pack has no diffuse fallback on this build. Leave removal available.
+        const auto pack=managed.find(draft.id);
+        const bool unsupported=pack!=managed.end() && pack->second.materialOnly() && !supportsPackMaterials();
+        ImGui::BeginDisabled(!ready || unsupported || !validChoice());
         if(button(tr("Save"),Tone::Primary)) {
             try {
                 savePackChanges(lib, original, draft, resetMaterials);

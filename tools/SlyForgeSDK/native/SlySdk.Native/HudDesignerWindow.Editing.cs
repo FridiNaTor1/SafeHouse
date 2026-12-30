@@ -16,7 +16,7 @@ public partial class HudDesignerWindow
         rejectedField=null;
         if(Layout.Items.Count>0)
         {
-            try { Layout.Validate(); }
+            try { ValidateLayout(); }
             catch(InvalidDataException ex) { Restore(revision); Help(ex.Message); return; }
         }
         if(JsonSerializer.Serialize(Layout)==JsonSerializer.Serialize(history[revision].Layout))
@@ -114,13 +114,13 @@ public partial class HudDesignerWindow
             rejected.SelectAll();
             return;
         }
-        if(item is {Action:HudAction.LeftStick}) return;
+        if(item is {Action:HudAction.LeftStick} || LogicMode && item != null) return;
         if(item!=null)
         {
             item.HasScript=true;
             Layout.Interactive=true;
         }
-        try { Layout.Validate(); }
+        try { ValidateLayout(); }
         catch(InvalidDataException ex) { Help(ex.Message); return; }
         saved=true;
         ScriptItemId=item?.Id;
@@ -166,10 +166,13 @@ public partial class HudDesignerWindow
             command.Click+=(_,_)=>perform();
             menu.Items.Add(command);
         }
-        Option((item.HasScript?T("Edit C++ handler","C++-functie bewerken"):T("Add C++ handler","C++-functie toevoegen"))
-            +" · "+ActionName(item.Action),"CodeIcon",()=>Accept(item),item.Action!=HudAction.LeftStick);
-        if(item.HasScript) Option(T("Detach event","Actie loskoppelen"),"EventTool",()=>{item.HasScript=false; Record();});
-        menu.Items.Add(new Separator());
+        if(!LogicMode)
+        {
+            Option((item.HasScript?T("Edit C++ handler","C++-functie bewerken"):T("Add C++ handler","C++-functie toevoegen"))
+                +" · "+ActionName(item.Action),"CodeIcon",()=>Accept(item),item.Action!=HudAction.LeftStick);
+            if(item.HasScript) Option(T("Detach event","Actie loskoppelen"),"EventTool",()=>{item.HasScript=false; Record();});
+            menu.Items.Add(new Separator());
+        }
         Option(T("Duplicate","Dupliceren"),"CopyIcon",Duplicate,Copy.IsEnabled,"Ctrl+D");
         Option(T("Move forward","Naar voren"),"UpLayer",()=>Reorder(1),Up.IsEnabled);
         Option(T("Move backward","Naar achteren"),"DownLayer",()=>Reorder(-1),Down.IsEnabled);

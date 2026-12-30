@@ -20,7 +20,7 @@ public partial class MainWindow
 
     private void SetDevelopmentLabels()
     {
-        Set(ComponentProjectMenu, T("Projectbouwer…", "Project Builder…"), T("Nieuwe C++-mod uit onderdelen", "New C++ mod from components"));
+        Set(ComponentProjectMenu, T("HUD en camera…", "HUD and camera…"), T("Nieuwe C++-mod uit onderdelen", "New C++ mod from components"));
         Set(EventBindingMenu, T("Events koppelen…", "Bind events…"), T("C++-functies en rechten", "C++ callbacks and permissions"));
         Set(LevelWorkshopMenu, T("Levelobjecten bewerken…", "Edit level objects…"), T("3D · AI en botsingen", "3D · AI and collisions"));
         Set(RigWorkshopMenu, T("Model- en animatiestudio…", "Model & Animation Studio…"), T("GLB · Skelet en tijdlijn", "GLB · Rig and timeline"));

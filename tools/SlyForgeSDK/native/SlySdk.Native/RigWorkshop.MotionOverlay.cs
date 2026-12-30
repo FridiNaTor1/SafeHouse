@@ -16,6 +16,8 @@ internal static class MotionOverlay
     internal sealed record Target(string Region,int World,int Group,int Oid,int Cid,string Owner);
     internal sealed record Track(int Slot,int Parent,string Kind,bool Step,float[][] Keys);
     internal sealed record Payload(int V,int Aseg,int Ticks,int Slots,string Hash,Target[] Targets,Track[] Tracks);
+    internal sealed record ExactTarget(Target Site, int Aseg, string Hash, int BodyOffset);
+    internal sealed record ExactClip(int V, int Ticks, int Slots, ExactTarget[] Targets, Track[] Tracks);
     internal static readonly JsonSerializerOptions Encoding = new() { PropertyNamingPolicy=JsonNamingPolicy.CamelCase };
 
     internal static Track[] Changes(RigWorkshopDocument document,Clip original,Clip edited,int[] parents,
@@ -74,7 +76,7 @@ internal static class MotionOverlay
                 Kind.Scale => new Vector4(1,1,1,0),
                 _ => Vector4.Zero
             };
-            foreach (var time in times)
+            Vector4 DeltaAt(double time)
             {
                 var old = before?.At(time) ?? rest;
                 var current = after.At(time);
@@ -104,15 +106,62 @@ internal static class MotionOverlay
                 }
                 if (!float.IsFinite(d.LengthSquared()))
                     throw new InvalidDataException(T("Ongeldige schaal of sleutel.","Invalid scale or key."));
+                return d;
+            }
+
+            float Tick(double time) => (float)Math.Clamp(time/duration*ticks,0,ticks);
+            void Append(double time,Vector4 d)
+            {
                 var changed = Vector4.DistanceSquared(d,identity) > (after.Path == Kind.Translation ? 1e-8f : 1e-12f);
-                var tick = (float)Math.Clamp(time/duration*ticks,0,ticks);
+                var tick = Tick(time);
                 if (changes.Count > 0 && tick <= changes[^1].Tick)
                 {
                     if (changes[^1].Changed != changed || changed && Vector4.DistanceSquared(changes[^1].Delta,d) > 1e-8f)
                         throw new InvalidDataException(T("Twee sleutels liggen te dicht bij elkaar.","Two keys are too close together."));
-                    continue;
+                    return;
                 }
                 changes.Add((tick,changed ? d : identity,changed));
+            }
+
+            // Runtime interpolates corrections, then composes them with the moving source.
+            // Dividing linear scale or composing two shortest arcs is not itself linear.
+            int inserted = 0;
+            void Refine(double start, Vector4 a, double end, Vector4 b, int depth)
+            {
+                var mid = start + (end-start)*.5;
+                var actual = DeltaAt(mid);
+                if (after.Path == Kind.Rotation)
+                {
+                    var q = Quaternion.Normalize(Quaternion.Slerp(new(a.X,a.Y,a.Z,a.W),new(b.X,b.Y,b.Z,b.W),.5f));
+                    var predicted = new Vector4(q.X,q.Y,q.Z,q.W);
+                    // q and -q represent the same pose. Threshold is about 0.012 degrees.
+                    if (Math.Min(Vector4.DistanceSquared(actual,predicted),
+                        Vector4.DistanceSquared(actual,-predicted)) <= 1e-8f) return;
+                }
+                else
+                {
+                    var predicted = Vector4.Lerp(a,b,.5f);
+                    static bool Near(float x,float y) => Math.Abs(x-y) <= .00025f*Math.Abs(x);
+                    if (Near(actual.X,predicted.X) && Near(actual.Y,predicted.Y) && Near(actual.Z,predicted.Z)) return;
+                }
+                if (depth >= 12 || ++inserted > MaxKeys || Tick(mid) <= Tick(start) || Tick(mid) >= Tick(end))
+                    throw new InvalidDataException(T("De veranderde beweging vraagt meer precisie. Pas de rotatie of schaal in kleinere stappen aan.",
+                        "The edited motion needs more precision. Adjust rotation or scale in smaller steps."));
+                Refine(start,a,mid,actual,depth+1);
+                Append(mid,actual);
+                Refine(mid,actual,end,b,depth+1);
+            }
+
+            double last = 0;
+            Vector4 priorDelta = default;
+            bool refine = before is { Step: false } && !after.Step && after.Path != Kind.Translation;
+            foreach (var time in times)
+            {
+                var delta = DeltaAt(time);
+                if (refine && changes.Count > 0) Refine(last,priorDelta,time,delta,0);
+                Append(time,delta);
+                last = time;
+                priorDelta = delta;
             }
             var output = new List<float[]>();
             for (int i=0; i<changes.Count; i++)

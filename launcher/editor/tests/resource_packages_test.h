@@ -49,7 +49,102 @@ std::vector<Entry> makeResources(const std::string& version, bool effects=true) 
     return files;
 }
 
+void materialOnlyPackages(const World& world) {
+    const auto folder=world.root/"material-only-tests";
+    fs::create_directory(folder);
+    World w{folder,folder/"Mods",folder/"materials.sly3mod"};
+    const auto live=w.mods/"ResourcePacks/brick";
+    const auto atlas=live/"Materials/rough.png";
+    const auto prev=res::backup(w.mods,"brick");
+    const std::string key="1x1_1234567890abcdef.png";
+    const auto rules=R"({"format":1,"applyToReplacements":false,"materials":{"1x1_1234567890abcdef.png":{"atlas":"rough","heightScale":0.05}}})";
+    auto sample=[&](const std::string& version,const std::string& data,bool extra=false) {
+        auto source=makeResources(version);
+        std::vector<Entry> files{source.at(1),source.at(2)};
+        files.back().data=data;
+        if (extra) files.push_back(source.front());
+        std::string index;
+        for (const auto& file:files) index+=res::digest(file.data)+"  "+file.name+"\n";
+        auto doc=res::Json::parse(source.back().data);
+        doc["resource_pack"]={{"format",2},{"textures",0},{"materials",1},{"preset",""},{"index_sha256",res::digest(index)}};
+        files.push_back({"SHA256SUMS",index});
+        files.push_back({"mod.json",doc.dump()});
+        return files;
+    };
+    auto inspect=[&](const std::string& region="Europe") {
+        res::zip::Contents c;
+        res::zip::open(c,w.archive);
+        return res::reviewInstall(c,w.archive,w.mods,region);
+    };
+    auto install=[&](const std::vector<Entry>& files) {
+        write(w.archive,zipOf(files));
+        const auto review=inspect();
+        check(review.info.identity==inspect("USA").info.identity,"material review in both regions");
+        res::Progress progress;
+        res::apply(w.mods,review,progress);
+        check(progress.committed,"material pack committed");
+    };
+    auto change=[&](res::Action action) {
+        res::Progress progress;
+        res::apply(w.mods,res::reviewChange(w.mods,"brick",action),progress);
+    };
+    auto refuse=[&](const char* what,const std::vector<Entry>& files) {
+        w.refused(what,zipOf(files),[&]{inspect();});
+    };
+    const auto valid=sample("1.0.0",rules);
+    w.refused("no legacy native import",zipOf(valid));
+    for (const auto& field:std::vector<std::pair<std::string,res::Json>>{
+            {"format",1},{"format",3},{"textures",1},{"materials",0},{"materials",8193},{"preset","evening"}}) {
+        auto bad=valid;
+        auto doc=res::Json::parse(bad.back().data);
+        doc["resource_pack"][field.first]=field.second;
+        bad.back().data=doc.dump();
+        refuse("invalid material manifest",bad);
+    }
+    refuse("native with indexed texture",sample("1.0.0",rules,true));
+    for (const auto& item:std::vector<res::Json>{
+            {{"atlas","missing"}},{{"heightSource","luma"}},{{"atlas","rough"},{"heightSource",""}},
+            {{"atlas","rough"},{"palettePair",true}},{{"atlas","rough"},{"tileAxes","xy"}},
+            {{"atlas","rough"},{"grain",0}},{{"atlas","rough"},{"heightScale",0.051}},
+            {{"atlas","rough"},{"extra",1}}}) {
+        auto bad=res::Json::parse(rules);
+        bad["materials"][key]=item;
+        refuse("invalid native atlas rule",sample("1.0.0",bad.dump()));
+    }
+    for (const auto* bad:{
+            R"({"format":1,"applyToReplacements":true,"materials":{"1x1_1234567890abcdef.png":{"atlas":"rough"}}})",
+            R"({"format":1,"materials":{"../bad.png":{"atlas":"rough"}}})",
+            R"({"format":1,"materials":{}})",
+            R"({"format":1,"materials":{"1x1_1234567890abcdef.png":{"atlas":"missing","atlas":"rough"}}})",
+            R"({"format":1,"unknown":0,"materials":{"1x1_1234567890abcdef.png":{"atlas":"rough"}}})"})
+        refuse("invalid native rules",sample("1.0.0",bad));
+    install(valid);
+    check(inspect().same && inspect().info.materialOnly() && fs::exists(atlas) && !fs::exists(live/"Textures") &&
+          !fs::exists(w.mods/"ShaderPacks/evening") && slyforge::packs::selectedResources(w.mods)==live,
+          "standalone native material discovered without a texture folder or a preset");
+    refuse("texture over native",makeResources("2.0.0",false));
+    const auto original=read(atlas);
+    fs::create_directory(live/"Textures");
+    bool blocked=false;
+    try { change(res::Action::Remove); } catch (const std::exception&) { blocked=true; }
+    check(blocked && fs::is_directory(live/"Textures") && read(atlas)==original,
+          "undeclared folder protected during removal");
+    fs::remove(live/"Textures");
+    install(sample("2.0.0",rules));
+    const auto backup=res::installed(prev,"brick");
+    check(read(atlas)!=original && backup && backup->materialOnly(),"material upgrade with backup");
+    change(res::Action::Restore);
+    check(read(atlas)==original && !fs::exists(live/"Textures"),"material rollback");
+    change(res::Action::Remove);
+    check(!fs::exists(live) && !res::installed(prev,"brick") && slyforge::packs::selectedResources(w.mods).empty(),
+          "material removal and deselection");
+    install(makeResources("1.0.0",false));
+    refuse("native over texture",sample("2.0.0",rules));
+    change(res::Action::Remove);
+}
+
 void resourcePackages(const World& world) {
+    materialOnlyPackages(world);
     const auto folder=world.root/"resource-tests";
     fs::create_directory(folder);
     World w{folder,folder/"Mods",folder/"resources.sly3mod"};

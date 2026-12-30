@@ -47,6 +47,81 @@ internal static class GuestRegionalReplay
         // END VERIFIED PAIRS
     ];
 
+    // Independently saved v_ext translations use a placement in the large exterior group,
+    // not the template in v_lamp_post. The group IDs belong to the indicated disc only.
+    private static readonly Pair VeniceLamps = new(3, "v_ext", "v_ext", "",
+        new("cd379d81af131f1d", 155707, "92CC5D3306739C989EBC8D3FFB5A6AD7FCDC7F9CAA054FEABDC8C10843489CCB",
+            "E6614868858A000886914444313B7F2A544BE5883923BF5739B7B3234803014B"),
+        new("a2b967885d436dc2", 155699, "EACA93440A5DDFF9017BDF5B13CAC3132D667539D5BA9795ECD7C554CB2C567C",
+            "5161DB45EAAB8835749ED626B9A627BB659940039A2975582A66AE31AD680937"));
+
+    // Both original groups and their indexes must match the pinned revisions. Identify
+    // each standing lamp by its group, record layout and unique original placement.
+    private static int[] LampPositions(JsonElement part, byte[] bytes, int group)
+    {
+        var offsets = new List<int>();
+        var poses = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var record in part.GetProperty("objects").EnumerateArray())
+        {
+            if (record.GetProperty("cid").GetInt32() != 8 || record.GetProperty("size").GetInt32() != 79) continue;
+            var at = record.GetProperty("offset").GetInt32();
+            var data = bytes.AsSpan(at,79);
+            if (data[0] != 0 || BinaryPrimitives.ReadInt16LittleEndian(data[1..]) != 8 ||
+                BinaryPrimitives.ReadInt32LittleEndian(data[3..]) != record.GetProperty("oid").GetInt32() ||
+                BinaryPrimitives.ReadInt32LittleEndian(data[9..]) != 66 ||
+                BinaryPrimitives.ReadInt32LittleEndian(data[13..]) != group || data[17] != 255) continue;
+            if (!poses.Add(Convert.ToHexString(data[20..68]))) throw new InvalidDataException();
+            offsets.Add(at + 56);
+        }
+        if (offsets.Count != 18) throw new InvalidDataException();
+        return offsets.Order().ToArray();
+    }
+
+    private static bool TransferLampMoves(byte[] edit, byte[] original, byte[] destination, int[] from, int[] to)
+    {
+        if (edit.Length != original.Length || !from.SequenceEqual(to) || from.Length == 0) return false;
+        int cursor = 0;
+        bool moved = false;
+        foreach (var at in from)
+        {
+            // The object ID and group reference differ across releases. Match the rest
+            // of each placement exactly, and allow changes only to its three coordinates.
+            if (!original.AsSpan(at - 39,62).SequenceEqual(destination.AsSpan(at - 39,62)) ||
+                !edit.AsSpan(cursor,at - cursor).SequenceEqual(original.AsSpan(cursor,at - cursor))) return false;
+            for (int i = at; i < at + 12; i += sizeof(float))
+            {
+                var value = BinaryPrimitives.ReadSingleLittleEndian(edit.AsSpan(i));
+                if (!float.IsFinite(value)) return false;
+                moved |= value != BinaryPrimitives.ReadSingleLittleEndian(original.AsSpan(i));
+            }
+            cursor = at + 12;
+        }
+        if (!moved || !edit.AsSpan(cursor).SequenceEqual(original.AsSpan(cursor))) return false;
+        foreach (var at in from) edit.AsSpan(at,12).CopyTo(destination.AsSpan(at));
+        return true;
+    }
+
+    // Discovery only. Prepare rechecks the manifests, hashes and exact edit before writing.
+    private static Pair? MatchGroup(World world, string path)
+    {
+        bool Matches(Pair pair) => world.Record == pair.Record && world.Code == pair.Code &&
+            path.EndsWith($" {pair.Group}/Objects.bin", StringComparison.Ordinal);
+        return Matches(VeniceLamps) ? VeniceLamps : Tested.SingleOrDefault(Matches);
+    }
+
+    internal static int CandidateBytes(ProjectArchive archive, Game source, World world)
+    {
+        if (world.Code != VeniceLamps.Code && !Tested.Any(rule => rule.Code == world.Code)) return 0;
+        if (!UniqueWorld(source,world) || WorldProject.HasPrefabData(archive,source,world)
+            || WorldProject.HasAtmosphere(archive,source,world)) return 0;
+        var folder = FormattableString.Invariant($"{GuestLevelParts.Root}{source.Region}/{world.Record:D3}/");
+        if (!archive.Entries.ContainsKey(folder + "mod.json")) return 0;
+        var entries = archive.Entries.Where(k => BelongsTo(k.Key,source,world)).Take(3).ToArray();
+        if (entries.Length != 2) return 0;
+        var entry = entries.SingleOrDefault(k => k.Key.StartsWith(folder + $"files/Worlds/{world.Code}/World/", StringComparison.Ordinal));
+        return entry.Key != null && MatchGroup(world,entry.Key) != null ? entry.Value.Length : 0;
+    }
+
     internal static bool TryReplay(ProjectArchive archive, Game source, World sourceWorld, Game target, out string reason)
     {
         reason = "edition";
@@ -72,31 +147,39 @@ internal static class GuestRegionalReplay
             if (input is null || input.Format != 3 || input.Parts.Count != 1
                 || archive.Entries.Keys.Count(k => BelongsTo(k, source, sourceWorld)) != 2) return false;
             var (path, edit) = input.Parts.Single();
-            var rule = Tested.SingleOrDefault(p => p.Record == sourceWorld.Record && p.Code == sourceWorld.Code
-                && path.EndsWith($" {p.Group}/Objects.bin", StringComparison.Ordinal));
+            var rule = MatchGroup(sourceWorld,path);
             if (rule is null) return false;
 
             reason = "stock";
             if (input.WorldHash != rule.For(source).WorldHash) return false;
             var original = LoadOriginal(source, rule);
             var destination = LoadOriginal(target, rule);
-            if (original.Path != path || !original.Bytes.AsSpan(Matrix, End - Matrix)
-                .SequenceEqual(destination.Bytes.AsSpan(Matrix, End - Matrix))) return false;
-
-            reason = "edit";
-            if (edit.Length != original.Bytes.Length || !edit.AsSpan(0, Matrix).SequenceEqual(original.Bytes.AsSpan(0, Matrix))
-                || !edit.AsSpan(End).SequenceEqual(original.Bytes.AsSpan(End))
-                || Convert.ToHexString(edit.AsSpan(Matrix, XYZ - Matrix)) != rule.Basis) return false;
-            var moved = false;
-            for (var i = XYZ; i < End; i += sizeof(float))
+            if (original.Path != path) return false;
+            if (rule == VeniceLamps)
             {
-                var value = BinaryPrimitives.ReadSingleLittleEndian(edit.AsSpan(i));
-                if (!float.IsFinite(value)) return false;
-                moved |= value != BinaryPrimitives.ReadSingleLittleEndian(original.Bytes.AsSpan(i));
+                reason = "edit";
+                if (!TransferLampMoves(edit,original.Bytes,destination.Bytes,original.Lamps,destination.Lamps)) return false;
             }
-            if (!moved) return false;
-            // Keep every byte of the target's own record other than the verified matrix.
-            edit.AsSpan(Matrix, End - Matrix).CopyTo(destination.Bytes.AsSpan(Matrix));
+            else
+            {
+                if (!original.Bytes.AsSpan(Matrix, End - Matrix)
+                    .SequenceEqual(destination.Bytes.AsSpan(Matrix, End - Matrix))) return false;
+
+                reason = "edit";
+                if (edit.Length != original.Bytes.Length || !edit.AsSpan(0, Matrix).SequenceEqual(original.Bytes.AsSpan(0, Matrix))
+                    || !edit.AsSpan(End).SequenceEqual(original.Bytes.AsSpan(End))
+                    || Convert.ToHexString(edit.AsSpan(Matrix, XYZ - Matrix)) != rule.Basis) return false;
+                var moved = false;
+                for (var i = XYZ; i < End; i += sizeof(float))
+                {
+                    var value = BinaryPrimitives.ReadSingleLittleEndian(edit.AsSpan(i));
+                    if (!float.IsFinite(value)) return false;
+                    moved |= value != BinaryPrimitives.ReadSingleLittleEndian(original.Bytes.AsSpan(i));
+                }
+                if (!moved) return false;
+                // Keep every byte of the target's own record other than the verified matrix.
+                edit.AsSpan(Matrix, End - Matrix).CopyTo(destination.Bytes.AsSpan(Matrix));
+            }
 
             reason = "invalid";
             var metadata = JsonNode.Parse(input.ManifestBytes)!.AsObject();
@@ -140,7 +223,7 @@ internal static class GuestRegionalReplay
             System.Globalization.CultureInfo.InvariantCulture, out var value) && value == world.Record;
     }
 
-    private static (string Path, byte[] Bytes) LoadOriginal(Game game, Pair rule)
+    private static (string Path, byte[] Bytes, int[] Lamps) LoadOriginal(Game game, Pair rule)
     {
         var stock = rule.For(game);
         var indexPath = $"Worlds/{rule.Code}/{rule.Code}.world.json";
@@ -168,8 +251,17 @@ internal static class GuestRegionalReplay
             || groups.Count(g => g.GetProperty("index").GetInt32() == id) != 1) throw new InvalidDataException();
         var parts = index.GetProperty("parts").EnumerateArray();
         var part = parts.Single(p => p.GetProperty("kind").GetString() == "objects" && p.GetProperty("group").GetInt32() == id);
-        var item = part.GetProperty("objects").EnumerateArray().Single();
         var file = folder + "/Objects.bin";
+        if (rule == VeniceLamps)
+        {
+            var lampPath = $"Worlds/{rule.Code}/{file}";
+            var lampBytes = ReadLocal(game, lampPath, GuestLevelParts.MaxBytes);
+            if (part.GetProperty("file").GetString() != file || part.GetProperty("size").GetInt32() != lampBytes.Length ||
+                Convert.ToHexString(SHA256.HashData(indexBytes)) != stock.IndexHash ||
+                Convert.ToHexString(SHA256.HashData(lampBytes)) != stock.PartHash) throw new InvalidDataException();
+            return (lampPath, lampBytes, LampPositions(part,lampBytes,stock.Oid));
+        }
+        var item = part.GetProperty("objects").EnumerateArray().Single();
         if (part.GetProperty("file").GetString() != file || item.GetProperty("cid").GetInt32() != 94
             || item.GetProperty("class").GetString() != "NEW_PAD_5E (0x5E)"
             || item.GetProperty("oid").GetInt32() != stock.Oid || item.GetProperty("offset").GetInt32() != 2
@@ -187,7 +279,7 @@ internal static class GuestRegionalReplay
             || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(5)) != stock.Oid
             || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(11)) + 13 != item.GetProperty("size").GetInt32())
             throw new InvalidDataException();
-        return (path, bytes);
+        return (path, bytes, []);
     }
 
     private static byte[] ReadLocal(Game game, string path, int limit)
@@ -214,12 +306,12 @@ internal static class GuestRegionalReplay
         ("world", false) => "Hetzelfde niveau moet in beide edities eenduidig beschikbaar zijn.",
         ("occupied", true) => "The other edition already contains edits for this level. They were kept.",
         ("occupied", false) => "De andere editie bevat al bewerkingen voor dit niveau. Die zijn behouden.",
-        ("budget", true) => "This move would exceed the limit of 16 level files or 12 MiB. Both editions share that limit.",
-        ("budget", false) => "Deze verplaatsing overschrijdt de limiet van 16 levelbestanden of 12 MiB voor beide edities samen.",
+        ("budget", true) => $"This move would exceed the limit of {GuestLevelParts.MaxCount} level files or {GuestLevelParts.MaxTotalMiB} MiB across both editions.",
+        ("budget", false) => $"Deze verplaatsing overschrijdt de limiet van {GuestLevelParts.MaxCount} levelbestanden of {GuestLevelParts.MaxTotalMiB} MiB voor beide edities samen.",
         ("stock", true) => "The original level data differs or the object cannot be identified uniquely. Check both installations.",
         ("stock", false) => "De originele levelgegevens wijken af of het object is niet eenduidig herkenbaar. Controleer beide installaties.",
-        ("unsupported" or "edit", true) => "Only a verified springboard move can be transferred here. Edit this level separately in the other edition.",
-        ("unsupported" or "edit", false) => "Alleen een gecontroleerde verplaatsing van een springplank kan hier worden overgezet. Bewerk dit niveau afzonderlijk in de andere editie.",
+        ("unsupported" or "edit", true) => "Transfer supports verified springboard moves and standing lamp positions in v_ext. Edit other changes separately in each edition.",
+        ("unsupported" or "edit", false) => "Je kunt gecontroleerde springplanken en staande lantaarns in v_ext verplaatsen. Bewerk andere wijzigingen per editie.",
         (_, true) => "The level could not be verified. No changes were made.",
         _ => "Het niveau kon niet worden gecontroleerd. Er is niets gewijzigd."
     };

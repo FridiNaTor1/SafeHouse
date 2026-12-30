@@ -99,15 +99,20 @@ void CEditor::FrameTopSelection()
 {
     glm::vec3 lo(1e30f),hi(-1e30f);
     for (auto* object:m_asel)
-        if (object && !FUnplacedTemplate(object) && FHasMatrix(object))
+        if (TreeCanFrame(object) && !FHidden(object))
         {
             const auto p=PosWorld(object);
             lo=glm::min(lo,p);
             hi=glm::max(hi,p);
         }
-    if (lo.x>hi.x && m_plSel && !FUnplacedTemplate(m_plSel) && FHasMatrix(m_plSel))
+    if (lo.x>hi.x && TreeCanFrame(m_plSel) && !FHidden(m_plSel))
         lo=hi=PosWorld(m_plSel);
-    if (lo.x>hi.x) { FitTopView(); return; }
+    if (lo.x>hi.x)
+    {
+        if (!m_plSel) { FitTopView(); return; }
+        Status(EnvText("De selectie bevat geen zichtbare plaatsing.","The selection has no visible placement."));
+        return;
+    }
     m_top.fit=false;
     const auto delta=hi-lo;
     m_cam.pos={glm::vec2((lo+hi)*.5f),std::max(m_cam.pos.z,hi.z+300.f)};
@@ -185,7 +190,7 @@ void CEditor::TopInput(float dt,bool overView,bool pan)
         m_cam.pos.y+=io.MouseDelta.y*TopScale();
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
-    if (io.WantCaptureKeyboard || io.WantTextInput || io.KeyCtrl || io.KeySuper ||
+    if (m_treeKeys || io.WantCaptureKeyboard || io.WantTextInput || io.KeyCtrl || io.KeySuper ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
     auto down=[&](ImGuiKey a,ImGuiKey b){return ImGui::IsKeyDown(a) || (pan && ImGui::IsKeyDown(b));};
     const float dx=float(down(ImGuiKey_RightArrow,ImGuiKey_D))-float(down(ImGuiKey_LeftArrow,ImGuiKey_A));

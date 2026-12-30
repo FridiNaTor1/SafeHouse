@@ -117,7 +117,7 @@ public partial class BlenderStudioWindow
     }
     private void StoreMount()
     {
-        if (job != null || updating || !ready) return;
+        if (job != null || updating || !ready || !IsJetpack) return;
         var original = current.Recipe.Attachment;
         try
         {
@@ -179,6 +179,7 @@ public partial class BlenderStudioWindow
     }
     private void Preset(JetpackRecipe value)
     {
+        if (!IsJetpack) return;
         Configure(value);
         updating = true;
         try { SyncSettings(); }
@@ -207,6 +208,7 @@ public partial class BlenderStudioWindow
 
     private void ApplyColor(Color color,byte[]? png)
     {
+        if (!HasModel) return;
         var index = parts[selected].MaterialIndex ?? throw new InvalidDataException(T(
             "Wijs dit onderdeel eerst een materiaal toe.","Assign this part a material first."));
         var bytes = GltfMaterialEdit.Update(current.Glb,index,color,png);
@@ -225,6 +227,7 @@ public partial class BlenderStudioWindow
     });
     private void EditUv(object sender,RoutedEventArgs e) => Protect(() =>
     {
+        if (!HasModel) return;
         var m = Matrix.Identity;
         switch ((string)((Button)sender).Tag)
         {

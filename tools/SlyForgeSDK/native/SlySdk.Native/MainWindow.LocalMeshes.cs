@@ -12,7 +12,7 @@ public partial class MainWindow
     private BrowserItem[] linkedPalMeshes = [];
     private IReadOnlyList<GltfModels.Part> objPreview = [];
 
-    private bool BrowsingPalMeshes => current == "assets" && AssetSource.SelectedIndex == 1;
+    private bool BrowsingPalMeshes => current == "assets" && (AssetSource.SelectedIndex == 1 || BrowsingPersonalObj);
     private bool BrowsingOriginalCharacters => current == "assets" && AssetSource.SelectedIndex == 2;
     private bool PagedAssetSource => BrowsingGameTextures || BrowsingPalMeshes || BrowsingOriginalCharacters;
     private static bool IsPalObj(BrowserItem item) => !item.FromProject && Path.GetExtension(item.Value)
@@ -22,8 +22,13 @@ public partial class MainWindow
     private string? FindPalMeshDirectory()
     {
         if (Directory.Exists(settings.PalMeshDirectory)) return settings.PalMeshDirectory;
-        var known = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "ps4", "Sly3Recomp", "assets", "meshes");
+        // Isolated UI runs have an empty Documents folder and no saved settings.
+        // Never interpret that as permission to index the working directory.
+        if (IsSmokeTest() && Environment.GetEnvironmentVariable("SLYFORGE_QA_MESHES") is { Length: > 0 } fixture)
+            return Path.IsPathFullyQualified(fixture) && Directory.Exists(fixture) ? fixture : null;
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (string.IsNullOrEmpty(documents)) return null;
+        var known = Path.Combine(documents, "ps4", "Sly3Recomp", "assets", "meshes");
         return Directory.Exists(known) ? known : null;
     }
 
@@ -43,15 +48,21 @@ public partial class MainWindow
     private void ReadLinkedGameModels()
     {
         linkedPalMeshes = [];
+        if (BrowsingPersonalObj)
+        {
+            browser.AddRange(PersonalObjModels());
+            return;
+        }
         if (BrowsingOriginalCharacters)
         {
             ReadCharacterLibrary();
             return;
         }
-        if (activeInstallation is not { Region: "Europe" } pal) return;
+        if (activeInstallation is not { } game) return;
+        browser.AddRange(GameMeshCatalog(game));
+        if (game.Region != "Europe") return;
 
-        var worlds = PalWorldCodes(pal);
-        browser.AddRange(ReadPalModelCatalog(worlds));
+        var worlds = PalWorldCodes(game);
         linkedPalMeshes = LinkedPalObjects(worlds)
             .Select(item => new BrowserItem(item.Mesh.Label, item.Mesh.Path, Source: $"PAL OBJ · {item.World}"))
             .ToArray();
@@ -74,7 +85,7 @@ public partial class MainWindow
         && row.TryGetProperty("target", out var target) && target.ValueKind == JsonValueKind.String
         && target.GetString()!.StartsWith($"sly3:pal:{code}:", StringComparison.OrdinalIgnoreCase);
 
-    private void ChoosePalMeshes()
+    private void ChoosePalGameExports()
     {
         var dialog = new OpenFolderDialog
         {

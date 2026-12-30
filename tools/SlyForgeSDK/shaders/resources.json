@@ -1,0 +1,414 @@
+{
+  "version": 2,
+  "project": {
+    "format": "slyn",
+    "author": "mod.json#/author",
+    "stages": [
+      "src/screen.vert",
+      "src/common.glsl",
+      "src/post.frag"
+    ],
+    "definition": "src/pipeline.json",
+    "libraryRoot": "src/pipeline.json#/libraries",
+    "units": {
+      "position": "cm",
+      "radius": "cm",
+      "colour": "encoded SDR",
+      "workingColour": "linear sRGB",
+      "alpha": "source",
+      "frame": "pre-HUD",
+      "depth": "reversed 0..1"
+    },
+    "libraryPattern": "lib/name.glsl"
+  },
+  "order": {
+    "unique": true,
+    "firstIfPresent": "look",
+    "geometryBeforeScreen": [
+      "material"
+    ],
+    "feedback": false,
+    "scene": "read-only",
+    "current": "previous enabled colour, otherwise scene",
+    "composition": "mix(scene, current, strength) before HUD"
+  },
+  "profiles": {
+    "webgl2": {
+      "portable": [
+        "look",
+        "grade",
+        "lens",
+        "bloom"
+      ],
+      "capture": [
+        "depth",
+        "lightgrid.v2",
+        "camera"
+      ],
+      "nativeProof": false
+    },
+    "gl330": {
+      "native": true
+    },
+    "vk450": {
+      "native": true
+    }
+  },
+  "inputs": {
+    "scene.sdr": "native",
+    "current": "computed",
+    "camera": "native",
+    "depth": "native",
+    "position.cm": "reconstructed",
+    "normal.world": "reconstructed",
+    "motion.camera": "reconstructed",
+    "motion.object": "unavailable",
+    "lightgrid.v2": "native",
+    "material.atlas": "authored",
+    "roughness": "authored material only",
+    "metallic": "authored material only",
+    "ambientOcclusion": "authored material only or reconstructed in occlusion",
+    "emissive": "material or palette estimate on BVH hits",
+    "canal-mask": "regional water surface and depth coverage",
+    "world.bvh": "bounded scene geometry",
+    "frame.s": "native",
+    "source.uv": "native",
+    "light.shadowMaps": "unavailable",
+    "colour.lut": "optional authored 9³ sRGB table",
+    "sky.mask": "native pre-world colour and depth equality"
+  },
+  "passes": {
+    "look": {
+      "inputs": [
+        "scene.sdr",
+        "source.uv",
+        "frame.s"
+      ],
+      "outputs": [
+        "current"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [
+        "material"
+      ],
+      "fallback": {
+        "en": "Retain the last valid source on a compile error.",
+        "nl": "Bewaar bij een compileerfout de laatste geldige bron."
+      }
+    },
+    "lights": {
+      "inputs": [
+        "current",
+        "position.cm",
+        "normal.world",
+        "lightgrid.v2",
+        "world.bvh"
+      ],
+      "outputs": [
+        "current",
+        "diffuse",
+        "specular",
+        "tiles",
+        "lights"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Raster skips the grid. A still photo has no surface data. Without valid triangles, up to four selected lamps can use contact shadows.",
+        "nl": "Raster slaat het lichtrooster over. Een losse foto heeft geen diepte. Zonder geldige driehoeken kunnen tot vier gekozen lampen contactschaduw geven."
+      }
+    },
+    "bloom": {
+      "inputs": [
+        "current"
+      ],
+      "outputs": [
+        "current",
+        "threshold",
+        "blur",
+        "wide"
+      ],
+      "format": "RGBA16F → RGBA8",
+      "scale": "1× · ½× · ¼×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Choose the single-pass look on devices without filterable float targets.",
+        "nl": "Kies de enkelvoudige stijl wanneer het apparaat geen zwevendekommafilters ondersteunt."
+      }
+    },
+    "grade": {
+      "inputs": [
+        "current",
+        "colour.lut"
+      ],
+      "outputs": [
+        "current"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Preserve the encoded SDR input when all controls are neutral.",
+        "nl": "Neutrale regelaars behouden de SDR-bron."
+      }
+    },
+    "lens": {
+      "inputs": [
+        "current",
+        "source.uv",
+        "frame.s"
+      ],
+      "outputs": [
+        "current"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Zero weights preserve the input.",
+        "nl": "Met alle gewichten op nul blijft het invoerbeeld behouden."
+      }
+    },
+    "material": {
+      "inputs": [
+        "material.atlas",
+        "source.uv"
+      ],
+      "outputs": [
+        "scene.sdr"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [],
+      "fallback": {
+        "en": "Keep existing shading on missing atlases, transparent or replaced surfaces.",
+        "nl": "Behoud de oorspronkelijke belichting op transparante of vervangen oppervlakken en bij een ontbrekende atlas."
+      }
+    },
+    "occlusion": {
+      "inputs": [
+        "current",
+        "depth",
+        "normal.world",
+        "position.cm"
+      ],
+      "outputs": [
+        "current",
+        "aoRaw",
+        "aoFiltered"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Keep sky and invalid depth unchanged.",
+        "nl": "Sla lucht en ongeldige diepte over."
+      }
+    },
+    "reflection": {
+      "inputs": [
+        "current",
+        "depth",
+        "normal.world",
+        "position.cm"
+      ],
+      "outputs": [
+        "current",
+        "ssrSpecular",
+        "ssrDiffuse",
+        "ssrConfidence"
+      ],
+      "format": "RGBA16F → RGBA8",
+      "scale": "¼× · 1×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "A ready world pass takes precedence. Without a hit keep the source.",
+        "nl": "Bij werkende wereldtracering krijgt die voorrang. Zonder treffer blijft de bron behouden."
+      }
+    },
+    "water": {
+      "inputs": [
+        "current",
+        "canal-mask",
+        "position.cm",
+        "camera",
+        "depth",
+        "frame.s"
+      ],
+      "outputs": [
+        "current",
+        "waterMask"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Preserve unclassified water and all dry surfaces.",
+        "nl": "Behoud onbekende wateroppervlakken en droog terrein."
+      }
+    },
+    "atmosphere": {
+      "inputs": [
+        "current",
+        "depth",
+        "position.cm",
+        "camera",
+        "frame.s",
+        "sky.mask",
+        "world.bvh",
+        "lightgrid.v2"
+      ],
+      "outputs": [
+        "current",
+        "airClouds",
+        "airFog"
+      ],
+      "format": "RGBA8 · RGBA16F",
+      "scale": "1×",
+      "history": [
+        "air"
+      ],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Level atmosphere takes priority. Glare needs an unobstructed sky disc. Ground shadows and rain require scene triangles and a detected outdoor sky.",
+        "nl": "De levelsfeer heeft voorrang. Gloed vereist zicht op de zon of maan. Voor slagschaduw en regen zijn wereldgeometrie en een herkende buitenlucht nodig."
+      }
+    },
+    "world": {
+      "inputs": [
+        "current",
+        "world.bvh",
+        "depth",
+        "normal.world",
+        "position.cm"
+      ],
+      "outputs": [
+        "current",
+        "worldDiffuse",
+        "worldSpecular",
+        "worldConfidence",
+        "worldBudget"
+      ],
+      "format": "RGBA16F → RGBA8",
+      "scale": "¼× / ½× / ⅔× → 1×",
+      "history": [
+        "diffuse",
+        "specular"
+      ],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Use screen reflections if enabled when no scene tree is ready. Otherwise retain colour.",
+        "nl": "Gebruik ingeschakelde schermreflecties zolang de wereldgeometrie ontbreekt. Behoud anders de invoerkleur."
+      }
+    },
+    "adapt": {
+      "inputs": [
+        "current",
+        "frame.s"
+      ],
+      "outputs": [
+        "current",
+        "meter"
+      ],
+      "format": "RGBA16F → RGBA8",
+      "scale": "1 × 1 px · 1×",
+      "history": [
+        "exposure"
+      ],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Start with a fresh exposure measurement after a reset.",
+        "nl": "Meet de belichting opnieuw na een reset."
+      }
+    },
+    "focus": {
+      "inputs": [
+        "current",
+        "depth",
+        "camera"
+      ],
+      "outputs": [
+        "current",
+        "blurSize"
+      ],
+      "format": "RGBA8",
+      "scale": "1×",
+      "history": [],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "Defocus needs reconstructed distance. Raster skips it.",
+        "nl": "Scherpstelling gebruikt gereconstrueerde afstand. Raster slaat deze stap over."
+      }
+    },
+    "resolve": {
+      "inputs": [
+        "current",
+        "depth",
+        "motion.camera"
+      ],
+      "outputs": [
+        "current",
+        "motion",
+        "history",
+        "edges"
+      ],
+      "format": "RGBA16F · RGBA8",
+      "scale": "1×",
+      "history": [
+        "colourDepth"
+      ],
+      "after": [
+        "material",
+        "look"
+      ],
+      "fallback": {
+        "en": "MSAA, FSR and Raster use the existing renderer. Temporal AA uses camera motion and tracked rigid surfaces when available.",
+        "nl": "MSAA, FSR en Raster gebruiken de bestaande renderer. Temporele AA gebruikt camerabeweging en waar mogelijk beweging van starre objecten."
+      }
+    }
+  }
+}

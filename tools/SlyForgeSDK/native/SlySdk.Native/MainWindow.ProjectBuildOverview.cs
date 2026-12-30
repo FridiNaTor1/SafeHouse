@@ -11,7 +11,7 @@ public partial class MainWindow
         "files/assets/mod · " + string.Join(" · ", paths.GroupBy(p => Path.GetExtension(p).TrimStart('.').ToUpperInvariant())
             .OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"));
 
-    private ProjectBuildOverview DescribeProjectBuild(ProjectArchive archive, string regions)
+    private ProjectBuildOverview DescribeProjectBuild(ProjectArchive archive, string regions, GuestLevelBudget? savedBudget = null)
     {
         if (GuestWorkspace.IsGuest(archive))
         {
@@ -22,6 +22,10 @@ public partial class MainWindow
             };
             var payloadLabel = sample is null ? "mod.json · binaries/main.wasm" : $"{sample} · WebAssembly · JSON · GLB";
             if (GuestBehavior.Kind(archive) == "jetpack") payloadLabel += " · WAV";
+            if (GuestShaders.Present(archive))
+                payloadLabel += archive.Entries.ContainsKey(GuestShaders.Pipeline) ? " · GLSL · pipeline" : " · GLSL";
+            if (ObjectSamples.Of(archive) is { } sampleObject)
+                payloadLabel += sampleObject.Ability ? " · JSON · GLB · WAV" : " · JSON · GLB";
             try
             {
                 var doc = System.Text.Json.Nodes.JsonNode.Parse(archive.ReadText(GuestWorkspace.Manifest))?.AsObject()
@@ -32,7 +36,12 @@ public partial class MainWindow
                 var assets = GuestLibrary.ReadAssets(doc);
                 if (assets.Length > 0) payloadLabel += "\n" + GuestAssetSummary(assets);
                 var levelFiles = archive.Entries.Keys.Where(GuestLevelObjectPath).ToArray();
-                if (GuestLevelParts.MissingLevels(archive) is { Length: > 0 } missing)
+                var budget = savedBudget ?? GuestLevelBudget.Read(archive);
+                if (budget.Count > 0) payloadLabel += "\n" + LevelBudgetSummary(budget);
+                if (!budget.Fits)
+                    return new(".sly3mod · wasm32 · " + T("Controleer limieten", "Check limits"), payloadLabel, null,
+                        LevelBudgetAdvice(budget), true);
+                if (budget.MissingEditions && GuestLevelParts.MissingLevels(archive) is { Length: > 0 } missing)
                     return new(".sly3mod · wasm32 · " + T("Onvolledig", "Incomplete"), payloadLabel, null,
                         GuestMissingLevelMessage(missing), true);
                 var openEdit = nativeWorldSession is { Ready: true, RuntimeDirty: true } pending && archive == project ? pending : null;
@@ -63,7 +72,9 @@ public partial class MainWindow
                 return new($".sly3mod · wasm32 · {regions}", payloadLabel, null,
                     T("Controleer manifest.json. ", "Check manifest.json. ") + issue.Message, true);
             }
-            return new($".sly3mod · wasm32 · {regions} · " + (SeaTrial.IsProject(archive) ? SeaTrial.World : PreferFreeRoam
+            return new($".sly3mod · wasm32 · {regions} · " + (ObjectSamples.Mode(archive) is { } objectMode ? VehicleTestLocation(objectMode)
+                : SeaTrial.IsProject(archive) ? SeaTrial.World
+                : archive == project && ArenaTestWorld ? T("Testwereld", "Test World") : PreferFreeRoam
                 ? FreeRoamLabel : PlaytestTarget(activeInstallation is { } selected ? DefaultModPlaytestWorld(selected) : null)),
                 payloadLabel, T("Projectbron · ", "Project source · ") + "src/ · include/ · manifest.json" +
                     (SafeHouseNativeWorldProject.HasSaved(archive) ? T(" · Levelwijzigingen in .slyn", " · Level edits in .slyn") : ""),

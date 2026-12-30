@@ -15,16 +15,11 @@ public partial class MainWindow
          || path.StartsWith("include/", StringComparison.OrdinalIgnoreCase))
         && Path.GetExtension(path).ToLowerInvariant() is ".cpp" or ".c" or ".h" or ".hpp";
 
-    private ContextMenu CreateSourceMenu()
+    private ContextMenu CreateClassicSourceMenu()
     {
         var menu = new ContextMenu();
         Add(T("Nieuwe Lua-bron…", "New Lua source…"), () => NewSource(".lua"));
         Add(T("Nieuw JSON-bestand…", "New JSON file…"), () => NewSource(".json"));
-        if (IsGuestProject)
-        {
-            Add(T("Nieuwe C-bron…", "New C source…"), () => NewSource(".c"));
-            Add(T("Nieuwe C-header…", "New C header…"), () => NewSource(".h"));
-        }
         Add(T("Nieuwe C++-bron…", "New C++ source…"), () => NewSource(".cpp"));
         Add(T("Nieuwe C++-header…", "New C++ header…"), () => NewSource(".hpp"));
         menu.Items.Add(new Separator());
@@ -45,7 +40,7 @@ public partial class MainWindow
     private void OpenSourceMenu(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button) return;
-        var menu = CreateSourceMenu();
+        var menu = ExplorerSourceMenu();
         menu.PlacementTarget = button;
         menu.Placement = PlacementMode.Bottom;
         menu.IsOpen = true;
@@ -72,8 +67,8 @@ public partial class MainWindow
                 ? IsGuestProject
                     ? T("De mod bewaart bronbestanden in src en headers in include.",
                         "The mod stores source files in src and headers in include.")
-                    : T("Dit .slyn-project bewaart de bewerkbare bron. Kies Bestand → Nieuwe mod → C++ voor WebAssembly.",
-                        "This .slyn project stores editable source. Choose File → New mod → C++ for WebAssembly.")
+                    : T("Dit .slyn-project bewaart de bewerkbare bron. Kies Project → Nieuwe C++-mod voor WebAssembly.",
+                        "This .slyn project stores editable source. Choose Project → New C++ mod for WebAssembly.")
                 : T("Het bestand wordt bij je .slyn-project opgeslagen.", "The file is saved with your .slyn project."),
             TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Muted"), Margin = new Thickness(0, 0, 0, 10)
         };
@@ -102,6 +97,10 @@ public partial class MainWindow
 
     private string AddProjectSource(string fileName, string extension, string source)
     {
+        if (IsGuestProject && extension is not (".cpp" or ".hpp" or ".c" or ".h"))
+            throw new InvalidOperationException(T(
+                "Voeg hier een C- of C++-bestand toe. Kies Project → Leeg project voor Lua en JSON.",
+                "Add a C or C++ file here. Choose Project → Blank project for Lua and JSON."));
         var folder = extension switch
         {
             ".lua" => "scripts",

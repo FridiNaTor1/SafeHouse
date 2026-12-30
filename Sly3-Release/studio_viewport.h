@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <string_view>
 #include "display.h"
+#include "studio_input.h"
 
 // A Studio-only session. The editor keeps its own graphics context and selection
 // alive. The game has its own freshly built mod snapshot and disposable save.
@@ -19,6 +20,7 @@ class StudioViewport {
     HWND surface_ = nullptr, view_ = nullptr;
     HANDLE token_ = nullptr;
     DWORD owner_ = 0;
+    StudioInput input_;
     int w_ = 0, h_ = 0;
 
     static DWORD parentProcess() {
@@ -79,6 +81,7 @@ public:
         SetLastError(0);
         if (!SetParent(view_, surface_) && GetLastError()) return false;
         if (GetParent(view_) != surface_ || !resize()) return false;
+        if (!input_.attach(window, view_)) return false;
         g_slyStudioViewport = window;
         ShowWindow(view_, SW_SHOWNOACTIVATE);
         if (GetForegroundWindow() == GetAncestor(surface_, GA_ROOT)) SetFocus(view_);
@@ -88,9 +91,16 @@ public:
     bool tick(GLFWwindow* window) {
         if (!view_) return true;
         if (!live() || GetParent(view_) != surface_ || !resize()) return false;
-        return glfwGetKey(window, GLFW_KEY_F5) != GLFW_PRESS ||
-            (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) != GLFW_PRESS &&
-             glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) != GLFW_PRESS);
+        if (input_.stopRequested()) return false;
+        if (!input_.hasFocus()) return true;
+        const bool shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+            glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+        if (shift && glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS) {
+            input_.capture(false, false);
+            SetFocus(GetAncestor(surface_, GA_ROOT));
+            return true;
+        }
+        return !shift || glfwGetKey(window, GLFW_KEY_F5) != GLFW_PRESS;
     }
     ~StudioViewport() { if (view_) g_slyStudioViewport = nullptr; }
 };

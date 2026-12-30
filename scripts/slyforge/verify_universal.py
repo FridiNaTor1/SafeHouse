@@ -69,7 +69,15 @@ def validate_pair(folder, title, source, package):
     assets = {k for k in source if k.startswith("files/")}
     require(guest["runtime"]["entrypoint"] == "binaries/main.wasm" and
             package["binaries/main.wasm"].startswith(b"\0asm\1\0\0\0"), title + " module")
-    if folder == "npc-arena":
+    if folder == "pip-vs-cinder":
+        permissions = set(guest["permissions"])
+        require(guest["runtime"]["abi"] == "0.1" and
+                {"ui.draw", "ui.input", "camera.write", "physics.read", "gameplay.write"} <= permissions and
+                not permissions & {"save.read", "save.write", "player.write"} and
+                assets == {"files/assets/mod/" + name + ".glb" for name in ("pip", "cinder", "sly-arena-v1")},
+                title + " portable arena")
+        headers = {"include/duel.h", "include/hud.h"}
+    elif folder == "npc-arena":
         require(guest["runtime"]["abi"] == "0.1" and
                 assets == {"files/assets/mod/pip.glb", "files/assets/mod/cinder.glb"}, title + " NPCs")
         headers = {"include/npc.h", "include/boss.h"}
@@ -151,7 +159,7 @@ def main():
             links += 1
     choices = re.findall(r'yield return \(new\("([^"]+)", "([^"]+)", edition\)', read(
         NATIVE + "MainWindow.GameSamples.cs").decode("utf8"))
-    require(len(choices) == len(set(choices)) == 4, "Studio starter choices")
+    require(len(choices) == len(set(choices)) == 5, "Studio starter choices")
     for folder, title in choices + [("astra-jetpack-pro", "Astra Jetpack Pro")]:
         pro = folder == "astra-jetpack-pro"
         home = ASTRA if pro else UNIVERSAL + "Samples/" + folder + "/"
@@ -171,7 +179,12 @@ def main():
             if filename == spec.get("cover") and loose not in names:
                 loose = home + "cover.png"
             require(loose in covered and read(loose) == data, loose)
-        if not pro:
+        # The duel has only ever shipped as one editable PAL + USA project.
+        if folder == "pip-vs-cinder":
+            for robot in ("pip", "cinder"):
+                key = "files/assets/mod/" + robot + ".glb"
+                require(source[key] == read(UNIVERSAL + "Samples/npc-arena/" + key), title + " original " + robot)
+        elif not pro:
             for region, edition in zip(BOTH, ["PAL", "USA"]):
                 legacy = SDK + "samples/" + folder + "/" + edition + "/"
                 for name, content in ((sln, source), ("dist/" + package, mod)):

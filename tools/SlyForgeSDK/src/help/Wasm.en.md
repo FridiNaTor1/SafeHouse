@@ -15,9 +15,11 @@ Declare the file and request `assets.read` before starting. On a compatible Wind
 
 ## Start from a C or C++ template
 
-Choose **File → New project → Code and HUD**. Pick **C · WebAssembly** to start with just `src/main.c`. The sample displays **C guest online** using `<sly/sdk.h>`. Change the message, save and press **Ctrl+Shift+B**. Press **F5** to test with your linked game. The **C++ · WebAssembly** template includes a header and two source files. A mixed project opens `src/main.cpp` first.
+- **Project → New C++ mod** and **Ctrl+N → C++ mod** open the same choices. **Blank C++ mod** gives you the SDK and empty callbacks in `src/main.cpp`. Choose **First message** for the exercise with `src/message.cpp` and `include/message.hpp`.
+- **Ctrl+N → All templates → Code and HUD** also offers **C · WebAssembly**. This sample displays **C guest online** from `src/main.c`. **C++ · WebAssembly** includes the message, two source files and a header. A mixed project opens `src/main.cpp` first.
+- **Project → Mod examples** offers editable projects with your own name, author and mod ID. Set the source filter to **Standalone · PAL + USA** to start without an existing package.
 
-Choose your test edition before creating the project. Changing this selection and then cancelling leaves the active edition alone. You can edit and build without a game. **Verified** checks the bundled runtime executable, required files and compiler inputs. Use **Test C and C++ tools** for a real compile. Check the game separately with F5.
+You can edit and build without game data. For a playtest, choose your installed edition under **Start → Game data**. Check the build log after **Ctrl+Shift+B** and test with **F5**.
 
 New C and C++ projects export **one .sly3mod for PAL and USA** by default. F5 runs one installed edition. Test the same package on both editions before sharing. Existing projects and imported samples keep their original supported editions. Edits to original level files restrict the package to that level’s edition.
 
@@ -41,7 +43,7 @@ C code uses functions from `sly/sdk.h`. The model header generator uses C++ synt
 
 ## Make a visible change
 
-1. Press **Ctrl+N**, choose **C++ · WebAssembly** and create a project in a new folder. In **Scripts**, open `src/message.cpp`.
+1. Choose **Ctrl+N → C++ mod → First message**. Name the project and choose a parent folder. Studio opens `src/message.cpp`. Missing that file? The default **Blank C++ mod** has only `src/main.cpp` as its source. Use **First message** in a new folder for this exercise.
 2. Replace the whole file with this example. The string can contain up to 48 printable ASCII characters.
 
 ```cpp
@@ -111,7 +113,7 @@ Declare up to 32 unique drawable nodes from your own model. The same pivot can t
 
 ## Design a HUD and attach C++ code
 
-1. Choose **Project → New HUD Designer project…**. You can also use **Ctrl+N → Code and HUD → HUD Designer · C++**. Choose a new folder. From **Scripts**, use **HUD Designer** to return to the canvas.
+1. Choose **Ctrl+N → Game menu and HUD** or **Ctrl+N → All templates → Code and HUD → HUD Designer · C++**. Choose a new project folder. Use **HUD Designer** on the Scripts toolbar to return to the canvas.
 2. Select **Energy** on the canvas or in the layer list. Move it, drag a resize handle or type values in the inspector. Use **Ctrl+D** to duplicate, **Del** to remove, and **Ctrl+Z** or **Ctrl+Y** to undo or redo.
 3. Add a button prompt, select **Next** as its action and right-click the item. Choose **Add C++ handler · Next**. SlyForge saves your project and opens the new function in `src/hud_events.cpp`. If its ID is `button1`, the function is `on_button1`.
 4. Press **F5** and approve the mod for your test. During free movement, hold **L3** and tap **L1** or use the two keys shown in the game. New handlers leave the menu open. Replace `(void)event;` with `event.close = true;` in the new function and retest. **Next** (normally R1) now closes the menu. **Back** always closes it. Existing handlers keep their behavior.
@@ -124,7 +126,7 @@ The canvas is 640 × 448 with up to 32 items. Each label supports 1–47 printab
 
 ## Make a menu with Pulse Workshop
 
-1. Press **Ctrl+N → Code and HUD → Interactive menu · C++**, or choose **Mod Examples → Pulse Workshop**. Pick a new folder. The sample supports PAL and USA.
+1. Choose **Project → Mod examples → Pulse Workshop** and enter a name, mod ID and menu title. You can also use **Ctrl+N → All templates → Code and HUD → Interactive menu · C++**. Both routes create an editable project for PAL and USA.
 2. In `src/main.cpp`, change `Title`, `Aqua` or the panel position (`Left`, `Top`). Press **F5** or choose **Test World**. Review the permissions and approve this test. A compatible runtime loads your changes without a SafeHouse rebuild.
 3. While walking freely, hold **L3** and tap **L1**. On a keyboard, follow the two prompts on the badge. They follow your SafeHouse bindings. Use **Up/Down** to select Color, Tempo or Badge. Use **Left/Right** or **L1/R1** to preview a value. **Confirm** keeps it for this session. **Back** cancels.
 
@@ -140,7 +142,7 @@ Reopen the `.slyn` to edit. To play the package, review the `.sly3mod` from `dis
 
 ## Draw without blocking play
 
-In **Game API → Permissions & mods**, choose **Draw UI** for a passive HUD. **Menu input** also enables drawing. Pulse requests `runtime.basic`, `hud.write`, `ui.draw`, `ui.input` in that order. Use **C++ examples** for a matching starting point.
+Open **Build → Permissions and mods**. For a passive HUD, use `ui.draw` to draw. Menu controls also need `ui.input`. Pulse Workshop requests `runtime.basic`, `hud.write`, `ui.draw` and `ui.input`. Check the list in `manifest.json`.
 
 Your mod owns the layout, settings and actions. In `sly_mod_update`, read mapped menu actions with `ui::input` and send one canvas with `ui::submit`. The canvas fits **32 items** in **640 × 448**. The runtime draws the items and manages focus. It exposes mapped actions only.
 
@@ -179,20 +181,20 @@ Use **L3 + R3** for the vehicle menu. In the Coupe, edit `garage::car` in `src/m
 
 ## Change a Jetpack or Canal Coupe rule
 
-1. Choose **Project → C++ mod from sample**. Import the original Survey Jetpack or Canal Coupe `.sly3mod` for your game edition. This importer expects the original version 1 asset package. For an existing C++ project, open its `.slyn` with **Ctrl+O** instead.
+1. Open **Project → Mod examples** and filter by **Import from .sly3mod**. Choose **Survey Jetpack · C++** or **Canal Coupe · C++**. Select the matching original sample package in format v1 or v3. Studio supplies the C++ source and preserves the supported editions. Pick a distinct name and check your mod ID. To edit an existing source project, open its `.slyn` with **Ctrl+O**.
 2. In `src/main.cpp`, find `canFly` for the Jetpack or `motion.openSeconds` for the Coupe. Try changing the Coupe door time from `.85f` to `1.2f`.
 3. Build and press **F5**. In the Coupe example, use the vehicle menu while freely moving, spawn the car and enter it at the driver’s door. Compare the opening time with the original. The game still handles collision and renders the vehicle.
 
 ## Connect the Jetpack and Dashboard
 
-1. Choose **Project → C++ mod from sample → Jetpack + dashboard**. Import the original Jetpack asset package and choose a parent folder for both projects.
+1. Choose **Project → Mod examples → Jetpack and dashboard · C++**. Select the original Survey Jetpack package and choose a parent folder for both projects.
 2. Build the **Jetpack** provider. In **Package**, install it in the mod library, review its permissions and enable it.
 3. Open `Dashboard/Dashboard.slyn`. Its manifest declares the Jetpack dependency and `services.call.outback-survey-jetpack`. The Jetpack requests `services.provide`.
 4. Choose **Test World** in Dashboard. Fly with the Jetpack to check the fuel readout. In `src/main.cpp`, `sly::call` requests method 1 from the provider. The call passes one integer and receives one integer. Check the status before using the result.
 
 ## Try a camera effect
 
-1. Choose **Project → C++ mod from sample → Speed camera**. Choose a new project folder. This sample supports PAL and USA.
+1. Choose **Project → Mod examples → Speed camera**. Give the mod a name and ID. Set the extra field of view in degrees and create the project in a new folder. This PAL and USA example requires no input package.
 2. Open **src/main.cpp**. Change **ExtraDegrees** to adjust how far the view widens as you run. Press **F5**, run, then stop. The view returns to normal.
 3. In **Permissions & mods**, review the four extra permissions. **player.read** and **entity.read** measure movement. **camera.read** reads the starting lens. **camera.write** lets one mod adjust it. A busy camera returns **SLY_E_CONFLICT**. Release it when the effect ends.
 4. To try a lens without changing code, close the test and choose **Debug → Start test with camera preview**. Stand still, choose 20–110° in **Test World** and click **Preview 8 s**. Click **Reset** to finish early. A competing mod may already own the camera. The frame details describe the last snapshot.

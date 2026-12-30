@@ -12,10 +12,55 @@ public partial class MainWindow
 {
     private void OpenGameApi(object sender, RoutedEventArgs e) => Try(() => CreateGameApiBrowser().ShowDialog());
 
-    private Window CreateGameApiBrowser()
+    private string ApiContext(GameApiCatalog.Entry? entry) => entry?.Area switch
+    {
+        ApiLanguage.Lua when entry.RuntimeSample => T(
+            "SafeHouse roept deze functie aan als het level klaar is. Geef tekst terug voor de HUD of nil voor stilte.",
+            "SafeHouse calls this when the level is ready. Return text for the HUD or nil for no message."),
+        ApiLanguage.Lua when entry.Name == "require" => T(
+            "Maak de projectmodule eerst in scripts/lib. Het exporteren bundelt de module met Runtime.lua.",
+            "Create the project module under scripts/lib first. Export bundles it with Runtime.lua."),
+        ApiLanguage.Lua => T("Gebruik dit in Mod.on_world_ready(context).", "Use inside Mod.on_world_ready(context)."),
+        ApiLanguage.Json => T(
+            "Bewerk het projectbestand op het vermelde pad. Alleen de passende export gebruikt deze velden.",
+            "Edit the project file at the path shown. These fields are specific to the corresponding export."),
+        ApiLanguage.Cpp => T("Alleen in de enginebron. Bouw SafeHouse opnieuw na een wijziging.",
+            "Engine source only. Rebuild SafeHouse after editing."),
+        ApiLanguage.Dev => T("Ontwikkelverbinding met een geschikte testsessie. Houd deze opdracht buiten je modcode.",
+            "Requires a compatible development session. Keep this command outside your mod code."),
+        ApiLanguage.Cli => T("Voer de opdracht uit in een terminal met de SDK.", "Run this command in a terminal with the SDK."),
+        ApiLanguage.Guest when entry.Callback => T(
+            "Definieer de callback één keer buiten andere functies. De host bepaalt wanneer hij loopt.",
+            "Define the callback once at file scope. The host decides when to call it."),
+        ApiLanguage.Guest when entry.Name == "command.getResult" => T(
+            "Bewaar het ticket van de eerdere opdracht. Controleer zowel de aanroep als de teruggelezen status.",
+            "Keep the earlier request’s ticket. Check both the call and the returned status."),
+        ApiLanguage.Guest when entry.Signature.Contains("Ticket&", StringComparison.Ordinal) => T(
+            "Bewaar het ticket bij SLY_OK. Controleer het resultaat in een volgende update met command.getResult.",
+            "Keep the ticket on SLY_OK. Check command.getResult on a later update to confirm the outcome."),
+        ApiLanguage.Guest when (entry.Name is "sly_hud_set_message" or "hud::message") &&
+            project?.Entries.ContainsKey("src/message.cpp") != true => T(
+            "Gebruik de HUD-functie in je eigen C++-bestand. Voeg #include <sly/sdk.h> toe en vraag hud.write aan in manifest.json.",
+            "Call the HUD function in your own C++ file. Add #include <sly/sdk.h> and request hud.write in manifest.json."),
+        ApiLanguage.Guest when entry.Name is "sly_hud_set_message" or "hud::message" => T(
+            "Het voorbeeldproject C++ · Hello world gebruikt <sly/sdk.h>. Vervang het bericht in src/message.cpp en test in het gekozen level.",
+            "The C++ · Hello world starter uses <sly/sdk.h>. Replace the message in src/message.cpp and test in the selected level."),
+        ApiLanguage.Guest when entry.Abi == "command.1" => T(
+            "De host controleert de aangevraagde bewerking. Test met een goedgekeurde mod en controleer de retourcode.",
+            "The host checks each operation. Test with an approved mod and check its return code."),
+        ApiLanguage.Guest when entry.Abi.StartsWith("behavior.", StringComparison.Ordinal) => T(
+            "Controleer eerst de rol en fase van het frame. Een update mag maar één antwoord indienen.",
+            "Check the frame role and phase first. Submit only one reply per update."),
+        ApiLanguage.Guest when entry.Alias != null => T("C++-naam", "C++ name") + "  ·  " + entry.Alias,
+        _ => ""
+    };
+
+    private GameApiBrowser CreateGameApiBrowser(string? lookup = null)
     {
         var guest = IsGuestProject;
-        var catalog = ApiLibraries(project).Concat(GameApiCatalog.Create(settings.Language == "en"))
+        var indexEntries = GameApiCatalog.Create(settings.Language == "en");
+        var localEntries = ApiLibraries(project);
+        var catalog = (project == null ? indexEntries.Concat(localEntries) : localEntries.Concat(indexEntries))
             .Where(entry => platformDeveloperMode || entry.Area != ApiLanguage.Cpp).ToArray();
         var modApi = guest ? GameApiCatalog.ForMod(project!, catalog, settings.Language == "en") : [];
         var dialog = new GameApiBrowser
@@ -79,6 +124,32 @@ public partial class MainWindow
             groups.SelectedIndex = 0;
             search.Focus();
         };
+        dialog.Declaration.Click += (_, _) =>
+        {
+            if (results.SelectedItem is not GameApiCatalog.Entry { SdkHeader: { } file } entry) return;
+            kinds.SelectedItem = libraries;
+            groups.SelectedIndex = 0;
+            search.Text = file;
+            var header = results.Items.Cast<GameApiCatalog.Entry>().FirstOrDefault(row =>
+                row.Source == "GuestSDK/include/sly/" + file);
+            if (header != null)
+            {
+                results.SelectedItem = header;
+                results.ScrollIntoView(header);
+                var member = entry.Name.Split('.', ':').Last();
+                var start = header.HeaderText?.IndexOf(member, StringComparison.Ordinal) ?? -1;
+                if (start >= 0)
+                {
+                    dialog.HeaderViewer.Select(start, member.Length);
+                    dialog.HeaderViewer.ScrollToLine(dialog.HeaderViewer.Document.GetLineByOffset(start).LineNumber);
+                }
+            }
+        };
+        dialog.Related.Click += (_, _) =>
+        {
+            if (results.SelectedItem is not GameApiCatalog.Entry entry) return;
+            FindApi(entry.Name == "command.getResult" ? "level.enter" : "command.getResult");
+        };
         dialog.Manage.Click += (_, _) =>
         {
             dialog.Close();
@@ -120,7 +191,20 @@ public partial class MainWindow
             e.Handled = true;
         };
         UpdateGroups();
+        if (!string.IsNullOrWhiteSpace(lookup)) FindApi(lookup);
         return dialog;
+
+        void FindApi(string term)
+        {
+            term = term.Trim();
+            // Prefer a project's own typed example, then fall back to the full reference.
+            bool exactInProject = guest && modApi.Any(e => string.Equals(e.Name, term, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(e.Alias, term, StringComparison.OrdinalIgnoreCase));
+            kinds.SelectedIndex = guest && !exactInProject ? 1 : 0;
+            groups.SelectedIndex = 0;
+            search.Text = term;
+            Filter();
+        }
 
         static void Label(FrameworkElement element, string label)
         {
@@ -193,8 +277,13 @@ public partial class MainWindow
         {
             dialog.Placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             var previous = results.SelectedItem as GameApiCatalog.Entry;
+            var term = search.Text.Trim();
             var matches = ScopeEntries().Where(entry => (groups.SelectedIndex <= 0 || Category(entry) == groups.SelectedItem as string)
-                && (entry.Matches(search.Text) || Category(entry).Contains(search.Text, StringComparison.OrdinalIgnoreCase))).ToArray();
+                && (entry.Matches(term) || Category(entry).Contains(term, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(entry => term.Length == 0 ? 0
+                    : entry.Name.Equals(term, StringComparison.OrdinalIgnoreCase) ? 0
+                    : term.Equals(entry.Alias, StringComparison.OrdinalIgnoreCase) ? 1
+                    : entry.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase) ? 2 : 3).ToArray();
             dialog.Summary.Text = matches.Length == 1 ? T("1 resultaat", "1 result")
                 : T($"{matches.Length} resultaten", $"{matches.Length} results");
             results.ItemsSource = matches;
@@ -202,7 +291,8 @@ public partial class MainWindow
             var words = search.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             var exactHeader = matches.FirstOrDefault(x => x.Area == ApiLanguage.Library && x.HeaderText != null
                 && words.Contains(x.Name, StringComparer.OrdinalIgnoreCase));
-            results.SelectedItem = exactHeader ?? (previous is not null && matches.Contains(previous) ? previous : matches.FirstOrDefault());
+            results.SelectedItem = exactHeader ?? (term.Length == 0 && previous is not null && matches.Contains(previous)
+                ? previous : matches.FirstOrDefault());
             if (results.SelectedItem != null) results.ScrollIntoView(results.SelectedItem);
             ShowSelection();
         }
@@ -240,36 +330,71 @@ public partial class MainWindow
                     : T("Importeer een Lua-module die een tabel teruggeeft.", "Import a Lua module that returns a table."))
                 : entry?.Usage ?? T("Pas je zoekopdracht aan of wis de filters.", "Try another search or reset the filters.");
             dialog.Details.Text = entry?.Area == ApiLanguage.Lua ? ShortcutText(entry.Details) : entry?.Details ?? "";
+            if (entry is { Permission.Length: > 0 } && dialog.Details.Text.StartsWith(entry.Permission + " · ", StringComparison.Ordinal))
+                dialog.Details.Text = dialog.Details.Text[(entry.Permission.Length + 3)..];
+            if (dialog.Usage.Text.Length > 320 && dialog.Usage.Text.IndexOf(". ", StringComparison.Ordinal) is > 0 and < 240)
+            {
+                int split = dialog.Usage.Text.IndexOf(". ", StringComparison.Ordinal) + 1;
+                dialog.Details.Text = dialog.Usage.Text[(split + 1)..] + "\n\n" + dialog.Details.Text;
+                dialog.Usage.Text = dialog.Usage.Text[..split];
+            }
+            dialog.NotesLabel.Text = string.IsNullOrWhiteSpace(dialog.Details.Text) ? ""
+                : library ? T("Inhoud", "Contents") : T("Gebruik en grenzen", "Usage and limits");
             dialog.ExpandSearch.Visibility = entry == null && (ThisMod() || Scope() != null || groups.SelectedIndex > 0)
                 ? Visibility.Visible : Visibility.Collapsed;
-            bool requested = guest && modApi.Any(e => e.Name == entry?.Name && entry?.Area == ApiLanguage.Guest);
+            bool requested = guest && entry?.Area == ApiLanguage.Guest && modApi.Any(e => e.Name == entry.Name ||
+                (e.Alias == "sly::" + entry.Name && e.Permission == entry.Permission));
             dialog.Manage.Visibility = guest ? (invalidManifest || entry?.Area == ApiLanguage.Guest ? Visibility.Visible : Visibility.Collapsed)
-                : (library || noLibrary || entry?.Name == "require" ? Visibility.Visible : Visibility.Collapsed);
+                : (!sdkHeader && (library || noLibrary || entry?.Name == "require") ? Visibility.Visible : Visibility.Collapsed);
             dialog.Manage.IsEnabled = !guest || DependenciesMenu.IsEnabled;
             dialog.Availability.Text = entry?.Area switch
             {
                 ApiLanguage.Guest when requested => T("Aangevraagd in manifest · goedkeuring vereist", "Declared in manifest · approval required"),
                 ApiLanguage.Guest when guest => T("Niet in dit manifest of deze ABI", "Outside this manifest or ABI"),
-                ApiLanguage.Guest => T("C++-mod · WASM-test", "C++ mod · WASM test"),
+                ApiLanguage.Guest => T("C++-mod · WASM-referentie", "C++ mod · WASM reference"),
                 ApiLanguage.Planned => T("Gepland · nog niet beschikbaar", "Planned · unavailable"),
                 ApiLanguage.Cli => T("Opdrachtregel · SlyForge.Cli.exe", "Command line · SlyForge.Cli.exe"),
                 ApiLanguage.Dev => T("Ontwikkeltools", "Developer tools") + " · " + entry.Permission,
                 ApiLanguage.Cpp => T("SafeHouse · enginebuild vereist", "SafeHouse · engine build required"),
                 ApiLanguage.Library when sdkHeader => T("C++ · SDK-header · alleen-lezen", "C++ · SDK header · read only"),
                 ApiLanguage.Library => guest ? "C++ · include/" : "Lua · scripts/lib/",
-                ApiLanguage.Lua => T("Lua · wereldhook", "Lua · world hook"),
+                ApiLanguage.Lua => entry.RuntimeSample ? T("Lua · wereldhook", "Lua · world hook") :
+                    T("Lua · code voor je wereldhook", "Lua · code for your world hook"),
                 ApiLanguage.Json => T("JSON · projectgegevens", "JSON · project data"),
                 _ => ""
             };
             dialog.Availability.Foreground = (Brush)FindResource(entry?.Area == ApiLanguage.Planned ||
                 guest && entry?.Area == ApiLanguage.Guest && !requested ? "Warning" : "AccentHover");
+            dialog.Contract.Visibility = entry is null || library ? Visibility.Collapsed : Visibility.Visible;
+            dialog.ContractLabel.Text = entry?.Area switch
+            {
+                ApiLanguage.Json => T("Structuur", "Structure"),
+                ApiLanguage.Dev or ApiLanguage.Cli => T("Opdracht", "Command"),
+                _ when entry?.Callback == true || entry?.RuntimeSample == true => T("Callback van het spel", "Game callback"),
+                _ => T("Signatuur", "Signature")
+            };
+            if (entry?.Abi.Length > 0) dialog.ContractLabel.Text += $"  ·  ABI {entry.Abi}";
+            dialog.Rights.Text = entry is { Permission.Length: > 0 }
+                ? T("Vereist  ·  ", "Requires  ·  ") + entry.Permission : "";
+            dialog.ContextHint.Text = ApiContext(entry);
+            dialog.Declaration.Visibility = Visibility.Collapsed;
+            if (entry?.SdkHeader is { } fileName && catalog.Any(e => e.Source == "GuestSDK/include/sly/" + fileName))
+            {
+                dialog.Declaration.Content = fileName;
+                dialog.Declaration.Visibility = Visibility.Visible;
+                dialog.Declaration.ToolTip = T("Open de meegeleverde SDK-header", "View the bundled SDK header");
+            }
+            dialog.Related.Visibility = entry?.Name == "command.getResult" || entry?.Signature.Contains("Ticket&", StringComparison.Ordinal) == true
+                ? Visibility.Visible : Visibility.Collapsed;
+            dialog.Related.Content = entry?.Name == "command.getResult" ? "level.enter" : "command.getResult";
             code.Text = entry?.Example.TrimEnd() ?? "";
-            dialog.CodeLabel.Text = code.Text.Length == 0 ? "" : library ? T("Importeren", "Import") : T("Voorbeeld", "Example");
+            dialog.CodeLabel.Text = code.Text.Length == 0 ? "" : library ? T("Importeren", "Import")
+                : entry?.RuntimeSample == true ? "scripts/Runtime.lua" : T("Voorbeeld", "Example");
             code.Visibility = dialog.Copy.Visibility = code.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             code.SyntaxHighlighting = entry?.Area switch
             {
                 ApiLanguage.Cpp or ApiLanguage.Guest => cppHighlighting,
-                ApiLanguage.Library when guest => cppHighlighting,
+                ApiLanguage.Library when guest || sdkHeader => cppHighlighting,
                 ApiLanguage.Dev or ApiLanguage.Cli => null,
                 ApiLanguage.Json => jsonHighlighting,
                 _ => lua

@@ -72,11 +72,15 @@ internal static partial class GuestLibrary
         }
         return false;
     }
-    private static int Limit(string path,int remaining=GuestLevelParts.MaxTotalBytes,IEnumerable<string>? names=null,
+    // The level budget covers both editions. Leave room for code, private assets, cover and ZIP records.
+    internal const int OrdinaryPackageBytes = 16 * MiB;
+    internal const int LevelPackageBytes = GuestLevelParts.MaxTotalBytes + 32 * MiB;
+
+    private static int Limit(string path,int remaining=GuestLevelParts.MaxTotalBytes,
         int privateRemaining=MaxPrivateBytes) => path switch {
         "mod.json" => 65536, GuestBuild.Module => 8*MiB, CoverEntry => 4*MiB,
         _ when GuestAtmosphere.IsProfile(path) => GuestAtmosphere.AtmosphereLimit,
-        _ when GuestLevelParts.IsLevelFile(path) => Math.Min(remaining,GuestLevelParts.FileLimit(path,names)),
+        _ when GuestLevelParts.IsLevelFile(path) => Math.Min(remaining,GuestLevelParts.FileLimit(path)),
         _ when AssetName(path) => Math.Min(privateRemaining,MiB),
         _ => MiB
     };
@@ -476,6 +480,7 @@ internal static partial class GuestLibrary
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
         GuestBuild.Run(tools.Validator,GuestWorkspace.Kit,GuestBuild.ValidatorFlags(info),timeout.Token,files[GuestBuild.Module])
             .GetAwaiter().GetResult();
+        GuestModuleReport.CheckShaderPipeline(files[GuestBuild.Module], info);
         // Mirror native discovery. Even a shutdown-only text import needs
         // the singleton HUD slot. A manifest permission alone proves nothing.
         if(info.UiDraw) {
@@ -516,31 +521,41 @@ internal static partial class GuestLibrary
         Check(local==central && offset==end,invalid);
     }
 
+    private static readonly uint[] ZipCrcTable = Enumerable.Range(0,256).Select(index => {
+        uint crc=(uint)index;
+        for(int bit=0;bit<8;bit++) crc=(crc>>1)^((crc&1)!=0?0xedb88320u:0);
+        return crc;
+    }).ToArray();
+
     private static Image Archive(string package, string? expectedArchiveHash=null)
     {
         Check(Path.GetExtension(package).Equals(".sly3mod",StringComparison.OrdinalIgnoreCase),"Choose a .sly3mod package.");
-        var data=ReadFile(LocalPath(package),16*MiB);
+        var data=ReadFile(LocalPath(package),LevelPackageBytes);
         if(expectedArchiveHash!=null) Check(Convert.ToHexString(SHA256.HashData(data))==expectedArchiveHash,
             "The package has changed since the build. Rebuild before reviewing.");
         CheckZip(data);
         using var zip=new ZipArchive(new MemoryStream(data,false),ZipArchiveMode.Read,false,new UTF8Encoding(false,true));
         var info=Parse(GuestBehavior.Read(zip,"mod.json",Limit("mod.json")));
+        Check(info.LevelParts.Length!=0 || data.Length<=OrdinaryPackageBytes, "A package without level changes exceeds 16 MiB.");
         var names=Names(info);
         var allowed=names.ToHashSet(StringComparer.Ordinal);
         if(zip.GetEntry(CoverEntry)!=null) allowed.Add(CoverEntry);
         Check(zip.Entries.Count==allowed.Count && zip.Entries.All(e=>allowed.Remove(e.FullName)),
             "Missing, duplicate or unexpected guest package entries.");
         var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        int budget=GuestLevelParts.MaxTotalBytes;
+        foreach(var part in info.LevelParts) {
+            var entry=zip.GetEntry(part.ArchivePath)!; // verified above, including both editions
+            GuestLevelParts.CheckLength(entry.FullName,entry.Length,budget);
+            budget-=checked((int)entry.Length);
+        }
         int remaining=GuestLevelParts.MaxTotalBytes, privateRemaining=MaxPrivateBytes;
         foreach(var entry in zip.Entries) {
-            var body=GuestBehavior.Read(zip,entry.FullName,Limit(entry.FullName,remaining,names,privateRemaining));
+            var body=GuestBehavior.Read(zip,entry.FullName,Limit(entry.FullName,remaining,privateRemaining));
             if(GuestLevelParts.IsLevelFile(entry.FullName)) remaining-=body.Length;
             if(AssetName(entry.FullName)) privateRemaining-=body.Length;
             uint crc=uint.MaxValue;
-            foreach(byte b in body) {
-                crc^=b;
-                for(int bit=0;bit<8;bit++) crc=(crc>>1)^((crc&1)!=0?0xedb88320u:0);
-            }
+            foreach(byte b in body) crc=(crc>>8)^ZipCrcTable[(crc^b)&255];
             Check(~crc==entry.Crc32,"Corrupt ZIP entry "+entry.FullName);
             files.Add(entry.FullName,body);
         }

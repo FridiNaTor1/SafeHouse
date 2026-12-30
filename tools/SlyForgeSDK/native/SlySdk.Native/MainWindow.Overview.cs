@@ -90,9 +90,13 @@ public partial class MainWindow
             UpdateExportControl();
             var target = archive.Game == "sly3" ? "Sly 3 · SafeHouse" : archive.Game;
             var regions = string.Join(" / ", archive.Regions.Select(region => region == "Europe" ? "PAL" : region));
-            var nativeEdits = installedGames.Sum(game => SafeHouseNativeWorldProject.Count(archive, game));
-            var build = DescribeProjectBuild(archive, regions);
+            var nativeEdits = SafeHouseNativeWorldProject.CountSavedWorlds(archive);
+            var budget = GuestWorkspace.IsGuest(archive) ? GuestLevelBudget.Read(archive) : null;
+            var build = DescribeProjectBuild(archive, regions, budget);
             var playtest = DescribePlaytestAction();
+            var waiting = T("Wacht tot de lopende bouw of export klaar is.", "Wait for the current build or export to finish.");
+            var exportIssue = build.ExportIssue ?? (ExportActionButton.IsEnabled ? null : waiting);
+            var playIssue = playtest.Enabled ? null : guestCancellation != null ? waiting : playtest.ToolTip;
             info = new ProjectOverviewInfo(
                 archive.Name, projectPath,
                 archive.Author, archive.Version, archive.Description, target, regions, scene.Count,
@@ -102,11 +106,21 @@ public partial class MainWindow
                 build.RuntimeOutput,
                 SafeHouseModCover.TryPreview(archive), ModKinds().FirstOrDefault(kind => kind.Id == archive.Category)?.Label ?? archive.Category,
                 archive.Category, archive.Entries.Keys.Count(SafeHouseGadgetDefinitions.IsSource),
-                build.Target, build.Payload, build.ExportIssue, jetpackValidationRunning || guestCancellation != null,
-                build.Sources, playtest.Enabled || playtestRunning ? null : playtest.ToolTip,
+                build.Target, build.Payload, exportIssue, jetpackValidationRunning || guestCancellation != null,
+                build.Sources, playIssue,
                 playtest.Label, playtest.ToolTip, playtest.Enabled, HasVehicleAddon,
                 ModTestWorldButton.IsEnabled, platformDeveloperMode, IsGuestProject,
-                IsGuestProject ? GuestWorkspace.MainSource(archive) : null);
+                IsGuestProject ? GuestWorkspace.MainSource(archive) : null)
+            {
+                Shader = IsGuestProject && GuestShaders.Present(archive),
+                LevelPackage = ExportsDesignedLevel,
+                TestWorldIssue = ModTestWorldButton.IsEnabled ? null : ModTestWorldButton.ToolTip as string,
+                PlayHint = playtest.Enabled && (activeInstallation == null || IsGuestProject && !GuestPlayableAfterSave(activeInstallation))
+                    ? playtest.ToolTip
+                    : playtest.Original ? T("Je test nu het originele spel. Alleen gekoppelde wijzigingen zijn in het spel zichtbaar.",
+                        "This tests the original game. Only linked changes appear in the game.") : null
+            };
+            info = info with { NextStep = DescribeOverviewStep(info, budget, build.ExportIssue) };
         }
         OverviewPane.ShowProject(info, settings.Language == "en", ShortcutKey("playtest"));
         ShowDevelopmentStrip();
@@ -176,16 +190,28 @@ public partial class MainWindow
 
     private ProjectDetails? PromptProjectMetadata(ProjectArchive archive, bool forExport)
     {
-        var fields = new StackPanel { Margin = new Thickness(16) };
+        var area = ComponentWorkArea(this);
+        var body = new Grid();
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var fields = new StackPanel { Margin = new Thickness(16, 14, 16, 6) };
+        body.Children.Add(new ScrollViewer
+        {
+            Name = "MetadataScroll", Content = fields, Focusable = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
         bool buildJetpack = forExport && archive.Category == "gadgets";
         var dialog = new Window
         {
             Owner = this, Icon = Icon, Title = buildJetpack ? T("Bouw Jetpack-mod", "Build Jetpack mod")
                 : forExport ? T("Mod exporteren", "Export mod") : T("Projectgegevens", "Project details"),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.Height, Width = 440,
+            ResizeMode = ResizeMode.CanResizeWithGrip, UseLayoutRounding = true,
+            Width = Math.Min(480, area.Width * .96), Height = Math.Min(610, area.Height * .94),
+            MinWidth = Math.Min(344, area.Width * .96), MinHeight = Math.Min(305, area.Height * .94),
             Background = (Brush)FindResource("Panel"), Foreground = (Brush)FindResource("Text"),
-            FontFamily = FontFamily, FontSize = FontSize, Content = fields
+            FontFamily = FontFamily, FontSize = FontSize, Content = body
         };
         if (buildJetpack && activeInstallation is { } edition)
             fields.Children.Add(new TextBlock
@@ -202,13 +228,15 @@ public partial class MainWindow
         {
             fields.Children.Add(new TextBlock { Text = T("Modtype", "Mod type") });
             category = ModKindPicker(archive.Category);
+            category.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("SelectedItem.Label") { Source = category });
             fields.Children.Add(category);
         }
         var description = Field(forExport ? T("Korte beschrijving", "Short description") : T("Beschrijving", "Description"),
             archive.Description);
         description.AcceptsReturn = true;
         description.TextWrapping = TextWrapping.Wrap;
-        description.Height = 64;
+        description.Height = 74;
+        description.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
 
         ProjectArchive.CoverChange? coverChange = null;
         var coverLabel = forExport ? T("Voorbeeldafbeelding (PNG)", "Preview image (PNG)") : T("Omslagfoto", "Cover image");
@@ -232,8 +260,7 @@ public partial class MainWindow
         var coverActions = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         coverActions.Children.Add(choose);
         coverActions.Children.Add(remove);
-        var coverRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        DockPanel.SetDock(frame, Dock.Left);
+        var coverRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         coverRow.Children.Add(frame);
         coverRow.Children.Add(coverActions);
         fields.Children.Add(new TextBlock { Text = coverLabel, Margin = new Thickness(0, 0, 0, 3) });
@@ -242,10 +269,13 @@ public partial class MainWindow
         var error = new TextBlock
         {
             Foreground = (Brush)FindResource("Failure"), TextWrapping = TextWrapping.Wrap,
-            Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8)
+            Name = "MetadataError", Visibility = Visibility.Collapsed, Margin = new Thickness(16, 6, 16, 0)
         };
-        fields.Children.Add(error);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var alert = new ScrollViewer { MaxHeight = 75, Content = error, Focusable = false,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Grid.SetRow(alert, 1);
+        body.Children.Add(alert);
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12, 9, 24, 12) };
         var cancel = new Button { Content = T("Annuleer", "Cancel"), IsCancel = true, Margin = new Thickness(0, 0, 6, 0) };
         var save = new Button
         {
@@ -254,7 +284,8 @@ public partial class MainWindow
         };
         actions.Children.Add(cancel);
         actions.Children.Add(save);
-        fields.Children.Add(actions);
+        Grid.SetRow(actions, 2);
+        body.Children.Add(actions);
         ShowCover(SafeHouseModCover.TryPreview(archive), archive.Cover.Length != 0);
         choose.Click += (_, _) =>
         {
@@ -279,6 +310,7 @@ public partial class MainWindow
                     : T("Kan de afbeelding niet openen. Kies een geldige PNG of JPEG van maximaal 24 MiB en 50 megapixels.",
                         "The image could not be opened. Choose a valid PNG or JPEG up to 24 MiB and 50 megapixels.");
                 error.Visibility = Visibility.Visible;
+                alert.ScrollToTop();
             }
         };
         remove.Click += (_, _) =>
@@ -292,6 +324,15 @@ public partial class MainWindow
         {
             try
             {
+                if (name.Text.Trim().Length is 0 or > 120)
+                    FocusInvalid(name, T("Vul een naam van 1 tot 120 tekens in.", "Enter a name of 1 to 120 characters."));
+                else if (author.Text.Trim().Length is 0 or > 120)
+                    FocusInvalid(author, T("Vul een auteur van 1 tot 120 tekens in.", "Enter an author of 1 to 120 characters."));
+                else if (!ProjectArchive.ValidMetadataVersion(version.Text.Trim()) ||
+                    (GuestWorkspace.IsGuest(archive) && !GuestLibrary.ValidVersion(version.Text.Trim())))
+                    FocusInvalid(version, T("Gebruik een versie zoals 1.2.0.", "Use a version such as 1.2.0."));
+                else if (description.Text.Length > 16000)
+                    FocusInvalid(description, T("Gebruik maximaal 16.000 tekens.", "Use at most 16,000 characters."));
                 _ = GuestVersionEdit(archive, version.Text);
                 var selectedCategory = (category?.SelectedItem as ModKind)?.Id;
                 archive.UpdateMetadata(name.Text, author.Text, version.Text, description.Text, coverChange,
@@ -303,15 +344,26 @@ public partial class MainWindow
             {
                 error.Text = issue.Message;
                 error.Visibility = Visibility.Visible;
+                alert.ScrollToTop();
             }
         };
         dialog.Loaded += (_, _) => { name.Focus(); name.SelectAll(); };
         return dialog.ShowDialog() == true ? details : null;
 
+        static void FocusInvalid(TextBox input, string message)
+        {
+            input.Focus();
+            input.SelectAll();
+            // Keep the caption and the invalid value together when scrolling up from the footer.
+            (input.Parent as FrameworkElement ?? input).BringIntoView();
+            throw new InvalidDataException(message);
+        }
+
         void ShowCover(ImageSource? preview, bool hasCover)
         {
             cover.Source = preview;
-            placeholder.Text = hasCover ? T("Foto onleesbaar", "Image unavailable") : T("Geen omslagfoto", "No cover image");
+            placeholder.Text = hasCover ? T("Foto onleesbaar", "Image unavailable")
+                : forExport ? T("Geen voorbeeld", "No preview") : T("Geen omslagfoto", "No cover image");
             placeholder.Visibility = preview is null ? Visibility.Visible : Visibility.Collapsed;
             choose.Content = hasCover ? T("Vervang foto…", "Replace image…")
                 : forExport ? T("Kies PNG…", "Choose PNG…") : T("Kies foto…", "Choose image…");
@@ -320,10 +372,14 @@ public partial class MainWindow
 
         TextBox Field(string caption, string value)
         {
-            fields.Children.Add(new TextBlock { Text = caption, Margin = new Thickness(0, 0, 0, 3) });
+            var row = new StackPanel();
+            var label = new TextBlock { Text = caption, Margin = new Thickness(0, 0, 0, 3) };
             var input = new TextBox { Text = value, MinHeight = 24, Margin = new Thickness(0, 0, 0, 8) };
             AutomationProperties.SetName(input, caption);
-            fields.Children.Add(input);
+            AutomationProperties.SetLabeledBy(input, label);
+            row.Children.Add(label);
+            row.Children.Add(input);
+            fields.Children.Add(row);
             return input;
         }
     }

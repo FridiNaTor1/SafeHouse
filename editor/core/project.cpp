@@ -10,7 +10,13 @@
 namespace cane::editor {
 
 namespace {
-bool safeRel(const std::string& rel) { return !rel.empty() && rel.find("..") == std::string::npos && rel[0] != '/'; }
+bool safeRel(const std::string& rel) {
+    // All part keys are generic, relative paths. History uses the same keys
+    // as the live editor and cannot introduce rooted paths or drive aliases.
+    return !rel.empty() && rel.front() != '/' && rel.back() != '/' &&
+        rel.find("..") == std::string::npos && rel.find('\0') == std::string::npos &&
+        rel.find_first_of("\\:") == std::string::npos;
+}
 }
 
 bool Project::create(const fs::path& d, const std::string& name, const Installation& inst, std::string& error) {
@@ -24,6 +30,12 @@ bool Project::create(const fs::path& d, const std::string& name, const Installat
     game = inst.game;
     if (!inst.region.empty()) manifest.regions = {inst.region};
     manifest.filesFormat = inst.filesFormat;
+    historyError.clear();
+    m_removed.clear();
+    m_installed.clear();
+    m_open.reset();
+    m_depth = 0;
+    m_savedDepth = 0;
     m_parts.clear();
     m_undo.clear();
     m_redo.clear();
@@ -42,10 +54,15 @@ bool Project::open(const fs::path& d, const Installation& inst, std::string& err
     game = inst.game;
     dir = d;
     installDir = inst.dir;
+    historyError.clear();
+    m_removed.clear();
+    m_installed.clear();
+    m_open.reset();
+    m_depth = 0;
+    m_savedDepth = 0;
     m_parts.clear();
     m_undo.clear();
     m_redo.clear();
-    m_removed.clear();
     const fs::path files = dir / cane::mods::kFilesFolder;
     std::error_code ec;
     if (fs::is_directory(files, ec))
@@ -53,15 +70,21 @@ bool Project::open(const fs::path& d, const Installation& inst, std::string& err
             if (!e.is_regular_file()) continue;
             std::vector<uint8_t> ab;
             if (!readFile(e.path(), ab)) { error = "cannot read " + utf8(e.path()); return false; }
-            m_parts[utf8(fs::relative(e.path(), files))] = std::move(ab);
+            const auto rel = utf8(fs::relative(e.path(), files, ec));
+            if (ec || !safeRel(rel)) { error = "invalid project part " + utf8(e.path()); return false; }
+            m_parts[rel] = std::move(ab);
         }
-    m_dirty = false;
     std::string eh;
     if (!loadHistory(eh)) historyError = eh;
+    m_savedDepth = m_undo.size();
     return true;
 }
 
 bool Project::save(std::string& error) {
+    if (editing()) { error = "finish the current edit before saving"; return false; }
+    // Some files can be committed before another file fails. In that case
+    // even a redo to the previous depth must not clear the retry prompt.
+    m_savedDepth.reset();
     const fs::path files = dir / cane::mods::kFilesFolder;
     // Adding and then removing a placement can return the shared group
     // table exactly to its installed bytes. Keep the undo history, but
@@ -84,8 +107,10 @@ bool Project::save(std::string& error) {
         if (!m_parts.count(rel)) {
             std::error_code ec;
             fs::remove(files / pathOf(rel), ec);
+            // An undo must not leave the old file in the next mod or F5 run.
+            // Retrying removal of an already absent path is safe.
+            if (ec) { error = "cannot remove reverted " + rel + ": " + ec.message(); return false; }
         }
-    m_removed.clear();
     for (const auto& [rel, ab] : m_parts) {
         std::vector<uint8_t> abOld;
         if (readFile(files / pathOf(rel), abOld) && abOld == ab) continue;
@@ -96,7 +121,8 @@ bool Project::save(std::string& error) {
     if (inst.open(installDir, e2)) manifest.worlds = worldsOfParts(inst, changedParts());
     if (!cane::mods::writeManifest(manifest, error)) return false;
     if (!saveHistory(error)) return false;
-    m_dirty = false;
+    m_removed.clear();
+    m_savedDepth = m_undo.size();
     return true;
 }
 
@@ -130,9 +156,9 @@ void Project::begin(const std::string& label, bool structural) {
 void Project::end() {
     if (m_depth == 0 || --m_depth > 0) return;
     if (!m_open->edits.empty()) {
+        if (m_savedDepth && *m_savedDepth > m_undo.size()) m_savedDepth.reset();
         m_undo.push_back(std::move(*m_open));
         m_redo.clear();
-        m_dirty = true;
         ++m_revision;
     }
     m_open.reset();
@@ -276,7 +302,6 @@ const Step* Project::undo() {
     m_undo.pop_back();
     const Step& s = m_redo.back();
     for (auto it = s.edits.rbegin(); it != s.edits.rend(); ++it) apply(*it, false);
-    m_dirty = true;
     ++m_revision;
     return &s;
 }
@@ -287,7 +312,6 @@ const Step* Project::redo() {
     m_redo.pop_back();
     const Step& s = m_undo.back();
     for (const PartEdit& e : s.edits) apply(e, true);
-    m_dirty = true;
     ++m_revision;
     return &s;
 }
@@ -357,6 +381,7 @@ bool Project::loadHistory(std::string& error) {
     r.i = 4;
     if (r.u32() != 1) { error = "history.bin: unknown version"; return false; }
     const uint32_t cu = r.u32(), cr = r.u32();
+    if (uint64_t(cu) + cr > (a.size() - 16) / 9) { error = "history.bin: invalid step count"; return false; }
     struct RawEdit { std::string rel; uint8_t fl; uint32_t ib; std::vector<uint8_t> b, a; uint32_t cbA, cbB; };
     struct RawStep { std::string label; bool structural; std::vector<RawEdit> e; };
     std::vector<RawStep> as;
@@ -368,6 +393,7 @@ bool Project::loadHistory(std::string& error) {
         for (uint32_t j = 0; j < ce && r.ok; ++j) {
             RawEdit e;
             e.rel = r.str();
+            if (!safeRel(e.rel)) { error = "history.bin: invalid part path"; return false; }
             e.fl = r.u8();
             e.ib = r.u32();
             e.b = r.bytes();

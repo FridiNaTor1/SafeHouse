@@ -17,6 +17,7 @@ inline unsigned draw(const Overlay& o, const ALO* actor, SCENEGLOBSET& scene,
         const auto it = index.find(xf);
         return it == index.end() ? -1 : it->second;
     };
+    if (!compatibleSet(o, rig.size(), [&](int i) { return slot(rig[i]->pxfRef); })) return 0;
     struct Joint {
         Change change;
         glm::mat4 delta{1.f};
@@ -105,7 +106,7 @@ inline void apply(uint32_t serial, int world, const ALO* actor, SCENEGLOBSET& sc
             if (clock && clock != play) { ambiguous = true; break; }
             clock = play;
         }
-        if (!clock || ambiguous || !std::isfinite(clock->t) ||
+        if (!clock || ambiguous || !std::isfinite(clock->t) || !std::isfinite(clock->paseg->asegd.tMax) ||
             std::abs(clock->paseg->asegd.tMax * 60.f - o.ticks) > .02f) continue;
         const auto tick = std::clamp(clock->t * 60.f, 0.f, float(o.ticks));
         if (!b.seen) { trace("playing", o, tick); b.seen = true; }

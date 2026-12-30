@@ -32,6 +32,15 @@ public partial class MainWindow
         return file.Exists && saved == (file.Length, file.LastWriteTimeUtc.Ticks) ? image : null;
     }
 
+    private void RememberCharacterThumbnail(BrowserItem model)
+    {
+        if (model is not { Actor: null, Thumbnail: { } image }) return;
+        var file = new FileInfo(model.Value);
+        if (!file.Exists) return;
+        thumbnails[model.Value] = image;
+        characterThumbnailStamps[model.Value] = (file.Length, file.LastWriteTimeUtc.Ticks);
+    }
+
     private ObservableCollection<BrowserItem> CharacterRows(IEnumerable<BrowserItem> rows) => new(rows);
 
     private void StopCharacterGrid()
@@ -153,7 +162,7 @@ public partial class MainWindow
                     ?? throw new InvalidDataException("The actor, graphics or preview runtime is missing.");
                 if (File.Exists(file))
                 {
-                    try { return (file, RenderCharacterTile(file, token)); }
+                    try { return (file, RenderCharacterTile(file, token, actor)); }
                     catch (Exception issue) when (IsCharacterPreviewFailure(issue))
                     {
                         // Only the generated cache is replaceable. A catalog
@@ -166,7 +175,7 @@ public partial class MainWindow
                         if (SafeHouseCharacterPreview.CachePath(characterCacheRoot, game, other) is { } target)
                             others.Add((other, target));
                 await SafeHouseCharacterPreview.Extract(game, actor, file, token, others).ConfigureAwait(false);
-                return (file, RenderCharacterTile(file, token));
+                return (file, RenderCharacterTile(file, token, actor));
             }, token);
             token.ThrowIfCancellationRequested();
             return (item.Actor is null ? item : CharacterPose(game, actor, path)) with { Thumbnail = image };
@@ -176,10 +185,20 @@ public partial class MainWindow
 
     // No controls, UI resources or shared WPF objects on the worker. A frozen
     // bitmap is the only object that crosses back to the window dispatcher.
-    private static BitmapSource RenderCharacterTile(string path, CancellationToken token)
+    private static BitmapSource RenderCharacterTile(string path, CancellationToken token, Actor? pose = null)
     {
         token.ThrowIfCancellationRequested();
         var parts = GltfModels.Read(File.ReadAllBytes(path), name => GltfModels.ReadSidecar(Path.GetDirectoryName(path)!, name));
+        // The trainer catalog jacket is valid glTF, but is never a full actor.
+        // Reject it if an old or replaced pose cache contains that geometry.
+        if (pose?.Identity == BentleyTrainer &&
+            parts.Where(part => part.Triangles > 0 && !part.Geometry.Bounds.IsEmpty).Take(2).Count() < 2)
+            throw new InvalidDataException("Bentley’s level pose is incomplete. Check your game files and runtime.");
+        return RenderMeshTile(parts, token);
+    }
+
+    private static BitmapSource RenderMeshTile(IReadOnlyList<GltfModels.Part> parts, CancellationToken token)
+    {
         var model = new Model3DGroup();
         foreach (var part in parts)
         {
@@ -191,7 +210,7 @@ public partial class MainWindow
         var bounds = model.Bounds;
         var radius = new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length;
         if (bounds.IsEmpty || !(radius > 0) || !double.IsFinite(radius))
-            throw new InvalidDataException("The character has no visible mesh.");
+            throw new InvalidDataException("The asset has no visible mesh.");
         var center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
         model.Children.Add(new AmbientLight(Color.FromRgb(155, 159, 184)));
         model.Children.Add(new DirectionalLight(Colors.Wheat, new Vector3D(-3, -5, -4)));
@@ -228,7 +247,7 @@ public partial class MainWindow
         var pixels = new byte[width * height * 4];
         bitmap.CopyPixels(pixels, width * 4, 0);
         if (!pixels.AsSpan().ContainsAnyExcept((byte)0))
-            throw new InvalidDataException("The character preview is empty.");
+            throw new InvalidDataException("The mesh preview is empty.");
         bitmap.Freeze();
         return bitmap;
     }
@@ -250,9 +269,7 @@ public partial class MainWindow
         browser[index] = next;
         if (next is { Actor: null, Thumbnail: not null })
         {
-            thumbnails[next.Value] = next.Thumbnail;
-            var file = new FileInfo(next.Value);
-            if (file.Exists) characterThumbnailStamps[next.Value] = (file.Length, file.LastWriteTimeUtc.Ticks);
+            RememberCharacterThumbnail(next);
             unavailableCharacters.Remove(next.CatalogTarget!);
         }
         // Replacing an unselected item must not rebind the whole list, reset

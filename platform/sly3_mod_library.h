@@ -259,6 +259,7 @@ class Library {
         checkId(id);
         if (builtIn) require(id == kJetpack, "Unexpected mod sample ID.");
         const bool guest = doc.value("format_version", 0) == 3;
+        std::string motionBytes;
         if (guest) {
 #ifdef CANE_MOBILE_GUEST
             if (!builtIn) throw mods::SdkReviewRequired(source);
@@ -279,11 +280,12 @@ class Library {
             require(contents.hasPayload || m.hasLua(), "The mod has no game files.");
             const auto why = mismatch(m);
             require(why.empty(), why);
+            motionBytes = zip::verifiedMotion(contents, m, region);
         }
         const auto folder = packages(true);
         require(!reserved(folder, id), "This mod is already installed.");
         Temp stage(folder);
-        zip::unpack(contents, stage.path);
+        zip::unpack(contents, stage.path, motionBytes);
         const auto next = folder / pathOf(guest ? id : id + ".disabled");
         require(!reserved(folder, id), "This mod was installed by another window.");
         // A v3 guest has a strictly enumerated set of files. The launcher

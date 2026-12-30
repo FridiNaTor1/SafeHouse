@@ -1176,7 +1176,22 @@ static slyforge::Status CommitGarageRequest(SW* world, const std::string& id, un
 
 void UpdateModVehicleSpawnPlaytest(SW* world)
 {
-    if (!world || s_spawn.sourceRecord < 0) return;
+    if (!world) return;
+    if (s_spawn.sourceRecord < 0) {
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // An arena mod does not need a registered car or a donor level.
+        if (world->serial != s_spawn.worldSerial) {
+            ResetModVehicleMenu();
+            s_spawn.worldSerial = world->serial;
+        }
+        auto* current = PloPoCurrent(world);
+        if (!slyforge::ModLoader::uiEnabled() || slyforge::ModLoader::uiModal() ||
+            VehicleInputBlockReason(world, current)) {
+            if (FModVehicleMenuOpen()) ResetModVehicleMenu();
+        } else UpdateStandaloneArenaMenu(current);
+#endif
+        return;
+    }
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (s_spawn.controls && (world->serial != s_spawn.worldSerial ||
         s_spawn.controlFrame != unsigned(g_iframeHarness) + 1)) CancelGuestDrive();
@@ -1397,10 +1412,12 @@ void DrawModVehicleSpawnHint(SW* world)
             return;
         }
 #endif
-    if (!world || world->serial != s_spawn.worldSerial || s_spawn.sourceRecord < 0) return;
+    if (!world || world->serial != s_spawn.worldSerial) return;
+    if (s_spawn.sourceRecord < 0 && !FModVehicleMenuOpen()) return;
     LO* player = PloPoCurrent(world);
     if (VehicleInputBlockReason(world, player)) return;
     DrawModVehicleMenu();
+    if (s_spawn.sourceRecord < 0) return;
     if (!FModVehicleMenuOpen()) DrawModVehicleFeedback(world);
     if (!FModVehicleMenuOpen() && g_clock.t < s_spawn.parkingNoticeUntil)
     {

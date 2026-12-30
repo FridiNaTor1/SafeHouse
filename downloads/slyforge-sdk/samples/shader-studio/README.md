@@ -2,6 +2,16 @@
 
 # Studio Look
 
+[Shader guide](../../guide/Shader-Studio.md) · [Nederlandse handleiding](../../guide/Shader-Studio.nl.md) · [Compare native captures](https://mr-shakos.github.io/SafeHouse/shader-studio/)
+
+| Open in Studio | Playable package | Requirements |
+| --- | --- | --- |
+| [Luna Notte](Luna%20Notte.slyn) | [v1](Luna-Notte.sly3mod) | Compatible v1 host. Adjust the light radius and compare the dark stone. |
+| [Luna Notte v2](Luna%20Notte%20v2.slyn) | [v2](Luna-Notte-v2.sly3mod) | Development kit with v2. Inspect the threshold and blur passes. |
+| [Cinematic v2](Cinematic%20v2.slyn) | [v2](Cinematic-v2.sly3mod) | Same v2 kit. Try the authored lamps in level 04, `v_canal`. |
+
+Choose one package at a time. The three examples use the same `shader-engine` mod ID as Studio Look. Keep the previous package before importing a replacement.
+
 [Try GLSL in the browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [Get the editable project](https://raw.githubusercontent.com/Mr-Shakos/SafeHouse/main/downloads/slyforge-sdk/samples/shader-studio/Studio%20Look.slyn) · [Get the mod](https://mr-shakos.github.io/SafeHouse/slyforge/lab/shader-engine.sly3mod)
 
 Write a full-screen colour effect for Sly 3. Studio Look runs on the rendered scene before the HUD. The sample gives bright lights a warm glow and cools the shadows.

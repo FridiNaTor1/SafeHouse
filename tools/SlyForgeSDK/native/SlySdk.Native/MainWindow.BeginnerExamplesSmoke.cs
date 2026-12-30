@@ -82,7 +82,7 @@ public partial class MainWindow
                         assetEntries: archive.Entries, nativeWorlds: existingWorlds);
                     result = "SafeHouse mod";
                 }
-                else if (kind is "custom" or "model-project")
+                else if (kind is "custom" or "model-project" or "material-preview")
                 {
                     if (archive.Entries.Keys.Count(path => path.StartsWith("data/ModelBuilder/", StringComparison.Ordinal)) != 1
                         || !archive.Entries.Keys.Any(path => path.EndsWith(".glb", StringComparison.Ordinal)))
@@ -128,20 +128,20 @@ public partial class MainWindow
             if (selection.Items.Count != 2 || selection.Items.OfType<ExampleCard>().Any(row => !row.Requirement.Contains("v1")))
                 throw new InvalidOperationException("Missing C++ import requirements.");
             search.Clear();
-            if (selection.Items.Count != choices.Length + 5 || dialog.Categories.Items.Count != 7)
+            if (selection.Items.Count != choices.Length + 7 + ObjectSamples.All.Length || dialog.Categories.Items.Count != 8)
                 throw new InvalidOperationException("Missing categories or examples.");
             var ship = selection.Items.OfType<ExampleCard>().Single(row => row.Key == "ship");
             selection.SelectedItem = ship;
             selection.ScrollIntoView(ship);
             await Capture("mod-examples.png");
             dialog.Tools.SelectedItem = "C++ · WASM";
-            if (selection.Items.Count != 5 || selection.Items.OfType<ExampleCard>().Any(row => !row.Key.EndsWith("Guest")))
-                throw new InvalidOperationException("The C++ filter should return three imports and the built-in camera and menu samples.");
+            if (selection.Items.Count != 6 || selection.Items.OfType<ExampleCard>().Any(row => !row.Key.EndsWith("Guest")))
+                throw new InvalidOperationException("The C++ WASM filter should return three imports and three source starters.");
             search.Text = "coupe";
             if (selection.SelectedItem is not ExampleCard { Key: "newCoupeGuest" } || !dialog.Create.IsEnabled)
                 throw new InvalidOperationException("The C++ vehicle import action is not available.");
             await Capture("cpp-import.png");
-            dialog.Sources.SelectedIndex = dialog.Sources.Items.IndexOf(region == "Europe" ? "Ingebouwd" : "Built-in");
+            dialog.Sources.SelectedItem = T("Zelfstandig · PAL + USA", "Standalone · PAL + USA");
             if (selection.HasItems || dialog.Create.IsEnabled || !dialog.Empty.IsVisible)
                 throw new InvalidOperationException("Incompatible filters should not allow project creation.");
             search.Text = "Pulse Workshop";

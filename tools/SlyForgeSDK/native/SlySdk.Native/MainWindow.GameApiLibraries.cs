@@ -9,7 +9,11 @@ public partial class MainWindow
 {
     private IEnumerable<GameApiCatalog.Entry> ApiLibraries(ProjectArchive? archive)
     {
-        if (archive is null) yield break;
+        if (archive is null)
+        {
+            foreach (var header in PublicApiHeaders(null)) yield return header;
+            yield break;
+        }
         bool guest = GuestWorkspace.IsGuest(archive);
         if (guest)
         {
@@ -63,9 +67,21 @@ public partial class MainWindow
         }
     }
 
-    private IEnumerable<GameApiCatalog.Entry> PublicApiHeaders(ProjectArchive archive)
+    private IEnumerable<GameApiCatalog.Entry> PublicApiHeaders(ProjectArchive? archive)
     {
         // Use the compiler's own headers. Never resolve a user-supplied path into the SDK.
+        if (archive is null)
+        {
+            foreach (var key in SdkHeaders.All.OrderBy(k => k, StringComparer.Ordinal))
+            {
+                var name = Path.GetFileName(key);
+                if (key == SdkHeaders.Prefix + "sly/" + name)
+                    yield return Header(name, T(
+                        "SDK-naslag. Open een C++-project om te zien welke functies bij de rol en de aangevraagde rechten horen.",
+                        "SDK reference. Open a C++ project to see which calls match its role and requested permissions."));
+            }
+            yield break;
+        }
         yield return Header("sdk.h", T("Hostaanroepen, foutcodes en callbacks.", "Host calls, status codes and callbacks."));
         // Match the kit fingerprint. New public helpers are visible even in a project
         // that has not requested their permissions yet. Keep role-specific headers scoped.
@@ -141,9 +157,12 @@ public partial class MainWindow
             {
                 contents = SdkHeaders.Read(SdkHeaders.Prefix + "sly/" + name);
             }
-            catch (Exception issue) when (issue is IOException or UnauthorizedAccessException) { }
+            catch (Exception issue) when (issue is IOException or UnauthorizedAccessException or InvalidDataException) { }
             var statement = $"#include <sly/{name}>";
-            string note = contents == null ? T("De SDK-header ontbreekt.", "The SDK header is missing.")
+            string note = contents == null ? T("De SDK-header ontbreekt of kon niet worden gecontroleerd. Herstel de SDK.",
+                    "The SDK header is missing or could not be verified. Repair the SDK.")
+                : archive == null ? T("Alleen-lezen. De header zelf verleent geen spelrechten.",
+                    "Read only. A header does not grant game permissions.")
                 : T("Alleen-lezen. Controleer in Deze mod welke functies het manifest aanvraagt.",
                     "Read only. Check This mod for the functions requested by the manifest.");
             if (contents != null && name is ("frames.h" or "pose.h" or "panel.h" or "vehicle.h" or "motion.h" or "style.h" or "object.h" or "menu.h" or "garage.h"))

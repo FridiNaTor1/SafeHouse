@@ -28,6 +28,7 @@ on:
       - tools/SlyForgeSDK/guest/cli/SlyForge.Cli.csproj
       - tools/SlyForgeSDK/guest/tests/regions/**
       - tools/SlyForgeSDK/portable/**
+      - tools/SlyForgeSDK/shaders/ShaderProjectCli.cs
       - tools/SlyForgeSDK/src/help/**
       - tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/**
       - downloads/slyforge-sdk/samples/sdk/*.md
@@ -90,10 +91,12 @@ jobs:
             /downloads/slyforge-sdk/samples/astra-jetpack-pro/
             /downloads/slyforge-sdk/samples/shader-studio/
             /tools/SlyForgeSDK/native/SlySdk.Native/Guest*.cs
+            /tools/SlyForgeSDK/native/SlySdk.Native/ShaderCatalog.Generated.cs
             /tools/SlyForgeSDK/native/SlySdk.Native/ProjectArchive.cs
             /tools/SlyForgeSDK/native/SlySdk.Native/ProjectSession.cs
             /tools/SlyForgeSDK/native/SlySdk.Native/ModelBindings.cs
             /tools/SlyForgeSDK/portable/
+            /tools/SlyForgeSDK/shaders/ShaderProjectCli.cs
             /tools/SlyForgeSDK/guest/Guest.targets
             /tools/SlyForgeSDK/guest/include/
             /tools/SlyForgeSDK/guest/include-host/guest_preflight.h
@@ -117,6 +120,7 @@ jobs:
             /Libraries/include/nlohmann/
             /licenses/nlohmann-json.txt
             /tools/SlyForgeSDK/portable/
+            /tools/SlyForgeSDK/shaders/ShaderProjectCli.cs
             /tools/SlyForgeSDK/guest/Guest.targets
             /tools/SlyForgeSDK/guest/include/
             /tools/SlyForgeSDK/guest/include-host/guest_preflight.h

@@ -29,6 +29,7 @@ await Test("BasicCpp", path => GuestWorkspace.Create(path), both);
 await Test("BasicC", path => GuestWorkspace.CreateC(path), both);
 await Test("Camera", path => GuestWorkspace.Create(path, speedCamera: true), both);
 await Test("Workshop", path => GuestWorkspace.Create(path, uiWorkshop: true), both);
+ShaderPoints.Verify(root, both);
 foreach (string edition in both)
     await Test("Only" + edition, path => GuestWorkspace.CreateC(path, region: edition), [edition]);
 

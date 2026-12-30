@@ -211,17 +211,22 @@ public partial class MainWindow
             foreach (var match in FormElements<T>(child)) yield return match;
     }
 
-    private static void CaptureValueForm(Window window, string output, string filename)
+    private static void CaptureValueForm(Window window, string output, string filename, Action<string>? trace = null)
     {
         window.UpdateLayout();
+        trace?.Invoke("layout-ok");
         var visual = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
         var dpi = VisualTreeHelper.GetDpi(visual);
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(visual.ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(visual.ActualHeight * dpi.DpiScaleY),
             dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        trace?.Invoke($"render {bitmap.PixelWidth}x{bitmap.PixelHeight}");
         bitmap.Render(visual);
+        trace?.Invoke("encode");
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
+        trace?.Invoke("create-file");
         using var stream = File.Create(Path.Combine(output, filename));
+        trace?.Invoke("save-png");
         png.Save(stream);
     }
 }

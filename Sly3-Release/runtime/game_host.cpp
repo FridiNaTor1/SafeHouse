@@ -5,6 +5,7 @@
 #include <cstdio>
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "library.h"
+#include "player_events.h"
 #include "world_map.h"
 #include "panel_draw.h"
 #include "cmworld.h"
@@ -36,13 +37,15 @@ namespace slyforge {
 namespace {
 thread_local GameHost* current{};
 #ifdef SLY_RUNTIME_BEHAVIOR
+thread_local PlayerEvents playerEvents;
+
 CameraView cameraView(const CAMERA& c)
 {
     const auto vec = [](glm::vec3 v) { return Position{v.x, v.y, v.z}; };
     return c.fMat ? CameraView{vec(c.pos), vec(c.mat[0]), vec(c.mat[2]), c.fovY} : CameraView{};
 }
 
-void sampleControlledEntity(Host& host)
+void sampleControlledEntity(Host& host, const PlayerEvents& events = {})
 {
     LO* player = g_psw ? PloPoCurrent(g_psw) : nullptr;
     if (!player || !player->fInWorld || !player->nAdd || !FCidDerivedFrom(player->Cid(), S3CID(0x30))) {
@@ -52,9 +55,10 @@ void sampleControlledEntity(Host& host)
     auto* actor = static_cast<ALO*>(player);
     const auto p = PosAloCenter(actor);
     const auto v = VelAloPos(actor);
-    uint32_t flags = EntityState::HasVelocity;
+    uint32_t flags = EntityState::HasVelocity | events.flags(player->nAdd);
     if (sly3::FModVehicleDriverActive(g_psw, player)) flags |= EntityState::DrivenVehicle;
-    host.samplePlayerState(player->nAdd, {player->oid, player->Cid(), flags, {p.x, p.y, p.z}, {v.x, v.y, v.z}});
+    host.samplePlayerState(player->nAdd,
+        {player->oid, player->Cid(), flags, {p.x, p.y, p.z}, {v.x, v.y, v.z}});
 }
 
 dev::Vec3 components(glm::vec3 v)
@@ -100,6 +104,16 @@ bool appendEntity(std::vector<dev::Entity>& out, LO* object, bool controlled)
 }
 #endif
 }
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+void observePlayerEvent(const LO* subject, uint32_t bits) noexcept
+{
+    // A vehicle can restore its driver and apply a water hit during the
+    // same simulation. Check control at the source and activation at readout.
+    if (playerEvents.active && subject && g_psw && PloPoCurrent(g_psw) == subject && subject->fInWorld)
+        playerEvents.observe(subject->nAdd, bits);
+}
+#endif
 
 GameHost::GameHost()
 {
@@ -158,6 +172,13 @@ bool GameHost::start(std::vector<uint8_t> module, const std::string& kind, const
         if (package->worldRead && package->entityRead && !package->levelParts.empty())
             session.actors.bind(*package, record);
         if (!session.assets.bind(package->assetFiles)) return false;
+        // An interactive HUD can opt into the arena tab with its own approved
+        // stage model. Keep the existing WASM export list and grant checks.
+        if (slot->interactive && slot->canvas && (grants & CameraWrite) &&
+            std::any_of(package->assetFiles.begin(), package->assetFiles.end(),
+                [](const auto& file) { return file.first == "sly-arena-v1.glb"; })) {
+            slot->arenaTitle = package->manifestName.empty() ? package->id : package->manifestName;
+        }
         if (kind == "vehicle" && !requestedObjectMode) session.vehicle = key;
         verified = *services;
         verified.commandOwner = &session;
@@ -487,6 +508,9 @@ void GameHost::beginSimulation(int frame)
 #ifdef SLY_RUNTIME_WASM
     currentFrame = static_cast<uint64_t>(frame);
     simulation = !slots.empty() && host.beginFrame() == Status::Ok;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    playerEvents = {simulation};
+#endif
     for (auto& slot : slots) {
         slot->guest.takeTraffic(); // Exclude registration, startup and replay work.
 #ifdef SLY_RUNTIME_BEHAVIOR
@@ -573,6 +597,35 @@ bool GameHost::uiModal()
     return owner->active && owner->guest.alive();
 }
 
+std::vector<ArenaCard> GameHost::arenaGallery()
+{
+    std::vector<ArenaCard> out;
+    if (current && !uiModal()) {
+        for (const auto& slot : current->slots)
+            if (!slot->arenaTitle.empty() && !slot->scope && slot->active &&
+                slot->guest.alive() && !slot->guest.debugPaused())
+                out.push_back({slot->id, slot->arenaTitle});
+    }
+    return out;
+}
+
+bool GameHost::openArena(std::string_view id, bool watch)
+{
+    if (!current || uiModal() || current->arenaRecipient != NoRecipient) return false;
+    for (auto& slot : current->slots) {
+        if (slot->id != id || slot->arenaTitle.empty() || slot->scope ||
+            slot->guest.debugPaused() || !slot->usable()) continue;
+        // The garage consumed this frame's raw input. Deliver the selection to
+        // this owner only, never to the next HUD in the ordinary chord cycle.
+        current->pendingUi = {1, ui::Toggle, ui::Toggle, 0};
+        current->arenaRecipient = slot->index;
+        current->watchArena = watch;
+        sly3::CancelGuestDrive();
+        return true;
+    }
+    return false;
+}
+
 void GameHost::acceptedGadget(uint32_t item)
 {
     if (current && current->simulation) current->host.acceptedGadget(item);
@@ -601,6 +654,8 @@ void GameHost::sampleUi(const ui::Input& input)
 
 void GameHost::releaseUi()
 {
+    if (arenaRecipient != NoRecipient) pendingUi = {};
+    arenaRecipient = NoRecipient;
     if (modal < slots.size()) slots[modal]->guest.clearUi();
     modal = NoRecipient;
 }
@@ -609,6 +664,12 @@ size_t GameHost::uiRecipient()
 {
     if (!pendingUi.available || commands::storyApi::modal()) return NoRecipient;
     if (uiModal()) return modal;
+    if (arenaRecipient != NoRecipient) {
+        if (arenaRecipient >= slots.size()) return NoRecipient;
+        auto& target = slots[arenaRecipient];
+        return !target->arenaTitle.empty() && !target->guest.debugPaused() && target->usable()
+            ? arenaRecipient : NoRecipient;
+    }
     if (!(pendingUi.pressed & ui::Toggle)) return NoRecipient;
     for (size_t j=0; j<slots.size(); ++j)
     {
@@ -792,7 +853,7 @@ dev::ReloadStatus GameHost::reload(std::vector<uint8_t> code, int frame,
         if (slot.gadgetId >= 0) sly3::ResetGuestRegistration(slot.gadgetId);
         if (slot.panel) slot.panel->count = 0;
         if (slot.pose) slot.pose->count = 0;
-        if (modal == slot.index) releaseUi();
+        if (modal == slot.index || arenaRecipient == slot.index) releaseUi();
     }
     std::printf("sly-runtime: reload %s %s at %d, HUD %zu bytes%s%s\n",
                 library::testProject.c_str(), ok ? "applied" : "rejected", frame, host.message().size(),
@@ -921,7 +982,10 @@ void GameHost::update(float seconds)
 {
 #ifdef SLY_RUNTIME_WASM
 #ifdef SLY_RUNTIME_BEHAVIOR
-    if (!slots.empty()) sampleControlledEntity(host);
+    // Close before callbacks. Menus, transitions and skipped simulation have
+    // zero guest time and must never carry an edge into the next live frame.
+    const auto events = playerEvents.finish(simulation && seconds > 0.f);
+    if (!slots.empty()) sampleControlledEntity(host, events);
     if (simulation && seconds > 0.f) {
         for (auto& slot : slots) slot->preparePanel();
         for (auto& slot : slots) {
@@ -946,6 +1010,14 @@ void GameHost::update(float seconds)
     if (previous == NoRecipient) {
         input.pressed &= ui::Toggle;
         input.held &= ui::Toggle;
+    }
+    if (std::exchange(arenaRecipient, NoRecipient) != NoRecipient) {
+        input = {};
+        if (recipient != NoRecipient && previous == NoRecipient) {
+            input = {1, ui::Toggle | (watchArena ? ui::Next : ui::Confirm), ui::Toggle, 0};
+            if (std::getenv("SLY3_UI_TRACE"))
+                std::printf("guest arena: open %s mode=%s\n", slots[recipient]->id.c_str(), watchArena ? "watch" : "play");
+        }
     }
 #endif
     for (auto& slot : slots) {
@@ -1044,6 +1116,7 @@ void GameHost::update(float seconds)
 void GameHost::unload()
 {
 #ifdef SLY_RUNTIME_BEHAVIOR
+    if (current == this) playerEvents = {};
     pendingUi = {};
     releaseUi();
     nextUi = 0;

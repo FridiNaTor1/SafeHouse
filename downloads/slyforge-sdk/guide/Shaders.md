@@ -1,5 +1,7 @@
 # Materials, shaders, and texture packs
 
+To edit a GLSL mod, start with [Shader Studio](Shader-Studio.md) or the [Dutch guide](Shader-Studio.nl.md). For a portable colour effect, open [Luna Notte](../samples/shader-studio/Luna%20Notte.slyn). The Test World colour graph below has its own file format and preview.
+
 SlyForge previews a GLB's base color and UVs and exports replacement PNGs for SafeHouse. In an isolated Windows Test World, developers can also preview a bounded color graph over the resolved game picture.
 
 ## Preview a shader in Test World

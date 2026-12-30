@@ -52,7 +52,16 @@ def check_actor(reader, actor, frames):
     assert valid_pose(data["rest"], len(parents))
     assert data["skipped"] >= 0 and len({c["offset"] for c in clips}) == len(clips)
     assert all(0 < c["offset"] < source.stat().st_size and c["ticks"] > 0 and c["rate"] > 0 for c in clips)
-    if frames and clips:
+    moving = [row for row in clips if not row.get("pose")]
+    held = [row for row in clips if row.get("pose")]
+    if frames and held:
+        clip = min(held, key=lambda row: row["ticks"])
+        preview = run(reader, source, oid, cid, clip["offset"])
+        assert all(preview[k] == clip[k] for k in ("id", "ticks", "rate", "pose"))
+        sequence = preview["frames"]
+        assert len(sequence) == clip["ticks"] + 1 and valid_pose(sequence[0], len(parents))
+        assert sequence[0] != data["rest"] and all(p == sequence[0] for p in sequence)
+    if frames and moving:
         # Use the byte offset, never just the ID. Some graphs reuse an ID.
         # These poses have an optional non-negative Splice module. The motion
         # reader does not load or execute it. The numbers are common to PAL/USA.
@@ -60,9 +69,9 @@ def check_actor(reader, actor, frames):
                     (0x37, 29): 34995, (0x38, 30): 1794, (0x39, 31): 35132,
                     (0x3B, 27899): 16392, (0x3C, 28): 8853}.get((cid, oid))
         if scripted is None:
-            clip = min(clips, key=lambda row: abs(row["ticks"] - 60))
+            clip = min(moving, key=lambda row: abs(row["ticks"] - 60))
         else:
-            clip, = (row for row in clips if row["id"] == scripted)
+            clip, = (row for row in moving if row["id"] == scripted)
             with source.open("rb") as stream:
                 stream.seek(clip["offset"])
                 selector = stream.read(1)[0]

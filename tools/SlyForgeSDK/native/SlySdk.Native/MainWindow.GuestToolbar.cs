@@ -116,32 +116,95 @@ public partial class MainWindow
         }
     }
 
+    private SaveFileDialog GuestExportDialog(ProjectArchive source) => new()
+    {
+        Title=T("Modpakket opslaan als", "Save mod package as"), DefaultExt=".sly3mod",
+        Filter="SafeHouse mod|*.sly3mod", FileName=source.Manifest["id"]+".sly3mod",
+        // The Windows picker would otherwise probe the destination before validation.
+        CreateTestFile=false, OverwritePrompt=true, AddExtension=true
+    };
+
     private async Task SaveGuestPackageAs()
     {
         try
         {
             if (guestCancellation!=null || project is null || guestWorkspace is null) return;
-            var picker = new SaveFileDialog {
-                Title=T("Modpakket opslaan als", "Save mod package as"), DefaultExt=".sly3mod",
-                Filter="SafeHouse mod|*.sly3mod", FileName=project.Manifest["id"]+".sly3mod",
-                OverwritePrompt=true, AddExtension=true
-            };
+            var picker = GuestExportDialog(project);
+            PortableProjects.Configure(picker);
             if (picker.ShowDialog(this)!=true) return;
-            if (!string.Equals(Path.GetExtension(picker.FileName),".sly3mod",StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(T("Kies een .sly3mod-bestand.", "Choose a .sly3mod file."));
-            if (await BuildActiveGuest() is not { } result) return;
-            await Task.Run(()=>CopyGuestPackage(result,picker.FileName));
+            if (!await ExportGuestPackage(picker.FileName, () => BuildActiveGuest())) return;
             LogBuild(T("Pakket opgeslagen · ", "Package saved · ")+picker.FileName);
         }
-        catch (Exception issue) { LogBuild(issue.Message,OutputLevel.Error); }
+        catch (Exception issue)
+        {
+            LogBuild(issue.Message,OutputLevel.Error);
+            Status.ToolTip = issue.Message;
+        }
     }
 
-    private static void CopyGuestPackage(GuestBuild.Result result,string destination)
+    private async Task<bool> ExportGuestPackage(string destination, Func<Task<GuestBuild.Result?>> build)
+    {
+        if (project == null) return false;
+        if (!string.Equals(Path.GetExtension(destination), ".sly3mod", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(T("Kies een .sly3mod-bestand.", "Choose a .sly3mod file."));
+        // A shader project can also be exported with its C++ or manifest tab active.
+        var check = GuestShaders.Present(project) ? ShaderExportCheck() : null;
+        check?.Invoke(destination);
+        string? previous = File.Exists(destination) ? ProjectArchive.FileHash(destination) : null;
+        if (await build() is not { } result) return false;
+        // Capture the current selection on the UI thread, then recheck the actual
+        // directory tree on the worker after verifying the package bytes.
+        if (check != null) check = ShaderExportCheck();
+        string changed = T("Uitvoer gewijzigd. Kies een ander bestand.", "Output changed. Choose a different file.");
+        await Task.Run(() => CopyGuestPackage(result, destination, file =>
+        {
+            check?.Invoke(file);
+            // Building directly into dist is allowed. No second write is made there.
+            if (Path.GetFullPath(file).Equals(result.Package, StringComparison.OrdinalIgnoreCase)) return;
+            if (previous == null ? File.Exists(file) : !File.Exists(file) || ProjectArchive.FileHash(file) != previous)
+                throw new IOException(changed);
+        }, overwrite: previous != null));
+        return true;
+    }
+
+    private Action<string> ShaderExportCheck()
+    {
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Keep(string path) => roots.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
+        if (guestModsFolder != null) Keep(guestModsFolder);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (local.Length > 0)
+            foreach (var name in new[] { "SafeHouse", "ProjectCane" })
+            {
+                var profile = Path.Combine(local, name);
+                Keep(Path.Combine(profile, "user", "sly3", "Mods"));
+                Keep(SafeHouseInstallations.ProfileMods(profile));
+            }
+        foreach (var game in installedGames)
+        {
+            Keep(Path.Combine(game.DataDirectory, "Mods"));
+            if (Path.GetDirectoryName(game.SettingsPath) is { } folder) Keep(Path.Combine(folder, "Mods"));
+        }
+        string message = T("Sla op buiten de modbibliotheek. Installeer daarna via Mods in SafeHouse.",
+            "Save outside the mod library. Then install through Mods in SafeHouse.");
+        string unsafePath = T("Kies een lokale map zonder koppelingen of padaliassen.",
+            "Choose a local folder without links or path aliases.");
+        return file =>
+        {
+            try { if (GuestLibrary.OutsideModLibrary(file, roots)) return; }
+            catch (Exception issue) when (issue is InvalidDataException or IOException or UnauthorizedAccessException)
+            { throw new IOException(unsafePath, issue); }
+            throw new IOException(message);
+        };
+    }
+
+    private static void CopyGuestPackage(GuestBuild.Result result,string destination,Action<string>? check = null, bool overwrite = true)
     {
         var bytes=File.ReadAllBytes(result.Package);
         if (GuestWorkspace.Hash(bytes)!=result.Sha256)
             throw new InvalidDataException("Build output changed. Build the project again.");
+        check?.Invoke(destination);
         if (!Path.GetFullPath(destination).Equals(result.Package,StringComparison.OrdinalIgnoreCase))
-            GuestWorkspace.Write(destination,bytes,true);
+            GuestWorkspace.Write(destination,bytes,overwrite);
     }
 }

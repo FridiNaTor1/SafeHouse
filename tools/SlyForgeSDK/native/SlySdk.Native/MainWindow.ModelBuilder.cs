@@ -7,23 +7,10 @@ namespace SlySdk.Native;
 
 public partial class MainWindow
 {
-    private void OpenModelBuilder(object sender, RoutedEventArgs e) => Try(OpenProjectModelBuilder);
-
-    private void OpenProjectModelBuilder()
-    {
-        if (current == "assets" && SelectedModelAsset is { } selectedAsset && CanEditProjectMesh(selectedAsset))
-        {
-            EditProjectMesh(selectedAsset);
-            return;
-        }
-        if (VehicleModelEdits.Linked(project)) { OpenLocalVehicleModel(); return; }
-        if (ObjectSamples.Of(project) != null)
-        {
-            EditModelBuilderAsset(ObjectSamples.Model(project!));
-            return;
-        }
-        OpenModelBuilder(new ModelBuilderDocument(T("Nieuw model", "New model"), []));
-    }
+    // The global command creates a model, even if Assets retained a selection.
+    // Editing a GLB, a linked vehicle or a sample has its own explicit command.
+    private void OpenModelBuilder(object sender, RoutedEventArgs e) =>
+        Try(() => OpenModelBuilder(ModelBuilderDocument.Blank(settings.Language == "en")));
 
     private const string ModelBuilderSourceFolder = "data/ModelBuilder/";
 
@@ -69,10 +56,16 @@ public partial class MainWindow
             ReadSlyReference = LoadModelBuilderSlyReference, ReadModTextures = ModPngLibrary,
             ValidateProjectModel = existingAsset == null ? null : bytes => ValidateMeshEdit(existingAsset, bytes)
         };
+        if (existingAsset == null && recoveredModel == null)
+        {
+            window.SaveModel.Content = T("Model toevoegen", "Add to project");
+            window.SaveModel.ToolTip = T("Voeg een nieuw model toe aan het project. Bestaande modellen blijven behouden. · Ctrl+S",
+                "Add a new model to the project. Existing models are kept. · Ctrl+S");
+        }
         if (surface is int part) window.ShowSurface(part);
         if (fromScene && existingAsset is null) window.PlaceInScene.IsChecked = true;
         using var recovery = recoveryFolder == null ? null : new ModelDraft(this, window, recoveredModel);
-        if (window.ShowDialog() != true || window.SavedGlb is not { } glb || window.SavedDocument is not { } document)
+        if (MainWindow.WithAssistant(window) != true || window.SavedGlb is not { } glb || window.SavedDocument is not { } document)
         {
             recovery?.ClosedWithoutSaving();
             return;
@@ -130,16 +123,37 @@ public partial class MainWindow
                 }));
             }
         }
-        if (activeInstallation is { Region: "Europe" } game)
+        foreach (var item in PersonalObjModels())
+            result.Add(new(item.Label, item.Source, token => Preview(LocalPalMeshes.Read(item.Value), token)));
+        if (activeInstallation is { } game)
         {
-            var worlds = PalWorldCodes(game);
-            var textures = new ModelLibraryTextures();
-            var catalog = ReadPalModelCatalog(worlds).Select(item => new ModelBuilderWindow.LibraryItem(item.Label, GameLabel(game),
-                token => Preview(GltfModels.Read(File.ReadAllBytes(item.Value),
-                    relative => GltfModels.ReadSidecar(Path.GetDirectoryName(item.Value)!, relative)), token)));
-            var meshes = LinkedPalObjects(worlds).Select(item => new ModelBuilderWindow.LibraryItem(item.Mesh.Label,
-                $"{GameLabel(game)} · {item.World}", token => Preview(textures.Read(item.Mesh.Path, token), token)));
-            result.AddRange(catalog.Concat(meshes).OrderBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase));
+            var library = new List<ModelBuilderWindow.LibraryItem>();
+            foreach (var item in GameMeshCatalog(game))
+            {
+                if (IsPendingPose(item))
+                {
+                    library.Add(new(item.Label, item.Source, async token =>
+                    {
+                        var (_, pose) = await TrainerPose(game, item, TrainerIndex(game, token), token);
+                        return await Task.Run(() => Preview(ReadGameMesh(pose, false), token), token);
+                    }) { Hint = T("Volledig personage. Open Spelmeshes voor animaties.",
+                                   "Full character. Open Game meshes for animations.") });
+                }
+                else library.Add(new(item.Label, item.Source, token => Preview(ReadGameMesh(item, false), token))
+                {
+                    Hint = item.CatalogTarget == BentleyTrainer
+                        ? T("Alleen de jas. Kies Bentley · Levelpose voor het hele personage.",
+                            "Jacket only. Choose Bentley · Level pose for the full character.") : null
+                });
+            }
+            if (game.Region == "Europe")
+            {
+                var textures = new ModelLibraryTextures();
+                library.AddRange(LinkedPalObjects(PalWorldCodes(game)).Select(item => new ModelBuilderWindow.LibraryItem(item.Mesh.Label,
+                    $"{GameLabel(game)} · {item.World}", token => Preview(textures.Read(item.Mesh.Path, token), token))));
+            }
+            result.AddRange(library.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.Source, StringComparer.OrdinalIgnoreCase));
         }
         return result.ToArray();
 
