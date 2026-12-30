@@ -82,6 +82,8 @@ struct Config {
     bool asyncStreams = false;
     // every API call and grain event, one line each (comparisons with the RPCS3 traces); nullptr = off
     std::function<void(const std::string&)> log;
+    // off: only the banks' and streams' own messages (loads, what is missing or fails), no line per sound
+    bool logSounds = true;
 };
 
 bool Init(const Config& cfg);
