@@ -406,7 +406,9 @@ set_property(TARGET safehouse PROPERTY CXX_LINKER_LAUNCHER "${link_launcher}")
 # every pthread starts on cores 1-2 and getenv is cached (platform/switch/runtime.cpp)
 target_link_options(safehouse PRIVATE
   -Wl,--wrap=__syscall_thread_create -Wl,--wrap=getenv -Wl,--wrap=setenv -Wl,--wrap=unsetenv -Wl,--wrap=putenv
-  -Wl,--wrap=avformat_open_input)
+  -Wl,--wrap=avformat_open_input
+  # what the SD card or libnx refuses (platform/switch/runtime.cpp)
+  -Wl,--wrap=rename -Wl,--wrap=chmod -Wl,--wrap=fchmod)
 target_link_libraries(safehouse PRIVATE
   cane_shadownet_spy -Wl,--start-group ${cane_deko_library} ${ffmpeg_libraries} z nx m stdc++ -Wl,--end-group)
 if(CANE_SWITCH_LTO)
