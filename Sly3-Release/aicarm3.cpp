@@ -687,8 +687,9 @@ void JOBCARM3::UpdatePad()
         case 18:
             if (g_clock.t - tFloorLast > 0.1f) { SetState(10); break; }
             if (FInShape17()) { SetState(16); break; }
-            if (fCircleUp && GrfPadctlTakePressed(ppc, BTN3_Cross, 0.15f)) { SetState(19); break; }
-            if (fCircleUp && g_clock.t - tSt > 1.0f) SetState(stAim == 1 ? 0 : 2);
+            // PAL 0x160534 / USA 0x16053C: the move unlocks this job and
+            // Circle has been released (+0x50). Cross is still the air jump.
+            if (!FJobDone(this) && fCircleUp) SetState(19);
             break;
         case 20:
             if (0.5f < g_clock.t - tSt) SetState(0);

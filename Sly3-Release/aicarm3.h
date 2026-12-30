@@ -9,7 +9,7 @@
 // Ported here: the machine's walk / run / stand / aim-walk states (0..4), the turn to the stick in the player's view,
 // her gun (R1: the shot's ASEG +0x17D4, the charge SM +0x17DC / +0x17D8; the shot's event 0x2AA throws a projectile of
 // her proxy +0x17EC at the target in front of her (0x161720: any PO but friendly guards) or straight ahead), the melee /
-// kick moves (Square: 11, Circle: 18, Circle let go + Cross: the high jump 19), the aim toggle (Triangle), the jumps
+// kick moves (Square: 11, Circle: 18, Circle released: the high jump 19), the aim toggle (Triangle), the jumps
 // (Cross: 5, again in the air: the double jump 7; falling: 10; the strike job 0xCB's flight as the move of its state and
 // air steering) and the hits (message 12 after the guard's hit handler lowered her health: stunned 20 for 0.5 s,
 // at 0 knocked out 14 with the broadcast 0x10; her knock-out clip's event 0x32B: the broadcast 12, the death).
