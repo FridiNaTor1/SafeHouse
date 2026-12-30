@@ -6,6 +6,12 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod": "Review mod",
+  "Turn on": "Turn on",
+  "Turn off": "Turn off",
+  "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.": "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.",
+  "This mod needs a separate launch from the desktop mod manager.": "This mod needs a separate launch from the desktop mod manager.",
+  "This mod needs extracted Sly 3 files in format 3.": "This mod needs extracted Sly 3 files in format 3.",
   "Choose %s to match the normal camera direction on this axis.": "Choose %s to match the normal camera direction on this axis.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 overrides resolution scale. Lower percentages run faster.",
   "Lower values run faster. Higher values sharpen the image.": "Lower values run faster. Higher values sharpen the image.",

@@ -6,6 +6,12 @@
   "script": "japanese"
  },
  "strings": {
+  "Review mod": "MOD の確認",
+  "Turn on": "有効にする",
+  "Turn off": "無効にする",
+  "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.": "スライでプレイ中にSelectを押し、ジェットパックをガジェットボタンに割り当てます。ジャンプしてそのボタンを長押しします。",
+  "This mod needs a separate launch from the desktop mod manager.": "このMODはパソコンのMOD管理画面から個別に起動してください。",
+  "This mod needs extracted Sly 3 files in format 3.": "このMODには形式3で展開されたSly 3のファイルが必要です。",
   "Choose %s to match the normal camera direction on this axis.": "「%s」を選ぶと、この軸の操作方向が通常のカメラと同じになります。",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 は解像度スケールより優先されます。割合を下げると動作が速くなります。",
   "Lower values run faster. Higher values sharpen the image.": "値を下げると動作が速くなり、上げると画像がよりシャープになります。",

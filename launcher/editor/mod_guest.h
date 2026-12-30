@@ -25,6 +25,7 @@ struct Review {
     std::map<std::string, std::vector<std::string>> atmospheres;  // records per supported edition
     std::vector<std::pair<std::string, std::string>> needs;   // id, version rule
     bool runsHere = false;     // on the region asked for
+    bool standalone = false;    // a separate session, never mounted into a normal campaign
     bool replaces = false;     // a different build of an installed package
     std::string replacedDigest;   // exact installed bytes at review time, also for disabled mods
     std::filesystem::path staged;   // empty for an installed package
@@ -37,6 +38,7 @@ struct State {
     bool sea = false;        // standalone launch, only when approved and ready
     std::string digest;      // also available when disabled or on another disc
     std::vector<std::string> dependencies; // granted on any disc, for removal
+    bool standalone = false, levelParts = false; // installation requirements even before approval
 };
 
 // Whether this build of the game runs such mods. Without it the functions below throw.

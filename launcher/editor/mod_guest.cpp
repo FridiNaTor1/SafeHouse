@@ -104,6 +104,7 @@ void fill(Review& review, const fs::path& folder, const std::string& region, boo
     review.permissions = manifest.at("permissions").get<std::vector<std::string>>();
     review.regions = contents.regions;
     review.runsHere = contents.runsOn(region) && supportsLaunch(pkg, region);
+    review.standalone = pkg.seaLaunch;
     for (const auto& part : pkg.levelParts) {
         const auto world = part.index.substr(0, part.index.rfind('/'));
         auto name = world.substr(world.rfind('/') + 1);
@@ -421,6 +422,8 @@ std::map<std::string, State> list(const fs::path& mods, const std::string& regio
             const auto contents = library::readContents(entry.path(), id, nullptr);
             const auto& pkg = contents.package;
             state.digest = pkg.digest;
+            state.standalone = pkg.seaLaunch;
+            state.levelParts = !pkg.levelParts.empty();
             if (!granted(root, contents)) continue;
             for (const auto& dep : pkg.dependencies) state.dependencies.push_back(dep.id);
             const auto found = approvals.find(id);

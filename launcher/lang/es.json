@@ -6,6 +6,12 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod": "Revisar mod",
+  "Turn on": "Activar",
+  "Turn off": "Desactivar",
+  "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.": "Con Sly, pulsa Select y asigna la mochila propulsora a un botón de dispositivo. Salta y mantén pulsado ese botón.",
+  "This mod needs a separate launch from the desktop mod manager.": "Inicia este mod por separado desde el gestor de mods del ordenador.",
+  "This mod needs extracted Sly 3 files in format 3.": "Este mod requiere los archivos extraídos de Sly 3 en formato 3.",
   "Choose %s to match the normal camera direction on this axis.": "Elige %s para seguir la dirección de la cámara normal en este eje.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 sustituye la escala de resolución. Un porcentaje menor mejora el rendimiento.",
   "Lower values run faster. Higher values sharpen the image.": "Los valores bajos mejoran el rendimiento. Los altos aumentan la nitidez.",

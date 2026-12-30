@@ -76,6 +76,32 @@ class Library {
     int filesFormat;
     using Json = nlohmann::json;
 
+    // The compact launcher starts a campaign, with no separate level or sea session.
+    // These are also checked in mod_package::discover and the game's library reader.
+    std::string launchIssue(bool standalone, bool levels) const {
+#ifndef N_
+#define N_(text) text
+#define CANE_LOCAL_MOD_LABEL
+#endif
+        if (standalone) return N_("This mod needs a separate launch from the desktop mod manager.");
+        if (levels && filesFormat != 3) return N_("This mod needs extracted Sly 3 files in format 3.");
+#ifdef CANE_LOCAL_MOD_LABEL
+#undef CANE_LOCAL_MOD_LABEL
+#undef N_
+#endif
+        return {};
+    }
+    std::string mismatch(const mods::Manifest& m) const {
+        if (m.extra.contains("level_design")) return launchIssue(true, false);
+        return mods::mismatch(m, "sly3", region, filesFormat);
+    }
+#ifdef CANE_MOBILE_GUEST
+    void checkReview(const Review& review) const {
+        require(review != nullptr, "Invalid mod.");
+        const auto issue = launchIssue(review->standalone, !review->levels.empty());
+        require(issue.empty(), issue);
+    }
+#endif
     static void require(bool test, const std::string& message) {
         if (!test) throw std::runtime_error(message);
     }
@@ -234,7 +260,7 @@ class Library {
             if (!mods::manifestFromJson(doc, m, message)) throw std::runtime_error(message);
             require(!m.hasLua() || contents.hasLuaEntry, "Missing or oversized Lua script.");
             require(contents.hasPayload || m.hasLua(), "The mod has no game files.");
-            const auto why = mods::mismatch(m, "sly3", region, filesFormat);
+            const auto why = mismatch(m);
             require(why.empty(), why);
         }
         const auto folder = packages(true);
@@ -329,19 +355,26 @@ public:
         review.reset();
         return attempt(error, [&] {
             try { install(archive, false); }
-            catch (const mods::SdkReviewRequired&) { review = ui::modguest::reviewArchive(archive, root, region); }
+            catch (const mods::SdkReviewRequired&) {
+                auto staged = ui::modguest::reviewArchive(archive, root, region);
+                checkReview(staged);
+                review = std::move(staged);
+            }
         });
     }
     bool prepareEnable(const std::string& id, Review& review, std::string& error) const {
         review.reset();
         return attempt(error, [&] {
             require(locate(id).filename() == pathOf(id), "Invalid installed mod folder.");
-            review = ui::modguest::reviewInstalled(root, id, region);
+            auto current = ui::modguest::reviewInstalled(root, id, region);
+            checkReview(current);
+            review = std::move(current);
         });
     }
     bool approve(const Review& review, std::string& error) const {
         return attempt(error, [&] {
-            require(review && review->runsHere, "This mod is for another region of the game.");
+            checkReview(review);
+            require(review->runsHere, "This mod is for another region of the game.");
             checkId(review->id);
             ui::modguest::approve(root, *review);
         });
@@ -390,17 +423,20 @@ public:
                         item.digest = state.digest;
                         item.enabled = item.compatible && state.approved;
                         if (!item.compatible) item.warning = "Invalid installed mod folder.";
-                        else if (item.enabled && !state.runs) {
+                        else if (auto issue = launchIssue(state.standalone, state.levelParts); !issue.empty()) {
+                            item.compatible = false;
+                            item.warning = std::move(issue);
+                        } else if (item.enabled && !state.runs) {
                             // Keep the permission switch usable even when the game cannot load this mod.
                             item.compatible = false;
                             item.warning = "Does not run: another mod is missing, or does the same.";
-                        } else if (!item.enabled) item.warning = "Review mod";
+                        }
                     } else
 #endif
                     {
                         mods::Manifest m;
                         if (mods::manifestFromJson(doc, m, item.warning))
-                            item.warning = mods::mismatch(m, "sly3", region, filesFormat);
+                            item.warning = mismatch(m);
                         if (guest) item.enabled = false;
                         item.compatible = item.warning.empty();
                     }
@@ -431,7 +467,7 @@ public:
             if (!mods::manifestFromJson(doc, m, reason))
                 throw std::runtime_error(reason);
             if (enabled) {
-                reason = mods::mismatch(m, "sly3", region, filesFormat);
+                reason = mismatch(m);
                 require(reason.empty(), reason);
             }
             const auto to = dir.parent_path() / pathOf(enabled ? id : id + ".disabled");

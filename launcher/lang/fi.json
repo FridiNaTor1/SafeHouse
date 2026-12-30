@@ -6,6 +6,12 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod": "Tarkista modi",
+  "Turn on": "Ota käyttöön",
+  "Turn off": "Poista käytöstä",
+  "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.": "Paina Slyna Select ja määritä rakettireppu laitepainikkeeseen. Hyppää ja pidä painiketta pohjassa.",
+  "This mod needs a separate launch from the desktop mod manager.": "Käynnistä tämä modi erikseen tietokoneen modien hallinnasta.",
+  "This mod needs extracted Sly 3 files in format 3.": "Tämä modi vaatii puretut Sly 3 -tiedostot muodossa 3.",
   "Choose %s to match the normal camera direction on this axis.": "Valitse %s, jos haluat käyttää tällä akselilla tavallisen kameran suuntaa.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 korvaa tarkkuuden skaalauksen. Pienempi prosentti parantaa suorituskykyä.",
   "Lower values run faster. Higher values sharpen the image.": "Pienet arvot parantavat suorituskykyä. Suuret arvot terävöittävät kuvaa.",

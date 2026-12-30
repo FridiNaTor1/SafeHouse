@@ -6,6 +6,12 @@
   "script": "korean"
  },
  "strings": {
+  "Review mod": "모드 확인",
+  "Turn on": "켜기",
+  "Turn off": "끄기",
+  "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.": "슬라이로 플레이할 때 Select를 눌러 제트팩을 장비 버튼에 지정하세요. 점프한 후 그 버튼을 길게 누르세요.",
+  "This mod needs a separate launch from the desktop mod manager.": "이 모드는 컴퓨터의 모드 관리자에서 따로 실행하세요.",
+  "This mod needs extracted Sly 3 files in format 3.": "이 모드에는 형식 3으로 추출한 Sly 3 파일이 필요합니다.",
   "Choose %s to match the normal camera direction on this axis.": "%s 선택 시 이 축의 조작 방향이 일반 카메라와 같아집니다.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1이 해상도 배율보다 우선합니다. 비율이 낮으면 성능이 향상됩니다.",
   "Lower values run faster. Higher values sharpen the image.": "낮은 값은 성능을 높이고 높은 값은 화면을 더 선명하게 합니다.",

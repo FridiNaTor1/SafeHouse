@@ -6,6 +6,12 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod": "Mod bekijken",
+  "Turn on": "Inschakelen",
+  "Turn off": "Uitschakelen",
+  "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.": "Druk als Sly op Select en wijs de jetpack toe aan een gadgetknop. Spring en houd die knop ingedrukt.",
+  "This mod needs a separate launch from the desktop mod manager.": "Start deze mod apart vanuit Modbeheer op je computer.",
+  "This mod needs extracted Sly 3 files in format 3.": "Deze mod vereist uitgepakte Sly 3-bestanden in formaat 3.",
   "Choose %s to match the normal camera direction on this axis.": "Kies %s om op deze as de richting van de gewone camera te volgen.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 vervangt de resolutieschaal. Een lager percentage geeft betere prestaties.",
   "Lower values run faster. Higher values sharpen the image.": "Lagere waarden zijn sneller. Hogere waarden maken het beeld scherper.",

@@ -39,6 +39,12 @@ class Sly3ModPage {
     bool picker = false;
 #endif
 
+    // A queued page-focus request must never move focus behind a permission dialog.
+    // ImGui closes the open popups when their parent is focused.
+    void takePageFocus() {
+        if (GImGui->OpenPopupStack.empty()) takeFocus(!input::tracker().lastWasMouse());
+    }
+
     void reload() {
         refresh = false;
         if (fixture) return;
@@ -177,8 +183,12 @@ class Sly3ModPage {
         beginCard("package", {}, 14);
         const bool blocked = item.digest && item.enabled && !item.compatible;
         const float disableWidth = blocked ? measure(fonts().body, tr("Disable this mod in all regions")).x : 0.f;
+        const char* action = item.enabled ? tr("Turn off") : tr("Turn on");
+#ifdef CANE_MOBILE_GUEST
+        if (item.guest && !item.enabled && item.compatible) action = tr("Review mod");
+#endif
         const float actions = px(72) + std::max({measure(fonts().body, tr("Uninstall")).x, disableWidth,
-                                                  measure(fonts().tab, tr("On")).x, measure(fonts().body, tr("Off")).x});
+                                                  measure(fonts().tab, action).x});
         const float width = ImGui::GetContentRegionAvail().x;
         const bool wide = width >= actions + px(238);
         const bool columns = wide && ImGui::BeginTable("info", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX);
@@ -191,21 +201,25 @@ class Sly3ModPage {
         textWrapped(name.c_str(), fonts().heading, color::text);
         std::string by = item.author;
         if (!item.version.empty()) by += (by.empty() ? "" : " · ") + std::string(tr("Version")) + " " + item.version;
-        if (!by.empty()) textWrapped(by.c_str(), fonts().caption, color::muted);
+        by += (by.empty() ? "" : " · ") + std::string(item.enabled && item.compatible ? tr("On") : tr("Off"));
+        textWrapped(by.c_str(), fonts().caption, color::muted);
         if (!item.description.empty()) textWrapped(item.description.c_str(), fonts().body);
         if (!item.warning.empty()) textWrapped(tr(item.warning).c_str(), fonts().caption, color::warning);
+        else if (item.enabled && (item.id == sly3mods::kJetpack || item.id == sly3mods::kPreviousJetpack))
+            textWrapped(tr("As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button."),
+                        fonts().caption, color::text2);
         if (columns) ImGui::TableNextColumn();
         const float w = ImGui::GetContentRegionAvail().x;
         const bool pair = !columns && w >= 2 * actions + px(8);
         const ImVec2 size{pair ? std::floor((w - px(8)) / 2) : w, largeHeight()};
         const bool narrow = blocked && size.x < disableWidth + px(72);
         if (narrow) textWrapped(tr("Disable this mod in all regions"), fonts().caption, color::text2);
-        const auto* label = blocked ? (narrow ? tr("Off###state") : tr("Disable this mod in all regions###state"))
-                                    : item.enabled ? tr("On###state") : tr("Off###state");
-        const bool active = item.enabled && !blocked;
+        // Use the visible text for measurements and one stable ID across state transitions.
+        const std::string label = std::string(blocked && !narrow ? tr("Disable this mod in all regions") : action) + "###state";
+        const bool active = item.enabled && item.compatible;
         ImGui::BeginDisabled(!item.enabled && !item.compatible);
-        const bool change = button(label, active ? Tone::Primary : Tone::Secondary, size, active ? Icon::Check : Icon::Power);
-        takeFocus(!input::tracker().lastWasMouse());
+        const bool change = button(label.c_str(), active ? Tone::Primary : Tone::Secondary, size, active ? Icon::Check : Icon::Power);
+        takePageFocus();
         ImGui::EndDisabled();
         if (change) {
 #ifdef CANE_MOBILE_GUEST
@@ -269,9 +283,23 @@ public:
                 shell.toast(tr("Mod removed. Some files are still in use."), false);
                 *cleanupPending = false;
             }
-            if (focusAfterEdit) { focusAfterEdit = false; requestFocus(); }
+            if (focusAfterEdit) {
+                focusAfterEdit = false;
+                // A short job can finish between two frames. Keep its failure on the page
+                // even if the global progress indicator never observed the busy state.
+                {
+                    std::lock_guard lock(job.mutex);
+                    if (job.message != "Completed" && job.message != "Cancelled") error = job.message;
+                }
+#ifdef CANE_MOBILE_GUEST
+                // Preparation can have finished either before or after last frame's dialogs().
+                // Preserve the originating row while the user is reviewing the package.
+                if (!*pending && !reviewDialog.active())
+#endif
+                    requestFocus();
+            }
         }
-        if (!error.empty()) textWrapped(error.c_str(), fonts().body, color::warning);
+        if (!error.empty()) textWrapped(tr(error).c_str(), fonts().body, color::warning);
         const std::string label = std::string(tr("Installed")) + " · " + std::to_string(items.size()) +
                                   (region.empty() ? "" : "   /   " + tr(region));
         tighten(8);
@@ -293,11 +321,11 @@ public:
 #else
         constexpr bool canRestore = false;
 #endif
-        if (!canToggle && !canRestore) takeFocus(!input::tracker().lastWasMouse());
+        if (!canToggle && !canRestore) takePageFocus();
         if (canRestore) {
             if (button(trf("Reinstall %s", "Jetpack").c_str(), Tone::Secondary, {ImGui::GetContentRegionAvail().x, largeHeight()}, Icon::Refresh))
                 edit([](auto& lib, auto& why, const auto&) { return lib.restore(why); });
-            takeFocus(!input::tracker().lastWasMouse());
+            takePageFocus();
         }
         for (const auto& item : items) row(item);
         ImGui::EndDisabled();

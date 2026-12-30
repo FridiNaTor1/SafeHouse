@@ -6,6 +6,12 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod": "Se gjennom mod",
+  "Turn on": "Slå på",
+  "Turn off": "Slå av",
+  "As Sly, press Select and assign the Jetpack to a gadget button. Jump and hold that button.": "Trykk på Select som Sly og tilordne jetpakken til en utstyrsknapp. Hopp og hold knappen inne.",
+  "This mod needs a separate launch from the desktop mod manager.": "Start denne modden separat i modbehandleren på datamaskinen.",
+  "This mod needs extracted Sly 3 files in format 3.": "Denne modden krever utpakkede Sly 3-filer i format 3.",
   "Choose %s to match the normal camera direction on this axis.": "Velg %s for å følge retningen til det vanlige kameraet på denne aksen.",
   "FSR 1 overrides resolution scale. Lower percentages run faster.": "FSR 1 overstyrer oppløsningsskalaen. En lavere prosent gir bedre ytelse.",
   "Lower values run faster. Higher values sharpen the image.": "Lavere verdier gir bedre ytelse. Høyere verdier gir et skarpere bilde.",
