@@ -88,9 +88,9 @@ void SetCoins(int n)
     FSetProgress({"loot", "ccoin"}, r);
     ShowCoinCounter();
 }
-// orig: 0x001C67A0 (a coin counted). (The reference with the 100% card stays at 9999 after a coin: the progress value's
-// limit, not in 0x1C67A0 / 0x1617E0 themselves; natively kept here.)
-void AddCoin() { SetCoins(std::min(CCoins() + 1, 9999)); }
+// orig: 0x001C67A0 (a coin counted: the balance + 1 through 0x1617E0 -> 0x258200 -> 0x1D80C8, a plain 32-bit store;
+// none of them, the shop's sale 0x1DBAB0 or the counter's text 0x210ED8 has a limit)
+void AddCoin() { SetCoins(CCoins() + 1); }
 
 // D_002C0DA0: the coin's flight to the counter (the top right of the screen at depth 100)
 // D_002C0E10: the charm's flight to the health meter (top left)

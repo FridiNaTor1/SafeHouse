@@ -3014,7 +3014,7 @@ void SetBattleState(BATTLE3& b, int st)
             if (gain > 0)
             {
                 CRef r;
-                r.SetS32(std::min(CCoinsNow() + gain, 9999));
+                r.SetS32(std::clamp(CCoinsNow() + gain, 0, 999999));
                 FSetProgress({"loot", "ccoin"}, r);
                 if (b.panel) SelectScreenObjPart(b.panel, s_areward[std::min(b.counter, 3)]);
                 ++b.counter;
