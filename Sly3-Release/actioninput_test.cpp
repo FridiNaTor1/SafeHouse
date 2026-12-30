@@ -20,6 +20,7 @@
 #include "jt.h"
 #include "lo.h"
 #include "menuwheel.h"
+#include "game/task3.h"
 #include "objmethod.h"
 #include "po.h"
 #include "pcinput.h"
@@ -333,6 +334,32 @@ int sly2actions::SelfTest() {
     }
     ALO murrayObject;
     murrayObject.pcls = &g_acls[S3CID(0x36)];
+    {
+        // The escort's objective lives on Murray even while another character
+        // holds the controller. Check the same getters the mission calls.
+        ALO escort;
+        escort.pcls = murrayObject.pcls;
+        escort.oid = 26;
+        escort.SetField(0, 0x170, 60);
+        JOB3 van;
+        van.oid = 3509;
+        JOB3* prior = g_tasks3.pjobCur;
+        g_tasks3.pjobCur = &van;
+        const auto capacity = PfnObjectGetter(937);
+        const auto health = PfnObjectGetter(938);
+        check(capacity && health, "the escort health script properties are bound");
+        if (capacity && health) {
+            SetSoHealth3(&escort, 70);
+            check(capacity(&escort).m_n == 60 && health(&escort).m_n == 60, "the escort starts at its own maximum");
+            SetSoHealth3(&escort, 43);
+            check(health(&escort).m_n == 43, "the escort reads its remaining health after a hit");
+            SetSoHealth3(&escort, -8);
+            check(health(&escort).m_tagk == TAGK_S32 && health(&escort).m_n == 0, "the escort can still lose all health");
+            g_tasks3.pjobCur = nullptr;
+            check(capacity(&escort).m_tagk != TAGK_S32, "Murray has no escort objective outside the job");
+        }
+        g_tasks3.pjobCur = prior;
+    }
     auto* murray = dynamic_cast<MURRAY*>(PstepNew(&murrayObject));
     check(murray != nullptr, "native Murray created for ball checks");
     if (murray) {

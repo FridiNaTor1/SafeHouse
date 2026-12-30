@@ -715,6 +715,15 @@ namespace
 {
 // (Sly 3's SO health, below: the plain SOs only)
 bool FPlainSo(const LO* plo) { return plo && FCidDerivedFrom(plo->Cid(), sly3::CID_SO) && !FCidDerivedFrom(plo->Cid(), sly3::CID_PO); }
+// In the van escort, job 3509's splice uses Murray's SO counter as a
+// separate objective meter. It initializes it from the BRX maximum via
+// scaled-limit and subtracts each hit itself. The usual player damage
+// counter belongs to the save and must survive the handoff to the turret.
+bool FVanEscortMeter3(const LO* plo)
+{
+    return g_tasks3.pjobCur && g_tasks3.pjobCur->oid == 3509 && plo && plo->oid == 26 &&
+           FCidDerivedFrom(plo->Cid(), S3CID(0x36));
+}
 int NOfRef(const CRef& ref) { return ref.m_tagk == TAGK_F32 ? static_cast<int>(ref.m_g) : ref.m_n; }
 // the field as set at run time, else the world's option (the loader keeps it as an OPT), else 0 (InitLo 0x1F3B50 sets none)
 int NSoHealthField(const LO* plo, uint32_t ib, int eopid)
@@ -792,14 +801,14 @@ struct INITPOSETTERS
         RegisterObjectGetter3(937, [](LO* plo) {
             CRef r;
             if (int n; FHackHp3(plo, true, &n)) r.SetS32(n);  // (s3-hack: the hack objects' record, hack3.cpp)
-            else if (FPlainSo(plo)) r.SetS32(NSoHealthField(plo, 0x170, 937));
+            else if (FPlainSo(plo) || FVanEscortMeter3(plo)) r.SetS32(NSoHealthField(plo, 0x170, 937));
             else if (const GUARD* pg = PguardFromLo(plo)) r.SetS32(pg->n338);
             return r;
         });
         RegisterObjectGetter3(938, [](LO* plo) {
             CRef r;
             if (int n; FHackHp3(plo, false, &n)) r.SetS32(n);
-            else if (FPlainSo(plo)) r.SetS32(NSoHealthField(plo, 0x16C, 938));
+            else if (FPlainSo(plo) || FVanEscortMeter3(plo)) r.SetS32(NSoHealthField(plo, 0x16C, 938));
             else if (const GUARD* pg = PguardFromLo(plo)) r.SetS32(pg->n33C);
             // (s3-split) an actor's (Sly's: Cops and Robbers' job 2409 scores Carmelita on a hit when his 940 is out) is its
             // damage counter (damage.cpp: Sly's the save's health)

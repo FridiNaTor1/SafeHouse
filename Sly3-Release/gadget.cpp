@@ -636,8 +636,8 @@ bool FCanDo(ACTOR* pa, int n)
     return FMurrayAbilityOk(pa, n);  // 0x1B98A0
 }
 
-// vt slot 100 (the action n starts): Sly 0x18DA48, Bentley 0x136A90, Murray 0x1B9A08. Each first sets the task
-// manager's +0xC to n and broadcasts the task event 0x3C with the player.
+// The Sly 3 event names the player. Scripts read that player's original item
+// number while handling the event, before a disguise is taken off.
 void StartAbility(ACTOR* pa, int n)
 {
     if (const auto* def = sly3::FindGadgetDefinition(n))
@@ -646,7 +646,14 @@ void StartAbility(ACTOR* pa, int n)
             StartGadget(pa, n, *def);
         return;
     }
-    if (g_psw) BroadcastTaskEvent(g_psw, 0x3C, pa->palo);   // (taskmgr +0xC = n: not kept natively)
+    if (g_psw)
+    {
+        // PAL 0x1AF978, 0x140150 and 0x1E2C00: +0x1400 is valid only during
+        // broadcast 0x4D (translated from 0x3C). Never expose a port item ID.
+        pa->palo->SetField3(0, 0x1400, uint32_t(sly3::Item3FromItem2(n)));
+        BroadcastTaskEvent(g_psw, 0x3C, pa->palo);
+        pa->palo->SetField3(0, 0x1400, 0xFFFFFFFFu);
+    }
     if (FPrint()) std::printf("gadget: %s starts %d (power %d, t %.3f)\n", SzPlayer(pa), n, NActorPower(pa), g_clock.t);
     if (n == sly3::ITEM2_SLY3 + 34 && dynamic_cast<SLY*>(pa))
     {
@@ -1396,6 +1403,18 @@ struct INITRESOURCEPROPERTIES
 {
     INITRESOURCEPROPERTIES()
     {
+        // The photographer job tests 39 and the current outfit together. Let
+        // the job itself enforce its restricted areas and choose the retry.
+        RegisterObjectGetter3(806, [](LO* plo) {
+            CRef r;
+            r.SetS32(int32_t(plo->U32Field3(0, 0x1400, 0xFFFFFFFFu)));
+            return r;
+        });
+        RegisterObjectGetter3(815, [](LO* plo) {  // PAL 0x2BCC40 -> 0x173418
+            CRef r;
+            r.SetBool(FOutfitWorn3(plo));
+            return r;
+        });
         // orig: 0x001FFD98 / 0x00200598, EOPIDs 726..729: the actor's live counters and capacities.
         RegisterObjectGetter(726, [](LO* plo) {
             CRef r;

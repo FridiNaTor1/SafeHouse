@@ -147,6 +147,20 @@ LO* PloPartOf(ALO* palo, uint32_t ib)
 }
 ASEG* PPartAseg(ALO* palo, uint32_t ib) { return dynamic_cast<ASEG*>(PloPartOf(palo, ib)); }
 
+// PAL 0x1B7EF0 / 0x1B7F44: the job can supply jump clips at JUMP +0x110
+// and +0x114. These are live Splice references, not static part bindings.
+// In the bamboo fight their events run SCPT 3608 (steering and lift).
+ASEG* PasegScriptJump3(const ALO* palo, int eopid)
+{
+    for (const OPT& opt : palo->aopt)
+        if (opt.eopid == eopid && !opt.aval.empty())
+        {
+            BASIC* clip = opt.aval.front().pbasic;
+            return clip && FBasicLive(clip) ? dynamic_cast<ASEG*>(clip) : nullptr;
+        }
+    return nullptr;
+}
+
 
 // orig: 0x00143D20 (the projected height below the floor in dt: the base's height after dt under gravity; when it is
 // below the floor, the floor probe 0x173610 from the position down to that height (0, h, any slope rejected))
@@ -553,6 +567,11 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
             paseg = k == c_jkOutfitChange3 ? PasegOutfitChange3(palo) : PasegOutfitJump3(palo);
             fFixedClip = paseg != nullptr;
         }
+        if (!paseg)
+        {
+            paseg = PasegScriptJump3(palo, 821);
+            fFixedClip = paseg != nullptr;
+        }
         if (paseg) break;
         paseg = pj->apasegJump[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
         if (!paseg) paseg = pj->apasegJump[0];
@@ -560,6 +579,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     case 2: case 3:
         if (pj->kind == 14) paseg = pj->pasegLand15C;
+        else if ((paseg = PasegScriptJump3(palo, 822)) != nullptr) fFixedClip = true;
         else if (bentley && pj->n28Sly3 >= 1 && pj->n28Sly3 <= 3)
         {
             // orig3 0x1B7CB0: each of Bentley's boosts has its own clip, kept whatever the stick's direction
