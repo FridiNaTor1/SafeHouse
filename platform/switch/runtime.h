@@ -14,6 +14,8 @@
 #include <functional>
 #include <string>
 
+namespace cane::trophies { struct Set; }   // ape-common/trophies/sly_trophies.h
+
 namespace CaneSwitch
 {
 struct InstallJob;
@@ -44,6 +46,7 @@ struct Game
     const InstallJob* install = nullptr;              // the installer (with installed)
     int (*run)(int argc, char** argv) = nullptr;      // the game's own main (its PC command line: --data-dir, --user-dir)
     const Graphics* graphics = nullptr;               // its own graphics backend (nullptr: the shared one)
+    cane::trophies::Set (*trophies)(const std::string& game) = nullptr;   // the trophy set it carries (nullptr: none), for the launcher
 };
 
 // (glfw_switch.cpp) The backend the next window starts on: a different one first closes the current window and its

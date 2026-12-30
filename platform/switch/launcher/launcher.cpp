@@ -12,6 +12,7 @@
 // top; drawn here with Dear ImGui on the GL layer (switch_ui.h), as the installer is.
 #include "update.h"
 #include "mods.h"
+#include "shadownet.h"
 #include "../runtime.h"
 #include "../switch_ui.h"
 #include "../../games.h"
@@ -190,6 +191,10 @@ public:
     }
     ~Launcher()
     {
+        // (what ShadowNet is being asked has ended before its page goes, and before a game starts)
+        shadownet::spy::refuse(true);
+        JoinDetachedThreads();
+        shadownet::spy::refuse(false);
         Update::Stop();
         for (GameSlot& g : m_games) if (g.cover) glDeleteTextures(1, &g.cover);
         if (m_background) glDeleteTextures(1, &m_background);
@@ -220,6 +225,10 @@ public:
             if (result == 2)
             {
                 if (!Mods::Menu().Run(m_ui, GetPaths().base)) return nullptr;
+            }
+            else if (result == 3)
+            {
+                if (!m_shadowNet.Run(m_ui)) return nullptr;
             }
             else if (result > 0) return m_games[size_t(m_selected)].game;
         }
@@ -255,7 +264,7 @@ private:
         return slot.info->id == cane::GameId::Sly3 && slot.active && !slot.toInstall;
     }
 
-    // 2: open Sly 3 mods; 1: a game chosen; -1: quit; 0: go on
+    // 3: open ShadowNet; 2: open Sly 3 mods; 1: a game chosen; -1: quit; 0: go on
     int InputMain()
     {
         const u64 pressed = m_ui.Pressed();
@@ -263,6 +272,7 @@ private:
         if (pressed & HidNpadButton_AnyLeft) Move(-1);
         if (pressed & HidNpadButton_AnyRight) Move(1);
         if ((pressed & HidNpadButton_X) && HasMods(m_games[size_t(m_selected)])) return 2;
+        if ((pressed & HidNpadButton_Y) || kShadowNet.Touched()) return 3;
         if (pressed & HidNpadButton_A) return Choose(size_t(m_selected));
         // touch: a cover starts its game
         if (ImGui::IsMouseClicked(0))
@@ -438,9 +448,13 @@ private:
         // the selected game's detail at the top
         Text(dl, 21.0f, ImVec2(640.0f, 22.0f), IM_COL32(255, 185, 80, 255),
              Fit(21.0f, Upper(m_games[size_t(m_selected)].detail), 1240.0f), true);
+        kShadowNet.Draw("(Y)  SHADOWNET");
     }
 
+    static constexpr Mods::Button kShadowNet{522, 56, 236, 42};
+
     Ui m_ui;
+    ShadowNetPage m_shadowNet{GetPaths().base};
     GLuint m_background = 0;
     std::vector<GameSlot> m_games;
     int m_selected = 0;
@@ -465,6 +479,13 @@ const char* TakeArgument(int& argc, char** argv, const char* name)
     return nullptr;
 }
 }  // namespace
+
+// The trophy sets of Sly 1, 2 and 3 are in the games' own objects.
+cane::trophies::Set cane::trophies::SetOf(const std::string& game)
+{
+    const CaneSwitch::Game* g = FindGame(game.c_str());
+    return g && g->trophies ? g->trophies(game) : Set{};
+}
 
 // SafeHouse.nro: the launcher, then the game it starts; --game <key> goes straight to a game (SafeHouse.nro restarted
 // after installing it), --from <key> is the game the player comes back from (selected).

@@ -1093,6 +1093,7 @@ int main(int argc, char** argv)
 #ifdef __SWITCH__
 #undef main
 #include "convert.h"
+#include "../ape-common/trophies/sly_trophies.h"
 #include "../platform/games.h"
 #include "../platform/switch/installer.h"
 #include <sys/stat.h>
@@ -1148,5 +1149,5 @@ const CaneSwitch::InstallJob s_install = {
 // installer, then Sly2Main with the installation and the user folder, as the PC launcher starts it). The only global
 // symbol of the game's object (cmake/Switch.cmake).
 extern "C" const CaneSwitch::Game cane_game_sly2;
-const CaneSwitch::Game cane_game_sly2 = {"sly2", "Sly 2: Band of Thieves", FInstalled, &s_install, Sly2Main};
+const CaneSwitch::Game cane_game_sly2 = {"sly2", "Sly 2: Band of Thieves", FInstalled, &s_install, Sly2Main, nullptr, cane::trophies::SetOf};
 #endif

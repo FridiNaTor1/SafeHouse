@@ -1711,6 +1711,7 @@ int main(int argc, char** argv)
 
 #ifdef __SWITCH__
 #undef main
+#include "../ape-common/trophies/sly_trophies.h"
 #include "../platform/switch/image_install.h"
 namespace
 {
@@ -1731,5 +1732,5 @@ bool FInstalled(const std::string& data) { return CaneSwitch::DiscImageInstalled
 // installer, then Sly3Main with the installation and the user folder, as the PC launcher starts it). The only global
 // symbol of the game's object (cmake/Switch.cmake).
 extern "C" const CaneSwitch::Game cane_game_sly3;
-const CaneSwitch::Game cane_game_sly3 = {"sly3", "Sly 3: Honor Among Thieves", FInstalled, &s_install, Sly3Main};
+const CaneSwitch::Game cane_game_sly3 = {"sly3", "Sly 3: Honor Among Thieves", FInstalled, &s_install, Sly3Main, nullptr, cane::trophies::SetOf};
 #endif

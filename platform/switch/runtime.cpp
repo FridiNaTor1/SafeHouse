@@ -283,6 +283,9 @@ bool Startup(int& argc, char**& argv, const Game& game)
         PinGameThread();
         SetLanguageFromSystem();
         SetTimeZoneFromSystem();
+        // ShadowNet's sign-in, for the launcher and the games (shadownet/shadownet.h): beside user/, not in it, so that a
+        // copy of the saves does not carry the account along
+        setenv("SAFEHOUSE_SHADOWNET_DIR", (g_paths.base + "/shadownet").c_str(), 1);
     }
     CaneDeko::SetShaderSet(game.key);
     g_started = true;

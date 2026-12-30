@@ -3,6 +3,7 @@
 // outside the object (install.cpp, beside the launcher).
 #include "../runtime.h"
 #include "deko/backend.h"
+#include "../../../ape-common/trophies/sly_trophies.h"
 
 #include <string>
 
@@ -21,4 +22,4 @@ const CaneSwitch::Graphics s_graphics = {CaneDeko::Initialize, CaneDeko::Shutdow
 
 extern "C" const CaneSwitch::Game cane_game_sly1;
 const CaneSwitch::Game cane_game_sly1 = {"sly1", "Sly Cooper and the Thievius Raccoonus", CaneSly1Installed, &g_caneSly1Install,
-                                         Sly1Main, &s_graphics};
+                                         Sly1Main, &s_graphics, cane::trophies::SetOf};

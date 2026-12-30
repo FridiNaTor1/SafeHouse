@@ -388,7 +388,9 @@ set_target_properties(safehouse PROPERTIES OUTPUT_NAME ${cane_program} SUFFIX ".
 # The launcher imports Sly 3 packages. Each game's miniz symbols stay local to its object.
 target_sources(safehouse PRIVATE "${root}/Libraries/miniz/miniz.c")
 target_include_directories(safehouse PRIVATE "${root}/Libraries/miniz")
-target_link_libraries(safehouse PRIVATE cane_switch)
+target_link_libraries(safehouse PRIVATE cane_switch cane_shadownet)
+# (the ShadowNet page: launcher/shadownet_account.h, its texts in English as the rest of this launcher)
+target_compile_definitions(safehouse PRIVATE CANE_LAUNCHER_ENGLISH=1)
 target_compile_options(safehouse PRIVATE ${cane_switch_options})
 if(CANE_BUILD_BENTLEY)
   target_compile_definitions(safehouse PRIVATE CANE_SWITCH_HACKPACK=1)
