@@ -185,7 +185,10 @@ bool FDamageFatal(ACTOR* pa, const CTMSG* pctm)
 // jump's state; the others while reacting or flashing, or 0x2E1E00 & 1 or 0x20F0B0(g_game): TODO(world), natively not)
 bool FDamageImmune(ACTOR* pa, int kind)
 {
-    if (pa->palo && pa->palo->U32Field(0, 0x298)) return true;
+    // Sly 3 stores PO +0x2C4 in the same word (EOPID 262 -> 231).
+    // PAL 0x1C37DC reads it after immunity to protect HP only. The hit still
+    // reacts and broadcasts 0x0A, which Battery counts on its fleeing Sly.
+    if (!FScripts3Active() && pa->palo && pa->palo->U32Field(0, 0x298)) return true;
     if (kind == 0x2000 || kind == 0x4000)
     {
         switch (pa->nSubDF4)
