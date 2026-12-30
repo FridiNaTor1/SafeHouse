@@ -385,7 +385,7 @@ constexpr ROW s_arow[] = {
     {P(VrFirstPerson), {"First Person (Experimental)", "Première personne (expérimental)",
         "Prima persona (sperimentale)", "Ego-Perspektive (experimentell)", "Primera persona (experimental)",
         "Eerste persoon (experimenteel)", "Primeira pessoa (experimental)", "Førsteperson (eksperimentel)",
-        "Ensimmäinen persoona (kokeellinen)", "Førsteperson (eksperimentell)", "Förstaperson (experimentell)", "一人称視点(実験的)", "1인칭 시점 (실험적)"}},
+        "Ensimmäinen persoona (kokeellinen)", "Førsteperson (eksperimentell)", "Förstaperson (experimentell)", "ファーストパーソン(実験的)", "1인칭 시점 (실험적)"}},
     {P(VrVignette), {"Comfort Vignette", "Vignette de confort", "Vignettatura comfort", "Komfort-Vignette",
         "Viñeta de confort", "Comfortvignet", "Vinheta de conforto", "Komfortvignet", "Mukavuusvinjetti",
         "Komfortvignett", "Komfortvinjett", "ビネット", "멀미 방지 비네트"}},
