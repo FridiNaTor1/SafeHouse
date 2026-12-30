@@ -125,6 +125,7 @@ struct DIVER3
     int mode = 0;                      // +0x198 (EOPID 1927): 0 free, 1 a spring to the partner, 2 following it
     float stroke = 0.0f;               // +0x19C: the stroke's clip (0..1)
     glm::vec3 dirStroke{1, 0, 0};      // +0x1A0 (in the object's frame)
+    bool stickStroke = false;           // native input latch, Kaine tunnel only
     int hpShown = 0;                   // +0x1B0
     float dtFlash = 2.0f;              // +0x1B4 (1932)
     float flash = 0.0f;                // +0x1B8
@@ -282,6 +283,7 @@ void SetDiverState(DIVER3& d, int st)
     if (FPrint()) std::printf("dive3: %d state %d -> %d (t %.2f)\n", palo->oid, d.state, st, g_clock.t);
     d.state = st;
     d.tState = g_clock.t;
+    d.stickStroke = false;
     switch (st)
     {
     case 0:
@@ -362,8 +364,30 @@ void Shoot(DIVER3& d)
 // orig3 0x26D470
 void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
 {
-    if (!ppad) return;
-    auto pressed = [&](uint32_t grf) { return GrfPadctlPressedWithin(ppad, grf, 0.0f) != 0; };
+    if (!ppad) { d.stickStroke = false; return; }
+    // Both the tunnel and Dr. M can use mode 2. Only the tunnel (4403)
+    // needs continuous dodging. The boss and the open dive keep their aim.
+    const TASK3* task = g_tasks3.ptaskActive;
+    const bool tunnel = d.mode == 2 && task && task->oid == 4403 && task->nState == 1;
+    const bool ready = d.stroke <= 0.0001f;
+    const uint32_t face = GrfPadctlPressedWithin(ppad, 0xF0, 0.0f);
+    const uint32_t repeat = tunnel && ready && !face ? ppad->grfbtn & 0xF0 : 0;
+    auto pressed = [&](uint32_t grf) { return ((face | repeat) & grf) != 0; };
+    // A held face button takes precedence. The pad is already dead-zoned.
+    // A stick stroke uses the same impulse, tilt limits and L1 cost as a tap.
+    const bool steering = tunnel && !face && !(ppad->grfbtn & 0xF0) && ppad->uJoy >= 0.2f &&
+                          (std::fabs(ppad->x) >= 0.05f || std::fabs(ppad->y) >= 0.05f);
+    const bool start = steering && (!d.stickStroke || ready);
+    d.stickStroke = steering;
+    if (steering)
+    {
+        // Ignore the other axis' half-byte centre bias on straight strokes.
+        const float x = std::fabs(ppad->x) < 0.05f ? 0.0f : ppad->x;
+        const float y = std::fabs(ppad->y) < 0.05f ? 0.0f : ppad->y;
+        const glm::vec3 dir = glm::normalize(glm::vec3(0, -x, y)) * std::min(ppad->uJoy, 1.0f);
+        if (start) Stroke(d, dir);
+        else d.dirStroke = dir;  // steer the current impulse without starting a new one
+    }
     switch (d.mode)
     {
     case 0:
@@ -372,15 +396,18 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
         break;
     case 1:
     case 2:
+    {
         if (pressed(0x10)) Stroke(d, glm::vec3(0, 0, 1));
         else if (pressed(0x40)) Stroke(d, glm::vec3(0, 0, -1));
-        // the cross-hair: the left stick (0x1A7B38 index 6: squared, x0.9 / x0.8, reversed by the axis table and Camera
-        // Options' kind 6) moves its target at 2 a second within -0.8..0.8 once deflected 0.2; else it stays
-        if (0.2f <= ppad->uJoy)
+        // Aim independently on the right in the tunnel. All other encounters
+        // use the original left stick (0x1A7B38 index 6, Camera Options kind 6).
+        const float ax = tunnel ? ppad->x2 : ppad->x;
+        const float ay = tunnel ? ppad->y2 : ppad->y;
+        if (0.2f <= (tunnel ? ppad->uJoy2 : ppad->uJoy))
         {
-            float dx = -std::fabs(ppad->x) * ppad->x * 0.9f;
+            float dx = -std::fabs(ax) * ax * 0.9f;
             if (FCamReverse3(6, false)) dx = -dx;
-            float dy = std::fabs(ppad->y) * ppad->y * 0.8f;
+            float dy = std::fabs(ay) * ay * 0.8f;
             if (!FCamReverse3(6, true)) dy = -dy;
             static const cmm::LM s_lm{-0.8f, 0.8f};   // D_00328B48
             d.xhairTarget.x = cmm::GLimitLm(&s_lm, d.xhairTarget.x + dx * -2.0f * g_clock.dt);
@@ -389,12 +416,13 @@ void UpdateDiverInput(DIVER3& d, PADCTL* ppad)
         }
         else d.xhairTarget = d.xhair;
         break;
+    }
     default: break;
     }
     if (pressed(0x20)) Stroke(d, glm::vec3(0, -1, 0));
     else if (pressed(0x80)) Stroke(d, glm::vec3(0, 1, 0));
     if (GrfPadctlTakePressed(ppad, 0x8, 0.0f)) Shoot(d);
-    if (GrfPadctlTakePressed(ppad, 0xF0, 0.0f))
+    if (GrfPadctlTakePressed(ppad, 0xF0, 0.0f) || start || repeat)
     {
         d.fTurbo = 0;
         if ((ppad->grfbtn & 0x4) && d.energy >= 25.0f)   // L1 held

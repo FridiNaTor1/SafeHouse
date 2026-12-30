@@ -7,6 +7,7 @@ import runpy
 
 HERE = Path(__file__).resolve().parent
 replay = runpy.run_path(str(HERE.parent / "sly3-pal" / "replay.py"))
+kaine = runpy.run_path(str(HERE / "verify-kaine.py"))
 WORLD = "flow: world 35 m_ext loaded "
 BUMP = (WORLD, "task3: state 4418 -> 1 ")
 RIDE = "ride3: guard 15763 ridden by 29 (mode 3,"
@@ -18,6 +19,7 @@ SHARK = (WORLD, "task3: state 4383 -> 1 ", RIDE,
 SCENARIOS = {
     "bump-charge": ("35:4418", 900, dict(SLY3_RCPRINT="1", SLY2N_ASEGATRACE="38566,38555"), BUMP),
     "shark-marker": ("35:4381", 3100, dict(SLY2_LANGUAGE="dutch", SLY3_RIDEPRINT="1", SLY2N_MARKERPRINT="1"), SHARK),
+    "tunnel-stick": kaine["SCENARIOS"]["tunnel"],
 }
 
 
@@ -52,6 +54,17 @@ def marker_events(lines):
 
 
 def controls(route, usa):
+    if "waittask 4398 2 " in route:
+        # Repeat the first two right strokes with one hold. Then swim using
+        # stick taps instead of face buttons. Keep L1 and every boss input.
+        tunnel, end, boss = route.partition("waittask 4408 1 ")
+        if not end or "CIRCLE@0+2,CIRCLE@30+2" not in tunnel:
+            raise ValueError("Missing tunnel or boss segment")
+        tunnel = tunnel.replace("CIRCLE@0+2,CIRCLE@30+2", "LX=255@0+32", 1)
+        for button, axis in (("TRIANGLE", "LY=0"), ("CROSS", "LY=255"),
+                             ("SQUARE", "LX=0"), ("CIRCLE", "LX=255")):
+            tunnel = tunnel.replace(button + "@", axis + "@")
+        return tunnel + end + boss
     # Keep the original shark route's inputs and timing. Click the left stick
     # on each leg after the automatic ping has disappeared.
     for length in (730, 667):
@@ -61,6 +74,8 @@ def controls(route, usa):
 
 
 def verify(lines, expected, *, usa=False):
+    if expected is kaine["TUNNEL"]:
+        return kaine["verify"](lines, expected, usa=usa)
     if expected is BUMP:
         lines = verify_bump(lines)
     if expected is SHARK:
@@ -70,4 +85,5 @@ def verify(lines, expected, *, usa=False):
 
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, usa_scenarios=SCENARIOS,
-                  route_aliases={"shark-marker": "shark-second"}, translate_inputs=controls)
+                  route_aliases={"shark-marker": "shark-second", "tunnel-stick": "tunnel"},
+                  translate_inputs=controls)
