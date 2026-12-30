@@ -36,7 +36,7 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 | 35:1845 | Turrets 4438, then 4455 | `air-towers` via `verify-air-route.py` | Both |
 | 35:4457 | Collect 20 bird takedowns, then 4463 | `air-birds` via `verify-airfight.py` | Both |
 | 35:4463 | Fight the flying beast through 4469 | `air-boss` via `verify-airfight.py` | Both |
-| 35:4471 | Paraglider landing and 4475 | — | — |
+| 35:4471 | Paraglider landing, 4475, flight completion and entrance to world 37 | `air-landing` via `verify-air-landing.py` | PAL with save |
 | 37:1846 | Gauntlet introduction in the vault, then world 38 at 16184 | `vault-opening` via `verify-vault.py` | PAL |
 | 38:4480 | First six shrines through 4493 | `gauntlet-sixth` | PAL with save |
 | 38:4493 | Seventh shrine through 4495 | `gauntlet-seventh` | Both |
@@ -59,7 +59,7 @@ It requires both rider handoffs and a fresh L3 ping at the second target.
 The remaining groups start from their own checkpoints.
 
 The tunnel replay deliberately checks a death and retry at 4408. The two
-Gauntlet replays needing a save copy a PAL slot with the paraglider purchased.
+The landing and Gauntlet replays marked **PAL with save** copy a PAL slot with the paraglider purchased.
 The original `gauntlet-ninth` and `gauntlet-tenth` recordings have different hook
 timings. `gauntlet-exit` starts at 38:4501 for the rail section alone.
 
