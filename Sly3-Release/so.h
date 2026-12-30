@@ -316,6 +316,7 @@ OXA* PoxaAddSw(ALO* pso);                        // 0x1336F0
 void RemoveSwOxa(OXA* poxa);                     // 0x1337D0
 void UpdateSwPox(OXA* poxa, OXA* poxaOther, int k);  // 0x133A38
 bool FOverlapOxa(OXA* poxa, OXA* poxaOther);     // 0x133D08
+bool FBarrierPassesMovingObject3(const ALO* barrier, const LO* moving);
 void FlushSwOxaDirty1();                         // 0x133E30
 void UpdateSwAaox();                             // 0x133E80
 void UpdateSwXps();

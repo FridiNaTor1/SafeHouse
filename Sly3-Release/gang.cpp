@@ -419,12 +419,21 @@ void FireBentleyDart(BENTLEY* p, uint32_t grf)
     ALO* palo = p->palo;
     const glm::vec3 a = ConvertCmScreenToWorld(&g_cm, glm::vec3(0.0f, 0.0f, 10.0f));      // D_002BC970
     const glm::vec3 b = ConvertCmScreenToWorld(&g_cm, glm::vec3(0.0f, 0.0f, 40000.0f));   // D_002BC980
+    // +0x16D8 the dart kind: EOPID 774 (a field, grf 0x92) that the jobs' scripts set, e.g. 1 for Ep3's red noise darts
+    const int nDart = static_cast<int>(palo->U32Field(0, 0x16D8, static_cast<uint32_t>(p->n16D8)));
+    LO* pproxy = nDart == 0 ? PPart<LO>(palo, 0x16DC) : nDart == 1 ? PPart<LO>(palo, 0x16E0) : nullptr;
+    if (!pproxy) return;
+    LO* po = PloAcquireProxyObject(g_psw, pproxy, false);  // 0x1CB250(p, 0): a free row (score >= 2) only
+    if (!po || !FCidDerivedFrom(po->Cid(), S3CID(0x30))) return;
     std::vector<SOE*> apsoe;
     for (SOE* pe : AsolidWithTree(a, b))
     {
         // The dart leaves an offset muzzle. A sensor or inactive wall near
         // the eye must not pull the muzzle off the reticle's line of sight.
-        if (pe->palo == palo || pe->f48 || pe->f50) continue;
+        if (pe->palo == palo || pe->palo == po || pe->f48 || pe->f50) continue;
+        // A player-only barrier must not pull the dart toward the window
+        // in front of the target. Solid walls and dart blockers still count.
+        if (FBarrierPassesMovingObject3(pe->palo, po)) continue;
         if (const OXA* attachment = pe->palo ? Poxa(pe->palo) : nullptr; attachment && (attachment->grf & 4)) continue;
         apsoe.push_back(pe);
     }
@@ -512,12 +521,6 @@ void FireBentleyDart(BENTLEY* p, uint32_t grf)
             }
         }
     }
-    // +0x16D8 the dart kind: EOPID 774 (a field, grf 0x92) that the jobs' scripts set, e.g. 1 for Ep3's red noise darts
-    const int nDart = static_cast<int>(palo->U32Field(0, 0x16D8, static_cast<uint32_t>(p->n16D8)));
-    LO* pproxy = nDart == 0 ? PPart<LO>(palo, 0x16DC) : nDart == 1 ? PPart<LO>(palo, 0x16E0) : nullptr;
-    if (!pproxy) return;
-    LO* po = PloAcquireProxyObject(g_psw, pproxy, false);  // 0x1CB250(p, 0): a free row (score >= 2) only
-    if (!po || !FCidDerivedFrom(po->Cid(), S3CID(0x30))) return;
     SetProjectileFilter(static_cast<ALO*>(po), grf);
     LO* plaunch = PPart<LO>(palo, 0x16E4);
     if (!plaunch) return;
