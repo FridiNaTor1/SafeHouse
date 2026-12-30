@@ -71,7 +71,7 @@ SCENARIOS = {
     "vault-opening": ("37:1846", 6500, dict(SLY2_LANGUAGE="dutch"), OPENING),
     "vault-waves": (
         "37:1847", 13820,
-        dict(SLY2_LANGUAGE="dutch", SLY2N_DMGSTATE="1", SLY2N_POPRINT="1",
+        dict(SLY2_LANGUAGE="dutch", SLY2N_HITDEBUG="1", SLY2N_POPRINT="1",
              SLY3_TRIGPRINT="1", SLY3_BCASTPRINT="1"),
         WAVES,
     ),
