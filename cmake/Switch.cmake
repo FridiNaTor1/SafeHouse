@@ -372,6 +372,7 @@ if(CANE_BUILD_BENTLEY)
   target_include_directories(Bentley-Release PRIVATE "${root}/assets/prompts" "${gen}/prompts")
   target_compile_definitions(Bentley-Release PRIVATE CANE_HAVE_PROMPT_ATLAS=1)
   cane_switch_game(Bentley-Release hackpack "$<TARGET_FILE:ape-world>" "$<TARGET_FILE:ape-agl>" "$<TARGET_FILE:ape-audio>"
+    "$<TARGET_FILE:ape-trophies>"
     "$<TARGET_FILE:ape-gui>" "$<TARGET_FILE:ape-physics-native>" "$<TARGET_FILE:ape-physics>" "$<TARGET_FILE:ape-common>")
 endif()
 
