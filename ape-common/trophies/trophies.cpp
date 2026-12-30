@@ -55,8 +55,9 @@ void loadSet() {
     s.iconFile.clear();
     s.haveData = false;
     const std::filesystem::path dir = s.cfg.dataDir / "trophies";
-    std::ifstream f(dir / "trophies.json", std::ios::binary);
-    const json j = f ? json::parse(f, nullptr, false) : json();
+    json j;
+    if (!s.cfg.setText.empty()) j = json::parse(s.cfg.setText, nullptr, false);
+    else if (std::ifstream f(dir / "trophies.json", std::ios::binary); f) j = json::parse(f, nullptr, false);
     if (j.is_object() && j.contains("trophies") && j["trophies"].is_array() && (!s.set || j.value("npcommid", "") == s.set->npcommid)) {
         for (const auto& e : j["trophies"]) {
             if (!e.is_object() || !e.contains("id") || !e["id"].is_number_integer()) continue;
@@ -179,16 +180,35 @@ bool Unlock(int id) {
         std::lock_guard g(s.mutex);
         if (s.earned.count(id)) return false;
     }
-    const bool added = st::unlock(s.file, s.cfg.game, id);
-    refreshEarned();
-    if (!added) return false;
-    const Trophy* t = Find(id);
-    std::printf("trophies: earned %d (%s)\n", id, t ? GradeName(t->grade) : "?");
+    return !UnlockAll({id}).empty();
+}
+std::vector<int> UnlockAll(const std::vector<int>& ids) {
+    State& s = S();
+    std::vector<int> added;
+    if (!s.init) return added;
+    const int64_t at = shadownet::now();
+    const st::Local after = st::update(s.file, [&](st::Local& l) {
+        if (l.game.empty()) l.game = s.cfg.game;
+        for (int id : ids) {
+            if (id < 0 || id >= (s.set ? s.set->count : 256) || !l.unlocked.emplace(id, at).second) continue;
+            l.dirty = true;
+            added.push_back(id);
+        }
+    });
+    {
+        std::lock_guard g(s.mutex);
+        s.earned = after.unlocked;
+    }
+    if (added.empty()) return added;
+    for (int id : added) {
+        const Trophy* t = Find(id);
+        std::printf("trophies: earned %d (%s)\n", id, t ? GradeName(t->grade) : "?");
+        detail::QueuePopup(id);
+    }
     std::fflush(stdout);
-    detail::QueuePopup(id);
     checkPlatinum();
     SyncNow();
-    return true;
+    return added;
 }
 bool Unlocked(int id) {
     State& s = S();

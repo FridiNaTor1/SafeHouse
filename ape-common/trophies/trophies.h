@@ -1,5 +1,6 @@
 #pragma once
-// Trophies for the games on the shared engine (Bentley's Hackpack, Sly 4; docs/TROPHIES.md): the set from the install
+// Trophies for the games on the shared engine (Bentley's Hackpack, Sly 4; docs/TROPHIES.md; Sly 1, 2 and 3 use the
+// store below through sly_trophies.h, with a message of their own): the set from the install
 // (trophies/trophies.json, converted from the user's own TROPHY.TRP by the installer), the local progress file next to
 // the saves (shadownet/trophies.h: works offline, without an account), the ShadowNet sync when signed in, the unlock
 // popup and the Trophies list screen (trophy_ui.cpp). Trophies are cosmetic: Debug mode, cheats and mods never block
@@ -12,7 +13,9 @@
 #include <string>
 #include <vector>
 
-#include "mouse_input.h"
+namespace ape {
+struct MouseState;   // mouse_input.h
+}
 
 namespace ape::trophies {
 
@@ -30,6 +33,7 @@ struct Trophy {
 struct Config {
     std::string game;                         // "hackpack" | "sly4" (shadownet/trophies.h kGameSets)
     std::filesystem::path dataDir;            // the install (its trophies/ folder)
+    std::string setText;                      // the set itself (as trophies/trophies.json) where it comes with the program
     std::filesystem::path userDir;            // the game's user folder (the file: shadownet::trophies::directory)
     std::function<std::string()> language;    // the game's language code: "en", "en-GB", "fr", "pt-BR", ...
     std::vector<std::string> fonts;           // GUI font names, first found wins
@@ -44,6 +48,8 @@ bool Initialized();
 // Earns the trophy of the original set (idempotent): true when it is new (the popup is queued, the platinum checked,
 // a sync started). Any thread is fine; the popup is drawn by the game thread.
 bool Unlock(int id);
+// Several at once with one write of the file: those that are new (a platinum they complete comes by itself, not listed).
+std::vector<int> UnlockAll(const std::vector<int>& ids);
 bool Unlocked(int id);
 int64_t UnlockedAt(int id);                   // UNIX seconds (0: locked)
 int Count();

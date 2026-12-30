@@ -1,11 +1,108 @@
-# Trophies (Bentley's Hackpack, Sly 4)
+# Trophies (Sly 1, 2 and 3, Bentley's Hackpack, Sly 4)
 
-Formats and code only: no trophy names, details or icons are in git; they come from the user's own trophy pack at
-install time. Sly 1-3 have no trophies yet (user decision, 2026-12-01).
+Hackpack and Sly 4: no trophy names, details or icons are in git; they come from the user's own trophy pack at install
+time. Sly 1, 2 and 3: the sets come with SafeHouse.
+
+## Sly 1, 2 and 3
+
+The three sets of The Sly Collection on the PS3, 36 trophies each (0 is the platinum: every other one is there).
+
+| Game | Set | Names, texts, pictures |
+|---|---|---|
+| Sly 1 | NPWR01435_00 | `assets/trophies/sly1.json`, `sly1.png` |
+| Sly 2 | NPWR01433_00 | `assets/trophies/sly2.json`, `sly2.png` |
+| Sly 3 | NPWR01490_00 | `assets/trophies/sly3.json`, `sly3.png` |
+
+The installs are of the PS2 games, which have no trophy pack, so these three sets come with SafeHouse (an exception by
+the project's owner; the credit is in `assets/trophies/NOTICE.md`). `tools/make-trophy-assets.py` makes the files from
+the collection's packs. Names and texts stand as in the original, its mistakes too. The sets have 13 of our 15 languages;
+Polish and Russian (`own` in the json) are SafeHouse's own words and wait for a native speaker's look.
+
+Earned no matter what: with cheats, mods and the debug menu too. No sound at all.
+
+### In a game
+
+`ape-common/trophies/sly_trophies.h` is the one interface for the three games; its first lines say how to use it. In
+short: a mark is set where a value that counts may have changed, and only after a mark the game is asked once per frame
+what its state proves now. Without news a frame costs a look at one number. The file, the platinum and the sync are the
+store's (below), the same as the Hackpack's.
+
+- The message is one line at the right of the HUD's box (it follows HUD Placement), under the counters: picture, cup,
+  "Trophy unlocked", name. It is made as a finished picture on a thread of its own with its own letters (`names-latin.ttf`,
+  `names-cjk.otf`), so that every language shows in every region's game, and drawn by the game as one textured quad in
+  every renderer. Several come one after the other. During films, scenes, conversations, prompts, menus and loading it
+  waits. `Settings.ini [Display] Trophy Messages=Off`, or the launcher's Display settings, hide it.
+- A loaded save: everything that it proves is given at once, with one line ("12 trophies from this save"). Only the save
+  that becomes the running game counts, never one that a menu, the save import or a downloaded cloud save looks into.
+- `cmake/trophies.cmake`: `cane_trophies(TARGET sly1)` gives a game the module and defines `CANE_TROPHIES`. The Sly 1
+  fork's part (`Sly1-Release/safehouse/trophies.cpp`) is empty without it, so another project that builds the fork has
+  no trophies.
+
+### What each trophy asks for
+
+Found by watching which values of the running game the PS3 version looks at, and compared with the PS2 games' own data:
+the same names of missions, the same flags. A mission counts from the moment when its (last) task is solved.
+
+**Sly 1** (`Sly1-Release/safehouse/trophies.cpp`)
+
+| Trophies | Condition |
+|---|---|
+| 9 Sucker Punched! | the game runs |
+| 2 Coin Collector, 3 Coin Recycler, 4 Coins, Coins Everywhere! | 1, 60, 99 coins at once in the counter (the 100th gives a charm or a life and starts again at 0) |
+| 1, 5-8, 10-20 | that page or blueprint is taken out of its vault: 1 the police file, 5 / 6 / 7 / 18 the blueprints of the snowy, watery, Muggshot's and voodoo worlds, 8 Explosive Hat, 10 and 13 the shadow and slow motion upgrades, 11 Slytunkhamen's move, 12 the dive, 14 Slow Motion Jump, 15 Replica, 16 Coin Magnet, 17 Defy Gravity, 19 Speed Up the Clock, 20 Water Safety |
+| 25 Time Stopper, 28 Complete Darkness, 35 Nimble Like A Thief | both slow motion pages; both shadow pages; both dive pages |
+| 30 Meeting The Ancestors, 32 Greedy Raccoon | all four blueprints; everything of every vault |
+| 34 Bottle Hoarder | every clue bottle of a level |
+| 26, 27, 29, 31 | the first world, Muggshot's, the voodoo one, Clockwerk's is entered |
+| 21-24, 33 | Raleigh's, Muggshot's, Mz. Ruby's, the Panda King's, Clockwerk's world is complete |
+
+**Sly 2**
+
+| Trophies | Condition |
+|---|---|
+| 12 / 16 / 26 / 31 | 100 / 500 / 1,000 / 1,500 coins in the purse now (not over the whole game) |
+| 2 / 3 / 4 | 15 / 20 / 30 clue bottles of one episode |
+| 5, 6, 7, 8, 18, 19, 20, 30, 33, 34 | the item is owned: Diablo Fire Slam, Hover Pack, Raging Inferno Flop, Paraglider, Fists of Flame, Snooze Bomb, Combat Dodge, Alarm Clock, Trigger Bomb, Silent Obliteration |
+| the others | a task of a mission is solved, below |
+
+| Trophy | Task | Trophy | Task |
+|---|---|---|---|
+| 1 | t1_bug_complete | 21 | t1_dimitri_boss_fight |
+| 9 | t0_van_escape | 22 | t6_heist_rc_chopper_2 |
+| 10 | t2_heist_dance | 23 | t3_boss_pool |
+| 11 | t4_pickpocket_item_3_complete | 24 | t5_heist_boss_1_battle |
+| 13 | t5_heist_free_carmelita_hack | 25 | t5_heist_boss_2_battle |
+| 14 | t6_carmelita_key_3 | 27 | t6_heist_complete |
+| 15 | t6_kidnap_bearcubs_throw_in_cage2 | 28 | t7_boss_battle_phase4 |
+| 17 | t4_hack_station6 | 29 | t7_robot_war_sly_get_costume |
+| 32 | t8_debris_bash_head | 35 | t8_murray_open_head |
+
+**Sly 3**
+
+| Trophies | Condition |
+|---|---|
+| 15 / 27 / 32 | 500 / 1,000 / 2,500 coins in the purse now |
+| 29 / 28 / 35 | the game's own percentage is 50 / 75 / 100 |
+| 13, 16, 18, 30, 31, 33, 34 | the item is owned: Alarm Clock, Paraglider, Shadow Power 2, Spin Attack 3, Jump Attack 3, Diablo Fire Slam, Hover Pack. For an item that the running mission is about to hand out, the mission's state counts |
+| the others | a task of a mission is solved, below |
+
+| Trophy | Task | Trophy | Task |
+|---|---|---|---|
+| 1 | t0_jbintro_land_beast | 12 | t5_love_lead_milestone_6 |
+| 2 | t1_recon_tumble_lock | 14 | t5_treasure_complete |
+| 3 | t1_disguise_gate1_complete | 17 | t6_boss_carmelita |
+| 4 | t2_recon_complete | 19 | t1_heist_disguise_complete |
+| 5 | t2_dumptruck_complete | 20 | t1_heist_complete |
+| 6 | t6_vault_complete | 21 | t3_heist_complete |
+| 7 | t1_canal_chase_complete | 22 | t3_muggshot_complete |
+| 8 | t2_heist_complete | 23 | t4_heist_complete |
+| 9 | t3_hangar_defense_chopper | 24 | t5_heist_complete |
+| 10 | t2_bar_brawl_complete | 25 | t5_squid_complete |
+| 11 | t4_zombies_complete | 26 | t6_boss_complete |
 
 ## User decisions (2026-12-01)
 
-- Trophies for the Hackpack and Sly 4 only for now.
+- Trophies for the Hackpack and Sly 4 (Sly 1, 2 and 3: 2026-12-30, above).
 - Cosmetic: earned no matter what. Debug mode, cheats and mods do not block them (leaderboards still refuse those).
 - Local first: each game keeps its progress in a file next to its saves and works offline without an account. Signed
   in to ShadowNet, the set syncs with the account (union, earliest unlock time kept, nothing ever lost), across
@@ -146,13 +243,16 @@ devices, all 50 of Sly 4, the earliest time, and a trophy that waits until the s
 
 ShadowNet page: a Trophies section (signed in: synced; signed out or no ShadowNet: "Trophies on this device" under the
 forms), per game: count, progress, grades, sync state, the list with icons from the install (main.cpp
-`trophyIconLoader`). Fixtures `shadownet:trophies` / `shadownet:trophies-local` (scripts/screenshot-launcher.sh).
+`trophyIconLoader`). Sly 1, 2 and 3 are always there, installed or not: their sets are in the launcher
+(`cane_trophy_sets`). Fixtures `shadownet:trophies` / `shadownet:trophies-local` (scripts/screenshot-launcher.sh).
 11 new strings in all 15 launcher languages (test-launcher-l10n.py PASS, --l10n-check no missing glyphs).
 
 ## Tests
 
 - ctest `trophies` (cane-trophy-tests): the store, the platinum rule, the languages, the TRP reader / converter on
   synthetic packs (checksum, ESFM refusal, v1, entities, manifest, RPCS3 folder).
+- ctest `sly-trophies` (cane-sly-trophy-tests): the three sets, the message in all 15 languages, the marks, a loaded save
+  in one line, the platinum.
 - ctest `shadownet-client`: merge / covered / the local file (threads, damaged file).
 - ctest `bentley-trophy-stage` (BENTLEY_TEST_INSTALL): System Cracker A won on autoplay with 99 tokens preset ->
   trophy 10 (Tokens1) and no other.
