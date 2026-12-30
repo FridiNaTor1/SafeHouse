@@ -732,9 +732,14 @@ private:
         std::vector<Link> out{{N_("Open save folder"), Icon::Folder, 0}};
         if (s.assets && SaveImportDialog::supports(id)) out.push_back({N_("Import save"), Icon::Plus, 6});
         if (s.assets || s.repair) out.push_back({N_("Open game folder"), Icon::Folder, 1});
-        if (id == GameId::Sly3 && s.assets && openSly3Mods) out.push_back({N_("Manage mods"), Icon::Cog, 5});
-        if (id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3)
-            out.push_back({N_("Open Mods folder"), Icon::Folder, 4});
+        bool showModsFolder = id == GameId::Sly1 || id == GameId::Sly2 || id == GameId::Sly3;
+        if (id == GameId::Sly3 && s.assets && openSly3Mods) {
+            out.push_back({N_("Manage mods"), Icon::Cog, 5});
+#ifdef CANE_LAUNCHER_EDITOR
+            showModsFolder = false;  // The desktop library provides its own folder shortcut.
+#endif
+        }
+        if (showModsFolder) out.push_back({N_("Open Mods folder"), Icon::Folder, 4});
         if (id == GameId::Sly2 && s.assets && openEditor) out.push_back({N_("Map editor"), Icon::Cog, 2});
         if (id == GameId::Sly2 && s.assets && openLocalisation) out.push_back({N_("Translate"), Icon::Chat, 3});
         return out;

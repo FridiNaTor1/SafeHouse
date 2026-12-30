@@ -7,8 +7,8 @@ namespace cane::ui {
 
 // Both panels use the same integer percentages. The pad moves in steps of
 // five percentage points, dragging allows finer adjustments.
-inline bool materialRows(slyforge::packs::Choice& choice, int maximum = 200) {
-    caption(tr("Requires a material pack."), color::text2);
+inline bool materialRows(slyforge::packs::Choice& choice, int maximum = 200, bool showHint = true) {
+    if (showHint) caption(tr("Requires a material pack."), color::text2);
     bool reveal = false;
     auto strength = [&](const char* label, int& percent) {
         const float scale = static_cast<float>(maximum);
@@ -41,6 +41,10 @@ inline slyforge::packs::Choice savePackChanges(const slyforge::packs::Library& l
     if (!library.resources) {
         if (edited.watch != original.watch) next.watch = edited.watch;
         if (edited.paths != original.paths) next.paths = edited.paths;
+        if (edited.mix != original.mix) next.mix = edited.mix;
+        if (edited.saturation != original.saturation) next.saturation = edited.saturation;
+        if (edited.sharpness != original.sharpness) next.sharpness = edited.sharpness;
+        if (edited.bloom != original.bloom) next.bloom = edited.bloom;
         if (reset || edited.pbr != original.pbr) next.pbr = edited.pbr;
         if (reset || edited.parallax != original.parallax) next.parallax = edited.parallax;
     }

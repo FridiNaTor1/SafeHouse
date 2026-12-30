@@ -70,6 +70,7 @@ struct Result {
     std::map<std::string, std::string> digests, dependents;
     bool cleanupPending = false;
     std::set<std::string> sea;
+    bool shaderEngine = false;
 };
 
 inline Result readList(const std::string& output, const std::string& region) {
@@ -269,6 +270,7 @@ inline Result runNative(const Request& request) {
                     if (validDigest(state.digest)) {
                         result.digests.emplace(id, state.digest);
                         if (state.sea) result.sea.insert(id);
+                        if (state.shaderEngine) result.shaderEngine = true;
                     }
                     for (const auto& dependency : state.dependencies) result.dependents.emplace(dependency, id);
                 }
@@ -295,8 +297,11 @@ inline Result runNative(const Request& request) {
                 break;
         }
         return result;
-    } catch (const modguest::NotShader&) {
-        return {Status::NotShader};
+    } catch (const modguest::NotShader& e) {
+        if (request.action == Action::ImportShader) return {Status::NotShader};
+        Result failed;
+        failed.error = e.what();
+        return failed;
     } catch (const std::exception& e) {
         Result failed;
         failed.error = e.what();

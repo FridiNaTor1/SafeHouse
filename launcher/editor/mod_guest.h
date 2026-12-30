@@ -39,6 +39,7 @@ struct State {
     std::string digest;      // also available when disabled or on another disc
     std::vector<std::string> dependencies; // granted on any disc, for removal
     bool standalone = false, levelParts = false; // installation requirements even before approval
+    bool shaderEngine = false;  // the checked module contains usable embedded shader profiles
 };
 
 // Whether this build of the game runs such mods. Without it the functions below throw.

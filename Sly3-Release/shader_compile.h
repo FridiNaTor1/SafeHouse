@@ -73,7 +73,7 @@ uniform vec4 caneWaterParams;
     fs+=R"GLSL(
 #define pixel frameData.xy
 #define time frameData.z
-// One header followed by eight pairs of world position/radius and peak RGB.
+// Header (count, saturation delta, sharpness, glow), then eight position/radius and RGB pairs.
 int sfLampCount(){return int(caneLampData[0].x);}
 vec4 sfLampPos(int i){
     if(i<0 || i>=sfLampCount()) return vec4(0.0);
@@ -90,6 +90,33 @@ vec3 sfWorld(vec2 uv) {
     return h.xyz/max(h.w,1e-12);
 }
 )GLSL";
+    fs+=R"GLSL(
+// Additional taps run only for user-enabled filters. Preserve the source alpha
+// and operate before the HUD, using the original frame for fine detail.
+vec3 sfFinishingPass(vec3 rgb, vec3 base, vec2 uv) {
+    vec3 settings = caneLampData[0].yzw;
+    if (settings.y > 0.0) {
+        vec2 stepX = vec2(pixel.x,0.0), stepY = vec2(0.0,pixel.y);
+        vec3 blur = 0.25*(sfSample(uv-stepX)+sfSample(uv+stepX)+sfSample(uv-stepY)+sfSample(uv+stepY));
+        rgb += clamp(base-blur,vec3(-0.09),vec3(0.09))*settings.y;
+    }
+    const vec3 luma = vec3(0.2126,0.7152,0.0722);
+    if (settings.z > 0.0) {
+        vec3 glow=vec3(0.0);
+        // Two rings at constant screen height. A soft knee keeps dark details dark.
+        vec2 radius=max(pixel,vec2(pixel.x/pixel.y,1.0)/360.0);
+        for(int i=0;i<8;i++){
+            vec2 dir=vec2((i&1)==0?-1.0:1.0,(i&2)==0?-1.0:1.0);
+            vec2 d=i<4?dir:vec2(dir.x+dir.y,dir.x-dir.y)*1.5;
+            vec3 c=sfSample(uv+radius*d);
+            glow+=c*smoothstep(0.58,0.97,dot(c,luma));
+        }
+        rgb+=glow*(settings.z*0.075)*(1.0-clamp(rgb,0.0,1.0));
+    }
+    if (settings.x != 0.0) rgb += settings.x*(rgb-vec3(dot(rgb,luma)));
+    return rgb;
+}
+)GLSL";
     fs+=pathsGLSL;
     if (requestsSurfaceMap(files)) fs+="#define SF_WATER_SURFACES 1\n";
     if (requestsCanal(files)) fs+=canalGLSL;
@@ -101,6 +128,7 @@ vec3 sfWorld(vec2 uv) {
 void main(){
     vec4 initial=texture(sceneTexture,vertexUV);
     vec3 rgb=sfPathLighting(vertexUV,sfShade(initial.rgb,vertexUV));
+    rgb=sfFinishingPass(rgb,initial.rgb,vertexUV);
     if(any(isnan(rgb))||any(isinf(rgb)))rgb=initial.rgb;
     fragOutput=vec4(mix(initial.rgb,clamp(rgb,0.0,1.0),frameData.w),initial.a);
 }

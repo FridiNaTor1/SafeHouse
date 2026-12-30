@@ -33,6 +33,8 @@ struct Choice {
     // Multipliers in percent. Legacy selections use the authored material.
     int parallax = 100;
     int pbr = 100;
+    // The launcher adds no processing by default. Mix scales the package's own strength.
+    int mix = 100, saturation = 100, sharpness = 0, bloom = 0;
     bool operator==(const Choice&) const = default;
 };
 inline void require(bool test, const char* message) {
@@ -138,12 +140,13 @@ struct Library {
         require(id.empty()||valid(id), "Invalid shader choice");
         const int paths = data.value("paths",0);
         require(paths >= 0 && paths <= 2,"Invalid bounce count");
-        auto strength = [&](const char* name) {
+        auto strength = [&](const char* name, int maximum=200, int fallback=100) {
             const auto v=data.find(name);
-            return !resources && v!=data.end() && v->is_number_integer() && *v>=0 && *v<=200
-                ? v->get<int>() : 100;
+            return !resources && v!=data.end() && v->is_number_integer() && *v>=0 && *v<=maximum
+                ? v->get<int>() : fallback;
         };
-        return {id,data.value("watch",false),paths,strength("parallax"),strength("pbr")};
+        return {id,data.value("watch",false),paths,strength("parallax"),strength("pbr"),
+                strength("mix",100),strength("saturation"),strength("sharpness",100,0),strength("bloom",100,0)};
     }
     void save(const Choice& choice) const {
         require(choice.id.empty() || valid(choice.id), "Invalid shader choice");
@@ -159,6 +162,13 @@ struct Library {
                     "Invalid material strength");
             settings["parallax"]=choice.parallax;
             settings["pbr"]=choice.pbr;
+            require(choice.mix>=0 && choice.mix<=100 && choice.saturation>=0 && choice.saturation<=200 &&
+                    choice.sharpness>=0 && choice.sharpness<=100 && choice.bloom>=0 && choice.bloom<=100,
+                    "Invalid shader adjustment");
+            if (choice.mix!=100) settings["mix"]=choice.mix;
+            if (choice.saturation!=100) settings["saturation"]=choice.saturation;
+            if (choice.sharpness) settings["sharpness"]=choice.sharpness;
+            if (choice.bloom) settings["bloom"]=choice.bloom;
         }
         const auto value=settings.dump();
 #ifdef _WIN32

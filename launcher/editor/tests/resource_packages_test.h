@@ -166,7 +166,24 @@ void resourcePackages(const World& world) {
     effects.root=root;
     check(slyforge::packs::selectedResources(root)==live && effects.selection().id.empty(),"standalone texture choice");
     effects.save({"evening",false,1,136,42});
-    check(effects.selection().id=="evening","shader choice");
+    const auto legacy=effects.selection();
+    check(legacy.id=="evening" && legacy.mix==100 && legacy.saturation==100 && !legacy.sharpness && !legacy.bloom,
+          "previous profiles keep their original colours");
+    auto adjusted=legacy;
+    adjusted.mix=33;
+    adjusted.saturation=160;
+    adjusted.sharpness=14;
+    adjusted.bloom=4;
+    effects.save(adjusted);
+    check(effects.selection()==adjusted,"shader tuning round trip");
+    for(auto invalid:{&slyforge::packs::Choice::mix,&slyforge::packs::Choice::saturation,
+                      &slyforge::packs::Choice::sharpness,&slyforge::packs::Choice::bloom}) {
+        auto wrong=adjusted;
+        wrong.*invalid=205;
+        rejected([&]{effects.save(wrong);},"out of range shader adjustment");
+    }
+    check(effects.selection()==adjusted,"invalid adjustments must preserve the previous selection");
+    effects.save(legacy);
     const auto original=read(texture);
     const auto update=make("1.1.0");
     check(update.samePreset,"identical preset may retain an active choice during review");

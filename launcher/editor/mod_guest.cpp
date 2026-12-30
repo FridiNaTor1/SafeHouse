@@ -86,16 +86,25 @@ bool supportsLaunch(const library::Package& package, const std::string& region) 
     return !package.seaLaunch || region == "Europe" || region == "USA";
 }
 
+// Check the exact module covered by the review digest. A regular guest
+// can declare the same ID and permissions without shipping a look.
+void verifyShaderEngine(const library::Contents& contents) {
+    const auto& pkg = contents.package;
+    if (pkg.kind != "hud" || !pkg.worldRead || !zip::shaderManifest(contents.manifest, slyforge::packs::engine))
+        throw NotShader{};
+    (void)slyforge::packs::embedded(pkg.module.data(), pkg.module.size());
+}
+
 void fill(Review& review, const fs::path& folder, const std::string& region, bool shaderOnly = false) {
     const auto contents = checked([&] { return library::readContents(folder, review.id, nullptr); });
     const auto& pkg = contents.package;
     const auto& manifest = contents.manifest;
-    if (shaderOnly) {
-        // Check the exact module covered by the review digest. A regular
-        // guest can declare the same ID and permissions without shipping a look.
-        if (!zip::shaderManifest(manifest, slyforge::packs::engine)) throw NotShader{};
-        (void)slyforge::packs::embedded(pkg.module.data(), pkg.module.size());
-    }
+#ifdef _WIN32
+    // Both import buttons, drops and re-enabling a disabled loader write
+    // the same grant. Protect that slot even during a generic mod import.
+    shaderOnly = shaderOnly || review.id == slyforge::packs::engine;
+#endif
+    if (shaderOnly) verifyShaderEngine(contents);
     review.name = manifest.at("name").get<std::string>();
     review.version = pkg.version;
     review.author = manifest.at("author").get<std::string>();
@@ -424,6 +433,16 @@ std::map<std::string, State> list(const fs::path& mods, const std::string& regio
             state.digest = pkg.digest;
             state.standalone = pkg.seaLaunch;
             state.levelParts = !pkg.levelParts.empty();
+#ifdef _WIN32
+            // Inspect the loader once on the inventory worker. A damaged
+            // module must remain visible for disabling and removal.
+            if (!region.empty() && pkg.id == slyforge::packs::engine) {
+                try {
+                    verifyShaderEngine(contents);
+                    state.shaderEngine = true;
+                } catch (const std::exception&) {}
+            }
+#endif
             if (!granted(root, contents)) continue;
             for (const auto& dep : pkg.dependencies) state.dependencies.push_back(dep.id);
             const auto found = approvals.find(id);

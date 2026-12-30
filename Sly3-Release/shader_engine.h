@@ -122,6 +122,8 @@ struct Effect {
     Clock::time_point poll{};
     GLuint program{},vao{},resolve{},texture[2]{};
     GLint lampLocation = -1;
+    bool readsLights = false;
+    float mixStrength() const { return strength * (browser.applied.mix * .01f); }
     int width{},height{};
     int paths{};
     bool useCanal{};
@@ -130,7 +132,7 @@ struct Effect {
     float reflection{};
     void beginSurfaces(bool allowed) {
         const auto& opts=slyforge::shaderOptions;
-        reflection=allowed && surfaceMapActive && program && strength>0 && opts.enabled && opts.water &&
+        reflection=allowed && surfaceMapActive && program && mixStrength()>0 && opts.enabled && opts.water &&
                    !g_fMultiviewPass ? std::min(opts.reflections,sly3::quality::limits.reflections)*.01f : 0.f;
         water::frame.begin(reflection>0.f,g_gl.renderWidth,g_gl.renderHeight);
     }
@@ -257,6 +259,12 @@ struct Effect {
                 if(program) glDeleteProgram(program);
                 program=next;
                 lampLocation=next ? glGetUniformLocation(next,"caneLampData[0]") : -1;
+                // The engine itself uses the three spare components of the lamp header.
+                // Keep the CPU light selection optional for profiles that only grade colour.
+                const auto usesLights=[](const std::string& code) {
+                    return code.find("sfLamp")!=std::string::npos || code.find("caneLampData")!=std::string::npos;
+                };
+                readsLights=usesLights(files.common) || usesLights(files.fragment);
                 surfaceMapActive = next && requestsSurfaceMap(files);
                 useCanal = next && !surfaceMapActive && requestsCanal(files);
                 running=std::move(files);
@@ -304,7 +312,7 @@ struct Effect {
             if(!vk) return;
         }
         int w=g_gl.renderWidth,h=g_gl.renderHeight;
-        if(!program || w<=0 || h<=0 || strength<=0 || !glBindSampler || !glBlitFramebuffer) return;
+        if(!program || w<=0 || h<=0 || mixStrength()<=0 || !glBindSampler || !glBlitFramebuffer) return;
         const auto inv=glm::inverse(cam.MatWorldToClip(float(w)/h));
         RestoreState guard;
         if(!allocate(w,h,vk)) return;
@@ -320,7 +328,7 @@ struct Effect {
             glBindTexture(GL_TEXTURE_2D,texture[i]);
             glUniform1i(glGetUniformLocation(program,i?"depthTexture":"sceneTexture"),i);
         }
-        glUniform4f(glGetUniformLocation(program,"frameData"),1.f/w,1.f/h,t,strength);
+        glUniform4f(glGetUniformLocation(program,"frameData"),1.f/w,1.f/h,t,mixStrength());
         glUniformMatrix4fv(glGetUniformLocation(program,"clipToWorld"),1,GL_FALSE,&inv[0][0]);
         glUniform4f(glGetUniformLocation(program,"camera"),cam.pos.x,cam.pos.y,cam.pos.z,roughness);
         // Reuse the reserved lane. Retain the OpenGL and Vulkan uniform layouts.
@@ -328,8 +336,13 @@ struct Effect {
         glUniform4f(glGetUniformLocation(program,"surface"),metallic,light,float(paths),hCanal);
         if(surfaceMapActive) bindSurfaces();
         if(lampLocation >= 0) {
-            const PostLamps lamps = postLamps(WorldLights(), cam.pos);
-            glUniform4fv(lampLocation, GLsizei(lamps.size()), &lamps[0].x);
+            const auto& tuning=browser.applied;
+            auto lamps=readsLights ? postLamps(WorldLights(), cam.pos) : PostLamps{};
+            if(!readsLights) lamps[0].x=0.f;
+            lamps[0].y=(tuning.saturation-100)*.01f;
+            lamps[0].z=tuning.sharpness*.01f;
+            lamps[0].w=tuning.bloom*.01f;
+            glUniform4fv(lampLocation, readsLights ? GLsizei(lamps.size()) : 1, &lamps[0].x);
         }
         glViewport(0,0,w,h);
         glDrawArrays(GL_TRIANGLES,0,3);
