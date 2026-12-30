@@ -283,6 +283,17 @@ DRAGON = (*DRAGON_FIRST, *DRAGON_SECOND, *DRAGON_THIRD,
 DRAGON_USA = (*DRAGON_FIRST, *DRAGON_SECOND_USA, *DRAGON_THIRD,
               "flow: movie 326 skipped (headless,", "flow: world 0 dvd_menu loaded ")
 
+ICE_DROP = (
+    "flow: world 23 c_ext loaded ",
+    "task3: state 3514 -> 2 (state 1)",
+    "task3: state 3516 -> 1 (state 0)",
+    "projectile 88865 hits 68704 (cid 0x2F): filter 0x100 ",
+    "scpt3: alarm 68739 set",
+    "exec 3518 [9] ",
+    "scpt3: alarm 68743 set",
+    "exec 3518 [10] ",
+)
+
 BATTERY = (
     "flow: world 23 c_ext loaded ",
     "task3: state 3697 -> 1 (state 0)",
@@ -547,6 +558,7 @@ SCENARIOS = {
     "boost": ("28:3573", 184, BOOST),
     "dragon-board": ("23:3788", 9990, DRAGON_BOARD),
     "dragon": ("23:3788", 17090, DRAGON),
+    "ice-drop": ("23:3514", 4200, ICE_DROP),
     "battery": ("23:3697", 8450, BATTERY),
     "race": ("23:3680", 11400, RACE),
     "race-retry": ("23:3680", 13300, RACE_RETRY),
@@ -639,6 +651,34 @@ def check_murray(path, start):
         raise ValueError("Murray did not move horizontally after the job stamp")
 
 
+def ice_tow_trace(lines):
+    # The hook kicks the hull down before the tow. A dry miss can also
+    # trigger the release alarm, so verify() checks both contact and latch.
+    prev = rest = start = release = None
+    impact = False
+    for line in lines:
+        if line.startswith("scpt3: alarm 68739 set"):
+            if prev is None:
+                raise ValueError("Missing waterline before hook contact")
+            start, rest = prev[1], prev[2]
+        if start is not None and line.startswith("scpt3: alarm 68743 set"):
+            release = prev[0]
+            if start - prev[1] < 500 or not impact:
+                raise ValueError("Expected a downward hook impact and a westward tow")
+        if line.startswith("[water] t ") and " 68704 in 13766: depth " in line:
+            fields = line.split()
+            t, depth, x, vz = (float(fields[i]) for i in (2, 7, 15, 21))
+            if start is not None:
+                if not 0 < t - prev[0] < .020 or not 0 < depth < 1:
+                    raise ValueError(f"Lost the ice van's waterline: {line.strip()}")
+                # Use the splash speed from the water update.
+                impact |= vz < -100 and depth > rest
+            prev = (t, x, depth)
+        yield line
+    if release is None or prev[0] - release < 3 or abs(prev[2] - rest) > .05:
+        raise ValueError("Missing three seconds of recovery to the pre-hook waterline")
+
+
 def verify(lines, expected, *, usa=False):
     # Compute this before translating the tuple. The health callbacks themselves
     # use common option numbers and the same task and HUD ids in both editions.
@@ -670,6 +710,8 @@ def verify(lines, expected, *, usa=False):
     unlocked = set()
     entered = False
     first_jump = True
+    if expected is ICE_DROP:
+        lines = ice_tow_trace(lines)
     for line in lines:
         # 2509[23] waits for Penelope to land before [24] attaches her.
         # The old placement shortcut executed both in the same frame.
@@ -808,6 +850,8 @@ def main():
             env.update(SLY2N_DRIVECOAST="1.25", SLY3_RACERPRINT="1", SLY3_RCPRINT="1", SLY3_DUMPOIDS=",26,")
         elif args.scenario == "alarms":
             env["SLY3_COUNTERPRINT"] = "1"
+        elif args.scenario == "ice-drop":
+            env.update(SLY2_LANGUAGE="dutch", SLY2_WATER="1", SLY2N_HITDEBUG="1", SLY3_ALARMPRINT="1")
         elif args.scenario == "battery":
             env.update(SLY3_BCASTPRINT="1", SLY2N_BOOTYPRINT="1")
         elif args.scenario in ("dragon", "dragon-board"):

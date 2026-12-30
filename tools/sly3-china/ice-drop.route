@@ -1,0 +1,7 @@
+after-warp 0
+input 100 CROSS@33+5,CROSS@80+5
+waittask 3514 2 4000 -
+wait 30
+input 222 LX=255@5+204,LY=105@5+204,CROSS@192+3
+aim 285 4650 4040 walk R1@110+5,CROSS@225+4
+wait 270
