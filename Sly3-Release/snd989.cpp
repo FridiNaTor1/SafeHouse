@@ -1730,6 +1730,12 @@ void StopBlockSound(BLOCKSOUND& bs)
             if (ag[size_t(i)].type == GRAINK_OnStopMarker) iMark = i;
         if (iMark >= 0)
         {
+            // The RC motor layers three indefinitely repeating samples before
+            // the marker. Its two run-down tones contain no KeyOff grain.
+            // Release old loops before starting the tail, leaving one-shots
+            // and the new tones free to finish at their authored lengths.
+            for (EFFECTVOICE& v : bs.voices)
+                if (v.loop) ReleaseEffectEnvelope(v);
             bs.done = false;
             bs.skipGrains = false;
             bs.nextGrain = iMark + 1;
@@ -1993,6 +1999,36 @@ void StopSampleReader()
 }
 #endif
 }  // namespace
+
+bool snd_StopMarkerSelfTest()
+{
+    // No mixer or assets needed. Observe the tail through two register grains.
+    EFFECTBANK bank;
+    auto& grains = bank.sounds.emplace_back().grains;
+    grains.emplace_back().type = GRAINK_OnStopMarker;
+    grains.emplace_back().type = GRAINK_IncRegister;
+    grains.emplace_back().type = GRAINK_IncRegister;
+    BLOCKSOUND sound;
+    sound.pbank = &bank;
+    sound.voices.resize(4);
+    for (auto& voice : sound.voices)
+    {
+        voice.loop = true;
+        StartEffectEnvelope(voice, 0x80ff, 0x9fea);
+        AdvanceEffectEnvelope(voice, 200);
+    }
+    sound.voices.front().loop = false;
+    StopBlockSound(sound);
+    if (!sound.done || sound.registers[0] != 2) return false;
+    for (auto& voice : sound.voices)
+    {
+        if ((voice.envelopePhase == EffectEnvelope_Release) != voice.loop) return false;
+        AdvanceEffectEnvelope(voice, 48000);
+        if ((voice.envelopePhase == EffectEnvelope_Stopped) != voice.loop) return false;
+    }
+    StopBlockSound(sound);
+    return sound.registers[0] == 2 && sound.voices.front().envelopePhase == EffectEnvelope_Release;
+}
 
 void snd_StartSoundSystem()
 {
@@ -2394,11 +2430,17 @@ std::string snd_Describe()
         if (static const char* s_szInst = std::getenv("SLY2N_SNDINST"); s_szInst)
             for (auto& [h, pbs] : s_mpsound)
                 if (pbs->isoundOrig == std::atoi(s_szInst))
+                {
+                    const auto held = std::count_if(pbs->voices.begin(), pbs->voices.end(), [](const auto& v) {
+                        return v.voice && v.loop && v.envelopePhase != EffectEnvelope_Release &&
+                               v.envelopePhase != EffectEnvelope_Stopped;
+                    });
                     str += "\n  inst " + std::to_string(h) + ": age " + std::to_string(s_tick - pbs->startTick) + " grain " +
                            std::to_string(pbs->nextGrain) + "/" + std::to_string(pbs->Sound().grains.size()) + " countdown " +
                            std::to_string(pbs->countdown) + " done " + std::to_string(pbs->done) + " paused " + std::to_string(pbs->paused) +
                            " stopping " + std::to_string(pbs->stopping) + " group " + std::to_string(pbs->group) + " voices " +
-                           std::to_string(CLiveVoices(*pbs));
+                           std::to_string(CLiveVoices(*pbs)) + " held-loops " + std::to_string(held);
+                }
         // (SLY2N_SNDLIST=2: the SPU voice table, each voice's owner (k: another bank) and priority)
         if (static const bool s_fVoices = std::atoi(std::getenv("SLY2N_SNDLIST")) >= 2; s_fVoices)
         {

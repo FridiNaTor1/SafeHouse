@@ -1,5 +1,6 @@
 #include "audio.h"
 #include "controller_speaker.h"
+#include "snd989.h"
 #ifdef _WIN32
 #include "controller_bt.h"
 #include "rumble.h"
@@ -944,6 +945,7 @@ int AudioSelfTest(const char* szDir)
         ++cfail;
         std::printf("FAIL: %s%s%s\n", what, detail.empty() ? "" : ": ", detail.c_str());
     };
+    check(snd_StopMarkerSelfTest(), "989snd stop marker releases motor loops and preserves one-shots");
 #ifdef SLY2_AUDIO_DEVICES
     namespace fs = std::filesystem;
     const fs::path dir = szDir && *szDir ? fs::path(szDir) : fs::temp_directory_path();
