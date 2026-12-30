@@ -6884,6 +6884,21 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         }
     }
     if (!g_phys) return fail("no suitable Vulkan device (" + reasons + ")");
+    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    // (core 1.2: a 1.1 device's driver name stays empty)
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
+    vkGetPhysicalDeviceProperties2(g_phys, &p2);
+    const auto isDriver = [&](const char* szDevice, const char* szRelease) {
+        return std::strcmp(g_props.deviceName, szDevice) == 0 && std::strstr(driver.driverInfo, szRelease) != nullptr;
+    };
+    // Galaxy A55: the driver advertises all three EDS3 blend commands, but
+    // shadow volumes can turn opaque black. Use the existing pipeline-keyed
+    // blend equations and write masks on this release. Keep shadows enabled.
+    if (g_feat.eds3 && isDriver("Samsung Xclipse 530", "SPAL Driver version: 25.3.21,"))
+    {
+        g_feat.eds3 = false;
+        std::printf("Vulkan: %s: static blend state for shadow compatibility\n", g_props.deviceName);
+    }
     // (diagnosis on a device we cannot test: SLY2N_VKNOFEAT=a,b,...: those optional features taken as missing, so the
     // paths without them run: eds3 (dynamic blend), dualsrc, provoking (last provoking vertex), geometry, demote,
     // float16, nonuniform (bindless textures), depthbounds, multiview)
@@ -7161,16 +7176,9 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         std::memcpy(g_generic.Cpu() + 256 + i * 16, iv, 16);
     }
 
-    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
-    // (core 1.2: a 1.1 device's driver name stays empty)
-    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, g_devApi >= VK_API_VERSION_1_2 ? &driver : nullptr};
-    vkGetPhysicalDeviceProperties2(g_phys, &p2);
     // Keep the attribute-based draw path on these tested drivers. With the near-clip geometry stage,
     // pulled draws fault the GPU even after the geometry compiler issue is avoided. Other tiler
     // optimizations stay enabled; SLY2N_VKPULL still permits explicit retesting on driver updates.
-    const auto isDriver = [&](const char* szDevice, const char* szRelease) {
-        return std::strcmp(g_props.deviceName, szDevice) == 0 && std::strstr(driver.driverInfo, szRelease) != nullptr;
-    };
     g_feat.avoidVertexPulling = g_props.vendorID == 0x13B5 && driver.driverID == VK_DRIVER_ID_ARM_PROPRIETARY &&
         (isDriver("Mali-G615 MC6", "r44p1-") || isDriver("Mali-G720 MC8", "r49p1-"));
     if (g_feat.avoidVertexPulling)
