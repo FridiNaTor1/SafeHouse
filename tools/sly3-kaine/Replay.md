@@ -43,7 +43,7 @@ python -B tools/sly3-kaine/verify-kaine.py $game $usa credits
 | 38:4495 | Eighth shrine through 4497 | `gauntlet-eighth` | PAL with save |
 | 38:4497 | Ninth shrine through 4499 | `gauntlet-ninth-hooks` | Both |
 | 38:4499 | Tenth shrine and rails through 4501/4504, return to 37:1847 at 16367 | `gauntlet-tenth-hooks` | Both |
-| 37:1847 | Vault brawl waves 4515 and 4516/4518, then 4519 | — | — |
+| 37:1847 | Vault brawl 4515 and 4516/4518 with one retry per wave, then 4519 through 4521 | `vault-waves` via `verify-vault.py` | PAL |
 | 37:4519 | Final wave 4521 and first key, through 4527 | `vault-delivery` | Both |
 | 37:4523 | All four keys on stand 4, 4538, then 39:1848 at 9836 | `vault-keys` | Both |
 | 39:1848 | Sly vs. Dr. M 4550, Carmelita 4560, ending, credits and menu | `credits` | Both |
