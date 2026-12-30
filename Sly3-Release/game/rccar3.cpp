@@ -291,6 +291,8 @@ void UpdateTrail(VEHICLE& v, bool landed)
                                contacts && !(contacts->grf & 4);
             rc.guidedReturn = guide;
             FResetToTrail(v, guide);
+            if (guide && rc.mode == 4 && FPrint())
+                std::printf("rccar3: %d returning to a safe trail point after repeated failed landings\n", v.owner->oid);
             if (rc.mode != 4)
             {
                 if (guide) rc.trailStamp = g_clock.t;
