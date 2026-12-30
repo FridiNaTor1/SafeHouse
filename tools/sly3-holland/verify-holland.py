@@ -747,9 +747,12 @@ def main():
         run(exe, data, "15:3129", 2800, route + "wait 240\n", region=region, rc_impact=True)
         return
     tank = (f"exec {script} [1]", f"exec {script} [7]", f"alarm {alarm} set")
-    run(exe, data, "15:3129", 8250, (HERE / tape).read_text(encoding="ascii"),
+    # The PAL route intercepts both patrols during the second tank's approach.
+    # Check the firing sequence in the trace while the player defends the hangar.
+    firing = ("exec 113928 [2]",) if region == "PAL" else ()
+    run(exe, data, "15:3129", 9050 if region == "PAL" else 8250, (HERE / tape).read_text(encoding="ascii"),
         ("exec 3132 [21]", "exec 3132 [28]", *tank, "exec 3132 [66]", "exec 3132 [67]",
-         "exec 3132 [82]", *tank, "exec 3132 [85]"), region=region)
+         "exec 3132 [82]", *firing, *tank, "exec 3132 [85]"), region=region)
     if args.rc_only:
         return
     run(exe, data, "15:3102", 10300, (HERE / "hangar-c-brawl.route").read_text(),
