@@ -582,7 +582,7 @@ struct INITPROJECTILE
         // m_robot_car assigns the firing drone after attaching each shell. Refresh
         // the overlap filter just as a native launch does (0x14D1F0).
         RegisterObjectSetter3(442, [](LO* plo, const CRef& r) {
-            if (r.m_tagk != TAGK_Basic || !FIsLoDerivedFrom(plo, 0x59)) return;
+            if (r.m_tagk != TAGK_Basic || !FCidDerivedFrom(plo->Cid(), S3CID(0x4F))) return;
             SetProjectileLauncher(static_cast<ALO*>(plo), dynamic_cast<LO*>(r.m_pbasic));
         });
         // Sly 3's EOPID 439 (option 549, the hit's amount): its setter 0x14D228 stores +0x1D4 (Sly 2's +0x1F0 here, the
