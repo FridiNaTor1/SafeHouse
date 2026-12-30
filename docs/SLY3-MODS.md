@@ -19,6 +19,8 @@ On a fresh European or USA installation, a launcher with the sample enabled adds
 | :---: | :---: |
 | ![Permissions requested by Astra Jetpack Pro](../downloads/slyforge-sdk/media/sly3-permissions.png) | ![Astra Jetpack Pro in the SafeHouse launcher](../downloads/slyforge-sdk/media/sly3-mods.png) |
 
+On Android and iOS, choose **Review mod** for a mod with code. Check its permissions and choose **Allow and turn on**. On Switch, tap the status or press **A**, read the permission pages, then press **+** on the last page to confirm. Cancelling leaves the mod off. Use **Turn off** or **Disable** to stop using it. Changes take effect the next time you launch Sly 3.
+
 1. Start Sly 3 as Sly and wait until you can move freely. Open the gadget menu with **Select**. Equip the Jetpack on a gadget button and close the menu.
 2. Jump, then hold the assigned button for thrust. With the full package, release to cool down and land to refill. If the engines overheat, let them cool before taking off again.
 3. To stop using the mod, disable it in **Mods**. To delete it, choose **Uninstall** or **Remove** and confirm. Removing it affects both regions. A restart will keep it removed.

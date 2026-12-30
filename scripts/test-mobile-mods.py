@@ -90,7 +90,15 @@ def main():
         # Allow; Right goes to Allow. The nav is replayed before the pointer, whose waits let the review open.
         pad = page("--nav", "a", "--pointer", rest)
         assert ALLOW in pad, "gamepad: the review did not stay open: " + str(sorted(pad))
-        assert "Review mod" in page("--nav", "a", "--pointer", rest)   # (a review left open turned nothing on)
+        assert "Review mod" in page() and not grants()
+        cancelled = page("--nav", "a," + "w," * 80 + "b", "--pointer", rest)
+        assert ALLOW not in cancelled and "Review mod" in cancelled and not grants()
+        enabled = page("--nav", "a," + "w," * 130 + "right,a", "--pointer", rest)
+        assert "Turn off" in enabled and ALLOW not in enabled and grants() == [MOD + ".json"]
+        assert "Turn off" in page()
+        disabled = page("--nav", "a", "--pointer", rest)
+        assert "Review mod" in disabled and ALLOW not in disabled and not grants()
+        assert "Review mod" in page()
     print("the review opens and stays by touch and by gamepad; Cancel, Allow and Off work")
     return 0
 

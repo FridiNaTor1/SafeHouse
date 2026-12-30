@@ -628,7 +628,7 @@ if(BUILD_TESTING)
    # The launcher's languages: every file has every key with matching printf specifiers, the fonts draw every
    # character, and the system language is detected (launcher/l10n.h, launcher/lang).
    add_test(NAME launcher-l10n COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-launcher-l10n.py" "$<TARGET_FILE:cane-launcher>")
-   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SLY_RUNTIME_BEHAVIOR AND CANE_BUILD_SLY3)
+   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SLY_RUNTIME_BEHAVIOR AND CANE_BUILD_SLY3 AND CANE_BUNDLE_SLY3_JETPACK)
     # Android's and iOS's Sly 3 mods page: the review opens by touch and by gamepad, stays open, and turns the mod on.
     include(cmake/mobile-mods-test.cmake)
     cane_add_mobile_mods_test()
