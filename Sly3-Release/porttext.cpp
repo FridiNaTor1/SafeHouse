@@ -312,7 +312,7 @@ constexpr ROW s_arow[] = {
     {PTX_TunnelStick, {"Dive Tunnel: Left Stick Swims", "Tunnel : nager au stick gauche", "Tunnel: nuoto con stick sinistro",
         "Tauchtunnel: linker Stick schwimmt", "Túnel: nadar con stick izquierdo", "Duiktunnel: zwemmen met linkerstick",
         "Túnel: nadar com stick esquerdo", "Dykketunnel: venstre stik svømmer", "Tunneli: vasen tatti ui",
-        "Dykketunnel: venstre stikke svømmer", "Dyktunnel: vänster spak simmar", "トンネル: 左スティックで泳ぐ", "터널: 왼쪽 스틱으로 헤엄치기"}},
+        "Dykketunnel: venstre stikke svømmer", "Dyktunnel: vänster spak simmar", "トンネル: 左スティックでおよぐ", "터널: 왼쪽 스틱으로 이동"}},
     {PTX_AdvancedBindings, {"Advanced Input Mapping", "Attribution avancée des commandes", "Assegnazione avanzata comandi",
         "Erweiterte Tastenbelegung", "Asignación avanzada de controles", "Geavanceerde knoptoewijzing",
         "Mapeamento avançado de controlos", "Avanceret knaptildeling", "Laajennettu näppäinkartoitus",
