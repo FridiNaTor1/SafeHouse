@@ -39,6 +39,7 @@
 #include <chrono>
 
 extern int g_frameJoy;
+void ResetProjectiles();
 
 // Runs without a disc, window or controller. Samples physical bindings through the production input path.
 int sly2actions::SelfTest() {
@@ -271,8 +272,9 @@ int sly2actions::SelfTest() {
     const auto effectOid = PfnObjectGetter(437);
     const auto setAmount = PfnObjectSetter(439);
     const auto amount = PfnObjectGetter(439);
-    check(effectOid && setAmount && amount && PfnObjectMethod(0x105AA0), "projectile blast properties registered");
-    if (effectOid && setAmount && amount) {
+    const auto detonate = PfnObjectMethod(0x105AA0);
+    check(effectOid && setAmount && amount && detonate, "projectile blast properties registered");
+    if (effectOid && setAmount && amount && detonate) {
         const int cid = S3CID(0x4F);
         g_acls[cid].cid = cid;
         g_acls[cid].cidLast = cid + 1;
@@ -292,6 +294,45 @@ int sly2actions::SelfTest() {
             check(pass(-1, 20), "the first blast suppresses the effect and retains its player damage");
             check(pass(oid, 60), "the second blast retrieves the instance effect ID and guard damage");
         }
+
+        // A target crossed into range since its last bounds update. Drive the
+        // actual detonation method and observe the message before its script.
+        auto world = std::make_unique<SW>();
+        g_psw = world.get();
+        const int base = S3CID(0x30);
+        const auto oldClass = g_acls[base];
+        g_acls[base].cid = base;
+        g_acls[base].cidLast = base + 1;
+        ALO target;
+        target.pcls = &g_acls[base];
+        SOE sphere;
+        sphere.palo = &target;
+        sphere.f49 = true;
+        sphere.sRadius = 10;
+        OXA bounds;
+        bounds.pso = &target;
+        bounds.posCenter.x = 1000;
+        bounds.apsoe.push_back(&sphere);
+        Sort(&target).poxa = &bounds;
+        const bool oldDirty = g_physw.fAaoxDirty;
+        g_physw.apoxa.push_back(&bounds);
+        MarkOxaDirty1(&target);
+        const auto oldEvent = g_pfnLoHitEvent3;
+        static int count, received;
+        count = received = 0;
+        g_pfnLoHitEvent3 = [](CTMSG* hit) { ++count; received = std::abs(hit->nState); };
+        charge.SetField3(0, 0x148, 0xFFFFFFFFu);
+        charge.SetField3(0, 0x1C4, 0);  // no noise bank in the test world
+        detonate(&charge, {});
+        check(count == 1 && received == 60 && !charge.fInWorld, "a moved target receives the scripted blast exactly once");
+        detonate(&charge, {});
+        check(count == 1, "a removed charge cannot repeat the blast");
+        g_pfnLoHitEvent3 = oldEvent;
+        UnmarkAloDirty(&target);
+        g_physw.apoxa.pop_back();
+        g_physw.fAaoxDirty = oldDirty;
+        g_acls[base] = oldClass;
+        ResetProjectiles();
     }
 
     // PAL Venice guard 56253 has distinct knockout entries for fire and lasers.

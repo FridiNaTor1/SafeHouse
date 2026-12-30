@@ -227,6 +227,9 @@ ALO* RcHookReceiver(const OXA& body)
 // those with a tree touched by the sphere (0x1A93C8: a player's radius +0x160, else +0x15C); each object once
 std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
 {
+    // A scripted detonation can run between physics ticks. Refresh moved
+    // targets before the radius test (USA 0x25D144, PAL 0x25D7B4).
+    FlushSwOxaDirty1();
     const float r15C = GField(palo, 0x15C, 200.0f), r160 = GField(palo, 0x160, 200.0f);  // (0x13A9E8: D_002BC9C8)
     const float r = std::max(r15C, r160);
     const bool rcHook = palo->oid == sly3::OidFromUsa(88859);
@@ -249,7 +252,10 @@ std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
             if (!FPcCarmShotHits(palo, po)) continue;   // (PC addition, debug menu only: Carmelita's shot spares her player)
             if (!psoe->bsp.abspn.empty())
             {
-                const float rTest = FCidDerivedFrom(PloRoot(po)->Cid(), S3CID(0x34)) ? r160 : r15C;
+                // 0x14CC80 selects the radius by the collision attachment,
+                // even when a player has a separate scene parent.
+                const float rTest = FCidDerivedFrom(poxa->pso->Cid(), S3CID(0x34)) ? r160 : r15C;
+                UpdateSoeWorld(psoe);
                 std::vector<glm::vec3> apos;
                 std::vector<glm::vec4> aplane;
                 std::vector<int> akind;
@@ -284,11 +290,13 @@ void EndProjectile(ALO* palo)
     }
     RecordHit(palo, PosAloCenter(palo), AXIS_Z);
     PROJ& p = Proj(palo);
-    if (std::getenv("SLY2N_HITDEBUG"))
-        std::printf("projend %d: hit at %.0f %.0f %.0f +0x164 %u radii %.0f %.0f victims %zu\n", palo->oid, p.posHit.x, p.posHit.y, p.posHit.z, UField(palo, 0x164, 0),
-                    GField(palo, 0x15C, 200.0f), GField(palo, 0x160, 200.0f), AploVictims(palo, p.posHit).size());
     if (!UField(palo, 0x164, 0))
-        for (LO* po : AploVictims(palo, p.posHit))
+    {
+        const auto victims = AploVictims(palo, p.posHit);
+        if (std::getenv("SLY2N_HITDEBUG"))
+            std::printf("projend %d: hit at %.0f %.0f %.0f +0x164 0 radii %.0f %.0f victims %zu\n", palo->oid, p.posHit.x, p.posHit.y, p.posHit.z,
+                        GField(palo, 0x15C, 200.0f), GField(palo, 0x160, 200.0f), victims.size());
+        for (LO* po : victims)
         {
             CTMSG ctm;
             ctm.ploSender = palo;
@@ -305,6 +313,7 @@ void EndProjectile(ALO* palo)
                             ctm.nState, Proj(palo).plaunch ? Proj(palo).plaunch->oid : -1);
             PaloAcceptContact(&ctm);  // 0x1F7598
         }
+    }
     if (STEP* pstep = PstepFromLo(palo)) SetStepPos(pstep, p.posHit - glm::vec3(pstep->vecBase));
     else SetAloPos(palo, p.posHit);
     SetAloRotation(palo, p.matHit);
