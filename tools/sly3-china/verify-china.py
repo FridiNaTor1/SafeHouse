@@ -464,6 +464,13 @@ GRAPPLE = (
     "task3: broadcast 0x1D object 70230 ",
     "grapple3: 6623 noise (dialog ",
     "task3: broadcast 0x1E object 70230 ",
+    # Reel onto the upper landing itself. The invisible guard fence used
+    # to catch this hook instead of the solid floor behind it.
+    "grapple3: hook holds 1 at ",
+    "grapple3: 6623 grapple 2 -> 4 ",
+    "grapple3: 6623 grapple 4 -> 5 ",
+    "grapple3: 6623 grapple 5 -> 1 ",
+    "grapple3: 6623 attached to 1 at ",
     "task3: broadcast 0x1D object 70229 ",
     "task3: broadcast 0x1D object 68927 ",
     "exec 3571 [4] 52 dialog",
@@ -689,7 +696,7 @@ def verify(lines, expected, *, usa=False):
     handoff = None
     receiver = f"task3: broadcast 0x1D object {object_id(74254, usa)} "
     if usa:
-        if not hits and not race and expected not in (THIEFNET, WEBCAM, BURST, ALARMS, MAZE, CRYPT):
+        if not hits and not race and expected not in (THIEFNET, WEBCAM, GRAPPLE, BURST, ALARMS, MAZE, CRYPT):
             raise ValueError("This mission requires the PAL recording")
         if expected is DRAGON:
             expected = DRAGON_USA
@@ -794,7 +801,7 @@ def main():
     data = args.data.resolve(strict=True)
     usa = (data / "SCUS_974.64").is_file()
     if usa:
-        if args.scenario not in ("thiefnet", "webcam", "dragon", "dragon-board", "race",
+        if args.scenario not in ("thiefnet", "webcam", "grapple", "dragon", "dragon-board", "race",
                                  "race-retry", "burst", "maze", "alarms", "crypt") or (data / "SCES_534.09").is_file():
             parser.error("Use a separate USA installation for a supported route")
         if hashlib.sha1((data / "SCUS_974.64").read_bytes()).hexdigest() != "5941b7877e6bf5dfb8acb2d04a3c5059367f385b":
