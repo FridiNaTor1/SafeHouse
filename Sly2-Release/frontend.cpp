@@ -10,6 +10,7 @@
 #include "vr.h"
 #include "frontend.h"
 #include "speedrun.h"
+#include "trophies.h"
 #include "shadownet/saves.h"
 #include <ctime>
 #include "savedata.h"
@@ -840,6 +841,7 @@ void OnGameRecordEvent(int grfReq)
         ApplyPendingModSave();
         ApplyVibrationSetting();
         ApplyGameSettings(g_gamesave);
+        TrophiesSaveLoaded();
     }
     s_fPending = false;
     ChooseNewestSlot();   // (orig 0x1AB630: the card's slots read at the world's start)

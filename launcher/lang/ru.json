@@ -1303,6 +1303,8 @@
   "Speedrunner mode": "Режим спидрана",
   "Start run": "Начать забег",
   "The game starts from scratch in a temporary save folder for this session only, with a timer on screen. Your own saves stay as they are. At the end you can send your time to the ShadowNet leaderboard.": "Игра начинается заново во временной папке сохранений только для этого сеанса, с таймером на экране. Твои сохранения остаются как есть. В конце можно отправить время в таблицу лидеров ShadowNet.",
+  "Trophy messages": "Сообщения о призах",
+  "A small message in the game when you earn a trophy. It makes no sound.": "Небольшое сообщение в игре, когда вы получаете приз. Без звука.",
   "Trophies": "Призы",
   "Trophies on this device": "Призы на этом устройстве",
   "%d of %d trophies": "Призов: %d из %d",

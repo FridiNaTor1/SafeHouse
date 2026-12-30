@@ -2,7 +2,7 @@
 // The ShadowNet page (the rail's "ShadowNet"; shadownet/): the account (a ThiefTag and a password; sign in / out, change
 // the password, delete), each game's Cross-Save (view, upload a local slot with the overwrite warning, download into a
 // free slot, delete), the leaderboards of Bentley's Hackpack's stages (everybody, friends, around the player), and the
-// trophies of Bentley's Hackpack and Sly 4 (trophies_view.h: the local files, synced with the account when signed in).
+// trophies of Sly 1, 2 and 3 and of Bentley's Hackpack (trophies_view.h: the local files, synced with the account when signed in).
 //
 // Every request runs on a worker (shadownet/tasks.h); the page polls. The session lives in
 // <config>/shadownet/session.json (shadownet.h SessionStore), which the games read through SAFEHOUSE_SHADOWNET_DIR.
@@ -79,7 +79,7 @@ public:
         return { { backButton(), GLFW_KEY_ESCAPE, N_("Back") }, { confirmButton(), GLFW_KEY_ENTER, N_("Select") } };
     }
 
-    // --screenshot fixtures: shadownet[:signin|register|account|saves|boards|trophies|trophies-local|password|delete|upload|download]
+    // --screenshot fixtures: shadownet[:signin|register|account|saves|boards|trophies|trophies-sly3|trophies-local|password|delete|upload|download]
     void fixture(const std::string& screen) {
         m_fixture = true;
         m_fixtureScreen = screen;
@@ -135,9 +135,9 @@ public:
             m_board = {{"total", 6}, {"offset", 0}, {"entries", entries}};
             m_myBest = {{"rank", 2}, {"value", 90650}};
         }
-        if (screen == "trophies" || screen == "trophies-local") {
+        if (screen == "trophies" || screen == "trophies-sly3" || screen == "trophies-local") {
             m_section = Trophies;
-            m_trophies.fixture(m_signedIn);
+            m_trophies.fixture(m_signedIn, screen == "trophies-sly3" ? 2 : 0);
             m_trophiesBelow = screen == "trophies-local";
         }
         if (screen == "delete") m_dialog = Dialog::DeleteAccount;

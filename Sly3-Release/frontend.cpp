@@ -12,6 +12,7 @@
 #include "game/sly3.h"
 #include "frontend.h"
 #include "speedrun.h"
+#include "trophies.h"
 #include "shadownet/saves.h"
 #include <ctime>
 #include "booty.h"
@@ -954,6 +955,7 @@ static void ResetOrRestoreRecord(int grfReq)
         ApplyPendingModSave();   // (mod packages' custom tasks, modsave.h)
         ApplyVibrationSetting();
         ApplyGameSettings(g_gamesave);
+        TrophiesSaveLoaded();
     }
     s_fPending = false;
 }

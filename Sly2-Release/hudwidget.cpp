@@ -3,6 +3,7 @@
 // func_001DA4B8.c / func_001DA578.c.
 
 #include "speedrun.h"
+#include "trophies.h"
 #include "vr.h"
 #include "hudwidget.h"
 #include "coop.h"
@@ -552,6 +553,7 @@ void UpdateHud(SW* psw)
     if (s_ploSaveIcon && FScreenObjIdleLonger(s_ploSaveIcon, 1.0f)) HideScreenObj(s_ploSaveIcon);  // 0x1ADE70: vt slot 50
     UpdateFrontEnd(psw);
     SpeedrunFrame();   // (speedrun.h)
+    UpdateTrophies(psw);
     UpdateScreenObjs(psw);
     static const bool s_fDbg = std::getenv("SLY2_HUDDBG") != nullptr;
     static int s_stateLast = -2;

@@ -154,6 +154,7 @@ struct Sly2Settings {
     Sly2UpscaleOptions upscale;
     int outlineThickness = 100;   // [Graphics] Outline Thickness (%)
     int hudPlacement = HudPlacement_4_3;   // [Display] HUD Placement (Sly2HudPlacement)
+    int trophyMessages = 1;                // [Display] Trophy Messages (Sly 1, 2 and 3: ape-common/trophies/sly_trophies.h)
     // the save-kept options still to be taken from the newest save (migration; the schema's key names)
     std::vector<std::string> pendingSaveOptions;
     // keys and sections this build does not know, written back as they are
@@ -398,6 +399,9 @@ inline const std::vector<Sly2Key>& sly2Schema() {
                           if (f == "match" || f == "screen" || f == "fit" || f == "fittoscreen") return s.hudPlacement = HudPlacement_Match, true;
                           return false;
                       } });
+        k.push_back({ "Display", "Trophy Messages", "On or Off: a small message on the screen when a trophy is earned (it has no sound)",
+                      [](const Sly2Settings& s) { return std::string(s.trophyMessages ? "On" : "Off"); },
+                      [](Sly2Settings& s, const std::string& v) { return names::parseBool(v, s.trophyMessages); } });
         // [Display] Upscaling (Sly2UpscaleOptions)
         k.push_back({ "Display", "Upscaling", "On or Off: the 3D scene drawn smaller and scaled up to the window (FSR 1)",
                       [](const Sly2Settings& s) { return std::string(s.upscale.enabled ? "On" : "Off"); },

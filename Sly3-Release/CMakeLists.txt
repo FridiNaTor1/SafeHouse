@@ -297,6 +297,9 @@ if(NOT TARGET cane_shadownet)
   include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/shadownet.cmake")
 endif()
 target_link_libraries(Sly3-Release PRIVATE cane_shadownet)
+# The trophies (docs/TROPHIES.md; trophies.cpp)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/trophies.cmake")
+cane_trophies(Sly3-Release sly3)
 
 # Controller prompt atlases (Kenney Input Prompts 1.5A, CC0: licenses/kenney-input-prompts) and SDL_GameControllerDB,
 # embedded as cmake/prompts.cmake does for the launcher (platform/button_prompts.h, gamepad_mappings.h): the dynamic

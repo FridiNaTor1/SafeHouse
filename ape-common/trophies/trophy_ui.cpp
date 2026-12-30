@@ -13,6 +13,7 @@
 
 #include "gui/gui_render.h"
 #include "gui/gui_widget.h"
+#include "mouse_input.h"
 #include "pad_state.h"
 #include "shadownet/shadownet.h"
 

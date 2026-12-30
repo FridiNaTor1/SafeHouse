@@ -3,6 +3,7 @@
 
 #include "data.h"
 #include "name_hash.h"
+#include "mouse_input.h"
 #include "trophies/trophies.h"
 
 #include <GLFW/glfw3.h>

@@ -243,7 +243,7 @@ static int unitTests(const fs::path& scratch) {
         CHECK(trophies::covered(a, m) && !trophies::covered(m, a) && trophies::covered({}, a));
         CHECK(!trophies::covered(Set{{3, 200}}, m));   // (an earlier time is something the other lacks)
         CHECK(trophies::gameSet("sly4") && trophies::gameSet("sly4")->platinum == 0 && trophies::gameSet("hackpack")->count == 15);
-        CHECK(!trophies::gameSet("sly2"));
+        CHECK(trophies::gameSet("sly1") && trophies::gameSet("sly2") && trophies::gameSet("sly3")->count == 36 && !trophies::gameSet("sly5"));
         const fs::path user = scratch / "trophy-user";
         CHECK(trophies::directory(user) == user / "Saves");
         fs::create_directories(user, ec);

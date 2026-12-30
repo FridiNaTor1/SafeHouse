@@ -221,6 +221,8 @@ inline std::string trf(const char* format, ...) {
     return out;
 }
 
+// More text of a language that the launcher shows and its table does not hold (ui/trophies_view.h trophyTexts).
+inline std::string (*moreText)(const std::string& code) = nullptr;
 // Every character a table prints (the fonts load these glyphs): its strings and every language's own name.
 inline std::u32string codepoints(const Table& t) {
     std::u32string out;
@@ -236,6 +238,7 @@ inline std::u32string codepoints(const Table& t) {
         }
     };
     for (const auto& [key, value] : t.strings) add(value);
+    if (moreText) add(moreText(t.language.code));
 #ifdef CANE_LAUNCHER_EDITOR
     const auto& p=slyforge::packs::labels(t.language.code);
     for (auto v:{p.shaders,p.resources,p.folder,p.refresh,p.stock,p.local,p.off,p.on,p.watch,

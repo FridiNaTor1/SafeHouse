@@ -6,6 +6,7 @@
 //               [--frame-dump file] [--screenshot file]
 
 #include "speedrun.h"
+#include "trophies.h"
 #include "texmod.h"
 #include "renderer.h"
 #include "fastpaths.h"
@@ -1013,6 +1014,7 @@ int RunGame(const GAMEOPTS& go)
         {
             std::printf("save: %s\n", path.c_str());
             ReadModSave(path);   // (mod packages' custom tasks, modsave.h)
+            TrophiesSaveLoaded();
         }
         else std::printf("save: none (%s)\n", error.c_str());
     }
@@ -3323,6 +3325,7 @@ int RunGame(const GAMEOPTS& go)
 #endif
                 DrawDebugOverlay(g_gl.renderWidth, g_gl.renderHeight);   // (debugmenu.h: the debug menu over all; Debug keys only)
                 DrawSpeedrun(g_gl.renderWidth, g_gl.renderHeight);       // (speedrun.h: speedrunner mode's timer)
+                DrawTrophyMessage(psw.get(), g_gl.renderWidth, g_gl.renderHeight);   // (trophies.h: a new trophy's line)
                 g_fHudAlphaLayer = false;
                 if (FGpuMarks()) GpuMark("overlay capture");
                 // The shutter frame already contains the photo border. Preserve it until the review captures it.
