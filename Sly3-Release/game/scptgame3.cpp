@@ -163,8 +163,8 @@ bool FBoardingJollyboat(const ACTOR* pa)
 }
 
 // SCPT 0x36's leap (0x1C0538 -> jump kind 0xA) for this actor: its jump set up (InitJump) and its transitions run,
-// which end the leap: Bentley's and Murray's always, Sly's with the pad or the scripted boarding handoff below.
-// Else the actor is placed at the goal. SLY3_ACTORPLACE36=1: the placement for
+// which end the leap for the crew and for Sly during scripted boarding and pursuit.
+// Otherwise place the actor at the goal. SLY3_ACTORPLACE36=1 uses placement for
 // every actor but the current player (as before).
 bool FActorLeaps36(ACTOR* pa)
 {
@@ -173,9 +173,11 @@ bool FActorLeaps36(ACTOR* pa)
     static const bool s_fOld = std::getenv("SLY3_ACTORPLACE36") != nullptr;
     if (s_fOld) return false;
     if (sly3::FScriptedBatteryRun3(pa) || FBoardingJollyboat(pa)) return true;
-    // The Guru leaps onto Sly's ride link and back off under script control
-    // (3597 / 3600). His jump transitions also run without a player's pad.
-    return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo) || pa->palo->Cid() == sly3::CID_GURU;
+    // Both use UpdateGuru. SCPT 3597/3600 leap onto and off the ride link,
+    // and 2509[23,49,113] moves Penelope between the dragon, Sly and ground.
+    // A direct placement here both skips the arc and finishes the wait early.
+    const CID cid = pa->palo->Cid();
+    return PbentleyFromLo(pa->palo) || PmurrayFromLo(pa->palo) || cid == sly3::CID_GURU || cid == sly3::CID_PENELOPE;
 }
 
 bool FPrint()

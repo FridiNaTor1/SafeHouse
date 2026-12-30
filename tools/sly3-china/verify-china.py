@@ -262,6 +262,10 @@ DRAGON_THIRD = (
     "task3: state 3797 -> 2 (state 1)",
     "task3: state 1822 -> 1 (state 0)",
     "task3: broadcast 0x1D object 2509 ",
+    "exec 2509 [23] 36 drop36",
+    "exec 2509 [24] 75 booty",
+    "exec 2509 [49] 36 drop36",
+    "exec 2509 [113] 36 drop36",
     "exec 2509 [152] 1E chkptasks",
     "task3: state 1822 -> 2 (state 1)",
     "task3: state 3805 -> 1 (state 0)",
@@ -648,10 +652,19 @@ def verify(lines, expected, *, usa=False):
     # The HUD initializes once. Each accepted strike then needs its own
     # update, with no doubled damage or extra hits hidden between milestones.
     health = iter((DRAGON_HIT[1],) + DRAGON_HIT * hits) if hits else None
+    rescue_launch = None
     unlocked = set()
     entered = False
     first_jump = True
     for line in lines:
+        # 2509[23] waits for Penelope to land before [24] attaches her.
+        # The old placement shortcut executed both in the same frame.
+        if hits == 40 and line.startswith("scpt3: frame "):
+            step = re.match(r"scpt3: frame (\d+) exec 2509 \[(23|24)\] ", line)
+            if step and step[2] == "23":
+                rescue_launch = int(step[1])
+            elif step and (rescue_launch is None or int(step[1]) <= rescue_launch):
+                raise ValueError(f"Penelope skipped the rescue jump: {line.strip()}")
         if usa and line.startswith("disc: ") and not line.startswith("disc: USA (SCUS-97464)"):
             raise ValueError(f"Unexpected disc: {line.strip()}")
         if line.startswith("route:") and re.search(r"fail|timeout|unknown|invalid|bad line", line):
