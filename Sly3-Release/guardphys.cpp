@@ -6,6 +6,7 @@
 #include "aicarm3.h"
 #include "airide3.h"
 #include "guard.h"
+#include "pocket.h"
 #include "gang.h"
 #include "projectile.h"
 #include "game/sly3.h"
@@ -168,8 +169,7 @@ bool KeepGuardKnockout3(GUARD* pg, uint32_t kind)
 // (0xD asleep, 0xE stagger, 0xF hit, 0x10 knocked out, 0x11 launched) go to the copied reaction job as Sly 2's: the
 // contact (message 12) with Sly 2's flags (0x40 knocked out: FGuardHitMatters, 0x20 a hit, 0xA0 a surprised one) and no
 // amount left (the health is already lowered here), the dart's sleep (8) and the launch (7) directly.
-// Not ported: the guard-specific cases of slot 97 (an instant knockout),
-// state-dependent kind masks +0x370 / +0x374, the guard states 0x16 / 0x10 / 0xE,
+// Not ported: state-dependent kind masks +0x370 / +0x374, the guard states 0x16 / 0x10 / 0xE,
 // the hit effects (D_00479C28 / D_00479C34).
 bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
 {
@@ -189,9 +189,15 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     if (!(grf & 0x3E)) return false;
     // vt slot 97 (0x251B40 -> the SO's 0x250290): a fatal hit (the record's +0x28: 0x240CB0's sixth argument, SCPT
     // 0x6B's A3) of any kind but none / 1 / the dart 0x80000 / 0x100000 knocks out at once (health 0, flags 0x10), past
-    // the owner / kind / shield tests. (Not ported: the guard's own two cases, a class-0x71 sender in its state 6 aimed
-    // at it, a class-0x72 sender in the guard states 5 / 6 / 0x23)
-    bool fFatal = (pctm->nKill3 || pctm->fKill3) && kind > 1 && kind != 0x80000 && kind != 0x100000;
+    // the owner / kind / shield tests. USA 0x251B58..0x251BE4 also checks the planted
+    // bomb's particular victim and a bomb hit against a vulnerable guard.
+    const LO* sender = pctm->ploSender;
+    const bool planted = sender && FCidDerivedFrom(sender->Cid(), S3CID(0x64)) && FPlantedBombOn(palo, sender);
+    const bool vulnerable = sender && (grf & 0x2C) && FCidDerivedFrom(sender->Cid(), S3CID(0x65)) &&
+        (FGuardState(pg, IstateGuard2FromIstate3(5)) || FGuardState(pg, IstateGuard2FromIstate3(6)) ||
+         FGuardState(pg, IstateGuard2FromIstate3(0x23)));
+    bool fFatal = planted || vulnerable ||
+        ((pctm->nKill3 || pctm->fKill3) && kind > 1 && kind != 0x80000 && kind != 0x100000);
     // (s3fix-ai2, audit4 AI-14) Carmelita's slot 97 (orig3 0x15F650): the fatal hit only while she has the state 0x42
     // (a pad drives her: aicarm3.h); as a plain guard she takes it as a hit
     if (fFatal && FCidDerivedFrom(palo->Cid(), 0x3C) && !FGuardState(pg, IstateGuard2FromIstate3(0x42))) fFatal = false;

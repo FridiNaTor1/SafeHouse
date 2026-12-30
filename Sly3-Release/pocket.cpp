@@ -274,6 +274,16 @@ bool FPlantPocketBomb(LO* giver, LO* bomb, LO* proxy)
     return true;
 }
 
+// The blast detaches the bomb before it sends contacts. The pocket still owns
+// the proxy row until FinishPocketBomb, even when a guard has a child collider.
+bool FPlantedBombOn(LO* giver, const LO* bomb)
+{
+    const CARRY* carry = PcarryFind(bomb);
+    if (!carry || carry->state != 6) return false;
+    const auto it = s_mpreward.find(PloPocket(giver));
+    return it != s_mpreward.end() && it->second.plantedGiver == giver && it->second.plo == bomb;
+}
+
 void FinishPocketBomb(LO* pocket, LO* bomb)
 {
     const auto it = s_mpreward.find(pocket);
