@@ -79,7 +79,7 @@ public:
         return { { backButton(), GLFW_KEY_ESCAPE, N_("Back") }, { confirmButton(), GLFW_KEY_ENTER, N_("Select") } };
     }
 
-    // --screenshot fixtures: shadownet[:signin|register|account|saves|boards|trophies|trophies-sly3|trophies-local|password|delete|upload|download]
+    // --screenshot fixtures: shadownet[:signin|register|account|saves|boards|boards-offline|trophies|trophies-sly3|trophies-local|password|delete|upload|download]
     void fixture(const std::string& screen) {
         m_fixture = true;
         m_fixtureScreen = screen;
@@ -134,6 +134,10 @@ public:
                                    {"safehouse_version", i < 3 ? "0.6.0" : "0.6.1"}, {"platform", plats[i]}, {"created_at", t - i * 50000}});
             m_board = {{"total", 6}, {"offset", 0}, {"entries", entries}};
             m_myBest = {{"rank", 2}, {"value", 90650}};
+        }
+        if (screen == "boards-offline") {
+            m_section = Boards;
+            failed(shadownet::Error{0, "network", {}, {}});
         }
         if (screen == "trophies" || screen == "trophies-sly3" || screen == "trophies-local") {
             m_section = Trophies;
@@ -235,6 +239,7 @@ private:
         if (m_boardTask.ready()) {
             auto r = m_boardTask.take();
             m_board = r.ok() ? r.value : json::object();
+            m_boardLoaded = r.ok();
             if (!r.ok()) failed(r.error);
         }
         if (m_bestTask.ready()) {
@@ -248,6 +253,7 @@ private:
         if (e.code == "signed_out" || e.code == "banned") {
             m_signedIn = false;
             m_account = json::object();
+            m_cloud.clear();
             m_form = Form::SignIn;
         }
     }
@@ -440,6 +446,7 @@ private:
         m_local.clear();
         for (const auto& g : gameRows()) m_local[g.key] = shadownet::saves::list(g.key, m_backend.userDir(g.id));
         m_savesLoading = true;
+        m_savesLoaded = false;
         m_savesTask.start([this] { return m_client.saves(); });
     }
     std::string cloudLine(const json& meta) const {
@@ -479,7 +486,7 @@ private:
                 text(cloud->second.value("summary", "").empty() ? tr("Cloud save") : cloud->second.value("summary", "").c_str(), fonts().body);
                 caption(cloudLine(cloud->second).c_str(), color::text2);
             } else {
-                text(m_savesLoaded ? tr("No cloud save") : tr("Cloud save not checked yet"), fonts().body, color::text2);
+                text(m_savesLoading ? tr("Loading…") : m_savesLoaded ? tr("No cloud save") : tr("Cloud save not checked yet"), fonts().body, color::text2);
             }
             const bool localSupported = shadownet::saves::supported(g.key);
             caption(!localSupported ? tr("Local saves of this game cannot be moved yet.")
@@ -559,6 +566,7 @@ private:
         const int offset = m_boardOffset;
         const auto view = static_cast<shadownet::View>(m_boardView);
         m_board = json::object();
+        m_boardLoaded = false;
         m_boardTask.start([this, id, offset, view] { return m_client.board(id, offset, 50, view); });
         m_myBest = json();
         m_bestTask.start([this, id] { return m_client.myBest(id); });
@@ -593,8 +601,9 @@ private:
         }
         const json entries = m_board.value("entries", json::array());
         if (entries.empty()) {
-            caption(m_boardTask.running() ? tr("Loading…") : m_boardView == int(shadownet::View::Global) ? tr("No entries yet. Be the first!")
-                                                                                                        : tr("You have no score on this board yet."));
+            if (m_boardTask.running() || m_boardLoaded)   // (without an answer: only the error above)
+                caption(m_boardTask.running() ? tr("Loading…") : m_boardView == int(shadownet::View::Global) ? tr("No entries yet. Be the first!")
+                                                                                                            : tr("You have no score on this board yet."));
             return;
         }
         ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, { px(10), px(7) });
@@ -835,6 +844,7 @@ private:
     // leaderboards
     int m_boardArcade = 0, m_boardStage = 0, m_boardView = 0, m_boardOffset = 0;
     json m_board = json::object(), m_myBest;
+    bool m_boardLoaded = false;   // the server answered: an empty board has no entries
     // trophies (declared after m_client: it keeps a reference)
     TrophiesView m_trophies;
 };
